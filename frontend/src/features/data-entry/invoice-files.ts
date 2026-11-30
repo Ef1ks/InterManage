@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 
 import { ApiError, downloadFile, printFile } from '@/lib/api'
@@ -20,23 +20,49 @@ function storedVariant(): InvoicePrintVariant {
   }
 }
 
+// Jeden wybór dla całej strony: zmiana w menu wiersza od razu obowiązuje w drugim kroku okna i nad tabelą.
+let currentVariant: InvoicePrintVariant | null = null
+const listeners = new Set<() => void>()
+
+function variantSnapshot(): InvoicePrintVariant {
+  if (currentVariant === null) currentVariant = storedVariant()
+  return currentVariant
+}
+
+function subscribeVariant(listener: () => void) {
+  listeners.add(listener)
+  // Wybór z innej karty przeglądarki.
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== VARIANT_KEY) return
+    currentVariant = storedVariant()
+    listener()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => {
+    listeners.delete(listener)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+function saveVariant(value: InvoicePrintVariant) {
+  currentVariant = value
+  try {
+    localStorage.setItem(VARIANT_KEY, value)
+  } catch {
+    // Tryb prywatny: wariant obowiązuje do odświeżenia strony.
+  }
+  listeners.forEach((listener) => listener())
+}
+
 /**
  * Wydruk i pobranie faktury z okna wczytywania i z tabeli. Domyślnie wydruk podstawowy (pozycje, opis, dokumenty
  * WZ); wybrany wariant zostaje w przeglądarce. Pobranie i wydruk dają fakturze status "pobrana" (zapisuje serwer).
  */
 export function useInvoiceFiles(storeId: string) {
   const refresh = useRefreshDataEntryInvoices(storeId)
-  const [variant, setVariantState] = useState<InvoicePrintVariant>(storedVariant)
+  const variant = useSyncExternalStore(subscribeVariant, variantSnapshot)
   const [busy, setBusy] = useState<'print' | 'download' | null>(null)
-
-  const setVariant = (value: InvoicePrintVariant) => {
-    setVariantState(value)
-    try {
-      localStorage.setItem(VARIANT_KEY, value)
-    } catch {
-      // Tryb prywatny: wariant obowiązuje do odświeżenia strony.
-    }
-  }
+  const setVariant = saveVariant
 
   const run = async (kind: 'print' | 'download', invoiceId: string) => {
     setBusy(kind)

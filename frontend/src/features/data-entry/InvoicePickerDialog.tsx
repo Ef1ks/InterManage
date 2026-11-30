@@ -32,6 +32,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -56,6 +58,7 @@ import { cn } from '@/lib/utils'
 import {
   type InvoiceBulkAction,
   type InvoicePickerFilters,
+  type InvoicePrintVariant,
   useBulkInvoices,
   useDataEntryInvoices,
   useInvoiceLines,
@@ -247,6 +250,26 @@ function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  )
+}
+
+/** Wariant wydruku faktury (drukarka w wierszu, pobranie PDF, drugi krok okna i tabela); zapamiętany w przeglądarce. */
+function PrintVariantSwitch({ storeId }: { storeId: string }) {
+  const files = useInvoiceFiles(storeId)
+  return (
+    <Segmented
+      label="Wydruk faktury"
+      value={files.variant}
+      onChange={files.setVariant}
+      options={[
+        {
+          value: 'BASIC',
+          label: 'Wydruk podstawowy',
+          title: 'Pozycje, opis, dokumenty WZ, rozliczenia i termin płatności',
+        },
+        { value: 'FULL', label: 'Wydruk pełny', title: 'Pełna faktura z KSeF' },
+      ]}
+    />
   )
 }
 
@@ -482,6 +505,7 @@ function ListStep({
                 : []),
             ]}
           />
+          <PrintVariantSwitch storeId={storeId} />
           <div className="ml-auto flex items-center gap-3">
             <label
               className="flex items-center gap-2 text-sm text-muted-foreground"
@@ -801,7 +825,15 @@ function InvoiceRow({
         >
           <EllipsisIcon />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuContent align="end" className="w-72">
+          <DropdownMenuRadioGroup
+            value={files.variant}
+            onValueChange={(value) => files.setVariant(value as InvoicePrintVariant)}
+          >
+            <DropdownMenuRadioItem value="BASIC">Wydruk podstawowy: pozycje, opis, dokumenty WZ</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="FULL">Wydruk pełnej faktury</DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => files.download(invoice.id)}>
             <DownloadIcon />
             Pobierz PDF ({PRINT_VARIANT_LABELS[files.variant]})

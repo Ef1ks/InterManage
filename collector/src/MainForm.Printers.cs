@@ -595,7 +595,7 @@ namespace Intermanage.Collector
             }
         }
 
-        /// <summary>Test ceny (klawisz 9): czcionka ceny od nowa i etykieta z pięcioma sposobami druku ceny.</summary>
+        /// <summary>Test ceny (klawisz 9): dwie cenówki próbne z krótką i długą ceną.</summary>
         private void StartPriceTest(Printer printer)
         {
             if (printing || checkingPrinter)
@@ -604,7 +604,7 @@ namespace Intermanage.Collector
             }
             printing = true;
             printedOn = printer;
-            message.Show("Test ceny", printer.Name + "\n\nWysyłam czcionkę ceny i drukuję etykietę testową.", false);
+            message.Show("Test ceny", printer.Name + "\n\nWysyłam czcionkę ceny jak eMEA i drukuję etykietę testową oraz dwie cenówki próbne.", false);
             ShowView(message);
             Thread thread = new Thread(new ThreadStart(RunPriceTest));
             thread.IsBackground = true;

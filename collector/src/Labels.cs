@@ -17,11 +17,12 @@ namespace Intermanage.Collector
     internal static class LabelFont
     {
         /// <summary>
-        /// Plik w drukarce. W ~DY nazwa idzie bez rozszerzenia (rozszerzenie daje pole T = TrueType); w 1.8.3 nazwa
-        /// z „.TTF” w ~DY dawała plik pod inną nazwą i cenówki bez ceny.
+        /// Plik w drukarce. Od 1.11.3 wysyłany jak w eMEA (~DUE:IMP000.TTF,rozmiar,hex), które na tych drukarkach drukuje
+        /// cenę własną czcionką; ~DY z 1.8.3-1.8.6 dawał cenówki bez ceny.
         /// </summary>
         public const string File = "E:IMCENA.TTF";
-        private const string DownloadName = "E:IMCENA";
+        /// <summary>Czcionka ceny eMEA (Impact), w drukarce, gdy drukowało z niej eMEA; tylko do testu ceny.</summary>
+        public const string EmeaFile = "E:IMP000.TTF";
         /// <summary>Lista plików czcionki w drukarce; odpowiedź kończy się wierszem „… bytes free”.</summary>
         public const string Directory = "^XA^HWE:IMCENA.TTF^XZ";
 
@@ -57,7 +58,7 @@ namespace Intermanage.Collector
 
         private static string download;
 
-        /// <summary>~DY: plik czcionki szesnastkowo (bez znaków, które drukarka wzięłaby za polecenia).</summary>
+        /// <summary>~DU jak w eMEA: plik czcionki szesnastkowo (bez znaków, które drukarka wzięłaby za polecenia).</summary>
         public static string Download()
         {
             if (download == null)
@@ -73,11 +74,12 @@ namespace Intermanage.Collector
                     }
                 }
                 StringBuilder s = new StringBuilder(bytes.Length * 2 + 40);
-                s.Append("~DY").Append(DownloadName).Append(",A,T,").Append(bytes.Length).Append(",,");
+                s.Append("^XA~DU").Append(File).Append(',').Append(bytes.Length).Append(',');
                 foreach (byte b in bytes)
                 {
                     s.Append(b.ToString("X2"));
                 }
+                s.Append("^XZ");
                 download = s.ToString();
             }
             return download;
@@ -254,7 +256,12 @@ namespace Intermanage.Collector
         private const int Font0CentsGap = 14;
 
         /// <summary>Linia dołu ceny (złote i grosze stoją na niej razem).</summary>
-        private const int PriceBase = 190;
+        private const int PriceBase = 172;
+        /// <summary>Prawy brzeg ceny: dalej kolumna jednostki i ceny za kg (ok. 11 mm).</summary>
+        private const int PriceRight = 288;
+        /// <summary>Góra i wysokość kresek kodu kreskowego (EAN-13 ^BY2 = 190 punktów szerokości).</summary>
+        private const int BarcodeTop = 184;
+        private const int BarcodeHeight = 44;
         /// <summary>
         /// Wysokość i szerokość czcionki ceny (^A@, LabelFont): cyfry złotych ok. 90 punktów wysokości (11 mm), zwężone
         /// jak dawna czcionka 0; grosze i „zł” w tej samej proporcji.
@@ -272,7 +279,7 @@ namespace Intermanage.Collector
         /// Cena czcionką 0, gdy drukarka nie ma pliku LabelFont (nie przyjęła go): jak w 1.8.2, ale bez podwójnego druku,
         /// a szerokość cyfry to szacunek z zapasem (złote i tak wyrównane do prawej przed kropką).
         /// </summary>
-        private const int Font0WholeHeight = 160;
+        private const int Font0WholeHeight = 150;
         private const int Font0WholeWidth = 96;
         private const int Font0CentsHeight = 96;
         private const int Font0CentsWidth = 60;
@@ -282,27 +289,47 @@ namespace Intermanage.Collector
         /// zależą od drukarki i rolki, a nie od kolektora.
         /// </summary>
         /// <summary>
-        /// Test ceny (od 1.8.6, ekran drukarki, klawisz 9): pięć razy 5.99 różnymi sposobami, każdy z numerem po lewej.
-        /// Które numery się wydrukowały, mówi, co nie działa: 1 czcionka drukarki (jak cenówka), 2 czcionka drukarki
-        /// wyrównana do prawej (^FT z ^FB), 3 własna czcionka (^A@), 4 własna wyrównana do prawej, 5 własna przez ^CW.
+        /// Test ceny (ekran drukarki, klawisz 9; od 1.11.3): najpierw etykieta z czterema sposobami druku 5.99, każdy
+        /// z numerem: 1 czcionka drukarki, 2 własna czcionka wysłana jak w eMEA (~DU) i ustawiona jak w eMEA (^FO),
+        /// 3 ta sama przez ^FT (jak cenówki 1.8.3-1.8.4, które wychodziły bez ceny), 4 czcionka Impact z eMEA (E:IMP000.TTF,
+        /// jest tylko w drukarce, z której drukowało eMEA). Potem dwie cenówki próbne (5.99 i 1234.99) do sprawdzenia układu.
         /// </summary>
         public static string PriceTest(int dpi)
+        {
+            return FontTest(dpi) + Samples(dpi);
+        }
+
+        private static string FontTest(int dpi)
         {
             Zpl z = new Zpl(dpi <= 0 ? BaseDpi : dpi, MarginMm, MarginMm);
             StringBuilder s = z.Text;
             s.Append("^XA^CI28^POI^MMT^LH0,0");
             s.Append("^PW").Append(z.Mm(WidthMm)).Append("^LL").Append(z.Mm(HeightMm));
-            s.Append("^CWZ,").Append(LabelFont.File);
-            string[] names = { "1 drukarki", "2 drukarki ^FB", "3 IMCENA", "4 IMCENA ^FB", "5 IMCENA ^CW" };
+            string[] names = { "1 drukarki", "2 IMCENA ^FO", "3 IMCENA ^FT", "4 IMP000 eMEA" };
+            string[] fonts = { "", LabelFont.File, LabelFont.File, LabelFont.EmeaFile };
             for (int i = 0; i < names.Length; i++)
             {
-                int y = 46 + i * 52;
-                z.Block(0, y - 26, 140, 1, 20, 16, 'L', names[i]);
-                string font = i < 2 ? "0" : i < 4 ? "@" : "Z";
-                z.TestField(150, y, font, 44, 30, i == 1 || i == 3 ? 200 : 0, "5.99 zł");
+                int y = 6 + i * 64;
+                z.Block(0, y + 20, 150, 1, 20, 16, 'L', names[i]);
+                z.TestField(160, y, fonts[i], 56, 44, i != 2, "5.99 zł");
             }
             s.Append("^PQ1^XZ");
             return s.ToString();
+        }
+
+        private static string Samples(int dpi)
+        {
+            PriceLabel shortPrice = PriceLabel.Sample();
+            shortPrice.Name = "ŻÓŁĆ GĘŚLĄ JAŹŃ TEST 1KG";
+            shortPrice.Brand = "ĄĆĘŁŃÓŚŹŻ ąćęłńóśźż";
+            shortPrice.Price = 5.99m;
+            shortPrice.SaleUnit = "kg";
+            shortPrice.UnitPrice = "CENA ZA kg 5.99zł";
+            shortPrice.Deposit = 0.50m;
+            PriceLabel longPrice = PriceLabel.Sample();
+            longPrice.Name = "BARDZO DŁUGA NAZWA ARTYKUŁU 30Z";
+            longPrice.Price = 1234.99m;
+            return Build(shortPrice, dpi, false) + Build(longPrice, dpi, false);
         }
 
         public static string Build(PriceLabel label, int dpi)
@@ -318,8 +345,14 @@ namespace Intermanage.Collector
             s.Append("^XA^CI28^POI^MMT^LH0,0");
             s.Append("^PW").Append(z.Mm(WidthMm)).Append("^LL").Append(z.Mm(HeightMm));
 
-            z.Block(0, 0, Width, 1, 22, 20, 'L', label.Name);
-            z.Block(0, 36, Width, 1, 22, 18, 'L', label.Brand);
+            // Układ w punktach 203 dpi, pole treści 380 × 268 (etykieta bez marginesu 2 mm z każdej strony):
+            //   y   0-24   nazwa (jedna linia)          y 28-48 marka
+            //   y  52-176  cena po lewej (do x = PriceRight), po prawej kolumna jednostki i ceny za kg / l / szt.
+            //   y 182-238  kod kreskowy (kreski 44, paski skrajne EAN-13 schodzą ok. 10 punktów niżej)
+            //   y 244-262  EAN cyframi pod kodem, data po prawej (nie pod kodem, więc kreski jej nie przecinają)
+            // Przesunięcie całości (gdy wydruk nie trafia w etykietę) ustawia się w drukarce: Menu, Drukarka, 4/6/8/2.
+            z.Block(0, 0, Width, 1, 24, 16, 'L', label.Name);
+            z.Block(0, 28, Width, 1, 20, 16, 'L', label.Brand);
 
             // Cena czcionką LabelFont, wszystkie części na wspólnej linii dołu (^FT). Szerokości znaków są znane z pliku
             // czcionki, a złote i tak stoją wyrównane do prawej w polu kończącym się przed kropką, więc nawet inne
@@ -330,7 +363,12 @@ namespace Intermanage.Collector
             string cents = money.Substring(dot);
             if (!ownFont)
             {
-                int wholeWidth0 = whole.Length >= 4 ? Font0WholeWidth * 3 / 4 : Font0WholeWidth;
+                // Złote jak najszersze, ale cała cena (złote, grosze, „zł”) musi się zmieścić przed kolumną jednostki.
+                int wholeWidth0 = Font0WholeWidth;
+                while (wholeWidth0 > Font0WholeWidth / 2 && Font0PriceWidth(whole, cents, wholeWidth0) > PriceRight)
+                {
+                    wholeWidth0 -= 4;
+                }
                 int x0 = 0;
                 z.Bold(x0, PriceBase, Font0WholeHeight, wholeWidth0, whole);
                 x0 += (int)(whole.Length * wholeWidth0 * Font0Advance) + Font0CentsGap;
@@ -344,24 +382,35 @@ namespace Intermanage.Collector
                 OwnFontPrice(z, whole, cents);
             }
 
-            z.Block(8, 198, 200, 1, 20, 16, 'L', label.Ean);
-            z.Block(200, 196, Width - 200, 1, 16, 14, 'R', label.SaleUnit);
-            z.Block(140, 214, Width - 140, 1, 18, 16, 'R', label.UnitPrice);
+            // Prawa kolumna obok ceny: jednostka duża, pod nią „CENA ZA kg” i kwota w osobnych liniach.
+            int column = PriceRight + 4;
+            z.Block(column, 60, Width - column, 1, 40, 32, 'R', label.SaleUnit);
+            string unitPrice = label.UnitPrice ?? "";
+            int split = unitPrice.LastIndexOf(' ');
+            z.Block(column - 20, 112, Width - column + 20, 1, 18, 14, 'R', split > 0 ? unitPrice.Substring(0, split) : "");
+            z.Block(column - 20, 134, Width - column + 20, 1, 24, 18, 'R', split > 0 ? unitPrice.Substring(split + 1) : unitPrice);
 
-            // Kaucja osobno od ceny (doliczana na kasie), po prawej obok kodu kreskowego.
+            // Kod kreskowy z lewej, EAN cyframi pod nim (pod paskami skrajnymi), data i kaucja po prawej.
+            z.Barcode(0, BarcodeTop, BarcodeHeight, label.Ean);
+            z.Block(0, 244, 200, 1, 18, 14, 'L', label.Ean);
             if (label.Deposit > 0)
             {
                 string deposit = "+ KAUCJA " + PriceLabel.Money(label.Deposit) + "zł"
                     + (label.DepositPerPiece ? "/szt." : "");
                 // Obok kodu kreskowego jest ok. 22 mm: dłuższy napis (15.00zł/szt.) węższą czcionką.
-                z.Block(202, 236, Width - 202, 1, 20, deposit.Length > 18 ? 13 : 16, 'R', deposit);
+                z.Block(204, 196, Width - 204, 1, 20, deposit.Length > 18 ? 13 : 16, 'R', deposit);
             }
-
-            // Kreski 24 punkty, a paski skrajne i środkowy EAN-13 schodzą jeszcze ok. 10 punktów niżej: data pod nimi.
-            z.Barcode(8, 220, 24, label.Ean);
-            z.Block(8, 258, 200, 1, 16, 14, 'L', label.PrintedOn.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture));
+            z.Block(204, 244, Width - 204, 1, 18, 14, 'R',
+                label.PrintedOn.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture));
             s.Append("^PQ1^XZ");
             return s.ToString();
+        }
+
+        /// <summary>Szerokość ceny czcionką 0 (złote, odstęp, grosze, „zł”) w punktach, jak liczy ją Build.</summary>
+        private static int Font0PriceWidth(string whole, string cents, int wholeWidth)
+        {
+            return (int)(whole.Length * wholeWidth * Font0Advance) + Font0CentsGap
+                + (int)((cents.Length - 0.5m) * Font0CentsWidth * Font0Advance) + 4 + (int)(2 * 30 * Font0Advance) + 4;
         }
 
         /// <summary>
@@ -439,19 +488,19 @@ namespace Intermanage.Collector
             }
 
             /// <summary>
-            /// Pole testu ceny: czcionka 0, @ (plik LabelFont) albo Z (^CW), z box &gt; 0 wyrównane do prawej w polu.
+            /// Pole testu ceny: pusty plik = czcionka 0, inaczej ^A@ z tym plikiem; topLeft = ^FO (góra pola, jak eMEA),
+            /// inaczej ^FT (linia dołu na y + wysokość).
             /// </summary>
-            public void TestField(int x, int y, string font, int height, int fontWidth, int box, string text)
+            public void TestField(int x, int y, string file, int height, int fontWidth, bool topLeft, string text)
             {
-                Text.Append("^FT").Append(left + D(x)).Append(',').Append(top + D(y))
-                    .Append("^A").Append(font).Append("N,").Append(D(height)).Append(',').Append(D(fontWidth));
-                if (font == "@")
+                Text.Append(topLeft ? "^FO" : "^FT").Append(left + D(x)).Append(',').Append(top + D(topLeft ? y : y + height));
+                if (file.Length == 0)
                 {
-                    Text.Append(',').Append(LabelFont.File);
+                    Text.Append("^A0N,").Append(D(height)).Append(',').Append(D(fontWidth));
                 }
-                if (box > 0)
+                else
                 {
-                    Text.Append("^FB").Append(D(box)).Append(",1,0,R,0");
+                    Text.Append("^A@N,").Append(D(height)).Append(',').Append(D(fontWidth)).Append(',').Append(file);
                 }
                 Text.Append("^FD").Append(Clean(text)).Append("^FS");
             }

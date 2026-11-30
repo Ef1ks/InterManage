@@ -45,6 +45,7 @@ public final class ProductFileMacro {
     private static final String COMPLETE = "chkZ7_CadComplet_CheckBox1";
     private static final String APPROVE = "btnB2_Valider_LnkBouton";
     private static final String INSTALLED_TEXT = "Instalacja powiod";
+    private static final String NOT_EMPTY_TEXT = "nie jest puste";
     private static final String SELECT = "btnB4_Sel_LnkBouton";
     private static final String INTEGRATE = "btnB2_Integrer_LnkBouton";
 
@@ -93,6 +94,9 @@ public final class ProductFileMacro {
         out.addAll(List.of(
                 "WEBENSURE|" + WINDOW + "|" + MENU + "|" + TAB,
                 "WEBOPEN|" + WINDOW + "|" + MENU + "|" + INSTALL_MENU + "|" + SUPPLIER_FIELD,
+                // Po wejściu w Instalację bywa pytanie „Bieżące cadencier nie jest puste! Czy chcesz kontynuować?”:
+                // Tak (artykuły spoza pliku zatrzymają potem WEBFIXCN, więc nic cudzego nie przejdzie po cichu).
+                "WEBDIALOG|" + DIALOG + "|" + NOT_EMPTY_TEXT + "|Oui|3000",
                 "WEBPAGE|" + WINDOW + "|ca-e010|" + SUPPLIER_FIELD + "|" + PAGE_TIMEOUT_MS,
                 "SLEEP|" + RELOAD_MS,
                 "WEBKEY|" + WINDOW + "|" + SUPPLIER_FIELD + "|^a" + supplier + "{Enter}",
@@ -125,7 +129,9 @@ public final class ProductFileMacro {
         out.addAll(List.of(
                 "WEBFIXCN|" + WINDOW + "|ca-e013|" + SELECT + "|Ano.|N|ca-e018|txtZ03_CodeEAN_TxtBox|txt_CodeCn_TxtBox|"
                         + CN + "|lstZ35_TVA_TxtBox|btnB3_Valider_LnkBouton|" + DIALOG + "|zachowa|Oui|"
-                        + "btnB1_Retour_LnkBouton",
+                        + "btnB1_Retour_LnkBouton|"
+                        // Artykuł dowiązany otwiera się na innej karcie (od odtwarzacza 0.75, starszy pomija te pola).
+                        + "ca-e019|txtZ02_EAN_TxtBox|lstZ10_TVA_TxtBox|btnB4_Valider_LnkBouton",
                 "WEBCLICK|" + WINDOW + "|" + SELECT,
                 "WEBPAGE|" + WINDOW + "|ca-e016|" + APPROVE + "|" + PAGE_TIMEOUT_MS,
                 "WEBCLICK|" + WINDOW + "|" + APPROVE,

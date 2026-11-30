@@ -76,6 +76,7 @@ import {
 import { marginShare } from '@/lib/margin'
 import type {
   ArticleLeafletMark,
+  ComparisonArticleStock,
   CounterStoreOption,
   SalesComparison,
   SalesComparisonLevel,
@@ -1270,6 +1271,7 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
                   <RowLabel row={row} level={level} />
                 </div>
               )}
+              {level === 'PRODUCT' && row.stock && <ArticleStockInfo stock={row.stock} />}
               {level === 'PRODUCT' && addToBasket && (
                 <Button
                   variant="ghost"
@@ -1446,6 +1448,39 @@ function LeafletBadges({ leaflets }: { leaflets: ArticleLeafletMark[] }) {
           {previous.length > 1 ? ` ×${previous.length}` : ''}
         </span>
       )}
+    </span>
+  )
+}
+
+const deliveryDate = (value: string) => `${value.slice(8, 10)}.${value.slice(5, 7)}.${value.slice(2, 4)}`
+
+/**
+ * Stan i rotacja z kartoteki oraz dzień ostatniej dostawy przy artykule, obok koszyka i wykresu: od razu widać, czy
+ * spadek sprzedaży to brak towaru. Stan zero albo na minusie na czerwono.
+ */
+function ArticleStockInfo({ stock }: { stock: ComparisonArticleStock }) {
+  const empty = stock.stock !== null && stock.stock <= 0
+  const supplier = [stock.lastDeliverySupplierCode, stock.lastDeliverySupplierName].filter(Boolean).join(' ')
+  const title = [
+    `Stan: ${stock.stock === null ? 'brak' : formatQuantity(stock.stock)}`,
+    `Rotacja tygodniowa: ${stock.rotation === null ? 'brak' : formatQuantity(stock.rotation)}`,
+    stock.lastDeliveryDate
+      ? `Ostatnia dostawa: ${deliveryDate(stock.lastDeliveryDate)}${supplier ? ` · ${supplier}` : ''}`
+      : 'Brak przyjęć PZ',
+  ].join('\n')
+  return (
+    <span className="-my-0.5 shrink-0 text-right text-[0.6875rem] leading-tight tabular-nums" title={title}>
+      <span className="block whitespace-nowrap">
+        <span className="text-muted-foreground">stan </span>
+        <span className={cn('font-semibold', empty && 'text-red-700 dark:text-red-400')}>
+          {stock.stock === null ? '—' : formatQuantity(stock.stock)}
+        </span>
+        <span className="text-muted-foreground"> · rot. </span>
+        <span className="font-semibold">{stock.rotation === null ? '—' : formatQuantity(stock.rotation)}</span>
+      </span>
+      <span className="block whitespace-nowrap text-muted-foreground">
+        dost. {stock.lastDeliveryDate ? deliveryDate(stock.lastDeliveryDate) : 'brak'}
+      </span>
     </span>
   )
 }

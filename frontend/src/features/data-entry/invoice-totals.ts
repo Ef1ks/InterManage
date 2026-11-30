@@ -1,7 +1,7 @@
 import { formatMoney } from '@/features/documents/format'
 import type { DraftInvoice } from '@/store/dataEntryDraftSlice'
 
-import { type DataEntryRow, netValue } from './rows'
+import { type DataEntryRow, netValue, serviceKind } from './rows'
 
 /** Różnica do 2 gr to zaokrąglenia cen jednostkowych, nie błąd ilości. */
 export const TOTALS_TOLERANCE = 0.02
@@ -16,6 +16,13 @@ const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 1
 export type InvoiceTotals = {
   net: number
   vat: number
+  /** Netto + VAT tabeli i faktury (gdy faktura ma obie sumy). */
+  gross: number
+  invoiceGross: number | null
+  grossDiff: number | null
+  /** Ilość razem i wartość w cenach sprzedaży brutto: same artykuły, bez kaucji i dostawy. */
+  quantity: number
+  saleValue: number
   invoiceNet: number | null
   invoiceVat: number | null
   netDiff: number | null
@@ -25,9 +32,15 @@ export type InvoiceTotals = {
 
 export function invoiceTotals(rows: DataEntryRow[], invoice: DraftInvoice | null): InvoiceTotals {
   let net = 0
+  let quantity = 0
+  let saleValue = 0
   // VAT liczony od sumy netto w każdej stawce, jak w podsumowaniu faktury.
   const byRate = new Map<number, number>()
   for (const row of rows) {
+    if (serviceKind(row) === null && row.quantity !== null) {
+      quantity += row.quantity
+      if (row.salePrice !== null) saleValue += row.quantity * row.salePrice
+    }
     const value = netValue(row)
     if (value === null) continue
     net += value
@@ -38,9 +51,16 @@ export function invoiceTotals(rows: DataEntryRow[], invoice: DraftInvoice | null
   const invoiceVat = invoice?.vatTotal ?? null
   const netDiff = invoiceNet === null ? null : round2(net - invoiceNet)
   const vatDiff = invoiceVat === null ? null : round2(vat - invoiceVat)
+  const gross = round2(round2(net) + vat)
+  const invoiceGross = invoiceNet === null || invoiceVat === null ? null : round2(invoiceNet + invoiceVat)
   return {
     net: round2(net),
     vat: round2(vat),
+    gross,
+    invoiceGross,
+    grossDiff: invoiceGross === null ? null : round2(gross - invoiceGross),
+    quantity: Math.round(quantity * 1000) / 1000,
+    saleValue: round2(saleValue),
     invoiceNet,
     invoiceVat,
     netDiff,

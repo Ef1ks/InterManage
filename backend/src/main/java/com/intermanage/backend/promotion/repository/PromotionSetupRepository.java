@@ -58,4 +58,37 @@ public interface PromotionSetupRepository extends JpaRepository<PromotionImport,
                 order by t.file_time desc limit 1) tp on true
             where p.store_id = :storeId and p.itm8 in (:itm8s)""", nativeQuery = true)
     List<ArticlePrices> findPrices(UUID storeId, Collection<String> itm8s, LocalDate today);
+
+    interface ActivePromotion {
+        BigDecimal getPromoPrice();
+
+        LocalDate getPromoFrom();
+
+        LocalDate getPromoTo();
+
+        BigDecimal getRegularPrice();
+    }
+
+    /**
+     * Promocja artykułu trwająca dziś z listy promocji albo z plików kasy, z ceną zwykłą; najpierw lista (ma cenę
+     * zwykłą z Mercalys), potem najnowszy plik kasy. Pusta lista = bez promocji.
+     */
+    @Query(value = """
+            select promo_price as promoPrice, promo_from as promoFrom, promo_to as promoTo,
+                regular_price as regularPrice
+            from (
+                select pr.promo_price, pr.start_date as promo_from, pr.effective_end as promo_to,
+                    pr.regular_sale_price as regular_price, 0 as rank, pr.effective_end as sort_time
+                from promotions pr
+                where pr.store_id = :storeId and pr.itm8 = :itm8 and pr.promo_price is not null
+                    and pr.start_date <= cast(:today as date) and pr.effective_end >= cast(:today as date)
+                union all
+                select t.promo_price, t.promo_from, t.promo_to, t.regular_price, 1, cast(t.file_time as date)
+                from till_promotions t
+                where t.store_id = :storeId and t.itm8 = :itm8
+                    and t.promo_from <= cast(:today as date) and t.promo_to >= cast(:today as date)
+            ) e
+            order by rank, sort_time desc
+            limit 1""", nativeQuery = true)
+    List<ActivePromotion> findActivePromotion(UUID storeId, String itm8, LocalDate today);
 }

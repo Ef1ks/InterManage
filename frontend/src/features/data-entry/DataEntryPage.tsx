@@ -1543,13 +1543,32 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   // dokument jest już zapisany, pyta o ponowny zapis.
   // Po „Tak” artykuły z pliku przestają być nowe (po „Cofnij” znów są), więc wiersze szukają ich od nowa.
   const addPromoPrices = useAddPromoPrices(store.id)
+  // Plik ma też artykuły z kartoteki zmienione w tabeli, a kartoteka zna ich stare dane do kolejnego raportu, więc znany
+  // wiersz zachowuje poprawki (withRefreshedCatalog); nowy staje się szkicem, a po „Cofnij” znów jest nowy.
   const xmlSave = useXmlSave(store.id, (eans) => {
     const changed = new Set(eans.map((ean) => ean.replace(/^0+/, '')))
-    onEansChanged(
-      currentDraft()
-        .rows.filter((row) => changed.has(row.ean.replace(/^0+/, '')))
-        .map((row) => row.id),
+    const wanted = currentDraft().rows.filter((row) => row.ean !== '' && changed.has(row.ean.replace(/^0+/, '')))
+    if (wanted.length === 0) return
+    const requested = new Map(wanted.map((row) => [row.id, row.ean]))
+    lookupProducts(
+      store.id,
+      wanted.map((row) => row.ean),
     )
+      .then((products) => {
+        const byKey = new Map(products.map((product) => [product.ean, product]))
+        setRows(
+          (current) =>
+            current.map((row) => {
+              if (requested.get(row.id) !== row.ean) return row
+              const product = byKey.get(row.ean.replace(/^0+/, '')) ?? null
+              return product
+                ? withRefreshedCatalog(row, product, weightIn24)
+                : withScannedProduct(row, null, weightIn24)
+            }),
+          { record: false },
+        )
+      })
+      .catch(() => toast.error('Nie udało się sprawdzić EAN-ów w kartotece'))
   })
   const runSave = async () => {
     const missing = await xmlSave.missingFolders(productFilePayload, priceControlPayload)
@@ -2303,6 +2322,12 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
               label="VAT"
               value={<ComparedSum value={totals.vat} document={totals.invoiceVat} diff={totals.vatDiff} />}
             />
+            <Stat
+              label="Suma brutto"
+              value={<ComparedSum value={totals.gross} document={totals.invoiceGross} diff={totals.grossDiff} />}
+            />
+            <Stat label="Ilość razem" value={totals.quantity.toLocaleString('pl-PL', { maximumFractionDigits: 3 })} />
+            <Stat label="Wartość w cenach sprzedaży" value={`${formatMoney(totals.saleValue)} zł`} />
             <Stat label="Nowe" value={newCount} />
             {changedCount > 0 && <Stat label="Zmienione z kartoteki" value={changedCount} />}
             <Stat label="Do sprawdzenia" value={toCheck} highlight={toCheck > 0} />
@@ -2323,35 +2348,35 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
 
         {!legendHidden && <Legend />}
 
-        {viewRows.length === 0 ? (
-          <div className="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">
+        {/* Pusty wynik filtra nie chowa tabeli: nagłówki z filtrami zostają, żeby dało się filtr od razu poprawić. */}
+        {viewRows.length === 0 && (
+          <div className="mb-2 rounded-xl border border-dashed px-6 py-4 text-center text-sm text-muted-foreground">
             Żaden wiersz nie pasuje do filtra.{' '}
             <Button variant="link" className="h-auto p-0" onClick={() => setRowFilter(null)}>
               Pokaż wszystkie
             </Button>
           </div>
-        ) : (
-          <DataEntryGrid
-            ref={gridRef}
-            rows={viewRows}
-            setRows={setViewRows}
-            onEansChanged={onEansChanged}
-            onSelectedRowsChange={setSelectedRows}
-            onDeleteRows={removeRows}
-            onInvalidPaste={(count) =>
-              toast.warning(`Pominięto ${count} ${count === 1 ? 'komórkę' : 'komórek'} z nieprawidłową wartością`)
-            }
-            nomenclature={nomenclature}
-            names={names}
-            pricing={pricing}
-            onShowArticle={canSeeSales ? showArticle : undefined}
-            onLinkArticle={openLink}
-            onSplitQuantity={(row) => setSplitTargets([row])}
-            stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
-            headerExtra={columnHeader}
-            sort={sort}
-          />
         )}
+        <DataEntryGrid
+          ref={gridRef}
+          rows={viewRows}
+          setRows={setViewRows}
+          onEansChanged={onEansChanged}
+          onSelectedRowsChange={setSelectedRows}
+          onDeleteRows={removeRows}
+          onInvalidPaste={(count) =>
+            toast.warning(`Pominięto ${count} ${count === 1 ? 'komórkę' : 'komórek'} z nieprawidłową wartością`)
+          }
+          nomenclature={nomenclature}
+          names={names}
+          pricing={pricing}
+          onShowArticle={canSeeSales ? showArticle : undefined}
+          onLinkArticle={openLink}
+          onSplitQuantity={(row) => setSplitTargets([row])}
+          stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
+          headerExtra={columnHeader}
+          sort={sort}
+        />
 
         <div data-keep-grid-selection className="mt-3 flex shrink-0 gap-2">
           <Button variant="outline" onClick={() => setRows((current) => [...current, emptyRow()])}>

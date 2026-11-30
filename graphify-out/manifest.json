@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "frontend/src/lib/types.ts": {
-    "mtime": 1795982058.1488903,
-    "seen": 1795982445.3686545,
-    "ast_hash": "fe8ff799ae76c7d40760c88eab92e8dc",
+    "mtime": 1796035734.42111,
+    "seen": 1796035932.9841974,
+    "ast_hash": "37fb38a589fd86414c7ed26c1c69c740",
     "semantic_hash": ""
   },
   "frontend/src/lib/utils.ts": {
@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796014847.168644,
-    "seen": 1796021509.411535,
-    "ast_hash": "0c507dc8207cd3eece6460f5312fc8b2",
+    "mtime": 1796028819.7009165,
+    "seen": 1796028902.323366,
+    "ast_hash": "3f35a8c728091914f30c8b7efbc6cd30",
     "semantic_hash": ""
   },
   "frontend/README.md": {
@@ -1596,9 +1596,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/sales/SalesComparisonReport.tsx": {
-    "mtime": 1795960069.5069087,
-    "seen": 1795960485.5994093,
-    "ast_hash": "cc7466fb23da23a35f52b75d193b18de",
+    "mtime": 1796035751.8533096,
+    "seen": 1796035932.9594648,
+    "ast_hash": "b47c0bf576a5cf4e1cff049d9ec657f8",
     "semantic_hash": ""
   },
   "frontend/src/features/sales/SalesPage.tsx": {
@@ -2682,15 +2682,15 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/ksef/component/KsefInvoicePdf.java": {
-    "mtime": 1795981106.16888,
-    "seen": 1795982445.0193872,
-    "ast_hash": "8d695290097ecd44b5d17176c4d34524",
+    "mtime": 1796031382.1435115,
+    "seen": 1796035932.7292626,
+    "ast_hash": "13284e15d466bbbd482b23b9b2d8b4f5",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/ksef/component/KsefInvoiceReader.java": {
-    "mtime": 1795509951.8322027,
-    "seen": 1795510132.9970763,
-    "ast_hash": "fe38c85b52a9713da1f3b308cb3ece1e",
+    "mtime": 1796031445.137651,
+    "seen": 1796035932.7292626,
+    "ast_hash": "0ea5468d560b999eab39c8a467edf51e",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/ksef/component/KsefRateHistory.java": {
@@ -3180,9 +3180,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/dto/SalesComparisonRow.java": {
-    "mtime": 1795198459.5850995,
-    "seen": 1795198769.1790092,
-    "ast_hash": "0a223074bd843f8392541554179acc3a",
+    "mtime": 1796035677.523245,
+    "seen": 1796035932.804803,
+    "ast_hash": "0da6ad151861a4467fbaf0c4a87bbd24",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/dto/SalesFigures.java": {
@@ -3258,9 +3258,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/service/SalesReportService.java": {
-    "mtime": 1795863633.1793585,
-    "seen": 1795870427.4317741,
-    "ast_hash": "e0b15d8410b1c62d0c9e13051adba04e",
+    "mtime": 1796035696.1369877,
+    "seen": 1796035932.814815,
+    "ast_hash": "f4343597b5dc3143d343362e07ff8ac6",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/store/controller/StoreController.java": {
@@ -3594,9 +3594,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/service/DeliCostReportService.java": {
-    "mtime": 1795198475.036331,
-    "seen": 1795198769.1860223,
-    "ast_hash": "0c5355e7304c09eede8a6a6e0d292ea0",
+    "mtime": 1796035695.954453,
+    "seen": 1796035932.812815,
+    "ast_hash": "c59e038937238e5adf6ee2ac8c5cae3c",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/store/controller/StorePartnerController.java": {
@@ -4446,9 +4446,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/DataEntryPage.tsx": {
-    "mtime": 1795972069.6351657,
-    "seen": 1795973073.0428033,
-    "ast_hash": "fbd8dac3293502f03cc0a76c576058b3",
+    "mtime": 1796032723.0627313,
+    "seen": 1796035932.9243762,
+    "ast_hash": "179ba49d81d28b422cf4270e8a949f29",
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/GridPickers.tsx": {
@@ -4458,9 +4458,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/InvoicePickerDialog.tsx": {
-    "mtime": 1795967844.9232638,
-    "seen": 1795968135.7289686,
-    "ast_hash": "1077d0f2f526ce158403b63f676b1f5f",
+    "mtime": 1796032279.4967492,
+    "seen": 1796035932.9253762,
+    "ast_hash": "f0661dc8036e12ec1949417d4eb11022",
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/api.ts": {
@@ -4794,9 +4794,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/invoice-totals.ts": {
-    "mtime": 1793543069.3852522,
-    "seen": 1793543182.0875473,
-    "ast_hash": "9d350ebd2a557ee163ce28c3362c11cb",
+    "mtime": 1796032718.3476727,
+    "seen": 1796035932.929376,
+    "ast_hash": "cd39a741e9b412ca36a6ed8852cebbcd",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/dataentry/dto/DataEntryInvoiceItem.java": {
@@ -4878,9 +4878,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/invoice-files.ts": {
-    "mtime": 1793546691.6299183,
-    "seen": 1793546834.4024632,
-    "ast_hash": "11a77494e7dc0034de86ac6153f2afb3",
+    "mtime": 1796031870.801407,
+    "seen": 1796035932.929376,
+    "ast_hash": "27f29a81ada09205c1e5dcd942c035fd",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/dataentry/dto/InvoiceBulkRequest.java": {
@@ -6318,9 +6318,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/base-delivery/BaseDeliveryPage.tsx": {
-    "mtime": 1795952494.049974,
-    "seen": 1795952668.9013412,
-    "ast_hash": "87a6062d6f87d1cd4d8f7f4211a61e72",
+    "mtime": 1796031144.828121,
+    "seen": 1796035932.9128635,
+    "ast_hash": "693e0dbd701a6777201cfd9706d755b6",
     "semantic_hash": ""
   },
   "frontend/src/features/base-delivery/CarrierDialog.tsx": {
@@ -7110,9 +7110,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/promotion/repository/PromotionSetupRepository.java": {
-    "mtime": 1794665066.1382284,
-    "seen": 1794665529.2898521,
-    "ast_hash": "a8e78194efd1f94d12e6eb22571f9665",
+    "mtime": 1796035618.051146,
+    "seen": 1796035932.7892919,
+    "ast_hash": "afe0afbbd0d862b8b38466a12a70cdd2",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/promotion/service/PromotionSetupService.java": {
@@ -13440,9 +13440,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/store-agent/use-live-events.ts": {
-    "mtime": 1795952450.7019708,
-    "seen": 1795952668.9663508,
-    "ast_hash": "183a89cd10601c19abec9e68317c2477",
+    "mtime": 1796024745.8551452,
+    "seen": 1796024834.7328546,
+    "ast_hash": "c650b258263f022f2c0d78c9135af04b",
     "semantic_hash": ""
   },
   "frontend/src/lib/agent-save.ts": {
@@ -14892,9 +14892,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/agent/component/ProductFileMacro.java": {
-    "mtime": 1795539345.7080715,
-    "seen": 1795539786.771875,
-    "ast_hash": "7a956510ca071b3a391ab421deeb2479",
+    "mtime": 1796029102.67132,
+    "seen": 1796035932.575579,
+    "ast_hash": "b67d08b4bd49d4a25fa9b795269d77bb",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/agent/service/ProductFileMacroService.java": {
@@ -15192,9 +15192,9 @@
     "semantic_hash": ""
   },
   "collector/build.ps1": {
-    "mtime": 1796021412.6136396,
-    "seen": 1796021509.2904885,
-    "ast_hash": "3fc1aa787a4a0d3928c0491cf81b7b28",
+    "mtime": 1796026320.224109,
+    "seen": 1796026411.9979317,
+    "ast_hash": "18567fe123a78f0897dbe11f9c32d69d",
     "semantic_hash": ""
   },
   "collector/src/Catalog.cs": {
@@ -15594,15 +15594,15 @@
     "semantic_hash": ""
   },
   "collector/src/MainForm.Printers.cs": {
-    "mtime": 1796014792.6423733,
-    "seen": 1796021509.2924945,
-    "ast_hash": "47683cf8cc26dea5637a28ca3b7a53f8",
+    "mtime": 1796028811.4822857,
+    "seen": 1796028902.2007544,
+    "ast_hash": "6d85abfe6b4893d27abf59ac18728d74",
     "semantic_hash": ""
   },
   "collector/src/Printers.cs": {
-    "mtime": 1795809475.8794494,
-    "seen": 1795809847.1449134,
-    "ast_hash": "4925a1c364bd7bdebb4554663583f6b3",
+    "mtime": 1796028811.452738,
+    "seen": 1796028902.2017524,
+    "ast_hash": "7cbcac27808cdc4f86e7cd5ca7621e15",
     "semantic_hash": ""
   },
   "frontend/src/features/collectors/PrinterSettings.tsx": {
@@ -15630,9 +15630,9 @@
     "semantic_hash": ""
   },
   "collector/src/Labels.cs": {
-    "mtime": 1795809461.3925545,
-    "seen": 1795809847.1449134,
-    "ast_hash": "f81867c9f4793593fbbbe94d8941440c",
+    "mtime": 1796028811.452738,
+    "seen": 1796028902.2007544,
+    "ast_hash": "aa7a19dea69f6faa81fb3a156334b51a",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/product/component/DepositKindReportParser.java": {
@@ -17148,9 +17148,15 @@
     "semantic_hash": ""
   },
   "collector/src/Dialog.cs": {
-    "mtime": 1796014733.2138643,
-    "seen": 1796021509.2914956,
-    "ast_hash": "d1bd7813045f5276662a83d18daf5b55",
+    "mtime": 1796026222.4930775,
+    "seen": 1796026411.9989316,
+    "ast_hash": "f6c65434e2420fe66bf3237953eefc9d",
+    "semantic_hash": ""
+  },
+  "zrzut-2026-11-27-1146.webp": {
+    "mtime": 1796030605.425401,
+    "seen": 1796035933.0302112,
+    "ast_hash": "45503a1d901a96d0635988e3aed569fd",
     "semantic_hash": ""
   }
 }

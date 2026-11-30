@@ -29,6 +29,9 @@ namespace Intermanage.Collector
 
         private Dialog(string caption, string message, string[] options, int defaultOption)
         {
+            // Przyciski przed ustawieniem wyglądu okna: zmiana ramki daje OnResize, a Arrange potrzebuje przycisków
+            // (w 1.11.1-1.11.2 każdy komunikat, np. O programie, kończył się NullReferenceException).
+            buttons = new Button[options.Length];
             Text = caption;
             BackColor = Theme.Paper;
             FormBorderStyle = FormBorderStyle.None;
@@ -44,7 +47,6 @@ namespace Intermanage.Collector
             Controls.Add(title);
             Controls.Add(text);
 
-            buttons = new Button[options.Length];
             for (int i = 0; i < options.Length; i++)
             {
                 Button button = new Button();
@@ -119,6 +121,10 @@ namespace Intermanage.Collector
         /// <summary>Tytuł u góry, treść pod nim, przyciski jeden pod drugim na dole (duże, pod palec).</summary>
         private void Arrange()
         {
+            if (buttons == null || buttons.Length == 0 || buttons[0] == null)
+            {
+                return;
+            }
             int width = ClientSize.Width;
             int height = ClientSize.Height;
             int buttonHeight = Theme.S(ButtonHeight);

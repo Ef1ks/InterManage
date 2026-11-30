@@ -1275,33 +1275,33 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
             </div>
           </div>
 
-          {visibleRows.length === 0 ? (
-            <div className="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">
+          {/* Pusty wynik filtra nie chowa tabeli: nagłówki z filtrami zostają, żeby dało się filtr od razu poprawić. */}
+          {visibleRows.length === 0 && (
+            <div className="mb-2 rounded-xl border border-dashed px-6 py-4 text-center text-sm text-muted-foreground">
               Żaden wiersz nie pasuje do filtrów.{' '}
               <Button variant="link" className="h-auto p-0" onClick={() => applyFilter({}, null)}>
                 Pokaż wszystkie
               </Button>
             </div>
-          ) : (
-            <DataEntryGrid
-              ref={gridRef}
-              rows={visibleRows}
-              setRows={setVisibleRows}
-              onEansChanged={onEansChanged}
-              onSelectedRowsChange={setSelectedRows}
-              onDeleteRows={removeRows}
-              onInvalidPaste={warnInvalidPaste}
-              nomenclature={nomenclature}
-              names={names}
-              pricing={pricing}
-              onShowArticle={canSeeSales ? showArticle : undefined}
-              stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
-              columns={BASE_COLUMNS}
-              headerExtra={headerExtra}
-              onSort={sortBy}
-              sort={sort}
-            />
           )}
+          <DataEntryGrid
+            ref={gridRef}
+            rows={visibleRows}
+            setRows={setVisibleRows}
+            onEansChanged={onEansChanged}
+            onSelectedRowsChange={setSelectedRows}
+            onDeleteRows={removeRows}
+            onInvalidPaste={warnInvalidPaste}
+            nomenclature={nomenclature}
+            names={names}
+            pricing={pricing}
+            onShowArticle={canSeeSales ? showArticle : undefined}
+            stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
+            columns={BASE_COLUMNS}
+            headerExtra={headerExtra}
+            onSort={sortBy}
+            sort={sort}
+          />
         </>
       )}
 

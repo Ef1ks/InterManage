@@ -1383,6 +1383,18 @@ export type SalesComparisonRow = {
   other: SalesFigures | null
   /** Gazetki artykułu nachodzące na któryś z okresów (przy nomenklaturze puste). */
   leaflets: ArticleLeafletMark[]
+  /** Stan, rotacja i ostatnia dostawa artykułu z kartoteki (przy nomenklaturze i spoza kartoteki null). */
+  stock?: ComparisonArticleStock | null
+}
+
+export type ComparisonArticleStock = {
+  stock: number | null
+  /** Rotacja tygodniowa z raportu kartoteki. */
+  rotation: number | null
+  /** Dzień ostatniego przyjęcia PZ (RRRR-MM-DD); null = nigdy nie przyjęto. */
+  lastDeliveryDate: string | null
+  lastDeliverySupplierCode: string | null
+  lastDeliverySupplierName: string | null
 }
 
 /** Sprzedaż brutto z dni promocji w okresie porównania i aktualnym, z liczbą artykułów, które ją dały. */

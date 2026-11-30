@@ -3,14 +3,15 @@
 ;@Ahk2Exe-SetName Intermanage Makra
 ;@Ahk2Exe-SetDescription Intermanage - odtwarzacz makr
 ;@Ahk2Exe-SetCompanyName Intermanage
-;@Ahk2Exe-SetVersion 0.74.0.0
+;@Ahk2Exe-SetVersion 0.75.0.0
 #SingleInstance Force
 SendMode "Event"
 SetKeyDelay 30, 30
 CoordMode "Mouse", "Screen"
 SetTitleMatchMode 2 ; WEBCLICK: wystarczy fragment tytułu okna
-global PlayerVersion := "0.74" ; numeracja 0.NN (dawna wersja NN = 0.NN); podbijamy przy każdej zmianie (też SetVersion wyżej), widać go w menu przy zegarze i w raporcie skanowania
+global PlayerVersion := "0.75" ; numeracja 0.NN (dawna wersja NN = 0.NN); podbijamy przy każdej zmianie (też SetVersion wyżej), widać go w menu przy zegarze i w raporcie skanowania
 global AlwaysOnTop := " 262144" ; opcja MsgBox: wynik musi być widać, nawet gdy po ostatnim zamknięciu otworzy się PDF bonu
+global CnAlerts := "stawk;CN;GTU" ; komunikaty na karcie przy kodzie CN i stawce (WEBFIXCN), zamykane przyciskiem Fermer
 
 global PartMode := false ; trwa część makra z ponawianiem (#PART): błąd nie pokazuje okna, tylko wraca do PlayParts
 global PartError := ""
@@ -1677,6 +1678,11 @@ PlayMacro(rawClip, ctx := "") {
                 step := {title: Trim(parts[2]), grid: "*", list: Trim(parts[3]), listElement: Trim(parts[4]), header: Trim(parts[5]), good: Trim(parts[6]),
                     card: Trim(parts[7]), ean: Trim(parts[8]), cn: Trim(parts[9]), cnCode: Trim(parts[10]), vat: Trim(parts[11]),
                     save: Trim(parts[12]), dialog: Trim(parts[13]), dialogText: Trim(parts[14]), dialogButton: Trim(parts[15]), back: Trim(parts[16])}
+                ; Od 0.75 opcjonalnie |adres karty|pole EAN|pole VAT|zatwierdzenie: druga karta, którą otwiera dwuklik
+                ; (ca-e019 artykułu dowiązanego zamiast ca-e018 nowego); starszy odtwarzacz te pola pomija.
+                step.cards := [{card: step.card, ean: step.ean, vat: step.vat, save: step.save}]
+                if (parts.Length >= 20)
+                    step.cards.Push({card: Trim(parts[17]), ean: Trim(parts[18]), vat: Trim(parts[19]), save: Trim(parts[20])})
                 fixedCount := 0
                 problem := WebFixCn(step, vatCodes, &fixedCount)
                 if (fixedCount > 0)
@@ -4257,11 +4263,11 @@ WebFixCn(step, vatCodes, &fixedCount) {
         if !IsObject(found)
             return ""
         DoubleClickRow(found.doc, found.row)
-        problem := WebPage(step.title, step.card, step.ean, 30000, [])
-        if (problem != "")
-            return "Artykuł z błędem (" found.text ") się nie otworzył. " problem
+        card := OpenedCard(step, 30000)
+        if !IsObject(card)
+            return "Artykuł z błędem (" found.text ") się nie otworzył. " card
         ean := ""
-        problem := WebValue(step.title, step.ean, "^\s*\d+\s*$", 10000, &ean)
+        problem := WebValue(card.title, card.ean, "^\s*\d+\s*$", 10000, &ean)
         if (problem != "")
             return "Artykuł z błędem (" found.text ") nie ma EAN-u. " problem
         key := LTrim(Trim(ean), "0")
@@ -4269,7 +4275,7 @@ WebFixCn(step, vatCodes, &fixedCount) {
             return "Artykuł " ean " dalej ma błąd po wpisaniu kodu CN i VAT. Popraw go w Mercalys."
         if !vatCodes.Has(key)
             return "Artykuł " ean " z błędem nie jest z tego pliku (albo plik nie ma jego stawki VAT). Popraw go w Mercalys."
-        problem := FillCnCard(step, vatCodes[key])
+        problem := FillCnCard(card, vatCodes[key])
         if (problem != "")
             return "Artykuł " ean ": " problem
         fixed[key] := true
@@ -4278,29 +4284,74 @@ WebFixCn(step, vatCodes, &fixedCount) {
     return "Za dużo artykułów z błędem."
 }
 
+; Karta otwarta dwuklikiem z listy (jedna z step.cards): kopia kroku z jej polami albo opis błędu.
+OpenedCard(step, timeoutMs) {
+    deadline := A_TickCount + timeoutMs
+    Loop {
+        for variant in step.cards {
+            if (WebPage(step.title, variant.card, variant.ean, 0, []) = "") {
+                card := step.Clone()
+                card.card := variant.card
+                card.ean := variant.ean
+                card.vat := variant.vat
+                card.save := variant.save
+                card.optionalConfirm := A_Index > 1
+                return card
+            }
+        }
+        if (A_TickCount >= deadline) {
+            names := ""
+            for variant in step.cards
+                names .= (names = "" ? "" : " ani ") variant.card
+            return "Nie pojawiła się karta " names "."
+        }
+        Sleep 200
+    }
+}
+
 ; Kod CN z Enterem (Mercalys sprawdza go i potrafi przeładować kartę), potem stawka; zatwierdza dopiero przy obu wartościach.
 FillCnCard(step, vatCode) {
-    problem := WebKey(step.title, step.cn, "^a" step.cnCode "{Enter}", 10000)
-    if (problem != "")
-        return problem
-    Sleep 1500
-    OptionalDialog("okno dialogowe strony", "stawk;CN", "Fermer", 500)
-    problem := WebPage(step.title, step.card, step.vat, 30000, [])
-    if (problem = "")
-        problem := WebValue(step.title, step.cn, "^\s*" step.cnCode "\s*$", 5000)
+    ; Kod CN zawsze 99999980 (GTU Mercalys uzupełnia sam). Komunikaty po drodze („stawka nie jest dozwolona”,
+    ; „Wprowadzony kod CN nie jest znany…”, „GTU jest obowiązkowe”) się zamyka; gdy po nich pole nie ma naszego kodu,
+    ; jest jedna ponowna próba (od 0.75).
+    cnCode := step.cnCode
+    ; Komunikat bywa już przy otwarciu karty (np. kod CN z pliku nieznany): zamknięty, zanim makro zacznie pisać.
+    OptionalDialog("okno dialogowe strony", CnAlerts, "Fermer", 1000)
+    Loop 2 {
+        problem := WebKey(step.title, step.cn, "^a" cnCode "{Enter}", 10000)
+        if (problem != "")
+            return problem
+        Sleep 1500
+        OptionalDialog("okno dialogowe strony", CnAlerts, "Fermer", 500)
+        problem := WebPage(step.title, step.card, step.vat, 30000, [])
+        if (problem = "")
+            problem := WebValue(step.title, step.cn, "^\s*" cnCode "\s*$", A_Index = 1 ? 2000 : 5000)
+        if (problem = "")
+            break
+    }
     if (problem = "")
         problem := WebKey(step.title, step.vat, "^a" vatCode "{Tab}", 10000)
     if (problem != "")
         return problem
     Sleep 800
-    OptionalDialog("okno dialogowe strony", "stawk;CN", "Fermer", 500)
+    OptionalDialog("okno dialogowe strony", CnAlerts, "Fermer", 500)
     problem := WebValue(step.title, step.vat, "^\s*0*" vatCode "\s*$", 5000)
     if (problem = "")
-        problem := WebValue(step.title, step.cn, "^\s*" step.cnCode "\s*$", 5000)
+        problem := WebValue(step.title, step.cn, "^\s*" cnCode "\s*$", 5000)
     if (problem = "")
-        problem := WebClick(step.title, step.save, 10000)
-    if (problem = "")
-        problem := ConfirmDialog(step.dialog, step.dialogText, step.dialogButton, 30000)
+        problem := SaveCnCard(step)
+    ; „GTU jest obowiązkowe” przy zapisie: GTU jeszcze się nie uzupełniło, więc kod CN jeszcze raz z Enterem i drugi zapis.
+    if (problem = "GTU") {
+        problem := WebKey(step.title, step.cn, "^a" cnCode "{Enter}", 10000)
+        if (problem = "") {
+            Sleep 2000
+            OptionalDialog("okno dialogowe strony", CnAlerts, "Fermer", 500)
+            problem := SaveCnCard(step)
+        }
+        if (problem = "GTU")
+            problem := "Mercalys wymaga kodu GTU (`"GTU jest obowiązkowe`"), a po kodzie CN " cnCode " się nie uzupełniło. "
+                . "Popraw kartę w Mercalys i powtórz makro. " GtuFields(step)
+    }
     if (problem != "")
         return problem
     Sleep 1000
@@ -4313,6 +4364,39 @@ FillCnCard(step, vatCode) {
             return problem
     }
     return WebPage(step.title, step.list, step.listElement, 30000, [])
+}
+
+; Zatwierdzenie karty: „GTU” = Mercalys odpowiedział „GTU jest obowiązkowe” (komunikat zamknięty), inaczej opis błędu albo "".
+SaveCnCard(step) {
+    problem := WebClick(step.title, step.save, 10000)
+    if (problem != "")
+        return problem
+    clicked := false
+    OptionalDialog("okno dialogowe strony", "GTU", "Fermer", 1500, &clicked)
+    if clicked
+        return "GTU"
+    if !step.HasOwnProp("optionalConfirm") || !step.optionalConfirm
+        return ConfirmDialog(step.dialog, step.dialogText, step.dialogButton, 30000)
+    ; Druga karta (ca-e019): nie wiemy, czy pyta o zachowanie wpisu. Bez pytania idziemy dalej; niezapisany artykuł
+    ; zostanie na liście z błędem i WebFixCn zatrzyma się na nim przy drugim podejściu.
+    problem := ConfirmDialog(step.dialog, step.dialogText, step.dialogButton, 5000)
+    return InStr(problem, "Nie pojawiło się okno potwierdzenia") ? "" : problem
+}
+
+; Pola z GTU na karcie do opisu błędu (id i pozycje listy), żeby dało się dopisać obsługę.
+GtuFields(step) {
+    found := ""
+    for doc in PagesWith(step.title, step.ean) {
+        for element in FormElements(doc) {
+            id := WebProp(element, "id")
+            if !InStr(id " " WebProp(element, "name"), "GTU")
+                continue
+            found .= "`n" id ": `"" WebProp(element, "value") "`""
+            try Loop element.options.length
+                found .= " [" Trim(element.options.item(A_Index - 1).innerText) "]"
+        }
+    }
+    return found = "" ? "(Na karcie nie ma pola z GTU w nazwie, zeskanuj ją Alt+R.)" : "Pola GTU:" found
 }
 
 ; Pierwszy wiersz z błędem na wszystkich stronach listy (found = "" bez błędów).

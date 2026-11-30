@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.common.component.ReportPeriod;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.dataentry.repository.DataEntryCatalogRepository;
 import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.document.entity.DocumentType;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
@@ -32,6 +33,7 @@ import com.intermanage.backend.pricecheck.repository.CadencierImportRepository;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ArticleMergeRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.promotion.repository.PromotionSetupRepository;
 import com.intermanage.backend.promotion.service.PromotionReportService;
 import com.intermanage.backend.mea.entity.MeaDocument;
 import com.intermanage.backend.mea.repository.MeaDocumentRepository;
@@ -88,13 +90,17 @@ public class SalesReportService {
     private final MeaDocumentRepository meaDocuments;
     private final ArticleMergeRepository merges;
     private final CadPriceService cadPrices;
+    private final PromotionSetupRepository promotionPrices;
+    private final DataEntryCatalogRepository catalog;
 
     public SalesReportService(SaleRepository sales, SalesImportRepository imports, ProductRepository products,
             NomenclatureRepository nomenclatures, SalesMapper salesMapper, NomenclatureMapper nomenclatureMapper,
             DocumentLineRepository documentLines, CadencierImportRepository cadencier,
             CounterReportService counterReports, MeaDocumentRepository meaDocuments, ArticleMergeRepository merges,
-            CadPriceService cadPrices) {
+            CadPriceService cadPrices, PromotionSetupRepository promotionPrices, DataEntryCatalogRepository catalog) {
         this.cadPrices = cadPrices;
+        this.catalog = catalog;
+        this.promotionPrices = promotionPrices;
         this.meaDocuments = meaDocuments;
         this.merges = merges;
         this.cadencier = cadencier;
@@ -160,6 +166,7 @@ public class SalesReportService {
         }
         if (level == Level.PRODUCT) {
             rows = withLeaflets(storeId, rows, previousFrom, previousTo, currentFrom, currentTo);
+            rows = withStock(storeId, rows);
         }
         SalesFigures previousTotal = rows.stream().map(SalesComparisonRow::previous)
                 .reduce(SalesFigures.ZERO, SalesFigures::plus);
@@ -204,6 +211,36 @@ public class SalesReportService {
         return rows.stream().map(row -> {
             List<ArticleLeafletMark> marks = byArticle.get(row.code());
             return marks == null ? row : row.withLeaflets(List.copyOf(marks));
+        }).toList();
+    }
+
+    /** Stan i rotacja z kartoteki i ostatnie przyjęcie PZ każdego artykułu z kartoteki (też pod lokalnym ITM8 po EAN-ie). */
+    private List<SalesComparisonRow> withStock(UUID storeId, List<SalesComparisonRow> rows) {
+        List<String> itm8s = rows.stream().map(SalesComparisonRow::code).filter(code -> !code.isEmpty()).distinct()
+                .toList();
+        if (itm8s.isEmpty()) {
+            return rows;
+        }
+        Map<String, Product> byItm8 = products.findByStoreIdAndItm8In(storeId, itm8s).stream()
+                .collect(Collectors.toMap(Product::getItm8, Function.identity(), (a, b) -> a));
+        if (byItm8.isEmpty()) {
+            return rows;
+        }
+        Map<String, DataEntryCatalogRepository.LastDelivery> deliveries = catalog
+                .findLastDeliveries(storeId, byItm8.keySet()).stream()
+                .collect(Collectors.toMap(DataEntryCatalogRepository.LastDelivery::getItm8, Function.identity(),
+                        (a, b) -> a));
+        return rows.stream().map(row -> {
+            Product product = byItm8.get(row.code());
+            if (product == null) {
+                return row;
+            }
+            DataEntryCatalogRepository.LastDelivery delivery = deliveries.get(row.code());
+            return row.withStock(new SalesComparisonRow.ArticleStock(product.getStock(), product.getRotation(),
+                    delivery == null || delivery.getDocumentDate() == null ? null
+                            : delivery.getDocumentDate().toLocalDate(),
+                    delivery == null ? null : delivery.getSupplierCode(),
+                    delivery == null ? null : delivery.getSupplierName()));
         }).toList();
     }
 
@@ -379,7 +416,40 @@ public class SalesReportService {
         boolean inCadencier = cadencier.isInCadencier(storeId, product.getItm8());
         CadPrices.Price cadencierCurrent = !inCadencier ? null
                 : cadPrices.current(storeId, List.of(product.getItm8())).of(product.getItm8());
-        return salesMapper.toArticle(product, path, vatPercent, inCadencier, cadencierCurrent, merged, mergedInto);
+        return withActivePromotion(storeId,
+                salesMapper.toArticle(product, path, vatPercent, inCadencier, cadencierCurrent, merged, mergedInto));
+    }
+
+    /**
+     * Promocja rozpoczęta przed raportem kartoteki zostawia w kartotece cenę promocyjną jako cenę sprzedaży (raport
+     * nie podaje ceny zwykłej), więc karta pokazywała promocję jako cenę regularną i liczyła z niej marżę. Gdy dziś
+     * trwa promocja z listy albo z kasy w cenie z kartoteki, cena regularna to cena zwykła tej promocji. Trwająca
+     * promocja z listy, której nie ma w plikach kasy, też trafia na kartę.
+     */
+    private SalesArticleResponse withActivePromotion(UUID storeId, SalesArticleResponse article) {
+        var promotion = promotionPrices.findActivePromotion(storeId, article.itm8(),
+                        LocalDate.now(com.intermanage.backend.common.component.StoreTime.ZONE))
+                .stream().findFirst().orElse(null);
+        if (promotion == null || promotion.getPromoPrice() == null) {
+            return article;
+        }
+        BigDecimal salePrice = article.salePrice();
+        boolean shownAsRegular = salePrice != null && salePrice.compareTo(promotion.getPromoPrice()) == 0;
+        if (shownAsRegular && promotion.getRegularPrice() != null
+                && promotion.getRegularPrice().compareTo(promotion.getPromoPrice()) != 0) {
+            salePrice = promotion.getRegularPrice();
+        } else if (article.promoPrice() != null || shownAsRegular) {
+            return article;
+        }
+        return new SalesArticleResponse(article.itm8(), article.ean(), article.name(), article.brand(),
+                article.supplier(), article.unit(), article.active(), salePrice, article.purchasePrice(),
+                article.vatPercent(), article.stock(), article.rotation(), article.caseSize(),
+                article.reportGeneratedAt(), article.nomenclaturePath(), article.cadencier(),
+                article.cadencierPrice(), article.cadencierCurrent(),
+                article.promoPrice() != null ? article.promoPrice() : promotion.getPromoPrice(),
+                article.promoPrice() != null ? article.promoFrom() : promotion.getPromoFrom(),
+                article.promoPrice() != null ? article.promoTo() : promotion.getPromoTo(),
+                article.mergedArticles(), article.mergedInto());
     }
 
     private SalesArticleResponse.Merged merged(UUID storeId, String itm8, String ean) {
