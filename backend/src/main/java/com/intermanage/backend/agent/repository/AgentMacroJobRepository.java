@@ -27,6 +27,14 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
                 com.intermanage.backend.agent.entity.AgentMacroStatus.RUNNING)""")
     List<AgentMacroJob> findActiveForUpdate(UUID storeId);
 
+    /** Czy w sklepie odlicza albo trwa makro tego rodzaju (bez blokady). */
+    @Query("""
+            select count(j) > 0 from AgentMacroJob j
+            where j.store.id = :storeId and j.kind = :kind and j.status in (
+                com.intermanage.backend.agent.entity.AgentMacroStatus.OFFERED,
+                com.intermanage.backend.agent.entity.AgentMacroStatus.RUNNING)""")
+    boolean existsActive(UUID storeId, com.intermanage.backend.agent.entity.AgentMacroKind kind);
+
     /** Czy w sklepie trwa makro albo skończyło się po {@code since} (zdarzenia z folderu przychodzą z opóźnieniem). */
     @Query("""
             select count(j) > 0 from AgentMacroJob j

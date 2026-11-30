@@ -535,7 +535,7 @@ function StoreProtocolEntry({ store }: { store: StoreSummary }) {
         names={names}
         pricing={pricing}
         onShowArticle={canSeeSales ? showArticle : undefined}
-        stickyTop={`calc(3.5rem + ${toolbarHeight}px)`}
+        stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
         columns={PROTOCOL_COLUMNS}
       />
 

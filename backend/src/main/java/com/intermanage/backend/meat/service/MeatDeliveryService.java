@@ -1,6 +1,9 @@
 package com.intermanage.backend.meat.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,27 +29,36 @@ import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.ScanFiles;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.dataentry.dto.DataEntryInvoice;
+import com.intermanage.backend.dataentry.dto.DataEntryLine;
 import com.intermanage.backend.dataentry.service.DataEntryLinkService;
+import com.intermanage.backend.dataentry.service.DataEntryService;
+import com.intermanage.backend.ksef.service.KsefInvoiceService;
 import com.intermanage.backend.document.service.DocumentService;
 import com.intermanage.backend.meat.component.MeatScanReader;
 import com.intermanage.backend.meat.dto.MeatArticle;
 import com.intermanage.backend.meat.dto.MeatDeliveryRequest;
+import com.intermanage.backend.meat.dto.MeatEntryDraftRequest;
 import com.intermanage.backend.meat.dto.MeatDeliveryResponse;
 import com.intermanage.backend.meat.dto.MeatDeliverySummary;
 import com.intermanage.backend.meat.dto.MeatScanResult;
+import com.intermanage.backend.meat.dto.MeatSupplierNumberResponse;
 import com.intermanage.backend.meat.entity.MeatDelivery;
 import com.intermanage.backend.meat.entity.MeatDeliveryLine;
 import com.intermanage.backend.meat.entity.MeatDeliveryScan;
 import com.intermanage.backend.meat.entity.MeatProductLink;
 import com.intermanage.backend.meat.entity.MeatSupplierMark;
 import com.intermanage.backend.meat.entity.MeatSupplierMarkKind;
+import com.intermanage.backend.meat.entity.MeatSupplierNumber;
 import com.intermanage.backend.meat.mapper.MeatMapper;
 import com.intermanage.backend.meat.repository.MeatCatalogRepository;
 import com.intermanage.backend.meat.repository.MeatDeliveryRepository;
 import com.intermanage.backend.meat.repository.MeatDeliveryScanRepository;
 import com.intermanage.backend.meat.repository.MeatProductLinkRepository;
 import com.intermanage.backend.meat.repository.MeatSupplierMarkRepository;
+import com.intermanage.backend.meat.repository.MeatSupplierNumberRepository;
 import com.intermanage.backend.product.entity.Product;
+import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.store.repository.StoreRepository;
 import com.intermanage.backend.supplier.entity.Supplier;
 import com.intermanage.backend.supplier.repository.SupplierRepository;
@@ -64,6 +76,8 @@ public class MeatDeliveryService {
     /** SCA PR (fakturuje) i odbiorca TRYTOMA: nigdy nie są dostawcą mięsa. */
     private static final Set<String> NOT_SUPPLIERS = Set.of("7821977018", "7812022538");
     private static final int[] NIP_WEIGHTS = {6, 5, 7, 2, 3, 4, 5, 6, 7};
+    private static final DateTimeFormatter BATCH_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    private static final UUID NONE = new UUID(0, 0);
 
     private final MeatDeliveryRepository deliveries;
     private final MeatDeliveryScanRepository scans;
@@ -76,11 +90,20 @@ public class MeatDeliveryService {
     private final MeatScanReader reader;
     private final MeatMapper mapper;
     private final TransactionTemplate transaction;
+    private final MeatSupplierNumberRepository numbers;
+    private final DataEntryService dataEntry;
+    private final KsefInvoiceService ksefInvoices;
+    private final ProductRepository products;
 
     public MeatDeliveryService(MeatDeliveryRepository deliveries, MeatDeliveryScanRepository scans,
             MeatSupplierMarkRepository marks, MeatProductLinkRepository links, MeatCatalogRepository catalog,
             SupplierRepository suppliers, StoreRepository stores, AppUserRepository users, MeatScanReader reader,
-            MeatMapper mapper, PlatformTransactionManager transactionManager) {
+            MeatMapper mapper, PlatformTransactionManager transactionManager, MeatSupplierNumberRepository numbers,
+            DataEntryService dataEntry, KsefInvoiceService ksefInvoices, ProductRepository products) {
+        this.numbers = numbers;
+        this.dataEntry = dataEntry;
+        this.ksefInvoices = ksefInvoices;
+        this.products = products;
         this.deliveries = deliveries;
         this.scans = scans;
         this.marks = marks;
@@ -94,10 +117,185 @@ public class MeatDeliveryService {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    /** Mięso z kartoteki sklepu do wyboru przy pozycji. */
+    /**
+     * Mięso, przyprawy i dodatki z kartoteki sklepu do wyboru przy pozycji: rejony 24 i 46 i artykuły przypięte do
+     * składników receptur rzeźni (przyprawy bywają poza rejonem 24).
+     */
     @Transactional(readOnly = true)
     public List<MeatArticle> articles(UUID storeId) {
-        return mapper.toArticles(catalog.findMeat(storeId));
+        return mapper.toArticles(catalog(storeId).articles());
+    }
+
+    /** Pozycja szkicu przyjęcia: nazwa i kod z dokumentu, cena netto, artykuł (ITM8) już dopasowany albo pusty. */
+    public record DraftLine(String name, String code, BigDecimal unitPrice, String itm8) {
+    }
+
+    /**
+     * Szkic przyjęcia z faktury KSeF, jak odczyt skanu (nic nie zapisuje): pozycje z ceną netto i artykułami
+     * dopasowanymi jak we wprowadzaniu danych (źródło EAN-u, EAN, przypięcia kodów u dostawcy z
+     * {@code data_entry_product_links}); przypisanie pozycji z Zakupu mięsa ma pierwszeństwo.
+     */
+    @Transactional
+    public MeatScanResult invoiceDraft(UUID storeId, UUID invoiceId, String source) {
+        DataEntryInvoice invoice = dataEntry.invoice(storeId, invoiceId, source);
+        List<DraftLine> lines = invoice.lines().stream()
+                .filter(line -> line.unitNet() != null && line.unitNet().signum() > 0)
+                .map(line -> new DraftLine(lineName(line), code(line), line.unitNet(),
+                        line.product() == null ? null : line.product().itm8()))
+                .toList();
+        return draft(storeId, invoiceId, null, invoice.sellerName(), invoice.sellerNip(), invoice.invoiceNumber(),
+                invoice.issueDate(), lines);
+    }
+
+    /**
+     * Szkic przyjęcia z tabeli wprowadzania danych: artykuły są tam już dopasowane, więc przechodzą od razu; dostawca
+     * dokumentu z tabeli, bez niego po NIP-ie sprzedawcy.
+     */
+    @Transactional
+    public MeatScanResult entryDraft(UUID storeId, MeatEntryDraftRequest request) {
+        if (request.ksefInvoiceId() != null) {
+            ksefInvoices.summary(storeId, request.ksefInvoiceId());
+        }
+        List<DraftLine> lines = request.lines().stream()
+                .map(line -> new DraftLine(trim(line.name(), 300), blankToNull(line.code()), line.unitPrice(),
+                        blankToNull(line.itm8())))
+                .toList();
+        return draft(storeId, request.ksefInvoiceId(), request.supplierId(), request.sellerName(),
+                request.sellerNip(), request.documentNumber(), request.documentDate(), lines);
+    }
+
+    private MeatScanResult draft(UUID storeId, UUID invoiceId, UUID supplierId, String sellerName, String sellerNip,
+            String documentNumber, LocalDate documentDate, List<DraftLine> draftLines) {
+        Catalog lists = catalog(storeId);
+        String nip = nip(sellerNip);
+        Supplier supplier = null;
+        String supplierMatch = null;
+        if (supplierId != null) {
+            supplier = suppliers.findInStore(storeId, supplierId).orElse(null);
+            supplierMatch = supplier == null ? null : "MARK";
+        }
+        if (supplier == null && nip != null) {
+            MeatSupplierMark mark = marks.findActive(storeId, MeatSupplierMarkKind.NIP, nip).orElse(null);
+            if (mark != null) {
+                supplier = mark.getSupplier();
+                supplierMatch = "MARK";
+            } else {
+                List<Supplier> byNip = lists.suppliers().stream().filter(s -> nip.equals(digits(s.getNip()))).toList();
+                if (byNip.size() == 1) {
+                    supplier = byNip.getFirst();
+                    supplierMatch = "NIP";
+                }
+            }
+        }
+        Map<String, MeatProductLink> linked = new HashMap<>();
+        if (supplier != null && !draftLines.isEmpty()) {
+            List<String> keys = draftLines.stream().map(line -> documentKey(line.code(), line.name())).toList();
+            links.findActive(storeId, supplier.getId(), keys).forEach(link -> linked.put(link.getDocumentKey(), link));
+        }
+        List<String> itm8s = draftLines.stream().map(DraftLine::itm8).filter(Objects::nonNull).distinct().toList();
+        Map<String, Product> byItm8 = itm8s.isEmpty() ? Map.of()
+                : products.findByStoreIdAndItm8In(storeId, itm8s).stream()
+                        .collect(Collectors.toMap(Product::getItm8, Function.identity(), (a, b) -> a));
+        List<MeatScanResult.Line> lines = new ArrayList<>();
+        for (DraftLine line : draftLines) {
+            MeatProductLink link = linked.get(documentKey(line.code(), line.name()));
+            MeatArticle article = null;
+            String match = "NONE";
+            boolean noArticle = false;
+            if (link != null) {
+                match = "LINK";
+                noArticle = link.getProduct() == null;
+                article = noArticle ? null : mapper.toArticle(link.getProduct());
+            } else if (line.itm8() != null && byItm8.containsKey(line.itm8())) {
+                match = "MODEL";
+                article = mapper.toArticle(byItm8.get(line.itm8()));
+            }
+            lines.add(new MeatScanResult.Line(line.name(), line.code(),
+                    line.unitPrice().setScale(4, RoundingMode.HALF_UP), false, null, article, match, noArticle));
+        }
+        LocalDate date = documentDate != null ? documentDate : LocalDate.now(ZONE);
+        String number = blankToNull(documentNumber);
+        UUID duplicateId = supplier == null || number == null ? null
+                : deliveries.findActiveDocument(storeId, supplier.getId(), number, null)
+                        .map(MeatDelivery::getId).orElse(null);
+        return new MeatScanResult(null, null, supplier == null ? null : mapper.toSupplier(supplier), supplierMatch,
+                sellerName, nip, null, null, number, date, duplicateId, lines, null, invoiceId);
+    }
+
+    private static String trim(String value, int max) {
+        String text = value.strip();
+        return text.length() > max ? text.substring(0, max) : text;
+    }
+
+    private static String lineName(DataEntryLine line) {
+        String name = line.invoiceName() == null || line.invoiceName().isBlank() ? "Pozycja " + line.number()
+                : line.invoiceName().strip();
+        return name.length() > 300 ? name.substring(0, 300) : name;
+    }
+
+    /** Kod pozycji faktury na dokumencie: EAN, a bez niego kod zastępczy (indeks dostawcy). */
+    private static String code(DataEntryLine line) {
+        String code = line.ean() != null && !line.ean().isBlank() ? line.ean() : line.fallbackCode();
+        if (code == null || code.isBlank() || code.length() > 50 || code.contains(" ")) {
+            return null;
+        }
+        return code;
+    }
+
+    /** Własne numery dostawców surowca w numerze partii. */
+    @Transactional(readOnly = true)
+    public List<MeatSupplierNumberResponse> supplierNumbers(UUID storeId) {
+        return numbers.findActive(storeId).stream()
+                .map(number -> new MeatSupplierNumberResponse(number.getSupplier().getId(),
+                        number.getSupplier().getCode(), number.getSupplier().getName(), number.getNumber()))
+                .toList();
+    }
+
+    /** Zmienia numer dostawcy; zapisane już numery partii zostają (są na wydrukowanych kartach). */
+    @Transactional
+    public List<MeatSupplierNumberResponse> setSupplierNumber(UUID storeId, UUID supplierId, int value, UUID userId) {
+        Supplier supplier = suppliers.findInStore(storeId, supplierId)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono dostawcy"));
+        AppUser user = users.getReferenceById(userId);
+        numbers.findActiveNumber(storeId, value).ifPresent(other -> {
+            if (!other.getSupplier().getId().equals(supplierId)) {
+                throw ApiException.conflict("Numer " + value + " ma już " + other.getSupplier().getName());
+            }
+        });
+        MeatSupplierNumber current = numbers.findActive(storeId, supplierId).orElse(null);
+        if (current == null || current.getNumber() != value) {
+            if (current != null) {
+                current.delete(user);
+                numbers.saveAndFlush(current);
+            }
+            numbers.save(new MeatSupplierNumber(storeId, supplier, value, user));
+        }
+        return supplierNumbers(storeId);
+    }
+
+    /** Numer dostawcy do numeru partii; dostawca bez numeru dostaje kolejny wolny. */
+    private int supplierNumber(UUID storeId, Supplier supplier, AppUser user) {
+        return numbers.findActive(storeId, supplier.getId()).map(MeatSupplierNumber::getNumber).orElseGet(() -> {
+            int next = numbers.maxNumber(storeId) + 1;
+            numbers.saveAndFlush(new MeatSupplierNumber(storeId, supplier, next, user));
+            return next;
+        });
+    }
+
+    /**
+     * Numer partii surowca z dostawy: data/numer dostawcy, a gdy tego dnia jest już dostawa od tego dostawcy,
+     * data/numer dostawcy/numer dostawy (2, 3…).
+     */
+    private void assignBatch(UUID storeId, MeatDelivery delivery, AppUser user) {
+        String base = BATCH_DATE.format(delivery.getDeliveryDate()) + "/"
+                + supplierNumber(storeId, delivery.getSupplier(), user);
+        Set<String> taken = Set.copyOf(deliveries.findBatchNumbers(storeId, base,
+                delivery.getId() == null ? NONE : delivery.getId()));
+        String batch = base;
+        for (int sequence = 2; taken.contains(batch); sequence++) {
+            batch = base + "/" + sequence;
+        }
+        delivery.assignBatch(batch);
     }
 
     /**
@@ -159,7 +357,11 @@ public class MeatDeliveryService {
         AppUser user = users.getReferenceById(userId);
         MeatDeliveryScan scan = request.scanId() == null ? null : scans.findByIdAndStoreId(request.scanId(), storeId)
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono skanu"));
-        MeatDelivery delivery = new MeatDelivery(storeId, scan, user);
+        UUID ksefInvoiceId = scan == null ? request.ksefInvoiceId() : null;
+        if (ksefInvoiceId != null) {
+            ksefInvoices.summary(storeId, ksefInvoiceId);
+        }
+        MeatDelivery delivery = new MeatDelivery(storeId, scan, ksefInvoiceId, user);
         apply(storeId, delivery, request, user);
         return mapper.toResponse(deliveries.save(delivery));
     }
@@ -222,7 +424,13 @@ public class MeatDeliveryService {
                     line.unitPrice(), line.productId() == null ? null : products.get(line.productId()),
                     line.corrected(), blankToNull(line.note())));
         }
+        boolean batchChanges = delivery.getBatchNumber() == null || delivery.getSupplier() == null
+                || !delivery.getSupplier().getId().equals(supplier.getId())
+                || !request.deliveryDate().equals(delivery.getDeliveryDate());
         delivery.update(supplier, number, request.deliveryDate(), lines, user);
+        if (batchChanges) {
+            assignBatch(storeId, delivery, user);
+        }
         rememberMarks(storeId, supplier, request, user);
         rememberLinks(storeId, supplier, request.lines(), products, user);
     }
@@ -290,7 +498,11 @@ public class MeatDeliveryService {
                 .filter(supplier -> !NOT_SUPPLIERS.contains(digits(supplier.getNip()))
                         && !(storeNip.length() == 10 && storeNip.equals(digits(supplier.getNip()))))
                 .toList();
-        return new Catalog(catalog.findMeat(storeId), candidates);
+        List<Product> articles = new ArrayList<>(catalog.findMeat(storeId));
+        Set<UUID> known = articles.stream().map(Product::getId).collect(Collectors.toSet());
+        catalog.findRecipeIngredients(storeId).stream().filter(product -> known.add(product.getId()))
+                .forEach(articles::add);
+        return new Catalog(articles, candidates);
     }
 
     private MeatScanResult result(UUID storeId, MeatDeliveryScan scan, MeatScanReader.Reading reading,
@@ -331,7 +543,7 @@ public class MeatDeliveryService {
                 supplier == null ? null : mapper.toSupplier(supplier),
                 supplierMatch == null ? null : supplierMatch.how(), reading.supplierName(), nip(reading.supplierNip()),
                 bdo(reading.supplierBdo()), vetNumber(reading.supplierVetNumber()), reading.documentNumber(), date,
-                duplicateId, lines, usage);
+                duplicateId, lines, usage, null);
     }
 
     private record SupplierMatch(Supplier supplier, String how) {

@@ -20,6 +20,7 @@ import com.intermanage.backend.mea.service.MeaArticleService;
 import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.product.dto.ArticleCodesResponse;
 import com.intermanage.backend.product.service.ArticleCodesService;
+import com.intermanage.backend.sales.dto.ComparisonChange;
 import com.intermanage.backend.sales.dto.ArticleDeliveryResponse;
 import com.intermanage.backend.sales.dto.ArticleProtocolResponse;
 import com.intermanage.backend.sales.dto.ArticleRowsPage;
@@ -85,7 +86,8 @@ public class SalesReportController {
      * rodziny, rodziny podrodziny, podrodziny artykuły; {@code unassigned=true} artykuły bez nomenklatury.
      * {@code nomenclatures} (powtarzane, kody dowolnego poziomu) zawęża porównanie do wybranych pozycji.
      * {@code compareStore} dokłada do każdego wiersza aktualną sprzedaż drugiego sklepu (swojego albo
-     * zaprzyjaźnionego, lista jak w raporcie lady).
+     * zaprzyjaźnionego, lista jak w raporcie lady). {@code change} ({@code DECLINE}, {@code GROWTH}) zostawia tylko
+     * artykuły ze spadkiem albo wzrostem, a pozycje nomenklatury sumują tylko je.
      */
     @GetMapping("/sales-comparison")
     @PreAuthorize("(hasAuthority('SALES:VIEW') or (" + STORE_RESULTS_TOTALS + ")) and " + Access.STORE)
@@ -98,9 +100,10 @@ public class SalesReportController {
             @RequestParam(defaultValue = "false") boolean unassigned,
             @RequestParam(required = false) List<String> nomenclatures,
             @RequestParam(required = false) UUID compareStore,
+            @RequestParam(defaultValue = "ALL") ComparisonChange change,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return salesReportService.compare(storeId, previousFrom, previousTo, currentFrom, currentTo, parent,
-                unassigned, nomenclatures, compareStore, principal.getId());
+                unassigned, nomenclatures, compareStore, principal.getId(), change);
     }
 
     /** Sprzedaż brutto z dni promocji w obu okresach porównania (kafelek nad tabelą). */

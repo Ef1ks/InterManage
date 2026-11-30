@@ -143,7 +143,7 @@ function AutoInvoiceMatchingContent({
 
       {isPending ? (
         <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-          <LoaderCircleIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+          <LoaderCircleIcon aria-hidden className="size-4 animate-spin" />
           {texts.loading}
         </p>
       ) : isError ? (

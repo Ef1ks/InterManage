@@ -421,9 +421,10 @@ export const orderExportPath = (storeId: string, orderId: string, format: 'pdf' 
 export type OrderPrintVariant = 'ORDER' | 'ORDER_BLANK' | 'FORM_BLANK' | 'FORM_WITH_QUANTITIES'
 
 /** Ścieżka wydruku PDF w wybranym wariancie; bez {@code sections} wszystkie działy. */
-export function orderPrintPath(storeId: string, orderId: string, variant: OrderPrintVariant, sections: string[] = []) {
-  const params = new URLSearchParams({ variant })
-  sections.forEach((section) => params.append('section', section))
+/** Wydruk, w którym każdy dział ma swój wariant (np. rzeźnia samo zamówienie, garmaż cały formularz z ilościami). */
+export function orderSectionsPrintPath(storeId: string, orderId: string, variants: [string, OrderPrintVariant][]) {
+  const params = new URLSearchParams()
+  variants.forEach(([section, variant]) => params.append('sectionVariant', `${variant}:${section}`))
   return `${orderExportPath(storeId, orderId, 'pdf')}?${params}`
 }
 

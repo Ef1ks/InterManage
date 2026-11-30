@@ -837,13 +837,14 @@ public class DataEntryService {
      */
     private static BigDecimal unitNet(KsefInvoiceReader.Line line, BigDecimal vat) {
         BigDecimal fromValue = line.net() != null && line.quantity() != null && line.quantity().signum() != 0
-                ? line.net().divide(line.quantity(), 4, RoundingMode.HALF_UP) : null;
+                ? line.net().divide(line.quantity(), InvoiceXml.PRICE_SCALE, RoundingMode.HALF_UP) : null;
         if (line.unitNet() != null) {
             return fromValue != null && line.unitNet().multiply(line.quantity()).subtract(line.net()).abs()
                     .compareTo(VALUE_TOLERANCE) > 0 ? fromValue : line.unitNet();
         }
         if (line.unitGross() != null && vat != null) {
-            return line.unitGross().multiply(HUNDRED).divide(HUNDRED.add(vat), 4, RoundingMode.HALF_UP);
+            return line.unitGross().multiply(HUNDRED).divide(HUNDRED.add(vat), InvoiceXml.PRICE_SCALE,
+                    RoundingMode.HALF_UP);
         }
         return fromValue;
     }

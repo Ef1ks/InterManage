@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { UseMutationResult } from '@tanstack/react-query'
 import {
   ArrowRightIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   ClipboardCopyIcon,
+  MonitorPlayIcon,
   RefreshCwIcon,
   SettingsIcon,
   XIcon,
@@ -21,7 +23,9 @@ import { TableSkeletonRows } from '@/components/TableSkeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { type DataUpdateMode, requestDataUpdate } from '@/features/agent-macros/api'
 import { useCan, useMe } from '@/features/auth/api'
 import {
   copyReportMacro,
@@ -350,6 +354,25 @@ function StoreImports({ store }: { store: StoreSummary }) {
     }
   }
 
+  // Aktualizacja na komputerze sklepu (agent): to samo co przy starcie komputera, zlecone stąd.
+  const [updating, setUpdating] = useState(false)
+  const updateOnComputer = async (mode: DataUpdateMode) => {
+    setUpdating(true)
+    try {
+      const job = await requestDataUpdate(store.id, mode)
+      toast.success(job.title, {
+        description:
+          job.status === 'QUEUED'
+            ? 'Czeka w kolejce makr sklepu, ruszy samo. Postęp w kropce komputerów w nagłówku.'
+            : `Rusza na komputerze ${job.computer ?? 'sklepu'}. Zapisane raporty agent wgra sam.`,
+      })
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : 'Nie udało się zlecić aktualizacji')
+    } finally {
+      setUpdating(false)
+    }
+  }
+
   // Makro na wszystkie raporty z zapisaną ścieżką (ścieżki sklepu z ustawień importu).
   // Jeden raport (przycisk na karcie) albo wszystkie z ustawieniami (nagłówek strony)
   const copyMacros = async (kinds: readonly MacroReport[] = MACRO_REPORTS) => {
@@ -418,6 +441,40 @@ function StoreImports({ store }: { store: StoreSummary }) {
                   {refreshing === null && <RefreshCwIcon data-icon="inline-start" />}
                   {refreshing && refreshing !== 'access' ? `Wgrywanie: ${REPORT_TITLES[refreshing]}` : 'Odśwież dane'}
                 </Button>
+              )}
+              {agentKinds.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        loading={updating}
+                        title="Makro na komputerze sklepu zapisze raporty z Mercalys, a agent sam je wgra"
+                      />
+                    }
+                  >
+                    {!updating && <MonitorPlayIcon data-icon="inline-start" />}
+                    Aktualizuj na komputerze sklepu
+                    <ChevronDownIcon data-icon="inline-end" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-80">
+                    <DropdownMenuItem onClick={() => void updateOnComputer('MISSING')}>
+                      <span className="grid gap-0.5">
+                        <span className="font-medium">Brakujące raporty</span>
+                        <span className="text-xs text-muted-foreground">Tylko te, których dziś jeszcze nie wgrano</span>
+                      </span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => void updateOnComputer('ALL')}>
+                      <span className="grid gap-0.5">
+                        <span className="font-medium">Wszystkie raporty</span>
+                        <span className="text-xs text-muted-foreground">
+                          Każdy raport od nowa, także już dziś wgrany
+                        </span>
+                      </span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
               <Button
                 variant="outline"

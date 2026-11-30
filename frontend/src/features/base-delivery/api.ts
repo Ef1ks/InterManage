@@ -23,6 +23,31 @@ export function useBaseDeliveries(storeId: string, enabled = true) {
   })
 }
 
+export const unopenedKey = (storeId: string) => [...listKey(storeId), 'unopened'] as const
+
+/** Bony pobrane w tle z portalu, których nikt jeszcze nie wczytał (odświeża je wiadomość na żywo). */
+export function useUnopenedBaseDeliveries(storeId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: unopenedKey(storeId ?? ''),
+    queryFn: () => api<BaseDeliverySummary[]>(`${path(storeId!)}/unopened`),
+    enabled: enabled && !!storeId,
+    staleTime: 60_000,
+  })
+}
+
+/** Bon wczytany do tabeli: pobrany w tle przestaje czekać. Bez unieważniania wszystkiego (to sam znacznik). */
+export function useMarkBaseDeliveryOpened(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`${path(storeId)}/${id}/opened`, { method: 'POST' }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: listKey(storeId), exact: true })
+      void queryClient.invalidateQueries({ queryKey: unopenedKey(storeId) })
+    },
+    meta: { invalidates: false },
+  })
+}
+
 /** Bon z liniami i artykułami z kartoteki (szukanymi po ITM8, potem po EAN-ie). */
 export function useBaseDelivery(storeId: string, id: string | null) {
   return useQuery({

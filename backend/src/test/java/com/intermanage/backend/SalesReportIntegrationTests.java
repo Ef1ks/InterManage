@@ -336,6 +336,52 @@ class SalesReportIntegrationTests {
     }
 
     @Test
+    void declineFilterKeepsArticlesThatFellEvenWhenTheirGroupGrew() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        String productImport = jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    unchanged_count, missing_count)
+                values (?::uuid, 'test.xlsx', 2, 2, 0, 0, 0) returning id""", String.class, storeId);
+        String falling = insertProduct(storeId, productImport, "PIECZYWO WASA", "01 01 01");
+        String rising = insertProduct(storeId, productImport, "CHLEB TOSTOWY", "01 01 01");
+        String salesImport = jdbc.queryForObject("""
+                insert into sales_imports (store_id, file_name, report_generated_at, period_from, period_to,
+                    total_rows, created_count, existing_count, conflict_count)
+                values (?::uuid, 'sprzedaz.xlsx', timestamp '2026-10-03 07:15:00', date '2026-10-01',
+                    date '2026-10-02', 4, 4, 0, 0) returning id""", String.class, storeId);
+        insertSale(storeId, salesImport, "2026-10-01", falling, "590001", "10", "0", "10", "0", "0");
+        insertSale(storeId, salesImport, "2026-10-02", falling, "590001", "4", "0", "4", "0", "0");
+        insertSale(storeId, salesImport, "2026-10-01", rising, "590002", "5", "0", "5", "0", "0");
+        insertSale(storeId, salesImport, "2026-10-02", rising, "590002", "50", "0", "50", "0", "0");
+
+        // Rejon wzrósł (15 -> 54), ale ma artykuł ze spadkiem: zostaje z sumą samego tego artykułu.
+        for (String parent : new String[] {"", "01", "0101"}) {
+            mvc.perform(get(reportsUrl(storeId) + "/sales-comparison").cookie(owner)
+                            .param("previousFrom", "2026-10-01").param("previousTo", "2026-10-01")
+                            .param("currentFrom", "2026-10-02").param("currentTo", "2026-10-02")
+                            .param("parent", parent).param("change", "DECLINE"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.rows.length()").value(1))
+                    .andExpect(jsonPath("$.rows[0].previous.saleValueGross").value(10))
+                    .andExpect(jsonPath("$.rows[0].current.saleValueGross").value(4))
+                    .andExpect(jsonPath("$.currentTotal.saleValueGross").value(4));
+        }
+        mvc.perform(get(reportsUrl(storeId) + "/sales-comparison").cookie(owner)
+                        .param("previousFrom", "2026-10-01").param("previousTo", "2026-10-01")
+                        .param("currentFrom", "2026-10-02").param("currentTo", "2026-10-02")
+                        .param("parent", "010101").param("change", "DECLINE"))
+                .andExpect(jsonPath("$.rows.length()").value(1))
+                .andExpect(jsonPath("$.rows[0].code").value(falling));
+        mvc.perform(get(reportsUrl(storeId) + "/sales-comparison").cookie(owner)
+                        .param("previousFrom", "2026-10-01").param("previousTo", "2026-10-01")
+                        .param("currentFrom", "2026-10-02").param("currentTo", "2026-10-02")
+                        .param("parent", "010101").param("change", "GROWTH"))
+                .andExpect(jsonPath("$.rows.length()").value(1))
+                .andExpect(jsonPath("$.rows[0].code").value(rising));
+    }
+
+    @Test
     void articleDeliveriesIncludeLocalItm8FromOutsideCatalogByEan() throws Exception {
         Cookie owner = login();
         String storeId = createStore(owner);
@@ -881,6 +927,143 @@ class SalesReportIntegrationTests {
         compare(owner, storeId, "")
                 .andExpect(jsonPath("$.rows[0].other").value(nullValue()))
                 .andExpect(jsonPath("$.otherTotal").value(nullValue()));
+    }
+
+    @Test
+    void marginGapFindsArticlesWithWorseMarginAndWhy() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        String otherId = createStore(owner);
+        String ours = jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    unchanged_count, missing_count)
+                values (?::uuid, 'test.xlsx', 3, 3, 0, 0, 0) returning id""", String.class, storeId);
+        String theirs = jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    unchanged_count, missing_count)
+                values (?::uuid, 'test.xlsx', 2, 2, 0, 0, 0) returning id""", String.class, otherId);
+        String bread = insertProduct(storeId, ours, "PIECZYWO WASA", "01 01 01");
+        // Pieczywo ma w drugim sklepie inny (lokalny) ITM8, ale ten sam EAN: łączy je EAN.
+        String theirBread = "99" + bread.substring(2);
+        jdbc.update("""
+                insert into products (store_id, itm8, ean, name, nomenclature, unit, net_content, purchase_price,
+                    sale_price, active, first_seen_import_id, last_seen_import_id)
+                values (?::uuid, ?, ?, 'PIECZYWO WASA', '01 01 01', 'szt.', 1, 1, 9.99, true,
+                    ?::uuid, ?::uuid)""", otherId, theirBread, "59" + bread.substring(2), theirs, theirs);
+        // Ser ma w każdym sklepie inny (lokalny) ITM8: łączy go połączenie artykułów sklepów.
+        String cheese = insertProduct(storeId, ours, "SER LOKALNY", "01 01 01");
+        String theirCheese = insertProduct(otherId, theirs, "SER LOKALNY", "01 01 01");
+        jdbc.update("""
+                insert into article_store_links (id, store_id, itm8, linked_store_id, linked_itm8, created_at)
+                values (gen_random_uuid(), ?::uuid, ?, ?::uuid, ?, now())""", storeId, cheese, otherId, theirCheese);
+        String onlyOurs = insertProduct(storeId, ours, "PIECZYWO TYLKO U NAS", "01 01 01");
+
+        String ourSales = jdbc.queryForObject("""
+                insert into sales_imports (store_id, file_name, report_generated_at, period_from, period_to,
+                    total_rows, created_count, existing_count, conflict_count)
+                values (?::uuid, 'sprzedaz.xlsx', timestamp '2026-10-03 07:15:00', date '2026-10-01',
+                    date '2026-10-02', 3, 3, 0, 0) returning id""", String.class, storeId);
+        String theirSales = jdbc.queryForObject("""
+                insert into sales_imports (store_id, file_name, report_generated_at, period_from, period_to,
+                    total_rows, created_count, existing_count, conflict_count)
+                values (?::uuid, 'sprzedaz.xlsx', timestamp '2026-10-03 07:15:00', date '2026-10-01',
+                    date '2026-10-02', 2, 2, 0, 0) returning id""", String.class, otherId);
+        // Pieczywo: ta sama cena, my kupujemy po 2 zł, oni po 1,50 zł.
+        insertSale(storeId, ourSales, "2026-10-01", bread, "590001", "100", "200", "540", "40", "300");
+        insertSale(otherId, theirSales, "2026-10-01", theirBread, "590001", "100", "150", "540", "40", "350");
+        // Ser: ten sam zakup, my sprzedajemy po 4 zł netto, oni po 5 zł.
+        insertSale(storeId, ourSales, "2026-10-01", cheese, "590002", "200", "400", "864", "64", "400");
+        insertSale(otherId, theirSales, "2026-10-01", theirCheese, "590009", "200", "400", "1080", "80", "600");
+        insertSale(storeId, ourSales, "2026-10-02", onlyOurs, "590003", "10", "10", "32.4", "2.4", "20");
+
+        String url = reportsUrl(storeId) + "/margin-gap?from=2026-10-01&to=2026-10-02&compareStore=" + otherId;
+        String regions = mvc.perform(get(url).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.articleLevel").value(false))
+                .andExpect(jsonPath("$.groups.length()").value(1))
+                .andExpect(jsonPath("$.groups[0].code").value("01"))
+                .andExpect(jsonPath("$.groups[0].pairedArticles").value(2))
+                .andExpect(jsonPath("$.groups[0].worse.articles").value(2))
+                .andExpect(jsonPath("$.groups[0].worse.lostMargin").value(250.0))
+                .andExpect(jsonPath("$.groups[0].worse.price").value(1))
+                .andExpect(jsonPath("$.groups[0].worse.cost").value(1))
+                .andReturn().getResponse().getContentAsString();
+        // Rozbicie różnicy marży % sumuje się do całej różnicy (z dokładnością zaokrągleń).
+        double gap = ((Number) JsonPath.read(regions, "$.groups[0].gapPoints")).doubleValue();
+        double sum = 0;
+        for (String part : new String[] {"samePoints", "mixPoints", "oursOnlyPoints", "theirsOnlyPoints"}) {
+            sum += ((Number) JsonPath.read(regions, "$.groups[0].decomposition." + part)).doubleValue();
+        }
+        assertThat(Math.abs(gap - sum)).isLessThan(0.05);
+        assertThat(gap).isLessThan(-8);
+
+        mvc.perform(get(url + "&parent=010101").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.articleLevel").value(true))
+                .andExpect(jsonPath("$.articles.length()").value(3))
+                .andExpect(jsonPath("$.articles[0].itm8").value(cheese))
+                .andExpect(jsonPath("$.articles[0].theirItm8").value(theirCheese))
+                .andExpect(jsonPath("$.articles[0].worse").value(true))
+                .andExpect(jsonPath("$.articles[0].priceEffect").value(200.0))
+                .andExpect(jsonPath("$.articles[0].reasons[0]").value("PRICE"))
+                .andExpect(jsonPath("$.articles[1].itm8").value(bread))
+                .andExpect(jsonPath("$.articles[1].theirItm8").value(theirBread))
+                .andExpect(jsonPath("$.articles[1].costEffect").value(50.0))
+                .andExpect(jsonPath("$.articles[1].reasons[0]").value("COST"))
+                .andExpect(jsonPath("$.articles[1].now.ours.salePrice").value(9.99))
+                .andExpect(jsonPath("$.articles[2].paired").value(false));
+
+        // Tylko gorsze i tylko z powodem „zakup”.
+        mvc.perform(get(url + "&parent=010101&worseOnly=true&reason=COST").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.articles.length()").value(1))
+                .andExpect(jsonPath("$.articles[0].itm8").value(bread));
+        // Próg ilości wyżej niż sprzedaliśmy: nic nie jest gorsze.
+        mvc.perform(get(url + "&worseOnly=true&minQuantity=1000").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.groups.length()").value(0));
+
+        // Drugi sklep kupuje pieczywo po 1,40 zł (FIFO 1,50 zł: w normie), a ser po 0,50 zł przy FIFO 2 zł: koszt
+        // sera wyraźnie inny niż ostatni zakup (gratis albo starsze dostawy): to tylko informacja, ser porównujemy dalej.
+        // Inny okres, bo sumy okresu czekają w pamięci.
+        String documentImport = jdbc.queryForObject("""
+                insert into document_imports (store_id, file_name, report_generated_at, period_from, period_to,
+                    total_lines, saved_lines, created_count, updated_count, skipped_lines)
+                values (?::uuid, 'Zeszyt2.xlsx', timestamp '2026-10-03 08:00:00', date '2026-09-01',
+                    date '2026-10-02', 2, 2, 2, 0, 0) returning id""", String.class, otherId);
+        String delivery = insertDocument(otherId, documentImport, "PZ", "1000100", "2026-09-20 10:00");
+        insertDeliveryLine(delivery, 1, theirBread, "10", "14");
+        insertDeliveryLine(delivery, 2, theirCheese, "10", "5");
+        String later = reportsUrl(storeId) + "/margin-gap?from=2026-10-01&to=2026-10-03&compareStore=" + otherId;
+        mvc.perform(get(later + "&parent=010101").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.articles[?(@.itm8 == '%s')].theirPurchase.price", bread).value(1.4))
+                .andExpect(jsonPath("$.articles[?(@.itm8 == '%s')].theirFifoSuspect", cheese).value(true))
+                .andExpect(jsonPath("$.articles[?(@.itm8 == '%s')].paired", cheese).value(true));
+        mvc.perform(get(later).cookie(owner))
+                .andExpect(jsonPath("$.groups[0].suspectArticles").value(1));
+
+        // Pieczywo w gazetce MEA do 2.10: sprzedaż z 1.10 wypada (marża celowo niższa, zakup wyrówna baza), a
+        // sprzedaż z 3.10 porównujemy dalej.
+        String mea = insertMea("2026-09-28", "2026-10-02", "GAZETKA 40");
+        jdbc.update("""
+                insert into mea_document_lines (document_id, lp, mea_itm8, parallel_itm8, name)
+                values (?::uuid, 1, '61999003', ?, 'PIECZYWO')""", mea, bread.replaceFirst("^0+", ""));
+        jdbc.update("""
+                insert into mea_document_lines (document_id, lp, mea_itm8, parallel_itm8, name)
+                values (?::uuid, 2, '61999004', ?, 'PIECZYWO')""", mea, theirBread);
+        insertSale(storeId, ourSales, "2026-10-03", bread, "590001", "50", "100", "270", "20", "150");
+        insertSale(otherId, theirSales, "2026-10-03", theirBread, "590001", "50", "75", "270", "20", "175");
+        String withLeaflet = reportsUrl(storeId) + "/margin-gap?from=2026-10-01&to=2026-10-04&compareStore="
+                + otherId;
+        mvc.perform(get(withLeaflet).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total.leafletArticles").value(1));
+        mvc.perform(get(withLeaflet + "&parent=010101").cookie(owner))
+                .andExpect(jsonPath("$.articles[?(@.itm8 == '%s')].ours.quantity", bread).value(50.0))
+                .andExpect(jsonPath("$.articles[?(@.itm8 == '%s')].ourLeafletQuantity", bread).value(100.0))
+                .andExpect(jsonPath("$.articles[?(@.itm8 == '%s')].worse", bread).value(true))
+                .andExpect(jsonPath("$.articles[?(@.itm8 == '%s')].lostMargin", bread).value(25.0));
     }
 
     private ResultActions compare(Cookie owner, String storeId, String parent) throws Exception {

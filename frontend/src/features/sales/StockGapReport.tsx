@@ -431,7 +431,7 @@ function Results({
         <Card className="overflow-clip p-0">
           <div className="overflow-x-auto min-[110rem]:overflow-x-visible">
             <table className="w-full caption-bottom text-sm">
-              <TableHeader className="bg-card min-[110rem]:sticky min-[110rem]:top-14 min-[110rem]:z-10">
+              <TableHeader className="bg-card min-[110rem]:sticky min-[110rem]:top-(--chrome-top) min-[110rem]:z-10">
                 <TableRow>
                   <SelectHead selection={selection} />
                   <SortableHead column="itm8" {...sorting}>

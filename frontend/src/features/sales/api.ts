@@ -130,7 +130,11 @@ export const salesComparisonKey = (
   parent: string,
   unassigned = false,
   compareStore: string | null = null,
-) => [...reportsKey(storeId), `${kind}-comparison`, periods, filter, parent, unassigned, compareStore] as const
+  change: ComparisonChange = 'ALL',
+) => [...reportsKey(storeId), `${kind}-comparison`, periods, filter, parent, unassigned, compareStore, change] as const
+
+/** Filtr porównania po artykułach: same spadki albo wzrosty, a grupy sumują tylko takie artykuły. */
+export type ComparisonChange = 'ALL' | 'DECLINE' | 'GROWTH'
 
 export function useSalesComparison(
   storeId: string,
@@ -140,9 +144,10 @@ export function useSalesComparison(
   parent: string,
   unassigned = false,
   compareStore: string | null = null,
+  change: ComparisonChange = 'ALL',
 ) {
   return useQuery({
-    queryKey: salesComparisonKey(storeId, kind, periods, filter, parent, unassigned, compareStore),
+    queryKey: salesComparisonKey(storeId, kind, periods, filter, parent, unassigned, compareStore, change),
     staleTime: REPORT_STALE_TIME,
     queryFn: () => {
       const params = new URLSearchParams({
@@ -154,6 +159,7 @@ export function useSalesComparison(
       })
       if (unassigned) params.set('unassigned', 'true')
       if (compareStore) params.set('compareStore', compareStore)
+      if (change !== 'ALL') params.set('change', change)
       filter.forEach((code) => params.append('nomenclatures', code))
       return api<SalesComparison>(`${reportsPath(storeId)}/${kind}-comparison?${params}`)
     },

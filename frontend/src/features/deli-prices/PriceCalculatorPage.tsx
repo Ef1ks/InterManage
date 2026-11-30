@@ -20,7 +20,7 @@ export function PriceCalculatorPage() {
   if (!store) {
     return (
       <>
-        <PageHeader title="Kalkulator cen garmażu" />
+        <PageHeader title="Receptury kuchni" />
         <FullPageMessage
           title="Brak sklepu"
           description="Kalkulacje korzystają z kartoteki i cen zakupu konkretnego sklepu."

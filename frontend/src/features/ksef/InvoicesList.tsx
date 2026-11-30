@@ -369,7 +369,7 @@ function Invoices({ storeId, overview, canEdit }: { storeId: string; overview: K
       >
         {isFetchingNextPage && (
           <span className="inline-flex items-center gap-2">
-            <LoaderCircleIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+            <LoaderCircleIcon aria-hidden className="size-4 animate-spin" />
             Wczytuję kolejne faktury…
           </span>
         )}
@@ -387,7 +387,7 @@ function SyncStatus({ storeId, overview }: { storeId: string; overview: KsefOver
   if (overview.syncRunning) {
     return (
       <p aria-live="polite" className="mt-0.5 flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
-        <LoaderCircleIcon aria-hidden className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+        <LoaderCircleIcon aria-hidden className="size-4 shrink-0 animate-spin" />
         Pobieram faktury z KSeF
         {overview.syncNewInvoices > 0 && ` · nowych: ${countFormat.format(overview.syncNewInvoices)}`}
       </p>

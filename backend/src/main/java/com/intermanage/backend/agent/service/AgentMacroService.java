@@ -194,6 +194,13 @@ public class AgentMacroService {
                 MeaCodeMacro.build(codes), null, codes.size(), request.agentId(), userId);
     }
 
+    /** Aktualizacja danych z Mercalys ({@link AgentDataUpdateService}). */
+    @Transactional
+    public AgentMacroApi.Job dataUpdate(UUID storeId, String title, String macro, int reports, UUID agentId,
+            UUID userId) {
+        return create(storeId, AgentMacroKind.DATA_UPDATE, title, macro, null, reports, agentId, userId);
+    }
+
     /** Pliki bonu z Obsługi BL bazy do zamówień w Mercalys i bony Excel do „Znajdź różnice”. */
     @Transactional
     public AgentMacroApi.Job baseReceive(UUID storeId, AgentMacroApi.BaseDeliveryRequest request, UUID userId) {
@@ -556,7 +563,7 @@ public class AgentMacroService {
 
     private static Duration runTimeout(AgentMacroJob job) {
         return job.getKind() == AgentMacroKind.MEA_CODES || job.getKind() == AgentMacroKind.CAD_PRIORITY
-                ? LONG_RUN_TIMEOUT : RUN_TIMEOUT;
+                || job.getKind() == AgentMacroKind.DATA_UPDATE ? LONG_RUN_TIMEOUT : RUN_TIMEOUT;
     }
 
     /** Wynik makra z odtwarzacza (zebrane kody przy „Zbierz brakujące ITM8”). */

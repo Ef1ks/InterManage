@@ -158,7 +158,7 @@ class PriceCalculationIntegrationTests {
 
         mvc.perform(get(url(storeId, "/export/xlsx")).cookie(owner))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", Matchers.containsString("ceny-garmazu-")))
+                .andExpect(header().string("Content-Disposition", Matchers.containsString("ceny-kuchni-")))
                 .andExpect(header().string("Content-Type",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
 
@@ -383,6 +383,25 @@ class PriceCalculationIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.targetMarkup").doesNotExist())
                 .andExpect(jsonPath("$.markupPercent").value(60));
+    }
+
+    @Test
+    void laborCostIsAddedToCostBeforeMarkup() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        String path = "/api/stores/" + storeId + "/price-calculations";
+        String cake = insertProduct(storeId, "SERNIK DOMOWY", "36 60 01", "kg", "1.000", "10.00");
+        String flour = insertProduct(storeId, "MAKA TORTOWA 1KG", "01 02 03", "kg", "1.000", "10.00");
+
+        // 10 zł składników + 30 min × 20 zł/h = 20 zł/kg: 20 * 1,6 * 1,05 = 33,60 -> 33,99.
+        send(owner, post(path), """
+                {"productId":"%s","mode":"PER_KG","vatRate":5,"laborMinutes":30,"laborRate":20,
+                 "items":[{"productId":"%s","quantity":1}]}""".formatted(cake, flour))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.laborCost").value(10.0))
+                .andExpect(jsonPath("$.costPerKg").value(20.0))
+                .andExpect(jsonPath("$.calculatedPrice").value(33.99))
+                .andExpect(jsonPath("$.recipeId").doesNotExist());
     }
 
     @Test

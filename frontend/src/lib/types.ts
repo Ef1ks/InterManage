@@ -23,6 +23,8 @@ export type PermissionCategory =
   | 'STORE_RESULTS'
   | 'CHAT'
   | 'STORE_AGENT'
+  | 'SHELF_MAP'
+  | 'BUTCHER_PRODUCTION'
 
 /**
  * Kategorie, które są narzędziem z własną stroną (DASHBOARD to tylko zawartość pulpitu, CHAT to zarządzanie czatem,
@@ -65,6 +67,8 @@ export type Me = {
   storeRoles: Record<string, string>
   /** Sklepy, w których konto zleca zadania. */
   taskAssignStores: string[]
+  /** Sklepy z włączoną mapą sklepu i datami ważności (włącza właściciel). */
+  shelfMapStores?: string[]
 }
 
 export type UserBackground = {
@@ -1953,6 +1957,12 @@ export type PriceCalculationSummary = {
   manualPrice: number | null
   manualPriceSetBy: string | null
   manualPriceSetAt: string | null
+  /** Czas pracy w minutach (na przepis, przy składzie na 1 kg na 1 kg) i stawka zł/h; koszt pracy wliczony w koszt. */
+  laborMinutes: number | null
+  laborRate: number | null
+  laborCost: number | null
+  /** Receptura rzeźni, z której powstaje kalkulacja (zmienia się w recepturze). */
+  recipeId: string | null
   /** Składniki bez ceny - koszt jest wtedy zaniżony. */
   missingPriceCount: number
   pricesRefreshedAt: string | null
@@ -2060,6 +2070,9 @@ export type PriceCalculationRequest = {
   manualPrice: number | null
   /** {@code pieceWeight}: waga 1 sztuki w kg, tylko przy składnikach na sztuki; {@code null} ją czyści. */
   items: { productId: string; quantity: number; pieceWeight: number | null }[]
+  /** Czas pracy w minutach i stawka zł/h; bez któregoś nie ma kosztu pracy. */
+  laborMinutes: number | null
+  laborRate: number | null
 }
 
 /**
@@ -3669,8 +3682,9 @@ export type MeatScanLine = {
 
 /** Odczyt skanu WZ do sprawdzenia przed zapisem. */
 export type MeatScanResult = {
-  scanId: string
-  contentType: string
+  /** Pusty przy szkicu z faktury KSeF (bez skanu WZ). */
+  scanId: string | null
+  contentType: string | null
   supplier: MeatSupplier | null
   /** MARK: zapamiętany numer weterynaryjny / BDO / NIP, NIP: NIP z dokumentu, MODEL: wybór AI. */
   supplierMatch: 'MARK' | 'NIP' | 'MODEL' | null
@@ -3683,6 +3697,8 @@ export type MeatScanResult = {
   duplicateId: string | null
   lines: MeatScanLine[]
   usage: AiUsageSummary | null
+  /** Faktura KSeF, z której powstał szkic. */
+  ksefInvoiceId: string | null
 }
 
 export type MeatDeliveryLine = {
@@ -3700,6 +3716,9 @@ export type MeatDelivery = {
   deliveryDate: string
   supplier: MeatSupplier
   documentNumber: string
+  /** Numer partii surowca: data/numer dostawcy, przy kolejnej dostawie tego dnia data/numer dostawcy/numer dostawy. */
+  batchNumber: string | null
+  ksefInvoiceId: string | null
   scanId: string | null
   scanContentType: string | null
   lines: MeatDeliveryLine[]
@@ -3715,6 +3734,8 @@ export type MeatDeliverySummary = {
   deliveryDate: string
   supplier: MeatSupplier
   documentNumber: string
+  batchNumber: string | null
+  fromKsef: boolean
   lineCount: number
   hasScan: boolean
   createdBy: string | null
@@ -4025,6 +4046,10 @@ export type BaseDeliverySummary = {
   lineCount: number
   uploadedAt: string
   uploadedBy: string | null
+  /** Pobrany w tle z portalu (bez osoby). */
+  autoFetched: boolean
+  /** Pierwsze wczytanie do tabeli; pobrany w tle bez niego czeka na pracownika. */
+  openedAt: string | null
 }
 
 /** Bon dostawy z bazy na liście z portalu Grupy Muszkieterów; `loaded` = sklep ma go już wgranego. */
@@ -5310,6 +5335,14 @@ export type StoreCollector = {
   deletedAt: string | null
 }
 
+/** Dziennik wysłany z kolektora (CollectorLogResponse), bez treści. */
+export type CollectorLog = {
+  id: string
+  programVersion: string | null
+  sizeBytes: number
+  uploadedAt: string
+}
+
 /** Drukarka Bluetooth sklepu dla kolektorów (StorePrinterResponse); `mac` 12 znaków bez dwukropków. */
 export type StorePrinter = {
   id: string
@@ -5326,6 +5359,8 @@ export type StorePrinter = {
 export type CollectorList = {
   id: string
   collectorName: string
+  /** Nazwa listy z kolektora (własna albo z rejonów i ilości); null u list sprzed programu 1.11.0. */
+  name: string | null
   startedAt: string | null
   receivedAt: string
   lineCount: number
@@ -5368,7 +5403,12 @@ export type SupplierReturnDocument = {
   purchaseValue: number | null
 }
 
-export type SupplierReturnInvoice = { id: string; invoiceNumber: string; issueDate: string | null; netAmount: number | null }
+export type SupplierReturnInvoice = {
+  id: string
+  invoiceNumber: string
+  issueDate: string | null
+  netAmount: number | null
+}
 
 export type SupplierReturnSummary = {
   id: string
@@ -5681,6 +5721,11 @@ export type ChatAttachment = {
   fileName: string
   contentType: string
   sizeBytes: number
+  /** Wymiary zdjęcia z jego nagłówka (miejsce na nie przed wczytaniem); bez nich `null`. */
+  width: number | null
+  height: number | null
+  /** Zdjęcie wygasa po tygodniu; potem zostaje tylko „Zdjęcie wygasło”. */
+  expiresAt: string | null
 }
 
 export type ChatMessage = {
@@ -5813,6 +5858,7 @@ export type AgentMacroJob = {
     | 'CAD_PRIORITY'
     | 'PROMO_ENTRY'
     | 'INVOICE_CLOSE'
+    | 'DATA_UPDATE'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'
@@ -5914,4 +5960,174 @@ export type ArticleListReport = {
     kinds: ArticleListOption[]
     vatRates: ArticleListOption[]
   }
+}
+
+/** Receptury garmażu: artykuł kartoteki, do którego przypięto nazwę wyrobu albo składnika. */
+export type RecipeArticle = {
+  linkId: string
+  productId: string
+  itm8: string
+  ean: string | null
+  name: string
+  brand: string | null
+  /** Cena na półce (z kartoteki). */
+  salePrice: number | null
+}
+
+export type RecipeUnit = 'kg' | 'g' | 'szt' | 'l' | 'ml'
+
+export type RecipeSummary = {
+  id: string
+  name: string
+  sourceNumber: number | null
+  /** Numer kodu na formularzu karty HACCP (kod W + 4 cyfry). */
+  cardCode: number
+  onForm: boolean
+  batchYield: number | null
+  chamberTemperature: number | null
+  coreTemperature: number | null
+  trialDays: number | null
+  itemCount: number
+  unlinkedItemCount: number
+  /** Składniki z nietypową ilością do sprawdzenia (np. więcej niż cała partia). */
+  anomalyCount: number
+  article: RecipeArticle | null
+}
+
+export type RecipeItem = {
+  id: string
+  name: string
+  quantity: number
+  unit: RecipeUnit
+  article: RecipeArticle | null
+  anomaly: string | null
+  /** Cena przypiętego artykułu: zapamiętana w kalkulacji albo aktualna; pusta bez artykułu. */
+  price: PriceProduct | null
+}
+
+export type Recipe = {
+  id: string
+  name: string
+  sourceNumber: number | null
+  cardCode: number
+  onForm: boolean
+  batchYield: number | null
+  chamberTemperature: number | null
+  coreTemperature: number | null
+  mercalysFactor: number | null
+  trialDays: number | null
+  updatedAt: string
+  article: RecipeArticle | null
+  items: RecipeItem[]
+  vatRate: number
+  targetMarkup: number | null
+  manualPrice: number | null
+  laborMinutes: number | null
+  laborRate: number | null
+  /** Kalkulacja w Kalkulatorze cen, gdy wyrób ma artykuł. */
+  calculation: PriceCalculationSummary | null
+  /** Czemu receptura nie prowadzi kalkulacji (np. artykuł ma kalkulację innej receptury). */
+  calculationNote: string | null
+}
+
+export type RecipeIngredient = {
+  nameKey: string
+  name: string
+  recipeCount: number
+  article: RecipeArticle | null
+}
+
+export type RecipeImportResult = {
+  created: number
+  skipped: number
+  itemCount: number
+  anomalyRecipes: number
+  skippedNames: string[]
+  warnings: string[]
+  recipeIds: string[]
+}
+
+export type RecipeLinkResult = {
+  article: RecipeArticle
+  previousLinkId: string | null
+}
+
+export type RecipeProduct = {
+  itm8: string
+  ean: string | null
+  name: string
+  brand: string | null
+}
+
+/** Własny numer dostawcy surowca w numerze partii (PAPAJ 1, GOBARTO 2…). */
+export type MeatSupplierNumber = {
+  supplierId: string
+  supplierCode: string | null
+  supplierName: string
+  number: number
+}
+
+/** Rozchód surowca albo przyprawy w wyrobie na karcie HACCP; `batchNumber` pusty = brak partii. */
+export type ButcherCardItem = {
+  id: string
+  name: string
+  meat: boolean
+  quantity: number
+  unit: RecipeUnit
+  itm8: string | null
+  productName: string | null
+  batchNumber: string | null
+}
+
+export type ButcherCardLine = {
+  id: string
+  recipeId: string
+  name: string
+  sourceNumber: number | null
+  productQuantity: number
+  meatQuantity: number
+  chamberTemperature: number | null
+  coreTemperature: number | null
+  trialDays: number | null
+  productionBatch: string
+  expiryDate: string | null
+  missingBatches: number
+  items: ButcherCardItem[]
+}
+
+export type ButcherCard = {
+  id: string
+  productionDate: string
+  missingBatches: number
+  lines: ButcherCardLine[]
+  createdBy: string | null
+  createdAt: string
+  updatedBy: string | null
+  updatedAt: string
+  deletedAt: string | null
+}
+
+export type ButcherCardSummary = {
+  id: string
+  productionDate: string
+  lineCount: number
+  productQuantity: number
+  missingBatches: number
+  createdBy: string | null
+  createdAt: string
+}
+
+/** Składnik receptur rzeźni z bieżącą partią (najnowsze przyjęcie do dziś). */
+export type RawBatch = {
+  nameKey: string
+  name: string
+  recipeCount: number
+  meat: boolean
+  itm8: string | null
+  productName: string | null
+  batchNumber: string | null
+  deliveryDate: string | null
+  deliveryId: string | null
+  documentNumber: string | null
+  supplierName: string | null
 }

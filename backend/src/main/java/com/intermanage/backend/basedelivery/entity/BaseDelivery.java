@@ -65,6 +65,18 @@ public class BaseDelivery {
     @Column(name = "replaced_at")
     private Instant replacedAt;
 
+    /** Pobrany w tle z portalu, a nie przez osobę. */
+    @Column(name = "auto_fetched", nullable = false, updatable = false)
+    private boolean autoFetched;
+
+    /** Pierwsze wczytanie do tabeli; bon pobrany w tle czeka na pracownika do tej chwili. */
+    @Column(name = "opened_at")
+    private Instant openedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "opened_by")
+    private AppUser openedBy;
+
     @OneToMany(mappedBy = "delivery", cascade = CascadeType.PERSIST)
     @OrderBy("lineNo")
     private List<BaseDeliveryLine> lines = new ArrayList<>();
@@ -93,6 +105,28 @@ public class BaseDelivery {
     public void replace(AppUser by) {
         replacedAt = Instant.now();
         replacedBy = by;
+    }
+
+    public void markAutoFetched() {
+        autoFetched = true;
+    }
+
+    /** Pierwsze wczytanie zostaje; kolejne niczego nie zmieniają. */
+    public boolean open(AppUser by) {
+        if (openedAt != null) {
+            return false;
+        }
+        openedAt = Instant.now();
+        openedBy = by;
+        return true;
+    }
+
+    public boolean isAutoFetched() {
+        return autoFetched;
+    }
+
+    public Instant getOpenedAt() {
+        return openedAt;
     }
 
     public UUID getId() {

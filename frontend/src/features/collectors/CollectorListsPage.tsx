@@ -77,6 +77,9 @@ const protocolLabel = (kind: CollectorListOutput) =>
   OUTPUT_LABELS[kind] ?? PROTOCOLS.find((item) => item.kind === kind)?.label ?? kind
 const plural = new Intl.PluralRules('pl-PL')
 const LINES: Partial<Record<Intl.LDMLPluralRule, string>> = { one: 'pozycja', few: 'pozycje' }
+/** Nazwa listy z kolektora, a u list bez nazwy (program sprzed 1.11.0) nazwa kolektora. */
+const listTitle = (list: CollectorList) => list.name ?? list.collectorName
+
 const lineCount = (count: number) => `${count} ${LINES[plural.select(count)] ?? 'pozycji'}`
 
 /**
@@ -183,7 +186,7 @@ function ListPicker({
     remove.mutate(list.id, {
       onSuccess: () => {
         onSelect(selected.filter((id) => id !== list.id))
-        toast.success(`Usunięto listę z ${list.collectorName}`, {
+        toast.success(`Usunięto listę ${listTitle(list)}`, {
           action: {
             label: 'Przywróć',
             onClick: () =>
@@ -197,7 +200,7 @@ function ListPicker({
     })
 
   return (
-    <Card className="gap-0 overflow-hidden p-0 lg:sticky lg:top-16 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto">
+    <Card className="gap-0 overflow-hidden p-0 lg:sticky lg:top-[calc(var(--chrome-top)+0.5rem)] lg:max-h-[calc(100dvh-var(--chrome-top)-1.5rem)] lg:overflow-y-auto">
       <ul className="divide-y">
         {lists.map((list) => {
           const active = selected.includes(list.id)
@@ -207,7 +210,7 @@ function ListPicker({
                 type="checkbox"
                 checked={active}
                 onChange={() => toggle(list.id)}
-                aria-label={`Wybierz listę z ${list.collectorName}, ${dateTime.format(new Date(list.receivedAt))}`}
+                aria-label={`Wybierz listę ${listTitle(list)}, ${dateTime.format(new Date(list.receivedAt))}`}
                 className="mt-1 size-4 shrink-0 accent-foreground"
               />
               <button
@@ -217,9 +220,10 @@ function ListPicker({
               >
                 <span className="flex items-center gap-1.5 font-medium">
                   <ScanBarcodeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 truncate">{list.collectorName}</span>
+                  <span className="min-w-0 truncate">{listTitle(list)}</span>
                 </span>
                 <span className="text-xs text-muted-foreground tabular-nums">
+                  {list.name && `${list.collectorName}, `}
                   {dateTime.format(new Date(list.receivedAt))}, {lineCount(list.lineCount)}
                 </span>
                 <span className="flex flex-wrap gap-1">
@@ -244,7 +248,7 @@ function ListPicker({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Usuń listę z ${list.collectorName}`}
+                aria-label={`Usuń listę ${listTitle(list)}`}
                 title="Usuń listę"
                 onClick={() => removeList(list)}
                 disabled={remove.isPending}
@@ -386,7 +390,7 @@ function Actions({
     <Card className="grid gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-medium">
-          {lists.length === 1 ? `Protokół z listy: ${lists[0].collectorName}` : `Jeden protokół z ${lists.length} list`}
+          {lists.length === 1 ? `Protokół z listy: ${listTitle(lists[0])}` : `Jeden protokół z ${lists.length} list`}
         </h2>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -549,7 +553,7 @@ function Actions({
             <li key={protocol.id} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 text-muted-foreground">
                 <span className="font-medium text-foreground">{protocolLabel(protocol.kind)}</span>
-                {lists.length > 1 && ` (${list.collectorName})`}, {dateTime.format(new Date(protocol.createdAt))}
+                {lists.length > 1 && ` (${listTitle(list)})`}, {dateTime.format(new Date(protocol.createdAt))}
                 {protocol.createdBy && `, ${protocol.createdBy}`}
               </span>
               <Button

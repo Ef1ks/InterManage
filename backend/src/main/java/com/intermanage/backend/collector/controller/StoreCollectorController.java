@@ -1,9 +1,15 @@
 package com.intermanage.backend.collector.controller;
 
+import java.nio.charset.StandardCharsets;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -16,8 +22,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.collector.dto.CollectorLogResponse;
 import com.intermanage.backend.collector.dto.StoreCollectorResponse;
+import com.intermanage.backend.collector.entity.CollectorLog;
+import com.intermanage.backend.collector.service.CollectorLogService;
 import com.intermanage.backend.collector.service.StoreCollectorService;
+import com.intermanage.backend.common.component.StoreTime;
 
 /** Kolektory sklepu: kod parowania daje dostęp do kartoteki, więc lista i zmiany to {@code INVENTORY:EDIT}. */
 @RestController
@@ -25,10 +35,14 @@ import com.intermanage.backend.collector.service.StoreCollectorService;
 @PreAuthorize("hasAuthority('INVENTORY:EDIT') and " + Access.STORE)
 public class StoreCollectorController {
 
-    private final StoreCollectorService service;
+    private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm");
 
-    public StoreCollectorController(StoreCollectorService service) {
+    private final StoreCollectorService service;
+    private final CollectorLogService logs;
+
+    public StoreCollectorController(StoreCollectorService service, CollectorLogService logs) {
         this.service = service;
+        this.logs = logs;
     }
 
     @GetMapping
@@ -57,5 +71,23 @@ public class StoreCollectorController {
     @PostMapping("/{collectorId}/restore")
     public List<StoreCollectorResponse> restore(@PathVariable UUID storeId, @PathVariable UUID collectorId) {
         return service.restore(storeId, collectorId);
+    }
+
+    /** Dzienniki wysłane z kolektora, od najnowszego. */
+    @GetMapping("/{collectorId}/logs")
+    public List<CollectorLogResponse> logs(@PathVariable UUID storeId, @PathVariable UUID collectorId) {
+        return logs.list(storeId, collectorId);
+    }
+
+    @GetMapping("/{collectorId}/logs/{logId}")
+    public ResponseEntity<String> log(@PathVariable UUID storeId, @PathVariable UUID collectorId,
+            @PathVariable UUID logId) {
+        CollectorLog log = logs.get(storeId, collectorId, logId);
+        String name = "dziennik-kolektora-" + FILE_TIME.format(log.getUploadedAt().atZone(StoreTime.ZONE)) + ".txt";
+        return ResponseEntity.ok()
+                .contentType(new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(name).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(log.getContent());
     }
 }

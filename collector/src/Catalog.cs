@@ -60,6 +60,41 @@ namespace Intermanage.Collector
         public string CadencierPurchase { get { return Optional(24); } }
 
         /// <summary>
+        /// Sprzedana ilość w 5 dniach do dnia „salesTo” z nagłówka, od najstarszego (od 1.11.0); pusta tablica = bez
+        /// sprzedaży albo plik ze starszego serwera.
+        /// </summary>
+        public string[] SaleDays
+        {
+            get
+            {
+                string value = Optional(25);
+                return value.Length == 0 ? new string[0] : value.Split(';');
+            }
+        }
+
+        /// <summary>Do 3 ostatnich dostaw od najnowszej (od 1.11.0), bez cen.</summary>
+        public List<DeliveryInfo> Deliveries
+        {
+            get
+            {
+                List<DeliveryInfo> result = new List<DeliveryInfo>();
+                foreach (string entry in Optional(26).Split('|'))
+                {
+                    string[] parts = entry.Split(';');
+                    if (parts.Length >= 3 && parts[0].Length == 8)
+                    {
+                        DeliveryInfo delivery = new DeliveryInfo();
+                        delivery.Day = Day(parts[0]);
+                        delivery.Quantity = parts[1];
+                        delivery.Supplier = parts[2];
+                        result.Add(delivery);
+                    }
+                }
+                return result;
+            }
+        }
+
+        /// <summary>
         /// Kod z multikodów do cenówki: nazwa, mnożnik ceny i kaucja tego kodu; null, gdy to główny EAN albo kod
         /// spoza multikodów. Pole: „EAN;mnożnik;wartość kaucji;nazwa kaucji;nazwa kodu” rozdzielone „|”.
         /// </summary>
@@ -138,6 +173,14 @@ namespace Intermanage.Collector
             return value.Length != 8 ? DateTime.MinValue : new DateTime(int.Parse(value.Substring(0, 4)),
                 int.Parse(value.Substring(4, 2)), int.Parse(value.Substring(6, 2)));
         }
+    }
+
+    /// <summary>Dostawa artykułu z przyjęcia PZ: dzień, ilość i dostawca.</summary>
+    internal class DeliveryInfo
+    {
+        public DateTime Day = DateTime.MinValue;
+        public string Quantity = "";
+        public string Supplier = "";
     }
 
     /// <summary>Kod artykułu z multikodów do cenówki (puszka z czteropaka): własna nazwa, cena i kaucja.</summary>
@@ -262,6 +305,17 @@ namespace Intermanage.Collector
 
         /// <summary>Kiedy serwer złożył plik.</summary>
         public DateTime GeneratedAt { get { return Minute(Pairs.Get(header, "generated")); } }
+
+        /// <summary>Ostatni dzień sprzedaży w pliku (historia artykułu); brak = plik ze starszego serwera.</summary>
+        public DateTime SalesTo
+        {
+            get
+            {
+                string value = Pairs.Get(header, "salesTo");
+                return value.Length != 8 ? DateTime.MinValue : new DateTime(int.Parse(value.Substring(0, 4)),
+                    int.Parse(value.Substring(4, 2)), int.Parse(value.Substring(6, 2)));
+            }
+        }
 
         public string NomenclatureName(string code)
         {

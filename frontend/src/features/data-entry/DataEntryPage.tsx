@@ -43,6 +43,7 @@ import {
   Undo2Icon,
   WandSparklesIcon,
   Loader2Icon,
+  BeefIcon,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -79,6 +80,7 @@ import { useCan } from '@/features/auth/api'
 import { useSuppliers } from '@/features/documents/api'
 import { documentPaths, formatMoney } from '@/features/documents/format'
 import { type SalesChartTarget, useSalesReportsOverview } from '@/features/sales/api'
+import { invoiceDraftKey, meatPaths, useMeatEntryDraft } from '@/features/meat/api'
 import { promoSetupPath, type PromoSetupHandoff } from '@/features/promo-setup/paths'
 import { documentPrice } from '@/features/base-delivery/base-rows'
 import { useCanSeeArticleStats } from '@/features/sales/ArticleStatsButton'
@@ -1033,6 +1035,40 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
     ),
   ]
   const sendToPromoSetup = () => navigate(promoSetupPath, { state: { promoCodes } satisfies PromoSetupHandoff })
+  // Do „Zakupu mięsa”: zaznaczone artykuły (od dwóch), bez zaznaczenia wszystkie z ceną; artykuły są już dopasowane.
+  const canEnterMeat = useCan('MEAT_PURCHASES', 'EDIT')
+  const meatQueryClient = useQueryClient()
+  const meatDraft = useMeatEntryDraft(store.id)
+  const meatRows = (chosenArticles.length > 1 ? chosenArticles : filled).filter(
+    (row) => row.unitNet != null && row.unitNet > 0 && (row.name.trim() !== '' || row.invoiceName),
+  )
+  const sendToMeatPurchase = () => {
+    meatDraft.mutate(
+      {
+        ksefInvoiceId: invoice?.id ?? null,
+        supplierId: supplier?.id ?? null,
+        sellerName: invoice?.sellerName ?? null,
+        sellerNip: invoice?.sellerNip ?? null,
+        documentNumber: invoice?.number ?? null,
+        documentDate: invoice?.issueDate ?? null,
+        lines: meatRows.map((row) => ({
+          name: (row.invoiceName || row.name).trim(),
+          code: !row.eanFallback && /^\d{1,14}$/.test(row.ean) ? row.ean : null,
+          unitPrice: row.unitNet!,
+          itm8: row.known ? row.itm8 : null,
+        })),
+      },
+      {
+        onSuccess: (result) => {
+          const draftId = crypto.randomUUID()
+          meatQueryClient.setQueryData(invoiceDraftKey(store.id, draftId), result)
+          navigate(meatPaths.fromEntry(draftId))
+        },
+        onError: (error) =>
+          toast.error(error instanceof ApiError ? error.message : 'Nie udało się przenieść do Zakupu mięsa'),
+      },
+    )
+  }
   const [savingLst, setSavingLst] = useState(false)
   const saveLst = async () => {
     setSavingLst(true)
@@ -1890,6 +1926,20 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                 }
                 onClick={sendToPromoSetup}
               />
+              {canEnterMeat && (
+                <ActionItem
+                  icon={<BeefIcon />}
+                  label="Przyjęcie w Zakupie mięsa"
+                  count={meatRows.length}
+                  disabled={meatRows.length === 0 || meatDraft.isPending}
+                  hint={
+                    meatRows.length === 0
+                      ? 'Żaden artykuł nie ma ceny zakupu'
+                      : 'Pozycje z ceną netto i artykułami z tabeli: sprawdzisz je w Zakupie mięsa, dostawa dostanie numer partii'
+                  }
+                  onClick={sendToMeatPurchase}
+                />
+              )}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
@@ -2297,7 +2347,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
             onShowArticle={canSeeSales ? showArticle : undefined}
             onLinkArticle={openLink}
             onSplitQuantity={(row) => setSplitTargets([row])}
-            stickyTop={`calc(3.5rem + ${toolbarHeight}px)`}
+            stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
             headerExtra={columnHeader}
             sort={sort}
           />
@@ -2432,15 +2482,16 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       />
 
       <AlertDialog open={pendingInvoice !== null} onOpenChange={(open) => !open && setPendingInvoice(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent className="data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>W tabeli są już wiersze</AlertDialogTitle>
-            <AlertDialogDescription>
-              Zastąpić je pozycjami{' '}
-              {pendingInvoice?.fromXml
-                ? `pliku ${pendingInvoice.fromXml}`
-                : `faktury ${pendingInvoice?.data.invoiceNumber}`}{' '}
-              czy dopisać pozycje na końcu?
+            <AlertDialogDescription className="space-y-2">
+              <span className="block">
+                Zastąpić je pozycjami {pendingInvoice?.fromXml ? 'pliku' : 'faktury'} czy dopisać pozycje na końcu?
+              </span>
+              <span className="block rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all text-foreground">
+                {pendingInvoice?.fromXml ?? pendingInvoice?.data.invoiceNumber}
+              </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -2491,17 +2542,25 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       {xmlSave.draftDialog}
 
       <AlertDialog open={resaveOpen} onOpenChange={setResaveOpen}>
-        <AlertDialogContent>
+        {/* Nazwy plików są długie (sklep, dostawca, numer faktury), więc okno jest szersze niż zwykłe pytanie. */}
+        <AlertDialogContent className="data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>Dokument jest już zapisany</AlertDialogTitle>
-            <AlertDialogDescription>
+            <AlertDialogDescription className="space-y-2">
               {saved && (
                 <>
-                  Plik <span className="break-all">{saved.fileName}</span> zapisano {formatSavedAt(saved.at)}
-                  {savedState === 'changed' ? ', a tabela zmieniła się od tego czasu' : ''}.{' '}
+                  <span className="block rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all text-foreground">
+                    {saved.fileName}
+                  </span>
+                  <span className="block">
+                    Zapisano {formatSavedAt(saved.at)}
+                    {savedState === 'changed' ? ', a tabela zmieniła się od tego czasu' : ''}.
+                  </span>
                 </>
               )}
-              Czy na pewno chcesz zapisać go ponownie? Plik o tej samej nazwie zostanie nadpisany.
+              <span className="block">
+                Czy na pewno chcesz zapisać go ponownie? Plik o tej samej nazwie zostanie nadpisany.
+              </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -2675,7 +2734,7 @@ export function CommandBar({
     <div
       ref={ref}
       data-keep-grid-selection
-      className="sticky top-14 z-[15] mb-3 flex shrink-0 items-stretch gap-3 rounded-lg border bg-muted p-1.5 shadow-xs"
+      className="sticky top-(--chrome-top) z-[15] mb-3 flex shrink-0 items-stretch gap-3 rounded-lg border bg-muted p-1.5 shadow-xs"
     >
       {children}
     </div>

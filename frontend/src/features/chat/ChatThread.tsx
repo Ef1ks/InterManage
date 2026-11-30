@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
@@ -47,6 +47,8 @@ import {
 import { conversationTitle, dayLabel, fileSize, filesLabel, isSameDay, messageTime } from './format'
 import { ChatSettingsDialog } from './ChatSettingsDialog'
 import { ProfileTrigger } from './profile'
+import { clipboardFiles, isChatImage, prepareChatFiles } from './image-files'
+import { MessageImages, PendingImage } from './images'
 import { MentionText, mentionOptions, useMentionPicker, type MentionOption } from './mentions'
 
 /** Kolejne wiadomości tej samej osoby w tym czasie stoją razem, bez powtarzania imienia. */
@@ -442,6 +444,8 @@ function Bubble({
 }) {
   const { retract, restore } = useChatActions()
   const hidden = message.retracted && message.body === null
+  const images = message.attachments.filter((file) => file.kind === 'IMAGE')
+  const documents = message.attachments.filter((file) => file.kind !== 'IMAGE')
   const canReply = !message.retracted
   const canCopy = !message.retracted && !!message.body
 
@@ -496,14 +500,19 @@ function Bubble({
           ) : (
             <>
               {message.replyTo && <ReplyQuote reply={message.replyTo} mine={mine} meId={meId} />}
+              {images.length > 0 && (
+                <span className={cn('-mx-1.5 mt-0.5 block', (message.body || documents.length > 0) && 'mb-1.5')}>
+                  <MessageImages images={images} mine={mine} />
+                </span>
+              )}
               {message.body && (
                 <span>
                   <MentionText body={message.body} mentions={message.mentions} mine={mine} />
                 </span>
               )}
-              {message.attachments.length > 0 && (
+              {documents.length > 0 && (
                 <span className={cn('flex flex-col gap-1', message.body && 'mt-1.5')}>
-                  {message.attachments.map((file) => (
+                  {documents.map((file) => (
                     <button
                       key={file.id}
                       type="button"
@@ -692,7 +701,10 @@ function Composer({
 }) {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<File[]>([])
+  const [preparing, setPreparing] = useState(false)
   const [dragging, setDragging] = useState(false)
+  // Pliki z chwili kliknięcia: zdjęcia przygotowują się asynchronicznie, a w tym czasie lista może się zmienić.
+  const filesRef = useRef(files)
   const input = useRef<HTMLTextAreaElement>(null)
   const filePicker = useRef<HTMLInputElement>(null)
   const lastTyping = useRef(0)
@@ -713,24 +725,54 @@ function Composer({
     element.style.overflowY = element.scrollHeight > COMPOSER_MAX_HEIGHT ? 'auto' : 'hidden'
   }, [text])
 
-  const addFiles = (list: FileList | File[]) => {
-    const next = [...files, ...Array.from(list)]
-    if (next.length > MAX_CHAT_FILES) {
+  useLayoutEffect(() => {
+    filesRef.current = files
+  }, [files])
+
+  // Zdjęcia zmniejszają się przed dołączeniem, więc limit 10 MB liczy się już z mniejszych plików.
+  const addFiles = useCallback(async (list: FileList | File[]) => {
+    const incoming = Array.from(list)
+    if (incoming.length === 0) return
+    if (filesRef.current.length + incoming.length > MAX_CHAT_FILES) {
       toast.error(`Do jednej wiadomości dołączysz najwyżej ${MAX_CHAT_FILES} plików`)
       return
     }
+    setPreparing(true)
+    let prepared: File[]
+    try {
+      prepared = await prepareChatFiles(incoming)
+    } finally {
+      setPreparing(false)
+    }
+    const next = [...filesRef.current, ...prepared]
     if (next.reduce((sum, file) => sum + file.size, 0) > MAX_CHAT_FILE_BYTES) {
       toast.error('Pliki jednej wiadomości mogą mieć razem najwyżej 10 MB', {
         description: 'Większe wyślij w kilku wiadomościach.',
       })
       return
     }
+    filesRef.current = next
     setFiles(next)
-  }
+  }, [])
+
+  // Ctrl+V ze zrzutem albo skopiowanym zdjęciem działa też poza polem wiadomości (np. po kliknięciu w rozmowę).
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
+      const pasted = event.clipboardData ? clipboardFiles(event.clipboardData) : []
+      if (pasted.length === 0) return
+      event.preventDefault()
+      void addFiles(pasted)
+      input.current?.focus()
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [addFiles])
 
   const submit = () => {
     const body = text.trim()
-    if ((!body && files.length === 0) || send.isPending) return
+    if ((!body && files.length === 0) || send.isPending || preparing) return
     send.mutate(
       { conversationId, body, files, mentions: mentions.tokens(body), replyToId: replyTo?.id },
       {
@@ -759,7 +801,7 @@ function Composer({
         if (event.dataTransfer.files.length === 0) return
         event.preventDefault()
         setDragging(false)
-        addFiles(event.dataTransfer.files)
+        void addFiles(event.dataTransfer.files)
       }}
     >
       {replyTo && (
@@ -788,26 +830,37 @@ function Composer({
           </button>
         </div>
       )}
-      {files.length > 0 && (
-        <ul className="mb-2 flex flex-wrap gap-1.5">
-          {files.map((file, index) => (
-            <li
-              key={`${file.name}-${index}`}
-              className="flex max-w-60 items-center gap-1.5 rounded-lg bg-muted py-1 pr-1 pl-2 text-xs"
-            >
-              <FileTextIcon className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate">{file.name}</span>
-              <span className="shrink-0 text-muted-foreground tabular-nums">{fileSize(file.size)}</span>
-              <button
-                type="button"
-                aria-label={`Usuń ${file.name}`}
-                className="rounded p-0.5 hover:bg-background"
-                onClick={() => setFiles(files.filter((_, i) => i !== index))}
+      {(files.length > 0 || preparing) && (
+        <ul className="mb-2 flex flex-wrap items-center gap-1.5">
+          {files.map((file, index) =>
+            isChatImage(file) ? (
+              <PendingImage
+                key={`${file.name}-${index}`}
+                file={file}
+                onRemove={() => setFiles(files.filter((_, i) => i !== index))}
+              />
+            ) : (
+              <li
+                key={`${file.name}-${index}`}
+                className="flex max-w-60 items-center gap-1.5 rounded-lg bg-muted py-1 pr-1 pl-2 text-xs"
               >
-                <XIcon className="size-3.5" />
-              </button>
-            </li>
-          ))}
+                <FileTextIcon className="size-3.5 shrink-0" />
+                <span className="min-w-0 truncate">{file.name}</span>
+                <span className="shrink-0 text-muted-foreground tabular-nums">{fileSize(file.size)}</span>
+                <button
+                  type="button"
+                  aria-label={`Usuń ${file.name}`}
+                  className="rounded p-0.5 hover:bg-background"
+                  onClick={() => setFiles(files.filter((_, i) => i !== index))}
+                >
+                  <XIcon className="size-3.5" />
+                </button>
+              </li>
+            ),
+          )}
+          {preparing && (
+            <li className="loading-shimmer size-16 rounded-lg bg-muted" aria-label="Przygotowuję zdjęcie" />
+          )}
         </ul>
       )}
       <div className="relative flex items-end gap-1.5">
@@ -818,15 +871,15 @@ function Composer({
           multiple
           className="hidden"
           onChange={(event) => {
-            if (event.target.files) addFiles(event.target.files)
+            if (event.target.files) void addFiles(Array.from(event.target.files))
             event.target.value = ''
           }}
         />
         <Button
           variant="ghost"
           size="icon-lg"
-          aria-label="Dołącz plik"
-          title="Dołącz plik (PDF, Excel…)"
+          aria-label="Dołącz zdjęcie albo plik"
+          title="Dołącz zdjęcie albo plik (możesz też wkleić zrzut: Ctrl+V)"
           onClick={() => filePicker.current?.click()}
         >
           <PaperclipIcon />
@@ -863,9 +916,10 @@ function Composer({
             }
           }}
           onPaste={(event) => {
-            if (event.clipboardData.files.length > 0) {
+            const pasted = clipboardFiles(event.clipboardData)
+            if (pasted.length > 0) {
               event.preventDefault()
-              addFiles(event.clipboardData.files)
+              void addFiles(pasted)
             }
           }}
           className="max-h-40 min-h-9 flex-1 resize-none rounded-2xl border border-input bg-background px-3.5 py-2 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
@@ -875,7 +929,7 @@ function Composer({
           className="rounded-full active:scale-95"
           aria-label="Wyślij"
           loading={send.isPending}
-          disabled={!text.trim() && files.length === 0}
+          disabled={preparing || (!text.trim() && files.length === 0)}
           onClick={submit}
         >
           <SendHorizonalIcon />

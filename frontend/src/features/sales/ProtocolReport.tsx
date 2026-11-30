@@ -703,7 +703,7 @@ function Report({
           <Card className="overflow-clip py-0">
             <div className="max-lg:overflow-x-auto">
               <table className="w-full text-sm tabular-nums">
-                <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_var(--border)] lg:top-14">
+                <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_var(--border)] lg:top-(--chrome-top)">
                   {compare && (
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="sticky left-0 z-10 bg-card" />

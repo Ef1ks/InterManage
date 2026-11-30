@@ -111,6 +111,7 @@ function Navigator() {
             <Stack.Screen name="chat/index" options={{ title: 'Czat' }} />
             <Stack.Screen name="chat/[id]" options={{ title: 'Rozmowa' }} />
             <Stack.Screen name="store-results" options={{ title: 'Wyniki sklepów' }} />
+            <Stack.Screen name="ending-promotions" options={{ title: 'Kończące się promocje' }} />
             <Stack.Screen name="reports/index" options={{ title: 'Raporty' }} />
             <Stack.Screen name="reports/comparison" options={{ title: 'Porównanie' }} />
             <Stack.Screen name="reports/summary" options={{ title: 'Podsumowanie' }} />

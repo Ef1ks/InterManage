@@ -122,7 +122,7 @@ export function ScheduleGrid({
   onPaste,
   leaveLeft,
   onRate,
-  stickyTop = '3.5rem',
+  stickyTop = 'var(--chrome-top)',
 }: Props) {
   const { days, rows, positions } = schedule
   // Tabela przewija się razem ze stroną (jeden pasek przewijania), a nagłówek dni i obsada kleją się do okna.

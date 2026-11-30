@@ -53,6 +53,14 @@ public class MeatDelivery {
     @JoinColumn(name = "scan_id", updatable = false)
     private MeatDeliveryScan scan;
 
+    /** Faktura KSeF, z której wprowadzono dostawę zamiast skanu WZ. */
+    @Column(name = "ksef_invoice_id", updatable = false)
+    private UUID ksefInvoiceId;
+
+    /** Numer partii surowca: data/numer dostawcy, przy kolejnej dostawie tego dnia data/numer dostawcy/numer dostawy. */
+    @Column(name = "batch_number", length = 40)
+    private String batchNumber;
+
     @OneToMany(mappedBy = "delivery", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("position")
     private List<MeatDeliveryLine> lines = new ArrayList<>();
@@ -81,9 +89,10 @@ public class MeatDelivery {
     protected MeatDelivery() {
     }
 
-    public MeatDelivery(UUID storeId, MeatDeliveryScan scan, AppUser by) {
+    public MeatDelivery(UUID storeId, MeatDeliveryScan scan, UUID ksefInvoiceId, AppUser by) {
         this.storeId = storeId;
         this.scan = scan;
+        this.ksefInvoiceId = ksefInvoiceId;
         this.createdBy = by;
         this.updatedBy = by;
     }
@@ -112,6 +121,10 @@ public class MeatDelivery {
             line.attachTo(this, lines.size() + 1);
             lines.add(line);
         }
+    }
+
+    public void assignBatch(String batchNumber) {
+        this.batchNumber = batchNumber;
     }
 
     public void delete(AppUser by) {
@@ -150,6 +163,14 @@ public class MeatDelivery {
 
     public MeatDeliveryScan getScan() {
         return scan;
+    }
+
+    public UUID getKsefInvoiceId() {
+        return ksefInvoiceId;
+    }
+
+    public String getBatchNumber() {
+        return batchNumber;
     }
 
     public List<MeatDeliveryLine> getLines() {

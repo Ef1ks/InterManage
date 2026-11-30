@@ -75,10 +75,11 @@ export function useFreeScaleCodes(storeId: string, enabled: boolean) {
  * ceny sugerowanej. Marżę zmienia się zwykle w Ustawieniach sklepu w drugiej karcie, więc powrót do karty z tabelą
  * zawsze pobiera ją od nowa i ceny sugerowane od razu się przeliczają.
  */
-export function useDataEntryNomenclature(storeId: string) {
+export function useDataEntryNomenclature(storeId: string, enabled = true) {
   return useQuery({
     queryKey: ['stores', storeId, 'data-entry', 'nomenclatures'],
     queryFn: () => api<NomenclatureItem[]>(`${path(storeId)}/nomenclatures`),
+    enabled,
     refetchOnWindowFocus: 'always',
   })
 }

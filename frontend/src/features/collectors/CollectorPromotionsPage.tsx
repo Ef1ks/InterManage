@@ -201,7 +201,7 @@ function Picker({
     })
 
   return (
-    <Card className="gap-0 overflow-hidden p-0 lg:sticky lg:top-16 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto">
+    <Card className="gap-0 overflow-hidden p-0 lg:sticky lg:top-[calc(var(--chrome-top)+0.5rem)] lg:max-h-[calc(100dvh-var(--chrome-top)-1.5rem)] lg:overflow-y-auto">
       <ul className="divide-y">
         {promotions.map((promotion) => (
           <li

@@ -18,6 +18,8 @@ export const meatPaths = {
   report: `${base}/porownanie`,
   create: `${base}/wz/nowy`,
   fromScan: (scanId: string) => `${base}/wz/nowy?skan=${scanId}`,
+  fromInvoice: (invoiceId: string) => `${base}/wz/nowy?faktura=${invoiceId}`,
+  fromEntry: (draftId: string) => `${base}/wz/nowy?szkic=${draftId}`,
   delivery: (id: string) => `${base}/wz/${id}`,
 }
 
@@ -28,6 +30,40 @@ export const scanFileUrl = (storeId: string, scanId: string) => `/api${path(stor
 
 /** Odczyt skanu z ostatniego wgrania; trzymany w pamięci zapytań, żeby edytor dostał go po przejściu na podstronę. */
 export const scanKey = (storeId: string, scanId: string) => [...meatKey(storeId), 'scan', scanId] as const
+
+/** Szkic przyjęcia z faktury KSeF, w pamięci zapytań jak odczyt skanu. */
+export const invoiceDraftKey = (storeId: string, invoiceId: string) =>
+  [...meatKey(storeId), 'invoice-draft', invoiceId] as const
+
+export type MeatEntryDraftForm = {
+  ksefInvoiceId: string | null
+  supplierId: string | null
+  sellerName: string | null
+  sellerNip: string | null
+  documentNumber: string | null
+  documentDate: string | null
+  lines: { name: string; code: string | null; unitPrice: number; itm8: string | null }[]
+}
+
+/** Szkic przyjęcia z tabeli wprowadzania danych (artykuły już dopasowane); niczego nie zapisuje. */
+export function useMeatEntryDraft(storeId: string) {
+  return useMutation({
+    mutationFn: (form: MeatEntryDraftForm) =>
+      api<MeatScanResult>(`${path(storeId)}/entry-draft`, { method: 'POST', json: form }),
+    meta: { invalidates: false },
+  })
+}
+
+/** Szkic z faktury: niczego nie zapisuje, więc nie unieważnia danych na ekranie. */
+export function useMeatInvoiceDraft(storeId: string) {
+  return useMutation({
+    mutationFn: ({ invoiceId, source }: { invoiceId: string; source: string }) =>
+      api<MeatScanResult>(`${path(storeId)}/ksef-invoices/${invoiceId}/draft?source=${encodeURIComponent(source)}`, {
+        method: 'POST',
+      }),
+    meta: { invalidates: false },
+  })
+}
 
 export function useMeatArticles(storeId: string) {
   return useQuery({
@@ -78,6 +114,7 @@ export function useScanMeatDocument(storeId: string) {
 
 export type MeatDeliveryForm = {
   scanId: string | null
+  ksefInvoiceId: string | null
   supplierId: string
   documentNumber: string
   deliveryDate: string

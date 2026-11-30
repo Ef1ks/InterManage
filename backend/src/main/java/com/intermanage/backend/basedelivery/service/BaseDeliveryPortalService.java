@@ -1,20 +1,28 @@
 package com.intermanage.backend.basedelivery.service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
 import com.intermanage.backend.basedelivery.dto.BasePortalDocument;
+import com.intermanage.backend.basedelivery.entity.BasePortalFetch;
+import com.intermanage.backend.basedelivery.repository.BasePortalFetchRepository;
+import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.mea.component.MurphysoftClient;
 import com.intermanage.backend.mea.service.MeaService;
@@ -29,17 +37,34 @@ import tools.jackson.databind.JsonNode;
 @Service
 public class BaseDeliveryPortalService {
 
+    private static final Logger log = LoggerFactory.getLogger(BaseDeliveryPortalService.class);
+
     /** Najwięcej dni wstecz, o które pytamy portal. */
     public static final int MAX_DAYS = 60;
+    /** Zadanie w tle bierze bony z dziś i dwóch poprzednich dni (starsze sklep już wprowadził albo wgra ręcznie). */
+    public static final int AUTO_DAYS = 2;
+    /** Nieudane pobranie w tle ponawia się po tej przerwie, najwyżej {@link #MAX_ATTEMPTS} razy. */
+    static final Duration RETRY_AFTER = Duration.ofMinutes(30);
+    static final int MAX_ATTEMPTS = 5;
+    /** Dopisek w nazwie pliku bonu pobranego w tle (widać go na liście wgranych). */
+    public static final String AUTO_FILE_NAME = " (portal, w tle)";
 
     private final MeaService mea;
     private final MurphysoftClient client;
     private final BaseDeliveryService deliveries;
+    private final BasePortalFetchRepository fetches;
+    private final LiveEvents live;
 
-    public BaseDeliveryPortalService(MeaService mea, MurphysoftClient client, BaseDeliveryService deliveries) {
+    public BaseDeliveryPortalService(MeaService mea, MurphysoftClient client, BaseDeliveryService deliveries,
+            BasePortalFetchRepository fetches, LiveEvents live) {
         this.mea = mea;
         this.client = client;
         this.deliveries = deliveries;
+        this.fetches = fetches;
+        this.live = live;
+    }
+
+    private record Entry(String number, LocalDate date) {
     }
 
     /** Bony z ostatnich {@code days} dni (0 = dziś), od najnowszego, z oznaczeniem już wgranych. */
@@ -51,8 +76,15 @@ public class BaseDeliveryPortalService {
             MeaService.Session session = mea.session(storeId);
             return client.blList(session.shopId(), session.token(), days);
         });
-        record Entry(String number, LocalDate date) {
-        }
+        List<Entry> entries = entries(body);
+        Set<String> loaded = deliveries.loadedNumbers(storeId, entries.stream().map(Entry::number).toList());
+        return entries.stream()
+                .map(entry -> new BasePortalDocument(entry.number(), entry.date(), loaded.contains(entry.number())))
+                .toList();
+    }
+
+    /** Bony z listy portalu bez powtórzeń, od najnowszego. */
+    private static List<Entry> entries(JsonNode body) {
         List<Entry> entries = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         for (JsonNode node : body.path("documents")) {
@@ -63,10 +95,70 @@ public class BaseDeliveryPortalService {
         }
         entries.sort(Comparator.comparing(Entry::date, Comparator.nullsLast(Comparator.reverseOrder()))
                 .thenComparing(Entry::number, Comparator.reverseOrder()));
-        Set<String> loaded = deliveries.loadedNumbers(storeId, seen);
-        return entries.stream()
-                .map(entry -> new BasePortalDocument(entry.number(), entry.date(), loaded.contains(entry.number())))
-                .toList();
+        return entries;
+    }
+
+    /**
+     * Pobieranie w tle: bony z ostatnich {@link #AUTO_DAYS} dni, których sklep nie ma, zapisuje bez osoby
+     * ({@link BaseDeliveryService#importAutomatically}) i ogłasza na żywo ({@code base-delivery}, {@code fetched}),
+     * żeby pracownik dostał powiadomienie i tylko go wczytał. Każdy bon pobiera się raz: wgrany wcześniej (z pliku albo
+     * z portalu przez osobę) jest tylko odnotowany, a nieudany ponawia się po {@link #RETRY_AFTER}, najwyżej
+     * {@link #MAX_ATTEMPTS} razy. Niedostępny portal przerywa przebieg sklepu. Zwraca liczbę pobranych bonów.
+     */
+    public int fetchNew(UUID storeId) {
+        MeaService.Session session = mea.session(storeId);
+        List<Entry> entries = entries(client.blList(session.shopId(), session.token(), AUTO_DAYS)).reversed();
+        if (entries.isEmpty()) {
+            return 0;
+        }
+        // Od najstarszego: tak pracownik dostaje powiadomienia w kolejności dostaw.
+        List<String> numbers = entries.stream().map(Entry::number).toList();
+        Set<String> loaded = deliveries.loadedNumbers(storeId, numbers);
+        Map<String, BasePortalFetch> known = new HashMap<>();
+        fetches.findByStoreIdAndNumberIn(storeId, numbers).forEach(fetch -> known.put(fetch.getNumber(), fetch));
+        Instant retryBefore = Instant.now().minus(RETRY_AFTER);
+        int fetched = 0;
+        for (Entry entry : entries) {
+            BasePortalFetch fetch = known.get(entry.number());
+            if (fetch == null) {
+                fetch = new BasePortalFetch(storeId, entry.number(), entry.date());
+            } else if (fetch.getFetchedAt() != null || fetch.getAttempts() >= MAX_ATTEMPTS
+                    || (fetch.getLastAttemptAt() != null && fetch.getLastAttemptAt().isAfter(retryBefore))) {
+                continue;
+            }
+            if (loaded.contains(entry.number())) {
+                fetch.alreadyLoaded();
+                fetches.save(fetch);
+                continue;
+            }
+            try {
+                JsonNode body = client.blDocument(session.shopId(), session.token(), entry.number());
+                BaseDeliveryResponse delivery = deliveries.importAutomatically(storeId, sheet(body.path("products")),
+                        entry.number() + AUTO_FILE_NAME);
+                fetch.fetched(delivery.id());
+                fetches.save(fetch);
+                fetched++;
+                live.publish(storeId, "base-delivery", Map.of(
+                        "action", "fetched",
+                        "id", delivery.id().toString(),
+                        "number", delivery.number(),
+                        "deliveryDate", delivery.deliveryDate().toString(),
+                        "lines", delivery.lines().size(),
+                        "carriers", delivery.carriers().size()));
+            } catch (MurphysoftClient.Unavailable exception) {
+                fetch.failed(exception.getMessage());
+                fetches.save(fetch);
+                log.warn("Bon z bazy {} sklepu {}: portal niedostępny: {}", entry.number(), storeId,
+                        exception.getMessage());
+                break;
+            } catch (RuntimeException exception) {
+                fetch.failed(exception.getMessage());
+                fetches.save(fetch);
+                log.warn("Bon z bazy {} sklepu {} nie został pobrany w tle: {}", entry.number(), storeId,
+                        exception.getMessage());
+            }
+        }
+        return fetched;
     }
 
     /** Pobranie bonu z portalu i zapis jak wgranego pliku (ten sam bon ponownie zastępuje poprzedni). */

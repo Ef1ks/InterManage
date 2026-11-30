@@ -86,7 +86,7 @@ export function InvoiceComparisonPanel({
   if (isPending) {
     return (
       <p className="mt-3 inline-flex items-center gap-2 text-sm text-muted-foreground">
-        <LoaderCircleIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+        <LoaderCircleIcon aria-hidden className="size-4 animate-spin" />
         Pobieram fakturę z KSeF i porównuję pozycje…
       </p>
     )

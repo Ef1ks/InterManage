@@ -566,7 +566,7 @@ export function DocumentsList({ storeId }: { storeId: string }) {
         >
           {isFetchingNextPage ? (
             <span className="inline-flex items-center gap-2">
-              <LoaderCircleIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+              <LoaderCircleIcon aria-hidden className="size-4 animate-spin" />
               Wczytuję kolejne dokumenty…
             </span>
           ) : (

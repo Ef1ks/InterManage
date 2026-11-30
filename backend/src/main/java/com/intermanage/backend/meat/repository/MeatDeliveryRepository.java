@@ -30,6 +30,13 @@ public interface MeatDeliveryRepository extends JpaRepository<MeatDelivery, UUID
             and (:exceptId is null or d.id <> :exceptId)""")
     Optional<MeatDelivery> findActiveDocument(UUID storeId, UUID supplierId, String number, UUID exceptId);
 
+    /** Numery partii aktywnych dostaw sklepu: dokładnie {@code base} albo {@code base/…} (kolejne dostawy dnia). */
+    @Query("""
+            select d.batchNumber from MeatDelivery d
+            where d.storeId = :storeId and d.deletedAt is null and d.id <> :exceptId
+            and (d.batchNumber = :base or d.batchNumber like concat(:base, '/%'))""")
+    List<String> findBatchNumbers(UUID storeId, String base, UUID exceptId);
+
     @Query("select count(l) from MeatDeliveryLine l where l.delivery.id = :deliveryId")
     int countLines(UUID deliveryId);
 
@@ -56,7 +63,8 @@ public interface MeatDeliveryRepository extends JpaRepository<MeatDelivery, UUID
             select d.storeId as storeId, d.deliveryDate as deliveryDate, l.unitPrice as unitPrice, p.itm8 as itm8,
                 p.name as name, p.brand as brand, p.vatCode as vatCode, l.documentName as documentName
             from MeatDeliveryLine l join l.delivery d left join l.product p
-            where d.storeId in :storeIds and d.deletedAt is null and d.deliveryDate between :from and :to""")
+            where d.storeId in :storeIds and d.deletedAt is null and d.deliveryDate between :from and :to
+            and (p is null or (p.regionCode in ('24', '46') and (p.familyCode is null or p.familyCode <> '2401')))""")
     List<ReportLine> findReportLines(List<UUID> storeIds, LocalDate from, LocalDate to);
 
     interface SalePrice {

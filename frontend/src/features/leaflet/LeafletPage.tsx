@@ -295,7 +295,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   }
 
   const data = leaflet.data
-  const stickyTop = `calc(3.5rem + ${toolbarHeight}px)`
+  const stickyTop = `calc(var(--chrome-top) + ${toolbarHeight}px)`
   const columnFilter = (key: FilterKey, label: string) => (
     <ColumnFilter
       label={label}

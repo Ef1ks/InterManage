@@ -43,6 +43,10 @@ public class CollectorList implements Persistable<UUID> {
     @Column(name = "line_count", nullable = false, updatable = false)
     private int lineCount;
 
+    /** Nazwa listy z kolektora (własna albo z rejonów i ilości); puste u list sprzed 1.11.0. */
+    @Column(name = "name", updatable = false, length = 60)
+    private String name;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "deleted_by")
     private AppUser deletedBy;
@@ -56,8 +60,9 @@ public class CollectorList implements Persistable<UUID> {
     protected CollectorList() {
     }
 
-    public CollectorList(UUID id, StoreCollector collector, LocalDateTime startedAt, int lineCount) {
+    public CollectorList(UUID id, StoreCollector collector, LocalDateTime startedAt, String name, int lineCount) {
         this.id = id;
+        this.name = name;
         this.storeId = collector.getStore().getId();
         this.collector = collector;
         this.startedAt = startedAt;
@@ -105,6 +110,10 @@ public class CollectorList implements Persistable<UUID> {
 
     public Instant getReceivedAt() {
         return receivedAt;
+    }
+
+    public String getName() {
+        return name;
     }
 
     public int getLineCount() {

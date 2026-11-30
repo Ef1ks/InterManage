@@ -295,6 +295,15 @@ class DeliOrderFormIntegrationTests {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         assertThat(pdfText(oneSection)).contains("SERNIK").doesNotContain("KABANOSY");
         assertThat(orderPdfText(owner, supplier, orderId, "FORM_BLANK")).contains("SERNIK", "KABANOSY");
+        // Każdy dział w swoim wariancie: garmaż samo zamówienie, piekarnia cały formularz in blanco.
+        byte[] perSection = mvc.perform(get(url(supplier, "/orders/" + orderId + "/export/pdf"))
+                        .param("sectionVariant", "ORDER:Garmaż")
+                        .param("sectionVariant", "FORM_BLANK:Piekarnia, ciasta").cookie(owner))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(pdfText(perSection)).contains("KABANOSY", "1,25 kg", "SERNIK").doesNotContain("SALATKA");
+        mvc.perform(get(url(supplier, "/orders/" + orderId + "/export/pdf"))
+                        .param("sectionVariant", "WSZYSTKO:Garmaż").cookie(owner))
+                .andExpect(status().isBadRequest());
         mvc.perform(get(url(shop, "/orders/" + orderId + "/export/doc")).cookie(owner)).andExpect(status().isNotFound());
         mvc.perform(get(url(supplier, "/orders/incoming")).cookie(owner))
                 .andExpect(jsonPath("$[0].id").value(orderId))

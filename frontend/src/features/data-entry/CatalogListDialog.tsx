@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 
 import { type CatalogListFilters, type CatalogSortKey, fetchCatalogPage, useCatalogList } from './api'
 import { parseNumber } from './grid-values'
+import { NomenclatureTreeFilter } from './NomenclatureTreeFilter'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
 const NO_FILTERS: CatalogListFilters = {
@@ -83,7 +84,7 @@ const COLUMNS: {
     label: 'Nomenklatura',
     sort: 'nomenclature',
     text: { placeholder: 'kod albo nazwa' },
-    className: 'w-36',
+    className: 'w-44',
   },
   { key: 'purchase', label: 'Zakup netto', sort: 'purchase', range: ['purchaseFrom', 'purchaseTo'], align: 'right' },
   { key: 'sale', label: 'Cena sprz.', sort: 'sale', range: ['saleFrom', 'saleTo'], align: 'right' },
@@ -503,16 +504,25 @@ export function CatalogListDialog({
                 {columns.map((column) => (
                   <th key={column.key} className={cn('px-1.5 pt-2 font-normal', column.className)}>
                     {column.text && (
-                      <input
-                        type="search"
-                        value={filters[filterOf(column.key as TextFilter)]}
-                        onChange={(event) => setFilter(filterOf(column.key as TextFilter), event.target.value)}
-                        placeholder={column.text.placeholder}
-                        title={column.text.title}
-                        aria-label={column.text.title ?? `Filtr: ${column.label}`}
-                        autoFocus={column.key === 'name'}
-                        className={filterInputClass}
-                      />
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="search"
+                          value={filters[filterOf(column.key as TextFilter)]}
+                          onChange={(event) => setFilter(filterOf(column.key as TextFilter), event.target.value)}
+                          placeholder={column.text.placeholder}
+                          title={column.text.title}
+                          aria-label={column.text.title ?? `Filtr: ${column.label}`}
+                          autoFocus={column.key === 'name'}
+                          className={filterInputClass}
+                        />
+                        {column.key === 'nomenclature' && (
+                          <NomenclatureTreeFilter
+                            storeId={storeId}
+                            value={filters.nomenclature}
+                            onChange={(code) => setFilter('nomenclature', code)}
+                          />
+                        )}
+                      </div>
                     )}
                     {column.range && priceRange(column.range[0], column.range[1], column.label)}
                   </th>

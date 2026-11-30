@@ -7,13 +7,16 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.product.dto.ProductListPage;
 import com.intermanage.backend.product.dto.ProductListRequest;
+import com.intermanage.backend.product.dto.ProductPhotoResponse;
 import com.intermanage.backend.product.dto.ProductPriceHistoryResponse;
 import com.intermanage.backend.product.service.ProductCatalogService;
+import com.intermanage.backend.product.service.ProductPhotoService;
 
 /**
  * Magazyn i produkty: lista artykułów kartoteki i historia cen artykułu. Stan, sprzedaż i dostawy artykułu podaje
@@ -24,9 +27,11 @@ import com.intermanage.backend.product.service.ProductCatalogService;
 public class ProductCatalogController {
 
     private final ProductCatalogService service;
+    private final ProductPhotoService photos;
 
-    public ProductCatalogController(ProductCatalogService service) {
+    public ProductCatalogController(ProductCatalogService service, ProductPhotoService photos) {
         this.service = service;
+        this.photos = photos;
     }
 
     /** Wyszukiwarka kartoteki to słownik: korzysta z niej każde narzędzie, więc wystarczy dostęp do sklepu. */
@@ -41,5 +46,16 @@ public class ProductCatalogController {
     @PreAuthorize(Access.ARTICLE_STATS)
     public ProductPriceHistoryResponse prices(@PathVariable UUID storeId, @PathVariable String itm8) {
         return service.priceHistory(storeId, itm8);
+    }
+
+    /**
+     * Zdjęcie produktu z portalu Grupy Muszkieterów (jak w eMEA), po EAN-ie z dokumentu i kodach artykułu. Zdjęcia są
+     * publiczne, więc wystarczy dostęp do sklepu.
+     */
+    @GetMapping("/photo")
+    @PreAuthorize(Access.STORE)
+    public ProductPhotoResponse photo(@PathVariable UUID storeId, @RequestParam(required = false) String ean,
+            @RequestParam(required = false) String itm8) {
+        return photos.photo(storeId, ean, itm8);
     }
 }

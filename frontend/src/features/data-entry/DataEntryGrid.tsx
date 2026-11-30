@@ -228,7 +228,7 @@ export const DataEntryGrid = memo(function DataEntryGrid({
   onShowArticle,
   onLinkArticle,
   onSplitQuantity,
-  stickyTop = '3.5rem',
+  stickyTop = 'var(--chrome-top)',
   columns = COLUMNS,
   headerExtra,
   onSort,

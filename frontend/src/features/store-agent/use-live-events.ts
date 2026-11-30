@@ -1,9 +1,12 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { markLoadedByHand, retryMacro } from '@/features/agent-macros/api'
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
+import { basePath, LOAD_PARAM } from '@/features/base-delivery/paths'
+import { formatDocumentDate } from '@/features/documents/format'
 import { REPORT_TITLES } from '@/features/imports/import-sources'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { api, ApiError } from '@/lib/api'
@@ -53,8 +56,14 @@ type Tone = 'message' | 'success' | 'warning' | 'error'
 /** Błąd zostaje na ekranie dłużej, bo ktoś musi na niego zareagować. */
 const DURATION: Record<Tone, number> = { message: 6_000, success: 6_000, warning: 15_000, error: 30_000 }
 
-function announce(title: string, body: string | undefined, tag: string, tone: Tone = 'message') {
-  toast[tone](title, { description: body, id: tag, duration: DURATION[tone] })
+function announce(
+  title: string,
+  body: string | undefined,
+  tag: string,
+  tone: Tone = 'message',
+  action?: { label: string; onClick: () => void },
+) {
+  toast[tone](title, { description: body, id: tag, duration: action ? 30_000 : DURATION[tone], action })
   notify(title, body, tag)
 }
 
@@ -69,6 +78,14 @@ export function useLiveEvents() {
   // O pracy agenta dowiadują się osoby, które z niej korzystają, a nie każdy z dostępem do sklepu.
   const hearsAgent = hasPermission(me, 'DATA_ENTRY') || hasPermission(me, 'IMPORTS') || hasPermission(me, 'STORE_AGENT')
   const hearsCollectors = hasPermission(me, 'DATA_ENTRY')
+  // Bony z bazy wprowadza ten, kto wprowadza faktury; faktury przy przyjęciach widzi ten, kto ma dokumenty.
+  const hearsBaseDeliveries = hasPermission(me, 'DATA_ENTRY')
+  const hearsDocuments = hasPermission(me, 'DOCUMENTS')
+  const navigate = useNavigate()
+  const navigateRef = useRef(navigate)
+  useEffect(() => {
+    navigateRef.current = navigate
+  }, [navigate])
   useAgentStatus(storeId)
 
   useEffect(() => {
@@ -97,7 +114,7 @@ export function useLiveEvents() {
             invalidate('collector-lists')
             if (message.action === 'received' && hearsCollectors) {
               announce(
-                `Dane z kolektora: ${text(message.collector) ?? ''}`,
+                `Dane z kolektora: ${text(message.name) ?? text(message.collector) ?? ''}`,
                 `Pozycji: ${String(message.lines)}. Wybierz protokół w Kolektory, Dane z kolektorów.`,
                 `collector-list:${String(message.id)}`,
                 'success',
@@ -116,6 +133,38 @@ export function useLiveEvents() {
             break
           case 'price-files':
             invalidate('price-files')
+            break
+          case 'base-delivery':
+            invalidate('base-deliveries')
+            if (message.action === 'fetched' && hearsBaseDeliveries) {
+              const id = String(message.id)
+              const date = text(message.deliveryDate)
+              announce(
+                `Nowy dokument z bazy: bon ${String(message.number ?? '')}`,
+                `${date ? `Dostawa ${formatDocumentDate(date)}, ` : ''}${String(message.lines)} linii na ${String(message.carriers)} nośnikach. Pobrany z portalu, czeka na wczytanie.`,
+                `base-delivery:${id}`,
+                'success',
+                {
+                  label: 'Wczytaj',
+                  onClick: () => navigateRef.current(`${basePath}?${LOAD_PARAM}=${encodeURIComponent(id)}`),
+                },
+              )
+            }
+            break
+          case 'documents':
+            invalidate('documents')
+            invalidate('ksef')
+            if (message.action === 'auto-linked' && hearsDocuments) {
+              const count = Number(message.count) || 0
+              const delivery = message.type === 'PZ'
+              announce(
+                delivery
+                  ? `Przypięto automatycznie faktury do przyjęć: ${count}`
+                  : `Przypięto automatycznie faktury korygujące do korekt: ${count}`,
+                'Ten sam dostawca i kwota co do grosza. Odpiąć można w dokumencie.',
+                `auto-linked:${String(message.type)}`,
+              )
+            }
             break
           case 'price-control':
             invalidate('data-entry', 'price-control-files')
@@ -175,7 +224,7 @@ export function useLiveEvents() {
             break
         }
       }),
-    [queryClient, userId, hearsAgent, hearsCollectors],
+    [queryClient, userId, hearsAgent, hearsCollectors, hearsBaseDeliveries, hearsDocuments],
   )
 }
 

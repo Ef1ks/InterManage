@@ -89,7 +89,7 @@ export function CalculationsList({ store }: { store: StoreSummary }) {
   return (
     <>
       <PageHeader
-        title="Kalkulator cen garmażu"
+        title="Receptury kuchni"
         description={`Ceny sprzedaży wyrobów sklepu ${storeLabel(store)}: koszt składników z ostatnich dostaw, marża docelowa albo standardowa 60% i VAT.`}
         actions={
           (canEdit || hasCalculations) && (
@@ -196,6 +196,11 @@ export function CalculationsList({ store }: { store: StoreSummary }) {
                           {isWithoutRecipe(calculation) && (
                             <Badge className="bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
                               bez przepisu
+                            </Badge>
+                          )}
+                          {calculation.recipeId && (
+                            <Badge className="bg-blue-200 text-blue-950 dark:bg-blue-900/70 dark:text-blue-100">
+                              receptura rzeźni
                             </Badge>
                           )}
                         </div>

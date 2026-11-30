@@ -13,7 +13,7 @@ public enum PermissionCategory {
     IMPORTS("Import danych", "Codzienne raporty z systemu sklepu: kartoteka, multikody, promocje, sprzedaż, dokumenty"),
     DELI_ORDERS("Zamówienie garmażu", "Formularz zamówień działów: rzeźnia, garmaż i inne"),
     DOCUMENTS("Dokumenty", "Dokumenty magazynowe z systemu sklepu: przyjęcia PZ i kolejne typy"),
-    DELI_PRICES("Kalkulator cen garmażu", "Ceny sprzedaży wyrobów z przepisów i cen zakupu składników"),
+    DELI_PRICES("Receptury kuchni", "Przepisy garmażu z ceną sprzedaży z cen zakupu składników i pracy"),
     KSEF_INVOICES("Faktury KSeF", "Faktury zakupowe z Krajowego Systemu e-Faktur i połączenie sklepu z KSeF"),
     DATA_ENTRY("Wprowadzanie danych", "Faktury KSeF i pliki XML w tabeli jak w Excelu: nowe artykuły, ceny, protokoły i pliki dla programu sklepu"),
     SUPPLIERS("Dostawcy", "Kartoteka dostawców: strona internetowa, przedstawiciele i kontakty"),
@@ -27,7 +27,9 @@ public enum PermissionCategory {
     STORE_LOG("Dziennik sklepu", "Kto, kiedy i co zmienił w sklepie, odrzucone próby i problemy systemu. Dla kierowników"),
     STORE_RESULTS("Wyniki sklepów", "Szybki podgląd wszystkich sklepów: sprzedaż tygodnia wobec roku wcześniej, cel marży i wynik ostatniego dnia"),
     CHAT("Czat", "Zarządzanie czatem: zakładanie grup, członkowie i podgląd cofniętych wiadomości (pisze każdy)"),
-    STORE_AGENT("Agent sklepu", "Podgląd: lista komputerów z agentem i wybór preferowanego. Edycja: dodawanie i usuwanie agentów, praca przez agenta");
+    STORE_AGENT("Agent sklepu", "Podgląd: lista komputerów z agentem i wybór preferowanego. Edycja: dodawanie i usuwanie agentów, praca przez agenta"),
+    SHELF_MAP("Mapa sklepu i daty ważności", "Mapa sklepu 2D z półkami i produktami, partie z datami ważności i poranny obchód na kolektorze. Edycja: układ mapy i dni alertu"),
+    BUTCHER_PRODUCTION("Rzeźnia: karty HACCP i receptury wędzarni", "Karty produkcji wędlin z rozchodem surowca i przypraw z numerami partii z przyjęć");
 
     private final String label;
     private final String description;

@@ -51,12 +51,16 @@ public final class CollectorCatalogFile {
      * z czteropaka 0,25).</li>
      * <li>{@code cadencierPurchase}: cena zakupu netto sztuki z dzisiejszego pliku TOP, tylko artykułu aktywnego
      * w cadencier (od programu 1.8.3, okno ilości w protokole); pusta = poza cadencier.</li>
+     * <li>{@code sales}: sprzedana ilość w 5 dniach do {@code salesTo} z nagłówka, od najstarszego, rozdzielona
+     * {@code ;}; pusta = bez sprzedaży (od programu 1.11.0, karta w Skanowaniu).</li>
+     * <li>{@code deliveries}: do 3 ostatnich przyjęć PZ od najnowszego, {@code RRRRMMDD;ilość;dostawca} rozdzielone
+     * {@code |}, bez cen.</li>
      * </ul>
      */
     public static final List<String> FIELDS = List.of("itm8", "ean", "name", "brand", "subfamily", "salePrice",
             "promoPrice", "promoFrom", "promoTo", "promoRegular", "stock", "rotation", "caseSize", "unit", "netContent",
             "cadencierPrice", "active", "cadencier", "supplier", "lastDelivery", "eans", "multipack", "deposit",
-            "codes", "cadencierPurchase");
+            "codes", "cadencierPurchase", "sales", "deliveries");
 
     /**
      * Artykuł: wartości pól w kolejności {@link #FIELDS}, kody od najpewniejszych (główny, multikody, dawne pary) i

@@ -67,7 +67,7 @@ export function FileDropZone({ accept, pendingFile, onFile, onReject, title, hin
         <>
           <LoaderCircleIcon
             aria-hidden
-            className="size-6 animate-spin text-muted-foreground motion-reduce:animate-none"
+            className="size-6 animate-spin text-muted-foreground"
           />
           <div>
             <p className="font-medium">Importuję {pendingFile.name}</p>

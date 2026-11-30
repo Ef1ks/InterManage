@@ -14,11 +14,13 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
- * Dokument WZ z formularza. {@code scanId} tylko przy zapisie nowego dokumentu ze skanu; {@code vetNumber},
+ * Dokument WZ z formularza. {@code scanId} tylko przy zapisie nowego dokumentu ze skanu, {@code ksefInvoiceId} przy
+ * zapisie nowego z faktury KSeF; {@code vetNumber},
  * {@code bdo}, {@code nip} to znaki dostawcy odczytane ze skanu, zapamiętywane przy wybranym dostawcy.
  */
 public record MeatDeliveryRequest(
         UUID scanId,
+        UUID ksefInvoiceId,
         @NotNull(message = "Wybierz dostawcę") UUID supplierId,
         @NotBlank(message = "Wpisz numer dokumentu") @Size(max = 100, message = "Najwyżej 100 znaków")
         String documentNumber,

@@ -3,7 +3,7 @@ import { MonitorIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { CopyButton } from '@/components/CopyButton'
-import { Form, FormActions, TextField } from '@/components/form'
+import { Form, FormActions, SegmentedField, TextField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { useCan } from '@/features/auth/api'
 import { ApiError } from '@/lib/api'
+import { useSaveStoreLocations, useStoreLocations } from '@/lib/store-locations'
 import type { StoreAgent } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -125,6 +126,8 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
         )}
         <NotificationsToggle />
       </Card>
+
+      <MercalysLanes storeId={storeId} canEdit={canEdit} />
 
       {newKey && (
         <Card className="grid gap-3 border-emerald-500 p-4">
@@ -343,4 +346,60 @@ function olderVersion(current: string, latest: string) {
     if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0)
   }
   return false
+}
+
+/** Ścieżka sklepu z liczbą Mercalys naraz (jak `AgentDataUpdateService.MERCALYS_KEY`); pusta = każdy komputer sam. */
+const MERCALYS_KEY = 'import:mercalys'
+
+const LANE_OPTIONS = [
+  { value: '', label: 'Jak na komputerze' },
+  { value: '1', label: '1' },
+  { value: '2', label: '2 naraz' },
+  { value: '3', label: '3 naraz' },
+]
+
+/**
+ * Na ilu Mercalys naraz idzie aktualizacja danych: ustawione tutaj obowiązuje wszystkie komputery sklepu (przy
+ * starcie, z menu ikony i zleconą ze strony), bez ustawienia każdy komputer bierze swoje z okna ustawień agenta.
+ */
+function MercalysLanes({ storeId, canEdit }: { storeId: string; canEdit: boolean }) {
+  const locations = useStoreLocations(storeId)
+  const save = useSaveStoreLocations(storeId)
+  const stored = locations.data?.[MERCALYS_KEY] ?? ''
+  const value = ['1', '2', '3'].includes(stored) ? stored : ''
+  const change = (next: string, previous = value) =>
+    save.mutate(
+      { [MERCALYS_KEY]: next },
+      {
+        onSuccess: () =>
+          toast.success(
+            next
+              ? `Aktualizacja danych na ${next === '1' ? '1 Mercalys' : `${next} Mercalys naraz`} na wszystkich komputerach`
+              : 'Każdy komputer bierze liczbę Mercalys ze swoich ustawień',
+            { action: { label: 'Cofnij', onClick: () => change(previous, next) } },
+          ),
+        onError: (error) => toast.error(errorMessage(error, 'Nie udało się zapisać ustawienia.')),
+      },
+    )
+  return (
+    <Card className="grid gap-3 p-4">
+      <div className="grid gap-1">
+        <h3 className="font-medium">Aktualizacja danych z Mercalys</h3>
+        <p className="text-sm text-muted-foreground">
+          Na ilu Mercalys naraz komputer zapisuje raporty. Mercalys długo przygotowuje raport, więc kilka okien skraca
+          aktualizację. Wybór tutaj obowiązuje wszystkie komputery sklepu: przy starcie, z menu ikony agenta i zleconą
+          ze strony. „Jak na komputerze” zostawia wybór w ustawieniach agenta na każdym komputerze (ze strony wtedy 1).
+          Kilka Mercalys naraz wymaga AutoJob od 0.73; starszy robi raporty po kolei.
+        </p>
+      </div>
+      <SegmentedField
+        label="Mercalys naraz"
+        options={LANE_OPTIONS.map((option) => ({ ...option, disabled: !canEdit || save.isPending }))}
+        value={value}
+        onChange={(next) => {
+          if (next !== value) change(next)
+        }}
+      />
+    </Card>
+  )
 }

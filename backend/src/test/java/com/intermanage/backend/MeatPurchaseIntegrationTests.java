@@ -128,6 +128,7 @@ class MeatPurchaseIntegrationTests {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.lines", hasSize(2)))
                 .andExpect(jsonPath("$.lines[1].article").value(nullValue()))
+                .andExpect(jsonPath("$.batchNumber").value("27.10.2026/1"))
                 .andReturn().getResponse().getContentAsString();
         String deliveryId = JsonPath.read(created, "$.id");
 
@@ -291,8 +292,9 @@ class MeatPurchaseIntegrationTests {
                 .andExpect(status().isServiceUnavailable());
         mvc.perform(get(url(storeA, "/articles")).cookie(owner))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(1)))
-                .andExpect(jsonPath("$[0].brand").value("KURCZAK"));
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].brand").value("KURCZAK"))
+                .andExpect(jsonPath("$[1].name").value("KMINEK MIELONY"));
     }
 
     private static MockMultipartFile pdf() {
@@ -319,7 +321,7 @@ class MeatPurchaseIntegrationTests {
                 insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
                     unchanged_count, missing_count)
                 values (?::uuid, 'test.xlsx', 2, 2, 0, 0, 0) returning id""", String.class, storeId);
-        // Przyprawa z rejonu 24 (2401) nie jest mięsem do wyboru.
+        // Przyprawa z rejonu 24 (2401) jest do wyboru przy pozycji (przyjęcie przypraw dla rzeźni), ale nie w raporcie.
         jdbc.update("""
                 insert into products (store_id, itm8, ean, name, brand, unit, sale_price, nomenclature, active,
                     first_seen_import_id, last_seen_import_id)

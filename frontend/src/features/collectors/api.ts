@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
-import type { StoreCollector } from '@/lib/types'
+import type { CollectorLog, StoreCollector } from '@/lib/types'
 
 const collectorsKey = (storeId: string) => ['stores', storeId, 'collectors'] as const
 
@@ -41,6 +41,18 @@ export function useRemoveCollector(storeId: string) {
     api<StoreCollector[]>(`/stores/${storeId}/collectors/${id}`, { method: 'DELETE' }),
   )
 }
+
+/** Dzienniki wysłane z kolektora (Menu → Wyślij dziennik), od najnowszego. */
+export function useCollectorLogs(storeId: string, collectorId: string | null) {
+  return useQuery({
+    queryKey: [...collectorsKey(storeId), collectorId, 'logs'],
+    queryFn: () => api<CollectorLog[]>(`/stores/${storeId}/collectors/${collectorId}/logs`),
+    enabled: collectorId !== null,
+  })
+}
+
+export const collectorLogUrl = (storeId: string, collectorId: string, logId: string) =>
+  `/api/stores/${storeId}/collectors/${collectorId}/logs/${logId}`
 
 export function useRestoreCollector(storeId: string) {
   return useCollectorMutation(storeId, (id: string) =>

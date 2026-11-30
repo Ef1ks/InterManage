@@ -32,7 +32,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from 'react-redux'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { CopyButton } from '@/components/CopyButton'
@@ -86,7 +86,7 @@ import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import { usePriceRoundingRules } from '@/features/store-settings/api'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
-import { ApiError, fetchNamedFile, fetchPostedFile, saveBlob } from '@/lib/api'
+import { ApiError, api, fetchNamedFile, fetchPostedFile, saveBlob } from '@/lib/api'
 import { setFileQueueDocument } from '@/lib/file-queue'
 import { addDays, todayIso } from '@/lib/dates'
 import { confirmArticleSave } from '@/lib/cancel-window'
@@ -104,7 +104,8 @@ import {
 } from '@/store/baseDeliveryDraftSlice'
 import { useUndoHistory, useUndoShortcuts } from '@/features/data-entry/undo-history'
 
-import { useBaseDelivery, useMeaOverview, useUploadBaseDelivery } from './api'
+import { useBaseDelivery, useMarkBaseDeliveryOpened, useMeaOverview, useUploadBaseDelivery } from './api'
+import { NewDeliveriesBanner } from './NewDeliveriesBanner'
 import {
   deliverySuppliers,
   documentPrice,
@@ -137,7 +138,7 @@ import {
 import { DeliveryPickerDialog } from './DeliveryPickerDialog'
 import { PortalDeliveryDialog } from './PortalDeliveryDialog'
 import { DifferencesDialog } from './DifferencesDialog'
-import { meaPath } from './paths'
+import { LOAD_PARAM, meaPath } from './paths'
 import { Itm8MacroDialog } from './Itm8MacroDialog'
 import { ReceiveDialog } from './ReceiveDialog'
 import { ShortDatesDialog } from './ShortDatesDialog'
@@ -407,8 +408,10 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
 
   const [portalOpen, setPortalOpen] = useState(false)
 
+  const markOpened = useMarkBaseDeliveryOpened(store.id)
   const openDelivery = (loaded: BaseDelivery) => {
     queryClient.setQueryData(['stores', store.id, 'base-deliveries', loaded.id], loaded)
+    markOpened.mutate(loaded.id)
     setPickerOpen(false)
     setPortalOpen(false)
     loadCarriers(
@@ -463,6 +466,29 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
       action: before.rows.length > 0 ? { label: 'Przywróć', onClick: () => setDraft(before) } : undefined,
     })
   }
+
+  // Powiadomienie o bonie pobranym w tle prowadzi tu z ?wczytaj=<id>: bon trafia do tabeli, a parametr znika.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const toLoad = searchParams.get(LOAD_PARAM)
+  const openDeliveryRef = useRef(openDelivery)
+  useEffect(() => {
+    openDeliveryRef.current = openDelivery
+  })
+  useEffect(() => {
+    if (!toLoad) return
+    setSearchParams(
+      (params) => {
+        params.delete(LOAD_PARAM)
+        return params
+      },
+      { replace: true },
+    )
+    api<BaseDelivery>(`/stores/${store.id}/base-deliveries/${encodeURIComponent(toLoad)}`)
+      .then((loaded) => openDeliveryRef.current(loaded))
+      .catch((error: unknown) =>
+        toast.error(error instanceof ApiError ? error.message : 'Nie udało się wczytać dokumentu z bazy'),
+      )
+  }, [toLoad, setSearchParams, store.id])
 
   // Weryfikacja warzyw i mięsa pakowanego idzie we wprowadzaniu danych: tam są ceny sugerowane z dokumentu (cena dla
   // klienta z bazy), zmiana cen dla dostawcy z bazy i etykiety. Artykuły w promocji są odrzucane. Tabela wprowadzania
@@ -810,6 +836,7 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
   return (
     <>
       <PriceControlPendingBanner storeId={store.id} count={priceControlPending} />
+      <NewDeliveriesBanner storeId={store.id} onOpen={openDelivery} />
       <PageHeader
         title="Dostawa z bazy"
         // Bon i data są w pasku poleceń, a liczba wybranych nośników przy przycisku „Nośniki”.
@@ -1268,7 +1295,7 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
               names={names}
               pricing={pricing}
               onShowArticle={canSeeSales ? showArticle : undefined}
-              stickyTop={`calc(3.5rem + ${toolbarHeight}px)`}
+              stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
               columns={BASE_COLUMNS}
               headerExtra={headerExtra}
               onSort={sortBy}

@@ -28,6 +28,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.intermanage.backend.agent.dto.AgentApi;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.dto.AgentReportFileResponse;
+import com.intermanage.backend.agent.service.AgentDataUpdateService;
 import com.intermanage.backend.agent.service.AgentEventService;
 import com.intermanage.backend.agent.service.AgentFileQueueService;
 import com.intermanage.backend.agent.service.AgentMacroService;
@@ -99,11 +100,13 @@ public class StoreAgentApiController {
     private final AgentMacroService macroJobs;
     private final AgentMacroWaitService macroWait;
     private final StoreAgentFeatureService features;
+    private final AgentDataUpdateService dataUpdates;
 
     public StoreAgentApiController(StoreAgentService agents, AgentFileQueueService waiting, AgentEventService events,
             StoreFileQueueService queue, AgentReportService reports, ReportMacroService macros,
             DownloadService downloads, AgentMacroService macroJobs, AgentMacroWaitService macroWait,
-            StoreAgentFeatureService features) {
+            StoreAgentFeatureService features, AgentDataUpdateService dataUpdates) {
+        this.dataUpdates = dataUpdates;
         this.features = features;
         this.macroWait = macroWait;
         this.macroJobs = macroJobs;
@@ -226,7 +229,10 @@ public class StoreAgentApiController {
         }
         agents.startUpdate(agent, automatic);
         try {
-            return macros.build(agent.storeId(), kinds, request.mercalys() == null ? 1 : request.mercalys());
+            // Ustawienie sklepu (Agent sklepu) obowiązuje wszystkie komputery, bez niego ustawienie komputera.
+            int mercalys = dataUpdates.imposedMercalys(agent.storeId())
+                    .orElse(request.mercalys() == null ? 1 : request.mercalys());
+            return macros.build(agent.storeId(), kinds, mercalys);
         } catch (RuntimeException e) {
             agents.finishUpdate(agent);
             throw e;

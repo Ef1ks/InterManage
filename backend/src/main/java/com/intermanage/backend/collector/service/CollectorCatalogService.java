@@ -60,6 +60,9 @@ public class CollectorCatalogService {
     private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("yyyyMMddHHmm");
     /** Ile dalszych EAN-ów artykułu pokazuje karta na kolektorze (wszystkie są w indeksie do skanowania). */
     private static final int SHOWN_EANS = 20;
+    /** Historia artykułu na karcie w Skanowaniu: dni sprzedaży i dostawy. */
+    private static final int SALE_DAYS = 5;
+    private static final int SHOWN_DELIVERIES = 3;
 
     /** Gotowy plik: treść spakowana, długość po rozpakowaniu i SHA-256 rozpakowanej treści. */
     public record CatalogFile(String version, byte[] content, int plainSize, String sha256) {
@@ -139,9 +142,19 @@ public class CollectorCatalogService {
         }
         Map<String, Set<String>> formerCodes = grouped(catalog.findFormerCodes(storeId, importId));
         Map<String, CollectorCatalogRepository.Promo> promos = promotions(storeId, today);
-        Map<String, DocumentLineRepository.LastDelivery> deliveries = lines
-                .findLastDeliveries(storeId, LocalDateTime.now(StoreTime.ZONE).minusYears(1)).stream()
-                .collect(Collectors.toMap(DocumentLineRepository.LastDelivery::getItm8, row -> row, (a, b) -> a));
+        // Od najnowszej: pierwsza to dotychczasowa „ostatnia dostawa”.
+        Map<String, List<DocumentLineRepository.RecentDelivery>> deliveries = lines
+                .findRecentDeliveries(storeId, LocalDateTime.now(StoreTime.ZONE).minusYears(1), SHOWN_DELIVERIES)
+                .stream().collect(Collectors.groupingBy(DocumentLineRepository.RecentDelivery::getItm8));
+        LocalDate salesTo = catalog.findLastSaleDay(storeId);
+        Map<String, BigDecimal[]> sales = new HashMap<>();
+        if (salesTo != null) {
+            for (CollectorCatalogRepository.DaySale sale : catalog.findDaySales(storeId,
+                    salesTo.minusDays(SALE_DAYS - 1), salesTo)) {
+                int index = SALE_DAYS - 1 - (int) (salesTo.toEpochDay() - sale.getSaleDate().toEpochDay());
+                sales.computeIfAbsent(sale.getItm8(), ignored -> new BigDecimal[SALE_DAYS])[index] = sale.getQuantity();
+            }
+        }
 
         List<CollectorCatalogRepository.Article> rows = catalog.findArticles(storeId, importId);
         // Cena zakupu z cadencier (dzisiejszy plik TOP) tylko artykułów aktywnych w cadencier: to cena centrali dla całej
@@ -153,13 +166,17 @@ public class CollectorCatalogService {
         for (CollectorCatalogRepository.Article row : rows) {
             Collection<String> current = codes.getOrDefault(row.getItm8(), Set.of());
             Collection<String> former = formerCodes.getOrDefault(row.getItm8(), Set.of());
-            List<String> fields = new ArrayList<>(fields(row, promos.get(row.getItm8()), deliveries.get(row.getItm8()),
+            List<DocumentLineRepository.RecentDelivery> recent = deliveries.getOrDefault(row.getItm8(), List.of());
+            List<String> fields = new ArrayList<>(fields(row, promos.get(row.getItm8()),
+                    recent.isEmpty() ? null : recent.get(0),
                     current, today, multipack(row, packs.getOrDefault(row.getItm8(), Map.of()),
                             pieceCodes.getOrDefault(row.getItm8(), Set.of()))));
             fields.add(deposit(deposits, row.getDepositCode()));
             fields.add(labelCodes(row, codeRows.getOrDefault(row.getItm8(), List.of()), deposits));
             CadPrices.Price cad = cadencier.get(row.getItm8());
             fields.add(cad == null ? "" : number(cad.purchasePrice()));
+            fields.add(daySales(sales.get(row.getItm8())));
+            fields.add(recentDeliveries(recent));
             articles.add(new CollectorCatalogFile.Article(fields,
                     row.getItm8(), row.getName(), brand(row), row.getEan(), current, former,
                     packs.getOrDefault(row.getItm8(), Map.of())));
@@ -172,6 +189,7 @@ public class CollectorCatalogService {
         header.put("generated", MINUTE.format(LocalDateTime.now(StoreTime.ZONE)));
         header.put("report", reportAt == null ? "" : MINUTE.format(reportAt));
         header.put("count", String.valueOf(articles.size()));
+        header.put("salesTo", day(salesTo));
         Map<String, String> names = new LinkedHashMap<>();
         for (Nomenclature item : nomenclatures.findAllByStore(storeId)) {
             names.put(item.getCode(), item.getName());
@@ -216,6 +234,22 @@ public class CollectorCatalogService {
             }
         }
         return result;
+    }
+
+    /** Ilości z {@link #SALE_DAYS} dni do {@code salesTo} (od najstarszego) rozdzielone {@code ;}, bez sprzedaży pusta. */
+    private static String daySales(BigDecimal[] days) {
+        if (days == null) {
+            return "";
+        }
+        return Stream.of(days).map(value -> value == null ? "0" : number(value)).collect(Collectors.joining(";"));
+    }
+
+    /** Dostawy od najnowszej {@code RRRRMMDD;ilość;dostawca} rozdzielone {@code |}, bez cen. */
+    private static String recentDeliveries(List<DocumentLineRepository.RecentDelivery> recent) {
+        return recent.stream().map(delivery -> day(delivery.getDocumentDate().toLocalDate()) + ";"
+                + number(delivery.getQuantity()) + ";" + part(Stream.of(delivery.getSupplierCode(),
+                        delivery.getSupplierName()).filter(Objects::nonNull).collect(Collectors.joining(" "))))
+                .collect(Collectors.joining("|"));
     }
 
     /** Kaucja do cenówki: {@code wartość;nazwa} z listy opakowań zwrotnych; bez kodu, 0 zł albo nieznany kod pusta. */

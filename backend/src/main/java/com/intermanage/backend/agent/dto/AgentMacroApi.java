@@ -84,6 +84,15 @@ public final class AgentMacroApi {
     List<@NotNull UUID> ids, boolean print, boolean confirmed, UUID agentId) {
     }
 
+    /** Aktualizacja danych z Mercalys: wszystkie raporty z makra albo tylko te, których dziś nie wgrano. */
+    public enum DataUpdateMode {
+        ALL,
+        MISSING
+    }
+
+    public record DataUpdateRequest(@NotNull DataUpdateMode mode, UUID agentId) {
+    }
+
     /** Bon dostawy z bazy („Wprowadź dostawę” i „Zatwierdź”). */
     public record BaseDeliveryRequest(@NotNull UUID deliveryId, UUID agentId) {
     }

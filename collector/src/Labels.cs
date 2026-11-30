@@ -182,12 +182,23 @@ namespace Intermanage.Collector
         /// </summary>
         private static void Measure(PriceLabel label, string unit, string netContent, decimal contentShare)
         {
+            if (unit.Trim().ToLower() == "a.wa")
+            {
+                label.SaleUnit = "kg";
+            }
+            label.UnitPrice = UnitPriceOf(label.Price, unit, netContent, contentShare);
+        }
+
+        /// <summary>
+        /// „CENA ZA kg 151.96zł” dla ceny sztuki: za kg albo l z zawartości (część zawartości dla kodu z multikodów),
+        /// towar na wagę (A.Wa) za kg, reszta za szt. Wspólne dla cenówki i naklejki z przeceną.
+        /// </summary>
+        public static string UnitPriceOf(decimal price, string unit, string netContent, decimal contentShare)
+        {
             string kind = unit.Trim().ToLower();
             if (kind == "a.wa")
             {
-                label.SaleUnit = "kg";
-                label.UnitPrice = "CENA ZA kg " + Money(label.Price) + "zł";
-                return;
+                return "CENA ZA kg " + Money(price) + "zł";
             }
             decimal content = netContent.Length == 0 ? 0 : Parse(netContent);
             string per = kind == "kg" || kind == "g" ? "kg" : kind == "l" || kind == "ml" ? "l" : "";
@@ -198,13 +209,12 @@ namespace Intermanage.Collector
             content = content * contentShare;
             if (per.Length == 0 || content <= 0)
             {
-                label.UnitPrice = "CENA ZA szt. " + Money(label.Price) + "zł";
-                return;
+                return "CENA ZA szt. " + Money(price) + "zł";
             }
-            label.UnitPrice = "CENA ZA " + per + " " + Money(label.Price / content) + "zł";
+            return "CENA ZA " + per + " " + Money(price / content) + "zł";
         }
 
-        private static decimal Parse(string value)
+        public static decimal Parse(string value)
         {
             return decimal.Parse(value.Replace(',', '.'), CultureInfo.InvariantCulture);
         }

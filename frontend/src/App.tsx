@@ -10,6 +10,9 @@ import { RequireAuth } from '@/features/auth/RequireAuth'
 import { SetPasswordPage } from '@/features/auth/SetPasswordPage'
 import { BakeryCheckPage } from '@/features/bakery-check/BakeryCheckPage'
 import { bakeryPath } from '@/features/bakery-check/paths'
+import { recipesPath } from '@/features/deli-recipes/api'
+import { DeliRecipesPage } from '@/features/deli-recipes/DeliRecipesPage'
+import { ButcherPage } from '@/features/butcher/ButcherPage'
 import { CollectorDevicesPage } from '@/features/collectors/CollectorDevicesPage'
 import { CollectorFilesPage } from '@/features/collectors/CollectorFilesPage'
 import { CollectorListsPage } from '@/features/collectors/CollectorListsPage'
@@ -66,6 +69,7 @@ import { DashboardPage } from '@/pages/DashboardPage'
 import { CashPage } from '@/features/cash/CashPage'
 import { StoreLogPage } from '@/features/store-log/StoreLogPage'
 import { StoreResultsPage } from '@/features/store-results/StoreResultsPage'
+import { ShelfMapPage } from '@/features/shelf-map/ShelfMapPage'
 
 /** Gotowe moduły; reszta kategorii pokazuje stronę "w przygotowaniu". */
 const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
@@ -80,6 +84,7 @@ const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
   SUPPLIERS: <SuppliersPage />,
   MEAT_PURCHASES: <MeatPurchasesPage />,
   DELI_PRODUCTION: <ProductionPage />,
+  BUTCHER_PRODUCTION: <ButcherPage />,
   STAFF: <StaffPage />,
   STAFF_RECORDS: <StaffRecordsPage />,
   STAFF_SCHEDULE: <SchedulePage />,
@@ -87,6 +92,7 @@ const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
   CASH_REPORT: <CashPage />,
   STORE_LOG: <StoreLogPage />,
   STORE_RESULTS: <StoreResultsPage />,
+  SHELF_MAP: <ShelfMapPage />,
 }
 
 const toolRoutes = (Object.keys(TOOL_ROUTES) as ToolCategory[]).map((category) => ({
@@ -125,6 +131,15 @@ const router = createBrowserRouter([
       ...NAV_GROUP_PATHS.map((path) => ({ path, element: <NavGroupPage /> })),
       ...Object.entries(MOVED_GROUP_PATHS).map(([path, to]) => ({ path, element: <Navigate to={to} replace /> })),
       ...toolRoutes,
+      {
+        // Receptury wędlin: gotowe wyroby rzeźni ze składem, z nich liczy się karta HACCP.
+        path: `${recipesPath}/*`,
+        element: (
+          <RequireAuth permission={{ category: 'BUTCHER_PRODUCTION' }}>
+            <DeliRecipesPage />
+          </RequireAuth>
+        ),
+      },
       {
         // Weryfikacja piekarni: te same faktury i przypięcia kodów co wprowadzanie danych.
         path: `${bakeryPath}/*`,

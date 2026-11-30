@@ -18,7 +18,10 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Limit;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -30,9 +33,11 @@ import com.intermanage.backend.auth.entity.PermissionLevel;
 import com.intermanage.backend.auth.entity.StoreRole;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.repository.UserAvatarRepository;
+import com.intermanage.backend.chat.component.ChatCrypto;
 import com.intermanage.backend.chat.component.ChatTyping;
 import com.intermanage.backend.chat.dto.ChatDtos;
 import com.intermanage.backend.chat.entity.ChatAttachment;
+import com.intermanage.backend.chat.entity.ChatAttachmentKind;
 import com.intermanage.backend.chat.entity.ChatConversation;
 import com.intermanage.backend.chat.entity.ChatKind;
 import com.intermanage.backend.chat.entity.ChatLogo;
@@ -53,7 +58,10 @@ import com.intermanage.backend.chat.repository.ChatMessageRepository;
 import com.intermanage.backend.chat.repository.ChatMuteRepository;
 import com.intermanage.backend.chat.repository.ChatProfileRepository;
 import com.intermanage.backend.chat.repository.ChatUserSettingsRepository;
+import com.intermanage.backend.common.component.ImageSize;
 import com.intermanage.backend.common.component.LiveEvents;
+import com.intermanage.backend.common.component.ObjectStorage;
+import com.intermanage.backend.common.component.PrivateObjectStorage;
 import com.intermanage.backend.common.component.ScanFiles;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.staff.entity.StaffDepartment;
@@ -89,6 +97,15 @@ public class ChatService {
     public static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
     /** Konto jest „online”, gdy zgłosiło się w tym czasie (przeglądarka i telefon co minutę). */
     public static final Duration ONLINE = Duration.ofMinutes(2);
+    /**
+     * Zdjęcia z czatu są do obejrzenia tydzień (potem „Zdjęcie wygasło”); plik w R2 usuwa reguła cyklu życia bucketu
+     * po 8 dniach, z dniem zapasu.
+     */
+    public static final Duration IMAGE_TTL = Duration.ofDays(7);
+    /** Ile musi być ważny adres zdjęcia, który dostaje przeglądarka (i ile może trzymać przekierowanie). */
+    public static final Duration IMAGE_URL_VALIDITY = Duration.ofMinutes(20);
+
+    private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     private static final Instant FAR_FUTURE = Instant.parse("9999-12-31T00:00:00Z");
     private static final int PREVIEW = 140;
@@ -111,13 +128,16 @@ public class ChatService {
     private final ChatMuteRepository mutes;
     private final ChatUserSettingsRepository chatSettings;
     private final ChatProfileRepository profiles;
+    private final ChatCrypto crypto;
+    private final PrivateObjectStorage privateStorage;
 
     public ChatService(ChatConversationRepository conversations, ChatMemberRepository members,
             ChatMessageRepository messages, ChatAttachmentRepository attachments, AppUserRepository users,
             StoreRepository stores, UserAvatarRepository avatars, UserImages images, StaffTimeService staffTime,
             ChatTyping typing, LiveEvents live, ChatMapper mapper, ChatMentionRepository mentions,
             StaffEmployeeRepository employees, ChatLogoRepository logos, ChatMuteRepository mutes,
-            ChatUserSettingsRepository chatSettings, ChatProfileRepository profiles) {
+            ChatUserSettingsRepository chatSettings, ChatProfileRepository profiles, ChatCrypto crypto,
+            PrivateObjectStorage privateStorage) {
         this.conversations = conversations;
         this.members = members;
         this.messages = messages;
@@ -136,9 +156,15 @@ public class ChatService {
         this.mutes = mutes;
         this.chatSettings = chatSettings;
         this.profiles = profiles;
+        this.crypto = crypto;
+        this.privateStorage = privateStorage;
     }
 
-    public record StoredFile(String fileName, String contentType, byte[] content) {
+    /** Plik do wysłania: treść albo ({@code redirectUrl}) krótko ważny adres w prywatnym R2. */
+    public record StoredFile(String fileName, String contentType, byte[] content, String redirectUrl) {
+        public StoredFile(String fileName, String contentType, byte[] content) {
+            this(fileName, contentType, content, null);
+        }
     }
 
     // ---------------------------------------------------------------- rozmowy
@@ -337,15 +363,26 @@ public class ChatService {
         if (parts.stream().mapToLong(MultipartFile::getSize).sum() > MAX_FILE_BYTES) {
             throw ApiException.badRequest("Pliki jednej wiadomości mogą mieć razem najwyżej 10 MB");
         }
-        ChatMessage message = messages.save(new ChatMessage(conversation, me, text, replyTo));
+        ChatMessage message = messages.save(new ChatMessage(conversation, me, crypto.sealText(text), replyTo));
+        int images = 0;
         for (MultipartFile file : parts) {
-            String type = file.getContentType() == null || file.getContentType().isBlank()
-                    ? "application/octet-stream" : file.getContentType();
+            byte[] content;
             try {
-                attachments.save(ChatAttachment.file(message, fileName(file), type, file.getBytes()));
+                content = file.getBytes();
             } catch (IOException e) {
                 throw ApiException.badRequest("Nie udało się odczytać pliku " + fileName(file));
             }
+            // Zdjęcie rozpoznaje się po bajtach, nie po nazwie ani typie z przeglądarki.
+            String detected = ScanFiles.contentType(content);
+            if (detected != null && detected.startsWith("image/")) {
+                attachments.save(image(message, conversationId, fileName(file), detected, content));
+                images++;
+                continue;
+            }
+            String type = file.getContentType() == null || file.getContentType().isBlank()
+                    ? "application/octet-stream" : file.getContentType();
+            attachments.save(ChatAttachment.file(message, fileName(file), type, crypto.sealFile(content),
+                    content.length));
         }
         Set<UUID> mentioned = new LinkedHashSet<>();
         for (Resolved mention : resolved) {
@@ -368,7 +405,7 @@ public class ChatService {
         fields.put("authorId", userId);
         fields.put("authorName", me.getDisplayName());
         fields.put("mentioned", List.copyOf(mentioned));
-        fields.put("preview", notificationPreview(text, parts.size()));
+        fields.put("preview", notificationPreview(text, parts.size(), images));
         fields.put("kind", conversation.getKind().name());
         String title = notificationTitle(conversation);
         if (title != null) {
@@ -560,11 +597,48 @@ public class ChatService {
                 .map(read -> new ChatDtos.Read(read.getUserId(), read.getLastReadAt())).toList();
     }
 
-    private static String notificationPreview(String text, int files) {
+    private static String notificationPreview(String text, int files, int images) {
         if (!text.isEmpty()) {
             return text.length() > PREVIEW ? text.substring(0, PREVIEW) + "…" : text;
         }
+        if (images == files) {
+            return images == 1 ? "Zdjęcie" : "Zdjęcia: " + images;
+        }
         return files == 1 ? "Plik" : "Pliki: " + files;
+    }
+
+    /**
+     * Zdjęcie do prywatnego R2 (bucket bez publicznego dostępu; klucz z losową częścią), a bez R2 do bazy, zaszyfrowane
+     * jak pliki. Gdy transakcja się wycofa, plik w R2 zostaje bez wiersza i znika z regułą cyklu życia.
+     */
+    private ChatAttachment image(ChatMessage message, UUID conversationId, String fileName, String type,
+            byte[] content) {
+        ImageSize size = ImageSize.of(content);
+        Integer width = size == null ? null : size.width();
+        Integer height = size == null ? null : size.height();
+        Instant expiresAt = Instant.now().plus(IMAGE_TTL);
+        if (!privateStorage.enabled()) {
+            return ChatAttachment.image(message, fileName, type, content.length, null, crypto.sealFile(content),
+                    width, height, expiresAt);
+        }
+        String key = "chat/" + conversationId + "/" + UUID.randomUUID() + extension(type);
+        try {
+            privateStorage.put(key, type, content);
+        } catch (ObjectStorage.ObjectStorageException e) {
+            log.warn("Nie udało się zapisać zdjęcia czatu {} w R2", key, e);
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Nie udało się zapisać zdjęcia na serwerze plików. Spróbuj ponownie za chwilę");
+        }
+        return ChatAttachment.image(message, fileName, type, content.length, key, null, width, height, expiresAt);
+    }
+
+    private static String extension(String type) {
+        return switch (type) {
+            case "image/jpeg" -> ".jpg";
+            case "image/png" -> ".png";
+            case "image/webp" -> ".webp";
+            default -> "";
+        };
     }
 
     /** Nazwa rozmowy w powiadomieniu; rozmowa dwóch osób jej nie ma (tytułem jest autor). */
@@ -589,8 +663,12 @@ public class ChatService {
         announce(conversation, others, "typing", Map.of("userId", userId, "name", me.getDisplayName()));
     }
 
+    /**
+     * Załącznik do pobrania albo ({@code view}) zdjęcie do pokazania w rozmowie. Zdjęcie z R2 to przekierowanie na
+     * podpisany adres (pobranie z nazwą pliku, podgląd bez niej), po {@link #IMAGE_TTL} „wygasło”.
+     */
     @Transactional(readOnly = true)
-    public StoredFile attachment(UUID userId, UUID attachmentId) {
+    public StoredFile attachment(UUID userId, UUID attachmentId, boolean view) {
         AppUser me = user(userId);
         ChatAttachment attachment = attachments.findWithMessage(attachmentId)
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiego pliku"));
@@ -599,10 +677,26 @@ public class ChatService {
         if (message.getRetractedAt() != null && !moderates(message.getConversation(), me)) {
             throw ApiException.notFound("Wiadomość została cofnięta");
         }
-        if (attachment.getContent() == null) {
-            throw ApiException.notFound("Plik wygasł");
+        if (view && attachment.getKind() != ChatAttachmentKind.IMAGE) {
+            throw ApiException.notFound("To nie jest zdjęcie");
         }
-        return new StoredFile(attachment.getFileName(), attachment.getContentType(), attachment.getContent());
+        if (attachment.getExpiresAt() != null && !attachment.getExpiresAt().isAfter(Instant.now())) {
+            throw ApiException.notFound(attachment.getKind() == ChatAttachmentKind.IMAGE ? "Zdjęcie wygasło"
+                    : "Plik wygasł");
+        }
+        if (attachment.getStorageKey() != null) {
+            if (!privateStorage.enabled()) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Serwer nie ma połączenia z plikami zdjęć");
+            }
+            return new StoredFile(attachment.getFileName(), attachment.getContentType(), null,
+                    privateStorage.signedUrl(attachment.getStorageKey(), IMAGE_URL_VALIDITY,
+                            view ? null : attachment.getFileName()));
+        }
+        byte[] content = crypto.openFile(attachment.getStoredContent());
+        if (content == null) {
+            throw ApiException.notFound("Nie da się odczytać pliku");
+        }
+        return new StoredFile(attachment.getFileName(), attachment.getContentType(), content);
     }
 
     // ---------------------------------------------------------------- oznaczenia
@@ -1016,12 +1110,12 @@ public class ChatService {
                 Comparator.nullsLast(Comparator.reverseOrder()))).toList();
     }
 
-    private static ChatDtos.LastMessage lastMessage(ChatConversationRepository.LastMessage last) {
+    private ChatDtos.LastMessage lastMessage(ChatConversationRepository.LastMessage last) {
         if (last == null) {
             return null;
         }
         boolean retracted = last.getRetractedAt() != null;
-        String body = retracted ? null : last.getBody();
+        String body = retracted ? null : crypto.openText(last.getBody());
         if (body != null && body.length() > PREVIEW) {
             body = body.substring(0, PREVIEW) + "…";
         }
@@ -1052,7 +1146,7 @@ public class ChatService {
             boolean retracted = message.getRetractedAt() != null;
             boolean hidden = retracted && !moderator;
             UUID authorId = message.getAuthor() == null ? null : message.getAuthor().getId();
-            return mapper.toMessage(message, hidden ? null : message.getBody(),
+            return mapper.toMessage(message, hidden ? null : crypto.openText(message.getStoredBody()),
                     authorId == null ? null : photos.get(authorId), retracted,
                     hidden ? List.of() : files.getOrDefault(message.getId(), List.of()),
                     hidden ? List.of() : mentionsOf.getOrDefault(message.getId(), List.of()),
@@ -1062,12 +1156,12 @@ public class ChatService {
         }).toList();
     }
 
-    private static ChatDtos.Reply reply(ChatMessage original, Map<UUID, Long> files) {
+    private ChatDtos.Reply reply(ChatMessage original, Map<UUID, Long> files) {
         if (original == null) {
             return null;
         }
         boolean retracted = original.getRetractedAt() != null;
-        String body = retracted ? null : original.getBody();
+        String body = retracted ? null : crypto.openText(original.getStoredBody());
         if (body != null && body.length() > PREVIEW) {
             body = body.substring(0, PREVIEW) + "…";
         }

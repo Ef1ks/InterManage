@@ -129,8 +129,12 @@ public class DataEntryController {
         this.corrections = corrections;
     }
 
-    /** Faktury KSeF są częścią pracy narzędzia, więc wystarczy {@code DATA_ENTRY:VIEW} (bez osobnego dostępu do KSeF). */
-    private static final String INVOICES = VIEW;
+    /**
+     * Faktury KSeF są częścią pracy narzędzia, więc wystarczy {@code DATA_ENTRY:VIEW} (bez osobnego dostępu do KSeF).
+     * To samo okno wczytuje fakturę w Zakupie mięsa, więc wystarcza też {@code MEAT_PURCHASES:VIEW}.
+     */
+    private static final String INVOICES = "hasAnyAuthority('DATA_ENTRY:VIEW', 'MEAT_PURCHASES:VIEW')"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
 
     /**
      * Okno wczytywania: faktury ({@code kind=INVOICES}) albo korekty ({@code CORRECTIONS}) sklepu, strony po 100;
@@ -204,7 +208,7 @@ public class DataEntryController {
     }
 
     @GetMapping("/skipped-suppliers")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(INVOICES)
     public List<SkippedSupplier> skippedSuppliers(@PathVariable UUID storeId) {
         return invoiceService.skippedSuppliers(storeId);
     }
@@ -214,14 +218,14 @@ public class DataEntryController {
      * DONE odkładany do wczytanych.
      */
     @PostMapping("/skipped-suppliers")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(INVOICES)
     public SkippedSupplier skipSupplier(@PathVariable UUID storeId, @Valid @RequestBody SkippedSupplierRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return invoiceService.skip(storeId, request, principal.getId());
     }
 
     @DeleteMapping("/skipped-suppliers/{id}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(INVOICES)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void unskipSupplier(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -229,7 +233,7 @@ public class DataEntryController {
     }
 
     @PostMapping("/skipped-suppliers/{id}/restore")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(INVOICES)
     public SkippedSupplier restoreSkippedSupplier(@PathVariable UUID storeId, @PathVariable UUID id) {
         return invoiceService.restoreSkipped(storeId, id);
     }
@@ -239,14 +243,14 @@ public class DataEntryController {
      * przypisaniu wyszukiwarka faktur znajduje refaktury po nazwie dostawcy.
      */
     @GetMapping("/base-supplier-codes")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(INVOICES)
     public List<BaseSupplierCodeItem> baseSupplierCodes(@PathVariable UUID storeId) {
         return baseSupplierCodes.list(storeId);
     }
 
     /** Przypisanie kodu: {@code supplierId} z listy dostawców sklepu albo sama nazwa; poprzednie dostaje znacznik. */
     @PutMapping("/base-supplier-codes/{code}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(INVOICES)
     public BaseSupplierCodeItem.Assignment assignBaseSupplierCode(@PathVariable UUID storeId,
             @PathVariable String code, @Valid @RequestBody BaseSupplierCodeRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -254,7 +258,7 @@ public class DataEntryController {
     }
 
     @DeleteMapping("/base-supplier-codes/assignments/{id}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(INVOICES)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void removeBaseSupplierCode(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -262,7 +266,7 @@ public class DataEntryController {
     }
 
     @PostMapping("/base-supplier-codes/assignments/{id}/restore")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(INVOICES)
     public BaseSupplierCodeItem.Assignment restoreBaseSupplierCode(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return baseSupplierCodes.restore(storeId, id, principal.getId());

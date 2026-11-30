@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
+import com.intermanage.backend.agent.service.AgentDataUpdateService;
 import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.CadPriorityMacroService;
 import com.intermanage.backend.agent.service.InvoiceCloseMacroService;
@@ -41,6 +42,8 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/base-close        {deliveryId, agentId?} Nr BL i zakończenie dostaw bonu
  * POST /api/stores/{storeId}/agent-macros/cad-priorities    {items, agentId?} ITM8 z cadencier: priorytet i aktywność
  * POST /api/stores/{storeId}/agent-macros/invoice-close     {ids, print, confirmed, agentId?} zamknij faktury z kolejki
+ * POST /api/stores/{storeId}/agent-macros/data-update     {mode: ALL|MISSING, agentId?} aktualizacja danych z Mercalys
+ *                                                       jako makro na komputerze sklepu (IMPORTS:EDIT albo DATA_ENTRY:EDIT)
  * GET  /api/stores/{storeId}/agent-macros/recent            trwające i ostatnie makra, trwająca aktualizacja danych
  * GET  /api/stores/{storeId}/agent-macros/{id}              stan (odliczanie, w toku, wynik, zebrane kody)
  * POST /api/stores/{storeId}/agent-macros/{id}/cancel       anuluje przed startem na komputerze
@@ -68,9 +71,12 @@ public class AgentMacroController {
 
     private final InvoiceCloseMacroService invoiceClose;
 
+    private final AgentDataUpdateService dataUpdates;
+
     public AgentMacroController(AgentMacroService macros, ProductFileMacroService productFiles,
             PriceControlMacroService priceControl, CadPriorityMacroService cadPriorities,
-            InvoiceCloseMacroService invoiceClose) {
+            InvoiceCloseMacroService invoiceClose, AgentDataUpdateService dataUpdates) {
+        this.dataUpdates = dataUpdates;
         this.invoiceClose = invoiceClose;
         this.cadPriorities = cadPriorities;
         this.priceControl = priceControl;
@@ -138,6 +144,15 @@ public class AgentMacroController {
             @Valid @RequestBody AgentMacroApi.InvoiceCloseRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return invoiceClose.run(storeId, request, principal.getId());
+    }
+
+    /** Aktualizacja danych z Mercalys ze strony (dotąd tylko przy starcie komputera i z menu ikony agenta). */
+    @PostMapping("/data-update")
+    @PreAuthorize("hasAnyAuthority('IMPORTS:EDIT', 'DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    public AgentMacroApi.Job dataUpdate(@PathVariable UUID storeId,
+            @Valid @RequestBody AgentMacroApi.DataUpdateRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return dataUpdates.request(storeId, request, principal.getId());
     }
 
     @GetMapping("/recent")

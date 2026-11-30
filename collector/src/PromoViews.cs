@@ -41,7 +41,7 @@ namespace Intermanage.Collector
             }
         }
 
-        protected override int RowHeight { get { return 42; } }
+        protected override int RowHeight { get { return Theme.S(42); } }
         protected override int Rows { get { return SettingRows + lines.Count; } }
 
         protected override void DrawRow(Graphics g, int index, int y, int width, bool selected)
@@ -52,20 +52,20 @@ namespace Intermanage.Collector
                 {
                     Fill(g, Theme.Panel, 0, y, width, RowHeight);
                 }
-                Write(g, index == 0 ? "Początek promocji" : "Koniec dla nowych", Theme.Text, Theme.Muted, 6, y + 3);
+                Write(g, index == 0 ? "Początek promocji" : "Koniec dla nowych", Theme.Text, Theme.Muted, 6, y + Theme.S(3));
                 string value = index == 0 ? start : end;
-                Write(g, Cut(g, value, Theme.Title, width - 30), Theme.Title, Theme.Ink, 6, y + 18);
-                WriteRight(g, "›", Theme.Title, Theme.Muted, width - 8, y + 10);
+                Write(g, Cut(g, value, Theme.Title, width - 30), Theme.Title, Theme.Ink, 6, y + Theme.S(18));
+                WriteRight(g, "›", Theme.Title, Theme.Muted, width - 8, y + Theme.S(10));
                 return;
             }
             PromoLine line = lines[index - SettingRows];
             string price = Theme.Money(PromoLine.Money(line.Price));
             int priceWidth = TextWidth(g, price, Theme.Title);
-            WriteRight(g, price, Theme.Title, Theme.Bad, width - 5, y + 2);
-            Write(g, Cut(g, line.Name, Theme.Bold, width - priceWidth - 16), Theme.Bold, Theme.Ink, 4, y + 3);
+            WriteRight(g, price, Theme.Title, Theme.Bad, width - 5, y + Theme.S(2));
+            Write(g, Cut(g, line.Name, Theme.Bold, width - priceWidth - 16), Theme.Bold, Theme.Ink, 4, y + Theme.S(3));
             string until = "do " + Theme.Short(line.DateTo);
             int untilWidth = TextWidth(g, until, Theme.Bold);
-            WriteRight(g, until, Theme.Bold, Theme.Ink, width - 5, y + 22);
+            WriteRight(g, until, Theme.Bold, Theme.Ink, width - 5, y + Theme.S(22));
             string note = line.Regular.Length > 0 ? "zwykła " + Theme.Money(line.Regular) : line.Ean;
             if (line.Discount > 0)
             {
@@ -75,7 +75,7 @@ namespace Intermanage.Collector
             {
                 note += "  zmieniona";
             }
-            Write(g, Cut(g, note, Theme.Text, width - untilWidth - 16), Theme.Text, Theme.Muted, 4, y + 22);
+            Write(g, Cut(g, note, Theme.Text, width - untilWidth - 16), Theme.Text, Theme.Muted, 4, y + Theme.S(22));
         }
     }
 

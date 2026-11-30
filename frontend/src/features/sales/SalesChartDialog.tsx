@@ -1,5 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChartColumnIcon, ChevronLeft, ChevronRight, EyeOffIcon, Loader2Icon, ZoomOut } from 'lucide-react'
+import {
+  BadgeCheckIcon,
+  ChartColumnIcon,
+  ChevronLeft,
+  ChevronRight,
+  EyeOffIcon,
+  Loader2Icon,
+  ZoomOut,
+} from 'lucide-react'
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
@@ -396,7 +404,7 @@ function ChartBody({
                 <p className="text-sm text-muted-foreground">{subtitle(target, article.data)}</p>
               )}
             </div>
-            {article.data?.cadencier && <CadencierBadge />}
+            {article.data?.cadencier && <CadencierBadge nrCad={article.data.cadencierCurrent?.nrCad} />}
           </div>
           {codeFields && <div>{codeFields}</div>}
         </div>
@@ -407,7 +415,7 @@ function ChartBody({
               <DialogTitle className="text-lg leading-snug">{title(target, article.data)}</DialogTitle>
               <DialogDescription>{subtitle(target, article.data) || 'Statystyki artykułu'}</DialogDescription>
             </div>
-            {article.data?.cadencier && <CadencierBadge />}
+            {article.data?.cadencier && <CadencierBadge nrCad={article.data.cadencierCurrent?.nrCad} />}
           </div>
           {codeFields && <div>{codeFields}</div>}
         </DialogHeader>
@@ -734,15 +742,24 @@ function MergedNote({ article }: { article: SalesArticle }) {
   )
 }
 
-/** Duża plakietka przy artykule z bieżącej listy cadencier: na stronie i w oknie statystyk tak samo. */
-function CadencierBadge() {
+/**
+ * Plakietka przy artykule z bieżącej listy cadencier: na stronie i w oknie statystyk tak samo. Niebieska jak ceny
+ * cadencier w całej aplikacji (czerwień to błąd), z numerem obowiązującego cadencier, gdy go znamy.
+ */
+function CadencierBadge({ nrCad }: { nrCad?: string | null }) {
   return (
-    <p
-      className="shrink-0 rounded-lg bg-red-600 px-4 py-2 text-base font-bold tracking-wide text-white uppercase shadow-sm dark:bg-red-700"
+    <div
+      className="flex shrink-0 items-center gap-2.5 rounded-xl bg-blue-600 py-2 pr-4 pl-3 text-white shadow-sm ring-1 ring-blue-700/40 dark:bg-blue-700"
       title="Artykuł jest na bieżącej liście cadencier sklepu"
     >
-      Obecny w cadencier
-    </p>
+      <BadgeCheckIcon className="size-7 shrink-0" aria-hidden />
+      <div className="leading-tight">
+        <p className="text-base font-bold tracking-wide uppercase">W cadencier</p>
+        <p className="text-xs text-blue-100 tabular-nums">
+          {nrCad ? `nr ${nrCad} · zamawiaj z bazy` : 'zamawiaj z bazy'}
+        </p>
+      </div>
+    </div>
   )
 }
 

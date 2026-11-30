@@ -360,7 +360,7 @@ function ReportBody({
           <Card className="w-fit max-w-full gap-0 overflow-clip py-0">
             <div
               ref={headRef}
-              className="sticky top-0 z-20 overflow-hidden bg-card shadow-[0_1px_0_var(--border)] lg:top-14"
+              className="sticky top-0 z-20 overflow-hidden bg-card shadow-[0_1px_0_var(--border)] lg:top-(--chrome-top)"
             >
               <table className={TABLE_CLASS} style={{ width: tableWidth }}>
                 <Columns {...columnSpec} />

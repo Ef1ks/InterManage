@@ -3,7 +3,8 @@ import { useEffect } from 'react'
 /**
  * Zaznaczanie wielu pól wyboru przeciągnięciem myszy, w całej aplikacji (też w oknach, bo nasłuch jest na dokumencie).
  * Wciśnięcie na polu wyboru (albo jego etykiecie) i przeciągnięcie w górę lub w dół ustawia wszystkie pola po drodze
- * na stan przeciwny do pierwszego pola: pierwsze niezaznaczone = zaznaczanie, zaznaczone = odznaczanie. Liczy się wiersz
+ * na stan przeciwny do pierwszego pola: pierwsze niezaznaczone = zaznaczanie, zaznaczone = odznaczanie. W siatce kilku
+ * kolumn tylko pola z kolumny pierwszego pola. Liczy się wiersz
  * (`tr`, `li`, `[role=row]`), więc kursor nie musi trafiać w samo pole. Zwykły klik działa jak dotąd: tryb przeciągania
  * rusza dopiero po wejściu na inny wiersz. Przy krawędzi przewijanej listy albo okna widok przewija się sam.
  *
@@ -62,10 +63,19 @@ export function useCheckboxDragSelect() {
       // Wiersze liczymy od nowa tylko po ruchu kursora albo przewinięciu, nie w każdej klatce.
       let moved = false
 
+      // W siatce kilku kolumn (np. lista w trzech kolumnach) liczy się tylko kolumna pierwszego pola: wiersze,
+      // które w poziomie zachodzą na jego wiersz. W zwykłej tabeli albo liście zachodzą wszystkie.
+      const column = rowOf(start).getBoundingClientRect()
+      const sameColumn = (box: Element) => {
+        const rect = rowOf(box as Box).getBoundingClientRect()
+        return rect.left < column.right - 1 && rect.right > column.left + 1
+      }
+
       const candidates = () =>
         [...scope.querySelectorAll<HTMLElement>(BOX)].filter(
           (box) =>
             !isDisabled(box) &&
+            sameColumn(box) &&
             !box.closest('thead') &&
             !box.closest('[data-drag-select="off"]') &&
             (box.closest(SCOPE) ?? document.body) === scope,

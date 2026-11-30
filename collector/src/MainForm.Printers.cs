@@ -17,6 +17,10 @@ namespace Intermanage.Collector
         private Printer checkedPrinter;
         private string printerResult = "";
         private bool printerFailed;
+        /// <summary>Lista drukarek wybiera drukarkę naklejek (Menu, Drukarka naklejek), a nie cenówek.</summary>
+        private bool choosingSticker;
+        /// <summary>Okno naklejki jest otwarte: skany nie trafiają do Skanowania.</summary>
+        private bool stickerOpen;
 
         private void SetUpPrinters()
         {
@@ -35,13 +39,30 @@ namespace Intermanage.Collector
             input.Text = "";
             searched = "";
             mode = Mode.Printer;
+            choosingSticker = false;
+            ShowPrinters();
+        }
+
+        /// <summary>Menu, Drukarka naklejek: ta sama lista drukarek sklepu, wybór drugiej drukarki do naklejek.</summary>
+        private void OnStickerPrinterMenu(object sender, EventArgs e)
+        {
+            if (mode == Mode.Pair || Entering || view == ask)
+            {
+                FocusInput();
+                return;
+            }
+            input.Text = "";
+            searched = "";
+            mode = Mode.Printer;
+            choosingSticker = true;
             ShowPrinters();
         }
 
         private void ShowPrinters()
         {
             shownPrinters = Printers.List;
-            Printer chosen = Printers.Chosen;
+            Printer chosen = choosingSticker ? Printers.StickerChosen : Printers.Chosen;
+            string otherMac = choosingSticker ? Settings.PrinterMac : Settings.StickerPrinterMac;
             if (chosen != null && chosen.Unlisted)
             {
                 shownPrinters.Insert(0, chosen);
@@ -61,7 +82,8 @@ namespace Intermanage.Collector
             {
                 Printer printer = shownPrinters[i];
                 bool isChosen = chosen != null && chosen.Mac == printer.Mac;
-                titles[i] = printer.Name + (isChosen ? "  (wybrana)" : "");
+                titles[i] = printer.Name + (isChosen ? "  (wybrana)"
+                    : printer.Mac == otherMac ? choosingSticker ? "  (cenówki)" : "  (naklejki)" : "");
                 notes[i] = BluetoothLink.Bar(printer.Mac) + (printer.Model.Length > 0 ? "  " + printer.Model : "");
                 if (isChosen)
                 {
@@ -162,6 +184,23 @@ namespace Intermanage.Collector
                 message.Show("Brak połączenia: " + printer.Name, printerResult
                     + "\n\nEnter: spróbuj jeszcze raz, Esc: lista drukarek.", true);
             }
+            else if (printer.Mac == (choosingSticker ? Settings.PrinterMac : Settings.StickerPrinterMac))
+            {
+                // Naklejka ustawia drukarkę na etykiety z przerwą i Windows-1250, a cenówka na czarny znacznik i UTF-8:
+                // jedna drukarka do obu psułaby drugi wydruk.
+                Native.ErrorBeep();
+                message.Show("To drukarka " + (choosingSticker ? "cenówek" : "naklejek"), printer.Name
+                    + " drukuje już " + (choosingSticker ? "cenówki" : "naklejki z przeceną")
+                    + ". Wybierz drugą drukarkę (na inne etykiety).\n\nEsc: lista drukarek.", true);
+            }
+            else if (choosingSticker)
+            {
+                Settings.ChooseStickerPrinter(printer.Mac, printer.Name);
+                message.Show("Drukarka naklejek: " + printer.Name, printerResult
+                    + (printer.Unlisted ? "\n\nDrukarki nie ma na liście sklepu: dodaj ją w Intermanage." : "")
+                    + "\n\nNaklejki z przeceną: karta artykułu w Skanowaniu, „Naklejka” w stopce."
+                    + "\nEnter: naklejka testowa, Esc: lista drukarek.", false);
+            }
             else
             {
                 Settings.ChoosePrinter(printer.Mac, printer.Name);
@@ -187,7 +226,7 @@ namespace Intermanage.Collector
         {
             if (mode != Mode.Scan || view != card || shownArticle == null)
             {
-                MessageBox.Show("Otwórz artykuł w Skanowaniu i wtedy wydrukuj jego cenówkę.", "Cenówka");
+                Dialog.Info("Otwórz artykuł w Skanowaniu i wtedy wydrukuj jego cenówkę.", "Cenówka");
                 FocusInput();
                 return;
             }
@@ -196,7 +235,7 @@ namespace Intermanage.Collector
             if (label == null)
             {
                 Native.ErrorBeep();
-                MessageBox.Show("Artykuł nie ma ceny sprzedaży.", "Cenówka");
+                Dialog.Info("Artykuł nie ma ceny sprzedaży.", "Cenówka");
                 FocusInput();
                 return;
             }
@@ -204,11 +243,124 @@ namespace Intermanage.Collector
             if (printer == null)
             {
                 Native.ErrorBeep();
-                MessageBox.Show("Najpierw wybierz drukarkę: Menu, Drukarka.", "Cenówka");
+                Dialog.Info("Najpierw wybierz drukarkę: Menu, Drukarka.", "Cenówka");
                 FocusInput();
                 return;
             }
+            // Na małych cenówkach promocji nie drukujemy (idzie cena zwykła), więc przy promocji pytamy, czy na pewno.
+            DateTime today = DateTime.Today;
+            if (shownArticle.PromotionOn(today))
+            {
+                Native.Beep();
+                bool print = Dialog.Ask("Artykuł w promocji", shownArticle.Name + "\r\nPromocja "
+                    + Theme.Money(shownArticle.PromoPrice) + " do " + Theme.Day(shownArticle.PromoTo)
+                    + ".\r\n\r\nCenówka będzie z ceną zwykłą " + Theme.Money(label.Price.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    + ". Na pewno drukować?", "Drukuj", "Nie drukuj", false);
+                if (!print)
+                {
+                    FocusInput();
+                    return;
+                }
+            }
             StartPrint(printer, label, true);
+        }
+
+        // ---- naklejki z przeceną ----
+
+        /// <summary>„Naklejka” na karcie artykułu (stopka albo Menu): okno przeceny, druk na drukarce naklejek.</summary>
+        private void OnStickerShown(object sender, EventArgs e)
+        {
+            if (mode != Mode.Scan || view != card || shownArticle == null)
+            {
+                Dialog.Info("Otwórz artykuł w Skanowaniu i wtedy wydrukuj jego naklejkę.", "Naklejka");
+                FocusInput();
+                return;
+            }
+            Sticker sticker = Sticker.Of(shownArticle, shownMatch);
+            if (sticker == null)
+            {
+                Native.ErrorBeep();
+                Dialog.Info("Artykuł nie ma ceny sprzedaży.", "Naklejka");
+                FocusInput();
+                return;
+            }
+            Printer printer = Printers.StickerChosen;
+            if (printer == null)
+            {
+                Native.ErrorBeep();
+                Dialog.Info("Najpierw wybierz drukarkę naklejek: Menu, Drukarka naklejek.", "Naklejka");
+                FocusInput();
+                return;
+            }
+            stickerOpen = true;
+            try
+            {
+                using (StickerForm form = new StickerForm(sticker, printer))
+                {
+                    form.ShowDialog();
+                }
+            }
+            finally
+            {
+                stickerOpen = false;
+                scanner.Active = true;
+                FocusInput();
+            }
+        }
+
+        /// <summary>Naklejka testowa (Enter po wyborze drukarki naklejek).</summary>
+        private void StartStickerTest(Printer printer)
+        {
+            if (printing || checkingPrinter)
+            {
+                return;
+            }
+            printing = true;
+            printedOn = printer;
+            message.Show("Drukuję naklejkę testową", printer.Name + "\n" + BluetoothLink.Bar(printer.Mac), false);
+            ShowView(message);
+            Thread thread = new Thread(new ThreadStart(RunStickerTest));
+            thread.IsBackground = true;
+            thread.Start();
+        }
+
+        private void RunStickerTest()
+        {
+            Sticker sample = Sticker.Sample();
+            try
+            {
+                printerResult = Printers.PrintSticker(printedOn, Cp1250.Encode(StickerZpl.Build(sample)), sample.Code);
+                printerFailed = false;
+            }
+            catch (BluetoothException error)
+            {
+                printerResult = error.Message;
+                printerFailed = true;
+            }
+            catch (Exception error)
+            {
+                Log.Write("Naklejka testowa na " + BluetoothLink.Bar(printedOn.Mac) + ": " + error);
+                printerResult = "Nie udało się wydrukować: " + error.Message;
+                printerFailed = true;
+            }
+            OnUi(new EventHandler(OnStickerTested));
+        }
+
+        private void OnStickerTested(object sender, EventArgs e)
+        {
+            printing = false;
+            checkedPrinter = printedOn;
+            if (printerFailed)
+            {
+                Native.ErrorBeep();
+            }
+            message.Show(printerFailed ? "Nie wydrukowano" : "Naklejka testowa", printerResult
+                + "\n\nEnter: jeszcze raz, Esc: lista drukarek.", printerFailed);
+            printerFailed = false;
+            if (mode == Mode.Printer)
+            {
+                ShowView(message);
+            }
         }
 
         private void StartPrint(Printer printer, PriceLabel label, bool fromCard)
@@ -262,7 +414,7 @@ namespace Intermanage.Collector
                 if (printerFailed)
                 {
                     Native.ErrorBeep();
-                    MessageBox.Show(printerResult, "Cenówka");
+                    Dialog.Info(printerResult, "Cenówka");
                 }
                 else
                 {
@@ -369,13 +521,14 @@ namespace Intermanage.Collector
             Printer printer = Printers.Chosen;
             if (printer == null || mode == Mode.Pair || Entering || view == ask)
             {
-                MessageBox.Show("Najpierw wybierz drukarkę: Menu, Drukarka.", "Kalibracja");
+                Dialog.Info("Najpierw wybierz drukarkę: Menu, Drukarka.", "Kalibracja");
                 FocusInput();
                 return;
             }
             input.Text = "";
             searched = "";
             mode = Mode.Printer;
+            choosingSticker = false;
             checkedPrinter = printer;
             printerFailed = false;
             choosingCalibration = true;
@@ -534,6 +687,18 @@ namespace Intermanage.Collector
             else if (enter && printerFailed && checkedPrinter != null && view == message)
             {
                 CheckPrinter(checkedPrinter);
+            }
+            else if (choosingSticker)
+            {
+                // Na drukarce naklejek nie ma kalibracji ani przesunięć cenówki: Enter drukuje naklejkę testową.
+                if (enter && view == message && checkedPrinter != null && Settings.StickerPrinterMac == checkedPrinter.Mac)
+                {
+                    StartStickerTest(checkedPrinter);
+                }
+                else if (enter)
+                {
+                    ShowPrinters();
+                }
             }
             else if (e.KeyChar == '0' && view == message && checkedPrinter != null
                 && Settings.PrinterMac == checkedPrinter.Mac)

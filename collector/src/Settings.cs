@@ -96,10 +96,58 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>
+        /// Drukarka naklejek z przeceną (od 1.10.0): druga drukarka, osobna od drukarki cenówek, jak „drukarka
+        /// dodatkowa” w eMEA. Adres bez dwukropków albo pusty tekst.
+        /// </summary>
+        public static string StickerPrinterMac
+        {
+            get { return Value("stickerPrinter", ""); }
+        }
+
+        public static string StickerPrinterName
+        {
+            get { return Value("stickerPrinterName", ""); }
+        }
+
+        public static void ChooseStickerPrinter(string mac, string name)
+        {
+            values["stickerPrinter"] = mac;
+            values["stickerPrinterName"] = name;
+            Save();
+        }
+
         public static void ChoosePrinter(string mac, string name)
         {
             values["printer"] = mac;
             values["printerName"] = name;
+            Save();
+        }
+
+        /// <summary>Wielkość tekstu (od 1.11.0): 0 zwykła, 1 duża, 2 największa; działa po ponownym uruchomieniu.</summary>
+        public static int TextSize
+        {
+            get { return Math.Max(0, Math.Min(2, Number("textSize", 0))); }
+            set { SetNumber("textSize", value); }
+        }
+
+        /// <summary>Liczba z ustawień; brak albo zły zapis = wartość domyślna.</summary>
+        public static int Number(string key, int fallback)
+        {
+            string value = Pairs.Get(values, key);
+            try
+            {
+                return value.Length == 0 ? fallback : int.Parse(value);
+            }
+            catch (FormatException)
+            {
+                return fallback;
+            }
+        }
+
+        public static void SetNumber(string key, int value)
+        {
+            values[key] = value.ToString();
             Save();
         }
 
@@ -140,6 +188,23 @@ namespace Intermanage.Collector
     {
         private const int MaxBytes = 64 * 1024;
         private static readonly object Gate = new object();
+
+        /// <summary>Cały dziennik (do wysłania na serwer); brak pliku = pusty tekst.</summary>
+        public static string ReadAll()
+        {
+            lock (Gate)
+            {
+                string file = Path.Combine(Settings.Folder, "dziennik.txt");
+                if (!File.Exists(file))
+                {
+                    return "";
+                }
+                using (StreamReader reader = new StreamReader(file, Encoding.UTF8))
+                {
+                    return reader.ReadToEnd();
+                }
+            }
+        }
 
         public static void Write(string text)
         {

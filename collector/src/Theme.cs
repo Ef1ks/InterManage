@@ -21,10 +21,24 @@ namespace Intermanage.Collector
         public static readonly Color Bad = Color.FromArgb(153, 27, 27);
         public static readonly Color BadBack = Color.FromArgb(252, 165, 165);
 
-        public static readonly Font Small = new Font("Tahoma", 8F, FontStyle.Regular);
-        public static readonly Font Text = new Font("Tahoma", 9F, FontStyle.Regular);
-        public static readonly Font Bold = new Font("Tahoma", 9F, FontStyle.Bold);
-        public static readonly Font Title = new Font("Tahoma", 11F, FontStyle.Bold);
+        /// <summary>
+        /// Powiększenie tekstu z ustawień kolektora (większa czcionka dla starszych pracowników); czytane raz przy
+        /// starcie, bo czcionki są wspólne dla wszystkich widoków. Duże liczby (cena, ilość) zostają, są już duże.
+        /// </summary>
+        public static readonly float Scale = Settings.TextSize == 2 ? 1.4F : Settings.TextSize == 1 ? 1.2F : 1F;
+
+        public static readonly Font Small = new Font("Tahoma", 8F * Scale, FontStyle.Regular);
+        public static readonly Font Text = new Font("Tahoma", 9F * Scale, FontStyle.Regular);
+        public static readonly Font Bold = new Font("Tahoma", 9F * Scale, FontStyle.Bold);
+        public static readonly Font Title = new Font("Tahoma", 11F * Scale, FontStyle.Bold);
+
+        public static readonly string[] TextSizeNames = new string[] { "Zwykły", "Duży", "Największy" };
+
+        /// <summary>Wymiar w pikselach przy powiększonym tekście (wysokości wierszy i odstępy w listach).</summary>
+        public static int S(int pixels)
+        {
+            return (int)(pixels * Scale + 0.5F);
+        }
         public static readonly Font Input = new Font("Tahoma", 12F, FontStyle.Bold);
         public static readonly Font Price = new Font("Tahoma", 20F, FontStyle.Bold);
         public static readonly Font Number = new Font("Tahoma", 16F, FontStyle.Bold);
@@ -66,6 +80,12 @@ namespace Intermanage.Collector
         public static string DayName(DateTime day)
         {
             return day == DateTime.MinValue ? "–" : DayNames[(int)day.DayOfWeek] + " " + Day(day);
+        }
+
+        /// <summary>„Nd 07.12”; brak daty → kreska.</summary>
+        public static string DayShortName(DateTime day)
+        {
+            return day == DateTime.MinValue ? "–" : DayNames[(int)day.DayOfWeek] + " " + Short(day);
         }
 
         /// <summary>„07.12”; brak daty → kreska.</summary>

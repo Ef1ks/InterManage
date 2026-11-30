@@ -18,15 +18,18 @@ import type {
 } from '@/lib/types'
 import { useDebouncedValue } from '@/lib/use-debounced-value'
 
+import { useCalculationScope } from './scope'
+
 /** Kalkulacje są osobne dla każdego sklepu (składniki pochodzą z jego kartoteki), więc sklep jest częścią klucza. */
 export const calculationsKey = (storeId: string) => ['stores', storeId, 'price-calculations'] as const
 const calculationsPath = (storeId: string) => `/stores/${storeId}/price-calculations`
 
 /** Wszystkie kalkulacje sklepu; jest ich najwyżej kilkaset, więc wyszukiwarka filtruje w przeglądarce. */
 export function useCalculations(storeId: string) {
+  const { scope } = useCalculationScope()
   return useQuery({
-    queryKey: [...calculationsKey(storeId), 'list'],
-    queryFn: () => api<PriceCalculationSummary[]>(calculationsPath(storeId)),
+    queryKey: [...calculationsKey(storeId), 'list', scope],
+    queryFn: () => api<PriceCalculationSummary[]>(`${calculationsPath(storeId)}?scope=${scope}`),
   })
 }
 
@@ -107,9 +110,10 @@ export function useFinishedProducts(storeId: string) {
 
 /** Kalkulacje do pliku CADBEZP z ceną zakupu z kartoteki i z przepisu. */
 export function usePurchaseFileLines(storeId: string) {
+  const { scope } = useCalculationScope()
   return useQuery({
-    queryKey: [...calculationsKey(storeId), 'cadbezp'],
-    queryFn: () => api<PurchaseFileLine[]>(`${calculationsPath(storeId)}/cadbezp`),
+    queryKey: [...calculationsKey(storeId), 'cadbezp', scope],
+    queryFn: () => api<PurchaseFileLine[]>(`${calculationsPath(storeId)}/cadbezp?scope=${scope}`),
   })
 }
 
@@ -135,9 +139,10 @@ export function usePartnerStores(storeId: string) {
 }
 
 export function usePartnerCalculations(storeId: string, partnerStoreId: string) {
+  const { scope } = useCalculationScope()
   return useQuery({
-    queryKey: [...calculationsKey(storeId), 'partners', partnerStoreId],
-    queryFn: () => api<PartnerCalculation[]>(`${calculationsPath(storeId)}/partners/${partnerStoreId}`),
+    queryKey: [...calculationsKey(storeId), 'partners', partnerStoreId, scope],
+    queryFn: () => api<PartnerCalculation[]>(`${calculationsPath(storeId)}/partners/${partnerStoreId}?scope=${scope}`),
   })
 }
 
@@ -154,31 +159,35 @@ export function useCalculationLinkSuggestions(storeId: string, text: string) {
 
 /** Przypisywanie wyrobów sąsiada do naszych artykułów: ręczne, odpięcie z przywróceniem i automat z cofnięciem. */
 export function useCalculationLinks(storeId: string, partnerStoreId: string) {
+  const { scope } = useCalculationScope()
   const links = `${calculationsPath(storeId)}/partners/${partnerStoreId}/links`
+  const q = `?scope=${scope}`
   return {
     link: useMutation({
-      mutationFn: (request: { sourceProductId: string; itm8: string }) => api(links, { method: 'PUT', json: request }),
+      mutationFn: (request: { sourceProductId: string; itm8: string }) =>
+        api(`${links}${q}`, { method: 'PUT', json: request }),
     }),
     unlink: useMutation({
-      mutationFn: (id: string) => api(`${links}/${id}`, { method: 'DELETE' }),
+      mutationFn: (id: string) => api(`${links}/${id}${q}`, { method: 'DELETE' }),
     }),
     restore: useMutation({
-      mutationFn: (id: string) => api(`${links}/${id}/restore`, { method: 'POST' }),
+      mutationFn: (id: string) => api(`${links}/${id}/restore${q}`, { method: 'POST' }),
     }),
     auto: useMutation({
-      mutationFn: () => api<AutoLink>(`${links}/auto`, { method: 'POST' }),
+      mutationFn: () => api<AutoLink>(`${links}/auto${q}`, { method: 'POST' }),
     }),
     undoAuto: useMutation({
-      mutationFn: (ids: string[]) => api(`${links}/auto/undo`, { method: 'POST', json: { ids } }),
+      mutationFn: (ids: string[]) => api(`${links}/auto/undo${q}`, { method: 'POST', json: { ids } }),
     }),
   }
 }
 
 /** Excel z cenami sąsiada i naszymi EAN-ami. */
 export function useExportPartnerCalculations(storeId: string, partnerStoreId: string) {
+  const { scope, fileName } = useCalculationScope()
   return useMutation({
     mutationFn: () =>
-      downloadFile(`${calculationsPath(storeId)}/partners/${partnerStoreId}/export/xlsx`, 'ceny-garmazu.xlsx'),
+      downloadFile(`${calculationsPath(storeId)}/partners/${partnerStoreId}/export/xlsx?scope=${scope}`, fileName),
     meta: { invalidates: false },
   })
 }
@@ -189,11 +198,12 @@ export function useExportPartnerCalculations(storeId: string, partnerStoreId: st
  */
 export function useRefreshPrices(storeId: string) {
   const queryClient = useQueryClient()
+  const { scope } = useCalculationScope()
   return {
     preview: useMutation({
       mutationFn: (calculationId?: string) =>
         api<PriceChange[]>(
-          `${calculationsPath(storeId)}/refresh-prices/preview${calculationId ? `?calculationId=${calculationId}` : ''}`,
+          `${calculationsPath(storeId)}/refresh-prices/preview?scope=${scope}${calculationId ? `&calculationId=${calculationId}` : ''}`,
           { method: 'POST' },
         ),
       // Podgląd niczego nie zapisuje.
@@ -204,7 +214,7 @@ export function useRefreshPrices(storeId: string) {
         calculationId: string | null
         decisions: { calculationId: string; choice: RefreshChoice }[]
       }) =>
-        api<PriceCalculationSummary[]>(`${calculationsPath(storeId)}/refresh-prices`, {
+        api<PriceCalculationSummary[]>(`${calculationsPath(storeId)}/refresh-prices?scope=${scope}`, {
           method: 'POST',
           json: request,
         }),
@@ -215,8 +225,9 @@ export function useRefreshPrices(storeId: string) {
 
 /** Excel z cenami sprzedaży: EAN, nazwa, cena brutto, VAT. */
 export function useExportCalculations(storeId: string) {
+  const { scope, fileName } = useCalculationScope()
   return useMutation({
-    mutationFn: () => downloadFile(`${calculationsPath(storeId)}/export/xlsx`, 'ceny-garmazu.xlsx'),
+    mutationFn: () => downloadFile(`${calculationsPath(storeId)}/export/xlsx?scope=${scope}`, fileName),
     meta: { invalidates: false },
   })
 }

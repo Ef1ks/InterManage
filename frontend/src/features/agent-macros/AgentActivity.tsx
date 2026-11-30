@@ -1,5 +1,5 @@
 import { Popover } from '@base-ui/react/popover'
-import { CircleCheckIcon, CircleSlashIcon, LoaderCircleIcon, MonitorPlayIcon, TriangleAlertIcon } from 'lucide-react'
+import { CircleCheckIcon, CircleSlashIcon, MonitorPlayIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -8,6 +8,7 @@ import { useCan } from '@/features/auth/api'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import type { AgentActivity as Activity, AgentMacroJob } from '@/lib/types'
+import { Spinner } from '@/components/Spinner'
 import { cn } from '@/lib/utils'
 
 import {
@@ -71,7 +72,7 @@ export function AgentActivity() {
         )}
       >
         {text ? (
-          <LoaderCircleIcon className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+          <Spinner className="size-4 shrink-0" />
         ) : problem ? (
           <TriangleAlertIcon className="size-4 shrink-0" />
         ) : (
@@ -85,7 +86,7 @@ export function AgentActivity() {
             <Popover.Title className="px-1 font-semibold">Komputery sklepu</Popover.Title>
             {data.update && (
               <div className="flex items-start gap-2 rounded-lg bg-sky-200 px-3 py-2 text-sky-950 dark:bg-sky-950 dark:text-sky-100">
-                <LoaderCircleIcon className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+                <Spinner className="mt-0.5 size-4 shrink-0" />
                 <p>
                   <span className="font-medium">Aktualizacja danych z Mercalys</span>
                   <br />
@@ -118,7 +119,7 @@ function WaitingFilesRow({ files }: { files: NonNullable<Activity['waitingFiles'
   return (
     <li className="grid gap-1 rounded-lg px-1 py-1.5">
       <div className="flex items-start gap-2">
-        <LoaderCircleIcon className="mt-0.5 size-4 shrink-0 animate-spin text-sky-600 motion-reduce:animate-none dark:text-sky-400" />
+        <Spinner className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400" />
         <div className="min-w-0 flex-1">
           <p className="font-medium break-words">
             Wczytanie nowych artykułów{files.count > 1 ? ` (${files.count} pliki)` : ''}
@@ -162,7 +163,7 @@ function JobRow({
     <li className="grid gap-1 rounded-lg px-1 py-1.5">
       <div className="flex items-start gap-2">
         {isActive(job) ? (
-          <LoaderCircleIcon className="mt-0.5 size-4 shrink-0 animate-spin text-sky-600 motion-reduce:animate-none dark:text-sky-400" />
+          <Spinner className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400" />
         ) : job.status === 'DONE' ? (
           <CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
         ) : job.status === 'CANCELLED' ? (

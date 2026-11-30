@@ -114,6 +114,57 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>Wybrana drukarka naklejek z przeceną (lista sklepu albo adres z ustawień); brak = null.</summary>
+        public static Printer StickerChosen
+        {
+            get
+            {
+                string mac = Settings.StickerPrinterMac;
+                if (mac.Length == 0)
+                {
+                    return null;
+                }
+                Printer known = Find(mac);
+                if (known != null)
+                {
+                    return known;
+                }
+                Printer other = new Printer();
+                other.Mac = mac;
+                other.Name = Settings.StickerPrinterName.Length > 0 ? Settings.StickerPrinterName : "Drukarka spoza listy";
+                other.Unlisted = true;
+                return other;
+            }
+        }
+
+        /// <summary>
+        /// Naklejka z przeceną (ZPL w Windows-1250, StickerZpl) na drukarce naklejek. Jak eMEA: samo połączenie
+        /// Bluetooth i wysłanie, bez przesunięć cenówki (^LS, ^LT) i jej czcionki. Pokrywa i papier sprawdzane, gdy
+        /// drukarka odpowiada na pytania o stan; po wysłaniu czeka na odpowiedź albo pół sekundy, żeby rozłączenie nie
+        /// ucięło danych.
+        /// </summary>
+        public static string PrintSticker(Printer printer, byte[] zpl, string code)
+        {
+            using (BluetoothLink link = BluetoothLink.Connect(printer.Mac, printer.Pin))
+            {
+                if (link.GetVar("head.latch") == "open")
+                {
+                    throw new BluetoothException("Pokrywa drukarki naklejek jest otwarta.", 0);
+                }
+                if (link.GetVar("media.status") == "out")
+                {
+                    throw new BluetoothException("W drukarce naklejek nie ma etykiet.", 0);
+                }
+                link.Send(zpl);
+                if (link.GetVar("device.friendly_name").Length == 0)
+                {
+                    System.Threading.Thread.Sleep(500);
+                }
+                Log.Write("Naklejka " + code + " na " + BluetoothLink.Bar(printer.Mac));
+                return "Wydrukowano naklejkę na: " + printer.Name + ".";
+            }
+        }
+
         public static Printer Find(string mac)
         {
             foreach (Printer printer in List)

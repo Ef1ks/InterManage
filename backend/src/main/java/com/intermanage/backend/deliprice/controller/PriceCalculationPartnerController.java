@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.intermanage.backend.deliprice.dto.CalculationScope;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.dataentry.dto.CatalogListItem;
 import com.intermanage.backend.deliprice.dto.AutoLinkResponse;
@@ -47,6 +48,16 @@ public class PriceCalculationPartnerController {
     private static final String EDIT =
             "hasAuthority('DELI_PRICES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
+    /** Receptury kuchni (DELI_PRICES) albo wędzarni (BUTCHER_PRODUCTION), zależnie od {@code scope}. */
+    private static final String VIEW_SCOPED = "(#scope != null and #scope.name() == 'SMOKEHOUSE'"
+            + " ? hasAuthority('BUTCHER_PRODUCTION:VIEW') : hasAuthority('DELI_PRICES:VIEW'))"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
+    private static final String EDIT_SCOPED = "(#scope != null and #scope.name() == 'SMOKEHOUSE'"
+            + " ? hasAuthority('BUTCHER_PRODUCTION:EDIT') : hasAuthority('DELI_PRICES:EDIT'))"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
+    private static final String ANY_VIEW = "hasAnyAuthority('DELI_PRICES:VIEW', 'BUTCHER_PRODUCTION:VIEW')"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
+
     private final PriceCalculationPartnerService service;
 
     public PriceCalculationPartnerController(PriceCalculationPartnerService service) {
@@ -54,29 +65,31 @@ public class PriceCalculationPartnerController {
     }
 
     @GetMapping
-    @PreAuthorize(VIEW)
+    @PreAuthorize(ANY_VIEW)
     public List<PartnerStore> stores(@PathVariable UUID storeId) {
         return service.stores(storeId);
     }
 
     /** Propozycje artykułów sklepu dla nazwy wyrobu sąsiada. */
     @GetMapping("/link-suggestions")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(ANY_VIEW)
     public List<CatalogListItem> suggestions(@PathVariable UUID storeId, @RequestParam String text) {
         return service.suggestions(storeId, text);
     }
 
     @GetMapping("/{partnerStoreId}")
-    @PreAuthorize(VIEW)
-    public List<PartnerCalculation> list(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId) {
-        return service.list(storeId, partnerStoreId);
+    @PreAuthorize(VIEW_SCOPED)
+    public List<PartnerCalculation> list(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId,
+            @RequestParam(defaultValue = "KITCHEN") CalculationScope scope) {
+        return service.list(storeId, partnerStoreId, scope);
     }
 
     /** Ceny sąsiada z EAN-ami sklepu: tylko wyroby przypisane do artykułów. */
     @GetMapping("/{partnerStoreId}/export/xlsx")
-    @PreAuthorize(VIEW)
-    public ResponseEntity<byte[]> export(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId) {
-        PriceCalculationService.ExportFile file = service.export(storeId, partnerStoreId);
+    @PreAuthorize(VIEW_SCOPED)
+    public ResponseEntity<byte[]> export(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId,
+            @RequestParam(defaultValue = "KITCHEN") CalculationScope scope) {
+        PriceCalculationService.ExportFile file = service.export(storeId, partnerStoreId, scope);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(file.fileName(), StandardCharsets.UTF_8).build().toString())
@@ -86,40 +99,43 @@ public class PriceCalculationPartnerController {
 
     @PutMapping("/{partnerStoreId}/links")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_SCOPED)
     public void link(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId,
-            @Valid @RequestBody CalculationLinkRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+            @Valid @RequestBody CalculationLinkRequest request, @RequestParam(defaultValue = "KITCHEN") CalculationScope scope,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
         service.link(storeId, partnerStoreId, request, principal.getId());
     }
 
     @DeleteMapping("/{partnerStoreId}/links/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_SCOPED)
     public void unlink(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId, @PathVariable UUID id,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
+            @RequestParam(defaultValue = "KITCHEN") CalculationScope scope, @AuthenticationPrincipal AppUserPrincipal principal) {
         service.unlink(storeId, id, principal.getId());
     }
 
     @PostMapping("/{partnerStoreId}/links/{id}/restore")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize(EDIT)
-    public void restore(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId, @PathVariable UUID id) {
+    @PreAuthorize(EDIT_SCOPED)
+    public void restore(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId, @PathVariable UUID id,
+            @RequestParam(defaultValue = "KITCHEN") CalculationScope scope) {
         service.restore(storeId, partnerStoreId, id);
     }
 
     /** Jednym przyciskiem przypisuje pewne pary; resztę przypisuje się ręcznie. */
     @PostMapping("/{partnerStoreId}/links/auto")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_SCOPED)
     public AutoLinkResponse autoLink(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.autoLink(storeId, partnerStoreId, principal.getId());
+            @RequestParam(defaultValue = "KITCHEN") CalculationScope scope, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.autoLink(storeId, partnerStoreId, scope, principal.getId());
     }
 
     @PostMapping("/{partnerStoreId}/links/auto/undo")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_SCOPED)
     public void undoAutoLink(@PathVariable UUID storeId, @PathVariable UUID partnerStoreId,
-            @Valid @RequestBody CalculationImportUndoRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+            @Valid @RequestBody CalculationImportUndoRequest request, @RequestParam(defaultValue = "KITCHEN") CalculationScope scope,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
         service.undoAutoLink(storeId, request.ids(), principal.getId());
     }
 }

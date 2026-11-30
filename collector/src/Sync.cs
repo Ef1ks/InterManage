@@ -44,7 +44,7 @@ namespace Intermanage.Collector
         /// <summary>Przyszła nowa lista drukarek sklepu.</summary>
         public event EventHandler PrintersChanged;
 
-        private readonly ProtocolStore protocols;
+        private readonly ProtocolLists protocols;
         private readonly PromoStore promos;
         private readonly AutoResetEvent wake = new AutoResetEvent(false);
         private volatile bool requested;
@@ -78,7 +78,7 @@ namespace Intermanage.Collector
             get { return Path.Combine(Settings.Folder, "katalog.new"); }
         }
 
-        public Sync(ProtocolStore protocols, PromoStore promos)
+        public Sync(ProtocolLists protocols, PromoStore promos)
         {
             this.protocols = protocols;
             this.promos = promos;
@@ -220,6 +220,7 @@ namespace Intermanage.Collector
                 SetClock(answer);
                 Contacted();
                 SendLists();
+                SyncExpiry();
                 string printers = Pairs.Get(answer, "printers");
                 if (printers.Length > 0 && printers != Printers.Version)
                 {
@@ -323,18 +324,31 @@ namespace Intermanage.Collector
         /// <summary>Pracownik zatwierdził wysyłkę, a ona jeszcze nie doszła.</summary>
         private bool Outgoing
         {
-            get { return protocols.Waiting.Length > 0 || promos.Waiting.Length > 0; }
+            get
+            {
+                foreach (ProtocolStore list in protocols.All)
+                {
+                    if (list.Waiting.Length > 0)
+                    {
+                        return true;
+                    }
+                }
+                return promos.Waiting.Length > 0;
+            }
         }
 
         /// <summary>Wysyła tylko to, co pracownik zatwierdził na kolektorze (bez pytania nic nie wychodzi).</summary>
         private void SendLists()
         {
             bool changed = false;
-            foreach (string file in protocols.Waiting)
+            foreach (ProtocolStore list in protocols.All)
             {
-                Set("Wysyłam listę…", -1);
-                protocols.Send(file);
-                changed = true;
+                foreach (string file in list.Waiting)
+                {
+                    Set("Wysyłam listę " + list.Number + "…", -1);
+                    list.Send(file);
+                    changed = true;
+                }
             }
             foreach (string file in promos.Waiting)
             {
@@ -345,6 +359,27 @@ namespace Intermanage.Collector
             if (changed)
             {
                 Raise(ListsChanged);
+            }
+        }
+
+        /// <summary>Daty ważności: wysyłka akcji z sali i pobranie partii oraz obchodów. Błąd nie zatrzymuje reszty.</summary>
+        private void SyncExpiry()
+        {
+            try
+            {
+                if (Expiry.SyncWithServer())
+                {
+                    Raise(ListsChanged);
+                }
+            }
+            catch (HttpException error)
+            {
+                // Starszy serwer bez dat ważności (404) albo moduł wyłączony w trakcie (403).
+                if (error.Status != 404 && error.Status != 403)
+                {
+                    throw;
+                }
+                Log.Write("Daty ważności: " + error.Message);
             }
         }
 

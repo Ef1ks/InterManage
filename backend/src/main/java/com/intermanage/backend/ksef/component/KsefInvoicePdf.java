@@ -288,8 +288,22 @@ public class KsefInvoicePdf {
                 + "\n", font(regular, 8, MUTED)));
         title.add(new Phrase(invoice.kind() + "\n", font(bold, 18, INK)));
         title.add(new Phrase("Nr " + Objects.toString(invoice.number(), "–"), font(bold, 12, INK)));
-        PdfPCell left = cell(title);
-        left.setLeading(0, 1.45f);
+        PdfPCell titleCell = cell(title);
+        titleCell.setLeading(0, 1.45f);
+        PdfPTable leftTable = new PdfPTable(1);
+        leftTable.addCell(titleCell);
+        PdfPTable totals = headerTotals(invoice);
+        if (totals != null) {
+            PdfPCell totalsCell = new PdfPCell(totals);
+            totalsCell.setBorder(Rectangle.NO_BORDER);
+            totalsCell.setPadding(0);
+            totalsCell.setPaddingTop(10);
+            totalsCell.setPaddingRight(24);
+            leftTable.addCell(totalsCell);
+        }
+        PdfPCell left = new PdfPCell(leftTable);
+        left.setBorder(Rectangle.NO_BORDER);
+        left.setPadding(0);
         left.setVerticalAlignment(Element.ALIGN_TOP);
         header.addCell(left);
 
@@ -316,6 +330,52 @@ public class KsefInvoicePdf {
         rightCell.setPadding(0);
         header.addCell(rightCell);
         document.add(header);
+    }
+
+    /** Wartości faktury w nagłówku: netto i VAT z podsumowania stawek, brutto = kwota należności (bez niej netto + VAT). */
+    private PdfPTable headerTotals(Invoice invoice) {
+        BigDecimal net = null;
+        BigDecimal vat = null;
+        for (TaxRow row : invoice.taxes()) {
+            net = (net != null ? net : BigDecimal.ZERO).add(row.net());
+            if (row.vat() != null) {
+                vat = (vat != null ? vat : BigDecimal.ZERO).add(row.vat());
+            }
+        }
+        BigDecimal gross = invoice.total() != null ? invoice.total()
+                : net != null ? net.add(vat != null ? vat : BigDecimal.ZERO) : null;
+        if (net == null && gross == null) {
+            return null;
+        }
+        String currency = currency(invoice);
+        PdfPTable table = new PdfPTable(new float[] {1, 0.05f, 1, 0.05f, 1.15f});
+        table.setWidthPercentage(100);
+        table.addCell(headerAmount("Netto", net, currency, false));
+        table.addCell(cell(new Phrase("")));
+        table.addCell(headerAmount("VAT", vat, currency, false));
+        table.addCell(cell(new Phrase("")));
+        table.addCell(headerAmount("Brutto", gross, currency, true));
+        return table;
+    }
+
+    /** Kafelek kwoty w nagłówku: podpis nad kwotą, brutto większe i na ciemniejszym tle. */
+    private PdfPCell headerAmount(String label, BigDecimal value, String currency, boolean main) {
+        Phrase phrase = new Phrase();
+        phrase.add(new Phrase(label + "\n", font(regular, 7, MUTED)));
+        phrase.add(new Phrase(value != null ? KsefInvoiceReader.money(value) : "–", font(bold, main ? 13 : 11, INK)));
+        if (value != null) {
+            phrase.add(new Phrase(" " + currency, font(regular, 7.5f, MUTED)));
+        }
+        PdfPCell cell = cell(phrase);
+        cell.setBackgroundColor(BAND);
+        cell.setBorder(main ? Rectangle.LEFT : Rectangle.NO_BORDER);
+        cell.setBorderColor(INK);
+        cell.setBorderWidthLeft(main ? 2 : 0);
+        cell.setPadding(6);
+        cell.setPaddingTop(4);
+        cell.setLeading(0, 1.3f);
+        cell.setVerticalAlignment(Element.ALIGN_BOTTOM);
+        return cell;
     }
 
     private void writeDates(Document document, Invoice invoice, Instant acceptedAt) throws DocumentException {

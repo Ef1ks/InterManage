@@ -88,6 +88,43 @@ createdb -h 192.168.33.110 -U postgres intermanage_restore              # najlep
 pg_restore -h 192.168.33.110 -U postgres --no-owner --role=intermanage_prod -d intermanage_restore baza.dump
 ```
 
+**Wiadomości i pliki z czatu są w bazie zaszyfrowane kluczem `APP_SECRET_KEY`** (także w kopii). Odtworzona baza pokaże czat tylko z tym samym kluczem, więc przechowuj go razem z hasłem kopii, w bezpiecznym miejscu poza serwerem.
+
+## 4b. Prywatny bucket na zdjęcia z czatu
+
+Zdjęcia z czatu (wysłane, wklejone Ctrl+V, przeciągnięte) idą do osobnego bucketu R2 **bez publicznego dostępu**. Serwer zapisuje je sam, a przeglądarka dostaje przekierowanie na adres podpisany przez serwer, ważny ok. godziny, i to dopiero po sprawdzeniu, że osoba widzi rozmowę. Po 7 dniach aplikacja pokazuje „Zdjęcie wygasło”, a plik po 8 dniach usuwa reguła cyklu życia bucketu. Bez tego bucketu zdjęcia zapisują się w bazie (zaszyfrowane), co działa, ale powiększa bazę i kopie.
+
+1. Cloudflare → **R2 Object Storage** → **Create bucket**:
+   - nazwa `intermanage-chat`,
+   - Location: Automatic (albo podpowiedź Eastern Europe). Jurysdykcja **EU** też działa, ale wtedy adres S3 ma postać `https://<konto>.eu.r2.cloudflarestorage.com/...` (krok 4),
+   - Default storage class: Standard (nie Infrequent Access: zdjęcia ogląda się zaraz po wysłaniu).
+2. Bucket → **Settings**:
+   - **Public access**: zostaw wyłączone. Nie włączaj „R2.dev subdomain” i nie podpinaj Custom Domain. To bucket prywatny, inaczej niż `cdn.intermanage.pl`.
+   - **CORS policy**: nie dodawaj. Przeglądarka nie pobiera zdjęć skryptem, tylko w `<img>` i zwykłym linkiem, a do tego CORS nie jest potrzebny.
+   - **Object lifecycle rules** → Add rule: nazwa „Zdjęcia czatu po 8 dniach”, prefiks `chat/`, akcja **Delete uploaded objects after 8 days**. W tej samej regule (albo w osobnej) **Abort incomplete multipart uploads after 1 day**.
+3. R2 → **Manage API tokens** → **Create Account API token**:
+   - nazwa `intermanage-chat`,
+   - uprawnienia **Object Read & Write**,
+   - **Apply to specific buckets only** → `intermanage-chat`,
+   - TTL: Forever.
+
+   Skopiuj **Access Key ID** i **Secret Access Key**: sekret pokazuje się tylko raz. Osobny token tylko na ten bucket jest bezpieczniejszy niż dopisywanie bucketu do tokenu zdjęć profilowych.
+4. W `/opt/intermanage/.env`:
+   ```
+   R2_PRIVATE_S3_API=https://<ID konta>.r2.cloudflarestorage.com/intermanage-chat
+   R2_PRIVATE_ACCESS_KEY_ID=<Access Key ID z kroku 3>
+   R2_PRIVATE_SECRET_ACCESS_KEY=<Secret Access Key z kroku 3>
+   ```
+   ID konta i adres S3 są w bucket → Settings → S3 API. Adres kończy się nazwą bucketu, bez ukośnika. Puste klucze = te same co `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`, ale tylko wtedy, gdy tamten token ma dostęp także do tego bucketu.
+5. `cd /opt/intermanage && docker compose up -d`.
+6. Sprawdzenie:
+   - wyślij zdjęcie na czacie (albo wklej zrzut Ctrl+V) i otwórz je w powiększeniu,
+   - w buckecie → Objects powinien pojawić się plik `chat/<id rozmowy>/<losowe id>.webp`,
+   - adres `https://<ID konta>.r2.cloudflarestorage.com/intermanage-chat/chat/...` otwarty bez podpisu ma dać błąd (InvalidArgument albo AccessDenied), czyli bucket jest prywatny.
+
+   Błąd zapisu daje użytkownikowi „Nie udało się zapisać zdjęcia na serwerze plików” (503), a w logach backendu „Nie udało się zapisać zdjęcia czatu … w R2”.
+7. **Beta**: osobny bucket `intermanage-chat-beta` z tą samą regułą cyklu życia i osobnym tokenem, wpisany w `/opt/intermanage-beta/.env`. Baza bety to kopia produkcji, więc beta nie powinna mieć tokenu do zdjęć z produkcji: zdjęcia sprzed kopii nie otworzą się na becie, i tak ma być.
+
 ## 5. Tailscale (dostęp dla GitHub Actions)
 
 1. Host `pve` udostępnia podsieć (`tailscale up --advertise-routes=192.168.33.0/24`). W Machines → pve → Edit route settings trasa `192.168.33.0/24` musi być zatwierdzona.
