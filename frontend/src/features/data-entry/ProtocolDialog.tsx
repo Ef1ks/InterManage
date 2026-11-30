@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FileOutputIcon, SettingsIcon } from 'lucide-react'
+import { FileOutputIcon, SettingsIcon, TriangleAlertIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
@@ -14,6 +14,44 @@ import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import type { ProtocolKind } from '@/lib/types'
 
 export type ProtocolLine = { ean: string; quantity: number }
+
+/** Zapisane protokoły w tej przeglądarce (per sklep): rodzaj, artykuły z ilościami i chwila zapisu. */
+type SavedProtocol = { kind: ProtocolKind; signature: string; savedAt: number }
+
+const SAVED_KEY = (storeId: string) => `intermanage.savedProtocols.${storeId}`
+/** Tyle ostatnich zapisów pamiętamy; starsze niż tydzień i tak nie wracają. */
+const SAVED_LIMIT = 50
+const SAVED_DAYS = 7
+
+/** Artykuły z ilościami bez względu na kolejność wierszy: ten sam protokół = ten sam podpis. */
+function signatureOf(lines: ProtocolLine[]) {
+  return lines
+    .map((line) => `${line.ean.replace(/^0+/, '')}:${line.quantity}`)
+    .sort()
+    .join('|')
+}
+
+function readSaved(storeId: string): SavedProtocol[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(SAVED_KEY(storeId)) ?? '[]') as SavedProtocol[]
+    const after = Date.now() - SAVED_DAYS * 24 * 60 * 60 * 1000
+    return Array.isArray(value) ? value.filter((entry) => entry.savedAt > after) : []
+  } catch {
+    return []
+  }
+}
+
+function rememberSaved(storeId: string, entry: SavedProtocol) {
+  try {
+    const next = [entry, ...readSaved(storeId)].slice(0, SAVED_LIMIT)
+    localStorage.setItem(SAVED_KEY(storeId), JSON.stringify(next))
+  } catch {
+    // Pełna albo wyłączona pamięć przeglądarki: bez ostrzeżenia przy ponownym zapisie.
+  }
+}
+
+const savedWhen = (savedAt: number) =>
+  new Date(savedAt).toLocaleString('pl-PL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 type Props = {
   storeId: string
@@ -34,9 +72,24 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
   const folder = useProtoFolder(storeId)
   const canEditSettings = useCanEditProtoSettings()
   const [pending, setPending] = useState<ProtocolKind | null>(null)
+  // Ten sam protokół z tymi samymi artykułami był już zapisany: pytanie przed ponownym zapisem.
+  const [repeat, setRepeat] = useState<{ kind: ProtocolKind; number: number; label: string; savedAt: number } | null>(
+    null,
+  )
   const visible = PROTOCOLS.filter((protocol) => !settings?.hiddenProtocols.includes(protocol.kind))
 
+  const choose = (kind: ProtocolKind, number: number, label: string) => {
+    const signature = signatureOf(lines)
+    const earlier = readSaved(storeId).find((entry) => entry.kind === kind && entry.signature === signature)
+    if (earlier) {
+      setRepeat({ kind, number, label, savedAt: earlier.savedAt })
+      return
+    }
+    void generate(kind, number)
+  }
+
   const generate = async (kind: ProtocolKind, number: number) => {
+    setRepeat(null)
     setPending(kind)
     try {
       // Zgoda na zapis w folderze tylko zaraz po kliknięciu, zanim cokolwiek pójdzie do serwera.
@@ -51,6 +104,7 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
         await saveToFolder(folder.key, fileName, blob)
         toast.success('Zapisano protokół')
       }
+      rememberSaved(storeId, { kind, signature: signatureOf(lines), savedAt: Date.now() })
       onOpenChange(false)
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : 'Nie udało się wygenerować protokołu')
@@ -60,7 +114,13 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setRepeat(null)
+        onOpenChange(next)
+      }}
+    >
       <DialogContent className="gap-5 p-6 sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Wygeneruj protokół</DialogTitle>
@@ -69,6 +129,30 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
             {skipped > 0 && ` Bez EAN-u albo ilości: ${skipped}, nie trafią do pliku.`}
           </DialogDescription>
         </DialogHeader>
+
+        {repeat && (
+          <div
+            role="alert"
+            className="space-y-3 rounded-lg border border-amber-300 bg-amber-100 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100"
+          >
+            <p className="flex gap-2">
+              <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+              <span>
+                Ten protokół ({repeat.label}) z tymi samymi artykułami i ilościami zapisano już{' '}
+                {savedWhen(repeat.savedAt)}. Ponowny zapis wprowadzi te ilości do programu sklepu drugi raz. Zapisać
+                ponownie?
+              </span>
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setRepeat(null)}>
+                Nie zapisuj
+              </Button>
+              <Button size="sm" onClick={() => void generate(repeat.kind, repeat.number)}>
+                Zapisz ponownie
+              </Button>
+            </div>
+          </div>
+        )}
 
         {visible.length === 0 ? (
           <p className="text-sm text-muted-foreground">Wszystkie protokoły są ukryte w ustawieniach sklepu.</p>
@@ -82,7 +166,7 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
                 className="h-auto justify-start gap-3 py-3"
                 loading={pending === protocol.kind}
                 disabled={pending !== null || lines.length === 0}
-                onClick={() => generate(protocol.kind, protocol.number)}
+                onClick={() => choose(protocol.kind, protocol.number, protocol.label)}
               >
                 <span className="flex items-center gap-2">
                   <FileOutputIcon aria-hidden />

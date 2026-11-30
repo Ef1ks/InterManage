@@ -121,7 +121,11 @@ export function StoreResultsPage() {
 
 function StoreSection({ store, current }: { store: StoreSummary; current: boolean }) {
   return (
-    <section id={storeAnchor(store.number)} aria-label={storeLabel(store)} className="scroll-mt-[calc(var(--chrome-top)+1.5rem)] space-y-3">
+    <section
+      id={storeAnchor(store.number)}
+      aria-label={storeLabel(store)}
+      className="scroll-mt-[calc(var(--chrome-top)+1.5rem)] space-y-3"
+    >
       <StoreResultsPanel
         storeId={store.id}
         storeNumber={store.number}
@@ -186,7 +190,7 @@ function DayTiles({ store, day }: { store: StoreSummary; day: string }) {
             promotionsFailed={promotions.isError}
             compare="year"
             basis="gross"
-            className="md:grid-cols-3"
+            className="md:grid-cols-2 xl:grid-cols-4"
           />
         </div>
       )}

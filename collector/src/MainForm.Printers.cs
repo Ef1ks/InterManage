@@ -242,8 +242,13 @@ namespace Intermanage.Collector
             Printer printer = Printers.Chosen;
             if (printer == null)
             {
+                // Bez wybranej drukarki od razu propozycja wyboru (w 1.11.1-1.11.2 samo okno komunikatu wywalało program).
                 Native.ErrorBeep();
-                Dialog.Info("Najpierw wybierz drukarkę: Menu, Drukarka.", "Cenówka");
+                if (Dialog.Ask("Cenówka", "Nie wybrano drukarki cenówek. Wybrać ją teraz?", "Wybierz", "Nie teraz", true))
+                {
+                    OnPrinterMenu(this, EventArgs.Empty);
+                    return;
+                }
                 FocusInput();
                 return;
             }

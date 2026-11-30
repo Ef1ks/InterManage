@@ -51,6 +51,36 @@ public interface MeaDocumentRepository extends JpaRepository<MeaDocument, UUID> 
             """, nativeQuery = true)
     List<ArticleLine> findArticleLines(UUID storeId, String itm8, LocalDate today);
 
+    /** Pozycja formularza MEA znaleziona wyszukiwarką listy MEA. */
+    interface SearchLine {
+        String getNumber();
+
+        String getMeaItm8();
+
+        String getEan();
+
+        String getName();
+
+        String getBrand();
+    }
+
+    /**
+     * Pozycje formularzy MEA (wszystkie wczytane do bazy), w których każde ze słów {@code :words} (małe litery bez
+     * polskich znaków) jest fragmentem nazwy, marki, EAN-u, ITM8 promocyjnego albo równoległego tej samej pozycji;
+     * od najnowszego MEA. Bez indeksu: formularzy jest kilkaset tysięcy wierszy, przegląd trwa ułamek sekundy.
+     */
+    @Query(value = """
+            select d.number as number, l.mea_itm8 as meaItm8, l.ean as ean, l.name as name, l.brand as brand
+            from mea_document_lines l
+            join mea_documents d on d.id = l.document_id
+            where (select bool_and(translate(lower(concat_ws(' ', l.name, l.brand, l.ean, l.mea_itm8, l.parallel_itm8)),
+                                             'ąćęłńóśźż', 'acelnoszz') like '%' || w || '%')
+                   from unnest(cast(:words as text[])) w)
+            order by d.number desc, l.lp
+            limit :limit
+            """, nativeQuery = true)
+    List<SearchLine> searchLines(String[] words, int limit);
+
     /**
      * Formularze do pobrania: jeszcze niepobrane, z mniej niż {@code maxAttempts} próbami i bez próby od
      * {@code retryBefore}; najpierw najnowsze promocje (bieżąca praca ważniejsza niż archiwum).

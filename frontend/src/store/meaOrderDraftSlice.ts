@@ -64,6 +64,23 @@ const meaOrderDraftSlice = createSlice({
       while (line.quantities.length <= dispatch) line.quantities.push(0)
       line.quantities[dispatch] = Math.max(0, Math.min(9999, Math.round(value)))
     },
+    /**
+     * Kartony standu w rozrzucie: każdy towar standu dostaje tyle samo (1 stand = 1 karton każdego towaru). Towarów
+     * standu nie wpisuje się ręcznie, więc zawsze idą za standem.
+     */
+    setMeaStandQuantity(
+      state,
+      action: PayloadAction<{ key: string; itm8: string; items: string[]; dispatch: number; value: number }>,
+    ) {
+      const { key, itm8, items, dispatch, value } = action.payload
+      const draft = (state.drafts[key] ??= {})
+      const next = Math.max(0, Math.min(9999, Math.round(value)))
+      for (const code of [itm8, ...items]) {
+        const line = (draft[code] ??= { quantities: [], multiplier: 1 })
+        while (line.quantities.length <= dispatch) line.quantities.push(0)
+        line.quantities[dispatch] = next
+      }
+    },
     setMeaMultiplier(state, action: PayloadAction<{ key: string; itm8: string; value: number }>) {
       const { key, itm8, value } = action.payload
       const draft = (state.drafts[key] ??= {})
@@ -79,5 +96,6 @@ const meaOrderDraftSlice = createSlice({
   },
 })
 
-export const { setMeaQuantity, setMeaMultiplier, clearMeaDraft, restoreMeaDraft } = meaOrderDraftSlice.actions
+export const { setMeaQuantity, setMeaStandQuantity, setMeaMultiplier, clearMeaDraft, restoreMeaDraft } =
+  meaOrderDraftSlice.actions
 export default meaOrderDraftSlice.reducer

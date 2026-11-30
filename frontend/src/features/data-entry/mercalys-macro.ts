@@ -6,12 +6,14 @@ const WINDOW = 'Mercalys'
 const PDF_WINDOW = 'ahk_class AcrobatSDIWindow'
 /** Tyle makro czeka na PDF po ostatnim zamknięciu. */
 const PDF_TIMEOUT_MS = 20000
+/** Co tyle zamkniętych dostaw bony są drukowane albo zamykane (#PDFBATCH). */
+const PDF_BATCH = 5
 /** Okno programu na pasku zadań; sam tytuł pasowałby też do innych programów z tym słowem. */
 const PROGRAM_WINDOW = 'Mercalys ahk_exe Mercalys.exe'
 const DIALOG = 'Les Mousquetaires'
 const GRID = 'dgDetail'
-/** Integracja może trwać, gdy plików jest dużo. */
-const INTEGRATION_TIMEOUT_MS = 120000
+/** Integracja może trwać kilka minut, gdy plików jest dużo (2 min było za mało), więc czekamy do 15 min. */
+const INTEGRATION_TIMEOUT_MS = 900000
 const PAGE_TIMEOUT_MS = 30000
 
 const MENU = {
@@ -109,6 +111,9 @@ export function buildDeliveryMacro(documents: MacroDocument[], print = false) {
       `WEBKEY|${WINDOW}|${order.criterion}|${order.criterionKeys}`,
       `WEBWAIT|${WINDOW}|${order.headerButton}`,
       `WEBHEADERS|${WINDOW}|${GRID}|${order.numberColumn}|${order.identificationColumn}|${order.headerButton}|${order.identificationField}|${order.saveHeaderButton}|${DIALOG}|${order.saveHeaderText}|Oui|${order.firstPageButton}|${order.nextPageButton}`,
+      // Od odtwarzacza 0.76 bony co 5 dostaw drukowane / zamykane w trakcie (50 otwartych PDF-ów było blisko limitu
+      // Acrobata); starszy odtwarzacz pomija tę linię komentarza.
+      `#PDFBATCH|${print ? 'PDFPRINTALL' : 'WINCLOSEALL'}|${PDF_WINDOW}|${PDF_BATCH}`,
       `WEBCLOSE|${WINDOW}|${GRID}|${order.numberColumn}|${order.identificationColumn}|${order.closeButton}|${DIALOG}|${order.closeText}|Oui|${order.printCheckbox}|${order.approveCloseButton}|${order.firstPageButton}|${order.nextPageButton}`,
       `${print ? 'PDFPRINTALL' : 'WINCLOSEALL'}|${PDF_WINDOW}|${PDF_TIMEOUT_MS}`,
       `WINMIN|${PROGRAM_WINDOW}`,

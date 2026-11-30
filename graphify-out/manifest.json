@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "frontend/src/lib/types.ts": {
-    "mtime": 1796035734.42111,
-    "seen": 1796035932.9841974,
-    "ast_hash": "37fb38a589fd86414c7ed26c1c69c740",
+    "mtime": 1796042558.114649,
+    "seen": 1796042757.0755115,
+    "ast_hash": "0578271a2cbdb7007d22603f8b88d6d1",
     "semantic_hash": ""
   },
   "frontend/src/lib/utils.ts": {
@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796028819.7009165,
-    "seen": 1796028902.323366,
-    "ast_hash": "3f35a8c728091914f30c8b7efbc6cd30",
+    "mtime": 1796043046.4222662,
+    "seen": 1796043132.3309476,
+    "ast_hash": "5626b76d9be0d4c65aa820f7317699ca",
     "semantic_hash": ""
   },
   "frontend/README.md": {
@@ -1596,9 +1596,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/sales/SalesComparisonReport.tsx": {
-    "mtime": 1796035751.8533096,
-    "seen": 1796035932.9594648,
-    "ast_hash": "b47c0bf576a5cf4e1cff049d9ec657f8",
+    "mtime": 1796037590.1808255,
+    "seen": 1796037817.3572326,
+    "ast_hash": "3c1b5e55ae934390f510985efa0e9d1e",
     "semantic_hash": ""
   },
   "frontend/src/features/sales/SalesPage.tsx": {
@@ -4686,9 +4686,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/ProtocolDialog.tsx": {
-    "mtime": 1794774259.7159603,
-    "seen": 1794804560.0731277,
-    "ast_hash": "54d284eb2435771d82ceca145f833a23",
+    "mtime": 1796039372.5050795,
+    "seen": 1796039522.8017707,
+    "ast_hash": "c5a01c5a0be45f15a6afcd56bb78574e",
     "semantic_hash": ""
   },
   "frontend/src/features/store-settings/ProtoSettingsForm.tsx": {
@@ -7920,9 +7920,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/mercalys-macro.ts": {
-    "mtime": 1795676706.5793047,
-    "seen": 1795676765.2227638,
-    "ast_hash": "4ecb8db41c2d2fb58dd7f3745058b238",
+    "mtime": 1796041844.7798917,
+    "seen": 1796042298.0800996,
+    "ast_hash": "f136bdfdcd632d4996ed2e456d38fbb7",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/dataentry/controller/DataEntryInvoiceClosingController.java": {
@@ -11688,9 +11688,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/mea/component/MeaFormParser.java": {
-    "mtime": 1794771192.3132598,
-    "seen": 1794771608.9245572,
-    "ast_hash": "35169c0aa8081afb7150597679081deb",
+    "mtime": 1796040793.1709948,
+    "seen": 1796040968.5504231,
+    "ast_hash": "bf1ceda131db8425800b5f154fdf8503",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/mea/component/MurphysoftClient.java": {
@@ -11700,15 +11700,15 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/mea/controller/MeaController.java": {
-    "mtime": 1795344020.7189755,
-    "seen": 1795344396.45866,
-    "ast_hash": "fffdddfe486068fca8217c8bc46804b9",
+    "mtime": 1796039266.6329687,
+    "seen": 1796039522.6257522,
+    "ast_hash": "71e3d47b54ded3e5fc8cee99986e5bd4",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/mea/dto/MeaDocumentResponse.java": {
-    "mtime": 1794822298.1324563,
-    "seen": 1794822826.6905978,
-    "ast_hash": "858fac6645ee59140c5ebb49c2cd2a36",
+    "mtime": 1796042552.6121247,
+    "seen": 1796042756.835506,
+    "ast_hash": "6d08300b84d20b33627798b3d0c0575e",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/mea/dto/MeaItem.java": {
@@ -11760,21 +11760,21 @@
     "semantic_hash": ""
   },
   "backend/src/test/java/com/intermanage/backend/MeaFormParserTests.java": {
-    "mtime": 1794771294.5270183,
-    "seen": 1794771609.0309677,
-    "ast_hash": "740c23758b6c22822c6658bb652715fa",
+    "mtime": 1796040862.8908083,
+    "seen": 1796040968.6829348,
+    "ast_hash": "62f979fca06735fbd550490db65d6e75",
     "semantic_hash": ""
   },
   "frontend/src/features/mea/MeaDocumentPage.tsx": {
-    "mtime": 1795950735.4668622,
-    "seen": 1795950950.9721098,
-    "ast_hash": "a33157f711d572165946588733953950",
+    "mtime": 1796043041.2021806,
+    "seen": 1796043132.2560618,
+    "ast_hash": "6198f2705ff6bbd09bac8b4d99a2be4a",
     "semantic_hash": ""
   },
   "frontend/src/features/mea/MeaPage.tsx": {
-    "mtime": 1794822567.7382278,
-    "seen": 1794822826.8622348,
-    "ast_hash": "8c68ce298f3657c64c049c2b87b9b928",
+    "mtime": 1796039372.6174164,
+    "seen": 1796039522.8265615,
+    "ast_hash": "095f5851ceb0ebdfd91b743edca085ff",
     "semantic_hash": ""
   },
   "frontend/src/features/mea/MeaSettingsDialog.tsx": {
@@ -11784,9 +11784,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/mea/api.ts": {
-    "mtime": 1795344181.150543,
-    "seen": 1795344396.6853535,
-    "ast_hash": "59bc54134d679953537c1d633db35f72",
+    "mtime": 1796039281.6299548,
+    "seen": 1796039522.8265615,
+    "ast_hash": "5278618a8d298fc9e87244b3d955e744",
     "semantic_hash": ""
   },
   "frontend/src/features/mea/paths.ts": {
@@ -11796,9 +11796,9 @@
     "semantic_hash": ""
   },
   "frontend/src/store/meaOrderDraftSlice.ts": {
-    "mtime": 1794771504.9302077,
-    "seen": 1794771609.1010044,
-    "ast_hash": "5abc629c6576188a516caf372d4c1bcc",
+    "mtime": 1796042967.7413852,
+    "seen": 1796043132.294245,
+    "ast_hash": "4aee20891ed594f52f7a7aa602a74385",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/product/controller/ArticleStoreLinkController.java": {
@@ -11868,9 +11868,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/mea/entity/MeaDocument.java": {
-    "mtime": 1794772913.505179,
-    "seen": 1794773401.1662867,
-    "ast_hash": "39ac21f187bd96f166e030df689f987c",
+    "mtime": 1796042543.2994986,
+    "seen": 1796042756.8365066,
+    "ast_hash": "afd0e698e1f45a8e93a1dc221aef717a",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/mea/entity/MeaDocumentLine.java": {
@@ -11880,15 +11880,15 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/mea/repository/MeaDocumentRepository.java": {
-    "mtime": 1795198459.4839828,
-    "seen": 1795198769.1341686,
-    "ast_hash": "04346e99987c3113dfbf31c5ee512ba8",
+    "mtime": 1796039242.579212,
+    "seen": 1796039522.6292627,
+    "ast_hash": "d0ad275f90d0723500e99477da9e6610",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/mea/service/MeaDocumentService.java": {
-    "mtime": 1794822345.9731796,
-    "seen": 1794822826.6933568,
-    "ast_hash": "b2b077ae539de6717717eba351b1bbc8",
+    "mtime": 1796042552.6121247,
+    "seen": 1796042756.8390162,
+    "ast_hash": "3b23865a9e9c40b77d9a91792d4b78f0",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/basedelivery/dto/BasePortalDocument.java": {
@@ -13920,9 +13920,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/store-results/StoreResultsPage.tsx": {
-    "mtime": 1795942341.9326243,
-    "seen": 1795942917.3869398,
-    "ast_hash": "a5974f64ddbf5c29f093474af1df4462",
+    "mtime": 1796037658.4286408,
+    "seen": 1796037817.3702323,
+    "ast_hash": "93e448a06a389228c971b5c6ceac3446",
     "semantic_hash": ""
   },
   "frontend/src/features/store-results/paths.ts": {
@@ -15192,9 +15192,9 @@
     "semantic_hash": ""
   },
   "collector/build.ps1": {
-    "mtime": 1796026320.224109,
-    "seen": 1796026411.9979317,
-    "ast_hash": "18567fe123a78f0897dbe11f9c32d69d",
+    "mtime": 1796038560.205302,
+    "seen": 1796039522.7682495,
+    "ast_hash": "9d23ca23e46ee3b2fc2794c03218e7b2",
     "semantic_hash": ""
   },
   "collector/src/Catalog.cs": {
@@ -15588,21 +15588,21 @@
     "semantic_hash": ""
   },
   "collector/src/Bluetooth.cs": {
-    "mtime": 1795694003.8025966,
-    "seen": 1795696718.6197073,
-    "ast_hash": "4450ed42ffb176810d24b2dea66d7965",
+    "mtime": 1796038555.0264673,
+    "seen": 1796039522.7682495,
+    "ast_hash": "539c41199bd2db903d8defdca7c8e4c6",
     "semantic_hash": ""
   },
   "collector/src/MainForm.Printers.cs": {
-    "mtime": 1796028811.4822857,
-    "seen": 1796028902.2007544,
-    "ast_hash": "6d85abfe6b4893d27abf59ac18728d74",
+    "mtime": 1796039206.0447638,
+    "seen": 1796039522.7697551,
+    "ast_hash": "fb225de981fce8cce0503d2e39d6b2b0",
     "semantic_hash": ""
   },
   "collector/src/Printers.cs": {
-    "mtime": 1796028811.452738,
-    "seen": 1796028902.2017524,
-    "ast_hash": "7cbcac27808cdc4f86e7cd5ca7621e15",
+    "mtime": 1796038565.5000832,
+    "seen": 1796039522.7697551,
+    "ast_hash": "813402f988399e744853aa6e9798413c",
     "semantic_hash": ""
   },
   "frontend/src/features/collectors/PrinterSettings.tsx": {
@@ -15624,15 +15624,15 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/dataentry/component/InvoiceCloseMacro.java": {
-    "mtime": 1795676337.2143672,
-    "seen": 1795676764.9970832,
-    "ast_hash": "e9ea8e49002531264dd34bc9b67e6048",
+    "mtime": 1796041844.6801841,
+    "seen": 1796042297.8208385,
+    "ast_hash": "41bd92c66ab35831cee812b7b3117d96",
     "semantic_hash": ""
   },
   "collector/src/Labels.cs": {
-    "mtime": 1796028811.452738,
-    "seen": 1796028902.2007544,
-    "ast_hash": "aa7a19dea69f6faa81fb3a156334b51a",
+    "mtime": 1796038555.0274663,
+    "seen": 1796039522.7697551,
+    "ast_hash": "ac3a8414df429a33cc78990dfff5edc1",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/product/component/DepositKindReportParser.java": {
@@ -15798,9 +15798,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/windows/AppWindows.tsx": {
-    "mtime": 1795709466.1546543,
-    "seen": 1795709652.2272036,
-    "ast_hash": "4b3d45d7ffa78679dc42b4e24a956b39",
+    "mtime": 1796039821.9327552,
+    "seen": 1796039937.960753,
+    "ast_hash": "2dfbee252ccb106b4c79fee3146abe72",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/dataentry/controller/SupplierMarginController.java": {
@@ -16548,9 +16548,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/sales/MarginGapView.tsx": {
-    "mtime": 1795943215.1012528,
-    "seen": 1795943687.6521304,
-    "ast_hash": "fabe61785ae0f6736a1f00cdce572c71",
+    "mtime": 1796037651.5214627,
+    "seen": 1796037817.3552287,
+    "ast_hash": "890eb84890ca979ffb9441ff17d8ea6d",
     "semantic_hash": ""
   },
   "frontend/src/features/sales/margin-gap-api.ts": {
@@ -17153,10 +17153,22 @@
     "ast_hash": "f6c65434e2420fe66bf3237953eefc9d",
     "semantic_hash": ""
   },
-  "zrzut-2026-11-27-1146.webp": {
-    "mtime": 1796030605.425401,
-    "seen": 1796035933.0302112,
-    "ast_hash": "45503a1d901a96d0635988e3aed569fd",
+  "backend/src/main/java/com/intermanage/backend/mea/dto/MeaArticleSearch.java": {
+    "mtime": 1796039258.1149366,
+    "seen": 1796039522.6267526,
+    "ast_hash": "8c4e9f01013c002f988f718a88fe0b64",
+    "semantic_hash": ""
+  },
+  "backend/src/main/java/com/intermanage/backend/mea/service/MeaArticleSearchService.java": {
+    "mtime": 1796039258.1558962,
+    "seen": 1796039522.6302688,
+    "ast_hash": "b005ebb21e396402f0150276ba547579",
+    "semantic_hash": ""
+  },
+  "frontend/src/features/mea/stands.ts": {
+    "mtime": 1796042478.5536692,
+    "seen": 1796042757.0424433,
+    "ast_hash": "53837f908a559beb579b9b524b423a44",
     "semantic_hash": ""
   }
 }

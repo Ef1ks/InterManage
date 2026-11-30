@@ -30,8 +30,23 @@ namespace Intermanage.Collector
         /// zawsze: drukarka po przywróceniu ustawień fabrycznych traci pliki, a wysłanie trwa ułamek sekundy.
         /// </summary>
         public bool FontSent;
-        /// <summary>Drukarka ma plik czcionki ceny (sprawdzone ^HW); bez niego cena idzie czcionką 0.</summary>
+        /// <summary>Drukarka ma plik naszej czcionki ceny (sprawdzone ^HW).</summary>
         public bool FontReady;
+        /// <summary>Drukarka ma czcionkę ceny wysłaną przez eMEA (E:IMP000.TTF); ma pierwszeństwo przed naszą.</summary>
+        public bool EmeaFontReady;
+
+        /// <summary>Czcionka ceny tej drukarki: eMEA, nasza, a bez żadnej czcionka 0.</summary>
+        public PriceFont PriceFont
+        {
+            get
+            {
+                if (!LabelZpl.UseOwnFont)
+                {
+                    return PriceFont.Printer;
+                }
+                return EmeaFontReady ? PriceFont.Emea : FontReady ? PriceFont.Own : PriceFont.Printer;
+            }
+        }
     }
 
     /// <summary>
@@ -313,13 +328,13 @@ namespace Intermanage.Collector
                 {
                     dpi = 203;
                 }
-                // Własna czcionka ceny (LabelFont) wyłączona od 1.8.5: 1.8.3 i 1.8.4 drukowały cenówki bez ceny, a przyczyny
-                // nie znamy (wysyłanie ~DY, ^A@ albo ^FT z ^FB). Do włączenia po sprawdzeniu na drukarce.
+                // Czcionka ceny (od 1.11.4): przy pierwszym wydruku po uruchomieniu sprawdzenie plików drukarki. Impact
+                // z eMEA, gdy go ma, inaczej nasza (wysłana, gdy jej brak, ~DU jak eMEA), a bez obu czcionka 0.
                 if (LabelZpl.UseOwnFont && !printer.FontSent)
                 {
                     PrepareFont(link, printer);
                 }
-                string zpl = LabelZpl.Build(label, dpi, LabelZpl.UseOwnFont && printer.FontReady);
+                string zpl = LabelZpl.Build(label, dpi, printer.PriceFont);
                 link.Send(Encoding.UTF8.GetBytes(zpl));
                 // Odpowiedź przychodzi dopiero po przyjęciu etykiety.
                 link.GetVar("device.friendly_name");
@@ -329,21 +344,42 @@ namespace Intermanage.Collector
         }
 
         /// <summary>
-        /// Czcionka ceny w pamięci drukarki: sprawdzenie listą plików (^HW), a bez pliku wysłanie (~DY) i sprawdzenie
+        /// Czcionka ceny w pamięci drukarki: sprawdzenie listą plików (^HW), a bez pliku wysłanie (~DU) i sprawdzenie
         /// jeszcze raz. Raz na uruchomienie programu; plik, którego drukarka nie przyjęła, daje cenę czcionką 0.
         /// </summary>
         private static void PrepareFont(BluetoothLink link, Printer printer)
         {
-            string directory = link.Query(LabelFont.Directory, "free");
-            if (!LabelFont.Listed(directory))
-            {
-                link.Send(LabelFont.Download());
-                directory = link.Query(LabelFont.Directory, "free");
-            }
+            string directory = link.Query(LabelFont.AllFiles, "free");
+            printer.EmeaFontReady = LabelFont.ListedEmea(directory);
             printer.FontReady = LabelFont.Listed(directory);
+            if (!printer.EmeaFontReady)
+            {
+                // Czcionka eMEA (jak przycisk „Wyślij do drukarki czcionkę ceny” w eMEA); drukarka zapisuje ją chwilę,
+                // więc lista plików po wysłaniu czeka dłużej.
+                Log.Write("Wysyłam czcionkę ceny eMEA na " + BluetoothLink.Bar(printer.Mac));
+                link.Send(LabelFont.DownloadEmea());
+                directory = link.Query(LabelFont.AllFiles, "free", FontStoreWait);
+                printer.EmeaFontReady = LabelFont.ListedEmea(directory);
+                printer.FontReady = LabelFont.Listed(directory);
+            }
+            if (!printer.EmeaFontReady && !printer.FontReady)
+            {
+                // Drukarka nie przyjęła czcionki eMEA (np. brak miejsca): zapasowo nasza, mała.
+                link.Send(LabelFont.Download());
+                directory = link.Query(LabelFont.AllFiles, "free", FontStoreWait);
+                printer.FontReady = LabelFont.Listed(directory);
+            }
             printer.FontSent = true;
-            Log.Write("Czcionka ceny na " + BluetoothLink.Bar(printer.Mac) + ": " + (printer.FontReady ? "jest"
-                : "brak, cena czcionką drukarki. Lista plików: " + directory.Replace((char)13, (char)32).Replace((char)10, (char)32)));
+            Log.Write("Czcionka ceny na " + BluetoothLink.Bar(printer.Mac) + ": " + FontName(printer.PriceFont)
+                + ". Lista plików: " + OneLine(directory));
+        }
+
+        /// <summary>Czekanie na listę plików po wysłaniu czcionki (ms).</summary>
+        private const int FontStoreWait = 30000;
+
+        public static string FontName(PriceFont font)
+        {
+            return font == PriceFont.Emea ? "Impact z eMEA" : font == PriceFont.Own ? "Intermanage" : "czcionka drukarki";
         }
 
         /// <summary>Domyślne położenie cenówki w mm: ustawione na QLn w sklepie (3 mm w lewo i 3 mm w górę).</summary>
@@ -477,8 +513,13 @@ namespace Intermanage.Collector
                 link.GetVar("device.friendly_name");
                 link.Send(LabelFont.Download());
                 link.GetVar("device.friendly_name");
-                string after = link.Query(LabelFont.AllFiles, "free");
+                if (!LabelFont.ListedEmea(before))
+                {
+                    link.Send(LabelFont.DownloadEmea());
+                }
+                string after = link.Query(LabelFont.AllFiles, "free", FontStoreWait);
                 printer.FontReady = LabelFont.Listed(after);
+                printer.EmeaFontReady = LabelFont.ListedEmea(after);
                 printer.FontSent = true;
                 int dpi;
                 try
@@ -489,13 +530,13 @@ namespace Intermanage.Collector
                 {
                     dpi = 203;
                 }
-                link.Send(Encoding.UTF8.GetBytes(LabelZpl.PriceTest(dpi)));
+                link.Send(Encoding.UTF8.GetBytes(LabelZpl.PriceTest(dpi, printer.PriceFont)));
                 link.GetVar("device.friendly_name");
                 Log.Write("Test ceny na " + BluetoothLink.Bar(printer.Mac) + ". Pliki przed: " + OneLine(before)
                     + " Po wysłaniu: " + OneLine(after));
                 return "Pierwsza etykieta: które numery 1-4 mają cenę 5.99? Potem dwie cenówki próbne (5.99 i 1234.99): "
-                    + "czy nic na siebie nie wchodzi i czy są polskie litery.\n\nCzcionka ceny w drukarce: "
-                    + (printer.FontReady ? "jest" : "brak") + "\nPliki przed: " + Files(before) + "\nPo wysłaniu: " + Files(after);
+                    + "czy nic na siebie nie wchodzi i czy są polskie litery.\n\nCena na cenówkach: "
+                    + FontName(printer.PriceFont) + "\nPliki przed: " + Files(before) + "\nPo wysłaniu: " + Files(after);
             }
         }
 

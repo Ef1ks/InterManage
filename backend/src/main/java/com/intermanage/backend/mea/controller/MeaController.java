@@ -28,6 +28,7 @@ import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.mea.component.MurphysoftClient;
 import com.intermanage.backend.mea.dto.MeaArticleSales;
+import com.intermanage.backend.mea.dto.MeaArticleSearch;
 import com.intermanage.backend.mea.dto.MeaAthosStatus;
 import com.intermanage.backend.mea.dto.MeaDocumentResponse;
 import com.intermanage.backend.mea.dto.MeaLeafletSummary;
@@ -37,6 +38,7 @@ import com.intermanage.backend.mea.dto.MeaQueueItem;
 import com.intermanage.backend.mea.dto.MeaSettingsRequest;
 import com.intermanage.backend.mea.dto.MeaSettingsResponse;
 import com.intermanage.backend.mea.entity.MeaOrder;
+import com.intermanage.backend.mea.service.MeaArticleSearchService;
 import com.intermanage.backend.mea.service.MeaAthosService;
 import com.intermanage.backend.mea.service.MeaDocumentService;
 import com.intermanage.backend.mea.service.MeaLeafletService;
@@ -58,9 +60,12 @@ public class MeaController {
     private final MeaOrderService orders;
     private final MeaLeafletService leaflets;
     private final MeaSalesService sales;
+    private final MeaArticleSearchService articleSearch;
 
     public MeaController(MeaService service, MeaDocumentService documents, MeaAthosService athos,
-            MeaOrderService orders, MeaLeafletService leaflets, MeaSalesService sales) {
+            MeaOrderService orders, MeaLeafletService leaflets, MeaSalesService sales,
+            MeaArticleSearchService articleSearch) {
+        this.articleSearch = articleSearch;
         this.leaflets = leaflets;
         this.sales = sales;
         this.service = service;
@@ -102,6 +107,15 @@ public class MeaController {
             @RequestParam(name = "itm8", required = false) List<String> itm8s,
             @RequestParam(defaultValue = "" + MeaSalesService.DEFAULT_WEEKS) int weeks) {
         return sales.sales(storeId, itm8s, weeks);
+    }
+
+    /**
+     * MEA, w których formularzu jest artykuł pasujący do wyszukiwania (nazwa, marka, EAN, ITM8; wyszukiwarka listy MEA).
+     */
+    @GetMapping("/article-search")
+    @PreAuthorize("hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    public MeaArticleSearch articleSearch(@PathVariable UUID storeId, @RequestParam(defaultValue = "") String query) {
+        return articleSearch.search(query);
     }
 
     /** Wgrane opisy gazetek z centrali (wspólne dla sklepów), od najnowszej gazetki. */

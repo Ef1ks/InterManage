@@ -4242,6 +4242,16 @@ export type MeaList = {
   items: MeaListItem[]
 }
 
+/** MEA z artykułem pasującym do wyszukiwania (formularze w bazie); `truncated`: wynik ucięty, trzeba zawęzić. */
+export type MeaArticleSearch = {
+  hits: {
+    number: string
+    articles: { itm8: string; ean: string | null; name: string | null; brand: string | null }[]
+    count: number
+  }[]
+  truncated: boolean
+}
+
 /**
  * Pozycja dokumentu MEA z formularza portalu. Ceny bez przedrostka to warunki MEA, `parallel*` to ITM8 równoległy
  * (CAD w eMEA). `product` to artykuł z kartoteki sklepu (po ITM8, potem EAN-ie i multikodach), `null`, gdy go nie ma.
@@ -4354,6 +4364,8 @@ export type MeaDocument = {
   reservationFrom: string | null
   reservationTo: string | null
   dispatches: string[]
+  /** Formularz nie ma dat rozrzutów: R1 to data początku promocji (gazetki). */
+  dispatchFromPromo: boolean
   lines: MeaDocumentLine[]
   /** Gazetki z wgranym opisem, z których są pozycje („50/2026”); pusta, gdy opisu nie wgrano. */
   leaflets: string[]

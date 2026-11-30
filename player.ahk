@@ -3,13 +3,13 @@
 ;@Ahk2Exe-SetName Intermanage Makra
 ;@Ahk2Exe-SetDescription Intermanage - odtwarzacz makr
 ;@Ahk2Exe-SetCompanyName Intermanage
-;@Ahk2Exe-SetVersion 0.75.0.0
+;@Ahk2Exe-SetVersion 0.76.0.0
 #SingleInstance Force
 SendMode "Event"
 SetKeyDelay 30, 30
 CoordMode "Mouse", "Screen"
 SetTitleMatchMode 2 ; WEBCLICK: wystarczy fragment tytułu okna
-global PlayerVersion := "0.75" ; numeracja 0.NN (dawna wersja NN = 0.NN); podbijamy przy każdej zmianie (też SetVersion wyżej), widać go w menu przy zegarze i w raporcie skanowania
+global PlayerVersion := "0.76" ; numeracja 0.NN (dawna wersja NN = 0.NN); podbijamy przy każdej zmianie (też SetVersion wyżej), widać go w menu przy zegarze i w raporcie skanowania
 global AlwaysOnTop := " 262144" ; opcja MsgBox: wynik musi być widać, nawet gdy po ostatnim zamknięciu otworzy się PDF bonu
 global CnAlerts := "stawk;CN;GTU" ; komunikaty na karcie przy kodzie CN i stawce (WEBFIXCN), zamykane przyciskiem Fermer
 
@@ -24,6 +24,10 @@ global MacroRunning := false ; Esc działa tylko w trakcie makra
 ; Makro zlecone przez agenta sklepu (od 0.64): pierwsza linia #RESULT|<id> i wynik w pliku <id>.txt w folderze agenta.
 ; Makro podaje sam identyfikator, nie ścieżkę, więc tekst ze Schowka nie wskaże cudzego pliku.
 global RemoteId := ""
+; #PDFBATCH|PDFPRINTALL albo WINCLOSEALL|okno|co ile dostaw (od 0.76): WEBCLOSE co tyle zamkniętych dostaw drukuje i zamyka
+; albo tylko zamyka zebrane bony, zamiast zbierać je do końca makra (50 otwartych PDF-ów było blisko limitu Acrobata).
+; Linia komentarza, więc starszy odtwarzacz ją pomija i działa jak dotąd.
+global PdfBatch := {mode: "", title: "", every: 0, printed: 0, failed: ""}
 global RemoteFinished := false
 global MacroCollected := {codes: [], seen: Map()} ; kody z WEBCOLLECT bieżącego makra, do wyniku
 global ScanMode := false ; Alt+R: następny klik skanuje okno zamiast w nie trafić
@@ -887,7 +891,10 @@ CleanAfterFailure(pid := 0) {
 ; nie blokuje wtedy odtwarzacza: linia sprawdza raz i zwraca "SUSPEND", a PlayLanes wznawia ją od tej linii, gdy
 ; obsłuży inne okna. Stan części (linie, miejsce, podsumowanie) jest w ctx.
 PlayMacro(rawClip, ctx := "") {
+    global PdfBatch
     lanes := IsObject(ctx)
+    if !lanes ; porcje bonów (#PDFBATCH) tylko w makrze, które o nie prosi
+        PdfBatch := {mode: "", title: "", every: 0, printed: 0, failed: ""}
     lines := lanes ? ctx.lines : StrSplit(rawClip, "`n", "`r")
     wanted := Map() ; bony z linii WEBLIST
     results := Map() ; Nr Zamów bonów z listy, z WEBROWS
@@ -912,6 +919,10 @@ PlayMacro(rawClip, ctx := "") {
     while (index < lines.Length) { ; pętla po numerze linii, bo WEBIFROW i WEBIFVALUE przeskakują do LABEL
         index += 1
         line := Trim(lines[index])
+        if RegExMatch(line, "i)^#PDFBATCH\|(PDFPRINTALL|WINCLOSEALL)\|([^|]+)\|(\d+)", &batch) {
+            PdfBatch := {mode: StrUpper(batch[1]), title: Trim(batch[2]), every: Max(1, Integer(batch[3])), printed: 0, failed: ""}
+            continue
+        }
         if (line = "" || SubStr(line, 1, 1) = "#")
             continue
         ; Tylko nazwy już odczytane: znak % w zwykłej linii zostaje bez zmian.
@@ -1027,8 +1038,15 @@ PlayMacro(rawClip, ctx := "") {
             case "PDFPRINTALL":
                 ; PDFPRINTALL|okno|limit w ms: jak WINCLOSEALL, ale każdy PDF przed zamknięciem idzie w Acrobacie do drukarki
                 ; domyślnej (Ctrl+P, Enter). PDF, którego nie udało się wydrukować, zostaje otwarty i trafia do podsumowania.
-                if (parts.Length >= 2 && (!closingRan || closedCount > 0))
-                    report .= "`n" PdfPrintAll(Trim(parts[2]), parts.Length >= 3 ? Integer(Trim(parts[3])) : closingRan ? 20000 : 0) "`n"
+                if (parts.Length >= 2 && (!closingRan || closedCount > 0)) {
+                    text := PdfPrintAll(Trim(parts[2]), parts.Length >= 3 ? Integer(Trim(parts[3])) : closingRan ? 20000 : 0)
+                    ; Bony wydrukowane wcześniej porcjami (#PDFBATCH) dochodzą do liczby.
+                    if (PdfBatch.printed > 0 && RegExMatch(text, "Wydrukowane bony: (\d+)", &found))
+                        text := StrReplace(text, found[0], "Wydrukowane bony: " (Integer(found[1]) + PdfBatch.printed))
+                    if (PdfBatch.failed != "")
+                        text .= (InStr(text, "NIE WYDRUKOWANE") ? "" : "`nNIE WYDRUKOWANE (PDF zostaje otwarty):`n") PdfBatch.failed
+                    report .= "`n" text "`n"
+                }
             case "WINMIN":
                 ; WINMIN|okno: chowa program na pasek zadań; brak okna nie jest błędem, bo praca jest już skończona
                 if (parts.Length >= 2) {
@@ -1803,6 +1821,21 @@ ClosePdfWindow(hwnd) {
     }
 }
 
+; Bony zebrane od ostatniej porcji (#PDFBATCH): drukuje i zamyka albo tylko zamyka, potem wraca do okna Mercalys.
+; Wydrukowane i nieudane liczą się do podsumowania końcowego PDFPRINTALL.
+PdfBatchRun(returnTitle) {
+    global PdfBatch
+    if (PdfBatch.mode = "PDFPRINTALL") {
+        text := PdfPrintAll(PdfBatch.title, 15000)
+        if RegExMatch(text, "Wydrukowane bony: (\d+)", &found)
+            PdfBatch.printed += Integer(found[1])
+        if (pos := InStr(text, "NIE WYDRUKOWANE"))
+            PdfBatch.failed .= RegExReplace(SubStr(text, pos), "^[^`n]*`n") ; bez nagłówka „NIE WYDRUKOWANE…”
+    } else
+        WinCloseAll(PdfBatch.title, 15000)
+    try WinActivate returnTitle
+}
+
 ; Jak WinCloseAll, ale każdy dokument najpierw idzie do drukarki domyślnej przez okno drukowania Acrobata (Ctrl+P, Enter),
 ; a potem jest zamykany (Ctrl+W): tak samo dla osobnych okien i dla kart w jednym oknie.
 PdfPrintAll(title, timeoutMs) {
@@ -2535,6 +2568,8 @@ WebCloseRows(step, wanted, results) {
         if (RemoteId != "")
             MacroCollected.codes.Push("zamkniete=" order)
         count += 1
+        if (PdfBatch.mode != "" && Mod(count, PdfBatch.every) = 0)
+            PdfBatchRun(step.title)
     }
     return Done(skipped = "" ? "Wszystkie dostawy z listy są zamknięte." : "Sprawdź pominięte dostawy.", skipped = "")
 }

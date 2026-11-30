@@ -1,4 +1,4 @@
-import { EraserIcon, LockIcon, MinusIcon, PlusIcon, SendIcon, TagIcon } from 'lucide-react'
+import { ChevronRightIcon, EraserIcon, LockIcon, MinusIcon, PlusIcon, SendIcon, TagIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -25,6 +25,7 @@ import {
   restoreMeaDraft,
   setMeaMultiplier,
   setMeaQuantity,
+  setMeaStandQuantity,
   type MeaLineDraft,
   type MeaOrderDraft,
 } from '@/store/meaOrderDraftSlice'
@@ -34,6 +35,7 @@ import { averagePrice, salesWeeks, type SalesWeek } from './article-sales'
 import { MeaLeafletsDialog } from './MeaLeafletsDialog'
 import { isCardOnly, promoPricing } from './promo-pricing'
 import { reservationClosed } from './reservation'
+import { standsOf } from './stands'
 import { SendToAthosDialog } from './SendToAthosDialog'
 import { meaOnlinePath } from './paths'
 
@@ -100,6 +102,15 @@ function MeaDocumentView({ store, document }: { store: StoreSummary; document: M
   const dispatch = useAppDispatch()
   const key = meaDraftKey(store.id, document.number)
   const draft = useAppSelector((state) => state.meaOrderDraft.drafts[key] ?? EMPTY_DRAFT)
+  const stands = useMemo(() => standsOf(document.lines), [document.lines])
+  // Rozwinięte standy (na start zwinięte: ich towary idą za standem, więc nic się przy nich nie wpisuje).
+  const [openStands, setOpenStands] = useState<Set<string>>(() => new Set())
+  const toggleStand = (itm8: string) =>
+    setOpenStands((current) => {
+      const next = new Set(current)
+      if (!next.delete(itm8)) next.add(itm8)
+      return next
+    })
   const [selected, setSelected] = useState<string | null>(document.lines[0]?.meaItm8 ?? null)
   const inputs = useRef(new Map<string, HTMLInputElement>())
   // Po terminie „rezerwacja do” portal nie przyjmie już ilości, więc dokument jest tylko do podglądu.
@@ -138,21 +149,25 @@ function MeaDocumentView({ store, document }: { store: StoreSummary; document: M
     return { coli, value, cadValue, difference, ordered }
   }, [document.lines, draft])
 
-  const focusCell = (row: number, column: number) => {
-    const line = document.lines[row]
-    if (!line) return
-    const input = inputs.current.get(`${line.meaItm8}:${column}`)
-    input?.focus()
-    input?.select()
+  // Wiersze bez pola (towary standu) przeskakujemy w kierunku ruchu.
+  const focusCell = (row: number, column: number, step = 1) => {
+    for (let index = row; index >= 0 && index < document.lines.length; index += step) {
+      const input = inputs.current.get(`${document.lines[index].meaItm8}:${column}`)
+      if (input) {
+        input.focus()
+        input.select()
+        return
+      }
+    }
   }
 
   const onCellKey = (event: KeyboardEvent<HTMLInputElement>, row: number, column: number) => {
     if (event.key === 'Enter' || event.key === 'ArrowDown') {
       event.preventDefault()
-      focusCell(event.shiftKey ? row - 1 : row + 1, column)
+      focusCell(event.shiftKey ? row - 1 : row + 1, column, event.shiftKey ? -1 : 1)
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
-      focusCell(row - 1, column)
+      focusCell(row - 1, column, -1)
     }
   }
 
@@ -271,36 +286,50 @@ function MeaDocumentView({ store, document }: { store: StoreSummary; document: M
                   </th>
                 </tr>
               </thead>
-              {document.lines.map((line, row) => (
-                <MeaLineRow
-                  key={line.meaItm8}
-                  line={line}
-                  stripe={row % 2 === 0}
-                  columnCount={columnCount}
-                  weeks={weeksOf(line)}
-                  weeksLoading={sales.isPending && !!line.product?.itm8}
-                  selectedWeek={line.meaItm8 === selected ? selectedWeek : null}
-                  onWeek={(week) => {
-                    setSelected(line.meaItm8)
-                    setSelectedWeek(week)
-                  }}
-                  draft={lineDraft(line.meaItm8)}
-                  dispatchColumns={dispatchColumns}
-                  readOnly={readOnly}
-                  selected={line.meaItm8 === selected}
-                  onSelect={() => setSelected(line.meaItm8)}
-                  registerInput={(column, element) => {
-                    const id = `${line.meaItm8}:${column}`
-                    if (element) inputs.current.set(id, element)
-                    else inputs.current.delete(id)
-                  }}
-                  onCellKey={(event, column) => onCellKey(event, row, column)}
-                  onQuantity={(column, value) =>
-                    dispatch(setMeaQuantity({ key, itm8: line.meaItm8, dispatch: column, value }))
-                  }
-                  onMultiplier={(value) => dispatch(setMeaMultiplier({ key, itm8: line.meaItm8, value }))}
-                />
-              ))}
+              {document.lines.map((line, row) => {
+                const stand = stands.standOf.get(line.meaItm8)
+                if (stand && !openStands.has(stand.meaItm8)) return null
+                return (
+                  <MeaLineRow
+                    key={line.meaItm8}
+                    line={line}
+                    standItems={stands.items.get(line.meaItm8)?.length ?? null}
+                    standOpen={openStands.has(line.meaItm8)}
+                    onToggleStand={() => toggleStand(line.meaItm8)}
+                    inStand={stands.standOf.get(line.meaItm8)?.name ?? null}
+                    stripe={row % 2 === 0}
+                    columnCount={columnCount}
+                    weeks={weeksOf(line)}
+                    weeksLoading={sales.isPending && !!line.product?.itm8}
+                    selectedWeek={line.meaItm8 === selected ? selectedWeek : null}
+                    onWeek={(week) => {
+                      setSelected(line.meaItm8)
+                      setSelectedWeek(week)
+                    }}
+                    draft={lineDraft(line.meaItm8)}
+                    dispatchColumns={dispatchColumns}
+                    readOnly={readOnly}
+                    selected={line.meaItm8 === selected}
+                    onSelect={() => setSelected(line.meaItm8)}
+                    registerInput={(column, element) => {
+                      const id = `${line.meaItm8}:${column}`
+                      if (element) inputs.current.set(id, element)
+                      else inputs.current.delete(id)
+                    }}
+                    onCellKey={(event, column) => onCellKey(event, row, column)}
+                    onQuantity={(column, value) => {
+                      // Stand (jak w eMEA): ta sama liczba kartonów każdemu jego towarowi w tym rozrzucie.
+                      const items = stands.items.get(line.meaItm8)
+                      dispatch(
+                        items
+                          ? setMeaStandQuantity({ key, itm8: line.meaItm8, items, dispatch: column, value })
+                          : setMeaQuantity({ key, itm8: line.meaItm8, dispatch: column, value }),
+                      )
+                    }}
+                    onMultiplier={(value) => dispatch(setMeaMultiplier({ key, itm8: line.meaItm8, value }))}
+                  />
+                )
+              })}
             </table>
           </div>
         </Card>
@@ -352,7 +381,9 @@ function DocumentHeader({
                 {date ? (
                   <>
                     {shortDate(date)}
-                    <span className="block text-xs text-muted-foreground">{weekday(date)}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {index === 0 && document.dispatchFromPromo ? 'początek gazetki' : weekday(date)}
+                    </span>
                   </>
                 ) : (
                   '—'
@@ -517,6 +548,10 @@ function AthosSendNote({ document, totals }: { document: MeaDocument; totals: { 
 
 function MeaLineRow({
   line,
+  standItems,
+  standOpen,
+  onToggleStand,
+  inStand,
   stripe,
   columnCount,
   weeks,
@@ -534,6 +569,13 @@ function MeaLineRow({
   onMultiplier,
 }: {
   line: MeaDocumentLine
+  /** Pozycja jest standem z tyloma towarami (null = nie stand). */
+  standItems: number | null
+  /** Towary standu są widoczne. */
+  standOpen: boolean
+  onToggleStand: () => void
+  /** Nazwa standu, do którego należy towar (null = poza standem). */
+  inStand: string | null
   /** Co druga pozycja na tle; pozycja ma dwa wiersze tabeli (dane i tygodnie), więc `odd:` tu nie działa. */
   stripe: boolean
   columnCount: number
@@ -586,6 +628,28 @@ function MeaLineRow({
             <span className="min-w-0">
               <span className="block font-medium">{line.name}</span>
               <span className="block text-xs text-muted-foreground">{line.brand}</span>
+              {standItems !== null && (
+                <button
+                  type="button"
+                  aria-expanded={standOpen}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onToggleStand()
+                  }}
+                  className="mt-0.5 inline-flex items-center gap-1 rounded text-xs font-medium text-violet-800 hover:underline dark:text-violet-200"
+                >
+                  <ChevronRightIcon
+                    aria-hidden
+                    className={cn('size-3.5 transition-transform duration-150', standOpen && 'rotate-90')}
+                  />
+                  {standOpen ? 'Zwiń' : 'Pokaż'} {standItems} towarów standu (tyle samo kartonów co stand)
+                </button>
+              )}
+              {inStand && (
+                <span className="mt-0.5 block text-xs text-violet-800 dark:text-violet-200">
+                  w standzie {inStand}: kartony ze standu
+                </span>
+              )}
               {line.note && (
                 <span className="mt-0.5 block text-xs text-amber-800 dark:text-amber-200">{line.note}</span>
               )}
@@ -622,6 +686,14 @@ function MeaLineRow({
           <td key={column} className="text-center">
             {readOnly ? (
               <span className="font-semibold tabular-nums">{draft.quantities[column] || '—'}</span>
+            ) : inStand ? (
+              // Towar standu: kartony tylko ze standu (zmienia się je przy standzie).
+              <span
+                className="font-semibold text-violet-800 tabular-nums dark:text-violet-200"
+                title={`Kartony ze standu ${inStand}: zmień je przy standzie`}
+              >
+                {draft.quantities[column] || '—'}
+              </span>
             ) : (
               <QuantityStepper
                 label={`R${column + 1} ${line.name ?? line.meaItm8}`}

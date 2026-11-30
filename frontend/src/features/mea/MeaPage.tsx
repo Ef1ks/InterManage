@@ -11,12 +11,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { todayIso } from '@/lib/dates'
 import { nextSort, sortRows, type SortAccessors, type SortState } from '@/lib/table-sort'
-import type { MeaList, MeaListItem, MeaTab, StoreSummary } from '@/lib/types'
+import type { MeaArticleSearch, MeaList, MeaListItem, MeaTab, StoreSummary } from '@/lib/types'
 import { useLoadMore } from '@/lib/use-load-more'
 import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 
-import { useAthosQueue, useMeaList, useMeaSettings } from './api'
+import { useAthosQueue, useMeaArticleSearch, useMeaList, useMeaSettings } from './api'
 import { useAthosHistorySync, useAthosStatus } from './athos-history'
 import { AthosDialog } from './AthosDialog'
 import { AthosQueueDialog } from './AthosQueueDialog'
@@ -142,7 +142,7 @@ function StoreMea({ store }: { store: StoreSummary }) {
       ) : list.isPending ? (
         <p className="px-1 py-6 text-sm text-muted-foreground">Wczytywanie listy MEA…</p>
       ) : (
-        <MeaTable data={list.data} />
+        <MeaTable storeId={store.id} data={list.data} />
       )}
 
       <MeaSettingsDialog
@@ -209,7 +209,7 @@ type ReservationFilter = '' | 'otwarta' | 'zamknieta'
 /** Tekst do porównań: małe litery bez polskich znaków. */
 const plainText = (value: string) => value.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/\p{M}/gu, '')
 
-function MeaTable({ data }: { data: MeaList }) {
+function MeaTable({ storeId, data }: { storeId: string; data: MeaList }) {
   const [params, setParams] = useSearchParams()
   const search = useSearchParamText('szukaj')
   const tab =
@@ -242,6 +242,14 @@ function MeaTable({ data }: { data: MeaList }) {
 
   const today = todayIso()
   const words = useMemo(() => plainText(search.debounced).split(/\s+/).filter(Boolean), [search.debounced])
+  // Artykuły w formularzach MEA (baza): MEA pasuje też, gdy ma pasujący artykuł, a wiersz pokazuje, który.
+  const articleSearch = useMeaArticleSearch(storeId, search.debounced)
+  const articleHits = useMemo(() => {
+    const result = new Map<string, MeaArticleSearch['hits'][number]>()
+    if (words.join('').length < 3) return result
+    for (const hit of articleSearch.data?.hits ?? []) result.set(hit.number, hit)
+    return result
+  }, [articleSearch.data, words])
 
   // Filtry poza zakładką; liczby przy zakładkach liczą się z nich, więc widać, gdzie są wyniki wyszukiwania.
   const filtered = useMemo(
@@ -249,12 +257,12 @@ function MeaTable({ data }: { data: MeaList }) {
       data.items.filter((item) => {
         const text = plainText(`${item.number} ${item.name}`)
         return (
-          words.every((word) => text.includes(word)) &&
+          (words.every((word) => text.includes(word)) || articleHits.has(item.number)) &&
           (ordered === '' || item.ordered === (ordered === 'tak')) &&
           (reservation === '' || reservationClosed(item.reservationTo, today) === (reservation === 'zamknieta'))
         )
       }),
-    [data.items, words, ordered, reservation, today],
+    [data.items, words, articleHits, ordered, reservation, today],
   )
 
   const counts = useMemo(() => {
@@ -314,9 +322,17 @@ function MeaTable({ data }: { data: MeaList }) {
         <SearchInput
           value={search.text}
           onChange={search.setText}
-          placeholder="Szukaj po numerze albo nazwie MEA"
-          className="w-full sm:w-80"
+          placeholder="Szukaj MEA: numer, nazwa albo artykuł (nazwa, EAN, ITM8)"
+          className="w-full sm:w-96"
         />
+        {articleSearch.isFetching && words.join('').length >= 3 && (
+          <span className="text-xs text-muted-foreground">Szukam artykułów w MEA…</span>
+        )}
+        {articleSearch.data?.truncated && words.join('').length >= 3 && (
+          <span className="text-xs text-amber-700 dark:text-amber-300">
+            Za dużo pasujących artykułów: wpisz więcej, żeby zobaczyć wszystkie MEA
+          </span>
+        )}
         <FilterChips
           label="Zamówienie E-MEA"
           value={ordered}
@@ -383,7 +399,9 @@ function MeaTable({ data }: { data: MeaList }) {
                 </TableCell>
               </TableRow>
             ) : (
-              visible.map((item) => <MeaRow key={item.number} item={item} today={today} />)
+              visible.map((item) => (
+                <MeaRow key={item.number} item={item} today={today} hit={articleHits.get(item.number)} />
+              ))
             )}
           </TableBody>
         </Table>
@@ -431,7 +449,7 @@ function FilterChips<V extends string>({
   )
 }
 
-function MeaRow({ item, today }: { item: MeaListItem; today: string }) {
+function MeaRow({ item, today, hit }: { item: MeaListItem; today: string; hit?: MeaArticleSearch['hits'][number] }) {
   const navigate = useNavigate()
   const open = () => navigate(meaDocumentPath(item.number))
   const closed = reservationClosed(item.reservationTo, today)
@@ -443,7 +461,21 @@ function MeaRow({ item, today }: { item: MeaListItem; today: string }) {
       className="cursor-pointer focus-visible:bg-accent/60 focus-visible:outline-none"
     >
       <TableCell className="font-semibold tabular-nums">{item.number}</TableCell>
-      <TableCell>{item.name}</TableCell>
+      <TableCell>
+        {item.name}
+        {hit && (
+          <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+            {hit.articles.map((article) => (
+              <li key={`${article.itm8}-${article.ean}`}>
+                <span className="font-medium text-sky-800 dark:text-sky-300">{article.name ?? article.itm8}</span>
+                {article.brand && ` · ${article.brand}`}
+                {article.ean && <span className="tabular-nums"> · {article.ean}</span>}
+              </li>
+            ))}
+            {hit.count > hit.articles.length && <li>i {hit.count - hit.articles.length} więcej</li>}
+          </ul>
+        )}
+      </TableCell>
       <TableCell className="tabular-nums">{formatDate(item.promoFrom)}</TableCell>
       <TableCell className="tabular-nums">{formatDate(item.promoTo)}</TableCell>
       <TableCell className={cn('tabular-nums', closed && 'text-muted-foreground')}>
