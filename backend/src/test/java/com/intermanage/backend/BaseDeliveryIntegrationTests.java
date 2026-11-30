@@ -58,7 +58,9 @@ import jakarta.servlet.http.Cookie;
 @SpringBootTest(properties = {
         "app.bootstrap.owner-username=wlasciciel",
         "app.bootstrap.owner-password=haslo-wlasciciela",
-        "app.ksef.sync-enabled=false"
+        "app.ksef.sync-enabled=false",
+        // Klucz API MEA (pobieranie z portalu) jest szyfrowany; w CI nie ma APP_SECRET_KEY (lokalnie bywa w backend/.env).
+        "app.secret-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 })
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, RecordingAccountMailer.Config.class})
