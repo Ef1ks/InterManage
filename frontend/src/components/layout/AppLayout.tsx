@@ -50,6 +50,7 @@ import { useCurrentStore, useStoreFromAddress } from '@/features/stores/current-
 import { AppWindowsBar } from '@/features/windows/AppWindows'
 import { QuickTaskButton } from '@/features/tasks/QuickTaskButton'
 import { FeedbackButton } from '@/features/feedback/FeedbackButton'
+import { ToastHistoryButton } from './ToastHistoryButton'
 import { StoreSwitcher } from '@/features/stores/StoreSwitcher'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { useCheckboxDragSelect } from '@/lib/use-checkbox-drag-select'
@@ -177,29 +178,35 @@ export function AppLayout() {
       )}
 
       {/* col-start-2: wysunięte menu wypada z siatki, a treść ma zostać w swojej kolumnie. */}
-      <div className="flex min-w-0 flex-col md:col-start-2 [&:has([data-favorites-bar])]:[--favorites-bar:2rem]">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b glass-chrome px-4">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="md:hidden md:group-has-[[data-wide-page]]/layout:inline-flex"
-            aria-label="Menu"
-            onClick={() => dispatch(toggleMobileNav())}
-          >
-            <MenuIcon />
-          </Button>
-          <BackButton />
-          <GroupTabs />
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <AgentActivity />
-            <AgentStatusDot />
-            <ChatHeaderButton />
-            <FeedbackButton />
-            <UserMenu />
-          </div>
-        </header>
-        {/* Okna jak karty przeglądarki; klucz = konto, bo po przełączeniu konta są jego okna. */}
-        <AppWindowsBar key={me.id} />
+      {/* --chrome-top: wysokość przyklejonej góry (nagłówek, od md też pasek okien i ulubione); pod nią kleją się
+          paski stron (`top-(--chrome-top)`). */}
+      <div className="flex min-w-0 flex-col [--chrome-top:3.5rem] md:col-start-2 md:[--chrome-top:calc(5.75rem+var(--favorites-bar,0rem))] [&:has([data-favorites-bar])]:[--favorites-bar:2rem]">
+        {/* Nagłówek, okna i ulubione zostają na górze przy każdym przewinięciu strony. */}
+        <div className="sticky top-0 z-20">
+          <header className="flex h-14 items-center gap-2 border-b glass-chrome px-4">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="md:hidden md:group-has-[[data-wide-page]]/layout:inline-flex"
+              aria-label="Menu"
+              onClick={() => dispatch(toggleMobileNav())}
+            >
+              <MenuIcon />
+            </Button>
+            <BackButton />
+            <GroupTabs />
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <AgentActivity />
+              <AgentStatusDot />
+              <ChatHeaderButton />
+              <ToastHistoryButton />
+              <FeedbackButton />
+              <UserMenu />
+            </div>
+          </header>
+          {/* Okna jak karty przeglądarki; klucz = konto, bo po przełączeniu konta są jego okna. */}
+          <AppWindowsBar key={me.id} />
+        </div>
         <DownloadUpdatesBanner />
         <FileQueueBanner />
         {/* Szerokie strony (data-wide-page) zajmują całą szerokość, a menu jest zwinięte do ikon. */}
@@ -272,7 +279,7 @@ function Sidebar() {
 
 /**
  * Narzędzia bieżącej kategorii w nagłówku (jak zakładki), żeby przejść obok bez wracania do menu. Nagłówek ma stałą
- * wysokość, więc przyklejone paski stron (`top-14`) zostają na miejscu; nadmiar przewija się w bok.
+ * wysokość, więc przyklejone paski stron (`top-(--chrome-top)`) zostają na miejscu; nadmiar przewija się w bok.
  */
 function GroupTabs() {
   const me = useCurrentUser()

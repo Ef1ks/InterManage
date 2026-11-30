@@ -52,7 +52,8 @@ export function DeliveryPickerDialog({ storeId, open, onOpenChange, onOpen }: Pr
         <DialogHeader>
           <DialogTitle>Dokumenty z bazy</DialogTitle>
           <DialogDescription>
-            Otwórz dokument wgrany wcześniej albo przeciągnij nowy plik Excel z bazy. Potem wybierzesz nośniki do tabeli.
+            Otwórz dokument wgrany wcześniej albo przeciągnij nowy plik Excel z bazy. Potem wybierzesz nośniki do
+            tabeli.
           </DialogDescription>
         </DialogHeader>
 
@@ -96,8 +97,14 @@ export function DeliveryPickerDialog({ storeId, open, onOpenChange, onOpen }: Pr
                   >
                     <span className="font-medium tabular-nums">{delivery.number}</span>
                     <span className="text-muted-foreground">{formatDocumentDate(delivery.deliveryDate)}</span>
+                    {delivery.autoFetched && !delivery.openedAt && (
+                      <span className="rounded-full bg-sky-200 px-2 py-0.5 text-xs font-medium text-sky-950 dark:bg-sky-900 dark:text-sky-100">
+                        nowy z portalu
+                      </span>
+                    )}
                     <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-                      {delivery.lineCount} linii · {delivery.uploadedBy ?? 'wgrany'}{' '}
+                      {delivery.lineCount} linii ·{' '}
+                      {delivery.uploadedBy ?? (delivery.autoFetched ? 'pobrany w tle' : 'wgrany')}{' '}
                       {new Date(delivery.uploadedAt).toLocaleString('pl-PL', {
                         day: 'numeric',
                         month: 'numeric',

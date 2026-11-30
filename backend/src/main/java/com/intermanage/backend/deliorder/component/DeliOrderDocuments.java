@@ -159,6 +159,43 @@ public class DeliOrderDocuments {
      * {@code onlySections}: nazwy działów do wydruku, puste = wszystkie.
      */
     public byte[] pdf(OrderDocument order, PrintVariant variant, List<Line> formLines, List<String> onlySections) {
+        Map<String, Map<String, List<Line>>> sections =
+                bySection(variant.wholeForm() ? formLines : order.orderedLines());
+        if (!onlySections.isEmpty()) {
+            sections.keySet().retainAll(onlySections);
+        }
+        Map<String, PrintVariant> variants = new LinkedHashMap<>();
+        sections.keySet().forEach(section -> variants.put(section, variant));
+        return pdf(order, sections, variants, variant);
+    }
+
+    /**
+     * Każdy dział w swoim wariancie, np. rzeźnia samo zamówienie, a garmaż cały formularz z ilościami. Działy idą
+     * w kolejności formularza, a działy spoza niego po nich, w kolejności zamówienia.
+     */
+    public byte[] pdf(OrderDocument order, Map<String, PrintVariant> sectionVariants, List<Line> formLines) {
+        Map<String, Map<String, List<Line>>> form = bySection(formLines);
+        Map<String, Map<String, List<Line>>> ordered = bySection(order.orderedLines());
+        List<String> names = new ArrayList<>(form.keySet());
+        ordered.keySet().stream().filter(name -> !form.containsKey(name)).forEach(names::add);
+        Map<String, Map<String, List<Line>>> sections = new LinkedHashMap<>();
+        Map<String, PrintVariant> variants = new LinkedHashMap<>();
+        for (String name : names) {
+            PrintVariant variant = sectionVariants.get(name);
+            Map<String, List<Line>> lines = variant == null ? null
+                    : variant.wholeForm() ? form.get(name) : ordered.get(name);
+            if (lines != null) {
+                sections.put(name, lines);
+                variants.put(name, variant);
+            }
+        }
+        PrintVariant common = variants.values().stream().distinct().count() == 1
+                ? variants.values().iterator().next() : PrintVariant.ORDER;
+        return pdf(order, sections, variants, common);
+    }
+
+    private byte[] pdf(OrderDocument order, Map<String, Map<String, List<Line>>> sections,
+            Map<String, PrintVariant> variants, PrintVariant common) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Document document = new Document(PageSize.A4, 36, 36, 36, 54);
         try {
@@ -168,13 +205,8 @@ public class DeliOrderDocuments {
             document.addTitle("Zamówienie garmażu " + order.storeNumber() + " na " + order.deliveryDate());
             document.open();
 
-            Map<String, Map<String, List<Line>>> sections =
-                    bySection(variant.wholeForm() ? formLines : order.orderedLines());
-            if (!onlySections.isEmpty()) {
-                sections.keySet().retainAll(onlySections);
-            }
             if (sections.isEmpty()) {
-                writeHeader(document, order, null, variant);
+                writeHeader(document, order, null, common);
             }
             // Każdy dział na osobnej kartce: trafia do innego działu sklepu, więc nie może dzielić strony z innym.
             boolean first = true;
@@ -183,6 +215,7 @@ public class DeliOrderDocuments {
                     document.newPage();
                 }
                 first = false;
+                PrintVariant variant = variants.get(section.getKey());
                 footer.startSection(section.getKey(), writer.getPageNumber());
                 writeHeader(document, order, section.getKey(), variant);
                 int number = 1;

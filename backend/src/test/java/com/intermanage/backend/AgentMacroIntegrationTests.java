@@ -882,6 +882,49 @@ class AgentMacroIntegrationTests {
                 .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
     }
 
+    /**
+     * Aktualizacja danych ze strony to zwykłe makro serwera (bez nowego agenta): to samo co „Zaktualizuj wszystkie
+     * pliki”; „brakujące” = raporty, których dziś nie wgrano. W trakcie agent nie zaczyna własnej aktualizacji.
+     */
+    @Test
+    void dataUpdateFromPageIsMacroOnComputer() throws Exception {
+        String update = base() + "/data-update";
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/stores/" + storeId + "/file-locations").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"locations\":{\"import:SALES:path\":\"P:\\\\IMPORT\\\\SPRZEDAZ.xlsx\",\"import:mercalys\":\"3\"}}"))
+                .andExpect(status().isOk());
+        String kasa = addAgent("Kasa");
+        mvc.perform(post(update).cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"ALL\"}"))
+                .andExpect(status().isForbidden());
+
+        MvcResult waiting = await(kasa, "null");
+        String job = JsonPath.read(mvc.perform(post(update).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"MISSING\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("DATA_UPDATE"))
+                .andExpect(jsonPath("$.title").value("Aktualizuj brakujące raporty (2, 3 Mercalys)"))
+                .andExpect(jsonPath("$.computer").value("Kasa"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(asyncDispatch(waiting)).andExpect(jsonPath("$.offer.id").value(job));
+        agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("DATA_UPDATE"))
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("SPRZEDAZ.xlsx")))
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("#LANES|3")));
+
+        // Sprzedaż (ścieżka z ustawień) i lista dostawców (ścieżka domyślna każdego sklepu).
+        // Makro trwa: własna aktualizacja agenta i druga ze strony czekają.
+        agentPost(kasa, "/report-macro", "{\"kinds\":[],\"automatic\":false}").andExpect(status().isConflict());
+        agentPost(kasa, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"Zapisano\"}")
+                .andExpect(status().isNoContent());
+        // Liczba Mercalys ze sklepu obowiązuje też własną aktualizację agenta (komputer ma u siebie 1).
+        agentPost(kasa, "/report-macro", "{\"kinds\":[],\"automatic\":false,\"mercalys\":1}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("#LANES|3")));
+        mvc.perform(post(update).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mode\":\"ALL\"}")).andExpect(status().isConflict());
+    }
+
     /** Restart serwera (pusty stan komputerów) w trakcie makra: makro zostaje, aż komputer milczy 2 minuty. */
     @Test
     void serverRestartDoesNotFailRunningMacro() throws Exception {

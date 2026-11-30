@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -45,11 +46,20 @@ public class R2ObjectStorage implements ObjectStorage {
     private final String accessKeyId;
     private final String secretAccessKey;
     private final String publicUrl;
+    private final String cacheControl;
 
+    @Autowired
     public R2ObjectStorage(@Value("${app.storage.r2.endpoint:}") String endpoint,
             @Value("${app.storage.r2.access-key-id:}") String accessKeyId,
             @Value("${app.storage.r2.secret-access-key:}") String secretAccessKey,
             @Value("${app.storage.r2.public-url:}") String publicUrl) {
+        this(endpoint, accessKeyId, secretAccessKey, publicUrl, CACHE_CONTROL);
+    }
+
+    /** Ten sam zapis dla innego bucketu (np. prywatnego) i z innym {@code Cache-Control}. */
+    R2ObjectStorage(String endpoint, String accessKeyId, String secretAccessKey, String publicUrl,
+            String cacheControl) {
+        this.cacheControl = cacheControl;
         this.endpoint = withoutTrailingSlash(endpoint);
         this.accessKeyId = accessKeyId == null ? "" : accessKeyId.strip();
         this.secretAccessKey = secretAccessKey == null ? "" : secretAccessKey.strip();
@@ -62,9 +72,14 @@ public class R2ObjectStorage implements ObjectStorage {
         return !endpoint.isEmpty() && !accessKeyId.isEmpty() && !secretAccessKey.isEmpty() && !publicUrl.isEmpty();
     }
 
+    /** Czy są dane do zapisu (adres bucketu i klucze); publiczny adres nie jest do tego potrzebny. */
+    boolean canWrite() {
+        return !endpoint.isEmpty() && !accessKeyId.isEmpty() && !secretAccessKey.isEmpty();
+    }
+
     @Override
     public void put(String key, String contentType, byte[] content) {
-        if (!enabled()) {
+        if (!canWrite()) {
             throw new IllegalStateException("R2 nie jest skonfigurowane");
         }
         if (!SAFE_KEY.matcher(key).matches()) {
@@ -75,7 +90,7 @@ public class R2ObjectStorage implements ObjectStorage {
         String payloadHash = hex(sha256(content));
         String amzDate = AMZ_DATE.format(Instant.now());
         Map<String, String> headers = new TreeMap<>();
-        headers.put("cache-control", CACHE_CONTROL);
+        headers.put("cache-control", cacheControl);
         headers.put("content-type", contentType);
         headers.put("host", uri.getPort() == -1 ? uri.getHost() : uri.getHost() + ":" + uri.getPort());
         headers.put("x-amz-content-sha256", payloadHash);
@@ -105,6 +120,23 @@ public class R2ObjectStorage implements ObjectStorage {
         }
     }
 
+    /** Adres pliku w buckecie (S3), do podpisanego odczytu. */
+    URI objectUri(String key) {
+        return URI.create(endpoint + "/" + key);
+    }
+
+    String accessKeyId() {
+        return accessKeyId;
+    }
+
+    String secretAccessKey() {
+        return secretAccessKey;
+    }
+
+    static String region() {
+        return REGION;
+    }
+
     @Override
     public String publicUrl(String key) {
         return publicUrl + "/" + key;
@@ -122,18 +154,65 @@ public class R2ObjectStorage implements ObjectStorage {
         String canonicalRequest = method + "\n" + path + "\n" + query + "\n" + canonicalHeaders + "\n"
                 + signedHeaders + "\n" + payloadHash;
 
-        String date = amzDate.substring(0, 8);
-        String scope = date + "/" + region + "/" + SERVICE + "/aws4_request";
-        String stringToSign = "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n"
-                + hex(sha256(canonicalRequest.getBytes(StandardCharsets.UTF_8)));
+        return "AWS4-HMAC-SHA256 Credential=" + accessKeyId + "/" + scope(amzDate, region) + ", SignedHeaders="
+                + signedHeaders + ", Signature=" + signature(canonicalRequest, secretAccessKey, region, amzDate);
+    }
 
+    /**
+     * Adres GET podpisany w zapytaniu (presigned URL, AWS Signature V4): kto go ma, pobiera plik do końca ważności bez
+     * klucza. {@code extraQuery} to np. {@code response-content-disposition}. Ścieżka bez kodowania (bezpieczne klucze).
+     */
+    public static String presignedGet(URI uri, String accessKeyId, String secretAccessKey, String region,
+            String amzDate, long expiresSeconds, Map<String, String> extraQuery) {
+        Map<String, String> query = new TreeMap<>();
+        query.put("X-Amz-Algorithm", "AWS4-HMAC-SHA256");
+        query.put("X-Amz-Credential", accessKeyId + "/" + scope(amzDate, region));
+        query.put("X-Amz-Date", amzDate);
+        query.put("X-Amz-Expires", Long.toString(expiresSeconds));
+        query.put("X-Amz-SignedHeaders", "host");
+        query.putAll(extraQuery);
+        StringBuilder canonicalQuery = new StringBuilder();
+        query.forEach((name, value) -> {
+            if (!canonicalQuery.isEmpty()) {
+                canonicalQuery.append('&');
+            }
+            canonicalQuery.append(encode(name)).append('=').append(encode(value));
+        });
+        String host = uri.getPort() == -1 ? uri.getHost() : uri.getHost() + ":" + uri.getPort();
+        String canonicalRequest = "GET\n" + uri.getRawPath() + "\n" + canonicalQuery + "\nhost:" + host
+                + "\n\nhost\nUNSIGNED-PAYLOAD";
+        return uri.getScheme() + "://" + host + uri.getRawPath() + "?" + canonicalQuery + "&X-Amz-Signature="
+                + signature(canonicalRequest, secretAccessKey, region, amzDate);
+    }
+
+    private static String scope(String amzDate, String region) {
+        return amzDate.substring(0, 8) + "/" + region + "/" + SERVICE + "/aws4_request";
+    }
+
+    private static String signature(String canonicalRequest, String secretAccessKey, String region, String amzDate) {
+        String date = amzDate.substring(0, 8);
+        String stringToSign = "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope(amzDate, region) + "\n"
+                + hex(sha256(canonicalRequest.getBytes(StandardCharsets.UTF_8)));
         byte[] key = hmac(("AWS4" + secretAccessKey).getBytes(StandardCharsets.UTF_8), date);
         key = hmac(key, region);
         key = hmac(key, SERVICE);
         key = hmac(key, "aws4_request");
-        String signature = hex(hmac(key, stringToSign));
-        return "AWS4-HMAC-SHA256 Credential=" + accessKeyId + "/" + scope + ", SignedHeaders=" + signedHeaders
-                + ", Signature=" + signature;
+        return hex(hmac(key, stringToSign));
+    }
+
+    /** Kodowanie URI z AWS SigV4: bez zmian tylko litery, cyfry i {@code -_.~}, reszta jako %XX z UTF-8. */
+    static String encode(String value) {
+        StringBuilder result = new StringBuilder();
+        for (byte b : value.getBytes(StandardCharsets.UTF_8)) {
+            char c = (char) (b & 0xFF);
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+                    || c == '.' || c == '~') {
+                result.append(c);
+            } else {
+                result.append('%').append(String.format("%02X", b & 0xFF));
+            }
+        }
+        return result.toString();
     }
 
     private static byte[] sha256(byte[] content) {

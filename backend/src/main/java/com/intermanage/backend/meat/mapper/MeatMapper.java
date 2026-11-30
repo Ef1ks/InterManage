@@ -31,6 +31,7 @@ public interface MeatMapper {
     MeatDeliveryResponse toResponse(MeatDelivery delivery);
 
     @Mapping(target = "hasScan", expression = "java(delivery.getScan() != null)")
+    @Mapping(target = "fromKsef", expression = "java(delivery.getKsefInvoiceId() != null)")
     @Mapping(target = "createdBy", source = "delivery.createdBy.displayName")
     MeatDeliverySummary toSummary(MeatDelivery delivery, int lineCount);
 

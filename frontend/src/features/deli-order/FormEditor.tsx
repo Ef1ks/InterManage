@@ -697,7 +697,7 @@ function CategoryCard({
       id={categoryAnchorId(category.id)}
       aria-label={category.name}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn('scroll-mt-20', isDragging && 'opacity-40')}
+      className={cn('scroll-mt-[calc(var(--chrome-top)+1.5rem)]', isDragging && 'opacity-40')}
     >
       <div
         className={cn(

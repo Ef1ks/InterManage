@@ -88,6 +88,18 @@ public class PriceCalculation {
     @Column(name = "manual_price", precision = 10, scale = 2)
     private BigDecimal manualPrice;
 
+    /** Receptura rzeźni, z której ta kalkulacja powstaje (zmienia się tylko z receptury); pusta w garmażu. */
+    @Column(name = "recipe_id")
+    private UUID recipeId;
+
+    /** Czas pracy w minutach na cały przepis (przy składzie na 1 kg: na 1 kg); pusty = bez kosztu pracy. */
+    @Column(name = "labor_minutes")
+    private Integer laborMinutes;
+
+    /** Stawka za godzinę pracy w zł. */
+    @Column(name = "labor_rate", precision = 10, scale = 2)
+    private BigDecimal laborRate;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "manual_price_set_by")
     private AppUser manualPriceSetBy;
@@ -167,6 +179,17 @@ public class PriceCalculation {
         updatedAt = Instant.now();
     }
 
+    /** Koszt pracy: czas i stawka razem albo nic. */
+    public void setLabor(Integer minutes, BigDecimal rate) {
+        boolean both = minutes != null && minutes > 0 && rate != null && rate.signum() > 0;
+        this.laborMinutes = both ? minutes : null;
+        this.laborRate = both ? rate : null;
+    }
+
+    public void setRecipeId(UUID recipeId) {
+        this.recipeId = recipeId;
+    }
+
     public void clearItems() {
         items.clear();
     }
@@ -191,7 +214,7 @@ public class PriceCalculation {
         pricesRefreshedAt = Instant.now();
     }
 
-    /** Suma kosztów składników, które mają cenę. */
+    /** Suma kosztów składników, które mają cenę, i pracy. */
     public BigDecimal getTotalCost() {
         return rawTotal().setScale(2, RoundingMode.HALF_UP);
     }
@@ -227,7 +250,7 @@ public class PriceCalculation {
                 })
                 .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        return calculatedPrice(perKg(total));
+        return calculatedPrice(perKg(total.add(laborCost())));
     }
 
     private BigDecimal calculatedPrice(BigDecimal perKg) {
@@ -258,9 +281,36 @@ public class PriceCalculation {
         return total;
     }
 
+    /** Składniki i praca. */
     private BigDecimal rawTotal() {
         return items.stream().map(PriceCalculationItem::getCost).filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .reduce(BigDecimal.ZERO, BigDecimal::add).add(laborCost());
+    }
+
+    /** Koszt pracy: minuty / 60 * stawka; zero bez czasu albo stawki. */
+    private BigDecimal laborCost() {
+        if (laborMinutes == null || laborRate == null) {
+            return BigDecimal.ZERO;
+        }
+        return laborRate.multiply(BigDecimal.valueOf(laborMinutes)).divide(BigDecimal.valueOf(60), 6,
+                RoundingMode.HALF_UP);
+    }
+
+    /** Koszt pracy w zł (do kreatora i listy); pusty bez czasu albo stawki. */
+    public BigDecimal getLaborCost() {
+        return laborMinutes == null || laborRate == null ? null : laborCost().setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public Integer getLaborMinutes() {
+        return laborMinutes;
+    }
+
+    public BigDecimal getLaborRate() {
+        return laborRate;
+    }
+
+    public UUID getRecipeId() {
+        return recipeId;
     }
 
     public void markDeleted(AppUser by) {

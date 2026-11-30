@@ -7,12 +7,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -29,11 +37,17 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.basedelivery.service.BaseDeliveryPortalService;
 import com.intermanage.backend.common.component.XlsWriter;
+import com.intermanage.backend.mea.component.MurphysoftClient;
 import com.jayway.jsonpath.JsonPath;
+
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import jakarta.servlet.http.Cookie;
 
@@ -68,6 +82,15 @@ class BaseDeliveryIntegrationTests {
     @Autowired
     XlsWriter xlsWriter;
 
+    @Autowired
+    JsonMapper json;
+
+    @Autowired
+    BaseDeliveryPortalService portal;
+
+    @MockitoBean
+    MurphysoftClient client;
+
     private Cookie owner;
     private String storeId;
     private String storeNumber;
@@ -75,7 +98,8 @@ class BaseDeliveryIntegrationTests {
     @BeforeEach
     void setUp() throws Exception {
         owner = login();
-        storeNumber = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000, 9_999_999_999L));
+        // Mieści się w int: tyle przyjmuje portal jako numer sklepu.
+        storeNumber = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000, 2_000_000_000L));
         storeId = createStore(storeNumber);
         String productImport = jdbc.queryForObject("""
                 insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
@@ -283,6 +307,54 @@ class BaseDeliveryIntegrationTests {
                 .andExpect(jsonPath("$.lines[1].catalogEans", hasSize(0)));
         assertThat(jdbc.queryForObject("select count(*) from base_deliveries where store_id = ?::uuid", Integer.class,
                 storeId)).isZero();
+    }
+
+    @Test
+    void fetchesNewDeliveryFromPortalInBackgroundOnce() throws Exception {
+        mvc.perform(put("/api/stores/" + storeId + "/mea/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"apiKey\":\"klucz\",\"apiSecret\":\"\"}"))
+                .andExpect(status().isOk());
+        when(client.authorize(anyInt(), anyString()))
+                .thenReturn(new MurphysoftClient.Token("token", Instant.now().plusSeconds(3600)));
+        ObjectNode list = json.createObjectNode();
+        list.putArray("documents").addObject().put("name", "09516050082").put("date", "2026-11-02");
+        when(client.blList(anyInt(), anyString(), eq(BaseDeliveryPortalService.AUTO_DAYS))).thenReturn(list);
+        ObjectNode document = json.createObjectNode();
+        ObjectNode products = document.putObject("products");
+        List<List<Object>> rows = rowsOf(storeNumber);
+        for (int i = 0; i < rows.size(); i++) {
+            ObjectNode line = products.putObject(String.valueOf(i + 1));
+            for (int column = 0; column < HEADERS.size(); column++) {
+                Object value = rows.get(i).get(column);
+                line.put(HEADERS.get(column), value == null ? "" : value.toString());
+            }
+        }
+        when(client.blDocument(anyInt(), anyString(), eq("09516050082"))).thenReturn(document);
+
+        assertThat(portal.fetchNew(UUID.fromString(storeId))).isEqualTo(1);
+        String unopened = mvc.perform(get(path() + "/unopened").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].number").value("09516050082"))
+                .andExpect(jsonPath("$[0].autoFetched").value(true))
+                .andExpect(jsonPath("$[0].uploadedBy").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(unopened, "$[0].id");
+        mvc.perform(get(path() + "/" + id).cookie(owner)).andExpect(jsonPath("$.lines", hasSize(4)));
+
+        // Kolejny przebieg nie pobiera bonu drugi raz, a wczytanie zdejmuje go z nowych.
+        assertThat(portal.fetchNew(UUID.fromString(storeId))).isZero();
+        verify(client, org.mockito.Mockito.times(1)).blDocument(anyInt(), anyString(), eq("09516050082"));
+        mvc.perform(post(path() + "/" + id + "/opened").cookie(owner).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path() + "/unopened").cookie(owner)).andExpect(jsonPath("$", hasSize(0)));
+
+        // Bon wgrany wcześniej z pliku nie jest pobierany w tle (jest tylko odnotowany).
+        jdbc.update("delete from base_delivery_portal_fetches where store_id = ?::uuid", storeId);
+        org.mockito.Mockito.clearInvocations(client);
+        assertThat(portal.fetchNew(UUID.fromString(storeId))).isZero();
+        verify(client, never()).blDocument(anyInt(), anyString(), anyString());
     }
 
     private String path() {

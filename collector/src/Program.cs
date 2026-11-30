@@ -16,6 +16,7 @@ namespace Intermanage.Collector
             try
             {
                 Settings.Load();
+                Feedback.Start();
                 Application.Run(new MainForm());
             }
             catch (Exception error)

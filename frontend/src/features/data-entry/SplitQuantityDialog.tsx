@@ -150,7 +150,7 @@ function SplitForm({
           <p className="mt-1.5 text-muted-foreground">Wartość netto {formatMoney(value)}, tak jak na fakturze.</p>
           {xmlDiffers && (
             <p className="mt-1.5 text-muted-foreground">
-              Plik XML ma ceny z 2 miejscami, więc wartość w pliku to {formatMoney(xmlValue)}.
+              Przez zaokrąglenie ceny wartość w pliku to {formatMoney(xmlValue)}.
             </p>
           )}
         </div>

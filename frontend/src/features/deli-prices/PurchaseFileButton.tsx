@@ -6,6 +6,7 @@ import { FormActions } from '@/components/form'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useCalculationScope } from '@/features/deli-prices/scope'
 import { usePurchaseFileLines } from '@/features/deli-prices/api'
 import { formatMoney } from '@/features/deli-prices/format'
 import { ApiError, fetchPostedFile, saveBlob } from '@/lib/api'
@@ -46,6 +47,7 @@ function warning(line: PurchaseFileLine) {
 
 function FileForm({ storeId, onClose }: { storeId: string; onClose: () => void }) {
   const { data: lines = [], isPending, isError } = usePurchaseFileLines(storeId)
+  const { scope } = useCalculationScope()
   const folder = useProductFileFolder(storeId)
   // Kalkulacje ze zmienionym zaznaczeniem względem startowego.
   const [changed, setChanged] = useState<Set<string>>(() => new Set())
@@ -85,7 +87,7 @@ function FileForm({ storeId, onClose }: { storeId: string; onClose: () => void }
       const files: string[] = []
       for (const group of bySupplier) {
         const { fileName, blob } = await fetchPostedFile(
-          `/stores/${storeId}/price-calculations/cadbezp`,
+          `/stores/${storeId}/price-calculations/cadbezp?scope=${scope}`,
           { calculationIds: group.map((line) => line.calculationId) },
           'CADBEZP.xls',
         )
@@ -126,7 +128,7 @@ function FileForm({ storeId, onClose }: { storeId: string; onClose: () => void }
 
       {isPending ? (
         <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-          <LoaderCircleIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+          <LoaderCircleIcon aria-hidden className="size-4 animate-spin" />
           Wczytuję kalkulacje…
         </p>
       ) : isError ? (

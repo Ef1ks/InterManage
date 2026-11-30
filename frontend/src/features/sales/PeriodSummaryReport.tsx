@@ -315,7 +315,7 @@ function Summary({ storeId, data, loading }: { storeId: string; data: SummaryDat
         <Card aria-busy={loading} className={cn('overflow-clip py-0', dim)}>
           <div className="max-lg:overflow-x-auto">
             <table className="w-full text-sm tabular-nums">
-              <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_var(--border)] lg:top-14">
+              <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_var(--border)] lg:top-(--chrome-top)">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="sticky left-0 z-10 min-w-56 bg-card pl-4">Rejon</TableHead>
                   <NumberHead>Sprzedaż netto</NumberHead>

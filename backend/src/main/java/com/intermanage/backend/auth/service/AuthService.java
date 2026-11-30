@@ -15,6 +15,7 @@ import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.auth.security.AutoLogout;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.shelf.service.ShelfFeatureService;
 import com.intermanage.backend.store.dto.StoreSummary;
 import com.intermanage.backend.store.service.StoreService;
 import com.intermanage.backend.store.service.StoreSidebarService;
@@ -34,10 +35,13 @@ public class AuthService {
     private final UserBackgroundService backgroundService;
     private final UserAvatarService avatarService;
     private final AutoLogout autoLogout;
+    private final ShelfFeatureService shelfFeatures;
 
     public AuthService(AppUserRepository users, PasswordEncoder passwordEncoder, ActivationService activationService,
             UserMapper userMapper, StoreService storeService, StoreSidebarService sidebarService,
-            UserBackgroundService backgroundService, UserAvatarService avatarService, AutoLogout autoLogout) {
+            UserBackgroundService backgroundService, UserAvatarService avatarService, AutoLogout autoLogout,
+            ShelfFeatureService shelfFeatures) {
+        this.shelfFeatures = shelfFeatures;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.activationService = activationService;
@@ -82,7 +86,8 @@ public class AuthService {
         List<StoreSummary> stores = storeService.accessibleStores(user);
         return userMapper.toMeResponse(user, stores,
                 sidebarService.orders(stores.stream().map(StoreSummary::id).toList()), backgroundService.current(userId),
-                avatarService.current(userId), autoLogout.idleMinutes(userId));
+                avatarService.current(userId), autoLogout.idleMinutes(userId),
+                shelfFeatures.enabledStores(stores.stream().map(StoreSummary::id).toList()));
     }
 
     /** Zmienia własne hasło i zwraca nowy principal, dla którego trzeba wystawić nowy token. */

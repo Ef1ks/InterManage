@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 
 export type CategoryNavItem = { id: string; name: string; count: number }
 
-/** Id elementu kategorii na stronie; sekcja kategorii dostaje je razem z `scroll-mt-20` (pod przyklejonym nagłówkiem). */
+/** Id elementu kategorii na stronie; sekcja kategorii dostaje je razem z `scroll-mt-[calc(var(--chrome-top)+1.5rem)]` (pod przyklejonym nagłówkiem). */
 export const categoryAnchorId = (categoryId: string) => `kategoria-${categoryId}`
 
 /** Kategoria liczy się jako „ta, przy której jesteśmy”, gdy jej nagłówek dojedzie pod pasek aplikacji. */
@@ -114,7 +114,7 @@ export function CategoryNav({
       </div>
 
       {/* Komputer: spis kategorii w kolumnie obok, przyklejony pod paskiem aplikacji. */}
-      <nav aria-label="Kategorie działu" className="sticky top-20 hidden lg:block">
+      <nav aria-label="Kategorie działu" className="sticky top-[calc(var(--chrome-top)+1.5rem)] hidden lg:block">
         <div className="overflow-hidden rounded-xl bg-background ring-1 ring-foreground/10">
           <div className="border-b px-3 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Kategorie

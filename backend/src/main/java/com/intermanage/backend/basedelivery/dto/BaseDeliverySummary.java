@@ -12,5 +12,9 @@ public record BaseDeliverySummary(
         String fileName,
         int lineCount,
         Instant uploadedAt,
-        String uploadedBy) {
+        String uploadedBy,
+        /** Pobrany w tle z portalu. */
+        boolean autoFetched,
+        /** Pierwsze wczytanie do tabeli; pobrany w tle bez niego czeka na pracownika. */
+        Instant openedAt) {
 }

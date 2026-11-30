@@ -1,11 +1,4 @@
-import {
-  CircleCheckIcon,
-  LoaderCircleIcon,
-  MonitorPlayIcon,
-  MoreVerticalIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from 'lucide-react'
+import { CircleCheckIcon, MonitorPlayIcon, MoreVerticalIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -13,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ApiError } from '@/lib/api'
 import type { AgentComputer, AgentMacroJob } from '@/lib/types'
+import { Spinner } from '@/components/Spinner'
 import { cn } from '@/lib/utils'
 
 import { cancelMacro, isActive, type MacroRequest, restoreMacro, runMacro, useAgentActivity } from './api'
@@ -202,7 +196,7 @@ export function RemoteMacroStatus({
       )}
     >
       {isActive(job) ? (
-        <LoaderCircleIcon className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+        <Spinner className="mt-0.5 size-4 shrink-0" />
       ) : done ? (
         <CircleCheckIcon className="mt-0.5 size-4 shrink-0" />
       ) : (

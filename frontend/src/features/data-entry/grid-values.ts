@@ -11,6 +11,7 @@ import {
   paddedScaleCode,
   priceForMargin,
   purchasePerPiece,
+  roundUnitNet,
   suggestedPrice,
   withCatalogProduct,
   withMeasure,
@@ -208,7 +209,8 @@ export function cellText(row: DataEntryRow, key: ColumnKey, pricing: Pricing): s
     case 'quantity':
       return plainNumber(row.quantity, 3)
     case 'unitNet':
-      return plainNumber(row.unitNet)
+      // Pełna cena (do 8 miejsc), żeby skopiowana i wklejona z powrotem nie traciła groszy w wartości.
+      return plainNumber(row.unitNet, 8)
     case 'name':
       return row.name
     case 'brand':
@@ -345,11 +347,11 @@ export function applyText(
       return { row: withNomenclature(row, code) }
     }
     case 'value': {
-      // Wartość z faktury przepisana wprost: cena netto = wartość / ilość, do 4 miejsc (jak przy podziale ilości).
+      // Wartość z faktury przepisana wprost: cena netto = wartość / ilość, do 8 miejsc (jak w pliku XML).
       const value = parseNumber(trimmed)
       if (value === undefined || value === null) return { error: 'Wpisz liczbę' }
       if (row.quantity === null || row.quantity === 0) return { error: 'Najpierw wpisz ilość' }
-      const unitNet = Math.round((value / row.quantity) * 10000) / 10000
+      const unitNet = roundUnitNet(value / row.quantity)
       if (unitNet < 0) return { error: 'Wartość musi mieć ten sam znak co ilość' }
       return { row: { ...row, unitNet } }
     }

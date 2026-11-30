@@ -26,8 +26,30 @@ public interface CollectorCatalogRepository extends Repository<Product, UUID> {
                 (select cast(max(imported_at) as text) from document_imports where store_id = :storeId),
                 (select cast(max(imported_at) as text) from cadencier_imports where store_id = :storeId),
                 (select cast(max(imported_at) as text) from nomenclature_imports where store_id = :storeId),
-                (select cast(max(imported_at) as text) from deposit_kind_imports where store_id = :storeId))""")
+                (select cast(max(imported_at) as text) from deposit_kind_imports where store_id = :storeId),
+                (select cast(max(imported_at) as text) from sales_imports where store_id = :storeId))""")
     String fingerprint(UUID storeId);
+
+    /** Ostatni dzień ze sprzedażą w sklepie. */
+    @Query(nativeQuery = true, value = "select max(sale_date) from sales where store_id = :storeId")
+    LocalDate findLastSaleDay(UUID storeId);
+
+    /** Sprzedaż dzienna artykułu (z połączonymi przez multikod) w dniach {@code from}..{@code to}. */
+    interface DaySale {
+        String getItm8();
+
+        LocalDate getSaleDate();
+
+        BigDecimal getQuantity();
+    }
+
+    @Query(nativeQuery = true, value = "with " + com.intermanage.backend.product.repository.ArticleMergeRepository.MERGED
+            + """
+            select coalesce(m.main_itm8, s.itm8) as itm8, s.sale_date, sum(s.quantity) as quantity
+            from sales s left join merged m on m.alias_itm8 = s.itm8
+            where s.store_id = :storeId and s.sale_date between :from and :to
+            group by 1, 2""")
+    List<DaySale> findDaySales(UUID storeId, LocalDate from, LocalDate to);
 
     interface Article {
         String getItm8();

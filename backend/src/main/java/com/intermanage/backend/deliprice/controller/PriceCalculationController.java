@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.intermanage.backend.deliprice.dto.CalculationScope;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.deliprice.dto.CalculationImportRequest;
@@ -51,6 +52,16 @@ public class PriceCalculationController {
     private static final String EDIT =
             "hasAuthority('DELI_PRICES:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
 
+    /** Receptury kuchni (DELI_PRICES) albo wędzarni (BUTCHER_PRODUCTION), zależnie od {@code scope}. */
+    private static final String VIEW_SCOPED = "(#scope != null and #scope.name() == 'SMOKEHOUSE'"
+            + " ? hasAuthority('BUTCHER_PRODUCTION:VIEW') : hasAuthority('DELI_PRICES:VIEW'))"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
+    private static final String EDIT_SCOPED = "(#scope != null and #scope.name() == 'SMOKEHOUSE'"
+            + " ? hasAuthority('BUTCHER_PRODUCTION:EDIT') : hasAuthority('DELI_PRICES:EDIT'))"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
+    private static final String ANY_VIEW = "hasAnyAuthority('DELI_PRICES:VIEW', 'BUTCHER_PRODUCTION:VIEW')"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
+
     private final PriceCalculationService service;
     private final PriceCalculationFileService fileService;
 
@@ -61,17 +72,17 @@ public class PriceCalculationController {
 
     /** Kalkulacje do pliku CADBEZP: cena zakupu z kartoteki i z kosztu kalkulacji. */
     @GetMapping("/cadbezp")
-    @PreAuthorize(VIEW)
-    public List<PurchaseFileLine> purchaseFileLines(@PathVariable UUID storeId) {
-        return fileService.lines(storeId);
+    @PreAuthorize(VIEW_SCOPED)
+    public List<PurchaseFileLine> purchaseFileLines(@PathVariable UUID storeId, @RequestParam(defaultValue = "KITCHEN") CalculationScope scope) {
+        return fileService.lines(storeId, scope);
     }
 
     /** Plik CADBEZP jednego dostawcy, który zmienia w kartotece tylko cenę zakupu. */
     @PostMapping("/cadbezp")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(VIEW_SCOPED)
     public ResponseEntity<byte[]> purchaseFile(@PathVariable UUID storeId,
-            @Valid @RequestBody PurchaseFileRequest request) {
-        DataEntryService.ExportFile file = fileService.file(storeId, request.calculationIds());
+            @Valid @RequestBody PurchaseFileRequest request, @RequestParam(defaultValue = "KITCHEN") CalculationScope scope) {
+        DataEntryService.ExportFile file = fileService.file(storeId, request.calculationIds(), scope);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(file.fileName(), StandardCharsets.UTF_8).build().toString())
@@ -80,9 +91,9 @@ public class PriceCalculationController {
     }
 
     @GetMapping
-    @PreAuthorize(VIEW)
-    public List<PriceCalculationSummary> list(@PathVariable UUID storeId) {
-        return service.list(storeId);
+    @PreAuthorize(VIEW_SCOPED)
+    public List<PriceCalculationSummary> list(@PathVariable UUID storeId, @RequestParam(defaultValue = "KITCHEN") CalculationScope scope) {
+        return service.list(storeId, scope);
     }
 
     /** Gotowe wyroby z działów garmażu (nomenklatury 24, 36, 46) do wyboru w kreatorze. */
@@ -112,9 +123,9 @@ public class PriceCalculationController {
 
     /** Ceny sprzedaży wszystkich kalkulacji do Excela: EAN, nazwa, cena brutto, VAT. */
     @GetMapping("/export/xlsx")
-    @PreAuthorize(VIEW)
-    public ResponseEntity<byte[]> export(@PathVariable UUID storeId) {
-        PriceCalculationService.ExportFile file = service.export(storeId);
+    @PreAuthorize(VIEW_SCOPED)
+    public ResponseEntity<byte[]> export(@PathVariable UUID storeId, @RequestParam(defaultValue = "KITCHEN") CalculationScope scope) {
+        PriceCalculationService.ExportFile file = service.export(storeId, scope);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(file.fileName(), StandardCharsets.UTF_8).build().toString())
@@ -127,18 +138,19 @@ public class PriceCalculationController {
      * {@code calculationId} - jedna kalkulacja, bez niego wszystkie.
      */
     @PostMapping("/refresh-prices/preview")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_SCOPED)
     public List<PriceChangeResponse> previewRefresh(@PathVariable UUID storeId,
-            @RequestParam(required = false) UUID calculationId) {
-        return service.previewRefresh(storeId, calculationId);
+            @RequestParam(required = false) UUID calculationId, @RequestParam(defaultValue = "KITCHEN") CalculationScope scope) {
+        return service.previewRefresh(storeId, calculationId, scope);
     }
 
     /** "Odśwież ceny" z decyzjami z podglądu: składniki dostają ceny z ostatniej dostawy PZ, a bez niej z kartoteki. */
     @PostMapping("/refresh-prices")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_SCOPED)
     public List<PriceCalculationSummary> refreshPrices(@PathVariable UUID storeId,
-            @Valid @RequestBody RefreshPricesRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.refresh(storeId, request, principal.getId());
+            @Valid @RequestBody RefreshPricesRequest request, @RequestParam(defaultValue = "KITCHEN") CalculationScope scope,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.refresh(storeId, request, scope, principal.getId());
     }
 
     /**
@@ -146,16 +158,19 @@ public class PriceCalculationController {
      * dostawy albo z kartoteki. {@code nomenclatures} (rejony, rodziny, podrodziny) zawęża wyszukiwanie, a z nim
      * zapytanie może być puste.
      */
+    /** Kartoteka składników z ceną; ten sam panel ma edytor receptur rzeźni, więc wystarcza też uprawnienie rzeźni. */
     @GetMapping("/products")
-    @PreAuthorize(VIEW)
+    @PreAuthorize("hasAnyAuthority('DELI_PRICES:VIEW', 'BUTCHER_PRODUCTION:VIEW')"
+            + " and @storeAccess.canAccess(authentication, #storeId)")
     public List<PriceProductResponse> searchProducts(@PathVariable UUID storeId,
             @RequestParam(defaultValue = "") String query,
             @RequestParam(required = false) List<String> nomenclatures) {
         return service.searchProducts(storeId, query, nomenclatures == null ? List.of() : nomenclatures);
     }
 
+    /** Podgląd kalkulacji, też wędzarni (receptura pokazuje swoją kalkulację). */
     @GetMapping("/{id}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(ANY_VIEW)
     public PriceCalculationResponse get(@PathVariable UUID storeId, @PathVariable UUID id) {
         return service.get(storeId, id);
     }

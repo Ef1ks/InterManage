@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native'
 
-import { ArrowRightIcon, ChartIcon, SearchIcon, StoreIcon } from '@/components/icons'
+import { ArrowRightIcon, ChartIcon, ChevronRightIcon, SearchIcon, StoreIcon, TagIcon } from '@/components/icons'
 import { useDockInset } from '@/components/FloatingDock'
 import { MyScheduleCard } from '@/components/MyScheduleCard'
 import { ProductChoices } from '@/components/ProductChoices'
@@ -22,6 +22,7 @@ import { TimeAnomaliesCard } from '@/components/TimeAnomaliesCard'
 import { Card, ErrorText, Muted } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
+import { tabOf, useEndingPromotions } from '@/lib/promotions'
 import { lookupArticle } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 import type { ProductListItem } from '@/lib/types'
@@ -145,6 +146,7 @@ export default function HomeScreen() {
         ) : null}
 
         <ReportShortcuts reports={canSeeReports} results={resultStores.length > 0} />
+        {store ? <EndingPromotionsShortcut storeId={store.id} /> : null}
         {store ? <TasksCard storeId={store.id} /> : null}
         <TimeAnomaliesCard />
         <MyScheduleCard storeNumber={store?.number} />
@@ -154,6 +156,45 @@ export default function HomeScreen() {
         ) : null}
       </ScrollView>
     </KeyboardAvoidingView>
+  )
+}
+
+/** Kończące się promocje: ile artykułów czeka na zdjęcie oznaczeń (po końcu i z ostatnim dniem dziś). */
+function EndingPromotionsShortcut({ storeId }: { storeId: string }) {
+  const t = useTheme()
+  const ending = useEndingPromotions(storeId)
+  const today = ending.data?.today ?? ''
+  let overdue = 0
+  let endsToday = 0
+  for (const item of ending.data?.items ?? []) {
+    const tab = tabOf(item, today)
+    if (tab === 'AFTER') overdue += 1
+    else if (tab === 'TODAY') endsToday += 1
+  }
+  const hint = ending.data
+    ? overdue + endsToday === 0
+      ? 'Wszystko zdjęte'
+      : [overdue ? `${overdue} po końcu` : null, endsToday ? `${endsToday} kończy się dziś` : null]
+          .filter(Boolean)
+          .join(' · ')
+    : null
+  return (
+    <Pressable
+      onPress={() => router.push('/ending-promotions')}
+      accessibilityRole="link"
+      style={({ pressed }) => [
+        styles.shortcut,
+        { flex: 0, backgroundColor: t.card, borderColor: t.border, opacity: pressed ? 0.8 : 1 },
+        pressed && { transform: [{ scale: 0.98 }] },
+      ]}
+    >
+      <TagIcon color={overdue ? t.dangerText : t.chartNow} size={22} />
+      <View style={{ flex: 1, gap: 1, paddingVertical: 8 }}>
+        <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>Kończące się promocje</Text>
+        {hint ? <Muted style={overdue ? { color: t.dangerText } : undefined}>{hint}</Muted> : null}
+      </View>
+      <ChevronRightIcon color={t.mutedText} size={18} />
+    </Pressable>
   )
 }
 

@@ -41,6 +41,8 @@ namespace Intermanage.Collector
     internal class ProtocolLine : ListLine
     {
         public string Code = "";
+        /// <summary>Rejon nomenklatury (2 cyfry) do nazwy listy; pusty u pozycji sprzed 1.11.0.</summary>
+        public string Region = "";
         public decimal Entered;
         public decimal Sent;
         public int Numerator = 1;
@@ -79,7 +81,7 @@ namespace Intermanage.Collector
 
         public override string Save()
         {
-            return Text(Entered) + "\t" + Number(Sent);
+            return Text(Entered) + "\t" + Number(Sent) + "\t" + Region;
         }
 
         public override string Change()
@@ -112,6 +114,7 @@ namespace Intermanage.Collector
             // Lista sprzed 1.4.0 nie zapisywała, co wysłano: liczy się jako niewysłana.
             line.Sent = fields.Length > 8 && fields[8].Length > 0
                 ? decimal.Parse(fields[8], CultureInfo.InvariantCulture) : 0;
+            line.Region = fields.Length > 9 ? fields[9] : "";
             return line;
         }
 
@@ -232,8 +235,11 @@ namespace Intermanage.Collector
         {
         }
 
-        private string FileName { get { return Path.Combine(Settings.Folder, BaseName + ".txt"); } }
-        private string BackupName { get { return Path.Combine(Settings.Folder, BaseName + "-wyczyszczony.txt"); } }
+        /// <summary>Folder pliku listy (lista protokołu poza pierwszą ma własny folder).</summary>
+        protected virtual string ListFolder { get { return Settings.Folder; } }
+
+        private string FileName { get { return Path.Combine(ListFolder, BaseName + ".txt"); } }
+        private string BackupName { get { return Path.Combine(ListFolder, BaseName + "-wyczyszczony.txt"); } }
 
         /// <summary>Widoczne pozycje od ostatnio dodanej.</summary>
         public List<ListLine> Visible
@@ -487,6 +493,7 @@ namespace Intermanage.Collector
 
         private void Write(string file)
         {
+            Folder(Path.GetDirectoryName(file));
             string temporary = file + ".tmp";
             using (StreamWriter writer = new StreamWriter(temporary, false, Encoding.UTF8))
             {
@@ -576,12 +583,215 @@ namespace Intermanage.Collector
         }
     }
 
-    /// <summary>Lista protokołu (protokol.txt); wysyłka idzie do Kolektory → Dane z kolektorów.</summary>
+    /// <summary>
+    /// Jedna z list protokołu (protokol.txt); wysyłka idzie do Kolektory → Dane z kolektorów jako lista z nazwą. Pierwsza
+    /// lista leży jak przed 1.11.0 w folderze programu, kolejne w listy\&lt;klucz&gt;. Usunięta (wyczyszczona) lista
+    /// znika z wyboru list, a jej pozycje zostają w pliku do przywrócenia.
+    /// </summary>
     internal class ProtocolStore : ListStore
     {
+        /// <summary>Usunięta lista znika z kolektora po tylu dniach (pozycje były wysłane albo usunięte ręcznie).</summary>
+        public static readonly TimeSpan KeepRemoved = TimeSpan.FromDays(7);
+        private const int MaxRegions = 3;
+        private readonly string key;
+        private readonly string folder;
+        private string name = "";
+        private int number = 1;
+        private DateTime created = DateTime.MinValue;
+        private DateTime removed = DateTime.MinValue;
+
+        public ProtocolStore(string listKey)
+        {
+            key = listKey;
+            folder = key.Length == 0 ? Settings.Folder : Path.Combine(ProtocolLists.Root, key);
+        }
+
+        /// <summary>Pusty = pierwsza lista (pliki w folderze programu).</summary>
+        public string Key { get { return key; } }
+        public string ListPath { get { return folder; } }
+        protected override string ListFolder { get { return folder; } }
         protected override string BaseName { get { return "protokol"; } }
-        protected override string OutboxFolder { get { return Path.Combine(Settings.Folder, "do-wyslania"); } }
-        protected override string SentFolder { get { return Path.Combine(Settings.Folder, "wyslane"); } }
+        protected override string OutboxFolder { get { return Path.Combine(folder, "do-wyslania"); } }
+        protected override string SentFolder { get { return Path.Combine(folder, "wyslane"); } }
+
+        protected override bool KeepEmpty
+        {
+            get { return key.Length > 0 || name.Length > 0 || removed != DateTime.MinValue; }
+        }
+
+        public int Number { get { return number; } }
+        public DateTime Created { get { return created; } }
+        public DateTime Removed { get { return removed; } }
+
+        /// <summary>Usunięta i bez niczego do wysłania: nie ma jej na liście list.</summary>
+        public bool Gone
+        {
+            get { return removed != DateTime.MinValue && Count == 0 && Waiting.Length == 0; }
+        }
+
+        /// <summary>Własna nazwa; pusta = nazwa sama z rejonów i ilości.</summary>
+        public string Name
+        {
+            get { return name; }
+            set
+            {
+                lock (gate)
+                {
+                    name = value == null ? "" : value.Trim();
+                    Save();
+                }
+            }
+        }
+
+        /// <summary>Nazwa na kolektorze i w Intermanage: własna, z rejonów i ilości albo „Lista N”.</summary>
+        public string Title
+        {
+            get
+            {
+                if (name.Length > 0)
+                {
+                    return name;
+                }
+                string auto = AutoName;
+                return auto.Length > 0 ? auto : "Lista " + number;
+            }
+        }
+
+        /// <summary>Np. „Rej. 01, 14, 26+ · 37 szt.”: rejony z największą ilością (najwyżej trzy) i ilość razem.</summary>
+        public string AutoName
+        {
+            get
+            {
+                Dictionary<string, decimal> byRegion = new Dictionary<string, decimal>();
+                decimal total = 0;
+                List<ListLine> visible = Visible;
+                foreach (ListLine item in visible)
+                {
+                    ProtocolLine line = (ProtocolLine)item;
+                    total += line.Quantity;
+                    if (line.Region.Length > 0)
+                    {
+                        decimal sum;
+                        byRegion.TryGetValue(line.Region, out sum);
+                        byRegion[line.Region] = sum + line.Quantity;
+                    }
+                }
+                if (visible.Count == 0)
+                {
+                    return "";
+                }
+                List<KeyValuePair<string, decimal>> regions = new List<KeyValuePair<string, decimal>>(byRegion);
+                regions.Sort(new Comparison<KeyValuePair<string, decimal>>(MoreFirst));
+                StringBuilder text = new StringBuilder();
+                for (int i = 0; i < regions.Count && i < MaxRegions; i++)
+                {
+                    text.Append(i == 0 ? "Rej. " : ", ").Append(regions[i].Key);
+                }
+                if (regions.Count > MaxRegions)
+                {
+                    text.Append('+');
+                }
+                if (text.Length > 0)
+                {
+                    text.Append(" · ");
+                }
+                text.Append(ProtocolLine.Number(total).Replace('.', ',')).Append(" szt.");
+                return text.ToString();
+            }
+        }
+
+        private static int MoreFirst(KeyValuePair<string, decimal> a, KeyValuePair<string, decimal> b)
+        {
+            int byQuantity = b.Value.CompareTo(a.Value);
+            return byQuantity != 0 ? byQuantity : string.CompareOrdinal(a.Key, b.Key);
+        }
+
+        /// <summary>Nowa, pusta lista z numerem.</summary>
+        public void Begin(int listNumber)
+        {
+            lock (gate)
+            {
+                number = listNumber;
+                name = "";
+                created = DateTime.Now;
+                removed = DateTime.MinValue;
+                Save();
+            }
+        }
+
+        /// <summary>Pusta lista schodzi z wyboru list (bez pozycji nie ma czego przywracać).</summary>
+        public void Discard()
+        {
+            lock (gate)
+            {
+                if (Count == 0 && !Unsent)
+                {
+                    removed = DateTime.Now;
+                    Save();
+                }
+            }
+        }
+
+        /// <summary>Wysyłka zmian z nazwą listy z tej chwili.</summary>
+        public void PrepareSend()
+        {
+            Dictionary<string, string> extra = new Dictionary<string, string>();
+            extra["name"] = Title;
+            PrepareSend(extra);
+        }
+
+        protected override void Cleared()
+        {
+            removed = DateTime.Now;
+        }
+
+        protected override void ReadHeader(string field, string value)
+        {
+            if (field == "name")
+            {
+                name = value;
+            }
+            else if (field == "number")
+            {
+                // .NET Compact Framework 2.0 nie ma int.TryParse.
+                try
+                {
+                    number = Math.Max(1, int.Parse(value, CultureInfo.InvariantCulture));
+                }
+                catch (FormatException)
+                {
+                    number = 1;
+                }
+            }
+            else if (field == "created")
+            {
+                created = Stamp(value);
+            }
+            else if (field == "removed")
+            {
+                removed = Stamp(value);
+            }
+        }
+
+        protected override void WriteHeader(StreamWriter writer)
+        {
+            writer.WriteLine("name=" + name.Replace('\r', ' ').Replace('\n', ' '));
+            writer.WriteLine("number=" + number);
+            writer.WriteLine("created=" + Stamp(created));
+            writer.WriteLine("removed=" + Stamp(removed));
+        }
+
+        private static string Stamp(DateTime value)
+        {
+            return value == DateTime.MinValue ? "" : value.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+        }
+
+        private static DateTime Stamp(string value)
+        {
+            return value.Length != 14 ? DateTime.MinValue
+                : DateTime.ParseExact(value, "yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+        }
+
 
         protected override ListLine ParseLine(string text)
         {
@@ -617,6 +827,7 @@ namespace Intermanage.Collector
             lock (gate)
             {
                 Started();
+                removed = DateTime.MinValue;
                 ProtocolLine line = Find(added);
                 if (line == null)
                 {
@@ -657,7 +868,8 @@ namespace Intermanage.Collector
         protected override void Post(string id, string startedAt, Dictionary<string, string> header, string body,
             out string note)
         {
-            Http.Text("POST", "/api/collector/lists", "id=" + id + "&started=" + startedAt + "&lines=" + Http.Encode(body));
+            Http.Text("POST", "/api/collector/lists", "id=" + id + "&started=" + startedAt + "&name="
+                + Http.Encode(Pairs.Get(header, "name")) + "&lines=" + Http.Encode(body));
             note = "";
         }
 

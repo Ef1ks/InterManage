@@ -38,7 +38,12 @@ public final class ChatDtos {
             boolean retracted, Instant createdAt) {
     }
 
-    public record Attachment(UUID id, ChatAttachmentKind kind, String fileName, String contentType, long sizeBytes) {
+    /**
+     * Załącznik. Zdjęcie ({@code IMAGE}) ma wymiary (miejsce na nie przed wczytaniem) i {@code expiresAt}: po tej
+     * chwili zostaje sama informacja „Zdjęcie wygasło”.
+     */
+    public record Attachment(UUID id, ChatAttachmentKind kind, String fileName, String contentType, long sizeBytes,
+            Integer width, Integer height, Instant expiresAt) {
     }
 
     /**

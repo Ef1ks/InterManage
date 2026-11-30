@@ -224,7 +224,19 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
                 group by itm8
             """;
 
-    /** Artykuł z kartoteki i filtr nomenklatury dla sum {@code article}. */
+    /**
+     * Filtr zmiany artykułu ({@code :change} = nazwa {@link com.intermanage.backend.sales.dto.ComparisonChange}):
+     * spadek albo wzrost sprzedaży brutto, netto lub ilości; wystarczy jedno z nich.
+     */
+    String CHANGED = """
+            (:change = 'ALL'
+             or (:change = 'DECLINE' and (a.current_sale_value_gross < a.previous_sale_value_gross
+                 or a.current_sale_value_net < a.previous_sale_value_net or a.current_quantity < a.previous_quantity))
+             or (:change = 'GROWTH' and (a.current_sale_value_gross > a.previous_sale_value_gross
+                 or a.current_sale_value_net > a.previous_sale_value_net or a.current_quantity > a.previous_quantity)))
+            """;
+
+    /** Artykuł z kartoteki, filtr nomenklatury i filtr zmiany artykułu dla sum {@code article}. */
     String SOLD = """
             ), sold as (
                 select a.*, p.subfamily_code, p.name, p.ean, p.brand
@@ -232,6 +244,7 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
                 left join products p on p.store_id = :storeId and p.itm8 = a.itm8
                 where """ + IN_CODES + """
                   and """ + COUNTED + """
+                  and """ + CHANGED + """
             )
             """;
 
@@ -290,7 +303,7 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
      */
     @Query(value = ARTICLE_SALES + BY_NOMENCLATURE, nativeQuery = true)
     List<ComparisonRow> compareByNomenclature(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
-            LocalDate currentFrom, LocalDate currentTo, int codeLength, String[] codes);
+            LocalDate currentFrom, LocalDate currentTo, int codeLength, String[] codes, String change);
 
     /**
      * Poziom nomenklatury w obrębie {@code parent} (kod rejonu daje rodziny, kod rodziny podrodziny): kod to pierwsze
@@ -298,7 +311,7 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
      */
     @Query(value = GROUP_ARTICLE_SALES + BY_NOMENCLATURE, nativeQuery = true)
     List<ComparisonRow> compareGroupByNomenclature(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
-            LocalDate currentFrom, LocalDate currentTo, int codeLength, String parent, String[] codes);
+            LocalDate currentFrom, LocalDate currentTo, int codeLength, String parent, String[] codes, String change);
 
     /** Artykuły jednej podrodziny ({@code parent}, 6 cyfr), najpierw te, które sprzedały się najlepiej teraz. */
     @Query(value = GROUP_ARTICLE_SALES + ARTICLES + """
@@ -306,7 +319,7 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
             order by current_sale_value_gross desc, previous_sale_value_gross desc, itm8
             """, nativeQuery = true)
     List<ComparisonRow> compareArticles(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
-            LocalDate currentFrom, LocalDate currentTo, String parent, String[] codes);
+            LocalDate currentFrom, LocalDate currentTo, String parent, String[] codes, String change);
 
     /** Artykuły bez nomenklatury, także spoza kartoteki (bez nazwy, z samym ITM8). */
     @Query(value = ARTICLE_SALES + ARTICLES + """
@@ -314,7 +327,7 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
             order by current_sale_value_gross desc, previous_sale_value_gross desc, itm8
             """, nativeQuery = true)
     List<ComparisonRow> compareUnassignedArticles(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
-            LocalDate currentFrom, LocalDate currentTo, String[] codes);
+            LocalDate currentFrom, LocalDate currentTo, String[] codes, String change);
 
     /**
      * Ustawienia zapytań raportu do końca transakcji: bez JIT (przy roku do roku kompilacja to ok. 100 ms z 800 ms
@@ -747,4 +760,140 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
     List<PromotionSales> sumPromotionSales(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
             LocalDate currentFrom, LocalDate currentTo, LocalDate dataFrom, LocalDate dataTo, BigDecimal priceFactor,
             int minReferenceDays, String[] codes);
+
+    /** Ilość i sprzedaż brutto artykułu w dniach promocji okresu. */
+    interface ArticlePromotionSales {
+        String getItm8();
+
+        BigDecimal getQuantity();
+
+        BigDecimal getSaleValueGross();
+    }
+
+    /**
+     * Jak {@link #sumPromotionSales}, ale dla jednego okresu i po artykułach: ile sztuk i sprzedaży brutto artykuł
+     * dał w dniach promocji (lista promocji, gazetka sklepu, MEA, cena dnia poniżej {@code priceFactor} × cena zwykła).
+     * {@code dataFrom}/{@code dataTo} = okres (gazetki sklepu). Wołać po {@link #tuneForReport} i {@link #avoidMergeJoin}.
+     */
+    @Query(value = "with leaflet as (" + PromoLeafletRepository.ARTICLE_PERIODS + """
+            ), days as (
+                select s.itm8, s.sale_date, s.quantity, s.sale_value_gross as gross,
+                       case when s.quantity > 0 and s.sale_value_gross > 0
+                            then s.sale_value_gross / s.quantity end as price,
+                       cast(date_trunc('month', cast(s.sale_date as timestamp)) as date) as month
+                from sales_by_article s
+                where s.store_id = :storeId
+                  and s.sale_date between cast(:dataFrom as date) and cast(:dataTo as date)
+            ), months as materialized (
+                select cast(g as date) as month
+                from generate_series(date_trunc('month', cast(:dataFrom as timestamp)), cast(:dataTo as timestamp),
+                                     interval '1 month') g
+            ), reference as materialized (
+                select r.itm8, m.month, max(r.price) as price
+                from months m
+                join sales_month_prices r on r.store_id = :storeId and r.sale_days >= :minReferenceDays
+                     and r.month in (m.month, cast(m.month - interval '1 month' as date),
+                                     cast(m.month - interval '2 month' as date))
+                group by r.itm8, m.month
+            ), mea_lines as (
+                select l.mea_itm8, ltrim(l.parallel_itm8, '0') as parallel, ltrim(l.ean, '0') as ean,
+                       d.promo_from, d.promo_to
+                from mea_documents d join mea_document_lines l on l.document_id = d.id
+                where d.promo_from <= cast(:dataTo as date) and d.promo_to >= cast(:dataFrom as date)
+            ), spans as (
+                select p.itm8, p.start_date as date_from, p.effective_end as date_to
+                from promotions p
+                where p.store_id = :storeId
+                  and p.effective_end >= cast(:dataFrom as date) and p.start_date <= cast(:dataTo as date)
+                union
+                select itm8, date_from, date_to from leaflet
+                union
+                select lpad(m.mea_itm8, 13, '0'), m.promo_from, m.promo_to from mea_lines m
+                where m.mea_itm8 ~ '^[0-9]+$'
+                union
+                select lpad(m.parallel, 13, '0'), m.promo_from, m.promo_to from mea_lines m
+                where m.parallel ~ '^[0-9]+$'
+                union
+                select p.itm8, m.promo_from, m.promo_to
+                from mea_lines m join products p on p.store_id = :storeId and ltrim(p.ean, '0') = m.ean
+                where m.ean <> ''
+                union
+                select c.itm8, m.promo_from, m.promo_to
+                from mea_lines m join product_codes c on c.store_id = :storeId and c.current
+                                                      and ltrim(c.ean, '0') = m.ean
+                where m.ean <> ''
+            ), promo as materialized (
+                select itm8, range_agg(daterange(date_from, date_to, '[]')) as days
+                from spans
+                where date_from <= date_to
+                group by itm8
+            )
+            select d.itm8 as itm8, sum(d.quantity) as quantity, sum(d.gross) as saleValueGross
+            from days d
+            left join reference r on r.itm8 = d.itm8 and r.month = d.month
+            left join promo x on x.itm8 = d.itm8
+            where d.price < r.price * :priceFactor or x.days @> d.sale_date
+            group by d.itm8
+            """, nativeQuery = true)
+    List<ArticlePromotionSales> sumArticlePromotionSales(UUID storeId, LocalDate dataFrom, LocalDate dataTo,
+            BigDecimal priceFactor, int minReferenceDays);
+
+    /** Sprzedaż artykułu w dniach gazetki w okresie. */
+    interface LeafletDaySales {
+        String getItm8();
+
+        BigDecimal getQuantity();
+
+        BigDecimal getCostValue();
+
+        BigDecimal getSaleValueGross();
+
+        BigDecimal getSaleValueNet();
+
+        BigDecimal getMarginValue();
+    }
+
+    /**
+     * Sprzedaż artykułów w dniach, w których były w gazetce, w okresie {@code dataFrom}-{@code dataTo}: gazetka sklepu
+     * ({@link PromoLeafletRepository#ARTICLE_PERIODS}) albo formularz MEA (ITM8 promocyjny, równoległy albo EAN artykułu,
+     * jak w {@link #sumPromotionSales}). Raport gorszej marży odejmuje ją od sprzedaży okresu.
+     */
+    @Query(value = "with leaflet as (" + PromoLeafletRepository.ARTICLE_PERIODS + """
+            ), mea_lines as (
+                select l.mea_itm8, ltrim(l.parallel_itm8, '0') as parallel, ltrim(l.ean, '0') as ean,
+                       d.promo_from, d.promo_to
+                from mea_documents d join mea_document_lines l on l.document_id = d.id
+                where d.promo_from <= cast(:dataTo as date) and d.promo_to >= cast(:dataFrom as date)
+            ), spans as (
+                select itm8, date_from, date_to from leaflet
+                union
+                select lpad(m.mea_itm8, 13, '0'), m.promo_from, m.promo_to from mea_lines m
+                where m.mea_itm8 ~ '^[0-9]+$'
+                union
+                select lpad(m.parallel, 13, '0'), m.promo_from, m.promo_to from mea_lines m
+                where m.parallel ~ '^[0-9]+$'
+                union
+                select p.itm8, m.promo_from, m.promo_to from mea_lines m
+                join products p on p.store_id = :storeId and ltrim(p.ean, '0') = m.ean
+                where m.ean <> ''
+                union
+                select c.itm8, m.promo_from, m.promo_to from mea_lines m
+                join product_codes c on c.store_id = :storeId and c.current and ltrim(c.ean, '0') = m.ean
+                where m.ean <> ''
+            ), promo as materialized (
+                select itm8, range_agg(daterange(date_from, date_to, '[]')) as days
+                from spans
+                where date_from <= date_to
+                group by itm8
+            )
+            select s.itm8 as itm8, sum(s.quantity) as quantity, sum(s.cost_value) as costValue,
+                   sum(s.sale_value_gross) as saleValueGross, sum(s.sale_value_net) as saleValueNet,
+                   sum(s.margin_value) as marginValue
+            from promo x
+            join sales_by_article s on s.store_id = :storeId and s.itm8 = x.itm8
+                 and s.sale_date between cast(:dataFrom as date) and cast(:dataTo as date)
+            where x.days @> s.sale_date
+            group by s.itm8
+            """, nativeQuery = true)
+    List<LeafletDaySales> sumLeafletDaySales(UUID storeId, LocalDate dataFrom, LocalDate dataTo);
 }

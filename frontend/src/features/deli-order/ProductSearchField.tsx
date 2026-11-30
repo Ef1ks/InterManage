@@ -73,7 +73,7 @@ export function ProductSearchField({
         {isFetching && !tooShort && (
           <LoaderCircleIcon
             aria-hidden
-            className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground motion-reduce:animate-none"
+            className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
           />
         )}
       </div>

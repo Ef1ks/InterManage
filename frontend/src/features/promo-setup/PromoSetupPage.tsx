@@ -452,7 +452,7 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
         }
       />
 
-      <div className="sticky top-14 z-15 mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted p-1.5 shadow-xs">
+      <div className="sticky top-(--chrome-top) z-15 mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted p-1.5 shadow-xs">
         <span className="px-2 text-sm text-muted-foreground tabular-nums">
           {macro ? `Artykuły: ${articleCount}` : `Promocje: ${draft.tiles.length} · artykuły: ${articleCount}`}
         </span>
@@ -533,7 +533,7 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
 
         <section
           aria-label="Karta artykułu"
-          className="min-w-0 lg:sticky lg:top-30 lg:max-h-[calc(100dvh-8.5rem)] lg:overflow-y-auto"
+          className="min-w-0 lg:sticky lg:top-[calc(var(--chrome-top)+4rem)] lg:max-h-[calc(100dvh-var(--chrome-top)-5rem)] lg:overflow-y-auto"
         >
           {!canSeeStats ? (
             <Placeholder text="Statystyki artykułu wymagają dostępu do raportów sprzedaży albo magazynu." />

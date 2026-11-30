@@ -365,8 +365,8 @@ function SupplierChoice({ storeId, article, onDone }: { storeId: string; article
         />
       )}
       {cadencier && (
-        <p className="rounded-lg bg-red-200 px-3 py-2 text-sm font-medium text-red-950 dark:bg-red-950/70 dark:text-red-100">
-          Obecny w cadencier: zamawiaj z bazy
+        <p className="rounded-lg bg-blue-200 px-3 py-2 text-sm font-medium text-blue-950 dark:bg-blue-950/70 dark:text-blue-100">
+          W cadencier: zamawiaj z bazy
         </p>
       )}
       {options.length === 0 ? (

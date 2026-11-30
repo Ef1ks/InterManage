@@ -77,6 +77,22 @@ public class BaseDeliveryController {
         return deliveries.upload(storeId, file, principal.getId());
     }
 
+    /** Bony pobrane w tle z portalu, których nikt jeszcze nie wczytał (baner na stronie dostawy z bazy). */
+    @GetMapping("/base-deliveries/unopened")
+    @PreAuthorize(ACCESS)
+    public List<BaseDeliverySummary> unopened(@PathVariable UUID storeId) {
+        return deliveries.unopened(storeId);
+    }
+
+    /** Bon wczytany do tabeli: pobrany w tle przestaje czekać na pracownika. */
+    @PostMapping("/base-deliveries/{id}/opened")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize(ACCESS)
+    public void opened(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        deliveries.markOpened(storeId, id, principal.getId());
+    }
+
     /** Bony z portalu Grupy Muszkieterów z ostatnich {@code days} dni (0 = dziś), z oznaczeniem już wgranych. */
     @GetMapping("/base-deliveries/portal")
     @PreAuthorize(ACCESS)

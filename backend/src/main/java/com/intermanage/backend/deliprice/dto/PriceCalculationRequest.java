@@ -9,6 +9,8 @@ import com.intermanage.backend.deliprice.entity.CalculationMode;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -29,7 +31,12 @@ public record PriceCalculationRequest(
         /** Własna cena sprzedaży 1 kg zamiast wyliczonej; {@code null} = cena wyliczona. */
         @DecimalMin(value = "0", inclusive = false, message = "Cena musi być większa od zera")
         @Digits(integer = 8, fraction = 2, message = "Najwyżej 2 miejsca po przecinku") BigDecimal manualPrice,
-        @NotNull @Size(max = 200, message = "Najwyżej 200 składników") List<@Valid Item> items) {
+        @NotNull @Size(max = 200, message = "Najwyżej 200 składników") List<@Valid Item> items,
+        /** Czas pracy w minutach (na przepis, przy składzie na 1 kg na 1 kg); bez czasu albo stawki nie ma kosztu pracy. */
+        @Min(value = 1, message = "Czas pracy co najmniej 1 minuta")
+        @Max(value = 100000, message = "Za długi czas pracy") Integer laborMinutes,
+        @DecimalMin(value = "0", inclusive = false, message = "Stawka musi być większa od zera")
+        @Digits(integer = 8, fraction = 2, message = "Najwyżej 2 miejsca po przecinku") BigDecimal laborRate) {
 
     public record Item(
             @NotNull UUID productId,

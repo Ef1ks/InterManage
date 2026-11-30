@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.intermanage.backend.deliprice.dto.CalculationScope;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.StoreTime;
@@ -93,11 +94,11 @@ public class PriceCalculationPartnerService {
 
     /** Kalkulacje sąsiada z ich ceną sprzedaży i przypisanym artykułem sklepu. */
     @Transactional(readOnly = true)
-    public List<PartnerCalculation> list(UUID storeId, UUID partnerStoreId) {
+    public List<PartnerCalculation> list(UUID storeId, UUID partnerStoreId, CalculationScope scope) {
         requirePartner(storeId, partnerStoreId);
         Map<UUID, PriceCalculationLink> bySource = links.findActive(storeId, partnerStoreId).stream()
                 .collect(Collectors.toMap(link -> link.getSource().getId(), Function.identity()));
-        return partnerCalculations(partnerStoreId).stream()
+        return partnerCalculations(partnerStoreId, scope).stream()
                 .map(calculation -> mapper.toPartner(calculation, bySource.get(calculation.getProduct().getId())))
                 .toList();
     }
@@ -165,8 +166,11 @@ public class PriceCalculationPartnerService {
      * dobrymi artykułami zostaje do ręcznego wyboru, a pary odpięte przez ludzi się nie powtarzają.
      */
     @Transactional
-    public AutoLinkResponse autoLink(UUID storeId, UUID partnerStoreId, UUID userId) {
+    public AutoLinkResponse autoLink(UUID storeId, UUID partnerStoreId, CalculationScope scope, UUID userId) {
         requirePartner(storeId, partnerStoreId);
+        List<PriceCalculation> scoped = partnerCalculations(partnerStoreId, scope);
+        Set<UUID> sources = scoped.stream().map(calculation -> calculation.getProduct().getId())
+                .collect(Collectors.toSet());
         List<PriceCalculationLink> existing = links.findActive(storeId, partnerStoreId);
         Set<UUID> linkedSources = existing.stream().map(link -> link.getSource().getId()).collect(Collectors.toSet());
         Set<UUID> usedProducts = existing.stream().map(link -> link.getProduct().getId())
@@ -178,7 +182,7 @@ public class PriceCalculationPartnerService {
         Map<UUID, List<PriceCalculationLinkRepository.Candidate>> bySource = new HashMap<>();
         for (var candidate : links.findCandidates(storeId, partnerStoreId, SAME_EAN_SCORE)) {
             boolean certain = candidate.getScore() >= CERTAIN_SCORE || candidate.getSameEan();
-            if (certain && !linkedSources.contains(candidate.getSourceId())
+            if (certain && sources.contains(candidate.getSourceId()) && !linkedSources.contains(candidate.getSourceId())
                     && !rejected.contains(pair(candidate.getSourceId(), candidate.getProductId()))) {
                 bySource.computeIfAbsent(candidate.getSourceId(), id -> new ArrayList<>()).add(candidate);
             }
@@ -202,7 +206,8 @@ public class PriceCalculationPartnerService {
             }
         }
         List<UUID> ids = links.saveAll(created).stream().map(PriceCalculationLink::getId).toList();
-        return new AutoLinkResponse(ids, partnerCalculations(partnerStoreId).size() - existing.size() - ids.size());
+        long linkedInScope = existing.stream().filter(link -> sources.contains(link.getSource().getId())).count();
+        return new AutoLinkResponse(ids, (int) (scoped.size() - linkedInScope - ids.size()));
     }
 
     /** Toast „Cofnij” po automacie: to nie jest odrzucenie pary, więc kolejne uruchomienie przypisze ją znowu. */
@@ -216,7 +221,7 @@ public class PriceCalculationPartnerService {
 
     /** Ceny sąsiada ze swoimi kodami: EAN i nazwa artykułu sklepu, cena i VAT z kalkulacji sąsiada. */
     @Transactional(readOnly = true)
-    public ExportFile export(UUID storeId, UUID partnerStoreId) {
+    public ExportFile export(UUID storeId, UUID partnerStoreId, CalculationScope scope) {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
         requirePartner(storeId, partnerStoreId);
         Store partner = stores.findById(partnerStoreId)
@@ -224,7 +229,7 @@ public class PriceCalculationPartnerService {
         Map<UUID, Product> own = links.findActive(storeId, partnerStoreId).stream()
                 .collect(Collectors.toMap(link -> link.getSource().getId(), PriceCalculationLink::getProduct));
         List<List<Object>> rows = new ArrayList<>();
-        for (PriceCalculation calculation : partnerCalculations(partnerStoreId)) {
+        for (PriceCalculation calculation : partnerCalculations(partnerStoreId, scope)) {
             Product product = own.get(calculation.getProduct().getId());
             BigDecimal salePrice = calculation.getSalePrice();
             if (product != null && salePrice != null) {
@@ -235,12 +240,12 @@ public class PriceCalculationPartnerService {
         if (rows.isEmpty()) {
             throw ApiException.badRequest("Przypisz najpierw wyroby do swoich artykułów");
         }
-        byte[] content = xlsxWriter.write("Ceny garmażu", List.of(
+        byte[] content = xlsxWriter.write(scope.sheetName(), List.of(
                 new XlsxWriter.Column("EAN", 16),
                 new XlsxWriter.Column("Nazwa", 42),
                 new XlsxWriter.Column("Cena sprzedaży", 14),
                 new XlsxWriter.Column("VAT %", 8)), rows);
-        return new ExportFile("ceny-garmazu-" + store.getNumber() + "-ze-sklepu-" + partner.getNumber() + "-"
+        return new ExportFile(scope.filePrefix() + "-" + store.getNumber() + "-ze-sklepu-" + partner.getNumber() + "-"
                 + LocalDate.now(StoreTime.ZONE) + ".xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", content);
     }
@@ -253,9 +258,9 @@ public class PriceCalculationPartnerService {
         return source + ":" + product;
     }
 
-    private List<PriceCalculation> partnerCalculations(UUID partnerStoreId) {
+    private List<PriceCalculation> partnerCalculations(UUID partnerStoreId, CalculationScope scope) {
         return PriceCalculationService.sorted(calculations.findActiveWithItems(partnerStoreId)).stream()
-                .filter(calculation -> calculation.getProduct() != null)
+                .filter(calculation -> calculation.getProduct() != null && scope.includes(calculation))
                 .toList();
     }
 

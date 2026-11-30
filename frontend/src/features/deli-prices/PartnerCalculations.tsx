@@ -19,9 +19,10 @@ import {
   usePartnerStores,
 } from '@/features/deli-prices/api'
 import { CalculatorTabs } from '@/features/deli-prices/CalculatorTabs'
-import { formatMoney, pricePaths } from '@/features/deli-prices/format'
+import { formatMoney } from '@/features/deli-prices/format'
 import { InsertPricesIntoTable } from '@/features/deli-prices/InsertPricesIntoTable'
 import { PartnerLinkDialog } from '@/features/deli-prices/PartnerLinkDialog'
+import { useCalculationScope } from '@/features/deli-prices/scope'
 import { ApiError } from '@/lib/api'
 import { matchesSearch } from '@/lib/search'
 import type { PartnerCalculation, StoreSummary } from '@/lib/types'
@@ -34,9 +35,10 @@ import { LoadingPanel } from '@/components/LoadingPanel'
 export function PartnerCalculations({ store }: { store: StoreSummary }) {
   const { partnerStoreId } = useParams()
   const { data: partners, isPending } = usePartnerStores(store.id)
+  const paths = useCalculationScope()
   if (isPending) return <LoadingPanel className="h-64 rounded-xl" />
   const partner = partners?.find((candidate) => candidate.id === partnerStoreId)
-  if (!partner) return <Navigate to={pricePaths.list} replace />
+  if (!partner) return <Navigate to={paths.list} replace />
   return <PartnerView key={partner.id} store={store} partnerId={partner.id} partnerName={partner.name} />
 }
 
@@ -49,7 +51,8 @@ function PartnerView({
   partnerId: string
   partnerName: string
 }) {
-  const canEdit = useCan('DELI_PRICES', 'EDIT')
+  const { category, title } = useCalculationScope()
+  const canEdit = useCan(category, 'EDIT')
   const { data: calculations, isPending, isError, refetch } = usePartnerCalculations(store.id, partnerId)
   const { auto, undoAuto } = useCalculationLinks(store.id, partnerId)
   const exportFile = useExportPartnerCalculations(store.id, partnerId)
@@ -118,7 +121,7 @@ function PartnerView({
   return (
     <>
       <PageHeader
-        title="Kalkulator cen garmażu"
+        title={title}
         description={`Ceny sklepu ${partnerName}. Przypisz jego wyroby do naszych artykułów, a wyeksportujesz je z naszymi EAN-ami.`}
         actions={
           <>

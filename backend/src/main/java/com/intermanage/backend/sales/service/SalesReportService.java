@@ -26,6 +26,7 @@ import com.intermanage.backend.document.entity.DocumentType;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.nomenclature.mapper.NomenclatureMapper;
+import com.intermanage.backend.sales.dto.ComparisonChange;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.pricecheck.repository.CadencierImportRepository;
 import com.intermanage.backend.product.entity.Product;
@@ -121,7 +122,7 @@ public class SalesReportService {
     public SalesComparisonResponse compare(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
             LocalDate currentFrom, LocalDate currentTo, String parent, boolean unassigned, List<String> filter) {
         return compare(storeId, previousFrom, previousTo, currentFrom, currentTo, parent, unassigned, filter, null,
-                null);
+                null, ComparisonChange.ALL);
     }
 
     /**
@@ -131,8 +132,9 @@ public class SalesReportService {
      */
     public SalesComparisonResponse compare(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
             LocalDate currentFrom, LocalDate currentTo, String parent, boolean unassigned, List<String> filter,
-            UUID otherStoreId, UUID userId) {
+            UUID otherStoreId, UUID userId, ComparisonChange change) {
         ReportPeriod.check(previousFrom, previousTo, ReportPeriod.MAX_DAYS, "Poprzedni okres");
+        String changeName = (change == null ? ComparisonChange.ALL : change).name();
         ReportPeriod.check(currentFrom, currentTo, ReportPeriod.MAX_DAYS, "Aktualny okres");
         String code = parentCode(parent, unassigned);
         String[] codes = filterCodes(filter);
@@ -145,13 +147,15 @@ public class SalesReportService {
         sales.tuneForReport();
         Level level = level(code, unassigned);
         List<SalesComparisonRow> rows = query(storeId, previousFrom, previousTo, currentFrom, currentTo, code,
-                unassigned, codes).stream().map(SalesReportService::toRow).toList();
+                unassigned, codes, changeName).stream().map(SalesReportService::toRow).toList();
         SalesFigures otherTotal = null;
         if (withOther) {
             // Drugi sklep tylko w aktualnym okresie: poprzedni to jeden dzień bez sprzedaży, więc nic nie czyta.
             List<SalesComparisonRow> theirs = query(otherStoreId, NO_SALES_DAY, NO_SALES_DAY, currentFrom, currentTo,
-                    code, unassigned, codes).stream().map(SalesReportService::toRow).toList();
-            rows = withOther(rows, theirs, level);
+                    code, unassigned, codes, ComparisonChange.ALL.name()).stream().map(SalesReportService::toRow)
+                    .toList();
+            // Z filtrem zmiany zostają tylko nasze pozycje: to, co sprzedał tylko drugi sklep, nie spadło ani nie wzrosło.
+            rows = withOther(rows, theirs, level, ComparisonChange.ALL.name().equals(changeName));
             otherTotal = rows.stream().map(SalesComparisonRow::other).reduce(SalesFigures.ZERO, SalesFigures::plus);
         }
         if (level == Level.PRODUCT) {
@@ -264,18 +268,22 @@ public class SalesReportService {
      * sprzedaż okresów.
      */
     private List<SaleRepository.ComparisonRow> query(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
-            LocalDate currentFrom, LocalDate currentTo, String code, boolean unassigned, String[] codes) {
+            LocalDate currentFrom, LocalDate currentTo, String code, boolean unassigned, String[] codes,
+            String change) {
         if (unassigned) {
-            return sales.compareUnassignedArticles(storeId, previousFrom, previousTo, currentFrom, currentTo, codes);
+            return sales.compareUnassignedArticles(storeId, previousFrom, previousTo, currentFrom, currentTo, codes,
+                    change);
         }
         if (code.length() == 6) {
-            return sales.compareArticles(storeId, previousFrom, previousTo, currentFrom, currentTo, code, codes);
+            return sales.compareArticles(storeId, previousFrom, previousTo, currentFrom, currentTo, code, codes,
+                    change);
         }
         if (code.isEmpty()) {
-            return sales.compareByNomenclature(storeId, previousFrom, previousTo, currentFrom, currentTo, 2, codes);
+            return sales.compareByNomenclature(storeId, previousFrom, previousTo, currentFrom, currentTo, 2, codes,
+                    change);
         }
         return sales.compareGroupByNomenclature(storeId, previousFrom, previousTo, currentFrom, currentTo,
-                code.length() + 2, code, codes);
+                code.length() + 2, code, codes, change);
     }
 
     /**
@@ -283,7 +291,7 @@ public class SalesReportService {
      * drugi sklep, dochodzi z zerami u nas: pozycje nomenklatury na swoje miejsce wg kodu, artykuły na koniec.
      */
     static List<SalesComparisonRow> withOther(List<SalesComparisonRow> ours, List<SalesComparisonRow> theirs,
-            Level level) {
+            Level level, boolean addTheirsOnly) {
         Map<String, SalesComparisonRow> byCode = new LinkedHashMap<>();
         theirs.forEach(row -> byCode.put(row.code(), row));
         List<SalesComparisonRow> result = new ArrayList<>();
@@ -292,8 +300,10 @@ public class SalesReportService {
             result.add(new SalesComparisonRow(row.code(), row.name(), row.ean(), row.brand(), row.previous(),
                     row.current(), other == null ? SalesFigures.ZERO : other.current()));
         }
-        byCode.values().forEach(row -> result.add(new SalesComparisonRow(row.code(), row.name(), row.ean(),
-                row.brand(), SalesFigures.ZERO, SalesFigures.ZERO, row.current())));
+        if (addTheirsOnly) {
+            byCode.values().forEach(row -> result.add(new SalesComparisonRow(row.code(), row.name(), row.ean(),
+                    row.brand(), SalesFigures.ZERO, SalesFigures.ZERO, row.current())));
+        }
         if (level != Level.PRODUCT) {
             // Pusty kod (sprzedaż bez nomenklatury) zawsze na końcu.
             result.sort(Comparator.comparing((SalesComparisonRow row) -> row.code().isEmpty())

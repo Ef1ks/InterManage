@@ -498,7 +498,7 @@ function ArticlesTable({
     <Card className="overflow-clip p-0">
       <div className="overflow-x-auto lg:overflow-x-visible">
         <table className="w-full caption-bottom text-sm">
-          <TableHeader className="bg-card lg:sticky lg:top-14 lg:z-10">
+          <TableHeader className="bg-card lg:sticky lg:top-(--chrome-top) lg:z-10">
             <TableRow>
               <SortableHead column="itm8" {...sorting}>
                 ITM8

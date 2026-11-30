@@ -97,7 +97,7 @@ public class CollectorListService {
      * wpisana ilość, ilość w jednostce głównego kodu, numer). Ta sama lista drugi raz (urwane potwierdzenie) jest pomijana.
      */
     @Transactional
-    public void receive(CollectorContext context, UUID id, String started, String text) {
+    public void receive(CollectorContext context, UUID id, String started, String name, String text) {
         CollectorList existing = lists.findById(id).orElse(null);
         if (existing != null) {
             if (!existing.getCollector().getId().equals(context.collectorId())) {
@@ -108,10 +108,23 @@ public class CollectorListService {
         List<CollectorListLine> parsed = parse(id, text);
         StoreCollector collector = collectors.findById(context.collectorId())
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono kolektora"));
-        lists.saveAndFlush(new CollectorList(id, collector, started(started), parsed.size()));
+        String listName = listName(name);
+        lists.saveAndFlush(new CollectorList(id, collector, started(started), listName, parsed.size()));
         lines.saveAll(parsed);
         live.publish(context.storeId(), "collector-lists", Map.of("action", "received", "id", id.toString(),
-                "collector", collector.getName(), "lines", parsed.size()));
+                "collector", collector.getName(), "name", listName == null ? "" : listName, "lines", parsed.size()));
+    }
+
+    /** Nazwa z kolektora: bez znaków sterujących, do 60 znaków; pusta = bez nazwy (kolektor sprzed 1.11.0). */
+    static String listName(String name) {
+        if (name == null) {
+            return null;
+        }
+        String clean = name.replaceAll("\\p{Cntrl}", " ").replaceAll("\\s+", " ").strip();
+        if (clean.isEmpty()) {
+            return null;
+        }
+        return clean.length() > 60 ? clean.substring(0, 60).strip() : clean;
     }
 
     @Transactional(readOnly = true)

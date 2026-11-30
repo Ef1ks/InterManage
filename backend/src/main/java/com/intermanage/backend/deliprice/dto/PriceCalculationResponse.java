@@ -28,6 +28,12 @@ public record PriceCalculationResponse(
         BigDecimal manualPrice,
         String manualPriceSetBy,
         Instant manualPriceSetAt,
+        /** Czas pracy w minutach i stawka zł/h (opcjonalne) i ich koszt, wliczony w koszt przepisu. */
+        Integer laborMinutes,
+        BigDecimal laborRate,
+        BigDecimal laborCost,
+        /** Receptura rzeźni, z której powstaje kalkulacja; taką zmienia się w recepturze. */
+        UUID recipeId,
         int missingPriceCount,
         Instant pricesRefreshedAt,
         String updatedBy,

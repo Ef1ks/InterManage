@@ -49,7 +49,10 @@ namespace Intermanage.Collector
         private readonly MenuItem install = new MenuItem();
         private readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer();
         private readonly System.Windows.Forms.Timer scan = new System.Windows.Forms.Timer();
-        private readonly ProtocolStore protocols = new ProtocolStore();
+        private readonly ProtocolLists protocolLists = new ProtocolLists();
+        private readonly ListsMenu listMenu = new ListsMenu();
+        private readonly NameView nameView = new NameView();
+        private readonly TextBox nameInput = new TextBox();
         private readonly Sync sync;
         private readonly Scanner scanner = new Scanner();
         private readonly Control[] views;
@@ -78,12 +81,14 @@ namespace Intermanage.Collector
         /// Po ponownym uruchomieniu programu znów cena.
         /// </summary>
         private bool weightIn24;
+        /// <summary>Lista, którą otwiera skan albo Enter po wpisaniu nazwy (nowa lista od razu przechodzi do skanowania).</summary>
+        private bool nameOpensList;
         private Match shownMatch;
         private Article shownArticle;
 
         public MainForm()
         {
-            sync = new Sync(protocols, promos);
+            sync = new Sync(protocolLists, promos);
             Text = Native.ProgramTitle;
             BackColor = Theme.Paper;
             FormBorderStyle = FormBorderStyle.None;
@@ -99,6 +104,10 @@ namespace Intermanage.Collector
             quantityInput.MaxLength = 9;
             quantityInput.TextChanged += new EventHandler(OnQuantityTyped);
             quantity.Controls.Add(quantityInput);
+            nameInput.Font = Theme.Input;
+            nameInput.BorderStyle = BorderStyle.FixedSingle;
+            nameInput.MaxLength = 40;
+            nameView.Controls.Add(nameInput);
             SetUpLists();
             SetUpPrinters();
 
@@ -106,10 +115,11 @@ namespace Intermanage.Collector
             unit.Chosen += new EventHandler(OnUnitChosen);
             list.Chosen += new EventHandler(OnChosen);
             protocol.Chosen += new EventHandler(OnLineChosen);
+            listMenu.Chosen += new EventHandler(OnListChosen);
             header.MouseDown += new MouseEventHandler(OnHeader);
             footer.MouseDown += new MouseEventHandler(OnFooter);
             scroll.ValueChanged += new EventHandler(OnScroll);
-            views = new Control[] { home, unit, list, card, protocol, message, quantity, promoList, price, calendar, ask, printerList };
+            views = new Control[] { home, unit, list, card, protocol, listMenu, nameView, message, quantity, promoList, price, calendar, ask, printerList };
             foreach (Control item in views)
             {
                 ScrollView scrolled = item as ScrollView;
@@ -132,13 +142,18 @@ namespace Intermanage.Collector
             pairing.Controls.Add(pairButton);
 
             AddMenu("Pobierz dane teraz", new EventHandler(OnDownload));
+            AddMenu("Nazwa listy", new EventHandler(OnRenameList));
             install.Text = "Zainstaluj nową wersję";
             install.Enabled = false;
             install.Click += new EventHandler(OnInstallVersion);
             menu.MenuItems.Add(install);
             AddMenu("Drukuj cenówkę", new EventHandler(OnPrintShown));
+            AddMenu("Drukuj naklejkę", new EventHandler(OnStickerShown));
             AddMenu("Drukarka", new EventHandler(OnPrinterMenu));
+            AddMenu("Drukarka naklejek", new EventHandler(OnStickerPrinterMenu));
             AddMenu("Kalibruj drukarkę", new EventHandler(OnCalibrateMenu));
+            AddMenu("Ustawienia kolektora", new EventHandler(OnSettings));
+            AddMenu("Wyślij dziennik", new EventHandler(OnSendLog));
             AddMenu("Stan sieci", new EventHandler(OnNetwork));
             AddMenu("O programie", new EventHandler(OnAbout));
             AddMenu("Zamknij program", new EventHandler(OnCloseProgram));
@@ -186,7 +201,7 @@ namespace Intermanage.Collector
                 ClientSize = new Size(320, 320);
             }
             OpenCatalog();
-            protocols.Load();
+            protocolLists.Load();
             promos.Load();
             Arrange();
             GoHome();
@@ -250,7 +265,8 @@ namespace Intermanage.Collector
         {
             get
             {
-                return (mode == Mode.Scan || mode == Mode.Protocol || mode == Mode.Promo) && !Entering && view != ask;
+                return (mode == Mode.Scan || mode == Mode.Protocol || mode == Mode.Promo) && !Entering && view != ask
+                    && view != listMenu;
             }
         }
 
@@ -267,6 +283,8 @@ namespace Intermanage.Collector
             pairButton.Bounds = new Rectangle(8, 168, width - 16, 40);
             quantityInput.Bounds = new Rectangle(QuantityView.InputLeft, QuantityView.InputTop, 130, quantityInput.Height);
             priceInput.Bounds = new Rectangle(PriceView.InputLeft, PriceView.InputTop, 130, priceInput.Height);
+            nameInput.Bounds = new Rectangle(NameView.InputLeft, NameView.InputTop, Math.Max(40, width - 12 - ScrollWidth),
+                nameInput.Height);
             PlaceView();
         }
 
@@ -357,6 +375,10 @@ namespace Intermanage.Collector
             {
                 priceInput.Focus();
             }
+            else if (view == nameView)
+            {
+                nameInput.Focus();
+            }
             else if (view == calendar || view == ask)
             {
                 keys.Text = "";
@@ -393,9 +415,18 @@ namespace Intermanage.Collector
 
         private void RefreshHome()
         {
-            home.Show(new string[] { "Skanowanie", "Protokoły", "Ustaw promocje" }, new string[] {
+            List<string> titles = new List<string>(new string[] { "Skanowanie", "Protokoły", "Ustaw promocje" });
+            List<string> notes = new List<string>(new string[] {
                 catalog == null ? "Brak danych, zostaw na podstawce" : "Sprawdź informacje o produkcie",
-                "Stwórz dowolny protokół", "Cena promocji i koniec, potem Mercalys" });
+                ListsNote(), "Cena promocji i koniec, potem Mercalys" });
+            // Daty ważności tylko w sklepie, w którym właściciel je włączył.
+            if (Expiry.Enabled)
+            {
+                int rounds = Expiry.Rounds.Count;
+                titles.Add("Daty ważności");
+                notes.Add(rounds > 0 ? "Obchody do zrobienia: " + rounds : "Wykładanie i poranny obchód");
+            }
+            home.Show(titles.ToArray(), notes.ToArray());
         }
 
         private void OnHomeChosen(object sender, EventArgs e)
@@ -405,6 +436,11 @@ namespace Intermanage.Collector
 
         private void Open(int option)
         {
+            if (option == 3)
+            {
+                OpenExpiry();
+                return;
+            }
             input.Text = "";
             searched = "";
             openedFromList = false;
@@ -415,7 +451,7 @@ namespace Intermanage.Collector
             }
             else if (mode == Mode.Protocol)
             {
-                ShowProtocol();
+                ShowLists();
             }
             else
             {
@@ -440,17 +476,187 @@ namespace Intermanage.Collector
 
         private void ShowProtocol()
         {
-            List<ProtocolLine> lines = protocols.Lines;
+            if (Protocols.Gone)
+            {
+                ShowLists();
+                return;
+            }
+            List<ProtocolLine> lines = Protocols.Lines;
             protocol.Show(lines);
             if (lines.Count > 0)
             {
                 ShowView(protocol);
                 return;
             }
-            message.Show("Lista jest pusta", "Zeskanuj artykuł, wpisz ilość i naciśnij Enter. Na podstawce kolektor "
-                + "zapyta, czy wysłać listę do Intermanage.", false);
+            message.Show("Lista " + Protocols.Number + " jest pusta", "Zeskanuj artykuł, wpisz ilość i naciśnij Enter. "
+                + "Na podstawce kolektor zapyta, czy wysłać listy do Intermanage.", false);
             ShowView(message);
         }
+
+        // ---- kilka list protokołu ----
+
+        /// <summary>Opis „2 Protokoły” na ekranie głównym: ile list i ile czeka na wysłanie.</summary>
+        private string ListsNote()
+        {
+            int filled = 0;
+            int unsent = 0;
+            foreach (ProtocolStore list in protocolLists.Visible)
+            {
+                if (list.Count > 0)
+                {
+                    filled++;
+                }
+                if (list.Unsent)
+                {
+                    unsent++;
+                }
+            }
+            if (filled == 0)
+            {
+                return "Dowolny protokół, kilka list naraz";
+            }
+            return "Listy: " + filled + (unsent > 0 ? ", do wysłania " + unsent : ", wysłane");
+        }
+
+        /// <summary>Wybór listy (cyfra, Enter, dotknięcie); skan na tym ekranie trafia na zaznaczoną listę.</summary>
+        private void ShowLists()
+        {
+            mode = Mode.Protocol;
+            searched = "";
+            input.Text = "";
+            listMenu.Show(protocolLists.Visible, protocolLists.CanCreate, protocolLists.LastRemoved, Protocols);
+            ShowView(listMenu);
+        }
+
+        private void OnListChosen(object sender, EventArgs e)
+        {
+            lastInput = Environment.TickCount;
+            OpenListAt(listMenu.Selected);
+        }
+
+        /// <summary>Otwiera wiersz wyboru list; fałsz, gdy nic nie otworzył (np. 9 list naraz).</summary>
+        private bool OpenListAt(int row)
+        {
+            ProtocolStore chosen = listMenu.SelectedList;
+            if (chosen != null)
+            {
+                protocolLists.Current = chosen;
+                ShowProtocol();
+                return true;
+            }
+            if (listMenu.NewSelected)
+            {
+                return NewList();
+            }
+            if (listMenu.RestoreSelected)
+            {
+                ProtocolStore removed = protocolLists.LastRemoved;
+                if (removed != null && Ask("Przywrócić listę „" + removed.Title + "”?"))
+                {
+                    removed.Restore();
+                    protocolLists.Current = removed;
+                    ShowProtocol();
+                    return true;
+                }
+                ShowLists();
+            }
+            return false;
+        }
+
+        private void OpenListNumber(int number)
+        {
+            ProtocolStore chosen = protocolLists.Visible.Find(delegate(ProtocolStore list) { return list.Number == number; });
+            if (chosen == null)
+            {
+                Native.ErrorBeep();
+                return;
+            }
+            protocolLists.Current = chosen;
+            ShowProtocol();
+        }
+
+        /// <summary>Nowa lista: od razu okno nazwy (Enter bez nazwy = nazwa sama z rejonów i ilości).</summary>
+        private bool NewList()
+        {
+            if (!protocolLists.CanCreate)
+            {
+                Native.ErrorBeep();
+                message.Show("Najwyżej " + ProtocolLists.Max + " list naraz", "Wyślij listy na podstawce albo usuń "
+                    + "którąś koszem w lewym dolnym rogu.", true);
+                ShowView(message);
+                return false;
+            }
+            try
+            {
+                protocolLists.Create();
+            }
+            catch (Exception error)
+            {
+                Log.Write("Nowa lista: " + error);
+                MessageBox.Show("Nie udało się założyć listy: " + error.Message, "Intermanage");
+                return false;
+            }
+            OpenName(true);
+            return true;
+        }
+
+        private void OnRenameList(object sender, EventArgs e)
+        {
+            if (mode != Mode.Protocol || Entering || view == ask)
+            {
+                Native.ErrorBeep();
+                FocusInput();
+                return;
+            }
+            if (view == listMenu)
+            {
+                if (listMenu.SelectedList == null)
+                {
+                    Native.ErrorBeep();
+                    FocusInput();
+                    return;
+                }
+                protocolLists.Current = listMenu.SelectedList;
+            }
+            OpenName(false);
+        }
+
+        private void OpenName(bool created)
+        {
+            nameOpensList = created || view != listMenu;
+            nameView.Show(Protocols.Number, Protocols.AutoName);
+            nameInput.Text = Protocols.Name;
+            ShowView(nameView);
+            nameInput.SelectAll();
+        }
+
+        private void CommitName()
+        {
+            try
+            {
+                Protocols.Name = nameInput.Text.Replace('\t', ' ');
+            }
+            catch (Exception error)
+            {
+                Log.Write("Nazwa listy: " + error);
+                MessageBox.Show("Nie udało się zapisać nazwy: " + error.Message, "Intermanage");
+            }
+            LeaveName();
+        }
+
+        private void LeaveName()
+        {
+            nameInput.Text = "";
+            if (nameOpensList)
+            {
+                ShowProtocol();
+            }
+            else
+            {
+                ShowLists();
+            }
+        }
+
 
         // ---- szukanie ----
 
@@ -493,7 +699,7 @@ namespace Intermanage.Collector
             openedFromList = found.Count > 1;
             if (found.Count == 0)
             {
-                Native.ErrorBeep();
+                Native.NotFoundBeep();
                 message.Show("Nie ma takiego artykułu", text + "\nnie występuje w kartotece z "
                     + Theme.Day(catalog.ReportAt) + ".", true);
                 ShowView(message);
@@ -536,6 +742,8 @@ namespace Intermanage.Collector
             line.Ean = article.Ean;
             line.Name = article.Name;
             line.Brand = article.Brand;
+            line.Region = article.Subfamily.Length >= 2 && Catalog.IsDigits(article.Subfamily.Substring(0, 2))
+                ? article.Subfamily.Substring(0, 2) : "";
             line.Numerator = match.Numerator;
             line.Denominator = match.Denominator;
             if (line.Code.Length == 0 || line.Ean.Length == 0)
@@ -568,7 +776,7 @@ namespace Intermanage.Collector
         /// </summary>
         private void AddOnScan()
         {
-            ProtocolLine known = protocols.Lines.Find(delegate(ProtocolLine line) { return line.SameAs(pending); });
+            ProtocolLine known = Protocols.Lines.Find(delegate(ProtocolLine line) { return line.SameAs(pending); });
             if (known != null)
             {
                 EditLine(known, pendingArticle);
@@ -589,7 +797,7 @@ namespace Intermanage.Collector
             try
             {
                 pending.Entered = entered;
-                protocols.Add(pending);
+                Protocols.Add(pending);
                 Native.Beep();
             }
             catch (Exception error)
@@ -751,7 +959,7 @@ namespace Intermanage.Collector
                 return;
             }
             decimal typed = Typed();
-            decimal already = editedLine != null ? 0 : protocols.EnteredOf(line);
+            decimal already = editedLine != null ? 0 : Protocols.EnteredOf(line);
             string result = "";
             if (typed >= 0 && line.Numerator != line.Denominator)
             {
@@ -784,12 +992,12 @@ namespace Intermanage.Collector
             {
                 if (editedLine != null)
                 {
-                    protocols.Change(editedLine, typed);
+                    Protocols.Change(editedLine, typed);
                 }
                 else
                 {
                     pending.Entered = typed;
-                    protocols.Add(pending);
+                    Protocols.Add(pending);
                 }
             }
             catch (Exception error)
@@ -815,16 +1023,25 @@ namespace Intermanage.Collector
 
         private void OnResetList()
         {
-            if (protocols.Count > 0)
+            if (Protocols.Count > 0)
             {
-                if (Ask("Wyczyścić listę (" + protocols.Count + " poz.)?"))
+                string unsent = Protocols.Unsent ? " Lista nie poszła jeszcze do Intermanage." : "";
+                if (Ask("Usunąć listę „" + Protocols.Title + "” (" + Protocols.Count + " poz.)?" + unsent))
                 {
-                    protocols.Reset();
+                    Protocols.Reset();
+                    ShowLists();
+                    return;
                 }
             }
-            else if (protocols.CanRestore && Ask("Przywrócić wyczyszczoną listę?"))
+            else if (Protocols.CanRestore && Ask("Przywrócić wyczyszczoną listę?"))
             {
-                protocols.Restore();
+                Protocols.Restore();
+            }
+            else if (!Protocols.CanRestore && protocolLists.Visible.Count > 1)
+            {
+                Protocols.Discard();
+                ShowLists();
+                return;
             }
             ShowProtocol();
         }
@@ -918,6 +1135,34 @@ namespace Intermanage.Collector
                 {
                     Open(e.KeyChar - '1');
                 }
+                else if (e.KeyChar == '4' && Expiry.Enabled)
+                {
+                    Open(3);
+                }
+            }
+            else if (view == listMenu)
+            {
+                e.Handled = true;
+                if (enter)
+                {
+                    OpenListAt(listMenu.Selected);
+                }
+                else if (e.KeyChar == '0')
+                {
+                    NewList();
+                }
+                else if (e.KeyChar >= '1' && e.KeyChar <= '9')
+                {
+                    OpenListNumber(e.KeyChar - '0');
+                }
+            }
+            else if (view == nameView)
+            {
+                if (enter)
+                {
+                    e.Handled = true;
+                    CommitName();
+                }
             }
             else if (view == unit)
             {
@@ -967,6 +1212,16 @@ namespace Intermanage.Collector
                 EndQuantity();
                 return;
             }
+            if (view == nameView)
+            {
+                LeaveName();
+                return;
+            }
+            if (view == listMenu)
+            {
+                GoHome();
+                return;
+            }
             if (view == card && openedFromList)
             {
                 ShowView(list);
@@ -975,7 +1230,11 @@ namespace Intermanage.Collector
             bool start = input.Text.Length == 0;
             input.Text = "";
             searched = "";
-            if (start)
+            if (start && mode == Mode.Protocol)
+            {
+                ShowLists();
+            }
+            else if (start)
             {
                 GoHome();
             }
@@ -1015,7 +1274,34 @@ namespace Intermanage.Collector
 
         private void OnScannerRead(object sender, EventArgs e)
         {
+            // Skan w oknie dat ważności obsługuje tamto okno, a w oknie naklejki skanów nie ma.
+            if (expiryOpen || stickerOpen || settingsOpen)
+            {
+                return;
+            }
             OnUi(new EventHandler(OnScanned));
+        }
+
+        private bool expiryOpen;
+
+        /// <summary>Daty ważności w osobnym oknie: wykładanie i obchody działają bez sieci.</summary>
+        private void OpenExpiry()
+        {
+            expiryOpen = true;
+            try
+            {
+                using (ExpiryForm form = new ExpiryForm(catalog, scanner))
+                {
+                    form.ShowDialog();
+                }
+            }
+            finally
+            {
+                expiryOpen = false;
+                scanner.Active = true;
+                RefreshHome();
+                FocusInput();
+            }
         }
 
         private void OnScanned(object sender, EventArgs e)
@@ -1042,6 +1328,15 @@ namespace Intermanage.Collector
             if (mode == Mode.Home)
             {
                 Open(0);
+            }
+            if (view == nameView)
+            {
+                // Skan przy nazwie: nazwa jak wpisana, a artykuł trafia na tę listę.
+                CommitName();
+            }
+            if (view == listMenu && !OpenListAt(listMenu.Selected))
+            {
+                return;
             }
             if (view == unit)
             {
@@ -1079,7 +1374,8 @@ namespace Intermanage.Collector
         private void UpdateBars()
         {
             int battery = Native.Battery;
-            string right = (battery < 0 ? "" : battery + "%  ") + "Menu";
+            bool lowBattery = LowBattery(battery);
+            string right = (battery < 0 ? "" : (lowBattery ? "! " : "") + battery + "%  ") + "Menu";
             bool inside = mode == Mode.Scan || mode == Mode.Protocol || mode == Mode.Promo || mode == Mode.Printer;
             string title = Settings.StoreNumber.Length > 0 ? "Intermanage " + Settings.StoreNumber : "Intermanage";
             if (view == list)
@@ -1092,7 +1388,7 @@ namespace Intermanage.Collector
             }
             else if (mode == Mode.Printer)
             {
-                title = "Drukarka";
+                title = choosingSticker ? "Drukarka naklejek" : "Drukarka";
             }
             else if (view == ask)
             {
@@ -1102,19 +1398,32 @@ namespace Intermanage.Collector
             {
                 title = calendarFor == CalendarFor.Start ? "Początek promocji" : "Koniec promocji";
             }
+            else if (view == listMenu)
+            {
+                int count = protocolLists.Visible.Count;
+                title = "Protokoły: " + count + (count == 1 ? " lista" : count >= 2 && count <= 4 ? " listy" : " list");
+            }
+            else if (view == nameView)
+            {
+                title = "Nazwa listy";
+            }
             else if (mode == Mode.Protocol)
             {
-                title = "Protokół: " + protocols.Count + " poz." + Sent(protocols);
+                title = Protocols.Number + ". " + Protocols.Title + ": " + Protocols.Count + " poz." + Sent(Protocols);
             }
             else if (mode == Mode.Promo)
             {
                 title = "Promocje: " + promos.Count + " art." + Sent(promos);
             }
-            header.Show(inside ? Bar.Icon.Back : Bar.Icon.None, title, right, Theme.Ink, Color.White, -1);
+            header.Show(inside ? Bar.Icon.Back : Bar.Icon.None, title, right, lowBattery ? Theme.Bad : Theme.Ink,
+                Color.White, -1);
 
-            ListStore store = mode == Mode.Protocol ? (ListStore)protocols : mode == Mode.Promo ? promos : null;
+            ListStore store = mode == Mode.Protocol && view != listMenu ? (ListStore)Protocols
+                : mode == Mode.Promo ? promos : null;
             Bar.Icon icon = store == null || Entering || view == ask ? Bar.Icon.None
-                : store.Count > 0 ? Bar.Icon.Trash : store.CanRestore ? Bar.Icon.Undo : Bar.Icon.None;
+                : store.Count > 0 ? Bar.Icon.Trash : store.CanRestore ? Bar.Icon.Undo
+                // Pustą listę (np. założoną przez pomyłkę) też da się zdjąć z wyboru list.
+                : store == Protocols && protocolLists.Visible.Count > 1 ? Bar.Icon.Trash : Bar.Icon.None;
             // Przełącznik kodów 24 tylko w protokole: tam koniec kodu daje ilość.
             // Na karcie artykułu w Skanowaniu ten sam róg drukuje cenówkę.
             if (mode == Mode.Scan && view == card)
@@ -1123,9 +1432,11 @@ namespace Intermanage.Collector
             }
             else
             {
-                footer.ShowToggle(mode == Mode.Protocol && view != ask ? weightIn24 ? "24: kg" : "24: zł" : "", weightIn24);
+                footer.ShowToggle(InList && view != ask ? weightIn24 ? "24: kg" : "24: zł" : "", weightIn24);
             }
-            footer.ShowToggle2(mode == Mode.Protocol && view != ask ? "1/skan" : "", Settings.OnePerScan);
+            // Na karcie artykułu drugi róg drukuje naklejkę z przeceną (drukarka naklejek).
+            footer.ShowToggle2(mode == Mode.Scan && view == card ? "Naklejka"
+                : InList && view != ask ? "1/skan" : "", InList && Settings.OnePerScan);
             if (sync.Percent >= 0)
             {
                 footer.Show(icon, sync.Status, sync.Percent + "%", Theme.Panel, Theme.Ink, sync.Percent);
@@ -1181,9 +1492,20 @@ namespace Intermanage.Collector
             FocusInput();
         }
 
+        /// <summary>W protokole na liście (nie przy wyborze listy ani nazwie).</summary>
+        private bool InList
+        {
+            get { return mode == Mode.Protocol && view != listMenu && view != nameView; }
+        }
+
         private void OnFooter(object sender, MouseEventArgs e)
         {
             lastInput = Environment.TickCount;
+            if (mode == Mode.Protocol && !InList)
+            {
+                OnDownload(sender, e);
+                return;
+            }
             if (footer.OnToggle(e.X) && mode == Mode.Scan && view == card)
             {
                 OnPrintShown(sender, e);
@@ -1192,6 +1514,11 @@ namespace Intermanage.Collector
             if (footer.OnToggle(e.X))
             {
                 OnToggle24();
+                return;
+            }
+            if (footer.OnToggle2(e.X) && mode == Mode.Scan && view == card)
+            {
+                OnStickerShown(sender, e);
                 return;
             }
             if (footer.OnToggle2(e.X) && mode == Mode.Protocol)
@@ -1253,6 +1580,104 @@ namespace Intermanage.Collector
                 pairInfo.Text = networkReport.Replace("\n", "\r\n");
             }
             else if (view == message)
+            {
+                ShowView(message);
+            }
+        }
+
+        private bool settingsOpen;
+
+        /// <summary>Menu → Ustawienia kolektora: podświetlenie, dźwięki, wibracja, tekst, kalibracja ekranu.</summary>
+        private void OnSettings(object sender, EventArgs e)
+        {
+            bool restart;
+            settingsOpen = true;
+            try
+            {
+                using (SettingsForm form = new SettingsForm())
+                {
+                    form.ShowDialog();
+                    restart = form.RestartNeeded;
+                }
+            }
+            finally
+            {
+                settingsOpen = false;
+                scanner.Active = true;
+            }
+            FillScreen();
+            if (restart && MessageBox.Show("Nowa wielkość tekstu działa po ponownym uruchomieniu programu. Uruchomić "
+                + "teraz? Listy zostają.", "Wielkość tekstu", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button1) == DialogResult.Yes)
+            {
+                Updater.Restart();
+                Close();
+                return;
+            }
+            FocusInput();
+        }
+
+        private string logResult = "";
+        private bool logFailed;
+
+        /// <summary>Menu → Wyślij dziennik: dziennik.txt na serwer (Kolektory, Urządzenia), do sprawdzenia zdalnie.</summary>
+        private void OnSendLog(object sender, EventArgs e)
+        {
+            if (!Settings.Paired)
+            {
+                MessageBox.Show("Najpierw połącz kolektor ze sklepem.", "Dziennik");
+                FocusInput();
+                return;
+            }
+            message.Show("Wysyłam dziennik", "Kolektor musi stać na podstawce.", false);
+            if (mode == Mode.Home)
+            {
+                mode = Mode.Scan;
+            }
+            if (view != quantity && view != unit)
+            {
+                ShowView(message);
+            }
+            Thread thread = new Thread(new ThreadStart(SendLog));
+            thread.IsBackground = true;
+            thread.Start();
+        }
+
+        private void SendLog()
+        {
+            try
+            {
+                Backlight.Describe();
+                Log.Write("Wysyłka dziennika: wersja " + BuildInfo.Version + ", bateria " + Native.Battery + "%, "
+                    + (Native.OnCradle ? "na podstawce" : "na baterii") + ", dane z "
+                    + (catalog == null ? "brak" : catalog.ReportAt.ToString("dd.MM.yyyy HH:mm")) + ", skaner "
+                    + scanner.State + ", " + Environment.OSVersion);
+                string text = Log.ReadAll();
+                Http.Text("POST", "/api/collector/log", "log=" + Http.Encode(text));
+                logFailed = false;
+                logResult = "Dziennik jest w Intermanage: Kolektory, Urządzenia, przy tym kolektorze.";
+            }
+            catch (Exception error)
+            {
+                logFailed = true;
+                logResult = error.Message;
+                Log.Write("Wysyłka dziennika: " + error.Message);
+            }
+            OnUi(new EventHandler(OnLogSent));
+        }
+
+        private void OnLogSent(object sender, EventArgs e)
+        {
+            if (logFailed)
+            {
+                Native.ErrorBeep();
+            }
+            else
+            {
+                Native.Beep();
+            }
+            message.Show(logFailed ? "Nie wysłano dziennika" : "Wysłano dziennik", logResult, logFailed);
+            if (view == message)
             {
                 ShowView(message);
             }
@@ -1502,6 +1927,41 @@ namespace Intermanage.Collector
             pairInfo.Text = "Kolektor został odłączony w Intermanage. Wpisz nowy kod.";
         }
 
+        /// <summary>Próg ostrzeżenia o baterii; drugi raz przy połowie progu.</summary>
+        private const int LowBatteryPercent = 15;
+        private int batteryWarnedAt = 101;
+
+        private static bool LowBattery(int battery)
+        {
+            return battery >= 0 && battery < LowBatteryPercent && !Native.OnCradle;
+        }
+
+        /// <summary>
+        /// Bateria poniżej 15% (i drugi raz poniżej 7%): czerwony nagłówek, dźwięk i komunikat, żeby kolektor trafił na
+        /// podstawkę, zanim się wyłączy. Na podstawce ostrzeżenie się zeruje. W trakcie wpisywania ilości czeka.
+        /// </summary>
+        private void WarnBattery()
+        {
+            int battery = Native.Battery;
+            if (battery < 0 || Native.OnCradle || battery >= LowBatteryPercent + 5)
+            {
+                batteryWarnedAt = 101;
+                return;
+            }
+            int threshold = battery < LowBatteryPercent / 2 ? LowBatteryPercent / 2 : LowBatteryPercent;
+            if (battery >= LowBatteryPercent || batteryWarnedAt <= threshold || Entering || settingsOpen || expiryOpen
+                || stickerOpen)
+            {
+                return;
+            }
+            batteryWarnedAt = threshold;
+            Log.Write("Niska bateria: " + battery + "%");
+            Native.ErrorBeep();
+            MessageBox.Show("Bateria " + battery + "%. Postaw kolektor na podstawce, zanim się wyłączy. Wysłane "
+                + "i niewysłane listy zostają na kolektorze.", "Niska bateria");
+            FocusInput();
+        }
+
         private void OnClock(object sender, EventArgs e)
         {
             UpdateBars();
@@ -1510,6 +1970,7 @@ namespace Intermanage.Collector
                 return;
             }
             sync.RestartWhenStuck();
+            WarnBattery();
             CheckLists();
             if (sync.ReadyVersion.Length > 0 && sync.Percent < 0 && Native.OnCradle && !Entering && view != ask
                 && Environment.TickCount - lastInput > IdleBeforeUpdate)

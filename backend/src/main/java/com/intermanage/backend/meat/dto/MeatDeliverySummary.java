@@ -6,5 +6,5 @@ import java.util.UUID;
 
 /** Dokument WZ na liście. */
 public record MeatDeliverySummary(UUID id, LocalDate deliveryDate, MeatSupplier supplier, String documentNumber,
-        int lineCount, boolean hasScan, String createdBy, Instant createdAt) {
+        String batchNumber, boolean fromKsef, int lineCount, boolean hasScan, String createdBy, Instant createdAt) {
 }

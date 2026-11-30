@@ -21,5 +21,10 @@ public enum AgentMacroKind {
     /** Promocje z kolektora: operacja w Wprowadzaniu promocji; zleca je kolektor albo osoba z przeglądarki. */
     PROMO_ENTRY,
     /** Zamknięcie faktur z kolejki wprowadzania danych: integracja PZ, kody, Nr BL i zamknięcie dostaw. */
-    INVOICE_CLOSE
+    INVOICE_CLOSE,
+    /**
+     * Aktualizacja danych z Mercalys zlecona ze strony: to samo makro co „Zaktualizuj wszystkie pliki” w Imporcie
+     * danych; zapisane raporty wgrywa agent z pilnowanych folderów.
+     */
+    DATA_UPDATE
 }

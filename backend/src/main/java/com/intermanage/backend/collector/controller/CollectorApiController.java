@@ -25,6 +25,7 @@ import com.intermanage.backend.collector.component.CollectorProgram;
 import com.intermanage.backend.collector.service.CollectorCatalogService;
 import com.intermanage.backend.collector.entity.CollectorPromotion;
 import com.intermanage.backend.collector.service.CollectorListService;
+import com.intermanage.backend.collector.service.CollectorLogService;
 import com.intermanage.backend.collector.service.CollectorPromotionService;
 import com.intermanage.backend.collector.service.StoreCollectorService;
 import com.intermanage.backend.collector.service.StorePrinterService;
@@ -43,7 +44,8 @@ import com.intermanage.backend.common.exception.ApiException;
  * GET  /api/collector/printers → printers (wersja), count, printer.N.mac|name|model|pin (drukarki Bluetooth sklepu)
  * GET  /api/collector/catalog  → plik kartoteki spakowany zlib; nagłówki X-Catalog-Version, X-Catalog-Size, X-Catalog-Sha256
  * POST /api/collector/synced   version (formularz): kolektor zapisał dane tej wersji
- * POST /api/collector/lists    id, started, lines (formularz): lista z Protokołów; ta sama drugi raz jest pomijana
+ * POST /api/collector/log      log (formularz): dziennik kolektora do sprawdzenia zdalnie
+ * POST /api/collector/lists   id, started, name, lines (formularz): lista z Protokołów; ta sama drugi raz jest pomijana
  * POST /api/collector/promotions id, started, start, macro (1 = ustaw makrem), lines: promocje → macro=ok|opis
  * GET  /api/collector/program  → version, files i przy każdym pliku .size i .sha256 (nowa wersja programu)
  * GET  /api/collector/program/{plik}?version=  plik tej wersji (409, gdy serwer ma już inną)
@@ -67,10 +69,12 @@ public class CollectorApiController {
     private final CollectorListService lists;
     private final CollectorPromotionService promotions;
     private final StorePrinterService printers;
+    private final CollectorLogService logs;
 
     public CollectorApiController(StoreCollectorService collectors, CollectorCatalogService catalog,
             CollectorProgram program, CollectorListService lists, CollectorPromotionService promotions,
-            StorePrinterService printers) {
+            StorePrinterService printers, CollectorLogService logs) {
+        this.logs = logs;
         this.printers = printers;
         this.lists = lists;
         this.promotions = promotions;
@@ -146,13 +150,25 @@ public class CollectorApiController {
         return text(describe(collector));
     }
 
+    /** Dziennik kolektora ({@code dziennik.txt}) wysłany z Menu → Wyślij dziennik. */
+    @PostMapping("/log")
+    public ResponseEntity<String> log(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = VERSION_HEADER, required = false) String programVersion,
+            @RequestParam String log) {
+        CollectorContext collector = collector(authorization, programVersion);
+        logs.receive(collector, programVersion, log);
+        return text(describe(collector));
+    }
+
     @PostMapping("/lists")
     public ResponseEntity<String> list(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestHeader(value = VERSION_HEADER, required = false) String programVersion,
-            @RequestParam UUID id, @RequestParam(required = false) String started, @RequestParam String lines) {
+            @RequestParam UUID id, @RequestParam(required = false) String started,
+            @RequestParam(required = false) String name, @RequestParam String lines) {
         CollectorContext collector = collector(authorization, programVersion);
-        lists.receive(collector, id, started, lines);
+        lists.receive(collector, id, started, name, lines);
         return text(describe(collector));
     }
 

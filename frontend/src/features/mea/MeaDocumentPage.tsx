@@ -8,6 +8,7 @@ import { FullPageMessage } from '@/components/FullPageMessage'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { ProductPhoto } from '@/features/inventory/ProductPhoto'
 import { ArticleStatsButton, useCanSeeArticleStats } from '@/features/sales/ArticleStatsButton'
 import { useSalesReportsOverview } from '@/features/sales/api'
 import { ArticleSalesPanel } from '@/features/sales/SalesChartDialog'
@@ -1148,6 +1149,16 @@ function ArticleDetails({
 
   return (
     <div className="grid gap-4">
+      <Card className="flex-row items-center gap-4 px-5 py-4 text-sm">
+        <ProductPhoto storeId={store.id} ean={line.ean} itm8={product?.itm8} name={line.name ?? product?.name ?? ''} />
+        <div className="min-w-0">
+          <p className="font-semibold">{line.name}</p>
+          <p className="tabular-nums text-muted-foreground">
+            EAN {line.ean ?? '—'} · ITM8 MEA {line.meaItm8}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">Zdjęcie z portalu Grupy Muszkieterów, klik powiększa.</p>
+        </div>
+      </Card>
       {!withArticleCard && (
         <Card className="gap-3 px-5 py-4 text-sm">
           {product ? (

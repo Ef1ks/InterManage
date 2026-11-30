@@ -53,10 +53,11 @@ public class ChatMessage {
     protected ChatMessage() {
     }
 
-    public ChatMessage(ChatConversation conversation, AppUser author, String body, ChatMessage replyTo) {
+    /** {@code storedBody} jest już zaszyfrowana ({@code ChatCrypto.sealText}). */
+    public ChatMessage(ChatConversation conversation, AppUser author, String storedBody, ChatMessage replyTo) {
         this.conversation = conversation;
         this.author = author;
-        this.body = body;
+        this.body = storedBody;
         this.replyTo = replyTo;
         this.createdAt = Instant.now();
     }
@@ -87,7 +88,8 @@ public class ChatMessage {
         return author;
     }
 
-    public String getBody() {
+    /** Treść tak, jak leży w bazie (zaszyfrowana); odczyt przez {@code ChatCrypto.openText}. */
+    public String getStoredBody() {
         return body;
     }
 

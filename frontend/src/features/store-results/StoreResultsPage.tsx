@@ -66,7 +66,7 @@ export function StoreResultsPage() {
           {/* Na węższym ekranie lista sklepów to przyklejony pasek nad wynikami. */}
           <nav
             aria-label="Sklepy"
-            className="sticky top-14 z-10 -mx-4 mb-4 flex gap-2 overflow-x-auto bg-background/80 px-4 py-2 backdrop-blur lg:hidden"
+            className="sticky top-(--chrome-top) z-10 -mx-4 mb-4 flex gap-2 overflow-x-auto bg-background/80 px-4 py-2 backdrop-blur lg:hidden"
           >
             {ordered.map((store) => (
               <button
@@ -90,7 +90,7 @@ export function StoreResultsPage() {
             ))}
           </div>
 
-          <nav aria-label="Sklepy" className="sticky top-20 hidden lg:block">
+          <nav aria-label="Sklepy" className="sticky top-[calc(var(--chrome-top)+1.5rem)] hidden lg:block">
             <Card className="gap-1 py-3">
               <p className="px-4 pb-1 text-xs font-medium text-muted-foreground">Przejdź do sklepu</p>
               <ul className="px-2">
@@ -121,7 +121,7 @@ export function StoreResultsPage() {
 
 function StoreSection({ store, current }: { store: StoreSummary; current: boolean }) {
   return (
-    <section id={storeAnchor(store.number)} aria-label={storeLabel(store)} className="scroll-mt-20 space-y-3">
+    <section id={storeAnchor(store.number)} aria-label={storeLabel(store)} className="scroll-mt-[calc(var(--chrome-top)+1.5rem)] space-y-3">
       <StoreResultsPanel
         storeId={store.id}
         storeNumber={store.number}

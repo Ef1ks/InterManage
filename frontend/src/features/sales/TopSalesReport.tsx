@@ -541,7 +541,7 @@ function Tile({
   const headerClass = 'flex w-full flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 text-left'
 
   return (
-    <Card ref={ref} className="scroll-mt-20 gap-0 overflow-hidden py-0">
+    <Card ref={ref} className="scroll-mt-[calc(var(--chrome-top)+1.5rem)] gap-0 overflow-hidden py-0">
       <div className="flex items-stretch">
         {collapsible ? (
           <button

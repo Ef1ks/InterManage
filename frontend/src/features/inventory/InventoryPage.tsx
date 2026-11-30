@@ -117,7 +117,7 @@ function StoreInventory({ store }: { store: StoreSummary }) {
         <section className={cn('min-w-0', !selected && 'max-lg:hidden')} aria-label="Karta artykułu">
           {selected ? (
             <>
-              <div className="sticky top-14 z-10 mb-3 grid justify-items-start gap-1 bg-background py-2 lg:hidden">
+              <div className="sticky top-(--chrome-top) z-10 mb-3 grid justify-items-start gap-1 bg-background py-2 lg:hidden">
                 <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setParam('artykul', null)}>
                   <ArrowLeftIcon />
                   Lista artykułów

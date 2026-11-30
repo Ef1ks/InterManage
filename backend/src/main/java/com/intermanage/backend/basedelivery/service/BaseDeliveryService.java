@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -40,6 +41,7 @@ import com.intermanage.backend.basedelivery.entity.BaseDelivery;
 import com.intermanage.backend.basedelivery.entity.BaseDeliveryLine;
 import com.intermanage.backend.basedelivery.mapper.BaseDeliveryMapper;
 import com.intermanage.backend.basedelivery.repository.BaseDeliveryRepository;
+import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.component.TextSheetReader;
 import com.intermanage.backend.common.component.XlsReader;
 import com.intermanage.backend.common.component.XlsxReader;
@@ -88,12 +90,21 @@ public class BaseDeliveryService {
     private final TemporaryNoteParser temporaryNoteParser;
     private final ShortDatesPdf shortDatesPdf;
     private final BaseDeliveryMapper mapper;
+    private final ApplicationEventPublisher events;
+    private final LiveEvents live;
+
+    /** Bon z bazy zapisany (wgrany albo pobrany z portalu); daty ważności z niego biorą np. partie na półkach. */
+    public record BaseDeliverySaved(UUID storeId, UUID deliveryId, UUID userId) {
+    }
 
     public BaseDeliveryService(BaseDeliveryRepository deliveries, StoreRepository stores, AppUserRepository users,
             ProductRepository products, ProductEanRepository productEans, ProductCodeRepository productCodes,
             DataEntryService dataEntry, BaseDeliveryParser parser, XlsReader xlsReader,
             XlsxReader xlsxReader, TextSheetReader textSheetReader, TemporaryNoteParser temporaryNoteParser,
-            ShortDatesPdf shortDatesPdf, BaseDeliveryMapper mapper) {
+            ShortDatesPdf shortDatesPdf, BaseDeliveryMapper mapper, ApplicationEventPublisher events,
+            LiveEvents live) {
+        this.events = events;
+        this.live = live;
         this.deliveries = deliveries;
         this.stores = stores;
         this.users = users;
@@ -134,6 +145,20 @@ public class BaseDeliveryService {
      */
     @Transactional
     public BaseDeliveryResponse importSheet(UUID storeId, List<List<String>> sheet, String fileName, UUID userId) {
+        return importSheet(storeId, sheet, fileName, userId, false);
+    }
+
+    /**
+     * Bon pobrany w tle z portalu (bez osoby): zapis jak wyżej, z oznaczeniem, że czeka na pracownika, dopóki ktoś go
+     * nie wczyta ({@link #markOpened}).
+     */
+    @Transactional
+    public BaseDeliveryResponse importAutomatically(UUID storeId, List<List<String>> sheet, String fileName) {
+        return importSheet(storeId, sheet, fileName, null, true);
+    }
+
+    private BaseDeliveryResponse importSheet(UUID storeId, List<List<String>> sheet, String fileName, UUID userId,
+            boolean automatic) {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
         BaseDeliveryParser.Parsed parsed;
         try {
@@ -141,7 +166,23 @@ public class BaseDeliveryService {
         } catch (InvalidReportException e) {
             throw invalid(fileName, e);
         }
-        return save(store, parsed, fileName, userId);
+        return save(store, parsed, fileName, userId, automatic);
+    }
+
+    /** Bony pobrane w tle, których nikt jeszcze nie wczytał, od najnowszej dostawy. */
+    @Transactional(readOnly = true)
+    public List<BaseDeliverySummary> unopened(UUID storeId) {
+        return deliveries.findUnopened(storeId).stream().map(mapper::toSummary).toList();
+    }
+
+    /** Bon wczytany do tabeli: pobrany w tle przestaje czekać na pracownika. Kolejne wczytania nic nie zmieniają. */
+    @Transactional
+    public void markOpened(UUID storeId, UUID id, UUID userId) {
+        BaseDelivery delivery = delivery(storeId, id);
+        if (delivery.open(userId == null ? null : users.getReferenceById(userId)) && delivery.isAutoFetched()) {
+            // Baner „nowe bony” w innych przeglądarkach sklepu znika od razu.
+            live.publish(storeId, "base-delivery", Map.of("action", "opened", "id", id.toString()));
+        }
     }
 
     /** Numery bonów, które sklep ma już wgrane (aktywne), do oznaczenia na liście z portalu. */
@@ -154,23 +195,32 @@ public class BaseDeliveryService {
     }
 
     private BaseDeliveryResponse save(Store store, BaseDeliveryParser.Parsed parsed, String fileName, UUID userId) {
+        return save(store, parsed, fileName, userId, false);
+    }
+
+    private BaseDeliveryResponse save(Store store, BaseDeliveryParser.Parsed parsed, String fileName, UUID userId,
+            boolean automatic) {
         UUID storeId = store.getId();
         if (!sameStore(parsed.storeNumber(), store.getNumber())) {
             throw ApiException.conflict("Plik jest dla sklepu " + parsed.storeNumber() + ", a wybrany sklep to "
                     + store.getNumber());
         }
-        AppUser by = users.getReferenceById(userId);
+        AppUser by = userId == null ? null : users.getReferenceById(userId);
         deliveries.findByStoreIdAndNumberAndReplacedAtIsNull(storeId, parsed.number()).ifPresent(previous -> {
             previous.replace(by);
             // Znacznik przed nowym wpisem: aktywny może być tylko jeden bon o tym numerze (indeks unikalny).
             deliveries.flush();
         });
         BaseDelivery delivery = new BaseDelivery(store, parsed.number(), parsed.deliveryDate(), fileName, by);
+        if (automatic) {
+            delivery.markAutoFetched();
+        }
         int lineNo = 1;
         for (BaseDeliveryRow row : parsed.rows()) {
             delivery.addLine(new BaseDeliveryLine(delivery, lineNo++, row));
         }
         deliveries.saveAndFlush(delivery);
+        events.publishEvent(new BaseDeliverySaved(storeId, delivery.getId(), userId));
         return response(storeId, delivery);
     }
 

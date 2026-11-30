@@ -252,6 +252,83 @@ class CollectorIntegrationTests {
     }
 
     @Test
+    void catalogHasLastFiveSaleDaysAndThreeDeliveriesAndCollectorSendsLog() throws Exception {
+        String report = productImport("2026-11-02 06:00:00");
+        product(BUTTER, "5900000000001", "MASLO EXTRA 200G", report, report);
+        product(BREAD, "5900000000002", "CHLEB ZYTNI 500G", report, report);
+        LocalDate last = LocalDate.of(2026, 11, 20);
+        String salesImport = jdbc.queryForObject("""
+                insert into sales_imports (store_id, file_name, report_generated_at, period_from, period_to,
+                    total_rows, created_count, existing_count, conflict_count)
+                values (?::uuid, 'sprzedaz.xlsx', now(), ?, ?, 1, 1, 0, 0) returning id""",
+                String.class, storeId, last.minusDays(10), last);
+        // Dzień sprzed okna 5 dni się nie liczy; dwa EAN-y jednego dnia sumują się.
+        sale(salesImport, last.minusDays(5), BUTTER, "5900000000001", "9");
+        sale(salesImport, last.minusDays(4), BUTTER, "5900000000001", "2");
+        sale(salesImport, last, BUTTER, "5900000000001", "3");
+        sale(salesImport, last, BUTTER, "0000080053828", "1.5");
+        String documents = jdbc.queryForObject("""
+                insert into document_imports (store_id, file_name, total_lines, saved_lines, created_count,
+                    updated_count, skipped_lines)
+                values (?::uuid, 'Zeszyt2.xlsx', 4, 4, 4, 0, 0) returning id""", String.class, storeId);
+        LocalDate now = LocalDate.now(ZoneId.of("Europe/Warsaw"));
+        delivery(documents, "P1", now.minusDays(40), BUTTER, "10");
+        delivery(documents, "P2", now.minusDays(30), BUTTER, "12");
+        delivery(documents, "P3", now.minusDays(20), BUTTER, "6");
+        delivery(documents, "P4", now.minusDays(10), BUTTER, "24");
+
+        String key = newCollector();
+        Reader file = new Reader(mvc.perform(get("/api/collector/catalog")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + key))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(file.header).containsEntry("salesTo", "20261120");
+        assertThat(file.article("MASLO EXTRA 200G")).containsEntry("sales", "2;0;0;0;4.5")
+                .containsEntry("deliveries", compact(now.minusDays(10)) + ";24;7 HURTOWNIA|"
+                        + compact(now.minusDays(20)) + ";6;7 HURTOWNIA|" + compact(now.minusDays(30)) + ";12;7 HURTOWNIA")
+                .containsEntry("lastDelivery", compact(now.minusDays(10)));
+        assertThat(file.article("CHLEB ZYTNI 500G")).containsEntry("sales", "").containsEntry("deliveries", "");
+
+        mvc.perform(post("/api/collector/log").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                        .header("X-Collector-Version", "1.11.0").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .content("log=" + java.net.URLEncoder.encode("2026-11-29 10:00:00 Błąd sieci\r\n",
+                                StandardCharsets.UTF_8)))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/collector/log").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("log="))
+                .andExpect(status().isBadRequest());
+        String collectorId = JsonPath.read(mvc.perform(get(url("")).cookie(owner)).andReturn().getResponse()
+                .getContentAsString(), "$[0].id");
+        String logs = mvc.perform(get(url("/" + collectorId + "/logs")).cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].programVersion").value("1.11.0"))
+                .andReturn().getResponse().getContentAsString();
+        String logId = JsonPath.read(logs, "$[0].id");
+        assertThat(mvc.perform(get(url("/" + collectorId + "/logs/" + logId)).cookie(owner))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .contains("Błąd sieci");
+    }
+
+    private void sale(String importId, LocalDate day, String itm8, String ean, String quantity) {
+        jdbc.update("""
+                insert into sales (store_id, sale_date, itm8, ean, quantity, cost_value, sale_value_gross, vat_value,
+                    margin_value, import_id)
+                values (?::uuid, ?, ?, ?, ?::numeric, 0, 0, 0, 0, ?::uuid)""",
+                storeId, day, itm8, ean, quantity, importId);
+    }
+
+    private void delivery(String importId, String number, LocalDate day, String itm8, String quantity) {
+        String documentId = jdbc.queryForObject("""
+                insert into documents (store_id, type, number, document_date, line_count, purchase_value,
+                    sale_value_gross, first_import_id, last_import_id)
+                values (?::uuid, 'PZ', ?, ?::timestamp, 1, 10, 0, ?::uuid, ?::uuid) returning id""",
+                String.class, storeId, number, day.toString(), importId, importId);
+        jdbc.update("""
+                insert into document_lines (document_id, line_number, itm8, quantity, purchase_value, supplier_code,
+                    supplier_name)
+                values (?::uuid, 1, ?, ?::numeric, 10, '7', 'HURTOWNIA')""",
+                UUID.fromString(documentId), itm8, quantity);
+    }
+
+    @Test
     void listFromCollectorBecomesProtocol() throws Exception {
         String report = productImport("2026-11-02 06:00:00");
         product(BREAD, "5903538901205", "PIWO LOMZA 4X0,5L", report, report);
@@ -264,7 +341,7 @@ class CollectorIntegrationTests {
         String lines = BREAD + "\t5903538900765\t5903538901205\tPIWO LOMZA 4X0,5L\tLOMZA\t8\t2\t1\n"
                 + BREAD + "\t5903538901205\t5903538901205\tPIWO LOMZA 4X0,5L\tLOMZA\t3\t3\t2\n"
                 + BUTTER + "\t5900000000001\t5900000000001\tMASLO EXTRA 200G\t\t1.5\t1.5\t3\n";
-        sendList(key, id, lines).andExpect(status().isOk());
+        sendList(key, id, "  Rej. 01, 14  · 7 szt.\t", lines).andExpect(status().isOk());
         // Urwane potwierdzenie: ta sama lista drugi raz niczego nie dubluje.
         sendList(key, id, lines).andExpect(status().isOk());
         sendList(key, UUID.randomUUID().toString(), "zepsute").andExpect(status().isBadRequest());
@@ -274,6 +351,7 @@ class CollectorIntegrationTests {
         mvc.perform(get(base).cookie(owner)).andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(id)).andExpect(jsonPath("$[0].lineCount").value(3))
                 .andExpect(jsonPath("$[0].collectorName").value("Kolektor"))
+                .andExpect(jsonPath("$[0].name").value("Rej. 01, 14 · 7 szt."))
                 .andExpect(jsonPath("$[0].startedAt").value("2026-11-25T08:15:00"));
         mvc.perform(get(base + "/count").cookie(owner)).andExpect(jsonPath("$.waiting").value(1));
         mvc.perform(get(base + "/details?ids=" + id).cookie(owner))
@@ -392,9 +470,14 @@ class CollectorIntegrationTests {
     }
 
     private ResultActions sendList(String key, String id, String lines) throws Exception {
+        return sendList(key, id, null, lines);
+    }
+
+    private ResultActions sendList(String key, String id, String name, String lines) throws Exception {
         return mvc.perform(post("/api/collector/lists").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("id=" + id + "&started=20261125081500&lines="
-                        + URLEncoder.encode(lines, StandardCharsets.UTF_8)));
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("id=" + id + "&started=20261125081500"
+                        + (name == null ? "" : "&name=" + URLEncoder.encode(name, StandardCharsets.UTF_8))
+                        + "&lines=" + URLEncoder.encode(lines, StandardCharsets.UTF_8)));
     }
 
     @Test

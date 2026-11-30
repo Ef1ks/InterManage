@@ -40,8 +40,10 @@ public interface UserMapper {
     @Mapping(target = "avatar", source = "avatar")
     @Mapping(target = "idleLockMinutes", source = "idleLockMinutes")
     @Mapping(target = "canAssignTasks", expression = "java(user.mayAssignTasks())")
+    @Mapping(target = "shelfMapStores", source = "shelfMapStores")
     MeResponse toMeResponse(AppUser user, List<StoreSummary> stores, Map<UUID, List<String>> sidebarOrders,
-            BackgroundResponse background, AvatarResponse avatar, Integer idleLockMinutes);
+            BackgroundResponse background, AvatarResponse avatar, Integer idleLockMinutes,
+            List<UUID> shelfMapStores);
 
     @Mapping(target = "id", source = "user.id")
     @Mapping(target = "roleName", expression = "java(rankSummary(user))")

@@ -261,6 +261,70 @@ public class DocumentKsefLinkService {
         if (nip == null) {
             throw ApiException.badRequest("Sklep nie jest połączony z KSeF");
         }
+        List<AutoPair> pairs = autoPairs(storeId, nip, type);
+        Set<UUID> usedDeliveries = new HashSet<>();
+        Set<UUID> usedInvoices = new HashSet<>();
+        List<AutoInvoiceMatch> result = new ArrayList<>();
+        for (AutoPair pair : pairs) {
+            if (usedDeliveries.contains(pair.delivery().getId()) || usedInvoices.contains(pair.invoice().getId())) {
+                continue;
+            }
+            usedDeliveries.add(pair.delivery().getId());
+            usedInvoices.add(pair.invoice().getId());
+            Document delivery = pair.delivery();
+            KsefInvoice invoice = pair.invoice();
+            result.add(new AutoInvoiceMatch(delivery.getId(), delivery.getNumber(), delivery.getDocumentDate(),
+                    delivery.getSupplierName(), delivery.getSupplierDocumentNumber(), delivery.getPurchaseValue(),
+                    invoice.getId(), invoice.getKsefNumber(), invoice.getInvoiceNumber(), invoice.getIssueDate(),
+                    invoice.getSellerName(), invoice.getNetAmount(), pair.difference()));
+        }
+        result.sort(Comparator.comparing(AutoInvoiceMatch::documentDate).reversed());
+        return result;
+    }
+
+    /** Para dokument - faktura z {@link #autoPairs}: różnica kwot bez znaku i odległość dat w dniach. */
+    private record AutoPair(Document delivery, KsefInvoice invoice, BigDecimal difference, long days) {
+    }
+
+    /**
+     * Przypinanie w tle (bez osoby, {@code linked_by} puste) tylko par pewnych: kwota netto faktury równa wartości
+     * zakupu co do grosza, a dokument i faktura nie mają żadnej innej pary w granicach {@link #AUTO_MATCH_TOLERANCE}
+     * (inna faktura tego dostawcy z podobną kwotą = wybór dla człowieka). Dokument albo faktura, które kiedyś
+     * odpięto w tym sklepie, nie wracają same. Zwraca przypięte pary z korektami, które trafiły przy tym do przyjęć.
+     */
+    @Transactional
+    public List<AutoInvoiceMatchesRequest.Pair> linkCertain(UUID storeId, DocumentType type) {
+        String nip = nip(storeId);
+        if (nip == null || !type.canLinkKsefInvoice()) {
+            return List.of();
+        }
+        List<AutoPair> pairs = autoPairs(storeId, nip, type);
+        if (pairs.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, Long> perDelivery = pairs.stream()
+                .collect(Collectors.groupingBy(pair -> pair.delivery().getId(), Collectors.counting()));
+        Map<UUID, Long> perInvoice = pairs.stream()
+                .collect(Collectors.groupingBy(pair -> pair.invoice().getId(), Collectors.counting()));
+        Set<UUID> unlinkedDocuments = links.findUnlinkedDocumentIds(storeId);
+        Set<UUID> unlinkedInvoices = links.findUnlinkedInvoiceIds(storeId);
+        List<AutoInvoiceMatchesRequest.Pair> certain = pairs.stream()
+                .filter(pair -> pair.difference().signum() == 0
+                        && perDelivery.get(pair.delivery().getId()) == 1
+                        && perInvoice.get(pair.invoice().getId()) == 1
+                        && !unlinkedDocuments.contains(pair.delivery().getId())
+                        && !unlinkedInvoices.contains(pair.invoice().getId()))
+                .map(pair -> new AutoInvoiceMatchesRequest.Pair(pair.delivery().getId(), pair.invoice().getId(),
+                        null))
+                .toList();
+        return certain.isEmpty() ? List.of() : linkAll(storeId, certain, null);
+    }
+
+    /**
+     * Wszystkie pary z {@link #autoMatches} przed wyborem (dokument i faktura mogą być w kilku), od najmniejszej
+     * różnicy kwot, potem najbliższej daty.
+     */
+    private List<AutoPair> autoPairs(UUID storeId, String nip, DocumentType type) {
         Map<String, String> nips = supplierNips(storeId);
         List<Document> pending = documents.findAll(DocumentSearch.inStoreMatching(storeId, type, List.of())
                         .and(DocumentSearch.withInvoice(DocumentSearch.Presence.WITHOUT, nip))).stream()
@@ -287,9 +351,7 @@ public class DocumentKsefLinkService {
                 .filter(invoice -> invoice.getNetAmount() != null && invoice.getIssueDate() != null)
                 .collect(Collectors.groupingBy(KsefInvoice::getSellerNip));
 
-        record Pair(Document delivery, KsefInvoice invoice, BigDecimal difference, long days) {
-        }
-        List<Pair> pairs = new ArrayList<>();
+        List<AutoPair> pairs = new ArrayList<>();
         for (Document delivery : pending) {
             LocalDate date = delivery.getDocumentDate().toLocalDate();
             for (KsefInvoice invoice : bySeller.getOrDefault(nips.get(delivery.getSupplierCode()), List.of())) {
@@ -299,29 +361,12 @@ public class DocumentKsefLinkService {
                 long days = Math.abs(ChronoUnit.DAYS.between(date, invoice.getIssueDate()));
                 BigDecimal difference = invoice.getNetAmount().subtract(delivery.getPurchaseValue()).abs();
                 if (days <= AUTO_MATCH_DAYS && difference.compareTo(AUTO_MATCH_TOLERANCE) <= 0) {
-                    pairs.add(new Pair(delivery, invoice, difference, days));
+                    pairs.add(new AutoPair(delivery, invoice, difference, days));
                 }
             }
         }
-        pairs.sort(Comparator.comparing(Pair::difference).thenComparingLong(Pair::days));
-        Set<UUID> usedDeliveries = new HashSet<>();
-        Set<UUID> usedInvoices = new HashSet<>();
-        List<AutoInvoiceMatch> result = new ArrayList<>();
-        for (Pair pair : pairs) {
-            if (usedDeliveries.contains(pair.delivery().getId()) || usedInvoices.contains(pair.invoice().getId())) {
-                continue;
-            }
-            usedDeliveries.add(pair.delivery().getId());
-            usedInvoices.add(pair.invoice().getId());
-            Document delivery = pair.delivery();
-            KsefInvoice invoice = pair.invoice();
-            result.add(new AutoInvoiceMatch(delivery.getId(), delivery.getNumber(), delivery.getDocumentDate(),
-                    delivery.getSupplierName(), delivery.getSupplierDocumentNumber(), delivery.getPurchaseValue(),
-                    invoice.getId(), invoice.getKsefNumber(), invoice.getInvoiceNumber(), invoice.getIssueDate(),
-                    invoice.getSellerName(), invoice.getNetAmount(), pair.difference()));
-        }
-        result.sort(Comparator.comparing(AutoInvoiceMatch::documentDate).reversed());
-        return result;
+        pairs.sort(Comparator.comparing(AutoPair::difference).thenComparingLong(AutoPair::days));
+        return pairs;
     }
 
     /**

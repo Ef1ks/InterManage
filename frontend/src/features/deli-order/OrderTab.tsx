@@ -269,7 +269,7 @@ function SupplierOrder({ storeId, supplier }: { storeId: string; supplier: DeliS
                     key={category.id}
                     id={categoryAnchorId(category.id)}
                     aria-label={category.name}
-                    className="scroll-mt-20"
+                    className="scroll-mt-[calc(var(--chrome-top)+1.5rem)]"
                   >
                     <h2 className="mb-2 text-base font-semibold">{category.name}</h2>
                     <Card className="gap-0 divide-y py-0">

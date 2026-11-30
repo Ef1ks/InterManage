@@ -8,6 +8,10 @@ import {
   PackageXIcon,
   ShoppingCartIcon,
   BeefIcon,
+  FlameIcon,
+  CalendarClockIcon,
+  MapIcon,
+  RouteIcon,
   CookingPotIcon,
   CroissantIcon,
   DatabaseBackupIcon,
@@ -33,6 +37,7 @@ import {
 
 import { hasPermission } from '@/features/auth/api'
 import { bakeryPath } from '@/features/bakery-check/paths'
+import { recipesPath } from '@/features/deli-recipes/api'
 import { basePath, meaPath } from '@/features/base-delivery/paths'
 import { cadPriorityPath } from '@/features/cad-priority/paths'
 import { meaOnlinePath } from '@/features/mea/paths'
@@ -51,6 +56,7 @@ import { DeliNewOrdersBadge } from '@/features/deli-order/DeliNewOrdersBadge'
 import { IncomingTransfersBadge } from '@/features/documents/IncomingTransfersBadge'
 import { NewDownloadsBadge } from '@/features/downloads/DownloadUpdatesBanner'
 import { salesPaths } from '@/features/sales/paths'
+import { shelfMapPaths } from '@/features/shelf-map/paths'
 import { stocktakePath } from '@/features/stocktake/paths'
 import { PartnerInvitationsBadge } from '@/features/store-settings/PartnerInvitationsBadge'
 import { TimeAttentionBadge } from '@/features/staff-time/TimeAttentionBadge'
@@ -94,6 +100,10 @@ const canEditDocuments = (me: Me) => hasPermission(me, 'DOCUMENTS', 'EDIT')
 
 const RECEIVING = 'Przyjęcie towaru'
 const PURCHASE_CHECKS = 'Weryfikacja zakupów'
+const ORDERS = 'Zamówienia'
+const KITCHEN = 'Kuchnia (garmaż)'
+const SMOKEHOUSE = 'Wędzarnia (rzeźnia)'
+const PRODUCTION_REPORTS = 'Sprzedaż i koszty'
 const SUPPLIER_LIST = 'Dostawcy'
 const STOCK = 'Towar'
 const STORE_DATA = 'Dane z systemu sklepu'
@@ -251,29 +261,45 @@ const GROUPS: GroupSpec[] = [
     items: [{ category: 'SALES', label: 'Raporty' }],
   },
   {
+    // Klucz zostaje „deli” (zapisana kolejność menu sklepu), a grupa to cała produkcja: garmaż, rzeźnia, potem cukiernia.
     key: 'deli',
-    path: '/garmaz',
-    label: 'Garmaż',
-    description: 'Zamówienia działów, karty produkcji, kalkulator cen i koszty garmażu.',
+    path: '/produkcja',
+    label: 'Produkcja',
+    description:
+      'Kuchnia i wędzarnia: zamówienia działów, receptury z cenami, karty produkcji i HACCP, sprzedaż i koszty.',
     icon: ChefHatIcon,
     items: [
-      { category: 'DELI_ORDERS', label: 'Zamówienia', badge: () => <DeliNewOrdersBadge /> },
-      { category: 'DELI_PRODUCTION', label: 'Karty produkcji' },
-      { category: 'DELI_PRICES', label: 'Kalkulator cen' },
+      // Kolejność pracy: zamówienia między działami, potem każdy dział od receptur do kart produkcji, na końcu
+      // raporty sprzedaży i kosztów produkcji.
+      { category: 'DELI_ORDERS', label: 'Zamówienia działów', section: ORDERS, badge: () => <DeliNewOrdersBadge /> },
+      { category: 'DELI_PRICES', label: 'Receptury kuchni', section: KITCHEN },
+      { category: 'DELI_PRODUCTION', label: 'Karty produkcji', section: KITCHEN },
       {
-        key: 'deli-costs',
-        path: salesPaths.deliCosts,
-        label: 'Koszty garmażu',
-        description: 'Sprzedaż garmażu (nomenklatura 36) z kosztem z protokołów reprezentacji.',
-        icon: CookingPotIcon,
-        visible: (me) => hasPermission(me, 'SALES'),
+        key: 'deli-recipes',
+        section: SMOKEHOUSE,
+        path: recipesPath,
+        label: 'Receptury wędzarni',
+        description: 'Wyroby rzeźni ze składem, ceną i kosztem pracy, z podglądem sklepów zaprzyjaźnionych.',
+        icon: FlameIcon,
+        visible: (me) => hasPermission(me, 'BUTCHER_PRODUCTION'),
       },
+      { category: 'BUTCHER_PRODUCTION', label: 'Karty HACCP', section: SMOKEHOUSE },
       {
         key: 'counter-report',
+        section: PRODUCTION_REPORTS,
         path: salesPaths.counter,
         label: 'Raport lady',
         description: 'Mięso, garmaż i drób (24, 36, 46) w kilku sklepach naraz. Z wydrukiem.',
         icon: BeefIcon,
+        visible: (me) => hasPermission(me, 'SALES'),
+      },
+      {
+        key: 'deli-costs',
+        section: PRODUCTION_REPORTS,
+        path: salesPaths.deliCosts,
+        label: 'Koszty garmażu',
+        description: 'Sprzedaż garmażu (nomenklatura 36) z kosztem z protokołów reprezentacji.',
+        icon: CookingPotIcon,
         visible: (me) => hasPermission(me, 'SALES'),
       },
     ],
@@ -306,6 +332,32 @@ const GROUPS: GroupSpec[] = [
         visible: (me) => hasPermission(me, 'DATA_ENTRY'),
       },
       { category: 'IMPORTS', section: STORE_DATA },
+    ],
+  },
+  {
+    key: 'shelf-map',
+    path: shelfMapPaths.group,
+    label: 'Mapa i daty ważności',
+    description: 'Mapa sklepu 2D z półkami, daty ważności partii i poranny obchód na kolektorze.',
+    icon: MapIcon,
+    items: [
+      { category: 'SHELF_MAP', label: 'Mapa sklepu' },
+      {
+        key: 'shelf-expiry',
+        path: shelfMapPaths.expiry,
+        label: 'Daty ważności',
+        description: 'Partie z datami ważności: do sprawdzenia, prawdopodobnie sprzedane, przeceny i historia ruchów.',
+        icon: CalendarClockIcon,
+        visible: (me) => hasPermission(me, 'SHELF_MAP'),
+      },
+      {
+        key: 'shelf-rounds',
+        path: shelfMapPaths.rounds,
+        label: 'Obchody',
+        description: 'Alejki i odcinki w kolejności, wysyłane na kolektor do porannego obchodu.',
+        icon: RouteIcon,
+        visible: (me) => hasPermission(me, 'SHELF_MAP'),
+      },
     ],
   },
   {
@@ -477,7 +529,7 @@ const GROUPS: GroupSpec[] = [
 ]
 
 /** Dawne adresy stron grup (zakładki, historia przeglądarki) i dokąd prowadzą teraz. */
-export const MOVED_GROUP_PATHS: Record<string, string> = { '/sklep': '/zespol' }
+export const MOVED_GROUP_PATHS: Record<string, string> = { '/sklep': '/zespol', '/garmaz': '/produkcja' }
 
 /** Wszystkie kategorie menu do ustawienia kolejności, także te, których ta osoba nie widzi. */
 export type SidebarGroup = Pick<GroupSpec, 'key' | 'label' | 'icon'>

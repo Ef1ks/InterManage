@@ -871,17 +871,25 @@ export function netValue(row: DataEntryRow) {
 
 export type QuantitySplit = {
   quantity: number
-  /** Cena po podziale: wartość netto / nowa ilość, do 4 miejsc (jak cena średnia przy łączeniu wierszy). */
+  /** Cena po podziale: wartość netto / nowa ilość, do 8 miejsc ({@link roundUnitNet}). */
   unitNet: number
   /** Wartość netto przed podziałem (jak w kolumnie „Wartość netto”). */
   value: number
-  /** Wartość w pliku XML, gdzie cena ma 2 miejsca (może różnić się od {@code value} o grosze). */
+  /** Wartość w pliku XML: ilość × cena po podziale (przy zaokrągleniu ceny może różnić się od {@code value} o grosz). */
   xmlValue: number
 }
 
 /** Pozycję da się podzielić: ma dodatnią ilość i cenę zakupu (kaucje i dostawa nie). */
 export function canSplitQuantity(row: DataEntryRow) {
   return serviceKind(row) === null && row.quantity !== null && row.quantity > 0 && row.unitNet !== null
+}
+
+/**
+ * Cena netto liczona z wartości (wartość / ilość): do 8 miejsc, jak w pliku XML. Program sklepu liczy wartość z ilości
+ * × ceny z pliku, więc cena ucięta do groszy albo 4 miejsc dawała przy dużych ilościach inną sumę niż na fakturze.
+ */
+export function roundUnitNet(price: number) {
+  return Math.round(price * 1e8) / 1e8
 }
 
 /**
@@ -894,8 +902,8 @@ export function splitQuantity(row: DataEntryRow, factor: number): QuantitySplit 
   const quantity = Math.round((row.quantity ?? 0) * factor * 1000) / 1000
   if (quantity <= 0) return null
   const value = netValue(row) ?? 0
-  const unitNet = Math.round((value / quantity) * 10000) / 10000
-  const xmlValue = Math.round(quantity * Math.round(unitNet * 100)) / 100
+  const unitNet = roundUnitNet(value / quantity)
+  const xmlValue = Math.round(quantity * unitNet * 100) / 100
   return { quantity, unitNet, value, xmlValue }
 }
 

@@ -959,6 +959,53 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
             """, nativeQuery = true)
     List<LastDelivery> findLastDeliveries(UUID storeId, LocalDateTime since);
 
+    /** Ostatnie przyjęcie artykułu z ceną zakupu netto za sztukę (wartość / ilość linii, bez korekt). */
+    /** Dostawa artykułu z ilością (linie artykułu w jednym przyjęciu zsumowane), bez cen. */
+    interface RecentDelivery extends LastDelivery {
+        BigDecimal getQuantity();
+    }
+
+    /** Najwyżej {@code count} ostatnich przyjęć PZ każdego artykułu sklepu od {@code since}, od najnowszego. */
+    @Query(value = DELIVERED_LINES + """
+            , per_document as (
+                select itm8, document_id, document_number, document_date, min(supplier_code) as supplier_code,
+                       min(supplier_name) as supplier_name, sum(quantity) as quantity
+                from delivered where itm8 is not null
+                group by itm8, document_id, document_number, document_date
+            ), ranked as (
+                select p.*, row_number() over (partition by itm8
+                       order by document_date desc, document_number desc) as place
+                from per_document p
+            )
+            select itm8, document_date, supplier_code, supplier_name,
+                   quantity
+            from ranked where place <= :count
+            order by itm8, place
+            """, nativeQuery = true)
+    List<RecentDelivery> findRecentDeliveries(UUID storeId, LocalDateTime since, int count);
+
+    interface LastDeliveryPrice {
+        String getItm8();
+
+        LocalDateTime getDocumentDate();
+
+        String getSupplierCode();
+
+        String getSupplierName();
+
+        BigDecimal getPrice();
+    }
+
+    /** Ostatnie przyjęcie PZ z wartością każdego artykułu sklepu od {@code since}, z ceną zakupu za sztukę. */
+    @Query(value = DELIVERED_LINES + """
+            select distinct on (itm8) itm8, document_date, supplier_code, supplier_name,
+                   round(purchase_value / quantity, 4) as price
+            from delivered
+            where itm8 is not null and purchase_value > 0
+            order by itm8, document_date desc, length(document_number) desc, document_number desc
+            """, nativeQuery = true)
+    List<LastDeliveryPrice> findLastDeliveryPrices(UUID storeId, LocalDateTime since);
+
     /** Artykuły, których pierwsza dostawa w historii {@code since} była {@code firstFrom} albo później. */
     @Query(value = DELIVERED_LINES + """
             select itm8 from delivered

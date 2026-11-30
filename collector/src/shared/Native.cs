@@ -48,6 +48,9 @@ namespace Intermanage.Collector
         [DllImport("coredll.dll")]
         private static extern bool PostMessage(IntPtr window, int message, IntPtr wide, IntPtr extra);
 
+        [DllImport("coredll.dll")]
+        private static extern bool TouchCalibrate();
+
         /// <summary>Tytuł okna programu: po nim znajdują je program startowy i instalator.</summary>
         public const string ProgramTitle = "Intermanage kolektor";
 
@@ -86,20 +89,47 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>Rodzaj dźwięku dla <see cref="Player"/>.</summary>
+        public enum Sound { Ok, Error, NotFound }
+
+        public delegate void SoundPlayer(Sound sound);
+
+        /// <summary>
+        /// Własne dźwięki programu (głośność, różne dźwięki, wibracja z ustawień kolektora); bez niego dźwięki systemu.
+        /// Program startowy go nie ustawia.
+        /// </summary>
+        public static SoundPlayer Player;
+
         /// <summary>Zwykły dźwięk (pytanie na ekranie).</summary>
         public static void Beep()
         {
-            if (OnDevice)
-            {
-                MessageBeep(0x20);
-            }
+            Play(Sound.Ok, 0x20);
         }
 
         public static void ErrorBeep()
         {
-            if (OnDevice)
+            Play(Sound.Error, 0x10);
+        }
+
+        /// <summary>Kod, którego nie ma w kartotece: inny dźwięk niż błąd, żeby w alejce było go słychać bez ekranu.</summary>
+        public static void NotFoundBeep()
+        {
+            Play(Sound.NotFound, 0x10);
+        }
+
+        private static void Play(Sound sound, int system)
+        {
+            if (!OnDevice)
             {
-                MessageBeep(0x10);
+                return;
+            }
+            if (Player != null)
+            {
+                Player(sound);
+            }
+            else
+            {
+                MessageBeep(system);
             }
         }
 
@@ -155,6 +185,38 @@ namespace Intermanage.Collector
             if (bar != IntPtr.Zero)
             {
                 ShowWindow(bar, show ? 5 : 0);
+            }
+        }
+
+        /// <summary>
+        /// Systemowa kalibracja ekranu dotykowego (krzyżyki do dotknięcia rysikiem). Czeka, aż się skończy. Bez
+        /// <c>TouchCalibrate</c> w systemie otwiera ustawienia rysika z Panelu sterowania. Fałsz, gdy nic się nie dało
+        /// uruchomić.
+        /// </summary>
+        public static bool CalibrateTouch()
+        {
+            if (!OnDevice)
+            {
+                return false;
+            }
+            try
+            {
+                if (TouchCalibrate())
+                {
+                    return true;
+                }
+            }
+            catch (MissingMethodException)
+            {
+            }
+            try
+            {
+                System.Diagnostics.Process.Start(@"\Windows\ctlpnl.exe", "cplmain.cpl,9");
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 

@@ -26,6 +26,17 @@ export function useAgentComputers(storeId: string, enabled: boolean) {
   })
 }
 
+/** Aktualizacja danych z Mercalys: wszystkie raporty z makra albo tylko te, których sklep dziś nie wgrał. */
+export type DataUpdateMode = 'ALL' | 'MISSING'
+
+/**
+ * Aktualizacja danych jako zwykłe makro na komputerze sklepu (bez nowego agenta): serwer składa to samo makro co
+ * „Zaktualizuj wszystkie pliki”, a zapisane raporty agent wgrywa z pilnowanych folderów.
+ */
+export function requestDataUpdate(storeId: string, mode: DataUpdateMode, agentId?: string) {
+  return api<AgentMacroJob>(`${path(storeId)}/data-update`, { method: 'POST', json: { mode, agentId } })
+}
+
 export type MacroRequest =
   | { macro: 'itm8-collect'; deliveryId: string; agentId?: string }
   | { macro: 'itm8-apply'; deliveryId: string; codes: string[]; agentId?: string }

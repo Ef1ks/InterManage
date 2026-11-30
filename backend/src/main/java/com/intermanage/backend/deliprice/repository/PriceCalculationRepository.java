@@ -36,4 +36,17 @@ public interface PriceCalculationRepository extends JpaRepository<PriceCalculati
             where c.store.id = :storeId and c.product.id = :productId and c.deletedAt is null
               and (:exceptId is null or c.id <> :exceptId)""")
     boolean existsActiveForProductExcept(UUID storeId, UUID productId, UUID exceptId);
+
+    /** Kalkulacje receptury rzeźni od najnowszej, także usunięte (wraca, gdy wyrób znowu ma artykuł). */
+    @Query("""
+            select distinct c from PriceCalculation c left join fetch c.product
+            left join fetch c.items i left join fetch i.product left join fetch i.priceDocument
+            where c.store.id = :storeId and c.recipeId = :recipeId order by c.createdAt desc""")
+    List<PriceCalculation> findByRecipe(UUID storeId, UUID recipeId);
+
+    @Query("""
+            select distinct c from PriceCalculation c left join fetch c.product
+            left join fetch c.items i left join fetch i.product left join fetch i.priceDocument
+            where c.store.id = :storeId and c.product.id = :productId and c.deletedAt is null""")
+    List<PriceCalculation> findActiveForProduct(UUID storeId, UUID productId);
 }

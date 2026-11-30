@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { useCan } from '@/features/auth/api'
 import { useSuppliers } from '@/features/documents/api'
 import {
+  invoiceDraftKey,
   meatPaths,
   scanFileUrl,
   scanKey,
@@ -45,6 +46,11 @@ type EditorLine = {
   key: string
   documentName: string
   documentCode: string | null
+  /**
+   * Pozycja dopisana ręcznie (bez skanu i faktury): nazwy z dokumentu się nie wpisuje, zapisuje się nazwa wybranego
+   * artykułu. Pole nazwy pokazuje się tylko przy „sam zakup”, bo wtedy nie ma artykułu, z którego ją wziąć.
+   */
+  manual: boolean
   price: string
   /** {@link NO_ARTICLE} = świadomie bez artykułu; null = jeszcze nie wybrano. */
   article: MeatArticle | null
@@ -57,6 +63,8 @@ type EditorLine = {
 type Draft = {
   scanId: string | null
   scanContentType: string | null
+  /** Faktura KSeF, z której powstał szkic (bez skanu). */
+  ksefInvoiceId: string | null
   supplierId: string | null
   supplierInfo: MeatScanResult | null
   documentNumber: string
@@ -74,12 +82,27 @@ const LINE_GRID = 'grid grid-cols-[minmax(0,1fr)_6.5rem_2.25rem] gap-x-2 sm:grid
 const LINE_AREAS =
   "[grid-template-areas:'name_name_remove'_'article_article_article'_'badges_price_price'] sm:[grid-template-areas:'name_name_name'_'article_price_remove'_'badges_badges_badges']"
 
+/** Układ pozycji ręcznej z artykułem: bez wiersza nazwy z dokumentu. */
+const LINE_AREAS_NO_NAME =
+  "[grid-template-areas:'article_article_remove'_'badges_price_price'] sm:[grid-template-areas:'article_price_remove'_'badges_badges_badges']"
+
 const priceText = (value: number) => String(value).replace('.', ',')
+
+/** Pozycja ręczna z artykułem nie ma własnego pola nazwy. */
+const showsNameField = (line: EditorLine) => !line.manual || line.article == null || line.article === NO_ARTICLE
+
+/** Nazwa zapisywana przy pozycji: z dokumentu, a w pozycji ręcznej nazwa wybranego artykułu. */
+function lineName(line: EditorLine): string {
+  const typed = line.documentName.trim()
+  if (typed || showsNameField(line)) return typed
+  return line.article?.name?.trim() ?? ''
+}
 
 function fromScan(scan: MeatScanResult): Draft {
   return {
     scanId: scan.scanId,
     scanContentType: scan.contentType,
+    ksefInvoiceId: scan.ksefInvoiceId,
     supplierId: scan.supplier?.id ?? null,
     supplierInfo: scan,
     documentNumber: scan.documentNumber ?? '',
@@ -88,6 +111,7 @@ function fromScan(scan: MeatScanResult): Draft {
       key: crypto.randomUUID(),
       documentName: line.documentName,
       documentCode: line.documentCode,
+      manual: false,
       price: priceText(line.unitPrice),
       article: line.noArticle ? NO_ARTICLE : line.article,
       match: line.match === 'NONE' ? null : line.match,
@@ -101,6 +125,7 @@ function fromDelivery(delivery: MeatDelivery): Draft {
   return {
     scanId: delivery.scanId,
     scanContentType: delivery.scanContentType,
+    ksefInvoiceId: delivery.ksefInvoiceId,
     supplierId: delivery.supplier.id,
     supplierInfo: null,
     documentNumber: delivery.documentNumber,
@@ -109,6 +134,8 @@ function fromDelivery(delivery: MeatDelivery): Draft {
       key: line.id,
       documentName: line.documentName,
       documentCode: line.documentCode,
+      // Zapisana pozycja ręczna ma nazwę swojego artykułu i nie ma kodu: dalej bez osobnego pola nazwy.
+      manual: line.article != null && line.documentCode == null && line.documentName === line.article.name,
       price: priceText(line.unitPrice),
       article: line.article ?? NO_ARTICLE,
       match: null,
@@ -122,6 +149,7 @@ const emptyLine = (): EditorLine => ({
   key: crypto.randomUUID(),
   documentName: '',
   documentCode: null,
+  manual: true,
   price: '',
   article: null,
   match: null,
@@ -137,8 +165,13 @@ export function DeliveryEditor({ store }: { store: StoreSummary }) {
   const { deliveryId } = useParams()
   const [searchParams] = useSearchParams()
   const scanId = searchParams.get('skan')
+  const invoiceId = searchParams.get('faktura') ?? searchParams.get('szkic')
   const queryClient = useQueryClient()
-  const scan = scanId ? queryClient.getQueryData<MeatScanResult>(scanKey(store.id, scanId)) : undefined
+  const scan = scanId
+    ? queryClient.getQueryData<MeatScanResult>(scanKey(store.id, scanId))
+    : invoiceId
+      ? queryClient.getQueryData<MeatScanResult>(invoiceDraftKey(store.id, invoiceId))
+      : undefined
   const delivery = useMeatDelivery(store.id, deliveryId)
 
   if (deliveryId) {
@@ -153,13 +186,13 @@ export function DeliveryEditor({ store }: { store: StoreSummary }) {
     }
     return <Editor key={delivery.data.id} store={store} initial={fromDelivery(delivery.data)} saved={delivery.data} />
   }
-  if (scanId && !scan) {
+  if ((scanId || invoiceId) && !scan) {
     return (
       <>
         <EditorHeader title="Nowy dokument WZ" />
         <FullPageMessage
           title="Odczyt skanu wygasł"
-          description="Po odświeżeniu strony odczytu już nie ma. Wgraj zdjęcie albo skan jeszcze raz."
+          description="Po odświeżeniu strony odczytu już nie ma. Wgraj zdjęcie, skan albo fakturę jeszcze raz."
           inline
         />
       </>
@@ -170,13 +203,14 @@ export function DeliveryEditor({ store }: { store: StoreSummary }) {
     : {
         scanId: null,
         scanContentType: null,
+        ksefInvoiceId: null,
         supplierId: null,
         supplierInfo: null,
         documentNumber: '',
         deliveryDate: todayIso(),
         lines: [emptyLine()],
       }
-  return <Editor key={scanId ?? 'nowy'} store={store} initial={initial} saved={null} />
+  return <Editor key={scanId ?? invoiceId ?? 'nowy'} store={store} initial={initial} saved={null} />
 }
 
 function EditorHeader({ title, description }: { title: string; description?: string }) {
@@ -218,7 +252,7 @@ function Editor({ store, initial, saved }: { store: StoreSummary; initial: Draft
     }))
 
   const undecided = draft.lines.filter((line) => line.article == null).length
-  const invalidLines = draft.lines.filter((line) => !line.documentName.trim() || parsePrice(line.price) == null)
+  const invalidLines = draft.lines.filter((line) => !lineName(line) || parsePrice(line.price) == null)
   const missingHeader = !draft.supplierId || !draft.documentNumber.trim() || !draft.deliveryDate
 
   const submit = () => {
@@ -229,6 +263,7 @@ function Editor({ store, initial, saved }: { store: StoreSummary; initial: Draft
     const info = draft.supplierInfo
     const form: MeatDeliveryForm = {
       scanId: saved ? null : draft.scanId,
+      ksefInvoiceId: saved ? null : draft.ksefInvoiceId,
       supplierId: draft.supplierId!,
       documentNumber: draft.documentNumber.trim(),
       deliveryDate: draft.deliveryDate,
@@ -236,7 +271,7 @@ function Editor({ store, initial, saved }: { store: StoreSummary; initial: Draft
       bdo: info?.readBdo ?? null,
       nip: info?.readNip ?? null,
       lines: draft.lines.map((line) => ({
-        documentName: line.documentName.trim(),
+        documentName: lineName(line),
         documentCode: line.documentCode,
         unitPrice: parsePrice(line.price)!,
         productId: line.article && line.article !== NO_ARTICLE ? line.article.id : null,
@@ -278,7 +313,18 @@ function Editor({ store, initial, saved }: { store: StoreSummary; initial: Draft
       <EditorHeader
         title={saved ? `WZ ${saved.documentNumber}` : 'Nowy dokument WZ'}
         description={
-          saved ? `${saved.supplier.name} · wprowadził ${saved.createdBy ?? 'nieznany'}` : 'Sprawdź odczyt i zapisz'
+          saved
+            ? [
+                saved.supplier.name,
+                saved.batchNumber && `partia ${saved.batchNumber}`,
+                saved.ksefInvoiceId && 'z faktury KSeF',
+                `wprowadził ${saved.createdBy ?? 'nieznany'}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : draft.ksefInvoiceId
+              ? 'Pozycje z faktury KSeF: sprawdź i zapisz. Numer partii nada się przy zapisie.'
+              : 'Sprawdź odczyt i zapisz. Numer partii nada się przy zapisie.'
         }
       />
       {deleted && (
@@ -454,7 +500,7 @@ function ScanPreview({
   }, [pdf, url])
 
   return (
-    <div className="lg:sticky lg:top-20 lg:self-start">
+    <div className="lg:sticky lg:top-[calc(var(--chrome-top)+1.5rem)] lg:self-start">
       <div className="overflow-hidden rounded-xl border bg-muted">
         {pdf ? (
           pdfUrl ? (
@@ -570,18 +616,26 @@ function LineRow({
   onRemove?: () => void
 }) {
   const priceInvalid = showErrors && parsePrice(line.price) == null
-  const nameInvalid = showErrors && !line.documentName.trim()
+  // Pozycja ręczna bez wybranego artykułu też nie ma pola nazwy: najpierw wybiera się artykuł albo „sam zakup”.
+  const nameInput = showsNameField(line) && !(line.manual && line.article == null)
+  const nameInvalid = showErrors && nameInput && !line.documentName.trim()
   return (
-    <li className={cn(LINE_GRID, LINE_AREAS, 'items-center gap-y-2 py-3.5 first:pt-0 last:pb-0')}>
+    <li
+      className={cn(
+        LINE_GRID,
+        nameInput || readOnly ? LINE_AREAS : LINE_AREAS_NO_NAME,
+        'items-center gap-y-2 py-3.5 first:pt-0 last:pb-0',
+      )}
+    >
       {readOnly ? (
         <p className="min-w-0 text-sm font-medium [grid-area:name]">{line.documentName}</p>
-      ) : (
+      ) : !nameInput ? null : (
         <input
           aria-label="Nazwa z dokumentu"
           aria-invalid={nameInvalid || undefined}
           value={line.documentName}
           onChange={(event) => onChange({ documentName: event.target.value })}
-          placeholder="Nazwa z dokumentu"
+          placeholder={line.manual ? 'Co to za zakup? (np. słonina, kości)' : 'Nazwa z dokumentu'}
           className={cn(
             // Wygląda jak tekst, dopóki się go nie edytuje; -ml-2 trzyma tekst w linii z wyszukiwarką pod spodem.
             '-ml-2 h-10 w-[calc(100%+0.5rem)] [grid-area:name] min-w-0 rounded-lg border border-transparent bg-transparent px-2 text-sm font-medium transition-[border-color,box-shadow] duration-150 outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/30 dark:focus:bg-input/30',

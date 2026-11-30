@@ -25,8 +25,10 @@ import com.intermanage.backend.agent.dto.StoreAgentResponse;
 import com.intermanage.backend.agent.dto.StoreAgentsResponse;
 import com.intermanage.backend.agent.entity.StoreAgent;
 import com.intermanage.backend.agent.entity.AgentFeature;
+import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.StoreAgentSettings;
 import com.intermanage.backend.agent.mapper.StoreAgentMapper;
+import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
 import com.intermanage.backend.agent.repository.StoreAgentRepository;
 import com.intermanage.backend.agent.repository.StoreAgentSettingsRepository;
 import com.intermanage.backend.auth.repository.AppUserRepository;
@@ -90,11 +92,14 @@ public class StoreAgentService {
 
     private final DownloadService downloads;
     private final StoreAgentFeatureService features;
+    private final AgentMacroJobRepository macroJobs;
 
     public StoreAgentService(StoreAgentRepository agents, StoreAgentSettingsRepository settings,
             StoreRepository stores, AppUserRepository users, StoreFileLocationService locations,
             StoreProtoSettingsService protoSettings, StoreAgentMapper mapper, LiveEvents live,
-            AgentReportService reports, DownloadService downloads, StoreAgentFeatureService features) {
+            AgentReportService reports, DownloadService downloads, StoreAgentFeatureService features,
+            AgentMacroJobRepository macroJobs) {
+        this.macroJobs = macroJobs;
         this.features = features;
         this.downloads = downloads;
         this.agents = agents;
@@ -251,6 +256,10 @@ public class StoreAgentService {
     public void startUpdate(AgentContext agent, boolean automatic) {
         if (automatic && !agent.leader()) {
             throw ApiException.conflict("Dane z Mercalys aktualizuje główny agent sklepu");
+        }
+        // Aktualizacja zlecona ze strony idzie jako makro na komputerze sklepu: druga naraz drukowałaby to samo.
+        if (macroJobs.existsActive(agent.storeId(), AgentMacroKind.DATA_UPDATE)) {
+            throw ApiException.conflict("Dane z Mercalys aktualizuje teraz makro zlecone ze strony");
         }
         if (agents.startUpdate(agent.storeId(), agent.agentId()) == 0) {
             throw ApiException.conflict("Dane z Mercalys aktualizuje teraz inny komputer sklepu");

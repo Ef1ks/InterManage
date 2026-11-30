@@ -16,10 +16,11 @@ import com.intermanage.backend.ai.dto.AiUsageSummary;
  * @param deliveryDate    data wysyłki z dokumentu, bez niej data wystawienia
  * @param duplicateId     ten dokument tego dostawcy jest już wprowadzony
  * @param usage           tokeny i model odczytu ({@code null}, gdy nie wiadomo)
+ * @param ksefInvoiceId   faktura KSeF, z której powstał szkic (bez skanu); {@code null} przy skanie WZ
  */
 public record MeatScanResult(UUID scanId, String contentType, MeatSupplier supplier, String supplierMatch,
         String readSupplierName, String readNip, String readBdo, String readVetNumber, String documentNumber,
-        LocalDate deliveryDate, UUID duplicateId, List<Line> lines, AiUsageSummary usage) {
+        LocalDate deliveryDate, UUID duplicateId, List<Line> lines, AiUsageSummary usage, UUID ksefInvoiceId) {
 
     /**
      * @param article   artykuł z kartoteki albo {@code null}

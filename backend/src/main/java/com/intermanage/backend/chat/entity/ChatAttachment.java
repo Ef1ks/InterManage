@@ -16,8 +16,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * Załącznik wiadomości. Pliki (PDF, Excel…) mają treść w bazie; zdjęcia i filmy będą w prywatnym R2
- * ({@code storageKey}) z podglądem ThumbHash i datą wygaśnięcia. Listy czytają projekcję bez treści.
+ * Załącznik wiadomości. Pliki (PDF, Excel…) mają treść w bazie (zaszyfrowaną kluczem aplikacji); zdjęcia leżą w
+ * prywatnym R2 ({@code storageKey}) i wygasają po tygodniu ({@code expiresAt}). Filmy dojdą później. Listy czytają
+ * projekcję bez treści.
  */
 @Entity
 @Table(name = "chat_attachments")
@@ -71,14 +72,37 @@ public class ChatAttachment {
     protected ChatAttachment() {
     }
 
-    public static ChatAttachment file(ChatMessage message, String fileName, String contentType, byte[] content) {
+    /** Plik w bazie; {@code storedContent} jest już zaszyfrowany ({@code ChatCrypto}), {@code sizeBytes} to rozmiar pliku. */
+    public static ChatAttachment file(ChatMessage message, String fileName, String contentType, byte[] storedContent,
+            long sizeBytes) {
         ChatAttachment attachment = new ChatAttachment();
         attachment.message = message;
         attachment.kind = ChatAttachmentKind.FILE;
         attachment.fileName = fileName;
         attachment.contentType = contentType;
-        attachment.content = content;
-        attachment.sizeBytes = content.length;
+        attachment.content = storedContent;
+        attachment.sizeBytes = sizeBytes;
+        attachment.createdAt = Instant.now();
+        return attachment;
+    }
+
+    /**
+     * Zdjęcie: w prywatnym R2 ({@code storageKey}, bez treści w bazie) albo, gdy serwer nie ma R2, w bazie
+     * ({@code storedContent}). W obu wypadkach wygasa {@code expiresAt}.
+     */
+    public static ChatAttachment image(ChatMessage message, String fileName, String contentType, long sizeBytes,
+            String storageKey, byte[] storedContent, Integer width, Integer height, Instant expiresAt) {
+        ChatAttachment attachment = new ChatAttachment();
+        attachment.message = message;
+        attachment.kind = ChatAttachmentKind.IMAGE;
+        attachment.fileName = fileName;
+        attachment.contentType = contentType;
+        attachment.sizeBytes = sizeBytes;
+        attachment.storageKey = storageKey;
+        attachment.content = storedContent;
+        attachment.width = width;
+        attachment.height = height;
+        attachment.expiresAt = expiresAt;
         attachment.createdAt = Instant.now();
         return attachment;
     }
@@ -103,7 +127,8 @@ public class ChatAttachment {
         return contentType;
     }
 
-    public byte[] getContent() {
+    /** Treść tak, jak leży w bazie (zaszyfrowana); odczyt przez {@code ChatCrypto.openFile}. */
+    public byte[] getStoredContent() {
         return content;
     }
 

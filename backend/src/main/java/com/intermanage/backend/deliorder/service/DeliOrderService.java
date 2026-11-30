@@ -251,8 +251,21 @@ public class DeliOrderService {
     @Transactional(readOnly = true)
     public ExportFile export(UUID storeId, UUID orderId, String format, DeliOrderDocuments.PrintVariant variant,
             List<String> onlySections, String username) {
+        return export(storeId, orderId, format, variant, onlySections, Map.of(), username);
+    }
+
+    /**
+     * {@code sectionVariants}: wariant wydruku PDF osobno dla działu (nazwa działu -> wariant, tylko te działy);
+     * puste = jeden {@code variant} dla działów z {@code onlySections}.
+     */
+    @Transactional(readOnly = true)
+    public ExportFile export(UUID storeId, UUID orderId, String format, DeliOrderDocuments.PrintVariant variant,
+            List<String> onlySections, Map<String, DeliOrderDocuments.PrintVariant> sectionVariants,
+            String username) {
         DeliOrder order = loadVisible(storeId, orderId);
-        if (variant.wholeForm()) {
+        boolean wholeForm = sectionVariants.isEmpty() ? variant.wholeForm()
+                : sectionVariants.values().stream().anyMatch(DeliOrderDocuments.PrintVariant::wholeForm);
+        if (wholeForm) {
             ensureCanOrderFrom(storeId, order.getFormStore().getId());
         }
         DeliOrderDocuments.OrderDocument document = new DeliOrderDocuments.OrderDocument(order.getId(),
@@ -270,8 +283,11 @@ public class DeliOrderService {
             case "lst" -> new ExportFile(baseName + ".LST", "text/plain;charset=US-ASCII", documents.lst(document));
             case "xlsx" -> new ExportFile(baseName + ".xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", documents.xlsx(document));
-            case "pdf" -> new ExportFile(baseName + variant.fileSuffix() + ".pdf", "application/pdf",
-                    documents.pdf(document, variant, variant.wholeForm() ? formLines(order) : List.of(), onlySections));
+            case "pdf" -> sectionVariants.isEmpty()
+                    ? new ExportFile(baseName + variant.fileSuffix() + ".pdf", "application/pdf",
+                            documents.pdf(document, variant, wholeForm ? formLines(order) : List.of(), onlySections))
+                    : new ExportFile(baseName + ".pdf", "application/pdf",
+                            documents.pdf(document, sectionVariants, wholeForm ? formLines(order) : List.of()));
             case "proto" -> new ExportFile(ProtoFile.fileName(6, order.getStore().getNumber(), username),
                     ProtoFile.CONTENT_TYPE, documents.proto(document));
             default -> throw ApiException.notFound("Nieznany format pliku: " + format);

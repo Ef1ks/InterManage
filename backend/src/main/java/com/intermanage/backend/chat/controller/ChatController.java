@@ -199,7 +199,10 @@ public class ChatController {
     @GetMapping("/api/chat/attachments/{id}")
     public ResponseEntity<byte[]> attachment(@PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        ChatService.StoredFile file = service.attachment(principal.getId(), id);
+        ChatService.StoredFile file = service.attachment(principal.getId(), id, false);
+        if (file.redirectUrl() != null) {
+            return redirect(file.redirectUrl());
+        }
         MediaType type;
         try {
             type = MediaType.parseMediaType(file.contentType());
@@ -212,6 +215,32 @@ public class ChatController {
                 .header("X-Content-Type-Options", "nosniff")
                 .contentType(type)
                 .body(file.content());
+    }
+
+    /**
+     * Zdjęcie do pokazania w rozmowie ({@code <img>}): z prywatnego R2 przekierowanie na podpisany adres, z bazy sam
+     * obraz. Tylko typy rozpoznane po bajtach (JPG, PNG, WEBP) i z {@code nosniff}, więc nic innego się nie wykona.
+     */
+    @GetMapping("/api/chat/attachments/{id}/view")
+    public ResponseEntity<byte[]> image(@PathVariable UUID id, @AuthenticationPrincipal AppUserPrincipal principal) {
+        ChatService.StoredFile file = service.attachment(principal.getId(), id, true);
+        if (file.redirectUrl() != null) {
+            return redirect(file.redirectUrl());
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=3600")
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .body(file.content());
+    }
+
+    /** Przekierowanie na podpisany adres; przeglądarka trzyma je krócej, niż adres jest ważny. */
+    private static ResponseEntity<byte[]> redirect(String url) {
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .header(HttpHeaders.LOCATION, url)
+                .header(HttpHeaders.CACHE_CONTROL,
+                        "private, max-age=" + (ChatService.IMAGE_URL_VALIDITY.toSeconds() - 60))
+                .build();
     }
 
     /** Przeglądarka i telefon zgłaszają się co minutę, gdy ktoś z nich korzysta („online” i „ostatnio …”). */

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { CameraIcon, FileUpIcon, ImageIcon, PencilLineIcon, ScanTextIcon } from 'lucide-react'
+import { CameraIcon, FileTextIcon, FileUpIcon, ImageIcon, PencilLineIcon, ScanTextIcon } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
@@ -13,6 +13,7 @@ import { useCan } from '@/features/auth/api'
 import { usageLabel } from '@/features/ai-usage/format'
 import { meatPaths, scanKey, useMeatDeliveries, useScanMeatDocument } from '@/features/meat/api'
 import { prepareScan } from '@/features/meat/format'
+import { KsefInvoiceDialog } from '@/features/meat/KsefInvoiceDialog'
 import { ApiError } from '@/lib/api'
 import { addDays, formatShortDate, todayIso } from '@/lib/dates'
 import type { StoreSummary } from '@/lib/types'
@@ -35,7 +36,8 @@ export function DeliveriesList({ store }: { store: StoreSummary }) {
         steps={[
           'Zrób zdjęcie dokumentu WZ telefonem albo wgraj skan.',
           'AI odczyta dostawcę, numer, datę wysyłki i ceny netto za kg, a pozycje dopasuje do mięsa z kartoteki.',
-          'Sprawdź pozycje ze skanem obok i zapisz. Poprawione dopasowania zapamiętamy dla tego dostawcy.',
+          'Zamiast skanu możesz wczytać fakturę z KSeF. Przy pozycjach są też przyprawy i dodatki.',
+          'Sprawdź pozycje i zapisz. Dostawa dostaje numer partii surowca do kart HACCP rzeźni.',
         ]}
       />
 
@@ -60,6 +62,7 @@ export function DeliveriesList({ store }: { store: StoreSummary }) {
                 <TableHead className="w-32">Data dostawy</TableHead>
                 <TableHead>Dostawca</TableHead>
                 <TableHead>Numer dokumentu</TableHead>
+                <TableHead>Partia</TableHead>
                 <TableHead className="text-right">Pozycje</TableHead>
                 <TableHead className="w-10">
                   <span className="sr-only">Skan</span>
@@ -67,10 +70,10 @@ export function DeliveriesList({ store }: { store: StoreSummary }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isPending && <TableSkeletonRows columns={5} />}
+              {isPending && <TableSkeletonRows columns={6} />}
               {isError && (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
                     Nie udało się wczytać dokumentów.{' '}
                     <Button variant="link" className="h-auto p-0" onClick={() => refetch()}>
                       Spróbuj ponownie
@@ -80,7 +83,7 @@ export function DeliveriesList({ store }: { store: StoreSummary }) {
               )}
               {deliveries?.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-10 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
                     W tym okresie nie wprowadzono dokumentów WZ.
                   </TableCell>
                 </TableRow>
@@ -96,7 +99,11 @@ export function DeliveriesList({ store }: { store: StoreSummary }) {
                       {delivery.supplier.name}
                     </Link>
                   </TableCell>
-                  <TableCell className="tabular-nums">{delivery.documentNumber}</TableCell>
+                  <TableCell className="tabular-nums">
+                    {delivery.documentNumber}
+                    {delivery.fromKsef && <span className="ml-2 text-xs text-muted-foreground">z KSeF</span>}
+                  </TableCell>
+                  <TableCell className="font-medium tabular-nums">{delivery.batchNumber ?? '–'}</TableCell>
                   <TableCell className="text-right tabular-nums">{delivery.lineCount}</TableCell>
                   <TableCell>
                     {delivery.hasScan && <ImageIcon aria-label="Ze skanem" className="size-4 text-muted-foreground" />}
@@ -119,6 +126,7 @@ function ScanButtons({ storeId }: { storeId: string }) {
   const cameraInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const [preparing, setPreparing] = useState(false)
+  const [invoiceOpen, setInvoiceOpen] = useState(false)
 
   const read = async (file: File | undefined) => {
     if (!file) return
@@ -127,9 +135,10 @@ function ScanButtons({ storeId }: { storeId: string }) {
     setPreparing(false)
     scan.mutate(prepared, {
       onSuccess: (result) => {
-        queryClient.setQueryData(scanKey(storeId, result.scanId), result)
+        const scanId = result.scanId!
+        queryClient.setQueryData(scanKey(storeId, scanId), result)
         if (result.usage) toast.success('Odczytano dokument', { description: usageLabel(result.usage) })
-        navigate(meatPaths.fromScan(result.scanId))
+        navigate(meatPaths.fromScan(scanId))
       },
       onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się odczytać dokumentu'),
     })
@@ -140,9 +149,9 @@ function ScanButtons({ storeId }: { storeId: string }) {
     <section className="rounded-xl border bg-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold">Nowy dokument WZ</h2>
+          <h2 className="text-base font-semibold">Nowe przyjęcie</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Zdjęcie albo skan: AI odczyta dostawcę i ceny netto za kg.
+            Zdjęcie albo skan WZ (AI odczyta dostawcę i ceny netto) albo faktura z KSeF.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -153,6 +162,9 @@ function ScanButtons({ storeId }: { storeId: string }) {
           <Button size="xl" variant="outline" onClick={() => fileInput.current?.click()} disabled={busy}>
             <FileUpIcon />
             Wgraj skan
+          </Button>
+          <Button size="xl" variant="outline" onClick={() => setInvoiceOpen(true)} disabled={busy}>
+            <FileTextIcon />Z faktury KSeF
           </Button>
           <Button
             size="xl"
@@ -166,6 +178,7 @@ function ScanButtons({ storeId }: { storeId: string }) {
           </Button>
         </div>
       </div>
+      <KsefInvoiceDialog storeId={storeId} open={invoiceOpen} onOpenChange={setInvoiceOpen} />
       {busy && (
         <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
           <ScanTextIcon className="size-4 animate-pulse motion-reduce:animate-none" />

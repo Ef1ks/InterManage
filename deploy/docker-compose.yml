@@ -37,6 +37,10 @@ services:
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
       R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
+      # Zdjęcia z czatu w prywatnym buckecie R2; puste = w bazie.
+      R2_PRIVATE_S3_API: ${R2_PRIVATE_S3_API:-}
+      R2_PRIVATE_ACCESS_KEY_ID: ${R2_PRIVATE_ACCESS_KEY_ID:-}
+      R2_PRIVATE_SECRET_ACCESS_KEY: ${R2_PRIVATE_SECRET_ACCESS_KEY:-}
       # Kopia zapasowa bazy na Dysk Google; puste = połączenie z Google niedostępne.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -44,8 +48,10 @@ services:
       BACKUP_SCHEDULE_ENABLED: "true"
       # Raporty kasowe kończą się o 23:00 tylko w tym backendzie.
       CASH_CLOSING_ENABLED: "true"
-      # Formularze MEA z portalu pobiera w tle tylko ten backend.
+      # Formularze MEA i bony dostaw z bazy z portalu pobiera w tle tylko ten backend.
       MEA_SYNC_ENABLED: "true"
+      # Pewne pary faktura KSeF - przyjęcie PZ przypina w tle tylko ten backend.
+      KSEF_AUTO_LINK_ENABLED: "true"
       # Powiadomienia push aplikacji mobilnej (i zadanie o różnicach w czasie pracy) tylko w tym backendzie.
       # Włączać dopiero po konfiguracji EAS (projekt, klucz FCM dla Androida, APNs dla iOS), patrz mobile/README.md.
       PUSH_ENABLED: ${PUSH_ENABLED:-false}

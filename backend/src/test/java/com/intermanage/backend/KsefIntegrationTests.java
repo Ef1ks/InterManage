@@ -71,6 +71,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.document.entity.DocumentType;
 import com.intermanage.backend.document.service.DocumentKsefLinkService;
 import com.intermanage.backend.ksef.component.KsefClient;
 import com.intermanage.backend.ksef.dto.KsefInvoiceMetadata;
@@ -718,6 +719,54 @@ class KsefIntegrationTests {
 
         mvc.perform(get("/api/stores/" + storeId + "/documents/pl/auto-ksef-invoices").cookie(owner))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void certainPairsAreLinkedInBackgroundWithoutPerson() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        when(ksef.authenticate(eq(nip), any(), any()))
+                .thenReturn(new KsefClient.AccessToken("token", Instant.now().plus(1, ChronoUnit.HOURS)));
+        connection(owner, storeId, nip, "haslo-testowe").andExpect(status().isOk());
+        OffsetDateTime stored = OffsetDateTime.of(2026, 10, 20, 8, 0, 0, 0, ZoneOffset.UTC);
+        when(ksef.purchaseInvoices(anyString(), any(), any(), anyInt())).thenReturn(new KsefInvoiceMetadata.Page(
+                false, false, OffsetDateTime.now(ZoneOffset.UTC), List.of(
+                        invoice("FV/X", "1111111111", "MLECZARNIA", stored, "Vat", null, new BigDecimal("700.00")),
+                        invoice("FV/P", "1111111111", "MLECZARNIA", stored.plusMinutes(1), "Vat", null,
+                                new BigDecimal("300.00")),
+                        invoice("FV/Q", "1111111111", "MLECZARNIA", stored.plusMinutes(2), "Vat", null,
+                                new BigDecimal("302.00")),
+                        invoice("FV/R", "1111111111", "MLECZARNIA", stored.plusMinutes(3), "Vat", null,
+                                new BigDecimal("400.00")),
+                        invoice("FV/S", "1111111111", "MLECZARNIA", stored.plusMinutes(4), "Vat", null,
+                                new BigDecimal("555.50")))));
+        syncAndWait(owner, storeId);
+        jdbc.update("insert into suppliers (store_id, code, name, nip) values (?::uuid, 'S1', 'MLECZARNIA', "
+                + "'1111111111')", storeId);
+        String exact = insertDocument(storeId, "PZ", "PZX", null, "700.00");
+        String twoInvoices = insertDocument(storeId, "PZ", "PZP", null, "300.00");
+        String unlinked = insertDocument(storeId, "PZ", "PZR", null, "400.00");
+        String cents = insertDocument(storeId, "PZ", "PZS", null, "555.49");
+        jdbc.update("update documents set supplier_code = 'S1' where store_id = ?::uuid", storeId);
+        // Para odpięta kiedyś ręcznie nie wraca sama.
+        String fvR = jdbc.queryForObject("select id::text from ksef_invoices where invoice_number = 'FV/R'",
+                String.class);
+        String pz = "/api/stores/" + storeId + "/documents/pz/";
+        send(owner, post(pz + unlinked + "/ksef-invoices"), "{\"invoiceId\":\"" + fvR + "\"}")
+                .andExpect(status().isOk());
+        mvc.perform(delete(pz + unlinked + "/ksef-invoices/" + fvR).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+
+        // Pewna jest tylko PZX: kwota co do grosza i jedyna faktura. PZP ma dwie faktury w granicy, PZS różni się o grosz.
+        assertThat(ksefLinks.linkCertain(UUID.fromString(storeId), DocumentType.PZ)).hasSize(1);
+        mvc.perform(get(pz + exact).cookie(owner)).andExpect(jsonPath("$.ksefInvoices[0].invoiceNumber").value("FV/X"));
+        assertThat(jdbc.queryForObject("select count(*) from document_ksef_invoices where document_id = ?::uuid "
+                + "and unlinked_at is null and linked_by is null", Integer.class, exact)).isEqualTo(1);
+        for (String waiting : List.of(twoInvoices, unlinked, cents)) {
+            mvc.perform(get(pz + waiting).cookie(owner)).andExpect(jsonPath("$.ksefInvoices.length()").value(0));
+        }
+        // Kolejny przebieg niczego nie dubluje.
+        assertThat(ksefLinks.linkCertain(UUID.fromString(storeId), DocumentType.PZ)).isEmpty();
     }
 
     @Test

@@ -6,6 +6,7 @@ import {
   FolderTreeIcon,
   HandshakeIcon,
   HardDriveIcon,
+  MapIcon,
   type LucideIcon,
   PanelLeftIcon,
   PercentIcon,
@@ -50,6 +51,8 @@ import { ProtoSettingsForm } from '@/features/store-settings/ProtoSettingsForm'
 import { RegionBudgets } from '@/features/store-settings/RegionBudgets'
 import { hasCustomSidebarOrder, SidebarOrderEditor } from '@/features/store-settings/SidebarOrderEditor'
 import { SupplierSalePrices } from '@/features/store-settings/SupplierSalePrices'
+import { useShelfFeature } from '@/features/shelf-map/api'
+import { ShelfSettings } from '@/features/shelf-map/ShelfSettings'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import { currentMonth, todayIso } from '@/lib/dates'
@@ -82,6 +85,10 @@ export function StoreSettingsPage() {
   const canEditMeat = useCan('MEAT_PURCHASES', 'EDIT')
   const canUseAi = canEditDataEntry || canEditMeat
   const canSeeAgents = useCan('STORE_AGENT')
+  // Mapę sklepu włącza właściciel; dni alertu ustawia edycja mapy (jest tylko przy włączonym module).
+  const isOwner = useCurrentUser().owner
+  const canEditShelf = useCan('SHELF_MAP', 'EDIT')
+  const canShelfSettings = isOwner || canEditShelf
   // Ścieżki folderów i menu boczne zmienia każdy, kto ma tu jakieś ustawienie poza samym agentem.
   const hasOtherSettings = canEditSales || canEditDocuments || canEditProto || canUseAi
   if (!store) {
@@ -121,6 +128,7 @@ export function StoreSettingsPage() {
               canUseAi={canUseAi}
               canSeeAgents={canSeeAgents}
               hasOtherSettings={hasOtherSettings}
+              canShelfSettings={canShelfSettings}
             />
           }
         />
@@ -227,6 +235,26 @@ export function StoreSettingsPage() {
                 <BackToSettings />
                 <StorePartners key={store.id} store={store} />
               </div>
+            }
+          />
+        )}
+        {canShelfSettings && (
+          <Route
+            path="mapa-sklepu"
+            element={
+              <section aria-labelledby="shelf-map-heading" className="grid gap-4">
+                <BackToSettings />
+                <div>
+                  <h2 id="shelf-map-heading" className="text-lg font-semibold tracking-tight">
+                    Mapa sklepu i daty ważności
+                  </h2>
+                  <p className="max-w-2xl text-sm text-muted-foreground">
+                    Mapa 2D z półkami, partie z datami ważności (same z dostaw z bazy, z wykładania na kolektorze) i
+                    poranny obchód na kolektorze. Dni alertu decydują, kiedy partia trafia na listę obchodu.
+                  </p>
+                </div>
+                <ShelfSettings key={store.id} storeId={store.id} />
+              </section>
             }
           />
         )}
@@ -375,6 +403,7 @@ function SettingsGrid({
   canUseAi,
   canSeeAgents,
   hasOtherSettings,
+  canShelfSettings,
 }: {
   storeId: string
   canEditSales: boolean
@@ -384,8 +413,10 @@ function SettingsGrid({
   canUseAi: boolean
   canSeeAgents: boolean
   hasOtherSettings: boolean
+  canShelfSettings: boolean
 }) {
   const me = useCurrentUser()
+  const shelfFeature = useShelfFeature(storeId, canShelfSettings)
   const budgets = useRegionBudgets(storeId, canEditSales)
   const priceCheck = usePriceCheckSettings(storeId, canEditSales)
   const margins = useNomenclatureMargins(storeId, canEditSales)
@@ -406,6 +437,15 @@ function SettingsGrid({
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {canShelfSettings && (
+        <SettingsTile
+          to={paths.shelfMap}
+          icon={MapIcon}
+          title="Mapa sklepu i daty ważności"
+          description="Włączenie modułu (właściciel) i dni alertu przed końcem terminu."
+          status={shelfFeature.data ? (shelfFeature.data.enabled ? 'Włączone' : 'Wyłączone') : ' '}
+        />
+      )}
       {canEditSales && (
         <SettingsTile
           to={paths.budgets}

@@ -22,6 +22,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.intermanage.backend.deliprice.dto.CalculationScope;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.XlsxWriter;
@@ -42,6 +43,7 @@ import com.intermanage.backend.deliprice.entity.PriceCalculation;
 import com.intermanage.backend.deliprice.entity.PriceCalculationItem;
 import com.intermanage.backend.deliprice.mapper.PriceCalculationMapper;
 import com.intermanage.backend.deliprice.repository.PriceCalculationRepository;
+import com.intermanage.backend.delirecipe.repository.DeliRecipeRepository;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.repository.ProductSearch;
@@ -81,10 +83,12 @@ public class PriceCalculationService {
     private final IngredientPricing pricing;
     private final XlsxWriter xlsxWriter;
     private final PriceCalculationMapper mapper;
+    private final DeliRecipeRepository recipes;
 
     public PriceCalculationService(PriceCalculationRepository calculations, ProductRepository products,
             StoreRepository stores, AppUserRepository users, IngredientPricing pricing, XlsxWriter xlsxWriter,
-            PriceCalculationMapper mapper) {
+            PriceCalculationMapper mapper, DeliRecipeRepository recipes) {
+        this.recipes = recipes;
         this.calculations = calculations;
         this.products = products;
         this.stores = stores;
@@ -99,8 +103,8 @@ public class PriceCalculationService {
 
     /** Wszystkie kalkulacje sklepu po nazwie; jest ich najwyżej kilkaset, więc frontend sam je filtruje. */
     @Transactional(readOnly = true)
-    public List<PriceCalculationSummary> list(UUID storeId) {
-        return sorted(calculations.findActiveWithItems(storeId)).stream().map(mapper::toSummary).toList();
+    public List<PriceCalculationSummary> list(UUID storeId, CalculationScope scope) {
+        return sorted(inScope(storeId, scope)).stream().map(mapper::toSummary).toList();
     }
 
     @Transactional(readOnly = true)
@@ -133,6 +137,7 @@ public class PriceCalculationService {
     @Transactional
     public PriceCalculationResponse update(UUID storeId, UUID id, PriceCalculationRequest request, UUID userId) {
         PriceCalculation calculation = active(storeId, id);
+        requireNotFromRecipe(calculation);
         Map<UUID, IngredientPrice> known = calculation.currentPrices();
         // Stare składniki znikają przed dodaniem nowych: Hibernate wstawia wiersze przed usuwaniem, a ten sam
         // produkt w kalkulacji może wystąpić tylko raz.
@@ -191,8 +196,8 @@ public class PriceCalculationService {
      * wszystkich, gdy {@code calculationId} pusty) i które wymagają decyzji.
      */
     @Transactional(readOnly = true)
-    public List<PriceChangeResponse> previewRefresh(UUID storeId, UUID calculationId) {
-        List<PriceCalculation> selected = sorted(selected(storeId, calculationId));
+    public List<PriceChangeResponse> previewRefresh(UUID storeId, UUID calculationId, CalculationScope scope) {
+        List<PriceCalculation> selected = sorted(selected(storeId, calculationId, scope));
         Map<UUID, IngredientPrice> prices = currentPrices(storeId, selected);
         return selected.stream().map(calculation -> {
             BigDecimal newPrice = calculation.calculatedPriceWith(price(prices));
@@ -207,8 +212,9 @@ public class PriceCalculationService {
      * ACCEPT bierze nową wyliczoną. Gdy ceny zmieniły się od podglądu i decyzji brakuje - konflikt, podgląd od nowa.
      */
     @Transactional
-    public List<PriceCalculationSummary> refresh(UUID storeId, RefreshPricesRequest request, UUID userId) {
-        List<PriceCalculation> selected = selected(storeId, request.calculationId());
+    public List<PriceCalculationSummary> refresh(UUID storeId, RefreshPricesRequest request, CalculationScope scope,
+            UUID userId) {
+        List<PriceCalculation> selected = selected(storeId, request.calculationId(), scope);
         Map<UUID, IngredientPrice> prices = currentPrices(storeId, selected);
         Map<UUID, RefreshPricesRequest.Choice> choices = new HashMap<>();
         request.decisions().forEach(decision -> choices.put(decision.calculationId(), decision.choice()));
@@ -229,19 +235,34 @@ public class PriceCalculationService {
             } else if (choice == RefreshPricesRequest.Choice.KEEP && before != null) {
                 calculation.setManualPrice(before, user);
             }
+            // Własna cena kalkulacji z receptury należy do receptury: decyzja przy odświeżeniu trafia też tam.
+            if (calculation.getRecipeId() != null && choice != null) {
+                recipes.findById(calculation.getRecipeId())
+                        .ifPresent(recipe -> recipe.setManualPrice(calculation.getManualPrice()));
+            }
         }
         return sorted(selected).stream().map(mapper::toSummary).toList();
     }
 
     @Transactional
     public void delete(UUID storeId, UUID id, UUID userId) {
-        active(storeId, id).markDeleted(user(userId));
+        PriceCalculation calculation = active(storeId, id);
+        requireNotFromRecipe(calculation);
+        calculation.markDeleted(user(userId));
+    }
+
+    /** Kalkulację z receptury rzeźni zmienia się w recepturze, inaczej przy kolejnym zapisie receptury by wróciła. */
+    private static void requireNotFromRecipe(PriceCalculation calculation) {
+        if (calculation.getRecipeId() != null) {
+            throw ApiException.conflict("Ta kalkulacja powstaje z receptury rzeźni - zmień ją w recepturze");
+        }
     }
 
     @Transactional
     public PriceCalculationResponse restore(UUID storeId, UUID id) {
         PriceCalculation calculation = calculations.findInStore(storeId, id)
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono kalkulacji"));
+        requireNotFromRecipe(calculation);
         if (calculation.getDeletedAt() != null && calculation.getProduct() != null
                 && calculations.existsActiveForProduct(storeId, calculation.getProduct().getId())) {
             throw ApiException.conflict("Ten wyrób ma już inną kalkulację");
@@ -252,10 +273,10 @@ public class PriceCalculationService {
 
     /** Ceny sprzedaży do Excela: EAN, nazwa, cena brutto i VAT - kalkulacje z wyrobem i policzoną ceną. */
     @Transactional(readOnly = true)
-    public ExportFile export(UUID storeId) {
+    public ExportFile export(UUID storeId, CalculationScope scope) {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
         List<List<Object>> rows = new ArrayList<>();
-        for (PriceCalculation calculation : sorted(calculations.findActiveWithItems(storeId))) {
+        for (PriceCalculation calculation : sorted(inScope(storeId, scope))) {
             BigDecimal salePrice = calculation.getSalePrice();
             if (calculation.getProduct() != null && salePrice != null) {
                 rows.add(List.of(calculation.getProduct().getEan(), calculation.getName(), salePrice,
@@ -265,12 +286,12 @@ public class PriceCalculationService {
         if (rows.isEmpty()) {
             throw ApiException.badRequest("Nie ma jeszcze żadnej kalkulacji z ceną sprzedaży do eksportu");
         }
-        byte[] content = xlsxWriter.write("Ceny garmażu", List.of(
+        byte[] content = xlsxWriter.write(scope.sheetName(), List.of(
                 new XlsxWriter.Column("EAN", 16),
                 new XlsxWriter.Column("Nazwa", 42),
                 new XlsxWriter.Column("Cena sprzedaży", 14),
                 new XlsxWriter.Column("VAT %", 8)), rows);
-        return new ExportFile("ceny-garmazu-" + store.getNumber() + "-" + LocalDate.now(STORE_ZONE) + ".xlsx",
+        return new ExportFile(scope.filePrefix() + "-" + store.getNumber() + "-" + LocalDate.now(STORE_ZONE) + ".xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", content);
     }
 
@@ -297,9 +318,20 @@ public class PriceCalculationService {
         return found.stream().map(product -> mapper.toSearchResult(product, prices.get(product.getId()))).toList();
     }
 
-    private List<PriceCalculation> selected(UUID storeId, UUID calculationId) {
-        return calculationId != null ? List.of(active(storeId, calculationId))
-                : calculations.findActiveWithItems(storeId);
+    private List<PriceCalculation> selected(UUID storeId, UUID calculationId, CalculationScope scope) {
+        if (calculationId == null) {
+            return inScope(storeId, scope);
+        }
+        PriceCalculation calculation = active(storeId, calculationId);
+        if (!scope.includes(calculation)) {
+            throw ApiException.notFound("Nie znaleziono kalkulacji");
+        }
+        return List.of(calculation);
+    }
+
+    /** Kalkulacje kuchni albo wędzarni sklepu. */
+    public List<PriceCalculation> inScope(UUID storeId, CalculationScope scope) {
+        return calculations.findActiveWithItems(storeId).stream().filter(scope::includes).toList();
     }
 
     private Map<UUID, IngredientPrice> currentPrices(UUID storeId, List<PriceCalculation> selected) {
@@ -381,6 +413,7 @@ public class PriceCalculationService {
         calculation.update(finished, request.mode(), batchYield, request.vatRate(), ingredients, prices, user);
         calculation.setTargetMarkup(request.targetMarkup());
         calculation.setManualPrice(request.manualPrice(), user);
+        calculation.setLabor(request.laborMinutes(), request.laborRate());
     }
 
     private static boolean isFinished(Product product) {

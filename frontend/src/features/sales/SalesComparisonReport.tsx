@@ -23,6 +23,7 @@ import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } f
 import { useCan } from '@/features/auth/api'
 import { formatMoney, formatQuantity } from '@/features/documents/format'
 import {
+  type ComparisonChange,
   type ReportKind,
   type SalesChartTarget,
   salesComparisonKey,
@@ -42,6 +43,7 @@ import {
   ComparisonSettingsButton,
   useComparisonSettings,
 } from '@/features/sales/SalesBasket'
+import { MarginGapView } from '@/features/sales/MarginGapView'
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import type { TaskItemDraft } from '@/features/tasks/api'
 import { taskMoney, taskNumber, useTaskPicks, useTaskSource, type TaskPicks } from '@/features/tasks/task-helpers'
@@ -98,6 +100,8 @@ export type SaleBasis = 'gross' | 'net'
 /** Filtr wierszy po zmianie sprzedaży: wszystkie, tylko spadki albo tylko wzrosty (w adresie po polsku). */
 type ChangeFilter = 'all' | 'decline' | 'growth'
 const CHANGE_PARAMS: Record<ChangeFilter, string | null> = { all: null, decline: 'spadki', growth: 'wzrosty' }
+/** Filtr zmiany liczy serwer po artykułach: grupy sumują tylko artykuły ze spadkiem albo wzrostem. */
+const SERVER_CHANGE: Record<ChangeFilter, ComparisonChange> = { all: 'ALL', decline: 'DECLINE', growth: 'GROWTH' }
 
 /** Rejon nomenklatury garmażu: koszty garmażu liczą tylko jego sprzedaż. */
 const DELI_REGION = '36'
@@ -146,6 +150,8 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
   const storeOptions = useCounterStores(storeId)
   const otherStore = deli ? null : (storeOptions.data?.find((option) => option.id === params.get('sklep')) ?? null)
   const amounts = params.get('kwoty') === 'tak'
+  // Przy porównaniu ze sklepem: gdzie i dlaczego mamy gorszą marżę (ten sam okres w obu sklepach).
+  const marginGap = otherStore != null && params.get('widok') === 'marza'
   const view = useMemo<View>(() => ({ other: otherStore, amounts }), [otherStore, amounts])
   const changeFilter =
     (Object.keys(CHANGE_PARAMS) as ChangeFilter[]).find((key) => CHANGE_PARAMS[key] === params.get('zmiana')) ?? 'all'
@@ -158,7 +164,7 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
     <>
       {/* Tabela ma dużo kolumn, więc raport bierze całą szerokość strony (AppLayout). */}
       <span data-wide-page hidden />
-      <BackLink to={deli ? '/garmaz' : salesPaths.overview}>{deli ? 'Garmaż' : 'Wszystkie raporty'}</BackLink>
+      <BackLink to={deli ? '/produkcja' : salesPaths.overview}>{deli ? 'Produkcja' : 'Wszystkie raporty'}</BackLink>
 
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 className="text-xl font-semibold tracking-tight">{deli ? 'Koszty garmażu' : 'Porównanie sprzedaży'}</h2>
@@ -202,25 +208,27 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
               <PeriodPicker period={period} update={update} />
             </FilterRow>
 
-            <FilterRow label="Porównaj z">
-              <SegmentedField
-                label="Porównaj z"
-                options={compareModes(mode)}
-                value={compare}
-                onChange={(next) =>
-                  // Własny okres zaczyna od tego, z czym porównujemy teraz, żeby było go łatwo przesunąć.
-                  update(
-                    next === 'custom' && compare !== 'custom'
-                      ? {
-                          porownaj: COMPARE_PARAMS[next],
-                          por_od: periods.previous.from,
-                          por_do: periods.previous.to,
-                        }
-                      : { porownaj: COMPARE_PARAMS[next] },
-                  )
-                }
-              />
-              {compare === 'custom' && (
+            <FilterRow label={marginGap ? 'Sklep' : 'Porównaj z'}>
+              {!marginGap && (
+                <SegmentedField
+                  label="Porównaj z"
+                  options={compareModes(mode)}
+                  value={compare}
+                  onChange={(next) =>
+                    // Własny okres zaczyna od tego, z czym porównujemy teraz, żeby było go łatwo przesunąć.
+                    update(
+                      next === 'custom' && compare !== 'custom'
+                        ? {
+                            porownaj: COMPARE_PARAMS[next],
+                            por_od: periods.previous.from,
+                            por_do: periods.previous.to,
+                          }
+                        : { porownaj: COMPARE_PARAMS[next] },
+                    )
+                  }
+                />
+              )}
+              {compare === 'custom' && !marginGap && (
                 <>
                   <DateField
                     label="Porównaj od"
@@ -254,9 +262,20 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
                     ]}
                     value={otherStore?.id ?? NO_STORE}
                     onChange={(id) => update({ sklep: id === NO_STORE ? null : id })}
-                    className="w-full sm:ml-auto sm:w-72"
+                    className={cn('w-full sm:w-72', !marginGap && 'sm:ml-auto')}
                   />
                   {otherStore && (
+                    <SegmentedField
+                      label="Widok"
+                      options={[
+                        { value: 'sales', label: 'Sprzedaż' },
+                        { value: 'margin', label: 'Gorsza marża' },
+                      ]}
+                      value={marginGap ? 'margin' : 'sales'}
+                      onChange={(next) => update({ widok: next === 'margin' ? 'marza' : null })}
+                    />
+                  )}
+                  {otherStore && !marginGap && (
                     <SegmentedField
                       label="Kwoty sprzedaży"
                       options={[
@@ -291,32 +310,39 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
                   className="min-w-64 flex-1"
                 />
               )}
-              <div className="flex flex-wrap items-center gap-2">
-                <SegmentedField
-                  label="Sprzedaż"
-                  options={[
-                    { value: 'gross', label: 'Brutto' },
-                    { value: 'net', label: 'Netto' },
-                  ]}
-                  value={basis}
-                  onChange={setBasis}
-                />
-                {!deli && (
+              {!marginGap && (
+                <div className="flex flex-wrap items-center gap-2">
                   <SegmentedField
-                    label="Pokaż"
+                    label="Sprzedaż"
                     options={[
-                      { value: 'all', label: 'Wszystko' },
-                      { value: 'decline', label: 'Spadki' },
-                      { value: 'growth', label: 'Wzrosty' },
+                      { value: 'gross', label: 'Brutto' },
+                      { value: 'net', label: 'Netto' },
                     ]}
-                    value={changeFilter}
-                    onChange={(next) => update({ zmiana: CHANGE_PARAMS[next] })}
+                    value={basis}
+                    onChange={setBasis}
                   />
-                )}
-              </div>
+                  {!deli && (
+                    <SegmentedField
+                      label="Pokaż"
+                      options={[
+                        { value: 'all', label: 'Wszystko' },
+                        { value: 'decline', label: 'Spadki' },
+                        { value: 'growth', label: 'Wzrosty' },
+                      ]}
+                      value={changeFilter}
+                      onChange={(next) => update({ zmiana: CHANGE_PARAMS[next] })}
+                    />
+                  )}
+                </div>
+              )}
             </FilterRow>
 
-            {valid && (
+            {valid && marginGap && (
+              <p className="border-t px-4 py-2.5 text-sm text-muted-foreground">
+                {formatRange(periods.current)} w obu sklepach · marża % od sprzedaży brutto
+              </p>
+            )}
+            {valid && !marginGap && (
               <PeriodsSummary
                 periods={periods}
                 compare={compare}
@@ -332,7 +358,17 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
       </div>
 
       {/* Domyślny dzień to ostatni dzień ze sprzedażą, więc liczymy dopiero, gdy wiadomo, który to. */}
-      {valid && !overview.isPending && (
+      {valid && !overview.isPending && marginGap && otherStore && (
+        <MarginGapView
+          storeId={storeId}
+          period={periods.current}
+          other={otherStore}
+          filter={filter}
+          params={params}
+          update={update}
+        />
+      )}
+      {valid && !overview.isPending && !marginGap && (
         <Comparison
           storeId={storeId}
           kind={kind}
@@ -509,8 +545,11 @@ type Tree = {
   basis: SaleBasis
   view: View
   groups: Group[]
-  /** Filtr i kolejność wierszy po zmianie sprzedaży (na każdym poziomie). */
+  /** Filtr zmiany sprzedaży: po artykułach na serwerze ({@code change}); w kosztach garmażu po wierszach w przeglądarce. */
   changeFilter: ChangeFilter
+  change: ComparisonChange
+  /** Filtr wierszy w przeglądarce (tylko koszty garmażu, bo ich koszt jest przy całym garmażu, nie przy artykułach). */
+  rowFilter: ChangeFilter
   sort: ComparisonSort
   /** Koszyk zakupowy: przy artykułach przycisk „Dodaj do koszyka”; w kosztach garmażu go nie ma. */
   addToBasket: ((article: BasketArticle) => void) | null
@@ -569,7 +608,10 @@ function Comparison({
 }) {
   const deli = kind === 'deli'
   const compareStore = view.other?.id ?? null
+  const change: ComparisonChange = deli ? 'ALL' : SERVER_CHANGE[changeFilter]
+  const rowFilter: ChangeFilter = deli ? changeFilter : 'all'
   const groups = useMemo(() => tableGroups(view, basis, deli, compare), [view, basis, deli, compare])
+  // Kafelki i marża rejonów liczą cały sklep, a tabela i „Razem” tylko artykuły z filtra zmiany.
   const { data, isPending, isError, refetch, isPlaceholderData } = useSalesComparison(
     storeId,
     kind,
@@ -579,6 +621,8 @@ function Comparison({
     false,
     compareStore,
   )
+  const filtered = useSalesComparison(storeId, kind, periods, filter, '', false, compareStore, change)
+  const tableData = filtered.data
   const promotions = useSalesPromotionShare(storeId, periods, filter, !deli && !view.other)
   const [chart, setChart] = useState<SalesChartTarget | null>(null)
   const picks = useTaskPicks()
@@ -727,6 +771,8 @@ function Comparison({
       view,
       groups,
       changeFilter,
+      change,
+      rowFilter,
       sort,
       addToBasket: deli ? null : setBasketArticle,
       expanded,
@@ -745,6 +791,8 @@ function Comparison({
       view,
       groups,
       changeFilter,
+      change,
+      rowFilter,
       sort,
       deli,
       expanded,
@@ -769,7 +817,7 @@ function Comparison({
   /** Wiersze poziomu z pamięci zapytań: każdy rozwinięty wiersz wczytał już swój poziom. */
   const cachedLevel = (parent: string) =>
     queryClient.getQueryData<SalesComparison>(
-      salesComparisonKey(storeId, kind, periods, filter, parent, false, compareStore),
+      salesComparisonKey(storeId, kind, periods, filter, parent, false, compareStore, change),
     )
 
   const pinnedRows = pinned.flatMap((key) => {
@@ -780,7 +828,7 @@ function Comparison({
 
   const navItems: NomenclatureNavItem[] = []
   const collectNav = (parent: string, depth: number) => {
-    const level = depth === 0 ? data : cachedLevel(parent)
+    const level = depth === 0 ? tableData : cachedLevel(parent)
     if (!level || level.level === 'PRODUCT') return
     for (const row of level.rows) {
       const key = rowKey(row, level.level)
@@ -958,14 +1006,16 @@ function Comparison({
                       </TreeContext.Provider>
                     )}
                   </TableBody>
-                  {data && (
+                  {tableData && (
                     <TableFooter className="sticky bottom-0 z-30 bg-muted shadow-[0_-1px_0_var(--border)]">
                       <TableRow className="hover:bg-transparent">
-                        <TableCell className="sticky left-0 z-10 bg-muted py-3 pl-4 font-semibold">Razem</TableCell>
+                        <TableCell className="sticky left-0 z-10 bg-muted py-3 pl-4 font-semibold">
+                          {change === 'DECLINE' ? 'Razem spadki' : change === 'GROWTH' ? 'Razem wzrosty' : 'Razem'}
+                        </TableCell>
                         <FigureCells
-                          previous={data.previousTotal}
-                          current={data.currentTotal}
-                          other={view.other ? data.otherTotal : undefined}
+                          previous={tableData.previousTotal}
+                          current={tableData.currentTotal}
+                          other={view.other ? tableData.otherTotal : undefined}
                           amounts={view.amounts}
                           basis={basis}
                           strong
@@ -1075,6 +1125,8 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
     view,
     groups,
     changeFilter,
+    change,
+    rowFilter,
     sort,
     addToBasket,
     expanded,
@@ -1092,6 +1144,7 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
     parent,
     unassigned,
     view.other?.id ?? null,
+    change,
   )
   const depth = ancestors.length
   const columnCount = 1 + numberColumns(groups)
@@ -1129,14 +1182,18 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
           className="py-3 text-sm text-muted-foreground"
           style={{ paddingLeft: indent(depth) }}
         >
-          Brak sprzedaży w obu okresach.
+          {changeFilter === 'decline'
+            ? 'Brak artykułów ze spadkiem sprzedaży.'
+            : changeFilter === 'growth'
+              ? 'Brak artykułów ze wzrostem sprzedaży.'
+              : 'Brak sprzedaży w obu okresach.'}
         </TableCell>
       </TableRow>
     )
   }
 
   const level = data.level
-  const rows = arrangeRows(data.rows, basis, changeFilter, sort)
+  const rows = arrangeRows(data.rows, basis, rowFilter, sort)
   if (rows.length === 0) {
     return (
       <TableRow className="hover:bg-transparent">

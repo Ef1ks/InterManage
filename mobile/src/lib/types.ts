@@ -577,3 +577,27 @@ export type ChatOther = {
 
 /** `hours`: godziny zmian i odbić tylko z dostępem do Czasu pracy. */
 export type ChatPeople = { hours: boolean; working: ChatWorking[]; others: ChatOther[] }
+
+/** Oznaczenie „zdjęte” kończącej się promocji (`EndingPromotions.Removal`). */
+export type PromotionRemoval = { id: string; removedAt: string; removedBy: string | null }
+
+export type EndingPromotion = {
+  itm8: string
+  ean: string | null
+  name: string | null
+  brand: string | null
+  stock: number | null
+  regionCode: string | null
+  regionName: string | null
+  startDate: string
+  endDate: string
+  promoPrice: number | null
+  regularPrice: number | null
+  /** `LIST` lista promocji, `TILL` plik kasy. */
+  source: 'LIST' | 'TILL'
+  /** Kolejna promocja w innej cenie od następnego dnia: cenówkę trzeba wymienić, a nie zdjąć. */
+  next: { from: string; to: string; promoPrice: number | null } | null
+  removal: PromotionRemoval | null
+}
+
+export type EndingPromotions = { today: string; from: string; to: string; items: EndingPromotion[] }

@@ -1,5 +1,13 @@
 import { useState } from 'react'
-import { DownloadIcon, KeyRoundIcon, PlusIcon, PrinterIcon, ScanBarcodeIcon, Trash2Icon } from 'lucide-react'
+import {
+  DownloadIcon,
+  FileTextIcon,
+  KeyRoundIcon,
+  PlusIcon,
+  PrinterIcon,
+  ScanBarcodeIcon,
+  Trash2Icon,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Code128 } from '@/components/Code128'
@@ -13,6 +21,7 @@ import { printCode128 } from '@/lib/code128'
 import type { StoreCollector } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
+import { CollectorLogsDialog } from './CollectorLogsDialog'
 import { useAddCollector, useCollectorCode, useCollectors, useRemoveCollector, useRestoreCollector } from './api'
 
 const dateTime = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'short', timeStyle: 'short' })
@@ -47,6 +56,7 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
   const remove = useRemoveCollector(storeId)
   const restore = useRestoreCollector(storeId)
   const [name, setName] = useState('')
+  const [logsOf, setLogsOf] = useState<StoreCollector | null>(null)
 
   if (collectors.isPending) return <LoadingPanel className="h-72 rounded-xl" />
   if (collectors.isError) {
@@ -109,6 +119,7 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
 
   return (
     <div className="grid gap-4">
+      <CollectorLogsDialog storeId={storeId} collector={logsOf} onClose={() => setLogsOf(null)} />
       {shown && pairing && (
         <Card className="grid gap-3 p-4" aria-live="polite">
           <h3 className="font-medium">{justPaired ? `${pairing.name} jest połączony` : `Kod dla: ${pairing.name}`}</h3>
@@ -199,6 +210,15 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
                     {collector.lastVersion && `, wersja ${collector.lastVersion}`}
                   </p>
                 </div>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Dziennik ${collector.name}`}
+                  title="Dzienniki wysłane z kolektora"
+                  onClick={() => setLogsOf(collector)}
+                >
+                  <FileTextIcon aria-hidden />
+                </Button>
                 <Button
                   variant="ghost"
                   size="icon-sm"

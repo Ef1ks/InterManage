@@ -3,6 +3,7 @@ package com.intermanage.backend.document.repository;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -43,6 +44,18 @@ public interface DocumentKsefInvoiceRepository extends JpaRepository<DocumentKse
             and not exists (select c from DeliveryCorrection c where c.correction = d)
             order by d.documentDate, l.linkedAt""")
     List<DocumentKsefInvoice> findCorrectionsNeverAttached(UUID storeId);
+
+    /** Dokumenty sklepu, od których kiedyś odpięto fakturę (przypinanie w tle ich nie rusza). */
+    @Query("""
+            select distinct l.document.id from DocumentKsefInvoice l
+            where l.document.store.id = :storeId and l.unlinkedAt is not null""")
+    Set<UUID> findUnlinkedDocumentIds(UUID storeId);
+
+    /** Faktury, które kiedyś odpięto od dokumentu sklepu (przypinanie w tle ich nie rusza). */
+    @Query("""
+            select distinct l.invoice.id from DocumentKsefInvoice l
+            where l.document.store.id = :storeId and l.unlinkedAt is not null""")
+    Set<UUID> findUnlinkedInvoiceIds(UUID storeId);
 
     @Query("""
             select l from DocumentKsefInvoice l

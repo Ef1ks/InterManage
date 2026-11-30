@@ -80,37 +80,61 @@ export function InvoicePickerDialog({
   open,
   onOpenChange,
   onConfirm,
+  variant = DATA_ENTRY_PICKER,
+  confirming = false,
 }: {
   storeId: string
   open: boolean
   onOpenChange: (open: boolean) => void
   onConfirm: (invoice: DataEntryInvoice) => void
+  /** Gdzie trafia faktura: własne filtry okna (zapamiętane osobno) i napis przycisku. */
+  variant?: InvoicePickerVariant
+  /** Wczytywanie po „Wczytaj” trwa (np. szkic przyjęcia mięsa), przycisk się kręci. */
+  confirming?: boolean
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 p-6 sm:max-w-4xl">
         {/* Okno odmontowuje treść dopiero po animacji zamknięcia, więc każde otwarcie zaczyna od listy faktur, a przy
             zamykaniu treść nie znika przed oknem (zostawało puste okno). */}
-        <Steps storeId={storeId} onConfirm={onConfirm} />
+        <Steps storeId={storeId} onConfirm={onConfirm} variant={variant} confirming={confirming} />
       </DialogContent>
     </Dialog>
   )
 }
 
-function Steps({ storeId, onConfirm }: { storeId: string; onConfirm: (invoice: DataEntryInvoice) => void }) {
+function Steps({
+  storeId,
+  onConfirm,
+  variant,
+  confirming,
+}: {
+  storeId: string
+  onConfirm: (invoice: DataEntryInvoice) => void
+  variant: InvoicePickerVariant
+  confirming: boolean
+}) {
   const [picked, setPicked] = useState<KsefInvoice | null>(null)
   // Lista zostaje zamontowana pod drugim krokiem: „Wstecz” wraca do tego samego wyszukiwania, zaznaczenia i miejsca.
   return (
     <>
       <div hidden={picked !== null} className={cn(picked === null && 'contents')}>
-        <ListStep storeId={storeId} visible={picked === null} onPick={setPicked} />
+        <ListStep storeId={storeId} visible={picked === null} onPick={setPicked} variant={variant} />
       </div>
-      {picked && <SourceStep storeId={storeId} invoice={picked} onBack={() => setPicked(null)} onConfirm={onConfirm} />}
+      {picked && (
+        <SourceStep
+          storeId={storeId}
+          invoice={picked}
+          onBack={() => setPicked(null)}
+          onConfirm={onConfirm}
+          confirmLabel={variant.confirmLabel}
+          confirming={confirming}
+        />
+      )}
     </>
   )
 }
 
-const FILTERS_KEY = 'intermanage.dataEntryInvoicePicker'
 const DEFAULT_FILTERS: InvoicePickerFilters = {
   kind: 'INVOICES',
   status: 'NEW',
@@ -120,20 +144,41 @@ const DEFAULT_FILTERS: InvoicePickerFilters = {
   quantityChanges: true,
 }
 const INTERNAL_IDS: InvoicePickerFilters['internalId'][] = ['MINE', 'ALL', 'OWN', 'NONE']
+const STATUSES: InvoicePickerFilters['status'][] = ['NEW', 'DONE', 'ALL']
 
-function storedFilters(): InvoicePickerFilters {
+export type InvoicePickerVariant = { filtersKey: string; defaults: InvoicePickerFilters; confirmLabel: string }
+
+/** Wprowadzanie danych: domyślnie faktury jeszcze niewczytane. */
+const DATA_ENTRY_PICKER: InvoicePickerVariant = {
+  filtersKey: 'intermanage.dataEntryInvoicePicker',
+  defaults: DEFAULT_FILTERS,
+  confirmLabel: 'Wczytaj do tabeli',
+}
+
+/**
+ * Zakup mięsa: przyjęcie to osobna praca, więc domyślnie także faktury już wczytane we wprowadzaniu danych; filtry
+ * zapamiętane osobno, żeby nie zmieniały okna wprowadzania danych.
+ */
+export const MEAT_PICKER: InvoicePickerVariant = {
+  filtersKey: 'intermanage.meatInvoicePicker',
+  defaults: { ...DEFAULT_FILTERS, status: 'ALL' },
+  confirmLabel: 'Wczytaj do przyjęcia',
+}
+
+function storedFilters({ filtersKey, defaults }: InvoicePickerVariant): InvoicePickerFilters {
   try {
-    const value = JSON.parse(localStorage.getItem(FILTERS_KEY) ?? 'null') as Partial<InvoicePickerFilters> | null
+    const value = JSON.parse(localStorage.getItem(filtersKey) ?? 'null') as Partial<InvoicePickerFilters> | null
+    if (!value) return defaults
     return {
-      kind: value?.kind === 'CORRECTIONS' ? 'CORRECTIONS' : 'INVOICES',
-      status: value?.status === 'DONE' || value?.status === 'ALL' ? value.status : 'NEW',
-      internalId: value?.internalId && INTERNAL_IDS.includes(value.internalId) ? value.internalId : 'MINE',
-      showSkipped: value?.showSkipped === true,
-      myDeliveries: value?.myDeliveries === true,
-      quantityChanges: value?.quantityChanges !== false,
+      kind: value.kind === 'CORRECTIONS' ? 'CORRECTIONS' : 'INVOICES',
+      status: value.status && STATUSES.includes(value.status) ? value.status : defaults.status,
+      internalId: value.internalId && INTERNAL_IDS.includes(value.internalId) ? value.internalId : 'MINE',
+      showSkipped: value.showSkipped === true,
+      myDeliveries: value.myDeliveries === true,
+      quantityChanges: value.quantityChanges !== false,
     }
   } catch {
-    return DEFAULT_FILTERS
+    return defaults
   }
 }
 
@@ -209,21 +254,23 @@ function ListStep({
   storeId,
   visible,
   onPick: pick,
+  variant,
 }: {
   storeId: string
   visible: boolean
   onPick: (invoice: KsefInvoice) => void
+  variant: InvoicePickerVariant
 }) {
   const [query, setQuery] = useState('')
   const debounced = useDebouncedValue(query.trim(), 300)
-  const [filters, setFilters] = useState<InvoicePickerFilters>(storedFilters)
+  const [filters, setFilters] = useState<InvoicePickerFilters>(() => storedFilters(variant))
   useEffect(() => {
     try {
-      localStorage.setItem(FILTERS_KEY, JSON.stringify(filters))
+      localStorage.setItem(variant.filtersKey, JSON.stringify(filters))
     } catch {
       // Tryb prywatny: filtry obowiązują do odświeżenia strony.
     }
-  }, [filters])
+  }, [filters, variant.filtersKey])
   const set = <K extends keyof InvoicePickerFilters>(key: K, value: InvoicePickerFilters[K]) =>
     setFilters((current) => ({ ...current, [key]: value }))
 
@@ -865,11 +912,15 @@ function SourceStep({
   invoice,
   onBack,
   onConfirm,
+  confirmLabel,
+  confirming,
 }: {
   storeId: string
   invoice: KsefInvoice
   onBack: () => void
   onConfirm: (invoice: DataEntryInvoice) => void
+  confirmLabel: string
+  confirming: boolean
 }) {
   const [source, setSource] = useState('AUTO')
   const lines = useInvoiceLines(storeId, invoice.id, source)
@@ -1001,8 +1052,12 @@ function SourceStep({
             <ArrowLeftIcon />
             Inna faktura
           </Button>
-          <Button onClick={() => data && onConfirm(data)} disabled={!data || lines.isPlaceholderData}>
-            Wczytaj do tabeli
+          <Button
+            onClick={() => data && onConfirm(data)}
+            disabled={!data || lines.isPlaceholderData}
+            loading={confirming}
+          >
+            {confirmLabel}
           </Button>
         </div>
       </DialogFooter>

@@ -7,8 +7,8 @@ import java.util.UUID;
 
 import com.intermanage.backend.collector.entity.CollectorListOutput;
 
-/** Lista z kolektora; {@code protocols} puste = czeka na wybór protokołu. */
-public record CollectorListResponse(UUID id, String collectorName, LocalDateTime startedAt, Instant receivedAt,
+/** Lista z kolektora; {@code name} nadaje kolektor, {@code protocols} puste = czeka na wybór protokołu. */
+public record CollectorListResponse(UUID id, String collectorName, String name, LocalDateTime startedAt, Instant receivedAt,
         int lineCount, List<Protocol> protocols) {
 
     /** Protokół zapisany z tej listy. */

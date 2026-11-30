@@ -81,6 +81,10 @@ export function useCandidates(storeId: string | undefined, company: boolean, ena
 }
 
 export const attachmentUrl = (id: string) => `/chat/attachments/${id}`
+/** Zdjęcie do `<img>` (pełny adres, bo nie idzie przez `api()`); serwer przekierowuje na podpisany adres w R2. */
+export const imageViewUrl = (id: string) => `/api/chat/attachments/${id}/view`
+/** Pobranie zdjęcia zwykłym linkiem: przekierowanie do R2 z nazwą pliku działa bez CORS. */
+export const imageDownloadUrl = (id: string) => `/api/chat/attachments/${id}`
 
 export function useChatActions() {
   const queryClient = useQueryClient()

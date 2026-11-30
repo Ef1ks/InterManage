@@ -826,7 +826,7 @@ class DataEntryIntegrationTests {
                 \t\t<KOD_DOSTAWCY>SERY I CHIPSY SP. Z O.O.</KOD_DOSTAWCY>
                 \t\t<KOD_ODBIORCY>%s</KOD_ODBIORCY>
                 \t\t<ILOSC_POZYCJI>2</ILOSC_POZYCJI>
-                \t\t<WART_NET>30.01</WART_NET>
+                \t\t<WART_NET>30.00</WART_NET>
                 \t\t<NIP_DOSTAWCY>%s</NIP_DOSTAWCY>
                 \t</NAGLOWEK>
                 \t<POZYCJE>
@@ -835,7 +835,7 @@ class DataEntryIntegrationTests {
                 \t\t\t<LP>1</LP>
                 \t\t\t<NAZWA>CHIPSY &amp; PAPRYKA 150G</NAZWA>
                 \t\t\t<KOD_KRESKOWY>%s</KOD_KRESKOWY>
-                \t\t\t<CENA_NET>2.50</CENA_NET>
+                \t\t\t<CENA_NET>2.499</CENA_NET>
                 \t\t\t<PROC_RABAT>0.00</PROC_RABAT>
                 \t\t\t<PROC_VAT>5.00</PROC_VAT>
                 \t\t\t<PKWiU />
@@ -899,7 +899,7 @@ class DataEntryIntegrationTests {
                 .andExpect(jsonPath("$[0].documentNumber").value("FV/77/2026"))
                 .andExpect(jsonPath("$[0].supplierName").value("SERY I CHIPSY SP. Z O.O."))
                 .andExpect(jsonPath("$[0].lineCount").value(2))
-                .andExpect(jsonPath("$[0].netValue").value(30.01));
+                .andExpect(jsonPath("$[0].netValue").value(30.00));
 
         // Zapisany plik trafia do kolejki faktur do zamknięcia; ta sama faktura zapisana ponownie nie daje drugiego wpisu.
         String secondExportId = mvc.perform(post(url("/export/xml")).cookie(owner).with(csrf())
@@ -940,7 +940,7 @@ class DataEntryIntegrationTests {
                 .andExpect(jsonPath("$.document.invoiceId").value(invoiceId.toString()))
                 .andExpect(jsonPath("$.document.lines[0].ean").value(CHIPS_EAN))
                 .andExpect(jsonPath("$.document.lines[0].quantity").value(12))
-                .andExpect(jsonPath("$.document.lines[0].unitNet").value(2.5))
+                .andExpect(jsonPath("$.document.lines[0].unitNet").value(2.499))
                 .andExpect(jsonPath("$.document.lines[1].ean").doesNotExist())
                 .andExpect(jsonPath("$.document.lines[1].fallbackCode").value("GRATIS"))
                 .andExpect(jsonPath("$.draft").doesNotExist());
@@ -998,7 +998,7 @@ class DataEntryIntegrationTests {
                 .andExpect(jsonPath("$.document.invoiceId").doesNotExist())
                 .andExpect(jsonPath("$.document.invoiceNumber").value("FS-1/26"))
                 .andExpect(jsonPath("$.document.sellerNip").value(SELLER_NIP))
-                .andExpect(jsonPath("$.document.netTotal").value(30.01));
+                .andExpect(jsonPath("$.document.netTotal").value(30.00));
         mvc.perform(multipart(url("/xml-documents"))
                         .file(new MockMultipartFile("file", "zly.xml", "application/xml",
                                 "<FAKTURA/>".getBytes(StandardCharsets.UTF_8)))

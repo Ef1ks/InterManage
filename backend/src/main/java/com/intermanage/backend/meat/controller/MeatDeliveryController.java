@@ -31,8 +31,11 @@ import com.intermanage.backend.meat.dto.MeatArticle;
 import com.intermanage.backend.meat.dto.MeatDeliveryRequest;
 import com.intermanage.backend.meat.dto.MeatDeliveryResponse;
 import com.intermanage.backend.meat.dto.MeatDeliverySummary;
+import com.intermanage.backend.meat.dto.MeatEntryDraftRequest;
 import com.intermanage.backend.meat.dto.MeatReport;
 import com.intermanage.backend.meat.dto.MeatScanResult;
+import com.intermanage.backend.meat.dto.MeatSupplierNumberRequest;
+import com.intermanage.backend.meat.dto.MeatSupplierNumberResponse;
 import com.intermanage.backend.meat.service.MeatDeliveryService;
 import com.intermanage.backend.meat.service.MeatReportService;
 
@@ -120,6 +123,40 @@ public class MeatDeliveryController {
                 .header("X-Content-Type-Options", "nosniff")
                 .contentType(MediaType.parseMediaType(file.contentType()))
                 .body(file.content());
+    }
+
+    /** Szkic przyjęcia z tabeli wprowadzania danych (artykuły już dopasowane); zapisuje dopiero {@code POST}. */
+    @PostMapping("/entry-draft")
+    @PreAuthorize(EDIT)
+    public MeatScanResult entryDraft(@PathVariable UUID storeId,
+            @Valid @RequestBody MeatEntryDraftRequest request) {
+        return service.entryDraft(storeId, request);
+    }
+
+    /**
+     * Szkic przyjęcia z faktury KSeF (jak odczyt skanu); dokument zapisuje dopiero {@code POST}. {@code source}: skąd
+     * wziąć EAN pozycji, jak przy wczytaniu faktury we wprowadzaniu danych (domyślnie AUTO).
+     */
+    @PostMapping("/ksef-invoices/{invoiceId}/draft")
+    @PreAuthorize(EDIT)
+    public MeatScanResult invoiceDraft(@PathVariable UUID storeId, @PathVariable UUID invoiceId,
+            @RequestParam(required = false) String source) {
+        return service.invoiceDraft(storeId, invoiceId, source);
+    }
+
+    /** Własne numery dostawców surowca w numerze partii (też dla rzeźni, która z nich drukuje partie). */
+    @GetMapping("/supplier-numbers")
+    @PreAuthorize("(hasAuthority('MEAT_PURCHASES:VIEW') or hasAuthority('BUTCHER_PRODUCTION:VIEW'))" + STORE)
+    public List<MeatSupplierNumberResponse> supplierNumbers(@PathVariable UUID storeId) {
+        return service.supplierNumbers(storeId);
+    }
+
+    @PutMapping("/supplier-numbers/{supplierId}")
+    @PreAuthorize("(hasAuthority('MEAT_PURCHASES:EDIT') or hasAuthority('BUTCHER_PRODUCTION:EDIT'))" + STORE)
+    public List<MeatSupplierNumberResponse> setSupplierNumber(@PathVariable UUID storeId,
+            @PathVariable UUID supplierId, @Valid @RequestBody MeatSupplierNumberRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.setSupplierNumber(storeId, supplierId, request.number(), principal.getId());
     }
 
     @GetMapping("/articles")

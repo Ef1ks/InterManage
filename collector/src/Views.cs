@@ -279,16 +279,16 @@ namespace Intermanage.Collector
             }
         }
 
-        protected override int RowHeight { get { return 58; } }
+        protected override int RowHeight { get { return Theme.S(58); } }
         protected override int Rows { get { return titles.Length; } }
 
         protected override void DrawRow(Graphics g, int index, int y, int width, bool selected)
         {
-            Fill(g, Theme.Ink, 8, y + 10, 36, 36);
+            Fill(g, Theme.Ink, 8, y + Theme.S(10), 36, 36);
             string number = (index + 1).ToString();
-            Write(g, number, Theme.Number, Color.White, 8 + (36 - TextWidth(g, number, Theme.Number)) / 2, y + 14);
-            Write(g, titles[index], Theme.Title, Theme.Ink, 54, y + 9);
-            Write(g, Cut(g, notes[index], Theme.Text, width - 60), Theme.Text, Theme.Muted, 54, y + 31);
+            Write(g, number, Theme.Number, Color.White, 8 + (36 - TextWidth(g, number, Theme.Number)) / 2, y + Theme.S(14));
+            Write(g, titles[index], Theme.Title, Theme.Ink, 54, y + Theme.S(9));
+            Write(g, Cut(g, notes[index], Theme.Text, width - 60), Theme.Text, Theme.Muted, 54, y + Theme.S(31));
         }
     }
 
@@ -312,7 +312,7 @@ namespace Intermanage.Collector
             Reset();
         }
 
-        protected override int RowHeight { get { return 40; } }
+        protected override int RowHeight { get { return Theme.S(40); } }
         protected override int Rows { get { return items.Count; } }
 
         protected override void DrawRow(Graphics g, int index, int y, int width, bool selected)
@@ -321,15 +321,15 @@ namespace Intermanage.Collector
             Color ink = article.Active ? Theme.Ink : Theme.Muted;
             string price = Theme.Money(article.PriceOn(DateTime.Today));
             bool promo = article.PromotionOn(DateTime.Today);
-            Write(g, Cut(g, article.Name, Theme.Bold, width - 8), Theme.Bold, ink, 4, y + 3);
+            Write(g, Cut(g, article.Name, Theme.Bold, width - 8), Theme.Bold, ink, 4, y + Theme.S(3));
             string details = article.Brand + (article.Active ? "" : "  nieaktywny");
             int priceWidth = TextWidth(g, price, Theme.Bold);
-            WriteRight(g, price, Theme.Bold, promo ? Theme.Bad : ink, width - 4, y + 20);
+            WriteRight(g, price, Theme.Bold, promo ? Theme.Bad : ink, width - 4, y + Theme.S(20));
             string stock = "stan " + Theme.Quantity(article.Stock);
             int stockWidth = TextWidth(g, stock, Theme.Text);
             WriteRight(g, stock, Theme.Text, Theme.IsNegativeOrZero(article.Stock) ? Theme.Bad : Theme.Good,
-                width - 12 - priceWidth, y + 20);
-            Write(g, Cut(g, details, Theme.Text, width - 28 - priceWidth - stockWidth), Theme.Text, Theme.Muted, 4, y + 20);
+                width - 12 - priceWidth, y + Theme.S(20));
+            Write(g, Cut(g, details, Theme.Text, width - 28 - priceWidth - stockWidth), Theme.Text, Theme.Muted, 4, y + Theme.S(20));
         }
     }
 
@@ -349,7 +349,7 @@ namespace Intermanage.Collector
             Reset();
         }
 
-        protected override int RowHeight { get { return 42; } }
+        protected override int RowHeight { get { return Theme.S(42); } }
         protected override int Rows { get { return lines.Count; } }
 
         protected override void DrawRow(Graphics g, int index, int y, int width, bool selected)
@@ -357,14 +357,14 @@ namespace Intermanage.Collector
             ProtocolLine line = lines[index];
             string quantity = Theme.Quantity(ProtocolLine.Number(line.Quantity));
             int quantityWidth = TextWidth(g, quantity, Theme.Number);
-            WriteRight(g, quantity, Theme.Number, Theme.Ink, width - 5, y + 8);
+            WriteRight(g, quantity, Theme.Number, Theme.Ink, width - 5, y + Theme.S(8));
             int room = width - quantityWidth - 16;
-            Write(g, Cut(g, line.Name, Theme.Bold, room), Theme.Bold, Theme.Ink, 4, y + 3);
+            Write(g, Cut(g, line.Name, Theme.Bold, room), Theme.Bold, Theme.Ink, 4, y + Theme.S(3));
             string note = line.Converted
                 ? Theme.Quantity(ProtocolLine.Number(line.Entered)) + (line.Numerator == 1 ? " szt." : "") + " × "
                     + Theme.Ratio(line.Numerator, line.Denominator) + "  " + line.Code
                 : line.Code;
-            Write(g, Cut(g, note, Theme.Text, room), Theme.Text, line.Converted ? Theme.Warning : Theme.Muted, 4, y + 22);
+            Write(g, Cut(g, note, Theme.Text, room), Theme.Text, line.Converted ? Theme.Warning : Theme.Muted, 4, y + Theme.S(22));
         }
     }
 
@@ -572,10 +572,19 @@ namespace Intermanage.Collector
             {
                 y = Row(g, "Cena cadencier", Theme.Money(article.CadencierPrice), y, width, textHeight);
             }
-            y = Row(g, "Ostatnia dostawa", Theme.Day(article.LastDelivery), y, width, textHeight);
-            if (article.Supplier.Length > 0)
+            y = Sales(g, y, width, textHeight);
+            List<DeliveryInfo> deliveries = article.Deliveries;
+            if (deliveries.Count > 0)
             {
-                y = Block(g, "Dostawca", article.Supplier, y, width, textHeight);
+                y = Deliveries(g, deliveries, y, width, textHeight);
+            }
+            else
+            {
+                y = Row(g, "Ostatnia dostawa", Theme.Day(article.LastDelivery), y, width, textHeight);
+                if (article.Supplier.Length > 0)
+                {
+                    y = Block(g, "Dostawca", article.Supplier, y, width, textHeight);
+                }
             }
             y = Row(g, "ITM8", article.Itm8.TrimStart('0'), y, width, textHeight);
             y = Row(g, "EAN", article.Ean, y, width, textHeight);
@@ -588,6 +597,58 @@ namespace Intermanage.Collector
                 y = Block(g, "Nomenklatura", Level(2) + " › " + Level(4) + " › " + Level(6), y, width, textHeight);
             }
             return y - from + 4;
+        }
+
+        /// <summary>Sprzedaż z 5 dni do ostatniego dnia z wgraną sprzedażą: dzień nad ilością, dzień bez sprzedaży „0”.</summary>
+        private int Sales(Graphics g, int y, int width, int textHeight)
+        {
+            DateTime last = catalog.SalesTo;
+            if (last == DateTime.MinValue)
+            {
+                return y;
+            }
+            string[] days = article.SaleDays;
+            Write(g, "Sprzedaż (5 dni)", Theme.Text, Theme.Muted, 4, y + 2);
+            y += textHeight;
+            int column = width / 5;
+            int small = LineHeight(g, Theme.Small);
+            int number = LineHeight(g, Theme.Bold);
+            for (int i = 0; i < 5; i++)
+            {
+                DateTime day = last.AddDays(i - 4);
+                string quantity = days.Length == 5 ? Theme.Quantity(days[i]) : "0";
+                bool none = quantity == "0";
+                int x = i * column;
+                Fill(g, none ? Theme.Paper : Theme.Panel, x + 1, y + 2, column - 2, small + number + 4);
+                string label = Theme.DayShortName(day);
+                Write(g, label, Theme.Small, Theme.Muted, x + (column - TextWidth(g, label, Theme.Small)) / 2, y + 3);
+                Write(g, quantity, Theme.Bold, none ? Theme.Muted : Theme.Ink,
+                    x + (column - TextWidth(g, quantity, Theme.Bold)) / 2, y + 3 + small);
+            }
+            y += small + number + 6;
+            Rule(g, y + 2, width);
+            return y + 4;
+        }
+
+        /// <summary>Ostatnie dostawy od najnowszej: dzień i ilość w wierszu, dostawca pod spodem.</summary>
+        private int Deliveries(Graphics g, List<DeliveryInfo> deliveries, int y, int width, int textHeight)
+        {
+            Write(g, "Ostatnie dostawy", Theme.Text, Theme.Muted, 4, y + 2);
+            y += textHeight;
+            foreach (DeliveryInfo delivery in deliveries)
+            {
+                Write(g, Theme.Day(delivery.Day), Theme.Bold, Theme.Ink, 4, y + 2);
+                string unit = article.Unit.Length > 0 ? " " + article.Unit : "";
+                WriteRight(g, Theme.Quantity(delivery.Quantity) + unit, Theme.Bold, Theme.Ink, width - 4, y + 2);
+                y += textHeight;
+                if (delivery.Supplier.Length > 0)
+                {
+                    Write(g, Cut(g, delivery.Supplier, Theme.Text, width - 8), Theme.Text, Theme.Muted, 4, y + 1);
+                    y += textHeight;
+                }
+            }
+            Rule(g, y + 2, width);
+            return y + 4;
         }
 
         private string Level(int digits)

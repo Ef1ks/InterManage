@@ -35,6 +35,8 @@ namespace Intermanage.Collector
         private bool commitAfterCalendar;
 
         private AskFor asking = AskFor.None;
+        /// <summary>Listy, których dotyczy bieżące pytanie (wysyłka wszystkich albo usunięcie wysłanych).</summary>
+        private List<ProtocolStore> askedLists = new List<ProtocolStore>();
         private Control beforeAsk;
         private bool declinedProtocol;
         private bool declinedPromo;
@@ -57,7 +59,13 @@ namespace Intermanage.Collector
 
         private bool Entering
         {
-            get { return view == quantity || view == unit || view == price || view == calendar; }
+            get { return view == quantity || view == unit || view == price || view == calendar || view == nameView; }
+        }
+
+        /// <summary>Bieżąca lista protokołu (od 1.11.0 jedna z kilku).</summary>
+        private ProtocolStore Protocols
+        {
+            get { return protocolLists.Current; }
         }
 
         // ---- promocje ----
@@ -411,7 +419,11 @@ namespace Intermanage.Collector
             {
                 return;
             }
-            bool cleared = protocols.ClearIfOld();
+            bool cleared = false;
+            foreach (ProtocolStore list in protocolLists.All)
+            {
+                cleared = list.ClearIfOld() || cleared;
+            }
             cleared = promos.ClearIfOld() || cleared;
             if (cleared && !Entering && view != ask)
             {
@@ -429,22 +441,42 @@ namespace Intermanage.Collector
             {
                 return;
             }
-            if (protocols.JustSent)
+            List<ProtocolStore> sent = new List<ProtocolStore>();
+            List<ProtocolStore> unsent = new List<ProtocolStore>();
+            bool sending = false;
+            foreach (ProtocolStore list in protocolLists.All)
             {
-                AskDelete(AskFor.DeleteProtocol, "Lista wysłana do Intermanage", protocols.Count + " poz. w Kolektory, "
-                    + "Dane z kolektorów.");
+                sending = sending || list.Waiting.Length > 0;
+                if (list.JustSent)
+                {
+                    sent.Add(list);
+                }
+                else if (list.Unsent && list.Waiting.Length == 0)
+                {
+                    unsent.Add(list);
+                }
+            }
+            if (sent.Count > 0 && !sending)
+            {
+                askedLists = sent;
+                AskDelete(AskFor.DeleteProtocol, sent.Count == 1 ? "Lista „" + sent[0].Title + "” wysłana"
+                    : "Wysłano listy: " + sent.Count, Titles(sent) + " Są w Kolektory, Dane z kolektorów.",
+                    sent.Count == 1 ? "Usuń z kolektora" : "Usuń wysłane (" + sent.Count + ")");
             }
             else if (promos.JustSent)
             {
-                AskDelete(AskFor.DeletePromo, "Promocje wysłane do Intermanage", promos.LastNote);
+                AskDelete(AskFor.DeletePromo, "Promocje wysłane do Intermanage", promos.LastNote, "Usuń z kolektora");
             }
-            else if (onCradle && !declinedProtocol && protocols.Unsent && protocols.Waiting.Length == 0)
+            else if (onCradle && !declinedProtocol && unsent.Count > 0)
             {
-                ShowAsk(AskFor.SendProtocol, "Wysłać listę protokołu?", protocols.Count + " poz."
-                    + (protocols.SentAt != DateTime.MinValue ? " Pójdą same zmiany od ostatniej wysyłki." : "")
-                    + " Lista zostaje na kolektorze.",
-                    new string[] { "Wyślij do Intermanage", "Nie teraz" },
-                    new string[] { "protokół wybierzesz w Intermanage", "zapytam po ponownym włożeniu" });
+                askedLists = unsent;
+                bool resend = unsent.Exists(delegate(ProtocolStore list) { return list.SentAt != DateTime.MinValue; });
+                ShowAsk(AskFor.SendProtocol, unsent.Count == 1 ? "Wysłać listę „" + unsent[0].Title + "”?"
+                    : "Wysłać listy protokołów (" + unsent.Count + ")?", Titles(unsent)
+                    + (resend ? " Z wysłanych wcześniej pójdą same zmiany." : "") + " Listy zostają na kolektorze.",
+                    new string[] { unsent.Count == 1 ? "Wyślij do Intermanage" : "Wyślij wszystkie (" + unsent.Count + ")",
+                        "Nie teraz" },
+                    new string[] { "każda osobno, protokół wybierzesz w Intermanage", "zapytam po ponownym włożeniu" });
             }
             else if (onCradle && !declinedPromo && promos.Unsent && promos.Waiting.Length == 0)
             {
@@ -457,10 +489,26 @@ namespace Intermanage.Collector
             }
         }
 
-        private void AskDelete(AskFor kind, string title, string note)
+        /// <summary>„1. Rej. 01 · 12 szt. (8 poz.), 2. Pieczywo (3 poz.)”: listy w pytaniu, najwyżej pięć.</summary>
+        private static string Titles(List<ProtocolStore> lists)
         {
-            ShowAsk(kind, title, (note.Length > 0 ? note + " " : "") + "Bez usuwania lista zniknie sama za 2 godziny.",
-                new string[] { "Usuń z kolektora", "Zostaw" },
+            System.Text.StringBuilder text = new System.Text.StringBuilder();
+            for (int i = 0; i < lists.Count && i < 5; i++)
+            {
+                text.Append(i == 0 ? "" : ", ").Append(lists[i].Number).Append(". ").Append(lists[i].Title)
+                    .Append(" (").Append(lists[i].Count).Append(" poz.)");
+            }
+            if (lists.Count > 5)
+            {
+                text.Append(" i ").Append(lists.Count - 5).Append(" inne");
+            }
+            return text.Append('.').ToString();
+        }
+
+        private void AskDelete(AskFor kind, string title, string note, string remove)
+        {
+            ShowAsk(kind, title, (note.Length > 0 ? note + " " : "") + "Bez usuwania wysłana lista zniknie sama za 2 godziny.",
+                new string[] { remove, "Zostaw" },
                 new string[] { "da się ją przywrócić koszem", "zniknie sama za 2 godziny" });
         }
 
@@ -484,6 +532,8 @@ namespace Intermanage.Collector
         {
             AskFor kind = asking;
             asking = AskFor.None;
+            List<ProtocolStore> lists = askedLists;
+            askedLists = new List<ProtocolStore>();
             bool last = option >= ask.Count - 1;
             try
             {
@@ -496,7 +546,10 @@ namespace Intermanage.Collector
                         }
                         else
                         {
-                            protocols.PrepareSend(new Dictionary<string, string>());
+                            foreach (ProtocolStore list in lists)
+                            {
+                                list.PrepareSend();
+                            }
                             sync.Request();
                         }
                         break;
@@ -512,10 +565,13 @@ namespace Intermanage.Collector
                         }
                         break;
                     case AskFor.DeleteProtocol:
-                        protocols.Answered();
-                        if (!last)
+                        foreach (ProtocolStore list in lists)
                         {
-                            protocols.Reset();
+                            list.Answered();
+                            if (!last)
+                            {
+                                list.Reset();
+                            }
                         }
                         break;
                     case AskFor.DeletePromo:
@@ -544,7 +600,14 @@ namespace Intermanage.Collector
                     GoHome();
                     break;
                 case Mode.Protocol:
-                    ShowProtocol();
+                    if (view == listMenu || (view == ask && beforeAsk == listMenu))
+                    {
+                        ShowLists();
+                    }
+                    else
+                    {
+                        ShowProtocol();
+                    }
                     break;
                 case Mode.Promo:
                     ShowPromo();

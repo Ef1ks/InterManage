@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleAlertIcon, LoaderCircleIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { useBlocker, useNavigate } from 'react-router'
+import { CircleAlertIcon, PencilIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { Link, useBlocker, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
-import { FormAlert, MultiComboboxField, SegmentedField } from '@/components/form'
+import { FormAlert, SegmentedField } from '@/components/form'
 import { HowTo } from '@/components/HowTo'
-import { SearchInput } from '@/components/SearchInput'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,12 +19,23 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useCan } from '@/features/auth/api'
+import { useDeleteCalculation, useSaveCalculation } from '@/features/deli-prices/api'
 import {
-  MIN_SEARCH_LENGTH,
-  useDeleteCalculation,
-  usePriceProductSearch,
-  useSaveCalculation,
-} from '@/features/deli-prices/api'
+  cleanName,
+  hoursField,
+  laborCost,
+  parseLaborHours,
+  parseLaborRate,
+  rememberedLaborRate,
+  rememberLaborRate,
+} from '@/features/deli-prices/calculator-helpers'
+import {
+  LaborFields,
+  NomenclatureLabel,
+  NumberInput,
+  PriceLabel,
+  ProductPanel,
+} from '@/features/deli-prices/calculator-parts'
 import { FinishedProductPicker } from '@/features/deli-prices/FinishedProductPicker'
 import { RefreshPricesButton } from '@/features/deli-prices/RefreshPricesButton'
 import {
@@ -48,9 +58,9 @@ import {
 } from '@/features/deli-prices/format'
 import { useSalesNomenclatures } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
-import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
 import { ApiError } from '@/lib/api'
-import type { CalculationMode, FinishedProduct, NomenclatureOption, PriceCalculation, PriceProduct } from '@/lib/types'
+import { recipePaths } from '@/features/deli-recipes/api'
+import type { CalculationMode, FinishedProduct, PriceCalculation, PriceProduct } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 /** {@code pieceWeight}: średnia waga 1 sztuki w kg, tylko dla składników na sztuki (pusty tekst = nieznana). */
@@ -74,7 +84,10 @@ const MARKUP_OPTIONS = [
  * Ceny składników zostają takie, jak przy dodaniu, dopóki ktoś nie kliknie "Odśwież ceny".
  */
 export function CalculationEditor({ storeId, calculation }: { storeId: string; calculation?: PriceCalculation }) {
-  const canEdit = useCan('DELI_PRICES', 'EDIT')
+  const canChange = useCan('DELI_PRICES', 'EDIT')
+  // Kalkulacja z receptury rzeźni zmienia się w recepturze, tu jest do podglądu (ceny odświeża się jak zwykle).
+  const fromRecipe = calculation?.recipeId ?? null
+  const canEdit = canChange && !fromRecipe
   const navigate = useNavigate()
   const save = useSaveCalculation(storeId)
   const nomenclatures = useSalesNomenclatures(storeId)
@@ -93,6 +106,10 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
   // Pusty tekst = cena wyliczona.
   const [manualPrice, setManualPrice] = useState(toInputValue(calculation?.manualPrice))
   const [editingPrice, setEditingPrice] = useState(false)
+  const [laborHours, setLaborHours] = useState(hoursField(calculation?.laborMinutes))
+  const [laborRate, setLaborRate] = useState(() =>
+    calculation ? toInputValue(calculation.laborRate) : rememberedLaborRate(storeId),
+  )
   const [rows, setRows] = useState<Row[]>(
     () =>
       calculation?.items.map((item) => ({
@@ -116,6 +133,8 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
     ownMarkup ? targetMarkup : '',
     manualPrice,
     rows,
+    laborHours,
+    laborRate,
   )
   const [initial] = useState(current)
   const dirty = canEdit && current !== initial
@@ -152,8 +171,12 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
     }
     return { total, weight, missing, unweighed }
   }, [rows])
+  const laborHoursParsed = parseLaborHours(laborHours)
+  const laborRateParsed = parseLaborRate(laborRate)
+  const labor = laborCost(laborHoursParsed.value, laborRateParsed.value) ?? 0
+  const costTotal = totals.total + labor
   const costPerKg =
-    mode === 'PER_KG' ? totals.total : yieldParsed.value !== undefined ? totals.total / yieldParsed.value : null
+    mode === 'PER_KG' ? costTotal : yieldParsed.value !== undefined ? costTotal / yieldParsed.value : null
   const markupParsed = parseMarkup(targetMarkup)
   const markupPercent = ownMarkup ? (markupParsed.value ?? DEFAULT_MARKUP_PERCENT) : DEFAULT_MARKUP_PERCENT
   const calculatedPrice = salePrice(costPerKg, markupPercent, vatRate)
@@ -196,7 +219,9 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
       (ownMarkup && markupParsed.error) ||
       (hasManualPrice && manualParsed.error) ||
       quantities.some((q) => q.error) ||
-      pieceWeights.some((w) => w.error)
+      pieceWeights.some((w) => w.error) ||
+      laborHoursParsed.error ||
+      laborRateParsed.error
     ) {
       setFormError('Popraw zaznaczone pola.')
       return
@@ -220,10 +245,13 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
             quantity: quantities[index].value!,
             pieceWeight: pieceWeights[index].value ?? null,
           })),
+          laborMinutes: laborHoursParsed.value ?? null,
+          laborRate: laborRateParsed.value ?? null,
         },
       },
       {
         onSuccess: (saved) => {
+          rememberLaborRate(storeId, laborRate)
           toast.success(calculation ? 'Zapisano kalkulację' : `Utworzono kalkulację ${saved.name}`)
           if (!calculation) {
             leaving.current = true
@@ -325,7 +353,13 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
           {mode === 'PER_BATCH' && (
             <div>
               <dt className="text-xs text-muted-foreground">Koszt przepisu</dt>
-              <dd className="font-medium">{formatMoney(totals.total)}</dd>
+              <dd className="font-medium">{formatMoney(costTotal)}</dd>
+            </div>
+          )}
+          {labor > 0 && (
+            <div title="Czas pracy razy stawka, wliczony w koszt">
+              <dt className="text-xs text-muted-foreground">W tym praca</dt>
+              <dd className="font-medium">{formatMoney(labor)}</dd>
             </div>
           )}
           {totals.weight > 0 && (
@@ -383,7 +417,7 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
 
   return (
     <>
-      <BackLink to={pricePaths.list}>Wszystkie kalkulacje</BackLink>
+      <BackLink to={pricePaths.list}>Receptury kuchni</BackLink>
 
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -396,7 +430,7 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
             </p>
           )}
         </div>
-        {calculation && canEdit && (
+        {calculation && canChange && (
           <div className="flex flex-wrap gap-2">
             <RefreshPricesButton
               storeId={storeId}
@@ -404,13 +438,24 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
               disabled={dirty}
               title={dirty ? 'Najpierw zapisz zmiany' : undefined}
             />
-            <Button variant="ghost" loading={remove.isPending} onClick={deleteCalculation}>
-              <Trash2Icon />
-              Usuń kalkulację
-            </Button>
+            {canEdit && (
+              <Button variant="ghost" loading={remove.isPending} onClick={deleteCalculation}>
+                <Trash2Icon />
+                Usuń kalkulację
+              </Button>
+            )}
           </div>
         )}
       </div>
+
+      {fromRecipe && (
+        <p className="mb-6 rounded-xl bg-blue-200 px-4 py-3 text-sm text-blue-950 dark:bg-blue-950 dark:text-blue-50">
+          Ta kalkulacja powstaje z receptury rzeźni: skład, marżę, cenę i pracę zmieniasz w recepturze.{' '}
+          <Link to={recipePaths.recipe(fromRecipe)} className="font-medium underline underline-offset-2">
+            Otwórz recepturę
+          </Link>
+        </p>
+      )}
 
       {canEdit && (
         <HowTo
@@ -520,6 +565,15 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
               )}
               {markupError && <span className="text-destructive">{markupError}.</span>}
             </div>
+            <LaborFields
+              perKg={mode === 'PER_KG'}
+              hours={laborHours}
+              rate={laborRate}
+              onHours={setLaborHours}
+              onRate={setLaborRate}
+              disabled={!canEdit}
+              showErrors={submitted}
+            />
           </Card>
 
           <Card className="gap-0 py-0">
@@ -603,6 +657,8 @@ function snapshot(
   targetMarkup: string,
   manualPrice: string,
   rows: Row[],
+  laborHours: string,
+  laborRate: string,
 ) {
   return JSON.stringify([
     productId,
@@ -612,45 +668,9 @@ function snapshot(
     targetMarkup.trim(),
     manualPrice.trim(),
     rows.map((row) => [row.product.productId, row.quantity.trim(), row.pieceWeight.trim()]),
+    laborHours.trim(),
+    laborRate.trim(),
   ])
-}
-
-/** "2,60 zł / kg · dostawa 23.10.2026" albo "· z kartoteki". */
-function PriceLabel({ product }: { product: PriceProduct }) {
-  if (product.unitCost == null) {
-    return <span className="text-amber-700 dark:text-amber-400">brak ceny</span>
-  }
-  return (
-    <>
-      {formatMoney(product.unitCost)} / {product.unit}
-      <span className="text-muted-foreground/80">
-        {product.priceSource === 'DELIVERY' && product.priceDate
-          ? ` · dostawa ${formatDay(product.priceDate)}`
-          : ' · z kartoteki'}
-      </span>
-    </>
-  )
-}
-
-/** Nazwa z nomenklatury sklepu bywa z przedrostkiem kodu ("36_GARMAZ"). */
-const cleanName = (name: string) => name.replace(/^\d+_/, '')
-
-/** Kod podrodziny artykułu ze spacjami i nazwą, np. "36 60 02 SALATKI"; bez nomenklatury w kartotece - opis. */
-function NomenclatureLabel({ code, names }: { code: string | null; names: Map<string, string> }) {
-  if (!code) {
-    return <span className="text-amber-700 dark:text-amber-400">bez nomenklatury</span>
-  }
-  const name = names.get(code)
-  const path = [code.slice(0, 2), code.slice(0, 4), code]
-    .filter((part, index, all) => all.indexOf(part) === index)
-    .map((part) => `${displayCode(part)} ${names.get(part) ?? ''}`.trim())
-    .join(' › ')
-  return (
-    <span title={path}>
-      NOM {displayCode(code)}
-      {name && <span className="text-muted-foreground/80"> {name}</span>}
-    </span>
-  )
 }
 
 function IngredientRow({
@@ -760,194 +780,4 @@ function IngredientRow({
       )}
     </li>
   )
-}
-
-function NumberInput({
-  ref,
-  size = 'default',
-  label,
-  unit,
-  value,
-  onChange,
-  onBlur,
-  onEnter,
-  invalid,
-  disabled,
-}: {
-  ref?: (element: HTMLInputElement | null) => void
-  size?: 'default' | 'sm'
-  label: string
-  unit: string
-  value: string
-  onChange: (value: string) => void
-  onBlur?: () => void
-  onEnter?: () => void
-  invalid?: boolean
-  disabled?: boolean
-}) {
-  return (
-    <label
-      className={cn(
-        'flex shrink-0 items-center border border-input bg-background dark:bg-input/30 transition-[border-color,box-shadow] duration-150',
-        size === 'sm' ? 'h-7 w-24 rounded-lg pr-2' : 'h-10 w-32 rounded-xl pr-3',
-        'focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30',
-        invalid && 'border-destructive focus-within:border-destructive focus-within:ring-destructive/20',
-        disabled && 'opacity-60',
-      )}
-    >
-      <input
-        ref={ref}
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        aria-label={`${label} (${unit})`}
-        aria-invalid={invalid || undefined}
-        placeholder="0"
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        onBlur={onBlur}
-        onKeyDown={(event) => event.key === 'Enter' && onEnter?.()}
-        className={cn(
-          'h-full w-full min-w-0 bg-transparent text-right font-medium tabular-nums outline-none placeholder:text-muted-foreground/50',
-          size === 'sm' ? 'pl-2 text-xs text-foreground' : 'pl-3 text-sm',
-        )}
-      />
-      <span aria-hidden className={cn('text-xs text-muted-foreground', size === 'sm' ? 'ml-1 w-4' : 'ml-1.5 w-7')}>
-        {unit}
-      </span>
-    </label>
-  )
-}
-
-/** Kartoteka sklepu po prawej: wyszukiwanie składników z ceną (ostatnia dostawa albo kartoteka) i dodawanie ich. */
-function ProductPanel({
-  storeId,
-  nomenclatures,
-  nomenclatureNames,
-  addedIds,
-  onAdd,
-}: {
-  storeId: string
-  nomenclatures: NomenclatureOption[] | undefined
-  nomenclatureNames: Map<string, string>
-  addedIds: Set<string>
-  onAdd: (product: PriceProduct) => void
-}) {
-  const [query, setQuery] = useState('')
-  const [codes, setCodes] = useSearchNomenclatures(storeId)
-  const { data: results = [], isFetching, isError, longEnough } = usePriceProductSearch(storeId, query, codes)
-  const typedEnough = longEnough
-
-  return (
-    <Card className="gap-3 p-4">
-      <div>
-        <h2 className="text-base font-semibold">Składniki z kartoteki</h2>
-        <p className="text-sm text-muted-foreground">Cena z ostatniej dostawy, a bez dostawy - z kartoteki.</p>
-      </div>
-      <MultiComboboxField
-        label="Szukaj w nomenklaturze"
-        description="Rejony, rodziny albo podrodziny. Puste = cała kartoteka."
-        options={(nomenclatures ?? []).map((item) => ({
-          value: item.code,
-          label: `${displayCode(item.code)} ${cleanName(item.name)}`,
-          hint: LEVEL_STYLES[item.level].label,
-        }))}
-        value={codes}
-        onChange={setCodes}
-        placeholder={nomenclatures?.length === 0 ? 'Brak wgranej nomenklatury' : 'Szukaj po kodzie albo nazwie…'}
-      />
-      <div className="relative">
-        <SearchInput value={query} onChange={setQuery} placeholder="Szukaj: nazwa, marka, EAN, ITM8" />
-        {isFetching && typedEnough && (
-          <LoaderCircleIcon
-            aria-hidden
-            className="absolute top-1/2 right-9 size-4 -translate-y-1/2 animate-spin text-muted-foreground motion-reduce:animate-none"
-          />
-        )}
-      </div>
-      <div aria-live="polite" className="-mx-1 max-h-[min(24rem,40vh)] overflow-y-auto overscroll-contain px-1">
-        {!typedEnough || !longEnough ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            Wpisz co najmniej {MIN_SEARCH_LENGTH} znaki. Słowa w dowolnej kolejności, np. „smiet 30”.
-            {codes.length > 0 && ' Z wybraną nomenklaturą pusty tekst pokazuje jej artykuły.'}
-          </p>
-        ) : isError ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">Nie udało się wyszukać produktów.</p>
-        ) : results.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            {isFetching
-              ? 'Szukam…'
-              : codes.length > 0
-                ? 'Nie ma takiego produktu w wybranej nomenklaturze.'
-                : 'Nie ma takiego produktu w kartotece sklepu.'}
-          </p>
-        ) : (
-          <ul className="grid gap-0.5">
-            {results.map((product) => {
-              const added = addedIds.has(product.productId)
-              return (
-                <li key={product.productId}>
-                  <button
-                    type="button"
-                    disabled={added}
-                    onClick={() => onAdd(product)}
-                    className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2.5 py-2 text-left text-sm transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/40 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
-                  >
-                    <span className="min-w-0">
-                      {/* Ta sama nazwa bywa u kilku marek, więc marka nie może zniknąć przy długiej nazwie. */}
-                      <span className="flex min-w-0 items-baseline gap-1.5">
-                        <span className="truncate font-medium" title={product.name ?? undefined}>
-                          {product.name ?? 'Bez nazwy'}
-                        </span>
-                        {product.brand && (
-                          <span className="max-w-[45%] shrink-0 truncate text-muted-foreground" title={product.brand}>
-                            {product.brand}
-                          </span>
-                        )}
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground tabular-nums">
-                        <PriceLabel product={product} />
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground tabular-nums">
-                        <NomenclatureLabel code={product.nomenclature} names={nomenclatureNames} />
-                      </span>
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {added ? 'dodany' : <PlusIcon aria-label="Dodaj do przepisu" className="size-4" />}
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </div>
-    </Card>
-  )
-}
-
-const NOMENCLATURES_KEY = 'intermanage.deliPriceNomenclatures'
-
-/** Nomenklatura wyszukiwania składników: zapamiętana w przeglądarce osobno dla każdego sklepu. */
-function useSearchNomenclatures(storeId: string) {
-  const key = `${NOMENCLATURES_KEY}.${storeId}`
-  const [codes, setCodes] = useState<string[]>(() => {
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-      return Array.isArray(stored) ? stored.filter((code): code is string => typeof code === 'string') : []
-    } catch {
-      return []
-    }
-  })
-  const update = (next: string[]) => {
-    setCodes(next)
-    try {
-      if (next.length > 0) localStorage.setItem(key, JSON.stringify(next))
-      else localStorage.removeItem(key)
-    } catch {
-      // Bez localStorage wybór działa do odświeżenia strony.
-    }
-  }
-  return [codes, update] as const
 }

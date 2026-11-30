@@ -207,7 +207,7 @@ function StoredList({
       </h3>
       {query.isPending ? (
         <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-          <LoaderCircleIcon className="size-4 animate-spin motion-reduce:animate-none" />
+          <LoaderCircleIcon className="size-4 animate-spin" />
           Wczytuję listę…
         </p>
       ) : query.isError ? (
@@ -227,7 +227,7 @@ function StoredList({
                 <span className="flex items-baseline gap-2">
                   <span className="truncate font-medium">{title(item)}</span>
                   {loadingId === item.id && (
-                    <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin self-center motion-reduce:animate-none" />
+                    <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin self-center" />
                   )}
                 </span>
                 <span className="block truncate text-xs text-muted-foreground tabular-nums">

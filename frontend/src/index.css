@@ -311,9 +311,19 @@
 @keyframes loading-spin {
   to { transform: rotate(360deg); }
 }
+/*
+ * Kręciołek przy ograniczonym ruchu (np. wyłączone animacje w Windows): zatrzymany wyglądał na zawieszony, więc
+ * zamiast obrotu spokojnie pulsuje przezroczystością.
+ */
+@keyframes busy-pulse {
+  50% { opacity: 0.35; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .loading-shimmer::after,
+  .animate-spin,
   .loading-spinner {
+    animation: busy-pulse 1.6s ease-in-out infinite;
+  }
+  .loading-shimmer::after {
     animation: none;
   }
   .loading-shimmer::after {
@@ -326,6 +336,22 @@
 }
 @keyframes loading-fade-in {
   to { opacity: 1; }
+}
+
+/*
+ * Mapa sklepu: półka z pozycjami do sprawdzenia mruga swoim kolorem (sama przezroczystość). Przy ograniczonym ruchu
+ * zostaje sam kolor.
+ */
+.shelf-blink {
+  animation: shelf-blink 1.4s ease-in-out infinite;
+}
+@keyframes shelf-blink {
+  50% { opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shelf-blink {
+    animation: none;
+  }
 }
 
 /*

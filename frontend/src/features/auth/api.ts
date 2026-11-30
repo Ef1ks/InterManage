@@ -23,9 +23,12 @@ export const meQueryKey = ['me'] as const
 export function inStore(me: Me, storeId: string | null): Me {
   const store = me.stores.find((candidate) => candidate.id === storeId) ?? me.stores[0]
   if (!store || !me.storePermissions) return me
+  const permissions = { ...(me.storePermissions[store.id] ?? {}) }
+  // Mapa sklepu i daty ważności są wyłączone w sklepie: moduł znika z menu i stron jak bez uprawnienia.
+  if (!(me.shelfMapStores ?? []).includes(store.id)) delete permissions.SHELF_MAP
   return {
     ...me,
-    permissions: me.storePermissions[store.id] ?? {},
+    permissions,
     roleName: me.storeRoles?.[store.id] ?? me.roleName,
     canAssignTasks: me.owner || (me.taskAssignStores ?? []).includes(store.id),
   }

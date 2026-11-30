@@ -146,10 +146,19 @@ public final class InvoiceXml {
         }
     }
 
-    /** Cena netto w pliku: 2 miejsca, jak u dostawców. */
+    /**
+     * Cena netto w pliku: do 8 miejsc (najmniej 2), bo program sklepu liczy wartość z ilości × ceny z pliku. Cena
+     * zaokrąglona do groszy dawała złą sumę (216 × 6,66 = 1438,56 zamiast 1437,93 z faktury), a Impek też zapisuje
+     * pełną cenę (6.65708333333333).
+     */
     public static BigDecimal price(BigDecimal unitNet) {
-        return (unitNet == null ? BigDecimal.ZERO : unitNet).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal price = (unitNet == null ? BigDecimal.ZERO : unitNet).setScale(PRICE_SCALE, RoundingMode.HALF_UP)
+                .stripTrailingZeros();
+        return price.scale() < 2 ? price.setScale(2) : price;
     }
+
+    /** Miejsca po przecinku ceny w pliku. */
+    public static final int PRICE_SCALE = 8;
 
     /** Wartość netto nagłówka: suma ilość × cena z pliku. */
     public static BigDecimal netValue(List<Line> lines) {

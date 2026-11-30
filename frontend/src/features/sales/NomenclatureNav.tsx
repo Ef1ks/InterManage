@@ -76,7 +76,7 @@ export function NomenclatureNav({
         </Button>
       </div>
 
-      <nav aria-label="Nomenklatura" className={cn('sticky top-20 hidden', wide ? '2xl:block' : 'xl:block')}>
+      <nav aria-label="Nomenklatura" className={cn('sticky top-[calc(var(--chrome-top)+1.5rem)] hidden', wide ? '2xl:block' : 'xl:block')}>
         <div className="overflow-hidden rounded-xl bg-background ring-1 ring-foreground/10">
           <div className="border-b px-3 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
             Nomenklatura

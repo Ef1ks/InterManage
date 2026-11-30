@@ -1,4 +1,4 @@
-import { type DataEntryRow, serviceKind } from './rows'
+import { type DataEntryRow, roundUnitNet, serviceKind } from './rows'
 
 /**
  * Ten sam artykuł kilka razy na fakturze (ten sam EAN, np. w dwóch cenach). Wiersze z jednym EAN-em to jeden artykuł:
@@ -60,7 +60,7 @@ function averagePrice(group: DataEntryRow[]) {
     quantity !== 0 && value / quantity >= 0
       ? value / quantity
       : priced.reduce((sum, row) => sum + (row.unitNet ?? 0), 0) / priced.length
-  return Math.round(average * 10000) / 10000
+  return roundUnitNet(average)
 }
 
 /** Ta sama, średnia cena zakupu we wszystkich wierszach z tym samym EAN-em. */

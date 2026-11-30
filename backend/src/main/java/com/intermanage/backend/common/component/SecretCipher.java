@@ -76,6 +76,42 @@ public class SecretCipher {
         }
     }
 
+    /** Czy serwer ma klucz; bez niego dane, które mogą zostać jawne (czat), zostają jawne. */
+    public boolean available() {
+        return key != null;
+    }
+
+    /** Szyfruje bajty: wynik to IV (12 bajtów) i szyfrogram z tagiem GCM. */
+    public byte[] encryptBytes(byte[] plain) {
+        byte[] iv = new byte[IV_BYTES];
+        random.nextBytes(iv);
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, requireKey(), new GCMParameterSpec(TAG_BITS, iv));
+            byte[] encrypted = cipher.doFinal(plain);
+            return ByteBuffer.allocate(iv.length + encrypted.length).put(iv).put(encrypted).array();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Nie udało się zaszyfrować danych", e);
+        }
+    }
+
+    /**
+     * Odszyfrowuje {@link #encryptBytes} od {@code offset}. Inny klucz albo zmienione bajty dają
+     * {@link IllegalStateException} (tag GCM się nie zgadza).
+     */
+    public byte[] decryptBytes(byte[] data, int offset) {
+        if (data.length - offset < IV_BYTES) {
+            throw new IllegalStateException("Za krótkie dane do odszyfrowania");
+        }
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, requireKey(), new GCMParameterSpec(TAG_BITS, data, offset, IV_BYTES));
+            return cipher.doFinal(data, offset + IV_BYTES, data.length - offset - IV_BYTES);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Nie da się odszyfrować danych tym kluczem", e);
+        }
+    }
+
     private SecretKey requireKey() {
         if (key == null) {
             throw ApiException.conflict("Serwer nie ma klucza do szyfrowania haseł (APP_SECRET_KEY) - "

@@ -2,6 +2,8 @@ package com.intermanage.backend.deliorder.controller;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.UUID;
 
 import org.springframework.http.ContentDisposition;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.deliorder.component.DeliOrderDocuments;
 import com.intermanage.backend.deliorder.dto.AddDeliOrderItemsRequest;
@@ -114,7 +117,22 @@ public class DeliOrderController {
             @AuthenticationPrincipal AppUserPrincipal principal) {
         // Z mapy, bo pojedynczy parametr List<String> Spring dzieli po przecinkach, a nazwa działu może je mieć.
         List<String> sections = params.getOrDefault("section", List.of());
-        ExportFile file = orderService.export(storeId, orderId, format, variant, sections, principal.getUsername());
+        // "WARIANT:nazwa działu" (wariant nie ma dwukropka, nazwa może go mieć): każdy dział w swoim wariancie.
+        Map<String, DeliOrderDocuments.PrintVariant> sectionVariants = new LinkedHashMap<>();
+        for (String value : params.getOrDefault("sectionVariant", List.of())) {
+            int colon = value.indexOf(':');
+            if (colon <= 0) {
+                throw ApiException.badRequest("Nieprawidłowy wariant działu: " + value);
+            }
+            try {
+                sectionVariants.put(value.substring(colon + 1),
+                        DeliOrderDocuments.PrintVariant.valueOf(value.substring(0, colon)));
+            } catch (IllegalArgumentException e) {
+                throw ApiException.badRequest("Nieznany wariant wydruku: " + value.substring(0, colon));
+            }
+        }
+        ExportFile file = orderService.export(storeId, orderId, format, variant, sections, sectionVariants,
+                principal.getUsername());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(file.fileName(), StandardCharsets.UTF_8).build().toString())

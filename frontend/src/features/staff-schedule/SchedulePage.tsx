@@ -571,7 +571,7 @@ function Loaded({
 
   return (
     <>
-      <div ref={toolbar} className="sticky top-14 z-30 -mx-1 flex flex-wrap items-center gap-2 bg-background px-1 py-2">
+      <div ref={toolbar} className="sticky top-(--chrome-top) z-30 -mx-1 flex flex-wrap items-center gap-2 bg-background px-1 py-2">
         {viewedVersion !== null ? (
           <>
             <Badge variant="secondary">Wersja {viewedVersion}, tylko do odczytu</Badge>
@@ -782,7 +782,7 @@ function Loaded({
         />
       ) : (
         <ScheduleGrid
-          stickyTop={`calc(3.5rem + ${toolbarHeight}px)`}
+          stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
           schedule={onlyBalancing ? { ...schedule, rows: balancing } : schedule}
           onRate={canEdit ? setRateRow : undefined}
           onCell={canEdit ? onCell : undefined}

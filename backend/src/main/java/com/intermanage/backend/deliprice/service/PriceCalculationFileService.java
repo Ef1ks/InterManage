@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.intermanage.backend.deliprice.dto.CalculationScope;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.dto.ProductFileRequest;
 import com.intermanage.backend.dataentry.service.DataEntryProductFileService;
@@ -44,8 +45,9 @@ public class PriceCalculationFileService {
 
     /** Kalkulacje, które mogą trafić do pliku, z obecną ceną zakupu i ceną z kalkulacji. */
     @Transactional(readOnly = true)
-    public List<PurchaseFileLine> lines(UUID storeId) {
+    public List<PurchaseFileLine> lines(UUID storeId, CalculationScope scope) {
         return PriceCalculationService.sorted(calculations.findActiveWithItems(storeId)).stream()
+                .filter(scope::includes)
                 .filter(PriceCalculationFileService::hasCost)
                 .map(calculation -> mapper.toPurchaseLine(calculation, purchasePrice(calculation)))
                 .toList();
@@ -53,11 +55,12 @@ public class PriceCalculationFileService {
 
     /** Plik jednego dostawcy; front wysyła kalkulacje po grupach z {@link #lines}. */
     @Transactional
-    public DataEntryService.ExportFile file(UUID storeId, List<UUID> calculationIds) {
+    public DataEntryService.ExportFile file(UUID storeId, List<UUID> calculationIds, CalculationScope scope) {
         Set<UUID> ids = new HashSet<>(calculationIds);
         List<PriceCalculation> selected = PriceCalculationService.sorted(calculations.findActiveWithItems(storeId))
                 .stream()
-                .filter(calculation -> ids.contains(calculation.getId()) && hasCost(calculation))
+                .filter(calculation -> ids.contains(calculation.getId()) && scope.includes(calculation)
+                        && hasCost(calculation))
                 .toList();
         if (selected.isEmpty()) {
             throw ApiException.badRequest("Wybierz kalkulacje z przepisem");
