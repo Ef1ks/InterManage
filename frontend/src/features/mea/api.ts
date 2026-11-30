@@ -1,7 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
-import type { MeaArticleSales, MeaDocument, MeaLeafletSummary, MeaList, MeaQueueItem, MeaSettings } from '@/lib/types'
+import type {
+  MeaArticleSales,
+  MeaArticleSearch,
+  MeaDocument,
+  MeaLeafletSummary,
+  MeaList,
+  MeaQueueItem,
+  MeaSettings,
+} from '@/lib/types'
 
 const listKey = (storeId: string) => ['stores', storeId, 'mea'] as const
 const settingsKey = (storeId: string) => ['stores', storeId, 'mea', 'settings'] as const
@@ -43,6 +51,21 @@ export function useMeaArticleSales(storeId: string, itm8s: string[]) {
     },
     enabled: itm8s.length > 0,
     staleTime: 10 * 60 * 1000,
+  })
+}
+
+/**
+ * MEA z artykułem pasującym do wyszukiwania (nazwa, marka, EAN, ITM8 z formularzy w bazie). Od 3 znaków, jak serwer;
+ * formularze się nie zmieniają, więc wynik trzymamy długo.
+ */
+export function useMeaArticleSearch(storeId: string, query: string) {
+  const text = query.trim()
+  return useQuery({
+    queryKey: [...listKey(storeId), 'article-search', text],
+    queryFn: () => api<MeaArticleSearch>(`/stores/${storeId}/mea/article-search?query=${encodeURIComponent(text)}`),
+    enabled: text.replace(/\s+/g, '').length >= 3,
+    staleTime: 10 * 60 * 1000,
+    placeholderData: (previous) => previous,
   })
 }
 

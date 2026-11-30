@@ -274,18 +274,19 @@ export function MarginGapView({
               <Table className="w-auto text-sm">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="min-w-60">Pozycja</TableHead>
+                    <TableHead className="min-w-52">Pozycja</TableHead>
                     <TableHead className="text-right">Marża u nas</TableHead>
                     <TableHead className="text-right">Sklep {other.number}</TableHead>
                     <TableHead className="text-right">Różnica</TableHead>
-                    <TableHead className="min-w-100">{settings.worseOnly ? 'Dlaczego' : 'Skąd różnica'}</TableHead>
+                    <TableHead className="min-w-96 min-[115rem]:min-w-100">
+                      {settings.worseOnly ? 'Dlaczego' : 'Skąd różnica'}
+                    </TableHead>
                     <TableHead
                       className="text-right"
-                      title="Ile więcej zarobilibyśmy przy naszej sprzedaży na ich cenach i kosztach"
+                      title="Ile więcej zarobilibyśmy przy naszej sprzedaży na ich cenach i kosztach; pod spodem gorsze artykuły i ich powody"
                     >
                       Do odzyskania
                     </TableHead>
-                    <TableHead>Gorsze artykuły</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -471,7 +472,7 @@ function LevelRows({
   if (!data) {
     return (
       <TableRow>
-        <TableCell colSpan={7} style={{ paddingLeft: `${depth + 1}rem` }}>
+        <TableCell colSpan={6} style={{ paddingLeft: `${depth + 1}rem` }}>
           <LoadingPanel className="h-10 w-full max-w-md rounded-md" label="Wczytuję…" />
         </TableCell>
       </TableRow>
@@ -481,7 +482,7 @@ function LevelRows({
     if (data.articles.length === 0) {
       return (
         <TableRow>
-          <TableCell colSpan={7} className="text-muted-foreground" style={{ paddingLeft: `${depth + 1}rem` }}>
+          <TableCell colSpan={6} className="text-muted-foreground" style={{ paddingLeft: `${depth + 1}rem` }}>
             Brak artykułów.
           </TableCell>
         </TableRow>
@@ -560,12 +561,15 @@ function GroupRow({
             </span>
           )}
         </TableCell>
-        <TableCell className="text-right font-semibold tabular-nums">
-          {group.worse.lostMargin > 0 ? zloty(group.worse.lostMargin) : '–'}
-        </TableCell>
-        <TableCell>
-          <span className="flex flex-wrap items-center gap-1">
-            {group.worse.articles > 0 && <span className="mr-1 text-xs tabular-nums">{group.worse.articles} art.</span>}
+        <TableCell className="text-right">
+          <span className="block font-semibold tabular-nums">
+            {group.worse.lostMargin > 0 ? zloty(group.worse.lostMargin) : '–'}
+          </span>
+          {/* Gorsze artykuły pod kwotą zamiast osobnej kolumny: tabela mieści się na mniejszym ekranie. */}
+          <span className="mt-1 flex max-w-48 flex-wrap items-center justify-end gap-1">
+            {group.worse.articles > 0 && (
+              <span className="text-xs whitespace-nowrap tabular-nums">{group.worse.articles} gorszych art.</span>
+            )}
             <ReasonCounts worse={group.worse} />
           </span>
         </TableCell>
@@ -781,7 +785,6 @@ function ArticleRow({
       <TableCell className="text-right font-semibold tabular-nums">
         {article.lostMargin != null && article.lostMargin > 0 ? zloty(article.lostMargin) : '–'}
       </TableCell>
-      <TableCell />
     </TableRow>
   )
 }
@@ -957,7 +960,7 @@ function ArticleWhy({ article, other }: { article: MarginGapArticle; other: Coun
   ]
   return (
     // Na szerokim ekranie obie części obok siebie: wiersz artykułu jest o połowę niższy, a szeroki ekran nie stoi pusty.
-    <div className="w-104 text-xs min-[115rem]:w-[56.5rem]">
+    <div className="w-96 text-xs min-[115rem]:w-[56.5rem]">
       <div className="grid gap-y-2 min-[115rem]:grid-cols-2">
         {sections.map((section, index) => (
           <div
@@ -971,7 +974,7 @@ function ArticleWhy({ article, other }: { article: MarginGapArticle; other: Coun
           >
             <table className="w-full table-fixed tabular-nums">
               <colgroup>
-                <col className="w-48" />
+                <col className="w-36" />
                 <col className="w-16" />
                 <col className="w-16" />
                 <col className="w-14" />

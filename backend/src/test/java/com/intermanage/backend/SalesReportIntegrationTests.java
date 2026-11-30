@@ -20,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -1116,14 +1117,23 @@ class SalesReportIntegrationTests {
                 new BigDecimal(vat), new BigDecimal(margin), importId);
     }
 
+    /**
+     * Sklep z losowym numerem; zajęty numer (409, wspólna baza testów ma setki sklepów, na CI losowanie raz trafiło w
+     * zajęty) losuje się od nowa.
+     */
     private String createStore(Cookie owner) throws Exception {
-        String number = String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 999_999));
-        String json = mvc.perform(post("/api/settings/stores").cookie(owner).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"number\":\"" + number + "\",\"name\":\"Sklep raportów\",\"active\":true}"))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(json, "$.id");
+        for (int attempt = 0; ; attempt++) {
+            String number = String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 999_999));
+            MockHttpServletResponse response = mvc.perform(post("/api/settings/stores").cookie(owner).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"number\":\"" + number + "\",\"name\":\"Sklep raportów\",\"active\":true}"))
+                    .andReturn().getResponse();
+            if (response.getStatus() == 409 && attempt < 5) {
+                continue;
+            }
+            assertThat(response.getStatus()).isEqualTo(201);
+            return JsonPath.read(response.getContentAsString(), "$.id");
+        }
     }
 
     private Cookie login() throws Exception {

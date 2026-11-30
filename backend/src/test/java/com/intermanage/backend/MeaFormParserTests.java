@@ -47,4 +47,21 @@ class MeaFormParserTests {
         assertThat(first.margin()).isEqualByComparingTo(new BigDecimal("28.16"));
         assertThat(first.parallelItm8()).isNull();
     }
+
+    /** MEA 71348: pierwsza pozycja bez dat rozrzutów, daty dopiero przy kolejnych, w tym wpisane tekstem. */
+    @Test
+    void takesDispatchDatesFromAnyLineAndTypedDates() {
+        List<List<String>> rows = List.of(
+                List.of("71348", "Data rozpoczęcia promocji"),
+                List.of("MEA TEST", "46000", "46006", "45980", "45990"),
+                List.of("", "Data rozrzutu 1", "Data rozrzutu 2", "Kod Itm8"),
+                List.of("", "", "", "61000001"),
+                List.of("", "14.12.2026", "", "61000002"),
+                List.of("", "", "46010", "61000003"));
+
+        MeaFormParser.Form form = new MeaFormParser().parse(rows);
+
+        assertThat(form.dispatches()).containsExactly(LocalDate.of(2026, 12, 14), LocalDate.of(2025, 12, 19));
+        assertThat(form.lines()).hasSize(3);
+    }
 }

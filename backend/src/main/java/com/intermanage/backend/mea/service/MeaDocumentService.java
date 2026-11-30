@@ -61,6 +61,8 @@ public class MeaDocumentService {
     private final DataEntryService dataEntry;
     private final MeaAthosService athos;
     private final MeaOrderRepository orders;
+    /** MEA bez dat rozrzutów już czytane od nowa od uruchomienia serwera. */
+    private final Set<String> rechecked = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final MeaLeafletService leaflets;
     private final TransactionTemplate transaction;
 
@@ -137,6 +139,11 @@ public class MeaDocumentService {
         transaction.executeWithoutResult(status -> {
             MeaDocument document = document(number, path);
             if (document.isFetched()) {
+                // Pobrany wcześniej bez dat rozrzutów (stary odczyt brał je tylko z pierwszej pozycji): same daty.
+                if (document.getFormDispatches().isEmpty() && !form.dispatches().isEmpty()) {
+                    document.refreshDispatches(form.dispatches());
+                    log.info("MEA {}: uzupełniono daty rozrzutów {}", number, form.dispatches());
+                }
                 return;
             }
             document.fill(form.title(), form.promoFrom(), form.promoTo(), form.reservationFrom(),
@@ -160,7 +167,7 @@ public class MeaDocumentService {
                 lines.stream().map(MeaDocumentLine::getMeaItm8).toList());
         return new MeaDocumentResponse(document.getNumber(), document.getTitle(), document.getPromoFrom(),
                 document.getPromoTo(), document.getReservationFrom(), document.getReservationTo(),
-                document.getDispatches(),
+                document.getDispatches(), document.isDispatchFromPromo(),
                 lines.stream().map(line -> new MeaDocumentResponse.Line(line.getLp(), line.getMeaItm8(),
                         line.getParallelItm8(), line.getEan(), line.getName(), line.getBrand(),
                         line.getPacksPerPallet(), line.getUnitsPerPack(), line.getVatPercent(),
@@ -192,7 +199,19 @@ public class MeaDocumentService {
             throw ApiException.badRequest("Nieprawidłowy numer MEA");
         }
         MeaDocument document = documents.findWithLinesByNumber(number).orElse(null);
-        if (document == null || !document.isFetched()) {
+        // Formularz bez dat rozrzutów nie da się wysłać do ATHOS: czytamy go od nowa (raz na uruchomienie serwera,
+        // bo MEA naprawdę bez rozrzutów pobierałoby się przy każdym otwarciu).
+        boolean withoutDispatches = document != null && document.isFetched() && document.getFormDispatches().isEmpty()
+                && rechecked.add(number);
+        if (withoutDispatches) {
+            try {
+                fetch(storeId, number);
+            } catch (MurphysoftClient.Unavailable | ApiException exception) {
+                // Portal teraz nie odpowiada: dokument z bazy, jak był.
+                log.warn("MEA {}: nie udało się odczytać dat rozrzutów od nowa: {}", number, exception.getMessage());
+            }
+            document = documents.findWithLinesByNumber(number).orElse(document);
+        } else if (document == null || !document.isFetched()) {
             fetch(storeId, number);
             document = documents.findWithLinesByNumber(number)
                     .orElseThrow(() -> ApiException.notFound("Nie znaleziono MEA " + number));

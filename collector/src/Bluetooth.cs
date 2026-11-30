@@ -141,10 +141,16 @@ namespace Intermanage.Collector
         /// </summary>
         public string Query(string command, string end)
         {
+            return Query(command, end, ReplyWait);
+        }
+
+        /// <summary>Jak Query, z własnym czasem czekania w ms (np. po wysłaniu dużej czcionki drukarka dłużej ją zapisuje).</summary>
+        public string Query(string command, string end, int wait)
+        {
             Send(command);
             StringBuilder reply = new StringBuilder();
             byte[] buffer = new byte[256];
-            int until = Environment.TickCount + ReplyWait;
+            int until = Environment.TickCount + wait;
             while (Environment.TickCount - until < 0 && reply.ToString().IndexOf(end) < 0)
             {
                 if (!socket.Poll(200 * 1000, SelectMode.SelectRead))

@@ -3,6 +3,7 @@ package com.intermanage.backend.mea.component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.Normalizer;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -10,6 +11,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Component;
 
@@ -19,7 +22,8 @@ import org.springframework.stereotype.Component;
  * pod nim tytuł, okres promocji i rezerwacji (daty jako numery dni Excela), dalej nagłówek pozycji od „Data rozrzutu
  * 1” (kolumny po nazwie: Kod Itm8, Kod Itm8 równoległy, EAN, Itm8 Opis, Itm8 Marka, Ilość opakowań na palecie, Ilość
  * sztuk w opakowaniu, Stawka VAT (ułamek), ceny i marże MEA i „Itm8 równoległy” (CAD), Gwarantowana ilość dni terminu,
- * Uwagi). Daty rozrzutów są przy każdej pozycji, bierzemy je z pierwszej (jak eMEA). Pozycje po kodzie MEA, Lp. od 1.
+ * Uwagi). Daty rozrzutów są przy każdej pozycji: każdy rozrzut z pierwszej pozycji, która ma jego datę (eMEA brało
+ * tylko pierwszą pozycję, a w MEA 71348 nie było przez to R1). Pozycje po kodzie MEA, Lp. od 1.
  */
 @Component
 public class MeaFormParser {
@@ -27,6 +31,8 @@ public class MeaFormParser {
     /** Rozrzutów jest w pliku do 8, ale zamówienie do ATHOS (rekord 45 znaków) ma miejsce tylko na 4. */
     public static final int MAX_DISPATCHES = 4;
     private static final LocalDate EXCEL_EPOCH = LocalDate.of(1899, 12, 30);
+    /** Data wpisana w komórce tekstem zamiast liczby dni Excela: 12.03.2026, 12/03/2026, 12-03-26. */
+    private static final Pattern TYPED_DATE = Pattern.compile("(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4}|\\d{2})(\\D.*)?");
 
     /** Nieczytelny formularz; komunikat idzie do użytkownika. */
     public static class InvalidForm extends RuntimeException {
@@ -82,7 +88,7 @@ public class MeaFormParser {
             throw new InvalidForm("Formularz MEA " + number + " nie ma kolumny „Kod Itm8”");
         }
 
-        List<LocalDate> dispatches = new ArrayList<>();
+        LocalDate[] dispatchDates = new LocalDate[MAX_DISPATCHES];
         List<Line> lines = new ArrayList<>();
         for (int r = columnsAt + 1; r < rows.size(); r++) {
             List<String> row = rows.get(r);
@@ -90,13 +96,9 @@ public class MeaFormParser {
             if (meaItm8 == null) {
                 continue;
             }
-            if (lines.isEmpty()) {
-                for (int d = 1; d <= MAX_DISPATCHES; d++) {
-                    LocalDate date = date(text(row, columns, "data rozrzutu " + d));
-                    if (date == null) {
-                        break;
-                    }
-                    dispatches.add(date);
+            for (int d = 0; d < MAX_DISPATCHES; d++) {
+                if (dispatchDates[d] == null) {
+                    dispatchDates[d] = date(text(row, columns, "data rozrzutu " + (d + 1)));
                 }
             }
             lines.add(new Line(0, meaItm8,
@@ -115,6 +117,14 @@ public class MeaFormParser {
                     money(text(row, columns, "marza sklepu - itm8 rownolegly")),
                     integer(text(row, columns, "gwarantowana ilosc dni terminu")),
                     trimToNull(text(row, columns, "uwagi"))));
+        }
+        // Rozrzuty po kolei, do pierwszego bez daty w żadnej pozycji.
+        List<LocalDate> dispatches = new ArrayList<>();
+        for (LocalDate date : dispatchDates) {
+            if (date == null) {
+                break;
+            }
+            dispatches.add(date);
         }
         // eMEA układa pozycje po kodzie MEA (tekstowo, jak string.CompareTo) i numeruje je od nowa.
         lines.sort(Comparator.comparing(Line::meaItm8));
@@ -209,6 +219,17 @@ public class MeaFormParser {
         String text = value.trim();
         if (text.matches("\\d{4}-\\d{2}-\\d{2}.*")) {
             return LocalDate.parse(text.substring(0, 10));
+        }
+        // Data wpisana tekstem: 12.03.2026, 12/03/2026, 12-03-26.
+        Matcher typed = TYPED_DATE.matcher(text);
+        if (typed.matches()) {
+            int year = Integer.parseInt(typed.group(3));
+            try {
+                return LocalDate.of(year < 100 ? 2000 + year : year, Integer.parseInt(typed.group(2)),
+                        Integer.parseInt(typed.group(1)));
+            } catch (DateTimeException exception) {
+                return null;
+            }
         }
         BigDecimal serial = decimal(text);
         if (serial == null || serial.signum() <= 0) {

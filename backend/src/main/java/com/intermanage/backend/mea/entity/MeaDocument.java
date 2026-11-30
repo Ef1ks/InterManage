@@ -169,8 +169,31 @@ public class MeaDocument {
     }
 
     /** Daty rozrzutów R1-R4 po kolei, bez pustych. */
+    /** Daty rozrzutów odczytane od nowa (formularz pobrany starszym odczytem bez dat); pozycje bez zmian. */
+    public void refreshDispatches(List<LocalDate> dispatches) {
+        this.dispatch1 = dispatches.size() > 0 ? dispatches.get(0) : null;
+        this.dispatch2 = dispatches.size() > 1 ? dispatches.get(1) : null;
+        this.dispatch3 = dispatches.size() > 2 ? dispatches.get(2) : null;
+        this.dispatch4 = dispatches.size() > 3 ? dispatches.get(3) : null;
+    }
+
+    /**
+     * Rozrzuty do zamówienia: daty z formularza, a formularz bez żadnej (np. MEA 71348) ma jeden rozrzut z datą początku
+     * promocji, żeby dało się go wysłać do ATHOS (plik zamówienia nie niesie dat, tylko kartony R1-R4).
+     */
     public List<LocalDate> getDispatches() {
+        List<LocalDate> dates = getFormDispatches();
+        return dates.isEmpty() && promoFrom != null ? List.of(promoFrom) : dates;
+    }
+
+    /** Daty rozrzutów zapisane w formularzu (bez zastępczej daty promocji). */
+    public List<LocalDate> getFormDispatches() {
         return Stream.of(dispatch1, dispatch2, dispatch3, dispatch4).takeWhile(date -> date != null).toList();
+    }
+
+    /** R1 to data początku promocji, bo formularz nie ma dat rozrzutów. */
+    public boolean isDispatchFromPromo() {
+        return getFormDispatches().isEmpty() && promoFrom != null;
     }
 
     public String getFilePath() {

@@ -20,9 +20,12 @@ public final class InvoiceCloseMacro {
     private static final String PROGRAM_WINDOW = ReportSaveMacro.PROGRAM_WINDOW;
     private static final String PDF_WINDOW = "ahk_class AcrobatSDIWindow";
     private static final int PDF_TIMEOUT_MS = 20000;
+    /** Co tyle zamkniętych dostaw bony są drukowane albo zamykane (#PDFBATCH). */
+    private static final int PDF_BATCH = 5;
     private static final String DIALOG = "Les Mousquetaires";
     private static final String GRID = "dgDetail";
-    private static final int INTEGRATION_TIMEOUT_MS = 120000;
+    /** Integracja wielu plików trwa kilka minut (2 min było za mało), więc czekamy do 15 min; jak buildDeliveryMacro. */
+    private static final int INTEGRATION_TIMEOUT_MS = 900000;
     private static final int PAGE_TIMEOUT_MS = 30000;
     private static final int AFTER_RESULT_BACK_MS = 1500;
 
@@ -113,6 +116,9 @@ public final class InvoiceCloseMacro {
                 "WEBHEADERS|" + WINDOW + "|" + GRID + "|" + ORDER_NUMBER_COLUMN + "|" + ORDER_IDENTIFICATION_COLUMN
                         + "|" + ORDER_HEADER + "|" + ORDER_IDENTIFICATION_FIELD + "|" + ORDER_SAVE_HEADER + "|"
                         + DIALOG + "|" + ORDER_SAVE_HEADER_TEXT + "|Oui|" + ORDER_FIRST_PAGE + "|" + ORDER_NEXT_PAGE,
+                // Od odtwarzacza 0.76 bony co 5 dostaw drukowane / zamykane w trakcie (50 otwartych PDF-ów było
+                // blisko limitu Acrobata); starszy odtwarzacz pomija tę linię komentarza.
+                "#PDFBATCH|" + (print ? "PDFPRINTALL" : "WINCLOSEALL") + "|" + PDF_WINDOW + "|" + PDF_BATCH,
                 "WEBCLOSE|" + WINDOW + "|" + GRID + "|" + ORDER_NUMBER_COLUMN + "|" + ORDER_IDENTIFICATION_COLUMN
                         + "|" + ORDER_CLOSE + "|" + DIALOG + "|" + ORDER_CLOSE_TEXT + "|Oui|" + ORDER_PRINT_CHECKBOX
                         + "|" + ORDER_APPROVE_CLOSE + "|" + ORDER_FIRST_PAGE + "|" + ORDER_NEXT_PAGE,

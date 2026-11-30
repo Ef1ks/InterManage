@@ -22,6 +22,8 @@ public record MeaDocumentResponse(
         LocalDate reservationFrom,
         LocalDate reservationTo,
         List<LocalDate> dispatches,
+        /** Formularz nie ma dat rozrzutów: R1 to data początku promocji (gazetki), żeby dało się wysłać zamówienie. */
+        boolean dispatchFromPromo,
         List<Line> lines,
         /** Gazetki z wgranym opisem, z których są pozycje ({@code "50/2026"}); pusta, gdy opisu nie wgrano. */
         List<String> leaflets,

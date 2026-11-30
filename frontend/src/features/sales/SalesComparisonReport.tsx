@@ -859,8 +859,8 @@ function Comparison({
       className={cn(
         'transition-opacity duration-150',
         tilesSlot ? '' : 'mb-4',
-        deli ? 'sm:grid-cols-2' : 'md:grid-cols-2 2xl:grid-cols-3',
-        !tilesSlot && !deli && 'xl:grid-cols-3',
+        deli ? 'sm:grid-cols-2' : 'md:grid-cols-2',
+        !tilesSlot && !deli && 'xl:grid-cols-4',
         isPlaceholderData && 'opacity-60',
       )}
     />
@@ -1746,6 +1746,16 @@ export function ComparisonTotalTiles({
           basis={basis}
         />
       )}
+      {!deli && (
+        <WithoutPromotionTile
+          share={promotions}
+          failed={promotionsFailed}
+          previousTotal={data?.previousTotal}
+          currentTotal={data?.currentTotal}
+          compare={compare}
+          basis={basis}
+        />
+      )}
       <Card className="gap-0 p-4">
         <TotalPart
           label={deli ? 'Koszt reprezentacji' : 'Zakup FIFO'}
@@ -1936,6 +1946,108 @@ function PromotionTile({
         </>
       )}
     </Card>
+  )
+}
+
+/**
+ * Sprzedaż bez dni promocji: całość minus to, co liczy kafelek „W promocji” (te same dni i artykuły), w obu okresach.
+ * Zakup FIFO poza promocją = sprzedaż netto minus marża.
+ */
+function withoutPromotions(total: SalesFigures, sale: { gross: number; net: number; margin: number }): SalesFigures {
+  const saleValueNet = total.saleValueNet - sale.net
+  const marginValue = total.marginValue == null ? null : total.marginValue - sale.margin
+  return {
+    quantity: total.quantity,
+    saleValueGross: total.saleValueGross - sale.gross,
+    saleValueNet,
+    marginValue,
+    costValue: marginValue == null ? null : saleValueNet - marginValue,
+  }
+}
+
+/**
+ * Wynik sklepu po odjęciu sprzedaży z dni promocji: sprzedaż i marża (z % marży) bez promocji wobec okresu porównania,
+ * żeby zmiana nie była tylko efektem gazetek i przecen.
+ */
+function WithoutPromotionTile({
+  share,
+  failed,
+  previousTotal,
+  currentTotal,
+  compare,
+  basis,
+}: {
+  share: SalesPromotionShare | undefined
+  failed: boolean
+  previousTotal: SalesFigures | undefined
+  currentTotal: SalesFigures | undefined
+  compare: CompareMode
+  basis: SaleBasis
+}) {
+  const gross = basis === 'gross'
+  const saleLabel = gross ? 'Sprzedaż bez promocji (brutto)' : 'Sprzedaż bez promocji (netto)'
+  const loaded = share != null && previousTotal != null && currentTotal != null
+  const previous = loaded
+    ? withoutPromotions(previousTotal, {
+        gross: share.previousSaleValueGross,
+        net: share.previousSaleValueNet,
+        margin: share.previousMarginValue,
+      })
+    : undefined
+  const current = loaded
+    ? withoutPromotions(currentTotal, {
+        gross: share.currentSaleValueGross,
+        net: share.currentSaleValueNet,
+        margin: share.currentMarginValue,
+      })
+    : undefined
+  return (
+    <Card
+      className="gap-0 p-4"
+      title="Cała sprzedaż i marża minus to, co liczy kafelek „W promocji”: dni, w których artykuł był w promocji (lista promocji, gazetka sklepu, MEA, cena dnia poniżej 85% ceny zwykłej)."
+    >
+      {failed && !loaded ? (
+        <div className="space-y-1">
+          <p className="text-sm text-muted-foreground">Sprzedaż bez promocji</p>
+          <p className="text-sm text-muted-foreground">Nie udało się policzyć sprzedaży w promocji</p>
+        </div>
+      ) : (
+        <>
+          <TotalPart
+            label={saleLabel}
+            previous={previous && saleValue(previous, basis)}
+            current={current && saleValue(current, basis)}
+            compare={compare}
+          />
+          <PartDivider />
+          <TotalPart
+            label="Marża bez promocji"
+            previous={previous?.marginValue ?? undefined}
+            current={current?.marginValue ?? undefined}
+            compare={compare}
+            note={
+              previous &&
+              current && (
+                <span className="text-right">
+                  <MarginPercentValue figures={current} basis={basis} />
+                  <MarginPercentChange previous={previous} current={current} basis={basis} />
+                </span>
+              )
+            }
+          />
+        </>
+      )}
+    </Card>
+  )
+}
+
+/** % marży (od brutto albo netto) dużą cyfrą pod kwotą marży. */
+function MarginPercentValue({ figures, basis }: { figures: SalesFigures; basis: SaleBasis }) {
+  const percent = marginPercent(figures, basis)
+  return (
+    <span className="block text-xs font-medium text-foreground">
+      {percent == null ? '–' : `${percentFormat.format(percent)}%`} {marginBasisLabel(basis)}
+    </span>
   )
 }
 
