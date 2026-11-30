@@ -1543,13 +1543,32 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   // dokument jest już zapisany, pyta o ponowny zapis.
   // Po „Tak” artykuły z pliku przestają być nowe (po „Cofnij” znów są), więc wiersze szukają ich od nowa.
   const addPromoPrices = useAddPromoPrices(store.id)
+  // Plik ma też artykuły z kartoteki zmienione w tabeli, a kartoteka zna ich stare dane do kolejnego raportu, więc znany
+  // wiersz zachowuje poprawki (withRefreshedCatalog); nowy staje się szkicem, a po „Cofnij” znów jest nowy.
   const xmlSave = useXmlSave(store.id, (eans) => {
     const changed = new Set(eans.map((ean) => ean.replace(/^0+/, '')))
-    onEansChanged(
-      currentDraft()
-        .rows.filter((row) => changed.has(row.ean.replace(/^0+/, '')))
-        .map((row) => row.id),
+    const wanted = currentDraft().rows.filter((row) => row.ean !== '' && changed.has(row.ean.replace(/^0+/, '')))
+    if (wanted.length === 0) return
+    const requested = new Map(wanted.map((row) => [row.id, row.ean]))
+    lookupProducts(
+      store.id,
+      wanted.map((row) => row.ean),
     )
+      .then((products) => {
+        const byKey = new Map(products.map((product) => [product.ean, product]))
+        setRows(
+          (current) =>
+            current.map((row) => {
+              if (requested.get(row.id) !== row.ean) return row
+              const product = byKey.get(row.ean.replace(/^0+/, '')) ?? null
+              return product
+                ? withRefreshedCatalog(row, product, weightIn24)
+                : withScannedProduct(row, null, weightIn24)
+            }),
+          { record: false },
+        )
+      })
+      .catch(() => toast.error('Nie udało się sprawdzić EAN-ów w kartotece'))
   })
   const runSave = async () => {
     const missing = await xmlSave.missingFolders(productFilePayload, priceControlPayload)

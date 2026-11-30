@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796014847.168644,
-    "seen": 1796021509.411535,
-    "ast_hash": "0c507dc8207cd3eece6460f5312fc8b2",
+    "mtime": 1796028819.7009165,
+    "seen": 1796028902.323366,
+    "ast_hash": "3f35a8c728091914f30c8b7efbc6cd30",
     "semantic_hash": ""
   },
   "frontend/README.md": {
@@ -13440,9 +13440,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/store-agent/use-live-events.ts": {
-    "mtime": 1795952450.7019708,
-    "seen": 1795952668.9663508,
-    "ast_hash": "183a89cd10601c19abec9e68317c2477",
+    "mtime": 1796024745.8551452,
+    "seen": 1796024834.7328546,
+    "ast_hash": "c650b258263f022f2c0d78c9135af04b",
     "semantic_hash": ""
   },
   "frontend/src/lib/agent-save.ts": {
@@ -15192,9 +15192,9 @@
     "semantic_hash": ""
   },
   "collector/build.ps1": {
-    "mtime": 1796021412.6136396,
-    "seen": 1796021509.2904885,
-    "ast_hash": "3fc1aa787a4a0d3928c0491cf81b7b28",
+    "mtime": 1796026320.224109,
+    "seen": 1796026411.9979317,
+    "ast_hash": "18567fe123a78f0897dbe11f9c32d69d",
     "semantic_hash": ""
   },
   "collector/src/Catalog.cs": {
@@ -15594,15 +15594,15 @@
     "semantic_hash": ""
   },
   "collector/src/MainForm.Printers.cs": {
-    "mtime": 1796014792.6423733,
-    "seen": 1796021509.2924945,
-    "ast_hash": "47683cf8cc26dea5637a28ca3b7a53f8",
+    "mtime": 1796028811.4822857,
+    "seen": 1796028902.2007544,
+    "ast_hash": "6d85abfe6b4893d27abf59ac18728d74",
     "semantic_hash": ""
   },
   "collector/src/Printers.cs": {
-    "mtime": 1795809475.8794494,
-    "seen": 1795809847.1449134,
-    "ast_hash": "4925a1c364bd7bdebb4554663583f6b3",
+    "mtime": 1796028811.452738,
+    "seen": 1796028902.2017524,
+    "ast_hash": "7cbcac27808cdc4f86e7cd5ca7621e15",
     "semantic_hash": ""
   },
   "frontend/src/features/collectors/PrinterSettings.tsx": {
@@ -15630,9 +15630,9 @@
     "semantic_hash": ""
   },
   "collector/src/Labels.cs": {
-    "mtime": 1795809461.3925545,
-    "seen": 1795809847.1449134,
-    "ast_hash": "f81867c9f4793593fbbbe94d8941440c",
+    "mtime": 1796028811.452738,
+    "seen": 1796028902.2007544,
+    "ast_hash": "aa7a19dea69f6faa81fb3a156334b51a",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/product/component/DepositKindReportParser.java": {
@@ -17148,9 +17148,9 @@
     "semantic_hash": ""
   },
   "collector/src/Dialog.cs": {
-    "mtime": 1796014733.2138643,
-    "seen": 1796021509.2914956,
-    "ast_hash": "d1bd7813045f5276662a83d18daf5b55",
+    "mtime": 1796026222.4930775,
+    "seen": 1796026411.9989316,
+    "ast_hash": "f6c65434e2420fe66bf3237953eefc9d",
     "semantic_hash": ""
   }
 }

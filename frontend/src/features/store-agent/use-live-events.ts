@@ -53,7 +53,7 @@ function notify(title: string, body: string | undefined, tag: string) {
 
 type Tone = 'message' | 'success' | 'warning' | 'error'
 
-/** Błąd zostaje na ekranie dłużej, bo ktoś musi na niego zareagować. */
+/** Błąd zostaje na ekranie dłużej (30 s), bo ktoś musi na niego zareagować; potem jest w dzwonku i w „Pracy komputera sklepu” w nagłówku. */
 const DURATION: Record<Tone, number> = { message: 6_000, success: 6_000, warning: 15_000, error: 30_000 }
 
 function announce(
@@ -393,7 +393,7 @@ function notifyProductFiles(storeId: string, message: LiveMessage) {
       toast.error(title, {
         id,
         description,
-        duration: Infinity,
+        duration: DURATION.error,
         action: {
           label: 'Spróbuj ponownie',
           onClick: () => {
@@ -437,7 +437,7 @@ function notifyPriceControl(storeId: string, message: LiveMessage) {
       toast.error(title, {
         id,
         description,
-        duration: Infinity,
+        duration: DURATION.error,
         action: {
           label: 'Spróbuj ponownie',
           onClick: () => {

@@ -465,8 +465,8 @@ namespace Intermanage.Collector
         /// drukarka szuka najwyżej na 80 mm (^ML), żeby przy złym czujniku nie przewinęła pół rolki.
         /// </summary>
         /// <summary>
-        /// Test ceny (od 1.8.6): pliki w pamięci drukarki, usunięcie starych plików czcionki ceny, wysłanie jej od nowa,
-        /// pliki jeszcze raz i etykieta z pięcioma sposobami druku ceny (LabelZpl.PriceTest). Zwraca opis do ekranu.
+        /// Test ceny (od 1.11.3): usuwa stare pliki czcionki ceny, wysyła ją od nowa jak eMEA (~DU), sprawdza listę plików
+        /// i drukuje etykietę z czterema sposobami druku ceny (LabelZpl.PriceTest) oraz dwie cenówki próbne.
         /// </summary>
         public static string PriceTest(Printer printer)
         {
@@ -493,8 +493,9 @@ namespace Intermanage.Collector
                 link.GetVar("device.friendly_name");
                 Log.Write("Test ceny na " + BluetoothLink.Bar(printer.Mac) + ". Pliki przed: " + OneLine(before)
                     + " Po wysłaniu: " + OneLine(after));
-                return "Przed: " + Files(before) + "\nPo wysłaniu: " + Files(after)
-                    + "\n\nNa etykiecie: które numery mają cenę 5.99? Zapisano też w dzienniku.";
+                return "Pierwsza etykieta: które numery 1-4 mają cenę 5.99? Potem dwie cenówki próbne (5.99 i 1234.99): "
+                    + "czy nic na siebie nie wchodzi i czy są polskie litery.\n\nCzcionka ceny w drukarce: "
+                    + (printer.FontReady ? "jest" : "brak") + "\nPliki przed: " + Files(before) + "\nPo wysłaniu: " + Files(after);
             }
         }
 
