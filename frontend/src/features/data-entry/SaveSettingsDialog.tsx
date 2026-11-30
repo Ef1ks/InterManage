@@ -1,5 +1,5 @@
 import { InboxIcon, ListIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { SwitchField } from '@/components/form'
 import { SavedFolder } from '@/components/SavedFolder'
@@ -17,6 +17,7 @@ import { PriceControlFilesDialog } from './PriceControlFilesDialog'
 import { PriceFileStatus } from './PriceFileStatus'
 import { COLUMN_FILL_PROMPT } from './column-fill'
 import { PRODUCT_DRAFT_PROMPT } from './product-drafts'
+import { keepTypedEanUntil, setKeepTypedEan } from './rows'
 import { XML_FOLDER } from './xml-save'
 
 /**
@@ -111,6 +112,7 @@ export function SaveSettingsDialog({
               </div>
             ))}
             {withPriceFiles && <PriceFileStatus storeId={storeId} />}
+            <PriorityEanSwitch />
             <SwitchField
               label="Pytaj o wprowadzenie nowych artykułów"
               description="Okno po zapisie pliku nowych artykułów. Wyłączone działa jak „Tak”: artykuły od razu trafiają do bazy, a powiadomienie pozwala to cofnąć."
@@ -163,3 +165,33 @@ export function SaveSettingsDialog({
     </>
   )
 }
+
+/** Zamiana wpisanego multikodu albo dawnego EAN-u na EAN priorytetowy; wyłączenie trwa 5 minut i wraca samo. */
+function PriorityEanSwitch() {
+  const [until, setUntil] = useState(keepTypedEanUntil)
+  useEffect(() => {
+    if (until === null) return
+    const timer = window.setTimeout(() => setUntil(keepTypedEanUntil()), Math.max(until - Date.now(), 0) + 50)
+    return () => window.clearTimeout(timer)
+  }, [until])
+  const change = (checked: boolean) => {
+    setKeepTypedEan(checked ? 0 : KEEP_TYPED_EAN_MINUTES)
+    setUntil(keepTypedEanUntil())
+  }
+  const time =
+    until === null ? null : new Date(until).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
+  return (
+    <SwitchField
+      label="Zamieniaj wpisany kod na EAN priorytetowy"
+      description={
+        time
+          ? `Wyłączone do ${time}: wpisany multikod zostaje w tabeli taki, jak wpisany. Potem zamiana wraca sama.`
+          : 'Multikod albo dawny EAN artykułu zamienia się na jego główny EAN z kartoteki, więc kilka kodów jednego artykułu to jeden artykuł. Wyłączenie działa przez 5 minut, np. do poprawy błędu w kodach.'
+      }
+      checked={time === null}
+      onCheckedChange={change}
+    />
+  )
+}
+
+const KEEP_TYPED_EAN_MINUTES = 5

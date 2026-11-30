@@ -393,6 +393,32 @@ export function eanError(row: DataEntryRow, checkedOnly = true): string | null {
   return validGtin(row.ean) ? null : 'Błędny EAN: zła cyfra kontrolna'
 }
 
+const KEEP_TYPED_EAN_KEY = 'intermanage.keepTypedEanUntil'
+
+/** Do kiedy (ms) wpisany EAN zostaje taki, jak wpisany, zamiast EAN-u priorytetowego; {@code null} = tryb włączony. */
+export function keepTypedEanUntil(): number | null {
+  try {
+    const until = Number(localStorage.getItem(KEEP_TYPED_EAN_KEY))
+    return until > Date.now() ? until : null
+  } catch {
+    return null
+  }
+}
+
+export function keepTypedEan() {
+  return keepTypedEanUntil() !== null
+}
+
+/** Wyłącza zamianę na EAN priorytetowy na {@code minutes} minut albo (0) od razu ją przywraca. */
+export function setKeepTypedEan(minutes: number) {
+  try {
+    if (minutes > 0) localStorage.setItem(KEEP_TYPED_EAN_KEY, String(Date.now() + minutes * 60_000))
+    else localStorage.removeItem(KEEP_TYPED_EAN_KEY)
+  } catch {
+    // bez localStorage tryb zostaje włączony
+  }
+}
+
 /**
  * Artykuł z kartoteki dla EAN-u wpisanego w tabeli: dane jak przy fakturze, a do tego cena zakupu i VAT, gdy wiersz
  * ich nie ma, i ilość: z kodu etykiety wagi (waga w kg albo cena z etykiety / cena sprzedaży 1 kg; z {@code weightIn24}
@@ -416,7 +442,10 @@ export function withScannedProduct(
     return scale?.kind === 'price' ? { ...next, eanChecked: row.ean } : { ...next, eanChecked: row.ean, quantity }
   // Kod artykułu z etykiety wagi dopełniony zerami (paddedScaleCode) też bierze EAN z kartoteki.
   const scaleArticle = /^2[1-9]\d{5}0{6}$/.test(row.ean)
-  const ean = (scale || scaleArticle || product.byItm8) && product.catalogEan ? product.catalogEan : next.ean
+  // Multikod i dawny EAN też zamieniają się na EAN priorytetowy z kartoteki, więc kilka kodów jednego artykułu to
+  // jeden artykuł; w ustawieniach zapisu da się to wyłączyć na 5 minut (poprawa błędu w kodach).
+  const replace = scale || scaleArticle || product.byItm8 || !keepTypedEan()
+  const ean = replace && product.catalogEan ? product.catalogEan : next.ean
   return {
     ...next,
     ean,

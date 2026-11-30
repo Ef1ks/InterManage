@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1795982302.4894714,
-    "seen": 1795982445.413273,
-    "ast_hash": "512d75a99e3afc711a71a83e6db2626e",
+    "mtime": 1796014847.168644,
+    "seen": 1796021509.411535,
+    "ast_hash": "0c507dc8207cd3eece6460f5312fc8b2",
     "semantic_hash": ""
   },
   "frontend/README.md": {
@@ -4476,9 +4476,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/rows.ts": {
-    "mtime": 1795870134.7633133,
-    "seen": 1795870427.5448694,
-    "ast_hash": "90937c9510c6900a3153c81cb569a963",
+    "mtime": 1796021183.2700157,
+    "seen": 1796021509.3266525,
+    "ast_hash": "e8d503bf0819993a76c004b0478abb87",
     "semantic_hash": ""
   },
   "frontend/src/store/dataEntryDraftSlice.ts": {
@@ -5940,9 +5940,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/SaveSettingsDialog.tsx": {
-    "mtime": 1794910055.237956,
-    "seen": 1794941208.18209,
-    "ast_hash": "b867cfd00157a5c0aabbea7daf2fde9c",
+    "mtime": 1796021260.7039285,
+    "seen": 1796021509.322628,
+    "ast_hash": "3f57e79bd2267c199ede557f1a1e3129",
     "semantic_hash": ""
   },
   "frontend/src/features/data-entry/xml-save.tsx": {
@@ -6312,9 +6312,9 @@
     "semantic_hash": ""
   },
   "backend/src/test/java/com/intermanage/backend/BaseDeliveryIntegrationTests.java": {
-    "mtime": 1795952164.9108279,
-    "seen": 1795952668.8558161,
-    "ast_hash": "62e8794888e8322dc2e4cf942e828c8f",
+    "mtime": 1796015496.120201,
+    "seen": 1796021509.2711325,
+    "ast_hash": "52b582c2dc143f66cf27b61e92c8c514",
     "semantic_hash": ""
   },
   "frontend/src/features/base-delivery/BaseDeliveryPage.tsx": {
@@ -15192,9 +15192,9 @@
     "semantic_hash": ""
   },
   "collector/build.ps1": {
-    "mtime": 1795947572.7061276,
-    "seen": 1795947846.1047504,
-    "ast_hash": "975855e3d0d2d3f42d818ca9d10223cb",
+    "mtime": 1796021412.6136396,
+    "seen": 1796021509.2904885,
+    "ast_hash": "3fc1aa787a4a0d3928c0491cf81b7b28",
     "semantic_hash": ""
   },
   "collector/src/Catalog.cs": {
@@ -15216,15 +15216,15 @@
     "semantic_hash": ""
   },
   "collector/src/MainForm.cs": {
-    "mtime": 1795977501.7851577,
-    "seen": 1795977717.4575973,
-    "ast_hash": "4d394ed6736b4d06011f9719b3466ca0",
+    "mtime": 1796021330.3663034,
+    "seen": 1796021509.2924945,
+    "ast_hash": "1a56daac7f9ad1cb90f6000e826f1d58",
     "semantic_hash": ""
   },
   "collector/src/Program.cs": {
-    "mtime": 1795977490.0083597,
-    "seen": 1795977717.4575973,
-    "ast_hash": "b1372a2f415e75d6ba7e46c40ffa947d",
+    "mtime": 1796014776.4750593,
+    "seen": 1796021509.2924945,
+    "ast_hash": "afe736702814cbbbefb70b2afce600ee",
     "semantic_hash": ""
   },
   "collector/src/Settings.cs": {
@@ -15510,9 +15510,9 @@
     "semantic_hash": ""
   },
   "collector/src/MainForm.Lists.cs": {
-    "mtime": 1795947530.382488,
-    "seen": 1795947846.1057506,
-    "ast_hash": "ba3bcad7087f4b3ff0b318f84e9cdef6",
+    "mtime": 1796014769.489862,
+    "seen": 1796021509.2924945,
+    "ast_hash": "bb98e163e3c2da9fcaa2f09119c3e57b",
     "semantic_hash": ""
   },
   "collector/src/PromoViews.cs": {
@@ -15594,9 +15594,9 @@
     "semantic_hash": ""
   },
   "collector/src/MainForm.Printers.cs": {
-    "mtime": 1795809660.9013457,
-    "seen": 1795809847.1449134,
-    "ast_hash": "0966b41a7303c728fadac8ef5e4a3aa4",
+    "mtime": 1796014792.6423733,
+    "seen": 1796021509.2924945,
+    "ast_hash": "47683cf8cc26dea5637a28ca3b7a53f8",
     "semantic_hash": ""
   },
   "collector/src/Printers.cs": {
@@ -17082,9 +17082,9 @@
     "semantic_hash": ""
   },
   "collector/src/SettingsForm.cs": {
-    "mtime": 1795977525.5147982,
-    "seen": 1795977717.4585967,
-    "ast_hash": "96b011ef708a1a0261f1f60a065cfde5",
+    "mtime": 1796021392.696949,
+    "seen": 1796021509.293495,
+    "ast_hash": "5f519e3c2de781eb501fbdd6cc24fe39",
     "semantic_hash": ""
   },
   "frontend/src/features/collectors/CollectorLogsDialog.tsx": {
@@ -17145,6 +17145,12 @@
     "mtime": 1795982199.1498,
     "seen": 1795982445.275308,
     "ast_hash": "31533bae93d1e9a46bb997c423486df5",
+    "semantic_hash": ""
+  },
+  "collector/src/Dialog.cs": {
+    "mtime": 1796014733.2138643,
+    "seen": 1796021509.2914956,
+    "ast_hash": "d1bd7813045f5276662a83d18daf5b55",
     "semantic_hash": ""
   }
 }
