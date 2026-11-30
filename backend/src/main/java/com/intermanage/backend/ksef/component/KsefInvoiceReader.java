@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -61,7 +62,7 @@ public class KsefInvoiceReader {
             BigDecimal total,
             List<String> annotations,
             List<Entry> payment,
-            List<Entry> settlement,
+            Settlement settlement,
             List<Entry> transaction,
             List<Entry> additional,
             List<Line> orderLines,
@@ -115,6 +116,60 @@ public class KsefInvoiceReader {
             BigDecimal value = net != null ? net : BigDecimal.ZERO;
             return beforeCorrection ? value.negate() : value;
         }
+    }
+
+    /** Obciążenie albo odliczenie z sekcji Rozliczenie (np. „Zwrot z tytułu kaucji”). */
+    public record SettlementItem(String reason, BigDecimal amount) {
+
+        public boolean deposit() {
+            return reason != null && reason.toUpperCase(Locale.ROOT).contains("KAUCJ");
+        }
+    }
+
+    /**
+     * Sekcja Rozliczenie: obciążenia doliczane do kwoty należności ogółem i odliczenia od niej, z sumami z pliku
+     * (bez nich liczonymi z pozycji) i kwotą do zapłaty albo do rozliczenia.
+     */
+    public record Settlement(List<SettlementItem> charges, BigDecimal chargesSum, List<SettlementItem> deductions,
+            BigDecimal deductionsSum, BigDecimal toPay, BigDecimal toSettle) {
+
+        public boolean isEmpty() {
+            return charges.isEmpty() && deductions.isEmpty() && chargesSum == null && deductionsSum == null
+                    && toPay == null && toSettle == null;
+        }
+
+        /** Kaucja doliczona minus odliczona (zwrot kaucji zmniejsza kwotę). */
+        public BigDecimal depositChange() {
+            BigDecimal added = charges.stream().filter(SettlementItem::deposit).map(SettlementItem::amount)
+                    .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal deducted = deductions.stream().filter(SettlementItem::deposit).map(SettlementItem::amount)
+                    .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+            return added.subtract(deducted);
+        }
+
+        public List<Entry> entries() {
+            List<Entry> entries = new ArrayList<>();
+            for (SettlementItem charge : charges) {
+                entries.add(new Entry("Obciążenie: " + Objects.toString(charge.reason(), ""), money(charge.amount())));
+            }
+            entry(entries, "Suma obciążeń", money(chargesSum));
+            for (SettlementItem deduction : deductions) {
+                entries.add(new Entry("Odliczenie: " + Objects.toString(deduction.reason(), ""),
+                        money(deduction.amount())));
+            }
+            entry(entries, "Suma odliczeń", money(deductionsSum));
+            entry(entries, "Do zapłaty", money(toPay));
+            entry(entries, "Do rozliczenia", money(toSettle));
+            return entries;
+        }
+    }
+
+    /** Suma brutto kaucji w pozycjach faktury (bez brutto: netto; wiersze "przed korektą" odjęte). */
+    public static BigDecimal depositGross(List<Line> lines) {
+        return lines.stream().filter(Line::deposit).map(line -> {
+            BigDecimal value = line.gross() != null ? line.gross() : line.net() != null ? line.net() : BigDecimal.ZERO;
+            return line.beforeCorrection() ? value.negate() : value;
+        }).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
     }
 
     /** Suma netto kaucji faktury (wiersze "przed korektą" odjęte). */
@@ -211,7 +266,7 @@ public class KsefInvoiceReader {
                 taxes(fa, lines),
                 fa.decimal("P_15"),
                 annotations(fa.child("Adnotacje")),
-                payment(fa.child("Platnosc")),
+                payment(fa.child("Platnosc"), fa.date("P_1")),
                 settlement(fa.child("Rozliczenie")),
                 transaction(fa.child("WarunkiTransakcji")),
                 additional(fa),
@@ -638,7 +693,7 @@ public class KsefInvoiceReader {
         return list;
     }
 
-    private static List<Entry> payment(Xml payment) {
+    private static List<Entry> payment(Xml payment, LocalDate issueDate) {
         List<Entry> entries = new ArrayList<>();
         if ("1".equals(payment.text("Zaplacono"))) {
             entries.add(new Entry("Zapłacono", payment.date("DataZaplaty") != null
@@ -657,8 +712,14 @@ public class KsefInvoiceReader {
                     + (method != null ? " · " + PAYMENT_METHODS.getOrDefault(method, method) : "")));
         }
         for (Xml term : payment.children("TerminPlatnosci")) {
-            String value = term.date("Termin") != null ? formatDate(term.date("Termin")) : null;
+            LocalDate due = term.date("Termin");
+            String value = due != null ? formatDate(due) : null;
             Xml description = term.child("TerminOpis");
+            if (due != null && issueDate != null && !description.present()) {
+                // Faktura z samą datą: liczba dni od wystawienia (przelew „14 dni”), żeby nie liczyć jej z kalendarza.
+                long days = ChronoUnit.DAYS.between(issueDate, due);
+                value += " · " + days + " " + (Math.abs(days) == 1 ? "dzień" : "dni") + " od wystawienia";
+            }
             if (description.present()) {
                 // FA(3): ilość, jednostka i zdarzenie; FA(2): sam tekst.
                 String text = description.hasChildElements()
@@ -712,21 +773,22 @@ public class KsefInvoiceReader {
         return grouped.toString();
     }
 
-    private static List<Entry> settlement(Xml settlement) {
-        List<Entry> entries = new ArrayList<>();
-        for (Xml charge : settlement.children("Obciazenia")) {
-            entries.add(new Entry("Obciążenie: " + Objects.toString(charge.text("Powod"), ""),
-                    money(charge.decimal("Kwota"))));
+    private static Settlement settlement(Xml settlement) {
+        List<SettlementItem> charges = settlement.children("Obciazenia").stream()
+                .map(charge -> new SettlementItem(charge.text("Powod"), charge.decimal("Kwota"))).toList();
+        List<SettlementItem> deductions = settlement.children("Odliczenia").stream()
+                .map(deduction -> new SettlementItem(deduction.text("Powod"), deduction.decimal("Kwota"))).toList();
+        return new Settlement(charges, sumOr(settlement.decimal("SumaObciazen"), charges), deductions,
+                sumOr(settlement.decimal("SumaOdliczen"), deductions), settlement.decimal("DoZaplaty"),
+                settlement.decimal("DoRozliczenia"));
+    }
+
+    private static BigDecimal sumOr(BigDecimal sum, List<SettlementItem> items) {
+        if (sum != null || items.isEmpty()) {
+            return sum;
         }
-        entry(entries, "Suma obciążeń", money(settlement.decimal("SumaObciazen")));
-        for (Xml deduction : settlement.children("Odliczenia")) {
-            entries.add(new Entry("Odliczenie: " + Objects.toString(deduction.text("Powod"), ""),
-                    money(deduction.decimal("Kwota"))));
-        }
-        entry(entries, "Suma odliczeń", money(settlement.decimal("SumaOdliczen")));
-        entry(entries, "Do zapłaty", money(settlement.decimal("DoZaplaty")));
-        entry(entries, "Do rozliczenia", money(settlement.decimal("DoRozliczenia")));
-        return entries;
+        return items.stream().map(SettlementItem::amount).filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static List<Entry> transaction(Xml terms) {

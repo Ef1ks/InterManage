@@ -1,28 +1,29 @@
 # Graph Report - intermanage  (2026-11-30)
 
 ## Corpus Check
-- 3015 files · ~2,117,673 words
+- 3015 files · ~2,119,853 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 57 file(s) not represented in the graph (top: (none) 15, .bin 9, .css 4)
 
 ## Summary
-- 30367 nodes · 122462 edges · 699 communities (474 shown, 225 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 9067 edges (avg confidence: 0.85)
+- 30396 nodes · 122558 edges · 650 communities (465 shown, 185 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 9076 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `952bbcad`
+- Built from commit: `e17b85a7`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - sales/api.ts
 - StaffEmployee
-- TaskDialog.tsx
+- ScreenshotEditor.tsx
 - live-browser.js
-- RecordDialogs.tsx
+- SalesChartDialog.tsx
 - use-checkbox-drag-select.ts
-- frontend/src/lib/types.ts
+- jakarta.persistence.Entity
+- RecipeEditor.tsx
 - ref_react_native
 - shadcn Components Config
 - DeliveryReportService
@@ -31,7 +32,7 @@
 - FormEditor.tsx
 - connectSSE
 - TS Node Config
-- utils.ts
+- InvoicesList.tsx
 - Architecture Docs
 - todayIso
 - Docker Postgres
@@ -45,7 +46,7 @@
 - StaffTimeService
 - TS Root Config
 - graphify Rules
-- StoreSettingsPage.tsx
+- StaffScheduleEntry
 - Vite Favicon
 - Maven Artifact
 - frontend/src/lib/api.ts
@@ -61,11 +62,11 @@
 - connectSSE
 - Animation Audit Playbook
 - components/report-parts.tsx
-- imports/api.ts
+- frontend/src/lib/types.ts
 - StaffIntegrationTests
 - assets.mjs
 - inspect.mjs
-- PriceCheckController
+- PriceCheckCategory
 - new-work.md
 - onboard.md
 - Imagery
@@ -89,32 +90,32 @@
 - DataEntryPage.tsx
 - api
 - ScheduleLawTests.java
-- Card
+- useCan
 - Animation Standards Reference
 - The study
 - Generate Report
-- KsefInvoice
+- PermissionCategory
 - Working With Sonner
 - StaffTimeRuleOffer
 - optimize.md
 - auth/api.ts
-- CashIntegrationTests
-- DocumentGratisArticleService
+- MarginGapView.tsx
+- DocumentGratisArticle
 - TimeRequestKind
 - ProductionArticle
 - reference/critique.md
 - Simplify the Design
-- uuid
-- ImportSourcesDialog.tsx
+- org.springframework.data.jpa.repository.Query
+- SupplierContact
 - LeaveKind
 - Colour
 - Scroll scenes
-- .item
+- ExpiryService
 - FloatingDock.tsx
 - ProductImportIntegrationTests
 - clarify.md
-- org.springframework.test.web.servlet.ResultActions
-- StoreEvent
+- SlowMovingService
+- org.springframework.data.jpa.domain.Specification
 - polish.md
 - quieter.md
 - StaffTimeRequest
@@ -130,15 +131,15 @@
 - KsefInvoiceReader
 - Words
 - Design Engineering
-- org.mapstruct.Mapping
-- CashPage.tsx
+- DocumentLineRepository
+- SupplierReturnsPage.tsx
 - mountSvelteComponentVariant
 - DeliRecipe
 - Shape
 - MeaDocumentPage.tsx
 - Critique — judging the render
 - Column
-- StoreRole
+- Role
 - ArticleSales
 - DeliRecipeService
 - AgentReportFile
@@ -150,7 +151,7 @@
 - Catalog
 - .save
 - player-icon.py
-- DataEntryInvoiceService
+- DataEntryInvoiceMark
 - live-browser-ignores.js
 - StoreAgentIntegrationTests
 - tasteskill v2 (`design-taste-frontend`)
@@ -168,17 +169,17 @@
 - FolderWatcher
 - environment
 - ProductBatch
-- GusClient
+- DataEntryIntegrationTests
 - kinds
-- LowMarginIntegrationTests
+- ChatIntegrationTests
 - StaffLawTests
 - ApiClient.cs
 - ButcherCard
 - MacroRunner
 - CollectorCatalogFile
 - KsefInvoiceReader
-- StoreFileQueueService
-- PriceCalculationMapper
+- ProductImportJobResponse
+- BakeryCheckService
 - builder
 - commerce
 - community
@@ -192,45 +193,45 @@
 - wallet
 - workspace
 - .item
-- DeliveryNotePdf
-- AgentApi
-- ProductRepository
+- DocumentLine
+- ProductionCard
+- LiveEvents
 - Row
-- ProductionCardService
+- ProductionController
 - DataEntryPriceControlFile
 - BaseDeliveryLine
 - HelloResponse
 - CollectorFile
 - SupplierReturnLine
 - RequestLimits
-- CounterReportPdf
+- Kind
 - DocumentImportIntegrationTests
 - DataEntrySkippedSupplier
 - scenes.mjs
-- TimeSheetPdf
-- ProductCodeImport
-- BackupPage.tsx
+- BakeryCheck
+- MapPage.tsx
+- PriceCalculationIntegrationTests
 - DataEntryPromoPrice
 - with
 - CashPdf
 - mercalys-macro.ts
 - ListStore
 - ArticleListColumn
-- ChatMessage
+- GusClient
 - SalesReportIntegrationTests
-- ChatAttachmentRepository
+- DocumentPrintPdf
 - steps
 - KsefClient
 - Wdrożenie na produkcję (https://intermanage.pl)
 - jobs
 - deploy
-- ChatDtos
+- KsefXadesSigner
 - CashService
 - InvoiceXml
 - BackupSettings
 - BatchMovement
 - components/report-parts.tsx
-- MercalysSupplierService
+- MercalysSupplierCreation
 - Rules
 - build
 - expo
@@ -240,82 +241,82 @@
 - expo
 - LeafletDaySales
 - notnull
-- CollectorListController
+- ProtocolKind
 - org.springframework.transaction.annotation.Transactional
 - MeaOrder
-- DocumentManualInvoice
+- StoreRoleService
+- DocumentManualInvoiceFile
 - DownloadService
 - ShelfDtos
-- ScheduleResponse
+- .update
 - .item
 - TimeRequestPdf
-- ReportLine
+- TaskEventKind
 - DeliveryMargin
 - ArticleListService
 - StoreCollectorService
 - .item
 - captureElementToBlob
-- TaskEventKind
-- PriceControlMacroService
-- Summary
+- StoreTaskItem
+- ProductionBaseService
+- ProductionCardService
 - CashReportClosingRow
 - Sections
 - LossControlGroupService
-- MeaCodeMacro
+- AgentMacroApi
 - StocktakeImport
-- KsefConnection
-- AppUserPrincipal
+- GeminiMeatScanReader
+- org.springframework.security.access.prepost.PreAuthorize
 - StoreResultsCard.tsx
-- TopSalesPdf
+- OverpaymentIntegrationTests
 - ExpiryPage.tsx
 - React Native Skills
 - Quick Reference
 - CadSchedule
 - org.springframework.test.web.servlet.ResultActions
-- ArticleSales
+- TopSalesPdf
 - StickerForm
 - MapCanvas.tsx
 - BakeryCheckIntegrationTests
 - .item
-- LastMessage
+- PromoLeafletLink
 - Sale
-- KsefXadesSigner.java
 - MarginGapService
 - ButcherCardLine
 - live.md
-- OrderUnit
+- LossControlGroup
 - DataEntryXmlExport
-- .conflict
+- StaffStructureService
 - ChatService
 - .load
 - document.md
 - Column
-- .regular
+- DeliFormInvitation
 - DeliOrderDocuments
 - org.junit.jupiter.api.Test
 - Measure
-- DocumentLine
+- ProductionCardLine
 - .context
-- ProtocolReportPdf
-- ReportReader
+- NomenclatureMarginIntegrationTests
+- MailConfig.java
 - java.time.YearMonth
 - correction-macro.ts
 - SlowMovingPdf
 - StockGapIntegrationTests
 - GlobalExceptionHandler.java
-- .csrf
-- ChatMute
+- jakarta.servlet.http.Cookie
+- CashClosingService
 - MeaLeafletLine
 - MeatReportService
-- CollectorPromotionResponse
+- CollectorFileService
 - BaseDelivery
 - MeaFormParser
 - UserAvatarIntegrationTests
 - chat/index.tsx
-- PriceMarkdownItem
+- PriceMarkdownService
 - PriceMarkdown
 - AgentMacroStatus
-- BakeryCheckService
+- BakeryWz
 - .read
 - LeafletIntegrationTests
 - CashDocument
@@ -326,7 +327,7 @@
 - .day
 - MeaDocumentLine
 - StoreTask
-- StoreRoleService
+- StoreSummary
 - tasks.tsx
 - Native
 - .notFound
@@ -347,15 +348,14 @@
 - SalesReportBatch
 - MailContent
 - .details
-- StoreImports
-- com.lowagie.text.pdf.BaseFont
+- Line
+- com.lowagie.text.pdf.PdfPTable
 - DeliOrderFormIntegrationTests
 - LocationRow
-- CalculationScope
-- KsefSyncState
-- DocumentImport
+- PriceCalculationService
+- RoleRepository
 - Init flow
-- BackupService
+- BaseDeliveryOrder
 - CadPriorityMacro
 - MeaLeafletImport
 - SupplierReturnDtos
@@ -369,23 +369,23 @@
 - AthosHistoryParser
 - MeaLeafletParser
 - Graphics
-- DataEntryController.java
-- com.lowagie.text.pdf.PdfPTable
+- ProtocolReportService
+- .standing
 - Cell
-- ImportPage.tsx
+- SchedulePdfTests
 - Line
-- CollectorPromotion
+- EducationLevel
 - BaseDeliveryService
-- KsefSupplierAccessService
+- ImportGuide
 - kiosk/tsconfig.json
 - Article
 - animate.md
-- KsefBaseSupplierCode
+- Cell
 - DepositKindImport
 - Intermanage Kiosk
-- StorePartnerService
+- StaffEmployerDetails
 - StoreEventBuffer
-- DocumentPrintService
+- DataEntryService
 - CadTopIntegrationTests
 - animation-derived-value.md
 - animation-gesture-detector-press.md
@@ -406,7 +406,7 @@
 - StocktakeAnalyzer
 - list-performance-images.md
 - PromotionAndProductCodeImportIntegrationTests
-- AgentMacroApi
+- AgentContext
 - CadTopService
 - list-performance-inline-objects.md
 - toast-history.ts
@@ -422,7 +422,7 @@
 - react-state-fallback.md
 - react-state-minimize.md
 - rendering-no-falsy-and.md
-- GratisReportPdf
+- CadPlanCheck
 - rendering-text-in-text-component.md
 - scroll-position-no-state.md
 - state-ground-truth.md
@@ -439,21 +439,21 @@
 - ui-scrollview-content-inset.md
 - ui-styling.md
 - .compare
-- CollectorSettings.tsx
-- deli-production/api.ts
+- CashOpeningBalance
+- CollectorListsPage.tsx
 - ProductionPdf
 - CollectorListOutput
-- jakarta.persistence.EntityManager
-- Download
+- ReportReader
+- KsefInvoiceEntry
 - OutgoingMail
 - Versions
-- .row
+- ArticleMarginReport
 - onAnnotDown
-- DeliveryHistory
+- BakeryComparison
 - DeliOrder
 - Common Cognitive Load Violations
 - ShelfCollectorService
-- AgentFeature
+- LastDelivery
 - BoughtArticle
 - BaseNoteFile
 - ReportReader
@@ -467,17 +467,17 @@
 - DownloadShortcut
 - services
 - MissingAssortmentIntegrationTests
-- ShelfRackPdf
+- ExpiryScoring
 - 2. The run for an app screen
-- PriceCalculation
+- ExpiryScoringTests
 - .unpacked
 - Common Cognitive Load Violations
-- LastDeliveryPrice
-- StoreEventFilter.java
-- ShortDatesPdf
+- SupplierReturnEvent
+- .run
+- BakeryArticle
 - .item
-- .readFirstSheet
-- DownloadResponse
+- List
+- Component Building Principles
 - ImageSize
 - Summary
 - Client
@@ -497,25 +497,24 @@
 - resolveLiveInjectionAnchor
 - StoreAgent
 - R2ObjectStorage
-- jakarta.persistence.PreUpdate
-- FeedbackReport
+- scripts
+- mercalysOpenLine
 - DownloadFileChange
 - DownloadFileRepository
 - SupplierSalePriceService
 - NegativeStockIntegrationTests
-- PeriodSalesPdf
-- Group
+- StoreAgentSettings
+- .file
 - SupplierDirectoryService
 - StoreEventController
 - ReportAttempt
-- StoreAgentsResponse
+- AmountInWords
 - .generate
 - SupplierMargin
 - UserPushToken
 - syncPageChatFocus
 - CollectorCatalogService
 - .content
-- ZeroStockPdf
 - Building Animations
 - UploadedFile
 - AppUser
@@ -524,35 +523,35 @@
 - PgDumpDatabaseDumper
 - StoreEventCatalog
 - Summary
-- DataEntryService
+- DocumentKsefLinkService
 - Layout
-- NomenclatureImport
+- DeliRecipeImport
 - DeliveryAddress
 - ProductionBaseParser
 - Reader
-- CashDocumentKind
-- EndingPromotionService
+- .line
+- PromotionRemoval
 - ShelfMapService
 - Impeccable Manual Edit Applier
-- org.springframework.security.access.prepost.PreAuthorize
+- DocumentResponse
 - StoreHierarchyIntegrationTests
-- DownloadShortcutRepository
+- LastDelivery
 - UserAvatar
 - SupplierReturnService
-- .suggest
+- Scope
 - ReportReader
 - Status
 - BakeryScanReader
 - StocktakeIntegrationTests
 - PromotionSetupIntegrationTests
-- .getDisplayName
+- CoveredPeriod
 - ArticleMerge
-- MeaOverview
-- .runMacro
+- BaseDeliveryController
+- ListStatus
 - SupplierReturnStatus
 - .runMacro
 - KsefInvoice
-- AssignedElsewhere
+- .report
 - Generate Report
 - SubmitDeliOrderRequest
 - PriceRoundingRule
@@ -567,7 +566,7 @@
 - StoreCollector
 - MeaDocument
 - CadTopOverview
-- Line
+- CodeCount
 - Android platform
 - BasketFileService
 - backend
@@ -577,14 +576,13 @@
 - Extract Flow
 - ProfitTargetResponse
 - TillPriceChange
-- PromotionImport
+- SeenInternalId
 - 9. User Interface
 - 9. Type and colour
 - Intermanage – agent sklepu
-- ProductCode
-- ArticleListPdf
+- .merge
 - Summary
-- .run
+- ProductFileExport
 - code128.ts
 - 3. The shell
 - 4. The canvas and the page title
@@ -593,19 +591,15 @@
 - 2. List Performance
 - BaseDeliveryNote
 - 8. Forms and settings
-- SlowMovingExcludedArticleRepository
+- SlowMovingExcludedItem
 - AlertRule
 - SuggestionStatus
-- ShortcutResponse
 - PromoLeafletLine
 - MovementRow
-- AiUsageService.java
-- image-files.ts
-- PermissionRulesIntegrationTests
+- AiFeature
 - StoreAgentApiController
-- .notFound
+- Document
 - .save
-- CollectorListPdf
 - CollectorCatalogRepository
 - Mode
 - cloudflared
@@ -614,98 +608,53 @@
 - ArticleProtocol
 - BasePortalFetch
 - GratisFilter
-- FeedbackResponse
+- FeedbackService
 - Visualize: Direction Comps & Asset Production
-- ButcherIntegrationTests
+- TestcontainersConfiguration
 - ReportReader
-- ChunkedUploads
+- .badRequest
 - CollectorFileDtos
-- .suggestion
+- DataEntrySuggestionService
 - ArticleValue
 - ReportReader
-- DailySalesRequest
+- Grouping
 - KsefInvoiceXml
-- FeedbackStatus
 - iOS platform
 - ShelfItemRow
 - RecentSupplier
 - web
-- ProtoSettingsResponse
-- FeedbackReportRepository
-- CadPrioritySettings
 - TransactionSynchronization
-- FeedbackAttachment
-- DeliOrderService
 - Entry
 - Kolektor (Motorola MC3190, Windows CE 6.0)
-- Counts
-- ShelfDtos
+- CadTopFileRepository
+- ShelfFeature
 - web
 - env
 - True
-- ChatTyping
 - FileReader
-- LossControlGroupResponse
-- DailySalesPdfTests
 - beta-refresh-db.sh
 - .item
-- TimeRounding
-- StoreEventLogAppender.java
-- UserAvatarRepository
 - ImportGuideService
-- DayRow
+- .sales
 - main.tsx
 - Article
 - Status
 - Init flow
-- report-upload.ts
-- StoreEventLogging
 - 3. Animation
 - SupplierGratis
 - 6. React State
-- NomenclatureMarginResponse
-- ShelfProduct
-- ErrorDispatchIntegrationTests
-- PromotionReportIntegrationTests
 - 11. Monorepo
-- .fromInvoice
 - 1. Core Rendering
-- WithContent
 - 8. React Compiler
 - KsefRateHistory
-- ArticleLinks
 - 13. JavaScript
-- KsefExportCrypto
-- ArticlePromotion
 - 5.1 Use Native Navigators for Navigation
-- Listed
 - doctor.md
 - Summary
-- ArticleLeaflet
 - PromotionVerdict
-- DayFamilySales
 - DayRow
-- Summary
-- FeedbackKind
-- Result
-- Reason
-- PromotionSales
-- RegionSales
-- Gesture and Drag Interactions
-- Entry
-- Candidate
-- ValueField
-- FeedbackService
-- MeaOccurrence
-- PromotionSource
+- Item
 - Region map
-- Action
-- AgentPackage
-- CadencierItem
-- ArticlePromotionSales
-- TimeCardResponse
-- DownloadFileSeen
-- KsefApiCall
 
 ## God Nodes (most connected - your core abstractions)
 1. `AppUser` - 1175 edges
@@ -740,35 +689,35 @@
 - **Permission enforcement across backend and frontend** — claude_permissioncategory, claude_preauthorize_endpoints, claude_usecan_requireauth, claude_tool_routes, claude_new_module_procedure [EXTRACTED 1.00]
 - **Session-based authentication flow** — claude_session_csrf_auth, claude_lib_api, claude_principalrefreshfilter, claude_owner_role [INFERRED 0.85]
 
-## Communities (699 total, 225 thin omitted)
+## Communities (650 total, 185 thin omitted)
 
 ### Community 0 - "sales/api.ts"
 Cohesion: 0.01
-Nodes (745): BackLink(), MultiComboboxField(), SearchableSelectField(), SegmentedField(), LoadingPanel(), Props, ReportFreshness(), LinkStore (+737 more)
+Nodes (795): BackLink(), DateField(), MultiComboboxField(), SearchableSelectField(), SegmentedField(), LoadingPanel(), Props, ReportFreshness() (+787 more)
 
 ### Community 1 - "StaffEmployee"
 Cohesion: 0.05
-Nodes (11): EmployeeResponse, PositionResponse, ShiftResponse, StaffEmployee, StaffEmployeePosition, StaffPosition, Hours, StaffShift (+3 more)
+Nodes (12): RoleGrantService, AccountOption, EmployeeResponse, PositionResponse, Position, ShiftResponse, StaffEmployee, Hours (+4 more)
 
-### Community 2 - "TaskDialog.tsx"
-Cohesion: 0.07
-Nodes (72): ChatTasksBar(), Count(), TaskColumn(), FeedbackButton(), attachmentUrl(), isOverdue(), MAX_TASK_ATTACHMENTS, MAX_TASK_ITEMS (+64 more)
+### Community 2 - "ScreenshotEditor.tsx"
+Cohesion: 0.10
+Nodes (37): FeedbackButton(), QuickTaskButton(), ROUND_BUTTON, COLORS, contrastOf(), Crop, drawArrow(), Drawing (+29 more)
 
 ### Community 3 - "live-browser.js"
 Cohesion: 0.03
 Nodes (145): addManualContextText(), applyEditing(), applyGlobalBarLabelState(), applyParamDefaults(), applyParamValue(), applyPlaceholderSizingStyles(), applySavedParamValues(), bindEditBadgeProxy() (+137 more)
 
-### Community 4 - "RecordDialogs.tsx"
-Cohesion: 0.07
-Nodes (76): RecordEntryPath, useRecordActions(), useStaffRecord(), CONTRACT_KINDS, contractSummary(), dateRange(), daysWord(), DEGREES (+68 more)
+### Community 4 - "SalesChartDialog.tsx"
+Cohesion: 0.01
+Nodes (408): CopyButton(), DialogFooter(), SelectContent(), SelectItem(), SelectScrollDownButton(), SelectScrollUpButton(), SelectTrigger(), SelectValue() (+400 more)
 
 ### Community 5 - "use-checkbox-drag-select.ts"
 Cohesion: 0.43
 Nodes (7): Box, boxAt(), isChecked(), isDisabled(), rowOf(), scrollParent(), useCheckboxDragSelect()
 
-### Community 7 - "frontend/src/lib/types.ts"
-Cohesion: 0.01
-Nodes (304): FormAlert(), AI_FEATURE_LABELS, plural(), tokenFormat, usageLabel(), ButcherCardForm, butcherKey(), butcherPaths (+296 more)
+### Community 7 - "RecipeEditor.tsx"
+Cohesion: 0.04
+Nodes (127): FormAlert(), calculationsKey(), calculationsPath(), MIN_SEARCH_LENGTH, useCalculation(), useCalculationLinks(), useCalculationLinkSuggestions(), useCalculations() (+119 more)
 
 ### Community 8 - "ref_react_native"
 Cohesion: 0.05
@@ -780,7 +729,7 @@ Nodes (21): aliases, components, hooks, lib, ui, utils, iconLibrary, menuAccent 
 
 ### Community 10 - "DeliveryReportService"
 Cohesion: 0.05
-Nodes (20): DeliveryReportClosingResponse, DeliveryReportClosingsOverview, DeliveryReportExcludedSupplierResponse, DeliveryReportClosing, DeliveryReportClosingDelivery, RegionAmount, DeliveryReportExcludedSupplier, DeliveryReportMapper (+12 more)
+Nodes (18): DeliveryReportExcludedSupplierResponse, DeliveryReportClosing, DeliveryReportClosingDelivery, RegionAmount, DeliveryReportExcludedSupplier, DeliveryReportClosingDeliveryRepository, DeliveryReportClosingRepository, DeliveryReportExcludedSupplierRepository (+10 more)
 
 ### Community 11 - "TS App Config"
 Cohesion: 0.10
@@ -788,11 +737,11 @@ Nodes (20): compilerOptions, allowArbitraryExtensions, allowImportingTsExtension
 
 ### Community 12 - "Button"
 Cohesion: 0.01
-Nodes (602): CopyButton(), FileDropZone(), formatFileSize(), Props, DateField(), Form(), FormActions(), FormNote() (+594 more)
+Nodes (626): Form(), FormActions(), FormNote(), FormProps, ComboboxOption, MultiComboboxFieldProps, normalize(), rankOptions() (+618 more)
 
 ### Community 13 - "FormEditor.tsx"
-Cohesion: 0.04
-Nodes (116): orderFulfilment, DeliOrderBanner(), Props, AddForm(), AddOrderItemsDialog(), Extra, ProductName(), Props (+108 more)
+Cohesion: 0.03
+Nodes (128): orderFulfilment, DeliOrderBanner(), Props, basePath(), ExtraLine, FormChange, formKey(), formScope() (+120 more)
 
 ### Community 14 - "connectSSE"
 Cohesion: 0.06
@@ -802,9 +751,9 @@ Nodes (85): abortSvelteComponentInjection(), applySavedSessionMeta(), checkpoint
 Cohesion: 0.12
 Nodes (16): compilerOptions, allowImportingTsExtensions, erasableSyntaxOnly, lib, module, moduleDetection, noEmit, noFallthroughCasesInSwitch (+8 more)
 
-### Community 16 - "utils.ts"
-Cohesion: 0.03
-Nodes (114): CreatableComboboxField(), CreatableComboboxFieldProps, Item, same(), DateFieldProps, weekday, FieldShell(), FieldShellProps (+106 more)
+### Community 16 - "InvoicesList.tsx"
+Cohesion: 0.02
+Nodes (252): BrandMark(), SwitchFieldProps, AppLayout(), BackButton(), Sidebar(), SidebarLink(), THEME_ICONS, ThemeOptions() (+244 more)
 
 ### Community 17 - "Architecture Docs"
 Cohesion: 0.13
@@ -812,7 +761,7 @@ Nodes (10): Backend: Spring Boot 4.1 / Java 25 / Spring Security 7 / JPA, Fronte
 
 ### Community 18 - "todayIso"
 Cohesion: 0.02
-Nodes (300): TimeField(), TimeGrid(), Calendar(), CalendarProps, dayLabel, HeaderButton(), MonthButton(), monthGrid() (+292 more)
+Nodes (262): useStaffEmployees(), EmployeeRow(), EmployeesList(), RowAction(), Status(), Chip(), Initials(), people() (+254 more)
 
 ### Community 19 - "Docker Postgres"
 Cohesion: 0.15
@@ -844,35 +793,35 @@ Nodes (45): agentHasWorkInFlight(), agentStatusText(), applyLiveBarPreference(),
 
 ### Community 28 - "StaffTimeService"
 Cohesion: 0.03
-Nodes (30): TimeClockController, Punch, Card, Decision, Employer, Reader, ReaderPunch, RuleOffer (+22 more)
+Nodes (23): StaffTimeController, TimeClockController, ScheduleDepartment, TimeBalanceResponse, WithoutCard, Card, Decision, Employer (+15 more)
 
 ### Community 29 - "TS Root Config"
 Cohesion: 0.40
 Nodes (4): compilerOptions, paths, files, references
 
-### Community 31 - "StoreSettingsPage.tsx"
-Cohesion: 0.03
-Nodes (122): orderByKeys(), SIDEBAR_GROUPS, SidebarGroup, useAiUsage(), LOAD_PARAM, priceCheckSettingsKey(), usePriceCheckSettings(), AgentFeatures() (+114 more)
+### Community 31 - "StaffScheduleEntry"
+Cohesion: 0.06
+Nodes (13): Punch, StaffScheduleEntry, StaffScheduleVersionEntry, StaffTimePunch, TimePunchSource, READER, SIMULATED, Duty (+5 more)
 
 ### Community 35 - "frontend/src/lib/api.ts"
-Cohesion: 0.01
-Nodes (384): ClipboardPathHint(), FolderPathNote(), canEditDocuments(), SavedFolder(), Input(), linksPath(), useArticleLinks(), hasPermission() (+376 more)
+Cohesion: 0.02
+Nodes (265): ClipboardPathHint(), FolderPathNote(), SavedFolder(), CollectorFilesBadge(), dateTime, errorMessage(), FileRow(), Filter (+257 more)
 
 ### Community 36 - "FullPageMessage"
 Cohesion: 0.02
-Nodes (338): router, TOOL_PAGES, toolRoutes, FullPageMessage(), Props, GroupTabs(), GROUPS, GroupSpec (+330 more)
+Nodes (335): router, TOOL_PAGES, toolRoutes, FullPageMessage(), Props, AppBackground(), BackgroundLayers(), GroupTabs() (+327 more)
 
 ### Community 37 - "initPageChat"
 Cohesion: 0.09
 Nodes (45): abandonForeignSession(), abandonSupersededGo(), armPageChatForTyping(), buildSteerProcessingDots(), clearSteerAwaitTimer(), collapsePageChat(), discardOrphanedSession(), dismissToast() (+37 more)
 
 ### Community 38 - "StaffScheduleEntry"
-Cohesion: 0.06
-Nodes (14): Change, ScheduleDayOffKind, W, W5, WN, StaffSchedule, StaffScheduleDayOff, StaffScheduleEntry (+6 more)
+Cohesion: 0.09
+Nodes (9): Change, ScheduleDayOffKind, W, W5, WN, StaffSchedule, StaffScheduleDayOff, StaffScheduleVersion (+1 more)
 
 ### Community 39 - "StaffFile"
-Cohesion: 0.05
-Nodes (19): Entitlement, Fraction, LeaveCalculator, LeaveYear, Length, Seniority, Span, Severity (+11 more)
+Cohesion: 0.04
+Nodes (29): Entitlement, Fraction, LeaveCalculator, LeaveYear, Length, Seniority, Span, Severity (+21 more)
 
 ### Community 40 - "app-draw.mjs"
 Cohesion: 0.11
@@ -892,7 +841,7 @@ Nodes (31): 10. Rules for motion, 1. The budget, 2. What strong pages do with mo
 
 ### Community 44 - "MeaService"
 Cohesion: 0.03
-Nodes (40): BasePortalFetchJob, CashClosingJob, CashDocumentRepository, CashReportClosingRepository, CashStampRepository, CashClosingService, MeaSyncJob, ArticleMeaResponse (+32 more)
+Nodes (38): EmailAccountMailer, BasePortalFetchJob, BaseDeliveryPortalService, Entry, CashClosingJob, MailDispatcher, MailService, MeaSyncJob (+30 more)
 
 ### Community 45 - "connectSSE"
 Cohesion: 0.08
@@ -906,13 +855,13 @@ Nodes (22): 1. Purpose & frequency, 2. Easing & duration, 3. Physicality & origi
 Cohesion: 0.07
 Nodes (103): ArticleScreen(), ArticleSummary(), ArticleView(), DeliveriesCard(), PricesCard(), ProtocolsCard(), RANGES, PromotionRow (+95 more)
 
-### Community 48 - "imports/api.ts"
-Cohesion: 0.05
-Nodes (61): agentReportFilesKey(), cadTopsKey(), depositKindImportsKey(), depositKindImportsPath(), documentImportsKey(), documentImportsPath(), ImportCoverage, importGuidesKey (+53 more)
+### Community 48 - "frontend/src/lib/types.ts"
+Cohesion: 0.01
+Nodes (391): FileDropZone(), formatFileSize(), Props, ImportError(), numberFormat, StoreLocationField(), Alert(), AlertDescription() (+383 more)
 
 ### Community 49 - "StaffIntegrationTests"
-Cohesion: 0.10
-Nodes (4): LoginNames, StaffIntegrationTests, StoreEventIntegrationTests, TestRanks
+Cohesion: 0.11
+Nodes (3): LoginNames, StaffIntegrationTests, TestRanks
 
 ### Community 50 - "assets.mjs"
 Cohesion: 0.07
@@ -921,10 +870,6 @@ Nodes (85): AIC_FIELDS, AIC_HEADERS, applyThumb(), ARCHIVE_LICENCE, args, argv, 
 ### Community 51 - "inspect.mjs"
 Cohesion: 0.07
 Nodes (29): Command guidance, No-argument routing: the context-aware menu, Workflow questions, allow, appMode, args, asJson, dealtFonts (+21 more)
-
-### Community 52 - "PriceCheckController"
-Cohesion: 0.09
-Nodes (11): PriceCheckController, CadencierImportResponse, CadencierOverview, IncidentImportResponse, IncidentOverview, PriceCheckCategoryRequest, PriceCheckCategoryResponse, PriceCheckReviewRequest (+3 more)
 
 ### Community 53 - "new-work.md"
 Cohesion: 0.04
@@ -963,8 +908,8 @@ Cohesion: 0.10
 Nodes (20): Animate complex properties, Assess What "Extraordinary" Means Here, For data-heavy interfaces, For functional UI, For performance-critical UI, For visual/marketing surfaces, Implement with Discipline, Interact with the device (+12 more)
 
 ### Community 62 - "UserBackground"
-Cohesion: 0.10
-Nodes (8): UserBackgroundController, BackgroundChangeResponse, BackgroundResponse, BackgroundVeilRequest, UserBackground, Summary, UserBackgroundRepository, UserBackgroundService
+Cohesion: 0.12
+Nodes (6): BackgroundChangeResponse, BackgroundResponse, UserBackground, Summary, UserBackgroundRepository, UserBackgroundService
 
 ### Community 63 - "Prototyping Variants"
 Cohesion: 0.10
@@ -987,8 +932,8 @@ Cohesion: 0.11
 Nodes (18): Animation Vocabulary, Easing — how speed changes over an animation, Entrances & Exits — how elements appear and disappear, Examples, Feedback & Interaction — responding to the user's actions, Glossary, Initial Response, Instructions (+10 more)
 
 ### Community 68 - "Animation Performance"
-Cohesion: 0.12
-Nodes (16): Animation Performance, Hard Rules, Initial Response, Operating Posture, Phase 1: Find what animates, Phase 2: Diagnose, Phase 3: Report, React: Don't Animate Through State (+8 more)
+Cohesion: 0.11
+Nodes (17): Animation Performance, Hard Rules, Initial Response, Operating Posture, Phase 1: Find what animates, Phase 2: Diagnose, Phase 3: Report, React: Don't Animate Through State (+9 more)
 
 ### Community 69 - "Handle `generate`"
 Cohesion: 0.12
@@ -1008,19 +953,19 @@ Nodes (16): 1. Frequency — how often will a user see this?, 2. Purpose — why
 
 ### Community 73 - "DataEntryPage.tsx"
 Cohesion: 0.01
-Nodes (652): HowTo(), HowToButton(), Props, ThemeOptions(), UserMenu(), Spinner(), AlertDialog(), AlertDialogAction() (+644 more)
+Nodes (452): @reduxjs/toolkit@^2.13.0, HowTo(), HowToButton(), Props, deliverySuppliers(), documentPrice(), isNewArticle(), negativeMargin() (+444 more)
 
 ### Community 74 - "api"
 Cohesion: 0.02
-Nodes (214): bakeryKey(), checkKey(), CheckLink, comparisonKey(), fetchBakeryArticle(), path(), useAddWz(), useAttachToCheck() (+206 more)
+Nodes (203): buttonVariants, bakeryKey(), checkKey(), CheckLink, comparisonKey(), fetchBakeryArticle(), path(), useAddWz() (+195 more)
 
 ### Community 75 - "ScheduleLawTests.java"
 Cohesion: 0.07
 Nodes (10): Day, PeriodBalance, Sum, ScheduleCalendar, DayOff, Days, ScheduleRules, Shift (+2 more)
 
-### Community 76 - "Card"
-Cohesion: 0.01
-Nodes (558): Props, SearchInput(), Props, SortableHead(), TableSkeletonRows(), Badge(), Card(), Switch() (+550 more)
+### Community 76 - "useCan"
+Cohesion: 0.02
+Nodes (353): TableSkeletonRows(), Badge(), badgeVariants, Input(), Table(), TableBody(), TableCell(), TableFooter() (+345 more)
 
 ### Community 77 - "Animation Standards Reference"
 Cohesion: 0.07
@@ -1034,9 +979,9 @@ Nodes (15): 10. The 25 highest-scored sites and their ideas, 11. How the skill w
 Cohesion: 0.13
 Nodes (14): 1. Accessibility (A11y), 2. Performance, 3. Theming, 4. Responsive Design, 5. Implementation Integrity (CRITICAL), Audit Health Score, Detailed Findings by Severity, Diagnostic Scan (+6 more)
 
-### Community 80 - "KsefInvoice"
-Cohesion: 0.22
-Nodes (3): InvoiceCondition, KsefInvoiceSearch, Scope
+### Community 80 - "PermissionCategory"
+Cohesion: 0.05
+Nodes (35): Definition, StoreRoleDefaults, PermissionCategoryController, PermissionCategoryResponse, StoreRoleRequest, StoreRoleResponse, PermissionCategory, BUTCHER_PRODUCTION (+27 more)
 
 ### Community 81 - "Working With Sonner"
 Cohesion: 0.15
@@ -1044,27 +989,31 @@ Nodes (11): Functions, Sonner API Reference, `toast()` options, `<Toaster />`, I
 
 ### Community 82 - "StaffTimeRuleOffer"
 Cohesion: 0.08
-Nodes (11): Rules, Offer, Partner, TimeRulesResponse, StaffTimeRuleOffer, StaffTimeStoreRules, Values, TimeRequestApprover (+3 more)
+Nodes (12): Rules, Offer, Partner, TimeRulesResponse, StaffTimeRuleOffer, StaffTimeStoreRules, Values, TimeRequestApprover (+4 more)
 
 ### Community 83 - "optimize.md"
 Cohesion: 0.14
 Nodes (13): Animation Performance, Assess Performance Issues, Core Web Vitals Optimization, Cumulative Layout Shift (CLS < 0.1), Interaction to Next Paint (INP < 200ms), Largest Contentful Paint (LCP < 2.5s), Loading Performance, Network Optimization (+5 more)
 
 ### Community 84 - "auth/api.ts"
-Cohesion: 0.02
-Nodes (178): BrandMark(), AppBackground(), BackgroundLayers(), AppLayout(), BackButton(), Sidebar(), SidebarLink(), THEME_ICONS (+170 more)
+Cohesion: 0.03
+Nodes (170): retryMacro(), LOAD_PARAM, attachmentUrl(), chatKey, imageDownloadUrl(), imageViewUrl(), MAX_CHAT_FILE_BYTES, MAX_CHAT_FILES (+162 more)
 
-### Community 86 - "DocumentGratisArticleService"
+### Community 85 - "MarginGapView.tsx"
+Cohesion: 0.07
+Nodes (50): MarginGapArticle, MarginGapBasis, MarginGapDecomposition, MarginGapGroup, MarginGapPurchase, MarginGapQuery, MarginGapReason, MarginGapReport (+42 more)
+
+### Community 86 - "DocumentGratisArticle"
 Cohesion: 0.13
-Nodes (6): GratisArticleItem, DocumentGratisArticleMapper, DocumentGratisArticleRepository, Marks, DocumentGratisArticleService, Marks
+Nodes (3): DocumentGratisArticle, DocumentGratisArticleRepository, Marks
 
 ### Community 87 - "TimeRequestKind"
-Cohesion: 0.06
-Nodes (28): Item, MyTimeAnomaliesResponse, Request, TimeDecisionKind, EMPLOYEE_REQUEST, EMPLOYER_ORDER, JUSTIFIED, JUSTIFIED_HALF (+20 more)
+Cohesion: 0.05
+Nodes (28): Item, MyTimeAnomaliesResponse, Request, StaffTimeDecision, TimeDecisionKind, EMPLOYEE_REQUEST, EMPLOYER_ORDER, JUSTIFIED (+20 more)
 
 ### Community 88 - "ProductionArticle"
-Cohesion: 0.06
-Nodes (6): ProcessParameters, ProductionArticle, ProductionCardLine, ProductionSchema, Key, KsefInvoiceEntry
+Cohesion: 0.09
+Nodes (3): ProcessParameters, ProductionArticle, ProductionSchema
 
 ### Community 89 - "reference/critique.md"
 Cohesion: 0.09
@@ -1074,16 +1023,16 @@ Nodes (21): Action Summary, Ask the User, Assessment A: Design Review, Assessmen
 Cohesion: 0.17
 Nodes (11): Assess Current State, Code Simplification, Content Simplification, Document Removed Complexity, Information Architecture, Interaction Simplification, Layout Simplification, Plan Simplification (+3 more)
 
-### Community 91 - "uuid"
+### Community 91 - "org.springframework.data.jpa.repository.Query"
 Cohesion: 0.01
-Nodes (125): UserStoreRoleRepository, BakeryCatalogRepository, BakeryCheckDocumentRepository, BakeryCheckInvoiceRepository, BakeryCheckRepository, BakeryHiddenArticleRepository, BakeryWzRepository, BakeryWzScanRepository (+117 more)
+Nodes (93): AgentReportFileRepository, UserStoreRoleRepository, BaseDeliveryOrderRepository, CollectorFileRepository, LineCount, CollectorListLineRepository, CollectorListProtocolRepository, CollectorLogRepository (+85 more)
 
-### Community 92 - "ImportSourcesDialog.tsx"
-Cohesion: 0.07
-Nodes (56): StoreLocationField(), copyReportMacro(), clearLegacyImportLocations(), DAILY_REPORTS, DailyReport, ImportedFile, ImportField, importFolderLocationKey() (+48 more)
+### Community 92 - "SupplierContact"
+Cohesion: 0.06
+Nodes (8): SupplierContact, SupplierContactKind, ACCOUNTING, COMPLAINTS, ORDERS, OTHER, REPRESENTATIVE, SupplierProfile
 
 ### Community 93 - "LeaveKind"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (15): Day, DayOff, MyScheduleResponse, Shift, LeaveKind, ANNUAL, B2B_PAID, CARE (+7 more)
 
 ### Community 94 - "Colour"
@@ -1094,9 +1043,9 @@ Nodes (11): 1. What the study measured, 2. The roles, 3. Proportion, 4. Surfaces
 Cohesion: 0.17
 Nodes (11): 1. What a scene is, 2. Putting a scene on a page, 3. Filling it, 4. Fitting it to the page, 5. The phone, reduced motion, no script, 6. Checking it, 7. Rules for scenes, 8. When no scene in the library fits (+3 more)
 
-### Community 96 - ".item"
-Cohesion: 0.10
-Nodes (4): Rule, BatchRow, RuleSet, ExpiryScoringTests
+### Community 96 - "ExpiryService"
+Cohesion: 0.06
+Nodes (7): ShelfSettings, BatchRow, CatalogMatch, ProductBatchRepository, ShelfSettingsRepository, ExpiryService, RuleSet
 
 ### Community 97 - "FloatingDock.tsx"
 Cohesion: 0.06
@@ -1105,6 +1054,14 @@ Nodes (66): AccountScreen(), ChartMetricSetting(), Group(), GroupRow(), styles, 
 ### Community 99 - "clarify.md"
 Cohesion: 0.18
 Nodes (10): Actions and navigation, Audit the language, Errors and permissions, Forms, Help and instructional text, Loading, empty, and success states, Rewrite by function, Set the message hierarchy (+2 more)
+
+### Community 100 - "SlowMovingService"
+Cohesion: 0.13
+Nodes (4): DeliveredArticle, Item, SlowMovingRequest, SlowMovingService
+
+### Community 101 - "org.springframework.data.jpa.domain.Specification"
+Cohesion: 0.06
+Nodes (7): StoreEvent, StoreEventRepository, DocumentTotalsRepositoryImpl, KsefAllSuppliersAccessRepository, KsefInvoiceTotalsRepository, Totals, KsefInvoiceTotalsRepositoryImpl
 
 ### Community 102 - "polish.md"
 Cohesion: 0.18
@@ -1115,8 +1072,8 @@ Cohesion: 0.18
 Nodes (10): Assess Current State, Color Refinement, Composition Refinement, Motion Reduction, Plan Refinement, Refine the Design, Simplification, Verify Quality (+2 more)
 
 ### Community 104 - "StaffTimeRequest"
-Cohesion: 0.06
-Nodes (18): StaffTimeRequest, Action, CANCELLED, HR_APPROVED, HR_REJECTED, MANAGER_APPROVED, MANAGER_REJECTED, SUBMITTED (+10 more)
+Cohesion: 0.05
+Nodes (25): Create, Step, TimeRequestInput, Event, Step, TimeRequestResponse, StaffTimeRequest, Action (+17 more)
 
 ### Community 105 - "The list"
 Cohesion: 0.18
@@ -1131,44 +1088,44 @@ Cohesion: 0.18
 Nodes (10): 1. First wave (2023–2024), 2. Second wave (2025), 3. Third wave (2025–2026): the "fix" that became the look, 4. Gallery fashion, banned as house style, 5. Structural tells, 6. Copy tells, 7. Motion tells, 8. Why removal is not enough (+2 more)
 
 ### Community 108 - "ScheduleResponse"
-Cohesion: 0.11
-Nodes (6): Position, Version, Bucket, File, SchedulePrintService, SchedulePdfTests
+Cohesion: 0.15
+Nodes (3): Bucket, File, SchedulePrintService
 
 ### Community 109 - "StaffRecordResponse"
-Cohesion: 0.09
-Nodes (13): StaffRecordController, ContractChangeRequest, ContractRequest, DisabilityRequest, LeaveOpeningRequest, LeaveRequest, StaffProfileRequest, Opening (+5 more)
+Cohesion: 0.07
+Nodes (17): Person, B2bLeave, Contract, ContractChange, Opening, Person, SeniorityInfo, StaffRecordResponse (+9 more)
 
 ### Community 110 - "org.springframework.boot.test.context.SpringBootTest"
 Cohesion: 0.10
-Nodes (4): JwtService, BackendApplicationTests, DocumentSortIntegrationTests, ImportGuideIntegrationTests
+Nodes (6): JwtService, MailTransport, BackendApplicationTests, MercalysSupplierIntegrationTests, MobileAuthIntegrationTests, StoreEventIntegrationTests
 
 ### Community 111 - ".post"
-Cohesion: 0.05
-Nodes (8): CollectorIntegrationTests, CollectorPrinterIntegrationTests, MeaOrderIntegrationTests, MobileAuthIntegrationTests, PriceCalculationIntegrationTests, StaffRecordsIntegrationTests, StoreTaskIntegrationTests, SupplierReturnIntegrationTests
+Cohesion: 0.03
+Nodes (17): AgentMacroIntegrationTests, BackupIntegrationTests, CollectorIntegrationTests, CollectorPrinterIntegrationTests, DepositKindImportIntegrationTests, DownloadIntegrationTests, EndingPromotionIntegrationTests, FeedbackIntegrationTests (+9 more)
 
 ### Community 112 - "SchedulePdf"
-Cohesion: 0.10
-Nodes (16): Cell, Day, Kind, ABSENCE, CLOSED, EMPTY, OFF, WORK (+8 more)
+Cohesion: 0.15
+Nodes (6): Day, Layout, Painter, SchedulePdf, PdfPCellEvent, Sheet
 
 ### Community 114 - "KsefInvoiceReader"
-Cohesion: 0.13
-Nodes (10): BaseSupplier, Block, CorrectedInvoice, Entry, InvalidInvoiceException, KsefInvoiceReader, Party, Table (+2 more)
+Cohesion: 0.12
+Nodes (12): BaseSupplier, Block, CorrectedInvoice, Entry, InvalidInvoiceException, KsefInvoiceReader, Party, Settlement (+4 more)
 
 ### Community 115 - "Words"
 Cohesion: 0.20
 Nodes (9): 1. Write the argument first, 2. The two-line headline, 3. Headline shapes that work, 4. Supporting line, body, buttons, 5. Proof without inventing it, 6. Things that read as generated, 7. Micro-typography, Contents (+1 more)
 
 ### Community 116 - "Design Engineering"
-Cohesion: 0.03
-Nodes (57): 1. Should this animate at all?, 2. What is the purpose?, 3. What easing should it use?, 3D transforms for depth, 4. How fast should it be?, Accessibility, Animate enter states with @starting-style, Asymmetric enter/exit timing (+49 more)
+Cohesion: 0.04
+Nodes (55): 1. Should this animate at all?, 2. What is the purpose?, 3. What easing should it use?, 3D transforms for depth, 4. How fast should it be?, Accessibility, Asymmetric enter/exit timing, Beauty is leverage (+47 more)
 
-### Community 117 - "org.mapstruct.Mapping"
+### Community 117 - "DocumentLineRepository"
 Cohesion: 0.01
-Nodes (196): StoreEventResponse, StoreEventMapper, BakeryMapper, ButcherCardSummary, ButcherMapper, CadPrices, Price, CadPriceService (+188 more)
+Nodes (116): CadPrices, Price, CadStoreRegionRepository, CadPriceService, SupplierMarginMapper, SupplierMarginService, DocumentImportRepository, DeliverySupplier (+108 more)
 
-### Community 118 - "CashPage.tsx"
-Cohesion: 0.10
-Nodes (50): CashDocumentForm, cashKey(), cashPath(), cashPaths, closingPdfPath(), documentPdfPath(), reportPdfPath(), stampUrl() (+42 more)
+### Community 118 - "SupplierReturnsPage.tsx"
+Cohesion: 0.12
+Nodes (31): AttachPart, basePath(), isOpen(), ReturnLine, STATUS_LABELS, STATUS_ORDER, STATUS_STYLES, supplierReturnFile() (+23 more)
 
 ### Community 119 - "mountSvelteComponentVariant"
 Cohesion: 0.11
@@ -1176,15 +1133,15 @@ Nodes (27): acceptedDomAlreadyClean(), applyOriginalAttrsToSvelteAnchor(), clear
 
 ### Community 120 - "DeliRecipe"
 Cohesion: 0.08
-Nodes (4): Item, RecipeRequest, DeliRecipe, DeliRecipeService
+Nodes (5): Item, RecipeRequest, DeliRecipe, DeliRecipeRepository, DeliRecipeService
 
 ### Community 121 - "Shape"
 Cohesion: 0.22
 Nodes (8): Cadence, Confirm and stop, Phase 1: Discovery interview, Phase 2: Resolve the design direction, Phase 3: Write the brief, Round 1: purpose, people, and outcome, Round 2: material, behavior, and boundaries, Shape
 
 ### Community 122 - "MeaDocumentPage.tsx"
-Cohesion: 0.08
-Nodes (45): averagePrice(), itm8Key(), SalesDay, SalesWeek, salesWeeks(), SOURCE_LABELS, ArticleDetails(), AthosSendNote() (+37 more)
+Cohesion: 0.06
+Nodes (58): listKey(), settingsKey(), useMeaArticleSales(), useMeaDocument(), useMeaList(), useMeaSettings(), useRefreshQueue(), useSaveMeaSettings() (+50 more)
 
 ### Community 123 - "Critique — judging the render"
 Cohesion: 0.22
@@ -1194,21 +1151,21 @@ Nodes (8): 1. How to look, 2. The score, 3. Caps, 4. Writing the critique, 5. Wh
 Cohesion: 0.14
 Nodes (11): Column, EAN, END, ITM, MARGIN, NAME, PROMO, PURCHASE (+3 more)
 
-### Community 125 - "StoreRole"
-Cohesion: 0.02
-Nodes (45): Definition, StoreRoleDefaults, PermissionCategoryController, PermissionCategoryResponse, StoreRoleResponse, UserResponse, ActivationToken, PermissionCategory (+37 more)
+### Community 125 - "Role"
+Cohesion: 0.04
+Nodes (9): UserResponse, ActivationToken, Role, UserMapper, ActivationTokenRepository, AccountMailer, ActivationService, PositionRank (+1 more)
 
 ### Community 126 - "ArticleSales"
-Cohesion: 0.13
-Nodes (3): PeriodSalesRequest, Computed, PeriodSalesService
+Cohesion: 0.12
+Nodes (5): PeriodSalesController, PeriodSalesRequest, ArticleSales, Computed, PeriodSalesService
 
 ### Community 127 - "DeliRecipeService"
-Cohesion: 0.11
-Nodes (10): PriceCalculationSummary, IngredientResponse, RecipeArticle, RecipeItemResponse, RecipeProduct, RecipeResponse, RecipeSummary, DeliRecipeLink (+2 more)
+Cohesion: 0.12
+Nodes (8): PriceCalculationSummary, IngredientResponse, RecipeArticle, RecipeItemResponse, RecipeProduct, RecipeResponse, RecipeSummary, DeliRecipeMapper
 
 ### Community 128 - "AgentReportFile"
 Cohesion: 0.08
-Nodes (9): ReportStart, AgentReportFile, Status, FAILED, IMPORTED, IMPORTING, UPLOADING, Decision (+1 more)
+Nodes (10): ReportStart, AgentReportFile, Status, FAILED, IMPORTED, IMPORTING, UPLOADING, Decision (+2 more)
 
 ### Community 130 - "ExpiryForm"
 Cohesion: 0.07
@@ -1216,7 +1173,7 @@ Nodes (15): Expiry, ActionsFile, DataFile, Enabled, FinishedFile, Rounds, Waitin
 
 ### Community 131 - "Operation"
 Cohesion: 0.08
-Nodes (13): KsefException, block(), blockedUntil(), History, Operation, AUTH, EXPORT, EXPORT_STATUS (+5 more)
+Nodes (16): KsefException, block(), blockedUntil(), History, KsefRateLimiter, Operation, AUTH, EXPORT (+8 more)
 
 ### Community 132 - "mobile/package.json"
 Cohesion: 0.05
@@ -1231,16 +1188,16 @@ Cohesion: 0.06
 Nodes (25): Catalog, Count, GeneratedAt, ReportAt, SalesTo, StoreNumber, Version, InvalidDataFileException (+17 more)
 
 ### Community 135 - ".save"
-Cohesion: 0.06
-Nodes (11): ElementRequest, MapRequest, SegmentDto, AisleSegment, MapElement, MapElementKind, AISLE, PALLET (+3 more)
+Cohesion: 0.05
+Nodes (15): ElementRequest, MapRequest, MapResponse, SegmentDto, AisleSegment, MapElement, MapElementKind, AISLE (+7 more)
 
 ### Community 136 - "player-icon.py"
 Cohesion: 0.20
 Nodes (5): dib(), inside_square(), inside_triangle(), pixels(), png()
 
-### Community 137 - "DataEntryInvoiceService"
-Cohesion: 0.08
-Nodes (16): DataEntryInvoiceItem, DataEntryInvoicePage, Filter, InvoiceMarkRequest, DataEntryInvoiceMark, InvoiceMarkKind, DOWNLOADED, LOADED (+8 more)
+### Community 137 - "DataEntryInvoiceMark"
+Cohesion: 0.12
+Nodes (7): InvoiceMarkRequest, DataEntryInvoiceMark, InvoiceMarkKind, DOWNLOADED, LOADED, NOT_MINE, DataEntryInvoiceMarkRepository
 
 ### Community 139 - "live-browser-ignores.js"
 Cohesion: 0.52
@@ -1259,8 +1216,8 @@ Cohesion: 0.04
 Nodes (98): EndingPromotionsScreen(), rowKey(), Section, styles, TABS, BARCODE_TYPES, ScanScreen(), State (+90 more)
 
 ### Community 144 - "CollectorListService"
-Cohesion: 0.04
-Nodes (16): CollectorListDetails, CollectorListResponse, CollectorLogResponse, CollectorListMapper, CollectorLogMapper, StoreCollectorMapper, CollectorFileRepository, LineCount (+8 more)
+Cohesion: 0.08
+Nodes (7): CollectorListPdf, CollectorProgram, ProgramFile, CollectorListDetails, CollectorListMapper, CollectorListRepository, CollectorListService
 
 ### Community 145 - "kiosk/package.json"
 Cohesion: 0.05
@@ -1268,7 +1225,7 @@ Nodes (49): dependencies, expo@~58.0.23, expo-constants@~58.0.15, expo-dev-clien
 
 ### Community 146 - "SecurityConfig.java"
 Cohesion: 0.03
-Nodes (38): StoreEventFilter, LiveController, SecurityConfig, AccountSwitchController, AuthController, ActivateRequest, AutoLogoutRequest, AutoLogoutResponse (+30 more)
+Nodes (35): StoreEventFilter, AccountSwitchController, AuthController, ActivateRequest, AutoLogoutRequest, AutoLogoutResponse, ChangePasswordRequest, LoginRequest (+27 more)
 
 ### Community 147 - "XlsWriter"
 Cohesion: 0.16
@@ -1280,19 +1237,19 @@ Nodes (5): about, patterns, shells, styles, version
 
 ### Community 149 - "Product"
 Cohesion: 0.01
-Nodes (32): BakeryHiddenArticle, DataEntryProductLink, DeliOrderItem, MergedLine, PriceCalculationItem, PriceCalculationLink, DocumentGratisArticle, PromoLeafletLink (+24 more)
+Nodes (57): BakeryHiddenArticle, Row, Scan, CollectorListLine, ProductLink, DataEntryProductLink, WithContent, FinishedProductResponse (+49 more)
 
 ### Community 150 - "StaffScheduleService"
 Cohesion: 0.04
-Nodes (24): Cell, Pay, Row, Warning, Break, Minimum, Person, ScheduleSettings (+16 more)
+Nodes (22): Group, ScheduleLayoutRequest, Cell, Day, Group, Pay, Row, ScheduleResponse (+14 more)
 
 ### Community 151 - "DailySalesPdf"
-Cohesion: 0.15
-Nodes (13): DailySalesPdf, Header, Matrix, Row, Level, FAMILY, REGION, Measure (+5 more)
+Cohesion: 0.12
+Nodes (15): DailySalesPdf, Header, Matrix, Row, DailySalesReport, Layout, DAYS_AS_COLUMNS, DAYS_AS_ROWS (+7 more)
 
 ### Community 152 - "MeatDeliveryService"
 Cohesion: 0.03
-Nodes (22): MeatArticle, Line, MeatDeliveryResponse, MeatDeliverySummary, Line, MeatScanResult, MeatSupplier, MeatDelivery (+14 more)
+Nodes (26): MeatArticle, Line, MeatDeliveryResponse, MeatDeliverySummary, Line, MeatSupplier, MeatDelivery, MeatDeliveryLine (+18 more)
 
 ### Community 153 - "FolderWatcher"
 Cohesion: 0.02
@@ -1303,28 +1260,32 @@ Cohesion: 0.05
 Nodes (43): environment, APP_SECRET_KEY, AUTH_COOKIE_SECURE, BACKUP_SCHEDULE_ENABLED, CAD_PRIORITY_MACRO_ENABLED, CASH_CLOSING_ENABLED, DB_PASSWORD, DB_POOL_SIZE (+35 more)
 
 ### Community 155 - "ProductBatch"
-Cohesion: 0.06
-Nodes (9): BatchSource, BASE_DELIVERY, COLLECTOR, WEB, ProductBatch, CatalogMatch, ProductBatchRepository, Actor (+1 more)
+Cohesion: 0.07
+Nodes (14): BatchAction, ADJUST, CONFIRM, DEPLETED, DISCOUNTED, WRITTEN_OFF, BatchActionRequest, NewBatchRequest (+6 more)
 
-### Community 156 - "GusClient"
-Cohesion: 0.04
-Nodes (14): AiFeature, DATA_ENTRY_NAMES, DATA_ENTRY_SUGGESTIONS, MEAT_SCAN, AiUsage, Totals, GeminiSuggestionModel, GusClient (+6 more)
+### Community 156 - "DataEntryIntegrationTests"
+Cohesion: 0.06
+Nodes (7): GeminiSuggestionModel, Answer, Shortened, SuggestionModel, Unavailable, DataEntryIntegrationTests, GeminiSuggestionModelTests
 
 ### Community 157 - "kinds"
 Cohesion: 0.40
 Nodes (5): note, screens, styles, kinds, analytics
 
+### Community 158 - "ChatIntegrationTests"
+Cohesion: 0.16
+Nodes (4): Account, ChatEncryptionIntegrationTests, Account, ChatIntegrationTests
+
 ### Community 159 - "StaffLawTests"
-Cohesion: 0.05
-Nodes (23): ContractChange, Disability, Profile, WorkPeriod, DisabilityDegree, LIGHT, MODERATE, SEVERE (+15 more)
+Cohesion: 0.09
+Nodes (7): Disability, DisabilityDegree, LIGHT, MODERATE, SEVERE, StaffDisability, StaffLawTests
 
 ### Community 160 - "ApiClient.cs"
 Cohesion: 0.05
 Nodes (31): AgentState, Degraded, KeyRejected, NotConfigured, Working, EventsResponse, Deletes, Requests (+23 more)
 
 ### Community 161 - "ButcherCard"
-Cohesion: 0.07
-Nodes (8): ButcherCardRequest, Line, ButcherCardResponse, Item, Line, ButcherCard, CurrentBatch, ButcherCardService
+Cohesion: 0.06
+Nodes (11): ButcherCardRequest, Line, ButcherCardResponse, Item, Line, ButcherCardSummary, RawBatchResponse, ButcherCard (+3 more)
 
 ### Community 162 - "MacroRunner"
 Cohesion: 0.06
@@ -1335,16 +1296,16 @@ Cohesion: 0.28
 Nodes (3): Article, CollectorCatalogFile, Ratio
 
 ### Community 164 - "KsefInvoiceReader"
-Cohesion: 0.08
-Nodes (10): Column, KsefInvoicePdf, PageFooter, Variant, BASIC, FULL, Invoice, Line (+2 more)
+Cohesion: 0.10
+Nodes (8): Column, KsefInvoicePdf, PageFooter, Variant, BASIC, FULL, Invoice, KsefInvoicePdfTests
 
-### Community 165 - "StoreFileQueueService"
-Cohesion: 0.11
-Nodes (4): StoreFileQueueItem, FileQueued, FileStatus, StoreFileQueueService
+### Community 165 - "ProductImportJobResponse"
+Cohesion: 0.10
+Nodes (13): Phase, FINISHING, READING, SAVING, WAITING, ProductImportJobResponse, Status, DONE (+5 more)
 
-### Community 166 - "PriceCalculationMapper"
-Cohesion: 0.06
-Nodes (16): IngredientPricing, PartnerStore, PriceChangeResponse, PriceProductResponse, IngredientPrice, PriceSource, CATALOG, DELIVERY (+8 more)
+### Community 166 - "BakeryCheckService"
+Cohesion: 0.15
+Nodes (5): BakeryBon, BakeryCheckResponse, BakeryInvoice, BakeryCheckService, InvoiceNotes
 
 ### Community 167 - "builder"
 Cohesion: 0.50
@@ -1398,61 +1359,53 @@ Nodes (4): workspace, note, screens, styles
 Cohesion: 0.10
 Nodes (7): StockGapKind, MISSING, ONE_OFF, RUNNING_OUT, WRONG_STOCK, ArticleReceipts, SellingArticle
 
-### Community 181 - "DeliveryNotePdf"
-Cohesion: 0.19
-Nodes (6): Column, DeliveryNotePdf, Note, Valuation, Valuations, CorrectedLine
+### Community 181 - "DocumentLine"
+Cohesion: 0.05
+Nodes (9): Column, DeliveryNotePdf, Note, Valuation, Valuations, ReportReader, CorrectedLine, DocumentLineRow (+1 more)
 
-### Community 182 - "AgentApi"
-Cohesion: 0.07
-Nodes (16): AgentApi, Event, Events, EventsResponse, Failed, FileDelete, FileRequest, HelloResponse (+8 more)
+### Community 182 - "ProductionCard"
+Cohesion: 0.09
+Nodes (3): DocumentProductionCard, ProductionCard, ProductionCardRepository
 
-### Community 183 - "ProductRepository"
-Cohesion: 0.01
-Nodes (72): AgentMachineStates, AgentPresenceJob, StoreAgentMapper, AgentMacroJobRepository, AgentReportFileRepository, StoreAgentFeatureRepository, RunningUpdate, StoreAgentRepository (+64 more)
+### Community 183 - "LiveEvents"
+Cohesion: 0.02
+Nodes (76): AgentMachineStates, AgentPresenceJob, AgentApi, Event, Events, EventsResponse, Failed, FileDelete (+68 more)
 
-### Community 185 - "ProductionCardService"
-Cohesion: 0.03
-Nodes (22): DocumentProductionCardController, LinkRequest, ProductionController, ArticleSchemaRequest, ProductionArticleRequest, ProductionArticleResponse, ProductionBaseResponse, Line (+14 more)
-
-### Community 186 - "DataEntryPriceControlFile"
-Cohesion: 0.07
-Nodes (3): PriceControlFileItem, PriceControlFiles, DataEntryPriceControlFile
+### Community 185 - "ProductionController"
+Cohesion: 0.06
+Nodes (12): ProductionController, ArticleSchemaRequest, ProductionArticleRequest, ProductionArticleResponse, ProductionBaseResponse, Line, ProductionCardRequest, Line (+4 more)
 
 ### Community 188 - "HelloResponse"
 Cohesion: 0.07
 Nodes (28): AgentUpdateInfo, Sha256, SizeBytes, Version, HelloResponse, AgentName, CleanProductFiles, Enabled (+20 more)
 
 ### Community 189 - "CollectorFile"
-Cohesion: 0.11
-Nodes (9): CollectorFile, Kind, INVENTORY, ORDER, Status, LOADED, WAITING, CollectorFileService (+1 more)
+Cohesion: 0.15
+Nodes (7): CollectorFile, Kind, INVENTORY, ORDER, Status, LOADED, WAITING
 
 ### Community 191 - "RequestLimits"
 Cohesion: 0.12
 Nodes (5): RateLimiter, Window, RequestLimits, MutableClock, RequestLimitsTests
 
-### Community 192 - "CounterReportPdf"
-Cohesion: 0.11
-Nodes (21): CounterReportPdf, Kind, ARTICLE, FAMILY, REGION, SUBFAMILY, TOTAL, Basis (+13 more)
+### Community 192 - "Kind"
+Cohesion: 0.33
+Nodes (6): Kind, ARTICLE, FAMILY, REGION, SUBFAMILY, TOTAL
 
 ### Community 194 - "DataEntrySkippedSupplier"
-Cohesion: 0.11
-Nodes (7): SkippedSupplier, SkippedSupplierRequest, DataEntrySkippedSupplier, SupplierRuleMode, DONE, HIDDEN, DataEntrySkippedSupplierRepository
+Cohesion: 0.13
+Nodes (5): DataEntrySkippedSupplier, SupplierRuleMode, DONE, HIDDEN, DataEntrySkippedSupplierRepository
 
 ### Community 195 - "scenes.mjs"
 Cohesion: 0.10
 Nodes (15): alive(), Browser, findChrome(), Page, sleep(), sweepProfiles(), args, go() (+7 more)
 
-### Community 196 - "TimeSheetPdf"
-Cohesion: 0.19
-Nodes (7): Day, Employer, Person, Sheet, TimeSheetPdf, Totals, TimeSheetPdfTests
+### Community 196 - "BakeryCheck"
+Cohesion: 0.12
+Nodes (4): BakeryCheck, BakeryCheckDocument, BakeryCheckDocumentRepository, BakeryCheckRepository
 
-### Community 197 - "ProductCodeImport"
-Cohesion: 0.15
-Nodes (5): ParsedProductCodeReport, ProductCodeReportRow, CurrentCounts, MergeCounts, ProductCodeImportRepository
-
-### Community 198 - "BackupPage.tsx"
-Cohesion: 0.09
-Nodes (39): backupKey, storesKey, useBackup(), useConnectGoogle(), useDeleteUser(), useDisconnectGoogle(), useInvalidateSettings(), useResendActivationLink() (+31 more)
+### Community 197 - "MapPage.tsx"
+Cohesion: 0.16
+Nodes (26): AisleSegment, MapElementView, useRestoreShelfMap(), holdsProducts(), shelfLabel(), rotate(), arrangeInAisle(), assignAisle() (+18 more)
 
 ### Community 199 - "DataEntryPromoPrice"
 Cohesion: 0.09
@@ -1463,12 +1416,12 @@ Cohesion: 0.12
 Nodes (17): with, args, cache, cache-dependency-path, cache-from, cache-to, context, distribution (+9 more)
 
 ### Community 201 - "CashPdf"
-Cohesion: 0.20
-Nodes (6): CashPdf, Report, ReportRow, Voucher, AmountInWords, CashPdfTests
+Cohesion: 0.28
+Nodes (5): CashPdf, Report, ReportRow, Voucher, CashPdfTests
 
 ### Community 202 - "mercalys-macro.ts"
 Cohesion: 0.06
-Nodes (36): BASE_BL_SCREEN, BASE_FILE_SUPPLIERS, BL_SCREEN, buildPriceControlMacro(), buildSupplierMacro(), CORRECTION_SCREEN, CorrectionArticleStep, INTEGRATION_SCREEN (+28 more)
+Nodes (30): BASE_BL_SCREEN, BASE_FILE_SUPPLIERS, BL_SCREEN, CORRECTION_SCREEN, CorrectionArticleStep, INTEGRATION_SCREEN, ITM8_MACRO_CONFIG, ITM8_SCREEN (+22 more)
 
 ### Community 203 - "ListStore"
 Cohesion: 0.02
@@ -1478,21 +1431,17 @@ Nodes (65): ListsMenu, ListCount, NewSelected, RestoreSelected, RowHeight, Rows,
 Cohesion: 0.05
 Nodes (38): ArticleListColumn, ACTIVE, BRAND, CADENCIER, CADENCIER_PRICE, CASE_SIZE, CATALOG_SUPPLIER, CN (+30 more)
 
-### Community 205 - "ChatMessage"
-Cohesion: 0.12
-Nodes (6): ChatMention, ChatMentionKind, ALL, DEPARTMENT, USER, ChatMessage
-
-### Community 207 - "ChatAttachmentRepository"
-Cohesion: 0.05
-Nodes (11): ChatCrypto, ChatEncryptionJob, ChatAttachment, ChatAttachmentKind, FILE, IMAGE, VIDEO, ChatAttachmentRepository (+3 more)
+### Community 205 - "GusClient"
+Cohesion: 0.20
+Nodes (3): GusClient, Unavailable, GusClientTests
 
 ### Community 208 - "steps"
 Cohesion: 0.36
 Nodes (8): steps, steps, name, run, uses, working-directory, steps, steps
 
 ### Community 209 - "KsefClient"
-Cohesion: 0.15
-Nodes (6): AccessToken, ExportPart, ExportStatus, PublicKey, Result, KsefIntegrationTests
+Cohesion: 0.19
+Nodes (4): AccessToken, PublicKey, Result, KsefIntegrationTests
 
 ### Community 210 - "Wdrożenie na produkcję (https://intermanage.pl)"
 Cohesion: 0.14
@@ -1506,25 +1455,33 @@ Nodes (9): concurrency, cancel-in-progress, group, jobs, test-backend, test-fron
 Cohesion: 0.25
 Nodes (9): permissions, environment, if, needs, permissions, runs-on, deploy, contents (+1 more)
 
-### Community 213 - "ChatDtos"
-Cohesion: 0.08
-Nodes (24): Attachment, ChatDtos, DirectRequest, GroupRequest, LastMessage, MembersRequest, Mention, MentionDepartment (+16 more)
+### Community 213 - "KsefXadesSigner"
+Cohesion: 0.22
+Nodes (3): Loaded, KsefXadesSigner, KsefSignatureTests
+
+### Community 214 - "CashService"
+Cohesion: 0.14
+Nodes (6): CashDocumentResponse, Row, CashDocumentRepository, CashOpeningBalanceRepository, CashService, Ledger
 
 ### Community 215 - "InvoiceXml"
-Cohesion: 0.18
-Nodes (7): Document, Header, InvalidXmlException, InvoiceXml, Line, XmlFile, InvoiceXmlTests
+Cohesion: 0.23
+Nodes (6): Document, Header, InvalidXmlException, InvoiceXml, Line, InvoiceXmlTests
+
+### Community 216 - "BackupSettings"
+Cohesion: 0.07
+Nodes (8): DatabaseDumper, GoogleAuthorizeResponse, BackupSettings, BackupRunRepository, BackupSettingsRepository, BackupRunner, Secrets, BackupService
 
 ### Community 217 - "BatchMovement"
-Cohesion: 0.07
-Nodes (15): BatchMovement, BatchStatus, ACTIVE, DEPLETED, DISCOUNTED, EXPIRED, WRITTEN_OFF, MovementReason (+7 more)
+Cohesion: 0.08
+Nodes (16): BatchMovement, BatchStatus, ACTIVE, DEPLETED, DISCOUNTED, EXPIRED, WRITTEN_OFF, MovementReason (+8 more)
 
 ### Community 218 - "components/report-parts.tsx"
 Cohesion: 0.20
 Nodes (25): Arrow(), PeriodPicker(), styles, useReportPeriod(), yearShare(), addDays(), canShiftForward(), currentPeriod() (+17 more)
 
-### Community 219 - "MercalysSupplierService"
+### Community 219 - "MercalysSupplierCreation"
 Cohesion: 0.11
-Nodes (6): SupplierController, MercalysSupplierCreationRequest, MercalysSupplierCreationResponse, MercalysSupplierDraft, SupplierDetailsRequest, MercalysSupplierService
+Nodes (3): MercalysSupplierCreation, MercalysSupplierCreationRepository, MercalysSupplierService
 
 ### Community 220 - "Rules"
 Cohesion: 0.10
@@ -1540,11 +1497,11 @@ Nodes (26): backgroundColor, backgroundImage, foregroundImage, monochromeImage, 
 
 ### Community 223 - "ShelfRound"
 Cohesion: 0.08
-Nodes (4): RoundResponse, Part, ShelfRound, ShelfRoundService
+Nodes (5): RoundResponse, Part, ShelfRound, ShelfRoundRepository, ShelfRoundService
 
 ### Community 224 - "MissingAssortmentCategoryResponse"
-Cohesion: 0.15
-Nodes (3): MissingAssortmentController, MissingAssortmentCategoryRequest, MissingAssortmentCategoryResponse
+Cohesion: 0.14
+Nodes (4): MissingAssortmentController, MissingAssortmentCategoryRequest, MissingAssortmentCategoryResponse, MissingAssortmentRequest
 
 ### Community 225 - "useTheme"
 Cohesion: 0.12
@@ -1556,79 +1513,111 @@ Nodes (27): backgroundColor, backgroundImage, foregroundImage, monochromeImage, 
 
 ### Community 228 - "notnull"
 Cohesion: 0.03
-Nodes (7): CalculationMode, PER_BATCH, PER_KG, Item, ReceiveTransferRequest, ArticleMarginVerificationRequest, Entry
+Nodes (33): Action, LOADED, NOT_MINE, RESTORE, InvoiceBulkRequest, InvoiceBulkResult, MergeDeliOrdersRequest, PurchaseFileRequest (+25 more)
 
-### Community 229 - "CollectorListController"
-Cohesion: 0.09
-Nodes (4): CollectorFileController, CollectorListController, CollectorProtocolRequest, ShelfCollectorController
+### Community 229 - "ProtocolKind"
+Cohesion: 0.04
+Nodes (27): CollectorFileController, CollectorListController, CollectorListResponse, CollectorProtocolRequest, Line, LabelRequest, Line, Line (+19 more)
 
 ### Community 230 - "org.springframework.transaction.annotation.Transactional"
-Cohesion: 0.02
-Nodes (71): StoreEventService, AgentLimits, AiUsageMeter, UserImages, AppUserRepository, AppUserDetailsService, ProblemAccessDeniedHandler, DeliveryNotes (+63 more)
+Cohesion: 0.03
+Nodes (51): StoreEventService, AgentLimits, StoreRoleBootstrap, AppUserRepository, AppUserDetailsService, StoreCollectorRepository, CollectorLogService, CollectorContext (+43 more)
+
+### Community 232 - "StoreRoleService"
+Cohesion: 0.05
+Nodes (9): Offer, StoreRolesResponse, StoreRole, StoreRoleOffer, StoreRoleOfferRepository, StoreRoleRepository, Actor, OfferRole (+1 more)
+
+### Community 233 - "DocumentManualInvoiceFile"
+Cohesion: 0.10
+Nodes (3): DocumentManualInvoiceFile, DocumentManualInvoiceFileRepository, Summary
 
 ### Community 234 - "DownloadService"
-Cohesion: 0.15
-Nodes (3): DownloadChangesRequest, DownloadService, Entry
+Cohesion: 0.06
+Nodes (12): AgentPackage, DownloadController, DownloadSettingsController, DownloadChangesRequest, DownloadRequest, Change, DownloadResponse, FileInfo (+4 more)
 
 ### Community 235 - "ShelfDtos"
-Cohesion: 0.08
-Nodes (32): AddProductRequest, AlertRuleResponse, AlertRules, BatchAction, ADJUST, CONFIRM, DEPLETED, DISCOUNTED (+24 more)
+Cohesion: 0.10
+Nodes (26): AddProductRequest, AlertRuleRequest, AlertRuleResponse, AlertRules, BatchCheck, BatchItem, BatchList, CollectorOption (+18 more)
 
-### Community 236 - "ScheduleResponse"
-Cohesion: 0.11
-Nodes (12): StaffScheduleController, ScheduleChangeRequest, ScheduleDepartment, Group, ScheduleLayoutRequest, ScheduleOpenHolidayRequest, SchedulePublishRequest, ScheduleRateRequest (+4 more)
+### Community 236 - ".update"
+Cohesion: 0.16
+Nodes (3): StoreController, StoreRequest, StoreResponse
 
 ### Community 238 - "TimeRequestPdf"
-Cohesion: 0.13
-Nodes (9): Document, Employer, OvertimePdf, Variant, EMPLOYEE_REQUEST, EMPLOYER_ORDER, Event, Request (+1 more)
+Cohesion: 0.08
+Nodes (16): Document, Employer, OvertimePdf, Variant, EMPLOYEE_REQUEST, EMPLOYER_ORDER, Event, Request (+8 more)
+
+### Community 239 - "TaskEventKind"
+Cohesion: 0.10
+Nodes (15): StoreTaskEvent, TaskEventKind, ACCEPTED, ATTACHMENT_ADDED, ATTACHMENT_REMOVED, ATTACHMENT_RESTORED, CREATED, DELETED (+7 more)
+
+### Community 240 - "DeliveryMargin"
+Cohesion: 0.08
+Nodes (7): DeliveryHistory, DeliveryMargin, PromotionSource, LEAFLET, LIST, SALES, TILL
+
+### Community 241 - "ArticleListService"
+Cohesion: 0.06
+Nodes (18): ProductListItem, ProductListRequest, ProductSearch, ArticleListPdf, ArticleListReport, Item, Option, Options (+10 more)
 
 ### Community 242 - "StoreCollectorService"
 Cohesion: 0.07
-Nodes (11): CollectorProgram, ProgramFile, CollectorApiController, StoreCollectorController, StorePrinterController, StoreCollectorResponse, StorePrinterRequest, StorePrinterResponse (+3 more)
+Nodes (10): CollectorApiController, StoreCollectorController, StorePrinterController, CollectorLogResponse, StoreCollectorResponse, StorePrinterRequest, StorePrinterResponse, CollectorPrinter (+2 more)
 
 ### Community 243 - ".item"
-Cohesion: 0.09
-Nodes (6): CadPriorityRun, Source, AGENT, MACRO, MANUAL, Match
+Cohesion: 0.06
+Nodes (22): Alternative, Conflict, Item, Match, MAIN_EAN, MULTI_CODE, SCALE_CODE, Run (+14 more)
 
 ### Community 244 - "captureElementToBlob"
 Cohesion: 0.12
 Nodes (20): averageRgb01(), captureChromeNodes(), captureElementFromRenderedAncestor(), captureElementToBlob(), compileShader(), cssColorToRgb01(), dominantRgb01(), findBackdropAncestor() (+12 more)
 
-### Community 245 - "TaskEventKind"
-Cohesion: 0.04
-Nodes (21): TaskAssigneeResponse, TaskEventResponse, StoreTaskEvent, StoreTaskItem, TaskEventKind, ACCEPTED, ATTACHMENT_ADDED, ATTACHMENT_REMOVED (+13 more)
+### Community 245 - "StoreTaskItem"
+Cohesion: 0.05
+Nodes (5): TaskAssigneeResponse, TaskEventResponse, StoreTaskItem, TaskMapper, Summary
 
-### Community 246 - "PriceControlMacroService"
-Cohesion: 0.08
-Nodes (8): UpdateFinished, MacroEnded, PriceControlMacroService, TransactionSynchronization, File, PriceControlMacro, FileSavedByAgent, PriceControlMacroTests
+### Community 246 - "ProductionBaseService"
+Cohesion: 0.17
+Nodes (8): ProductionBaseParser, ProductionMapper, ProductionArticleRepository, ProductionCardSettingsRepository, ProductionBaseService, GusCompany, Entry, GusService
+
+### Community 247 - "ProductionCardService"
+Cohesion: 0.22
+Nodes (6): ProductionCardSummary, DocumentProductionCardRepository, ProductionCardService, Scope, OWN, PARTNERS
 
 ### Community 248 - "CashReportClosingRow"
-Cohesion: 0.11
-Nodes (4): OpeningBalance, Stamp, CashReportClosingRow, CashMapper
+Cohesion: 0.09
+Nodes (4): CashDocumentKind, KP, KW, CashReportClosingRow
 
 ### Community 249 - "Sections"
 Cohesion: 0.12
 Nodes (15): 10. Design System (design-system), 11. Monorepo (monorepo), 12. Third-Party Dependencies (imports), 13. JavaScript (js), 14. Fonts (fonts), 1. Core Rendering (rendering), 2. List Performance (list-performance), 3. Animation (animation) (+7 more)
 
 ### Community 250 - "LossControlGroupService"
-Cohesion: 0.09
-Nodes (7): LossControlGroupRequest, LossControlGroup, LossControlGroupArticle, LossControlGroupMapper, LossControlGroupArticleRepository, LossControlGroupRepository, LossControlGroupService
+Cohesion: 0.15
+Nodes (5): LossControlGroupController, LossControlArticlesRequest, LossControlGroupRequest, LossControlGroupResponse, LossControlGroupService
 
-### Community 253 - "KsefConnection"
+### Community 251 - "AgentMacroApi"
 Cohesion: 0.10
-Nodes (3): KsefConnection, Cached, Progress
+Nodes (17): Activity, AgentMacroApi, DataUpdateMode, ALL, MISSING, DataUpdateRequest, Finish, Itm8ApplyRequest (+9 more)
 
-### Community 254 - "AppUserPrincipal"
+### Community 252 - "StocktakeImport"
+Cohesion: 0.03
+Nodes (9): DeliveredQuantity, StocktakeBucketSummary, Stocktake, StocktakeImport, ArticleQuantity, Line, Listed, MergeCounts (+1 more)
+
+### Community 253 - "GeminiMeatScanReader"
+Cohesion: 0.17
+Nodes (5): GeminiMeatScanReader, Line, MeatScanReader, Reading, Unavailable
+
+### Community 254 - "org.springframework.security.access.prepost.PreAuthorize"
 Cohesion: 0.01
-Nodes (85): AgentMacroController, StoreRoleController, CreateUserRequest, StoreRoleOfferRequest, StoreRoleOrderRequest, StoreRoleRequest, Offer, StoreRolesResponse (+77 more)
+Nodes (145): AgentMacroController, DashboardSettingsController, StoreRoleController, UserBackgroundController, UserController, BackgroundVeilRequest, CreateUserRequest, StoreRoleOfferRequest (+137 more)
 
 ### Community 255 - "StoreResultsCard.tsx"
 Cohesion: 0.14
 Nodes (31): ScheduleDayContent(), ScheduleDayData, ChangePill(), DayChart(), DayDetail(), EASE_OUT, niceScale(), Results() (+23 more)
 
 ### Community 257 - "ExpiryPage.tsx"
-Cohesion: 0.04
-Nodes (123): activeFilterCount(), CADENCIER_PARAM, CadencierFilter, EMPTY_FILTERS, filterParams(), fromParam(), number(), ProductFilters (+115 more)
+Cohesion: 0.03
+Nodes (122): CreatableComboboxField(), CreatableComboboxFieldProps, Item, same(), DateFieldProps, weekday, FieldShell(), FieldShellProps (+114 more)
 
 ### Community 258 - "React Native Skills"
 Cohesion: 0.13
@@ -1639,60 +1628,60 @@ Cohesion: 0.13
 Nodes (14): 1. List Performance (CRITICAL), 2. Animation (HIGH), 3. Navigation (HIGH), 4. UI Patterns (HIGH), 5. State Management (MEDIUM), 6. Rendering (MEDIUM), 7. Monorepo (MEDIUM), 8. Configuration (LOW) (+6 more)
 
 ### Community 260 - "CadSchedule"
-Cohesion: 0.21
-Nodes (6): CadSchedule, Entry, Plan, PlanEntry, Current, CadScheduleTests
+Cohesion: 0.27
+Nodes (5): CadSchedule, Entry, Plan, PlanEntry, CadScheduleTests
 
-### Community 262 - "ArticleSales"
-Cohesion: 0.10
-Nodes (14): TopSalesLevel, FAMILY, REGION, STORE, SUBFAMILY, TopSalesMetric, MARGIN, MARGIN_PERCENT (+6 more)
+### Community 262 - "TopSalesPdf"
+Cohesion: 0.11
+Nodes (14): TopSalesPdf, Store, TopSalesLevel, FAMILY, REGION, STORE, SUBFAMILY, TopSalesMetric (+6 more)
 
 ### Community 263 - "StickerForm"
 Cohesion: 0.05
 Nodes (14): MacroForm, ShowWithoutActivation, SettingsForm, Dialog, Setup, Target, Shortcuts, Cp1250 (+6 more)
 
 ### Community 264 - "MapCanvas.tsx"
-Cohesion: 0.11
-Nodes (37): Where It Runs, MapElement, MapElementView, holdsProducts(), RISK_FILL, alignMove(), alignResize(), bounds() (+29 more)
+Cohesion: 0.17
+Nodes (25): MapElement, alignMove(), alignResize(), bounds(), box, center(), contains(), extent() (+17 more)
 
 ### Community 265 - "BakeryCheckIntegrationTests"
-Cohesion: 0.09
-Nodes (7): Line, AthosOrderFileTests, BaseNoteFileTests, MeatPurchaseIntegrationTests, OrderFileTests, Line, StorePartnerTransferIntegrationTests
+Cohesion: 0.10
+Nodes (6): Line, BaseNoteFileTests, MeatPurchaseIntegrationTests, OrderFileTests, Line, StorePartnerTransferIntegrationTests
+
+### Community 267 - "PromoLeafletLink"
+Cohesion: 0.22
+Nodes (3): LeafletMatch, PromoLeafletLink, PromoLeafletLinkRepository
 
 ### Community 268 - "Sale"
-Cohesion: 0.17
-Nodes (3): Key, Sale, SalesImportIntegrationTests
-
-### Community 269 - "KsefXadesSigner.java"
-Cohesion: 0.08
-Nodes (3): Loaded, KsefXadesSigner, KsefSignatureTests
+Cohesion: 0.16
+Nodes (4): Sink, Key, Sale, SalesImportIntegrationTests
 
 ### Community 270 - "MarginGapService"
 Cohesion: 0.08
-Nodes (13): Purchase, Thresholds, Acc, Cached, Item, Lost, MarginGapService, Now (+5 more)
+Nodes (12): LastDeliveryPrice, Purchase, Thresholds, ArticlePromotionSales, Cached, Lost, MarginGapService, Now (+4 more)
 
 ### Community 272 - "live.md"
 Cohesion: 0.06
 Nodes (29): Apply at system scale, Audit before choosing, Choose a strategy, Contrast and perception, Live-mode signature params, Verify, Visitor mode, Step 1: Parse the request (+21 more)
 
-### Community 273 - "OrderUnit"
-Cohesion: 0.14
-Nodes (6): PasteOrderProductsRequest, Row, UpdateOrderUnitRequest, OrderUnit, KG, SZT
+### Community 273 - "LossControlGroup"
+Cohesion: 0.13
+Nodes (3): LossControlGroup, LossControlGroupArticle, LossControlGroupArticleRepository
 
 ### Community 274 - "DataEntryXmlExport"
-Cohesion: 0.04
-Nodes (19): InvoiceCloseRequest, InvoiceCloseMacroService, Document, InvoiceCloseMacro, DataEntryInvoiceClosingController, InvoiceClosingIdsRequest, InvoiceClosingItem, XmlDocument (+11 more)
+Cohesion: 0.02
+Nodes (35): InvoiceCloseMacroService, DataEntryController, DataEntryInvoiceClosingController, DataEntryPromoPriceController, BaseSupplierCodeItem, CatalogListItem, LastDelivery, CatalogListPage (+27 more)
 
-### Community 275 - ".conflict"
-Cohesion: 0.09
-Nodes (3): DepartmentResponse, StaffDepartment, StaffStructureService
+### Community 275 - "StaffStructureService"
+Cohesion: 0.14
+Nodes (3): DepartmentRequest, DepartmentResponse, StaffStructureService
 
 ### Community 276 - "ChatService"
-Cohesion: 0.05
-Nodes (17): Conversation, LogoChange, ChatConversation, ChatKind, DIRECT, GROUP, STORE, ChatLogo (+9 more)
+Cohesion: 0.01
+Nodes (82): OwnerSummary, ChatCrypto, ChatEncryptionJob, ChatTyping, Entry, Attachment, ChatDtos, Conversation (+74 more)
 
 ### Community 277 - ".load"
-Cohesion: 0.10
-Nodes (11): Pick, ProductCodeSources, Source, CodeSource, CorrectedInvoice, Correction, DataEntryInvoice, LoadedInvoice (+3 more)
+Cohesion: 0.12
+Nodes (7): Pick, ProductCodeSources, Source, CodeSource, CorrectionKind, CorrectionRows, LineCodes
 
 ### Community 278 - "document.md"
 Cohesion: 0.08
@@ -1702,97 +1691,97 @@ Nodes (23): Component translation rules, Narrative mapping, Pitfalls, Scan mode 
 Cohesion: 0.14
 Nodes (12): Column, CODE, LABEL_COUNT, LABEL_FORMAT, NAME, SALE_TYPE, STOCK_MODE, TILL_MODE (+4 more)
 
-### Community 281 - "DeliOrderDocuments"
+### Community 280 - "DeliFormInvitation"
 Cohesion: 0.15
-Nodes (10): Line, DeliOrderDocuments, Line, OrderDocument, PageFooter, PrintVariant, FORM_BLANK, FORM_WITH_QUANTITIES (+2 more)
+Nodes (6): DeliFormInvitation, InvitationStatus, ACCEPTED, DECLINED, PENDING, DeliFormInvitationRepository
+
+### Community 281 - "DeliOrderDocuments"
+Cohesion: 0.14
+Nodes (10): DeliOrderDocuments, Line, OrderDocument, PageFooter, PrintVariant, FORM_BLANK, FORM_WITH_QUANTITIES, ORDER (+2 more)
 
 ### Community 282 - "org.junit.jupiter.api.Test"
-Cohesion: 0.02
-Nodes (20): Line, Answer, Shortened, SuggestionModel, Unavailable, Result, AmountInWordsTests, CadPriorityMacroTests (+12 more)
+Cohesion: 0.03
+Nodes (16): Line, Result, TimeRounding, AmountInWordsTests, CorrectionKindTests, DocumentPrintTests, ImportSlotsTests, InStockSalesTests (+8 more)
 
 ### Community 283 - "Measure"
-Cohesion: 0.17
-Nodes (3): ArticleName, Measure, ArticleNameTests
+Cohesion: 0.13
+Nodes (4): ArticleName, Measure, ArticleNameTests, MeasureTests
 
 ### Community 285 - ".context"
 Cohesion: 0.11
 Nodes (4): ProducerProduct, SimilarProduct, CachedInstruction, Producer
 
-### Community 286 - "ProtocolReportPdf"
-Cohesion: 0.24
-Nodes (3): Header, Metric, ProtocolReportPdf
+### Community 287 - "MailConfig.java"
+Cohesion: 0.21
+Nodes (3): SchedulingConfig, SmtpMailTransport, MailConfig
 
 ### Community 288 - "java.time.YearMonth"
-Cohesion: 0.05
-Nodes (12): RegisterGratisRequest, DocumentGratis, GratisKind, LOSSES, TRADE, MonthRegionValue, MonthRegionGross, Gratis (+4 more)
+Cohesion: 0.04
+Nodes (18): RegisterGratisRequest, DocumentGratis, GratisKind, LOSSES, TRADE, MonthRegionValue, GratisReportPdf, Page (+10 more)
 
 ### Community 289 - "correction-macro.ts"
-Cohesion: 0.13
-Nodes (23): BASE_SUPPLIER_CODES, bonItm8(), bonLineOf(), buildCorrectionMacro(), changedState(), CORRECTION_MACRO_CONFIG, correctionArticleCode(), CorrectionBon (+15 more)
+Cohesion: 0.12
+Nodes (24): BASE_SUPPLIER_CODES, bonItm8(), bonLineOf(), buildCorrectionMacro(), changedState(), CORRECTION_MACRO_CONFIG, correctionArticleCode(), CorrectionBon (+16 more)
 
-### Community 293 - ".csrf"
-Cohesion: 0.03
-Nodes (22): AuthAndRolesIntegrationTests, BackupIntegrationTests, Account, ChatEncryptionIntegrationTests, Account, ChatIntegrationTests, DepositKindImportIntegrationTests, DownloadIntegrationTests (+14 more)
+### Community 293 - "jakarta.servlet.http.Cookie"
+Cohesion: 0.06
+Nodes (7): AuthAndRolesIntegrationTests, DocumentSortIntegrationTests, ImportGuideIntegrationTests, StoreFileLocationIntegrationTests, StoreSidebarIntegrationTests, UserAvatarIntegrationTests, UserBackgroundIntegrationTests
 
-### Community 294 - "ChatMute"
-Cohesion: 0.10
-Nodes (9): ChatMute, Kind, CONVERSATION, USER, ChatUserSettings, Sound, ALL, MENTIONS (+1 more)
+### Community 294 - "CashClosingService"
+Cohesion: 0.18
+Nodes (4): CashMapper, CashReportClosingRepository, CashStampRepository, CashClosingService
 
 ### Community 296 - "MeatReportService"
-Cohesion: 0.15
-Nodes (13): Cell, MeatReport, Row, Store, CellData, MeatReportService, Mode, AVERAGE (+5 more)
-
-### Community 297 - "CollectorPromotionResponse"
-Cohesion: 0.18
-Nodes (4): CollectorPromotionController, CollectorPromotionMacroRequest, CollectorPromotionResponse, Macro
+Cohesion: 0.11
+Nodes (14): Cell, MeatReport, Row, Store, CellData, MeatReportService, Mode, AVERAGE (+6 more)
 
 ### Community 299 - "MeaFormParser"
 Cohesion: 0.28
 Nodes (4): Form, InvalidForm, Line, MeaFormParser
 
 ### Community 300 - "UserAvatarIntegrationTests"
-Cohesion: 0.14
-Nodes (3): ObjectStorage, ObjectStorageException, UserAvatarIntegrationTests
+Cohesion: 0.15
+Nodes (4): Stored, UserImages, ObjectStorage, ObjectStorageException
 
 ### Community 301 - "chat/index.tsx"
 Cohesion: 0.10
 Nodes (42): ChatThreadScreen(), Composer(), MessageRow, Row, styles, ChatScreen(), ConversationRow, ordered() (+34 more)
 
-### Community 302 - "PriceMarkdownItem"
-Cohesion: 0.12
-Nodes (10): PriceMarkdownController, Item, PriceLabelsFileRequest, PriceMarkdownBatchRequest, PriceMarkdownIdsRequest, PriceMarkdownItem, PriceMarkdownRequest, PromotionSetupController (+2 more)
+### Community 302 - "PriceMarkdownService"
+Cohesion: 0.06
+Nodes (17): CollectorPromotionController, CollectorPromotionDetails, Row, CollectorPromotionMacroRequest, CollectorPromotionResponse, Macro, PriceMarkdownController, PriceMarkdownBatchRequest (+9 more)
 
 ### Community 303 - "PriceMarkdown"
 Cohesion: 0.08
-Nodes (4): PriceLabelKind, MARKDOWN, PRICE_CHANGE, PriceMarkdown
+Nodes (5): PriceLabelKind, MARKDOWN, PRICE_CHANGE, PriceMarkdown, PriceMarkdownRepository
 
 ### Community 304 - "AgentMacroStatus"
-Cohesion: 0.05
+Cohesion: 0.04
 Nodes (21): AgentMacroKind, BASE_CLOSE, BASE_RECEIVE, CAD_PRIORITY, DATA_UPDATE, INVOICE_CLOSE, ITM8_APPLY, ITM8_COLLECT (+13 more)
 
-### Community 305 - "BakeryCheckService"
-Cohesion: 0.05
-Nodes (11): Note, BakeryArticle, BakeryBon, BakeryCheckResponse, Line, BakeryCheck, BakeryWz, BakeryWzLine (+3 more)
+### Community 305 - "BakeryWz"
+Cohesion: 0.08
+Nodes (3): BakeryWz, BakeryWzLine, BakeryWzRepository
 
 ### Community 306 - ".read"
-Cohesion: 0.19
+Cohesion: 0.18
 Nodes (6): DeliRecipeParser, Item, Recipe, Result, Sheet, DeliRecipeRealFileTests
 
 ### Community 307 - "LeafletIntegrationTests"
 Cohesion: 0.09
 Nodes (3): DeliRecipeIntegrationTests, LeafletIntegrationTests, ProductionCardIntegrationTests
 
-### Community 308 - "CashDocument"
-Cohesion: 0.11
-Nodes (3): CashDocumentResponse, Row, CashDocument
-
 ### Community 309 - "CollectorIntegrationTests"
 Cohesion: 0.18
 Nodes (4): Cells, Record, XlsReader, MeaFormParserTests
 
 ### Community 310 - "DashboardSettingsService.java"
-Cohesion: 0.17
-Nodes (9): DashboardSettingsController, DashboardSettingsResponse, DashboardChartMetric, MARGIN, QUANTITY, SALES, DashboardSettingsMapper, UserDashboardSettingsRepository (+1 more)
+Cohesion: 0.19
+Nodes (9): DashboardSettingsResponse, DashboardChartMetric, MARGIN, QUANTITY, SALES, UserDashboardSettings, DashboardSettingsMapper, UserDashboardSettingsRepository (+1 more)
+
+### Community 312 - "CashReportClosing"
+Cohesion: 0.11
+Nodes (4): CashClosingResponse, Row, CashClosingSummary, CashReportClosing
 
 ### Community 313 - ".day"
 Cohesion: 0.07
@@ -1800,11 +1789,11 @@ Nodes (30): Break, Day, Decision, Interval, Part, BREAK, OVERTIME, SHORTFALL (+2
 
 ### Community 315 - "StoreTask"
 Cohesion: 0.04
-Nodes (21): Item, TaskRequest, Attachment, Group, GroupMember, Item, Person, TaskResponse (+13 more)
+Nodes (20): Item, TaskRequest, Attachment, Group, GroupMember, Item, Person, TaskResponse (+12 more)
 
-### Community 316 - "StoreRoleService"
-Cohesion: 0.03
-Nodes (26): OwnerBootstrap, StoreRoleBootstrap, RoleRepository, StoreRoleOfferRepository, StoreRoleRepository, RoleGrantService, StoreRoleService, DeliInvitationResponse (+18 more)
+### Community 316 - "StoreSummary"
+Cohesion: 0.10
+Nodes (9): DeliInvitationResponse, DeliOverviewResponse, DeliSupplierResponse, DeliOrderMapper, OrderSectionRepository, DeliInvitationService, StoreSummary, StoreMapper (+1 more)
 
 ### Community 317 - "tasks.tsx"
 Cohesion: 0.14
@@ -1815,35 +1804,39 @@ Cohesion: 0.03
 Nodes (35): Backlight, Brightness, Timeout, Feedback, CanVibrate, DistinctSounds, Vibrate, Volume (+27 more)
 
 ### Community 319 - ".notFound"
-Cohesion: 0.04
-Nodes (6): KsefCompanyResponse, KsefCompanyStore, KsefSeenInternalId, KsefSettingsResponse, KsefConnectionService, StoreResponse
+Cohesion: 0.03
+Nodes (24): StoreAgentController, AgentFeatureResponse, AgentStatusResponse, StoreAgentResponse, StoreAgentsResponse, Nip, GratisArticleItem, GratisArticleRequest (+16 more)
 
 ### Community 321 - "frontend/package.json"
-Cohesion: 0.04
-Nodes (62): dependencies, @base-ui/react@^1.9.0, class-variance-authority@^0.7.1, cn@^0.5.0, @dnd-kit/core@^6.3.1, @dnd-kit/sortable@^10.0.0, @dnd-kit/utilities@^3.2.2, @fontsource-variable/geist@^5.3.0 (+54 more)
+Cohesion: 0.05
+Nodes (55): dependencies, @base-ui/react@^1.9.0, class-variance-authority@^0.7.1, cn@^0.5.0, @dnd-kit/core@^6.3.1, @dnd-kit/sortable@^10.0.0, @dnd-kit/utilities@^3.2.2, @fontsource-variable/geist@^5.3.0 (+47 more)
 
 ### Community 322 - "GoogleDriveClient"
-Cohesion: 0.14
-Nodes (5): BackupException, DatabaseDumper, GoogleDriveClient, RevokedException, Tokens
+Cohesion: 0.18
+Nodes (4): BackupException, GoogleDriveClient, RevokedException, Tokens
 
 ### Community 323 - ".prettierrc.json"
 Cohesion: 0.29
 Nodes (6): endOfLine, printWidth, $schema, semi, singleQuote, trailingComma
+
+### Community 324 - "CadPlan"
+Cohesion: 0.12
+Nodes (3): CadPlan, CadPlanEntry, CadPlanRepository
 
 ### Community 325 - "AGENTS.md"
 Cohesion: 0.33
 Nodes (5): Building with EAS, Commands, Expo has changed — do not trust your training data, Navigation & Routing, Rules
 
 ### Community 326 - "OrderCategory"
-Cohesion: 0.08
-Nodes (7): OrderCategoryResponse, OrderProductResponse, OrderSectionResponse, OrderCategory, OrderCategoryProduct, OrderSection, OrderFormMapper
+Cohesion: 0.04
+Nodes (14): OrderCategoryResponse, OrderProductResponse, OrderSectionResponse, Row, DeliOrderItem, OrderCategory, OrderCategoryProduct, OrderSection (+6 more)
 
 ### Community 327 - "mobile/tsconfig.json"
 Cohesion: 0.29
 Nodes (6): compilerOptions, paths, strict, extends, include, expo/tsconfig.base
 
 ### Community 328 - "ButcherPdf"
-Cohesion: 0.20
+Cohesion: 0.21
 Nodes (6): ButcherPdf, Form, FormLine, Register, RegisterLine, Usage
 
 ### Community 330 - "Intermanage mobile"
@@ -1851,68 +1844,64 @@ Cohesion: 0.33
 Nodes (5): Budowanie, Intermanage mobile, Logowanie, Powiadomienia push (wnioski, różnice w czasie pracy), Uruchomienie
 
 ### Community 331 - "ProductFile"
-Cohesion: 0.08
-Nodes (8): ProductFile, Row, PriceControlRequest, Row, ProductDraftRequest, ProductFileRequest, Row, ProductFileExport
+Cohesion: 0.14
+Nodes (3): ProductFile, ProductFileRequest, Row
 
 ### Community 333 - "BackupRun"
-Cohesion: 0.09
+Cohesion: 0.08
 Nodes (7): BackupRunResponse, BackupRun, BackupStatus, FAILED, RUNNING, SUCCEEDED, BackupMapper
 
 ### Community 334 - "SalesReportBatch"
-Cohesion: 0.14
-Nodes (6): SalesReportBatch, SalesReportHeader, InsertCounts, SalesReportParser.Sink, SalesReportParser.Sink, SalesReportParser.Sink
+Cohesion: 0.11
+Nodes (7): ReportFormatException, SalesReportBatch, SalesReportHeader, InsertCounts, SalesReportParser.Sink, SalesReportParser.Sink, SalesReportParser.Sink
 
 ### Community 335 - "MailContent"
-Cohesion: 0.18
+Cohesion: 0.17
 Nodes (9): Block, Button, Detail, Details, Heading, MailContent, Note, Paragraph (+1 more)
 
-### Community 337 - "StoreImports"
-Cohesion: 0.20
-Nodes (26): Alert(), AlertDescription(), AlertTitle(), alertVariants, agentNote(), useImportGuides(), CadencierImportResult(), DepositKindImportResult() (+18 more)
-
-### Community 338 - "com.lowagie.text.pdf.BaseFont"
+### Community 338 - "com.lowagie.text.pdf.PdfPTable"
 Cohesion: 0.03
-Nodes (102): PdfFonts, PdfPageFooter, Percent, ReportPeriod, DeliveredArticle, NomenclatureOption, Nomenclature, NomenclatureLevel (+94 more)
+Nodes (89): Line, Report, ShortDatesPdf, PdfBarcodes, PdfFonts, PdfPageFooter, Percent, CounterReportPdf (+81 more)
 
-### Community 341 - "CalculationScope"
-Cohesion: 0.06
-Nodes (15): PriceCalculationController, PriceCalculationPartnerController, AutoLinkResponse, CalculationImportRequest, CalculationImportResponse, CalculationImportUndoRequest, CalculationLinkRequest, CalculationScope (+7 more)
+### Community 341 - "PriceCalculationService"
+Cohesion: 0.04
+Nodes (24): PriceCalculationController, PriceCalculationPartnerController, AutoLinkResponse, CalculationImportRequest, CalculationImportResponse, CalculationImportUndoRequest, CalculationLinkRequest, CalculationScope (+16 more)
 
 ### Community 344 - "Init flow"
 Cohesion: 0.14
 Nodes (14): 1. Decide what is already true, 2. Ask what will change the work, 3. Choose the right amount of invention, 4. Commit the world, 5. Record the decision, 6. Build with full commitment, 7. Inspect and finish, Both paths (+6 more)
 
-### Community 345 - "BackupService"
-Cohesion: 0.05
-Nodes (13): EmailAccountMailer, ActivationTokenRepository, AccountMailer, ActivationService, BackupRunRepository, BackupSettingsRepository, BackupRunner, Secrets (+5 more)
-
 ### Community 346 - "CadPriorityMacro"
-Cohesion: 0.21
-Nodes (3): CadPriorityMacro, Item, VatRate
+Cohesion: 0.10
+Nodes (5): MacroEnded, CadPriorityMacro, Item, VatRate, CadPriorityMacroTests
 
 ### Community 348 - "SupplierReturnDtos"
-Cohesion: 0.19
-Nodes (14): Candidates, Details, DocumentCandidate, DocumentRef, Event, FromCollectorRequest, FromProtocolsRequest, InvoiceCandidate (+6 more)
+Cohesion: 0.15
+Nodes (15): Candidates, Details, DocumentCandidate, DocumentRef, Event, FromCollectorRequest, FromProtocolsRequest, InvoiceCandidate (+7 more)
 
 ### Community 350 - "NetPay"
 Cohesion: 0.23
 Nodes (4): NetPay, Result, Settings, NetPayTests
 
+### Community 351 - "BakerySupplierArticleService"
+Cohesion: 0.26
+Nodes (3): BakerySupplierArticles, BakeryHiddenArticleRepository, BakerySupplierArticleService
+
 ### Community 352 - "SupplierReturnRepository"
-Cohesion: 0.09
+Cohesion: 0.08
 Nodes (3): DocumentCandidate, InvoiceCandidate, SupplierReturnRepository
 
 ### Community 355 - "ImportReportKind"
 Cohesion: 0.08
-Nodes (19): PartLength, Period, Result, SavedFile, Skipped, DateRange, ImportCoverage, ImportReportKind (+11 more)
+Nodes (22): CoveredPeriod, PartLength, Period, ReportSaveMacro, Result, SavedFile, Settings, Skipped (+14 more)
 
 ### Community 356 - "ReportReader"
-Cohesion: 0.14
-Nodes (6): ReportFormatException, ReportReader, RowKey, SalesReportParser, Sink, Summary
+Cohesion: 0.21
+Nodes (3): ReportReader, RowKey, Summary
 
 ### Community 357 - "AthosHistoryParser"
-Cohesion: 0.22
-Nodes (3): Send, AthosHistoryParserTests, MeaAthosIntegrationTests
+Cohesion: 0.23
+Nodes (4): AthosHistoryParser, Send, AthosHistoryParserTests, MeaAthosIntegrationTests
 
 ### Community 358 - "MeaLeafletParser"
 Cohesion: 0.19
@@ -1922,29 +1911,25 @@ Nodes (6): Columns, Line, MeaLeafletParser, Parsed, MeaLeafletParserTests, MeaLe
 Cohesion: 0.04
 Nodes (35): Prefer Native Header Options Over Custom Components, Stack Navigation, Tab Navigation, Use Native Navigators for Navigation, Why Native Navigators, DeliveryInfo, NameView, AskView (+27 more)
 
-### Community 360 - "DataEntryController.java"
-Cohesion: 0.03
-Nodes (37): AiUsageSummary, ProtoFile, LabelFile, OrderFile, CorrectionDeliveryLine, InvoiceBulkRequest, InvoiceBulkResult, InvoiceBulkUndoRequest (+29 more)
+### Community 360 - "ProtocolReportService"
+Cohesion: 0.07
+Nodes (11): LastSupplier, ProtocolArticle, ProtocolReportGrouping, ARTICLE, BRAND, NOMENCLATURE, SUPPLIER, ProtocolReportPrintRequest (+3 more)
 
-### Community 361 - "com.lowagie.text.pdf.PdfPTable"
-Cohesion: 0.19
-Nodes (3): Change, Layout, PeriodSummaryPdf
+### Community 361 - ".standing"
+Cohesion: 0.25
+Nodes (3): Brand, OtherPlace, Standing
 
 ### Community 362 - "Cell"
-Cohesion: 0.18
-Nodes (4): Cell, ReportReader, ReportReader, ReportReader
+Cohesion: 0.29
+Nodes (3): Cell, ReportReader, ReportReader
 
-### Community 363 - "ImportPage.tsx"
-Cohesion: 0.10
-Nodes (26): dateTimeFormat, dayFormat, documentSummary(), elapsedLabel(), formatPeriod(), HistoryRow, historySummary(), IMPORT_PHASES (+18 more)
-
-### Community 364 - "Line"
-Cohesion: 0.24
-Nodes (4): BaseDeliveryParser, Line, Parsed, BaseDeliveryPortalTests
+### Community 365 - "EducationLevel"
+Cohesion: 0.15
+Nodes (9): StaffProfileRequest, Profile, EducationLevel, GENERAL_SECONDARY, HIGHER, NONE, POST_SECONDARY, SECONDARY_VOCATIONAL (+1 more)
 
 ### Community 366 - "BaseDeliveryService"
-Cohesion: 0.03
-Nodes (35): TemporaryNoteParser, BaseDeliveryLineResponse, BaseDeliveryResponse, Carrier, BaseDeliveryRow, BaseDeliverySummary, BaseReceivingResponse, Note (+27 more)
+Cohesion: 0.04
+Nodes (24): BaseDeliveryParser, Parsed, BaseDeliveryLineResponse, BaseDeliveryResponse, Carrier, BaseDeliveryRow, BaseReceivingResponse, Note (+16 more)
 
 ### Community 368 - "kiosk/tsconfig.json"
 Cohesion: 0.29
@@ -1958,36 +1943,40 @@ Nodes (32): Article, Active, Brand, Cadencier, CadencierPrice, CadencierPurchase
 Cohesion: 0.12
 Nodes (14): Accessibility and control, Choose material by meaning, Find the job, Implement to the runtime, Set the motion thesis, Timing and easing, Verify, Visitor mode (+6 more)
 
-### Community 371 - "KsefBaseSupplierCode"
-Cohesion: 0.13
-Nodes (3): Assignment, BaseSupplierCodeRequest, KsefBaseSupplierCode
+### Community 371 - "Cell"
+Cohesion: 0.15
+Nodes (10): Cell, Kind, ABSENCE, CLOSED, EMPTY, OFF, WORK, LegendItem (+2 more)
 
 ### Community 373 - "Intermanage Kiosk"
 Cohesion: 0.33
 Nodes (5): Intermanage Kiosk, Odbijanie, Pierwsze uruchomienie, Tryb kart, Uruchomienie
 
-### Community 374 - "StorePartnerService"
-Cohesion: 0.27
-Nodes (4): StorePartnerController, InviteStorePartnerRequest, StorePartnersResponse, StorePartnerService
+### Community 375 - "StoreEventBuffer"
+Cohesion: 0.06
+Nodes (13): StoreEventBuffer, StoreEventLogAppender, StoreEventLogging, StoreEventRecord, StoreEventWriter, StoreEventKind, ACTION, FAILED (+5 more)
 
-### Community 376 - "DocumentPrintService"
-Cohesion: 0.08
-Nodes (9): Row, DocumentPrint, Line, NomenclatureRow, Totals, VatRow, DocumentPrintPdf, DocumentPrintXlsx (+1 more)
+### Community 376 - "DataEntryService"
+Cohesion: 0.02
+Nodes (53): Margin, Column, Row, XlsxWriter, CatalogProduct, CorrectedInvoice, Correction, DataEntryInvoice (+45 more)
 
 ### Community 377 - "CadTopIntegrationTests"
-Cohesion: 0.05
-Nodes (11): MurphysoftClient, Token, Unavailable, GeminiMeatScanReader, Line, MeatScanReader, Reading, Unavailable (+3 more)
+Cohesion: 0.08
+Nodes (5): Token, Unavailable, BaseDeliveryIntegrationTests, CadTopIntegrationTests, MeaLeafletIntegrationTests
 
 ### Community 380 - "DeliOrderFormService"
-Cohesion: 0.12
-Nodes (8): DeliOrderFormController, AddOrderProductRequest, MoveOrderCategoryRequest, MoveOrderProductRequest, OrderFormResponse, OrderNameRequest, PasteOrderProductsResponse, DeliOrderFormService
+Cohesion: 0.08
+Nodes (11): DeliOrderFormController, AddOrderProductRequest, MoveOrderCategoryRequest, MoveOrderProductRequest, OrderFormResponse, OrderNameRequest, PasteOrderProductsRequest, PasteOrderProductsResponse (+3 more)
+
+### Community 383 - "BakeryCheckIntegrationTests"
+Cohesion: 0.19
+Nodes (3): DeliveryNotes, Note, BakeryCheckIntegrationTests
 
 ### Community 390 - "Impeccable Asset Producer"
 Cohesion: 0.15
 Nodes (11): Act on the receipt, Assemble and review, Plan and asset review, Plan, capture, serve, Core Rule, Decision Comps, Impeccable Asset Producer, Input Contract (+3 more)
 
 ### Community 392 - "StaffTimeSheetService"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (7): DayCard, Segment, SignedFile, File, Person, StaffTimeSheetService, TimeSheetFinishedDayTests
 
 ### Community 393 - "Layout"
@@ -1998,21 +1987,17 @@ Nodes (31): Assess Adaptation Challenge, Content Adaptation, Desktop Adaptation 
 Cohesion: 0.10
 Nodes (22): Article, Candidate, Match, Result, StocktakeAnalyzer, StocktakeBucket, PRODUCTION, RECOUNT (+14 more)
 
-### Community 397 - "AgentMacroApi"
-Cohesion: 0.08
-Nodes (25): Activity, AgentMacroApi, DataUpdateMode, ALL, MISSING, DataUpdateRequest, Finish, Itm8ApplyRequest (+17 more)
+### Community 397 - "AgentContext"
+Cohesion: 0.21
+Nodes (8): Poll, PollResponse, Wait, Waiter, MacroOffered, AgentMacroWaitService, Waiter, AgentContext
 
 ### Community 398 - "CadTopService"
-Cohesion: 0.11
-Nodes (6): CadTopJob, CadPlanCheck, CadStoreRegion, CadTopService, FileParser, PortalFile
+Cohesion: 0.15
+Nodes (5): CadTopJob, CadStoreRegion, CadTopService, FileParser, PortalFile
 
 ### Community 400 - "toast-history.ts"
-Cohesion: 0.15
-Nodes (24): EntryRow(), ToastHistoryButton(), when(), actions, clearToastHistory(), emit(), listeners, load() (+16 more)
-
-### Community 414 - "GratisReportPdf"
-Cohesion: 0.18
-Nodes (3): GratisReportPdf, Page, GratisReportPdfTests
+Cohesion: 0.16
+Nodes (26): EntryRow(), Filter, ToastHistoryButton(), TONE, when(), actions, clearToastHistory(), emit() (+18 more)
 
 ### Community 422 - "CadPlanParser"
 Cohesion: 0.23
@@ -2022,89 +2007,93 @@ Nodes (5): CadPlanParser, Columns, Entry, Parsed, CadTopRealFileTests
 Cohesion: 0.13
 Nodes (11): Row, Status, DEPOSIT, MATCH, MISSING_IN_DELIVERY, MISSING_ON_INVOICE, NO_CODE, PRICE (+3 more)
 
-### Community 431 - "CollectorSettings.tsx"
-Cohesion: 0.20
-Nodes (21): buttonVariants, collectorLogUrl(), collectorsKey(), useAddCollector(), useCollectorCode(), useCollectorLogs(), useCollectorMutation(), useCollectors() (+13 more)
-
-### Community 432 - "deli-production/api.ts"
-Cohesion: 0.17
-Nodes (22): ArticleForm, CardForm, CardScope, documentCardPdfPath(), documentCardsPath(), incomingCardPdfPath(), incomingCardsPath(), productionPaths (+14 more)
+### Community 432 - "CollectorListsPage.tsx"
+Cohesion: 0.03
+Nodes (187): Spinner(), AlertDialog(), AlertDialogAction(), AlertDialogCancel(), AlertDialogContent(), AlertDialogDescription(), AlertDialogFooter(), AlertDialogHeader() (+179 more)
 
 ### Community 433 - "ProductionPdf"
-Cohesion: 0.24
+Cohesion: 0.23
 Nodes (5): Card, CardLine, Form, FormLine, ProductionPdf
 
 ### Community 434 - "CollectorListOutput"
 Cohesion: 0.09
 Nodes (12): Protocol, CollectorListOutput, ADVERTISING, DONATION, INVENTORY, LIQUIDATION, ORDER, REPRESENTATION (+4 more)
 
-### Community 435 - "jakarta.persistence.EntityManager"
-Cohesion: 0.22
-Nodes (4): DocumentTotalsRepositoryImpl, KsefInvoiceTotalsRepository, Totals, KsefInvoiceTotalsRepositoryImpl
+### Community 436 - "KsefInvoiceEntry"
+Cohesion: 0.29
+Nodes (3): Key, KsefInvoiceEntry, KsefInvoiceEntryRepository
 
 ### Community 437 - "OutgoingMail"
-Cohesion: 0.07
-Nodes (13): SchedulingConfig, LoggingMailTransport, MailTransport, SmtpMailTransport, MailConfig, MailKind, ACCOUNT_ACTIVATION, BACKUP_FAILED (+5 more)
+Cohesion: 0.11
+Nodes (7): MailKind, ACCOUNT_ACTIVATION, BACKUP_FAILED, OutgoingMail, FakeTransport, MailOutboxIntegrationTests, Sent
 
 ### Community 438 - "Versions"
 Cohesion: 0.02
 Nodes (61): InvalidKeyException, RejectedException, Status, Limits, ChunkedBody, Http, HttpException, HttpResponse (+53 more)
 
+### Community 439 - "ArticleMarginReport"
+Cohesion: 0.29
+Nodes (9): ArticleMarginReport, Item, PromoSource, LIST, TILL, PurchaseSource, CATALOG, DELIVERY (+1 more)
+
 ### Community 440 - "onAnnotDown"
 Cohesion: 0.15
 Nodes (21): applyPlaceholderDimensions(), beginEditPin(), buildAnnotationsForCapture(), buildPinElement(), cancelEditingPin(), clampPlaceholderSize(), finalizeEditingPin(), initAnnotOverlay() (+13 more)
 
+### Community 441 - "BakeryComparison"
+Cohesion: 0.25
+Nodes (9): BakeryComparison, Row, Status, BON, NO_ARTICLE, OK, WZ, Totals (+1 more)
+
 ### Community 442 - "DeliOrder"
 Cohesion: 0.06
-Nodes (10): CorrectDeliOrderRequest, DeliOrderDocumentResponse, DeliOrderItemResponse, DeliOrderResponse, DeliOrder, DeliOrderDocument, DeliOrderStatus, FULFILLED (+2 more)
+Nodes (11): CorrectDeliOrderRequest, DeliOrderDocumentResponse, DeliOrderItemResponse, DeliOrderResponse, DeliOrder, DeliOrderDocument, DeliOrderStatus, FULFILLED (+3 more)
 
 ### Community 443 - "Common Cognitive Load Violations"
 Cohesion: 0.12
 Nodes (16): 1. The Wall of Options, 2. The Memory Bridge, 3. The Hidden Navigation, 4. The Jargon Barrier, 5. The Visual Noise Floor, 6. The Inconsistent Pattern, 7. The Multi-Task Demand, 8. The Context Switch (+8 more)
 
 ### Community 444 - "ShelfCollectorService"
-Cohesion: 0.14
-Nodes (5): NewBatchRequest, ShelfCollectorAction, ShelfCollectorActionRepository, Result, ShelfCollectorService
+Cohesion: 0.17
+Nodes (3): ShelfCollectorActionRepository, Result, ShelfCollectorService
 
-### Community 445 - "AgentFeature"
-Cohesion: 0.12
-Nodes (14): AgentFeature, ATHOS, CAD_PRIORITY_MACRO, DATA_UPDATE, FILE_SAVING, PRICE_CONTROL_FILES, PRICE_CONTROL_MACRO, PRICE_FILES (+6 more)
+### Community 446 - "BoughtArticle"
+Cohesion: 0.11
+Nodes (4): BoughtArticle, DaySale, DeliveryDay, MissingAssortmentRepository
 
 ### Community 447 - "BaseNoteFile"
-Cohesion: 0.21
-Nodes (4): BaseNoteFile, File, Line, Columns
+Cohesion: 0.32
+Nodes (3): BaseNoteFile, File, Line
 
 ### Community 450 - "buildItm8Macro"
-Cohesion: 0.15
-Nodes (22): articleCardOpenLines(), buildDeliveryMacro(), buildItm8Macro(), buildMarkdownMacro(), buildMeaMacro(), buildMissingItm8Macro(), buildPluMacro(), buildProImportMacro() (+14 more)
+Cohesion: 0.20
+Nodes (16): articleCardOpenLines(), buildItm8Macro(), buildMarkdownMacro(), buildPromoEntryMacro(), buildPromoPriceMacro(), buildPromoResumeMacro(), commaNumber(), correctionStartLines() (+8 more)
+
+### Community 451 - "EndingRow"
+Cohesion: 0.16
+Nodes (3): Item, Next, EndingRow
 
 ### Community 454 - "StocktakeService"
-Cohesion: 0.05
-Nodes (20): PageHandler, PdfCells, DeliveredQuantity, ParsedNomenclatureReport, ParsedDepositKindReport, Row, StocktakeReportParser, ParsedStocktakeReport (+12 more)
+Cohesion: 0.21
+Nodes (4): StocktakeReportRow, StocktakeMapper, StocktakeImportRepository, StocktakeService
 
 ### Community 455 - "AgentMacroService"
-Cohesion: 0.09
-Nodes (4): BaseDeliveryRequest, AgentMacroJob, AgentMacroService, AgentContext
+Cohesion: 0.07
+Nodes (4): BaseDeliveryRequest, Offer, AgentMacroJob, AgentMacroService
 
 ### Community 456 - "DownloadShortcut"
-Cohesion: 0.12
-Nodes (4): ShortcutController, DownloadShortcut, DownloadShortcutRepository, DownloadShortcutService
+Cohesion: 0.08
+Nodes (8): ShortcutController, ShortcutSettingsController, ShortcutRequest, ShortcutResponse, DownloadShortcut, DownloadShortcutRepository, Summary, DownloadShortcutService
 
 ### Community 457 - "services"
 Cohesion: 0.22
 Nodes (8): image, restart, volumes, name, services, backend, volumes, store-events
 
-### Community 459 - "ShelfRackPdf"
-Cohesion: 0.19
-Nodes (7): Risk, HIGH_RISK, LIKELY_SOLD, MEDIUM_RISK, RackPrint, ShelfPrint, ShelfRackPdf
+### Community 459 - "ExpiryScoring"
+Cohesion: 0.33
+Nodes (5): ExpiryScoring, Risk, HIGH_RISK, LIKELY_SOLD, MEDIUM_RISK
 
 ### Community 460 - "2. The run for an app screen"
 Cohesion: 0.22
 Nodes (9): 2.1 Inventory the data and the jobs, 2.2 Name the screen's one question, 2.3 Choose a style, 2.4 Build the shell, 2.5 Put in the data, 2.6 Build the states, 2.7 The check, 2.8 Report (+1 more)
-
-### Community 461 - "PriceCalculation"
-Cohesion: 0.04
-Nodes (12): FinishedProductResponse, PriceCalculationResponse, PurchaseFileLine, Choice, ACCEPT, KEEP, Decision, RefreshPricesRequest (+4 more)
 
 ### Community 462 - ".unpacked"
 Cohesion: 0.16
@@ -2114,40 +2103,44 @@ Nodes (3): BytesFile, CompressedUploads, CompressedUploadsTests
 Cohesion: 0.09
 Nodes (23): 10. Help and Documentation, 1. Impatient Power User: "Alex", 1. Visibility of System Status, 2. Confused First-Timer: "Jordan", 2. Match Between System and Real World, 3. Accessibility-Dependent User: "Sam", 3. User Control and Freedom, 4. Consistency and Standards (+15 more)
 
-### Community 465 - "StoreEventFilter.java"
-Cohesion: 0.14
-Nodes (9): StoreEventRecord, StoreEventKind, ACTION, FAILED, SYSTEM, StoreEventLevel, ERROR, INFO (+1 more)
+### Community 465 - ".run"
+Cohesion: 0.39
+Nodes (3): InvoiceCloseRequest, Document, InvoiceCloseMacro
 
-### Community 466 - "ShortDatesPdf"
+### Community 466 - "BakeryArticle"
 Cohesion: 0.25
-Nodes (4): Line, Report, ShortDatesPdf, ShortDatesPdfTests
+Nodes (3): BakeryArticle, Line, ScanInput
 
-### Community 469 - "DownloadResponse"
-Cohesion: 0.22
-Nodes (6): DownloadController, DownloadSettingsController, DownloadRequest, Change, DownloadResponse, FileInfo
+### Community 468 - "List"
+Cohesion: 0.01
+Nodes (47): AiUsageMeter, AiUsageSummary, MeaCodeMacro, TemporaryNoteParser, RawBatchRepository, PageHandler, PdfCells, ReportText (+39 more)
+
+### Community 469 - "Component Building Principles"
+Cohesion: 0.25
+Nodes (8): Animate enter states with @starting-style, Buttons must feel responsive, Component Building Principles, Make popovers origin-aware, Never animate from scale(0), Tooltips: skip delay on subsequent hovers, Use blur to mask imperfect transitions, Use CSS transitions over keyframes for interruptible UI
 
 ### Community 472 - "Client"
 Cohesion: 0.11
 Nodes (4): Certificates, Roots, Client, MinimumVersion
 
 ### Community 473 - "SupplierReturn"
-Cohesion: 0.12
+Cohesion: 0.13
 Nodes (4): Source, COLLECTOR, PROTOCOLS, SupplierReturn
 
 ### Community 474 - "lint.mjs"
-Cohesion: 0.11
-Nodes (16): APP_LEVEL, appMode, args, asJson, byId, EXT, files, findings (+8 more)
+Cohesion: 0.14
+Nodes (13): APP_LEVEL, appMode, args, asJson, byId, EXT, files, findings (+5 more)
 
 ### Community 478 - "CadPriorityReport"
-Cohesion: 0.08
-Nodes (25): CadPriorityController, Alternative, CadPriorityReport, Item, Match, MAIN_EAN, MULTI_CODE, SCALE_CODE (+17 more)
+Cohesion: 0.13
+Nodes (10): CadPriorityController, CadPriorityReport, RunResult, Automatic, CadPriorityRequest, Item, Remote, Runs (+2 more)
 
 ### Community 479 - "ArticleLinks"
-Cohesion: 0.12
+Cohesion: 0.11
 Nodes (6): ArticleLoss, Node, Sum, CounterReportTests, Loss, Sale
 
 ### Community 480 - "SuggestionPrompt"
-Cohesion: 0.25
+Cohesion: 0.29
 Nodes (6): Example, Item, ProducerGroup, ShortenItem, Similar, SuggestionPrompt
 
 ### Community 481 - "Screen"
@@ -2164,55 +2157,51 @@ Nodes (19): buildSvelteExpressionTextMap(), buildSveltePropValuesFromLiveElement
 
 ### Community 487 - "StoreAgent"
 Cohesion: 0.08
-Nodes (4): State, Computer, StoreAgentResponse, StoreAgent
+Nodes (3): State, Computer, StoreAgent
 
-### Community 489 - "jakarta.persistence.PreUpdate"
-Cohesion: 0.03
-Nodes (11): UserDashboardSettings, MeaApiCredentials, Session, NomenclatureMargin, LowMarginSettings, PriceCheckSettings, RegionBudget, SidebarOrderResponse (+3 more)
+### Community 489 - "scripts"
+Cohesion: 0.25
+Nodes (8): scripts, build, certs, dev, format, format:check, lint, preview
+
+### Community 490 - "mercalysOpenLine"
+Cohesion: 0.32
+Nodes (7): buildMissingItm8Macro(), buildSupplierMacro(), keysText(), getMercalysPassword(), MERCALYS_LOGIN_PLAYER_VERSION, mercalysOpenLine(), mercalysPasswordError()
 
 ### Community 491 - "DownloadFileChange"
-Cohesion: 0.14
-Nodes (6): DownloadChangeKind, ADDED, CHANGED, FIXED, DownloadFileChange, DownloadMapper
+Cohesion: 0.16
+Nodes (5): DownloadChangeKind, ADDED, CHANGED, FIXED, DownloadFileChange
 
 ### Community 493 - "SupplierSalePriceService"
-Cohesion: 0.33
-Nodes (4): SupplierSalePriceController, SupplierSalePriceRequest, SupplierSalePriceResponse, SupplierSalePriceService
+Cohesion: 0.29
+Nodes (5): SupplierSalePriceController, SupplierSalePriceRequest, SupplierSalePriceResponse, SupplierSalePriceRepository, SupplierSalePriceService
 
-### Community 495 - "PeriodSalesPdf"
-Cohesion: 0.23
-Nodes (6): PeriodSalesPdf, PeriodSalesDepth, ARTICLE, FAMILY, REGION, SUBFAMILY
-
-### Community 496 - "Group"
-Cohesion: 0.19
-Nodes (3): Group, Builder, PeriodSummaryPdfTests
+### Community 496 - ".file"
+Cohesion: 0.38
+Nodes (3): StoredFile, InventoryFile, Line
 
 ### Community 497 - "SupplierDirectoryService"
-Cohesion: 0.06
-Nodes (13): SupplierContactRequest, SupplierContactResponse, SupplierDetails, SupplierResponse, SupplierContact, SupplierContactKind, ACCOUNTING, COMPLAINTS (+5 more)
+Cohesion: 0.15
+Nodes (5): SupplierContactRequest, SupplierContactResponse, SupplierDetails, SupplierResponse, SupplierDirectoryService
 
 ### Community 498 - "StoreEventController"
-Cohesion: 0.24
+Cohesion: 0.22
 Nodes (6): StoreEventController, Option, Person, StoreEventFilters, StoreEventPage, Query
 
 ### Community 499 - "ReportAttempt"
 Cohesion: 0.22
 Nodes (9): ReportAttempt, Error, FileModified, FileName, Id, Kind, Retryable, StartedAt (+1 more)
 
-### Community 500 - "StoreAgentsResponse"
-Cohesion: 0.18
-Nodes (4): StoreAgentController, AgentFeatureResponse, AgentStatusResponse, StoreAgentsResponse
-
 ### Community 501 - ".generate"
-Cohesion: 0.19
-Nodes (4): InventoryFile, Line, Line, PriceControlFile
+Cohesion: 0.22
+Nodes (3): Line, PriceControlFile, ProtoFileNameTests
 
 ### Community 504 - "syncPageChatFocus"
 Cohesion: 0.21
 Nodes (17): attachSteerFocusDebug(), attachSteerFocusGuard(), clearSteerFocusRecoverTimer(), focusConfigureInput(), focusSteerChat(), isInlineEditActive(), isPageEditableActive(), isPageEditableElement() (+9 more)
 
 ### Community 506 - ".content"
-Cohesion: 0.24
-Nodes (4): AthosOrderFile, InvalidOrder, Line, Record
+Cohesion: 0.18
+Nodes (5): AthosOrderFile, InvalidOrder, Line, Record, AthosOrderFileTests
 
 ### Community 508 - "Building Animations"
 Cohesion: 0.12
@@ -2220,7 +2209,7 @@ Nodes (16): 1. Should this animate at all?, 2. What is the purpose?, 3. Pick the
 
 ### Community 510 - "AppUser"
 Cohesion: 0.01
-Nodes (60): StoreAgentSettings, AppUser, BakeryCheckDocument, BakeryCheckInvoice, BaseDeliveryOrder, MeaCode, MeaConfirmation, CashOpeningBalance (+52 more)
+Nodes (73): AppUser, UserStoreRole, BakeryCheckInvoice, BakeryCheckInvoiceRepository, MeaCode, MeaConfirmation, StorePrinter, DataEntryInvoiceClosing (+65 more)
 
 ### Community 511 - "Hardening Dimensions"
 Cohesion: 0.18
@@ -2228,78 +2217,74 @@ Nodes (10): Accessibility Resilience, Assess Hardening Needs, Edge Cases & Bound
 
 ### Community 512 - "CodeRow"
 Cohesion: 0.07
-Nodes (13): Cached, Photo, ProductPhotoLookup, ArticleCodesResponse, Code, Multicode, OtherArticle, ArticleCodeRepository (+5 more)
+Nodes (14): Cached, Photo, ProductPhotoLookup, ArticleCodesResponse, Code, Multicode, OtherArticle, ProductPhotoResponse (+6 more)
 
-### Community 516 - "DataEntryService"
-Cohesion: 0.02
-Nodes (54): BaseSupplierCodeItem, CatalogListItem, LastDelivery, CatalogListPage, CatalogListRequest, CorrectionDelivery, DataEntryLine, PriceRoundingRuleResponse (+46 more)
+### Community 516 - "DocumentKsefLinkService"
+Cohesion: 0.01
+Nodes (64): LatinText, SecretCipher, DataEntryInvoiceItem, DataEntryInvoicePage, DataEntryInvoiceMapper, BaseSupplierCodeService, DataEntryCorrectionService, DataEntryInvoiceService (+56 more)
 
 ### Community 517 - "Layout"
 Cohesion: 0.07
 Nodes (25): Breakpoints: Content-Driven, Text Overflow & Wrapping, 10. How pages fail, 1. What strong pages do, 2. Margins and the grid, 3. Where text sits, 4. Empty space, 5. The frame: margins, balance and titles (+17 more)
 
-### Community 522 - "CashDocumentKind"
-Cohesion: 0.14
-Nodes (6): CashClosingResponse, Row, CashClosingSummary, CashDocumentKind, KP, KW
-
-### Community 523 - "EndingPromotionService"
-Cohesion: 0.23
-Nodes (6): EndingPromotions, Item, Next, Removal, PromotionRemovalRepository, EndingPromotionService
-
 ### Community 524 - "ShelfMapService"
-Cohesion: 0.09
-Nodes (5): Shelf, CollectorItemRow, RackPrint, ShelfMapService, Structure
+Cohesion: 0.08
+Nodes (6): ShelfProduct, AisleSegmentRepository, CollectorItemRow, ShelfProductRepository, ShelfRepository, ShelfMapService
 
 ### Community 525 - "Impeccable Manual Edit Applier"
 Cohesion: 0.29
 Nodes (6): Checks, Entry Atomicity, Impeccable Manual Edit Applier, Input Contract, Output Contract, Workflow
 
-### Community 526 - "org.springframework.security.access.prepost.PreAuthorize"
-Cohesion: 0.01
-Nodes (90): BakeryCheckController, BakeryCheckSummary, BakeryHiddenArticlesRequest, BakeryInvoiceCandidate, BakeryLinkRequest, BakeryScanReading, Line, BakeryWzRequest (+82 more)
+### Community 526 - "DocumentResponse"
+Cohesion: 0.05
+Nodes (15): DocumentController, DocumentTransferController, ManualInvoiceController, CorrectionCandidate, DocumentResponse, GratisSupplierSuggestion, IncomingTransfers, InvoiceComparison (+7 more)
 
 ### Community 529 - "UserAvatar"
-Cohesion: 0.06
-Nodes (10): Stored, UserAvatarController, AvatarChangeResponse, AvatarResponse, UserAvatar, UserAvatarService, CashController, CashOpeningBalanceRequest (+2 more)
+Cohesion: 0.13
+Nodes (7): UserAvatarController, AvatarChangeResponse, AvatarResponse, UserAvatar, Summary, UserAvatarRepository, UserAvatarService
 
 ### Community 530 - "SupplierReturnService"
-Cohesion: 0.13
-Nodes (4): AttachRequest, Codes, Scored, SupplierReturnService
-
-### Community 531 - ".suggest"
-Cohesion: 0.16
-Nodes (6): Scope, Item, Example, Item, SuggestionRequest, BatchResult
+Cohesion: 0.18
+Nodes (3): Codes, Scored, SupplierReturnService
 
 ### Community 533 - "Status"
-Cohesion: 0.25
-Nodes (8): Status, CLOSED, NOT_ORDERED, OPEN, ORDERED, QUEUED, SENT, UNKNOWN
+Cohesion: 0.14
+Nodes (9): Status, CLOSED, NOT_ORDERED, OPEN, ORDERED, QUEUED, SENT, UNKNOWN (+1 more)
 
 ### Community 534 - "BakeryScanReader"
 Cohesion: 0.25
 Nodes (5): BakeryScanReader, Line, Reading, Unavailable, NoBakeryScanReader
 
-### Community 539 - "MeaOverview"
-Cohesion: 0.22
-Nodes (5): MeaConfirmRequest, Confirmation, MeaOverview, PendingCode, Occurrence
+### Community 539 - "BaseDeliveryController"
+Cohesion: 0.12
+Nodes (7): BaseDeliveryController, BaseDeliverySummary, BasePortalDocument, MeaConfirmRequest, Confirmation, MeaOverview, PendingCode
 
-### Community 540 - ".runMacro"
-Cohesion: 0.10
-Nodes (8): Row, Scan, CollectorPromotionDetails, Row, CollectorPromotionLine, PromotionSetupArticle, ArticlePrices, PromotionSetupRepository
+### Community 540 - "ListStatus"
+Cohesion: 0.40
+Nodes (5): Filter, ListStatus, ALL, DONE, NEW
 
 ### Community 541 - "SupplierReturnStatus"
-Cohesion: 0.17
-Nodes (8): StatusRequest, SupplierReturnStatus, ACCEPTED, CORRECTED, IN_PROGRESS, NEW, REJECTED, REPORTED
+Cohesion: 0.18
+Nodes (7): SupplierReturnStatus, ACCEPTED, CORRECTED, IN_PROGRESS, NEW, REJECTED, REPORTED
+
+### Community 542 - ".runMacro"
+Cohesion: 0.23
+Nodes (3): Item, Item, PromoEntryMacro
 
 ### Community 543 - "KsefInvoice"
-Cohesion: 0.06
-Nodes (9): Buyer, Identifier, KsefInvoiceMetadata, Page, Seller, ThirdSubject, CorrectedRef, InternalIdRef (+1 more)
+Cohesion: 0.07
+Nodes (6): CorrectedRef, InternalIdRef, KsefInvoice, InvoiceCondition, KsefInvoiceSearch, Scope
+
+### Community 544 - ".report"
+Cohesion: 0.10
+Nodes (4): CadPrioritySettings, AssignedElsewhere, CadPriorityRunRepository, Counts
 
 ### Community 545 - "Generate Report"
 Cohesion: 0.29
 Nodes (7): Audit Health Score, Detailed Findings by Severity, Executive Summary, Generate Report, Patterns & Systemic Issues, Platform Conformance Verdict, Positive Findings
 
 ### Community 546 - "SubmitDeliOrderRequest"
-Cohesion: 0.23
+Cohesion: 0.38
 Nodes (5): AddDeliOrderItemsRequest, Line, Extra, Line, SubmitDeliOrderRequest
 
 ### Community 548 - "7. Tables and lists"
@@ -2307,16 +2292,20 @@ Cohesion: 0.20
 Nodes (10): 7.1 Rows, 7.2 Header, 7.3 Dividers, 7.4 Figures and alignment, 7.5 Ink inside rows, 7.6 Status pills, 7.7 Media, 7.8 Actions and paging (+2 more)
 
 ### Community 549 - "org.springframework.web.bind.annotation.GetMapping"
-Cohesion: 0.06
-Nodes (29): AgentReportController, AiUsageController, UserController, UpdateUserRequest, Access, DocumentGratisArticleController, DeliveryReportExcludedSuppliersRequest, LinkDocumentRequest (+21 more)
+Cohesion: 0.03
+Nodes (49): AgentReportController, AiUsageController, Access, ButcherController, PriceRoundingController, DeliveryReportController, DocumentGratisArticleController, DeliveryReportClosingResponse (+41 more)
 
 ### Community 550 - "Intermanage.Agent.csproj"
 Cohesion: 0.40
 Nodes (4): net48, Microsoft.NETFramework.ReferenceAssemblies (1.0.3), System.Text.Json (8.0.5), Microsoft.NET.Sdk
 
+### Community 551 - "ArticleStoreLink"
+Cohesion: 0.16
+Nodes (3): ArticleStoreLink, ArticleStoreLinkRepository, Side
+
 ### Community 552 - "BakeryComparisonService"
-Cohesion: 0.14
-Nodes (13): BakeryComparison, Row, Status, BON, NO_ARTICLE, OK, WZ, Totals (+5 more)
+Cohesion: 0.28
+Nodes (3): Article, BakeryComparisonService, Snapshot
 
 ### Community 553 - "CadTopParser"
 Cohesion: 0.15
@@ -2327,12 +2316,12 @@ Cohesion: 0.30
 Nodes (4): Columns, LeafletParser, Parsed, LeafletRow
 
 ### Community 556 - "StoreCollector"
-Cohesion: 0.05
-Nodes (3): CollectorList, CollectorLog, StoreCollector
+Cohesion: 0.03
+Nodes (6): CollectorList, CollectorLog, CollectorPromotion, CollectorPromotionLine, StoreCollector, CollectorPromotionRepository
 
 ### Community 557 - "MeaDocument"
-Cohesion: 0.10
-Nodes (8): AthosSend, Leaflet, Line, MeaDocumentResponse, Order, Queued, MeaDocument, Mea
+Cohesion: 0.08
+Nodes (11): ArticleMeaResponse, Dispatch, AthosSend, Leaflet, Line, MeaDocumentResponse, Order, Queued (+3 more)
 
 ### Community 558 - "CadTopOverview"
 Cohesion: 0.22
@@ -2343,8 +2332,8 @@ Cohesion: 0.25
 Nodes (8): Android platform, Color & theming, Components & motion, Layout & structure, The Android slop test, Touch targets, Typography, Verifying the build
 
 ### Community 561 - "BasketFileService"
-Cohesion: 0.29
-Nodes (4): BasketFileController, BasketFileRequest, Supplier, BasketFileService
+Cohesion: 0.23
+Nodes (5): BasketFileController, BasketFileRequest, Supplier, BasketPreviewRequest, BasketFileService
 
 ### Community 562 - "backend"
 Cohesion: 0.22
@@ -2363,8 +2352,8 @@ Cohesion: 0.25
 Nodes (7): Extract Flow, Step 1: Discover the Design System, Step 2: Identify Patterns, Step 3: Plan Extraction, Step 4: Extract & Enrich, Step 5: Migrate, Step 6: Document
 
 ### Community 567 - "ProfitTargetResponse"
-Cohesion: 0.36
-Nodes (4): ProfitTargetController, ProfitTargetProgressResponse, ProfitTargetRequest, ProfitTargetResponse
+Cohesion: 0.29
+Nodes (5): ProfitTargetController, ProfitTargetProgressResponse, ProfitTargetRequest, ProfitTargetResponse, ProfitTargetService
 
 ### Community 570 - "9. User Interface"
 Cohesion: 0.20
@@ -2378,9 +2367,9 @@ Nodes (6): 9.1 Type, 9.2 Colour on light screens, 9.3 Colour on dark screens, 9.
 Cohesion: 0.20
 Nodes (9): Agent na kilku komputerach sklepu, Budowanie, Co agent robi, a czego nie, Instalacja, Intermanage – agent sklepu, Jak to działa z serwerem, Nowa wersja, Podpis Authenticode (+1 more)
 
-### Community 576 - ".run"
-Cohesion: 0.11
-Nodes (3): File, ProductFileMacro, MacroFile
+### Community 576 - "ProductFileExport"
+Cohesion: 0.10
+Nodes (4): File, ProductFileMacro, ProductFileExport, ProductFileExportRepository
 
 ### Community 577 - "code128.ts"
 Cohesion: 0.33
@@ -2410,45 +2399,25 @@ Nodes (9): 2.1 Avoid Inline Objects in renderItem, 2.2 Hoist callbacks to the ro
 Cohesion: 0.50
 Nodes (4): 8.1 Fields, 8.2 Settings layout, 8.3 Buttons, 8. Forms and settings
 
-### Community 585 - "SlowMovingExcludedArticleRepository"
-Cohesion: 0.22
-Nodes (4): SlowMovingExcludedItem, SlowMovingExcludedMapper, SlowMovingExcludedArticleRepository, SlowMovingExclusionService
-
-### Community 586 - "AlertRule"
-Cohesion: 0.11
-Nodes (3): AlertRuleRequest, AlertRule, ShelfSettings
-
 ### Community 587 - "SuggestionStatus"
-Cohesion: 0.15
-Nodes (10): Proposal, Source, MODEL, NAMES, PRODUCER, Suggestion, SuggestionStatus, AGREED (+2 more)
+Cohesion: 0.16
+Nodes (11): Proposal, Source, MODEL, NAMES, PRODUCER, Suggestion, SuggestionResponse, SuggestionStatus (+3 more)
 
-### Community 588 - "ShortcutResponse"
-Cohesion: 0.33
-Nodes (3): ShortcutSettingsController, ShortcutRequest, ShortcutResponse
-
-### Community 589 - "PromoLeafletLine"
-Cohesion: 0.08
-Nodes (10): Article, LeafletLabelCheck, Line, Status, CURRENT, NONE, PAST, UPCOMING (+2 more)
-
-### Community 591 - "AiUsageService.java"
-Cohesion: 0.31
-Nodes (5): AiUsageReport, Row, Totals, AiUsageRepository, AiUsageService
-
-### Community 592 - "image-files.ts"
-Cohesion: 0.48
-Nodes (6): imageName(), isChatImage(), prepareChatFiles(), prepareImage(), renamed(), RESIZABLE
+### Community 591 - "AiFeature"
+Cohesion: 0.09
+Nodes (11): AiUsageReport, Row, Totals, AiFeature, DATA_ENTRY_NAMES, DATA_ENTRY_SUGGESTIONS, MEAT_SCAN, AiUsage (+3 more)
 
 ### Community 594 - "StoreAgentApiController"
-Cohesion: 0.06
-Nodes (10): StoreAgentApiController, Hello, ReportRemoved, Decline, AgentReportFileResponse, MeaAthosStatus, PriceFileController, PendingPriceFilesRequest (+2 more)
+Cohesion: 0.09
+Nodes (7): StoreAgentApiController, Hello, ReportMacroRequest, ReportRemoved, UpdateFinished, Decline, AgentReportFileResponse
 
-### Community 595 - ".notFound"
+### Community 595 - "Document"
 Cohesion: 0.01
-Nodes (78): DeliDocumentCandidate, AutoInvoiceLinkJob, Detail, Heading, Party, PendingCorrectionsJob, CorrectionAttachment, CorrectionTotals (+70 more)
+Nodes (163): StoreEventResponse, StoreEventMapper, BakeryMapper, BakeryCatalogRepository, ButcherMapper, CollectorLogMapper, CollectorPromotionMapper, StoreCollectorMapper (+155 more)
 
 ### Community 596 - ".save"
-Cohesion: 0.17
-Nodes (8): PriceRoundingController, SupplierMarginController, PriceRoundingRequest, Rule, Rule, SupplierMarginRequest, Rule, SupplierMarginResponse
+Cohesion: 0.18
+Nodes (8): SupplierMarginController, PriceRoundingRequest, Rule, PriceRoundingRuleResponse, Rule, SupplierMarginRequest, Rule, SupplierMarginResponse
 
 ### Community 598 - "CollectorCatalogRepository"
 Cohesion: 0.09
@@ -2470,29 +2439,33 @@ Nodes (8): formatMacroQuantity(), transferEanLine(), transferFinishLines(), tran
 Cohesion: 0.25
 Nodes (6): GratisFilter, ALL, CANDIDATE, ON_PLUS, WITH, WITHOUT
 
+### Community 606 - "FeedbackService"
+Cohesion: 0.07
+Nodes (16): LiveController, StoreAccess, FeedbackController, FeedbackCounts, Attachment, FeedbackResponse, FeedbackStatusRequest, FeedbackKind (+8 more)
+
 ### Community 607 - "Visualize: Direction Comps & Asset Production"
 Cohesion: 0.33
 Nodes (5): After approval: the comp becomes a spec, Generate three compositional options, One approval point, Plates and provenance, Visualize: Direction Comps & Asset Production
 
-### Community 610 - "ChunkedUploads"
-Cohesion: 0.03
-Nodes (37): ChunkedUploads, Received, Upload, DocumentImportController, DocumentImportResponse, ImportUploadController, ImportUploadRequest, ImportUploadResponse (+29 more)
+### Community 608 - "TestcontainersConfiguration"
+Cohesion: 0.04
+Nodes (13): SecurityConfig, ButcherIntegrationTests, CashIntegrationTests, ErrorDispatchIntegrationTests, FailingController, Config, NomenclatureImportIntegrationTests, PromotionReportIntegrationTests (+5 more)
+
+### Community 610 - ".badRequest"
+Cohesion: 0.02
+Nodes (41): ChunkedUploads, Received, Upload, ProductionImportResponse, DocumentImportController, DocumentImportResponse, ImportUploadController, ImportUploadRequest (+33 more)
 
 ### Community 611 - "CollectorFileDtos"
 Cohesion: 0.24
 Nodes (7): CollectorFileDtos, Created, CreateRequest, Item, LoadedRequest, OrderLine, Response
 
-### Community 612 - ".suggestion"
-Cohesion: 0.24
-Nodes (3): BrandBook, Context, Layer
+### Community 612 - "DataEntrySuggestionService"
+Cohesion: 0.19
+Nodes (9): Item, Example, Item, SuggestionRequest, BatchResult, BrandBook, Context, DataEntrySuggestionService (+1 more)
 
-### Community 615 - "DailySalesRequest"
-Cohesion: 0.25
-Nodes (5): DailySalesController, DailySalesRequest, Grouping, CATEGORY, NOMENCLATURE
-
-### Community 617 - "FeedbackStatus"
-Cohesion: 0.20
-Nodes (6): FeedbackStatusRequest, FeedbackStatus, DONE, IN_PROGRESS, NEW, REJECTED
+### Community 615 - "Grouping"
+Cohesion: 0.67
+Nodes (3): Grouping, CATEGORY, NOMENCLATURE
 
 ### Community 618 - "iOS platform"
 Cohesion: 0.22
@@ -2502,25 +2475,13 @@ Nodes (9): Color & materials, Components & controls, iOS platform, Layout & stru
 Cohesion: 0.50
 Nodes (4): web, depends_on, image, restart
 
-### Community 622 - "ProtoSettingsResponse"
-Cohesion: 0.43
-Nodes (3): StoreProtoSettingsController, ProtoSettingsRequest, ProtoSettingsResponse
-
-### Community 623 - "FeedbackReportRepository"
-Cohesion: 0.22
-Nodes (3): FeedbackCounts, FeedbackReportRepository, StatusCount
-
-### Community 627 - "DeliOrderService"
-Cohesion: 0.17
-Nodes (3): DeliOrderService, ExportFile, ProductSearchResponse
-
 ### Community 629 - "Kolektor (Motorola MC3190, Windows CE 6.0)"
 Cohesion: 0.33
 Nodes (5): Budowanie, Instalacja na kolektorze, Jak to działa, Kolektor (Motorola MC3190, Windows CE 6.0), Praca
 
-### Community 631 - "ShelfDtos"
-Cohesion: 0.05
-Nodes (10): ExpiryController, ShelfMapController, Feature, IdsRequest, Itm8sRequest, MapResponse, SwapRequest, ShelfFeature (+2 more)
+### Community 630 - "CadTopFileRepository"
+Cohesion: 0.15
+Nodes (3): ArticlePrice, CadTopFileRepository, Counts
 
 ### Community 632 - "web"
 Cohesion: 0.50
@@ -2534,33 +2495,21 @@ Nodes (4): COMPOSE_SOURCE, DEPLOY_DIR, TARGET, env
 Cohesion: 0.50
 Nodes (4): branches, True, push, workflow_dispatch
 
-### Community 638 - "LossControlGroupResponse"
-Cohesion: 0.31
-Nodes (3): LossControlGroupController, LossControlArticlesRequest, LossControlGroupResponse
-
-### Community 639 - "DailySalesPdfTests"
-Cohesion: 0.33
-Nodes (4): Layout, DAYS_AS_COLUMNS, DAYS_AS_ROWS, DailySalesPdfTests
-
-### Community 644 - "UserAvatarRepository"
-Cohesion: 0.24
-Nodes (3): OwnerSummary, Summary, UserAvatarRepository
-
 ### Community 645 - "ImportGuideService"
-Cohesion: 0.38
+Cohesion: 0.33
 Nodes (4): ImportGuideController, ImportGuideRequest, ImportGuideResponse, ImportGuideService
 
+### Community 646 - ".sales"
+Cohesion: 0.15
+Nodes (7): Article, Day, MeaArticleSales, Promo, DayRow, MeaSalesRepository, PeriodRow
+
 ### Community 647 - "main.tsx"
-Cohesion: 0.13
-Nodes (16): next-themes@^0.4.6, react-dom@^19.3.1, App(), delayOf(), Motion, PIECES, shouldShow(), SplashScreen() (+8 more)
+Cohesion: 0.11
+Nodes (18): next-themes@^0.4.6, react-dom@^19.3.1, App(), delayOf(), Motion, PIECES, shouldShow(), SplashScreen() (+10 more)
 
 ### Community 650 - "Init flow"
 Cohesion: 0.20
 Nodes (10): Completion gate, Init flow, Step 1: Load current state, Step 2: Explore the project, Step 3: Interview for product truth, Step 4: Write PRODUCT.md, Step 5: Record workflow defaults, Step 6: Wrap up or resume (+2 more)
-
-### Community 651 - "report-upload.ts"
-Cohesion: 0.31
-Nodes (8): importProgress, importProgressKey(), mask(), sendInChunks(), useImportProgress(), withRetry(), ImportReportKind, ProductImportJob
 
 ### Community 653 - "3. Animation"
 Cohesion: 0.50
@@ -2569,10 +2518,6 @@ Nodes (4): 3.1 Animate Transform and Opacity Instead of Layout Properties, 3.2 P
 ### Community 655 - "6. React State"
 Cohesion: 0.50
 Nodes (4): 6.1 Minimize State Variables and Derive Values, 6.2 Use fallback state instead of initialState, 6.3 useState Dispatch updaters for State That Depends on Current Value, 6. React State
-
-### Community 656 - "NomenclatureMarginResponse"
-Cohesion: 0.31
-Nodes (4): NomenclatureMarginController, NomenclatureMarginResponse, Item, NomenclatureMarginsRequest
 
 ### Community 660 - "11. Monorepo"
 Cohesion: 0.67
@@ -2587,12 +2532,8 @@ Cohesion: 0.67
 Nodes (3): 8.1 Destructure Functions Early in Render (React Compiler), 8.2 Use .get() and .set() for Reanimated Shared Values (not .value), 8. React Compiler
 
 ### Community 665 - "KsefRateHistory"
-Cohesion: 0.23
-Nodes (3): KsefRateHistory, KsefApiBlock, KsefApiBlockRepository
-
-### Community 668 - "KsefExportCrypto"
-Cohesion: 0.36
-Nodes (3): KsefExportCrypto, PackageKey, Ready
+Cohesion: 0.16
+Nodes (4): KsefRateHistory, KsefApiBlock, KsefApiCall, KsefApiBlockRepository
 
 ### Community 672 - "doctor.md"
 Cohesion: 0.25
@@ -2602,46 +2543,18 @@ Nodes (7): Monorepo notes, Opting out of the boot check, Step 1: Run the pass, S
 Cohesion: 0.29
 Nodes (6): PromotionVerdict, BELOW_COST, NO_BASELINE, NO_REACTION, PROFITABLE, TOO_DEEP
 
-### Community 679 - "FeedbackKind"
-Cohesion: 0.33
-Nodes (3): FeedbackKind, BUG, IMPROVEMENT
-
-### Community 680 - "Result"
-Cohesion: 0.47
-Nodes (3): Option, Options, Result
-
-### Community 681 - "Reason"
-Cohesion: 0.33
-Nodes (6): Reason, COST, LOSSES, OTHER, PRICE, PROMOTION
-
-### Community 684 - "Gesture and Drag Interactions"
-Cohesion: 0.33
-Nodes (6): Damping at boundaries, Friction instead of hard stops, Gesture and Drag Interactions, Momentum-based dismissal, Multi-touch protection, Pointer capture for drag
-
-### Community 687 - "ValueField"
-Cohesion: 0.40
-Nodes (3): ValueField, PURCHASE, SALE
-
-### Community 690 - "PromotionSource"
-Cohesion: 0.40
-Nodes (5): PromotionSource, LEAFLET, LIST, SALES, TILL
+### Community 681 - "Item"
+Cohesion: 0.12
+Nodes (10): Reason, COST, LOSSES, OTHER, PRICE, PROMOTION, Acc, Data (+2 more)
 
 ### Community 691 - "Region map"
 Cohesion: 0.40
 Nodes (4): Containment, Painted material, Region map, What varies independently
 
-### Community 692 - "Action"
-Cohesion: 0.50
-Nodes (4): Action, LOADED, NOT_MINE, RESTORE
-
-### Community 696 - "TimeCardResponse"
-Cohesion: 0.67
-Nodes (4): Day, Row, TimeCardResponse, Totals
-
 ## Knowledge Gaps
 - **1000 isolated node(s):** `net48`, `Microsoft.NETFramework.ReferenceAssemblies (1.0.3)`, `System.Text.Json (8.0.5)`, `Microsoft.NET.Sdk`, `Working` (+995 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 6526 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **225 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 6531 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **185 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
@@ -2651,12 +2564,12 @@ _Questions this graph is uniquely positioned to answer:_
 - **What connects `net48`, `Microsoft.NETFramework.ReferenceAssemblies (1.0.3)`, `System.Text.Json (8.0.5)` to the rest of the system?**
   _1000 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `sales/api.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.007927809085941718 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.008301617247734436 - nodes in this community are weakly interconnected._
 - **Why does `clamp()` connect `Layout` to `DataEntryPage.tsx`, `Layout`?**
-  _High betweenness centrality (0.306) - this node is a cross-community bridge._
+  _High betweenness centrality (0.308) - this node is a cross-community bridge._
 - **Should `StaffEmployee` be split into smaller, more focused modules?**
-  _Cohesion score 0.04657661853749418 - nodes in this community are weakly interconnected._
-- **Why does `Document` connect `.notFound` to `DataEntryService`, `jakarta.persistence.Entity`, `DeliveryReportService`, `SupplierReturnService`, `Product`, `DocumentLine`, `ReportReader`, `java.time.YearMonth`, `PriceCalculationMapper`, `BakeryCheckService`, `jakarta.persistence.EntityManager`, `DeliveryNotePdf`, `ProductionCardService`, `DeliOrder`, `KsefInvoice`, `.details`, `com.lowagie.text.pdf.BaseFont`, `DocumentGratisArticleService`, `DocumentImport`, `SupplierReturn`, `uuid`, `SupplierReturnDtos`, `SupplierReturnRepository`, `org.springframework.transaction.annotation.Transactional`, `DocumentManualInvoice`, `org.mapstruct.Mapping`, `AppUser`?**
-  _High betweenness centrality (0.218) - this node is a cross-community bridge._
-- **Should `TaskDialog.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.06523655598001764 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.054491899852724596 - nodes in this community are weakly interconnected._
+- **Why does `Document` connect `Document` to `DocumentKsefLinkService`, `jakarta.persistence.Entity`, `DeliveryReportService`, `DocumentResponse`, `Product`, `KsefInvoice`, `java.time.YearMonth`, `BakeryCheckService`, `DocumentLine`, `ProductionCard`, `DeliOrder`, `BakeryCheck`, `.details`, `com.lowagie.text.pdf.PdfPTable`, `List`, `SupplierReturn`, `SupplierReturnDtos`, `SupplierReturnRepository`, `.badRequest`, `org.springframework.data.jpa.domain.Specification`, `org.springframework.transaction.annotation.Transactional`, `ProductionCardService`, `DataEntryService`, `AppUser`?**
+  _High betweenness centrality (0.222) - this node is a cross-community bridge._
+- **Should `ScreenshotEditor.tsx` be split into smaller, more focused modules?**
+  _Cohesion score 0.10121951219512196 - nodes in this community are weakly interconnected._

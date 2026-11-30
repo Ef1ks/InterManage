@@ -165,6 +165,7 @@ public class KsefInvoicePdf {
                 document.add(linesTable("Pozycje", invoice.lines()));
             }
             writeTotals(document, invoice);
+            writeSettlement(document, invoice);
             if (!invoice.annotations().isEmpty()) {
                 PdfPTable annotations = sectionTable("Adnotacje", new float[] {1}, 0);
                 for (String annotation : invoice.annotations()) {
@@ -173,7 +174,6 @@ public class KsefInvoicePdf {
                 document.add(annotations);
             }
             entries(document, "Płatność", invoice.payment());
-            entries(document, "Rozliczenie", invoice.settlement());
             entries(document, "Warunki transakcji", invoice.transaction());
             entries(document, "Dodatkowe informacje", additional);
             if (!invoice.orderLines().isEmpty()) {
@@ -211,6 +211,7 @@ public class KsefInvoicePdf {
         if (invoice.issueDate() != null) {
             summary.add(new Entry("Data wystawienia", KsefInvoiceReader.formatDate(invoice.issueDate())));
         }
+        invoice.payment().stream().filter(entry -> "Termin płatności".equals(entry.label())).forEach(summary::add);
         entries(document, "Faktura", summary);
         entries(document, "Korekta", invoice.correctionDetails());
         // Opisy pozycji (EAN, partia z numerem wiersza) idą pod nazwę pozycji, w "Opis" zostaje to, co o fakturze.
@@ -238,7 +239,129 @@ public class KsefInvoicePdf {
             document.add(linesTable("Pozycje", lines));
         }
         writeTotals(document, invoice);
+        writeSettlement(document, invoice);
         entries(document, "Opis", notes);
+    }
+
+    /**
+     * „Dodatkowe rozliczenia na fakturze”: obciążenia i odliczenia (np. „Zwrot z tytułu kaucji”) w tabelach jak na
+     * wydruku dostawcy, a pod nimi kwota faktury bez kaucji i z kaucją oraz kwota do zapłaty albo do rozliczenia.
+     */
+    private void writeSettlement(Document document, Invoice invoice) throws DocumentException {
+        KsefInvoiceReader.Settlement settlement = invoice.settlement();
+        String currency = currency(invoice);
+        if (!settlement.isEmpty()) {
+            PdfPTable section = sectionTable("Dodatkowe rozliczenia na fakturze", new float[] {1}, 0);
+            settlementTable(section, "Obciążenia", "Powód obciążenia", "Kwota doliczona do kwoty należności ogółem",
+                    settlement.charges(), "Suma obciążeń", settlement.chargesSum());
+            settlementTable(section, "Odliczenia", "Powód odliczenia", "Kwota odliczona od kwoty należności ogółem",
+                    settlement.deductions(), "Suma odliczeń", settlement.deductionsSum());
+            document.add(section);
+        }
+
+        BigDecimal depositLines = KsefInvoiceReader.depositGross(invoice.lines());
+        BigDecimal depositSettled = settlement.depositChange();
+        boolean deposit = depositLines.signum() != 0 || depositSettled.signum() != 0;
+        List<String[]> rows = new ArrayList<>();
+        if (deposit && invoice.total() != null) {
+            rows.add(new String[] {"Kwota faktury bez kaucji",
+                    KsefInvoiceReader.money(invoice.total().subtract(depositLines)) + " " + currency});
+            if (depositLines.signum() != 0) {
+                rows.add(new String[] {"Kaucja w pozycjach faktury", KsefInvoiceReader.money(depositLines) + " " + currency});
+            }
+            if (depositSettled.signum() != 0) {
+                rows.add(new String[] {"Kaucja w rozliczeniu", KsefInvoiceReader.money(depositSettled) + " " + currency});
+            }
+            rows.add(new String[] {"Kwota faktury z kaucją",
+                    KsefInvoiceReader.money(invoice.total().add(depositSettled)) + " " + currency});
+        }
+        BigDecimal finalAmount = settlement.toSettle() != null ? settlement.toSettle() : settlement.toPay();
+        String finalLabel = settlement.toSettle() != null ? "Kwota do rozliczenia" : "Kwota do zapłaty";
+        if (rows.isEmpty() && finalAmount == null) {
+            return;
+        }
+        PdfPTable summary = new PdfPTable(new float[] {60, 40});
+        summary.setWidthPercentage(62);
+        summary.setHorizontalAlignment(Element.ALIGN_RIGHT);
+        summary.setSpacingBefore(10);
+        summary.setKeepTogether(true);
+        for (String[] row : rows) {
+            boolean strong = row[0].startsWith("Kwota");
+            PdfPCell label = cell(new Phrase(row[0], font(strong ? bold : regular, 9, strong ? INK : MUTED)));
+            label.setPadding(3);
+            label.setBorder(Rectangle.BOTTOM);
+            label.setBorderColor(RULE);
+            summary.addCell(label);
+            PdfPCell value = cell(new Phrase(row[1], font(strong ? bold : regular, 9, INK)));
+            value.setPadding(3);
+            value.setBorder(Rectangle.BOTTOM);
+            value.setBorderColor(RULE);
+            value.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            summary.addCell(value);
+        }
+        if (finalAmount != null) {
+            Phrase phrase = new Phrase();
+            phrase.add(new Phrase(finalLabel + ": ", font(bold, 11, INK)));
+            phrase.add(new Phrase(KsefInvoiceReader.money(finalAmount) + " " + currency, font(bold, 16, INK)));
+            PdfPCell cell = cell(phrase);
+            cell.setColspan(2);
+            cell.setBorder(Rectangle.TOP);
+            cell.setBorderWidthTop(1.2f);
+            cell.setBorderColor(INK);
+            cell.setPaddingTop(6);
+            cell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            summary.addCell(cell);
+        }
+        document.add(summary);
+    }
+
+    /** Tabela obciążeń albo odliczeń w sekcji rozliczeń: nagłówek, powód i kwota, na dole suma. */
+    private void settlementTable(PdfPTable section, String title, String reasonHeader, String amountHeader,
+            List<KsefInvoiceReader.SettlementItem> items, String sumLabel, BigDecimal sum) {
+        if (items.isEmpty() && sum == null) {
+            return;
+        }
+        PdfPTable table = new PdfPTable(new float[] {70, 30});
+        table.setWidthPercentage(100);
+        PdfPCell heading = new PdfPCell(new Phrase(title, font(bold, 8, INK)));
+        heading.setColspan(2);
+        heading.setHorizontalAlignment(Element.ALIGN_CENTER);
+        heading.setBackgroundColor(BAND);
+        heading.setBorderColor(RULE);
+        heading.setPadding(4);
+        table.addCell(heading);
+        for (String header : List.of(reasonHeader, amountHeader)) {
+            PdfPCell cell = new PdfPCell(new Phrase(header, font(bold, 7, MUTED)));
+            cell.setHorizontalAlignment(header.equals(reasonHeader) ? Element.ALIGN_CENTER : Element.ALIGN_RIGHT);
+            cell.setBorderColor(RULE);
+            cell.setPadding(4);
+            table.addCell(cell);
+        }
+        for (KsefInvoiceReader.SettlementItem item : items) {
+            settlementRow(table, Objects.toString(item.reason(), "–"), item.amount(), false);
+        }
+        if (sum != null) {
+            settlementRow(table, sumLabel, sum, true);
+        }
+        PdfPCell holder = new PdfPCell(table);
+        holder.setBorder(Rectangle.NO_BORDER);
+        holder.setPadding(0);
+        holder.setPaddingBottom(8);
+        section.addCell(holder);
+    }
+
+    private void settlementRow(PdfPTable table, String label, BigDecimal amount, boolean sum) {
+        PdfPCell reason = new PdfPCell(new Phrase(label, font(sum ? bold : regular, 8.5f, INK)));
+        reason.setHorizontalAlignment(sum ? Element.ALIGN_CENTER : Element.ALIGN_LEFT);
+        reason.setBorderColor(RULE);
+        reason.setPadding(4);
+        table.addCell(reason);
+        PdfPCell value = new PdfPCell(new Phrase(amount != null ? KsefInvoiceReader.money(amount) : "–",
+                font(sum ? bold : regular, 8.5f, INK)));
+        value.setHorizontalAlignment(Element.ALIGN_RIGHT);
+        value.setBorderColor(RULE);
+        value.setPadding(4);
+        table.addCell(value);
     }
 
     /** Numery WZ faktury: element WZ i opisy z „WZ” w kluczu, bez opisów przypisanych do pozycji. */

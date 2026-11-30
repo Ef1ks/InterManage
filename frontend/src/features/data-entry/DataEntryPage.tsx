@@ -2322,6 +2322,12 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
               label="VAT"
               value={<ComparedSum value={totals.vat} document={totals.invoiceVat} diff={totals.vatDiff} />}
             />
+            <Stat
+              label="Suma brutto"
+              value={<ComparedSum value={totals.gross} document={totals.invoiceGross} diff={totals.grossDiff} />}
+            />
+            <Stat label="Ilość razem" value={totals.quantity.toLocaleString('pl-PL', { maximumFractionDigits: 3 })} />
+            <Stat label="Wartość w cenach sprzedaży" value={`${formatMoney(totals.saleValue)} zł`} />
             <Stat label="Nowe" value={newCount} />
             {changedCount > 0 && <Stat label="Zmienione z kartoteki" value={changedCount} />}
             <Stat label="Do sprawdzenia" value={toCheck} highlight={toCheck > 0} />
@@ -2342,35 +2348,35 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
 
         {!legendHidden && <Legend />}
 
-        {viewRows.length === 0 ? (
-          <div className="rounded-xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">
+        {/* Pusty wynik filtra nie chowa tabeli: nagłówki z filtrami zostają, żeby dało się filtr od razu poprawić. */}
+        {viewRows.length === 0 && (
+          <div className="mb-2 rounded-xl border border-dashed px-6 py-4 text-center text-sm text-muted-foreground">
             Żaden wiersz nie pasuje do filtra.{' '}
             <Button variant="link" className="h-auto p-0" onClick={() => setRowFilter(null)}>
               Pokaż wszystkie
             </Button>
           </div>
-        ) : (
-          <DataEntryGrid
-            ref={gridRef}
-            rows={viewRows}
-            setRows={setViewRows}
-            onEansChanged={onEansChanged}
-            onSelectedRowsChange={setSelectedRows}
-            onDeleteRows={removeRows}
-            onInvalidPaste={(count) =>
-              toast.warning(`Pominięto ${count} ${count === 1 ? 'komórkę' : 'komórek'} z nieprawidłową wartością`)
-            }
-            nomenclature={nomenclature}
-            names={names}
-            pricing={pricing}
-            onShowArticle={canSeeSales ? showArticle : undefined}
-            onLinkArticle={openLink}
-            onSplitQuantity={(row) => setSplitTargets([row])}
-            stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
-            headerExtra={columnHeader}
-            sort={sort}
-          />
         )}
+        <DataEntryGrid
+          ref={gridRef}
+          rows={viewRows}
+          setRows={setViewRows}
+          onEansChanged={onEansChanged}
+          onSelectedRowsChange={setSelectedRows}
+          onDeleteRows={removeRows}
+          onInvalidPaste={(count) =>
+            toast.warning(`Pominięto ${count} ${count === 1 ? 'komórkę' : 'komórek'} z nieprawidłową wartością`)
+          }
+          nomenclature={nomenclature}
+          names={names}
+          pricing={pricing}
+          onShowArticle={canSeeSales ? showArticle : undefined}
+          onLinkArticle={openLink}
+          onSplitQuantity={(row) => setSplitTargets([row])}
+          stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
+          headerExtra={columnHeader}
+          sort={sort}
+        />
 
         <div data-keep-grid-selection className="mt-3 flex shrink-0 gap-2">
           <Button variant="outline" onClick={() => setRows((current) => [...current, emptyRow()])}>
