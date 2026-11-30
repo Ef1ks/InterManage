@@ -593,7 +593,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Nowa lista: " + error);
-                MessageBox.Show("Nie udało się założyć listy: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się założyć listy: " + error.Message, "Intermanage");
                 return false;
             }
             OpenName(true);
@@ -639,7 +639,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Nazwa listy: " + error);
-                MessageBox.Show("Nie udało się zapisać nazwy: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się zapisać nazwy: " + error.Message, "Intermanage");
             }
             LeaveName();
         }
@@ -664,6 +664,7 @@ namespace Intermanage.Collector
         {
             scan.Enabled = false;
             string text = input.Text.Trim();
+            typedSinceSearch = false;
             if (catalog == null)
             {
                 return;
@@ -803,7 +804,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Protokół: " + error);
-                MessageBox.Show("Nie udało się zapisać pozycji: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się zapisać pozycji: " + error.Message, "Intermanage");
             }
             EndQuantity();
         }
@@ -1003,7 +1004,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Protokół: " + error);
-                MessageBox.Show("Nie udało się zapisać pozycji: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się zapisać pozycji: " + error.Message, "Intermanage");
                 return false;
             }
             EndQuantity();
@@ -1048,8 +1049,7 @@ namespace Intermanage.Collector
 
         private static bool Ask(string question)
         {
-            return MessageBox.Show(question, "Protokół", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            return Dialog.Ask("Protokół", question, false);
         }
 
         // ---- klawisze i skaner ----
@@ -1183,6 +1183,10 @@ namespace Intermanage.Collector
                 {
                     CommitQuantity();
                 }
+                else if (PrintsOnEnter)
+                {
+                    OnPrintShown(this, EventArgs.Empty);
+                }
                 else
                 {
                     Search();
@@ -1200,6 +1204,21 @@ namespace Intermanage.Collector
             }
             base.OnKeyPress(e);
         }
+
+        /// <summary>
+        /// Enter na karcie artykułu w Skanowaniu drukuje cenówkę, gdy od szukania nic nie wpisano (w polu zostaje
+        /// zaznaczony szukany kod). Wpisany albo zeskanowany kod (także ten sam, przez ScanWedge) dalej szuka.
+        /// </summary>
+        private bool PrintsOnEnter
+        {
+            get
+            {
+                return mode == Mode.Scan && view == card && shownArticle != null && !typedSinceSearch
+                    && (input.Text.Trim().Length == 0 || input.Text.Trim() == searched);
+            }
+        }
+
+        private bool typedSinceSearch;
 
         private void Back()
         {
@@ -1255,6 +1274,7 @@ namespace Intermanage.Collector
         private void OnTyped(object sender, EventArgs e)
         {
             lastInput = Environment.TickCount;
+            typedSinceSearch = true;
             if (input.Text.Length <= 1)
             {
                 typingFrom = Environment.TickCount;
@@ -1275,7 +1295,7 @@ namespace Intermanage.Collector
         private void OnScannerRead(object sender, EventArgs e)
         {
             // Skan w oknie dat ważności obsługuje tamto okno, a w oknie naklejki skanów nie ma.
-            if (expiryOpen || stickerOpen || settingsOpen)
+            if (expiryOpen || stickerOpen || settingsOpen || Dialog.Open)
             {
                 return;
             }
@@ -1606,9 +1626,8 @@ namespace Intermanage.Collector
                 scanner.Active = true;
             }
             FillScreen();
-            if (restart && MessageBox.Show("Nowa wielkość tekstu działa po ponownym uruchomieniu programu. Uruchomić "
-                + "teraz? Listy zostają.", "Wielkość tekstu", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button1) == DialogResult.Yes)
+            if (restart && Dialog.Ask("Wielkość tekstu", "Nowa wielkość tekstu działa po ponownym uruchomieniu "
+                + "programu. Uruchomić teraz? Listy zostają.", true))
             {
                 Updater.Restart();
                 Close();
@@ -1625,7 +1644,7 @@ namespace Intermanage.Collector
         {
             if (!Settings.Paired)
             {
-                MessageBox.Show("Najpierw połącz kolektor ze sklepem.", "Dziennik");
+                Dialog.Info("Najpierw połącz kolektor ze sklepem.", "Dziennik");
                 FocusInput();
                 return;
             }
@@ -1685,7 +1704,7 @@ namespace Intermanage.Collector
 
         private void OnAbout(object sender, EventArgs e)
         {
-            MessageBox.Show("Wersja " + BuildInfo.Version + "\r\nKolektor: "
+            Dialog.Info("Wersja " + BuildInfo.Version + "\r\nKolektor: "
                 + (Settings.CollectorName.Length > 0 ? Settings.CollectorName : "niepołączony") + "\r\nDane z raportu: "
                 + (catalog == null ? "brak" : catalog.ReportAt.ToString("dd.MM.yyyy HH:mm")) + "\r\nSerwer: "
                 + Settings.Server + "\r\nSkaner: " + scanner.State + "\r\n.NET " + Environment.Version + ", "
@@ -1708,7 +1727,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Nowa wersja: " + error);
-                MessageBox.Show("Nie udało się uruchomić nowej wersji: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się uruchomić nowej wersji: " + error.Message, "Intermanage");
             }
         }
 
@@ -1957,7 +1976,7 @@ namespace Intermanage.Collector
             batteryWarnedAt = threshold;
             Log.Write("Niska bateria: " + battery + "%");
             Native.ErrorBeep();
-            MessageBox.Show("Bateria " + battery + "%. Postaw kolektor na podstawce, zanim się wyłączy. Wysłane "
+            Dialog.Info("Bateria " + battery + "%. Postaw kolektor na podstawce, zanim się wyłączy. Wysłane "
                 + "i niewysłane listy zostają na kolektorze.", "Niska bateria");
             FocusInput();
         }

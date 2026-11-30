@@ -226,7 +226,7 @@ namespace Intermanage.Collector
         {
             if (mode != Mode.Scan || view != card || shownArticle == null)
             {
-                MessageBox.Show("Otwórz artykuł w Skanowaniu i wtedy wydrukuj jego cenówkę.", "Cenówka");
+                Dialog.Info("Otwórz artykuł w Skanowaniu i wtedy wydrukuj jego cenówkę.", "Cenówka");
                 FocusInput();
                 return;
             }
@@ -235,7 +235,7 @@ namespace Intermanage.Collector
             if (label == null)
             {
                 Native.ErrorBeep();
-                MessageBox.Show("Artykuł nie ma ceny sprzedaży.", "Cenówka");
+                Dialog.Info("Artykuł nie ma ceny sprzedaży.", "Cenówka");
                 FocusInput();
                 return;
             }
@@ -243,9 +243,24 @@ namespace Intermanage.Collector
             if (printer == null)
             {
                 Native.ErrorBeep();
-                MessageBox.Show("Najpierw wybierz drukarkę: Menu, Drukarka.", "Cenówka");
+                Dialog.Info("Najpierw wybierz drukarkę: Menu, Drukarka.", "Cenówka");
                 FocusInput();
                 return;
+            }
+            // Na małych cenówkach promocji nie drukujemy (idzie cena zwykła), więc przy promocji pytamy, czy na pewno.
+            DateTime today = DateTime.Today;
+            if (shownArticle.PromotionOn(today))
+            {
+                Native.Beep();
+                bool print = Dialog.Ask("Artykuł w promocji", shownArticle.Name + "\r\nPromocja "
+                    + Theme.Money(shownArticle.PromoPrice) + " do " + Theme.Day(shownArticle.PromoTo)
+                    + ".\r\n\r\nCenówka będzie z ceną zwykłą " + Theme.Money(label.Price.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    + ". Na pewno drukować?", "Drukuj", "Nie drukuj", false);
+                if (!print)
+                {
+                    FocusInput();
+                    return;
+                }
             }
             StartPrint(printer, label, true);
         }
@@ -257,7 +272,7 @@ namespace Intermanage.Collector
         {
             if (mode != Mode.Scan || view != card || shownArticle == null)
             {
-                MessageBox.Show("Otwórz artykuł w Skanowaniu i wtedy wydrukuj jego naklejkę.", "Naklejka");
+                Dialog.Info("Otwórz artykuł w Skanowaniu i wtedy wydrukuj jego naklejkę.", "Naklejka");
                 FocusInput();
                 return;
             }
@@ -265,7 +280,7 @@ namespace Intermanage.Collector
             if (sticker == null)
             {
                 Native.ErrorBeep();
-                MessageBox.Show("Artykuł nie ma ceny sprzedaży.", "Naklejka");
+                Dialog.Info("Artykuł nie ma ceny sprzedaży.", "Naklejka");
                 FocusInput();
                 return;
             }
@@ -273,7 +288,7 @@ namespace Intermanage.Collector
             if (printer == null)
             {
                 Native.ErrorBeep();
-                MessageBox.Show("Najpierw wybierz drukarkę naklejek: Menu, Drukarka naklejek.", "Naklejka");
+                Dialog.Info("Najpierw wybierz drukarkę naklejek: Menu, Drukarka naklejek.", "Naklejka");
                 FocusInput();
                 return;
             }
@@ -399,7 +414,7 @@ namespace Intermanage.Collector
                 if (printerFailed)
                 {
                     Native.ErrorBeep();
-                    MessageBox.Show(printerResult, "Cenówka");
+                    Dialog.Info(printerResult, "Cenówka");
                 }
                 else
                 {
@@ -506,7 +521,7 @@ namespace Intermanage.Collector
             Printer printer = Printers.Chosen;
             if (printer == null || mode == Mode.Pair || Entering || view == ask)
             {
-                MessageBox.Show("Najpierw wybierz drukarkę: Menu, Drukarka.", "Kalibracja");
+                Dialog.Info("Najpierw wybierz drukarkę: Menu, Drukarka.", "Kalibracja");
                 FocusInput();
                 return;
             }

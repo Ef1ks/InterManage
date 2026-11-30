@@ -158,7 +158,7 @@ namespace Intermanage.Collector
                 int current = Backlight.Brightness;
                 if (current < 0)
                 {
-                    MessageBox.Show("Ten kolektor nie ma jasności w znanym miejscu. Jasność ustawisz w Ustawieniach systemu.",
+                    Dialog.Info("Ten kolektor nie ma jasności w znanym miejscu. Jasność ustawisz w Ustawieniach systemu.",
                         "Jasność");
                 }
                 else
@@ -207,16 +207,15 @@ namespace Intermanage.Collector
 
         private void Calibrate()
         {
-            if (MessageBox.Show("Ekran pokaże krzyżyki. Dotknij rysikiem dokładnie środka każdego, aż kalibracja się "
-                + "skończy. Zacząć?", "Kalibracja ekranu", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button1) != DialogResult.Yes)
+            if (!Dialog.Ask("Kalibracja ekranu", "Ekran pokaże krzyżyki. Dotknij rysikiem dokładnie środka każdego, "
+                + "aż kalibracja się skończy. Zacząć?", true))
             {
                 return;
             }
             Log.Write("Kalibracja ekranu");
             if (!Native.CalibrateTouch())
             {
-                MessageBox.Show(Native.OnDevice ? "Ten kolektor nie pozwolił uruchomić kalibracji."
+                Dialog.Info(Native.OnDevice ? "Ten kolektor nie pozwolił uruchomić kalibracji."
                     : "Kalibracja działa tylko na kolektorze.", "Kalibracja ekranu");
             }
             // Ekran systemowy mógł pokazać pasek zadań i przykryć okno.

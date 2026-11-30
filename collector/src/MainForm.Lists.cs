@@ -295,7 +295,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Promocje: " + error);
-                MessageBox.Show("Nie udało się zapisać promocji: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się zapisać promocji: " + error.Message, "Intermanage");
                 return false;
             }
             EndPromoEntry();
@@ -586,7 +586,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Wysyłka listy: " + error);
-                MessageBox.Show("Nie udało się przygotować wysyłki: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się przygotować wysyłki: " + error.Message, "Intermanage");
             }
             RefreshMode();
         }
