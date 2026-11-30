@@ -149,13 +149,9 @@ namespace Intermanage.Collector
             menu.MenuItems.Add(install);
             AddMenu("Drukuj cenówkę", new EventHandler(OnPrintShown));
             AddMenu("Drukuj naklejkę", new EventHandler(OnStickerShown));
-            AddMenu("Drukarka", new EventHandler(OnPrinterMenu));
-            AddMenu("Drukarka naklejek", new EventHandler(OnStickerPrinterMenu));
-            AddMenu("Kalibruj drukarkę", new EventHandler(OnCalibrateMenu));
-            AddMenu("Ustawienia kolektora", new EventHandler(OnSettings));
-            AddMenu("Wyślij dziennik", new EventHandler(OnSendLog));
-            AddMenu("Stan sieci", new EventHandler(OnNetwork));
-            AddMenu("O programie", new EventHandler(OnAbout));
+            // Rzadziej używane (drukarka naklejek, kalibracja, dziennik, sieć, o programie) są w Ustawieniach,
+            // a wybór drukarki cenówek na ekranie głównym.
+            AddMenu("Ustawienia", new EventHandler(OnSettings));
             AddMenu("Zamknij program", new EventHandler(OnCloseProgram));
 
             Controls.Add(header);
@@ -426,6 +422,10 @@ namespace Intermanage.Collector
                 titles.Add("Daty ważności");
                 notes.Add(rounds > 0 ? "Obchody do zrobienia: " + rounds : "Wykładanie i poranny obchód");
             }
+            // Wybór drukarki cenówek na ekranie głównym (dawniej w Menu).
+            Printer chosen = Printers.Chosen;
+            titles.Add("Drukarka");
+            notes.Add(chosen == null ? "Wybierz drukarkę cenówek" : "Cenówki: " + chosen.Name);
             home.Show(titles.ToArray(), notes.ToArray());
         }
 
@@ -434,8 +434,19 @@ namespace Intermanage.Collector
             Open(home.Selected);
         }
 
+        /// <summary>Pozycja „Drukarka” na ekranie głównym: ostatnia, za Datami ważności, gdy są.</summary>
+        private static int PrinterOption
+        {
+            get { return Expiry.Enabled ? 4 : 3; }
+        }
+
         private void Open(int option)
         {
+            if (option == PrinterOption)
+            {
+                OnPrinterMenu(this, EventArgs.Empty);
+                return;
+            }
             if (option == 3)
             {
                 OpenExpiry();
@@ -1135,9 +1146,9 @@ namespace Intermanage.Collector
                 {
                     Open(e.KeyChar - '1');
                 }
-                else if (e.KeyChar == '4' && Expiry.Enabled)
+                else if (e.KeyChar - '1' == 3 || e.KeyChar - '1' == PrinterOption)
                 {
-                    Open(3);
+                    Open(e.KeyChar - '1');
                 }
             }
             else if (view == listMenu)
@@ -1611,6 +1622,7 @@ namespace Intermanage.Collector
         private void OnSettings(object sender, EventArgs e)
         {
             bool restart;
+            SettingsForm.Action action;
             settingsOpen = true;
             try
             {
@@ -1618,6 +1630,7 @@ namespace Intermanage.Collector
                 {
                     form.ShowDialog();
                     restart = form.RestartNeeded;
+                    action = form.Chosen;
                 }
             }
             finally
@@ -1632,6 +1645,25 @@ namespace Intermanage.Collector
                 Updater.Restart();
                 Close();
                 return;
+            }
+            // Pozycja z Ustawień, która potrzebuje głównego okna, rusza po zamknięciu okna ustawień.
+            switch (action)
+            {
+                case SettingsForm.Action.StickerPrinter:
+                    OnStickerPrinterMenu(this, EventArgs.Empty);
+                    return;
+                case SettingsForm.Action.CalibratePrinter:
+                    OnCalibrateMenu(this, EventArgs.Empty);
+                    return;
+                case SettingsForm.Action.SendLog:
+                    OnSendLog(this, EventArgs.Empty);
+                    return;
+                case SettingsForm.Action.Network:
+                    OnNetwork(this, EventArgs.Empty);
+                    return;
+                case SettingsForm.Action.About:
+                    OnAbout(this, EventArgs.Empty);
+                    return;
             }
             FocusInput();
         }

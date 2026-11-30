@@ -5,8 +5,9 @@ using System.Windows.Forms;
 namespace Intermanage.Collector
 {
     /// <summary>
-    /// Menu → Ustawienia kolektora: podświetlenie, jasność, głośność, różne dźwięki, wibracja, wielkość tekstu
-    /// i kalibracja ekranu. Każdy wiersz to przycisk, który przełącza na kolejną wartość (dotknięcie, cyfra albo Enter);
+    /// Menu → Ustawienia: podświetlenie, jasność, głośność, różne dźwięki, wibracja, wielkość tekstu, kalibracja
+    /// ekranu i rzadziej używane pozycje dawnego Menu (drukarka naklejek, kalibracja drukarki, dziennik, stan sieci,
+    /// o programie), które otwiera główne okno po zamknięciu tego (Chosen). Każdy wiersz to przycisk, który przełącza na kolejną wartość (dotknięcie, cyfra albo Enter);
     /// strzałki chodzą po wierszach, Esc zamyka. Zmiana zapisuje się od razu.
     /// </summary>
     internal class SettingsForm : Form
@@ -22,14 +23,39 @@ namespace Intermanage.Collector
         private readonly Button vibrate = new Button();
         private readonly Button textSize = new Button();
         private readonly Button calibrate = new Button();
+        private readonly Button stickerPrinter = new Button();
+        private readonly Button calibratePrinter = new Button();
+        private readonly Button sendLog = new Button();
+        private readonly Button network = new Button();
+        private readonly Button about = new Button();
         private readonly Button back = new Button();
+        private readonly VScrollBar scroll = new VScrollBar();
         private readonly Button[] rows;
         private readonly int startTextSize = Settings.TextSize;
         private object lastRow;
         private int lastRowAt;
+        private int rowHeight;
+        private int rowsTop;
+
+        /// <summary>Pozycja, którą po zamknięciu okna otwiera główne okno.</summary>
+        public enum Action
+        {
+            None,
+            StickerPrinter,
+            CalibratePrinter,
+            SendLog,
+            Network,
+            About,
+        }
+
+        public Action Chosen = Action.None;
 
         public SettingsForm()
         {
+            // Wiersze przed ustawieniem wyglądu okna: zmiana ramki daje OnResize, a Arrange potrzebuje wierszy
+            // (w 1.11.0 dawało to NullReferenceException przy otwieraniu ustawień).
+            rows = new Button[] { timeout, brightness, volume, sounds, vibrate, textSize, calibrate, stickerPrinter,
+                calibratePrinter, sendLog, network, about, back };
             Text = "Ustawienia kolektora";
             BackColor = Theme.Paper;
             FormBorderStyle = FormBorderStyle.None;
@@ -43,7 +69,6 @@ namespace Intermanage.Collector
             hint.ForeColor = Theme.Muted;
             hint.Text = "Dotknij albo naciśnij cyfrę, żeby zmienić. Esc wraca.";
 
-            rows = new Button[] { timeout, brightness, volume, sounds, vibrate, textSize, calibrate, back };
             foreach (Button row in rows)
             {
                 row.Font = Theme.Bold;
@@ -52,6 +77,8 @@ namespace Intermanage.Collector
             }
             Controls.Add(title);
             Controls.Add(hint);
+            scroll.ValueChanged += new EventHandler(OnScroll);
+            Controls.Add(scroll);
             Backlight.Describe();
             ShowValues();
         }
@@ -67,7 +94,7 @@ namespace Intermanage.Collector
             base.OnLoad(e);
             FillScreen();
             Arrange();
-            timeout.Focus();
+            FocusRow(0);
         }
 
         protected override void OnResize(EventArgs e)
@@ -91,19 +118,80 @@ namespace Intermanage.Collector
 
         private void Arrange()
         {
+            if (rows == null)
+            {
+                return;
+            }
             int width = ClientSize.Width - 2 * Pad;
             int y = Pad;
             title.Bounds = new Rectangle(Pad, y, width, Theme.S(20));
             y += Theme.S(20);
             hint.Bounds = new Rectangle(Pad, y, width, Theme.S(16));
             y += Theme.S(18);
-            int room = ClientSize.Height - y - Pad;
-            int height = Math.Max(Theme.S(24), Math.Min(Theme.S(32), room / rows.Length - 3));
-            foreach (Button row in rows)
+            rowsTop = y;
+            int room = Math.Max(0, ClientSize.Height - y - Pad);
+            rowHeight = Math.Max(Theme.S(24), Math.Min(Theme.S(32), room / rows.Length - 3));
+            // Wierszy więcej niż miejsca: suwak z prawej, a strzałki i cyfry przewijają do zaznaczonego.
+            int visible = Math.Max(1, (room + 3) / (rowHeight + 3));
+            bool scrolls = visible < rows.Length;
+            int scrollWidth = scrolls ? Theme.S(14) : 0;
+            scroll.Visible = scrolls;
+            if (scrolls)
             {
-                row.Bounds = new Rectangle(Pad, y, width, height);
-                y += height + 3;
+                scroll.Bounds = new Rectangle(ClientSize.Width - Pad - scrollWidth, rowsTop, scrollWidth, room);
+                scroll.Minimum = 0;
+                scroll.Maximum = rows.Length - 1;
+                scroll.LargeChange = visible;
+                if (scroll.Value > rows.Length - visible)
+                {
+                    scroll.Value = rows.Length - visible;
+                }
             }
+            else if (scroll.Value != 0)
+            {
+                scroll.Value = 0;
+            }
+            PlaceRows(width - (scrolls ? scrollWidth + 3 : 0));
+        }
+
+        private void PlaceRows(int width)
+        {
+            int first = scroll.Visible ? scroll.Value : 0;
+            int y = rowsTop;
+            int bottom = ClientSize.Height - Pad;
+            for (int i = 0; i < rows.Length; i++)
+            {
+                bool shown = i >= first && y + rowHeight <= bottom + 1;
+                rows[i].Visible = shown;
+                if (shown)
+                {
+                    rows[i].Bounds = new Rectangle(Pad, y, width, rowHeight);
+                    y += rowHeight + 3;
+                }
+            }
+        }
+
+        private void OnScroll(object sender, EventArgs e)
+        {
+            Arrange();
+        }
+
+        /// <summary>Wiersz poza ekranem: przewija tak, żeby był widoczny, i daje mu fokus.</summary>
+        private void FocusRow(int index)
+        {
+            if (scroll.Visible)
+            {
+                int visible = scroll.LargeChange;
+                if (index < scroll.Value)
+                {
+                    scroll.Value = index;
+                }
+                else if (index >= scroll.Value + visible)
+                {
+                    scroll.Value = Math.Min(index - visible + 1, rows.Length - visible);
+                }
+            }
+            rows[index].Focus();
         }
 
         private void ShowValues()
@@ -121,7 +209,13 @@ namespace Intermanage.Collector
             textSize.Text = "6 Tekst: " + Theme.TextSizeNames[Settings.TextSize]
                 + (RestartNeeded ? " (po ponownym uruchomieniu)" : "");
             calibrate.Text = "7 Kalibruj ekran";
-            back.Text = "8 Wróć";
+            Printer sticker = Printers.StickerChosen;
+            stickerPrinter.Text = "8 Drukarka naklejek: " + (sticker == null ? "brak" : sticker.Name);
+            calibratePrinter.Text = "9 Kalibruj drukarkę";
+            sendLog.Text = "0 Wyślij dziennik";
+            network.Text = "Stan sieci";
+            about.Text = "O programie";
+            back.Text = "Wróć";
         }
 
         /// <summary>Jasność z rejestru (procenty albo poziomy 0-10) jako nazwa najbliższego poziomu.</summary>
@@ -202,6 +296,15 @@ namespace Intermanage.Collector
                 Close();
                 return;
             }
+            else
+            {
+                Chosen = sender == stickerPrinter ? Action.StickerPrinter
+                    : sender == calibratePrinter ? Action.CalibratePrinter
+                    : sender == sendLog ? Action.SendLog
+                    : sender == network ? Action.Network : Action.About;
+                Close();
+                return;
+            }
             ShowValues();
         }
 
@@ -241,7 +344,7 @@ namespace Intermanage.Collector
             else if (e.KeyCode == Keys.Down || e.KeyCode == Keys.Up)
             {
                 int next = focused < 0 ? 0 : (focused + (e.KeyCode == Keys.Down ? 1 : rows.Length - 1)) % rows.Length;
-                rows[next].Focus();
+                FocusRow(next);
                 e.Handled = true;
             }
             else if (e.KeyCode == Keys.Enter && focused >= 0)
@@ -252,13 +355,13 @@ namespace Intermanage.Collector
             base.OnKeyDown(e);
         }
 
-        /// <summary>Cyfra wybiera wiersz (klawiatura kolektora daje cyfry jako znaki).</summary>
+        /// <summary>Cyfra wybiera wiersz 1-9, a 0 dziesiąty (klawiatura kolektora daje cyfry jako znaki).</summary>
         protected override void OnKeyPress(KeyPressEventArgs e)
         {
-            int index = e.KeyChar - '1';
-            if (index >= 0 && index < rows.Length)
+            int index = e.KeyChar == '0' ? 9 : e.KeyChar - '1';
+            if (index >= 0 && index <= 9 && index < rows.Length)
             {
-                rows[index].Focus();
+                FocusRow(index);
                 OnRow(rows[index], EventArgs.Empty);
                 e.Handled = true;
             }
