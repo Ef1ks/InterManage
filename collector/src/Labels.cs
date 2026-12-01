@@ -497,6 +497,10 @@ namespace Intermanage.Collector
                 // „zł” małe, na linii dołu ceny.
                 z.Bold(x0, PriceBase, 36, 30, "zł");
             }
+            else if (font == PriceFont.Emea)
+            {
+                EmeaPrice(z, label.Price, "zł/" + (label.SaleUnit ?? "szt").ToLower());
+            }
             else
             {
                 FilePrice(z, whole, cents, "zł/" + (label.SaleUnit ?? "szt").ToLower(), font);
@@ -565,6 +569,51 @@ namespace Intermanage.Collector
             x += LabelFont.Width(cents, font, widths[1]) + PriceGap;
             // „zł/szt” (albo „zł/kg”) małe, na tej samej linii dołu co cena.
             z.Price(file, x, PriceBase, heights[2], widths[2], unit, 0, 'L');
+        }
+
+        /// <summary>
+        /// Szerokości cyfr Impactu w mm z eMEA (Transmisja.Common, nowy format etykiet 52 × 38, 200 dpi), zmierzone na
+        /// drukarce: przy szerokości czcionki 140 (cena od 10 zł) i 180 (poniżej 10 zł), wysokość 160.
+        /// </summary>
+        private static readonly decimal[] EmeaDigitMm = { 9.25m, 6.75m, 8.75m, 9.25m, 8.75m, 9.25m, 9.5m, 6.75m, 9.25m, 9.5m };
+        private static readonly decimal[] EmeaSmallDigitMm = { 12m, 9.25m, 12m, 12m, 12m, 12m, 12m, 9m, 12m, 12.25m };
+        /// <summary>Koniec miejsca na cenę: dalej kolumna „CENA ZA kg” (od ok. x = 290).</summary>
+        private const int EmeaPriceRight = 284;
+
+        /// <summary>
+        /// Cena Impactem jak w eMEA (cn_52x38.v3.ets i Transmisja.Common, od 1.11.8): złote z kropką w jednym polu („37.”,
+        /// 160 × 140, a poniżej 10 zł × 180), grosze („99”, 90 × 100) 4 mm za ostatnią cyfrą, „zł/szt” (46 × 40) 13 mm
+        /// + 1 mm za początkiem groszy; pola ^FO od góry, góra złotych, groszy i „zł” na tych samych wysokościach co w eMEA
+        /// (68, 120, 148 punktów od góry etykiety). Szerokość cyfr z tabeli eMEA, a nie z pliku czcionki: wyliczenia
+        /// z hmtx (1.11.4-1.11.7) wsadzały grosze w złote. eMEA wyrównuje cenę do prawego brzegu etykiety, u nas stoi od
+        /// lewej (po prawej jest cena za kg), a za szeroka cena zwęża się (tylko szerokość czcionki, jak _width w eMEA).
+        /// </summary>
+        private static void EmeaPrice(Zpl z, decimal price, string unit)
+        {
+            int whole = (int)decimal.Truncate(price);
+            int cents = (int)((price - whole) * 100m);
+            string digits = whole.ToString(CultureInfo.InvariantCulture);
+            bool small = price < 10m;
+            decimal[] table = small ? EmeaSmallDigitMm : EmeaDigitMm;
+            decimal digitsMm = 0;
+            foreach (char c in digits)
+            {
+                digitsMm += table[c - '0'];
+            }
+            const decimal Dot = 8m; // punkty na mm przy 203 dpi
+            decimal digitsWidth = digitsMm * Dot;
+            decimal unitWidth = LabelFont.Width(unit, PriceFont.Emea, 40) / 1.3m;
+            // eMEA: 4 mm na kropkę, 13 mm na grosze i 1 mm odstępu przed „zł”.
+            decimal total = digitsWidth + 4 * Dot + 13 * Dot + Dot + unitWidth;
+            decimal scale = total > EmeaPriceRight ? EmeaPriceRight / total : 1m;
+            int top = -Zpl.MarginDots;
+            int x = 0;
+            z.PriceTop(LabelFont.EmeaFile, x, top + 68, 160, (int)((small ? 180 : 140) * scale), digits + ".");
+            x += (int)((digitsWidth + 4 * Dot) * scale);
+            z.PriceTop(LabelFont.EmeaFile, x, top + 120, 90, (int)(100 * scale),
+                cents.ToString("00", CultureInfo.InvariantCulture));
+            x += (int)((13 * Dot + Dot) * scale);
+            z.PriceTop(LabelFont.EmeaFile, x, top + 148, 46, (int)(40 * scale), unit);
         }
 
         /// <summary>Szerokość ceny z pliku czcionki (złote, grosze, „zł” z odstępami) w punktach.</summary>
@@ -668,6 +717,16 @@ namespace Intermanage.Collector
                     Text.Append("^FB").Append(D(box)).Append(",1,0,").Append(align).Append(",0");
                 }
                 Text.Append("^FD").Append(Clean(text)).Append("^FS");
+            }
+
+            /// <summary>Margines treści w punktach 203 dpi (MarginMm), żeby położenia z eMEA liczyć od brzegu etykiety.</summary>
+            public const int MarginDots = 16;
+
+            /// <summary>Część ceny czcionką z pliku w drukarce (^A@), pole od góry (^FO), jak w szablonach eMEA.</summary>
+            public void PriceTop(string file, int x, int y, int height, int fontWidth, string text)
+            {
+                At(x, y).Append("^A@N,").Append(D(height)).Append(',').Append(D(fontWidth)).Append(',').Append(file)
+                    .Append("^FD").Append(Clean(text)).Append("^FS");
             }
 
             /// <summary>EAN-13 albo EAN-8 bez cyfr pod kodem (cyfry stoją nad nim); inny kod Code 128.</summary>
