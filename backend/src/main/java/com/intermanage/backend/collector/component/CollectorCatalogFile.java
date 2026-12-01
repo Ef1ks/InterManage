@@ -47,20 +47,22 @@ public final class CollectorCatalogFile {
      * <ul>
      * <li>{@code deposit}: kaucja głównego EAN-u (kod kaucji z kartoteki) jako {@code wartość;nazwa}, pusta = bez;</li>
      * <li>{@code codes}: inne kody z multikodów do cenówki, rozdzielone {@code |}, każdy
-     * {@code EAN;mnożnik ceny;wartość kaucji;nazwa kaucji;nazwa kodu} (cena kodu = cena artykułu × mnożnik, np. puszka
-     * z czteropaka 0,25).</li>
+     * {@code EAN;mnożnik ceny;wartość kaucji;nazwa kaucji;nazwa kodu;jednostka} (cena kodu = cena artykułu × mnożnik,
+     * np. puszka z czteropaka 0,25; jednostka sprzedaży kodu {@code kg|l|szt}, pusta = nieznana, od programu 1.11.6).</li>
      * <li>{@code cadencierPurchase}: cena zakupu netto sztuki z dzisiejszego pliku TOP, tylko artykułu aktywnego
      * w cadencier (od programu 1.8.3, okno ilości w protokole); pusta = poza cadencier.</li>
      * <li>{@code sales}: sprzedana ilość w 5 dniach do {@code salesTo} z nagłówka, od najstarszego, rozdzielona
      * {@code ;}; pusta = bez sprzedaży (od programu 1.11.0, karta w Skanowaniu).</li>
      * <li>{@code deliveries}: do 3 ostatnich przyjęć PZ od najnowszego, {@code RRRRMMDD;ilość;dostawca} rozdzielone
      * {@code |}, bez cen.</li>
+     * <li>{@code saleUnit}: jednostka sprzedaży głównego EAN-u z multikodów ({@code kg|l|szt}, pusta = nieznana), do
+     * „zł/kg” i „zł/szt” na cenówce (od programu 1.11.6).</li>
      * </ul>
      */
     public static final List<String> FIELDS = List.of("itm8", "ean", "name", "brand", "subfamily", "salePrice",
             "promoPrice", "promoFrom", "promoTo", "promoRegular", "stock", "rotation", "caseSize", "unit", "netContent",
             "cadencierPrice", "active", "cadencier", "supplier", "lastDelivery", "eans", "multipack", "deposit",
-            "codes", "cadencierPurchase", "sales", "deliveries");
+            "codes", "cadencierPurchase", "sales", "deliveries", "saleUnit");
 
     /**
      * Artykuł: wartości pól w kolejności {@link #FIELDS}, kody od najpewniejszych (główny, multikody, dawne pary) i

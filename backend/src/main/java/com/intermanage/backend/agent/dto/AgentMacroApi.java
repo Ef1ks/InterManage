@@ -32,8 +32,15 @@ public final class AgentMacroApi {
         }
     }
 
-    /** Makro zaproponowane temu komputerowi albo {@code null}. */
-    public record PollResponse(Offer offer) {
+    /**
+     * Makro zaproponowane temu komputerowi albo {@code null}. {@code dataUpdate}: dzisiejsze dane sklepu są kompletne
+     * (tylko w odpowiedzi bez makra; agent od 1.15.0 pokazuje raz dziennie powiadomienie).
+     */
+    public record PollResponse(Offer offer, AgentApi.DataUpdate dataUpdate) {
+
+        public PollResponse(Offer offer) {
+            this(offer, null);
+        }
     }
 
     /** {@code holdOnInput}: ruch myszy albo klawiatury zaczyna odliczanie od nowa (agent od 1.11.0). */

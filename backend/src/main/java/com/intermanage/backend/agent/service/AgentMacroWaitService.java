@@ -34,21 +34,23 @@ public class AgentMacroWaitService {
 
     private final Map<UUID, Waiter> waiters = new ConcurrentHashMap<>();
     private final AgentMacroService macros;
+    private final AgentDataFreshnessService freshness;
 
-    public AgentMacroWaitService(AgentMacroService macros) {
+    public AgentMacroWaitService(AgentMacroService macros, AgentDataFreshnessService freshness) {
         this.macros = macros;
+        this.freshness = freshness;
     }
 
     public DeferredResult<AgentMacroApi.PollResponse> await(StoreAgentService.AgentContext agent,
             AgentMacroApi.Wait request) {
         int seconds = Math.clamp(request.timeout() == null ? 25 : request.timeout(), 1, MAX_WAIT_SECONDS);
         DeferredResult<AgentMacroApi.PollResponse> result = new DeferredResult<>(seconds * 1000L,
-                () -> new AgentMacroApi.PollResponse(null));
+                () -> idle(agent));
         Waiter waiter = new Waiter(agent, request.handled(), result);
         // Najpierw rejestracja, potem sprawdzenie: makro zlecone pomiędzy obudzi tego, kto już czeka.
         Waiter previous = waiters.put(agent.agentId(), waiter);
         if (previous != null) {
-            previous.result().setResult(new AgentMacroApi.PollResponse(null));
+            previous.result().setResult(idle(agent));
         }
         result.onCompletion(() -> waiters.remove(agent.agentId(), waiter));
         try {
@@ -77,6 +79,19 @@ public class AgentMacroWaitService {
                 log.warn("Nie udało się przekazać makra agentowi sklepu {}", waiter.agent().storeNumber(), e);
             }
         });
+    }
+
+    /**
+     * Odpowiedź bez makra (koniec czekania albo żądanie zastąpione kolejnym) niesie stan dzisiejszych danych sklepu:
+     * agent pokazuje z niego powiadomienie, gdy wszystkie raporty są wgrane. Błąd tego odczytu nie psuje czekania.
+     */
+    private AgentMacroApi.PollResponse idle(StoreAgentService.AgentContext agent) {
+        try {
+            return new AgentMacroApi.PollResponse(null, freshness.today(agent.storeId()));
+        } catch (RuntimeException e) {
+            log.warn("Nie udało się sprawdzić aktualności danych sklepu {}", agent.storeNumber(), e);
+            return new AgentMacroApi.PollResponse(null);
+        }
     }
 
     /** Czy ten agent właśnie czeka na makra (testy, diagnostyka). */

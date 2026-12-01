@@ -178,7 +178,7 @@ class CollectorIntegrationTests {
                        (?::uuid, 99, 'BEZ OPŁATY/KAUCJI', 7, 0, ?::uuid, ?::uuid)""",
                 storeId, deposits, deposits, storeId, deposits, deposits);
         jdbc.update("""
-                update product_codes set name = 'PIWO 0.5L PUSZ', deposit_code = 70
+                update product_codes set name = 'PIWO 0.5L PUSZ', deposit_code = 70, sale_unit = 'Szt'
                 where store_id = ?::uuid and ean = '5903538900765'""", storeId);
         jdbc.update("update product_codes set price_factor = 1.006 where store_id = ?::uuid and ean = '5903538900772'",
                 storeId);
@@ -236,9 +236,13 @@ class CollectorIntegrationTests {
         assertThat(file.article("MASŁO EXTRA 200G")).containsEntry("deposit", "0.5;KAUCJA PUSZKA METALOWA");
         assertThat(file.article("CHLEB ŻYTNI 500G")).containsEntry("deposit", "");
         assertThat(file.article("CHLEB ŻYTNI 500G").get("codes").split("\\|")).contains(
-                "5903538900765;0.25;0.5;KAUCJA PUSZKA METALOWA;PIWO 0.5L PUSZ",
-                "5903538900772;0.166996;;;",
-                "5903538900789;6;;;");
+                "5903538900765;0.25;0.5;KAUCJA PUSZKA METALOWA;PIWO 0.5L PUSZ;szt",
+                "5903538900772;0.166996;;;;",
+                "5903538900789;6;;;;");
+        // Jednostka sprzedaży z multikodów do „zł/kg” i „zł/szt” na cenówce: kodu i głównego EAN-u.
+        assertThat(file.article("SZYNKA KRUCHA").get("codes")).startsWith("2436010000109;").endsWith(";kg");
+        assertThat(file.article("SZYNKA KRUCHA")).containsEntry("saleUnit", "kg");
+        assertThat(file.article("CHLEB ŻYTNI 500G")).containsEntry("saleUnit", "");
 
         mvc.perform(post("/api/collector/synced").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("version=" + version))

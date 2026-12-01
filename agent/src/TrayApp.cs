@@ -22,6 +22,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly NotifyIcon icon;
     private readonly ToolStripMenuItem status = new() { Enabled = false };
     private readonly ToolStripMenuItem activity = new() { Enabled = false, Visible = false };
+    private readonly ToolStripMenuItem dataStatus = new() { Enabled = false, Visible = false };
     private readonly ToolStripMenuItem autostart = new("Uruchamiaj z Windows") { CheckOnClick = true };
     private readonly ToolStripMenuItem updateStatus = new() { Enabled = false, Visible = false };
     private readonly ToolStripMenuItem showUpdate = new("Otwórz „Do pobrania”") { Visible = false };
@@ -56,6 +57,7 @@ internal sealed class TrayApp : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add(status);
         menu.Items.Add(activity);
+        menu.Items.Add(dataStatus);
         menu.Items.Add(updateStatus);
         menu.Items.Add(showUpdate);
         menu.Items.Add(new ToolStripSeparator());
@@ -81,6 +83,11 @@ internal sealed class TrayApp : ApplicationContext
 
         icon = new NotifyIcon { Icon = gray, Text = Title, Visible = true, ContextMenuStrip = menu };
         icon.DoubleClick += (_, _) => ShowSettings();
+        icon.BalloonTipClicked += (_, _) => Open(settings.ServerUrl + "/import");
+        host.DataUpdated += freshness =>
+        {
+            if (ui.IsHandleCreated) ui.BeginInvoke(new Action(() => DataUpdated(freshness)));
+        };
         host.StateChanged += () =>
         {
             if (ui.IsHandleCreated) ui.BeginInvoke(new Action(UpdateIcon));
@@ -136,6 +143,31 @@ internal sealed class TrayApp : ApplicationContext
         // Podpowiedź ikony ma limit 63 znaków.
         var tip = Title + "\n" + host.StatusText;
         icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
+    }
+
+    /// <summary>
+    /// Wszystkie dzisiejsze raporty sklepu są wgrane: wiersz w menu ikony i raz dziennie powiadomienie przy zegarze
+    /// (Windows 10 i 11 pokazują je też w centrum powiadomień), więc w sklepie widać to bez przeglądarki.
+    /// </summary>
+    private void DataUpdated(DataFreshness? freshness)
+    {
+        if (freshness == null || freshness.Date != DateTime.Now.ToString("yyyy-MM-dd"))
+        {
+            dataStatus.Visible = false;
+            return;
+        }
+        var at = freshness.CompletedAt?.ToLocalTime().ToString("HH:mm");
+        dataStatus.Text = "Dane aktualne" + (at != null ? " od " + at : "");
+        dataStatus.Visible = true;
+        if (!settings.NotifyDataUpdated || freshness.Date == settings.DataUpdateNotifiedOn) return;
+        settings.DataUpdateNotifiedOn = freshness.Date;
+        try { settings.Save(); }
+        catch (Exception error) { Log.Warn("Nie udało się zapisać ustawień: " + error.Message); }
+        var text = "Wszystkie dzisiejsze raporty są wgrane" + (at != null ? ", ostatni o " + at : "") + ".";
+        if (freshness.Reports.Count > 0) text += "\n" + string.Join(", ", freshness.Reports);
+        if (text.Length > 250) text = text.Substring(0, 249) + "…";
+        icon.ShowBalloonTip(10000, "Dane w Intermanage są aktualne", text, ToolTipIcon.Info);
+        Log.Info("Dane sklepu aktualne (" + freshness.Date + (at != null ? " " + at : "") + "): powiadomienie");
     }
 
     private SettingsForm? openSettings;

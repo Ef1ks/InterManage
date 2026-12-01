@@ -99,7 +99,10 @@ namespace Intermanage.Collector
 
         private void Read(Driver driver, ref int failures)
         {
-            state = "działa (" + driver.Name + ")";
+            // Dźwięk skanu gra program (głośność z ustawień); sterownik piszczał po każdym skanie najgłośniej, bez względu
+            // na ustawienia i wyciszenie kolektora. Gdy sterownika nie da się wyciszyć, zostaje jego dźwięk.
+            bool silenced = driver.Silence();
+            state = "działa (" + driver.Name + (silenced ? ", dźwięk z programu" : ", dźwięk sterownika") + ")";
             while (!stopping)
             {
                 if (!active)
@@ -115,6 +118,10 @@ namespace Intermanage.Collector
                     string text = driver.Text();
                     if (active && text.Length > 0 && Scanned != null)
                     {
+                        if (silenced)
+                        {
+                            Native.Beep();
+                        }
                         code = text;
                         Scanned(this, EventArgs.Empty);
                     }
@@ -224,6 +231,93 @@ namespace Intermanage.Collector
                     throw;
                 }
             }
+
+            // SCAN_PARAMS: StructInfo (dwAllocated, dwUsed), dwCodeIdType, dwScanType, bLocalFeedback,
+            // dwDecodeBeepTime, dwDecodeBeepFrequency, dwDecodeLedTime, szWaveFile[MAX_PATH] (Unicode), dalej inne pola.
+            private const int ParamsSize = 4096;
+            private const int BeepTimeField = 20;
+            private const int BeepFrequencyField = 24;
+            private const int WaveFileField = 32;
+            private const int WaveFileEnd = WaveFileField + 260 * 2;
+
+            /// <summary>
+            /// Wyłącza dźwięk sterownika po odczycie (czas piknięcia 0, bez pliku WAV). Najpierw czyta parametry i
+            /// sprawdza, że pola wyglądają na czas i częstotliwość piknięcia; inny układ zostawia sterownik bez zmian.
+            /// </summary>
+            public bool Silence()
+            {
+                IntPtr parameters = Marshal.AllocHGlobal(ParamsSize);
+                try
+                {
+                    for (int at = 0; at < ParamsSize; at += 4)
+                    {
+                        Marshal.WriteInt32(parameters, at, 0);
+                    }
+                    Marshal.WriteInt32(parameters, 0, ParamsSize);
+                    uint read = GetParams(parameters);
+                    int used = Marshal.ReadInt32(parameters, 4);
+                    int time = Marshal.ReadInt32(parameters, BeepTimeField);
+                    int frequency = Marshal.ReadInt32(parameters, BeepFrequencyField);
+                    if (read != 0 || used < WaveFileEnd || used > ParamsSize || time < 0 || time > 10000
+                        || frequency < 0 || frequency > 30000)
+                    {
+                        Log.Write("Skaner: dźwięku sterownika nie wyłączono (0x" + read.ToString("x8") + ", " + used
+                            + ", " + time + " ms, " + frequency + " Hz)");
+                        return false;
+                    }
+                    Marshal.WriteInt32(parameters, BeepTimeField, 0);
+                    Marshal.WriteInt16(parameters, WaveFileField, 0);
+                    uint written = SetParams(parameters);
+                    Log.Write("Skaner: dźwięk sterownika " + time + " ms, " + frequency + " Hz, wyłączenie 0x"
+                        + written.ToString("x8"));
+                    return written == 0;
+                }
+                catch (Exception error)
+                {
+                    Log.Write("Skaner: dźwięku sterownika nie wyłączono: " + error.Message);
+                    return false;
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(parameters);
+                }
+            }
+
+            private static bool plainParams;
+
+            private uint GetParams(IntPtr parameters)
+            {
+                if (!plainParams)
+                {
+                    try
+                    {
+                        return SCAN_GetScanParameters_W(handle, parameters);
+                    }
+                    catch (MissingMethodException)
+                    {
+                        plainParams = true;
+                    }
+                }
+                return SCAN_GetScanParameters(handle, parameters);
+            }
+
+            private uint SetParams(IntPtr parameters)
+            {
+                return plainParams ? SCAN_SetScanParameters(handle, parameters)
+                    : SCAN_SetScanParameters_W(handle, parameters);
+            }
+
+            [DllImport("SCNAPI32.dll", EntryPoint = "SCAN_GetScanParameters_W")]
+            private static extern uint SCAN_GetScanParameters_W(IntPtr handle, IntPtr parameters);
+
+            [DllImport("SCNAPI32.dll", EntryPoint = "SCAN_GetScanParameters")]
+            private static extern uint SCAN_GetScanParameters(IntPtr handle, IntPtr parameters);
+
+            [DllImport("SCNAPI32.dll", EntryPoint = "SCAN_SetScanParameters_W")]
+            private static extern uint SCAN_SetScanParameters_W(IntPtr handle, IntPtr parameters);
+
+            [DllImport("SCNAPI32.dll", EntryPoint = "SCAN_SetScanParameters")]
+            private static extern uint SCAN_SetScanParameters(IntPtr handle, IntPtr parameters);
 
             public uint ReadWait(int limit)
             {

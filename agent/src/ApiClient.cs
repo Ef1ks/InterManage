@@ -54,6 +54,19 @@ internal sealed class HelloResponse
     public bool? CleanProductFiles { get; set; }
     /// <summary>Czasy i limity (<see cref="Agent.Limits"/>; brak = starszy serwer, domyślne).</summary>
     public Dictionary<string, int>? Limits { get; set; }
+    /// <summary>Dzisiejsze dane sklepu są kompletne (brak = jeszcze nie albo starszy serwer).</summary>
+    public DataFreshness? DataUpdate { get; set; }
+}
+
+/// <summary>
+/// Wszystkie codzienne raporty sklepu są dziś wgrane w Intermanage (od 1.15.0): dzień (RRRR-MM-DD), chwila wgrania
+/// ostatniego i nazwy raportów. Agent pokazuje wtedy raz dziennie powiadomienie przy zegarze.
+/// </summary>
+internal sealed class DataFreshness
+{
+    public string Date { get; set; } = "";
+    public DateTimeOffset? CompletedAt { get; set; }
+    public List<string> Reports { get; set; } = new();
 }
 
 /// <summary>Paczka agenta w „Do pobrania”: wersja, SHA-256 (hex) i rozmiar pliku ZIP.</summary>
@@ -150,6 +163,8 @@ internal sealed class MacroFile
 internal sealed class MacroPoll
 {
     public MacroOffer? Offer { get; set; }
+    /// <summary>Dzisiejsze dane sklepu są kompletne (tylko w odpowiedzi bez makra).</summary>
+    public DataFreshness? DataUpdate { get; set; }
 }
 
 internal sealed class MacroOffer

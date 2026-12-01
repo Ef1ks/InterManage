@@ -114,6 +114,7 @@ namespace Intermanage.Collector
                     found.Multiplier = decimal.Parse(parts[1], CultureInfo.InvariantCulture);
                     found.Deposit = parts[2].Length == 0 ? "" : parts[2] + ";" + parts[3];
                     found.Name = parts[4];
+                    found.SaleUnit = parts.Length >= 6 ? parts[5] : "";
                     return found;
                 }
             }
@@ -137,6 +138,12 @@ namespace Intermanage.Collector
             }
             return "";
         }
+
+        /// <summary>
+        /// Jednostka sprzedaży głównego EAN-u z multikodów: „kg”, „l”, „szt”; pusta = nieznana albo plik ze starszego
+        /// serwera (od 1.11.6).
+        /// </summary>
+        public string MainSaleUnit { get { return Optional(27); } }
 
         private string Optional(int index)
         {
@@ -193,6 +200,9 @@ namespace Intermanage.Collector
         public string Deposit = "";
 
         public string Name = "";
+
+        /// <summary>Jednostka sprzedaży kodu z multikodów: „kg”, „l”, „szt”; pusta = nieznana (od 1.11.6).</summary>
+        public string SaleUnit = "";
     }
 
     /// <summary>

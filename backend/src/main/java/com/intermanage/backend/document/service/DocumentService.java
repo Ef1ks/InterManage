@@ -4,10 +4,12 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -473,6 +475,7 @@ public class DocumentService {
 
         int created = 0;
         int updated = 0;
+        int replacedLines = 0;
         for (Map.Entry<DocumentType, Map<String, List<DocumentLineRow>>> byType : linesByDocument.entrySet()) {
             Map<String, Document> existing = new HashMap<>();
             documents.findWithLines(storeId, byType.getKey(), byType.getValue().keySet())
@@ -482,15 +485,24 @@ public class DocumentService {
                 Document document = existing.get(entry.getKey());
                 boolean isNew = document == null;
                 boolean changed = false;
+                boolean newerReport = false;
                 if (isNew) {
                     document = new Document(store, lines.getFirst(), documentImport);
                 } else {
+                    newerReport = isNotOlder(report.generatedAt(), document.lastReportGeneratedAt());
                     changed = document.applyHeader(lines.getFirst(), documentImport);
                 }
                 Map<String, DocumentLine> byKey = new HashMap<>();
                 document.getLines().forEach(line -> byKey.put(line.lineKey(), line));
+                Set<String> keysInFile = new HashSet<>();
                 for (DocumentLineRow line : lines) {
+                    keysInFile.add(line.lineKey());
                     changed |= document.applyLine(line, byKey.get(line.lineKey()));
+                }
+                if (newerReport) {
+                    int replaced = replaceMissingLines(document, byKey, keysInFile, documentImport);
+                    replacedLines += replaced;
+                    changed |= replaced > 0;
                 }
                 document.recalculateSummary();
                 if (isNew) {
@@ -503,6 +515,39 @@ public class DocumentService {
         }
 
         documentImport.recordResult(created, updated);
+        if (replacedLines > 0) {
+            log.info("Import dokumentów sklepu {}: {} linii zastąpionych nowszym raportem", store.getNumber(),
+                    replacedLines);
+        }
         return documentMapper.toResponse(documentImport);
+    }
+
+    /**
+     * Raport ma zawsze cały dokument, więc linia znana z wcześniejszego raportu, której nie ma w nowszym, już nie
+     * obowiązuje: Mercalys przenumerował linie (PZ 1103300 w 10023 dostał drugi raz pięć artykułów pod numerami
+     * przesuniętymi o jeden) albo usunął pozycję. Taka linia idzie do {@code document_lines_replaced}. Zostaje tylko
+     * linia z wpisanymi ilościami przyjętymi w sklepie docelowym MM.
+     */
+    private int replaceMissingLines(Document document, Map<String, DocumentLine> before, Set<String> keysInFile,
+            DocumentImport documentImport) {
+        List<DocumentLine> missing = before.values().stream()
+                .filter(line -> !keysInFile.contains(line.lineKey())).toList();
+        if (missing.isEmpty()) {
+            return 0;
+        }
+        Set<UUID> kept = new HashSet<>(documents.findLinesWithReceivedQuantities(
+                missing.stream().map(DocumentLine::getId).toList()));
+        List<DocumentLine> replaced = missing.stream().filter(line -> !kept.contains(line.getId())).toList();
+        if (replaced.isEmpty()) {
+            return 0;
+        }
+        documents.replaceLines(replaced.stream().map(DocumentLine::getId).toList(), documentImport.getId());
+        document.dropReplacedLines(replaced);
+        return replaced.size();
+    }
+
+    /** Nowszy albo ten sam raport; bez daty wygenerowania nie wiadomo, więc linii nie zastępujemy. */
+    private static boolean isNotOlder(LocalDateTime report, LocalDateTime previous) {
+        return report != null && (previous == null || !report.isBefore(previous));
     }
 }

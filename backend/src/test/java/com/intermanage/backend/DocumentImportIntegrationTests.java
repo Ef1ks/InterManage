@@ -166,7 +166,8 @@ class DocumentImportIntegrationTests {
                 .andExpect(jsonPath(docA + ".supplierDocumentNumber").value(org.hamcrest.Matchers.contains((Object) null)))
                 .andExpect(jsonPath("$.documents[?(@.number == '" + b + "')].supplierDocumentNumber").value("F/016441/26"));
 
-        // Kolejny raport z nakładającego się okresu: zmieniona linia 1, nowa linia 3, brak linii 2 (zostaje w bazie).
+        // Kolejny raport z nakładającego się okresu: zmieniona linia 1, nowa linia 3, brak linii 2. Raport ma cały
+        // dokument, więc linia 2 już nie obowiązuje (przechodzi do document_lines_replaced).
         upload(owner, report(STORE_NUMBER,
                 line("PZ", a, "09516048398", 1, "4", "4.49", "17.96"),
                 line("PZ", a, "09516048398", 3, "1", "10", "10"),
@@ -179,18 +180,54 @@ class DocumentImportIntegrationTests {
                 mvc.perform(get(url("/pz")).cookie(owner)).andReturn().getResponse().getContentAsString(),
                 docA + ".id").getFirst());
         mvc.perform(get(url("/pz/" + idA)).cookie(owner))
-                .andExpect(jsonPath("$.lineCount").value(3))
+                .andExpect(jsonPath("$.lineCount").value(2))
                 .andExpect(jsonPath("$.supplierDocumentNumber").value("09516048398"))
                 .andExpect(jsonPath("$.lines[0].lineNumber").value(1))
                 .andExpect(jsonPath("$.lines[0].quantity").value(4))
                 .andExpect(jsonPath("$.lines[0].marginPercent").value(31.5))
-                .andExpect(jsonPath("$.lines[1].lineNumber").value(2))
-                .andExpect(jsonPath("$.lines[2].lineNumber").value(3))
+                .andExpect(jsonPath("$.lines[1].lineNumber").value(3))
                 .andExpect(jsonPath("$.purchaseValue").value(27.96));
 
         mvc.perform(get(importsUrl()).cookie(owner))
                 .andExpect(jsonPath("$[0].updatedCount").value(1))
                 .andExpect(jsonPath("$[0].importedBy").isNotEmpty());
+    }
+
+    /**
+     * PZ 1103300 w 10023: nowszy raport przenumerował linie (artykuły z linii 9-10 dostały 8-9), a import dopisywał
+     * je jako nowe linie obok starych, więc artykuły były na bonie dwa razy. Starszy raport wgrany później nie
+     * może zdjąć linii z nowszego.
+     */
+    @Test
+    void renumberedLinesInNewerReportReplaceOldOnesAndOlderReportDoesNotRemoveAny() throws Exception {
+        Cookie owner = login();
+        String number = docNumber();
+        upload(owner, report(STORE_NUMBER, "16/11/2026 - 10:26:08",
+                withItm8(line("PZ", number, "", 8, "3.38", "22.95", "77.57"), "0000099028362"),
+                withItm8(line("PZ", number, "", 9, "3.28", "22.95", "75.28"), "0000099033526"),
+                withItm8(line("PZ", number, "", 10, "2.4", "22.95", "55.08"), "0000099033858")))
+                .andExpect(status().isCreated());
+        // Nowszy raport: pierwszy artykuł zniknął, pozostałe przesunięte o jeden numer w górę.
+        upload(owner, report(STORE_NUMBER, "17/11/2026 - 07:20:59",
+                withItm8(line("PZ", number, "", 8, "3.28", "22.95", "75.28"), "0000099033526"),
+                withItm8(line("PZ", number, "", 9, "2.4", "22.95", "55.08"), "0000099033858")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.updatedCount").value(1));
+
+        String id = id(storeId, "/pz", number);
+        mvc.perform(get(url("/pz/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.lineCount").value(2))
+                .andExpect(jsonPath("$.lines.length()").value(2))
+                .andExpect(jsonPath("$.lines[0].itm8").value("0000099033526"))
+                .andExpect(jsonPath("$.lines[1].itm8").value("0000099033858"))
+                .andExpect(jsonPath("$.purchaseValue").value(130.36));
+
+        // Starszy raport wgrany później tylko dopisuje swoje linie, niczego nie zdejmuje.
+        upload(owner, report(STORE_NUMBER, "15/11/2026 - 08:00:00",
+                withItm8(line("PZ", number, "", 8, "3.38", "22.95", "77.57"), "0000099028362")))
+                .andExpect(status().isCreated());
+        mvc.perform(get(url("/pz/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.lineCount").value(3));
     }
 
     @Test
@@ -859,9 +896,19 @@ class DocumentImportIntegrationTests {
         return workbook(reportRows(storeNumber, lines.length, List.of(lines)));
     }
 
+    /** Raport wygenerowany w podanej chwili ({@code dd/MM/yyyy - HH:mm:ss}). */
+    private static byte[] report(String storeNumber, String generated, String[]... lines) throws IOException {
+        return workbook(reportRows(storeNumber, generated, lines.length, List.of(lines)));
+    }
+
     private static List<String[]> reportRows(String storeNumber, int declaredLines, List<String[]> lines) {
+        return reportRows(storeNumber, "24/10/2026 - 16:10:50", declaredLines, lines);
+    }
+
+    private static List<String[]> reportRows(String storeNumber, String generated, int declaredLines,
+            List<String[]> lines) {
         List<String[]> rows = new ArrayList<>();
-        rows.add(new String[] {"sam. 24/10/2026 - 16:10:50                    " + declaredLines + " linie"});
+        rows.add(new String[] {"sam. " + generated + "                    " + declaredLines + " linie"});
         rows.add(new String[] {"TRYTOMA  Sp. z o.o. - " + storeNumber});
         rows.add(new String[] {"Statystyka: Wejścia /Wyjścia : Poziom szczegółu :Non détaillée"});
         rows.add(new String[] {"Wybór danych : OD 20/10/2026 do 24/10/2026"});
