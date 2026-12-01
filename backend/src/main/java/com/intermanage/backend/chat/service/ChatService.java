@@ -561,6 +561,7 @@ public class ChatService {
         ChatMessage message = messages.save(new ChatMessage(conversation, me, crypto.sealText(text), replyTo)
                 .withClientId(clientId));
         int images = 0;
+        int gifs = 0;
         for (MultipartFile file : parts) {
             byte[] content;
             try {
@@ -569,10 +570,13 @@ public class ChatService {
                 throw ApiException.badRequest("Nie udało się odczytać pliku " + fileName(file));
             }
             // Zdjęcie rozpoznaje się po bajtach, nie po nazwie ani typie z przeglądarki.
-            String detected = ScanFiles.contentType(content);
-            if (detected != null && detected.startsWith("image/")) {
+            String detected = imageType(content);
+            if (detected != null) {
                 attachments.save(image(message, conversationId, fileName(file), detected, content));
                 images++;
+                if ("image/gif".equals(detected)) {
+                    gifs++;
+                }
                 continue;
             }
             String type = file.getContentType() == null || file.getContentType().isBlank()
@@ -601,7 +605,7 @@ public class ChatService {
         fields.put("authorId", userId);
         fields.put("authorName", me.getDisplayName());
         fields.put("mentioned", List.copyOf(mentioned));
-        fields.put("preview", notificationPreview(text, parts.size(), images));
+        fields.put("preview", notificationPreview(text, parts.size(), images, gifs));
         fields.put("kind", conversation.getKind().name());
         String title = notificationTitle(conversation);
         if (title != null) {
@@ -613,7 +617,7 @@ public class ChatService {
         announce(conversation, audience, "message", fields);
         pushMessage(conversation, me, audience, mentioned,
                 replyTo != null && replyTo.getAuthor() != null ? replyTo.getAuthor().getId() : null,
-                notificationPreview(text, parts.size(), images));
+                notificationPreview(text, parts.size(), images, gifs));
         messages.flush();
         boolean moderator = moderates(conversation, me);
         return toMessages(List.of(message), me, moderator, avatarUrls(List.of(userId))).getFirst();
@@ -796,9 +800,12 @@ public class ChatService {
                 .map(read -> new ChatDtos.Read(read.getUserId(), read.getLastReadAt())).toList();
     }
 
-    private static String notificationPreview(String text, int files, int images) {
+    private static String notificationPreview(String text, int files, int images, int gifs) {
         if (!text.isEmpty()) {
             return text.length() > PREVIEW ? text.substring(0, PREVIEW) + "…" : text;
+        }
+        if (gifs == files) {
+            return gifs == 1 ? "GIF" : "GIF-y: " + gifs;
         }
         if (images == files) {
             return images == 1 ? "Zdjęcie" : "Zdjęcia: " + images;
@@ -831,8 +838,19 @@ public class ChatService {
         return ChatAttachment.image(message, fileName, type, content.length, key, null, width, height, expiresAt);
     }
 
+    /** Zdjęcie w czacie po pierwszych bajtach: JPG, PNG, WEBP i GIF (GIF zostaje animowany); inne = {@code null}. */
+    static String imageType(byte[] content) {
+        if (content.length >= 6 && content[0] == 'G' && content[1] == 'I' && content[2] == 'F' && content[3] == '8'
+                && (content[4] == '7' || content[4] == '9') && content[5] == 'a') {
+            return "image/gif";
+        }
+        String detected = ScanFiles.contentType(content);
+        return detected != null && detected.startsWith("image/") ? detected : null;
+    }
+
     private static String extension(String type) {
         return switch (type) {
+            case "image/gif" -> ".gif";
             case "image/jpeg" -> ".jpg";
             case "image/png" -> ".png";
             case "image/webp" -> ".webp";
@@ -1367,7 +1385,8 @@ public class ChatService {
             body = body.substring(0, PREVIEW) + "…";
         }
         return new ChatDtos.LastMessage(last.getAuthorId(), last.getAuthorName(), body,
-                retracted ? 0 : last.getAttachmentCount(), retracted, last.getCreatedAt());
+                retracted ? 0 : last.getAttachmentCount(), retracted, last.getCreatedAt(),
+                retracted ? 0 : last.getImageCount(), retracted ? 0 : last.getGifCount());
     }
 
     private List<ChatDtos.Message> toMessages(List<ChatMessage> list, AppUser me, boolean moderator,

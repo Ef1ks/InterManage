@@ -1,7 +1,7 @@
 package com.intermanage.backend.common.component;
 
 /**
- * Wymiary zdjęcia z nagłówka pliku (PNG, JPEG, WEBP), bez dekodowania obrazu. {@code null}, gdy nagłówka nie da się
+ * Wymiary zdjęcia z nagłówka pliku (PNG, JPEG, WEBP, GIF), bez dekodowania obrazu. {@code null}, gdy nagłówka nie da się
  * odczytać: zdjęcie i tak się pokaże, tylko bez miejsca zarezerwowanego na nie przed wczytaniem.
  */
 public record ImageSize(int width, int height) {
@@ -17,6 +17,9 @@ public record ImageSize(int width, int height) {
             }
             if (size == null) {
                 size = webp(content);
+            }
+            if (size == null) {
+                size = gif(content);
             }
             return size != null && size.width() > 0 && size.height() > 0 ? size : null;
         } catch (RuntimeException e) {
@@ -78,6 +81,13 @@ public record ImageSize(int width, int height) {
             case "VP8X" -> new ImageSize(le24(b, 24) + 1, le24(b, 27) + 1);
             default -> null;
         };
+    }
+
+    private static ImageSize gif(byte[] b) {
+        if (b[0] != 'G' || b[1] != 'I' || b[2] != 'F') {
+            return null;
+        }
+        return new ImageSize(le16(b, 6), le16(b, 8));
     }
 
     private static int be32(byte[] b, int i) {

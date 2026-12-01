@@ -1,4 +1,5 @@
 import Constants from 'expo-constants'
+import { File } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
 
 const TOKEN_KEY = 'intermanage.token'
@@ -99,6 +100,20 @@ export function imageSource(url: string) {
   return { uri: server + url, headers: token ? { Authorization: `Bearer ${token}` } : undefined }
 }
 
+/**
+ * Plik z telefonu jako część formularza (multipart). Expo SDK 58 podmienia globalny `fetch` na `expo/fetch`, a ten
+ * nie zna starej części `{uri, name, type}` z React Native: rzucał błąd, który wyglądał jak brak sieci, więc żadne
+ * zdjęcie z telefonu nie doszło do serwera. `expo/fetch` bierze treść z `bytes()`, a nazwę i typ z pól obok.
+ */
+export function filePart(uri: string, name: string, type: string): Blob {
+  const part = {
+    name,
+    type,
+    bytes: async () => new Uint8Array(await new File(uri).arrayBuffer()),
+  }
+  return part as unknown as Blob
+}
+
 export function setServer(url: string) {
   server = normalizeServer(url) || DEFAULT_SERVER
   writeStored(SERVER_KEY, server)
@@ -148,11 +163,13 @@ export async function api<T>(
       credentials: 'omit',
       signal: controller.signal,
     })
-  } catch {
+  } catch (cause) {
+    // Przy wysyłce pliku dopisujemy błąd z telefonu (np. nieczytelny plik), bo brak sieci to wtedy nie jedyna możliwość.
+    const detail = init.form && cause instanceof Error && cause.message ? ` [${cause.message}]` : ''
     throw new ApiError(
-      controller.signal.aborted
+      (controller.signal.aborted
         ? `Serwer ${server} nie odpowiada. Sprawdź adres serwera i internet.`
-        : `Brak połączenia z serwerem ${server}. Sprawdź adres i internet.`,
+        : `Brak połączenia z serwerem ${server}. Sprawdź adres i internet.`) + detail,
       0,
     )
   } finally {

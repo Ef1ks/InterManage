@@ -86,6 +86,17 @@ namespace Intermanage.Collector
         /// Protokół „1 na skan” (od 1.8.3): każdy skan dopisuje 1 bez okna ilości, a ponowny skan tego samego artykułu
         /// otwiera poprawkę jego ilości. Zapamiętany na kolektorze, przełącznik w lewym dolnym rogu protokołu.
         /// </summary>
+        /// <summary>Zapamiętane ustawienia naklejki z Druku cenówek (od 1.12.0, StickerPreset); pusty tekst = brak.</summary>
+        public static string StickerPreset
+        {
+            get { return Value("stickerPreset", ""); }
+            set
+            {
+                values["stickerPreset"] = value;
+                Save();
+            }
+        }
+
         public static bool OnePerScan
         {
             get { return Value("onePerScan", "0") == "1"; }

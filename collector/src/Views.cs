@@ -745,7 +745,7 @@ namespace Intermanage.Collector
     {
         public enum Icon { None, Trash, Undo, Back }
 
-        public const int IconWidth = 34;
+        public const int IconWidth = 50;
         private const int ToggleWidth = 58;
         private string toggle = "";
         private bool toggled;
@@ -854,6 +854,10 @@ namespace Intermanage.Collector
             Write(g, right, Theme.Bold, ink, width - rightWidth - 5, y);
         }
 
+        /// <summary>
+        /// Ikona cofania, kosza i przywracania: od 1.12.0 większa i grubsza (pole dotyku 50 px), bo na małym ekranie
+        /// trudno było w nią trafić.
+        /// </summary>
         private void DrawIcon(Graphics g, int height)
         {
             Color color = Color.White;
@@ -863,35 +867,32 @@ namespace Intermanage.Collector
             }
             int x = IconLeft + IconWidth / 2;
             int y = height / 2;
-            using (Pen pen = new Pen(color))
+            using (Pen pen = new Pen(color, 3))
             {
                 if (icon == Icon.Trash)
                 {
-                    g.DrawLine(pen, x - 7, y - 5, x + 7, y - 5);
-                    g.DrawLine(pen, x - 3, y - 7, x + 3, y - 7);
-                    g.DrawLine(pen, x - 5, y - 4, x - 4, y + 7);
-                    g.DrawLine(pen, x + 5, y - 4, x + 4, y + 7);
-                    g.DrawLine(pen, x - 4, y + 7, x + 4, y + 7);
-                    g.DrawLine(pen, x - 1, y - 2, x - 1, y + 4);
-                    g.DrawLine(pen, x + 2, y - 2, x + 2, y + 4);
+                    g.DrawLine(pen, x - 11, y - 8, x + 11, y - 8);
+                    g.DrawLine(pen, x - 4, y - 11, x + 4, y - 11);
+                    g.DrawLine(pen, x - 8, y - 6, x - 6, y + 11);
+                    g.DrawLine(pen, x + 8, y - 6, x + 6, y + 11);
+                    g.DrawLine(pen, x - 6, y + 11, x + 6, y + 11);
+                    g.DrawLine(pen, x - 2, y - 3, x - 2, y + 7);
+                    g.DrawLine(pen, x + 2, y - 3, x + 2, y + 7);
                 }
                 else if (icon == Icon.Undo)
                 {
-                    g.DrawLine(pen, x - 7, y - 2, x - 3, y - 6);
-                    g.DrawLine(pen, x - 7, y - 2, x - 3, y + 2);
-                    g.DrawLine(pen, x - 7, y - 2, x + 4, y - 2);
-                    g.DrawLine(pen, x + 4, y - 2, x + 7, y + 1);
-                    g.DrawLine(pen, x + 7, y + 1, x + 7, y + 3);
-                    g.DrawLine(pen, x + 7, y + 3, x + 4, y + 6);
-                    g.DrawLine(pen, x + 4, y + 6, x - 4, y + 6);
+                    g.DrawLine(pen, x - 11, y - 3, x - 5, y - 9);
+                    g.DrawLine(pen, x - 11, y - 3, x - 5, y + 3);
+                    g.DrawLine(pen, x - 11, y - 3, x + 6, y - 3);
+                    g.DrawLine(pen, x + 6, y - 3, x + 11, y + 2);
+                    g.DrawLine(pen, x + 11, y + 2, x + 11, y + 5);
+                    g.DrawLine(pen, x + 11, y + 5, x + 6, y + 10);
+                    g.DrawLine(pen, x + 6, y + 10, x - 6, y + 10);
                 }
                 else
                 {
-                    for (int i = 0; i < 2; i++)
-                    {
-                        g.DrawLine(pen, x + 3 + i, y - 7, x - 4 + i, y);
-                        g.DrawLine(pen, x - 4 + i, y, x + 3 + i, y + 7);
-                    }
+                    g.DrawLine(pen, x + 5, y - 11, x - 6, y);
+                    g.DrawLine(pen, x - 6, y, x + 5, y + 11);
                 }
             }
         }

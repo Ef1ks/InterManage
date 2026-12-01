@@ -25,8 +25,10 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.chat.component.GiphyClient;
 import com.intermanage.backend.chat.dto.ChatDtos;
 import com.intermanage.backend.chat.service.ChatService;
+import com.intermanage.backend.common.exception.ApiException;
 
 import jakarta.validation.Valid;
 
@@ -38,9 +40,41 @@ import jakarta.validation.Valid;
 public class ChatController {
 
     private final ChatService service;
+    private final GiphyClient giphy;
 
-    public ChatController(ChatService service) {
+    public ChatController(ChatService service, GiphyClient giphy) {
         this.service = service;
+        this.giphy = giphy;
+    }
+
+    /** GIF-y do wyboru w czacie (GIPHY): z zapytaniem wyniki, bez niego popularne. */
+    @GetMapping("/api/chat/gifs")
+    public ChatDtos.GifPage gifs(@RequestParam(required = false) String query,
+            @RequestParam(defaultValue = "0") int offset) {
+        try {
+            return giphy.search(query, offset);
+        } catch (GiphyClient.Unavailable e) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+        }
+    }
+
+    /** Wybrany GIF jako plik: przeglądarka dołącza go do wiadomości jak każde zdjęcie. */
+    @GetMapping("/api/chat/gifs/{id}/file")
+    public ResponseEntity<byte[]> gif(@PathVariable String id) {
+        GiphyClient.GifFile file;
+        try {
+            file = giphy.download(id);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest(e.getMessage());
+        } catch (GiphyClient.Unavailable e) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(file.fileName(), StandardCharsets.UTF_8).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(MediaType.IMAGE_GIF)
+                .body(file.content());
     }
 
     @GetMapping("/api/chat/conversations")

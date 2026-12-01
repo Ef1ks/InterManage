@@ -7,6 +7,7 @@ import { onLiveMessage, type LiveMessage } from '@/lib/live-events'
 import type { ChatSettings } from '@/lib/types'
 
 import { useChatSettings } from './api'
+import { DOCK_MEDIA, dockShows, openChatDock } from './dock'
 
 /*
  * Nowa wiadomość na czacie ma być zauważalna: w otwartej karcie toast z treścią (jeden na rozmowę, kolejne go
@@ -101,8 +102,10 @@ function claim(messageId: string): boolean {
 }
 
 function viewing(conversationId: string): boolean {
+  if (document.visibilityState !== 'visible') return false
+  // Rozmowa otwarta w okienku czatu w rogu też jest „na ekranie”.
+  if (dockShows(conversationId)) return true
   return (
-    document.visibilityState === 'visible' &&
     window.location.pathname === CHAT_PATH &&
     new URLSearchParams(window.location.search).get(CONVERSATION_PARAM) === conversationId
   )
@@ -184,8 +187,15 @@ export function useChatNotifications() {
       if (!event || viewing(event.conversationId)) return
       if (silenced(event, String(message.authorId), settingsRef.current)) return
       const strong = event.mentioned || event.replyToMe
-      const open = () =>
+      // Na szerokim ekranie poza stroną czatu rozmowa otwiera się w okienku w rogu, bez opuszczania strony.
+      const open = () => {
+        if (window.matchMedia(DOCK_MEDIA).matches && window.location.pathname !== CHAT_PATH) {
+          window.focus()
+          openChatDock(event.conversationId)
+          return
+        }
         navigateRef.current(`${CHAT_PATH}?${CONVERSATION_PARAM}=${encodeURIComponent(event.conversationId)}`)
+      }
 
       if (document.visibilityState === 'visible') {
         showToast(event, strong, open)

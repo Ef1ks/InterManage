@@ -7,6 +7,133 @@ using System.Text;
 namespace Intermanage.Collector
 {
     /// <summary>
+    /// Zapamiętane ustawienia naklejki (Druk cenówek, od 1.12.0): przecena w procentach od ceny na kasie, typ, przyczyna,
+    /// ważność w dniach od dnia druku, ilość i „bez przeceny” / „bez ceny”. Z nimi każdy skan drukuje naklejkę od razu.
+    /// </summary>
+    internal sealed class StickerPreset
+    {
+        public int Percent;
+        public string Kind = Sticker.Kinds[0];
+        public string Reason = "";
+        public int ValidDays;
+        public int Count = 1;
+        public bool WithoutMarkdown;
+        public bool WithoutPrice;
+
+        /// <summary>Ustawienia z wydrukowanej naklejki; procent zaokrąglony do całości.</summary>
+        public static StickerPreset From(Sticker sticker)
+        {
+            StickerPreset preset = new StickerPreset();
+            preset.WithoutMarkdown = sticker.WithoutMarkdown;
+            preset.WithoutPrice = sticker.WithoutPrice;
+            preset.Kind = sticker.Kind;
+            preset.Reason = sticker.Reason;
+            preset.Count = sticker.Count;
+            preset.ValidDays = Math.Max(0, (sticker.ValidTo.Date - DateTime.Today).Days);
+            if (!sticker.WithoutMarkdown && sticker.OldPrice > 0)
+            {
+                preset.Percent = (int)decimal.Round((sticker.OldPrice - sticker.NewPrice) / sticker.OldPrice * 100m, 0);
+                preset.Percent = Math.Max(1, Math.Min(99, preset.Percent));
+            }
+            return preset;
+        }
+
+        /// <summary>Ustawia naklejkę artykułu; opis problemu albo pusty tekst.</summary>
+        public string Apply(Sticker sticker)
+        {
+            sticker.WithoutMarkdown = WithoutMarkdown;
+            sticker.WithoutPrice = WithoutPrice;
+            sticker.Kind = Kind;
+            sticker.Reason = Reason;
+            sticker.Count = Count;
+            sticker.ValidTo = DateTime.Today.AddDays(ValidDays);
+            if (sticker.Code.Length == 0)
+            {
+                return "Artykuł nie ma kodu EAN.";
+            }
+            if (WithoutMarkdown)
+            {
+                return "";
+            }
+            decimal price = decimal.Round(sticker.OldPrice * (100 - Percent) / 100m, 2);
+            if (price <= 0 || price >= sticker.OldPrice)
+            {
+                return "Przecena " + Percent + "% od " + Sticker.Money(sticker.OldPrice) + " nie daje niższej ceny.";
+            }
+            sticker.NewPrice = price;
+            return "";
+        }
+
+        /// <summary>Krótki opis na ekran: „−30%, PRZECENA, KRÓTKA DATA, ważne do jutra, 1 szt.”.</summary>
+        public string Describe()
+        {
+            string copies = Count + " szt.";
+            if (WithoutMarkdown)
+            {
+                return (WithoutPrice ? "bez ceny" : "bez przeceny") + ", " + copies;
+            }
+            string valid = ValidDays == 0 ? "ważne do dziś" : ValidDays == 1 ? "ważne do jutra"
+                : "ważne " + ValidDays + " dni";
+            return "taniej o " + Percent + "%, " + Kind + (Reason.Length > 0 ? ", " + Reason : "") + ", " + valid
+                + ", " + copies;
+        }
+
+        /// <summary>Zapamiętane ustawienia z kolektora albo null.</summary>
+        public static StickerPreset Load()
+        {
+            string text = Settings.StickerPreset;
+            if (text.Length == 0)
+            {
+                return null;
+            }
+            string[] parts = text.Split('|');
+            if (parts.Length < 7)
+            {
+                return null;
+            }
+            try
+            {
+                StickerPreset preset = new StickerPreset();
+                preset.Percent = int.Parse(parts[0], CultureInfo.InvariantCulture);
+                preset.Kind = parts[1];
+                preset.Reason = parts[2];
+                preset.ValidDays = int.Parse(parts[3], CultureInfo.InvariantCulture);
+                preset.Count = int.Parse(parts[4], CultureInfo.InvariantCulture);
+                preset.WithoutMarkdown = parts[5] == "1";
+                preset.WithoutPrice = parts[6] == "1";
+                if (preset.Count < 1 || preset.Count > 99 || (!preset.WithoutMarkdown && (preset.Percent < 1 || preset.Percent > 99)))
+                {
+                    return null;
+                }
+                return preset;
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Zapisuje ustawienia na kolektorze (null = zapomina).</summary>
+        public static void Save(StickerPreset preset)
+        {
+            if (preset == null)
+            {
+                Settings.StickerPreset = "";
+                return;
+            }
+            Settings.StickerPreset = preset.Percent.ToString(CultureInfo.InvariantCulture) + "|" + Clean(preset.Kind) + "|"
+                + Clean(preset.Reason) + "|" + preset.ValidDays.ToString(CultureInfo.InvariantCulture) + "|"
+                + preset.Count.ToString(CultureInfo.InvariantCulture) + "|" + (preset.WithoutMarkdown ? "1" : "0") + "|"
+                + (preset.WithoutPrice ? "1" : "0");
+        }
+
+        private static string Clean(string text)
+        {
+            return (text == null ? "" : text).Replace("|", " ").Replace("=", " ").Replace("\r", " ").Replace("\n", " ");
+        }
+    }
+
+    /// <summary>
     /// Naklejka z przeceną (od 1.10.0), jak „Naklejka” i „Drukuj” w eMEA na Androidzie: typ (PRZECENA, PROMOCJA,
     /// OBNIŻKA, WYPRZEDAŻ), przyczyna, ważne do, stara i nowa cena, „taniej o”, cena za kg / l / szt. po przecenie i kod.
     /// Drukuje się na osobnej drukarce naklejek (Menu, Drukarka naklejek), nie na drukarce cenówek.
@@ -30,6 +157,10 @@ namespace Intermanage.Collector
         public bool WithoutMarkdown;
         /// <summary>Bez ceny: naklejka bez cen (np. sam kod i nazwa); zawsze też bez przeceny.</summary>
         public bool WithoutPrice;
+
+        /// <summary>Cena zakupu netto zeskanowanego kodu z ostatniego przyjęcia (0 = nieznana) i jego opis.</summary>
+        public decimal PurchasePrice;
+        public string PurchaseNote = "";
 
         private string unit = "";
         private string netContent = "";
@@ -64,6 +195,19 @@ namespace Intermanage.Collector
                 sticker.contentShare = (decimal)match.Numerator / match.Denominator;
             }
             sticker.Code = WithCheckDigit(sticker.Code);
+            PurchaseInfo purchase = article.LastPurchase;
+            if (purchase != null)
+            {
+                // Zakup jest za sztukę artykułu; kod z multikodów (puszka z czteropaka) dostaje swoją część.
+                sticker.PurchasePrice = decimal.Round(PriceLabel.Parse(purchase.Price) * sticker.contentShare, 2);
+                sticker.PurchaseNote = "Zakup: " + Money(sticker.PurchasePrice) + " netto, "
+                    + purchase.Day.ToString("dd.MM.yy", CultureInfo.InvariantCulture)
+                    + (purchase.Supplier.Length > 0 ? ", " + purchase.Supplier : "");
+            }
+            else if (article.Supplier.Length > 0)
+            {
+                sticker.PurchaseNote = "Ostatni dostawca: " + article.Supplier + " (bez ceny zakupu)";
+            }
             sticker.unit = article.Unit;
             sticker.netContent = article.NetContent;
             return sticker;

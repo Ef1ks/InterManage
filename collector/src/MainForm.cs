@@ -9,15 +9,15 @@ using System.Windows.Forms;
 namespace Intermanage.Collector
 {
     /// <summary>
-    /// Okno kolektora: ekran główny (1 Skanowanie, 2 Protokoły, 3 Ustaw promocje) i trzy narzędzia. W obu jest pole skanowania i szukania,
+    /// Okno kolektora: ekran główny (1 Skanowanie, 2 Protokoły, 3 Ustaw promocje, 4 Druk cenówek) i narzędzia. W obu jest pole skanowania i szukania,
     /// a fokus zawsze wraca do pola, więc kolejny skan działa z każdego miejsca. Treść wyższa niż ekran dostaje suwak.
     /// </summary>
     internal partial class MainForm : Form
     {
-        private enum Mode { Pair, Home, Scan, Protocol, Promo, Printer }
+        private enum Mode { Pair, Home, Scan, Protocol, Promo, Printer, QuickPrint }
 
-        private const int HeaderHeight = 28;
-        private const int FooterHeight = 24;
+        private const int HeaderHeight = 38;
+        private const int FooterHeight = 34;
         private const int ScrollWidth = 26;
         /// <summary>Skaner wpisujący jak klawiatura daje cały kod naraz: przerwa po nim kończy kod bez Enter.</summary>
         private const int ScanPause = 350;
@@ -143,6 +143,7 @@ namespace Intermanage.Collector
 
             AddMenu("Pobierz dane teraz", new EventHandler(OnDownload));
             AddMenu("Nazwa listy", new EventHandler(OnRenameList));
+            AddMenu("Wyślij promocje jeszcze raz", new EventHandler(OnResendPromos));
             install.Text = "Zainstaluj nową wersję";
             install.Enabled = false;
             install.Click += new EventHandler(OnInstallVersion);
@@ -261,7 +262,7 @@ namespace Intermanage.Collector
         {
             get
             {
-                return (mode == Mode.Scan || mode == Mode.Protocol || mode == Mode.Promo) && !Entering && view != ask
+                return (mode == Mode.Scan || mode == Mode.Protocol || mode == Mode.Promo || mode == Mode.QuickPrint) && !Entering && view != ask
                     && view != listMenu;
             }
         }
@@ -405,6 +406,7 @@ namespace Intermanage.Collector
                 return;
             }
             mode = Mode.Home;
+            quickChoosing = false;
             RefreshHome();
             ShowView(home);
         }
@@ -414,7 +416,9 @@ namespace Intermanage.Collector
             List<string> titles = new List<string>(new string[] { "Skanowanie", "Protokoły", "Ustaw promocje" });
             List<string> notes = new List<string>(new string[] {
                 catalog == null ? "Brak danych, zostaw na podstawce" : "Sprawdź informacje o produkcie",
-                ListsNote(), "Cena promocji i koniec, potem Mercalys" });
+                ListsNote(), "Cena promocji i koniec, potem Mercalys",
+                "Skan od razu drukuje cenówkę" });
+            titles.Add("Druk cenówek");
             // Daty ważności tylko w sklepie, w którym właściciel je włączył.
             if (Expiry.Enabled)
             {
@@ -434,10 +438,19 @@ namespace Intermanage.Collector
             Open(home.Selected);
         }
 
+        /// <summary>„Druk cenówek”: skan od razu drukuje cenówkę (od 1.12.0).</summary>
+        private const int QuickPrintOption = 3;
+
+        /// <summary>Pozycja „Daty ważności”: za Drukiem cenówek, tylko gdy włączone.</summary>
+        private static int ExpiryOption
+        {
+            get { return Expiry.Enabled ? 4 : -1; }
+        }
+
         /// <summary>Pozycja „Drukarka” na ekranie głównym: ostatnia, za Datami ważności, gdy są.</summary>
         private static int PrinterOption
         {
-            get { return Expiry.Enabled ? 4 : 3; }
+            get { return Expiry.Enabled ? 5 : 4; }
         }
 
         private void Open(int option)
@@ -447,9 +460,14 @@ namespace Intermanage.Collector
                 OnPrinterMenu(this, EventArgs.Empty);
                 return;
             }
-            if (option == 3)
+            if (option == ExpiryOption)
             {
                 OpenExpiry();
+                return;
+            }
+            if (option == QuickPrintOption)
+            {
+                OpenQuickPrint();
                 return;
             }
             input.Text = "";
@@ -731,6 +749,11 @@ namespace Intermanage.Collector
         private void OpenMatch(Match match)
         {
             Article article = catalog.Read(match.Index);
+            if (mode == Mode.QuickPrint)
+            {
+                QuickPrint(article, match);
+                return;
+            }
             if (mode == Mode.Scan)
             {
                 shownMatch = match;
@@ -1142,11 +1165,7 @@ namespace Intermanage.Collector
                 {
                     Open(home.Selected);
                 }
-                else if (e.KeyChar >= '1' && e.KeyChar <= '3')
-                {
-                    Open(e.KeyChar - '1');
-                }
-                else if (e.KeyChar - '1' == 3 || e.KeyChar - '1' == PrinterOption)
+                else if (e.KeyChar >= '1' && e.KeyChar - '1' <= PrinterOption)
                 {
                     Open(e.KeyChar - '1');
                 }
@@ -1271,6 +1290,10 @@ namespace Intermanage.Collector
             else if (mode == Mode.Scan)
             {
                 ShowScanStart();
+            }
+            else if (mode == Mode.QuickPrint)
+            {
+                ShowQuickPrintStart();
             }
             else if (mode == Mode.Promo)
             {
@@ -1407,7 +1430,8 @@ namespace Intermanage.Collector
             int battery = Native.Battery;
             bool lowBattery = LowBattery(battery);
             string right = (battery < 0 ? "" : (lowBattery ? "! " : "") + battery + "%  ") + "Menu";
-            bool inside = mode == Mode.Scan || mode == Mode.Protocol || mode == Mode.Promo || mode == Mode.Printer;
+            bool inside = mode == Mode.Scan || mode == Mode.Protocol || mode == Mode.Promo || mode == Mode.Printer
+                || mode == Mode.QuickPrint;
             string title = Settings.StoreNumber.Length > 0 ? "Intermanage " + Settings.StoreNumber : "Intermanage";
             if (view == list)
             {
@@ -1417,9 +1441,14 @@ namespace Intermanage.Collector
             {
                 title = "Skanowanie";
             }
+            else if (mode == Mode.QuickPrint)
+            {
+                title = (quickStickers ? stickerPreset != null ? "Naklejki skanem" : "Druk naklejek" : "Druk cenówek")
+                    + (quickQueue.Count > 0 ? " (w kolejce " + quickQueue.Count + ")" : "");
+            }
             else if (mode == Mode.Printer)
             {
-                title = choosingSticker ? "Drukarka naklejek" : "Drukarka";
+                title = (choosingSticker ? "Drukarka naklejek" : "Drukarka") + (quickChoosing ? ": wybierz" : "");
             }
             else if (view == ask)
             {
@@ -1455,18 +1484,30 @@ namespace Intermanage.Collector
                 : store.Count > 0 ? Bar.Icon.Trash : store.CanRestore ? Bar.Icon.Undo
                 // Pustą listę (np. założoną przez pomyłkę) też da się zdjąć z wyboru list.
                 : store == Protocols && protocolLists.Visible.Count > 1 ? Bar.Icon.Trash : Bar.Icon.None;
+            if (mode == Mode.QuickPrint)
+            {
+                // Naklejki: kosz zapomina zapamiętane ustawienia, strzałka je przywraca.
+                icon = !quickStickers ? Bar.Icon.None : stickerPreset != null ? Bar.Icon.Trash
+                    : forgottenPreset != null ? Bar.Icon.Undo : Bar.Icon.None;
+            }
             // Przełącznik kodów 24 tylko w protokole: tam koniec kodu daje ilość.
             // Na karcie artykułu w Skanowaniu ten sam róg drukuje cenówkę.
             if (mode == Mode.Scan && view == card)
             {
                 footer.ShowToggle("Drukuj", false);
             }
+            else if (mode == Mode.QuickPrint)
+            {
+                // Przełącznik cenówki / naklejki (naklejki niebieskie) i wybór drukarki.
+                footer.ShowToggle(quickStickers ? "Naklejki" : "Cenówki", quickStickers);
+            }
             else
             {
                 footer.ShowToggle(InList && view != ask ? weightIn24 ? "24: kg" : "24: zł" : "", weightIn24);
             }
             // Na karcie artykułu drugi róg drukuje naklejkę z przeceną (drukarka naklejek).
-            footer.ShowToggle2(mode == Mode.Scan && view == card ? "Naklejka"
+            footer.ShowToggle2(mode == Mode.QuickPrint ? "Drukarka"
+                : mode == Mode.Scan && view == card ? "Naklejka"
                 : InList && view != ask ? "1/skan" : "", InList && Settings.OnePerScan);
             if (sync.Percent >= 0)
             {
@@ -1535,6 +1576,27 @@ namespace Intermanage.Collector
             if (mode == Mode.Protocol && !InList)
             {
                 OnDownload(sender, e);
+                return;
+            }
+            if (mode == Mode.QuickPrint && footer.OnToggle(e.X))
+            {
+                if (!printing)
+                {
+                    ToggleQuickStickers();
+                }
+                return;
+            }
+            if (mode == Mode.QuickPrint && footer.OnToggle2(e.X))
+            {
+                if (!printing)
+                {
+                    ChooseQuickPrinter();
+                }
+                return;
+            }
+            if (mode == Mode.QuickPrint && footer.OnIcon(e.X))
+            {
+                ToggleStickerPreset();
                 return;
             }
             if (footer.OnToggle(e.X) && mode == Mode.Scan && view == card)
@@ -1967,6 +2029,10 @@ namespace Intermanage.Collector
                 else if (mode == Mode.Scan)
                 {
                     ShowScanStart();
+                }
+                else if (mode == Mode.QuickPrint)
+                {
+                    ShowQuickPrintStart();
                 }
             }
             UpdateBars();

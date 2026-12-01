@@ -289,8 +289,11 @@ class CollectorIntegrationTests {
         assertThat(file.article("MASLO EXTRA 200G")).containsEntry("sales", "2;0;0;0;4.5")
                 .containsEntry("deliveries", compact(now.minusDays(10)) + ";24;7 HURTOWNIA|"
                         + compact(now.minusDays(20)) + ";6;7 HURTOWNIA|" + compact(now.minusDays(30)) + ";12;7 HURTOWNIA")
-                .containsEntry("lastDelivery", compact(now.minusDays(10)));
-        assertThat(file.article("CHLEB ZYTNI 500G")).containsEntry("sales", "").containsEntry("deliveries", "");
+                .containsEntry("lastDelivery", compact(now.minusDays(10)))
+                // Okno przeceny (od 1.12.0): cena zakupu sztuki z ostatniego przyjęcia, 10 zł za 24 szt.
+                .containsEntry("lastPurchase", "0.4167;" + compact(now.minusDays(10)) + ";7 HURTOWNIA");
+        assertThat(file.article("CHLEB ZYTNI 500G")).containsEntry("sales", "").containsEntry("deliveries", "")
+                .containsEntry("lastPurchase", "");
 
         mvc.perform(post("/api/collector/log").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
                         .header("X-Collector-Version", "1.11.0").contentType(MediaType.APPLICATION_FORM_URLENCODED)

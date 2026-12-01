@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
+import com.intermanage.backend.document.component.DeliveryInvoiceMatch;
 import com.intermanage.backend.document.entity.DeliveryCorrection;
 import com.intermanage.backend.document.entity.DeliveryReportClosingDelivery;
 import com.intermanage.backend.document.entity.Document;
@@ -168,7 +169,8 @@ public final class DocumentSearch {
                 Subquery<Integer> byNumber = query.subquery(Integer.class);
                 Root<KsefInvoice> invoice = byNumber.from(KsefInvoice.class);
                 byNumber.select(cb.literal(1)).where(cb.equal(invoice.get("nip"), nip),
-                        cb.equal(cb.upper(invoice.get("invoiceNumber")), cb.upper(root.get("supplierDocumentNumber"))));
+                        cb.equal(cb.upper(invoice.get("invoiceNumber")), cb.upper(root.get("supplierDocumentNumber"))),
+                        DeliveryInvoiceMatch.sameSupplier(byNumber, cb, root, invoice.get("sellerNip")));
                 has = cb.or(has, cb.and(cb.equal(root.get("type"), DocumentType.PZ), cb.exists(byNumber)));
             }
             return presence == Presence.WITH ? has : cb.not(has);

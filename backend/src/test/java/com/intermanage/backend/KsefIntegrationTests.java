@@ -403,6 +403,42 @@ class KsefIntegrationTests {
     }
 
     @Test
+    void invoiceWithSameNumberFromOtherSupplierDoesNotMatchDelivery() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        when(ksef.authenticate(eq(nip), any(), any()))
+                .thenReturn(new KsefClient.AccessToken("token", Instant.now().plus(1, ChronoUnit.HOURS)));
+        connection(owner, storeId, nip, "haslo-testowe").andExpect(status().isOk());
+        OffsetDateTime stored = OffsetDateTime.of(2026, 11, 10, 8, 0, 0, 0, ZoneOffset.UTC);
+        // Ten sam numer u dwóch dostawców (FS 69/11/2026: Berthold i JUROP).
+        when(ksef.purchaseInvoices(anyString(), any(), any(), anyInt())).thenReturn(new KsefInvoiceMetadata.Page(
+                false, false, OffsetDateTime.now(ZoneOffset.UTC), List.of(
+                        invoice("FS 69/11/2026", "1111111111", "GOSPODARSTWO", stored, "Vat", null,
+                                new BigDecimal("790.40")),
+                        invoice("FS 69/11/2026", "2222222222", "JUROP", stored.plusMinutes(1), "Vat", null,
+                                new BigDecimal("3294.50")))));
+        syncAndWait(owner, storeId).andExpect(jsonPath("$.syncMessage").value("Pobrano 2 faktury"));
+        jdbc.update("insert into suppliers (store_id, code, name, nip) values (?::uuid, '149', 'GOSPODARSTWO', "
+                + "'1111111111')", storeId);
+        String delivery = insertDocument(storeId, "PZ", "1092400", "FS 69/11/2026", "790.40");
+        jdbc.update("update documents set supplier_code = '149' where id = ?::uuid", delivery);
+
+        String path = "/api/stores/" + storeId + "/documents/pz/" + delivery;
+        mvc.perform(get(path).cookie(owner))
+                .andExpect(jsonPath("$.ksefInvoices.length()").value(1))
+                .andExpect(jsonPath("$.ksefInvoices[0].sellerName").value("GOSPODARSTWO"));
+        list(owner, storeId, "&entered=ENTERED").andExpect(jsonPath("$.matchingCount").value(1))
+                .andExpect(jsonPath("$.invoices[0].sellerNip").value("1111111111"));
+        list(owner, storeId, "&entered=NOT_ENTERED").andExpect(jsonPath("$.matchingCount").value(1))
+                .andExpect(jsonPath("$.invoices[0].sellerNip").value("2222222222"))
+                .andExpect(jsonPath("$.invoices[0].deliveries.length()").value(0));
+
+        // NIP zastępczy na liście dostawców (zera z przodu, np. baza) nie rozstrzyga: obie faktury pasują jak dotąd.
+        jdbc.update("update suppliers set nip = '0000005380' where store_id = ?::uuid", storeId);
+        mvc.perform(get(path).cookie(owner)).andExpect(jsonPath("$.ksefInvoices.length()").value(2));
+    }
+
+    @Test
     void documentsAndInvoicesArePinnedFromBothSides() throws Exception {
         Cookie owner = login();
         String storeId = createStore(owner);

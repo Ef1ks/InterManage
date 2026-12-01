@@ -9,6 +9,8 @@
  * Połączenie nie odnawia tokenu i nie liczy się jako aktywność (blokada po bezczynności działa jak dotąd).
  */
 
+import { useSyncExternalStore } from 'react'
+
 export type LiveMessage = { topic: string; [field: string]: unknown }
 
 type Listener = (storeId: string, message: LiveMessage) => void
@@ -32,11 +34,42 @@ function dispatch(storeId: string, message: LiveMessage) {
   })
 }
 
+/*
+ * Czy strumień tej karty działa (przewodnik: własne połączenie, pozostałe karty: stan od przewodnika). Bez strumienia
+ * czat odpytuje serwer często (features/chat/api), bo inaczej wiadomości czekałyby na zapasowe odświeżenie co minutę.
+ */
+let connected = false
+const statusListeners = new Set<() => void>()
+
+function setConnected(value: boolean) {
+  if (connected === value) return
+  connected = value
+  statusListeners.forEach((listener) => listener())
+}
+
+export function useLiveConnected() {
+  return useSyncExternalStore(
+    (listener) => {
+      statusListeners.add(listener)
+      return () => statusListeners.delete(listener)
+    },
+    () => connected,
+  )
+}
+
+/** Wiadomości o stanie połączenia między kartami (nie trafiają do odbiorców). */
+const STATUS = 'live-status'
+const STATUS_REQUEST = 'live-status-request'
+
 const RETRY_MIN_MS = 5_000
 const RETRY_MAX_MS = 60_000
 
 /** Otwiera EventSource z ponawianiem; zwraca funkcję zamykającą. */
-function openStream(storeId: string, onMessage: (message: LiveMessage) => void): () => void {
+function openStream(
+  storeId: string,
+  onMessage: (message: LiveMessage) => void,
+  onStatus: (connected: boolean) => void,
+): () => void {
   let source: EventSource | null = null
   let retry = RETRY_MIN_MS
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -48,9 +81,10 @@ function openStream(storeId: string, onMessage: (message: LiveMessage) => void):
     source = new EventSource(`/api/stores/${storeId}/live`)
     source.onopen = () => {
       retry = RETRY_MIN_MS
-      // Ponowne połączenie (także samo z przeglądarki): w przerwie mogło coś przyjść, więc odbiorcy odświeżają dane
-      // i wysyłają to, co czekało (`topic: live`).
-      if (opened) onMessage({ topic: 'live', type: 'reconnected' })
+      onStatus(true)
+      // Także pierwsze połączenie: między wczytaniem strony a połączeniem mogło coś przyjść, więc odbiorcy odświeżają
+      // dane i wysyłają to, co czekało (`topic: live`).
+      onMessage({ topic: 'live', type: opened ? 'reconnected' : 'connected' })
       opened = true
     }
     source.onmessage = (event) => {
@@ -62,6 +96,7 @@ function openStream(storeId: string, onMessage: (message: LiveMessage) => void):
       }
     }
     source.onerror = () => {
+      onStatus(false)
       // Przeglądarka sama ponawia zerwane połączenie; po odmowie (401, 403) zamyka je, wtedy ponawiamy my.
       if (source?.readyState === EventSource.CLOSED) {
         source = null
@@ -75,6 +110,7 @@ function openStream(storeId: string, onMessage: (message: LiveMessage) => void):
     closed = true
     clearTimeout(timer)
     source?.close()
+    onStatus(false)
   }
 }
 
@@ -86,30 +122,50 @@ export function connectLive(storeId: string, userId: string): () => void {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') return () => {}
   const name = `intermanage-live:${storeId}:${userId}`
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(name) : null
+  let leading = false
+  let leaderConnected = false
   if (channel) {
-    channel.onmessage = (event: MessageEvent<LiveMessage>) => dispatch(storeId, event.data)
+    channel.onmessage = (event: MessageEvent<LiveMessage>) => {
+      const message = event.data
+      if (message?.topic === STATUS) {
+        if (!leading) setConnected(message.connected === true)
+      } else if (message?.topic === STATUS_REQUEST) {
+        if (leading) channel.postMessage({ topic: STATUS, connected: leaderConnected })
+      } else {
+        dispatch(storeId, message)
+      }
+    }
   }
   const lead = (message: LiveMessage) => {
     dispatch(storeId, message)
     channel?.postMessage(message)
   }
+  const leadStatus = (value: boolean) => {
+    leaderConnected = value
+    setConnected(value)
+    channel?.postMessage({ topic: STATUS, connected: value })
+  }
 
   const locks = (navigator as Navigator & { locks?: LockManager }).locks
   if (!locks || !channel) {
-    const close = openStream(storeId, (message) => dispatch(storeId, message))
+    const close = openStream(storeId, (message) => dispatch(storeId, message), setConnected)
     return () => {
       close()
       channel?.close()
     }
   }
+  // Ta karta nie jest przewodnikiem (jeszcze): pyta przewodnika, czy strumień działa.
+  channel.postMessage({ topic: STATUS_REQUEST })
 
   const abort = new AbortController()
   locks
     .request(name, { signal: abort.signal }, () => {
-      const close = openStream(storeId, lead)
+      leading = true
+      const close = openStream(storeId, lead, leadStatus)
       return new Promise<void>((resolve) => {
         abort.signal.addEventListener('abort', () => {
           close()
+          leading = false
           resolve()
         })
       })
@@ -120,5 +176,6 @@ export function connectLive(storeId: string, userId: string): () => void {
   return () => {
     abort.abort()
     channel.close()
+    setConnected(false)
   }
 }

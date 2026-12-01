@@ -38,7 +38,7 @@ export function TaskPickBox({
 export function TaskPicksBar({ picks, title, source }: { picks: TaskPicks; title: string; source: TaskSource }) {
   if (!picks.enabled || picks.picked.size === 0) return null
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 right-(--chat-dock,0rem) bottom-4 z-40 flex justify-center px-4">
       <div className="glass-float pointer-events-auto flex items-center gap-2 rounded-xl px-3 py-2 text-sm">
         <span className="font-medium tabular-nums">Zaznaczone: {picks.picked.size}</span>
         <AssignTaskButton title={title} items={() => [...picks.picked.values()]} source={source} variant="default" />

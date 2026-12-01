@@ -146,6 +146,12 @@ public class CollectorCatalogService {
         Map<String, List<DocumentLineRepository.RecentDelivery>> deliveries = lines
                 .findRecentDeliveries(storeId, LocalDateTime.now(StoreTime.ZONE).minusYears(1), SHOWN_DELIVERIES)
                 .stream().collect(Collectors.groupingBy(DocumentLineRepository.RecentDelivery::getItm8));
+        // Cena zakupu z ostatniego przyjęcia PZ z wartością (okno przeceny na kolektorze, od 1.12.0).
+        Map<String, DocumentLineRepository.LastDeliveryPrice> lastPurchases = new HashMap<>();
+        for (DocumentLineRepository.LastDeliveryPrice price : lines.findLastDeliveryPrices(storeId,
+                LocalDateTime.now(StoreTime.ZONE).minusYears(1))) {
+            lastPurchases.put(price.getItm8(), price);
+        }
         LocalDate salesTo = catalog.findLastSaleDay(storeId);
         Map<String, BigDecimal[]> sales = new HashMap<>();
         if (salesTo != null) {
@@ -178,6 +184,7 @@ public class CollectorCatalogService {
             fields.add(daySales(sales.get(row.getItm8())));
             fields.add(recentDeliveries(recent));
             fields.add(mainSaleUnit(row, codeRows.getOrDefault(row.getItm8(), List.of())));
+            fields.add(lastPurchase(lastPurchases.get(row.getItm8())));
             articles.add(new CollectorCatalogFile.Article(fields,
                     row.getItm8(), row.getName(), brand(row), row.getEan(), current, former,
                     packs.getOrDefault(row.getItm8(), Map.of())));
@@ -251,6 +258,16 @@ public class CollectorCatalogService {
                 + number(delivery.getQuantity()) + ";" + part(Stream.of(delivery.getSupplierCode(),
                         delivery.getSupplierName()).filter(Objects::nonNull).collect(Collectors.joining(" "))))
                 .collect(Collectors.joining("|"));
+    }
+
+    /** Ostatni zakup: {@code cena netto sztuki;RRRRMMDD;dostawca}, pusta bez przyjęcia z wartością. */
+    private static String lastPurchase(DocumentLineRepository.LastDeliveryPrice price) {
+        if (price == null || price.getPrice() == null || price.getPrice().signum() <= 0) {
+            return "";
+        }
+        return number(price.getPrice()) + ";" + day(price.getDocumentDate().toLocalDate()) + ";"
+                + part(Stream.of(price.getSupplierCode(), price.getSupplierName()).filter(Objects::nonNull)
+                        .collect(Collectors.joining(" ")));
     }
 
     /** Kaucja do cenówki: {@code wartość;nazwa} z listy opakowań zwrotnych; bez kodu, 0 zł albo nieznany kod pusta. */

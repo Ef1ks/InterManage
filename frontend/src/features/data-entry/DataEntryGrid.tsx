@@ -1299,7 +1299,7 @@ export const DataEntryGrid = memo(function DataEntryGrid({
           size="sm"
           onClick={scrollToTop}
           // Wchodzi od dołu z przenikaniem (200 ms, mocny ease-out); przy ograniczonym ruchu samo przenikanie.
-          className="fixed right-6 bottom-6 z-40 shadow-md transition-[opacity,translate] duration-200 ease-snappy starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0"
+          className="fixed right-[calc(1.5rem+var(--chat-dock,0rem))] bottom-6 z-40 shadow-md transition-[opacity,translate] duration-200 ease-snappy starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0"
           title="Przewiń na górę strony (Ctrl+Home przenosi też zaznaczenie)"
         >
           <ArrowUpIcon />

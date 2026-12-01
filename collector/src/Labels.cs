@@ -117,6 +117,17 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>Szerokość napisu Impactem z eMEA jako część szerokości czcionki (hmtx, bez zapasu).</summary>
+        public static decimal EmeaTextEm(string text)
+        {
+            decimal em = 0;
+            foreach (char c in text)
+            {
+                em += EmeaEm(c);
+            }
+            return em;
+        }
+
         /// <summary>Zapas szerokości naszej czcionki na drukarce (do poprawki, gdy znaki dalej na siebie wchodzą).</summary>
         private const decimal OwnSpread = 1.25m;
 
@@ -379,6 +390,12 @@ namespace Intermanage.Collector
         /// <summary>Wysokość i największa szerokość nazwy (czcionka 0); 30 znaków zmieści się przy szerokości 20.</summary>
         private const int NameHeight = 30;
         private const int NameWidth = 22;
+        /// <summary>
+        /// Drobne napisy czcionką 0 (EAN, data, cena za kg): przy 18 × 14 drukarka nakładała sąsiednie znaki na siebie
+        /// (data „2026”, EAN, „kg” jak „lg” na wydruku z 1.12.2026), więc większe i prawie tak szerokie jak wysokie.
+        /// </summary>
+        private const int SmallHeight = 22;
+        private const int SmallWidth = 20;
         /// <summary>Linia dołu ceny (złote i grosze stoją na niej razem).</summary>
         private const int PriceBase = 172;
         /// <summary>Prawy brzeg ceny: dalej kolumna jednostki i ceny za kg (ok. 11 mm).</summary>
@@ -499,7 +516,7 @@ namespace Intermanage.Collector
             }
             else if (font == PriceFont.Emea)
             {
-                EmeaPrice(z, label.Price, "zł/" + (label.SaleUnit ?? "szt").ToLower());
+                EmeaPrice(z, label.Price);
             }
             else
             {
@@ -513,22 +530,28 @@ namespace Intermanage.Collector
             {
                 z.Block(column, 60, Width - column, 1, 40, 32, 'R', label.SaleUnit);
             }
+            else if (font == PriceFont.Emea)
+            {
+                // Cena Impactem stoi w jednym polu, więc „zł/szt” (albo „zł/kg”) jest nad ceną za kg.
+                z.Block(column - 20, 64, Width - column + 20, 1, 36, 26, 'R',
+                    "zł/" + (label.SaleUnit ?? "szt").ToLower());
+            }
             string unitPrice = label.UnitPrice ?? "";
             int split = unitPrice.LastIndexOf(' ');
-            z.Block(column - 20, 112, Width - column + 20, 1, 18, 14, 'R', split > 0 ? unitPrice.Substring(0, split) : "");
-            z.Block(column - 20, 134, Width - column + 20, 1, 24, 18, 'R', split > 0 ? unitPrice.Substring(split + 1) : unitPrice);
+            z.Block(column - 20, 108, Width - column + 20, 1, SmallHeight, 17, 'R', split > 0 ? unitPrice.Substring(0, split) : "");
+            z.Block(column - 20, 134, Width - column + 20, 1, 26, 20, 'R', split > 0 ? unitPrice.Substring(split + 1) : unitPrice);
 
             // Kod kreskowy z lewej, EAN cyframi pod nim (pod paskami skrajnymi), data i kaucja po prawej.
             z.Barcode(0, BarcodeTop, BarcodeHeight, label.Ean);
-            z.Block(0, 244, 200, 1, 18, 14, 'L', label.Ean);
+            z.Block(0, 244, 200, 1, SmallHeight, SmallWidth, 'L', label.Ean);
             if (label.Deposit > 0)
             {
                 string deposit = "+ KAUCJA " + PriceLabel.Money(label.Deposit) + "zł"
                     + (label.DepositPerPiece ? "/szt." : "");
                 // Obok kodu kreskowego jest ok. 22 mm: dłuższy napis (15.00zł/szt.) węższą czcionką.
-                z.Block(204, 196, Width - 204, 1, 20, deposit.Length > 18 ? 13 : 16, 'R', deposit);
+                z.Block(204, 196, Width - 204, 1, 20, deposit.Length > 18 ? 15 : 17, 'R', deposit);
             }
-            z.Block(204, 244, Width - 204, 1, 18, 14, 'R',
+            z.Block(204, 244, Width - 204, 1, SmallHeight, SmallWidth, 'R',
                 label.PrintedOn.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture));
             s.Append("^PQ1^XZ");
             return s.ToString();
@@ -571,49 +594,36 @@ namespace Intermanage.Collector
             z.Price(file, x, PriceBase, heights[2], widths[2], unit, 0, 'L');
         }
 
-        /// <summary>
-        /// Szerokości cyfr Impactu w mm z eMEA (Transmisja.Common, nowy format etykiet 52 × 38, 200 dpi), zmierzone na
-        /// drukarce: przy szerokości czcionki 140 (cena od 10 zł) i 180 (poniżej 10 zł), wysokość 160.
-        /// </summary>
-        private static readonly decimal[] EmeaDigitMm = { 9.25m, 6.75m, 8.75m, 9.25m, 8.75m, 9.25m, 9.5m, 6.75m, 9.25m, 9.5m };
-        private static readonly decimal[] EmeaSmallDigitMm = { 12m, 9.25m, 12m, 12m, 12m, 12m, 12m, 9m, 12m, 12.25m };
         /// <summary>Koniec miejsca na cenę: dalej kolumna „CENA ZA kg” (od ok. x = 290).</summary>
-        private const int EmeaPriceRight = 284;
+        private const int EmeaPriceRight = 270;
+        /// <summary>Zapas na szerokość ceny ponad hmtx (żeby długa cena nie weszła w kolumnę ceny za kg).</summary>
+        private const decimal EmeaPriceSpare = 1.15m;
+        /// <summary>
+        /// Wysokość czcionki ceny: cyfry Impactu mają ok. 0,79 wysokości czcionki (126 punktów przy 160, zdjęcie
+        /// z 1.12.2026), więc przy 142 stoją od ok. y = 60 do linii dołu PriceBase (172): pod marką (do y = 54)
+        /// i nad kodem kreskowym (od y = 184).
+        /// </summary>
+        private const int EmeaPriceHeight = 142;
 
         /// <summary>
-        /// Cena Impactem jak w eMEA (cn_52x38.v3.ets i Transmisja.Common, od 1.11.8): złote z kropką w jednym polu („37.”,
-        /// 160 × 140, a poniżej 10 zł × 180), grosze („99”, 90 × 100) 4 mm za ostatnią cyfrą, „zł/szt” (46 × 40) 13 mm
-        /// + 1 mm za początkiem groszy; pola ^FO od góry, góra złotych, groszy i „zł” na tych samych wysokościach co w eMEA
-        /// (68, 120, 148 punktów od góry etykiety). Szerokość cyfr z tabeli eMEA, a nie z pliku czcionki: wyliczenia
-        /// z hmtx (1.11.4-1.11.7) wsadzały grosze w złote. eMEA wyrównuje cenę do prawego brzegu etykiety, u nas stoi od
-        /// lewej (po prawej jest cena za kg), a za szeroka cena zwęża się (tylko szerokość czcionki, jak _width w eMEA).
+        /// Cena Impactem (od 1.11.9): cała cena („37.99”) w jednym polu ^A@, więc odstępy między cyframi, kropką
+        /// i groszami ustawia drukarka. 1.11.4-1.11.8 drukowały złote, grosze i „zł” w osobnych polach z położeniem
+        /// liczonym z szerokości znaków (hmtx, potem tabela eMEA) i za każdym razem grosze wchodziły na złote (37.99,
+        /// 3992.00 z 1.12.2026). Cena stoi na linii dołu PriceBase (^FT), bo pole od góry (^FO, jak w eMEA) Impact
+        /// rysował wyżej i cyfry wchodziły na markę. Wysokość EmeaPriceHeight, szerokość czcionki w proporcji
+        /// 140 / 160 jak w eMEA (poniżej 10 zł 180 / 160), a cena, która nie mieści się przed kolumną ceny za kg,
+        /// zwęża się. „zł/szt” stoi w prawej kolumnie nad ceną za kg.
         /// </summary>
-        private static void EmeaPrice(Zpl z, decimal price, string unit)
+        private static void EmeaPrice(Zpl z, decimal price)
         {
-            int whole = (int)decimal.Truncate(price);
-            int cents = (int)((price - whole) * 100m);
-            string digits = whole.ToString(CultureInfo.InvariantCulture);
-            bool small = price < 10m;
-            decimal[] table = small ? EmeaSmallDigitMm : EmeaDigitMm;
-            decimal digitsMm = 0;
-            foreach (char c in digits)
+            string text = PriceLabel.Money(price);
+            int fontWidth = EmeaPriceHeight * (price < 10m ? 180 : 140) / 160;
+            decimal em = LabelFont.EmeaTextEm(text) * EmeaPriceSpare;
+            if (em * fontWidth > EmeaPriceRight)
             {
-                digitsMm += table[c - '0'];
+                fontWidth = (int)(EmeaPriceRight / em);
             }
-            const decimal Dot = 8m; // punkty na mm przy 203 dpi
-            decimal digitsWidth = digitsMm * Dot;
-            decimal unitWidth = LabelFont.Width(unit, PriceFont.Emea, 40) / 1.3m;
-            // eMEA: 4 mm na kropkę, 13 mm na grosze i 1 mm odstępu przed „zł”.
-            decimal total = digitsWidth + 4 * Dot + 13 * Dot + Dot + unitWidth;
-            decimal scale = total > EmeaPriceRight ? EmeaPriceRight / total : 1m;
-            int top = -Zpl.MarginDots;
-            int x = 0;
-            z.PriceTop(LabelFont.EmeaFile, x, top + 68, 160, (int)((small ? 180 : 140) * scale), digits + ".");
-            x += (int)((digitsWidth + 4 * Dot) * scale);
-            z.PriceTop(LabelFont.EmeaFile, x, top + 120, 90, (int)(100 * scale),
-                cents.ToString("00", CultureInfo.InvariantCulture));
-            x += (int)((13 * Dot + Dot) * scale);
-            z.PriceTop(LabelFont.EmeaFile, x, top + 148, 46, (int)(40 * scale), unit);
+            z.Price(LabelFont.EmeaFile, 0, PriceBase, EmeaPriceHeight, fontWidth, text, 0, 'L');
         }
 
         /// <summary>Szerokość ceny z pliku czcionki (złote, grosze, „zł” z odstępami) w punktach.</summary>
@@ -717,16 +727,6 @@ namespace Intermanage.Collector
                     Text.Append("^FB").Append(D(box)).Append(",1,0,").Append(align).Append(",0");
                 }
                 Text.Append("^FD").Append(Clean(text)).Append("^FS");
-            }
-
-            /// <summary>Margines treści w punktach 203 dpi (MarginMm), żeby położenia z eMEA liczyć od brzegu etykiety.</summary>
-            public const int MarginDots = 16;
-
-            /// <summary>Część ceny czcionką z pliku w drukarce (^A@), pole od góry (^FO), jak w szablonach eMEA.</summary>
-            public void PriceTop(string file, int x, int y, int height, int fontWidth, string text)
-            {
-                At(x, y).Append("^A@N,").Append(D(height)).Append(',').Append(D(fontWidth)).Append(',').Append(file)
-                    .Append("^FD").Append(Clean(text)).Append("^FS");
             }
 
             /// <summary>EAN-13 albo EAN-8 bez cyfr pod kodem (cyfry stoją nad nim); inny kod Code 128.</summary>

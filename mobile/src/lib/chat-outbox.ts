@@ -2,7 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system'
 import { useSyncExternalStore } from 'react'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 
-import { api, ApiError } from './api'
+import { api, ApiError, filePart } from './api'
 import type { PickedImage } from './chat-images'
 import type { ChatMessage, ChatThread } from './types'
 
@@ -106,13 +106,17 @@ export function newClientId(): string {
 
 /** Dodaje wiadomość do kolejki i od razu próbuje ją wysłać. Zdjęcia kopiuje, bo pliki z aparatu są w pamięci podręcznej. */
 export async function enqueueMessage(input: Omit<OutboxEntry, 'clientId' | 'createdAt' | 'state' | 'error'>) {
+  // Autor to zalogowane konto. Bez tego po przeładowaniu samego modułu (Fast Refresh w Metro) kolejka nie znała
+  // konta i nowe wiadomości stały na „wysyłanie…”, bo startOutbox nie uruchamia się drugi raz.
+  userId ??= input.author.id
   const clientId = newClientId()
   const images: PickedImage[] = []
   if (input.images.length > 0) {
     IMAGES.create({ intermediates: true, idempotent: true })
     for (const [index, image] of input.images.entries()) {
       try {
-        const copy = new File(IMAGES, `${clientId}-${index}.jpg`)
+        const extension = image.type === 'image/gif' ? '.gif' : '.jpg'
+        const copy = new File(IMAGES, `${clientId}-${index}${extension}`)
         await new File(image.uri).copy(copy)
         images.push({ ...image, uri: copy.uri })
       } catch {
@@ -163,12 +167,14 @@ export async function flushOutbox() {
       try {
         const message = await send(entry)
         update(entries.filter((item) => item.clientId !== entry.clientId))
+        keepSentImages(entry, message)
         deleteImages(entry)
         placeInThread(entry.conversationId, message)
         retryDelay = RETRY_MIN_MS
       } catch (error) {
         if (retryable(error)) {
-          patch(entry.clientId, { state: 'waiting' })
+          // Powód zostaje przy wiadomości: dotknięcie „czeka na sieć” go pokazuje (inaczej nie wiadomo, czemu stoi).
+          patch(entry.clientId, { state: 'waiting', error: describe(error) })
           retryTimer = setTimeout(() => void flushOutbox(), retryDelay)
           retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS)
           return
@@ -185,6 +191,11 @@ export async function flushOutbox() {
 }
 
 /** Brak sieci, serwer chwilowo niedostępny albo wygasłe logowanie (jak w przeglądarce): wiadomość czeka. */
+function describe(error: unknown): string {
+  if (error instanceof ApiError) return error.status > 0 ? `${error.message} (kod ${error.status})` : error.message
+  return error instanceof Error ? error.message : String(error)
+}
+
 function retryable(error: unknown) {
   if (!(error instanceof ApiError)) return true
   const { status } = error
@@ -203,10 +214,8 @@ function send(entry: OutboxEntry) {
   if (entry.body) form.append('body', entry.body)
   form.append('clientId', entry.clientId)
   entry.mentions.forEach((token) => form.append('mentions', token))
-  // React Native wysyła plik z dysku po `uri`; typ FormData z DOM tego nie zna.
-  entry.images.forEach((image) =>
-    form.append('files', { uri: image.uri, name: image.name, type: image.type } as unknown as Blob),
-  )
+  // Plik jako część dla expo/fetch (filePart w api.ts), nie stara część {uri} z React Native.
+  entry.images.forEach((image) => form.append('files', filePart(image.uri, image.name, image.type)))
   return api<ChatMessage>(path, { method: 'POST', form, timeoutMs: 120_000 })
 }
 
@@ -222,6 +231,38 @@ function placeInThread(conversationId: string, message: ChatMessage) {
   void queryClient.invalidateQueries({ queryKey: ['chat', 'conversations'] })
   void queryClient.invalidateQueries({ queryKey: ['chat', 'unread'] })
   void queryClient.invalidateQueries({ queryKey: ['chat', 'media', conversationId] })
+}
+
+/*
+ * Wysłane zdjęcia dymek pokazuje dalej z pliku w telefonie: bez ponownego wczytania z serwera, które dawało pusty
+ * prostokąt zaraz po wysłaniu. Kopie idą do pamięci podręcznej (system ją czyści), a po restarcie aplikacji zdjęcie
+ * wczytuje się już z serwera.
+ */
+const SENT = new Directory(Paths.cache, 'chat-sent')
+const sentImages = new Map<string, string>()
+
+export function sentImageUri(attachmentId: string): string | null {
+  return sentImages.get(attachmentId) ?? null
+}
+
+function keepSentImages(entry: OutboxEntry, message: ChatMessage) {
+  const left = [...entry.images]
+  for (const attachment of message.attachments) {
+    if (attachment.kind !== 'IMAGE') continue
+    const index = left.findIndex((image) => image.name === attachment.fileName)
+    const image = index >= 0 ? left.splice(index, 1)[0] : left.shift()
+    if (!image) break
+    try {
+      SENT.create({ intermediates: true, idempotent: true })
+      const file = new File(image.uri)
+      const target = new File(SENT, file.name)
+      // Synchronicznie: move() jest asynchroniczne, a zaraz potem deleteImages kasuje pliki kolejki (NoSuchFileException).
+      file.moveSync(target)
+      sentImages.set(attachment.id, target.uri)
+    } catch {
+      // Bez kopii zdjęcie wczyta się z serwera.
+    }
+  }
 }
 
 function deleteImages(entry: OutboxEntry) {

@@ -66,10 +66,18 @@ export function preview(conversation: ChatConversation, meId: string): string {
     last.authorId === meId ? 'Ty: ' : conversation.kind === 'DIRECT' ? '' : `${(last.authorName ?? '').split(' ')[0]}: `
   if (last.retracted) return `${who}wiadomość cofnięta`
   if (last.preview) return who + last.preview
-  return `${who}${last.attachmentCount === 1 ? 'plik' : `pliki (${last.attachmentCount})`}`
+  return who + attachmentsLabel(last)
 }
 
 export function fileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} kB`
   return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`
+}
+
+/** Podpis wiadomości bez tekstu na liście rozmów: GIF, zdjęcie albo plik. */
+export function attachmentsLabel(last: { attachmentCount: number; imageCount?: number; gifCount?: number }): string {
+  const count = last.attachmentCount
+  if (count > 0 && last.gifCount === count) return count === 1 ? 'GIF' : `GIF-y (${count})`
+  if (count > 0 && last.imageCount === count) return count === 1 ? 'zdjęcie' : `zdjęcia (${count})`
+  return count === 1 ? 'plik' : `pliki (${count})`
 }

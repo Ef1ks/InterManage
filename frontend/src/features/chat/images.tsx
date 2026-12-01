@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { DownloadIcon, ImageOffIcon, XIcon } from 'lucide-react'
 
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -7,17 +7,22 @@ import { cn } from '@/lib/utils'
 
 import { imageDownloadUrl, imageViewUrl } from './api'
 import { fileSize } from './format'
+import { imageSizeOf, sentImageUrl, useObjectUrls } from './image-files'
+
+const anyFile = () => true
 
 /** Miniatura zdjęcia jeszcze niewysłanego (adres obiektu zwalniany po zdjęciu z listy). */
 export function PendingImage({ file, onRemove }: { file: File; onRemove: () => void }) {
-  const url = useMemo(() => URL.createObjectURL(file), [file])
-  useEffect(() => () => URL.revokeObjectURL(url), [url])
+  const [url] = useObjectUrls(
+    useMemo(() => [file], [file]),
+    anyFile,
+  )
   return (
     <li
       className="relative size-16 overflow-hidden rounded-lg bg-muted"
       title={`${file.name} · ${fileSize(file.size)}`}
     >
-      <img src={url} alt={file.name} className="size-full object-cover" />
+      {url && <img src={url} alt={file.name} className="size-full object-cover" />}
       <button
         type="button"
         aria-label={`Usuń ${file.name}`}
@@ -32,6 +37,51 @@ export function PendingImage({ file, onRemove }: { file: File; onRemove: () => v
 
 function expired(image: ChatAttachment): boolean {
   return !!image.expiresAt && new Date(image.expiresAt).getTime() <= Date.now()
+}
+
+/** Kształt ramki zdjęcia w dymku: jedno w proporcjach zdjęcia (w granicach), kilka w kwadratach. */
+function frameStyle(ratio: number, single: boolean) {
+  return { aspectRatio: single ? String(Math.min(Math.max(ratio, 0.5), 2.5)) : '1' }
+}
+
+const frameClass = (single: boolean) =>
+  cn('relative block overflow-hidden rounded-lg bg-muted', single ? 'w-[min(18rem,60vw)]' : 'w-[min(8.5rem,30vw)]')
+
+/**
+ * Zdjęcia wiadomości w kolejce wysyłki, z plików w przeglądarce, w tym samym układzie co po wysłaniu
+ * ({@link MessageImages}), żeby dymek nie zmieniał wielkości, gdy wiadomość dojdzie do serwera.
+ */
+export function LocalImages({ files }: { files: File[] }) {
+  const urls = useObjectUrls(files, anyFile)
+  const single = files.length === 1
+  return (
+    <span className={cn('grid gap-1', single ? 'grid-cols-1' : 'grid-cols-2')}>
+      {files.map((file, index) => (
+        <LocalImage key={index} file={file} url={urls[index] ?? ''} single={single} />
+      ))}
+    </span>
+  )
+}
+
+function LocalImage({ file, url, single }: { file: File; url: string; single: boolean }) {
+  const known = imageSizeOf(file)
+  const [natural, setNatural] = useState<number | null>(null)
+  const ratio = known ? known.width / known.height : (natural ?? 4 / 3)
+  return (
+    <span style={frameStyle(ratio, single)} className={frameClass(single)} title={file.name}>
+      {url && (
+        <img
+          src={url}
+          alt={file.name}
+          onLoad={(event) => {
+            const image = event.currentTarget
+            if (image.naturalWidth && image.naturalHeight) setNatural(image.naturalWidth / image.naturalHeight)
+          }}
+          className="size-full object-cover"
+        />
+      )}
+    </span>
+  )
 }
 
 /** Zdjęcia w dymku wiadomości: jedno szerzej, kilka w siatce; klik powiększa. */
@@ -64,7 +114,9 @@ export function MessageImages({ images, mine }: { images: ChatAttachment[]; mine
 }
 
 function ChatImage({ image, single, onOpen }: { image: ChatAttachment; single: boolean; onOpen: () => void }) {
-  const [loaded, setLoaded] = useState(false)
+  // Własne, właśnie wysłane zdjęcie z pliku w przeglądarce: od razu widoczne, bez ponownego wczytania z serwera.
+  const local = sentImageUrl(image.id)
+  const [loaded, setLoaded] = useState(local !== null)
   const [failed, setFailed] = useState(false)
   const ratio = image.width && image.height ? image.width / image.height : 4 / 3
   if (failed) {
@@ -81,15 +133,11 @@ function ChatImage({ image, single, onOpen }: { image: ChatAttachment; single: b
       onClick={onOpen}
       title={image.fileName}
       // Miejsce na zdjęcie od razu (wymiary z serwera), żeby rozmowa nie skakała przy wczytywaniu.
-      style={{ aspectRatio: single ? String(Math.min(Math.max(ratio, 0.5), 2.5)) : '1' }}
-      className={cn(
-        'relative block overflow-hidden rounded-lg bg-muted',
-        single ? 'w-[min(18rem,60vw)]' : 'w-[min(8.5rem,30vw)]',
-        !loaded && 'loading-shimmer',
-      )}
+      style={frameStyle(ratio, single)}
+      className={cn(frameClass(single), !loaded && 'loading-shimmer')}
     >
       <img
-        src={imageViewUrl(image.id)}
+        src={local ?? imageViewUrl(image.id)}
         alt={image.fileName}
         loading="lazy"
         decoding="async"

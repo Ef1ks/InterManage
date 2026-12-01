@@ -32,6 +32,12 @@ public interface SupplierRepository extends JpaRepository<Supplier, UUID> {
     @Query("select s.code from Supplier s where s.store.id = :storeId and s.code is not null and s.nip in :nips")
     List<String> findCodesByNips(UUID storeId, Collection<String> nips);
 
+    /** Dostawcy z raportu z NIP-em w podanych sklepach (do sprawdzania, czyja jest faktura o numerze z przyjęcia). */
+    @Query("""
+            select s from Supplier s join fetch s.store where s.store.id in :storeIds and s.code is not null
+            and s.nip is not null""")
+    List<Supplier> findWithRealNip(Collection<UUID> storeIds);
+
     long countByStoreId(UUID storeId);
 
     @Query("select count(s) from Supplier s where s.store.id = :storeId and s.code is null")

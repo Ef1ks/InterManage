@@ -145,6 +145,27 @@ namespace Intermanage.Collector
         /// </summary>
         public string MainSaleUnit { get { return Optional(27); } }
 
+        /// <summary>
+        /// Ostatni zakup z przyjęcia PZ (od 1.12.0, okno przeceny): cena netto sztuki, dzień i dostawca; null, gdy plik
+        /// nie ma pola albo artykuł nie miał przyjęcia z wartością w roku.
+        /// </summary>
+        public PurchaseInfo LastPurchase
+        {
+            get
+            {
+                string[] parts = Optional(28).Split(';');
+                if (parts.Length < 3 || parts[0].Length == 0)
+                {
+                    return null;
+                }
+                PurchaseInfo info = new PurchaseInfo();
+                info.Price = parts[0];
+                info.Day = Day(parts[1]);
+                info.Supplier = parts[2];
+                return info;
+            }
+        }
+
         private string Optional(int index)
         {
             return fields.Length > index ? fields[index] : "";
@@ -183,6 +204,14 @@ namespace Intermanage.Collector
     }
 
     /// <summary>Dostawa artykułu z przyjęcia PZ: dzień, ilość i dostawca.</summary>
+    internal class PurchaseInfo
+    {
+        /// <summary>Cena zakupu netto sztuki z kropką (jak inne kwoty w pliku).</summary>
+        public string Price = "";
+        public DateTime Day = DateTime.MinValue;
+        public string Supplier = "";
+    }
+
     internal class DeliveryInfo
     {
         public DateTime Day = DateTime.MinValue;

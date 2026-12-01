@@ -4,6 +4,8 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/lib/api'
 import type { ChatMessage, ChatThread } from '@/lib/types'
 
+import { rememberSentImages } from './image-files'
+
 /*
  * Wysyłka bez sieci (jak w WhatsAppie). Wiadomość trafia najpierw do kolejki w przeglądarce i od razu stoi w rozmowie,
  * a kolejka wysyła ją, gdy jest sieć: od razu, po powrocie sieci (`online`), po powrocie do karty, po połączeniu
@@ -258,6 +260,7 @@ async function drain() {
       const message = await send(entry)
       set(entries.filter((item) => item.clientId !== entry.clientId))
       forget(entry.clientId)
+      rememberSentImages(message.attachments, entry.files)
       placeInThread(entry.conversationId, message)
       retryDelay = RETRY_MIN_MS
     } catch (error) {

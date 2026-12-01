@@ -24,6 +24,7 @@ import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.LatinText;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.document.component.DeliveryInvoiceMatch;
 import com.intermanage.backend.document.entity.Document;
 import com.intermanage.backend.document.entity.DocumentKsefInvoice;
 import com.intermanage.backend.document.repository.DocumentKsefInvoiceRepository;
@@ -87,6 +88,7 @@ public class KsefInvoiceService {
     private final KsefInvoiceReader reader;
     private final KsefCorrectedInvoiceService xmlReading;
     private final KsefBaseSupplierCodeRepository baseSupplierCodes;
+    private final DeliveryInvoiceMatch numberMatch;
 
     public KsefInvoiceService(KsefInvoiceRepository invoices, KsefConnectionRepository connections,
             KsefInternalIdRepository internalIds, KsefSkippedSupplierRepository skippedSuppliers,
@@ -95,8 +97,9 @@ public class KsefInvoiceService {
             KsefRateLimiter limiter, KsefSyncService syncService, KsefSyncStateRepository syncStates,
             KsefInvoiceEntryRepository entries, DocumentKsefInvoiceRepository documentLinks, StoreRepository stores,
             KsefInvoiceReader reader, KsefCorrectedInvoiceService xmlReading,
-            KsefBaseSupplierCodeRepository baseSupplierCodes) {
+            KsefBaseSupplierCodeRepository baseSupplierCodes, DeliveryInvoiceMatch numberMatch) {
         this.reader = reader;
+        this.numberMatch = numberMatch;
         this.baseSupplierCodes = baseSupplierCodes;
         this.xmlReading = xmlReading;
         this.documentLinks = documentLinks;
@@ -307,6 +310,7 @@ public class KsefInvoiceService {
                         Collectors.mapping(DocumentKsefInvoice::getDocument, Collectors.toList())));
         Map<UUID, String> storeNames = new HashMap<>();
         stores.findAllById(companyStores).forEach(store -> storeNames.put(store.getId(), storeLabel(store)));
+        DeliveryInvoiceMatch.Checker sameSupplier = numberMatch.forStores(companyStores);
         Map<String, String> baseNames = new HashMap<>();
         page.stream().filter(invoice -> invoice.getBaseSupplierCode() != null).map(KsefInvoice::getNip).distinct()
                 .forEach(nip -> baseSupplierCodes.findByNipAndDeletedAtIsNull(nip).forEach(
@@ -316,7 +320,9 @@ public class KsefInvoiceService {
                     KsefInvoiceEntry entry = marked.get(invoice.getId());
                     return mapper.toSummary(invoice, entry,
                             documentsOf(storeId, deliveries.getOrDefault(normalized(invoice.getInvoiceNumber()),
-                                    List.of()), linked.getOrDefault(invoice.getId(), List.of())),
+                                    List.of()).stream()
+                                    .filter(document -> sameSupplier.matches(document, invoice.getSellerNip()))
+                                    .toList(), linked.getOrDefault(invoice.getId(), List.of())),
                             skipped.contains(invoice.getSellerNip()),
                             entry != null ? storeNames.get(entry.getId().storeId()) : null,
                             invoice.getBaseSupplierCode() == null ? null : baseNames.get(invoice.getNip() + ":"

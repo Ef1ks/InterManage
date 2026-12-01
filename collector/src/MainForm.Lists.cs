@@ -310,6 +310,42 @@ namespace Intermanage.Collector
             ShowPromo();
         }
 
+        /// <summary>
+        /// Menu → Wyślij promocje jeszcze raz: po nieudanym makrze w Mercalys lista bez zmian nie miała czego wysłać.
+        /// Wszystkie artykuły wracają do wysłania, a na podstawce program pyta o wysyłkę (znów z „ustaw w Mercalys”).
+        /// </summary>
+        private void OnResendPromos(object sender, EventArgs e)
+        {
+            if (Entering || view == ask)
+            {
+                Native.ErrorBeep();
+                FocusInput();
+                return;
+            }
+            if (promos.Count == 0)
+            {
+                Dialog.Info(promos.CanRestore
+                    ? "Lista promocji jest pusta. Przywróć wyczyszczone promocje koszem w 3 Ustaw promocje i wtedy wyślij je jeszcze raz."
+                    : "Lista promocji jest pusta: nie ma czego wysłać.", "Promocje");
+                FocusInput();
+                return;
+            }
+            if (!Dialog.Ask("Promocje", "Wysłać jeszcze raz wszystkie promocje (" + promos.Count + " art.)? "
+                + "Na podstawce zapytam, czy ustawić je w Mercalys.", false))
+            {
+                FocusInput();
+                return;
+            }
+            promos.MarkAllUnsent();
+            declinedPromo = false;
+            Log.Write("Promocje do ponownej wysyłki: " + promos.Count + " art.");
+            if (mode == Mode.Promo)
+            {
+                ShowPromo();
+            }
+            FocusInput();
+        }
+
         private void OnResetPromo()
         {
             if (promos.Count > 0)
@@ -482,7 +518,8 @@ namespace Intermanage.Collector
             {
                 ShowAsk(AskFor.SendPromo, "Wysłać promocje?", promos.Count + " art., od "
                     + (promos.Start == DateTime.MinValue ? "dziś" : Theme.Day(promos.Start))
-                    + (promos.SentAt != DateTime.MinValue ? ". Pójdą same zmiany od ostatniej wysyłki." : "."),
+                    + (promos.SentAt == DateTime.MinValue || promos.NothingSent ? ", cała lista."
+                        : ". Pójdą same zmiany od ostatniej wysyłki."),
                     new string[] { "Wyślij i ustaw w Mercalys", "Tylko wyślij", "Nie teraz" },
                     new string[] { "komputer sklepu, potem cenówki", "wstawisz je w Ustaw promocje",
                         "zapytam po ponownym włożeniu" });

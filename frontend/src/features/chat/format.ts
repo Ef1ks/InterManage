@@ -75,3 +75,23 @@ export function filesLabel(count: number): string {
   const lastTwo = count % 100
   return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? `${count} pliki` : `${count} plików`
 }
+
+const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s)+$/u
+const segmenter =
+  typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('pl', { granularity: 'grapheme' }) : null
+
+/** Wiadomość z samych emotek (1-3): w dymku duże, jak w WhatsAppie. Cyfry i # same nie są emotką. */
+export function emojiOnly(body: string | null): boolean {
+  if (!body || !EMOJI_ONLY.test(body) || !/\p{Extended_Pictographic}/u.test(body)) return false
+  const text = body.replace(/\s/g, '')
+  const count = segmenter ? Array.from(segmenter.segment(text)).length : Array.from(text).length
+  return count <= 3
+}
+
+/** Podpis wiadomości bez tekstu na liście rozmów: GIF, zdjęcie albo plik. */
+export function attachmentsLabel(last: { attachmentCount: number; imageCount?: number; gifCount?: number }): string {
+  const count = last.attachmentCount
+  if (count > 0 && last.gifCount === count) return count === 1 ? 'GIF' : `GIF-y (${count})`
+  if (count > 0 && last.imageCount === count) return count === 1 ? 'zdjęcie' : `zdjęcia (${count})`
+  return count === 1 ? 'plik' : `pliki (${count})`
+}

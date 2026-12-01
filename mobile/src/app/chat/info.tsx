@@ -3,7 +3,6 @@ import { useState, type ReactNode } from 'react'
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Linking,
   Pressable,
   ScrollView,
@@ -15,6 +14,7 @@ import {
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Image } from 'expo-image'
 
 import { Avatar } from '@/components/Avatar'
 import { ImageViewer } from '@/components/ChatImageViewer'
@@ -295,6 +295,8 @@ function MainView({
               <Pressable key={item.attachment.id} onPress={() => onOpenImage(item.attachment)}>
                 <Image
                   source={imageSource(chatImagePath(item.attachment.id))}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
                   style={{ width: thumb, height: thumb, borderRadius: 10, backgroundColor: t.muted }}
                 />
               </Pressable>
@@ -553,6 +555,8 @@ function MediaView({
               <Pressable key={item.attachment.id} onPress={() => onOpen(item.attachment)}>
                 <Image
                   source={imageSource(chatImagePath(item.attachment.id))}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
                   style={{ width: tile, height: tile, borderRadius: 10, backgroundColor: t.muted }}
                 />
               </Pressable>

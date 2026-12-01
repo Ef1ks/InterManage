@@ -1,5 +1,6 @@
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Image } from 'expo-image'
 
 import { imageSource } from '@/lib/api'
 import { chatImagePath } from '@/lib/chat'
@@ -27,8 +28,8 @@ export function ImageViewer({ attachment, onClose }: { attachment: ChatAttachmen
           >
             <Image
               source={imageSource(chatImagePath(attachment.id))}
-              resizeMode="contain"
-              accessibilityIgnoresInvertColors
+              contentFit="contain"
+              cachePolicy="memory-disk"
               accessibilityLabel={attachment.fileName}
               style={{ width, height: height - insets.top - insets.bottom - 64 }}
             />

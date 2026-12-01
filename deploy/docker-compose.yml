@@ -32,6 +32,8 @@ services:
       # Dane firmy po NIP-ie z GUS (BIR); pusty klucz = „Pobierz z GUS” niedostępne.
       GUS_API_URL: ${GUS_API_URL:-https://wyszukiwarkaregon.stat.gov.pl/wsBIR/UslugaBIRzewnPubl.svc}
       GUS_API_KEY: ${GUS_API_KEY:-}
+      # GIF-y w czacie (GIPHY); pusty klucz = bez wyszukiwarki GIF-ów.
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
       # Zdjęcia profilowe i tła kont w Cloudflare R2; puste = zdjęcia w bazie.
       R2_S3_API: ${R2_S3_API:-}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
