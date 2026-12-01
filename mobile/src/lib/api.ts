@@ -4,8 +4,31 @@ import * as SecureStore from 'expo-secure-store'
 const TOKEN_KEY = 'intermanage.token'
 const SERVER_KEY = 'intermanage.server'
 
+/** `EXPO_PUBLIC_API_URL=http://192.168.1.10:8080 npx expo start` podmienia domyślny serwer bez zmiany app.json. */
 export const DEFAULT_SERVER: string =
-  (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ?? 'https://intermanage.pl'
+  process.env.EXPO_PUBLIC_API_URL ||
+  ((Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ?? 'https://intermanage.pl')
+
+export type ServerPreset = { label: string; url: string }
+
+/**
+ * Szybki wybór serwera na ekranie logowania. Przy `expo start` aplikacja zna adres komputera z Metro (`hostUri`),
+ * więc podpowiada backend na tym samym komputerze; emulator Androida widzi komputer pod 10.0.2.2.
+ */
+export function serverPresets(): ServerPreset[] {
+  const presets: ServerPreset[] = [
+    { label: 'Produkcja', url: 'https://intermanage.pl' },
+    { label: 'Beta', url: 'https://beta.intermanage.pl' },
+  ]
+  if (__DEV__) {
+    const host = Constants.expoConfig?.hostUri?.split(':')[0]
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      presets.push({ label: 'Ten komputer', url: `http://${host}:8080` })
+    }
+    presets.push({ label: 'Emulator', url: 'http://10.0.2.2:8080' })
+  }
+  return presets
+}
 
 /** Błąd z API: komunikat z ProblemDetail (detail) i kod HTTP. */
 export class ApiError extends Error {
@@ -64,6 +87,9 @@ export async function restoreSession() {
 
 export const currentServer = () => server
 
+/** Token do strumienia na żywo (`lib/live.ts`), który nie idzie przez `api`. */
+export const currentToken = () => token
+
 /**
  * Źródło obrazka z API: adres z CDN (R2) jest publiczny, a względny (zdjęcie zapisane w bazie) idzie na serwer
  * z tokenem, bo bez niego backend go nie odda.
@@ -102,19 +128,23 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
  * Żądanie do API z tokenem w `Authorization: Bearer`. Backend odnawia starszy token i oddaje go w `X-Auth-Token`,
  * więc aplikacja wylogowuje dopiero po 30 dniach bez korzystania.
  */
-export async function api<T>(path: string, init: { method?: string; json?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: { method?: string; json?: unknown; form?: FormData; timeoutMs?: number } = {},
+): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
   if (init.json !== undefined) headers['Content-Type'] = 'application/json'
 
   let response: Response
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timeout = setTimeout(() => controller.abort(), init.timeoutMs ?? REQUEST_TIMEOUT_MS)
   try {
     response = await fetch(`${server}/api${path}`, {
       method: init.method ?? 'GET',
       headers,
-      body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
+      // FormData ustawia sam Content-Type z granicą części.
+      body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
       credentials: 'omit',
       signal: controller.signal,
     })

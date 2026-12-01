@@ -136,6 +136,71 @@ namespace Intermanage.Collector
         }
 
         /// <summary>
+        /// Kilka ustawień jednym wysłaniem (jedna wymiana z drukarką zamiast kilku). null, gdy drukarka nie odpowiedziała
+        /// na wszystkie; „?” (nieznane ustawienie) daje pusty tekst.
+        /// </summary>
+        public string[] GetVars(string[] names)
+        {
+            Drain();
+            StringBuilder command = new StringBuilder();
+            foreach (string name in names)
+            {
+                command.Append("! U1 getvar \"").Append(name).Append("\"\r\n");
+            }
+            Send(command.ToString());
+            string[] values = new string[names.Length];
+            StringBuilder current = new StringBuilder();
+            byte[] buffer = new byte[256];
+            bool inside = false;
+            int index = 0;
+            int until = Environment.TickCount + ReplyWait;
+            while (index < names.Length && Environment.TickCount - until < 0)
+            {
+                if (!socket.Poll(200 * 1000, SelectMode.SelectRead))
+                {
+                    continue;
+                }
+                int read = socket.Receive(buffer, 0, buffer.Length, SocketFlags.None);
+                if (read <= 0)
+                {
+                    break;
+                }
+                for (int i = 0; i < read && index < names.Length; i++)
+                {
+                    char c = (char)buffer[i];
+                    if (c == '"')
+                    {
+                        if (inside)
+                        {
+                            string value = current.ToString().Trim();
+                            values[index++] = value == "?" ? "" : value;
+                            current.Length = 0;
+                        }
+                        inside = !inside;
+                    }
+                    else if (inside)
+                    {
+                        current.Append(c);
+                    }
+                }
+            }
+            return index == names.Length ? values : null;
+        }
+
+        /// <summary>Zdejmuje spóźnione odpowiedzi z poprzednich pytań (połączenie trzymane między wydrukami).</summary>
+        private void Drain()
+        {
+            byte[] buffer = new byte[256];
+            while (socket.Available > 0)
+            {
+                if (socket.Receive(buffer, 0, buffer.Length, SocketFlags.None) <= 0)
+                {
+                    break;
+                }
+            }
+        }
+
+        /// <summary>
         /// Polecenie z odpowiedzią tekstową (np. ^HW: lista plików w pamięci drukarki); czyta, aż w odpowiedzi pojawi się
         /// <paramref name="end"/> albo minie czas. Pusty tekst, gdy drukarka nie odpowiedziała.
         /// </summary>

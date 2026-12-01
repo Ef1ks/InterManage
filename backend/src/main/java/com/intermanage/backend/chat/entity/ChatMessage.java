@@ -50,6 +50,10 @@ public class ChatMessage {
     @JoinColumn(name = "reply_to_id", updatable = false)
     private ChatMessage replyTo;
 
+    /** Identyfikator nadany przez nadawcę przed wysłaniem; ponowiona wysyłka z nim nie dubluje wiadomości. */
+    @Column(name = "client_id", updatable = false)
+    private UUID clientId;
+
     protected ChatMessage() {
     }
 
@@ -60,6 +64,15 @@ public class ChatMessage {
         this.body = storedBody;
         this.replyTo = replyTo;
         this.createdAt = Instant.now();
+    }
+
+    public ChatMessage withClientId(UUID clientId) {
+        this.clientId = clientId;
+        return this;
+    }
+
+    public UUID getClientId() {
+        return clientId;
     }
 
     public ChatMessage getReplyTo() {

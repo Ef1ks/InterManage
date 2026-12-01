@@ -3,8 +3,9 @@ import { memo, useCallback, useMemo, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native'
 
 import { Avatar } from '@/components/Avatar'
+import { ConversationIcon } from '@/components/ConversationIcon'
+import { PlusIcon } from '@/components/icons'
 import { useDockInset } from '@/components/FloatingDock'
-import { StoreIcon, UsersIcon } from '@/components/icons'
 import { ErrorText, Loading } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
@@ -34,6 +35,9 @@ export default function ChatScreen() {
   const conversations = useConversations(store?.id)
   const people = usePeople(tab === 'people' ? store?.id : undefined)
   const { direct } = useChatActions()
+  // Grupę zakłada zarządzający czatem (CHAT:EDIT) w którymkolwiek sklepie, jak w przeglądarce.
+  const canCreateGroup =
+    !!me && (me.owner || Object.values(me.storePermissions ?? {}).some((value) => value?.CHAT === 'EDIT'))
 
   const sections = useMemo(() => {
     const list = conversations.data ?? []
@@ -67,20 +71,33 @@ export default function ChatScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={[styles.tabs, { backgroundColor: t.muted }]}>
-        {(['chats', 'people'] as const).map((value) => (
+      <View style={styles.top}>
+        <View style={[styles.tabs, { flex: 1, backgroundColor: t.muted }]}>
+          {(['chats', 'people'] as const).map((value) => (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === value }}
+              onPress={() => setTab(value)}
+              style={[styles.tab, tab === value ? { backgroundColor: t.card } : null]}
+            >
+              <Text style={[styles.tabText, { color: tab === value ? t.text : t.mutedText }]}>
+                {value === 'chats' ? 'Rozmowy' : 'Osoby w sklepie'}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {canCreateGroup ? (
           <Pressable
-            key={value}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === value }}
-            onPress={() => setTab(value)}
-            style={[styles.tab, tab === value ? { backgroundColor: t.card } : null]}
+            onPress={() => router.push('/chat/group')}
+            accessibilityRole="button"
+            accessibilityLabel="Nowa grupa"
+            hitSlop={6}
+            style={({ pressed }) => [styles.newGroup, { backgroundColor: t.primary, opacity: pressed ? 0.8 : 1 }]}
           >
-            <Text style={[styles.tabText, { color: tab === value ? t.text : t.mutedText }]}>
-              {value === 'chats' ? 'Rozmowy' : 'Osoby w sklepie'}
-            </Text>
+            <PlusIcon color={t.primaryText} size={20} strokeWidth={2.5} />
           </Pressable>
-        ))}
+        ) : null}
       </View>
       {tab === 'chats' ? (
         conversations.isPending ? (
@@ -143,17 +160,7 @@ const ConversationRow = memo(function ConversationRow({
       onPress={() => onOpen(conversation.id)}
       style={({ pressed }) => [styles.row, pressed ? { backgroundColor: t.muted } : null]}
     >
-      {conversation.kind === 'DIRECT' ? (
-        <Avatar name={title} size={44} url={conversation.peer?.avatarUrl} />
-      ) : (
-        <View style={[styles.groupIcon, { backgroundColor: conversation.kind === 'STORE' ? t.infoBg : t.promoBg }]}>
-          {conversation.kind === 'STORE' ? (
-            <StoreIcon color={t.infoText} size={22} />
-          ) : (
-            <UsersIcon color={t.promoText} size={22} />
-          )}
-        </View>
-      )}
+      <ConversationIcon conversation={conversation} title={title} size={44} theme={t} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={styles.rowTop}>
           <Text numberOfLines={1} style={[styles.title, { color: t.text, fontWeight: unread ? '700' : '600' }]}>
@@ -271,7 +278,9 @@ function PeopleList({
 
 const styles = StyleSheet.create({
   opening: { alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
-  tabs: { flexDirection: 'row', margin: 16, marginBottom: 4, padding: 3, borderRadius: 12 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 10, margin: 16, marginBottom: 4 },
+  tabs: { flexDirection: 'row', padding: 3, borderRadius: 12 },
+  newGroup: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   tab: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: 'center' },
   tabText: { fontSize: 14, fontWeight: '600' },
   section: {
@@ -285,7 +294,6 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  groupIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   title: { flex: 1, fontSize: 16 },
   time: { fontSize: 12, fontVariant: ['tabular-nums'] },
   preview: { flex: 1, fontSize: 14, marginTop: 2 },

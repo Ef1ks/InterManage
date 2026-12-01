@@ -101,7 +101,7 @@ function ChatImage({ image, single, onOpen }: { image: ChatAttachment; single: b
   )
 }
 
-function ImageLightbox({ image, onClose }: { image: ChatAttachment | null; onClose: () => void }) {
+export function ImageLightbox({ image, onClose }: { image: ChatAttachment | null; onClose: () => void }) {
   return (
     <Dialog open={image !== null} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="gap-3 p-3 sm:max-w-5xl">

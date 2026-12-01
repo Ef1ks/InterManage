@@ -167,6 +167,16 @@ public final class TimeCard {
      */
     public static Day day(LocalDate date, Interval planned, List<Interval> worked, List<Interval> takenBreaks,
             List<Break> departmentBreaks, int toleranceMinutes, List<Decision> decisions) {
+        return day(date, planned, worked, takenBreaks, departmentBreaks, toleranceMinutes, decisions, List.of());
+    }
+
+    /**
+     * @param notYetMissing odcinki, które jeszcze nie są brakiem: czas od teraz (zmiana, która się jeszcze nie
+     *        zaczęła albo nie skończyła), trwające wejście bez wyjścia i trwająca przerwa
+     */
+    public static Day day(LocalDate date, Interval planned, List<Interval> worked, List<Interval> takenBreaks,
+            List<Break> departmentBreaks, int toleranceMinutes, List<Decision> decisions,
+            List<Interval> notYetMissing) {
         List<Interval> attended = worked.stream().sorted(Comparator.comparing(Interval::start)).toList();
         List<Interval> unpaidWindows = breaks(date, planned, departmentBreaks, false);
         List<Interval> taken = planned == null ? List.of()
@@ -198,6 +208,7 @@ public final class TimeCard {
         if (planned != null) {
             List<Interval> notMissing = new ArrayList<>(breaks);
             notMissing.addAll(taken);
+            notMissing.addAll(notYetMissing);
             notMissing.sort(Comparator.comparing(Interval::start));
             for (Interval missing : planned.minus(attended)) {
                 for (Interval gap : missing.minus(notMissing)) {

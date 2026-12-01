@@ -306,9 +306,7 @@ function DayChart({
         style={{ height: PLOT + 1 }}
       >
         {ticks.map((tick) => (
-          <View key={tick} style={[styles.gridLine, { bottom: (tick / max) * PLOT, borderColor: t.border }]}>
-            <Text style={[styles.tick, { color: t.mutedText }]}>{compactMetric(metric, tick)}</Text>
-          </View>
+          <View key={tick} style={[styles.gridLine, { bottom: (tick / max) * PLOT, borderColor: t.border }]} />
         ))}
         <View style={[styles.plot, { borderColor: t.border }]}>
           {width > 0
@@ -352,6 +350,14 @@ function DayChart({
               })
             : null}
         </View>
+        {/* Kwoty osi nad słupkami i pasem zaznaczonego dnia, na tle karty, żeby nic ich nie zasłaniało. */}
+        {ticks.map((tick) => (
+          <View key={tick} pointerEvents="none" style={[styles.tickRow, { bottom: (tick / max) * PLOT }]}>
+            <Text style={[styles.tick, { color: t.mutedText, backgroundColor: t.card }]}>
+              {compactMetric(metric, tick)}
+            </Text>
+          </View>
+        ))}
       </View>
 
       <View style={styles.row}>
@@ -539,7 +545,16 @@ const styles = StyleSheet.create({
   },
   legendText: { fontSize: 12 },
   gridLine: { position: 'absolute', left: 0, right: 0, borderTopWidth: StyleSheet.hairlineWidth },
-  tick: { position: 'absolute', left: 0, bottom: 2, fontSize: 10, fontVariant: ['tabular-nums'] },
+  tickRow: { position: 'absolute', left: 0, right: 0, height: 0 },
+  tick: {
+    position: 'absolute',
+    left: 0,
+    bottom: 2,
+    paddingRight: 4,
+    borderBottomRightRadius: 4,
+    fontSize: 10,
+    fontVariant: ['tabular-nums'],
+  },
   plot: {
     position: 'absolute',
     top: 0,

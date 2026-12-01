@@ -1,5 +1,6 @@
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera'
-import { router } from 'expo-router'
+import { router, Stack } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
 import { useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -64,6 +65,7 @@ export default function ScanScreen() {
   if (!permission.granted) {
     return (
       <View style={[styles.center, { backgroundColor: t.background, paddingTop: insets.top + 60 }]}>
+        <Stack.Screen options={{ headerStyle: { backgroundColor: t.background }, headerTintColor: t.text }} />
         <Text style={{ color: t.text, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>
           Aplikacja potrzebuje aparatu, żeby skanować kody EAN.
         </Text>
@@ -78,6 +80,7 @@ export default function ScanScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
+      <StatusBar style="light" />
       <CameraView
         style={StyleSheet.absoluteFill}
         facing="back"

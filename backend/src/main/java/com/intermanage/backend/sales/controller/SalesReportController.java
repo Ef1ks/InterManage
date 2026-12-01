@@ -21,6 +21,7 @@ import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.product.dto.ArticleCodesResponse;
 import com.intermanage.backend.product.service.ArticleCodesService;
 import com.intermanage.backend.sales.dto.ComparisonChange;
+import com.intermanage.backend.sales.dto.SalesScope;
 import com.intermanage.backend.sales.dto.ArticleDeliveryResponse;
 import com.intermanage.backend.sales.dto.ArticleProtocolResponse;
 import com.intermanage.backend.sales.dto.ArticleRowsPage;
@@ -87,7 +88,8 @@ public class SalesReportController {
      * {@code nomenclatures} (powtarzane, kody dowolnego poziomu) zawęża porównanie do wybranych pozycji.
      * {@code compareStore} dokłada do każdego wiersza aktualną sprzedaż drugiego sklepu (swojego albo
      * zaprzyjaźnionego, lista jak w raporcie lady). {@code change} ({@code DECLINE}, {@code GROWTH}) zostawia tylko
-     * artykuły ze spadkiem albo wzrostem, a pozycje nomenklatury sumują tylko je.
+     * artykuły ze spadkiem albo wzrostem, a pozycje nomenklatury sumują tylko je. {@code scope} ({@code PROMOTION},
+     * {@code REGULAR}) zostawia w wierszach sprzedaż z dni promocji albo całość bez niej.
      */
     @GetMapping("/sales-comparison")
     @PreAuthorize("(hasAuthority('SALES:VIEW') or (" + STORE_RESULTS_TOTALS + ")) and " + Access.STORE)
@@ -101,9 +103,10 @@ public class SalesReportController {
             @RequestParam(required = false) List<String> nomenclatures,
             @RequestParam(required = false) UUID compareStore,
             @RequestParam(defaultValue = "ALL") ComparisonChange change,
+            @RequestParam(defaultValue = "ALL") SalesScope scope,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return salesReportService.compare(storeId, previousFrom, previousTo, currentFrom, currentTo, parent,
-                unassigned, nomenclatures, compareStore, principal.getId(), change);
+                unassigned, nomenclatures, compareStore, principal.getId(), change, scope);
     }
 
     /** Sprzedaż brutto z dni promocji w obu okresach porównania (kafelek nad tabelą). */

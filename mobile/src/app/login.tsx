@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Logo } from '@/components/Logo'
 import { Button, ErrorText, Field } from '@/components/ui'
-import { ApiError, currentServer, setServer } from '@/lib/api'
+import { ApiError, currentServer, normalizeServer, serverPresets, setServer } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/lib/theme'
 
@@ -79,14 +79,41 @@ export default function LoginScreen() {
               onSubmitEditing={submit}
             />
             {showServer && (
-              <Field
-                label="Adres serwera"
-                value={server}
-                onChangeText={setServerText}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-              />
+              <View style={{ gap: 10 }}>
+                <Field
+                  label="Adres serwera"
+                  value={server}
+                  onChangeText={setServerText}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {serverPresets().map((preset) => {
+                    const active = normalizeServer(server) === preset.url
+                    return (
+                      <Pressable
+                        key={preset.url}
+                        onPress={() => setServerText(preset.url)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${preset.label}: ${preset.url}`}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: active ? t.text : t.border,
+                          backgroundColor: active ? t.text : 'transparent',
+                        }}
+                      >
+                        <Text style={{ color: active ? t.background : t.text, fontSize: 13, fontWeight: '600' }}>
+                          {preset.label}
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              </View>
             )}
             {error && <ErrorText>{error}</ErrorText>}
             <Button title="Zaloguj" onPress={submit} loading={busy} />

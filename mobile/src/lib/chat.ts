@@ -3,21 +3,37 @@ import { AppState } from 'react-native'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from './api'
-import type { ChatConversation, ChatMessage, ChatPeople, ChatThread } from './types'
+import { isLiveConnected } from './live'
+import type {
+  ChatConversation,
+  ChatInfo,
+  ChatLogoChange,
+  ChatMediaItem,
+  ChatMessage,
+  ChatPeople,
+  ChatPerson,
+  ChatSearchHit,
+  ChatTheme,
+  ChatThread,
+} from './types'
 
 /*
- * Czat w telefonie. Aplikacja nie ma strumienia na żywo, więc otwarta rozmowa odpytuje serwer co kilka sekund
- * (odpowiedź niesie też „pisze…”), a lista rozmów rzadziej. Powiadomienia push dojdą razem z Firebase.
+ * Czat w telefonie. Zmiany przychodzą strumieniem na żywo (lib/live.ts, ten sam co w przeglądarce), a odpytywanie
+ * zostaje na zapas: rzadko, gdy strumień działa, i co kilka sekund, gdy go nie ma. Wysyłka idzie przez kolejkę
+ * (lib/chat-outbox.ts), więc działa też bez sieci. Nowe wiadomości poza aplikacją przychodzą pushem (lib/push.ts).
  */
 
 const KEY = ['chat'] as const
+
+/** Przy działającym strumieniu tylko zapas; bez niego „pisze…” i odczyt przychodzą z odpytywania. */
+const pollEvery = (connected: number, offline: number) => () => (isLiveConnected() ? connected : offline)
 
 export function useConversations(storeId: string | undefined) {
   return useQuery({
     queryKey: [...KEY, 'conversations', storeId ?? null],
     queryFn: () => api<ChatConversation[]>(`/chat/conversations${storeId ? `?storeId=${storeId}` : ''}`),
     staleTime: 10_000,
-    refetchInterval: 15_000,
+    refetchInterval: pollEvery(60_000, 15_000),
   })
 }
 
@@ -41,7 +57,46 @@ export function useThread(conversationId: string) {
       ),
     getNextPageParam: (page) => (page.hasMore && page.messages.length > 0 ? page.messages[0].createdAt : null),
     staleTime: 0,
-    refetchInterval: 4_000,
+    refetchInterval: pollEvery(60_000, 2_500),
+  })
+}
+
+/** Panel informacji o rozmowie (i ostatnia aktywność drugiej osoby w nagłówku rozmowy). */
+export function useChatInfo(conversationId: string, storeId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [...KEY, 'info', conversationId, storeId ?? null],
+    enabled: enabled && !!conversationId,
+    queryFn: () => api<ChatInfo>(`/chat/conversations/${conversationId}/info${storeId ? `?storeId=${storeId}` : ''}`),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  })
+}
+
+export function useChatMedia(conversationId: string) {
+  return useQuery({
+    queryKey: [...KEY, 'media', conversationId],
+    queryFn: () => api<ChatMediaItem[]>(`/chat/conversations/${conversationId}/media`),
+  })
+}
+
+export function useChatSearch(conversationId: string, query: string) {
+  const text = query.trim()
+  return useQuery({
+    queryKey: [...KEY, 'search', conversationId, text],
+    enabled: text.length >= 2,
+    queryFn: () =>
+      api<ChatSearchHit[]>(`/chat/conversations/${conversationId}/search?query=${encodeURIComponent(text)}`),
+    staleTime: 30_000,
+  })
+}
+
+/** Osoby do grupy: ze sklepu albo (company) ze wszystkich moich sklepów, bez mnie. */
+export function useCandidates(storeId: string | undefined, company: boolean) {
+  return useQuery({
+    queryKey: [...KEY, 'candidates', storeId, company],
+    enabled: !!storeId,
+    queryFn: () => api<ChatPerson[]>(`/stores/${storeId}/chat/candidates?company=${company}`),
+    staleTime: 5 * 60_000,
   })
 }
 
@@ -59,12 +114,7 @@ export function useChatActions() {
   const queryClient = useQueryClient()
   const onSuccess = () => queryClient.invalidateQueries({ queryKey: KEY })
   return {
-    // Telefon wysyła na razie sam tekst; pliki i zdjęcia dojdą z mediami.
-    send: useMutation({
-      mutationFn: ({ conversationId, body }: { conversationId: string; body: string }) =>
-        sendText(conversationId, body),
-      onSuccess,
-    }),
+    // Tekst z oznaczeniami jako JSON, ze zdjęciami multipart jak w przeglądarce.
     retract: useMutation({
       mutationFn: (messageId: string) => api<ChatMessage>(`/chat/messages/${messageId}/retract`, { method: 'POST' }),
       onSuccess,
@@ -81,17 +131,78 @@ export function useChatActions() {
         }),
       onSuccess,
     }),
+    createGroup: useMutation({
+      mutationFn: (input: { name: string; storeId: string | null; memberIds: string[] }) =>
+        api<ChatConversation>('/chat/groups', { method: 'POST', json: input }),
+      onSuccess,
+    }),
+    rename: useMutation({
+      mutationFn: ({ conversationId, name }: { conversationId: string; name: string }) =>
+        api<ChatConversation>(`/chat/conversations/${conversationId}/name`, { method: 'PUT', json: { name } }),
+      onSuccess,
+    }),
+    setMembers: useMutation({
+      mutationFn: ({ conversationId, userIds }: { conversationId: string; userIds: string[] }) =>
+        api<ChatConversation>(`/chat/conversations/${conversationId}/members`, { method: 'PUT', json: { userIds } }),
+      onSuccess,
+    }),
+    setLogo: useMutation({
+      mutationFn: ({ conversationId, uri }: { conversationId: string; uri: string }) => {
+        const form = new FormData()
+        form.append('file', { uri, name: 'logo.jpg', type: 'image/jpeg' } as unknown as Blob)
+        return api<ChatLogoChange>(`/chat/conversations/${conversationId}/logo`, {
+          method: 'PUT',
+          form,
+          timeoutMs: 60_000,
+        })
+      },
+      onSuccess,
+    }),
+    removeLogo: useMutation({
+      mutationFn: (conversationId: string) =>
+        api<ChatLogoChange>(`/chat/conversations/${conversationId}/logo`, { method: 'DELETE' }),
+      onSuccess,
+    }),
+    restoreLogo: useMutation({
+      mutationFn: ({ conversationId, logoId }: { conversationId: string; logoId: string }) =>
+        api<ChatConversation>(`/chat/conversations/${conversationId}/logo/${logoId}/restore`, { method: 'POST' }),
+      onSuccess,
+    }),
+    setTheme: useMutation({
+      mutationFn: ({ conversationId, theme }: { conversationId: string; theme: ChatTheme }) =>
+        api<{ theme: ChatTheme }>(`/chat/conversations/${conversationId}/theme`, { method: 'PUT', json: { theme } }),
+      onSuccess,
+    }),
+    describe: useMutation({
+      mutationFn: ({ conversationId, description }: { conversationId: string; description: string }) =>
+        api<ChatInfo>(`/chat/conversations/${conversationId}/description`, { method: 'PUT', json: { description } }),
+      onSuccess,
+    }),
+    muteUser: useMutation({
+      mutationFn: ({ userId, muted }: { userId: string; muted: boolean }) =>
+        api<unknown>(`/chat/mutes/users/${userId}`, { method: 'PUT', json: { muted } }),
+      onSuccess,
+    }),
+    muteConversation: useMutation({
+      mutationFn: ({ conversationId, muted }: { conversationId: string; muted: boolean }) =>
+        api<unknown>(`/chat/mutes/conversations/${conversationId}`, { method: 'PUT', json: { muted } }),
+      onSuccess,
+    }),
     read: useMutation({
       mutationFn: (conversationId: string) =>
         api<void>(`/chat/conversations/${conversationId}/read`, { method: 'POST' }),
-      onSuccess,
+      // Sama rozmowa odpytuje się i tak; tu tylko liczniki nieprzeczytanych.
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: [...KEY, 'conversations'] })
+        void queryClient.invalidateQueries({ queryKey: [...KEY, 'unread'] })
+      },
     }),
   }
 }
 
-/** Sam tekst idzie jako JSON (przeglądarka z plikami wysyła multipart). */
-function sendText(conversationId: string, body: string) {
-  return api<ChatMessage>(`/chat/conversations/${conversationId}/messages`, { method: 'POST', json: { body } })
+/** Podgląd zdjęcia: serwer przekierowuje na adres w R2 albo oddaje obraz z bazy. */
+export function chatImagePath(attachmentId: string) {
+  return `/api/chat/attachments/${attachmentId}/view`
 }
 
 export function sendTyping(conversationId: string) {

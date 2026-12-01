@@ -131,10 +131,25 @@ export const salesComparisonKey = (
   unassigned = false,
   compareStore: string | null = null,
   change: ComparisonChange = 'ALL',
-) => [...reportsKey(storeId), `${kind}-comparison`, periods, filter, parent, unassigned, compareStore, change] as const
+  scope: SalesScope = 'ALL',
+) =>
+  [
+    ...reportsKey(storeId),
+    `${kind}-comparison`,
+    periods,
+    filter,
+    parent,
+    unassigned,
+    compareStore,
+    change,
+    scope,
+  ] as const
 
 /** Filtr porównania po artykułach: same spadki albo wzrosty, a grupy sumują tylko takie artykuły. */
 export type ComparisonChange = 'ALL' | 'DECLINE' | 'GROWTH'
+
+/** Jaka część sprzedaży w wierszach: całość, tylko dni promocji albo całość bez nich (jak kafelki „W promocji”). */
+export type SalesScope = 'ALL' | 'PROMOTION' | 'REGULAR'
 
 export function useSalesComparison(
   storeId: string,
@@ -145,9 +160,10 @@ export function useSalesComparison(
   unassigned = false,
   compareStore: string | null = null,
   change: ComparisonChange = 'ALL',
+  scope: SalesScope = 'ALL',
 ) {
   return useQuery({
-    queryKey: salesComparisonKey(storeId, kind, periods, filter, parent, unassigned, compareStore, change),
+    queryKey: salesComparisonKey(storeId, kind, periods, filter, parent, unassigned, compareStore, change, scope),
     staleTime: REPORT_STALE_TIME,
     queryFn: () => {
       const params = new URLSearchParams({
@@ -160,6 +176,7 @@ export function useSalesComparison(
       if (unassigned) params.set('unassigned', 'true')
       if (compareStore) params.set('compareStore', compareStore)
       if (change !== 'ALL') params.set('change', change)
+      if (scope !== 'ALL') params.set('scope', scope)
       filter.forEach((code) => params.append('nomenclatures', code))
       return api<SalesComparison>(`${reportsPath(storeId)}/${kind}-comparison?${params}`)
     },
@@ -190,6 +207,27 @@ export function useSalesPromotionShare(storeId: string, periods: Periods, filter
     placeholderData: keepPreviousData,
   })
 }
+
+/** Wydruk porównania: poziom rozwinięcia całości i pozycje rozwinięte ponad niego ({@code brak} = bez nomenklatury). */
+export type ComparisonPrintRequest = {
+  previousFrom: string
+  previousTo: string
+  currentFrom: string
+  currentTo: string
+  previousLabel: string
+  nomenclatures: string[]
+  depth: 'REGION' | 'FAMILY' | 'SUBFAMILY' | 'ARTICLE'
+  expanded: string[]
+  scope: SalesScope
+  change: ComparisonChange
+  gross: boolean
+}
+
+/** PDF porównania sprzedaży (POST, bo lista rozwiniętych pozycji bywa długa): wydruk albo pobranie. */
+export const printComparison = (storeId: string, request: ComparisonPrintRequest, mode: 'print' | 'download') =>
+  mode === 'print'
+    ? printPostedFile(`${reportsPath(storeId)}/sales-comparison/pdf`, request)
+    : downloadPostedFile(`${reportsPath(storeId)}/sales-comparison/pdf`, request, 'porownanie-sprzedazy.pdf')
 
 /** Czego wykres: artykułu albo pozycji nomenklatury ({@code code} pusty = cały sklep, {@code unassigned} = bez nomenklatury). */
 export type SalesChartTarget =

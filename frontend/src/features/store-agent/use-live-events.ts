@@ -4,6 +4,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { markLoadedByHand, retryMacro } from '@/features/agent-macros/api'
+import { flushOutbox, startOutbox } from '@/features/chat/outbox'
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { basePath, LOAD_PARAM } from '@/features/base-delivery/paths'
 import { formatDocumentDate } from '@/features/documents/format'
@@ -92,6 +93,11 @@ export function useLiveEvents() {
     if (!storeId || !userId) return
     return connectLive(storeId, userId)
   }, [storeId, userId])
+
+  // Kolejka wysyłki czatu (bez sieci): działa na każdej stronie, nie tylko w czacie.
+  useEffect(() => {
+    startOutbox(queryClient, userId ?? null)
+  }, [queryClient, userId])
 
   useEffect(
     () =>
@@ -182,6 +188,11 @@ export function useLiveEvents() {
           case 'chat':
             // Powiadomienia o nowych wiadomościach daje features/chat/notifications (toast, dźwięk, systemowe).
             invalidateChat(queryClient, message)
+            break
+          case 'live':
+            // Strumień połączył się ponownie: czat z przerwy i wiadomości czekające w kolejce wysyłki.
+            void queryClient.invalidateQueries({ queryKey: ['chat'] })
+            void flushOutbox(true)
             break
           case 'agent-macro':
             invalidate('agent-macros', 'recent')

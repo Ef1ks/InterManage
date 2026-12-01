@@ -3,6 +3,9 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/lib/api'
 import type {
   ChatConversation,
+  ChatInfo,
+  ChatMediaItem,
+  ChatSearchHit,
   ChatLogoChange,
   ChatMessage,
   ChatPeople,
@@ -10,6 +13,7 @@ import type {
   ChatProfile,
   ChatSettings,
   ChatSound,
+  ChatTheme,
   ChatThread,
 } from '@/lib/types'
 
@@ -91,30 +95,6 @@ export function useChatActions() {
   const refresh = () => void queryClient.invalidateQueries({ queryKey: chatKey })
   const options = { meta: NO_GLOBAL_INVALIDATION, onSuccess: refresh }
 
-  const send = useMutation({
-    ...options,
-    mutationFn: ({
-      conversationId,
-      body,
-      files,
-      mentions = [],
-      replyToId,
-    }: {
-      conversationId: string
-      body: string
-      files: File[]
-      /** `user:<id>`, `department:<id>`, `all` */
-      mentions?: string[]
-      replyToId?: string | null
-    }) => {
-      const formData = new FormData()
-      formData.append('body', body)
-      if (replyToId) formData.append('replyToId', replyToId)
-      files.forEach((file) => formData.append('files', file, file.name))
-      mentions.forEach((token) => formData.append('mentions', token))
-      return api<ChatMessage>(`/chat/conversations/${conversationId}/messages`, { method: 'POST', formData })
-    },
-  })
   const retract = useMutation({
     ...options,
     mutationFn: (messageId: string) => api<ChatMessage>(`/chat/messages/${messageId}/retract`, { method: 'POST' }),
@@ -168,7 +148,7 @@ export function useChatActions() {
     ...options,
     mutationFn: (conversationId: string) => api(`/chat/conversations/${conversationId}/read`, { method: 'POST' }),
   })
-  return { send, retract, restore, createGroup, rename, setLogo, removeLogo, restoreLogo, setMembers, direct, read }
+  return { retract, restore, createGroup, rename, setLogo, removeLogo, restoreLogo, setMembers, direct, read }
 }
 
 const settingsKey = [...chatKey, 'settings'] as const
@@ -205,6 +185,58 @@ export function useChatSettingsActions() {
       api<ChatSettings>(`/chat/mutes/conversations/${conversationId}`, { method: 'PUT', json: { muted } }),
   })
   return { save, muteUser, muteConversation }
+}
+
+/** Panel informacji o rozmowie; odświeża go wiadomość na żywo o zmianie rozmowy (jak resztę zapytań czatu). */
+export function useChatInfo(conversationId: string | null, storeId: string | undefined) {
+  return useQuery({
+    queryKey: [...chatKey, 'info', conversationId, storeId ?? null],
+    enabled: conversationId !== null,
+    queryFn: () => api<ChatInfo>(`/chat/conversations/${conversationId}/info${storeId ? `?storeId=${storeId}` : ''}`),
+  })
+}
+
+export function useChatMedia(conversationId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...chatKey, 'media', conversationId],
+    enabled,
+    queryFn: () => api<ChatMediaItem[]>(`/chat/conversations/${conversationId}/media`),
+  })
+}
+
+export function useChatSearch(conversationId: string, query: string) {
+  const text = query.trim()
+  return useQuery({
+    queryKey: [...chatKey, 'search', conversationId, text],
+    enabled: text.length >= 2,
+    queryFn: () =>
+      api<ChatSearchHit[]>(`/chat/conversations/${conversationId}/search?query=${encodeURIComponent(text)}`),
+    staleTime: 30_000,
+  })
+}
+
+export function useDescribeConversation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    meta: NO_GLOBAL_INVALIDATION,
+    mutationFn: ({ conversationId, description }: { conversationId: string; description: string }) =>
+      api<ChatInfo>(`/chat/conversations/${conversationId}/description`, { method: 'PUT', json: { description } }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: [...chatKey, 'info'] }),
+  })
+}
+
+/** Motyw czatu: zapis od razu, potem odświeżenie rozmowy i panelu (tło idzie z odpowiedzią rozmowy). */
+export function useSetChatTheme() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    meta: NO_GLOBAL_INVALIDATION,
+    mutationFn: ({ conversationId, theme }: { conversationId: string; theme: ChatTheme }) =>
+      api<{ theme: ChatTheme }>(`/chat/conversations/${conversationId}/theme`, { method: 'PUT', json: { theme } }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: [...chatKey, 'thread'] })
+      void queryClient.invalidateQueries({ queryKey: [...chatKey, 'info'] })
+    },
+  })
 }
 
 export function useChatProfile(userId: string | null, storeId: string | undefined) {

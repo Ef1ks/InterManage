@@ -1,4 +1,4 @@
-import { addDays, money, quantity } from './format'
+import { addDays, quantity, wholeMoney } from './format'
 import type { DashboardChartMetric, LeaveKind, SalesFigures } from './types'
 
 /** Dzień tygodnia 0 = poniedziałek … 6 = niedziela, dla daty RRRR-MM-DD. */
@@ -60,14 +60,16 @@ export function metricValue(metric: DashboardChartMetric, figures: SalesFigures)
 }
 
 export function formatMetric(metric: DashboardChartMetric, value: number) {
-  return metric === 'QUANTITY' ? `${quantity(Math.round(value))} szt.` : money(Math.round(value))
+  return metric === 'QUANTITY' ? `${quantity(Math.round(value))} szt.` : wholeMoney(value)
 }
 
 /** Krótki zapis do osi i słupków: 12,3 tys. */
 export function compactMetric(metric: DashboardChartMetric, value: number) {
   const unit = metric === 'QUANTITY' ? '' : ' zł'
-  if (Math.abs(value) >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace('.', ',')} mln${unit}`
-  if (Math.abs(value) >= 1000) return `${(value / 1000).toFixed(1).replace('.', ',')} tys.${unit}`
+  // Bez „,0” przy pełnych wartościach (oś: 100 tys., 200 tys.).
+  const short = (part: number) => (Number.isInteger(part) ? String(part) : part.toFixed(1).replace('.', ','))
+  if (Math.abs(value) >= 1_000_000) return `${short(Math.round(value / 100_000) / 10)} mln${unit}`
+  if (Math.abs(value) >= 1000) return `${short(Math.round(value / 100) / 10)} tys.${unit}`
   return `${Math.round(value)}${unit}`
 }
 

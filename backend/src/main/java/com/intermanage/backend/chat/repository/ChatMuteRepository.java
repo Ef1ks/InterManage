@@ -1,5 +1,6 @@
 package com.intermanage.backend.chat.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,4 +19,13 @@ public interface ChatMuteRepository extends JpaRepository<ChatMute, UUID> {
             select m from ChatMute m
             where m.userId = :userId and m.kind = :kind and m.targetId = :targetId and m.removedAt is null""")
     Optional<ChatMute> findActive(UUID userId, ChatMute.Kind kind, UUID targetId);
+
+    /** Kto z podanych wyciszył tę rozmowę albo autora wiadomości. */
+    @Query("""
+            select distinct m.userId from ChatMute m
+            where m.userId in :userIds and m.removedAt is null
+              and ((m.kind = com.intermanage.backend.chat.entity.ChatMute.Kind.CONVERSATION
+                      and m.targetId = :conversationId)
+                or (m.kind = com.intermanage.backend.chat.entity.ChatMute.Kind.USER and m.targetId = :authorId))""")
+    List<UUID> findMuting(Collection<UUID> userIds, UUID conversationId, UUID authorId);
 }

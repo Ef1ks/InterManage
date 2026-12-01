@@ -321,6 +321,26 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
     List<ComparisonRow> compareArticles(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
             LocalDate currentFrom, LocalDate currentTo, String parent, String[] codes, String change);
 
+    /** Wiersz porównania artykułu z jego podrodziną z kartoteki (pusta = bez nomenklatury). */
+    interface ComparisonArticle extends ComparisonRow {
+        String getSubfamilyCode();
+    }
+
+    /**
+     * Wszystkie artykuły sklepu (z filtrem nomenklatury i zmiany) z podrodziną: z nich wydruk porównania składa całe
+     * drzewo jednym zapytaniem zamiast osobnego na każdą rozwiniętą pozycję.
+     */
+    @Query(value = ARTICLE_SALES + """
+            select itm8 as code, name, ean, brand, subfamily_code,
+                   previous_quantity, previous_cost_value, previous_sale_value_gross, previous_sale_value_net,
+                   previous_margin_value, current_quantity, current_cost_value, current_sale_value_gross,
+                   current_sale_value_net, current_margin_value
+            from sold
+            order by current_sale_value_gross desc, previous_sale_value_gross desc, itm8
+            """, nativeQuery = true)
+    List<ComparisonArticle> compareAllArticles(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
+            LocalDate currentFrom, LocalDate currentTo, String[] codes, String change);
+
     /** Artykuły bez nomenklatury, także spoza kartoteki (bez nazwy, z samym ITM8). */
     @Query(value = ARTICLE_SALES + ARTICLES + """
             where subfamily_code is null
@@ -675,10 +695,14 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
      * {@link #tuneForReport} i {@link #avoidMergeJoin}. Na produkcji rok do roku: dzień ok. 0,4 s, tydzień ok. 0,5 s,
      * miesiąc ok. 0,9 s, rok ok. 8 s.
      */
-    @Query(value = "with leaflet as (" + PromoLeafletRepository.ARTICLE_PERIODS + """
+    /**
+     * Sprzedaż artykułów w dniach, w których były w promocji ({@code articles}: okres p / c, ITM8, podrodzina, sumy),
+     * wspólna dla {@link #sumPromotionSales} i {@link #sumPromotionArticles}.
+     */
+    String PROMOTION_ARTICLES = "with leaflet as (" + PromoLeafletRepository.ARTICLE_PERIODS + """
             ), days as (
-                select 'p' as period, s.itm8, s.sale_date, s.sale_value_gross as gross, s.sale_value_net as net,
-                       s.margin_value as margin,
+                select 'p' as period, s.itm8, s.sale_date, s.quantity, s.cost_value as cost,
+                       s.sale_value_gross as gross, s.sale_value_net as net, s.margin_value as margin,
                        case when s.quantity > 0 and s.sale_value_gross > 0
                             then s.sale_value_gross / s.quantity end as price,
                        cast(date_trunc('month', cast(s.sale_date as timestamp)) as date) as month
@@ -686,7 +710,8 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
                 where s.store_id = :storeId
                   and s.sale_date between cast(:previousFrom as date) and cast(:previousTo as date)
                 union all
-                select 'c', s.itm8, s.sale_date, s.sale_value_gross, s.sale_value_net, s.margin_value,
+                select 'c', s.itm8, s.sale_date, s.quantity, s.cost_value, s.sale_value_gross, s.sale_value_net,
+                       s.margin_value,
                        case when s.quantity > 0 and s.sale_value_gross > 0
                             then s.sale_value_gross / s.quantity end,
                        cast(date_trunc('month', cast(s.sale_date as timestamp)) as date)
@@ -742,7 +767,8 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
                 where date_from <= date_to
                 group by itm8
             ), articles as (
-                select d.period, d.itm8, sum(d.gross) as gross, sum(d.net) as net, sum(d.margin) as margin
+                select d.period, d.itm8, p.subfamily_code, sum(d.quantity) as quantity, sum(d.cost) as cost,
+                       sum(d.gross) as gross, sum(d.net) as net, sum(d.margin) as margin
                 from days d
                 left join products p on p.store_id = :storeId and p.itm8 = d.itm8
                 left join reference r on r.itm8 = d.itm8 and r.month = d.month
@@ -750,14 +776,50 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
                 where """ + COUNTED + """
                   and """ + IN_CODES + """
                   and (d.price < r.price * :priceFactor or x.days @> d.sale_date)
-                group by d.period, d.itm8
+                group by d.period, d.itm8, p.subfamily_code
             )
+            """;
+
+    @Query(value = PROMOTION_ARTICLES + """
             select period, coalesce(sum(gross), 0) as saleValueGross, coalesce(sum(net), 0) as saleValueNet,
                    coalesce(sum(margin), 0) as marginValue, count(*) as articles
             from articles
             group by period
             """, nativeQuery = true)
     List<PromotionSales> sumPromotionSales(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
+            LocalDate currentFrom, LocalDate currentTo, LocalDate dataFrom, LocalDate dataTo, BigDecimal priceFactor,
+            int minReferenceDays, String[] codes);
+
+    /** Sprzedaż artykułu w dniach promocji jednego okresu ({@code p} / {@code c}) z podrodziną z kartoteki. */
+    interface PromotionArticle {
+        String getPeriod();
+
+        String getItm8();
+
+        String getSubfamilyCode();
+
+        BigDecimal getQuantity();
+
+        BigDecimal getCostValue();
+
+        BigDecimal getSaleValueGross();
+
+        BigDecimal getSaleValueNet();
+
+        BigDecimal getMarginValue();
+    }
+
+    /**
+     * Jak {@link #sumPromotionSales}, ale po artykułach: z tego porównanie dzieli każdy wiersz drzewa na sprzedaż
+     * w promocji i bez niej. Wołać po {@link #tuneForReport} i {@link #avoidMergeJoin}.
+     */
+    @Query(value = PROMOTION_ARTICLES + """
+            select period, itm8, subfamily_code as subfamilyCode, coalesce(quantity, 0) as quantity,
+                   coalesce(cost, 0) as costValue, coalesce(gross, 0) as saleValueGross,
+                   coalesce(net, 0) as saleValueNet, coalesce(margin, 0) as marginValue
+            from articles
+            """, nativeQuery = true)
+    List<PromotionArticle> sumPromotionArticles(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
             LocalDate currentFrom, LocalDate currentTo, LocalDate dataFrom, LocalDate dataTo, BigDecimal priceFactor,
             int minReferenceDays, String[] codes);
 
