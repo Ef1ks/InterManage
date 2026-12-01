@@ -158,7 +158,11 @@ function JobRow({
       setBusy(false)
     }
   }
-  const canRetry = newest && failed(job) && (job.kind === 'PRODUCT_FILES' || job.kind === 'PRICE_CONTROL')
+  // Promocje z kolektora: kolektor po wysyłce mógł już usunąć listę, więc ponowienie jest tutaj.
+  const canRetry =
+    newest &&
+    failed(job) &&
+    (job.kind === 'PRODUCT_FILES' || job.kind === 'PRICE_CONTROL' || job.kind === 'PROMO_ENTRY')
   return (
     <li className="grid gap-1 rounded-lg px-1 py-1.5">
       <div className="flex items-start gap-2">

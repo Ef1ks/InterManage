@@ -157,6 +157,18 @@ public class CollectorPromotionService {
      * Makro na komputerze sklepu: operacja z nowym kodem, początek z kolektora (gdy po dziś), artykuły w kolejności
      * z kolektora z EAN-em i stawką VAT z kartoteki. {@code userId} pusty = zlecił kolektor.
      */
+    /**
+     * „Spróbuj ponownie” przy nieudanym makrze promocji w panelu aktywności komputera: ta sama lista z kolektora jeszcze
+     * raz (kolektor po wysyłce mógł ją już usunąć). Zwraca nowe zlecenie makra.
+     */
+    @Transactional
+    public AgentMacroApi.Job retryMacro(UUID storeId, UUID jobId, UUID userId) {
+        CollectorPromotion promotion = promotions.findByMacroJobId(jobId)
+                .orElseThrow(() -> ApiException.notFound("To makro nie ustawiało promocji z kolektora"));
+        runMacro(storeId, promotion.getId(), null, userId);
+        return macros.get(storeId, promotion.getMacroJobId());
+    }
+
     @Transactional
     public CollectorPromotionResponse runMacro(UUID storeId, UUID id, UUID agentId, UUID userId) {
         CollectorPromotion promotion = find(storeId, id);

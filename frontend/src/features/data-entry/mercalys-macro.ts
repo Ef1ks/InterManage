@@ -536,6 +536,8 @@ const PROMO_SCREEN = {
   freeCodeLabel: 'KOD_WOLNY',
   /** „Sprzedaż ze stratą. Cena sprzedaży minimum jest … Potwierdzasz Sprzedaż ze stratą ?”: tylko czasem, Tak. */
   lossText: 'ze strat',
+  // „Nieprawidłowy typ stawki promocyjnej … Kontynuować ?”: inna promocja tego dnia zostaje zamieniona naszą, więc Tak.
+  promoConflictText: 'stawki promocyjnej',
   backButton: 'btnB1_Retour_LnkBouton',
   /**
    * „Wprowadzona stawka podatkowa nie jest dozwolona dla wprowadzonego kodu CN.”: tylko czasem, po EAN-ie. Okno ma
@@ -818,7 +820,9 @@ function promoArticleLines(items: PromoMacroItem[], from: number) {
       `WEBKEY|${WINDOW}|${screen.saleEndField}|^a${mercalysDate(item.dateTo)}{Tab}`,
       `WEBVALUE|${WINDOW}|${screen.saleEndField}|${datePattern(item.dateTo)}`,
       `WEBKEY|${WINDOW}|${screen.priceField}|^a${price}{Enter}`,
-      `WEBDIALOG|${DIALOG}|${screen.lossText}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
+      // Pytanie o stratę i o inną stawkę promocyjną (czasem oba po kolei); „Utworzyć zapis” WEBDIALOG zostawia od razu.
+      `WEBDIALOG|${DIALOG}|${screen.lossText};${screen.promoConflictText}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
+      `WEBDIALOG|${DIALOG}|${screen.lossText};${screen.promoConflictText}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
       `WEBWAIT|${DIALOG}|Oui|${screen.createText}|${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${DIALOG}|Oui`,
       `SLEEP|${c.afterSave}`,
