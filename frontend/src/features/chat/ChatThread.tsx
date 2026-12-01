@@ -502,7 +502,7 @@ function MessageList({
           showFloatingDay(element)
         }}
         style={background}
-        className="min-h-0 flex-1 overflow-y-auto px-3 py-4 [overflow-anchor:none] sm:px-5"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 [overflow-anchor:none] sm:px-5"
       >
         <div ref={content}>
           {hasMore && (

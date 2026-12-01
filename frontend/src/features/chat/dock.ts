@@ -4,14 +4,15 @@ import { useLocation } from 'react-router'
 import { useMediaQuery } from '@/lib/use-media-query'
 
 /*
- * Okienko czatu w prawym dolnym rogu (ChatDock): otwarte albo nie i która rozmowa (pusta = lista rozmów). Stan w tej
- * przeglądarce (localStorage), wspólny dla kart, żeby okienko zostało po odświeżeniu i przejściu na inną stronę.
+ * Okienko czatu w prawym dolnym rogu jak w Messengerze (ChatDock): otwarte albo nie, zwinięte do paska albo nie i która
+ * rozmowa (pusta = lista rozmów). Stan w tej przeglądarce (localStorage), wspólny dla kart, żeby okienko zostało po
+ * odświeżeniu i przejściu na inną stronę.
  */
 
-export type DockState = { open: boolean; conversationId: string | null }
+export type DockState = { open: boolean; minimized: boolean; conversationId: string | null }
 
 const KEY = 'intermanage.chatDock'
-const CLOSED: DockState = { open: false, conversationId: null }
+const CLOSED: DockState = { open: false, minimized: false, conversationId: null }
 
 function read(): DockState {
   try {
@@ -19,6 +20,7 @@ function read(): DockState {
     if (!stored || typeof stored !== 'object') return CLOSED
     return {
       open: stored.open === true,
+      minimized: stored.minimized === true,
       conversationId: typeof stored.conversationId === 'string' ? stored.conversationId : null,
     }
   } catch {
@@ -30,7 +32,8 @@ let state: DockState = read()
 const listeners = new Set<() => void>()
 
 function set(next: DockState) {
-  if (next.open === state.open && next.conversationId === state.conversationId) return
+  if (next.open === state.open && next.minimized === state.minimized && next.conversationId === state.conversationId)
+    return
   state = next
   try {
     localStorage.setItem(KEY, JSON.stringify(next))
@@ -61,7 +64,7 @@ export function useChatDock(): DockState {
 }
 
 export function openChatDock(conversationId: string | null = null) {
-  set({ open: true, conversationId })
+  set({ open: true, minimized: false, conversationId })
 }
 
 export function showDockConversation(conversationId: string | null) {
@@ -69,13 +72,19 @@ export function showDockConversation(conversationId: string | null) {
 }
 
 export function closeChatDock() {
-  set({ ...state, open: false })
+  set({ ...state, open: false, minimized: false })
+}
+
+/** Zwija okienko do paska na dole (rozmowa zostaje) albo je rozwija. */
+export function setChatDockMinimized(minimized: boolean) {
+  set({ ...state, minimized })
 }
 
 /** Rozmowa widoczna teraz w okienku (powiadomienia jej nie zgłaszają). Okienko jest tylko od szerokości lg. */
 export function dockShows(conversationId: string): boolean {
   return (
     state.open &&
+    !state.minimized &&
     state.conversationId === conversationId &&
     typeof window !== 'undefined' &&
     window.matchMedia(DOCK_MEDIA).matches &&
@@ -87,14 +96,25 @@ export function dockShows(conversationId: string): boolean {
 export const DOCK_MEDIA = '(min-width: 64rem)'
 /** Strona czatu (jak CHAT_PATH w notifications.tsx; tu osobno, bo notifications importuje ten plik). */
 const CHAT_PAGE = '/czat'
-/** Szerokość okienka i miejsce, o które odsuwa się treść strony (`--chat-dock` w AppLayout). */
-export const DOCK_WIDTH = '24rem'
-export const DOCK_RESERVED = '25.5rem'
+/**
+ * Okienko pływa nad stroną (treść się nie odsuwa). Przyciski przyklejone do prawego dolnego rogu stoją obok niego:
+ * `--chat-dock` w AppLayout to szerokość okienka albo paska po zwinięciu i odstęp.
+ */
+export const DOCK_WIDTH = '26rem'
+export const DOCK_BAR_WIDTH = '17rem'
+const DOCK_GAP = '1.5rem'
 
-/** Czy okienko stoi teraz na ekranie (otwarte, szeroki ekran, poza stroną czatu). */
-export function useChatDockVisible(): boolean {
+/** Okienko na ekranie: zamknięte (null), rozwinięte albo zwinięte do paska (szeroki ekran, poza stroną czatu). */
+export function useChatDockLayout(): 'open' | 'minimized' | null {
   const dock = useChatDock()
   const wide = useMediaQuery(DOCK_MEDIA)
   const { pathname } = useLocation()
-  return dock.open && wide && pathname !== CHAT_PAGE
+  if (!dock.open || !wide || pathname === CHAT_PAGE) return null
+  return dock.minimized ? 'minimized' : 'open'
+}
+
+/** Miejsce zajęte w prawym dolnym rogu (dla `--chat-dock`), bez okienka pusty. */
+export function dockReserved(layout: 'open' | 'minimized' | null): string | null {
+  if (!layout) return null
+  return `calc(${layout === 'open' ? DOCK_WIDTH : DOCK_BAR_WIDTH} + ${DOCK_GAP})`
 }

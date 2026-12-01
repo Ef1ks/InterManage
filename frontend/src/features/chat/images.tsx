@@ -45,7 +45,10 @@ function frameStyle(ratio: number, single: boolean) {
 }
 
 const frameClass = (single: boolean) =>
-  cn('relative block overflow-hidden rounded-lg bg-muted', single ? 'w-[min(18rem,60vw)]' : 'w-[min(8.5rem,30vw)]')
+  cn(
+    'relative block max-w-full overflow-hidden rounded-lg bg-muted',
+    single ? 'w-[min(18rem,60vw)]' : 'w-[min(8.5rem,30vw)]',
+  )
 
 /**
  * Zdjęcia wiadomości w kolejce wysyłki, z plików w przeglądarce, w tym samym układzie co po wysłaniu
@@ -55,7 +58,7 @@ export function LocalImages({ files }: { files: File[] }) {
   const urls = useObjectUrls(files, anyFile)
   const single = files.length === 1
   return (
-    <span className={cn('grid gap-1', single ? 'grid-cols-1' : 'grid-cols-2')}>
+    <span className={cn('grid gap-1', single ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[repeat(2,minmax(0,1fr))]')}>
       {files.map((file, index) => (
         <LocalImage key={index} file={file} url={urls[index] ?? ''} single={single} />
       ))}
@@ -90,7 +93,7 @@ export function MessageImages({ images, mine }: { images: ChatAttachment[]; mine
   const single = images.length === 1
   return (
     <>
-      <span className={cn('grid gap-1', single ? 'grid-cols-1' : 'grid-cols-2')}>
+      <span className={cn('grid gap-1', single ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[repeat(2,minmax(0,1fr))]')}>
         {images.map((image) =>
           expired(image) ? (
             <span
