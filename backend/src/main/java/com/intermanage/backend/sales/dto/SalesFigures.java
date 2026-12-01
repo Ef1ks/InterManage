@@ -23,4 +23,10 @@ public record SalesFigures(
                 saleValueGross.add(other.saleValueGross), saleValueNet.add(other.saleValueNet),
                 marginValue.add(other.marginValue));
     }
+
+    public SalesFigures minus(SalesFigures other) {
+        return new SalesFigures(quantity.subtract(other.quantity), costValue.subtract(other.costValue),
+                saleValueGross.subtract(other.saleValueGross), saleValueNet.subtract(other.saleValueNet),
+                marginValue.subtract(other.marginValue));
+    }
 }

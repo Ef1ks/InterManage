@@ -28,6 +28,7 @@ import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.nomenclature.mapper.NomenclatureMapper;
 import com.intermanage.backend.sales.dto.ComparisonChange;
+import com.intermanage.backend.sales.dto.SalesScope;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.pricecheck.repository.CadencierImportRepository;
 import com.intermanage.backend.product.entity.Product;
@@ -128,17 +129,19 @@ public class SalesReportService {
     public SalesComparisonResponse compare(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
             LocalDate currentFrom, LocalDate currentTo, String parent, boolean unassigned, List<String> filter) {
         return compare(storeId, previousFrom, previousTo, currentFrom, currentTo, parent, unassigned, filter, null,
-                null, ComparisonChange.ALL);
+                null, ComparisonChange.ALL, SalesScope.ALL);
     }
 
     /**
      * Jak wyżej, a z {@code otherStoreId} każdy wiersz dostaje sprzedaż drugiego sklepu w aktualnym okresie (ten sam
      * kod nomenklatury albo ITM8). Pozycje, które sprzedał tylko drugi sklep, dochodzą z zerami u nas. Drugi sklep
-     * musi być dostępny użytkownikowi albo zaprzyjaźniony (jak w raporcie lady), inaczej 403.
+     * musi być dostępny użytkownikowi albo zaprzyjaźniony (jak w raporcie lady), inaczej 403. {@code scope} zostawia
+     * w wierszach tylko sprzedaż z dni promocji albo całość bez niej (bez porównania z innym sklepem); filtr zmiany
+     * liczy się z całej sprzedaży artykułu.
      */
     public SalesComparisonResponse compare(UUID storeId, LocalDate previousFrom, LocalDate previousTo,
             LocalDate currentFrom, LocalDate currentTo, String parent, boolean unassigned, List<String> filter,
-            UUID otherStoreId, UUID userId, ComparisonChange change) {
+            UUID otherStoreId, UUID userId, ComparisonChange change, SalesScope scope) {
         ReportPeriod.check(previousFrom, previousTo, ReportPeriod.MAX_DAYS, "Poprzedni okres");
         String changeName = (change == null ? ComparisonChange.ALL : change).name();
         ReportPeriod.check(currentFrom, currentTo, ReportPeriod.MAX_DAYS, "Aktualny okres");
@@ -163,6 +166,9 @@ public class SalesReportService {
             // Z filtrem zmiany zostają tylko nasze pozycje: to, co sprzedał tylko drugi sklep, nie spadło ani nie wzrosło.
             rows = withOther(rows, theirs, level, ComparisonChange.ALL.name().equals(changeName));
             otherTotal = rows.stream().map(SalesComparisonRow::other).reduce(SalesFigures.ZERO, SalesFigures::plus);
+        } else if (scope != null && scope != SalesScope.ALL) {
+            rows = withScope(storeId, rows, scope, level, code, unassigned, codes, previousFrom, previousTo,
+                    currentFrom, currentTo);
         }
         if (level == Level.PRODUCT) {
             rows = withLeaflets(storeId, rows, previousFrom, previousTo, currentFrom, currentTo);
@@ -288,6 +294,76 @@ public class SalesReportService {
         }
         return new SalesPromotionShare(previous, current, previousNet, currentNet, previousMargin, currentMargin,
                 previousArticles, currentArticles);
+    }
+
+    /**
+     * Wiersze z samą sprzedażą z dni promocji ({@link SalesScope#PROMOTION}) albo z całą bez niej
+     * ({@link SalesScope#REGULAR}). Sprzedaż w promocji po artykułach (jak kafelek „W promocji”) sumuje się do kodu
+     * wiersza: rejonu, rodziny, podrodziny albo ITM8. Wiersz bez sprzedaży w wybranej części znika.
+     */
+    private List<SalesComparisonRow> withScope(UUID storeId, List<SalesComparisonRow> rows, SalesScope scope,
+            Level level, String code, boolean unassigned, String[] filter, LocalDate previousFrom,
+            LocalDate previousTo, LocalDate currentFrom, LocalDate currentTo) {
+        sales.avoidMergeJoin();
+        LocalDate from = previousFrom.isBefore(currentFrom) ? previousFrom : currentFrom;
+        LocalDate to = previousTo.isAfter(currentTo) ? previousTo : currentTo;
+        Map<String, SalesFigures> previous = new HashMap<>();
+        Map<String, SalesFigures> current = new HashMap<>();
+        for (SaleRepository.PromotionArticle article : sales.sumPromotionArticles(storeId, previousFrom, previousTo,
+                currentFrom, currentTo, from, to, PromotionReportService.PRICE_FACTOR,
+                PromotionReportService.MIN_REFERENCE_DAYS, narrowCodes(code, unassigned, filter))) {
+            String key = scopeKey(article, level, code, unassigned);
+            if (key == null) {
+                continue;
+            }
+            SalesFigures figures = new SalesFigures(article.getQuantity(), article.getCostValue(),
+                    article.getSaleValueGross(), article.getSaleValueNet(), article.getMarginValue());
+            ("c".equals(article.getPeriod()) ? current : previous).merge(key, figures, SalesFigures::plus);
+        }
+        List<SalesComparisonRow> result = new ArrayList<>();
+        for (SalesComparisonRow row : rows) {
+            SalesFigures promoPrevious = previous.getOrDefault(row.code(), SalesFigures.ZERO);
+            SalesFigures promoCurrent = current.getOrDefault(row.code(), SalesFigures.ZERO);
+            SalesFigures before = scope == SalesScope.PROMOTION ? promoPrevious : row.previous().minus(promoPrevious);
+            SalesFigures now = scope == SalesScope.PROMOTION ? promoCurrent : row.current().minus(promoCurrent);
+            if (!isZero(before) || !isZero(now)) {
+                result.add(row.withFigures(before, now));
+            }
+        }
+        return result;
+    }
+
+    /** Kody nomenklatury do zapytania o promocje: rozwinięta pozycja zawężona filtrem raportu. */
+    static String[] narrowCodes(String code, boolean unassigned, String[] filter) {
+        if (unassigned || code.isEmpty()) {
+            return filter;
+        }
+        if (filter.length == 0 || Arrays.stream(filter).anyMatch(code::startsWith)) {
+            return new String[] {code};
+        }
+        String[] inside = Arrays.stream(filter).filter(item -> item.startsWith(code)).toArray(String[]::new);
+        return inside.length == 0 ? new String[] {code} : inside;
+    }
+
+    /** Kod wiersza, do którego należy artykuł z promocji; {@code null}, gdy nie należy do rozwiniętej pozycji. */
+    private static String scopeKey(SaleRepository.PromotionArticle article, Level level, String code,
+            boolean unassigned) {
+        String subfamily = article.getSubfamilyCode();
+        if (unassigned) {
+            return subfamily == null ? article.getItm8() : null;
+        }
+        if (level == Level.REGION) {
+            return subfamily == null ? "" : subfamily.substring(0, 2);
+        }
+        if (subfamily == null || !subfamily.startsWith(code)) {
+            return null;
+        }
+        return level == Level.PRODUCT ? article.getItm8() : subfamily.substring(0, code.length() + 2);
+    }
+
+    private static boolean isZero(SalesFigures figures) {
+        return figures.quantity().signum() == 0 && figures.saleValueGross().signum() == 0
+                && figures.saleValueNet().signum() == 0 && figures.marginValue().signum() == 0;
     }
 
     /** Dzień sprzed wszystkich raportów: okres porównania drugiego sklepu, który niczego nie czyta. */
@@ -536,7 +612,7 @@ public class SalesReportService {
         return code;
     }
 
-    private static String[] filterCodes(List<String> filter) {
+    static String[] filterCodes(List<String> filter) {
         if (filter == null) {
             return new String[0];
         }

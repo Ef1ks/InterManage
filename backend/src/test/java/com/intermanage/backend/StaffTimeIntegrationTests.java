@@ -67,14 +67,27 @@ class StaffTimeIntegrationTests {
     @Autowired
     com.intermanage.backend.staff.service.StaffTimeAnomalyService anomalies;
 
+    @Autowired
+    com.intermanage.backend.staff.service.StaffTimeService timeService;
+
     private Cookie owner;
     private String store;
     private String department;
     private String position;
     private String employee;
 
+    @org.junit.jupiter.api.AfterEach
+    void systemClock() {
+        timeService.useClock(null);
+    }
+
     @BeforeEach
     void setUp() throws Exception {
+        // Brak liczy się tylko do bieżącej chwili, a dzień testowy bywa jeszcze przed nami: karty liczą jak po nim.
+        java.time.Instant afterDay = java.time.LocalDate.parse(DAY).plusDays(1).atStartOfDay(StoreTime.ZONE)
+                .toInstant();
+        java.time.Instant now = java.time.Instant.now();
+        timeService.useClock(java.time.Clock.fixed(now.isAfter(afterDay) ? now : afterDay, StoreTime.ZONE));
         owner = login("wlasciciel", "haslo-wlasciciela");
         store = createStore(randomNip());
         String role = createRole("{\"SALES\":\"VIEW\"}");

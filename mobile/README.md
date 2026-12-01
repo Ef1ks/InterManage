@@ -14,7 +14,11 @@ npx tsc --noEmit        # typy
 ```
 
 Domyślny serwer to `https://intermanage.pl` (`extra.apiUrl` w `app.json`). Na ekranie logowania „Serwer: …”
-pozwala wpisać inny, np. `http://192.168.1.10:8080` (lokalny backend w tej samej sieci co telefon).
+pozwala wpisać inny, np. `http://192.168.1.10:8080` (lokalny backend w tej samej sieci co telefon), albo wybrać
+gotowy: Produkcja, Beta, a przy `expo start` też „Ten komputer” (adres komputera z Metro, port 8080) i „Emulator”
+(`http://10.0.2.2:8080`). Domyślny serwer podmienia też `EXPO_PUBLIC_API_URL=http://… npx expo start`.
+Backend bez HTTPS działa w Expo Go i w buildzie deweloperskim; build `preview`/`production` na Androidzie blokuje
+`http://`.
 
 ## Budowanie
 

@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -34,6 +35,7 @@ import com.intermanage.backend.auth.entity.StoreRole;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.repository.UserAvatarRepository;
 import com.intermanage.backend.chat.component.ChatCrypto;
+import com.intermanage.backend.push.service.PushService;
 import com.intermanage.backend.chat.component.ChatTyping;
 import com.intermanage.backend.chat.dto.ChatDtos;
 import com.intermanage.backend.chat.entity.ChatAttachment;
@@ -46,6 +48,7 @@ import com.intermanage.backend.chat.entity.ChatMention;
 import com.intermanage.backend.chat.entity.ChatMentionKind;
 import com.intermanage.backend.chat.entity.ChatMessage;
 import com.intermanage.backend.chat.entity.ChatMute;
+import com.intermanage.backend.chat.entity.ChatTheme;
 import com.intermanage.backend.chat.entity.ChatProfile;
 import com.intermanage.backend.chat.entity.ChatUserSettings;
 import com.intermanage.backend.chat.mapper.ChatMapper;
@@ -56,6 +59,7 @@ import com.intermanage.backend.chat.repository.ChatLogoRepository;
 import com.intermanage.backend.chat.repository.ChatMentionRepository;
 import com.intermanage.backend.chat.repository.ChatMessageRepository;
 import com.intermanage.backend.chat.repository.ChatMuteRepository;
+import com.intermanage.backend.chat.repository.ChatThemeRepository;
 import com.intermanage.backend.chat.repository.ChatProfileRepository;
 import com.intermanage.backend.chat.repository.ChatUserSettingsRepository;
 import com.intermanage.backend.common.component.ImageSize;
@@ -130,6 +134,8 @@ public class ChatService {
     private final ChatProfileRepository profiles;
     private final ChatCrypto crypto;
     private final PrivateObjectStorage privateStorage;
+    private final PushService push;
+    private final ChatThemeRepository themes;
 
     public ChatService(ChatConversationRepository conversations, ChatMemberRepository members,
             ChatMessageRepository messages, ChatAttachmentRepository attachments, AppUserRepository users,
@@ -137,7 +143,7 @@ public class ChatService {
             ChatTyping typing, LiveEvents live, ChatMapper mapper, ChatMentionRepository mentions,
             StaffEmployeeRepository employees, ChatLogoRepository logos, ChatMuteRepository mutes,
             ChatUserSettingsRepository chatSettings, ChatProfileRepository profiles, ChatCrypto crypto,
-            PrivateObjectStorage privateStorage) {
+            PrivateObjectStorage privateStorage, PushService push, ChatThemeRepository themes) {
         this.conversations = conversations;
         this.members = members;
         this.messages = messages;
@@ -158,6 +164,8 @@ public class ChatService {
         this.profiles = profiles;
         this.crypto = crypto;
         this.privateStorage = privateStorage;
+        this.push = push;
+        this.themes = themes;
     }
 
     /** Plik do wysłania: treść albo ({@code redirectUrl}) krótko ważny adres w prywatnym R2. */
@@ -229,6 +237,176 @@ public class ChatService {
         conversation.rename(request.name().strip());
         announce(conversation, audience(conversation), "conversation", Map.of());
         return summaries(List.of(conversation), me, storeId(conversation)).getFirst();
+    }
+
+    /** Opis grupy albo czatu sklepu (pusty usuwa); zmienia go ten, kto zmienia nazwę i logo. */
+    @Transactional
+    public ChatDtos.Info describe(UUID userId, UUID conversationId, ChatDtos.DescriptionRequest request) {
+        AppUser me = user(userId);
+        ChatConversation conversation = editable(me, conversationId);
+        conversation.describe(blankToNull(request.description()));
+        announce(conversation, audience(conversation), "conversation", Map.of());
+        return info(userId, conversationId, storeId(conversation));
+    }
+
+    // ---------------------------------------------------------------- panel informacji
+
+    /** Najwięcej zdjęć w podglądzie panelu i plików na liście multimediów. */
+    private static final int RECENT_MEDIA = 8;
+    private static final int MEDIA_LIMIT = 300;
+    /** Szukanie przegląda tyle ostatnich wiadomości rozmowy (treść odszyfrowuje serwer). */
+    private static final int SEARCH_DEPTH = 5000;
+    private static final int SEARCH_HITS = 50;
+
+    // Bez readOnly: lista rozmów (wspólne grupy) zakłada brakujące czaty sklepów i stany odczytu.
+    @Transactional
+    public ChatDtos.Info info(UUID userId, UUID conversationId, UUID currentStoreId) {
+        AppUser me = user(userId);
+        ChatConversation conversation = visible(me, conversationId);
+        ChatDtos.Conversation summary = summaries(List.of(conversation), me, currentStoreId).getFirst();
+        Instant now = Instant.now();
+        ChatDtos.MediaSummary media = new ChatDtos.MediaSummary(
+                attachments.countMedia(conversationId, ChatAttachmentKind.IMAGE, now),
+                attachments.countMedia(conversationId, ChatAttachmentKind.FILE, now)
+                        + attachments.countMedia(conversationId, ChatAttachmentKind.VIDEO, now),
+                attachments.findMedia(conversationId, now, Limit.of(RECENT_MEDIA * 4)).stream()
+                        .filter(item -> item.getKind() == ChatAttachmentKind.IMAGE).limit(RECENT_MEDIA)
+                        .map(this::mediaItem).toList());
+        if (conversation.getKind() == ChatKind.DIRECT) {
+            UUID peerId = summary.peer() == null ? null : summary.peer().id();
+            ChatDtos.Profile peer = peerId == null ? null : profileOrNull(userId, peerId, currentStoreId);
+            boolean muted = peerId != null && mutedTargets(userId, ChatMute.Kind.USER).contains(peerId);
+            return new ChatDtos.Info(summary, null, List.of(), media, peer,
+                    peerId == null ? List.of() : commonGroups(me, peerId, currentStoreId), muted,
+                    theme(userId, conversationId));
+        }
+        List<AppUser> people = memberUsers(conversation);
+        Map<UUID, String> photos = avatarUrls(ids(people));
+        Map<UUID, Instant> seen = conversations.findSeen(ids(people)).stream().collect(Collectors.toMap(
+                ChatConversationRepository.Seen::getUserId, ChatConversationRepository.Seen::getLastSeenAt));
+        UUID rankStore = conversation.getStore() != null ? conversation.getStore().getId() : currentStoreId;
+        Instant online = now.minus(ONLINE);
+        List<ChatDtos.Member> memberList = people.stream()
+                .map(user -> new ChatDtos.Member(user.getId(), user.getDisplayName(), photos.get(user.getId()),
+                        rankStore == null ? null : user.rankNameIn(rankStore),
+                        seen.get(user.getId()) != null && seen.get(user.getId()).isAfter(online),
+                        user.getId().equals(userId)))
+                // Ja na górze, potem jak w WhatsAppie alfabetycznie.
+                .sorted(Comparator.comparing((ChatDtos.Member member) -> !member.me())
+                        .thenComparing(member -> member.name().toLowerCase()))
+                .toList();
+        boolean muted = mutedTargets(userId, ChatMute.Kind.CONVERSATION).contains(conversationId);
+        return new ChatDtos.Info(summary, conversation.getDescription(), memberList, media, null, List.of(), muted,
+                theme(userId, conversationId));
+    }
+
+    /** Motyw (tło) rozmowy dla konta: ten sam w przeglądarce i w telefonie. */
+    @Transactional
+    public ChatTheme.Kind setTheme(UUID userId, UUID conversationId, ChatTheme.Kind theme) {
+        visible(user(userId), conversationId);
+        themes.findByUserIdAndConversationId(userId, conversationId)
+                .ifPresentOrElse(current -> current.change(theme),
+                        () -> themes.save(new ChatTheme(userId, conversationId, theme)));
+        return theme;
+    }
+
+    private ChatTheme.Kind theme(UUID userId, UUID conversationId) {
+        return themes.findByUserIdAndConversationId(userId, conversationId).map(ChatTheme::getTheme)
+                .orElse(ChatTheme.Kind.DEFAULT);
+    }
+
+    /** Zdjęcia i pliki rozmowy od najnowszych (bez cofniętych i wygasłych). */
+    @Transactional(readOnly = true)
+    public List<ChatDtos.MediaItem> media(UUID userId, UUID conversationId) {
+        visible(user(userId), conversationId);
+        return attachments.findMedia(conversationId, Instant.now(), Limit.of(MEDIA_LIMIT)).stream()
+                .map(this::mediaItem).toList();
+    }
+
+    /**
+     * Szukanie w rozmowie: każde słowo musi być w treści (bez wielkości liter i polskich znaków). Treść jest w bazie
+     * zaszyfrowana, więc serwer przegląda ostatnie {@link #SEARCH_DEPTH} wiadomości.
+     */
+    @Transactional(readOnly = true)
+    public List<ChatDtos.SearchHit> search(UUID userId, UUID conversationId, String query) {
+        visible(user(userId), conversationId);
+        List<String> words = java.util.Arrays.stream(plain(query == null ? "" : query).split("\\s+"))
+                .filter(word -> !word.isBlank()).toList();
+        if (words.isEmpty()) {
+            return List.of();
+        }
+        List<ChatDtos.SearchHit> hits = new ArrayList<>();
+        for (ChatMessage message : messages.findSearchable(conversationId, Limit.of(SEARCH_DEPTH))) {
+            String text = crypto.openText(message.getStoredBody());
+            if (text == null || text.isBlank()) {
+                continue;
+            }
+            String folded = plain(text);
+            if (words.stream().allMatch(folded::contains)) {
+                int at = folded.indexOf(words.getFirst());
+                int from = Math.max(0, at - 40);
+                int to = Math.min(text.length(), at + words.getFirst().length() + 80);
+                String preview = (from > 0 ? "…" : "") + text.substring(from, to).replaceAll("\\s+", " ")
+                        + (to < text.length() ? "…" : "");
+                AppUser author = message.getAuthor();
+                hits.add(new ChatDtos.SearchHit(message.getId(), author == null ? null : author.getId(),
+                        author == null ? null : author.getDisplayName(), preview, message.getCreatedAt()));
+                if (hits.size() >= SEARCH_HITS) {
+                    break;
+                }
+            }
+        }
+        return hits;
+    }
+
+    /** Małe litery bez polskich znaków; długość zostaje ta sama, więc pozycja trafienia pasuje do tekstu. */
+    private static String plain(String text) {
+        StringBuilder result = new StringBuilder(text.length());
+        for (char letter : text.toLowerCase().toCharArray()) {
+            int index = "ąćęłńóśźż".indexOf(letter);
+            result.append(index < 0 ? letter : "acelnoszz".charAt(index));
+        }
+        return result.toString();
+    }
+
+    private ChatDtos.MediaItem mediaItem(ChatAttachmentRepository.Media item) {
+        return new ChatDtos.MediaItem(mapper.toAttachment(item), item.getMessageId(), item.getAuthorId(),
+                item.getAuthorName(), item.getCreatedAt());
+    }
+
+    private ChatDtos.Profile profileOrNull(UUID userId, UUID peerId, UUID currentStoreId) {
+        try {
+            return profile(userId, peerId, currentStoreId);
+        } catch (ApiException e) {
+            // Osoba bez wspólnego sklepu (np. przeniesiona): panel bez profilu.
+            return null;
+        }
+    }
+
+    /** Grupy i czaty sklepów, w których jesteśmy oboje, od ostatnio aktywnych. */
+    private List<ChatDtos.CommonGroup> commonGroups(AppUser me, UUID peerId, UUID currentStoreId) {
+        List<ChatConversation> shared = new ArrayList<>();
+        Map<UUID, List<AppUser>> peopleOf = new HashMap<>();
+        for (ChatConversation conversation : visible(me)) {
+            if (conversation.getKind() == ChatKind.DIRECT) {
+                continue;
+            }
+            List<AppUser> people = memberUsers(conversation);
+            if (people.stream().anyMatch(user -> user.getId().equals(peerId))) {
+                shared.add(conversation);
+                peopleOf.put(conversation.getId(), people);
+            }
+        }
+        return summaries(shared, me, currentStoreId).stream()
+                .sorted(Comparator.comparing((ChatDtos.Conversation summary) -> summary.lastMessageAt(),
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(summary -> {
+                    List<AppUser> people = peopleOf.get(summary.id());
+                    List<String> names = people.stream().filter(user -> !user.getId().equals(me.getId()))
+                            .map(user -> user.getDisplayName().split("\\s+")[0]).limit(8).toList();
+                    return new ChatDtos.CommonGroup(summary, names, people.size());
+                })
+                .toList();
     }
 
     /** Zastępuje członków grupy: brakujący dostają znacznik usunięcia, nowi wchodzą od teraz (bez starych nowości). */
@@ -330,20 +508,37 @@ public class ChatService {
         ChatDtos.Conversation summary = summaries(List.of(conversation), me, storeId(conversation)).getFirst();
         List<ChatDtos.Person> memberList = people.stream().map(user -> mapper.toPerson(user, photos.get(user.getId())))
                 .toList();
-        List<ChatDtos.MentionDepartment> departmentList = departments(people).values().stream()
+        List<ChatDtos.MentionDepartment> departmentList = conversation.getKind() == ChatKind.DIRECT ? List.of()
+                : departments(people).values().stream()
                 .map(department -> new ChatDtos.MentionDepartment(department.id(), department.name(),
                         department.userIds().size()))
                 .sorted(Comparator.comparing(department -> department.name().toLowerCase()))
                 .toList();
         return new ChatDtos.Thread(summary, memberList, moderator, list, hasMore, reads, typingNow, departmentList,
-                canMentionAll(conversation, me));
+                canMentionAll(conversation, me), theme(userId, conversationId));
     }
 
+    /**
+     * {@code clientId}: identyfikator nadany przez nadawcę przed wysłaniem. Wysyłka bez sieci ponawia się sama, a
+     * odpowiedź mogła zaginąć po zapisie, więc ten sam identyfikator oddaje zapisaną wiadomość, bez drugiej kopii,
+     * powiadomień i pushy.
+     */
     @Transactional
     public ChatDtos.Message send(UUID userId, UUID conversationId, String body, List<MultipartFile> files,
-            List<String> mentionTokens, UUID replyToId) {
+            List<String> mentionTokens, UUID replyToId, UUID clientId) {
         AppUser me = user(userId);
         ChatConversation conversation = visible(me, conversationId);
+        if (clientId != null) {
+            Optional<ChatMessage> sent = messages.findByClientId(userId, clientId);
+            if (sent.isPresent()) {
+                ChatMessage message = sent.get();
+                if (!message.getConversation().getId().equals(conversationId)) {
+                    throw ApiException.conflict("Ta wiadomość jest już w innej rozmowie");
+                }
+                return toMessages(List.of(message), me, moderates(conversation, me), avatarUrls(List.of(userId)))
+                        .getFirst();
+            }
+        }
         ChatMessage replyTo = replyToId == null ? null : messages.findWithConversation(replyToId)
                 .filter(found -> found.getConversation().getId().equals(conversationId))
                 .orElseThrow(() -> ApiException.badRequest("Odpowiadasz tylko na wiadomość z tej rozmowy"));
@@ -363,7 +558,8 @@ public class ChatService {
         if (parts.stream().mapToLong(MultipartFile::getSize).sum() > MAX_FILE_BYTES) {
             throw ApiException.badRequest("Pliki jednej wiadomości mogą mieć razem najwyżej 10 MB");
         }
-        ChatMessage message = messages.save(new ChatMessage(conversation, me, crypto.sealText(text), replyTo));
+        ChatMessage message = messages.save(new ChatMessage(conversation, me, crypto.sealText(text), replyTo)
+                .withClientId(clientId));
         int images = 0;
         for (MultipartFile file : parts) {
             byte[] content;
@@ -415,6 +611,9 @@ public class ChatService {
             fields.put("replyToAuthorId", replyTo.getAuthor().getId());
         }
         announce(conversation, audience, "message", fields);
+        pushMessage(conversation, me, audience, mentioned,
+                replyTo != null && replyTo.getAuthor() != null ? replyTo.getAuthor().getId() : null,
+                notificationPreview(text, parts.size(), images));
         messages.flush();
         boolean moderator = moderates(conversation, me);
         return toMessages(List.of(message), me, moderator, avatarUrls(List.of(userId))).getFirst();
@@ -642,6 +841,42 @@ public class ChatService {
     }
 
     /** Nazwa rozmowy w powiadomieniu; rozmowa dwóch osób jej nie ma (tytułem jest autor). */
+    /**
+     * Powiadomienie push do telefonów członków rozmowy (bez autora). Kto wyciszył rozmowę albo autora, nie dostaje go;
+     * oznaczenie (osoba, dział, @wszyscy) i odpowiedź na moją wiadomość przychodzą zawsze. Dotknięcie otwiera rozmowę.
+     */
+    private void pushMessage(ChatConversation conversation, AppUser author, Set<UUID> audience, Set<UUID> mentioned,
+            UUID repliedTo, String preview) {
+        Set<UUID> recipients = new HashSet<>(audience);
+        recipients.remove(author.getId());
+        if (recipients.isEmpty()) {
+            return;
+        }
+        Set<UUID> always = new HashSet<>(mentioned);
+        if (repliedTo != null) {
+            always.add(repliedTo);
+        }
+        always.retainAll(recipients);
+        Set<UUID> regular = new HashSet<>(recipients);
+        regular.removeAll(always);
+        if (!regular.isEmpty()) {
+            regular.removeAll(mutes.findMuting(regular, conversation.getId(), author.getId()));
+        }
+        String place = notificationTitle(conversation);
+        String title = place == null ? author.getDisplayName() : place;
+        String body = place == null ? preview : author.getDisplayName() + ": " + preview;
+        Map<String, String> data = Map.of("url", "/chat/" + conversation.getId(),
+                "conversationId", conversation.getId().toString());
+        Set<UUID> forMention = new HashSet<>(always);
+        forMention.retainAll(mentioned);
+        Set<UUID> forReply = new HashSet<>(always);
+        forReply.removeAll(mentioned);
+        String where = place == null ? "" : " · " + place;
+        push.notify(forMention, author.getDisplayName() + " oznacza Cię" + where, preview, data);
+        push.notify(forReply, author.getDisplayName() + " odpowiada Ci" + where, preview, data);
+        push.notify(regular, title, body, data);
+    }
+
     private static String notificationTitle(ChatConversation conversation) {
         return switch (conversation.getKind()) {
             case DIRECT -> null;
@@ -727,6 +962,9 @@ public class ChatService {
         for (String raw : tokens) {
             String token = raw == null ? "" : raw.strip();
             if (token.equals("all")) {
+                if (conversation.getKind() == ChatKind.DIRECT) {
+                    throw ApiException.badRequest("W rozmowie dwóch osób oznaczasz samą osobę");
+                }
                 if (!canMentionAll(conversation, me)) {
                     throw ApiException.forbidden("„@wszyscy” w czacie całego sklepu oznacza zarządzający czatem");
                 }
@@ -740,6 +978,9 @@ public class ChatService {
                 result.putIfAbsent(token, new Resolved(ChatMentionKind.USER, user.getId(), user.getDisplayName(),
                         Set.of(user.getId())));
             } else if (token.startsWith("department:")) {
+                if (conversation.getKind() == ChatKind.DIRECT) {
+                    throw ApiException.badRequest("W rozmowie dwóch osób oznaczasz samą osobę");
+                }
                 if (departments == null) {
                     departments = departments(people);
                 }
@@ -756,8 +997,14 @@ public class ChatService {
         return List.copyOf(result.values());
     }
 
-    /** {@code @wszyscy}: w grupie i rozmowie każdy, w czacie całego sklepu tylko zarządzający czatem. */
+    /**
+     * {@code @wszyscy}: w grupie każdy, w czacie całego sklepu tylko zarządzający czatem, w rozmowie dwóch osób nikt
+     * (tam „wszyscy” i działy nic nie znaczą: oznacza się samą osobę).
+     */
     private boolean canMentionAll(ChatConversation conversation, AppUser me) {
+        if (conversation.getKind() == ChatKind.DIRECT) {
+            return false;
+        }
         return conversation.getKind() != ChatKind.STORE || moderates(conversation, me);
     }
 

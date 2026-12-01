@@ -184,6 +184,24 @@ class TimeCardTests {
         assertThat(day.worked()).isZero();
     }
 
+    @Test
+    void timeThatHasNotComeYetIsNotMissing() {
+        // Teraz 10:00: zmiana 6-14 bez odbić ma brak tylko do teraz.
+        TimeCard.Day absent = TimeCard.day(DAY, SHIFT, List.of(), List.of(), List.of(), 0, List.of(),
+                List.of(interval("10:00", "14:00")));
+        assertThat(absent.shortfall()).isEqualTo(240);
+
+        // Wejście 6:05 bez wyjścia: do teraz pracuje, więc brak to tylko 5 minut spóźnienia.
+        TimeCard.Day working = TimeCard.day(DAY, SHIFT, List.of(), List.of(), List.of(), 0, List.of(),
+                List.of(interval("10:00", "14:00"), interval("06:05", "10:00")));
+        assertThat(working.shortfall()).isEqualTo(5);
+
+        // Zmiana, która się jeszcze nie zaczęła, nie ma braku.
+        TimeCard.Day later = TimeCard.day(DAY, SHIFT, List.of(), List.of(), List.of(), 0, List.of(), List.of(SHIFT));
+        assertThat(later.shortfall()).isZero();
+        assertThat(later.segments()).isEmpty();
+    }
+
     private static Interval interval(String start, String end) {
         return new Interval(at(start), at(end));
     }

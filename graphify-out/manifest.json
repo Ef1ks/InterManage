@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "frontend/src/lib/types.ts": {
-    "mtime": 1796042558.114649,
-    "seen": 1796042757.0755115,
-    "ast_hash": "0578271a2cbdb7007d22603f8b88d6d1",
+    "mtime": 1796081739.0249279,
+    "seen": 1796082056.8819826,
+    "ast_hash": "7e7a93819772f3af79a45afd660de21e",
     "semantic_hash": ""
   },
   "frontend/src/lib/utils.ts": {
@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796043046.4222662,
-    "seen": 1796043132.3309476,
-    "ast_hash": "5626b76d9be0d4c65aa820f7317699ca",
+    "mtime": 1796081957.0889244,
+    "seen": 1796082056.9185472,
+    "ast_hash": "0c02a089f83dfed350cee6f7502d9d3f",
     "semantic_hash": ""
   },
   "frontend/README.md": {
@@ -1584,9 +1584,9 @@
     "semantic_hash": ""
   },
   "backend/src/test/java/com/intermanage/backend/SalesReportIntegrationTests.java": {
-    "mtime": 1795886472.7840679,
-    "seen": 1795942296.2618434,
-    "ast_hash": "bc49e05087b1863d15fbb530e2c1fa21",
+    "mtime": 1796053382.208704,
+    "seen": 1796053591.0772889,
+    "ast_hash": "39a5ed6060b9b17d2a1c0e3bd5376811",
     "semantic_hash": ""
   },
   "frontend/src/features/sales/ReportsGrid.tsx": {
@@ -1596,9 +1596,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/sales/SalesComparisonReport.tsx": {
-    "mtime": 1796037590.1808255,
-    "seen": 1796037817.3572326,
-    "ast_hash": "3c1b5e55ae934390f510985efa0e9d1e",
+    "mtime": 1796063573.2480235,
+    "seen": 1796067398.5212057,
+    "ast_hash": "7a10f44fd62e7d6c6d1a1373adf1a351",
     "semantic_hash": ""
   },
   "frontend/src/features/sales/SalesPage.tsx": {
@@ -1608,9 +1608,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/sales/api.ts": {
-    "mtime": 1795863647.364076,
-    "seen": 1795870427.5737681,
-    "ast_hash": "ff0dec6ff8341b2bcb5d6fca5fc28852",
+    "mtime": 1796053235.48129,
+    "seen": 1796053591.1531668,
+    "ast_hash": "b7ed05697feee4c0102ecdcce9091b71",
     "semantic_hash": ""
   },
   "frontend/src/features/sales/paths.ts": {
@@ -3168,9 +3168,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/controller/SalesReportController.java": {
-    "mtime": 1795863629.7473507,
-    "seen": 1795870427.4140112,
-    "ast_hash": "a3dc92817284623cdb7cd9c09d33841a",
+    "mtime": 1796053000.1150258,
+    "seen": 1796053590.9881127,
+    "ast_hash": "7e6583297037392f08c944e401bf08a1",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/dto/SalesComparisonResponse.java": {
@@ -3180,15 +3180,15 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/dto/SalesComparisonRow.java": {
-    "mtime": 1796035677.523245,
-    "seen": 1796035932.804803,
-    "ast_hash": "0da6ad151861a4467fbaf0c4a87bbd24",
+    "mtime": 1796052998.8593433,
+    "seen": 1796053590.9956982,
+    "ast_hash": "ade44676a4e6cc431ec27b8a694ad5d0",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/dto/SalesFigures.java": {
-    "mtime": 1794774259.650738,
-    "seen": 1794804560.0183132,
-    "ast_hash": "d6bc03b8ba4365872ccd84acd35753bc",
+    "mtime": 1796052966.6422472,
+    "seen": 1796053590.9956982,
+    "ast_hash": "1c5c7b337a745acb9333bd3737841cc4",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/dto/SalesImportOverview.java": {
@@ -3240,9 +3240,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/repository/SaleRepository.java": {
-    "mtime": 1795877896.0032682,
-    "seen": 1795942296.1906974,
-    "ast_hash": "074b952149d64b83339d6a7dc9697b62",
+    "mtime": 1796053042.391905,
+    "seen": 1796053591.0032308,
+    "ast_hash": "d5af2402081b856d4b016a3792635ee4",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/repository/SalesImportRepository.java": {
@@ -3258,9 +3258,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/sales/service/SalesReportService.java": {
-    "mtime": 1796035696.1369877,
-    "seen": 1796035932.814815,
-    "ast_hash": "f4343597b5dc3143d343362e07ff8ac6",
+    "mtime": 1796053062.444343,
+    "seen": 1796053591.0057428,
+    "ast_hash": "036ac7b8e912ddfa5c7ee41d0fff3134",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/store/controller/StoreController.java": {
@@ -9042,9 +9042,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/staff/component/TimeCard.java": {
-    "mtime": 1794856417.940067,
-    "seen": 1794889007.1741092,
-    "ast_hash": "78d049c10f4795bf2a41569867c589fc",
+    "mtime": 1796077302.8399837,
+    "seen": 1796077645.8839974,
+    "ast_hash": "85a3573ac3cb8e1ab6628c5d97bfb38a",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/staff/controller/StaffTimeController.java": {
@@ -9168,21 +9168,21 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/staff/service/StaffTimeService.java": {
-    "mtime": 1795385799.5329237,
-    "seen": 1795387732.420406,
-    "ast_hash": "ec033b9ea1f22c63508d37e21267d700",
+    "mtime": 1796077456.8113277,
+    "seen": 1796077645.9122741,
+    "ast_hash": "1d48e7c703ce17aae64a074149709259",
     "semantic_hash": ""
   },
   "backend/src/test/java/com/intermanage/backend/StaffTimeIntegrationTests.java": {
-    "mtime": 1795380752.9814706,
-    "seen": 1795380884.04949,
-    "ast_hash": "d978c044b52ff60b5d6ae9e961fc6886",
+    "mtime": 1796077472.501488,
+    "seen": 1796077645.951346,
+    "ast_hash": "254d9e6988b0fda23f8445d0205c4434",
     "semantic_hash": ""
   },
   "backend/src/test/java/com/intermanage/backend/TimeCardTests.java": {
-    "mtime": 1794856855.6980782,
-    "seen": 1794889007.2262623,
-    "ast_hash": "2d377963569652e04d418f0b0dade249",
+    "mtime": 1796077332.9258134,
+    "seen": 1796077645.9543455,
+    "ast_hash": "fc8ef38c179b89abe782f72700c3ba99",
     "semantic_hash": ""
   },
   "frontend/src/features/staff-time/DayView.tsx": {
@@ -9972,21 +9972,21 @@
     "semantic_hash": ""
   },
   "mobile/app.json": {
-    "mtime": 1794890528.0213976,
-    "seen": 1794890749.1197217,
-    "ast_hash": "307dfbd39341fe8e8bb80ee41eaed129",
+    "mtime": 1796065666.9854126,
+    "seen": 1796067398.5603027,
+    "ast_hash": "b6b2e06d4fa31d2479830d70009bf841",
     "semantic_hash": ""
   },
   "mobile/package.json": {
-    "mtime": 1794890322.4945261,
-    "seen": 1794890749.1197217,
-    "ast_hash": "bcc23b61c4a963d23225ecb780efd399",
+    "mtime": 1796081323.4104314,
+    "seen": 1796082056.8905792,
+    "ast_hash": "806e396d2d52ab5873c8bc41ca5d7ddf",
     "semantic_hash": ""
   },
   "mobile/src/app/_layout.tsx": {
-    "mtime": 1795781060.4035547,
-    "seen": 1795801367.269721,
-    "ast_hash": "93b95c55bf5541af6442e250ec3db7bf",
+    "mtime": 1796081608.0531442,
+    "seen": 1796082056.8905792,
+    "ast_hash": "3a7453e475bee90d17de7fed47bc7864",
     "semantic_hash": ""
   },
   "mobile/src/app/article/[itm8].tsx": {
@@ -10002,15 +10002,15 @@
     "semantic_hash": ""
   },
   "mobile/src/app/login.tsx": {
-    "mtime": 1794339943.13409,
-    "seen": 1794340023.2024574,
-    "ast_hash": "3fc13568c519a48fcfaf8a727fa74a9a",
+    "mtime": 1796078761.770298,
+    "seen": 1796082056.8920882,
+    "ast_hash": "743caac5b26377ce16b3736d7966b67c",
     "semantic_hash": ""
   },
   "mobile/src/app/scan.tsx": {
-    "mtime": 1794340879.032836,
-    "seen": 1794341849.4971032,
-    "ast_hash": "d9f06bf428ac64ea6d1df7343f40cc82",
+    "mtime": 1796078771.225508,
+    "seen": 1796082056.8930988,
+    "ast_hash": "c901c8e9c46ff612f77c9c3e29e2337b",
     "semantic_hash": ""
   },
   "mobile/src/components/ProductChoices.tsx": {
@@ -10032,9 +10032,9 @@
     "semantic_hash": ""
   },
   "mobile/src/lib/api.ts": {
-    "mtime": 1794774259.8069067,
-    "seen": 1794804560.1112988,
-    "ast_hash": "1e2f47aba45d83ed7d5285a152aef296",
+    "mtime": 1796081445.0943174,
+    "seen": 1796082056.8960986,
+    "ast_hash": "46882faadb22d6bcdd3124b5389e88af",
     "semantic_hash": ""
   },
   "mobile/src/lib/auth.tsx": {
@@ -10044,9 +10044,9 @@
     "semantic_hash": ""
   },
   "mobile/src/lib/format.ts": {
-    "mtime": 1795384481.5428753,
-    "seen": 1795384907.730518,
-    "ast_hash": "003db2dcbc9d4bd7776220bc7f72a724",
+    "mtime": 1796077564.9791448,
+    "seen": 1796077646.0670657,
+    "ast_hash": "b1411674227b8713d6a95bc9ba88ad77",
     "semantic_hash": ""
   },
   "mobile/src/lib/queries.ts": {
@@ -10062,9 +10062,9 @@
     "semantic_hash": ""
   },
   "mobile/src/lib/types.ts": {
-    "mtime": 1795781060.4025552,
-    "seen": 1795801367.2780082,
-    "ast_hash": "058c37ce641d9bbde5a09f77bdbfae3d",
+    "mtime": 1796081541.8764772,
+    "seen": 1796082056.8980987,
+    "ast_hash": "d22743bad9a9825dab5d2ee3db4518d8",
     "semantic_hash": ""
   },
   "mobile/tsconfig.json": {
@@ -10080,9 +10080,9 @@
     "semantic_hash": ""
   },
   "mobile/README.md": {
-    "mtime": 1794890695.1768513,
-    "seen": 1794890749.141263,
-    "ast_hash": "6573f7c0ce5da2d9d407d03050e167d1",
+    "mtime": 1796078775.0923169,
+    "seen": 1796082056.9195473,
+    "ast_hash": "5c2d68ca4cf8d9d9c81fd6cb44f37280",
     "semantic_hash": ""
   },
   "mobile/assets/android-icon-background.png": {
@@ -10338,27 +10338,27 @@
     "semantic_hash": ""
   },
   "mobile/src/components/StoreResultsCard.tsx": {
-    "mtime": 1794991579.1189823,
-    "seen": 1794991651.6340768,
-    "ast_hash": "27206e1738654a78d363deb8fbc7dc1b",
+    "mtime": 1796065514.8063402,
+    "seen": 1796067398.5663128,
+    "ast_hash": "0910cb8733f0c915bda65d900e288c83",
     "semantic_hash": ""
   },
   "mobile/src/components/StoreSwitcher.tsx": {
-    "mtime": 1794340447.2262402,
-    "seen": 1794341849.497616,
-    "ast_hash": "d381dd177478f0392f1efb1735482283",
+    "mtime": 1796065139.4435008,
+    "seen": 1796067398.5663128,
+    "ast_hash": "2c766910d45b138e246fd84a4fe6ea4f",
     "semantic_hash": ""
   },
   "mobile/src/components/icons.tsx": {
-    "mtime": 1795781142.4860213,
-    "seen": 1795801367.2747242,
-    "ast_hash": "ef4fd769bbd352af348cfed0e77fab58",
+    "mtime": 1796076988.5580144,
+    "seen": 1796077121.1997547,
+    "ast_hash": "90759d8cb839540739aca1b1a91c9137",
     "semantic_hash": ""
   },
   "mobile/src/lib/week.ts": {
-    "mtime": 1794991578.127015,
-    "seen": 1794991651.6355956,
-    "ast_hash": "51404038f9dffccbb4897449c61b123b",
+    "mtime": 1796077220.8251371,
+    "seen": 1796077646.0680697,
+    "ast_hash": "8b153639c705654d0a3a67d7a4775d91",
     "semantic_hash": ""
   },
   "skills-lock.json": {
@@ -12528,9 +12528,9 @@
     "semantic_hash": ""
   },
   "mobile/src/lib/push.ts": {
-    "mtime": 1794890658.0554948,
-    "seen": 1794890749.121721,
-    "ast_hash": "5ae3edecb8c5e26b74ef74dc98726e6b",
+    "mtime": 1796065360.9056036,
+    "seen": 1796067398.56732,
+    "ast_hash": "fb261f6a3305af01241383a413d537f1",
     "semantic_hash": ""
   },
   "mobile/src/lib/requests.ts": {
@@ -12888,15 +12888,15 @@
     "semantic_hash": ""
   },
   "frontend/src/features/sales/SalesBasket.tsx": {
-    "mtime": 1795951402.97828,
-    "seen": 1795952668.9521458,
-    "ast_hash": "eb84552b6ab850d83312223a813d70c9",
+    "mtime": 1796062928.1255107,
+    "seen": 1796067398.5212057,
+    "ast_hash": "7897834c13bab2ba0cd204a6f9b2a72a",
     "semantic_hash": ""
   },
   "frontend/src/store/salesBasketSlice.ts": {
-    "mtime": 1795609609.4835339,
-    "seen": 1795610223.4158356,
-    "ast_hash": "f3445eb548e1068b2b89d08cf86ccebf",
+    "mtime": 1796062928.0924852,
+    "seen": 1796067398.5542986,
+    "ast_hash": "61fa59116a9515c793cc815e278a40a5",
     "semantic_hash": ""
   },
   "frontend/src/features/downloads/MercalysLoginSection.tsx": {
@@ -13440,9 +13440,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/store-agent/use-live-events.ts": {
-    "mtime": 1796024745.8551452,
-    "seen": 1796024834.7328546,
-    "ast_hash": "c650b258263f022f2c0d78c9135af04b",
+    "mtime": 1796081747.1941378,
+    "seen": 1796082056.870942,
+    "ast_hash": "aa75ba74bb4442f6768e99d3854dcb6a",
     "semantic_hash": ""
   },
   "frontend/src/lib/agent-save.ts": {
@@ -13452,9 +13452,9 @@
     "semantic_hash": ""
   },
   "frontend/src/lib/live-events.ts": {
-    "mtime": 1795146705.424642,
-    "seen": 1795147412.7569973,
-    "ast_hash": "e7a1f121a8b4767843a02c316a64e2ac",
+    "mtime": 1796081739.021391,
+    "seen": 1796082056.8799727,
+    "ast_hash": "b1b77852a6aceeb52e70d31c3d5edca9",
     "semantic_hash": ""
   },
   "frontend/src/lib/store-agent.ts": {
@@ -13920,9 +13920,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/store-results/StoreResultsPage.tsx": {
-    "mtime": 1796037658.4286408,
-    "seen": 1796037817.3702323,
-    "ast_hash": "93e448a06a389228c971b5c6ceac3446",
+    "mtime": 1796063030.946637,
+    "seen": 1796067398.534263,
+    "ast_hash": "f8ec3c24c8210174faa6c019efc085c2",
     "semantic_hash": ""
   },
   "frontend/src/features/store-results/paths.ts": {
@@ -14166,15 +14166,15 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/controller/ChatController.java": {
-    "mtime": 1795981802.9083111,
-    "seen": 1795982444.900303,
-    "ast_hash": "1bcd44e55d00aba614d297df3252ed62",
+    "mtime": 1796081247.4637966,
+    "seen": 1796082056.5311568,
+    "ast_hash": "2bb48a30668b9ed3598f718417971d0b",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/dto/ChatDtos.java": {
-    "mtime": 1795981693.5970736,
-    "seen": 1795982444.900303,
-    "ast_hash": "5422003bfbcfe34b6473425b6190afba",
+    "mtime": 1796081247.4627893,
+    "seen": 1796082056.5321565,
+    "ast_hash": "015187837bcd339f485c9fa993f38f37",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/entity/ChatAttachment.java": {
@@ -14190,9 +14190,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/entity/ChatConversation.java": {
-    "mtime": 1795385717.027691,
-    "seen": 1795387732.2388155,
-    "ast_hash": "c4072924d1a23bc4511cfdda1ab23a1f",
+    "mtime": 1796066507.6112692,
+    "seen": 1796067398.1385992,
+    "ast_hash": "242b221efffc50dfa9db03e801f2b940",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/entity/ChatKind.java": {
@@ -14208,21 +14208,21 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/entity/ChatMessage.java": {
-    "mtime": 1795981682.910748,
-    "seen": 1795982444.9022994,
-    "ast_hash": "d8cdd0d8ccebdee73d3a469510567ade",
+    "mtime": 1796081247.4612627,
+    "seen": 1796082056.5331566,
+    "ast_hash": "43c251aa9f59f3e940de481791837825",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/mapper/ChatMapper.java": {
-    "mtime": 1795759810.950941,
-    "seen": 1795760236.5544226,
-    "ast_hash": "2f67924d548fe8f6900352d13ee719a8",
+    "mtime": 1796081247.4627893,
+    "seen": 1796082056.5336604,
+    "ast_hash": "f04b0dd2d918c69ae3b34aecd3cbaa3d",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/repository/ChatAttachmentRepository.java": {
-    "mtime": 1795981577.604118,
-    "seen": 1795982444.903304,
-    "ast_hash": "a193f6b317e2eb6f7ee94aba4c99e498",
+    "mtime": 1796066507.6112692,
+    "seen": 1796067398.1405988,
+    "ast_hash": "65e113d78185e1e6fe764100be99657f",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/repository/ChatConversationRepository.java": {
@@ -14238,33 +14238,33 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/repository/ChatMessageRepository.java": {
-    "mtime": 1795981564.177887,
-    "seen": 1795982444.904303,
-    "ast_hash": "a1904e43fad2826513935a44c6c17935",
+    "mtime": 1796081247.4637966,
+    "seen": 1796082056.534665,
+    "ast_hash": "921c3ba79de7dd5ae5a0d24aa9b47df3",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/service/ChatService.java": {
-    "mtime": 1795981790.1946912,
-    "seen": 1795982444.9053032,
-    "ast_hash": "98446f175b3b122c6803dd1184a5689a",
+    "mtime": 1796100088.2777133,
+    "seen": 1796100371.1005847,
+    "ast_hash": "40fc672919b65642b6e51c83f8b15d34",
     "semantic_hash": ""
   },
   "backend/src/test/java/com/intermanage/backend/ChatIntegrationTests.java": {
-    "mtime": 1795765049.8501523,
-    "seen": 1795765265.8231905,
-    "ast_hash": "f4a58fe9e3f4ac4077926192cd55210f",
+    "mtime": 1796081275.5065825,
+    "seen": 1796082056.7623394,
+    "ast_hash": "0afc93a117313d52e7ff9b028eeb118e",
     "semantic_hash": ""
   },
   "frontend/src/features/chat/ChatPage.tsx": {
-    "mtime": 1795765147.9296749,
-    "seen": 1795765265.860608,
-    "ast_hash": "772627f9fac54fb757db3b7fdd9c1409",
+    "mtime": 1796077389.0724523,
+    "seen": 1796077645.9827054,
+    "ast_hash": "7749c1a7c55197cbd555dfb4150ff125",
     "semantic_hash": ""
   },
   "frontend/src/features/chat/ChatThread.tsx": {
-    "mtime": 1795982199.1498,
-    "seen": 1795982445.2747898,
-    "ast_hash": "299cd2b4a4124caddb3cc1b0b946edad",
+    "mtime": 1796081882.8090808,
+    "seen": 1796082056.8100939,
+    "ast_hash": "9ddf410d82142627511178c80bb76acc",
     "semantic_hash": ""
   },
   "frontend/src/features/chat/GroupDialog.tsx": {
@@ -14280,9 +14280,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/chat/api.ts": {
-    "mtime": 1795982058.2192967,
-    "seen": 1795982445.2747898,
-    "ast_hash": "2f0df202cfa0b9e61bf72995075e3110",
+    "mtime": 1796082067.4744687,
+    "seen": 1796100371.3639832,
+    "ast_hash": "420263cc22056264a991e5465a4d8196",
     "semantic_hash": ""
   },
   "frontend/src/features/chat/format.ts": {
@@ -14298,15 +14298,15 @@
     "semantic_hash": ""
   },
   "mobile/src/app/chat/[id].tsx": {
-    "mtime": 1795387563.1222353,
-    "seen": 1795387732.5455775,
-    "ast_hash": "83fe7ba0e4902caa9388a4388b598f5b",
+    "mtime": 1796081648.7720296,
+    "seen": 1796082056.8905792,
+    "ast_hash": "44a6fe8756be5bff959999d8c5fb5f8c",
     "semantic_hash": ""
   },
   "mobile/src/app/chat/index.tsx": {
-    "mtime": 1795408983.6548648,
-    "seen": 1795409631.9136612,
-    "ast_hash": "f683d4907f2f9f0c5c44a7e311456bfd",
+    "mtime": 1796076999.8469064,
+    "seen": 1796077121.1936781,
+    "ast_hash": "c0d57b327ad27166c1134fed8741c0bc",
     "semantic_hash": ""
   },
   "mobile/src/lib/chat-format.ts": {
@@ -14316,9 +14316,9 @@
     "semantic_hash": ""
   },
   "mobile/src/lib/chat.ts": {
-    "mtime": 1795387563.2088308,
-    "seen": 1795387732.5503247,
-    "ast_hash": "c5dfc89dfba0596f888fba7be63085b8",
+    "mtime": 1796081520.588324,
+    "seen": 1796082056.8970983,
+    "ast_hash": "9e9fc9fca093092d94e4589333e8cb9e",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/entity/ChatMention.java": {
@@ -15192,9 +15192,9 @@
     "semantic_hash": ""
   },
   "collector/build.ps1": {
-    "mtime": 1796038560.205302,
-    "seen": 1796039522.7682495,
-    "ast_hash": "9d23ca23e46ee3b2fc2794c03218e7b2",
+    "mtime": 1796059477.8635688,
+    "seen": 1796067398.4310017,
+    "ast_hash": "eb942c2de1f5fa51fe939375c8117e4e",
     "semantic_hash": ""
   },
   "collector/src/Catalog.cs": {
@@ -15588,9 +15588,9 @@
     "semantic_hash": ""
   },
   "collector/src/Bluetooth.cs": {
-    "mtime": 1796038555.0264673,
-    "seen": 1796039522.7682495,
-    "ast_hash": "539c41199bd2db903d8defdca7c8e4c6",
+    "mtime": 1796059773.0174277,
+    "seen": 1796067398.4310017,
+    "ast_hash": "3f3061ee7dafa091845af0cfed95097a",
     "semantic_hash": ""
   },
   "collector/src/MainForm.Printers.cs": {
@@ -15600,9 +15600,9 @@
     "semantic_hash": ""
   },
   "collector/src/Printers.cs": {
-    "mtime": 1796038565.5000832,
-    "seen": 1796039522.7697551,
-    "ast_hash": "813402f988399e744853aa6e9798413c",
+    "mtime": 1796059811.8010464,
+    "seen": 1796067398.43401,
+    "ast_hash": "c1086fefcb24eb9235adf4adff74990f",
     "semantic_hash": ""
   },
   "frontend/src/features/collectors/PrinterSettings.tsx": {
@@ -15630,9 +15630,9 @@
     "semantic_hash": ""
   },
   "collector/src/Labels.cs": {
-    "mtime": 1796038555.0274663,
-    "seen": 1796039522.7697551,
-    "ast_hash": "ac3a8414df429a33cc78990dfff5edc1",
+    "mtime": 1796059473.1122947,
+    "seen": 1796067398.4330008,
+    "ast_hash": "f9a78d951844312e2ef4200ff566a868",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/product/component/DepositKindReportParser.java": {
@@ -15864,9 +15864,9 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/repository/ChatMuteRepository.java": {
-    "mtime": 1795759519.7319555,
-    "seen": 1795760236.5554297,
-    "ast_hash": "b634469f6251154dd22eeed15552bbba",
+    "mtime": 1796065210.8815382,
+    "seen": 1796067398.1405988,
+    "ast_hash": "ab7a8893e10efa7b387a43ec5ca83259",
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/chat/repository/ChatUserSettingsRepository.java": {
@@ -17142,9 +17142,9 @@
     "semantic_hash": ""
   },
   "frontend/src/features/chat/images.tsx": {
-    "mtime": 1795982199.1498,
-    "seen": 1795982445.275308,
-    "ast_hash": "31533bae93d1e9a46bb997c423486df5",
+    "mtime": 1796066828.2104158,
+    "seen": 1796067398.466357,
+    "ast_hash": "922ce44920d583888f0c70488213af2a",
     "semantic_hash": ""
   },
   "collector/src/Dialog.cs": {
@@ -17169,6 +17169,156 @@
     "mtime": 1796042478.5536692,
     "seen": 1796042757.0424433,
     "ast_hash": "53837f908a559beb579b9b524b423a44",
+    "semantic_hash": ""
+  },
+  "backend/src/main/java/com/intermanage/backend/sales/component/SalesComparisonPdf.java": {
+    "mtime": 1796053159.3944786,
+    "seen": 1796053590.986107,
+    "ast_hash": "c5c9e3ce09679360160b12c2ec71c333",
+    "semantic_hash": ""
+  },
+  "backend/src/main/java/com/intermanage/backend/sales/controller/SalesComparisonPrintController.java": {
+    "mtime": 1796053167.253964,
+    "seen": 1796053590.9881127,
+    "ast_hash": "057f1c15f1aca11c525826bdd370b433",
+    "semantic_hash": ""
+  },
+  "backend/src/main/java/com/intermanage/backend/sales/dto/SalesComparisonPrintRequest.java": {
+    "mtime": 1796053049.0317657,
+    "seen": 1796053590.9956982,
+    "ast_hash": "fd20bb717bdebaec861eefb58150b65e",
+    "semantic_hash": ""
+  },
+  "backend/src/main/java/com/intermanage/backend/sales/dto/SalesScope.java": {
+    "mtime": 1796052961.5409815,
+    "seen": 1796053590.9966993,
+    "ast_hash": "154d87f5830d480d31d11ceb18f49aed",
+    "semantic_hash": ""
+  },
+  "backend/src/main/java/com/intermanage/backend/sales/service/SalesComparisonPrintService.java": {
+    "mtime": 1796053111.6445105,
+    "seen": 1796053591.0057428,
+    "ast_hash": "23692a792aa93bc11b59a9928df6ee78",
+    "semantic_hash": ""
+  },
+  "frontend/src/features/sales/ComparisonPrintDialog.tsx": {
+    "mtime": 1796053324.6431766,
+    "seen": 1796053591.1486626,
+    "ast_hash": "76531c4b47a46cc1309ad1e3fde8a39d",
+    "semantic_hash": ""
+  },
+  "frontend/src/features/chat/ConversationIcon.tsx": {
+    "mtime": 1796067023.1239312,
+    "seen": 1796067398.46485,
+    "ast_hash": "b39852f0a661920077074bc60d520128",
+    "semantic_hash": ""
+  },
+  "frontend/src/features/chat/ConversationInfo.tsx": {
+    "mtime": 1796077428.5762832,
+    "seen": 1796077645.9827054,
+    "ast_hash": "bd60573a77b202acff90a0e5603c7fc9",
+    "semantic_hash": ""
+  },
+  "frontend/src/lib/use-media-query.ts": {
+    "mtime": 1796066937.2699182,
+    "seen": 1796067398.551796,
+    "ast_hash": "2ffe1bfe32f1bc9044f5b86bc706456b",
+    "semantic_hash": ""
+  },
+  "mobile/google-services.json": {
+    "mtime": 1796064312.8156073,
+    "seen": 1796067398.561303,
+    "ast_hash": "f5814a92fdbc23f801a5eac5d6936933",
+    "semantic_hash": ""
+  },
+  "mobile/src/app/chat/info.tsx": {
+    "mtime": 1796077564.8838851,
+    "seen": 1796077646.06128,
+    "ast_hash": "695920dde0c3bd075e4c147939224e47",
+    "semantic_hash": ""
+  },
+  "mobile/src/app/store-picker.tsx": {
+    "mtime": 1796065139.480626,
+    "seen": 1796067398.564303,
+    "ast_hash": "6adec364b3b32c342d739317f02a6d5e",
+    "semantic_hash": ""
+  },
+  "mobile/src/components/ChatImageViewer.tsx": {
+    "mtime": 1796067107.9528494,
+    "seen": 1796067398.5648086,
+    "ast_hash": "90fc914342782ee4564bcb49ef4ee41a",
+    "semantic_hash": ""
+  },
+  "mobile/src/components/ConversationIcon.tsx": {
+    "mtime": 1796067086.7044988,
+    "seen": 1796067398.5648086,
+    "ast_hash": "6efb577f3a659cc88a36ad5bad6daa4c",
+    "semantic_hash": ""
+  },
+  "mobile/src/components/chat-mentions.tsx": {
+    "mtime": 1796065673.8754847,
+    "seen": 1796067398.5663128,
+    "ast_hash": "2415cab40f93db516b1e4184c317f74e",
+    "semantic_hash": ""
+  },
+  "mobile/src/lib/chat-images.ts": {
+    "mtime": 1796077004.9609838,
+    "seen": 1796077121.2012599,
+    "ast_hash": "9dce4ea6b2173744a4502e009ab21827",
+    "semantic_hash": ""
+  },
+  "mobile/src/app/chat/group.tsx": {
+    "mtime": 1796077004.8026786,
+    "seen": 1796077121.1936781,
+    "ast_hash": "635f40ace1151b5892f2fba5d7235042",
+    "semantic_hash": ""
+  },
+  "backend/src/main/java/com/intermanage/backend/chat/entity/ChatTheme.java": {
+    "mtime": 1796077151.6027825,
+    "seen": 1796077645.6962037,
+    "ast_hash": "ebfcc48b9c889fa25a94cae706217dc5",
+    "semantic_hash": ""
+  },
+  "backend/src/main/java/com/intermanage/backend/chat/repository/ChatThemeRepository.java": {
+    "mtime": 1796077151.6447873,
+    "seen": 1796077645.6982038,
+    "ast_hash": "60c21af1fdeaf5dcf2e4cf4d6c25f06c",
+    "semantic_hash": ""
+  },
+  "frontend/src/features/chat/jump.ts": {
+    "mtime": 1796077428.5762832,
+    "seen": 1796077645.983715,
+    "ast_hash": "a11f2c99c30b6dc8047e953bb54e5c37",
+    "semantic_hash": ""
+  },
+  "frontend/src/features/chat/themes.ts": {
+    "mtime": 1796077281.0080504,
+    "seen": 1796077645.983715,
+    "ast_hash": "f0819a8920dbd9ffe2723d28dfd543c0",
+    "semantic_hash": ""
+  },
+  "mobile/src/lib/chat-themes.ts": {
+    "mtime": 1796077474.2576172,
+    "seen": 1796077646.0670657,
+    "ast_hash": "f029dec6b69b7d9baae0fca020a6e890",
+    "semantic_hash": ""
+  },
+  "frontend/src/features/chat/outbox.ts": {
+    "mtime": 1796100080.2765381,
+    "seen": 1796100371.3639832,
+    "ast_hash": "2a3b0d6d9eba3bbd210eef9213dccc4d",
+    "semantic_hash": ""
+  },
+  "mobile/src/lib/chat-outbox.ts": {
+    "mtime": 1796100093.9984775,
+    "seen": 1796100371.443309,
+    "ast_hash": "cef1b844acc80cb56c771b762cc4d83b",
+    "semantic_hash": ""
+  },
+  "mobile/src/lib/live.ts": {
+    "mtime": 1796100094.0527937,
+    "seen": 1796100371.443309,
+    "ast_hash": "6070c507c0234fdd48a3d3fdb7be383b",
     "semantic_hash": ""
   }
 }

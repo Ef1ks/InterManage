@@ -1,10 +1,10 @@
 import { BlurTargetView } from 'expo-blur'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 import * as NativeSplash from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
-import { useRef, useState, type ComponentRef } from 'react'
-import { View } from 'react-native'
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react'
+import { AppState, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 
 import { AccountButton } from '@/components/Avatar'
@@ -15,6 +15,8 @@ import { StoreSwitcher } from '@/components/StoreSwitcher'
 import { Loading } from '@/components/ui'
 import { AuthProvider, useAuth } from '@/lib/auth'
 import { usePresenceHeartbeat } from '@/lib/chat'
+import { flushOutbox, startOutbox } from '@/lib/chat-outbox'
+import { useLiveStream } from '@/lib/live'
 import { usePushNotifications } from '@/lib/push'
 import { useTheme } from '@/lib/theme'
 
@@ -41,13 +43,30 @@ export default function RootLayout() {
 }
 
 function Navigator() {
-  const { me } = useAuth()
+  const { me, store } = useAuth()
   const t = useTheme()
+  const queryClient = useQueryClient()
   // Android rozmywa pod paskiem tylko ten widok, więc ekrany stoją w nim.
   const screens = useRef<ComponentRef<typeof View>>(null)
   usePushNotifications(!!me)
   // Obecność do czatu („online”, „ostatnio …”).
   usePresenceHeartbeat(!!me)
+  // Kolejka wiadomości czatu (wysyłka bez sieci): wysyła po zalogowaniu i po powrocie aplikacji na ekran.
+  const meId = me?.id ?? null
+  useEffect(() => {
+    startOutbox(queryClient, meId)
+    if (!meId) return
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void flushOutbox()
+    })
+    return () => subscription.remove()
+  }, [queryClient, meId])
+  // Strumień na żywo (czat i inne tematy); po każdym połączeniu odświeża czat z przerwy i wysyła kolejkę.
+  const onLiveConnected = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['chat'] })
+    void flushOutbox()
+  }, [queryClient])
+  useLiveStream(me ? store?.id : undefined, queryClient, onLiveConnected)
 
   if (me === undefined) {
     return (
@@ -101,6 +120,8 @@ function Navigator() {
               options={{
                 title: 'Skanuj EAN',
                 headerTransparent: true,
+                // Wspólne headerStyle daje tło motywu, a biały napis na nim znikał.
+                headerStyle: { backgroundColor: 'rgba(0,0,0,0.35)' },
                 headerTintColor: '#fff',
               }}
             />
@@ -110,6 +131,8 @@ function Navigator() {
             <Stack.Screen name="tasks" options={{ title: 'Zadania' }} />
             <Stack.Screen name="chat/index" options={{ title: 'Czat' }} />
             <Stack.Screen name="chat/[id]" options={{ title: 'Rozmowa' }} />
+            <Stack.Screen name="chat/info" options={{ title: 'Informacje' }} />
+            <Stack.Screen name="chat/group" options={{ title: 'Grupa' }} />
             <Stack.Screen name="store-results" options={{ title: 'Wyniki sklepów' }} />
             <Stack.Screen name="ending-promotions" options={{ title: 'Kończące się promocje' }} />
             <Stack.Screen name="reports/index" options={{ title: 'Raporty' }} />
@@ -125,6 +148,18 @@ function Navigator() {
                 presentation: 'formSheet',
                 sheetGrabberVisible: true,
                 sheetAllowedDetents: [0.85, 1],
+                sheetCornerRadius: 20,
+                contentStyle: { backgroundColor: t.background },
+              }}
+            />
+            <Stack.Screen
+              name="store-picker"
+              options={{
+                title: 'Sklep',
+                headerShown: false,
+                presentation: 'formSheet',
+                sheetGrabberVisible: true,
+                sheetAllowedDetents: 'fitToContents',
                 sheetCornerRadius: 20,
                 contentStyle: { backgroundColor: t.background },
               }}

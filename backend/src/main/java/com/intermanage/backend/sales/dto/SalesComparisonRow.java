@@ -46,6 +46,10 @@ public record SalesComparisonRow(
         return new SalesComparisonRow(code, name, ean, brand, previous, current, other, leaflets, stock);
     }
 
+    public SalesComparisonRow withFigures(SalesFigures previous, SalesFigures current) {
+        return new SalesComparisonRow(code, name, ean, brand, previous, current, other, leaflets, stock);
+    }
+
     public SalesComparisonRow withStock(ArticleStock stock) {
         return new SalesComparisonRow(code, name, ean, brand, previous, current, other, leaflets, stock);
     }

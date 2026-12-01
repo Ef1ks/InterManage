@@ -1,6 +1,9 @@
 package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,9 +28,11 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.push.component.ExpoPushClient;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -53,11 +59,45 @@ class ChatIntegrationTests {
     @Autowired
     PasswordEncoder passwordEncoder;
 
+    @MockitoSpyBean
+    ExpoPushClient pushClient;
+
     private Cookie owner;
 
     @BeforeEach
     void setUp() throws Exception {
         owner = login("wlasciciel", "haslo-wlasciciela");
+    }
+
+    @Test
+    void repeatedSendWithSameClientIdKeepsOneMessage() throws Exception {
+        String storeId = store();
+        Account anna = account(storeId, "EMPLOYEE");
+        account(storeId, "EMPLOYEE");
+        String list = mvc.perform(get("/api/chat/conversations").param("storeId", storeId).cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String storeChat = ((List<String>) JsonPath.read(list, "$[?(@.kind == 'STORE')].id")).getFirst();
+        String clientId = UUID.randomUUID().toString();
+        String json = "{\"body\":\"Bez sieci\",\"clientId\":\"" + clientId + "\"}";
+
+        // Telefon bez sieci ponawia wysyłkę; odpowiedź za pierwszym razem mogła nie dojść.
+        String first = mvc.perform(post("/api/chat/conversations/" + storeChat + "/messages")
+                        .contentType(MediaType.APPLICATION_JSON).content(json).cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String again = mvc.perform(post("/api/chat/conversations/" + storeChat + "/messages")
+                        .contentType(MediaType.APPLICATION_JSON).content(json).cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(again, "$.id")).isEqualTo(JsonPath.read(first, "$.id"));
+        assertThat((String) JsonPath.read(first, "$.clientId")).isEqualTo(clientId);
+
+        // Przeglądarka wysyła multipart z tym samym polem.
+        mvc.perform(multipart("/api/chat/conversations/" + storeChat + "/messages").param("body", "Bez sieci")
+                        .param("clientId", clientId).cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isCreated());
+
+        String thread = mvc.perform(get("/api/chat/conversations/" + storeChat + "/messages").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat((List<?>) JsonPath.read(thread, "$.messages")).hasSize(1);
     }
 
     @Test
@@ -536,6 +576,145 @@ class ChatIntegrationTests {
         assertThat(JsonPath.<Boolean>read(seen, "$.me")).isFalse();
         mvc.perform(get("/api/chat/profiles/" + piotr.id()).cookie(stranger.cookie()))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void infoPanelShowsDescriptionMembersMediaSearchAndCommonGroups() throws Exception {
+        String storeId = store();
+        Account manager = account(storeId, "MANAGER");
+        Account anna = account(storeId, "EMPLOYEE");
+        String list = mvc.perform(get("/api/chat/conversations").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String storeChat = JsonPath.<List<String>>read(list, "$[?(@.kind == 'STORE')].id").getFirst();
+
+        // Opis zmienia ten, kto zmienia nazwę; pusty usuwa.
+        mvc.perform(put("/api/chat/conversations/" + storeChat + "/description").cookie(anna.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("description", "Mój opis"))))
+                .andExpect(status().isForbidden());
+        String described = mvc.perform(put("/api/chat/conversations/" + storeChat + "/description")
+                        .cookie(manager.cookie()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("description", "  Sprawy całego sklepu  "))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(described, "$.description")).isEqualTo("Sprawy całego sklepu");
+
+        // Wiadomości ze zdjęciem i z tekstem: multimedia liczą zdjęcie, szukanie bez polskich znaków znajduje tekst.
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R',
+                0, 0, 0, 4, 0, 0, 0, 3};
+        mvc.perform(multipart("/api/chat/conversations/" + storeChat + "/messages")
+                        .file(new MockMultipartFile("files", "półka.png", "image/png", png))
+                        .cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isCreated());
+        send(storeChat, manager, "Jutro przyjeżdża dostawa żółtego sera");
+        send(storeChat, anna, "Dziękuję");
+
+        String info = mvc.perform(get("/api/chat/conversations/" + storeChat + "/info").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(info, "$.description")).isEqualTo("Sprawy całego sklepu");
+        assertThat(JsonPath.<List<String>>read(info, "$.members[*].id")).contains(anna.id(), manager.id());
+        assertThat(JsonPath.<String>read(info, "$.members[0].id")).isEqualTo(anna.id());
+        assertThat(JsonPath.<Integer>read(info, "$.media.images")).isEqualTo(1);
+        assertThat(JsonPath.<String>read(info, "$.media.recent[0].attachment.kind")).isEqualTo("IMAGE");
+        String media = mvc.perform(get("/api/chat/conversations/" + storeChat + "/media").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(media, "$[*].attachment.fileName")).containsExactly("półka.png");
+        String hits = mvc.perform(get("/api/chat/conversations/" + storeChat + "/search").param("query", "ZOLTE dostawa")
+                        .cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(hits, "$[*].preview"))
+                .containsExactly("Jutro przyjeżdża dostawa żółtego sera");
+
+        // Motyw czatu: osobno dla konta, wraca w rozmowie i w panelu; spoza listy = 400.
+        assertThat(JsonPath.<String>read(info, "$.theme")).isEqualTo("DEFAULT");
+        mvc.perform(put("/api/chat/conversations/" + storeChat + "/theme").cookie(anna.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("theme", "MINT"))))
+                .andExpect(status().isOk());
+        mvc.perform(put("/api/chat/conversations/" + storeChat + "/theme").cookie(anna.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("theme", "NEON"))))
+                .andExpect(status().isBadRequest());
+        String annaChat = mvc.perform(get("/api/chat/conversations/" + storeChat + "/messages").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(annaChat, "$.theme")).isEqualTo("MINT");
+        String managerChat = mvc.perform(get("/api/chat/conversations/" + storeChat + "/messages")
+                        .cookie(manager.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(managerChat, "$.theme")).isEqualTo("DEFAULT");
+
+        // Rozmowa dwóch osób: profil drugiej osoby i wspólne grupy (czat sklepu), bez „wszyscy” i działów.
+        String direct = mvc.perform(post("/api/chat/direct").param("storeId", storeId).cookie(anna.cookie())
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("userId", manager.id()))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String directId = JsonPath.read(direct, "$.id");
+        String directInfo = mvc.perform(get("/api/chat/conversations/" + directId + "/info").param("storeId", storeId)
+                        .cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(directInfo, "$.peer.id")).isEqualTo(manager.id());
+        assertThat(JsonPath.<List<String>>read(directInfo, "$.commonGroups[*].conversation.id")).contains(storeChat);
+        String thread = mvc.perform(get("/api/chat/conversations/" + directId + "/messages").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat((Boolean) JsonPath.read(thread, "$.canMentionAll")).isFalse();
+        assertThat(JsonPath.<List<Object>>read(thread, "$.departments")).isEmpty();
+        mvc.perform(post("/api/chat/conversations/" + directId + "/messages").cookie(anna.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("body", "@wszyscy", "mentions", List.of("all")))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void phonesGetChatPushUnlessMutedButMentionsAlwaysCome() throws Exception {
+        String storeId = store();
+        Account anna = account(storeId, "EMPLOYEE");
+        Account piotr = account(storeId, "EMPLOYEE");
+        Account kasia = account(storeId, "EMPLOYEE");
+        String piotrToken = "ExponentPushToken[piotr-" + UUID.randomUUID() + "]";
+        String kasiaToken = "ExponentPushToken[kasia-" + UUID.randomUUID() + "]";
+        for (var device : List.of(Map.entry(piotr, piotrToken), Map.entry(kasia, kasiaToken))) {
+            mvc.perform(put("/api/me/push-token").cookie(device.getKey().cookie()).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("token", device.getValue(), "platform", "android"))))
+                    .andExpect(status().is2xxSuccessful());
+        }
+        String list = mvc.perform(get("/api/chat/conversations").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String storeChat = JsonPath.<List<String>>read(list, "$[?(@.kind == 'STORE')].id").getFirst();
+
+        // Zwykła wiadomość: oboje, z autorem w treści i rozmową do otwarcia; autor nic nie dostaje.
+        clearInvocations(pushClient);
+        send(storeChat, anna, "Dostawa przyjechała");
+        assertThat(pushed()).filteredOn(message -> message.body().endsWith(": Dostawa przyjechała"))
+                .extracting(ExpoPushClient.Message::token).containsExactlyInAnyOrder(piotrToken, kasiaToken);
+        assertThat(pushed().getFirst().data()).containsEntry("url", "/chat/" + storeChat);
+
+        // Piotr wycisza rozmowę, Kasia Annę: zwykła wiadomość nie przychodzi do nikogo.
+        mvc.perform(put("/api/chat/mutes/conversations/" + storeChat).cookie(piotr.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("muted", true))))
+                .andExpect(status().isOk());
+        mvc.perform(put("/api/chat/mutes/users/" + anna.id()).cookie(kasia.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("muted", true))))
+                .andExpect(status().isOk());
+        clearInvocations(pushClient);
+        send(storeChat, anna, "Cisza");
+
+        // Oznaczenie przychodzi mimo wyciszenia.
+        mvc.perform(post("/api/chat/conversations/" + storeChat + "/messages").cookie(anna.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("body", "@Piotr spójrz", "mentions", List.of("user:" + piotr.id())))))
+                .andExpect(status().isCreated());
+        List<ExpoPushClient.Message> after = pushed();
+        assertThat(after).noneMatch(message -> message.body().contains("Cisza"));
+        assertThat(after).filteredOn(message -> message.body().equals("@Piotr spójrz"))
+                .extracting(ExpoPushClient.Message::token).containsExactly(piotrToken);
+        assertThat(after).filteredOn(message -> message.body().equals("@Piotr spójrz"))
+                .allMatch(message -> message.title().contains("oznacza Cię"));
+    }
+
+    /** Wiadomości wysłane do usługi push (wysyłka idzie w tle po zatwierdzeniu, więc czekamy na nią). */
+    @SuppressWarnings("unchecked")
+    private List<ExpoPushClient.Message> pushed() throws InterruptedException {
+        Thread.sleep(500);
+        ArgumentCaptor<List<ExpoPushClient.Message>> captor = ArgumentCaptor.forClass(List.class);
+        verify(pushClient, timeout(3000).atLeast(0)).send(captor.capture());
+        return captor.getAllValues().stream().flatMap(List::stream).toList();
     }
 
     private String openDirect(Account me, Account other, java.util.concurrent.CyclicBarrier start) throws Exception {

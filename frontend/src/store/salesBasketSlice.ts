@@ -23,12 +23,21 @@ export type ComparisonSort = 'default' | 'decline' | 'growth'
 /** Zamówienia dla dostawców spoza bazy: plik Excel na dostawcę albo jeden plik ze wszystkimi. */
 export type BasketFileMode = 'perSupplier' | 'single'
 
-export type ComparisonSettings = { sort: ComparisonSort; basketFiles: BasketFileMode }
+export type ComparisonSettings = {
+  sort: ComparisonSort
+  basketFiles: BasketFileMode
+  /** Kafelek „Zakup” (zakup FIFO) nad porównaniem i w Wynikach sklepów. */
+  showPurchase: boolean
+}
 
 /** Najwięcej różnych dostawców w jednym koszyku. */
 export const MAX_BASKET_SUPPLIERS = 10
 
-export const DEFAULT_COMPARISON_SETTINGS: ComparisonSettings = { sort: 'default', basketFiles: 'perSupplier' }
+export const DEFAULT_COMPARISON_SETTINGS: ComparisonSettings = {
+  sort: 'default',
+  basketFiles: 'perSupplier',
+  showPurchase: true,
+}
 
 type BasketState = { baskets: Record<string, BasketLine[]>; settings: ComparisonSettings }
 

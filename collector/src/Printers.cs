@@ -160,24 +160,187 @@ namespace Intermanage.Collector
         /// </summary>
         public static string PrintSticker(Printer printer, byte[] zpl, string code)
         {
-            using (BluetoothLink link = BluetoothLink.Connect(printer.Mac, printer.Pin))
+            StickerJob job = new StickerJob();
+            job.Printer = printer;
+            job.Zpl = zpl;
+            job.Code = code;
+            return WithLink(printer, new LinkJob(job.Run));
+        }
+
+        private sealed class StickerJob
+        {
+            public Printer Printer;
+            public byte[] Zpl;
+            public string Code;
+
+            public string Run(BluetoothLink link, string[] state)
             {
-                if (link.GetVar("head.latch") == "open")
+                if (state[0] == "open")
                 {
                     throw new BluetoothException("Pokrywa drukarki naklejek jest otwarta.", 0);
                 }
-                if (link.GetVar("media.status") == "out")
+                if (state[1] == "out")
                 {
                     throw new BluetoothException("W drukarce naklejek nie ma etykiet.", 0);
                 }
-                link.Send(zpl);
-                if (link.GetVar("device.friendly_name").Length == 0)
-                {
-                    System.Threading.Thread.Sleep(500);
-                }
-                Log.Write("Naklejka " + code + " na " + BluetoothLink.Bar(printer.Mac));
-                return "Wydrukowano naklejkę na: " + printer.Name + ".";
+                link.Send(Zpl);
+                Log.Write("Naklejka " + Code + " na " + BluetoothLink.Bar(Printer.Mac));
+                return "Wydrukowano naklejkę na: " + Printer.Name + ".";
             }
+        }
+
+        // Połączenie trzymane między wydrukami (od 1.11.5): łączenie Bluetooth trwa najdłużej z całego wydruku, więc
+        // kolejne cenówki i naklejki idą tym samym połączeniem. Zamyka się po KeepLinkMs bez wydruku, żeby drukarka
+        // była wolna dla innego kolektora, i przed sprawdzeniem drukarki, kalibracją i testem ceny.
+        private static readonly object LinkGate = new object();
+        private static BluetoothLink kept;
+        private static string keptMac = "";
+        private static int lastUse;
+        private static System.Threading.Timer idleTimer;
+        private const int KeepLinkMs = 45000;
+        /// <summary>Stan sprawdzany przed każdym wydrukiem, jednym pytaniem: pokrywa i papier.</summary>
+        private static readonly string[] StateVars = { "head.latch", "media.status" };
+
+        private delegate string LinkJob(BluetoothLink link, string[] state);
+
+        /// <summary>
+        /// Wydruk połączeniem trzymanym dla tej drukarki albo nowym. Pytanie o stan sprawdza też, czy trzymane połączenie
+        /// żyje (drukarka mogła się wyłączyć): bez odpowiedzi albo z błędem gniazda łączy jeszcze raz od nowa.
+        /// </summary>
+        private static string WithLink(Printer printer, LinkJob job)
+        {
+            lock (LinkGate)
+            {
+                bool retried = false;
+                while (true)
+                {
+                    bool reused = kept != null && keptMac == printer.Mac;
+                    if (!reused)
+                    {
+                        CloseKept();
+                        kept = BluetoothLink.Connect(printer.Mac, printer.Pin);
+                        keptMac = printer.Mac;
+                    }
+                    try
+                    {
+                        string[] state = kept.GetVars(StateVars);
+                        if (state == null)
+                        {
+                            if (reused)
+                            {
+                                DropKept();
+                                continue;
+                            }
+                            // Drukarka, która nie odpowiada na pytania o stan (nie Zebra): drukujemy bez sprawdzenia.
+                            state = new string[StateVars.Length];
+                            for (int i = 0; i < state.Length; i++)
+                            {
+                                state[i] = "";
+                            }
+                        }
+                        string result = job(kept, state);
+                        Touch();
+                        return result;
+                    }
+                    catch (BluetoothException)
+                    {
+                        // Pokrywa otwarta, brak etykiet: połączenie jest dobre, zostaje na kolejną próbę.
+                        Touch();
+                        throw;
+                    }
+                    catch (System.Net.Sockets.SocketException error)
+                    {
+                        DropKept();
+                        if (reused && !retried)
+                        {
+                            retried = true;
+                            continue;
+                        }
+                        throw new BluetoothException("Połączenie z drukarką zostało przerwane (błąd " + error.ErrorCode
+                            + ").", error.ErrorCode);
+                    }
+                    catch
+                    {
+                        DropKept();
+                        throw;
+                    }
+                }
+            }
+        }
+
+        private static void Touch()
+        {
+            lastUse = Environment.TickCount;
+            if (idleTimer == null)
+            {
+                idleTimer = new System.Threading.Timer(new System.Threading.TimerCallback(OnIdle), null, KeepLinkMs,
+                    System.Threading.Timeout.Infinite);
+            }
+            else
+            {
+                idleTimer.Change(KeepLinkMs, System.Threading.Timeout.Infinite);
+            }
+        }
+
+        private static void OnIdle(object unused)
+        {
+            lock (LinkGate)
+            {
+                if (kept != null && Environment.TickCount - lastUse >= KeepLinkMs - 500)
+                {
+                    CloseKept();
+                }
+            }
+        }
+
+        /// <summary>Zwalnia drukarkę (np. przed sprawdzeniem, kalibracją, testem ceny, które łączą się same).</summary>
+        public static void ReleaseLink()
+        {
+            lock (LinkGate)
+            {
+                CloseKept();
+            }
+        }
+
+        /// <summary>
+        /// Zamyka trzymane połączenie. Najpierw pytanie do drukarki: odpowiedź przychodzi po przyjęciu wysłanej etykiety,
+        /// więc rozłączenie nie utnie danych.
+        /// </summary>
+        private static void CloseKept()
+        {
+            if (kept == null)
+            {
+                return;
+            }
+            try
+            {
+                kept.GetVar("device.friendly_name");
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+                // Połączenie już nie żyje.
+            }
+            DropKept();
+        }
+
+        private static void DropKept()
+        {
+            if (kept == null)
+            {
+                return;
+            }
+            try
+            {
+                kept.Dispose();
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            kept = null;
+            keptMac = "";
         }
 
         public static Printer Find(string mac)
@@ -236,6 +399,7 @@ namespace Intermanage.Collector
         /// </summary>
         public static string Check(Printer printer)
         {
+            ReleaseLink();
             int started = Environment.TickCount;
             using (BluetoothLink link = BluetoothLink.Connect(printer.Mac, printer.Pin))
             {
@@ -293,7 +457,30 @@ namespace Intermanage.Collector
         /// </summary>
         public static string Print(Printer printer, PriceLabel label)
         {
-            using (BluetoothLink link = BluetoothLink.Connect(printer.Mac, printer.Pin))
+            LabelJob job = new LabelJob();
+            job.Printer = printer;
+            job.Label = label;
+            return WithLink(printer, new LinkJob(job.Run));
+        }
+
+        private sealed class LabelJob
+        {
+            public Printer Printer;
+            public PriceLabel Label;
+
+            public string Run(BluetoothLink link, string[] state)
+            {
+                return PrintLabel(link, state, Printer, Label);
+            }
+        }
+
+        /// <summary>
+        /// Cenówka trzymanym połączeniem. Ustawienia drukarki (przesunięcie, rozdzielczość, czcionka ceny) czyta tylko przy
+        /// pierwszym wydruku po uruchomieniu; przed każdym tylko pokrywa i papier (state). Po wysłaniu nie czeka: na
+        /// przyjęcie etykiety czeka zamknięcie połączenia (CloseKept).
+        /// </summary>
+        private static string PrintLabel(BluetoothLink link, string[] state, Printer printer, PriceLabel label)
+        {
             {
                 if (!printer.OffsetsRead)
                 {
@@ -309,25 +496,16 @@ namespace Intermanage.Collector
                     Log.Write("Drukarka " + BluetoothLink.Bar(printer.Mac) + ": przesunięcie ^LS" + printer.Shift
                         + " ^LT" + printer.Top);
                 }
-                string head = link.GetVar("head.latch");
-                if (head == "open")
+                if (state[0] == "open")
                 {
                     throw new BluetoothException("Pokrywa drukarki jest otwarta.", 0);
                 }
-                string media = link.GetVar("media.status");
-                if (media == "out")
+                if (state[1] == "out")
                 {
                     throw new BluetoothException("W drukarce nie ma etykiet.", 0);
                 }
-                int dpi;
-                try
-                {
-                    dpi = int.Parse(link.GetVar("head.resolution.in_dpi"));
-                }
-                catch (FormatException)
-                {
-                    dpi = 203;
-                }
+                // Rozdzielczość z pierwszego połączenia (ReadOffsets), nie pytana przy każdej cenówce.
+                int dpi = printer.Dpi > 0 ? printer.Dpi : 203;
                 // Czcionka ceny (od 1.11.4): przy pierwszym wydruku po uruchomieniu sprawdzenie plików drukarki. Impact
                 // z eMEA, gdy go ma, inaczej nasza (wysłana, gdy jej brak, ~DU jak eMEA), a bez obu czcionka 0.
                 if (LabelZpl.UseOwnFont && !printer.FontSent)
@@ -336,8 +514,6 @@ namespace Intermanage.Collector
                 }
                 string zpl = LabelZpl.Build(label, dpi, printer.PriceFont);
                 link.Send(Encoding.UTF8.GetBytes(zpl));
-                // Odpowiedź przychodzi dopiero po przyjęciu etykiety.
-                link.GetVar("device.friendly_name");
                 Log.Write("Cenówka " + label.Ean + " na " + BluetoothLink.Bar(printer.Mac) + ", " + dpi + " dpi");
                 return "Wydrukowano cenówkę na: " + printer.Name + " (" + dpi + " dpi).";
             }
@@ -506,6 +682,7 @@ namespace Intermanage.Collector
         /// </summary>
         public static string PriceTest(Printer printer)
         {
+            ReleaseLink();
             using (BluetoothLink link = BluetoothLink.Connect(printer.Mac, printer.Pin))
             {
                 string before = link.Query(LabelFont.AllFiles, "free");
@@ -562,6 +739,7 @@ namespace Intermanage.Collector
 
         public static string Calibrate(Printer printer, bool blackMark)
         {
+            ReleaseLink();
             using (BluetoothLink link = BluetoothLink.Connect(printer.Mac, printer.Pin))
             {
                 if (link.GetVar("head.latch") == "open")

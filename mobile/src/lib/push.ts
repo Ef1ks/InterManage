@@ -10,18 +10,35 @@ import { Platform } from 'react-native'
 import { api } from './api'
 import { REQUEST_QUERY_KEY } from './requests'
 
+/** Rozmowa czatu otwarta teraz na ekranie: jej wiadomości nie pokazują banera (widać je w rozmowie). */
+let openChat: string | null = null
+
+export function setOpenChat(conversationId: string | null) {
+  openChat = conversationId
+}
+
 // Powiadomienie przy otwartej aplikacji też pokazuje baner (domyślnie system by je przemilczał).
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const onScreen = openChat != null && notification.request.content.data?.conversationId === openChat
+    return {
+      shouldShowBanner: !onScreen,
+      shouldShowList: !onScreen,
+      shouldPlaySound: !onScreen,
+      shouldSetBadge: false,
+    }
+  },
 })
 
 /** Ekrany, które może otworzyć dotknięcie powiadomienia (`data.url` z serwera). */
 const OPENABLE: Href[] = ['/requests', '/']
+const CHAT_URL = /^\/chat\/[0-9a-f-]{36}$/
+
+function target(url: unknown): Href | null {
+  if (typeof url !== 'string') return null
+  if (CHAT_URL.test(url)) return url as Href
+  return OPENABLE.find((href) => href === url) ?? null
+}
 
 let registeredToken: string | null = null
 
@@ -32,12 +49,13 @@ function projectId(): string | null {
 }
 
 /**
- * Zgoda na powiadomienia i token Expo push, wysłany na serwer (`PUT /me/push-token`). Bez projektu EAS, na emulatorze
- * i na Androidzie bez skonfigurowanego Firebase (FCM) token się nie wygeneruje: wtedy po cichu nic, a aplikacja
- * działa bez powiadomień (różnice i tak widać na ekranie Wnioski).
+ * Zgoda na powiadomienia i token Expo push, wysłany na serwer (`PUT /me/push-token`). Bez projektu EAS, na symulatorze
+ * iOS i na emulatorze Androida bez Google Play token się nie wygeneruje: wtedy po cichu nic, a aplikacja działa bez
+ * powiadomień (różnice i tak widać na ekranie Wnioski). Emulator Androida z obrazem Google Play dostaje pushe przez FCM.
  */
 async function register() {
-  if (!Device.isDevice || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return
+  if (Platform.OS === 'ios' && !Device.isDevice) return
   const id = projectId()
   if (!id) return
   if (Platform.OS === 'android') {
@@ -51,6 +69,8 @@ async function register() {
   if (!granted && current.canAskAgain) granted = (await Notifications.requestPermissionsAsync()).granted
   if (!granted) return
   const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: id })
+  // Do ręcznej wysyłki z https://expo.dev/notifications przy testach.
+  if (__DEV__) console.log('[push] token', token)
   await api('/me/push-token', { method: 'PUT', json: { token, platform: Platform.OS } })
   registeredToken = token
 }
@@ -80,16 +100,16 @@ export function usePushNotifications(signedIn: boolean) {
   }, [signedIn])
 
   useEffect(() => {
-    const subscription = Notifications.addNotificationReceivedListener(() => {
-      void queryClient.invalidateQueries({ queryKey: REQUEST_QUERY_KEY })
+    const subscription = Notifications.addNotificationReceivedListener((notification) => {
+      const isChat = notification.request.content.data?.conversationId != null
+      void queryClient.invalidateQueries({ queryKey: isChat ? ['chat'] : REQUEST_QUERY_KEY })
     })
     return () => subscription.remove()
   }, [queryClient])
 
   useEffect(() => {
     if (!signedIn || !response) return
-    const url = response.notification.request.content.data?.url
-    const target = OPENABLE.find((href) => href === url)
-    if (target) router.push(target)
+    const href = target(response.notification.request.content.data?.url)
+    if (href) router.push(href)
   }, [response, signedIn])
 }

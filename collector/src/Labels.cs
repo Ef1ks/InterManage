@@ -74,29 +74,7 @@ namespace Intermanage.Collector
         {
             if (font == PriceFont.Emea)
             {
-                switch (c)
-                {
-                    case '0': return 0.5361m;
-                    case '1': return 0.3809m;
-                    case '2': return 0.5020m;
-                    case '3': return 0.5303m;
-                    case '4': return 0.4995m;
-                    case '5': return 0.5366m;
-                    case '6': return 0.5415m;
-                    case '7': return 0.3916m;
-                    case '8': return 0.5347m;
-                    case '9': return 0.5415m;
-                    case '.': return 0.1846m;
-                    case 'z': return 0.3511m;
-                    case 'ł': return 0.2856m;
-                    case '/': return 0.3955m;
-                    case 's': return 0.4707m;
-                    case 't': return 0.3047m;
-                    case 'k': return 0.4780m;
-                    case 'g': return 0.5186m;
-                    case 'l': return 0.2739m;
-                    default: return 0.55m;
-                }
+                return EmeaEm(c) * EmeaSpread;
             }
             // Nasza czcionka: na drukarce wychodzi szerzej niż z pliku (1.11.4: grosze wchodziły na złote), więc z zapasem.
             if (c >= '0' && c <= '9')
@@ -104,6 +82,39 @@ namespace Intermanage.Collector
                 return Digit * OwnSpread;
             }
             return (c == '.' ? Dot : 0.7m) * OwnSpread;
+        }
+
+        /// <summary>
+        /// Zapas szerokości Impactu na drukarce: 1.11.4 drukował złote szerzej niż z hmtx i grosze wchodziły na złote
+        /// (5.99, 37.99, 1234.99 z 30.11.2026). Do poprawki, gdy znaki dalej na siebie wchodzą albo stoją za daleko.
+        /// </summary>
+        private const decimal EmeaSpread = 1.3m;
+
+        private static decimal EmeaEm(char c)
+        {
+            switch (c)
+            {
+                case '0': return 0.5361m;
+                case '1': return 0.3809m;
+                case '2': return 0.5020m;
+                case '3': return 0.5303m;
+                case '4': return 0.4995m;
+                case '5': return 0.5366m;
+                case '6': return 0.5415m;
+                case '7': return 0.3916m;
+                case '8': return 0.5347m;
+                case '9': return 0.5415m;
+                case '.': return 0.1846m;
+                case 'z': return 0.3511m;
+                case 'ł': return 0.2856m;
+                case '/': return 0.3955m;
+                case 's': return 0.4707m;
+                case 't': return 0.3047m;
+                case 'k': return 0.4780m;
+                case 'g': return 0.5186m;
+                case 'l': return 0.2739m;
+                default: return 0.55m;
+            }
         }
 
         /// <summary>Zapas szerokości naszej czcionki na drukarce (do poprawki, gdy znaki dalej na siebie wchodzą).</summary>
@@ -371,7 +382,7 @@ namespace Intermanage.Collector
         private static readonly int[] OwnHeights = { 140, 84, 38 };
         private static readonly int[] OwnWidths = { 96, 58, 30 };
         /// <summary>Odstęp między złotymi a kropką groszy i między groszami a „zł/szt”.</summary>
-        private const int PriceGap = 6;
+        private const int PriceGap = 10;
 
         /// <summary>
         /// Cena czcionką 0, gdy drukarka nie ma pliku LabelFont (nie przyjęła go): jak w 1.8.2, ale bez podwójnego druku,

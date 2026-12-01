@@ -37,6 +37,8 @@ public class ChatConversation {
 
     private String name;
 
+    private String description;
+
     @Column(name = "direct_key", updatable = false)
     private String directKey;
 
@@ -84,6 +86,14 @@ public class ChatConversation {
 
     public void rename(String name) {
         this.name = name;
+    }
+
+    public void describe(String description) {
+        this.description = description;
+    }
+
+    public String getDescription() {
+        return description;
     }
 
     public void touch(Instant at) {

@@ -8,6 +8,9 @@ function grouped(value: number, digits: number) {
 }
 
 export const money = (value: number | null | undefined) => (value == null ? '–' : `${grouped(value, 2)} zł`)
+/** Kwota w pełnych złotych (wyniki sklepu, gdzie grosze nic nie mówią). */
+export const wholeMoney = (value: number | null | undefined) =>
+  value == null ? '–' : `${grouped(Math.round(value), 0)} zł`
 
 /** Ilość: całe bez miejsc po przecinku, ułamki do 3 miejsc bez zbędnych zer. */
 export function quantity(value: number | null | undefined) {

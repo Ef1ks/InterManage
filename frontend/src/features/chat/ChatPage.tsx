@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { BellOffIcon, MessagesSquareIcon, PlusIcon, SettingsIcon, StoreIcon, UsersRoundIcon } from 'lucide-react'
+import { BellOffIcon, MessagesSquareIcon, PlusIcon, SettingsIcon, UsersRoundIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { UserAvatar } from '@/components/UserAvatar'
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import { onLiveMessage } from '@/lib/live-events'
 import type { ChatConversation, ChatPerson } from '@/lib/types'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 
 import { useChatActions, useChatSettings, useChatUnread, useConversations, useThread } from './api'
 import { ChatNotificationsPrompt, ChatPreferencesDialog } from './ChatPreferencesDialog'
 import { ChatTasksBar } from './ChatTasksBar'
 import { ChatThread } from './ChatThread'
+import { ConversationIcon } from './ConversationIcon'
+import { ConversationInfo } from './ConversationInfo'
 import { conversationTitle, filesLabel, listTime } from './format'
 import { GroupDialog } from './GroupDialog'
 import { CONVERSATION_PARAM } from './notifications'
@@ -42,6 +44,11 @@ export function ChatPage() {
   const [groupDialog, setGroupDialog] = useState<{ group?: ChatConversation; members?: ChatPerson[] } | null>(null)
   const [peopleOpen, setPeopleOpen] = useState(false)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
+  // Panel informacji należy do rozmowy: po przejściu do innej się zamyka.
+  const [infoFor, setInfoFor] = useState<string | null>(null)
+  const infoOpen = infoFor !== null && infoFor === selected
+  // Od xl panel stoi w prawej kolumnie (jak w xl-grid-cols), niżej jako okno.
+  const wide = useMediaQuery('(min-width: 80rem)')
   const { data: chatSettings } = useChatSettings()
   const muted = useMemo(
     () => ({
@@ -149,8 +156,8 @@ export function ChatPage() {
               meId={me.id}
               typingNow={typing.get(selected) ?? []}
               onBack={() => select(null)}
-              onManage={(group, members) => setGroupDialog({ group, members })}
               onTogglePeople={() => setPeopleOpen(true)}
+              onOpenInfo={() => setInfoFor(selected)}
             />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground">
@@ -160,13 +167,26 @@ export function ChatPage() {
           )}
         </section>
         <aside className="hidden min-h-0 border-l xl:block">
-          <PeoplePanel
-            storeId={panelStoreId ?? storeId}
-            meId={me.id}
-            onOpen={openDirect}
-            opening={direct.isPending ? (direct.variables?.userId ?? null) : null}
-            members={panelMembers}
-          />
+          {infoOpen && selected ? (
+            <ConversationInfo
+              key={selected}
+              conversationId={selected}
+              onClose={() => setInfoFor(null)}
+              onManage={(group, members) => setGroupDialog({ group, members })}
+              onOpenConversation={(id) => {
+                setInfoFor(null)
+                select(id)
+              }}
+            />
+          ) : (
+            <PeoplePanel
+              storeId={panelStoreId ?? storeId}
+              meId={me.id}
+              onOpen={openDirect}
+              opening={direct.isPending ? (direct.variables?.userId ?? null) : null}
+              members={panelMembers}
+            />
+          )}
         </aside>
       </div>
 
@@ -184,6 +204,26 @@ export function ChatPage() {
               members={panelMembers}
             />
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Poniżej szerokiego ekranu panel informacji jako okno (szeroki ma go w prawej kolumnie). */}
+      <Dialog open={infoOpen && !wide} onOpenChange={(next) => !next && setInfoFor(null)}>
+        <DialogContent className="h-[85svh] p-0 sm:max-w-md" showCloseButton={false}>
+          <DialogTitle className="sr-only">Informacje o rozmowie</DialogTitle>
+          {selected && (
+            <ConversationInfo
+              key={selected}
+              conversationId={selected}
+              onClose={() => setInfoFor(null)}
+              onManage={(group, members) => setGroupDialog({ group, members })}
+              onOpenConversation={(id) => {
+                setInfoFor(null)
+                select(id)
+              }}
+              onJumped={() => setInfoFor(null)}
+            />
+          )}
         </DialogContent>
       </Dialog>
 
@@ -409,28 +449,6 @@ function preview(conversation: ChatConversation, meId: string): string {
   if (last.retracted) return `${who}wiadomość cofnięta`
   if (last.preview) return who + last.preview
   return who + filesLabel(last.attachmentCount)
-}
-
-function ConversationIcon({ conversation, title }: { conversation: ChatConversation; title: string }) {
-  if (conversation.kind === 'DIRECT') {
-    return <UserAvatar name={title} url={conversation.peer?.avatarUrl} className="size-10 shrink-0 text-sm" />
-  }
-  if (conversation.logoUrl) {
-    return <img src={conversation.logoUrl} alt="" className="size-10 shrink-0 rounded-full bg-muted object-cover" />
-  }
-  const Icon = conversation.kind === 'STORE' ? StoreIcon : UsersRoundIcon
-  return (
-    <span
-      className={cn(
-        'flex size-10 shrink-0 items-center justify-center rounded-full',
-        conversation.kind === 'STORE'
-          ? 'bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100'
-          : 'bg-violet-200 text-violet-950 dark:bg-violet-900/70 dark:text-violet-100',
-      )}
-    >
-      <Icon className="size-5" />
-    </span>
-  )
 }
 
 /** Licznik nieprzeczytanych przy Czacie w menu. */

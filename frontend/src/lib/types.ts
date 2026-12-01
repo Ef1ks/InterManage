@@ -5772,6 +5772,8 @@ export type ChatMessage = {
   canRestore: boolean
   /** Wiadomość, na którą ta odpowiada (podgląd nad treścią). */
   replyTo: ChatReply | null
+  /** Identyfikator nadany przez nadawcę przed wysłaniem (kolejka bez sieci łączy po nim swoją wiadomość). */
+  clientId?: string | null
 }
 
 export type ChatReply = {
@@ -5800,6 +5802,51 @@ export type ChatProfile = {
   me: boolean
 }
 
+/** Motyw czatu (tło rozmowy) konta, ten sam w przeglądarce i w telefonie. */
+export type ChatTheme = 'DEFAULT' | 'SAND' | 'MINT' | 'SKY' | 'LAVENDER' | 'ROSE' | 'PEACH' | 'SLATE' | 'DOODLE'
+
+/** Panel informacji o rozmowie (jak w WhatsAppie): grupa z opisem i członkami albo osoba ze wspólnymi grupami. */
+export type ChatInfo = {
+  conversation: ChatConversation
+  description: string | null
+  /** Członkowie grupy i czatu sklepu (ja na górze); w rozmowie dwóch osób pusto. */
+  members: ChatMember[]
+  media: { images: number; files: number; recent: ChatMediaItem[] }
+  /** Profil drugiej osoby w rozmowie dwóch osób. */
+  peer: ChatProfile | null
+  commonGroups: ChatCommonGroup[]
+  /** Wyciszona rozmowa, a w rozmowie dwóch osób wyciszona osoba. */
+  muted: boolean
+  theme: ChatTheme
+}
+
+export type ChatMember = {
+  id: string
+  name: string
+  avatarUrl: string | null
+  rankName: string | null
+  online: boolean
+  me: boolean
+}
+
+export type ChatMediaItem = {
+  attachment: ChatAttachment
+  messageId: string
+  authorId: string | null
+  authorName: string | null
+  createdAt: string
+}
+
+export type ChatCommonGroup = { conversation: ChatConversation; memberNames: string[]; memberCount: number }
+
+export type ChatSearchHit = {
+  messageId: string
+  authorId: string | null
+  authorName: string | null
+  preview: string
+  createdAt: string
+}
+
 /** Kiedy przeglądarka gra dźwięk nowej wiadomości. */
 export type ChatSound = 'NONE' | 'MENTIONS' | 'ALL'
 
@@ -5823,6 +5870,8 @@ export type ChatThread = {
   departments: ChatMentionDepartment[]
   /** `@wszyscy`: w czacie całego sklepu tylko zarządzający czatem. */
   canMentionAll: boolean
+  /** Motyw czatu (tło rozmowy) wybrany przez konto. */
+  theme: ChatTheme
 }
 
 export type ChatMention = { kind: 'USER' | 'ALL' | 'DEPARTMENT'; id: string | null; label: string }

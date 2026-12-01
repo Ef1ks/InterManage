@@ -22,10 +22,21 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, UUID> 
             order by m.createdAt desc, m.id desc""")
     List<ChatMessage> findPage(UUID conversationId, Instant before, Limit limit);
 
+    /** Ostatnie wiadomości rozmowy (bez cofniętych) do szukania: treść jest zaszyfrowana, więc szuka serwis. */
+    @Query("""
+            select m from ChatMessage m left join fetch m.author
+            where m.conversation.id = :conversationId and m.retractedAt is null
+            order by m.createdAt desc, m.id desc""")
+    List<ChatMessage> findSearchable(UUID conversationId, Limit limit);
+
     @Query("""
             select m from ChatMessage m join fetch m.conversation c left join fetch c.store
             left join fetch m.author where m.id = :id""")
     Optional<ChatMessage> findWithConversation(UUID id);
+
+    /** Wiadomość już zapisana z tym identyfikatorem nadawcy (ponowiona wysyłka). */
+    @Query("select m from ChatMessage m where m.author.id = :authorId and m.clientId = :clientId")
+    Optional<ChatMessage> findByClientId(UUID authorId, UUID clientId);
 
     // ---------------------------------------------------------------- szyfrowanie starych wiadomości (ChatEncryptionJob)
 

@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -117,6 +118,8 @@ public class StaffTimeService {
     private final OvertimePdf overtimePdf;
     private final GusService gus;
     private final LiveEvents live;
+    /** Bieżąca chwila kart (brak liczy się tylko do niej); testy ustawiają ją na dzień testowy. */
+    private Clock clock = Clock.system(StoreTime.ZONE);
 
     public StaffTimeService(StaffEmployeeRepository employees, StaffDepartmentRepository departments,
             StaffDepartmentManagerRepository managers, StaffDepartmentBreakRepository breaks,
@@ -241,7 +244,7 @@ public class StaffTimeService {
         // Bez osoby (karta liczona dla wniosku) rodzaj nieobecności nie wychodzi poza serwer.
         boolean records = principal == null || principal.administers()
                 || has(principal, "STAFF_RECORDS:VIEW") || has(principal, "STAFF_RECORDS:EDIT");
-        LocalDateTime now = LocalDateTime.now(StoreTime.ZONE);
+        LocalDateTime now = LocalDateTime.now(clock.withZone(StoreTime.ZONE));
         List<LocalDate> days = from.datesUntil(to.plusDays(1)).toList();
         List<TimeCardResponse.Row> rows = new ArrayList<>();
         for (StaffEmployee employee : team) {
@@ -357,6 +360,11 @@ public class StaffTimeService {
         return contracts.isEmpty() ? "brak umowy w Kadrach" : "brak umowy w tym okresie";
     }
 
+    /** Tylko dla testów: zegar kart czasu pracy ({@code null} = zegar systemowy). */
+    public void useClock(Clock clock) {
+        this.clock = clock == null ? Clock.system(StoreTime.ZONE) : clock;
+    }
+
     private TimeCardResponse.DayCard dayCard(LocalDate day, StaffScheduleEntry entry, StaffScheduleEntry civilEntry,
             StaffLeave leave,
             List<Pair> pairs, List<TimeCard.Interval> takenBreaks, LocalDateTime breakSince,
@@ -371,12 +379,12 @@ public class StaffTimeService {
                 .map(pair -> new TimeCard.Interval(pair.in(), pair.out())).toList(), civilShift);
         List<StaffTimeDecision> ofDay = decisionsOfEmployee.stream()
                 .filter(decision -> decision.getWorkDate().equals(day)).toList();
+        Pair open = pairs.stream().filter(pair -> pair.out() == null).findFirst().orElse(null);
+        boolean missingExit = open != null && Duration.between(open.in(), now).compareTo(MAX_SHIFT) > 0;
         TimeCard.Day computed = TimeCard.day(day, plannedShift, worked, takenBreaks, unpaid, tolerance, ofDay.stream()
                 .map(decision -> new TimeCard.Decision(decision.getKind(), decision.getStartAt(), decision.getEndAt(),
                         decision.getDecision()))
-                .toList());
-        Pair open = pairs.stream().filter(pair -> pair.out() == null).findFirst().orElse(null);
-        boolean missingExit = open != null && Duration.between(open.in(), now).compareTo(MAX_SHIFT) > 0;
+                .toList(), notYetMissing(plannedShift, open, missingExit, breakSince, now));
         StaffTimeDecision balance = ofDay.stream().filter(decision -> decision.getKind() == TimeSegmentKind.BALANCE)
                 .findFirst().orElse(null);
         List<TimeCardResponse.Segment> segments = computed.segments().stream().map(segment -> {
@@ -408,6 +416,28 @@ public class StaffTimeService {
                 computed.overtime(), computed.pending(), computed.shortfall(),
                 civilShift == null ? null : civilShift.start(), civilShift == null ? null : civilShift.end(),
                 breakSince);
+    }
+
+    /**
+     * Czas zmiany, który jeszcze nie jest brakiem: wszystko od teraz (zmiana dziś w toku albo dopiero przed nami), a do
+     * teraz trwające wejście bez wyjścia (pracownik jest w pracy) i trwająca przerwa z kiosku.
+     */
+    private static List<TimeCard.Interval> notYetMissing(TimeCard.Interval shift, Pair open, boolean missingExit,
+            LocalDateTime breakSince, LocalDateTime now) {
+        if (shift == null) {
+            return List.of();
+        }
+        List<TimeCard.Interval> result = new ArrayList<>();
+        if (shift.end().isAfter(now)) {
+            result.add(new TimeCard.Interval(shift.start().isAfter(now) ? shift.start() : now, shift.end()));
+        }
+        if (open != null && !missingExit && now.isAfter(open.in())) {
+            result.add(new TimeCard.Interval(open.in(), now));
+        }
+        if (breakSince != null && now.isAfter(breakSince)) {
+            result.add(new TimeCard.Interval(breakSince, now));
+        }
+        return result;
     }
 
     /** Ile przerwa trwa najdłużej: dłuższa luka po wyjściu „na przerwę” to już koniec pracy, nie przerwa. */
