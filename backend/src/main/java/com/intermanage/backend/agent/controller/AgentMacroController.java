@@ -25,6 +25,7 @@ import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.agent.service.ProductFileMacroService;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.cadtop.dto.CadPriorityRequest;
+import com.intermanage.backend.collector.service.CollectorPromotionService;
 
 import jakarta.validation.Valid;
 
@@ -47,7 +48,8 @@ import jakarta.validation.Valid;
  * GET  /api/stores/{storeId}/agent-macros/recent            trwające i ostatnie makra, trwająca aktualizacja danych
  * GET  /api/stores/{storeId}/agent-macros/{id}              stan (odliczanie, w toku, wynik, zebrane kody)
  * POST /api/stores/{storeId}/agent-macros/{id}/cancel       anuluje przed startem na komputerze
- * POST /api/stores/{storeId}/agent-macros/{id}/retry        ponawia makro nowych artykułów albo zmian cen
+ * POST /api/stores/{storeId}/agent-macros/{id}/retry        ponawia makro nowych artykułów, zmian cen albo promocji
+ *                                                       z kolektora
  * POST /api/stores/{storeId}/agent-macros/{id}/loaded       pliki nieudanego makra wczytał człowiek
  * GET  /api/stores/{storeId}/agent-macros/product-file?fileName=  czy zapisany plik wczyta komputer sklepu
  * </pre>
@@ -73,9 +75,13 @@ public class AgentMacroController {
 
     private final AgentDataUpdateService dataUpdates;
 
+    private final CollectorPromotionService collectorPromotions;
+
     public AgentMacroController(AgentMacroService macros, ProductFileMacroService productFiles,
             PriceControlMacroService priceControl, CadPriorityMacroService cadPriorities,
-            InvoiceCloseMacroService invoiceClose, AgentDataUpdateService dataUpdates) {
+            InvoiceCloseMacroService invoiceClose, AgentDataUpdateService dataUpdates,
+            CollectorPromotionService collectorPromotions) {
+        this.collectorPromotions = collectorPromotions;
         this.dataUpdates = dataUpdates;
         this.invoiceClose = invoiceClose;
         this.cadPriorities = cadPriorities;
@@ -199,8 +205,13 @@ public class AgentMacroController {
     @PreAuthorize(EDIT)
     public AgentMacroApi.Job retry(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return macros.get(storeId, id).kind().equals(AgentMacroKind.PRICE_CONTROL.name())
-                ? priceControl.retry(storeId, id, principal.getId())
-                : productFiles.retry(storeId, id, principal.getId());
+        String kind = macros.get(storeId, id).kind();
+        if (kind.equals(AgentMacroKind.PRICE_CONTROL.name())) {
+            return priceControl.retry(storeId, id, principal.getId());
+        }
+        if (kind.equals(AgentMacroKind.PROMO_ENTRY.name())) {
+            return collectorPromotions.retryMacro(storeId, id, principal.getId());
+        }
+        return productFiles.retry(storeId, id, principal.getId());
     }
 }

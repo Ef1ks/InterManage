@@ -44,6 +44,11 @@ public final class PromoEntryMacro {
     private static final String DELETE_TEXT = "usun";
     private static final String FREE_CODE_LABEL = "KOD_WOLNY";
     private static final String LOSS_TEXT = "ze strat";
+    /**
+     * „Nieprawidłowy typ stawki promocyjnej … w tej samej dacie w operacji nr … Kontynuować ?”: inna promocja tego
+     * artykułu w tym dniu zostaje zamieniona naszą (to właśnie ustawiamy), więc Tak. Czasem po pytaniu o stratę.
+     */
+    private static final String QUESTIONS = LOSS_TEXT + ";stawki promocyjnej";
     private static final String BACK_BUTTON = "btnB1_Retour_LnkBouton";
     /**
      * Komunikaty o stawce VAT i kodzie CN po EAN-ie (tylko czasem, sam „Fermer” = Zamknij, okno „:: MERCALYS - Les
@@ -175,7 +180,8 @@ public final class PromoEntryMacro {
         out.add("WEBKEY|" + WINDOW + "|" + SALE_END_FIELD + "|^a" + mercalysDate(item.dateTo()) + "{Tab}");
         out.add("WEBVALUE|" + WINDOW + "|" + SALE_END_FIELD + "|" + datePattern(item.dateTo()));
         out.add("WEBKEY|" + WINDOW + "|" + PRICE_FIELD + "|^a" + price + "{Enter}");
-        out.add("WEBDIALOG|" + DIALOG + "|" + LOSS_TEXT + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
+        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
+        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
         out.add("WEBWAIT|" + DIALOG + "|Oui|" + CREATE_TEXT + "|" + PAGE_TIMEOUT_MS);
         out.add("WEBCLICK|" + DIALOG + "|Oui");
         out.add("SLEEP|" + AFTER_SAVE);
