@@ -226,7 +226,7 @@ public class StaffTimeService {
                     .putIfAbsent(entry.getWorkDate(), entry));
             leaves.findActive(ids).forEach(leave -> absences
                     .computeIfAbsent(leave.getEmployee().getId(), key -> new ArrayList<>()).add(leave));
-            punches.findOfEmployees(ids, instant(from.atStartOfDay().minus(MAX_SHIFT)),
+            chainedPunches(ids, instant(from.atStartOfDay().minus(MAX_SHIFT)),
                     instant(to.plusDays(1).atStartOfDay().plus(MAX_SHIFT)))
                     .forEach(punch -> punched.computeIfAbsent(punch.getEmployee().getId(), key -> new ArrayList<>())
                             .add(punch));
@@ -619,7 +619,7 @@ public class StaffTimeService {
         Map<UUID, List<StaffLeave>> absences = leaves.findActive(ids).stream()
                 .collect(Collectors.groupingBy(leave -> leave.getEmployee().getId()));
         Map<UUID, Pair> inside = new HashMap<>();
-        punches.findOfEmployees(ids, instant(now.minus(MAX_SHIFT).minus(MAX_SHIFT)), instant(now.plusMinutes(1)))
+        chainedPunches(ids, instant(now.minus(MAX_SHIFT).minus(MAX_SHIFT)), instant(now.plusMinutes(1)))
                 .stream().collect(Collectors.groupingBy(punch -> punch.getEmployee().getId()))
                 .forEach((id, list) -> {
                     List<Pair> pairs = pairs(list);
@@ -954,7 +954,7 @@ public class StaffTimeService {
                 .putIfAbsent(entry.getWorkDate(), entry));
         Map<UUID, List<StaffLeave>> absences = leaves.findActive(ids).stream()
                 .collect(Collectors.groupingBy(leave -> leave.getEmployee().getId()));
-        Map<UUID, List<StaffTimePunch>> punched = punches.findOfEmployees(ids,
+        Map<UUID, List<StaffTimePunch>> punched = chainedPunches(ids,
                 instant(from.atStartOfDay().minus(MAX_SHIFT)), instant(until.plusDays(1).atStartOfDay().plus(MAX_SHIFT)))
                 .stream().collect(Collectors.groupingBy(punch -> punch.getEmployee().getId()));
         Map<UUID, List<StaffTimeDecision>> decided = decisions.findActive(ids, from, until).stream()
@@ -1007,7 +1007,7 @@ public class StaffTimeService {
 
     /** Czy odbicie o {@code at} byłoby wyjściem: pracownik ma otwarte wejście nie starsze niż {@link #MAX_SHIFT}. */
     private boolean exitAt(StaffEmployee employee, Instant at) {
-        return pairs(punches.findOfEmployees(List.of(employee.getId()), at.minus(MAX_SHIFT), at)).stream()
+        return pairs(chainedPunches(List.of(employee.getId()), at.minus(MAX_SHIFT), at)).stream()
                 .anyMatch(pair -> pair.out() == null && Duration.between(pair.in(), local(at)).compareTo(MAX_SHIFT) <= 0);
     }
 
@@ -1050,7 +1050,7 @@ public class StaffTimeService {
         if (repeated != null) {
             return repeated;
         }
-        List<Pair> recent = pairs(punches.findOfEmployees(List.of(employee.getId()), at.minus(MAX_SHIFT), at));
+        List<Pair> recent = pairs(chainedPunches(List.of(employee.getId()), at.minus(MAX_SHIFT), at));
         Pair open = recent.stream().filter(pair -> pair.out() == null
                 && Duration.between(pair.in(), local(at)).compareTo(MAX_SHIFT) <= 0).findFirst().orElse(null);
         boolean exit = open != null;
@@ -1071,7 +1071,7 @@ public class StaffTimeService {
     private ReaderResult repeatedPunch(Store store, StaffEmployee employee, Instant at) {
         int cooldown = storeRules.findActive(store.getId()).map(StaffTimeStoreRules::getPunchCooldownSeconds)
                 .orElse(StaffTimeStoreRules.Values.DEFAULT.punchCooldownSeconds());
-        List<StaffTimePunch> around = punches.findOfEmployees(List.of(employee.getId()), at.minus(MAX_SHIFT),
+        List<StaffTimePunch> around = chainedPunches(List.of(employee.getId()), at.minus(MAX_SHIFT),
                 at.plusSeconds(cooldown));
         StaffTimePunch previous = around.stream()
                 .filter(punch -> Duration.between(punch.getPunchedAt(), at).abs().getSeconds() < cooldown)
@@ -1119,7 +1119,7 @@ public class StaffTimeService {
             throw ApiException.conflict("Na wybór przerwy jest " + BREAK_CHOICE.toMinutes() + " min po odbiciu");
         }
         StaffEmployee employee = punch.getEmployee();
-        List<Pair> recent = pairs(punches.findOfEmployees(List.of(employee.getId()),
+        List<Pair> recent = pairs(chainedPunches(List.of(employee.getId()),
                 punch.getPunchedAt().minus(MAX_SHIFT), punch.getPunchedAt().plusSeconds(1)));
         Pair closed = recent.stream().filter(pair -> pair.outPunch() != null
                 && pair.outPunch().getId().equals(punch.getId())).findFirst()
@@ -1174,6 +1174,69 @@ public class StaffTimeService {
         boolean lasts() {
             return outPunch != null && out().isAfter(in());
         }
+    }
+
+    /** Dalej niż tyle przed okresem początku ciągu odbić nie szukamy (pierwsze wczytane odbicie jest wtedy wejściem). */
+    private static final Duration CHAIN_LOOKBACK_LIMIT = Duration.ofDays(64);
+
+    /**
+     * Odbicia pracowników z {@code [from, to)} razem z wcześniejszymi, od których zależy, co jest wejściem, a co
+     * wyjściem. Kierunek wynika z kolejności ({@link #pairs}) i na pewno jest znany dopiero po przerwie dłuższej niż
+     * {@link #MAX_SHIFT}: po niej kolejne odbicie jest zawsze wejściem. Okno ucięte w środku takiego ciągu zamieniało
+     * kierunki: wyjście wczoraj o 14:00 bez swojego wejścia stawało się wejściem, a dzisiejsze wejście o 6:00 jego
+     * wyjściem (dzień w Czasie pracy bez wejścia, kiosk mówił „Koniec pracy” na przyjściu). Dlatego okno cofa się (coraz
+     * dalej) do takiej przerwy, zwykle do ostatniego dnia wolnego; wynik zaczyna się od odbicia po niej.
+     */
+    private List<StaffTimePunch> chainedPunches(Collection<UUID> ids, Instant from, Instant to) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, List<StaffTimePunch>> byEmployee = new HashMap<>();
+        punches.findOfEmployees(ids, from, to).forEach(punch -> byEmployee
+                .computeIfAbsent(punch.getEmployee().getId(), key -> new ArrayList<>()).add(punch));
+        List<StaffTimePunch> result = new ArrayList<>();
+        // Pracownik bez wejścia na pewno: pierwsze wczytane odbicie ma przed sobą mniej niż MAX_SHIFT niewczytanego czasu.
+        Map<UUID, Integer> unsure = new HashMap<>();
+        byEmployee.forEach((id, list) -> {
+            if (Duration.between(from, list.getFirst().getPunchedAt()).compareTo(MAX_SHIFT) > 0) {
+                result.addAll(list);
+            } else {
+                unsure.put(id, 0);
+            }
+        });
+        Instant bound = from;
+        Duration step = Duration.ofDays(2);
+        while (!unsure.isEmpty()) {
+            Instant older = bound.minus(step);
+            boolean last = Duration.between(older, from).compareTo(CHAIN_LOOKBACK_LIMIT) >= 0;
+            Map<UUID, List<StaffTimePunch>> earlier = new HashMap<>();
+            punches.findOfEmployees(unsure.keySet(), older, bound).forEach(punch -> earlier
+                    .computeIfAbsent(punch.getEmployee().getId(), key -> new ArrayList<>()).add(punch));
+            for (UUID id : List.copyOf(unsure.keySet())) {
+                List<StaffTimePunch> list = byEmployee.get(id);
+                List<StaffTimePunch> before = earlier.getOrDefault(id, List.of());
+                list.addAll(0, before);
+                // Indeks pierwszego odbicia z okresu: wejście na pewno musi być najpóźniej na nim.
+                int window = unsure.get(id) + before.size();
+                int start = -1;
+                for (int index = window; index >= 0 && start < 0; index--) {
+                    Instant previous = index == 0 ? older : list.get(index - 1).getPunchedAt();
+                    if (Duration.between(previous, list.get(index).getPunchedAt()).compareTo(MAX_SHIFT) > 0) {
+                        start = index;
+                    }
+                }
+                if (start >= 0 || last) {
+                    result.addAll(list.subList(Math.max(start, 0), list.size()));
+                    unsure.remove(id);
+                } else {
+                    unsure.put(id, window);
+                }
+            }
+            bound = older;
+            step = step.multipliedBy(2);
+        }
+        result.sort(Comparator.comparing(StaffTimePunch::getPunchedAt));
+        return result;
     }
 
     static List<Pair> pairs(List<StaffTimePunch> punchesOfEmployee) {

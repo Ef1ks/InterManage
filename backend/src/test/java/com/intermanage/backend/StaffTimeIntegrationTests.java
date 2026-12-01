@@ -538,6 +538,31 @@ class StaffTimeIntegrationTests {
                 .andExpect(jsonPath("$.departments[0].count").value(1));
     }
 
+    /**
+     * Wyjście wczoraj o 14:00 i wejście dziś o 6:00 dzieli 16 h, więc to jeden ciąg odbić. Widok samego dnia wczytywał
+     * odbicia od 16 h przed dniem, czyli bez wczorajszego wejścia: wczorajsze wyjście stawało się wejściem, a dzisiejsze
+     * wejście jego wyjściem, i dzień zostawał bez wejścia z całą zmianą jako brakiem.
+     */
+    @Test
+    void dayAfterEarlyShiftKeepsItsEntry() throws Exception {
+        String previous = java.time.LocalDate.parse(DAY).minusDays(1).toString();
+        send(owner, put(staff("/schedule/entries")), "{\"departmentId\":\"" + department + "\",\"month\":\""
+                + previous.substring(0, 7) + "\",\"changes\":[{\"employeeId\":\"" + employee + "\",\"date\":\""
+                + previous + "\",\"start\":\"06:00\",\"end\":\"14:00\",\"storeId\":null}]}")
+                .andExpect(status().isOk());
+        for (String time : List.of("06:00", "14:00")) {
+            send(owner, post(staff("/time/punches")), "{\"employeeId\":\"" + employee + "\",\"at\":\"" + previous
+                    + "T" + time + ":00\"}").andExpect(status().isNoContent());
+        }
+        simulate("06:00");
+        simulate("14:00");
+        day().andExpect(jsonPath("$.rows[0].days[0].punches", hasSize(2)))
+                .andExpect(jsonPath("$.rows[0].days[0].punches[0].at").value(DAY + "T06:00:00"))
+                .andExpect(jsonPath("$.rows[0].days[0].worked").value(480))
+                .andExpect(jsonPath("$.rows[0].days[0].shortfall").value(0))
+                .andExpect(jsonPath("$.rows[0].days[0].missingExit").value(false));
+    }
+
     @Test
     void readerPunchesWithCardAndKey() throws Exception {
         String settings = send(owner, post(staff("/time/settings/readers")), "{\"name\":\"Wejście\"}")

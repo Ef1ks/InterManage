@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796081957.0889244,
-    "seen": 1796082056.9185472,
-    "ast_hash": "0c02a089f83dfed350cee6f7502d9d3f",
+    "mtime": 1796101638.5377345,
+    "seen": 1796101742.7394817,
+    "ast_hash": "a826b687beb8fe7303d7ee6e55b4617c",
     "semantic_hash": ""
   },
   "frontend/README.md": {
@@ -9168,15 +9168,15 @@
     "semantic_hash": ""
   },
   "backend/src/main/java/com/intermanage/backend/staff/service/StaffTimeService.java": {
-    "mtime": 1796077456.8113277,
-    "seen": 1796077645.9122741,
-    "ast_hash": "1d48e7c703ce17aae64a074149709259",
+    "mtime": 1796101512.5160854,
+    "seen": 1796101742.5606935,
+    "ast_hash": "5043d6edd2ce7265a6a9a2ac1fca9b34",
     "semantic_hash": ""
   },
   "backend/src/test/java/com/intermanage/backend/StaffTimeIntegrationTests.java": {
-    "mtime": 1796077472.501488,
-    "seen": 1796077645.951346,
-    "ast_hash": "254d9e6988b0fda23f8445d0205c4434",
+    "mtime": 1796101537.3651018,
+    "seen": 1796101742.5972528,
+    "ast_hash": "1737f85d59463698ef309ea3d678e459",
     "semantic_hash": ""
   },
   "backend/src/test/java/com/intermanage/backend/TimeCardTests.java": {
