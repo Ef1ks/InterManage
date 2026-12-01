@@ -44,7 +44,7 @@ import { usePresenceHeartbeat } from '@/features/chat/use-presence'
 import { useChatUnread } from '@/features/chat/api'
 import { ChatHeaderButton } from '@/features/chat/ChatHeaderButton'
 import { ChatDock } from '@/features/chat/ChatDock'
-import { DOCK_RESERVED, useChatDockVisible } from '@/features/chat/dock'
+import { dockReserved, useChatDockLayout } from '@/features/chat/dock'
 import { useChatNotifications, useFaviconBadge } from '@/features/chat/notifications'
 import { usePriceFileWatcher } from '@/features/data-entry/price-files'
 import { DownloadUpdatesBanner } from '@/features/downloads/DownloadUpdatesBanner'
@@ -150,13 +150,13 @@ export function AppLayout() {
   useCheckboxDragSelect()
   // Odnośnik z `?w_sklepie=` (np. miejsce zlecenia zadania) przełącza na swój sklep.
   useStoreFromAddress()
-  // Otwarte okienko czatu w prawym dolnym rogu: treść odsuwa się o jego szerokość (--chat-dock), więc nic nie zasłania.
-  const chatDock = useChatDockVisible()
+  // Okienko czatu w prawym dolnym rogu pływa nad stroną; przyciski przyklejone do tego rogu stoją obok (--chat-dock).
+  const chatDock = dockReserved(useChatDockLayout())
 
   return (
     // Szerokie strony (data-wide-page) zwijają menu do paska z ikonami (wariant rail); rozwinięte wysuwa się nad treść.
     <div
-      style={chatDock ? ({ '--chat-dock': DOCK_RESERVED } as CSSProperties) : undefined}
+      style={chatDock ? ({ '--chat-dock': chatDock } as CSSProperties) : undefined}
       className="group/layout app-layout isolate min-h-svh bg-muted/30 md:grid md:grid-cols-[15rem_1fr] md:has-[[data-wide-page]]:grid-cols-[3.5rem_1fr]"
     >
       <AppBackground />
@@ -187,7 +187,7 @@ export function AppLayout() {
       {/* col-start-2: wysunięte menu wypada z siatki, a treść ma zostać w swojej kolumnie. */}
       {/* --chrome-top: wysokość przyklejonej góry (nagłówek, od md też pasek okien i ulubione); pod nią kleją się
           paski stron (`top-(--chrome-top)`). */}
-      <div className="flex min-w-0 flex-col pr-(--chat-dock,0rem) [--chrome-top:3.5rem] md:col-start-2 md:[--chrome-top:calc(5.75rem+var(--favorites-bar,0rem))] [&:has([data-favorites-bar])]:[--favorites-bar:2rem]">
+      <div className="flex min-w-0 flex-col [--chrome-top:3.5rem] md:col-start-2 md:[--chrome-top:calc(5.75rem+var(--favorites-bar,0rem))] [&:has([data-favorites-bar])]:[--favorites-bar:2rem]">
         {/* Nagłówek, okna i ulubione zostają na górze przy każdym przewinięciu strony. */}
         <div className="sticky top-0 z-20">
           <header className="flex h-14 items-center gap-2 border-b glass-chrome px-4">
