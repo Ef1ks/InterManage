@@ -98,6 +98,8 @@ internal sealed class RemoteMacros : IDisposable
                     var (answer, changed) = await WaitAsync(api, state, cancel).ConfigureAwait(false);
                     problemLogged = false;
                     var offer = answer?.Offer;
+                    // Odpowiedź z makrem nie niesie stanu danych; stan zgłasza dopiero odpowiedź bez makra.
+                    if (answer != null && offer == null) host.ReportDataUpdate(answer.DataUpdate);
                     if (offer != null && Interlocked.CompareExchange(ref current, offer.Id, null) == null)
                     {
                         _ = Task.Run(() => HandleAsync(api, offer, cancel));

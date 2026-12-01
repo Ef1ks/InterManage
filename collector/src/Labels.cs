@@ -249,7 +249,11 @@ namespace Intermanage.Collector
                 contentShare = (decimal)match.Numerator / match.Denominator;
             }
             label.Deposit = DepositValue(deposit);
-            Measure(label, article.Unit, article.NetContent, contentShare);
+            // Jednostka z multikodów: kod zeskanowany (puszka, karton, kod na kg), a główny EAN, ITM8 i nazwa jednostka
+            // głównego EAN-u. Kod z etykiety wagi i nieznana jednostka: jak dotąd z kartoteki (A.Wa = kg).
+            string saleUnit = match != null && match.ScaleCode.Length > 0 ? ""
+                : code != null ? code.SaleUnit : article.MainSaleUnit;
+            Measure(label, article.Unit, article.NetContent, contentShare, saleUnit);
             return label;
         }
 
@@ -286,13 +290,23 @@ namespace Intermanage.Collector
         /// <summary>
         /// Cena jednostkowa jak na cenówkach sklepu: za kg albo l z zawartości, towar na wagę (A.Wa) za kg, reszta za szt.
         /// </summary>
-        private static void Measure(PriceLabel label, string unit, string netContent, decimal contentShare)
+        private static void Measure(PriceLabel label, string unit, string netContent, decimal contentShare,
+            string saleUnit)
         {
-            if (unit.Trim().ToLower() == "a.wa")
+            string sold = (saleUnit ?? "").Trim().ToLower();
+            if (sold == "kg" || sold == "l")
+            {
+                // Kod sprzedawany na kg albo l: cena kodu jest już za kg / l.
+                label.SaleUnit = sold;
+                label.UnitPrice = "CENA ZA " + sold + " " + Money(label.Price) + "zł";
+                return;
+            }
+            if (sold != "szt" && unit.Trim().ToLower() == "a.wa")
             {
                 label.SaleUnit = "kg";
             }
-            label.UnitPrice = UnitPriceOf(label.Price, unit, netContent, contentShare);
+            label.UnitPrice = UnitPriceOf(label.Price, sold == "szt" && unit.Trim().ToLower() == "a.wa" ? "" : unit,
+                netContent, contentShare);
         }
 
         /// <summary>
@@ -540,12 +554,17 @@ namespace Intermanage.Collector
                 widths[0] -= 4;
                 widths[1] = Math.Max(widths[1] - 2, heights[1] / 3);
             }
-            z.Price(file, 0, PriceBase, heights[0], widths[0], whole);
-            int x = LabelFont.Width(whole, font, widths[0]) + PriceGap;
-            z.Price(file, x, PriceBase, heights[1], widths[1], cents);
+            // Złote wyrównane do prawej w polu kończącym się przed kropką (^FB …,R): szerokość liczy wtedy drukarka.
+            // Szacunek z LabelFont.Em zawodził przy zwężonym Impakcie (drukarka rysuje cyfry szerzej niż szerokość
+            // czcionki × hmtx), więc grosze z kropką wchodziły na złote (37.99, 0.80 z 1.12.2026). Za szeroko wydrukowane
+            // złote wyjdą teraz w lewo, w margines, a odstęp od groszy zostaje.
+            int split = LabelFont.Width(whole, font, widths[0]);
+            z.Price(file, 0, PriceBase, heights[0], widths[0], whole, split, 'R');
+            int x = split + PriceGap;
+            z.Price(file, x, PriceBase, heights[1], widths[1], cents, 0, 'L');
             x += LabelFont.Width(cents, font, widths[1]) + PriceGap;
             // „zł/szt” (albo „zł/kg”) małe, na tej samej linii dołu co cena.
-            z.Price(file, x, PriceBase, heights[2], widths[2], unit);
+            z.Price(file, x, PriceBase, heights[2], widths[2], unit, 0, 'L');
         }
 
         /// <summary>Szerokość ceny z pliku czcionki (złote, grosze, „zł” z odstępami) w punktach.</summary>
@@ -636,12 +655,19 @@ namespace Intermanage.Collector
                 Baseline(x + 2, y, height, fontWidth, text);
             }
 
-            /// <summary>Część ceny czcionką z pliku w drukarce (^A@), stojąca na linii dołu y (^FT).</summary>
-            public void Price(string file, int x, int y, int height, int fontWidth, string text)
+            /// <summary>
+            /// Część ceny czcionką z pliku w drukarce (^A@), stojąca na linii dołu y (^FT). Z box &gt; 0 napis jest
+            /// wyrównany (align) w polu od x o tej szerokości (^FT z ^FB: linia dołu ostatniego wiersza pola).
+            /// </summary>
+            public void Price(string file, int x, int y, int height, int fontWidth, string text, int box, char align)
             {
                 Text.Append("^FT").Append(left + D(x)).Append(',').Append(top + D(y))
-                    .Append("^A@N,").Append(D(height)).Append(',').Append(D(fontWidth)).Append(',').Append(file)
-                    .Append("^FD").Append(Clean(text)).Append("^FS");
+                    .Append("^A@N,").Append(D(height)).Append(',').Append(D(fontWidth)).Append(',').Append(file);
+                if (box > 0)
+                {
+                    Text.Append("^FB").Append(D(box)).Append(",1,0,").Append(align).Append(",0");
+                }
+                Text.Append("^FD").Append(Clean(text)).Append("^FS");
             }
 
             /// <summary>EAN-13 albo EAN-8 bez cyfr pod kodem (cyfry stoją nad nim); inny kod Code 128.</summary>

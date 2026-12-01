@@ -33,6 +33,11 @@ internal sealed class SettingsForm : Form
         Text = "Wykonuj na tym komputerze makra (z przeglądarki i automatyczne)",
         AutoSize = true,
     };
+    private readonly CheckBox notifyDataUpdated = new()
+    {
+        Text = "Powiadamiaj, gdy dzisiejsze dane w Intermanage są aktualne",
+        AutoSize = true,
+    };
     private readonly CheckBox autostart = new() { Text = "Uruchamiaj agenta z Windows", AutoSize = true };
     private readonly Label result = new() { Dock = DockStyle.Fill, AutoSize = false, Height = 48 };
     private readonly Button save = new() { Text = "Sprawdź i zapisz", AutoSize = true };
@@ -60,10 +65,11 @@ internal sealed class SettingsForm : Form
         mercalysCount.Value = Math.Max(1, Math.Min(3, settings.MercalysCount));
         saveFiles.Checked = settings.SaveFiles;
         allowMacros.Checked = settings.AllowMacros;
+        notifyDataUpdated.Checked = settings.NotifyDataUpdated;
         // Przy pierwszym zapisie zaznaczone; potem to, co naprawdę jest w Windows.
         autostart.Checked = AgentSettings.Autostart || !settings.HasKey;
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 2, RowCount = 14 };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 2, RowCount = 15 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.Controls.Add(new Label { Text = "Adres serwera", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
@@ -118,12 +124,13 @@ internal sealed class SettingsForm : Form
         layout.Controls.Add(lanes, 1, 8);
         layout.Controls.Add(saveFiles, 1, 9);
         layout.Controls.Add(allowMacros, 1, 10);
-        layout.Controls.Add(autostart, 1, 11);
-        layout.Controls.Add(result, 1, 12);
+        layout.Controls.Add(notifyDataUpdated, 1, 11);
+        layout.Controls.Add(autostart, 1, 12);
+        layout.Controls.Add(result, 1, 13);
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(save);
-        layout.Controls.Add(buttons, 1, 13);
+        layout.Controls.Add(buttons, 1, 14);
         Controls.Add(layout);
         AcceptButton = save;
         CancelButton = cancel;
@@ -187,6 +194,7 @@ internal sealed class SettingsForm : Form
             settings.MercalysCount = (int)mercalysCount.Value;
             settings.SaveFiles = saveFiles.Checked;
             settings.AllowMacros = allowMacros.Checked;
+            settings.NotifyDataUpdated = notifyDataUpdated.Checked;
             settings.Save();
             if (autostart.Checked != AgentSettings.Autostart)
             {

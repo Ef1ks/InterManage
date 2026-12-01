@@ -177,6 +177,7 @@ public class CollectorCatalogService {
             fields.add(cad == null ? "" : number(cad.purchasePrice()));
             fields.add(daySales(sales.get(row.getItm8())));
             fields.add(recentDeliveries(recent));
+            fields.add(mainSaleUnit(row, codeRows.getOrDefault(row.getItm8(), List.of())));
             articles.add(new CollectorCatalogFile.Article(fields,
                     row.getItm8(), row.getName(), brand(row), row.getEan(), current, former,
                     packs.getOrDefault(row.getItm8(), Map.of())));
@@ -287,9 +288,34 @@ public class CollectorCatalogService {
             BigDecimal multiplier = pack.multiply(factor).divide(mainPack, 6, java.math.RoundingMode.HALF_UP);
             String deposit = deposit(deposits, code.getDepositCode());
             entries.add(ean + ";" + number(multiplier) + ";" + (deposit.isEmpty() ? ";" : deposit) + ";"
-                    + part(code.getName()));
+                    + part(code.getName()) + ";" + saleUnit(code.getUnit()));
         }
         return String.join("|", entries);
+    }
+
+    /** Jednostka sprzedaży głównego EAN-u z multikodów (pole {@code saleUnit}); pusta = nieznana. */
+    private static String mainSaleUnit(CollectorCatalogRepository.Article row, List<CollectorCatalogRepository.Code> rows) {
+        long main = CollectorCatalogFile.number(row.getEan());
+        for (CollectorCatalogRepository.Code code : rows) {
+            if (CollectorCatalogFile.number(code.getEan()) == main) {
+                return saleUnit(code.getUnit());
+            }
+        }
+        return "";
+    }
+
+    /**
+     * Jednostka sprzedaży kodu z raportu multikodów („Jedn.Sprzedaży”) dla „zł/szt” i „zł/kg” na cenówce:
+     * {@code kg}, {@code l} albo {@code szt}; inna (kpl, op., pusta) = pusta, wtedy kolektor bierze jednostkę artykułu.
+     */
+    static String saleUnit(String unit) {
+        String value = unit == null ? "" : unit.strip().toLowerCase(java.util.Locale.ROOT);
+        return switch (value) {
+            case "kg", "ppv" -> "kg";
+            case "l" -> "l";
+            case "szt", "szt." -> "szt";
+            default -> "";
+        };
     }
 
     /** Tekst w polu z separatorami: bez {@code |}, {@code ;} i tabulatorów. */

@@ -72,6 +72,12 @@ internal sealed class AgentSettings
     /// <summary>Ten komputer bierze makra zlecone z przeglądarki i automatyczne (aktualizacja danych osobno).</summary>
     public bool AllowMacros { get; set; } = true;
 
+    /// <summary>Powiadomienie przy zegarze, gdy wszystkie dzisiejsze raporty sklepu są wgrane (od 1.15.0).</summary>
+    public bool NotifyDataUpdated { get; set; } = true;
+
+    /// <summary>Dzień (RRRR-MM-DD), z którego to powiadomienie już się pokazało: raz dziennie, także po restarcie.</summary>
+    public string? DataUpdateNotifiedOn { get; set; }
+
     private static string? Protect(string? value) => string.IsNullOrEmpty(value)
         ? null
         : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), Entropy,

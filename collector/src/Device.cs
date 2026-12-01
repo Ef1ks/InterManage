@@ -43,6 +43,7 @@ namespace Intermanage.Collector
         private static byte[] error;
         private static byte[] notFound;
         private static int vibrator = -2;
+        private static bool systemSounds;
 
         /// <summary>Przy starcie programu: własne dźwięki i zapamiętana głośność.</summary>
         public static void Start()
@@ -66,16 +67,24 @@ namespace Intermanage.Collector
                 : sound == Native.Sound.NotFound && DistinctSounds ? notFound : error;
             if (Volume != 0 && wave != null)
             {
-                try
+                if (systemSounds)
                 {
-                    PlaySound(wave, IntPtr.Zero, SndAsync | SndMemory | SndNoDefault);
+                    Native.SystemBeep(sound);
                 }
-                catch (Exception failure)
+                else
                 {
-                    // Kolektor bez PlaySound z pamięci: wracają dźwięki systemu.
-                    Log.Write("Dźwięki programu wyłączone: " + failure.Message);
-                    Native.Player = null;
-                    Native.ErrorBeep();
+                    try
+                    {
+                        PlaySound(wave, IntPtr.Zero, SndAsync | SndMemory | SndNoDefault);
+                    }
+                    catch (Exception failure)
+                    {
+                        // Kolektor bez PlaySound z pamięci: dźwięki systemu, ale dalej według głośności z ustawień
+                        // (dawniej wyłączały program z dźwięków i grały mimo „Bez dźwięku”).
+                        Log.Write("Dźwięki programu wyłączone: " + failure.Message);
+                        systemSounds = true;
+                        Native.SystemBeep(sound);
+                    }
                 }
             }
             if (Vibrate && sound != Native.Sound.Ok)

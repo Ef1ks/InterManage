@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import com.intermanage.backend.document.entity.Document;
@@ -144,4 +145,32 @@ public interface DocumentRepository extends JpaRepository<Document, UUID>, JpaSp
      */
     @Query(value = "select 1 from (select pg_advisory_xact_lock(hashtextextended(:key, 0))) l", nativeQuery = true)
     int lockForImport(String key);
+
+    /** Linie z wpisanymi ilościami przyjętymi w sklepie docelowym MM: tych import nie zastępuje (klucz obcy). */
+    @Query(value = "select distinct document_line_id from document_transfer_received_lines "
+            + "where document_line_id in (:lineIds)", nativeQuery = true)
+    List<UUID> findLinesWithReceivedQuantities(Collection<UUID> lineIds);
+
+    /**
+     * Przenosi linie, których zabrakło w nowszym raporcie z tym dokumentem, do {@code document_lines_replaced}
+     * (całe, z importem, który je zastąpił), a potem zdejmuje je z {@code document_lines}. Usuwa tylko to, co
+     * skopiował, więc nic nie przepada.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            with moved as (
+                insert into document_lines_replaced (id, document_id, line_number, nomenclature_code,
+                    nomenclature_name, itm8, ean, name, brand, unit, quantity, purchase_price, sale_price_current,
+                    sale_price_document, purchase_value, sale_value_gross, sale_value_net, vat_rate, vat_value,
+                    margin_value, margin_percent, supplier_code, supplier_name, replaced_import_id)
+                select id, document_id, line_number, nomenclature_code, nomenclature_name, itm8, ean, name, brand,
+                    unit, quantity, purchase_price, sale_price_current, sale_price_document, purchase_value,
+                    sale_value_gross, sale_value_net, vat_rate, vat_value, margin_value, margin_percent,
+                    supplier_code, supplier_name, :importId
+                from document_lines where id in (:lineIds)
+                returning id
+            )
+            delete from document_lines l using moved where l.id = moved.id
+            """, nativeQuery = true)
+    int replaceLines(Collection<UUID> lineIds, UUID importId);
 }

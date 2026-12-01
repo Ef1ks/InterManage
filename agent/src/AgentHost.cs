@@ -40,6 +40,15 @@ internal sealed class AgentHost : IDisposable
 
     /// <summary>Serwer podał obowiązującą wersję agenta (po każdym /hello; null = nie ma paczki agenta).</summary>
     public event Action<AgentUpdateInfo?>? UpdateOffered;
+    /// <summary>
+    /// Stan dzisiejszych danych sklepu z /hello albo z czekania na makra: kompletne albo <c>null</c> = jeszcze nie.
+    /// </summary>
+    public event Action<DataFreshness?>? DataUpdated;
+
+    public void ReportDataUpdate(DataFreshness? freshness)
+    {
+        DataUpdated?.Invoke(freshness != null && freshness.Date.Length > 0 ? freshness : null);
+    }
 
     /// <summary>Ten agent został albo przestał być głównym agentem sklepu.</summary>
     public event Action? LeadershipChanged;
@@ -188,6 +197,7 @@ internal sealed class AgentHost : IDisposable
                 }
                 ServerOk();
                 UpdateOffered?.Invoke(config.Update);
+                ReportDataUpdate(config.DataUpdate);
                 delay = TimeSpan.FromSeconds(2);
                 await Task.Delay(HelloEvery, cancel);
             }

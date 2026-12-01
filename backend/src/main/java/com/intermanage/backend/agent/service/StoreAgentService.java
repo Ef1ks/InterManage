@@ -93,12 +93,14 @@ public class StoreAgentService {
     private final DownloadService downloads;
     private final StoreAgentFeatureService features;
     private final AgentMacroJobRepository macroJobs;
+    private final AgentDataFreshnessService freshness;
 
     public StoreAgentService(StoreAgentRepository agents, StoreAgentSettingsRepository settings,
             StoreRepository stores, AppUserRepository users, StoreFileLocationService locations,
             StoreProtoSettingsService protoSettings, StoreAgentMapper mapper, LiveEvents live,
             AgentReportService reports, DownloadService downloads, StoreAgentFeatureService features,
-            AgentMacroJobRepository macroJobs) {
+            AgentMacroJobRepository macroJobs, AgentDataFreshnessService freshness) {
+        this.freshness = freshness;
         this.macroJobs = macroJobs;
         this.features = features;
         this.downloads = downloads;
@@ -245,7 +247,8 @@ public class StoreAgentService {
                 enabled(agent.storeId()), folders(agent.storeId()), watches(agent.storeId()), LONG_POLL_SECONDS,
                 agent.leader(), agent.preferred(), downloads.agentUpdate().orElse(null),
                 features.isOn(agent.storeId(), AgentFeature.PRODUCT_FILE_CLEANUP), AgentLimits.VALUES,
-                locations.get(agent.storeId()).locations().get(DefaultFolders.MERCALYS));
+                locations.get(agent.storeId()).locations().get(DefaultFolders.MERCALYS),
+                freshness.today(agent.storeId()));
     }
 
     /**

@@ -117,6 +117,15 @@ namespace Intermanage.Collector
             Play(Sound.NotFound, 0x10);
         }
 
+        /// <summary>Dźwięk systemu (gdy kolektor nie odtwarza dźwięków programu); głośność sprawdza wołający.</summary>
+        public static void SystemBeep(Sound sound)
+        {
+            if (OnDevice)
+            {
+                MessageBeep(sound == Sound.Ok ? 0x20 : 0x10);
+            }
+        }
+
         private static void Play(Sound sound, int system)
         {
             if (!OnDevice)

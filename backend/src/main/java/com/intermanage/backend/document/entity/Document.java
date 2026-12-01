@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -196,6 +197,20 @@ public class Document {
             updatedAt = Instant.now();
         }
         return changed;
+    }
+
+    /**
+     * Zdejmuje z dokumentu linie przeniesione do {@code document_lines_replaced} (zabrakło ich w nowszym raporcie).
+     * Same wiersze przenosi zapytanie w {@code DocumentRepository.replaceLines}.
+     */
+    public void dropReplacedLines(Collection<DocumentLine> replaced) {
+        if (lines.removeAll(replaced)) {
+            updatedAt = Instant.now();
+        }
+    }
+
+    public LocalDateTime lastReportGeneratedAt() {
+        return lastImport != null ? lastImport.getReportGeneratedAt() : null;
     }
 
     /** Podsumowanie i wspólny dostawca ze wszystkich linii (także tych z wcześniejszych importów). */

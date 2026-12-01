@@ -1,6 +1,7 @@
 package com.intermanage.backend.agent.dto;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,7 +41,15 @@ public final class AgentApi {
     public record HelloResponse(UUID storeId, String storeNumber, String storeName, String agentName, boolean enabled,
             Map<String, String> folders, List<Watch> watches, int longPollSeconds, boolean leader,
             boolean preferred, AgentUpdateInfo update, boolean cleanProductFiles, Map<String, Integer> limits,
-            String mercalysPath) {
+            String mercalysPath, DataUpdate dataUpdate) {
+    }
+
+    /**
+     * Dzisiejsze dane sklepu są kompletne (każdy codzienny raport z makra, który sklep wgrywa, ma wgranie z dzisiaj):
+     * dzień, chwila wgrania ostatniego z nich i ich nazwy. Brak = jeszcze nie. Agent od 1.15.0 pokazuje raz dziennie
+     * powiadomienie przy zegarze ({@code AgentDataFreshnessService}).
+     */
+    public record DataUpdate(LocalDate date, Instant completedAt, List<String> reports) {
     }
 
     /**
