@@ -1,5 +1,6 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg'
+import { Image } from 'expo-image'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -7,7 +8,6 @@ import {
   Animated,
   Easing,
   FlatList,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -25,13 +25,21 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Avatar } from '@/components/Avatar'
 import { MentionList, mentionOptions, mentionParts, useMentions, type MentionOption } from '@/components/chat-mentions'
 import { ImageViewer } from '@/components/ChatImageViewer'
+import { GifPicker } from '@/components/GifPicker'
 import { ConversationIcon } from '@/components/ConversationIcon'
 import { CheckIcon, FileIcon, SendIcon } from '@/components/icons'
 import { ErrorText, Loading } from '@/components/ui'
 import { ApiError, imageSource } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { chatImagePath, sendTyping, useChatActions, useChatInfo, useThread } from '@/lib/chat'
-import { enqueueMessage, removeMessage, retryMessage, useOutbox, type OutboxEntry } from '@/lib/chat-outbox'
+import {
+  enqueueMessage,
+  removeMessage,
+  retryMessage,
+  sentImageUri,
+  useOutbox,
+  type OutboxEntry,
+} from '@/lib/chat-outbox'
 import { onLiveMessage } from '@/lib/live'
 import { useReduceMotion } from '@/lib/motion'
 import { MAX_IMAGES, pickImages, type PickedImage } from '@/lib/chat-images'
@@ -299,7 +307,15 @@ export default function ChatThreadScreen() {
   const onOutboxPress = useCallback((entry: OutboxEntry) => {
     Alert.alert(
       entry.state === 'failed' ? 'Wiadomość nie została wysłana' : 'Wiadomość czeka na wysłanie',
-      entry.state === 'failed' ? (entry.error ?? undefined) : 'Wyślę ją sama, gdy będzie sieć.',
+      entry.state === 'failed'
+        ? (entry.error ?? undefined)
+        : `Wyślę ją sama, gdy będzie sieć.${
+            entry.error
+              ? `
+
+Ostatnia próba: ${entry.error}`
+              : ''
+          }`,
       [
         { text: 'Anuluj', style: 'cancel' },
         { text: 'Usuń', style: 'destructive', onPress: () => removeMessage(entry.clientId) },
@@ -500,7 +516,7 @@ const MessageRow = memo(function MessageRow({
             <Text style={[styles.author, { color: t.mutedText }]}>{message.authorName}</Text>
           ) : null}
           <Pressable
-            onPress={outbox && failed ? () => onFailedPress(outbox) : undefined}
+            onPress={outbox && outbox.state !== 'sending' ? () => onFailedPress(outbox) : undefined}
             onLongPress={
               outbox
                 ? () => onFailedPress(outbox)
@@ -527,9 +543,7 @@ const MessageRow = memo(function MessageRow({
             ) : (
               <>
                 {withImages ? <MessageImages images={images} theme={t} onOpen={onOpenImage} /> : null}
-                {outbox && outbox.images.length > 0 ? (
-                  <LocalImages uris={outbox.images.map((image) => image.uri)} />
-                ) : null}
+                {outbox && outbox.images.length > 0 ? <LocalImages images={outbox.images} /> : null}
                 {message.body ? (
                   <Text
                     style={[
@@ -657,15 +671,30 @@ function TypingDots({ theme: t, label }: { theme: Theme; label: string }) {
   )
 }
 
-/** Zdjęcia wiadomości z kolejki, prosto z telefonu (jeszcze nie na serwerze). */
-function LocalImages({ uris }: { uris: string[] }) {
+/** Wysokość zdjęcia w dymku: jedno w proporcjach (w granicach), kilka w kwadratach. Ta sama w kolejce i po wysłaniu. */
+function imageHeight(tile: number, single: boolean, width?: number | null, height?: number | null) {
+  const ratio = width && height ? width / height : 4 / 3
+  return single ? Math.min(Math.max(tile / ratio, 120), 360) : tile
+}
+
+/**
+ * Zdjęcia wiadomości z kolejki, prosto z telefonu (jeszcze nie na serwerze), w tym samym rozmiarze co po wysłaniu,
+ * żeby dymek nie zmieniał wielkości i rozmowa nie skakała.
+ */
+function LocalImages({ images }: { images: PickedImage[] }) {
   const { width: screen } = useWindowDimensions()
   const maxWidth = Math.min(screen * 0.68, 300)
-  const tile = uris.length === 1 ? maxWidth : (maxWidth - 4) / 2
+  const single = images.length === 1
+  const tile = single ? maxWidth : (maxWidth - 4) / 2
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, width: maxWidth }}>
-      {uris.map((uri) => (
-        <Image key={uri} source={{ uri }} resizeMode="cover" style={[styles.imageBox, { width: tile, height: tile }]} />
+      {images.map((image) => (
+        <Image
+          key={image.uri}
+          source={{ uri: image.uri }}
+          contentFit="cover"
+          style={[styles.imageBox, { width: tile, height: imageHeight(tile, single, image.width, image.height) }]}
+        />
       ))}
     </View>
   )
@@ -691,8 +720,9 @@ function MessageImages({
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, width: maxWidth }}>
       {images.map((image) => {
         const expired = image.expiresAt != null && new Date(image.expiresAt).getTime() < now
-        const ratio = image.width && image.height ? image.width / image.height : 4 / 3
-        const height = single ? Math.min(Math.max(tile / ratio, 120), 360) : tile
+        const height = imageHeight(tile, single, image.width, image.height)
+        // Właśnie wysłane zdjęcie z pliku w telefonie: bez ponownego wczytania z serwera.
+        const local = sentImageUri(image.id)
         if (expired) {
           return (
             <View
@@ -715,9 +745,10 @@ function MessageImages({
             ]}
           >
             <Image
-              source={imageSource(chatImagePath(image.id))}
-              resizeMode="cover"
-              accessibilityIgnoresInvertColors
+              source={local ? { uri: local } : imageSource(chatImagePath(image.id))}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={local ? 0 : 150}
               style={{ width: tile, height }}
             />
           </Pressable>
@@ -741,6 +772,7 @@ function Composer({
   const mention = useMentions(options)
   const [images, setImages] = useState<PickedImage[]>([])
   const [picking, setPicking] = useState(false)
+  const [gifOpen, setGifOpen] = useState(false)
   const [selection, setSelection] = useState<{ start: number; end: number } | undefined>(undefined)
   const lastTyping = useRef(0)
   const { me } = useAuth()
@@ -798,6 +830,23 @@ function Composer({
       .finally(() => setPicking(false))
   }
 
+  const openGifs = () => setGifOpen(true)
+  const closeGifs = useCallback(() => setGifOpen(false), [])
+  // GIF idzie od razu jako osobna wiadomość (jak w WhatsAppie); wpisany tekst i zdjęcia zostają w polu.
+  const sendGif = useCallback(
+    (gif: PickedImage) => {
+      if (!me) return
+      enqueueMessage({
+        conversationId,
+        body: '',
+        mentions: [],
+        images: [gif],
+        author: { id: me.id, name: me.displayName, avatarUrl: me.avatar?.url ?? null },
+      }).catch(() => Alert.alert('Nie udało się dodać GIF-a do wysłania'))
+    },
+    [conversationId, me],
+  )
+
   const chooseSource = () =>
     Alert.alert('Dołącz zdjęcie', undefined, [
       { text: 'Z galerii', onPress: () => attach('library') },
@@ -825,7 +874,11 @@ function Composer({
           >
             {images.map((image) => (
               <View key={image.uri}>
-                <Image source={{ uri: image.uri }} style={[styles.pending, { backgroundColor: t.muted }]} />
+                <Image
+                  source={{ uri: image.uri }}
+                  contentFit="cover"
+                  style={[styles.pending, { backgroundColor: t.muted }]}
+                />
                 <Pressable
                   onPress={() => setImages((current) => current.filter((item) => item.uri !== image.uri))}
                   accessibilityRole="button"
@@ -853,6 +906,16 @@ function Composer({
             ) : (
               <Text style={{ color: t.text, fontSize: 26, lineHeight: 28 }}>+</Text>
             )}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dołącz GIF"
+            onPress={openGifs}
+            disabled={picking || uploading}
+            hitSlop={6}
+            style={({ pressed }) => [styles.round, { backgroundColor: t.muted, opacity: pressed ? 0.7 : 1 }]}
+          >
+            <Text style={{ color: t.text, fontSize: 12, fontWeight: '800', letterSpacing: 0.5 }}>GIF</Text>
           </Pressable>
           <TextInput
             value={text}
@@ -890,6 +953,7 @@ function Composer({
           </Pressable>
         </View>
       </View>
+      <GifPicker visible={gifOpen} onClose={closeGifs} onPick={sendGif} />
     </View>
   )
 }

@@ -3,15 +3,15 @@
 ;@Ahk2Exe-SetName Intermanage Makra
 ;@Ahk2Exe-SetDescription Intermanage - odtwarzacz makr
 ;@Ahk2Exe-SetCompanyName Intermanage
-;@Ahk2Exe-SetVersion 0.76.0.0
+;@Ahk2Exe-SetVersion 0.77.0.0
 #SingleInstance Force
 SendMode "Event"
 SetKeyDelay 30, 30
 CoordMode "Mouse", "Screen"
 SetTitleMatchMode 2 ; WEBCLICK: wystarczy fragment tytułu okna
-global PlayerVersion := "0.76" ; numeracja 0.NN (dawna wersja NN = 0.NN); podbijamy przy każdej zmianie (też SetVersion wyżej), widać go w menu przy zegarze i w raporcie skanowania
+global PlayerVersion := "0.77" ; numeracja 0.NN (dawna wersja NN = 0.NN); podbijamy przy każdej zmianie (też SetVersion wyżej), widać go w menu przy zegarze i w raporcie skanowania
 global AlwaysOnTop := " 262144" ; opcja MsgBox: wynik musi być widać, nawet gdy po ostatnim zamknięciu otworzy się PDF bonu
-global CnAlerts := "stawk;CN;GTU" ; komunikaty na karcie przy kodzie CN i stawce (WEBFIXCN), zamykane przyciskiem Fermer
+global CnAlerts := "*" ; komunikaty na karcie przy kodzie CN i stawce (WEBFIXCN): od 0.77 każdy z przyciskiem Fermer
 
 global PartMode := false ; trwa część makra z ponawianiem (#PART): błąd nie pokazuje okna, tylko wraca do PlayParts
 global PartError := ""
@@ -1045,6 +1045,10 @@ PlayMacro(rawClip, ctx := "") {
                         text := StrReplace(text, found[0], "Wydrukowane bony: " (Integer(found[1]) + PdfBatch.printed))
                     if (PdfBatch.failed != "")
                         text .= (InStr(text, "NIE WYDRUKOWANE") ? "" : "`nNIE WYDRUKOWANE (PDF zostaje otwarty):`n") PdfBatch.failed
+                    ; Każda zamknięta dostawa daje bon: mniej wydruków niż zamknięć widać od razu w podsumowaniu.
+                    if (closingRan && RegExMatch(text, "Wydrukowane bony: (\d+)", &total) && Integer(total[1]) < closedCount)
+                        text .= "`nUWAGA: zamknięte dostawy: " closedCount ", wydrukowane bony: " total[1]
+                            . ". Sprawdź w Acrobacie, które bony się nie wydrukowały."
                     report .= "`n" text "`n"
                 }
             case "WINMIN":
@@ -1838,53 +1842,102 @@ PdfBatchRun(returnTitle) {
 
 ; Jak WinCloseAll, ale każdy dokument najpierw idzie do drukarki domyślnej przez okno drukowania Acrobata (Ctrl+P, Enter),
 ; a potem jest zamykany (Ctrl+W): tak samo dla osobnych okien i dla kart w jednym oknie.
+; Od 0.77 nic nie kończy się po cichu: dokument, który nie zamknął się po wydruku, dostaje kolejne Ctrl+W (pytanie
+; Acrobata o zapis = Nie), okna otwarte w trakcie biorą kolejne przejścia, a każdy dokument, który został otwarty,
+; trafia do „NIE WYDRUKOWANE” z powodem (w 0.76 i wcześniej pętla kończyła się bez słowa po 1-2 bonach z kilkudziesięciu).
 PdfPrintAll(title, timeoutMs) {
     WaitForStableWindows(title, timeoutMs)
     printed := 0
     failed := ""
-    for hwnd in WinGetList(title) {
-        Loop 100 {
-            if !WinExist("ahk_id " hwnd)
-                break
-            name := ""
-            try name := WinGetTitle(hwnd)
-            ; Po zamknięciu ostatniej karty Acrobat zostaje pustym oknem („Adobe Acrobat Reader”): to nie bon, tylko je zamykamy.
-            if !PdfHasDocument(name) {
-                try WinClose hwnd
-                WinWaitClose("ahk_id " hwnd, , 5)
-                break
-            }
-            problem := PrintActivePdf(hwnd)
-            if (problem != "") {
-                failed .= name ": " problem "`n"
-                break
-            }
-            printed += 1
-            try WinActivate hwnd
-            Send "^w"
-            ; Ten sam tytuł po zamknięciu karty = dokument się nie zamknął; dalej nie drukujemy go drugi raz.
-            changed := false
-            Loop 30 {
-                Sleep 100
-                if !WinExist("ahk_id " hwnd) {
-                    changed := true
+    stuck := Map() ; okno -> powód: tego okna już nie ruszamy
+    Loop 3 {
+        progress := false
+        for hwnd in WinGetList(title) {
+            if stuck.Has(hwnd)
+                continue
+            Loop 200 {
+                if !WinExist("ahk_id " hwnd)
+                    break
+                name := ""
+                try name := WinGetTitle(hwnd)
+                ; Po zamknięciu ostatniej karty Acrobat zostaje pustym oknem („Adobe Acrobat Reader”): to nie bon, tylko je zamykamy.
+                if !PdfHasDocument(name) {
+                    try WinClose hwnd
+                    WinWaitClose("ahk_id " hwnd, , 5)
                     break
                 }
-                current := ""
-                try current := WinGetTitle(hwnd)
-                if (current != name) {
-                    changed := true
+                problem := PrintActivePdf(hwnd)
+                if (problem != "") {
+                    stuck[hwnd] := name ": " problem
+                    break
+                }
+                printed += 1
+                progress := true
+                problem := ClosePdfDocument(hwnd, name)
+                if (problem != "") {
+                    stuck[hwnd] := name ": wydrukowany, ale " problem " (kolejnych bonów z tego okna nie drukowano)"
                     break
                 }
             }
-            if !changed
-                break
         }
+        if !progress
+            break
+        ; Mercalys potrafi otworzyć bon chwilę później: kolejne przejście bierze okna, które doszły w trakcie.
+        WaitForStableWindows(title, 5000)
+    }
+    for hwnd, reason in stuck
+        failed .= reason "`n"
+    for hwnd in WinGetList(title) {
+        if stuck.Has(hwnd)
+            continue
+        name := ""
+        try name := WinGetTitle(hwnd)
+        if PdfHasDocument(name)
+            failed .= name ": nie wydrukowano (otwarty po zakończeniu drukowania)`n"
     }
     text := "Wydrukowane bony: " printed
     if (failed != "")
         text .= "`nNIE WYDRUKOWANE (PDF zostaje otwarty):`n" failed
     return text
+}
+
+; Zamyka bieżący dokument (Ctrl+W) i czeka, aż okno zniknie albo pokaże inny dokument. Pytanie Acrobata o zapis zmian
+; dostaje „Nie” (bon jest już wydrukowany), inne okno Acrobata zostaje i jego treść idzie do opisu. "" = zamknięty.
+ClosePdfDocument(hwnd, name) {
+    pid := 0
+    try pid := WinGetPID(hwnd)
+    Loop 3 {
+        try WinActivate hwnd
+        try WinWaitActive "ahk_id " hwnd, , 2
+        Send "^w"
+        Loop 40 {
+            Sleep 100
+            if !WinExist("ahk_id " hwnd)
+                return ""
+            current := ""
+            try current := WinGetTitle(hwnd)
+            if (current != name)
+                return ""
+            if (pid && (dialog := WinExist("ahk_class #32770 ahk_pid " pid))) {
+                text := ""
+                try text := RegExReplace(Trim(WinGetText(dialog)), "\s+", " ")
+                if !RegExMatch(text, "i)zapis|save")
+                    return "Acrobat pokazał okno: " SubStr(text, 1, 200)
+                answered := false
+                for label in ["&Nie", "Nie", "&No", "No"] {
+                    try {
+                        ControlClick(label, dialog)
+                        answered := true
+                        break
+                    }
+                }
+                if !answered
+                    return "Acrobat pyta o zapis zmian i nie udało się odpowiedzieć Nie"
+                WinWaitClose("ahk_id " dialog, , 5)
+            }
+        }
+    }
+    return "dokument nie zamknął się po Ctrl+W"
 }
 
 ; Okno z dokumentem ma w tytule nazwę pliku przed „Adobe Acrobat…”; puste okno ma sam tytuł programu.
@@ -3696,8 +3749,9 @@ ConfirmDialog(title, expected, button, timeoutMs) {
 ; Pytanie, które pojawia się tylko czasem. Liczą się tylko strony z przyciskiem o tym id (główne okno Mercalys też ma
 ; w tytule „Les Mousquetaires”). Okno z innym tekstem zostaje dla kolejnych linii makra (np. „Utworzyć zapis ?”),
 ; więc nie czekamy wtedy do końca limitu.
-OptionalDialog(title, expected, button, timeoutMs, &clicked := false) {
+OptionalDialog(title, expected, button, timeoutMs, &clicked := false, &shown := "") {
     clicked := false
+    shown := ""
     deadline := A_TickCount + timeoutMs
     Loop {
         for hwnd in WinGetList(title) {
@@ -3716,15 +3770,17 @@ OptionalDialog(title, expected, button, timeoutMs, &clicked := false) {
                 }
                 if (text = "")
                     continue
-                matched := false
+                ; „*” = każde okno z tym przyciskiem (od 0.77, np. dowolny komunikat z Fermer na karcie artykułu).
+                matched := expected = "*"
                 for piece in StrSplit(expected, ";")
-                    if (Trim(piece) != "" && InStr(text, Trim(piece)))
+                    if (Trim(piece) != "" && Trim(piece) != "*" && InStr(text, Trim(piece)))
                         matched := true
                 if !matched
                     return ""
                 try WinActivate hwnd
                 ClickWithoutWaiting(doc, element)
                 clicked := true
+                shown := RegExReplace(text, "\s+", " ")
                 return WinWaitClose("ahk_id " hwnd, , 10) ? "" : "Okno pytania `"" expected "`" się nie zamknęło."
             }
         }
@@ -4345,50 +4401,45 @@ OpenedCard(step, timeoutMs) {
 }
 
 ; Kod CN z Enterem (Mercalys sprawdza go i potrafi przeładować kartę), potem stawka; zatwierdza dopiero przy obu wartościach.
+; Od 0.77 bez wyliczania treści: każdy komunikat Mercalys z przyciskiem Fermer na karcie („stawka nie jest dozwolona”,
+; „Wprowadzony kod CN nie jest znany…”, „GTU jest obowiązkowe” i każdy nowy) jest zamykany, a kod CN i stawka idą od nowa.
+; Po 3 podejściach makro staje z treścią ostatniego komunikatu.
 FillCnCard(step, vatCode) {
-    ; Kod CN zawsze 99999980 (GTU Mercalys uzupełnia sam). Komunikaty po drodze („stawka nie jest dozwolona”,
-    ; „Wprowadzony kod CN nie jest znany…”, „GTU jest obowiązkowe”) się zamyka; gdy po nich pole nie ma naszego kodu,
-    ; jest jedna ponowna próba (od 0.75).
     cnCode := step.cnCode
+    alert := ""
     ; Komunikat bywa już przy otwarciu karty (np. kod CN z pliku nieznany): zamknięty, zanim makro zacznie pisać.
-    OptionalDialog("okno dialogowe strony", CnAlerts, "Fermer", 1000)
-    Loop 2 {
+    CloseCardAlert(1000, &alert)
+    saved := false
+    Loop 3 {
         problem := WebKey(step.title, step.cn, "^a" cnCode "{Enter}", 10000)
         if (problem != "")
             return problem
         Sleep 1500
-        OptionalDialog("okno dialogowe strony", CnAlerts, "Fermer", 500)
+        CloseCardAlert(500, &alert)
         problem := WebPage(step.title, step.card, step.vat, 30000, [])
-        if (problem = "")
-            problem := WebValue(step.title, step.cn, "^\s*" cnCode "\s*$", A_Index = 1 ? 2000 : 5000)
-        if (problem = "")
-            break
-    }
-    if (problem = "")
+        if (problem != "")
+            return problem
         problem := WebKey(step.title, step.vat, "^a" vatCode "{Tab}", 10000)
-    if (problem != "")
-        return problem
-    Sleep 800
-    OptionalDialog("okno dialogowe strony", CnAlerts, "Fermer", 500)
-    problem := WebValue(step.title, step.vat, "^\s*0*" vatCode "\s*$", 5000)
-    if (problem = "")
-        problem := WebValue(step.title, step.cn, "^\s*" cnCode "\s*$", 5000)
-    if (problem = "")
-        problem := SaveCnCard(step)
-    ; „GTU jest obowiązkowe” przy zapisie: GTU jeszcze się nie uzupełniło, więc kod CN jeszcze raz z Enterem i drugi zapis.
-    if (problem = "GTU") {
-        problem := WebKey(step.title, step.cn, "^a" cnCode "{Enter}", 10000)
-        if (problem = "") {
-            Sleep 2000
-            OptionalDialog("okno dialogowe strony", CnAlerts, "Fermer", 500)
-            problem := SaveCnCard(step)
-        }
-        if (problem = "GTU")
-            problem := "Mercalys wymaga kodu GTU (`"GTU jest obowiązkowe`"), a po kodzie CN " cnCode " się nie uzupełniło. "
-                . "Popraw kartę w Mercalys i powtórz makro. " GtuFields(step)
+        if (problem != "")
+            return problem
+        Sleep 800
+        if CloseCardAlert(500, &alert)
+            continue
+        if (WebValue(step.title, step.cn, "^\s*" cnCode "\s*$", 3000) != ""
+            || WebValue(step.title, step.vat, "^\s*0*" vatCode "\s*$", 3000) != "")
+            continue
+        problem := SaveCnCard(step, &alert)
+        if (problem = "ALERT")
+            continue
+        if (problem != "")
+            return problem
+        saved := true
+        break
     }
-    if (problem != "")
-        return problem
+    if !saved
+        return "Karta nie zapisała się po 3 próbach z kodem CN " cnCode " i stawką " vatCode "."
+            . (alert != "" ? " Ostatni komunikat Mercalys: `"" alert "`"." : " Pola nie przyjęły wartości.")
+            . (InStr(alert, "GTU") ? " " GtuFields(step) : "")
     Sleep 1000
     if (WebPage(step.title, step.list, step.listElement, 10000, []) = "")
         return ""
@@ -4401,15 +4452,24 @@ FillCnCard(step, vatCode) {
     return WebPage(step.title, step.list, step.listElement, 30000, [])
 }
 
-; Zatwierdzenie karty: „GTU” = Mercalys odpowiedział „GTU jest obowiązkowe” (komunikat zamknięty), inaczej opis błędu albo "".
-SaveCnCard(step) {
+; Zamyka komunikat strony z przyciskiem Fermer (dowolna treść); true = był, jego treść idzie do `text`.
+CloseCardAlert(timeoutMs, &text) {
+    clicked := false
+    shown := ""
+    OptionalDialog("okno dialogowe strony", CnAlerts, "Fermer", timeoutMs, &clicked, &shown)
+    if clicked
+        text := shown
+    return clicked
+}
+
+; Zatwierdzenie karty: „ALERT” = Mercalys odpowiedział komunikatem z Fermer (zamknięty, treść w `alert`), inaczej opis
+; błędu albo "".
+SaveCnCard(step, &alert) {
     problem := WebClick(step.title, step.save, 10000)
     if (problem != "")
         return problem
-    clicked := false
-    OptionalDialog("okno dialogowe strony", "GTU", "Fermer", 1500, &clicked)
-    if clicked
-        return "GTU"
+    if CloseCardAlert(1500, &alert)
+        return "ALERT"
     if !step.HasOwnProp("optionalConfirm") || !step.optionalConfirm
         return ConfirmDialog(step.dialog, step.dialogText, step.dialogButton, 30000)
     ; Druga karta (ca-e019): nie wiemy, czy pyta o zachowanie wpisu. Bez pytania idziemy dalej; niezapisany artykuł

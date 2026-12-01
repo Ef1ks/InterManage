@@ -579,6 +579,46 @@ class ChatIntegrationTests {
     }
 
     @Test
+    void gifIsSentAsAnimatedImageWithItsSize() throws Exception {
+        String storeId = store();
+        Account anna = account(storeId, "EMPLOYEE");
+        String list = mvc.perform(get("/api/chat/conversations").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String storeChat = JsonPath.<List<String>>read(list, "$[?(@.kind == 'STORE')].id").getFirst();
+
+        // Nagłówek GIF89a z wymiarami 120 × 80 (little endian); typ z przeglądarki się nie liczy.
+        byte[] gif = {'G', 'I', 'F', '8', '9', 'a', 120, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, ';'};
+        String sent = mvc.perform(multipart("/api/chat/conversations/" + storeChat + "/messages")
+                        .file(new MockMultipartFile("files", "brawo.gif", "application/octet-stream", gif))
+                        .cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(sent, "$.attachments[0].kind")).isEqualTo("IMAGE");
+        assertThat(JsonPath.<String>read(sent, "$.attachments[0].contentType")).isEqualTo("image/gif");
+        assertThat(JsonPath.<Integer>read(sent, "$.attachments[0].width")).isEqualTo(120);
+        assertThat(JsonPath.<Integer>read(sent, "$.attachments[0].height")).isEqualTo(80);
+        String id = JsonPath.read(sent, "$.attachments[0].id");
+        byte[] served = mvc.perform(get("/api/chat/attachments/" + id + "/view").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(served).isEqualTo(gif);
+
+        // Lista rozmów wie, że ostatnia wiadomość to GIF (podpis „GIF” zamiast „plik”).
+        String conversations = mvc.perform(get("/api/chat/conversations").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<Integer>>read(conversations, "$[?(@.kind == 'STORE')].lastMessage.gifCount"))
+                .containsExactly(1);
+        assertThat(JsonPath.<List<Integer>>read(conversations, "$[?(@.kind == 'STORE')].lastMessage.imageCount"))
+                .containsExactly(1);
+
+        // Bez klucza GIPHY wyszukiwarka mówi, że nie jest skonfigurowana, a pobranie GIF-a daje 503.
+        String gifs = mvc.perform(get("/api/chat/gifs").param("query", "brawo").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<Boolean>read(gifs, "$.configured")).isFalse();
+        mvc.perform(get("/api/chat/gifs/abc123/file").cookie(anna.cookie()))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
     void infoPanelShowsDescriptionMembersMediaSearchAndCommonGroups() throws Exception {
         String storeId = store();
         Account manager = account(storeId, "MANAGER");

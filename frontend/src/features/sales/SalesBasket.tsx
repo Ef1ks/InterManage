@@ -495,7 +495,7 @@ export function BasketButton({ storeId }: { storeId: string }) {
   return (
     <>
       {basket.length > 0 && (
-        <div className="pointer-events-none fixed right-4 bottom-4 z-40 sm:right-6 sm:bottom-6">
+        <div className="pointer-events-none fixed right-[calc(1rem+var(--chat-dock,0rem))] bottom-4 z-40 sm:right-[calc(1.5rem+var(--chat-dock,0rem))] sm:bottom-6">
           <Button size="xl" className="pointer-events-auto shadow-lg" onClick={() => setOpen(true)}>
             <ShoppingCartIcon />
             Koszyk: {basket.length} {basket.length === 1 ? 'artykuł' : 'art.'} · {suppliers}{' '}

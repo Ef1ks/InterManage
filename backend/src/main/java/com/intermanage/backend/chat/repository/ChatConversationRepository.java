@@ -120,13 +120,21 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
         Instant getRetractedAt();
 
         int getAttachmentCount();
+
+        int getImageCount();
+
+        int getGifCount();
     }
 
     @Query(value = """
             select distinct on (m.conversation_id) m.conversation_id as conversationId, m.author_id as authorId,
                    u.display_name as authorName, m.body as body, m.created_at as createdAt,
                    m.retracted_at as retractedAt,
-                   (select count(*) from chat_attachments a where a.message_id = m.id)::int as attachmentCount
+                   (select count(*) from chat_attachments a where a.message_id = m.id)::int as attachmentCount,
+                   (select count(*) from chat_attachments a where a.message_id = m.id and a.kind = 'IMAGE')::int
+                       as imageCount,
+                   (select count(*) from chat_attachments a where a.message_id = m.id and a.kind = 'IMAGE'
+                       and a.content_type = 'image/gif')::int as gifCount
             from chat_messages m left join users u on u.id = m.author_id
             where m.conversation_id in (:conversationIds)
             order by m.conversation_id, m.created_at desc, m.id desc""", nativeQuery = true)

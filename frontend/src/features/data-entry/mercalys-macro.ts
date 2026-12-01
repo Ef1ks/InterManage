@@ -366,6 +366,9 @@ const MARKDOWN_SCREEN = {
    * ceny poniżej minimalnej. Przecenę ze stratą pracownik wybrał świadomie (okno pokazuje marżę po przecenie), więc Tak.
    */
   lossText: 'Minimalna cena;ze strat',
+  // „Nieprawidłowy typ stawki promocyjnej … w tej samej dacie w operacji nr … Kontynuować ?”: promocja z inną stawką
+  // w tym dniu zostaje zamieniona naszą (to właśnie ustawiamy), więc Tak.
+  promoConflictText: 'stawki promocyjnej',
 } as const
 
 /** Pytanie o stratę pojawia się po wyjściu z pola ceny; przy cenie powyżej minimalnej go nie ma. */
@@ -427,6 +430,7 @@ function salesTariffLines({
 }) {
   const screen = MARKDOWN_SCREEN
   const priceText = price.toFixed(2).replace('.', ',')
+  const optionalQuestions = `${screen.lossText};${screen.promoConflictText}`
   return [
     `WEBWAIT|${WINDOW}|${screen.eanField}||${PAGE_TIMEOUT_MS}`,
     `WEBKEY|${WINDOW}|${screen.eanField}|^a${ean}{Enter}`,
@@ -443,7 +447,8 @@ function salesTariffLines({
       : []),
     ...(vatCode ? [`WEBKEY|${WINDOW}|${screen.vatField}|^a${vatCode}{Tab}`] : []),
     `WEBKEY|${WINDOW}|${screen.priceField}|^a${priceText}{Tab}`,
-    `WEBDIALOG|${DIALOG}|${screen.lossText}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
+    `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
+    `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
     `WEBVALUE|${WINDOW}|${screen.dateFromField}|${datePattern(from)}`,
     ...(to
       ? [
@@ -454,8 +459,10 @@ function salesTariffLines({
     ...(vatCode ? [`WEBVALUE|${WINDOW}|${screen.vatField}|^${vatCode}$`] : []),
     `WEBVALUE|${WINDOW}|${screen.priceField}|^${priceText}$`,
     `WEBCLICK|${WINDOW}|${screen.approveButton}`,
-    // Gdyby Mercalys zapytał o stratę dopiero przy zapisie; inne pytanie (Utworzyć zapis) WEBDIALOG zostawia od razu.
-    `WEBDIALOG|${DIALOG}|${screen.lossText}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
+    // Pytania o stratę i o inną stawkę promocyjną bywają dopiero przy zapisie, czasem oba po kolei; inne pytanie
+    // (Utworzyć zapis) WEBDIALOG zostawia od razu.
+    `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
+    `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
     `WEBWAIT|${DIALOG}|Oui|${screen.confirmText}|${PAGE_TIMEOUT_MS}`,
     `WEBCLICK|${DIALOG}|Oui`,
     `SLEEP|${AFTER_CONFIRM_SLEEP_MS}`,

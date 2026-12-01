@@ -57,12 +57,15 @@ public final class CollectorCatalogFile {
      * {@code |}, bez cen.</li>
      * <li>{@code saleUnit}: jednostka sprzedaży głównego EAN-u z multikodów ({@code kg|l|szt}, pusta = nieznana), do
      * „zł/kg” i „zł/szt” na cenówce (od programu 1.11.6).</li>
+     * <li>{@code lastPurchase}: ostatnie przyjęcie PZ z wartością (rok wstecz) jako
+     * {@code cena zakupu netto sztuki;RRRRMMDD;dostawca}, pusta = brak (od programu 1.12.0, okno przeceny). Jedyna
+     * cena zakupu sklepu w pliku: właściciel przyjął, że kolektor bez logowania osoby ją pokazuje.</li>
      * </ul>
      */
     public static final List<String> FIELDS = List.of("itm8", "ean", "name", "brand", "subfamily", "salePrice",
             "promoPrice", "promoFrom", "promoTo", "promoRegular", "stock", "rotation", "caseSize", "unit", "netContent",
             "cadencierPrice", "active", "cadencier", "supplier", "lastDelivery", "eans", "multipack", "deposit",
-            "codes", "cadencierPurchase", "sales", "deliveries", "saleUnit");
+            "codes", "cadencierPurchase", "sales", "deliveries", "saleUnit", "lastPurchase");
 
     /**
      * Artykuł: wartości pól w kolejności {@link #FIELDS}, kody od najpewniejszych (główny, multikody, dawne pary) i

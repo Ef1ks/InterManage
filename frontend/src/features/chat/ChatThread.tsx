@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type ReactNode,
 } from 'react'
 import { useTheme } from 'next-themes'
 import {
@@ -70,10 +71,20 @@ import {
 } from './outbox'
 import { clearJump, MAX_JUMP_PAGES, pendingJumpOf, requestJump, subscribeJump } from './jump'
 import { chatThemeStyle } from './themes'
-import { conversationTitle, dayLabel, fileSize, filesLabel, isSameDay, lastSeen, messageTime } from './format'
+import {
+  conversationTitle,
+  dayLabel,
+  emojiOnly,
+  fileSize,
+  filesLabel,
+  isSameDay,
+  lastSeen,
+  messageTime,
+} from './format'
 import { ProfileTrigger } from './profile'
+import { EmojiGifPicker } from './EmojiGifPicker'
 import { clipboardFiles, isChatImage, prepareChatFiles } from './image-files'
-import { MessageImages, PendingImage } from './images'
+import { LocalImages, MessageImages, PendingImage } from './images'
 import { MentionText, mentionOptions, useMentionPicker, type MentionOption } from './mentions'
 
 /** Kolejne wiadomości tej samej osoby w tym czasie stoją razem, bez powtarzania imienia. */
@@ -89,9 +100,21 @@ type Props = {
   onTogglePeople?: () => void
   /** Klik w nazwę albo zdjęcie rozmowy: panel informacji (jak w WhatsAppie). */
   onOpenInfo: () => void
+  /** W okienku czatu w rogu: strzałka do listy zawsze widoczna, a obok przyciski okienka. */
+  compact?: boolean
+  headerActions?: ReactNode
 }
 
-export function ChatThread({ conversationId, meId, typingNow, onBack, onTogglePeople, onOpenInfo }: Props) {
+export function ChatThread({
+  conversationId,
+  meId,
+  typingNow,
+  onBack,
+  onTogglePeople,
+  onOpenInfo,
+  compact = false,
+  headerActions,
+}: Props) {
   const thread = useThread(conversationId)
   const { read } = useChatActions()
   const pages = thread.data?.pages
@@ -199,7 +222,13 @@ export function ChatThread({ conversationId, meId, typingNow, onBack, onTogglePe
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center gap-2 border-b px-3 py-2.5">
-        <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Wróć do rozmów" onClick={onBack}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn(!compact && 'lg:hidden')}
+          aria-label="Wróć do rozmów"
+          onClick={onBack}
+        >
           <ArrowLeftIcon />
         </Button>
         <button
@@ -239,6 +268,7 @@ export function ChatThread({ conversationId, meId, typingNow, onBack, onTogglePe
             <UsersIcon />
           </Button>
         )}
+        {headerActions}
       </header>
       {/* Klucze rodzeństwa muszą być różne: ten sam klucz zostawiał stare listy przy każdym przejściu. */}
       <MessageList
@@ -266,6 +296,7 @@ export function ChatThread({ conversationId, meId, typingNow, onBack, onTogglePe
         replyTo={replyTo}
         meId={meId}
         onCancelReply={() => setReply(null)}
+        pasteScope={compact ? 'thread' : 'page'}
       />
     </div>
   )
@@ -588,9 +619,20 @@ function Bubble({
   const hidden = message.retracted && message.body === null
   const images = message.attachments.filter((file) => file.kind === 'IMAGE')
   const documents = message.attachments.filter((file) => file.kind !== 'IMAGE')
+  // Wiadomość w kolejce: zdjęcia z plików w przeglądarce w tym samym miejscu i rozmiarze co po wysłaniu.
+  const queuedImages = useMemo(() => outbox?.files.filter(isChatImage) ?? [], [outbox?.files])
+  const queuedDocuments = useMemo(() => outbox?.files.filter((file) => !isChatImage(file)) ?? [], [outbox?.files])
   const failed = outbox?.state === 'failed'
   const canReply = !message.retracted && !outbox
   const canCopy = !message.retracted && !!message.body
+  // Same emotki (bez plików, cytatu i oznaczeń) stoją duże, bez tła dymka.
+  const bigEmoji =
+    !message.retracted &&
+    !message.replyTo &&
+    message.attachments.length === 0 &&
+    message.mentions.length === 0 &&
+    !outbox?.files.length &&
+    emojiOnly(message.body)
 
   const onRetract = () =>
     retract.mutate(message.id, {
@@ -638,6 +680,7 @@ function Bubble({
             message.retracted && !hidden && 'bg-muted/60 text-muted-foreground line-through decoration-1',
             outbox && !failed && 'opacity-75',
             failed && 'ring-2 ring-red-500 dark:ring-red-400',
+            bigEmoji && 'bg-transparent px-1 py-0 text-[2.5rem] leading-tight ring-0',
           )}
         >
           {hidden ? (
@@ -645,9 +688,18 @@ function Bubble({
           ) : (
             <>
               {message.replyTo && <ReplyQuote reply={message.replyTo} mine={mine} meId={meId} />}
-              {images.length > 0 && (
-                <span className={cn('-mx-1.5 mt-0.5 block', (message.body || documents.length > 0) && 'mb-1.5')}>
-                  <MessageImages images={images} mine={mine} />
+              {(images.length > 0 || queuedImages.length > 0) && (
+                <span
+                  className={cn(
+                    '-mx-1.5 mt-0.5 block',
+                    (message.body || documents.length > 0 || queuedDocuments.length > 0) && 'mb-1.5',
+                  )}
+                >
+                  {images.length > 0 ? (
+                    <MessageImages images={images} mine={mine} />
+                  ) : (
+                    <LocalImages files={queuedImages} />
+                  )}
                 </span>
               )}
               {message.body && (
@@ -655,9 +707,9 @@ function Bubble({
                   <MentionText body={message.body} mentions={message.mentions} mine={mine} />
                 </span>
               )}
-              {outbox && outbox.files.length > 0 && (
-                <span className={cn('-mx-1.5 mt-0.5 block', message.body && 'mb-1.5')}>
-                  <QueuedFiles files={outbox.files} mine={mine} />
+              {queuedDocuments.length > 0 && (
+                <span className={cn('-mx-1.5 block', message.body && 'mt-1.5')}>
+                  <QueuedFiles files={queuedDocuments} mine={mine} />
                 </span>
               )}
               {documents.length > 0 && (
@@ -809,27 +861,20 @@ function FailedActions({ entry }: { entry: OutboxEntry }) {
 
 /** Pliki wiadomości z kolejki, prosto z przeglądarki (zdjęcia jako miniatury). */
 function QueuedFiles({ files, mine }: { files: File[]; mine: boolean }) {
-  // Adresy podglądu raz na listę plików; zwalnia je zmiana listy albo zniknięcie dymka.
-  const urls = useMemo(() => files.map((file) => (isChatImage(file) ? URL.createObjectURL(file) : '')), [files])
-  useEffect(() => () => urls.forEach((url) => url && URL.revokeObjectURL(url)), [urls])
   return (
     <span className="flex flex-wrap gap-1">
-      {files.map((file, index) =>
-        urls[index] ? (
-          <img key={index} src={urls[index]} alt={file.name} className="size-24 rounded-lg object-cover" />
-        ) : (
-          <span
-            key={index}
-            className={cn(
-              'flex max-w-60 items-center gap-1.5 rounded-lg px-2 py-1 text-xs',
-              mine ? 'bg-primary-foreground/15' : 'bg-background/70',
-            )}
-          >
-            <FileTextIcon className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">{file.name}</span>
-          </span>
-        ),
-      )}
+      {files.map((file, index) => (
+        <span
+          key={index}
+          className={cn(
+            'flex max-w-60 items-center gap-1.5 rounded-lg px-2 py-1 text-xs',
+            mine ? 'bg-primary-foreground/15' : 'bg-background/70',
+          )}
+        >
+          <FileTextIcon className="size-3.5 shrink-0" />
+          <span className="min-w-0 truncate">{file.name}</span>
+        </span>
+      ))}
     </span>
   )
 }
@@ -908,12 +953,15 @@ function Composer({
   replyTo,
   meId,
   onCancelReply,
+  pasteScope,
 }: {
   conversationId: string
   mentionable: MentionOption[]
   replyTo: ChatMessage | null
   meId: string
   onCancelReply: () => void
+  /** Skąd Ctrl+V ze zdjęciem trafia do wiadomości: cała strona (strona czatu) albo tylko okienko czatu w rogu. */
+  pasteScope: 'page' | 'thread'
 }) {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<File[]>([])
@@ -922,6 +970,7 @@ function Composer({
   // Pliki z chwili kliknięcia: zdjęcia przygotowują się asynchronicznie, a w tym czasie lista może się zmienić.
   const filesRef = useRef(files)
   const input = useRef<HTMLTextAreaElement>(null)
+  const row = useRef<HTMLDivElement>(null)
   const filePicker = useRef<HTMLInputElement>(null)
   const lastTyping = useRef(0)
   const me = useCurrentUser()
@@ -987,6 +1036,8 @@ function Composer({
     const onPaste = (event: ClipboardEvent) => {
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
+      // W okienku w rogu zdjęcie wklejone gdzie indziej na stronie należy do tamtej strony, nie do czatu.
+      if (pasteScope === 'thread' && !target?.closest('[data-chat-dock]')) return
       const pasted = event.clipboardData ? clipboardFiles(event.clipboardData) : []
       if (pasted.length === 0) return
       event.preventDefault()
@@ -995,7 +1046,34 @@ function Composer({
     }
     document.addEventListener('paste', onPaste)
     return () => document.removeEventListener('paste', onPaste)
-  }, [addFiles])
+  }, [addFiles, pasteScope])
+
+  // Emotka staje w miejscu kursora (albo zamiast zaznaczenia), a kursor za nią.
+  const insertEmoji = (emoji: string) => {
+    const element = input.current
+    const start = element?.selectionStart ?? text.length
+    const end = element?.selectionEnd ?? text.length
+    const next = text.slice(0, start) + emoji + text.slice(end)
+    setText(next)
+    requestAnimationFrame(() => {
+      if (!element) return
+      const caret = start + emoji.length
+      element.setSelectionRange(caret, caret)
+    })
+  }
+
+  // GIF idzie od razu jako osobna wiadomość (jak w WhatsAppie); wpisany tekst i dołączone pliki zostają w polu.
+  const sendGif = (file: File) => {
+    enqueueMessage({
+      conversationId,
+      body: '',
+      files: [file],
+      mentions: [],
+      replyTo,
+      author: { id: me.id, name: me.displayName, avatarUrl: me.avatar?.url ?? null },
+    })
+    onCancelReply()
+  }
 
   // Wiadomość trafia do kolejki: od razu stoi w rozmowie, a wyjdzie, gdy będzie sieć (features/chat/outbox).
   const submit = () => {
@@ -1091,7 +1169,7 @@ function Composer({
           )}
         </ul>
       )}
-      <div className="relative flex items-end gap-1.5">
+      <div ref={row} className="relative flex items-end gap-1.5">
         {mentions.list}
         <input
           ref={filePicker}
@@ -1112,6 +1190,7 @@ function Composer({
         >
           <PaperclipIcon />
         </Button>
+        <EmojiGifPicker anchor={row} returnFocus={input} onEmoji={insertEmoji} onGif={sendGif} />
         <textarea
           ref={input}
           rows={1}

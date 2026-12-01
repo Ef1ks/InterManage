@@ -477,6 +477,9 @@ export type ChatLastMessage = {
   /** Treść skrócona; `null` przy cofniętej albo samych plikach. */
   preview: string | null
   attachmentCount: number
+  /** Zdjęcia wśród załączników i GIF-y wśród zdjęć (podpis „zdjęcie” / „GIF” zamiast „plik”). */
+  imageCount?: number
+  gifCount?: number
   retracted: boolean
   createdAt: string
 }

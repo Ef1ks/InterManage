@@ -979,6 +979,52 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>
+        /// Wszystkie artykuły jeszcze raz do wysłania (np. makro w Mercalys się nie udało, a lista bez zmian nie miała
+        /// czego wysłać). Na podstawce program zapyta o wysyłkę całej listy; serwer dostaje ją jako nową listę.
+        /// </summary>
+        public int MarkAllUnsent()
+        {
+            lock (gate)
+            {
+                int count = 0;
+                foreach (ListLine line in lines)
+                {
+                    PromoLine promo = line as PromoLine;
+                    if (promo != null && !promo.Hidden)
+                    {
+                        promo.SentKey = "";
+                        count++;
+                    }
+                }
+                if (count > 0)
+                {
+                    Save();
+                }
+                return count;
+            }
+        }
+
+        /// <summary>Żaden artykuł nie poszedł jeszcze w tej postaci (pierwsza wysyłka albo „Wyślij jeszcze raz”).</summary>
+        public bool NothingSent
+        {
+            get
+            {
+                lock (gate)
+                {
+                    foreach (ListLine line in lines)
+                    {
+                        PromoLine promo = line as PromoLine;
+                        if (promo != null && !promo.Hidden && !promo.Unsent)
+                        {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
+
         public void Remove(string itm8)
         {
             lock (gate)

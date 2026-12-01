@@ -67,7 +67,8 @@
           "color": "#1c1917",
           "defaultChannel": "default"
         }
-      ]
+      ],
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true

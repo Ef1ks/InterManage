@@ -34,9 +34,12 @@ public final class ChatDtos {
             long unreadMentions, boolean local, boolean canManage, boolean canEdit, String logoUrl) {
     }
 
-    /** Podgląd ostatniej wiadomości; cofnięta bez treści. */
+    /**
+     * Podgląd ostatniej wiadomości; cofnięta bez treści. {@code imageCount} i {@code gifCount} (część zdjęć) do podpisu
+     * „Zdjęcie” / „GIF” zamiast „plik” na liście rozmów.
+     */
     public record LastMessage(UUID authorId, String authorName, String preview, int attachmentCount,
-            boolean retracted, Instant createdAt) {
+            boolean retracted, Instant createdAt, int imageCount, int gifCount) {
     }
 
     /**
@@ -124,6 +127,20 @@ public final class ChatDtos {
     }
 
     public record Unread(long total) {
+    }
+
+    /**
+     * GIF z wyszukiwarki: podgląd z GIPHY (mały, do siatki; {@code previewUrl} WEBP dla przeglądarki,
+     * {@code previewGifUrl} GIF dla telefonu, bo Android bez dodatkowej konfiguracji nie animuje WEBP) i wymiary.
+     */
+    public record Gif(String id, String title, String previewUrl, String previewGifUrl, int width, int height) {
+    }
+
+    /**
+     * Strona wyników GIF-ów: bez zapytania popularne. {@code configured} = false, gdy serwer nie ma klucza GIPHY;
+     * {@code nextOffset} pusty, gdy nie ma kolejnej strony.
+     */
+    public record GifPage(boolean configured, List<Gif> items, Integer nextOffset) {
     }
 
     public record GroupRequest(@NotBlank(message = "Podaj nazwę grupy") @Size(max = 80) String name, UUID storeId,

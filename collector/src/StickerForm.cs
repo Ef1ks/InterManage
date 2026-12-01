@@ -14,7 +14,7 @@ namespace Intermanage.Collector
     internal class StickerForm : Form
     {
         private const int Pad = 6;
-        private const int Row = 26;
+        private const int Row = 24;
 
         private readonly Sticker sticker;
         private readonly Printer printer;
@@ -33,6 +33,8 @@ namespace Intermanage.Collector
         private readonly TextBox count = new TextBox();
         private readonly CheckBox withoutMarkdown = new CheckBox();
         private readonly CheckBox withoutPrice = new CheckBox();
+        private readonly CheckBox remember = new CheckBox();
+        private readonly bool offerRemember;
         private readonly Label status = new Label();
         private readonly Button print = new Button();
         private readonly Button back = new Button();
@@ -42,11 +44,27 @@ namespace Intermanage.Collector
         private string printResult = "";
         private bool printFailed;
         private byte[] printed;
+        private StickerPreset preset;
 
-        public StickerForm(Sticker sticker, Printer printer)
+        /// <summary>Ustawienia z wydrukowanej naklejki, gdy zaznaczono „Zapamiętaj”; inaczej null.</summary>
+        public StickerPreset Preset
+        {
+            get { return preset; }
+        }
+
+        public StickerForm(Sticker sticker, Printer printer) : this(sticker, printer, false)
+        {
+        }
+
+        /// <summary>
+        /// Z offerRemember (Druk cenówek) okno ma „Zapamiętaj: kolejne tylko skanem”: przecena w procentach, typ, przyczyna,
+        /// ważność i ilość zostają na kolektorze, a kolejny skan drukuje naklejkę bez tego okna.
+        /// </summary>
+        public StickerForm(Sticker sticker, Printer printer, bool offerRemember)
         {
             this.sticker = sticker;
             this.printer = printer;
+            this.offerRemember = offerRemember;
             Text = "Naklejka";
             BackColor = Theme.Paper;
             FormBorderStyle = FormBorderStyle.None;
@@ -58,7 +76,9 @@ namespace Intermanage.Collector
             title.Text = sticker.Name;
             info.Font = Theme.Small;
             info.ForeColor = Theme.Muted;
-            info.Text = "Na kasie: " + Sticker.Money(sticker.OldPrice) + "   " + sticker.Code;
+            // Od 1.12.0 pod ceną na kasie ostatni zakup i dostawca, żeby nie przecenić poniżej zakupu.
+            info.Text = "Na kasie: " + Sticker.Money(sticker.OldPrice) + "   " + sticker.Code
+                + (sticker.PurchaseNote.Length > 0 ? "\r\n" + sticker.PurchaseNote : "");
             Caption(priceLabel, "Cena po przecenie");
             price.Font = Theme.Input;
             price.MaxLength = 9;
@@ -89,6 +109,9 @@ namespace Intermanage.Collector
             withoutPrice.Font = Theme.Small;
             withoutPrice.Text = "Bez ceny";
             withoutPrice.CheckStateChanged += new EventHandler(OnPlainChanged);
+            remember.Font = Theme.Small;
+            remember.Text = "Zapamiętaj: kolejne naklejki tylko skanem";
+            remember.Visible = offerRemember;
             status.Font = Theme.Small;
             status.ForeColor = Theme.Muted;
             print.Font = Theme.Bold;
@@ -99,7 +122,7 @@ namespace Intermanage.Collector
             back.Click += new EventHandler(OnBack);
 
             Control[] all = { title, info, priceLabel, price, percent, kindLabel, kind, reasonLabel, reason, dateLabel,
-                date, countLabel, count, withoutMarkdown, withoutPrice, status, print, back };
+                date, countLabel, count, withoutMarkdown, withoutPrice, remember, status, print, back };
             foreach (Control control in all)
             {
                 Controls.Add(control);
@@ -145,10 +168,10 @@ namespace Intermanage.Collector
             int half = (width - 3 * Pad) / 2;
             int right = Pad * 2 + half;
             int y = Pad;
-            title.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 34);
-            y += 34;
-            info.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 16);
-            y += 18;
+            title.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 30);
+            y += 30;
+            info.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 30);
+            y += 32;
 
             priceLabel.Bounds = new Rectangle(Pad, y, half, 14);
             kindLabel.Bounds = new Rectangle(right, y, half, 14);
@@ -173,9 +196,11 @@ namespace Intermanage.Collector
 
             withoutMarkdown.Bounds = new Rectangle(Pad, y, half, 20);
             withoutPrice.Bounds = new Rectangle(right, y, half, 20);
+            y += 22;
+            remember.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 18);
 
             int buttonsTop = height - Pad - 34;
-            status.Bounds = new Rectangle(Pad, buttonsTop - 32, width - 2 * Pad, 30);
+            status.Bounds = new Rectangle(Pad, buttonsTop - 28, width - 2 * Pad, 26);
             print.Bounds = new Rectangle(Pad, buttonsTop, half, 34);
             back.Bounds = new Rectangle(right, buttonsTop, half, 34);
         }
@@ -208,8 +233,10 @@ namespace Intermanage.Collector
                 return;
             }
             sticker.NewPrice = typed;
-            percent.ForeColor = Theme.Good;
-            percent.Text = "Taniej o " + sticker.Percent + "%   " + sticker.UnitPrice(typed);
+            // Cena brutto poniżej zakupu netto to na pewno strata.
+            bool loss = sticker.PurchasePrice > 0 && typed < sticker.PurchasePrice;
+            percent.ForeColor = loss ? Theme.Bad : Theme.Good;
+            percent.Text = "Taniej o " + sticker.Percent + "%   " + (loss ? "poniżej zakupu!" : sticker.UnitPrice(typed));
         }
 
         /// <summary>Wpisana cena albo 0, gdy jej nie ma lub jest zła.</summary>
@@ -427,6 +454,10 @@ namespace Intermanage.Collector
                 return;
             }
             Native.Beep();
+            if (offerRemember && remember.Checked)
+            {
+                preset = StickerPreset.From(sticker);
+            }
             Close();
         }
     }

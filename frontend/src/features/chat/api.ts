@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { api } from '@/lib/api'
+import { api, fetchNamedFile } from '@/lib/api'
+import { useLiveConnected } from '@/lib/live-events'
 import type {
   ChatConversation,
   ChatInfo,
@@ -17,6 +18,8 @@ import type {
   ChatThread,
 } from '@/lib/types'
 
+import { rememberImageSize } from './image-files'
+
 /*
  * Czat: rozmowy nie należą do jednego sklepu, więc API jest pod /api/chat. Zmiany przychodzą na żywo (temat `chat`
  * w use-live-events), dlatego mutacje nie unieważniają wszystkich zapytań aplikacji, tylko zapytania czatu.
@@ -32,12 +35,16 @@ const NO_GLOBAL_INVALIDATION = { invalidates: false }
 export const MAX_CHAT_FILES = 10
 export const MAX_CHAT_FILE_BYTES = 10 * 1024 * 1024
 
+/** Bez strumienia na żywo (łączy się po odświeżeniu, zerwany) czat odpytuje serwer co kilka sekund. */
+const POLL_WITHOUT_LIVE_MS = 3_000
+
 export function useConversations(storeId: string | undefined) {
+  const live = useLiveConnected()
   return useQuery({
     queryKey: [...chatKey, 'conversations', storeId ?? null],
     queryFn: () => api<ChatConversation[]>(`/chat/conversations${storeId ? `?storeId=${storeId}` : ''}`),
-    // Zapas, gdyby strumień na żywo się rozłączył.
-    refetchInterval: 60_000,
+    // Zapas przy działającym strumieniu; bez niego często.
+    refetchInterval: live ? 60_000 : POLL_WITHOUT_LIVE_MS,
   })
 }
 
@@ -52,6 +59,7 @@ export function useChatUnread() {
 
 /** Wiadomości rozmowy porcjami: pierwsza strona to najnowsze, kolejne sięgają wstecz. */
 export function useThread(conversationId: string | null) {
+  const live = useLiveConnected()
   return useInfiniteQuery({
     queryKey: [...chatKey, 'thread', conversationId],
     enabled: conversationId !== null,
@@ -61,7 +69,7 @@ export function useThread(conversationId: string | null) {
         `/chat/conversations/${conversationId}/messages${pageParam ? `?before=${encodeURIComponent(pageParam)}` : ''}`,
       ),
     getNextPageParam: (page) => (page.hasMore && page.messages.length > 0 ? page.messages[0].createdAt : null),
-    refetchInterval: 60_000,
+    refetchInterval: live ? 60_000 : POLL_WITHOUT_LIVE_MS,
   })
 }
 
@@ -87,6 +95,35 @@ export function useCandidates(storeId: string | undefined, company: boolean, ena
 export const attachmentUrl = (id: string) => `/chat/attachments/${id}`
 /** Zdjęcie do `<img>` (pełny adres, bo nie idzie przez `api()`); serwer przekierowuje na podpisany adres w R2. */
 export const imageViewUrl = (id: string) => `/api/chat/attachments/${id}/view`
+
+export type ChatGif = {
+  id: string
+  title: string
+  previewUrl: string
+  previewGifUrl: string
+  width: number
+  height: number
+}
+export type ChatGifPage = { configured: boolean; items: ChatGif[]; nextOffset: number | null }
+
+/** GIF-y z GIPHY przez nasz serwer (klucz zostaje na serwerze); bez zapytania popularne. */
+export function useChatGifs(query: string, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: [...chatKey, 'gifs', query],
+    enabled,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api<ChatGifPage>(`/chat/gifs?offset=${pageParam}${query ? `&query=${encodeURIComponent(query)}` : ''}`),
+    getNextPageParam: (last) => last.nextOffset ?? undefined,
+    staleTime: 10 * 60_000,
+  })
+}
+
+/** Wybrany GIF jako plik do dołączenia do wiadomości. */
+export async function fetchChatGif(gif: ChatGif): Promise<File> {
+  const { fileName, blob } = await fetchNamedFile(`/chat/gifs/${gif.id}/file`, 'gif.gif')
+  return rememberImageSize(new File([blob], fileName, { type: 'image/gif' }), gif.width, gif.height)
+}
 /** Pobranie zdjęcia zwykłym linkiem: przekierowanie do R2 z nazwą pliku działa bez CORS. */
 export const imageDownloadUrl = (id: string) => `/api/chat/attachments/${id}`
 

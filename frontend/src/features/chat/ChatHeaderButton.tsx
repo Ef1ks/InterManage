@@ -1,18 +1,21 @@
 import { MessageCircleIcon } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { Button } from '@/components/ui/button'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { api } from '@/lib/api'
 import type { ChatConversation } from '@/lib/types'
+import { useMediaQuery } from '@/lib/use-media-query'
 
 import { chatKey, useChatUnread } from './api'
+import { closeChatDock, DOCK_MEDIA, openChatDock, useChatDock } from './dock'
 import { CHAT_PATH, CONVERSATION_PARAM } from './notifications'
 
 /**
  * Czat w nagłówku (zawsze widoczny, w przeciwieństwie do zwijanego menu) z licznikiem nieprzeczytanych. Klik otwiera
- * najświeższą rozmowę z nieprzeczytanymi, bez nich listę rozmów.
+ * najświeższą rozmowę z nieprzeczytanymi, bez nich listę rozmów: na szerokim ekranie w okienku w prawym dolnym rogu
+ * (ChatDock, drugi klik je zamyka), na wąskim i na stronie czatu jako stronę.
  */
 export function ChatHeaderButton() {
   const { data } = useChatUnread()
@@ -20,10 +23,24 @@ export function ChatHeaderButton() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const storeId = useCurrentStore()?.id
+  const wide = useMediaQuery(DOCK_MEDIA)
+  const { pathname } = useLocation()
+  const dock = useChatDock()
+  const inDock = wide && pathname !== CHAT_PATH
+
+  const show = (conversationId: string | null) => {
+    if (inDock) openChatDock(conversationId)
+    else
+      navigate(conversationId ? `${CHAT_PATH}?${CONVERSATION_PARAM}=${encodeURIComponent(conversationId)}` : CHAT_PATH)
+  }
 
   const open = async () => {
+    if (inDock && dock.open) {
+      closeChatDock()
+      return
+    }
     if (count === 0) {
-      navigate(CHAT_PATH)
+      show(inDock ? dock.conversationId : null)
       return
     }
     try {
@@ -33,9 +50,9 @@ export function ChatHeaderButton() {
         staleTime: 10_000,
       })
       const first = list.find((conversation) => conversation.unread > 0)
-      navigate(first ? `${CHAT_PATH}?${CONVERSATION_PARAM}=${encodeURIComponent(first.id)}` : CHAT_PATH)
+      show(first?.id ?? null)
     } catch {
-      navigate(CHAT_PATH)
+      show(null)
     }
   }
 
@@ -45,6 +62,7 @@ export function ChatHeaderButton() {
       variant="ghost"
       size="icon"
       className="relative"
+      aria-pressed={inDock ? dock.open : undefined}
       aria-label={label}
       title={label}
       onClick={() => void open()}

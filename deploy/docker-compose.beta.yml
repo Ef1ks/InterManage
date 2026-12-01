@@ -30,6 +30,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GUS_API_URL: ${GUS_API_URL:-https://wyszukiwarkaregon.stat.gov.pl/wsBIR/UslugaBIRzewnPubl.svc}
       GUS_API_KEY: ${GUS_API_KEY:-}
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
       # Puste = nowe zdjęcia w bazie bety, nie w buckecie produkcji.
       R2_S3_API: ${R2_S3_API:-}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}

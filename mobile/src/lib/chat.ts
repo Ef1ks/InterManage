@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { AppState } from 'react-native'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { api } from './api'
+import { api, filePart } from './api'
 import { isLiveConnected } from './live'
 import type {
   ChatConversation,
@@ -149,7 +149,7 @@ export function useChatActions() {
     setLogo: useMutation({
       mutationFn: ({ conversationId, uri }: { conversationId: string; uri: string }) => {
         const form = new FormData()
-        form.append('file', { uri, name: 'logo.jpg', type: 'image/jpeg' } as unknown as Blob)
+        form.append('file', filePart(uri, 'logo.jpg', 'image/jpeg'))
         return api<ChatLogoChange>(`/chat/conversations/${conversationId}/logo`, {
           method: 'PUT',
           form,
