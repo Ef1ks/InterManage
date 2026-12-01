@@ -11,6 +11,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import com.intermanage.backend.common.component.LatinText;
+import com.intermanage.backend.document.component.DeliveryInvoiceMatch;
 import com.intermanage.backend.document.entity.Document;
 import com.intermanage.backend.document.entity.DocumentKsefInvoice;
 import com.intermanage.backend.document.entity.DocumentType;
@@ -373,7 +374,8 @@ public final class KsefInvoiceSearch {
                 document.get("store").get("id").in(companyStores(query, cb, nip)),
                 cb.equal(document.get("type"), DocumentType.PZ),
                 cb.isNull(document.get("errorMarkedAt")),
-                cb.equal(cb.upper(document.get("supplierDocumentNumber")), cb.upper(root.get("invoiceNumber"))));
+                cb.equal(cb.upper(document.get("supplierDocumentNumber")), cb.upper(root.get("invoiceNumber"))),
+                DeliveryInvoiceMatch.sameSupplier(subquery, cb, document, root.get("sellerNip")));
         return subquery;
     }
 
@@ -475,7 +477,8 @@ public final class KsefInvoiceSearch {
                 storeOf(document.get("store").get("id"), delivery, cb, storeId, nip),
                 cb.equal(document.get("type"), DocumentType.PZ),
                 cb.isNull(document.get("errorMarkedAt")),
-                cb.equal(cb.upper(document.get("supplierDocumentNumber")), cb.upper(same.get("invoiceNumber"))));
+                cb.equal(cb.upper(document.get("supplierDocumentNumber")), cb.upper(same.get("invoiceNumber"))),
+                DeliveryInvoiceMatch.sameSupplier(delivery, cb, document, same.get("sellerNip")));
         Subquery<Integer> linked = subquery.subquery(Integer.class);
         Root<DocumentKsefInvoice> link = linked.from(DocumentKsefInvoice.class);
         linked.select(cb.literal(1)).where(
@@ -549,7 +552,8 @@ public final class KsefInvoiceSearch {
                 storeOf(document.get("store").get("id"), delivery, cb, storeId, nip),
                 cb.equal(document.get("type"), DocumentType.PZ),
                 cb.isNull(document.get("errorMarkedAt")),
-                cb.equal(cb.upper(document.get("supplierDocumentNumber")), cb.upper(ref.get("invoiceNumber"))));
+                cb.equal(cb.upper(document.get("supplierDocumentNumber")), cb.upper(ref.get("invoiceNumber"))),
+                DeliveryInvoiceMatch.sameSupplier(delivery, cb, document, correction.get("sellerNip")));
         subquery.select(cb.literal(1)).where(cb.equal(correction, root), cb.exists(delivery));
         return subquery;
     }

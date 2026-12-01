@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.document.component.DeliveryInvoiceMatch;
 import com.intermanage.backend.document.dto.AutoInvoiceMatch;
 import com.intermanage.backend.document.dto.AutoInvoiceMatchesRequest;
 import com.intermanage.backend.document.dto.CorrectionAttachment;
@@ -78,12 +79,15 @@ public class DocumentKsefLinkService {
     private final SupplierRepository suppliers;
     private final AppUserRepository users;
     private final DeliveryCorrectionService corrections;
+    private final DeliveryInvoiceMatch numberMatch;
 
     public DocumentKsefLinkService(DocumentKsefInvoiceRepository links, DocumentRepository documents,
             KsefInvoiceRepository invoices, KsefConnectionRepository connections,
             KsefInternalIdRepository internalIds, SupplierRepository suppliers, AppUserRepository users,
-            DocumentManualInvoiceRepository manualInvoices, DeliveryCorrectionService corrections) {
+            DocumentManualInvoiceRepository manualInvoices, DeliveryCorrectionService corrections,
+            DeliveryInvoiceMatch numberMatch) {
         this.links = links;
+        this.numberMatch = numberMatch;
         this.corrections = corrections;
         this.manualInvoices = manualInvoices;
         this.documents = documents;
@@ -116,13 +120,15 @@ public class DocumentKsefLinkService {
             Map<String, List<KsefInvoice>> byNumber = invoices.findByInvoiceNumbers(nip, numbers).stream()
                     .filter(invoice -> KsefInvoiceSearch.visibleInStore(invoice, own))
                     .collect(Collectors.groupingBy(invoice -> upper(invoice.getInvoiceNumber())));
+            DeliveryInvoiceMatch.Checker sameSupplier = numberMatch.forStores(List.of(storeId));
             for (Document document : linkable) {
                 if (document.getType() != DocumentType.PZ || document.getSupplierDocumentNumber() == null) {
                     continue;
                 }
                 List<LinkedKsefInvoice> current = result.computeIfAbsent(document.getId(), id -> new ArrayList<>());
                 for (KsefInvoice invoice : byNumber.getOrDefault(upper(document.getSupplierDocumentNumber()), List.of())) {
-                    if (current.stream().noneMatch(linked -> linked.id().equals(invoice.getId()))) {
+                    if (sameSupplier.matches(document, invoice.getSellerNip())
+                            && current.stream().noneMatch(linked -> linked.id().equals(invoice.getId()))) {
                         current.add(toLinked(invoice, true));
                     }
                 }
@@ -535,7 +541,9 @@ public class DocumentKsefLinkService {
                     .forEach(found -> deliveries.putIfAbsent(found.getId(), found));
         }
         if (!numbers.isEmpty()) {
-            documents.findDeliveriesBySupplierDocument(storeId, numbers)
+            DeliveryInvoiceMatch.Checker sameSupplier = numberMatch.forStores(List.of(storeId));
+            documents.findDeliveriesBySupplierDocument(storeId, numbers).stream()
+                    .filter(found -> sameSupplier.matches(found, invoice.getSellerNip()))
                     .forEach(found -> deliveries.putIfAbsent(found.getId(), found));
         }
         List<Document> sameSupplier = deliveries.values().stream()
@@ -593,8 +601,12 @@ public class DocumentKsefLinkService {
         Map<String, List<Document>> deliveries = documents.findDeliveriesBySupplierDocument(storeId,
                         found.stream().map(invoice -> upper(invoice.getInvoiceNumber())).distinct().toList())
                 .stream().collect(Collectors.groupingBy(document -> upper(document.getSupplierDocumentNumber())));
+        DeliveryInvoiceMatch.Checker sameSupplier = numberMatch.forStores(List.of(storeId));
         for (KsefInvoice invoice : found) {
             for (Document document : deliveries.getOrDefault(upper(invoice.getInvoiceNumber()), List.of())) {
+                if (!sameSupplier.matches(document, invoice.getSellerNip())) {
+                    continue;
+                }
                 List<String> numbers = result.computeIfAbsent(invoice.getId(), id -> new ArrayList<>());
                 if (!numbers.contains(document.getNumber())) {
                     numbers.add(document.getNumber());
