@@ -9,6 +9,7 @@ import java.util.UUID;
 import com.intermanage.backend.chat.entity.ChatAttachmentKind;
 import com.intermanage.backend.chat.entity.ChatKind;
 import com.intermanage.backend.chat.entity.ChatMentionKind;
+import com.intermanage.backend.chat.entity.ChatTheme;
 import com.intermanage.backend.chat.entity.ChatUserSettings;
 
 import jakarta.validation.constraints.NotBlank;
@@ -53,7 +54,7 @@ public final class ChatDtos {
     public record Message(UUID id, UUID authorId, String authorName, String authorAvatarUrl, String body,
             Instant createdAt, boolean retracted, Instant retractedAt, String retractedByName,
             List<Attachment> attachments, List<Mention> mentions, boolean mentionsMe, boolean canRetract,
-            boolean canRestore, Reply replyTo) {
+            boolean canRestore, Reply replyTo, UUID clientId) {
     }
 
     /**
@@ -103,7 +104,7 @@ public final class ChatDtos {
     /** Rozmowa z porcją wiadomości (od najstarszej w porcji), członkami, odczytami i tym, kto teraz pisze. */
     public record Thread(Conversation conversation, List<Person> members, boolean moderator, List<Message> messages,
             boolean hasMore, List<Read> reads, List<Person> typing, List<MentionDepartment> departments,
-            boolean canMentionAll) {
+            boolean canMentionAll, ChatTheme.Kind theme) {
     }
 
     /**
@@ -133,6 +134,40 @@ public final class ChatDtos {
     public record LogoChange(Conversation conversation, UUID previousLogoId) {
     }
 
+    /**
+     * Panel informacji o rozmowie (jak w WhatsAppie). Grupa i czat sklepu: opis i członkowie; rozmowa dwóch osób:
+     * profil drugiej osoby i wspólne grupy. {@code muted}: wyciszona rozmowa (przy rozmowie dwóch osób: osoba).
+     */
+    public record Info(Conversation conversation, String description, List<Member> members, MediaSummary media,
+            Profile peer, List<CommonGroup> commonGroups, boolean muted, ChatTheme.Kind theme) {
+    }
+
+    public record Member(UUID id, String name, String avatarUrl, String rankName, boolean online, boolean me) {
+    }
+
+    /** Ile zdjęć i plików jest w rozmowie i kilka ostatnich zdjęć do podglądu. */
+    public record MediaSummary(long images, long files, List<MediaItem> recent) {
+    }
+
+    public record MediaItem(Attachment attachment, UUID messageId, UUID authorId, String authorName,
+            Instant createdAt) {
+    }
+
+    /** Wspólna grupa z drugą osobą: kilka imion członków jak w WhatsAppie. */
+    public record CommonGroup(Conversation conversation, List<String> memberNames, int memberCount) {
+    }
+
+    /** Wiadomość znaleziona w rozmowie: fragment wokół szukanego tekstu. */
+    public record SearchHit(UUID messageId, UUID authorId, String authorName, String preview, Instant createdAt) {
+    }
+
+    public record ThemeRequest(@NotNull ChatTheme.Kind theme) {
+    }
+
+    public record DescriptionRequest(@Size(max = 500, message = "Opis może mieć najwyżej 500 znaków")
+            String description) {
+    }
+
     public record RenameRequest(@NotBlank(message = "Podaj nazwę grupy") @Size(max = 80) String name) {
     }
 
@@ -140,7 +175,7 @@ public final class ChatDtos {
     }
 
     /** {@code mentions}: {@code user:<id>}, {@code department:<id>}, {@code all}. */
-    public record TextRequest(String body, List<String> mentions, UUID replyToId) {
+    public record TextRequest(String body, List<String> mentions, UUID replyToId, UUID clientId) {
     }
 
     public record DirectRequest(@NotNull UUID userId) {

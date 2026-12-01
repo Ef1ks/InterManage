@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react'
+import { useTheme } from 'next-themes'
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
@@ -6,14 +16,14 @@ import {
   BellOffIcon,
   CheckCheckIcon,
   CheckIcon,
+  CircleAlertIcon,
+  ClockIcon,
   CopyIcon,
   EllipsisVerticalIcon,
   FileTextIcon,
-  ImageIcon,
   PaperclipIcon,
   ReplyIcon,
   SendHorizonalIcon,
-  SettingsIcon,
   Undo2Icon,
   UsersIcon,
   XIcon,
@@ -41,11 +51,26 @@ import {
   sendTyping,
   useChatActions,
   useChatSettings,
+  useChatProfile,
   useChatSettingsActions,
   useThread,
 } from './api'
-import { conversationTitle, dayLabel, fileSize, filesLabel, isSameDay, messageTime } from './format'
-import { ChatSettingsDialog } from './ChatSettingsDialog'
+import { useCurrentStore } from '@/features/stores/current-store'
+import { useCurrentUser } from '@/features/auth/api'
+
+import { ConversationIcon } from './ConversationIcon'
+import {
+  enqueueMessage,
+  onDraftRequest,
+  removeMessage,
+  requestDraft,
+  retryMessage,
+  useOutbox,
+  type OutboxEntry,
+} from './outbox'
+import { clearJump, MAX_JUMP_PAGES, pendingJumpOf, requestJump, subscribeJump } from './jump'
+import { chatThemeStyle } from './themes'
+import { conversationTitle, dayLabel, fileSize, filesLabel, isSameDay, lastSeen, messageTime } from './format'
 import { ProfileTrigger } from './profile'
 import { clipboardFiles, isChatImage, prepareChatFiles } from './image-files'
 import { MessageImages, PendingImage } from './images'
@@ -61,25 +86,63 @@ type Props = {
   /** Kto teraz pisze (z wiadomości na żywo), poza tym, co podała odpowiedź. */
   typingNow: ChatPerson[]
   onBack: () => void
-  onManage: (conversation: ChatConversation, members: ChatPerson[]) => void
   onTogglePeople?: () => void
+  /** Klik w nazwę albo zdjęcie rozmowy: panel informacji (jak w WhatsAppie). */
+  onOpenInfo: () => void
 }
 
-export function ChatThread({ conversationId, meId, typingNow, onBack, onManage, onTogglePeople }: Props) {
+export function ChatThread({ conversationId, meId, typingNow, onBack, onTogglePeople, onOpenInfo }: Props) {
   const thread = useThread(conversationId)
   const { read } = useChatActions()
   const pages = thread.data?.pages
   const first: Thread | undefined = pages?.[0]
-  const messages = useMemo(() => (pages ? [...pages].reverse().flatMap((page) => page.messages) : []), [pages])
-  const newest = messages.at(-1)
-  const [editing, setEditing] = useState(false)
+  const sent = useMemo(() => (pages ? [...pages].reverse().flatMap((page) => page.messages) : []), [pages])
+  const newest = sent.at(-1)
+  // Kolejka wysyłki: wiadomości tej rozmowy jeszcze nie na serwerze stoją na końcu, aż rozmowa dostanie zapisaną.
+  const outboxEntries = useOutbox()
+  const { messages, outbox } = useMemo(() => {
+    const known = new Set(sent.map((message) => message.clientId).filter(Boolean))
+    const queued = outboxEntries.filter(
+      (entry) => entry.conversationId === conversationId && !known.has(entry.clientId),
+    )
+    return {
+      messages: [...sent, ...queued.map(queuedMessage)],
+      outbox: new Map(queued.map((entry) => [queuedId(entry), entry])),
+    }
+  }, [sent, outboxEntries, conversationId])
   // Odpowiedź należy do rozmowy: po przejściu do innej pasek odpowiedzi znika sam.
   const [reply, setReply] = useState<{ conversationId: string; message: ChatMessage } | null>(null)
   const replyTo = reply?.conversationId === conversationId ? reply.message : null
   const { data: settings } = useChatSettings()
   const { muteUser, muteConversation } = useChatSettingsActions()
+  const { resolvedTheme } = useTheme()
+  const storeId = useCurrentStore()?.id
+  const directPeerId = first?.conversation.kind === 'DIRECT' ? (first.conversation.peer?.id ?? null) : null
+  // Ostatnia aktywność drugiej osoby pod nazwą (profil odświeża się z resztą czatu).
+  const { data: peerProfile } = useChatProfile(directPeerId, storeId)
 
   // Odczyt: gdy rozmowa jest na ekranie i przyszło coś nowego od kogoś innego.
+  const jump = useSyncExternalStore(subscribeJump, pendingJumpOf)
+  const pageCount = pages?.length ?? 0
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = thread
+  useEffect(() => {
+    if (!jump || (jump.conversationId !== null && jump.conversationId !== conversationId) || !pages) return
+    if (messages.some((message) => message.id === jump.messageId)) {
+      clearJump()
+      // Po narysowaniu (doczytane starsze przesuwają widok w efekcie listy).
+      requestAnimationFrame(() => requestAnimationFrame(() => flashMessage(jump.messageId)))
+      return
+    }
+    if (isFetchingNextPage) return
+    if (hasNextPage && pageCount < MAX_JUMP_PAGES) {
+      void fetchNextPage()
+      return
+    }
+    clearJump()
+    toast.message('Nie znaleziono tej wiadomości', { description: 'Mogła zostać cofnięta albo jest bardzo stara.' })
+  }, [jump, conversationId, pages, messages, isFetchingNextPage, hasNextPage, pageCount, fetchNextPage])
+  const jumping = !!jump && (jump.conversationId === null || jump.conversationId === conversationId)
+
   const markRead = read.mutate
   useEffect(() => {
     if (!newest || document.visibilityState !== 'visible') return
@@ -139,33 +202,28 @@ export function ChatThread({ conversationId, meId, typingNow, onBack, onManage, 
         <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Wróć do rozmów" onClick={onBack}>
           <ArrowLeftIcon />
         </Button>
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[0.95rem] font-semibold">
-            {/* W rozmowie dwóch osób nazwa to druga osoba: klik pokazuje jej profil. */}
-            <ProfileTrigger userId={peerId ?? null} className="max-w-full truncate hover:underline">
-              {conversationTitle(conversation)}
-            </ProfileTrigger>
-          </h2>
-          <p className="truncate text-xs text-muted-foreground">
-            {typing.length > 0 ? (
-              <span className="text-emerald-700 dark:text-emerald-400">{typingLabel(typing)}</span>
-            ) : (
-              subtitle(conversation, first.members.length)
-            )}
-          </p>
-        </div>
-        {conversation.canEdit && (
-          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-            <ImageIcon data-icon="inline-start" />
-            Nazwa i logo
-          </Button>
-        )}
-        {conversation.canManage && (
-          <Button variant="outline" size="sm" onClick={() => onManage(conversation, first.members)}>
-            <SettingsIcon data-icon="inline-start" />
-            Członkowie
-          </Button>
-        )}
+        <button
+          type="button"
+          onClick={onOpenInfo}
+          title={conversation.kind === 'DIRECT' ? 'Informacje o kontakcie' : 'Informacje o grupie'}
+          className="-my-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 pr-2 text-left hover:bg-muted/60"
+        >
+          <ConversationIcon conversation={conversation} title={conversationTitle(conversation)} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[0.95rem] font-semibold">{conversationTitle(conversation)}</span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {typing.length > 0 ? (
+                <span className="text-emerald-700 dark:text-emerald-400">{typingLabel(typing)}</span>
+              ) : peerProfile ? (
+                <span className={cn(peerProfile.online && 'text-emerald-700 dark:text-emerald-400')}>
+                  {peerProfile.online ? 'online' : `ostatnio ${lastSeen(peerProfile.lastSeenAt, false)}`}
+                </span>
+              ) : (
+                subtitle(conversation, first.members.length)
+              )}
+            </span>
+          </span>
+        </button>
         <Button
           variant="ghost"
           size="icon"
@@ -194,11 +252,13 @@ export function ChatThread({ conversationId, meId, typingNow, onBack, onManage, 
         loadingMore={thread.isFetchingNextPage}
         onLoadMore={() => void thread.fetchNextPage()}
         typing={typing}
+        outbox={outbox}
         mutedUsers={mutedUsers}
         onReply={(message) => setReply({ conversationId, message })}
         onMuteAuthor={conversation.kind === 'DIRECT' ? undefined : muteAuthor}
+        background={chatThemeStyle(first.theme, resolvedTheme === 'dark')}
+        searching={jumping}
       />
-      {editing && <ChatSettingsDialog conversation={conversation} open={editing} onOpenChange={setEditing} />}
       <Composer
         key={`composer:${conversationId}`}
         conversationId={conversationId}
@@ -209,6 +269,39 @@ export function ChatThread({ conversationId, meId, typingNow, onBack, onManage, 
       />
     </div>
   )
+}
+
+const queuedId = (entry: OutboxEntry) => `pending:${entry.clientId}`
+
+/** Wiadomość z kolejki jako dymek w rozmowie (pliki pokazuje sam dymek z `OutboxEntry`). */
+function queuedMessage(entry: OutboxEntry): ChatMessage {
+  return {
+    id: queuedId(entry),
+    authorId: entry.author.id,
+    authorName: entry.author.name,
+    authorAvatarUrl: entry.author.avatarUrl,
+    body: entry.body || null,
+    createdAt: entry.createdAt,
+    retracted: false,
+    retractedAt: null,
+    retractedByName: null,
+    attachments: [],
+    mentions: [],
+    mentionsMe: false,
+    canRetract: false,
+    canRestore: false,
+    replyTo: entry.replyTo
+      ? {
+          id: entry.replyTo.id,
+          authorId: entry.replyTo.authorId,
+          authorName: entry.replyTo.authorName,
+          preview: entry.replyTo.body,
+          attachmentCount: entry.replyTo.attachments.length,
+          retracted: entry.replyTo.retracted,
+        }
+      : null,
+    clientId: entry.clientId,
+  }
 }
 
 function subtitle(conversation: ChatConversation, members: number): string {
@@ -234,6 +327,10 @@ function typingLabel(people: ChatPerson[]): string {
 // ---------------------------------------------------------------- wiadomości
 
 type ListProps = {
+  /** Tło motywu czatu (bez niego tło karty). */
+  background?: CSSProperties
+  /** Trwa doczytywanie starszych wiadomości, żeby przejść do szukanej. */
+  searching: boolean
   messages: ChatMessage[]
   meId: string
   thread: Thread
@@ -243,6 +340,8 @@ type ListProps = {
   loadingMore: boolean
   onLoadMore: () => void
   typing: ChatPerson[]
+  /** Wiadomości z kolejki wysyłki (po id dymka). */
+  outbox: Map<string, OutboxEntry>
   mutedUsers: Set<string>
   onReply: (message: ChatMessage) => void
   /** Bez niego (rozmowa dwóch osób) osobę wycisza dzwonek w nagłówku. */
@@ -251,13 +350,10 @@ type ListProps = {
 
 const messageElementId = (id: string) => `chat-message-${id}`
 
-/** Klik w cytat: przewija do wiadomości i na chwilę ją podświetla; starszej niż wczytane nie znajdzie. */
-function jumpTo(messageId: string) {
+/** Przewija do wczytanej wiadomości i na chwilę ją podświetla. */
+function flashMessage(messageId: string) {
   const element = document.getElementById(messageElementId(messageId))
-  if (!element) {
-    toast.message('To starsza wiadomość', { description: 'Wczytaj starsze wiadomości, żeby do niej przejść.' })
-    return
-  }
+  if (!element) return
   const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   element.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' })
   element.classList.remove('chat-message-flash')
@@ -275,11 +371,33 @@ function MessageList({
   loadingMore,
   onLoadMore,
   typing,
+  outbox,
   mutedUsers,
   onReply,
   onMuteAuthor,
+  background,
+  searching,
 }: ListProps) {
   const scroller = useRef<HTMLDivElement>(null)
+  // Data na górze przy przewijaniu (jak w WhatsAppie): dzień pierwszej widocznej wiadomości, znika po chwili spokoju.
+  const [floatingDay, setFloatingDay] = useState<string | null>(null)
+  const hideDay = useRef<number | undefined>(undefined)
+  const showFloatingDay = (element: HTMLDivElement) => {
+    const top = element.getBoundingClientRect().top
+    const items = element.querySelectorAll<HTMLElement>('li[data-at]')
+    let visible: HTMLElement | undefined
+    for (const item of items) {
+      if (item.getBoundingClientRect().bottom > top + 8) {
+        visible = item
+        break
+      }
+    }
+    if (!visible?.dataset.at) return
+    setFloatingDay(dayLabel(visible.dataset.at))
+    window.clearTimeout(hideDay.current)
+    hideDay.current = window.setTimeout(() => setFloatingDay(null), 1500)
+  }
+  useEffect(() => () => window.clearTimeout(hideDay.current), [])
   const content = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   const previousFirst = useRef<string | undefined>(undefined)
@@ -338,7 +456,7 @@ function MessageList({
 
   const readers = (message: ChatMessage) =>
     thread.reads.filter((entry) => entry.userId !== meId && entry.lastReadAt >= message.createdAt)
-  const lastMine = [...messages].reverse().find((message) => message.authorId === meId)
+  const lastMine = [...messages].reverse().find((message) => message.authorId === meId && !outbox.has(message.id))
   const names = new Map(thread.members.map((member) => [member.id, member.name]))
 
   return (
@@ -350,7 +468,9 @@ function MessageList({
           stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
           if (stickToBottom.current) setUnseen(0)
           previousHeight.current = element.scrollHeight
+          showFloatingDay(element)
         }}
+        style={background}
         className="min-h-0 flex-1 overflow-y-auto px-3 py-4 [overflow-anchor:none] sm:px-5"
       >
         <div ref={content}>
@@ -377,7 +497,12 @@ function MessageList({
               const mine = message.authorId === meId
               const seenBy = mine ? readers(message) : []
               return (
-                <li key={message.id} id={messageElementId(message.id)} className="rounded-xl">
+                <li
+                  key={message.id}
+                  id={messageElementId(message.id)}
+                  data-at={message.createdAt}
+                  className="rounded-xl"
+                >
                   {newDay && (
                     <div className="my-4 flex justify-center">
                       <span className="rounded-full bg-muted px-3 py-0.5 text-xs font-medium text-muted-foreground first-letter:uppercase">
@@ -392,6 +517,7 @@ function MessageList({
                     showAuthor={showAuthors && !mine && startsRun}
                     read={mine && othersCount > 0 && seenBy.length >= othersCount}
                     meId={meId}
+                    outbox={outbox.get(message.id)}
                     onReply={onReply}
                     onMuteAuthor={
                       onMuteAuthor && !mine && message.authorId && !mutedUsers.has(message.authorId)
@@ -409,6 +535,19 @@ function MessageList({
           {typing.length > 0 && <TypingDots />}
         </div>
       </div>
+      {floatingDay && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-card/95 px-3 py-0.5 text-xs font-medium text-muted-foreground shadow-sm ring-1 ring-border first-letter:uppercase animate-in fade-in-0 duration-150 motion-reduce:animate-none"
+        >
+          {floatingDay}
+        </span>
+      )}
+      {searching && (
+        <span className="absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-md">
+          Szukam wiadomości…
+        </span>
+      )}
       {unseen > 0 && (
         <Button
           size="sm"
@@ -430,6 +569,7 @@ function Bubble({
   showAuthor,
   read,
   meId,
+  outbox,
   onReply,
   onMuteAuthor,
 }: {
@@ -439,6 +579,8 @@ function Bubble({
   showAuthor: boolean
   read: boolean
   meId: string
+  /** Wiadomość jeszcze w kolejce wysyłki: stan zamiast godziny i ptaszków, bez menu. */
+  outbox?: OutboxEntry
   onReply: (message: ChatMessage) => void
   onMuteAuthor?: (message: ChatMessage) => void
 }) {
@@ -446,7 +588,8 @@ function Bubble({
   const hidden = message.retracted && message.body === null
   const images = message.attachments.filter((file) => file.kind === 'IMAGE')
   const documents = message.attachments.filter((file) => file.kind !== 'IMAGE')
-  const canReply = !message.retracted
+  const failed = outbox?.state === 'failed'
+  const canReply = !message.retracted && !outbox
   const canCopy = !message.retracted && !!message.body
 
   const onRetract = () =>
@@ -493,6 +636,8 @@ function Bubble({
             !mine && startsRun && 'rounded-tl-md',
             hidden && 'border border-dashed bg-transparent text-muted-foreground italic',
             message.retracted && !hidden && 'bg-muted/60 text-muted-foreground line-through decoration-1',
+            outbox && !failed && 'opacity-75',
+            failed && 'ring-2 ring-red-500 dark:ring-red-400',
           )}
         >
           {hidden ? (
@@ -508,6 +653,11 @@ function Bubble({
               {message.body && (
                 <span>
                   <MentionText body={message.body} mentions={message.mentions} mine={mine} />
+                </span>
+              )}
+              {outbox && outbox.files.length > 0 && (
+                <span className={cn('-mx-1.5 mt-0.5 block', message.body && 'mb-1.5')}>
+                  <QueuedFiles files={outbox.files} mine={mine} />
                 </span>
               )}
               {documents.length > 0 && (
@@ -543,9 +693,10 @@ function Bubble({
               mine && !message.retracted ? 'text-primary-foreground/75' : 'text-muted-foreground',
             )}
           >
-            {messageTime(message.createdAt)}
+            {outbox ? <OutboxStatus state={outbox.state} /> : messageTime(message.createdAt)}
             {mine &&
               !message.retracted &&
+              !outbox &&
               (read ? (
                 <CheckCheckIcon aria-label="Wyświetlona" className="size-3.5 text-sky-300 dark:text-sky-600" />
               ) : (
@@ -553,6 +704,7 @@ function Bubble({
               ))}
           </span>
         </div>
+        {failed && outbox && <FailedActions entry={outbox} />}
         {message.retracted && !hidden && (
           <span className="mt-0.5 px-1 text-[0.7rem] text-muted-foreground">
             Cofnięta{message.retractedByName ? ` przez ${message.retractedByName}` : ''} · inni widzą „Wiadomość
@@ -618,6 +770,70 @@ function Bubble({
   )
 }
 
+const OUTBOX_LABELS: Record<OutboxEntry['state'], string> = {
+  sending: 'wysyłanie…',
+  waiting: 'czeka na sieć',
+  failed: 'nie wysłano',
+}
+
+function OutboxStatus({ state }: { state: OutboxEntry['state'] }) {
+  return (
+    <span className="inline-flex items-center gap-1" title={OUTBOX_LABELS[state]}>
+      {state === 'failed' ? <CircleAlertIcon className="size-3.5" /> : <ClockIcon className="size-3.5" />}
+      {OUTBOX_LABELS[state]}
+    </span>
+  )
+}
+
+/** Odrzucona przez serwer: powód i „Ponów” albo „Usuń” (tekst wraca wtedy do pola wiadomości). */
+function FailedActions({ entry }: { entry: OutboxEntry }) {
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center justify-end gap-x-2 px-1 text-[0.7rem] text-red-700 dark:text-red-300">
+      <span>{entry.error ?? 'Nie udało się wysłać.'}</span>
+      <button type="button" className="font-semibold underline" onClick={() => retryMessage(entry.clientId)}>
+        Ponów
+      </button>
+      <button
+        type="button"
+        className="font-semibold underline"
+        onClick={() => {
+          const removed = removeMessage(entry.clientId)
+          if (removed?.body) requestDraft(removed.conversationId, removed.body)
+        }}
+      >
+        Usuń
+      </button>
+    </span>
+  )
+}
+
+/** Pliki wiadomości z kolejki, prosto z przeglądarki (zdjęcia jako miniatury). */
+function QueuedFiles({ files, mine }: { files: File[]; mine: boolean }) {
+  // Adresy podglądu raz na listę plików; zwalnia je zmiana listy albo zniknięcie dymka.
+  const urls = useMemo(() => files.map((file) => (isChatImage(file) ? URL.createObjectURL(file) : '')), [files])
+  useEffect(() => () => urls.forEach((url) => url && URL.revokeObjectURL(url)), [urls])
+  return (
+    <span className="flex flex-wrap gap-1">
+      {files.map((file, index) =>
+        urls[index] ? (
+          <img key={index} src={urls[index]} alt={file.name} className="size-24 rounded-lg object-cover" />
+        ) : (
+          <span
+            key={index}
+            className={cn(
+              'flex max-w-60 items-center gap-1.5 rounded-lg px-2 py-1 text-xs',
+              mine ? 'bg-primary-foreground/15' : 'bg-background/70',
+            )}
+          >
+            <FileTextIcon className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{file.name}</span>
+          </span>
+        ),
+      )}
+    </span>
+  )
+}
+
 function replyText(reply: { preview: string | null; attachmentCount: number; retracted: boolean }): string {
   if (reply.retracted) return 'Wiadomość cofnięta'
   return reply.preview || filesLabel(reply.attachmentCount)
@@ -636,7 +852,7 @@ function ReplyQuote({
   return (
     <button
       type="button"
-      onClick={() => jumpTo(reply.id)}
+      onClick={() => requestJump(null, reply.id)}
       className={cn(
         'mb-1 flex w-full flex-col rounded-lg border-l-4 px-2 py-1 text-left text-xs no-underline not-italic',
         mine
@@ -708,8 +924,19 @@ function Composer({
   const input = useRef<HTMLTextAreaElement>(null)
   const filePicker = useRef<HTMLInputElement>(null)
   const lastTyping = useRef(0)
-  const { send } = useChatActions()
+  const me = useCurrentUser()
   const mentions = useMentionPicker(input, text, setText, mentionable)
+
+  // „Usuń” przy niewysłanej wiadomości oddaje jej tekst do pola (gdy pole jest puste).
+  useEffect(
+    () =>
+      onDraftRequest((target, body) => {
+        if (target !== conversationId) return
+        setText((current) => (current.trim() ? current : body))
+        input.current?.focus()
+      }),
+    [conversationId],
+  )
 
   // „Odpowiedz” przenosi kursor do pola, żeby od razu pisać.
   useEffect(() => {
@@ -770,22 +997,23 @@ function Composer({
     return () => document.removeEventListener('paste', onPaste)
   }, [addFiles])
 
+  // Wiadomość trafia do kolejki: od razu stoi w rozmowie, a wyjdzie, gdy będzie sieć (features/chat/outbox).
   const submit = () => {
     const body = text.trim()
-    if ((!body && files.length === 0) || send.isPending || preparing) return
-    send.mutate(
-      { conversationId, body, files, mentions: mentions.tokens(body), replyToId: replyTo?.id },
-      {
-        onSuccess: () => {
-          setText('')
-          setFiles([])
-          onCancelReply()
-          mentions.reset()
-          lastTyping.current = 0
-        },
-        onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się wysłać wiadomości'),
-      },
-    )
+    if ((!body && files.length === 0) || preparing) return
+    enqueueMessage({
+      conversationId,
+      body,
+      files,
+      mentions: mentions.tokens(body),
+      replyTo,
+      author: { id: me.id, name: me.displayName, avatarUrl: me.avatar?.url ?? null },
+    })
+    setText('')
+    setFiles([])
+    onCancelReply()
+    mentions.reset()
+    lastTyping.current = 0
   }
 
   return (
@@ -928,7 +1156,6 @@ function Composer({
           size="icon-lg"
           className="rounded-full active:scale-95"
           aria-label="Wyślij"
-          loading={send.isPending}
           disabled={preparing || (!text.trim() && files.length === 0)}
           onClick={submit}
         >

@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -260,6 +261,29 @@ class SalesReportIntegrationTests {
         mvc.perform(get(reportsUrl(storeId) + "/sales-comparison/promotions?" + PERIODS + "&nomenclatures=02")
                         .cookie(owner))
                 .andExpect(jsonPath("$.currentSaleValueGross").value(0));
+        // Wiersze tylko z dni promocji albo bez nich: kawa sprzedała się tylko w MEA, herbata bez promocji.
+        mvc.perform(get(comparisonUrl(storeId) + "&parent=010101&scope=PROMOTION").cookie(owner))
+                .andExpect(jsonPath("$.rows.length()").value(1))
+                .andExpect(jsonPath("$.rows[0].code").value(inLeaflet))
+                .andExpect(jsonPath("$.currentTotal.saleValueGross").value(27.0));
+        mvc.perform(get(comparisonUrl(storeId) + "&parent=010101&scope=REGULAR").cookie(owner))
+                .andExpect(jsonPath("$.rows.length()").value(1))
+                .andExpect(jsonPath("$.rows[0].code").value(plain))
+                .andExpect(jsonPath("$.currentTotal.saleValueGross").value(0));
+        mvc.perform(get(comparisonUrl(storeId) + "&parent=&scope=PROMOTION").cookie(owner))
+                .andExpect(jsonPath("$.rows[0].code").value("01"))
+                .andExpect(jsonPath("$.rows[0].current.saleValueGross").value(27.0))
+                .andExpect(jsonPath("$.rows[0].previous.saleValueGross").value(0));
+        // Wydruk: do rejonów, z rozwiniętą podrodziną aż do artykułów.
+        mvc.perform(post(reportsUrl(storeId) + "/sales-comparison/pdf").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"previousFrom":"2026-09-29","previousTo":"2026-09-30","currentFrom":"2026-10-01",
+                                 "currentTo":"2026-10-02","previousLabel":"Rok temu","depth":"REGION",
+                                 "expanded":["01","0101","010101"],"scope":"REGULAR","change":"ALL","gross":true}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/pdf"));
         // Nomenklatura nie dostaje gazetek.
         mvc.perform(get(comparisonUrl(storeId) + "&parent=").cookie(owner))
                 .andExpect(jsonPath("$.rows[0].leaflets.length()").value(0));

@@ -190,7 +190,7 @@ function DayTiles({ store, day }: { store: StoreSummary; day: string }) {
             promotionsFailed={promotions.isError}
             compare="year"
             basis="gross"
-            className="md:grid-cols-2 xl:grid-cols-4"
+            className="md:grid-cols-2"
           />
         </div>
       )}

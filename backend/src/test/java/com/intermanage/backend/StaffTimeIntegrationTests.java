@@ -67,14 +67,27 @@ class StaffTimeIntegrationTests {
     @Autowired
     com.intermanage.backend.staff.service.StaffTimeAnomalyService anomalies;
 
+    @Autowired
+    com.intermanage.backend.staff.service.StaffTimeService timeService;
+
     private Cookie owner;
     private String store;
     private String department;
     private String position;
     private String employee;
 
+    @org.junit.jupiter.api.AfterEach
+    void systemClock() {
+        timeService.useClock(null);
+    }
+
     @BeforeEach
     void setUp() throws Exception {
+        // Brak liczy się tylko do bieżącej chwili, a dzień testowy bywa jeszcze przed nami: karty liczą jak po nim.
+        java.time.Instant afterDay = java.time.LocalDate.parse(DAY).plusDays(1).atStartOfDay(StoreTime.ZONE)
+                .toInstant();
+        java.time.Instant now = java.time.Instant.now();
+        timeService.useClock(java.time.Clock.fixed(now.isAfter(afterDay) ? now : afterDay, StoreTime.ZONE));
         owner = login("wlasciciel", "haslo-wlasciciela");
         store = createStore(randomNip());
         String role = createRole("{\"SALES\":\"VIEW\"}");
@@ -425,9 +438,13 @@ class StaffTimeIntegrationTests {
     void employeeSeesAnomaliesAndIsNotifiedOnce() throws Exception {
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Warsaw"));
         java.time.LocalDate open = today.minusDays(1);
-        while (ScheduleCalendar.holiday(open) != null) {
+        while (ScheduleCalendar.holiday(open) != null || open.toString().equals(DAY)) {
             open = open.minusDays(1);
         }
+        // Zmiana z setUp w dniu testowym (DAY) od 1.12.2026 leży w ostatnich 14 dniach: odbita co do minuty nie jest
+        // różnicą, więc liczą się tylko różnice z „wczoraj”.
+        simulate("06:00");
+        simulate("14:00");
         String day = open.toString();
         send(owner, put(staff("/schedule/entries")), "{\"departmentId\":\"" + department + "\",\"month\":\""
                 + day.substring(0, 7) + "\",\"changes\":[{\"employeeId\":\"" + employee + "\",\"date\":\"" + day
@@ -484,8 +501,11 @@ class StaffTimeIntegrationTests {
     void lateArrivalIsBalancedAndAttentionCountsOpenDays() throws Exception {
         // Licznik w menu liczy ostatnie 31 dni do dziś: wczoraj spóźnienie i dłuższe zostanie czekają na reakcję.
         // W zamknięte święto zmiany nie da się ułożyć (409), więc bierzemy ostatni dzień przed dziś, który nim nie jest.
+        // Dzień testowy (DAY) ma zmianę z setUp, a od 1.12.2026 też leży w tym oknie: licznik sprawdzamy na końcu, gdy
+        // DAY jest już zrównoważony, a „wczoraj” go pomija.
         java.time.LocalDate open = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Warsaw")).minusDays(1);
-        while (com.intermanage.backend.staff.component.ScheduleCalendar.holiday(open) != null) {
+        while (com.intermanage.backend.staff.component.ScheduleCalendar.holiday(open) != null
+                || open.toString().equals(DAY)) {
             open = open.minusDays(1);
         }
         String yesterday = open.toString();
@@ -497,9 +517,6 @@ class StaffTimeIntegrationTests {
             send(owner, post(staff("/time/punches")), "{\"employeeId\":\"" + employee + "\",\"at\":\""
                     + yesterday + "T" + time + ":00\"}").andExpect(status().isNoContent());
         }
-        send(owner, get(staff("/time/attention")), null)
-                .andExpect(jsonPath("$.departments[0].departmentId").value(department))
-                .andExpect(jsonPath("$.departments[0].count").value(1));
 
         simulate("07:00");
         simulate("15:00");
@@ -515,6 +532,35 @@ class StaffTimeIntegrationTests {
                 .andExpect(jsonPath("$.rows[0].days[0].overtime").value(0));
         // Drugi raz nie ma już czego równoważyć.
         send(owner, post(staff("/time/decisions?departmentId=" + department)), body).andExpect(status().isConflict());
+
+        send(owner, get(staff("/time/attention")), null)
+                .andExpect(jsonPath("$.departments[0].departmentId").value(department))
+                .andExpect(jsonPath("$.departments[0].count").value(1));
+    }
+
+    /**
+     * Wyjście wczoraj o 14:00 i wejście dziś o 6:00 dzieli 16 h, więc to jeden ciąg odbić. Widok samego dnia wczytywał
+     * odbicia od 16 h przed dniem, czyli bez wczorajszego wejścia: wczorajsze wyjście stawało się wejściem, a dzisiejsze
+     * wejście jego wyjściem, i dzień zostawał bez wejścia z całą zmianą jako brakiem.
+     */
+    @Test
+    void dayAfterEarlyShiftKeepsItsEntry() throws Exception {
+        String previous = java.time.LocalDate.parse(DAY).minusDays(1).toString();
+        send(owner, put(staff("/schedule/entries")), "{\"departmentId\":\"" + department + "\",\"month\":\""
+                + previous.substring(0, 7) + "\",\"changes\":[{\"employeeId\":\"" + employee + "\",\"date\":\""
+                + previous + "\",\"start\":\"06:00\",\"end\":\"14:00\",\"storeId\":null}]}")
+                .andExpect(status().isOk());
+        for (String time : List.of("06:00", "14:00")) {
+            send(owner, post(staff("/time/punches")), "{\"employeeId\":\"" + employee + "\",\"at\":\"" + previous
+                    + "T" + time + ":00\"}").andExpect(status().isNoContent());
+        }
+        simulate("06:00");
+        simulate("14:00");
+        day().andExpect(jsonPath("$.rows[0].days[0].punches", hasSize(2)))
+                .andExpect(jsonPath("$.rows[0].days[0].punches[0].at").value(DAY + "T06:00:00"))
+                .andExpect(jsonPath("$.rows[0].days[0].worked").value(480))
+                .andExpect(jsonPath("$.rows[0].days[0].shortfall").value(0))
+                .andExpect(jsonPath("$.rows[0].days[0].missingExit").value(false));
     }
 
     @Test

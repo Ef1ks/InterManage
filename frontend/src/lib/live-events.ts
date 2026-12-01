@@ -41,12 +41,17 @@ function openStream(storeId: string, onMessage: (message: LiveMessage) => void):
   let retry = RETRY_MIN_MS
   let timer: ReturnType<typeof setTimeout> | undefined
   let closed = false
+  let opened = false
 
   const connect = () => {
     if (closed) return
     source = new EventSource(`/api/stores/${storeId}/live`)
     source.onopen = () => {
       retry = RETRY_MIN_MS
+      // Ponowne połączenie (także samo z przeglądarki): w przerwie mogło coś przyjść, więc odbiorcy odświeżają dane
+      // i wysyłają to, co czekało (`topic: live`).
+      if (opened) onMessage({ topic: 'live', type: 'reconnected' })
+      opened = true
     }
     source.onmessage = (event) => {
       try {

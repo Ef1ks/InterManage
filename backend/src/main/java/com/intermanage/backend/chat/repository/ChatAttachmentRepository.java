@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -42,6 +43,33 @@ public interface ChatAttachmentRepository extends JpaRepository<ChatAttachment, 
                    a.expiresAt as expiresAt
             from ChatAttachment a where a.message.id in :messageIds order by a.createdAt""")
     List<Summary> findOfMessages(Collection<UUID> messageIds);
+
+    /** Załącznik w panelu rozmowy: z wiadomością, autorem i chwilą wysłania. */
+    interface Media extends Summary {
+        Instant getCreatedAt();
+
+        UUID getAuthorId();
+
+        String getAuthorName();
+    }
+
+    /** Multimedia rozmowy od najnowszych: bez cofniętych wiadomości i wygasłych zdjęć. */
+    @Query("""
+            select a.id as id, m.id as messageId, a.kind as kind, a.fileName as fileName,
+                   a.contentType as contentType, a.sizeBytes as sizeBytes, a.width as width, a.height as height,
+                   a.expiresAt as expiresAt, m.createdAt as createdAt, au.id as authorId,
+                   au.displayName as authorName
+            from ChatAttachment a join a.message m left join m.author au
+            where m.conversation.id = :conversationId and m.retractedAt is null
+              and (a.expiresAt is null or a.expiresAt > :now)
+            order by m.createdAt desc, a.createdAt""")
+    List<Media> findMedia(UUID conversationId, Instant now, Limit limit);
+
+    @Query("""
+            select count(a) from ChatAttachment a join a.message m
+            where m.conversation.id = :conversationId and m.retractedAt is null and a.kind = :kind
+              and (a.expiresAt is null or a.expiresAt > :now)""")
+    long countMedia(UUID conversationId, ChatAttachmentKind kind, Instant now);
 
     @Query("""
             select a from ChatAttachment a join fetch a.message m join fetch m.conversation c left join fetch c.store

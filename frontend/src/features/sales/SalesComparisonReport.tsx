@@ -11,7 +11,8 @@ import {
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { createPortal } from 'react-dom'
-import { ChevronRightIcon, ChevronsDownUpIcon, ShoppingBasketIcon } from 'lucide-react'
+import { ChevronRightIcon, ChevronsDownUpIcon, EyeOffIcon, PrinterIcon, ShoppingBasketIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import { Link } from 'react-router'
 
 import { BackLink } from '@/components/BackLink'
@@ -26,6 +27,7 @@ import {
   type ComparisonChange,
   type ReportKind,
   type SalesChartTarget,
+  type SalesScope,
   salesComparisonKey,
   useCounterStores,
   useDeliCostsOverview,
@@ -43,6 +45,7 @@ import {
   ComparisonSettingsButton,
   useComparisonSettings,
 } from '@/features/sales/SalesBasket'
+import { ComparisonPrintDialog, SCOPE_OPTIONS } from '@/features/sales/ComparisonPrintDialog'
 import { MarginGapView } from '@/features/sales/MarginGapView'
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import type { TaskItemDraft } from '@/features/tasks/api'
@@ -86,7 +89,8 @@ import type {
 } from '@/lib/types'
 import { specialDayLabel, specialDaysIn } from '@/lib/holidays'
 import { cn } from '@/lib/utils'
-import type { ComparisonSort } from '@/store/salesBasketSlice'
+import { useAppDispatch } from '@/store'
+import { setComparisonSettings, type ComparisonSort } from '@/store/salesBasketSlice'
 
 /** Okres w adresie strony po polsku, żeby link do raportu otwierał ten sam widok. */
 const COMPARE_PARAMS: Record<CompareMode, string> = {
@@ -103,6 +107,9 @@ type ChangeFilter = 'all' | 'decline' | 'growth'
 const CHANGE_PARAMS: Record<ChangeFilter, string | null> = { all: null, decline: 'spadki', growth: 'wzrosty' }
 /** Filtr zmiany liczy serwer po artykułach: grupy sumują tylko artykuły ze spadkiem albo wzrostem. */
 const SERVER_CHANGE: Record<ChangeFilter, ComparisonChange> = { all: 'ALL', decline: 'DECLINE', growth: 'GROWTH' }
+
+/** Część sprzedaży w wierszach (w adresie po polsku): całość, tylko dni promocji albo bez nich. */
+const SCOPE_PARAMS: Record<SalesScope, string | null> = { ALL: null, PROMOTION: 'promocje', REGULAR: 'bez-promocji' }
 
 /** Rejon nomenklatury garmażu: koszty garmażu liczą tylko jego sprzedaż. */
 const DELI_REGION = '36'
@@ -156,6 +163,11 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
   const view = useMemo<View>(() => ({ other: otherStore, amounts }), [otherStore, amounts])
   const changeFilter =
     (Object.keys(CHANGE_PARAMS) as ChangeFilter[]).find((key) => CHANGE_PARAMS[key] === params.get('zmiana')) ?? 'all'
+  // Podział na promocje liczy serwer po artykułach; przy porównaniu ze sklepem go nie ma.
+  const scope: SalesScope =
+    deli || otherStore
+      ? 'ALL'
+      : ((Object.keys(SCOPE_PARAMS) as SalesScope[]).find((key) => SCOPE_PARAMS[key] === params.get('zakres')) ?? 'ALL')
   // Miejsca na kafelki sum (pod filtrami) i tabelę marży rejonów (kolumna obok); rysuje je porównanie, które ma dane.
   const showTargets = !deli && !otherStore
   const [targetsSlot, setTargetsSlot] = useState<HTMLDivElement | null>(null)
@@ -334,6 +346,14 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
                       onChange={(next) => update({ zmiana: CHANGE_PARAMS[next] })}
                     />
                   )}
+                  {!deli && !otherStore && (
+                    <SegmentedField
+                      label="Wiersze tabeli"
+                      options={SCOPE_OPTIONS}
+                      value={scope}
+                      onChange={(next) => update({ zakres: SCOPE_PARAMS[next] })}
+                    />
+                  )}
                 </div>
               )}
             </FilterRow>
@@ -353,7 +373,7 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
               />
             )}
           </Card>
-          {showTargets && <div ref={setTilesSlot} className="min-w-0" />}
+          {showTargets && <div ref={setTilesSlot} className="@container min-w-0" />}
         </div>
         {showTargets && <div ref={setTargetsSlot} className="min-w-0 xl:relative" />}
       </div>
@@ -379,6 +399,7 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
           basis={basis}
           view={view}
           changeFilter={changeFilter}
+          scope={scope}
           lastSaleDate={lastSaleDate}
           targetsSlot={showTargets ? targetsSlot : null}
           tilesSlot={showTargets ? tilesSlot : null}
@@ -549,6 +570,8 @@ type Tree = {
   /** Filtr zmiany sprzedaży: po artykułach na serwerze ({@code change}); w kosztach garmażu po wierszach w przeglądarce. */
   changeFilter: ChangeFilter
   change: ComparisonChange
+  /** Jaka część sprzedaży w wierszach tabeli (kafelki i marża rejonów liczą zawsze całość). */
+  scope: SalesScope
   /** Filtr wierszy w przeglądarce (tylko koszty garmażu, bo ich koszt jest przy całym garmażu, nie przy artykułach). */
   rowFilter: ChangeFilter
   sort: ComparisonSort
@@ -563,6 +586,8 @@ type Tree = {
   picks: TaskPicks
   /** Nazwa okresu porównania do opisu pozycji zadania („rok temu”). */
   compareLabel: string
+  /** Zmiana ilości całego sklepu w %: grupa ze spadkiem ilości większym niż sklep dostaje czerwone tło. */
+  storeQuantityChange: number | null
 }
 
 const TreeContext = createContext<Tree | null>(null)
@@ -589,6 +614,7 @@ function Comparison({
   basis,
   view,
   changeFilter,
+  scope,
   lastSaleDate,
   targetsSlot,
   tilesSlot,
@@ -601,6 +627,7 @@ function Comparison({
   basis: SaleBasis
   view: View
   changeFilter: ChangeFilter
+  scope: SalesScope
   lastSaleDate: string
   /** Kolumna obok filtrów na tabelę marży rejonów (bez niej tabeli nie ma). */
   targetsSlot: HTMLElement | null
@@ -622,7 +649,7 @@ function Comparison({
     false,
     compareStore,
   )
-  const filtered = useSalesComparison(storeId, kind, periods, filter, '', false, compareStore, change)
+  const filtered = useSalesComparison(storeId, kind, periods, filter, '', false, compareStore, change, scope)
   const tableData = filtered.data
   const promotions = useSalesPromotionShare(storeId, periods, filter, !deli && !view.other)
   const [chart, setChart] = useState<SalesChartTarget | null>(null)
@@ -632,6 +659,7 @@ function Comparison({
     deli ? 'Koszty garmażu' : 'Porównanie sprzedaży',
   )
   const [basketArticle, setBasketArticle] = useState<BasketArticle | null>(null)
+  const [printOpen, setPrintOpen] = useState(false)
   const { sort } = useComparisonSettings()
   const queryClient = useQueryClient()
   // W kosztach garmażu jest jeden rejon, więc od razu widać jego rodziny.
@@ -773,6 +801,7 @@ function Comparison({
       groups,
       changeFilter,
       change,
+      scope,
       rowFilter,
       sort,
       addToBasket: deli ? null : setBasketArticle,
@@ -782,8 +811,10 @@ function Comparison({
       openChart: setChart,
       picks,
       compareLabel: COMPARE_LABELS[compare].inline,
+      storeQuantityChange: data ? quantityChange(data.previousTotal, data.currentTotal) : null,
     }),
     [
+      data,
       storeId,
       kind,
       periods,
@@ -793,6 +824,7 @@ function Comparison({
       groups,
       changeFilter,
       change,
+      scope,
       rowFilter,
       sort,
       deli,
@@ -818,7 +850,7 @@ function Comparison({
   /** Wiersze poziomu z pamięci zapytań: każdy rozwinięty wiersz wczytał już swój poziom. */
   const cachedLevel = (parent: string) =>
     queryClient.getQueryData<SalesComparison>(
-      salesComparisonKey(storeId, kind, periods, filter, parent, false, compareStore, change),
+      salesComparisonKey(storeId, kind, periods, filter, parent, false, compareStore, change, scope),
     )
 
   const pinnedRows = pinned.flatMap((key) => {
@@ -856,11 +888,12 @@ function Comparison({
       compare={compare}
       basis={basis}
       deli={deli}
+      // W miejscu obok marży rejonów kafelki stają w jednym rzędzie, gdy to miejsce jest dość szerokie.
+      wide={tilesSlot ? '@5xl' : 'xl'}
       className={cn(
         'transition-opacity duration-150',
         tilesSlot ? '' : 'mb-4',
         deli ? 'sm:grid-cols-2' : 'md:grid-cols-2',
-        !tilesSlot && !deli && 'xl:grid-cols-4',
         isPlaceholderData && 'opacity-60',
       )}
     />
@@ -896,16 +929,42 @@ function Comparison({
                     {LEVEL_STYLES[level].label}
                   </span>
                 ))}
+                <span className="inline-flex items-center gap-1.5" title={LAGGING_TITLE}>
+                  <span aria-hidden className="size-2.5 rounded-sm bg-red-300 dark:bg-red-800" />
+                  Ilość wyraźnie gorzej niż sklep
+                </span>
               </span>
             </div>
             {view.other && <StoreLegend other={view.other} />}
-            {expanded.size > 0 && (
-              <Button variant="ghost" size="sm" onClick={() => setExpanded(new Set())}>
-                <ChevronsDownUpIcon />
-                Zwiń wszystko
-              </Button>
-            )}
+            <div className="flex items-center gap-1">
+              {expanded.size > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => setExpanded(new Set())}>
+                  <ChevronsDownUpIcon />
+                  Zwiń wszystko
+                </Button>
+              )}
+              {!deli && !view.other && (
+                <Button variant="outline" size="sm" onClick={() => setPrintOpen(true)}>
+                  <PrinterIcon />
+                  Drukuj
+                </Button>
+              )}
+            </div>
           </div>
+          {printOpen && (
+            <ComparisonPrintDialog
+              storeId={storeId}
+              open={printOpen}
+              onOpenChange={setPrintOpen}
+              periods={periods}
+              previousLabel={COMPARE_LABELS[compare].column}
+              filter={filter}
+              expanded={expanded}
+              scope={scope}
+              change={change}
+              gross={basis === 'gross'}
+            />
+          )}
           {/* Od 2xl ściąga nomenklatury stoi w kolumnie obok tabeli (niżej tabela potrzebuje całej szerokości). */}
           <div className="2xl:grid 2xl:grid-cols-[minmax(0,1fr)_16rem] 2xl:items-start 2xl:gap-4">
             <Card ref={cardRef} className="overflow-hidden py-0">
@@ -1127,6 +1186,7 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
     groups,
     changeFilter,
     change,
+    scope,
     rowFilter,
     sort,
     addToBasket,
@@ -1136,6 +1196,7 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
     openChart,
     picks,
     compareLabel,
+    storeQuantityChange,
   } = useTree()
   const { data, isPending, isError, refetch } = useSalesComparison(
     storeId,
@@ -1146,6 +1207,7 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
     unassigned,
     view.other?.id ?? null,
     change,
+    scope,
   )
   const depth = ancestors.length
   const columnCount = 1 + numberColumns(groups)
@@ -1213,6 +1275,8 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
     const expandable = level !== 'PRODUCT'
     const open = expandable && expanded.has(key)
     const style = level === 'PRODUCT' ? null : LEVEL_STYLES[level]
+    const lagging = style != null && laggingQuantity(row, storeQuantityChange)
+    const rowStyle = lagging ? LAGGING_ROW : style
     return (
       <Fragment key={key}>
         <TableRow
@@ -1220,8 +1284,9 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
           data-ancestors={ancestors.join(',')}
           className={cn(
             expandable && 'cursor-pointer',
-            style ? (open ? style.open : style.row) : 'bg-card hover:bg-muted',
+            rowStyle ? (open ? rowStyle.open : rowStyle.row) : 'bg-card hover:bg-muted',
           )}
+          title={lagging ? LAGGING_TITLE : undefined}
           onClick={expandable ? () => toggle(key) : undefined}
         >
           <TableCell
@@ -1311,6 +1376,31 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
     )
   })
 }
+
+/** Zmiana ilości w % wobec okresu porównania (bez sprzedaży wcześniej nie ma z czym porównać). */
+const quantityChange = (previous: SalesFigures, current: SalesFigures) =>
+  previous.quantity > 0 ? ((current.quantity - previous.quantity) / previous.quantity) * 100 : null
+
+/** O tyle punktów procentowych zmiana ilości grupy musi być gorsza od całego sklepu, żeby grupa odstawała. */
+const LAGGING_GAP = 10
+
+/**
+ * Grupa, która odstaje: zmiana ilości gorsza od całego sklepu o co najmniej {@link LAGGING_GAP} p.p. (sklep +30%,
+ * rejon +14% albo −25%; sklep −10%, rejon −25%). Bez sprzedaży sklepu w okresie porównania: każdy spadek.
+ */
+function laggingQuantity(row: SalesComparisonRow, storeChange: number | null) {
+  const change = quantityChange(row.previous, row.current)
+  if (change == null) return false
+  return storeChange == null ? change < 0 : change <= storeChange - LAGGING_GAP
+}
+
+/** Tło grupy, która odstaje (pasek poziomu przy nazwie zostaje). */
+const LAGGING_ROW = {
+  row: 'bg-red-100 hover:bg-red-200 dark:bg-red-950 dark:hover:bg-red-900',
+  open: 'bg-red-200 hover:bg-red-200 dark:bg-red-900 dark:hover:bg-red-900',
+}
+
+const LAGGING_TITLE = `Ilość zmieniła się o co najmniej ${LAGGING_GAP} p.p. gorzej niż w całym sklepie`
 
 /** Zmiana sprzedaży wiersza w zł wobec okresu porównania (wg wybranej podstawy). */
 const saleChange = (row: SalesComparisonRow, basis: SaleBasis) =>
@@ -1698,8 +1788,9 @@ function ChangeLine({
 }
 
 /**
- * Kafelki sum porównania: sprzedaż i marża, sprzedaż w promocji (bez kosztów garmażu) oraz zakup FIFO (koszt
- * reprezentacji) z marżą % zrealizowaną. Też na stronie Wyniki sklepów.
+ * Kafelki sum porównania: cały sklep, sprzedaż w promocji i bez promocji (bez kosztów garmażu) oraz zakup FIFO (koszt
+ * reprezentacji; w porównaniu sprzedaży do ukrycia, ustawienie porównania). Też na stronie Wyniki sklepów. Każda część
+ * kafelka ma ten sam układ ({@link Metric}), więc wiersze kafelków stoją na tej samej wysokości.
  */
 export function ComparisonTotalTiles({
   data,
@@ -1708,6 +1799,7 @@ export function ComparisonTotalTiles({
   compare,
   basis,
   deli = false,
+  wide = 'xl',
   className,
 }: {
   data: SalesComparison | undefined
@@ -1716,32 +1808,49 @@ export function ComparisonTotalTiles({
   compare: CompareMode
   basis: SaleBasis
   deli?: boolean
+  /** Od kiedy kafelki stoją w jednym rzędzie: szerokość okna ({@code xl}) albo kontenera ({@code @5xl}). */
+  wide?: 'xl' | '@5xl'
   className?: string
 }) {
+  const dispatch = useAppDispatch()
+  const { showPurchase } = useComparisonSettings()
+  const withPurchase = deli || showPurchase
+  const previous = data?.previousTotal
+  const current = data?.currentTotal
+  const columns = deli
+    ? ''
+    : wide === 'xl'
+      ? withPurchase
+        ? 'xl:grid-cols-4'
+        : 'xl:grid-cols-3'
+      : withPurchase
+        ? '@5xl:grid-cols-4'
+        : '@5xl:grid-cols-3'
+  const hidePurchase = () => {
+    dispatch(setComparisonSettings({ showPurchase: false }))
+    toast('Ukryto kafelek zakupu FIFO', {
+      description: 'Pokażesz go z powrotem w ustawieniach porównania sprzedaży.',
+      action: { label: 'Przywróć', onClick: () => dispatch(setComparisonSettings({ showPurchase: true })) },
+    })
+  }
   return (
-    <div className={cn('grid gap-3', className)}>
-      <Card className="gap-0 p-4">
-        <TotalPart
-          label={basis === 'gross' ? 'Sprzedaż brutto' : 'Sprzedaż netto'}
-          previous={data && saleValue(data.previousTotal, basis)}
-          current={data && saleValue(data.currentTotal, basis)}
+    <div className={cn('grid gap-3', columns, className)}>
+      <TotalsCard title="Cały sklep" tone="bg-sky-500">
+        <MoneyMetric
+          label={saleLabel(basis)}
+          previous={previous && saleValue(previous, basis)}
+          current={current && saleValue(current, basis)}
           compare={compare}
         />
         <PartDivider />
-        <TotalPart
-          label="Marża"
-          previous={data?.previousTotal.marginValue ?? undefined}
-          current={data?.currentTotal.marginValue ?? undefined}
-          compare={compare}
-          note={data && <MarginPercentChange previous={data.previousTotal} current={data.currentTotal} basis={basis} />}
-        />
-      </Card>
+        <MarginMetric previous={previous} current={current} basis={basis} compare={compare} />
+      </TotalsCard>
       {!deli && (
         <PromotionTile
           share={promotions}
           failed={promotionsFailed}
-          previousTotal={data?.previousTotal}
-          currentTotal={data?.currentTotal}
+          previousTotal={previous}
+          currentTotal={current}
           compare={compare}
           basis={basis}
         />
@@ -1750,31 +1859,60 @@ export function ComparisonTotalTiles({
         <WithoutPromotionTile
           share={promotions}
           failed={promotionsFailed}
-          previousTotal={data?.previousTotal}
-          currentTotal={data?.currentTotal}
+          previousTotal={previous}
+          currentTotal={current}
           compare={compare}
           basis={basis}
         />
       )}
-      <Card className="gap-0 p-4">
-        <TotalPart
-          label={deli ? 'Koszt reprezentacji' : 'Zakup FIFO'}
-          previous={data?.previousTotal.costValue ?? undefined}
-          current={data?.currentTotal.costValue ?? undefined}
-          compare={compare}
-          neutral
-        />
-        <PartDivider />
-        <MarginPercentPart
-          previous={data?.previousTotal}
-          current={data?.currentTotal}
-          compare={compare}
-          basis={basis}
-        />
-      </Card>
+      {withPurchase && (
+        <TotalsCard
+          title={deli ? 'Koszt' : 'Zakup'}
+          tone="bg-zinc-400 dark:bg-zinc-500"
+          action={
+            !deli && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Ukryj kafelek zakupu FIFO"
+                title="Ukryj kafelek zakupu FIFO"
+                className="-my-1 text-muted-foreground hover:text-foreground"
+                onClick={hidePurchase}
+              >
+                <EyeOffIcon />
+              </Button>
+            )
+          }
+        >
+          <MoneyMetric
+            label={deli ? 'Koszt reprezentacji' : 'Zakup FIFO'}
+            previous={previous?.costValue ?? undefined}
+            current={current?.costValue ?? undefined}
+            compare={compare}
+            neutral
+            detail={
+              previous &&
+              current &&
+              current.costValue != null &&
+              previous.costValue != null && (
+                <ShareLine
+                  before={shareOf(previous.costValue, previous.saleValueNet)}
+                  after={shareOf(current.costValue, current.saleValueNet)}
+                  label="sprzedaży netto"
+                  tone="bg-zinc-400 dark:bg-zinc-500"
+                  neutral
+                  compare={compare}
+                />
+              )
+            }
+          />
+        </TotalsCard>
+      )}
     </div>
   )
 }
+
+const saleLabel = (basis: SaleBasis) => (basis === 'gross' ? 'Sprzedaż brutto' : 'Sprzedaż netto')
 
 function TotalTile({
   label,
@@ -1823,53 +1961,240 @@ function TotalTile({
   )
 }
 
-/** Część kafelka sum (dwie części w jednym kafelku, rozdzielone {@link PartDivider}): kwota, zmiana i okres porównania. */
-function TotalPart({
+/** Kafelek sum: nagłówek z kropką koloru kafelka (czego dotyczy) i części rozdzielone {@link PartDivider}. */
+function TotalsCard({
+  title,
+  tone,
+  hint,
+  action,
+  children,
+}: {
+  title: string
+  /** Kolor kafelka: kropka przy nagłówku i paski udziału. */
+  tone: string
+  hint?: string
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <Card className="gap-0 p-4" title={hint}>
+      <div className="mb-3 flex min-h-5 items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-foreground/70 uppercase">
+          <span aria-hidden className={cn('size-2 rounded-full', tone)} />
+          {title}
+        </p>
+        {action}
+      </div>
+      {children}
+    </Card>
+  )
+}
+
+/**
+ * Jedna część kafelka sum, zawsze w tym samym układzie: nazwa ze zmianą po prawej, duża wartość (przy marży z % marży
+ * po ukośniku), wartość z okresu porównania i wiersz szczegółu (udział w całości z paskiem). Wiersz szczegółu ma
+ * miejsce także pusty, żeby kreski i wartości sąsiednich kafelków stały na jednej wysokości.
+ */
+function Metric({
+  label,
+  value,
+  suffix,
+  previous,
+  delta,
+  extra,
+  neutral,
+  detail,
+  compare,
+}: {
+  label: string
+  /** Pusta = dane jeszcze się wczytują. */
+  value: string | undefined
+  /** Za wartością, mniejsze (% marży). */
+  suffix?: ReactNode
+  previous: string | undefined
+  delta?: Change | null
+  /** Druga zmiana przed główną (p.p. marży). */
+  extra?: ReactNode
+  neutral?: boolean
+  detail?: ReactNode
+  compare: CompareMode
+}) {
+  const loaded = value != null
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between gap-x-2">
+        <p className="min-w-0 truncate text-sm text-muted-foreground" title={label}>
+          {label}
+        </p>
+        {loaded && (delta || extra) && (
+          <p className="flex shrink-0 items-baseline gap-1.5 text-sm font-medium tabular-nums">
+            {delta && <span className={directionClass(delta.direction, neutral)}>{delta.label}</span>}
+            {delta && extra && (
+              <span aria-hidden className="text-muted-foreground">
+                ·
+              </span>
+            )}
+            {extra}
+          </p>
+        )}
+      </div>
+      {loaded ? (
+        <>
+          <p className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+            <span className="text-2xl font-semibold tracking-tight">{value}</span>
+            {suffix}
+          </p>
+          <p className="truncate text-sm text-muted-foreground tabular-nums">
+            {COMPARE_LABELS[compare].inline} {previous}
+          </p>
+        </>
+      ) : (
+        <PartSkeleton />
+      )}
+      <div className="min-h-8 pt-0.5">{loaded && detail}</div>
+    </div>
+  )
+}
+
+/** {@link Metric} z kwotą w zł i zmianą w %. */
+function MoneyMetric({
   label,
   previous,
   current,
   compare,
   neutral,
-  note,
+  detail,
 }: {
   label: string
-  compare: CompareMode
   previous: number | undefined
   current: number | undefined
+  compare: CompareMode
   neutral?: boolean
-  note?: ReactNode
+  detail?: ReactNode
 }) {
   const loaded = previous != null && current != null
-  const delta = loaded ? change(previous, current) : null
   return (
-    <div className="space-y-1">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      {loaded ? (
-        <>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <p className="text-2xl font-semibold tracking-tight tabular-nums">{formatZloty(current)}</p>
-            <p className={cn('text-sm font-medium tabular-nums', directionClass(delta!.direction, neutral))}>
-              {delta!.label}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm text-muted-foreground tabular-nums">
-            <p>
-              {COMPARE_LABELS[compare].inline} {formatZloty(previous)}
-            </p>
-            {note}
-          </div>
-        </>
-      ) : (
-        <PartSkeleton />
-      )}
+    <Metric
+      label={label}
+      value={loaded ? formatZloty(current) : undefined}
+      previous={loaded ? formatZloty(previous) : undefined}
+      delta={loaded ? change(previous, current) : null}
+      neutral={neutral}
+      detail={detail}
+      compare={compare}
+    />
+  )
+}
+
+/**
+ * Marża w zł z % marży po ukośniku („31 044,27 zł / 22,8%”, % w kolorze zmiany), zmiana w % i w p.p. nad wartością,
+ * to samo z okresu porównania pod nią.
+ */
+function MarginMetric({
+  label = 'Marża',
+  previous,
+  current,
+  basis,
+  compare,
+  detail,
+}: {
+  label?: string
+  previous: SalesFigures | undefined
+  current: SalesFigures | undefined
+  basis: SaleBasis
+  compare: CompareMode
+  detail?: ReactNode
+}) {
+  const loaded = previous?.marginValue != null && current?.marginValue != null
+  if (!loaded) return <Metric label={label} value={undefined} previous={undefined} compare={compare} />
+  const before = marginPercent(previous, basis)
+  const after = marginPercent(current, basis)
+  const points = before != null && after != null ? after - before : null
+  const direction = points == null ? 'flat' : pointsDirection(points)
+  return (
+    <Metric
+      label={label}
+      value={formatZloty(current.marginValue!)}
+      suffix={
+        <span
+          className={cn(
+            'text-lg font-semibold',
+            direction === 'flat' ? 'text-muted-foreground' : directionClass(direction),
+          )}
+          title={`Marża % ${marginBasisLabel(basis)}`}
+        >
+          / {percentLabel(after)}
+        </span>
+      }
+      previous={`${formatZloty(previous.marginValue!)} / ${percentLabel(before)}`}
+      delta={change(previous.marginValue!, current.marginValue!)}
+      extra={
+        points != null && (
+          <span className={directionClass(direction)} title={`Zmiana marży % ${marginBasisLabel(basis)}`}>
+            {pointsText(points)}
+          </span>
+        )
+      }
+      detail={detail}
+      compare={compare}
+    />
+  )
+}
+
+/**
+ * Wiersz szczegółu części: udział w całości z opisem i zmianą w p.p. po prawej, pod nim pasek udziału w kolorze
+ * kafelka z kreską w miejscu okresu porównania. Wartość z okresu porównania też w podpowiedzi.
+ */
+function ShareLine({
+  before,
+  after,
+  label,
+  tone,
+  neutral,
+  compare,
+}: {
+  before: number | null
+  after: number | null
+  label: string
+  tone: string
+  /** Udział w całości: wzrost nie jest ani dobry, ani zły. */
+  neutral?: boolean
+  compare: CompareMode
+}) {
+  const points = before != null && after != null ? after - before : null
+  const width = (value: number | null) => `${Math.min(100, Math.max(0, value ?? 0))}%`
+  return (
+    <div title={`${COMPARE_LABELS[compare].inline} ${percentLabel(before)} ${label}`}>
+      <div className="flex items-baseline justify-between gap-x-2 text-sm tabular-nums">
+        <p className="min-w-0 truncate">
+          <span className="font-semibold text-foreground">{percentLabel(after)}</span>{' '}
+          <span className="text-muted-foreground">{label}</span>
+        </p>
+        {points != null && (
+          <p className={cn('shrink-0 font-medium', directionClass(pointsDirection(points), neutral))}>
+            {pointsText(points)}
+          </p>
+        )}
+      </div>
+      <div aria-hidden className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+        <div className={cn('h-full rounded-full', tone)} style={{ width: width(after) }} />
+        {before != null && (
+          <div className="absolute inset-y-0 w-0.5 bg-foreground/60" style={{ left: width(before) }} />
+        )}
+      </div>
     </div>
   )
 }
 
+const pointsDirection = (points: number): Change['direction'] =>
+  Math.abs(points) < 0.05 ? 'flat' : points > 0 ? 'up' : 'down'
+
+const shareOf = (part: number, total: number | null) => (total != null && total > 0 ? (part / total) * 100 : null)
+
 const PartDivider = () => <div className="my-3 border-t" />
 
 const PartSkeleton = () => (
-  <div aria-hidden className="space-y-2">
+  <div aria-hidden className="space-y-2 pt-1">
     <div className="h-7 w-32 loading-shimmer rounded-md" />
     <div className="h-4 w-36 loading-shimmer rounded-md" />
   </div>
@@ -1877,10 +2202,31 @@ const PartSkeleton = () => (
 
 const formatZloty = (value: number) => `${formatMoney(value)} zł`
 
+const PROMOTION_HINT =
+  'Sprzedaż i marża artykułów w dniach, w których były w promocji: lista promocji, gazetka sklepu, MEA albo cena dnia poniżej 85% ceny zwykłej (promocje z kasy, przeceny).'
+
+const PROMOTION_TONE = 'bg-amber-500'
+const REGULAR_TONE = 'bg-violet-500'
+
+/** Kafelek bez danych promocji (zapytanie się nie udało). */
+const PromotionFailed = ({ title, tone }: { title: string; tone: string }) => (
+  <TotalsCard title={title} tone={tone}>
+    <p className="text-sm text-muted-foreground">Nie udało się policzyć sprzedaży w promocji</p>
+  </TotalsCard>
+)
+
+/** Sprzedaż w promocji jako {@link SalesFigures} (do % marży; ilości i zakupu kafelek nie pokazuje). */
+const promotionFigures = (gross: number, net: number, margin: number): SalesFigures => ({
+  quantity: 0,
+  costValue: null,
+  saleValueGross: gross,
+  saleValueNet: net,
+  marginValue: margin,
+})
+
 /**
- * Sprzedaż brutto i marża z dni, w których artykuły były w promocji (lista promocji, gazetki, MEA, cena poniżej
- * zwykłej), w jednym kafelku rozdzielonym kreską: kwota z udziałem w całej sprzedaży (marży) obok, pod nią to samo
- * z okresu porównania; zmiana kwoty w % i udziału w p.p.
+ * Sprzedaż i marża z dni, w których artykuły były w promocji (lista promocji, gazetki, MEA, cena poniżej zwykłej),
+ * z udziałem w całej sprzedaży (marży) i jego zmianą w p.p.
  */
 function PromotionTile({
   share,
@@ -1897,55 +2243,56 @@ function PromotionTile({
   compare: CompareMode
   basis: SaleBasis
 }) {
-  const gross = basis === 'gross'
-  const saleLabel = gross ? 'Sprzedaż w promocji (brutto)' : 'Sprzedaż w promocji (netto)'
   const loaded = share != null && previousTotal != null && currentTotal != null
+  if (failed && !loaded) return <PromotionFailed title="W promocji" tone={PROMOTION_TONE} />
+  const previous = loaded
+    ? promotionFigures(share.previousSaleValueGross, share.previousSaleValueNet, share.previousMarginValue)
+    : undefined
+  const current = loaded
+    ? promotionFigures(share.currentSaleValueGross, share.currentSaleValueNet, share.currentMarginValue)
+    : undefined
   return (
-    <Card
-      className="gap-0 p-4"
-      title="Sprzedaż i marża artykułów w dniach, w których były w promocji: lista promocji, gazetka sklepu, MEA albo cena dnia poniżej 85% ceny zwykłej (promocje z kasy, przeceny)."
-    >
-      {loaded ? (
-        <>
-          <PromotionPart
-            label={saleLabel}
-            previous={gross ? share.previousSaleValueGross : share.previousSaleValueNet}
-            current={gross ? share.currentSaleValueGross : share.currentSaleValueNet}
-            previousTotal={saleValue(previousTotal, basis)}
-            currentTotal={saleValue(currentTotal, basis)}
-            shareTitle={gross ? 'Udział w całej sprzedaży brutto' : 'Udział w całej sprzedaży netto'}
-            compare={compare}
-          />
-          <PartDivider />
-          <PromotionPart
-            label="Marża w promocji"
-            previous={share.previousMarginValue}
-            current={share.currentMarginValue}
-            previousTotal={previousTotal.marginValue}
-            currentTotal={currentTotal.marginValue}
-            shareTitle="Udział w całej marży"
-            compare={compare}
-          />
-        </>
-      ) : failed ? (
-        <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">Sprzedaż w promocji</p>
-          <p className="text-sm text-muted-foreground">Nie udało się policzyć sprzedaży w promocji</p>
-        </div>
-      ) : (
-        <>
-          <div className="space-y-1">
-            <p className="text-sm text-muted-foreground">{saleLabel}</p>
-            <PartSkeleton />
-          </div>
-          <PartDivider />
-          <div className="space-y-1">
-            <p className="text-sm text-muted-foreground">Marża w promocji</p>
-            <PartSkeleton />
-          </div>
-        </>
-      )}
-    </Card>
+    <TotalsCard title="W promocji" tone={PROMOTION_TONE} hint={PROMOTION_HINT}>
+      <MoneyMetric
+        label={saleLabel(basis)}
+        previous={previous && saleValue(previous, basis)}
+        current={current && saleValue(current, basis)}
+        compare={compare}
+        detail={
+          previous &&
+          current && (
+            <ShareLine
+              before={shareOf(saleValue(previous, basis), saleValue(previousTotal!, basis))}
+              after={shareOf(saleValue(current, basis), saleValue(currentTotal!, basis))}
+              label="całej sprzedaży"
+              tone={PROMOTION_TONE}
+              neutral
+              compare={compare}
+            />
+          )
+        }
+      />
+      <PartDivider />
+      <MarginMetric
+        previous={previous}
+        current={current}
+        basis={basis}
+        compare={compare}
+        detail={
+          previous &&
+          current && (
+            <ShareLine
+              before={shareOf(previous.marginValue!, previousTotal!.marginValue)}
+              after={shareOf(current.marginValue!, currentTotal!.marginValue)}
+              label="całej marży"
+              tone={PROMOTION_TONE}
+              neutral
+              compare={compare}
+            />
+          )
+        }
+      />
+    </TotalsCard>
   )
 }
 
@@ -1966,8 +2313,8 @@ function withoutPromotions(total: SalesFigures, sale: { gross: number; net: numb
 }
 
 /**
- * Wynik sklepu po odjęciu sprzedaży z dni promocji: sprzedaż i marża (z % marży) bez promocji wobec okresu porównania,
- * żeby zmiana nie była tylko efektem gazetek i przecen.
+ * Wynik sklepu po odjęciu sprzedaży z dni promocji: sprzedaż i marża bez promocji z udziałem w całości wobec okresu
+ * porównania, żeby zmiana nie była tylko efektem gazetek i przecen.
  */
 function WithoutPromotionTile({
   share,
@@ -1984,9 +2331,8 @@ function WithoutPromotionTile({
   compare: CompareMode
   basis: SaleBasis
 }) {
-  const gross = basis === 'gross'
-  const saleLabel = gross ? 'Sprzedaż bez promocji (brutto)' : 'Sprzedaż bez promocji (netto)'
   const loaded = share != null && previousTotal != null && currentTotal != null
+  if (failed && !loaded) return <PromotionFailed title="Bez promocji" tone={REGULAR_TONE} />
   const previous = loaded
     ? withoutPromotions(previousTotal, {
         gross: share.previousSaleValueGross,
@@ -2002,156 +2348,57 @@ function WithoutPromotionTile({
       })
     : undefined
   return (
-    <Card
-      className="gap-0 p-4"
-      title="Cała sprzedaż i marża minus to, co liczy kafelek „W promocji”: dni, w których artykuł był w promocji (lista promocji, gazetka sklepu, MEA, cena dnia poniżej 85% ceny zwykłej)."
+    <TotalsCard
+      title="Bez promocji"
+      tone={REGULAR_TONE}
+      hint="Cała sprzedaż i marża minus to, co liczy kafelek „W promocji”: dni, w których artykuł był w promocji (lista promocji, gazetka sklepu, MEA, cena dnia poniżej 85% ceny zwykłej)."
     >
-      {failed && !loaded ? (
-        <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">Sprzedaż bez promocji</p>
-          <p className="text-sm text-muted-foreground">Nie udało się policzyć sprzedaży w promocji</p>
-        </div>
-      ) : (
-        <>
-          <TotalPart
-            label={saleLabel}
-            previous={previous && saleValue(previous, basis)}
-            current={current && saleValue(current, basis)}
-            compare={compare}
-          />
-          <PartDivider />
-          <TotalPart
-            label="Marża bez promocji"
-            previous={previous?.marginValue ?? undefined}
-            current={current?.marginValue ?? undefined}
-            compare={compare}
-            note={
-              previous &&
-              current && (
-                <span className="text-right">
-                  <MarginPercentValue figures={current} basis={basis} />
-                  <MarginPercentChange previous={previous} current={current} basis={basis} />
-                </span>
-              )
-            }
-          />
-        </>
-      )}
-    </Card>
-  )
-}
-
-/** % marży (od brutto albo netto) dużą cyfrą pod kwotą marży. */
-function MarginPercentValue({ figures, basis }: { figures: SalesFigures; basis: SaleBasis }) {
-  const percent = marginPercent(figures, basis)
-  return (
-    <span className="block text-xs font-medium text-foreground">
-      {percent == null ? '–' : `${percentFormat.format(percent)}%`} {marginBasisLabel(basis)}
-    </span>
-  )
-}
-
-/** Jedna część kafelka promocji: kwota z udziałem w całości i to samo z okresu porównania. */
-function PromotionPart({
-  label,
-  previous,
-  current,
-  previousTotal,
-  currentTotal,
-  shareTitle,
-  compare,
-}: {
-  label: string
-  previous: number
-  current: number
-  previousTotal: number | null
-  currentTotal: number | null
-  shareTitle: string
-  compare: CompareMode
-}) {
-  const delta = change(previous, current)
-  const before = previousTotal != null && previousTotal > 0 ? (previous / previousTotal) * 100 : null
-  const after = currentTotal != null && currentTotal > 0 ? (current / currentTotal) * 100 : null
-  const points = before != null && after != null ? after - before : null
-  return (
-    <div className="space-y-1">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <p className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
-          <span className="text-2xl font-semibold tracking-tight">{formatZloty(current)}</span>
-          <span className="text-lg font-semibold text-muted-foreground" title={shareTitle}>
-            {percentLabel(after)}
-          </span>
-        </p>
-        <p className={cn('text-sm font-medium tabular-nums', directionClass(delta.direction))}>{delta.label}</p>
-      </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm tabular-nums">
-        <p className="text-muted-foreground">
-          {COMPARE_LABELS[compare].inline} {formatZloty(previous)} · {percentLabel(before)}
-        </p>
-        {points != null && (
-          <p
-            className={cn(
-              'font-medium',
-              directionClass(Math.abs(points) < 0.05 ? 'flat' : points > 0 ? 'up' : 'down', true),
-            )}
-          >
-            {pointsText(points)}
-          </p>
-        )}
-      </div>
-    </div>
+      <MoneyMetric
+        label={saleLabel(basis)}
+        previous={previous && saleValue(previous, basis)}
+        current={current && saleValue(current, basis)}
+        compare={compare}
+        detail={
+          previous &&
+          current && (
+            <ShareLine
+              before={shareOf(saleValue(previous, basis), saleValue(previousTotal!, basis))}
+              after={shareOf(saleValue(current, basis), saleValue(currentTotal!, basis))}
+              label="całej sprzedaży"
+              tone={REGULAR_TONE}
+              neutral
+              compare={compare}
+            />
+          )
+        }
+      />
+      <PartDivider />
+      <MarginMetric
+        previous={previous}
+        current={current}
+        basis={basis}
+        compare={compare}
+        detail={
+          previous?.marginValue != null &&
+          current?.marginValue != null && (
+            <ShareLine
+              before={shareOf(previous.marginValue, previousTotal!.marginValue)}
+              after={shareOf(current.marginValue, currentTotal!.marginValue)}
+              label="całej marży"
+              tone={REGULAR_TONE}
+              neutral
+              compare={compare}
+            />
+          )
+        }
+      />
+    </TotalsCard>
   )
 }
 
 /** Zmiana w punktach procentowych ze znakiem (−1,2 p.p.). */
 const pointsText = (points: number) =>
   `${points >= 0.05 ? '+' : points <= -0.05 ? '−' : ''}${percentFormat.format(Math.abs(points))} p.p.`
-
-/** Zrealizowany % marży (od sprzedaży brutto albo netto wg przełącznika, bez strat), jego zmiana w p.p. i wartość z okresu porównania. */
-function MarginPercentPart({
-  previous,
-  current,
-  compare,
-  basis,
-}: {
-  previous: SalesFigures | undefined
-  current: SalesFigures | undefined
-  compare: CompareMode
-  basis: SaleBasis
-}) {
-  const before = previous ? marginPercent(previous, basis) : null
-  const after = current ? marginPercent(current, basis) : null
-  const loaded = previous != null && current != null
-  const points = before != null && after != null ? after - before : null
-  return (
-    <div className="space-y-1">
-      <p className="text-sm text-muted-foreground">Marża % zrealizowana {marginBasisLabel(basis)}</p>
-      {loaded ? (
-        <>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <p className="text-2xl font-semibold tracking-tight tabular-nums">{percentLabel(after)}</p>
-            {points != null && (
-              <p
-                className={cn(
-                  'text-sm font-medium tabular-nums',
-                  directionClass(Math.abs(points) < 0.05 ? 'flat' : points > 0 ? 'up' : 'down'),
-                )}
-              >
-                {pointsText(points)}
-              </p>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground tabular-nums">
-            {COMPARE_LABELS[compare].inline} {percentLabel(before)}
-          </p>
-        </>
-      ) : (
-        <PartSkeleton />
-      )}
-    </div>
-  )
-}
 
 /**
  * Czy rejony zrealizowały założoną marżę (budżet rejonów z Ustawień sklepu, osobny od marży wymaganej na

@@ -67,6 +67,37 @@ public class ChatController {
         return service.rename(principal.getId(), id, request);
     }
 
+    /** Panel informacji o rozmowie: opis i członkowie albo profil drugiej osoby i wspólne grupy, multimedia. */
+    @GetMapping("/api/chat/conversations/{id}/info")
+    public ChatDtos.Info info(@PathVariable UUID id, @RequestParam(required = false) UUID storeId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.info(principal.getId(), id, storeId);
+    }
+
+    @PutMapping("/api/chat/conversations/{id}/description")
+    public ChatDtos.Info describe(@PathVariable UUID id, @Valid @RequestBody ChatDtos.DescriptionRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.describe(principal.getId(), id, request);
+    }
+
+    /** Motyw czatu (tło rozmowy) konta; odpowiedź = zapisany motyw. */
+    @PutMapping("/api/chat/conversations/{id}/theme")
+    public ChatDtos.ThemeRequest theme(@PathVariable UUID id, @Valid @RequestBody ChatDtos.ThemeRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return new ChatDtos.ThemeRequest(service.setTheme(principal.getId(), id, request.theme()));
+    }
+
+    @GetMapping("/api/chat/conversations/{id}/media")
+    public List<ChatDtos.MediaItem> media(@PathVariable UUID id, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.media(principal.getId(), id);
+    }
+
+    @GetMapping("/api/chat/conversations/{id}/search")
+    public List<ChatDtos.SearchHit> search(@PathVariable UUID id, @RequestParam String query,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.search(principal.getId(), id, query);
+    }
+
     /** Logo czatu sklepu albo grupy (JPG, PNG, WEBP do 2 MB); zmienia zarządzający czatem. */
     @PutMapping(path = "/api/chat/conversations/{id}/logo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ChatDtos.LogoChange setLogo(@PathVariable UUID id, @RequestParam("file") MultipartFile file,
@@ -124,8 +155,9 @@ public class ChatController {
     public ChatDtos.Message send(@PathVariable UUID id, @RequestParam(required = false) String body,
             @RequestParam(name = "files", required = false) List<MultipartFile> files,
             @RequestParam(name = "mentions", required = false) List<String> mentions,
-            @RequestParam(required = false) UUID replyToId, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.send(principal.getId(), id, body, files, mentions, replyToId);
+            @RequestParam(required = false) UUID replyToId, @RequestParam(required = false) UUID clientId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.send(principal.getId(), id, body, files, mentions, replyToId, clientId);
     }
 
     /** Sam tekst jako JSON {@code {body}} (aplikacja mobilna). */
@@ -133,7 +165,8 @@ public class ChatController {
     @ResponseStatus(HttpStatus.CREATED)
     public ChatDtos.Message sendText(@PathVariable UUID id, @RequestBody ChatDtos.TextRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.send(principal.getId(), id, request.body(), List.of(), request.mentions(), request.replyToId());
+        return service.send(principal.getId(), id, request.body(), List.of(), request.mentions(), request.replyToId(),
+                request.clientId());
     }
 
     /** Ustawienia czatu konta: potwierdzenia odczytu, dźwięk i wyciszone osoby i rozmowy. */

@@ -511,6 +511,11 @@ export type ChatAttachment = {
   fileName: string
   contentType: string
   sizeBytes: number
+  /** Wymiary zdjęcia, żeby zarezerwować miejsce przed wczytaniem. */
+  width: number | null
+  height: number | null
+  /** Zdjęcie jest dostępne 7 dni od wysłania. */
+  expiresAt: string | null
 }
 
 export type ChatMessage = {
@@ -531,6 +536,8 @@ export type ChatMessage = {
   mentionsMe: boolean
   canRetract: boolean
   canRestore: boolean
+  /** Identyfikator nadany przez nadawcę przed wysłaniem (kolejka bez sieci łączy po nim swoją wiadomość). */
+  clientId?: string | null
 }
 
 export type ChatThread = {
@@ -545,7 +552,12 @@ export type ChatThread = {
   departments: ChatMentionDepartment[]
   /** `@wszyscy`: w czacie całego sklepu tylko zarządzający czatem. */
   canMentionAll: boolean
+  /** Motyw czatu (tło rozmowy) wybrany przez konto. */
+  theme: ChatTheme
 }
+
+/** Motyw czatu (tło rozmowy) konta, ten sam w przeglądarce i w telefonie. */
+export type ChatTheme = 'DEFAULT' | 'SAND' | 'MINT' | 'SKY' | 'LAVENDER' | 'ROSE' | 'PEACH' | 'SLATE' | 'DOODLE'
 
 export type ChatMention = { kind: 'USER' | 'ALL' | 'DEPARTMENT'; id: string | null; label: string }
 
@@ -601,3 +613,59 @@ export type EndingPromotion = {
 }
 
 export type EndingPromotions = { today: string; from: string; to: string; items: EndingPromotion[] }
+
+/** Panel informacji o rozmowie: grupa z opisem i członkami albo osoba ze wspólnymi grupami. */
+export type ChatInfo = {
+  conversation: ChatConversation
+  description: string | null
+  members: ChatMember[]
+  media: { images: number; files: number; recent: ChatMediaItem[] }
+  peer: ChatProfile | null
+  commonGroups: { conversation: ChatConversation; memberNames: string[]; memberCount: number }[]
+  /** Wyciszona rozmowa, a w rozmowie dwóch osób wyciszona osoba. */
+  muted: boolean
+  theme: ChatTheme
+}
+
+export type ChatMember = {
+  id: string
+  name: string
+  avatarUrl: string | null
+  rankName: string | null
+  online: boolean
+  me: boolean
+}
+
+export type ChatMediaItem = {
+  attachment: ChatAttachment
+  messageId: string
+  authorId: string | null
+  authorName: string | null
+  createdAt: string
+}
+
+export type ChatSearchHit = {
+  messageId: string
+  authorId: string | null
+  authorName: string | null
+  preview: string
+  createdAt: string
+}
+
+/** Profil osoby w czacie: nick, opis i telefon wpisała sama, ranga i stanowisko są ze sklepu. */
+export type ChatProfile = {
+  id: string
+  name: string
+  avatarUrl: string | null
+  nickname: string | null
+  about: string | null
+  phone: string | null
+  rankName: string | null
+  position: string | null
+  lastSeenAt: string | null
+  online: boolean
+  me: boolean
+}
+
+/** Po wymianie albo usunięciu logo: {@code previousLogoId} do „Przywróć”. */
+export type ChatLogoChange = { conversation: ChatConversation; previousLogoId: string | null }

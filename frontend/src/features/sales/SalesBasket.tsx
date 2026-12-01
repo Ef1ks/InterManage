@@ -831,6 +831,15 @@ export function ComparisonSettingsButton() {
             value={settings.basketFiles}
             onChange={(basketFiles) => update({ basketFiles })}
           />
+          <SegmentedField
+            label="Kafelek zakupu FIFO nad tabelą"
+            options={[
+              { value: 'show', label: 'Pokaż' },
+              { value: 'hide', label: 'Ukryj' },
+            ]}
+            value={settings.showPurchase ? 'show' : 'hide'}
+            onChange={(value) => update({ showPurchase: value === 'show' })}
+          />
           <p className="text-sm text-muted-foreground">
             Założona marża rejonów (tabela nad raportem) to budżet rejonów, osobny od marży wymaganej na nomenklaturze.{' '}
             {canEditBudgets ? (
