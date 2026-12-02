@@ -455,12 +455,15 @@ function MessageList({
     const firstId = messages[0]?.id
     const last = messages.at(-1)
     const newLast = !!last && previousLast.current !== undefined && last.id !== previousLast.current
-    if (previousFirst.current && firstId !== previousFirst.current && !newLast) {
-      element.scrollTop += element.scrollHeight - previousHeight.current
-    } else if (newLast && last.authorId === meId) {
+    // Pierwsza wiadomość zmienia się też bez doczytania starszych: po nowej wiadomości odświeżone strony liczą się od
+    // najnowszej, więc najstarsza wypada. Kto jest na dole, zostaje na dole (przeglądarka sama przycina przewinięcie,
+    // a dodatkowe przesunięcie wyrzucało widok w górę).
+    if (newLast && last.authorId === meId) {
       toBottom()
     } else if (stickToBottom.current) {
       element.scrollTop = element.scrollHeight
+    } else if (previousFirst.current && firstId !== previousFirst.current && !newLast) {
+      element.scrollTop += element.scrollHeight - previousHeight.current
     } else if (newLast) {
       setUnseen((count) => count + 1)
     }
