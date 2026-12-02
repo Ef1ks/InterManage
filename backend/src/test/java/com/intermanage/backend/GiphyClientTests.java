@@ -92,6 +92,22 @@ class GiphyClientTests {
         assertThat(requests).containsExactly("/abc123?api_key=klucz");
     }
 
+    @Test
+    void gifIsSentInOriginalSizeUnlessItIsOverTheLimit() {
+        var json = JsonMapper.builder().build();
+        String small = """
+                {"original":{"url":"https://media1.giphy.com/media/x/giphy.gif","size":"900000"},
+                 "fixed_height":{"url":"https://media1.giphy.com/media/x/200.gif","size":"200000"}}""";
+        assertThat(GiphyClient.rendition(json.readTree(small))).endsWith("/giphy.gif");
+
+        String large = """
+                {"original":{"url":"https://media1.giphy.com/media/x/giphy.gif","size":"9000000"},
+                 "downsized_large":{"url":"https://media1.giphy.com/media/x/large.gif","size":"6000000"},
+                 "downsized_medium":{"url":"https://media1.giphy.com/media/x/medium.gif","size":"3500000"},
+                 "fixed_height":{"url":"https://media1.giphy.com/media/x/200.gif","size":"200000"}}""";
+        assertThat(GiphyClient.rendition(json.readTree(large))).endsWith("/medium.gif");
+    }
+
     private GiphyClient client(String key) throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         server.createContext("/", exchange -> {

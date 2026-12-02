@@ -956,6 +956,8 @@ const CORRECTION_SCREEN = {
   stockTab: 'mnTp_STOCK',
   protocolMenuItem: 'mnTv_VENTE_ve-e040_GestionProtocole',
   typeField: 'lstZ2_TypeProtocole_TxtBox',
+  /** 7 = korekta dostawy, błąd sklepu (nasz błąd przy przyjęciu). */
+  ownErrorType: '7',
   /** 8 = korekta dostawy, błąd dostawcy. */
   supplierErrorType: '8',
   /** 9 = korekta dostawy z bazy (bon dostawcy 538 albo 88110; refaktura 16538 to typ 8). */
@@ -985,9 +987,13 @@ const CORRECTION_SCREEN = {
 const BETWEEN_CLOSE_DIALOGS_MS = 2000
 
 /** Nowy protokół z dzisiejszym terminem płatności; po zapisie szczegół otwiera się sam albo przyciskiem. */
-export function correctionStartLines(today: string, baseProtocol = false) {
+/** Typ protokołu korekty w Mercalys: 7 błąd sklepu, 8 błąd dostawcy, 9 korekta dostawy z bazy. */
+export type CorrectionProtocolType = '7' | '8' | '9'
+
+/** `protocol`: typ protokołu albo `true` = korekta z bazy (9), `false` = błąd dostawcy (8). */
+export function correctionStartLines(today: string, protocol: boolean | CorrectionProtocolType = false) {
   const screen = CORRECTION_SCREEN
-  const type = baseProtocol ? screen.baseErrorType : screen.supplierErrorType
+  const type = typeof protocol === 'string' ? protocol : protocol ? screen.baseErrorType : screen.supplierErrorType
   return [
     mercalysOpenLine(PROGRAM_WINDOW),
     `WEBENSURE|${WINDOW}|${screen.protocolMenuItem}|${screen.stockTab}`,

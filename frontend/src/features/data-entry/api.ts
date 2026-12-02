@@ -1,5 +1,7 @@
 import {
   keepPreviousData,
+  infiniteQueryOptions,
+  type InfiniteData,
   useInfiniteQuery,
   useMutation,
   useQueries,
@@ -298,8 +300,21 @@ const invoicesKey = (storeId: string) => ['stores', storeId, 'data-entry', 'invo
 
 /** Faktury albo korekty do wczytania, strony po 100 (kolejne przy przewijaniu), najnowsze na górze. */
 export function useDataEntryInvoices(storeId: string, filters: InvoicePickerFilters, query: string) {
-  return useInfiniteQuery({
+  return useInfiniteQuery({ ...dataEntryInvoicesOptions(storeId, filters, query), placeholderData: keepPreviousData })
+}
+
+/**
+ * Lista okna pobrana zawczasu (wejście na stronę), żeby okno otwierało się z gotową listą; zapytanie przechodzi
+ * wszystkie faktury firmy, więc trwa. Pobrana lista zostaje w pamięci dłużej niż inne (gcTime).
+ */
+export function prefetchDataEntryInvoices(queryClient: QueryClient, storeId: string, filters: InvoicePickerFilters) {
+  return queryClient.prefetchInfiniteQuery(dataEntryInvoicesOptions(storeId, filters, ''))
+}
+
+function dataEntryInvoicesOptions(storeId: string, filters: InvoicePickerFilters, query: string) {
+  return infiniteQueryOptions({
     queryKey: [...invoicesKey(storeId), filters, query],
+    gcTime: 30 * 60_000,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({
         page: String(pageParam),
@@ -314,8 +329,8 @@ export function useDataEntryInvoices(storeId: string, filters: InvoicePickerFilt
       return api<DataEntryInvoicePage>(`${path(storeId)}/invoices?${params}`)
     },
     initialPageParam: 0,
-    getNextPageParam: (last, pages) => (last.hasMore ? pages.length : undefined),
-    placeholderData: keepPreviousData,
+    getNextPageParam: (last: DataEntryInvoicePage, pages: DataEntryInvoicePage[]) =>
+      last.hasMore ? pages.length : undefined,
   })
 }
 
@@ -325,15 +340,52 @@ export function useRefreshDataEntryInvoices(storeId: string) {
   return () => queryClient.invalidateQueries({ queryKey: invoicesKey(storeId) })
 }
 
+type InvoicesData = InfiniteData<DataEntryInvoicePage, number>
+
+/**
+ * Znacznik od razu w zapamiętanych listach okna: wczytana / nie moja znika z „Do wczytania” (inaczej wisiała tam do
+ * końca ponownego pobrania listy, kilka sekund), na pozostałych listach zmienia się jej status. Pobranie listy
+ * z serwera i tak potem poprawia resztę (np. powrót faktury z dokumentem do „Wczytane”).
+ */
+function applyMark(queryClient: QueryClient, storeId: string, invoiceId: string, kind: InvoiceMarkKind | null) {
+  if (kind === 'DOWNLOADED') return
+  for (const [key, data] of queryClient.getQueriesData<InvoicesData>({ queryKey: invoicesKey(storeId) })) {
+    if (!data) continue
+    const filters = key[4] as InvoicePickerFilters | undefined
+    const remove = kind !== null && filters?.status === 'NEW'
+    let removed = 0
+    const pages = data.pages.map((page) => {
+      const invoices = remove
+        ? page.invoices.filter((item) => item.invoice.id !== invoiceId)
+        : page.invoices.map((item) =>
+            item.invoice.id === invoiceId
+              ? { ...item, status: kind, statusAt: kind ? new Date().toISOString() : null }
+              : item,
+          )
+      removed += page.invoices.length - invoices.length
+      return { ...page, invoices }
+    })
+    if (removed > 0) pages[0] = { ...pages[0], matchingCount: Math.max(0, pages[0].matchingCount - removed) }
+    queryClient.setQueryData<InvoicesData>(key, { ...data, pages })
+  }
+}
+
 /** Znacznik faktury (wczytana, nie moja) albo powrót na listę "Do wczytania" ({@code kind} = null). */
 export function useMarkInvoice(storeId: string) {
+  const queryClient = useQueryClient()
   const refresh = useRefreshDataEntryInvoices(storeId)
   return useMutation({
     mutationFn: ({ invoiceId, kind }: { invoiceId: string; kind: InvoiceMarkKind | null }) =>
       kind
         ? api<DataEntryInvoiceItem>(`${path(storeId)}/invoices/${invoiceId}/marks`, { method: 'POST', json: { kind } })
         : api<DataEntryInvoiceItem>(`${path(storeId)}/invoices/${invoiceId}/marks`, { method: 'DELETE' }),
-    onSuccess: () => refresh(),
+    onMutate: async ({ invoiceId, kind }) => {
+      // Pobieranie listy w toku przywróciłoby fakturę starą odpowiedzią.
+      await queryClient.cancelQueries({ queryKey: invoicesKey(storeId) })
+      applyMark(queryClient, storeId, invoiceId, kind)
+    },
+    // Także po błędzie: lista wraca do stanu z serwera.
+    onSettled: () => refresh(),
     meta: { invalidates: false },
   })
 }

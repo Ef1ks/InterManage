@@ -17,6 +17,7 @@ import {
   DatabaseBackupIcon,
   DatabaseIcon,
   DownloadIcon,
+  HandCoinsIcon,
   HashIcon,
   ListChecksIcon,
   MessageSquareWarningIcon,
@@ -484,6 +485,15 @@ const GROUPS: GroupSpec[] = [
         label: 'Użytkownicy',
         description: 'Zaproszenia, sklepy i rangi kont w sklepach.',
         icon: UserCogIcon,
+        visible: (me) => me.owner,
+      },
+      {
+        key: 'supplier-turnover',
+        section: COMPANY_SCOPE,
+        path: '/ustawienia/obroty-z-dostawcami',
+        label: 'Obroty z dostawcami',
+        description: 'Kolumny pliku obrotów z portalu i ich nomenklatura.',
+        icon: HandCoinsIcon,
         visible: (me) => me.owner,
       },
       {

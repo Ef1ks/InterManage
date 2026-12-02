@@ -111,7 +111,7 @@ public class DataEntryCorrectionService {
                 .map(Supplier::getCode).collect(Collectors.toSet());
 
         Map<UUID, CorrectionDelivery> result = new LinkedHashMap<>();
-        List<Document> matched = matched(storeId, invoiceId, invoice.sellerNip(), listed, sellerCodes);
+        List<Document> matched = matched(storeId, invoiceId, invoice, listed, sellerCodes);
         Set<String> articles = matched.size() > 1 ? correctionArticles(storeId, invoiceId) : Set.of();
         matched.stream()
                 .map(document -> delivery(document, true, articles.isEmpty() ? 0 : common(storeId, document, articles)))
@@ -172,14 +172,22 @@ public class DataEntryCorrectionService {
         }).toList();
     }
 
-    /** Przyjęcia faktur korygowanych: z numerem faktury jako nr dok. dostawcy albo z przypiętą fakturą. */
-    private List<Document> matched(UUID storeId, UUID invoiceId, String sellerNip, List<Supplier> listed,
+    /**
+     * Przyjęcia faktur korygowanych: z numerem faktury jako nr dok. dostawcy albo z przypiętą fakturą. Zwykła faktura
+     * (korekta do zera, np. faktura z błędnym podsumowaniem) koryguje samą siebie, więc to jej przyjęcia.
+     */
+    private List<Document> matched(UUID storeId, UUID invoiceId, KsefInvoiceSummary invoice, List<Supplier> listed,
             Set<String> sellerCodes) {
+        String sellerNip = invoice.sellerNip();
         List<KsefInvoiceReader.CorrectedInvoice> corrected;
         try {
             corrected = reader.correctedInvoices(ksefInvoices.xml(storeId, invoiceId).content());
         } catch (KsefInvoiceReader.InvalidInvoiceException e) {
             throw ApiException.badRequest("Nie udało się odczytać faktury z KSeF: " + e.getMessage());
+        }
+        if (corrected.isEmpty() && !invoice.correction() && invoice.invoiceNumber() != null) {
+            corrected = List.of(new KsefInvoiceReader.CorrectedInvoice(invoice.invoiceNumber().strip(),
+                    invoice.issueDate(), invoice.ksefNumber()));
         }
         List<String> numbers = corrected.stream().map(KsefInvoiceReader.CorrectedInvoice::number)
                 .filter(Objects::nonNull).map(number -> number.toUpperCase(Locale.ROOT)).distinct().toList();

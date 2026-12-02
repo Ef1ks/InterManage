@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
+  CheckIcon,
   FileSpreadsheetIcon,
   FileTextIcon,
   LinkIcon,
@@ -9,6 +10,7 @@ import {
   SparklesIcon,
   Trash2Icon,
   UnlinkIcon,
+  XIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -125,7 +127,7 @@ function Returns({ storeId }: { storeId: string }) {
         reopenInHeader
         steps={[
           'Zeskanuj towar na kolektorze w „Protokołach” i w Danych z kolektorów wybierz „Zwrot do dostawcy”. Albo wpisz go w Protokołach i wybierz „Zwrot do dostawcy” w „Wytwórz”.',
-          'Sprawdź dostawcę (podpowiada go ostatnia dostawa artykułów) i podepnij bon dostawy, z którą towar przyjechał.',
+          'Sprawdź dostawcę (podpowiada go ostatnia dostawa artykułów) i podepnij bony dostaw, z którymi towar przyjechał: przy każdym bonie widać, które artykuły zwrotu na nim są, więc gdy przyszły różnymi dostawami, zaznacz kilka bonów.',
           'Zmieniaj stan, gdy zgłosisz zwrot i gdy dostawca odpowie. Korektę z raportu dokumentów albo z KSeF aplikacja podepnie sama, gdy pojawi się z tymi artykułami.',
         ]}
       />
@@ -197,8 +199,13 @@ function ReturnList({
               </span>
               <span className="flex flex-wrap gap-1">
                 <Badge className={STATUS_STYLES[item.status]}>{STATUS_LABELS[item.status]}</Badge>
-                {item.correction && <Badge variant="outline">korekta {item.correction.number}</Badge>}
-                {item.invoice && <Badge variant="outline">KSeF</Badge>}
+                {item.corrections.length > 0 && (
+                  <Badge variant="outline">
+                    korekta {item.corrections[0].number}
+                    {item.corrections.length > 1 && ` +${item.corrections.length - 1}`}
+                  </Badge>
+                )}
+                {item.invoices.length > 0 && <Badge variant="outline">KSeF</Badge>}
               </span>
             </button>
           </li>
@@ -323,7 +330,7 @@ function ReturnDetails({ storeId, id, onRemoved }: { storeId: string; id: string
           </div>
         </div>
 
-        <Attachments storeId={storeId} summary={summary} />
+        <Attachments storeId={storeId} details={details.data} />
 
         <TextareaField
           key={summary.note ?? ''}
@@ -389,69 +396,113 @@ function ReturnDetails({ storeId, id, onRemoved }: { storeId: string; id: string
   )
 }
 
-const PARTS: { part: AttachPart; label: string; empty: string }[] = [
-  { part: 'delivery', label: 'Bon dostawy', empty: 'Z którą dostawą towar przyjechał' },
-  { part: 'correction', label: 'Bon korekty', empty: 'Korekta od dostawcy albo błędu sklepu z raportu dokumentów' },
-  { part: 'invoice', label: 'Korekta z KSeF', empty: 'Faktura korygująca od dostawcy' },
+const PARTS: { part: AttachPart; label: string; add: string; empty: string }[] = [
+  { part: 'delivery', label: 'Bony dostawy', add: 'Dodaj bon', empty: 'Z którymi dostawami towar przyjechał' },
+  {
+    part: 'correction',
+    label: 'Bony korekty',
+    add: 'Dodaj korektę',
+    empty: 'Korekta od dostawcy albo błędu sklepu z raportu dokumentów',
+  },
+  { part: 'invoice', label: 'Korekty z KSeF', add: 'Dodaj korektę', empty: 'Faktury korygujące od dostawcy' },
 ]
 
-function Attachments({ storeId, summary }: { storeId: string; summary: SupplierReturnSummary }) {
+/** Nazwy artykułów zwrotu z numerów wierszy, w kolejności zwrotu. */
+const namesOf = (rows: number[], names: string[]) => [...rows].sort((a, b) => a - b).map((row) => names[row] ?? '')
+
+/**
+ * Bony dostawy, bony korekty (po kilka: artykuły zwrotu przyjeżdżają różnymi dostawami) i korekty z KSeF (też po kilka:
+ * dostawca potrafi rozliczyć zwrot kilkoma fakturami korygującymi). Przy każdym
+ * dokumencie: które artykuły zwrotu na nim są; pod bonami: których artykułów nie ma jeszcze na żadnym.
+ */
+function Attachments({ storeId, details }: { storeId: string; details: SupplierReturnDetails }) {
+  const { summary } = details
   const actions = useSupplierReturnActions(storeId)
   const [picking, setPicking] = useState<AttachPart | null>(null)
   const candidates = useSupplierReturnCandidates(storeId, summary.id, picking !== null)
+  const names = details.items.rows.map((row) => row.name)
+  const rowsOf = new Map(details.matches.map((match) => [match.id, match.rows]))
+  const fail = (fallback: string) => (error: unknown) => toast.error(errorMessage(error, fallback))
 
-  const attach = (part: AttachPart, documentId: string | null) =>
-    actions.attach.mutate(
-      { id: summary.id, part, documentId },
+  const attach = (documentId: string) =>
+    actions.attachDocument.mutate({ id: summary.id, documentId }, { onError: fail('Nie udało się podpiąć bonu') })
+  const detach = (documentId: string) =>
+    actions.detachDocument.mutate(
+      { id: summary.id, documentId },
       {
-        onSuccess: () => {
-          setPicking(null)
-          if (documentId === null) {
-            const previous =
-              part === 'delivery' ? summary.delivery : part === 'correction' ? summary.correction : summary.invoice
-            toast.success('Odpięto', {
-              action: previous
-                ? {
-                    label: 'Przywróć',
-                    onClick: () => actions.attach.mutate({ id: summary.id, part, documentId: previous.id }),
-                  }
-                : undefined,
-            })
-          }
-        },
-        onError: (error) => toast.error(errorMessage(error, 'Nie udało się zapisać')),
+        onSuccess: () =>
+          toast.success('Odpięto bon', {
+            action: {
+              label: 'Przywróć',
+              onClick: () => attach(documentId),
+            },
+          }),
+        onError: fail('Nie udało się odpiąć bonu'),
+      },
+    )
+  const attachInvoice = (invoiceId: string) =>
+    actions.attachInvoice.mutate({ id: summary.id, invoiceId }, { onError: fail('Nie udało się podpiąć korekty') })
+  const detachInvoice = (invoiceId: string) =>
+    actions.detachInvoice.mutate(
+      { id: summary.id, invoiceId },
+      {
+        onSuccess: () =>
+          toast.success('Odpięto korektę', {
+            action: {
+              label: 'Przywróć',
+              onClick: () => attachInvoice(invoiceId),
+            },
+          }),
+        onError: fail('Nie udało się odpiąć korekty'),
       },
     )
 
   return (
-    <div className="grid gap-2 sm:grid-cols-3">
-      {PARTS.map(({ part, label, empty }) => {
-        const document = part === 'delivery' ? summary.delivery : part === 'correction' ? summary.correction : null
-        const invoice = part === 'invoice' ? summary.invoice : null
-        const attached = document ?? invoice
+    <div className="grid gap-2 lg:grid-cols-3">
+      {PARTS.map(({ part, label, add, empty }) => {
+        const documents = part === 'delivery' ? summary.deliveries : part === 'correction' ? summary.corrections : []
+        const invoices = part === 'invoice' ? summary.invoices : []
+        const covered = new Set(documents.flatMap((document) => rowsOf.get(document.id) ?? []))
+        const uncovered = names.map((_, row) => row).filter((row) => !covered.has(row))
+        const attached = documents.length > 0 || invoices.length > 0
         return (
-          <div key={part} className="grid content-start gap-1.5 rounded-lg border p-3">
+          <div key={part} className="grid content-start gap-2 rounded-lg border p-3">
             <span className="text-xs font-medium text-muted-foreground uppercase">{label}</span>
-            {document && <DocumentLink document={document} />}
-            {invoice && (
-              <span className="grid text-sm">
-                <span className="font-medium">{invoice.invoiceNumber}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {invoice.issueDate && date.format(new Date(invoice.issueDate))}
-                  {invoice.netAmount != null && ` · ${money.format(invoice.netAmount)} zł netto`}
-                </span>
-              </span>
-            )}
-            {!attached && <span className="text-xs text-muted-foreground">{empty}</span>}
-            <div className="flex flex-wrap gap-1.5">
-              <Button size="sm" variant={attached ? 'ghost' : 'outline'} onClick={() => setPicking(part)}>
-                <LinkIcon aria-hidden />
-                {attached ? 'Zmień' : 'Podepnij'}
-              </Button>
-              {invoice && (
+            {documents.map((document) => (
+              <div key={document.id} className="flex items-start gap-2">
+                <div className="grid min-w-0 flex-1 gap-1">
+                  <DocumentLink document={document} />
+                  <MatchedNames rows={rowsOf.get(document.id) ?? []} names={names} />
+                </div>
                 <Button
-                  size="sm"
+                  size="icon-sm"
                   variant="ghost"
+                  aria-label={`Odepnij ${documentTitle(document)}`}
+                  title="Odepnij"
+                  disabled={actions.detachDocument.isPending}
+                  onClick={() => detach(document.id)}
+                >
+                  <UnlinkIcon aria-hidden />
+                </Button>
+              </div>
+            ))}
+            {invoices.map((invoice) => (
+              <div key={invoice.id} className="flex items-start gap-2">
+                <div className="grid min-w-0 flex-1 gap-1">
+                  <span className="grid text-sm">
+                    <span className="font-medium">{invoice.invoiceNumber}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {invoice.issueDate && date.format(new Date(invoice.issueDate))}
+                      {invoice.netAmount != null && ` · ${money.format(invoice.netAmount)} zł netto`}
+                    </span>
+                  </span>
+                  <MatchedNames rows={rowsOf.get(invoice.id) ?? []} names={names} />
+                </div>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Drukuj ${invoice.invoiceNumber}`}
+                  title="Drukuj"
                   onClick={() =>
                     void printFile(`/stores/${storeId}/ksef/invoices/${invoice.id}/pdf`).catch(() =>
                       toast.error('Nie udało się wydrukować korekty'),
@@ -459,27 +510,46 @@ function Attachments({ storeId, summary }: { storeId: string; summary: SupplierR
                   }
                 >
                   <PrinterIcon aria-hidden />
-                  Drukuj
                 </Button>
-              )}
-              {attached && (
-                <Button size="sm" variant="ghost" onClick={() => attach(part, null)}>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Odepnij ${invoice.invoiceNumber}`}
+                  title="Odepnij"
+                  disabled={actions.detachInvoice.isPending}
+                  onClick={() => detachInvoice(invoice.id)}
+                >
                   <UnlinkIcon aria-hidden />
-                  Odepnij
                 </Button>
-              )}
+              </div>
+            ))}
+            {!attached && <span className="text-xs text-muted-foreground">{empty}</span>}
+            {part !== 'invoice' && documents.length > 0 && uncovered.length > 0 && (
+              <p className="rounded-md bg-amber-200 px-2 py-1 text-xs text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
+                Nie ma na żadnym {part === 'delivery' ? 'bonie' : 'bonie korekty'}:{' '}
+                {namesOf(uncovered, names).join(', ')}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              <Button size="sm" variant={attached ? 'ghost' : 'outline'} onClick={() => setPicking(part)}>
+                <LinkIcon aria-hidden />
+                {attached ? add : 'Podepnij'}
+              </Button>
             </div>
           </div>
         )
       })}
       <Dialog open={picking !== null} onOpenChange={(open) => !open && setPicking(null)}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{PARTS.find((item) => item.part === picking)?.label}</DialogTitle>
             <DialogDescription>
               {summary.supplier
                 ? `Od ${summary.supplier.name}, najpierw z największą liczbą artykułów zwrotu.`
                 : 'Zwrot nie ma dostawcy: wyszukiwanie po samych artykułach.'}
+              {picking === 'invoice'
+                ? ' Zaznacz wszystkie korekty, którymi dostawca rozliczył zwrot.'
+                : ' Zaznacz wszystkie bony, na których są artykuły zwrotu.'}
             </DialogDescription>
           </DialogHeader>
           {candidates.isPending ? (
@@ -491,14 +561,43 @@ function Attachments({ storeId, summary }: { storeId: string; summary: SupplierR
               <CandidateList
                 part={picking}
                 candidates={candidates.data}
-                busy={actions.attach.isPending}
-                onPick={(documentId) => attach(picking, documentId)}
+                busy={
+                  actions.attachDocument.isPending ||
+                  actions.detachDocument.isPending ||
+                  actions.attachInvoice.isPending ||
+                  actions.detachInvoice.isPending
+                }
+                onToggle={(id, attached) =>
+                  picking === 'invoice'
+                    ? attached
+                      ? detachInvoice(id)
+                      : attachInvoice(id)
+                    : attached
+                      ? detach(id)
+                      : attach(id)
+                }
               />
             )
           )}
+          <div className="flex justify-end">
+            <Button onClick={() => setPicking(null)}>Gotowe</Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+/** „Piwo, Masło” (artykuły zwrotu na dokumencie); pusto, gdy nie ma żadnego. */
+function MatchedNames({ rows, names }: { rows: number[]; names: string[] }) {
+  if (rows.length === 0) {
+    return <span className="text-xs text-muted-foreground">Bez artykułów zwrotu</span>
+  }
+  return (
+    <span className="text-xs text-emerald-800 dark:text-emerald-300">
+      <CheckIcon aria-hidden className="mr-1 inline size-3.5 align-[-0.15em]" />
+      {rows.length === names.length ? 'Wszystkie artykuły zwrotu' : namesOf(rows, names).join(', ')}
+    </span>
   )
 }
 
@@ -506,13 +605,14 @@ function CandidateList({
   part,
   candidates,
   busy,
-  onPick,
+  onToggle,
 }: {
   part: AttachPart
   candidates: SupplierReturnCandidates
   busy: boolean
-  onPick: (id: string) => void
+  onToggle: (id: string, attached: boolean) => void
 }) {
+  const names = candidates.lines.map((line) => line.name)
   const rows =
     part === 'invoice'
       ? candidates.invoices.map((item) => ({
@@ -523,6 +623,8 @@ function CandidateList({
             item.invoice.netAmount != null && `${money.format(item.invoice.netAmount)} zł netto`,
           ],
           common: item.common,
+          matched: item.rows,
+          attached: item.attached,
         }))
       : (part === 'delivery' ? candidates.deliveries : candidates.corrections).map((item) => ({
           id: item.document.id,
@@ -533,39 +635,97 @@ function CandidateList({
             item.document.purchaseValue != null && `${money.format(item.document.purchaseValue)} zł netto`,
           ],
           common: item.common as number | null,
+          matched: item.rows,
+          attached: item.attached,
         }))
   if (rows.length === 0) {
     return <p className="py-6 text-center text-sm text-muted-foreground">Nie ma pasujących dokumentów.</p>
   }
+  const covered = new Set(rows.filter((row) => row.attached).flatMap((row) => row.matched))
+  const uncovered = candidates.lines.map((line) => line.row).filter((row) => !covered.has(row))
   return (
-    <ul className="max-h-[60vh] divide-y overflow-y-auto rounded-lg border">
-      {rows.map((row) => (
-        <li key={row.id}>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onPick(row.id)}
-            className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-60"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">{row.title}</span>
-              <span className="block text-xs text-muted-foreground tabular-nums">
-                {row.meta.filter(Boolean).join(' · ')}
-              </span>
-            </span>
-            <span className="shrink-0 text-xs tabular-nums">
-              {row.common == null ? (
-                <span className="text-muted-foreground">XML nieodczytany</span>
-              ) : (
-                <span className={cn(row.common > 0 && 'font-semibold text-emerald-700 dark:text-emerald-300')}>
-                  wspólnych: {row.common} z {candidates.lineCount}
+    <div className="grid gap-2">
+      {part !== 'invoice' && covered.size > 0 && (
+        <p
+          className={cn(
+            'rounded-md px-3 py-2 text-sm',
+            uncovered.length === 0
+              ? 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100'
+              : 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100',
+          )}
+        >
+          {uncovered.length === 0
+            ? 'Wszystkie artykuły zwrotu są na podpiętych bonach.'
+            : `Jeszcze bez bonu: ${namesOf(uncovered, names).join(', ')}`}
+        </p>
+      )}
+      <ul className="max-h-[60vh] divide-y overflow-y-auto rounded-lg border" data-drag-select="off">
+        {rows.map((row) => {
+          const missing = candidates.lines.map((line) => line.row).filter((index) => !row.matched.includes(index))
+          // Bon, który dokłada artykuły jeszcze bez bonu, wyróżniony, żeby od razu było widać, który dobrać.
+          const adds = !row.attached && row.matched.some((index) => !covered.has(index))
+          return (
+            <li key={row.id}>
+              <button
+                type="button"
+                disabled={busy}
+                aria-pressed={row.attached}
+                onClick={() => onToggle(row.id, row.attached)}
+                className={cn(
+                  'flex w-full items-start gap-3 px-3 py-2.5 text-left text-sm transition-colors duration-100 disabled:opacity-60',
+                  row.attached ? 'bg-emerald-100 dark:bg-emerald-950/60' : 'hover:bg-muted',
+                )}
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[0.25rem] border',
+                    row.attached ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-input',
+                  )}
+                >
+                  {row.attached && <CheckIcon className="size-3" />}
                 </span>
-              )}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className="font-medium">{row.title}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {row.meta.filter(Boolean).join(' · ')}
+                  </span>
+                  {row.common != null && row.matched.length > 0 && (
+                    <span className="text-xs text-emerald-800 dark:text-emerald-300">
+                      <CheckIcon aria-hidden className="mr-1 inline size-3.5 align-[-0.15em]" />
+                      {namesOf(row.matched, names).join(', ')}
+                    </span>
+                  )}
+                  {row.common != null && row.matched.length > 0 && missing.length > 0 && (
+                    <span className="text-xs text-muted-foreground">
+                      <XIcon aria-hidden className="mr-1 inline size-3.5 align-[-0.15em]" />
+                      {missing.length > 4
+                        ? `bez ${missing.length} artykułów zwrotu`
+                        : namesOf(missing, names).join(', ')}
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 text-xs tabular-nums">
+                  {row.common == null ? (
+                    <span className="text-muted-foreground">XML nieodczytany</span>
+                  ) : (
+                    <span
+                      className={cn(
+                        row.common > 0 && 'font-semibold text-emerald-700 dark:text-emerald-300',
+                        adds &&
+                          'rounded bg-amber-200 px-1.5 py-0.5 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100',
+                      )}
+                    >
+                      {row.common} z {candidates.lineCount}
+                    </span>
+                  )}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
@@ -591,8 +751,34 @@ function DocumentLink({ document }: { document: SupplierReturnDocument }) {
   )
 }
 
+/** Krótka etykieta dokumentu przy artykule: „9993”, „WZ0001”, „KSeF”. */
+type RowDocument = { id: string; label: string; title: string; kind: 'delivery' | 'correction' | 'invoice' }
+
 function ReturnRows({ details }: { details: SupplierReturnDetails }) {
-  const { items } = details
+  const { items, summary } = details
+  const rowsOf = new Map(details.matches.map((match) => [match.id, match.rows]))
+  const documents: RowDocument[] = [
+    ...summary.deliveries.map((document) => ({
+      id: document.id,
+      label: document.bonNumber,
+      title: `${documentTitle(document)} (dostawa)`,
+      kind: 'delivery' as const,
+    })),
+    ...summary.corrections.map((document) => ({
+      id: document.id,
+      label: document.number,
+      title: documentTitle(document),
+      kind: 'correction' as const,
+    })),
+    ...summary.invoices.map((invoice) => ({
+      id: invoice.id,
+      label: summary.invoices.length > 1 ? `KSeF ${invoice.invoiceNumber}` : 'KSeF',
+      title: invoice.invoiceNumber,
+      kind: 'invoice' as const,
+    })),
+  ]
+  const showDocuments = documents.length > 0
+  const onRow = (row: number) => documents.filter((document) => rowsOf.get(document.id)?.includes(row))
   return (
     <Card className="gap-0 overflow-hidden p-0">
       <Table>
@@ -602,44 +788,74 @@ function ReturnRows({ details }: { details: SupplierReturnDetails }) {
             <TableHead>EAN</TableHead>
             <TableHead>Nazwa</TableHead>
             <TableHead>Marka</TableHead>
+            {showDocuments && <TableHead>Na dokumentach</TableHead>}
             <TableHead className="text-right">Zakup netto</TableHead>
             <TableHead className="text-right">Zakup × ilość</TableHead>
             <TableHead className="text-right">Ilość</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {items.rows.map((row, index) => (
-            <TableRow key={`${row.itm8}-${index}`}>
-              <TableCell className="tabular-nums">{row.itm8.replace(/^0+/, '')}</TableCell>
-              <TableCell className="tabular-nums">{row.ean}</TableCell>
-              <TableCell className="min-w-56 whitespace-normal">
-                <span className="flex items-center gap-1.5">
-                  <span className="font-medium">{row.name}</span>
-                  {row.known ? (
-                    <ArticleStatsButton article={{ itm8: row.itm8, name: row.name }} />
-                  ) : (
-                    <Badge className="bg-rose-200 text-rose-950 dark:bg-rose-900/70 dark:text-rose-100">
-                      spoza kartoteki
-                    </Badge>
-                  )}
-                </span>
-              </TableCell>
-              <TableCell>{row.brand}</TableCell>
-              <TableCell className="text-right tabular-nums">
-                {row.purchasePrice == null ? '–' : money.format(row.purchasePrice)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {row.purchaseValue == null ? '–' : money.format(row.purchaseValue)}
-              </TableCell>
-              <TableCell className="text-right text-base font-semibold tabular-nums">
-                {quantity.format(row.quantity)}
-              </TableCell>
-            </TableRow>
-          ))}
+          {items.rows.map((row, index) => {
+            const found = showDocuments ? onRow(index) : []
+            const delivered = found.some((document) => document.kind === 'delivery')
+            return (
+              <TableRow key={`${row.itm8}-${index}`}>
+                <TableCell className="tabular-nums">{row.itm8.replace(/^0+/, '')}</TableCell>
+                <TableCell className="tabular-nums">{row.ean}</TableCell>
+                <TableCell className="min-w-56 whitespace-normal">
+                  <span className="flex items-center gap-1.5">
+                    <span className="font-medium">{row.name}</span>
+                    {row.known ? (
+                      <ArticleStatsButton article={{ itm8: row.itm8, name: row.name }} />
+                    ) : (
+                      <Badge className="bg-rose-200 text-rose-950 dark:bg-rose-900/70 dark:text-rose-100">
+                        spoza kartoteki
+                      </Badge>
+                    )}
+                  </span>
+                </TableCell>
+                <TableCell>{row.brand}</TableCell>
+                {showDocuments && (
+                  <TableCell>
+                    <span className="flex flex-wrap gap-1">
+                      {found.map((document) => (
+                        <Badge
+                          key={document.id}
+                          title={document.title}
+                          variant={document.kind === 'delivery' ? 'outline' : undefined}
+                          className={cn(
+                            'tabular-nums',
+                            document.kind !== 'delivery' &&
+                              'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
+                          )}
+                        >
+                          {document.kind === 'delivery' ? `bon ${document.label}` : document.label}
+                        </Badge>
+                      ))}
+                      {summary.deliveries.length > 0 && !delivered && (
+                        <Badge className="bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
+                          bez bonu dostawy
+                        </Badge>
+                      )}
+                    </span>
+                  </TableCell>
+                )}
+                <TableCell className="text-right tabular-nums">
+                  {row.purchasePrice == null ? '–' : money.format(row.purchasePrice)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {row.purchaseValue == null ? '–' : money.format(row.purchaseValue)}
+                </TableCell>
+                <TableCell className="text-right text-base font-semibold tabular-nums">
+                  {quantity.format(row.quantity)}
+                </TableCell>
+              </TableRow>
+            )
+          })}
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell colSpan={5}>Razem: {items.rows.length} artykułów</TableCell>
+            <TableCell colSpan={showDocuments ? 6 : 5}>Razem: {items.rows.length} artykułów</TableCell>
             <TableCell className="text-right tabular-nums">{money.format(items.totalPurchaseValue)}</TableCell>
             <TableCell className="text-right tabular-nums">{quantity.format(items.totalQuantity)}</TableCell>
           </TableRow>

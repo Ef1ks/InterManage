@@ -24,7 +24,7 @@ import {
 } from '@/features/sales/api'
 import { barClass, displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
 import { salesPaths } from '@/features/sales/paths'
-import { dayCount, daysLabel, formatRange, PERIOD_MODES } from '@/features/sales/periods'
+import { dayCount, daysLabel, formatRange, PERIOD_MODES, PERIOD_SALES_MAX_DAYS } from '@/features/sales/periods'
 import { ChartButton, formatPercent, nomenclatureName, StatTile } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
@@ -65,7 +65,13 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
   const { params, update } = useReportParams()
 
   const lastSaleDate = lastCompleteDay(overview.data?.lastSaleDate)
-  const period = useReportPeriod({ params, lastDate: lastSaleDate, defaultMode: 'month', customDays: 30 })
+  const period = useReportPeriod({
+    params,
+    lastDate: lastSaleDate,
+    defaultMode: 'month',
+    customDays: 30,
+    maxDays: PERIOD_SALES_MAX_DAYS,
+  })
   const { mode, customError, range } = period
 
   const filter = useMemo(() => [...new Set(params.getAll('nom'))].sort(), [params])

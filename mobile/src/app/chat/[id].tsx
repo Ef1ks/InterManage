@@ -8,8 +8,6 @@ import {
   Animated,
   Easing,
   FlatList,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,6 +20,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { Avatar } from '@/components/Avatar'
 import { MentionList, mentionOptions, mentionParts, useMentions, type MentionOption } from '@/components/chat-mentions'
 import { ImageViewer } from '@/components/ChatImageViewer'
@@ -384,11 +383,7 @@ Ostatnia próba: ${entry.error}`
       : `${first.members.length} ${first.members.length === 1 ? 'członek' : 'członków'} · dotknij, żeby zobaczyć`
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 44 : 0}
-    >
+    <KeyboardScreen>
       <Stack.Screen
         options={{
           title,
@@ -466,7 +461,7 @@ Ostatnia próba: ${entry.error}`
       ) : null}
       <Composer conversationId={id} theme={t} bottom={insets.bottom} options={options} />
       <ImageViewer attachment={viewing} onClose={() => setViewing(null)} />
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   )
 }
 
@@ -672,9 +667,15 @@ function TypingDots({ theme: t, label }: { theme: Theme; label: string }) {
 }
 
 /** Wysokość zdjęcia w dymku: jedno w proporcjach (w granicach), kilka w kwadratach. Ta sama w kolejce i po wysłaniu. */
-function imageHeight(tile: number, single: boolean, width?: number | null, height?: number | null) {
-  const ratio = width && height ? width / height : 4 / 3
-  return single ? Math.min(Math.max(tile / ratio, 120), 360) : tile
+/**
+ * Zdjęcie i GIF w swoim rozmiarze i proporcjach (bez przycinania), a większe od granic dymka zmniejszone tak, żeby
+ * się w nich zmieściły. Bez znanych wymiarów: 4:3 na całą szerokość granicy.
+ */
+function imageSize(tile: number, single: boolean, width?: number | null, height?: number | null) {
+  const maxHeight = single ? 360 : tile * 1.5
+  if (!width || !height) return { width: tile, height: Math.min(tile * 0.75, maxHeight) }
+  const scale = Math.min(1, tile / width, maxHeight / height)
+  return { width: Math.round(width * scale), height: Math.round(height * scale) }
 }
 
 /**
@@ -687,13 +688,13 @@ function LocalImages({ images }: { images: PickedImage[] }) {
   const single = images.length === 1
   const tile = single ? maxWidth : (maxWidth - 4) / 2
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, width: maxWidth }}>
+    <View style={[styles.imageList, { maxWidth }]}>
       {images.map((image) => (
         <Image
           key={image.uri}
           source={{ uri: image.uri }}
           contentFit="cover"
-          style={[styles.imageBox, { width: tile, height: imageHeight(tile, single, image.width, image.height) }]}
+          style={[styles.imageBox, imageSize(tile, single, image.width, image.height)]}
         />
       ))}
     </View>
@@ -717,10 +718,10 @@ function MessageImages({
   const single = images.length === 1
   const tile = single ? maxWidth : (maxWidth - 4) / 2
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, width: maxWidth }}>
+    <View style={[styles.imageList, { maxWidth }]}>
       {images.map((image) => {
         const expired = image.expiresAt != null && new Date(image.expiresAt).getTime() < now
-        const height = imageHeight(tile, single, image.width, image.height)
+        const size = imageSize(tile, single, image.width, image.height)
         // Właśnie wysłane zdjęcie z pliku w telefonie: bez ponownego wczytania z serwera.
         const local = sentImageUri(image.id)
         if (expired) {
@@ -741,7 +742,7 @@ function MessageImages({
             accessibilityLabel="Zdjęcie, otwórz na cały ekran"
             style={({ pressed }) => [
               styles.imageBox,
-              { width: tile, height, backgroundColor: t.card, opacity: pressed ? 0.8 : 1 },
+              { ...size, backgroundColor: t.card, opacity: pressed ? 0.8 : 1 },
             ]}
           >
             <Image
@@ -749,7 +750,7 @@ function MessageImages({
               contentFit="cover"
               cachePolicy="memory-disk"
               transition={local ? 0 : 150}
-              style={{ width: tile, height }}
+              style={size}
             />
           </Pressable>
         )
@@ -1016,6 +1017,7 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 3, marginTop: 2 },
   meta: { fontSize: 11, fontVariant: ['tabular-nums'] },
   imageBox: { borderRadius: 14, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  imageList: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 4 },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',

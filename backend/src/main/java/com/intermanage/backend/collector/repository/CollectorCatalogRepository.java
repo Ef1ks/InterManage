@@ -70,6 +70,12 @@ public interface CollectorCatalogRepository extends Repository<Product, UUID> {
 
         LocalDate getPromoTo();
 
+        /**
+         * Cena zwykła promocji z kasy (z pliku TRACEART, a bez niego z listy promocji); pusta bez takiej promocji. W trakcie
+         * promocji raport kartoteki podaje jako cenę sprzedaży cenę promocyjną, więc cena zwykła nie może iść z niego.
+         */
+        BigDecimal getPromoRegularPrice();
+
         BigDecimal getStock();
 
         BigDecimal getRotation();
@@ -96,7 +102,16 @@ public interface CollectorCatalogRepository extends Repository<Product, UUID> {
                    p.promo_price as promoPrice, p.promo_from as promoFrom, p.promo_to as promoTo, p.stock, p.rotation,
                    p.case_size as caseSize, p.unit, p.net_content as netContent,
                    p.cadencier_price as cadencierPrice, p.active, (c.itm8 is not null) as cadencier,
-                   p.deposit_code as depositCode
+                   p.deposit_code as depositCode,
+                   case when p.promo_price is not null then coalesce(
+                       (select t.regular_price from till_promotions t
+                        where t.store_id = p.store_id and t.itm8 = p.itm8 and t.promo_price = p.promo_price
+                          and t.promo_to = p.promo_to
+                        order by t.file_time desc limit 1),
+                       (select pr.regular_sale_price from promotions pr
+                        where pr.store_id = p.store_id and pr.itm8 = p.itm8 and pr.promo_price = p.promo_price
+                          and pr.effective_end >= p.promo_to and pr.start_date <= p.promo_to
+                        order by pr.start_date desc limit 1)) end as promoRegularPrice
             from products p
             left join cadencier_items c on c.store_id = p.store_id and c.itm8 = p.itm8
             where p.store_id = :storeId and p.last_seen_import_id = :importId

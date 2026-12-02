@@ -116,10 +116,30 @@ export function useSupplierReturnActions(storeId: string) {
       ...options,
       mutationFn: ({ id, note }: { id: string; note: string }) => put(id, 'note', { note }),
     }),
-    attach: useMutation({
+    /** Bon dostawy albo bon korekty: zwrot może mieć ich kilka. */
+    attachDocument: useMutation({
       ...options,
-      mutationFn: ({ id, part, documentId }: { id: string; part: AttachPart; documentId: string | null }) =>
-        put(id, part, { id: documentId }),
+      mutationFn: ({ id, documentId }: { id: string; documentId: string }) =>
+        api<SupplierReturnDetails>(`${basePath(storeId)}/${id}/documents`, {
+          method: 'POST',
+          json: { id: documentId },
+        }),
+    }),
+    detachDocument: useMutation({
+      ...options,
+      mutationFn: ({ id, documentId }: { id: string; documentId: string }) =>
+        api<SupplierReturnDetails>(`${basePath(storeId)}/${id}/documents/${documentId}`, { method: 'DELETE' }),
+    }),
+    /** Korekta z KSeF: zwrot może mieć ich kilka. */
+    attachInvoice: useMutation({
+      ...options,
+      mutationFn: ({ id, invoiceId }: { id: string; invoiceId: string }) =>
+        api<SupplierReturnDetails>(`${basePath(storeId)}/${id}/invoices`, { method: 'POST', json: { id: invoiceId } }),
+    }),
+    detachInvoice: useMutation({
+      ...options,
+      mutationFn: ({ id, invoiceId }: { id: string; invoiceId: string }) =>
+        api<SupplierReturnDetails>(`${basePath(storeId)}/${id}/invoices/${invoiceId}`, { method: 'DELETE' }),
     }),
     remove: useMutation({
       ...options,

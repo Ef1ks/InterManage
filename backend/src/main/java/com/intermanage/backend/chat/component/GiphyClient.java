@@ -50,9 +50,12 @@ public class GiphyClient {
     static final long MAX_GIF_BYTES = 4L * 1024 * 1024;
     private static final Duration CACHE_TTL = Duration.ofMinutes(10);
     private static final int CACHE_SIZE = 300;
-    /** Kolejność wersji GIF-a do wysłania: 200 px wysokości jest w sam raz do dymka. */
-    private static final List<String> RENDITIONS = List.of("fixed_height", "downsized", "fixed_height_small",
-            "fixed_width_small");
+    /**
+     * Kolejność wersji GIF-a do wysłania: oryginalny rozmiar, a gdy przekracza limit, kolejne zmniejszone przez GIPHY
+     * (dymek i tak pokazuje go w swoich granicach).
+     */
+    static final List<String> RENDITIONS = List.of("original", "downsized_large", "downsized_medium", "downsized",
+            "fixed_height", "fixed_height_small", "fixed_width_small");
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9]{1,64}");
     private static final Logger log = LoggerFactory.getLogger(GiphyClient.class);
 
@@ -150,17 +153,7 @@ public class GiphyClient {
             throw new IllegalArgumentException("Nieprawidłowy GIF");
         }
         JsonNode gif = getJson(url + "/" + id + "?api_key=" + encode(apiKey)).path("data");
-        JsonNode images = gif.path("images");
-        String chosen = null;
-        for (String rendition : RENDITIONS) {
-            JsonNode image = images.path(rendition);
-            String address = image.path("url").asString("");
-            long size = number(image.path("size"));
-            if (!address.isBlank() && giphyMedia(address) && size > 0 && size <= MAX_GIF_BYTES) {
-                chosen = address;
-                break;
-            }
-        }
+        String chosen = rendition(gif.path("images"));
         if (chosen == null) {
             throw new Unavailable("Ten GIF jest za duży. Wybierz inny");
         }
@@ -169,6 +162,19 @@ public class GiphyClient {
             throw new Unavailable("GIPHY nie oddało pliku GIF. Wybierz inny");
         }
         return new GifFile(fileName(gif.path("title").asString(""), id), content);
+    }
+
+    /** Adres pierwszej wersji z {@link #RENDITIONS} z serwerów GIPHY, mieszczącej się w limicie; {@code null} = żadna. */
+    public static String rendition(JsonNode images) {
+        for (String rendition : RENDITIONS) {
+            JsonNode image = images.path(rendition);
+            String address = image.path("url").asString("");
+            long size = number(image.path("size"));
+            if (!address.isBlank() && giphyMedia(address) && size > 0 && size <= MAX_GIF_BYTES) {
+                return address;
+            }
+        }
+        return null;
     }
 
     private JsonNode getJson(String address) {

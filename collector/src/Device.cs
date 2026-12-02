@@ -39,9 +39,11 @@ namespace Intermanage.Collector
 
         public static readonly string[] VolumeNames = new string[] { "Bez dźwięku", "Cicho", "Średnio", "Głośno", "Najgłośniej" };
 
-        private static byte[] ok;
-        private static byte[] error;
-        private static byte[] notFound;
+        // Dźwięki w pamięci spoza GC: PlaySound z SND_ASYNC czyta je już po powrocie, a tablicę bajtów GC może w tym
+        // czasie przesunąć (przypięta jest tylko na czas wywołania), co kończyło program bez komunikatu (od 1.12.3).
+        private static IntPtr ok = IntPtr.Zero;
+        private static IntPtr error = IntPtr.Zero;
+        private static IntPtr notFound = IntPtr.Zero;
         private static int vibrator = -2;
         private static bool systemSounds;
 
@@ -52,20 +54,20 @@ namespace Intermanage.Collector
             {
                 return;
             }
-            ok = Tones(new int[] { 2000, 70 });
+            ok = Unmanaged(Tones(new int[] { 2000, 70 }));
             // Błąd: trzy krótkie niskie buczenia.
-            error = Tones(new int[] { 320, 120, 0, 60, 320, 120, 0, 60, 320, 160 });
+            error = Unmanaged(Tones(new int[] { 320, 120, 0, 60, 320, 120, 0, 60, 320, 160 }));
             // Nie znaleziono: dwa tony w dół, wyraźnie inny niż błąd.
-            notFound = Tones(new int[] { 1200, 140, 0, 40, 700, 220 });
+            notFound = Unmanaged(Tones(new int[] { 1200, 140, 0, 40, 700, 220 }));
             ApplyVolume();
             Native.Player = new Native.SoundPlayer(Play);
         }
 
         public static void Play(Native.Sound sound)
         {
-            byte[] wave = sound == Native.Sound.Ok ? ok
+            IntPtr wave = sound == Native.Sound.Ok ? ok
                 : sound == Native.Sound.NotFound && DistinctSounds ? notFound : error;
-            if (Volume != 0 && wave != null)
+            if (Volume != 0 && wave != IntPtr.Zero)
             {
                 if (systemSounds)
                 {
@@ -184,6 +186,14 @@ namespace Intermanage.Collector
             NLedSetDevice(2, settings);
         }
 
+        /// <summary>Kopia dźwięku w pamięci niezarządzanej, na cały czas działania programu (nigdy nie zwalniana).</summary>
+        private static IntPtr Unmanaged(byte[] wave)
+        {
+            IntPtr memory = Marshal.AllocHGlobal(wave.Length);
+            Marshal.Copy(wave, 0, memory, wave.Length);
+            return memory;
+        }
+
         /// <summary>WAV 8 kHz, 8 bitów: pary częstotliwość (0 = cisza) i czas w ms.</summary>
         private static byte[] Tones(int[] parts)
         {
@@ -227,7 +237,7 @@ namespace Intermanage.Collector
         private const int SndMemory = 0x0004;
 
         [DllImport("coredll.dll", EntryPoint = "PlaySoundW")]
-        private static extern bool PlaySound(byte[] sound, IntPtr module, int flags);
+        private static extern bool PlaySound(IntPtr sound, IntPtr module, int flags);
 
         [DllImport("coredll.dll")]
         private static extern int waveOutSetVolume(IntPtr device, uint volume);

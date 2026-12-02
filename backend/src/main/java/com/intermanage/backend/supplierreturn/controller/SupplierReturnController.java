@@ -79,7 +79,7 @@ public class SupplierReturnController {
         return service.details(storeId, id);
     }
 
-    /** Bony dostawy, bony korekt i korekty z KSeF do podpięcia, z liczbą artykułów wspólnych ze zwrotem. */
+    /** Bony dostawy, bony korekt i korekty z KSeF do podpięcia, z artykułami wspólnymi ze zwrotem. */
     @GetMapping("/{id}/candidates")
     public SupplierReturnDtos.Candidates candidates(@PathVariable UUID storeId, @PathVariable UUID id) {
         return service.candidates(storeId, id);
@@ -105,22 +105,30 @@ public class SupplierReturnController {
         return service.setNote(storeId, id, request);
     }
 
-    @PutMapping("/{id}/delivery")
-    public SupplierReturnDtos.Details delivery(@PathVariable UUID storeId, @PathVariable UUID id,
+    /** Podpina bon dostawy (PZ) albo bon korekty (WZ, PK); zwrot może mieć ich kilka. */
+    @PostMapping("/{id}/documents")
+    public SupplierReturnDtos.Details attachDocument(@PathVariable UUID storeId, @PathVariable UUID id,
             @RequestBody SupplierReturnDtos.AttachRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.setDelivery(storeId, id, request, principal.getId());
+        return service.attach(storeId, id, request, principal.getId());
     }
 
-    @PutMapping("/{id}/correction")
-    public SupplierReturnDtos.Details correction(@PathVariable UUID storeId, @PathVariable UUID id,
-            @RequestBody SupplierReturnDtos.AttachRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.setCorrection(storeId, id, request, principal.getId());
+    @DeleteMapping("/{id}/documents/{documentId}")
+    public SupplierReturnDtos.Details detachDocument(@PathVariable UUID storeId, @PathVariable UUID id,
+            @PathVariable UUID documentId, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.detach(storeId, id, documentId, principal.getId());
     }
 
-    @PutMapping("/{id}/invoice")
-    public SupplierReturnDtos.Details invoice(@PathVariable UUID storeId, @PathVariable UUID id,
+    /** Podpina korektę z KSeF; zwrot może mieć ich kilka. */
+    @PostMapping("/{id}/invoices")
+    public SupplierReturnDtos.Details attachInvoice(@PathVariable UUID storeId, @PathVariable UUID id,
             @RequestBody SupplierReturnDtos.AttachRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.setInvoice(storeId, id, request, principal.getId());
+        return service.attachInvoice(storeId, id, request, principal.getId());
+    }
+
+    @DeleteMapping("/{id}/invoices/{invoiceId}")
+    public SupplierReturnDtos.Details detachInvoice(@PathVariable UUID storeId, @PathVariable UUID id,
+            @PathVariable UUID invoiceId, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.detachInvoice(storeId, id, invoiceId, principal.getId());
     }
 
     @GetMapping("/{id}/xlsx")

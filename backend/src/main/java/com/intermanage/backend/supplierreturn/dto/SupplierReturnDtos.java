@@ -35,26 +35,41 @@ public final class SupplierReturnDtos {
 
     public record Summary(UUID id, SupplierReturnStatus status, SupplierReturn.Source source, SupplierRef supplier,
             String note, Instant createdAt, String createdBy, Instant updatedAt, int lineCount,
-            BigDecimal totalQuantity, DocumentRef delivery, DocumentRef correction, InvoiceRef invoice) {
+            BigDecimal totalQuantity, List<DocumentRef> deliveries, List<DocumentRef> corrections,
+            List<InvoiceRef> invoices) {
     }
 
     /** {@code automatic}: zrobione przez aplikację (np. korekta podpięta po EAN-ach). */
     public record Event(String kind, String detail, Instant createdAt, String createdBy, boolean automatic) {
     }
 
-    public record Details(Summary summary, CollectorListDetails items, List<Event> events) {
+    /**
+     * Które artykuły zwrotu są na podpiętym dokumencie (bonie albo korekcie z KSeF): {@code rows} to numery wierszy
+     * {@code items.rows} od zera. Pusta lista przy korekcie z KSeF bez XML-a.
+     */
+    public record DocumentMatch(UUID id, List<Integer> rows) {
     }
 
-    /** Kandydat do podpięcia z liczbą artykułów wspólnych ze zwrotem. */
-    public record DocumentCandidate(DocumentRef document, long common) {
+    public record Details(Summary summary, CollectorListDetails items, List<DocumentMatch> matches, List<Event> events) {
+    }
+
+    /**
+     * Kandydat do podpięcia z artykułami wspólnymi ze zwrotem: {@code common} ich liczba, {@code rows} numery wierszy
+     * zwrotu od zera, {@code attached} już podpięty do tego zwrotu.
+     */
+    public record DocumentCandidate(DocumentRef document, long common, List<Integer> rows, boolean attached) {
     }
 
     /** {@code common} puste: XML faktury nie jest jeszcze pobrany, więc nie wiadomo, co koryguje. */
-    public record InvoiceCandidate(InvoiceRef invoice, Long common) {
+    public record InvoiceCandidate(InvoiceRef invoice, Long common, List<Integer> rows, boolean attached) {
     }
 
-    public record Candidates(int lineCount, List<DocumentCandidate> deliveries, List<DocumentCandidate> corrections,
-            List<InvoiceCandidate> invoices) {
+    /** Artykuł zwrotu (wiersz od zera), do pokazania przy kandydatach, co się zgadza, a czego brakuje. */
+    public record CandidateLine(int row, String itm8, String ean, String name) {
+    }
+
+    public record Candidates(int lineCount, List<CandidateLine> lines, List<DocumentCandidate> deliveries,
+            List<DocumentCandidate> corrections, List<InvoiceCandidate> invoices) {
     }
 
     public record FromCollectorRequest(@NotNull @Size(min = 1) List<UUID> listIds, @Size(max = 500) String note) {
@@ -76,7 +91,6 @@ public final class SupplierReturnDtos {
     public record NoteRequest(@Size(max = 500) String note) {
     }
 
-    /** Pusty identyfikator odpina. */
     public record AttachRequest(UUID id) {
     }
 }

@@ -48,6 +48,7 @@ import { InventoryPage } from '@/features/inventory/InventoryPage'
 import { KsefPage } from '@/features/ksef/KsefPage'
 import { MeatPurchasesPage } from '@/features/meat/MeatPurchasesPage'
 import { BackupPage } from '@/features/settings/BackupPage'
+import { TurnoverCategoriesPage } from '@/features/settings/TurnoverCategoriesPage'
 import { FeedbackPage } from '@/features/feedback/FeedbackPage'
 import { ChatPage } from '@/features/chat/ChatPage'
 import { downloadsPath } from '@/features/downloads/paths'
@@ -325,6 +326,14 @@ const router = createBrowserRouter([
         element: (
           <RequireAuth ownerOnly>
             <FeedbackPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        path: '/ustawienia/obroty-z-dostawcami',
+        element: (
+          <RequireAuth ownerOnly>
+            <TurnoverCategoriesPage />
           </RequireAuth>
         ),
       },

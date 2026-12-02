@@ -1309,20 +1309,35 @@ sealed partial class Player
         return clicked;
     }
 
-    /// <summary>Zatwierdzenie karty: „ALERT” = Mercalys odpowiedział komunikatem z Fermer, inaczej opis błędu albo "".</summary>
+    /// <summary>
+    /// Zatwierdzenie karty: „ALERT” = Mercalys odpowiedział komunikatem z Fermer, inaczej opis błędu albo "". Na pytanie
+    /// o zachowanie wpisu i na komunikat (np. „GTU jest obowiązkowe”) czekamy naraz przez cały limit: komunikat potrafi
+    /// przyjść po kilku sekundach (do 0.84 makro patrzyło na niego tylko 1,5 s, a potem czekało na samo „Tak” i stawało
+    /// z komunikatem na ekranie) albo dopiero po „Tak”.
+    /// </summary>
     string SaveCnCard(Step step, ref string alert)
     {
         var problem = WebClick(step.Title, step.Save, 10000);
         if (problem != "")
             return problem;
-        if (CloseCardAlert(1500, ref alert))
-            return "ALERT";
-        if (!step.OptionalConfirm)
-            return ConfirmDialog(step.Dialog, step.DialogText, step.DialogButton, 30000);
         // Druga karta (ca-e019): nie wiemy, czy pyta o zachowanie wpisu. Bez pytania idziemy dalej; niezapisany artykuł
         // zostanie na liście z błędem i WebFixCn zatrzyma się na nim przy drugim podejściu.
-        problem = ConfirmDialog(step.Dialog, step.DialogText, step.DialogButton, 5000);
-        return problem.Contains("Nie pojawiło się okno potwierdzenia") ? "" : problem;
+        var deadline = Tick + (step.OptionalConfirm ? 5000 : 30000);
+        while (true)
+        {
+            if (CloseCardAlert(0, ref alert))
+                return "ALERT";
+            problem = ConfirmDialog(step.Dialog, step.DialogText, step.DialogButton, 0);
+            if (!problem.Contains("Nie pojawiło się okno potwierdzenia"))
+            {
+                if (problem != "")
+                    return problem;
+                return CloseCardAlert(1500, ref alert) ? "ALERT" : "";
+            }
+            if (Tick >= deadline)
+                return step.OptionalConfirm ? "" : problem;
+            Pause(100);
+        }
     }
 
     /// <summary>Pola z GTU na karcie do opisu błędu (id i pozycje listy), żeby dało się dopisać obsługę.</summary>

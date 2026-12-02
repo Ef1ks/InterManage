@@ -62,6 +62,11 @@ public class PeriodSalesService {
 
     /** Kod rozwijanej pozycji „Bez nomenklatury”. */
     public static final String UNASSIGNED_PARENT = "brak";
+    /**
+     * Najdłuższy okres: 5 lat (z latami przestępnymi), także w {@code features/sales/periods.ts}. Pełne miesiące
+     * liczą się z sum miesięcznych, więc dłuższy okres to niewiele więcej wierszy.
+     */
+    public static final int MAX_DAYS = 1827;
     private static final String UNASSIGNED = "";
     private static final int SUBFAMILY_LENGTH = 6;
     private static final int SUPPLIER_BATCH = 5000;
@@ -352,7 +357,7 @@ public class PeriodSalesService {
         if (request.from() == null || request.to() == null) {
             throw ApiException.badRequest("Podaj okres");
         }
-        ReportPeriod.check(request.from(), request.to());
+        ReportPeriod.check(request.from(), request.to(), MAX_DAYS);
     }
 
     private static String subfamilyOf(ArticleSales article) {

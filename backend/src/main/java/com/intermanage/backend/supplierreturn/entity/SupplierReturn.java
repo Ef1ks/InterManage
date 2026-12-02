@@ -6,8 +6,6 @@ import java.util.UUID;
 import org.hibernate.annotations.UuidGenerator;
 
 import com.intermanage.backend.auth.entity.AppUser;
-import com.intermanage.backend.document.entity.Document;
-import com.intermanage.backend.ksef.entity.KsefInvoice;
 import com.intermanage.backend.supplier.entity.Supplier;
 
 import jakarta.persistence.Column;
@@ -21,9 +19,10 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * Zwrot do dostawcy: artykuły do oddania, stan rozliczenia i dokumenty: bon dostawy, z którą towar przyjechał, bon
- * korekty z raportu dokumentów i korekta z KSeF. Zmiany dokumentów i stanu zapisuje historia
- * ({@link SupplierReturnEvent}); usunięcie to znacznik.
+ * Zwrot do dostawcy: artykuły do oddania, stan rozliczenia i dokumenty: bony dostawy, z którymi towar przyjechał, i
+ * bony korekt z raportu dokumentów ({@link SupplierReturnDocument}, po kilka) oraz korekty z KSeF
+ * ({@link SupplierReturnInvoice}, też po kilka). Zmiany dokumentów i
+ * stanu zapisuje historia ({@link SupplierReturnEvent}); usunięcie to znacznik.
  */
 @Entity
 @Table(name = "supplier_returns")
@@ -53,18 +52,6 @@ public class SupplierReturn {
     private Source source;
 
     private String note;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "delivery_document_id")
-    private Document deliveryDocument;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "correction_document_id")
-    private Document correctionDocument;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "ksef_invoice_id")
-    private KsefInvoice ksefInvoice;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", updatable = false)
@@ -111,21 +98,6 @@ public class SupplierReturn {
         touch();
     }
 
-    public void setDeliveryDocument(Document document) {
-        this.deliveryDocument = document;
-        touch();
-    }
-
-    public void setCorrectionDocument(Document document) {
-        this.correctionDocument = document;
-        touch();
-    }
-
-    public void setKsefInvoice(KsefInvoice invoice) {
-        this.ksefInvoice = invoice;
-        touch();
-    }
-
     public void markDeleted(AppUser by) {
         deletedAt = Instant.now();
         deletedBy = by;
@@ -136,7 +108,8 @@ public class SupplierReturn {
         deletedBy = null;
     }
 
-    private void touch() {
+    /** Zmiana poza polami zwrotu (np. podpięty bon). */
+    public void touch() {
         updatedAt = Instant.now();
     }
 
@@ -162,18 +135,6 @@ public class SupplierReturn {
 
     public String getNote() {
         return note;
-    }
-
-    public Document getDeliveryDocument() {
-        return deliveryDocument;
-    }
-
-    public Document getCorrectionDocument() {
-        return correctionDocument;
-    }
-
-    public KsefInvoice getKsefInvoice() {
-        return ksefInvoice;
     }
 
     public AppUser getCreatedBy() {

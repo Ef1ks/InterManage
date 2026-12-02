@@ -69,8 +69,16 @@ static class Ahk
                 pattern = pattern.Substring(close + 1);
             }
         }
-        return new Regex(Literals(pattern), options);
+        return new Regex(HexEscapes(Literals(pattern)), options);
     }
+
+    /// <summary>
+    /// \x{A0} z PCRE (np. twarda spacja w liczbach z Mercalys): .NET zna tylko \xHH i \uHHHH, a na \x{ rzuca „Insufficient
+    /// hexadecimal digits”. Pomija \\x{, czyli dosłowny ukośnik przed x.
+    /// </summary>
+    static string HexEscapes(string pattern) =>
+        Regex.Replace(pattern, @"(?<!\\)((?:\\\\)*)\\x\{([0-9A-Fa-f]{1,4})\}",
+            m => m.Groups[1].Value + @"\u" + m.Groups[2].Value.PadLeft(4, '0'));
 
     /// <summary>\Q…\E z PCRE (w .NET go nie ma): tekst pomiędzy staje się znakami dosłownymi.</summary>
     static string Literals(string pattern)

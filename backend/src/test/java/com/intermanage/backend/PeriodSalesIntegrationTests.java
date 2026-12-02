@@ -127,6 +127,17 @@ class PeriodSalesIntegrationTests {
                 .cookie(owner)).andExpect(status().isBadRequest());
     }
 
+    /** Okres dłuższy niż rok (do 5 lat), w przeciwieństwie do innych raportów sprzedaży. */
+    @Test
+    void periodCanSpanUpToFiveYears() throws Exception {
+        mvc.perform(get("/api/stores/" + store + "/reports/period-sales?from=2022-01-01&to=2026-12-31")
+                        .cookie(owner))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/stores/" + store + "/reports/period-sales?from=2021-12-30&to=2026-12-31")
+                        .cookie(owner))
+                .andExpect(status().isBadRequest());
+    }
+
     /** Sprzedaż dzienna z tych samych danych: rejony i rodziny dzień po dniu, suma sklepu w każdym dniu, wydruk. */
     @Test
     void dailySalesSplitsRegionsAndFamiliesByDay() throws Exception {
