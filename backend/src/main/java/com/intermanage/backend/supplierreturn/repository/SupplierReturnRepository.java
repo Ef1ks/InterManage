@@ -18,7 +18,6 @@ public interface SupplierReturnRepository extends JpaRepository<SupplierReturn, 
 
     @Query("""
             select r from SupplierReturn r left join fetch r.supplier left join fetch r.createdBy
-            left join fetch r.ksefInvoice
             where r.storeId = :storeId and r.deletedAt is null order by r.createdAt desc""")
     List<SupplierReturn> findLatest(UUID storeId, Limit limit);
 
@@ -93,12 +92,6 @@ public interface SupplierReturnRepository extends JpaRepository<SupplierReturn, 
 
     @Query(value = "select x.content from ksef_invoice_xml x where x.invoice_id = :invoiceId", nativeQuery = true)
     List<byte[]> findInvoiceXml(UUID invoiceId);
-
-    @Query(value = """
-            select r.ksef_invoice_id from supplier_returns r
-            where r.store_id = :storeId and r.deleted_at is null and r.id <> :returnId
-              and r.ksef_invoice_id is not null""", nativeQuery = true)
-    List<UUID> findTakenInvoices(UUID storeId, UUID returnId);
 
     /** Korekta z KSeF od dostawcy (po NIP-ie sprzedawcy) w firmie sklepu, z XML-em zapisanym, jeśli jest. */
     interface InvoiceCandidate {

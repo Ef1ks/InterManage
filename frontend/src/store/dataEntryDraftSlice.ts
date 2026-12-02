@@ -22,6 +22,11 @@ export type DraftDelivery = {
 export type DraftCorrection = DataEntryCorrection & {
   delivery?: DraftDelivery | null
   extraDeliveries?: DraftDelivery[]
+  /**
+   * Korekta do zera zwykłej faktury, która ma już przyjęcie (np. faktura z błędnym podsumowaniem w KSeF): wiersze mają
+   * ilość 0 i stan z faktury w `before`, a tu są sumy faktury do powrotu. Brak przy korekcie z KSeF.
+   */
+  toZero?: { netTotal: number | null; vatTotal: number | null }
 }
 
 /**

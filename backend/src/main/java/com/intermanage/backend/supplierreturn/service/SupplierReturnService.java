@@ -44,17 +44,20 @@ import com.intermanage.backend.supplierreturn.dto.SupplierReturnDtos;
 import com.intermanage.backend.supplierreturn.entity.SupplierReturn;
 import com.intermanage.backend.supplierreturn.entity.SupplierReturnDocument;
 import com.intermanage.backend.supplierreturn.entity.SupplierReturnEvent;
+import com.intermanage.backend.supplierreturn.entity.SupplierReturnInvoice;
 import com.intermanage.backend.supplierreturn.entity.SupplierReturnLine;
 import com.intermanage.backend.supplierreturn.entity.SupplierReturnStatus;
 import com.intermanage.backend.supplierreturn.repository.SupplierReturnDocumentRepository;
 import com.intermanage.backend.supplierreturn.repository.SupplierReturnEventRepository;
+import com.intermanage.backend.supplierreturn.repository.SupplierReturnInvoiceRepository;
 import com.intermanage.backend.supplierreturn.repository.SupplierReturnLineRepository;
 import com.intermanage.backend.supplierreturn.repository.SupplierReturnRepository;
 
 /**
  * Zwroty do dostawcy (Zakupy). Lista powstaje z list kolektora (protokół „Zwrot do dostawcy”) albo z tabeli Protokołów,
  * a potem prowadzi się ją statusami i dokumentami: bony dostawy, z którymi towar przyjechał (PZ, kilka, gdy artykuły
- * przyszły różnymi dostawami), bony korekt z raportu dokumentów (WZ albo PK, też kilka) i korekta z KSeF. Przy każdym
+ * przyszły różnymi dostawami), bony korekt z raportu dokumentów (WZ albo PK, też kilka) i korekty z KSeF (też kilka,
+ * gdy dostawca rozlicza zwrot kilkoma fakturami korygującymi). Przy każdym
  * dokumencie widać, które artykuły zwrotu na nim są. Korekty aplikacja próbuje podpiąć sama po artykułach (ITM8, EAN):
  * gdy jedna korekta dostawcy po dniu zwrotu ma co najmniej połowę artykułów zwrotu i żadna inna nie ma ich tyle samo.
  * Podpięta korekta rozlicza otwarty zwrot. Wszystko zapisuje historia zwrotu.
@@ -75,6 +78,7 @@ public class SupplierReturnService {
     private final SupplierReturnLineRepository lines;
     private final SupplierReturnEventRepository events;
     private final SupplierReturnDocumentRepository attached;
+    private final SupplierReturnInvoiceRepository attachedInvoices;
     private final CollectorListService collectorLists;
     private final DocumentRepository documents;
     private final KsefInvoiceRepository invoices;
@@ -85,12 +89,13 @@ public class SupplierReturnService {
 
     public SupplierReturnService(SupplierReturnRepository returns, SupplierReturnLineRepository lines,
             SupplierReturnEventRepository events, SupplierReturnDocumentRepository attached,
-            CollectorListService collectorLists, DocumentRepository documents, KsefInvoiceRepository invoices,
+            SupplierReturnInvoiceRepository attachedInvoices, CollectorListService collectorLists, DocumentRepository documents, KsefInvoiceRepository invoices,
             KsefInvoiceReader reader, SupplierRepository suppliers, StoreRepository stores, AppUserRepository users) {
         this.returns = returns;
         this.lines = lines;
         this.events = events;
         this.attached = attached;
+        this.attachedInvoices = attachedInvoices;
         this.collectorLists = collectorLists;
         this.documents = documents;
         this.invoices = invoices;
@@ -107,13 +112,12 @@ public class SupplierReturnService {
     public List<SupplierReturnDtos.Summary> list(UUID storeId) {
         List<SupplierReturn> found = returns.findLatest(storeId, Limit.of(LIST_LIMIT));
         Map<UUID, List<SupplierReturnLine>> linesOf = linesOf(found);
-        Map<UUID, List<SupplierReturnDocument>> documentsOf = documentsOf(found.stream().map(SupplierReturn::getId)
-                .toList());
-        found.stream().filter(item -> needsCorrection(item, documentsOf.get(item.getId()))).limit(AUTO_MATCH_LIMIT)
+        Map<UUID, Links> linksOf = linksOf(found.stream().map(SupplierReturn::getId).toList());
+        found.stream().filter(item -> needsCorrection(item, linksOf.get(item.getId()))).limit(AUTO_MATCH_LIMIT)
                 .forEach(item -> autoMatch(item, linesOf.getOrDefault(item.getId(), List.of()),
-                        documentsOf.get(item.getId())));
+                        linksOf.get(item.getId())));
         return found.stream().map(item -> summary(item, linesOf.getOrDefault(item.getId(), List.of()),
-                documentsOf.get(item.getId()))).toList();
+                linksOf.get(item.getId()))).toList();
     }
 
     @Transactional(readOnly = true)
@@ -125,7 +129,7 @@ public class SupplierReturnService {
     public SupplierReturnDtos.Details details(UUID storeId, UUID id) {
         SupplierReturn item = find(storeId, id);
         List<SupplierReturnLine> found = returns.findLines(List.of(id));
-        List<SupplierReturnDocument> linked = documentsOf(item);
+        Links linked = linksOf(item);
         if (needsCorrection(item, linked)) {
             autoMatch(item, found, linked);
         }
@@ -175,7 +179,7 @@ public class SupplierReturnService {
                 + ", artykułów: " + saved.size()
                 + (supplier != null && supplierId == null ? ", dostawca z ostatnich dostaw: " + supplier.getName() : ""),
                 actor);
-        List<SupplierReturnDocument> linked = new ArrayList<>();
+        Links linked = new Links(new ArrayList<>(), new ArrayList<>());
         autoMatch(item, saved, linked);
         return details(item, saved, linked);
     }
@@ -236,15 +240,15 @@ public class SupplierReturnService {
         if (request.id() == null) {
             throw ApiException.badRequest("Wybierz bon");
         }
-        List<SupplierReturnDocument> linked = documentsOf(item);
-        if (linked.stream().anyMatch(link -> link.getDocument().getId().equals(request.id()))) {
+        Links linked = linksOf(item);
+        if (linked.documents().stream().anyMatch(link -> link.getDocument().getId().equals(request.id()))) {
             return details(item, returns.findLines(List.of(id)), linked);
         }
         Document document = document(storeId, request.id(), Set.of(DocumentType.PZ, DocumentType.WZ,
                 DocumentType.PK));
         AppUser actor = users.getReferenceById(actorId);
         if (document.getType() == DocumentType.PZ) {
-            link(item, document, SupplierReturnDocument.Role.DELIVERY, actor, linked);
+            link(item, document, SupplierReturnDocument.Role.DELIVERY, actor, linked.documents());
             event(item, "DELIVERY", "Bon dostawy " + bon(document), actor);
             if (item.getSupplier() == null) {
                 supplierOf(storeId, document).ifPresent(supplier -> {
@@ -256,7 +260,7 @@ public class SupplierReturnService {
             if (attached.findTakenCorrections(storeId, id).contains(request.id())) {
                 throw ApiException.conflict("Ten bon korekty jest już przy innym zwrocie");
             }
-            link(item, document, SupplierReturnDocument.Role.CORRECTION, actor, linked);
+            link(item, document, SupplierReturnDocument.Role.CORRECTION, actor, linked.documents());
             event(item, "CORRECTION", "Bon korekty " + bon(document), actor);
             settle(item, actor);
         }
@@ -267,16 +271,17 @@ public class SupplierReturnService {
     @Transactional
     public SupplierReturnDtos.Details detach(UUID storeId, UUID id, UUID documentId, UUID actorId) {
         SupplierReturn item = find(storeId, id);
-        List<SupplierReturnDocument> linked = documentsOf(item);
-        linked.stream().filter(link -> link.getDocument().getId().equals(documentId)).findFirst().ifPresent(link -> {
-            boolean delivery = link.getRole() == SupplierReturnDocument.Role.DELIVERY;
-            event(item, delivery ? "DELIVERY_REMOVED" : "CORRECTION_REMOVED",
-                    (delivery ? "Odpięto bon dostawy " : "Odpięto bon korekty ") + bon(link.getDocument()),
-                    users.getReferenceById(actorId));
-            attached.delete(link);
-            linked.remove(link);
-            item.touch();
-        });
+        Links linked = linksOf(item);
+        linked.documents().stream().filter(link -> link.getDocument().getId().equals(documentId)).findFirst()
+                .ifPresent(link -> {
+                    boolean delivery = link.getRole() == SupplierReturnDocument.Role.DELIVERY;
+                    event(item, delivery ? "DELIVERY_REMOVED" : "CORRECTION_REMOVED",
+                            (delivery ? "Odpięto bon dostawy " : "Odpięto bon korekty ") + bon(link.getDocument()),
+                            users.getReferenceById(actorId));
+                    attached.delete(link);
+                    linked.documents().remove(link);
+                    item.touch();
+                });
         return details(item, returns.findLines(List.of(id)), linked);
     }
 
@@ -286,30 +291,52 @@ public class SupplierReturnService {
         item.touch();
     }
 
+    /** Podpina korektę z KSeF, która rozlicza otwarty zwrot. Korekt może być kilka; każda tylko przy jednym zwrocie. */
     @Transactional
-    public SupplierReturnDtos.Details setInvoice(UUID storeId, UUID id, SupplierReturnDtos.AttachRequest request,
+    public SupplierReturnDtos.Details attachInvoice(UUID storeId, UUID id, SupplierReturnDtos.AttachRequest request,
             UUID actorId) {
         SupplierReturn item = find(storeId, id);
-        AppUser actor = users.getReferenceById(actorId);
         if (request.id() == null) {
-            if (item.getKsefInvoice() != null) {
-                event(item, "INVOICE_REMOVED", "Odpięto korektę " + item.getKsefInvoice().getInvoiceNumber(), actor);
-                item.setKsefInvoice(null);
-            }
-        } else {
-            if (returns.findTakenInvoices(storeId, id).contains(request.id())) {
-                throw ApiException.conflict("Ta korekta jest już przy innym zwrocie");
-            }
-            Store store = store(storeId);
-            KsefInvoice invoice = invoices.findById(request.id())
-                    .filter(found -> found.isCorrection() && store.getNip() != null
-                            && store.getNip().equals(found.getNip()))
-                    .orElseThrow(() -> ApiException.notFound("Nie znaleziono korekty z KSeF"));
-            item.setKsefInvoice(invoice);
-            event(item, "INVOICE", "Korekta z KSeF " + invoice.getInvoiceNumber(), actor);
-            settle(item, actor);
+            throw ApiException.badRequest("Wybierz korektę");
         }
-        return details(item);
+        Links linked = linksOf(item);
+        if (linked.invoices().stream().anyMatch(link -> link.getInvoice().getId().equals(request.id()))) {
+            return details(item, returns.findLines(List.of(id)), linked);
+        }
+        if (attachedInvoices.findTaken(storeId, id).contains(request.id())) {
+            throw ApiException.conflict("Ta korekta jest już przy innym zwrocie");
+        }
+        Store store = store(storeId);
+        KsefInvoice invoice = invoices.findById(request.id())
+                .filter(found -> found.isCorrection() && store.getNip() != null && store.getNip().equals(found.getNip()))
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono korekty z KSeF"));
+        AppUser actor = users.getReferenceById(actorId);
+        linkInvoice(item, invoice, actor, linked.invoices());
+        event(item, "INVOICE", "Korekta z KSeF " + invoice.getInvoiceNumber(), actor);
+        settle(item, actor);
+        return details(item, returns.findLines(List.of(id)), linked);
+    }
+
+    /** Odpina korektę z KSeF; zostaje wpis w historii, a w aplikacji toast „Przywróć”. */
+    @Transactional
+    public SupplierReturnDtos.Details detachInvoice(UUID storeId, UUID id, UUID invoiceId, UUID actorId) {
+        SupplierReturn item = find(storeId, id);
+        Links linked = linksOf(item);
+        linked.invoices().stream().filter(link -> link.getInvoice().getId().equals(invoiceId)).findFirst()
+                .ifPresent(link -> {
+                    event(item, "INVOICE_REMOVED", "Odpięto korektę " + link.getInvoice().getInvoiceNumber(),
+                            users.getReferenceById(actorId));
+                    attachedInvoices.delete(link);
+                    linked.invoices().remove(link);
+                    item.touch();
+                });
+        return details(item, returns.findLines(List.of(id)), linked);
+    }
+
+    private void linkInvoice(SupplierReturn item, KsefInvoice invoice, AppUser actor,
+            List<SupplierReturnInvoice> linked) {
+        linked.add(attachedInvoices.save(new SupplierReturnInvoice(item.getId(), invoice, actor)));
+        item.touch();
     }
 
     @Transactional
@@ -335,7 +362,8 @@ public class SupplierReturnService {
     public SupplierReturnDtos.Candidates candidates(UUID storeId, UUID id) {
         SupplierReturn item = find(storeId, id);
         List<SupplierReturnLine> found = returns.findLines(List.of(id));
-        List<SupplierReturnDocument> linked = documentsOf(item);
+        Links links = linksOf(item);
+        List<SupplierReturnDocument> linked = links.documents();
         Set<UUID> linkedIds = linked.stream().map(link -> link.getDocument().getId()).collect(Collectors.toSet());
         Codes codes = codes(found);
         String supplierCode = item.getSupplier() == null ? null : item.getSupplier().getCode();
@@ -356,18 +384,23 @@ public class SupplierReturnService {
         }
         Map<UUID, List<Integer>> rows = matchedRows(found, Stream.concat(deliveries.stream(), corrections.stream())
                 .map(SupplierReturnDtos.DocumentRef::id).toList());
-        UUID invoiceId = item.getKsefInvoice() == null ? null : item.getKsefInvoice().getId();
-        Set<UUID> takenInvoices = new HashSet<>(returns.findTakenInvoices(storeId, id));
-        List<SupplierReturnDtos.InvoiceCandidate> invoiceList = invoiceCandidates(storeId, item).stream()
-                .filter(candidate -> !takenInvoices.contains(candidate.getId()))
-                .map(candidate -> {
-                    List<Integer> matched = invoiceRows(candidate.getXml(), found);
-                    return new SupplierReturnDtos.InvoiceCandidate(new SupplierReturnDtos.InvoiceRef(
-                            candidate.getId(), candidate.getInvoiceNumber(), candidate.getIssueDate(),
-                            candidate.getNetAmount()), matched == null ? null : (long) matched.size(),
-                            matched == null ? List.of() : matched, candidate.getId().equals(invoiceId));
-                })
-                .sorted((a, b) -> Long.compare(b.common() == null ? -1 : b.common(),
+        Set<UUID> invoiceIds = links.invoices().stream().map(link -> link.getInvoice().getId())
+                .collect(Collectors.toSet());
+        Set<UUID> takenInvoices = new HashSet<>(attachedInvoices.findTaken(storeId, id));
+        List<SupplierReturnDtos.InvoiceCandidate> invoiceList = new ArrayList<>(invoiceCandidates(storeId, item)
+                .stream().filter(candidate -> !takenInvoices.contains(candidate.getId()))
+                .map(candidate -> invoiceCandidate(candidate.getId(), candidate.getInvoiceNumber(),
+                        candidate.getIssueDate(), candidate.getNetAmount(), candidate.getXml(), found, invoiceIds))
+                .toList());
+        for (SupplierReturnInvoice link : links.invoices()) {
+            KsefInvoice invoice = link.getInvoice();
+            if (invoiceList.stream().noneMatch(candidate -> candidate.invoice().id().equals(invoice.getId()))) {
+                invoiceList.add(invoiceCandidate(invoice.getId(), invoice.getInvoiceNumber(), invoice.getIssueDate(),
+                        invoice.getNetAmount(), returns.findInvoiceXml(invoice.getId()).stream().findFirst()
+                                .orElse(null), found, invoiceIds));
+            }
+        }
+        invoiceList = invoiceList.stream().sorted((a, b) -> Long.compare(b.common() == null ? -1 : b.common(),
                         a.common() == null ? -1 : a.common()))
                 .toList();
         List<SupplierReturnDtos.CandidateLine> lineList = new ArrayList<>();
@@ -377,6 +410,14 @@ public class SupplierReturnService {
         }
         return new SupplierReturnDtos.Candidates(found.size(), lineList, candidates(deliveries, rows, linkedIds),
                 candidates(corrections, rows, linkedIds), invoiceList);
+    }
+
+    private SupplierReturnDtos.InvoiceCandidate invoiceCandidate(UUID id, String number, LocalDate issueDate,
+            BigDecimal netAmount, byte[] xml, List<SupplierReturnLine> found, Set<UUID> attachedIds) {
+        List<Integer> matched = invoiceRows(xml, found);
+        return new SupplierReturnDtos.InvoiceCandidate(new SupplierReturnDtos.InvoiceRef(id, number, issueDate,
+                netAmount), matched == null ? null : (long) matched.size(), matched == null ? List.of() : matched,
+                attachedIds.contains(id));
     }
 
     /** Najpierw z największą liczbą artykułów zwrotu, potem najnowsze. */
@@ -445,9 +486,10 @@ public class SupplierReturnService {
         return ean == null || ean.isBlank() ? null : ean.replaceFirst("^0+", "");
     }
 
-    private boolean needsCorrection(SupplierReturn item, List<SupplierReturnDocument> linked) {
+    private boolean needsCorrection(SupplierReturn item, Links linked) {
         return item.getStatus().open() && item.getSupplier() != null
-                && (!hasRole(linked, SupplierReturnDocument.Role.CORRECTION) || item.getKsefInvoice() == null);
+                && (!hasRole(linked.documents(), SupplierReturnDocument.Role.CORRECTION)
+                        || linked.invoices().isEmpty());
     }
 
     private static boolean hasRole(List<SupplierReturnDocument> linked, SupplierReturnDocument.Role role) {
@@ -455,31 +497,31 @@ public class SupplierReturnService {
     }
 
     /**
-     * Automatyczne podpięcie korekty: bon korekty dostawcy (gdy zwrot nie ma żadnego) i korekta z KSeF, każda tylko gdy
-     * jedna wyraźnie najlepsza ma co najmniej połowę artykułów zwrotu.
+     * Automatyczne podpięcie korekty: bon korekty dostawcy i korekta z KSeF (każda, gdy zwrot nie ma jeszcze żadnej),
+     * tylko gdy jedna wyraźnie najlepsza ma co najmniej połowę artykułów zwrotu. Kolejne korekty podpina się ręcznie.
      */
-    private void autoMatch(SupplierReturn item, List<SupplierReturnLine> found, List<SupplierReturnDocument> linked) {
+    private void autoMatch(SupplierReturn item, List<SupplierReturnLine> found, Links linked) {
         if (item.getSupplier() == null || found.isEmpty()) {
             return;
         }
         Codes codes = codes(found);
         long needed = Math.max(1, (found.size() + 1) / 2);
         boolean matched = false;
-        if (!hasRole(linked, SupplierReturnDocument.Role.CORRECTION)) {
+        if (!hasRole(linked.documents(), SupplierReturnDocument.Role.CORRECTION)) {
             Set<UUID> taken = new HashSet<>(attached.findTakenCorrections(item.getStoreId(), item.getId()));
             List<SupplierReturnRepository.DocumentCandidate> candidates = correctionCandidates(item.getStoreId(), item,
                     codes).stream().filter(candidate -> !taken.contains(candidate.getId())).toList();
             if (!candidates.isEmpty() && candidates.getFirst().getCommon() >= needed
                     && (candidates.size() == 1 || candidates.get(1).getCommon() < candidates.getFirst().getCommon())) {
                 Document document = documents.findById(candidates.getFirst().getId()).orElseThrow();
-                link(item, document, SupplierReturnDocument.Role.CORRECTION, null, linked);
+                link(item, document, SupplierReturnDocument.Role.CORRECTION, null, linked.documents());
                 event(item, "CORRECTION", "Bon korekty " + bon(document) + " podpięty automatycznie (wspólnych "
                         + "artykułów: " + candidates.getFirst().getCommon() + " z " + found.size() + ")", null);
                 matched = true;
             }
         }
-        if (item.getKsefInvoice() == null) {
-            Set<UUID> taken = new HashSet<>(returns.findTakenInvoices(item.getStoreId(), item.getId()));
+        if (linked.invoices().isEmpty()) {
+            Set<UUID> taken = new HashSet<>(attachedInvoices.findTaken(item.getStoreId(), item.getId()));
             List<Scored> scored = invoiceCandidates(item.getStoreId(), item).stream()
                     .filter(candidate -> !taken.contains(candidate.getId()) && candidate.getXml() != null)
                     .map(candidate -> new Scored(candidate.getId(), common(candidate.getXml(), codes)))
@@ -488,7 +530,7 @@ public class SupplierReturnService {
             if (!scored.isEmpty() && scored.getFirst().common() >= needed
                     && (scored.size() == 1 || scored.get(1).common() < scored.getFirst().common())) {
                 KsefInvoice invoice = invoices.findById(scored.getFirst().id()).orElseThrow();
-                item.setKsefInvoice(invoice);
+                linkInvoice(item, invoice, null, linked.invoices());
                 event(item, "INVOICE", "Korekta z KSeF " + invoice.getInvoiceNumber()
                         + " podpięta automatycznie (wspólnych artykułów: " + scored.getFirst().common() + " z "
                         + found.size() + ")", null);
@@ -591,12 +633,12 @@ public class SupplierReturnService {
     }
 
     private SupplierReturnDtos.Details details(SupplierReturn item) {
-        return details(item, returns.findLines(List.of(item.getId())), documentsOf(item));
+        return details(item, returns.findLines(List.of(item.getId())), linksOf(item));
     }
 
-    /** Szczegóły z tym, które artykuły są na każdym podpiętym bonie i na korekcie z KSeF. */
-    private SupplierReturnDtos.Details details(SupplierReturn item, List<SupplierReturnLine> found,
-            List<SupplierReturnDocument> linked) {
+    /** Szczegóły z tym, które artykuły są na każdym podpiętym bonie i na każdej korekcie z KSeF. */
+    private SupplierReturnDtos.Details details(SupplierReturn item, List<SupplierReturnLine> found, Links links) {
+        List<SupplierReturnDocument> linked = links.documents();
         CollectorListDetails items = collectorLists.detailsOfItems(item.getStoreId(), found.stream()
                 .map(line -> new CollectorListService.Item(line.getItm8(), line.getEan(), line.getName(),
                         line.getBrand(), line.getQuantity()))
@@ -612,19 +654,18 @@ public class SupplierReturnService {
                 .map(link -> new SupplierReturnDtos.DocumentMatch(link.getDocument().getId(),
                         rows.getOrDefault(link.getDocument().getId(), List.of())))
                 .toList());
-        if (item.getKsefInvoice() != null) {
-            List<Integer> invoiceRows = invoiceRows(returns.findInvoiceXml(item.getKsefInvoice().getId()).stream()
-                    .findFirst().orElse(null), found);
-            matches.add(new SupplierReturnDtos.DocumentMatch(item.getKsefInvoice().getId(),
-                    invoiceRows == null ? List.of() : invoiceRows));
+        for (SupplierReturnInvoice link : links.invoices()) {
+            UUID invoiceId = link.getInvoice().getId();
+            List<Integer> invoiceRows = invoiceRows(returns.findInvoiceXml(invoiceId).stream().findFirst()
+                    .orElse(null), found);
+            matches.add(new SupplierReturnDtos.DocumentMatch(invoiceId, invoiceRows == null ? List.of() : invoiceRows));
         }
-        return new SupplierReturnDtos.Details(summary(item, found, linked), items, matches, history);
+        return new SupplierReturnDtos.Details(summary(item, found, links), items, matches, history);
     }
 
-    private SupplierReturnDtos.Summary summary(SupplierReturn item, List<SupplierReturnLine> found,
-            List<SupplierReturnDocument> linked) {
+    private SupplierReturnDtos.Summary summary(SupplierReturn item, List<SupplierReturnLine> found, Links links) {
         Supplier supplier = item.getSupplier();
-        KsefInvoice invoice = item.getKsefInvoice();
+        List<SupplierReturnDocument> linked = links.documents();
         return new SupplierReturnDtos.Summary(item.getId(), item.getStatus(), item.getSource(),
                 supplier == null ? null : new SupplierReturnDtos.SupplierRef(supplier.getId(), supplier.getCode(),
                         supplier.getName(), supplier.getNip()),
@@ -633,8 +674,10 @@ public class SupplierReturnService {
                 found.size(), found.stream().map(SupplierReturnLine::getQuantity).reduce(BigDecimal.ZERO,
                         BigDecimal::add).stripTrailingZeros(),
                 refs(linked, SupplierReturnDocument.Role.DELIVERY), refs(linked, SupplierReturnDocument.Role.CORRECTION),
-                invoice == null ? null : new SupplierReturnDtos.InvoiceRef(invoice.getId(),
-                        invoice.getInvoiceNumber(), invoice.getIssueDate(), invoice.getNetAmount()));
+                links.invoices().stream().map(SupplierReturnInvoice::getInvoice)
+                        .map(invoice -> new SupplierReturnDtos.InvoiceRef(invoice.getId(), invoice.getInvoiceNumber(),
+                                invoice.getIssueDate(), invoice.getNetAmount()))
+                        .toList());
     }
 
     private static List<SupplierReturnDtos.DocumentRef> refs(List<SupplierReturnDocument> linked,
@@ -665,16 +708,22 @@ public class SupplierReturnService {
                 .collect(Collectors.groupingBy(SupplierReturnLine::getReturnId));
     }
 
-    private List<SupplierReturnDocument> documentsOf(SupplierReturn item) {
-        return new ArrayList<>(attached.findByReturns(List.of(item.getId())));
+    /** Podpięte bony i korekty z KSeF zwrotu; listy do dopisywania przy podpinaniu i odpinaniu. */
+    private record Links(List<SupplierReturnDocument> documents, List<SupplierReturnInvoice> invoices) {
     }
 
-    /** Bony zwrotów; każdy zwrot dostaje własną listę do dopisywania (także pustą). */
-    private Map<UUID, List<SupplierReturnDocument>> documentsOf(List<UUID> returnIds) {
-        Map<UUID, List<SupplierReturnDocument>> result = new HashMap<>();
-        returnIds.forEach(returnId -> result.put(returnId, new ArrayList<>()));
+    private Links linksOf(SupplierReturn item) {
+        return linksOf(List.of(item.getId())).get(item.getId());
+    }
+
+    /** Bony i korekty z KSeF zwrotów; każdy zwrot dostaje własne listy do dopisywania (także puste). */
+    private Map<UUID, Links> linksOf(List<UUID> returnIds) {
+        Map<UUID, Links> result = new HashMap<>();
+        returnIds.forEach(returnId -> result.put(returnId, new Links(new ArrayList<>(), new ArrayList<>())));
         if (!returnIds.isEmpty()) {
-            attached.findByReturns(returnIds).forEach(link -> result.get(link.getReturnId()).add(link));
+            attached.findByReturns(returnIds).forEach(link -> result.get(link.getReturnId()).documents().add(link));
+            attachedInvoices.findByReturns(returnIds)
+                    .forEach(link -> result.get(link.getReturnId()).invoices().add(link));
         }
         return result;
     }
@@ -722,8 +771,9 @@ public class SupplierReturnService {
     @Transactional(readOnly = true)
     public byte[] pdf(UUID storeId, UUID id, String printedBy) {
         SupplierReturn item = find(storeId, id);
-        List<SupplierReturnDocument> linked = documentsOf(item);
-        SupplierReturnDtos.Details details = details(item, returns.findLines(List.of(id)), linked);
+        Links links = linksOf(item);
+        List<SupplierReturnDocument> linked = links.documents();
+        SupplierReturnDtos.Details details = details(item, returns.findLines(List.of(id)), links);
         String supplier = item.getSupplier() == null ? "dostawca nieustalony"
                 : "dostawca: " + item.getSupplier().getName()
                         + (item.getSupplier().getCode() == null ? "" : " (" + item.getSupplier().getCode() + ")");
@@ -740,7 +790,8 @@ public class SupplierReturnService {
     @Transactional(readOnly = true)
     public byte[] xlsx(UUID storeId, UUID id) {
         SupplierReturn item = find(storeId, id);
-        List<SupplierReturnDocument> linked = documentsOf(item);
+        Links links = linksOf(item);
+        List<SupplierReturnDocument> linked = links.documents();
         List<XlsxWriter.Row> intro = new ArrayList<>();
         intro.add(XlsxWriter.Row.of(XlsxWriter.Cell.bold("Zwrot do dostawcy")));
         intro.add(XlsxWriter.Row.of("Dostawca", item.getSupplier() == null ? "nieustalony"
@@ -756,7 +807,7 @@ public class SupplierReturnService {
             intro.add(XlsxWriter.Row.of("Notatka", item.getNote()));
         }
         return collectorLists.xlsxOf("Zwrot do dostawcy", intro,
-                details(item, returns.findLines(List.of(id)), linked).items());
+                details(item, returns.findLines(List.of(id)), links).items());
     }
 
     /** „9993 z 20.11.2026” dla każdego bonu dostawy. */

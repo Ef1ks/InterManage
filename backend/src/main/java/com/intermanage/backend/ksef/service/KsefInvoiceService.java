@@ -13,8 +13,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -162,9 +162,14 @@ public class KsefInvoiceService {
             matching = matching.and(extra);
         }
         invoices.disableJit();
-        Page<KsefInvoice> found = invoices.findAll(matching,
-                PageRequest.of(Math.max(page, 0), PAGE_SIZE, KsefInvoiceSearch.sort(sort, direction)));
-        KsefInvoiceRepository.Totals totals = invoices.totals(matching);
+        // Slice zamiast Page: strona bez osobnego count (liczbę i tak podają sumy), a sumy tylko przy pierwszej
+        // stronie, bo lista bierze je z niej. Każde z tych zapytań przechodzi wszystkie faktury firmy z filtrami.
+        PageRequest request = PageRequest.of(Math.max(page, 0), PAGE_SIZE);
+        Slice<KsefInvoice> found = invoices.findBy(matching,
+                query -> query.sortBy(KsefInvoiceSearch.sort(sort, direction)).slice(request));
+        KsefInvoiceRepository.Totals totals = request.getPageNumber() == 0
+                ? invoices.totals(matching)
+                : new KsefInvoiceRepository.Totals(0, BigDecimal.ZERO, BigDecimal.ZERO);
         return new KsefInvoicePage(summaries(storeId, found.getContent()), found.getNumber(), found.hasNext(),
                 totals.count(), totals.netAmount(), totals.grossAmount());
     }

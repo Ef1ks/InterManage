@@ -21,7 +21,14 @@ import { cn } from '@/lib/utils'
 import type { DraftCorrection, DraftDelivery, DraftInvoice } from '@/store/dataEntryDraftSlice'
 
 import { useCorrectionBons, useCorrectionDeliveries } from './api'
-import { buildCorrectionMacro, isBaseProtocol, isBaseSeller, planCorrectionMacro } from './correction-macro'
+import {
+  buildCorrectionMacro,
+  isBaseProtocol,
+  isBaseSeller,
+  planCorrectionMacro,
+  readPrint,
+  savePrint,
+} from './correction-macro'
 import { type DataEntryRow, serviceKind } from './rows'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -37,25 +44,6 @@ const toDelivery = (item: CorrectionDelivery): Delivery => ({
 
 const SHOWN_INVOICES = 3
 
-/** Wybór wydruku zostaje w przeglądarce, bo zależy od stanowiska (drukarka przy komputerze). */
-const PRINT_KEY = 'intermanage.correctionMacroPrint'
-
-function readPrint() {
-  try {
-    return localStorage.getItem(PRINT_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function savePrint(print: boolean) {
-  try {
-    localStorage.setItem(PRINT_KEY, print ? '1' : '0')
-  } catch {
-    // bez zapisu wybór działa do zamknięcia karty
-  }
-}
-
 /**
  * Korekta w tabeli: faktury, które koryguje (numer widać bez drukowania korekty), i bon, do którego należy. Bon faktury
  * korygowanej podpina się sam, gdy jest dokładnie jeden; inny wybiera się z wyszukiwarki albo wpisuje ręcznie (stara
@@ -70,6 +58,7 @@ export function CorrectionBanner({
   onMacroOpenChange,
   onDelivery,
   onLinkRow,
+  onCancelZero,
 }: {
   storeId: string
   invoice: DraftInvoice
@@ -80,8 +69,11 @@ export function CorrectionBanner({
   /** `auto`: bon podpięty sam, bez kroku cofania; `extra`: kolejne bony tej samej korekty. */
   onDelivery: (delivery: Delivery | null, auto?: boolean, extra?: Delivery[]) => void
   onLinkRow: (row: DataEntryRow) => void
+  /** Korekta do zera: tabela wraca do faktury. */
+  onCancelZero: () => void
 }) {
   const [pickerOpen, setPickerOpen] = useState(false)
+  const toZero = Boolean(correction.toZero)
   const [print, setPrint] = useState(readPrint)
   const { delivery, corrected, reason } = correction
   const extra = useMemo(() => correction.extraDeliveries ?? [], [correction.extraDeliveries])
@@ -114,7 +106,9 @@ export function CorrectionBanner({
     <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl bg-sky-200 px-4 py-3 text-sky-950 dark:bg-sky-950/60 dark:text-sky-100">
       <FileDiffIcon aria-hidden className="size-5 shrink-0" />
       <div className="min-w-0 flex-1">
-        <p className="text-xs">{corrected.length > 1 ? 'Koryguje faktury' : 'Koryguje fakturę'}</p>
+        <p className="text-xs">
+          {toZero ? 'Korekta do zera faktury' : corrected.length > 1 ? 'Koryguje faktury' : 'Koryguje fakturę'}
+        </p>
         {corrected.length === 0 ? (
           <p className="text-sm font-semibold">Korekta nie podaje numeru faktury (korekta za okres)</p>
         ) : (
@@ -135,7 +129,16 @@ export function CorrectionBanner({
             )}
           </ul>
         )}
-        {reason && <p className="text-xs text-pretty">Przyczyna: {reason}</p>}
+        {toZero ? (
+          <p className="flex flex-wrap items-center gap-x-2 text-xs text-pretty">
+            Wszystkie pozycje bonu dostaną ilość 0.
+            <Button variant="link" size="xs" className="h-auto px-0 text-inherit underline" onClick={onCancelZero}>
+              Wróć do faktury
+            </Button>
+          </p>
+        ) : (
+          reason && <p className="text-xs text-pretty">Przyczyna: {reason}</p>
+        )}
       </div>
 
       <div className="min-w-0">
@@ -222,6 +225,7 @@ export function CorrectionBanner({
           invoiceId={invoice.id}
           deliveries={[delivery, ...extra]}
           hasBeforeRows={correction.hasBeforeRows}
+          toZero={toZero}
           fromBase={isBaseSeller(invoice.sellerNip)}
           baseProtocol={isBaseProtocol(delivery.supplierCode, invoice.sellerNip)}
           print={print}
@@ -374,6 +378,7 @@ function MacroDialog({
   invoiceId,
   deliveries,
   hasBeforeRows,
+  toZero,
   fromBase,
   baseProtocol,
   print,
@@ -386,6 +391,7 @@ function MacroDialog({
   invoiceId: string | null
   deliveries: Delivery[]
   hasBeforeRows: boolean
+  toZero: boolean
   /** Korekta od SCA PR: makro wpisuje ITM8 z bonu zamiast EAN-u. */
   fromBase: boolean
   /** Bon dostawcy bazy (538, 88110): protokół typu 9 zamiast 8. */
@@ -433,9 +439,11 @@ function MacroDialog({
             {deliveries.length > 1 ? `Makro korekty bonów ${numbers}` : `Makro korekty bonu ${numbers}`}
           </DialogTitle>
           <DialogDescription>
-            {hasBeforeRows
-              ? 'Korekta podaje stan po zmianie: ilości i ceny są z faktury.'
-              : 'Korekta podaje różnice: ilość to stan bonu po doliczeniu różnicy, cena jest z bonu.'}{' '}
+            {toZero
+              ? 'Korekta do zera: każda pozycja faktury dostaje na bonie ilość 0.'
+              : hasBeforeRows
+                ? 'Korekta podaje stan po zmianie: ilości i ceny są z faktury.'
+                : 'Korekta podaje różnice: ilość to stan bonu po doliczeniu różnicy, cena jest z bonu.'}{' '}
             Makro samo założy protokół w Mercalys (typ {baseProtocol ? '9, korekta dostawy z bazy' : '8, błąd dostawcy'}
             ), wpisze pozycje i zapyta przed zakończeniem. Każde uruchomienie to nowy protokół.
           </DialogDescription>

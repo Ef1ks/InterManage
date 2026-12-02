@@ -1660,6 +1660,15 @@ class DataEntryIntegrationTests {
                 .andExpect(jsonPath("$[0].articleItm8").value("0000000000101"))
                 .andExpect(jsonPath("$[0].articleEan").value("5900000000012"));
 
+        // Korekta do zera zwykłej faktury (np. błędne podsumowanie w KSeF): faktura koryguje samą siebie, więc jej bon.
+        mvc.perform(get(url("/invoices/" + invoiceId + "/correction-deliveries")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(bon))
+                .andExpect(jsonPath("$[0].matched").value(true));
+        mvc.perform(get(url("/invoices/" + invoiceId + "/correction-deliveries/" + bon + "/lines")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].quantity").value(5));
+
         // Bez bonu faktury korygowanej: podpowiedzi z okolic jej daty, najpierw bon z ilościami jak na fakturze przed
         // korektą (mleko 6, masło 3), dalej bony z samymi artykułami korekty.
         jdbc.update("update documents set supplier_document_number = null where id = ?::uuid", UUID.fromString(bon));

@@ -6,6 +6,7 @@ import {
   correctionBonLine,
   correctionFinishLines,
   correctionStartLines,
+  type CorrectionProtocolType,
 } from './mercalys-macro'
 import type { DataEntryRow } from './rows'
 
@@ -288,6 +289,58 @@ export function planCorrectionMacro<Row extends CorrectionRow>(
   return plan
 }
 
+/**
+ * Korekta do zera zwykłej faktury: każda pozycja z ilością dostaje stan z faktury jako „przed korektą” i ilość 0, więc
+ * makro korekty (jak przy korekcie z wierszami „przed”) zeruje bon. Puste wiersze i pozycje bez ilości zostają.
+ */
+export function toZeroCorrectionRows<Row extends CorrectionRow>(rows: Row[]): Row[] {
+  return rows.map((row) =>
+    row.quantity === null || row.quantity === 0 || row.before
+      ? row
+      : { ...row, before: { quantity: row.quantity, unitNet: row.unitNet }, quantity: 0 },
+  )
+}
+
+/** Klucz linii bonu (po `mergeBonLines` jeden na artykuł). */
+export const bonLineKey = (line: CorrectionDeliveryLine) => key(line.itm8) || key(line.ean)
+
+/**
+ * Korekta bonu wpisana ręcznie (zwykła faktura, typ 7 albo 8): zaznaczone linie bonu z poprawną ilością i ceną z bonu.
+ * Kod artykułu to ITM8 z bonu (makro z `fromBase`), bo jest na bonie na pewno, a EAN z kilkoma ITM8 otwiera okno wyboru.
+ */
+export function bonCorrectionItems(
+  bonNumber: string,
+  lines: CorrectionDeliveryLine[],
+  quantities: Map<string, number>,
+): CorrectionMacroItem[] {
+  return lines.flatMap((line) => {
+    const id = bonLineKey(line)
+    const quantity = quantities.get(id)
+    if (quantity === undefined) return []
+    const itm8 = bonItm8(line)
+    return [
+      {
+        key: `${bonNumber}:bon:${id}`,
+        bonNumber,
+        ean: line.ean ?? line.articleEan ?? itm8 ?? '',
+        itm8,
+        name: line.name ?? line.ean ?? line.itm8,
+        bonQuantity: line.quantity,
+        bonPrice: line.purchasePrice,
+        quantity: round(quantity, 3),
+        price: round(line.purchasePrice ?? 0, 4),
+        bonDiffers: false,
+        added: false,
+      },
+    ]
+  })
+}
+
+/** Powrót z korekty do zera: ilości z faktury wracają do wierszy. */
+export function fromZeroCorrectionRows<Row extends CorrectionRow>(rows: Row[]): Row[] {
+  return rows.map((row) => (row.before ? { ...row, quantity: row.before.quantity, before: null } : row))
+}
+
 function sum<T>(items: T[], value: (item: T) => number) {
   return items.reduce((total, item) => total + value(item), 0)
 }
@@ -344,14 +397,14 @@ export const isBaseProtocol = (supplierCode: string | null | undefined, sellerNi
 /**
  * Skrypt makra: nowy protokół, numer bonu pozycji i kroki osobno dla każdej pozycji (pozycje różnych bonów w jednym
  * protokole), po potwierdzeniu pracownika zakończenie; linie z `#` odtwarzacz pomija. `today`: termin płatności,
- * RRRR-MM-DD. `fromBase`: korekta od SCA PR (ITM8 zamiast EAN-u), `baseProtocol`: protokół typu 9,
+ * RRRR-MM-DD. `fromBase`: korekta od SCA PR (ITM8 zamiast EAN-u), `baseProtocol`: protokół typu 9 (albo podany typ),
  * `print`: wydruk PDF-a po zakończeniu. CRLF jak w Windows.
  */
 export function buildCorrectionMacro(
   items: CorrectionMacroItem[],
   today: string,
   fromBase = false,
-  baseProtocol = fromBase,
+  baseProtocol: boolean | CorrectionProtocolType = fromBase,
   print = false,
 ) {
   const bonNumbers = [...new Set(items.map((item) => item.bonNumber))].join(', ')
@@ -393,4 +446,23 @@ export function buildCorrectionMacro(
   }
   out.push(...correctionFinishLines(bonNumbers, items.length, print))
   return out.join('\r\n') + '\r\n'
+}
+
+/** Wybór wydruku zostaje w przeglądarce, bo zależy od stanowiska (drukarka przy komputerze). */
+const PRINT_KEY = 'intermanage.correctionMacroPrint'
+
+export function readPrint() {
+  try {
+    return localStorage.getItem(PRINT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function savePrint(print: boolean) {
+  try {
+    localStorage.setItem(PRINT_KEY, print ? '1' : '0')
+  } catch {
+    // bez zapisu wybór działa do zamknięcia karty
+  }
 }

@@ -212,7 +212,15 @@ public class CollectorCatalogService {
         BigDecimal promoPrice = till ? row.getPromoPrice() : listed == null ? null : listed.getPromoPrice();
         LocalDate promoFrom = till ? row.getPromoFrom() : listed == null ? null : listed.getStartDate();
         LocalDate promoTo = till ? row.getPromoTo() : listed == null ? null : listed.getEndDate();
-        BigDecimal promoRegular = till ? row.getSalePrice() : listed == null ? null : listed.getRegularPrice();
+        // W promocji z kasy raport kartoteki podaje cenę promocyjną jako cenę sprzedaży (FIFTEA 10023: 0,99 zamiast 2,99),
+        // więc cena zwykła idzie z pliku kasy albo z listy promocji, a cena z kartoteki zostaje tylko na ostatek.
+        BigDecimal listedRegular = listed == null ? null : listed.getRegularPrice();
+        BigDecimal promoRegular = listedRegular;
+        if (till) {
+            boolean sameAsListed = listed != null && listed.getPromoPrice().compareTo(row.getPromoPrice()) == 0;
+            promoRegular = Stream.of(row.getPromoRegularPrice(), sameAsListed ? listedRegular : null, row.getSalePrice())
+                    .filter(Objects::nonNull).findFirst().orElse(null);
+        }
         String supplier = delivery == null ? "" : Stream.of(delivery.getSupplierCode(), delivery.getSupplierName())
                 .filter(Objects::nonNull).collect(Collectors.joining(" "));
         String eans = codes.stream().filter(code -> CollectorCatalogFile.number(code) != CollectorCatalogFile.number(row.getEan()))

@@ -150,8 +150,13 @@ class CollectorIntegrationTests {
         product(HAM, "2436010000000", "SZYNKA KRUCHA", newest, newest);
         jdbc.update("""
                 update products set brand = 'ŁOWICZ', stock = -3.5, rotation = 12, nomenclature = '01 01 01',
-                    promo_price = 4.99, promo_from = ?::date, promo_to = ?::date
+                    promo_price = 4.99, promo_from = ?::date, promo_to = ?::date, sale_price = 4.99
                 where store_id = ?::uuid and itm8 = ?""", today.minusDays(1), today.plusDays(3), storeId, BUTTER);
+        // W promocji raport kartoteki podaje cenę promocyjną jako cenę sprzedaży; zwykła jest w pliku kasy.
+        jdbc.update("""
+                insert into till_promotions (store_id, itm8, promo_from, promo_to, promo_price, regular_price, file_time)
+                values (?::uuid, ?, ?::date, ?::date, 4.99, 7.49, now())""",
+                storeId, BUTTER, today.minusDays(1), today.plusDays(3));
         jdbc.update("update products set active = false where store_id = ?::uuid and itm8 = ?", storeId, HAM);
 
         String codes = jdbc.queryForObject("""

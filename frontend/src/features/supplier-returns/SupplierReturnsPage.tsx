@@ -205,7 +205,7 @@ function ReturnList({
                     {item.corrections.length > 1 && ` +${item.corrections.length - 1}`}
                   </Badge>
                 )}
-                {item.invoice && <Badge variant="outline">KSeF</Badge>}
+                {item.invoices.length > 0 && <Badge variant="outline">KSeF</Badge>}
               </span>
             </button>
           </li>
@@ -404,14 +404,15 @@ const PARTS: { part: AttachPart; label: string; add: string; empty: string }[] =
     add: 'Dodaj korektę',
     empty: 'Korekta od dostawcy albo błędu sklepu z raportu dokumentów',
   },
-  { part: 'invoice', label: 'Korekta z KSeF', add: 'Podepnij', empty: 'Faktura korygująca od dostawcy' },
+  { part: 'invoice', label: 'Korekty z KSeF', add: 'Dodaj korektę', empty: 'Faktury korygujące od dostawcy' },
 ]
 
 /** Nazwy artykułów zwrotu z numerów wierszy, w kolejności zwrotu. */
 const namesOf = (rows: number[], names: string[]) => [...rows].sort((a, b) => a - b).map((row) => names[row] ?? '')
 
 /**
- * Bony dostawy, bony korekty (po kilka: artykuły zwrotu przyjeżdżają różnymi dostawami) i korekta z KSeF. Przy każdym
+ * Bony dostawy, bony korekty (po kilka: artykuły zwrotu przyjeżdżają różnymi dostawami) i korekty z KSeF (też po kilka:
+ * dostawca potrafi rozliczyć zwrot kilkoma fakturami korygującymi). Przy każdym
  * dokumencie: które artykuły zwrotu na nim są; pod bonami: których artykułów nie ma jeszcze na żadnym.
  */
 function Attachments({ storeId, details }: { storeId: string; details: SupplierReturnDetails }) {
@@ -439,35 +440,31 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
         onError: fail('Nie udało się odpiąć bonu'),
       },
     )
-  const setInvoice = (invoiceId: string | null) => {
-    const previous = summary.invoice
-    actions.invoice.mutate(
+  const attachInvoice = (invoiceId: string) =>
+    actions.attachInvoice.mutate({ id: summary.id, invoiceId }, { onError: fail('Nie udało się podpiąć korekty') })
+  const detachInvoice = (invoiceId: string) =>
+    actions.detachInvoice.mutate(
       { id: summary.id, invoiceId },
       {
-        onSuccess: () => {
-          setPicking(null)
-          if (invoiceId === null && previous) {
-            toast.success('Odpięto korektę', {
-              action: {
-                label: 'Przywróć',
-                onClick: () => actions.invoice.mutate({ id: summary.id, invoiceId: previous.id }),
-              },
-            })
-          }
-        },
-        onError: fail('Nie udało się zapisać'),
+        onSuccess: () =>
+          toast.success('Odpięto korektę', {
+            action: {
+              label: 'Przywróć',
+              onClick: () => attachInvoice(invoiceId),
+            },
+          }),
+        onError: fail('Nie udało się odpiąć korekty'),
       },
     )
-  }
 
   return (
     <div className="grid gap-2 lg:grid-cols-3">
       {PARTS.map(({ part, label, add, empty }) => {
         const documents = part === 'delivery' ? summary.deliveries : part === 'correction' ? summary.corrections : []
-        const invoice = part === 'invoice' ? summary.invoice : null
+        const invoices = part === 'invoice' ? summary.invoices : []
         const covered = new Set(documents.flatMap((document) => rowsOf.get(document.id) ?? []))
         const uncovered = names.map((_, row) => row).filter((row) => !covered.has(row))
-        const attached = documents.length > 0 || invoice !== null
+        const attached = documents.length > 0 || invoices.length > 0
         return (
           <div key={part} className="grid content-start gap-2 rounded-lg border p-3">
             <span className="text-xs font-medium text-muted-foreground uppercase">{label}</span>
@@ -489,18 +486,43 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
                 </Button>
               </div>
             ))}
-            {invoice && (
-              <div className="grid gap-1">
-                <span className="grid text-sm">
-                  <span className="font-medium">{invoice.invoiceNumber}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {invoice.issueDate && date.format(new Date(invoice.issueDate))}
-                    {invoice.netAmount != null && ` · ${money.format(invoice.netAmount)} zł netto`}
+            {invoices.map((invoice) => (
+              <div key={invoice.id} className="flex items-start gap-2">
+                <div className="grid min-w-0 flex-1 gap-1">
+                  <span className="grid text-sm">
+                    <span className="font-medium">{invoice.invoiceNumber}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {invoice.issueDate && date.format(new Date(invoice.issueDate))}
+                      {invoice.netAmount != null && ` · ${money.format(invoice.netAmount)} zł netto`}
+                    </span>
                   </span>
-                </span>
-                <MatchedNames rows={rowsOf.get(invoice.id) ?? []} names={names} />
+                  <MatchedNames rows={rowsOf.get(invoice.id) ?? []} names={names} />
+                </div>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Drukuj ${invoice.invoiceNumber}`}
+                  title="Drukuj"
+                  onClick={() =>
+                    void printFile(`/stores/${storeId}/ksef/invoices/${invoice.id}/pdf`).catch(() =>
+                      toast.error('Nie udało się wydrukować korekty'),
+                    )
+                  }
+                >
+                  <PrinterIcon aria-hidden />
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Odepnij ${invoice.invoiceNumber}`}
+                  title="Odepnij"
+                  disabled={actions.detachInvoice.isPending}
+                  onClick={() => detachInvoice(invoice.id)}
+                >
+                  <UnlinkIcon aria-hidden />
+                </Button>
               </div>
-            )}
+            ))}
             {!attached && <span className="text-xs text-muted-foreground">{empty}</span>}
             {part !== 'invoice' && documents.length > 0 && uncovered.length > 0 && (
               <p className="rounded-md bg-amber-200 px-2 py-1 text-xs text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
@@ -511,28 +533,8 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
             <div className="flex flex-wrap gap-1.5">
               <Button size="sm" variant={attached ? 'ghost' : 'outline'} onClick={() => setPicking(part)}>
                 <LinkIcon aria-hidden />
-                {part === 'invoice' ? (invoice ? 'Zmień' : add) : documents.length > 0 ? add : 'Podepnij'}
+                {attached ? add : 'Podepnij'}
               </Button>
-              {invoice && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      void printFile(`/stores/${storeId}/ksef/invoices/${invoice.id}/pdf`).catch(() =>
-                        toast.error('Nie udało się wydrukować korekty'),
-                      )
-                    }
-                  >
-                    <PrinterIcon aria-hidden />
-                    Drukuj
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setInvoice(null)}>
-                    <UnlinkIcon aria-hidden />
-                    Odepnij
-                  </Button>
-                </>
-              )}
             </div>
           </div>
         )
@@ -545,7 +547,9 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
               {summary.supplier
                 ? `Od ${summary.supplier.name}, najpierw z największą liczbą artykułów zwrotu.`
                 : 'Zwrot nie ma dostawcy: wyszukiwanie po samych artykułach.'}
-              {picking !== 'invoice' && ' Zaznacz wszystkie bony, na których są artykuły zwrotu.'}
+              {picking === 'invoice'
+                ? ' Zaznacz wszystkie korekty, którymi dostawca rozliczył zwrot.'
+                : ' Zaznacz wszystkie bony, na których są artykuły zwrotu.'}
             </DialogDescription>
           </DialogHeader>
           {candidates.isPending ? (
@@ -557,18 +561,27 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
               <CandidateList
                 part={picking}
                 candidates={candidates.data}
-                busy={actions.attachDocument.isPending || actions.detachDocument.isPending || actions.invoice.isPending}
+                busy={
+                  actions.attachDocument.isPending ||
+                  actions.detachDocument.isPending ||
+                  actions.attachInvoice.isPending ||
+                  actions.detachInvoice.isPending
+                }
                 onToggle={(id, attached) =>
-                  picking === 'invoice' ? setInvoice(attached ? null : id) : attached ? detach(id) : attach(id)
+                  picking === 'invoice'
+                    ? attached
+                      ? detachInvoice(id)
+                      : attachInvoice(id)
+                    : attached
+                      ? detach(id)
+                      : attach(id)
                 }
               />
             )
           )}
-          {picking !== 'invoice' && (
-            <div className="flex justify-end">
-              <Button onClick={() => setPicking(null)}>Gotowe</Button>
-            </div>
-          )}
+          <div className="flex justify-end">
+            <Button onClick={() => setPicking(null)}>Gotowe</Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
@@ -757,9 +770,12 @@ function ReturnRows({ details }: { details: SupplierReturnDetails }) {
       title: documentTitle(document),
       kind: 'correction' as const,
     })),
-    ...(summary.invoice
-      ? [{ id: summary.invoice.id, label: 'KSeF', title: summary.invoice.invoiceNumber, kind: 'invoice' as const }]
-      : []),
+    ...summary.invoices.map((invoice) => ({
+      id: invoice.id,
+      label: summary.invoices.length > 1 ? `KSeF ${invoice.invoiceNumber}` : 'KSeF',
+      title: invoice.invoiceNumber,
+      kind: 'invoice' as const,
+    })),
   ]
   const showDocuments = documents.length > 0
   const onRow = (row: number) => documents.filter((document) => rowsOf.get(document.id)?.includes(row))

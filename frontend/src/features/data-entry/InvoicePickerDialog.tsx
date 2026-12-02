@@ -14,6 +14,7 @@ import {
   XIcon,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { SearchInput } from '@/components/SearchInput'
@@ -59,6 +60,7 @@ import {
   type InvoiceBulkAction,
   type InvoicePickerFilters,
   type InvoicePrintVariant,
+  prefetchDataEntryInvoices,
   useBulkInvoices,
   useDataEntryInvoices,
   useInvoiceLines,
@@ -183,6 +185,20 @@ function storedFilters({ filtersKey, defaults }: InvoicePickerVariant): InvoiceP
   } catch {
     return defaults
   }
+}
+
+/**
+ * Lista okna wczytywania pobrana przy wejściu na stronę, z zapamiętanymi filtrami i bez wyszukiwania, żeby okno
+ * otwierało się od razu. Filtry po IDWew (tylko moje IDWew, bez IDWew) zależą od ustawień sklepu, więc te pomija.
+ */
+export function usePrefetchInvoicePicker(storeId: string, variant: InvoicePickerVariant = DATA_ENTRY_PICKER) {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    const filters = storedFilters(variant)
+    if (filters.internalId === 'MINE' || filters.internalId === 'ALL') {
+      void prefetchDataEntryInvoices(queryClient, storeId, filters)
+    }
+  }, [queryClient, storeId, variant])
 }
 
 type Selection = { scope: string; all: boolean; ids: Set<string>; excluded: Set<string> }

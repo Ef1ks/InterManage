@@ -169,6 +169,60 @@ class SupplierReturnIntegrationTests {
         save("zwrot.pdf", pdf);
     }
 
+    @Test
+    void returnTakesSeveralKsefCorrections() throws Exception {
+        String storeNip = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        String sellerNip = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        jdbc.update("update stores set nip = ? where id = ?::uuid", storeNip, storeId);
+        jdbc.update("update suppliers set nip = ? where store_id = ?::uuid", sellerNip, storeId);
+        String first = correctionInvoice("KOR/1/2026", sellerNip, storeNip);
+        String second = correctionInvoice("KOR/2/2026", sellerNip, storeNip);
+
+        String base = "/api/stores/" + storeId + "/supplier-returns";
+        String id = JsonPath.read(mvc.perform(post(base + "/from-protocols").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lines\":[{\"itm8\":\"" + BEER + "\",\"ean\":\"" + BEER_EAN
+                                + "\",\"name\":\"PIWO\",\"quantity\":2}]}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.summary.id");
+        mvc.perform(post(base + "/" + id + "/invoices").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + first + "\"}"))
+                .andExpect(jsonPath("$.summary.invoices.length()").value(1))
+                .andExpect(jsonPath("$.summary.status").value("CORRECTED"));
+        mvc.perform(post(base + "/" + id + "/invoices").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + second + "\"}"))
+                .andExpect(jsonPath("$.summary.invoices.length()").value(2))
+                .andExpect(jsonPath("$.summary.invoices[1].invoiceNumber").value("KOR/2/2026"))
+                .andExpect(jsonPath("$.matches.length()").value(2));
+        mvc.perform(get(base + "/" + id + "/candidates").cookie(owner))
+                .andExpect(jsonPath("$.invoices[?(@.attached == true)].invoice.id").value(
+                        org.hamcrest.Matchers.containsInAnyOrder(first, second)));
+        mvc.perform(delete(base + "/" + id + "/invoices/" + first).cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.summary.invoices.length()").value(1))
+                .andExpect(jsonPath("$.events[-1].detail").value("Odpięto korektę KOR/1/2026"));
+
+        // Korekta przy jednym zwrocie: drugi zwrot jej nie dostanie.
+        String other = JsonPath.read(mvc.perform(post(base + "/from-protocols").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lines\":[{\"itm8\":\"" + BUTTER + "\",\"name\":\"MASLO\",\"quantity\":1}]}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.summary.id");
+        mvc.perform(post(base + "/" + other + "/invoices").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + second + "\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    private String correctionInvoice(String number, String sellerNip, String storeNip) {
+        return jdbc.queryForObject("""
+                insert into ksef_invoices (id, ksef_number, invoice_number, issue_date, invoicing_date,
+                    permanent_storage_date, seller_nip, seller_name, net_amount, gross_amount, vat_amount, currency,
+                    invoice_type, has_attachment, created_at, updated_at, nip)
+                values (gen_random_uuid(), ?, ?, current_date, now(), now(), ?, 'BROWAR', -10, -12.3, -2.3, 'PLN',
+                    'Kor', false, now(), now(), ?) returning id::text""", String.class,
+                sellerNip + "-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase(), number, sellerNip,
+                storeNip);
+    }
+
     /** {@code -DargLine=-Dcollector.pdf.out=<folder>} zapisuje wydruki do obejrzenia. */
     private static void save(String name, byte[] content) throws java.io.IOException {
         String folder = System.getProperty("collector.pdf.out");

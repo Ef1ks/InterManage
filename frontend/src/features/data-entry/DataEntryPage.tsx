@@ -17,6 +17,7 @@ import {
   FileInputIcon,
   FileClockIcon,
   FileOutputIcon,
+  FileDiffIcon,
   FileTextIcon,
   FileUpIcon,
   FilterXIcon,
@@ -163,7 +164,9 @@ import {
 } from './column-filters'
 import { addTotals, differs, invoiceTotals, signedMoney } from './invoice-totals'
 import { type CatalogAddition, CatalogListDialog } from './CatalogListDialog'
+import { BonCorrectionDialog } from './BonCorrectionDialog'
 import { CorrectionBanner } from './CorrectionBanner'
+import { fromZeroCorrectionRows, toZeroCorrectionRows } from './correction-macro'
 import { DeliOrderBanner } from './DeliOrderBanner'
 import { PriceControlPendingBanner } from './PriceControlFilesDialog'
 import { FreeScaleCodesDialog } from './FreeScaleCodesDialog'
@@ -176,7 +179,7 @@ import { LayoutEditBar, ToolbarGrid } from './ToolbarGrid'
 import { useUserLayoutSaver } from './use-layout-saver'
 import { useUserLayout } from '@/lib/user-layout'
 import { CompletedInvoiceBadge } from './CompletedInvoiceBadge'
-import { InvoicePickerDialog } from './InvoicePickerDialog'
+import { InvoicePickerDialog, usePrefetchInvoicePicker } from './InvoicePickerDialog'
 import { ArticleFileDialog } from './ArticleFileDialog'
 import { ACTION_TILE, ACTION_TONES, ActionItem, ActionMenu, TILE_WIDTH, TileContent } from './ActionMenu'
 import { LabelDialog, type LabelLine } from './LabelDialog'
@@ -513,6 +516,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   )
   const suggest = useSuggest(store.id)
   const markInvoice = useMarkInvoice(store.id)
+  usePrefetchInvoicePicker(store.id)
 
   // ---------- faktura
 
@@ -1395,6 +1399,46 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
     [currentDraft, setDraft],
   )
 
+  // Zakończona faktura (ma już przyjęcie) staje się korektą do zera: makro korekty zeruje jej bon, np. gdy faktura
+  // w KSeF ma błędne podsumowanie i dostawca wystawi ją jeszcze raz.
+  const startZeroCorrection = () => {
+    const before = currentDraft()
+    const current = before.invoice
+    if (!current?.id || current.correction) return
+    setDraft({
+      ...before,
+      invoice: {
+        ...current,
+        netTotal: 0,
+        vatTotal: 0,
+        correction: {
+          reason: 'Korekta do zera',
+          hasBeforeRows: true,
+          corrected: [{ number: current.number, issueDate: current.issueDate ?? null, ksefNumber: null }],
+          toZero: { netTotal: current.netTotal ?? null, vatTotal: current.vatTotal ?? null },
+        },
+      },
+      rows: toZeroCorrectionRows(before.rows),
+    })
+    toast.success(`Korekta do zera faktury ${current.number ?? ''}`.trim(), {
+      description: 'Ilości w tabeli są zerowe. Wybierz bon i uruchom „Makro korekty”.',
+      action: { label: 'Cofnij', onClick: () => setDraft(before) },
+    })
+  }
+
+  const cancelZeroCorrection = () => {
+    const before = currentDraft()
+    const current = before.invoice
+    const toZero = current?.correction?.toZero
+    if (!current || !toZero) return
+    setDraft({
+      ...before,
+      invoice: { ...current, netTotal: toZero.netTotal, vatTotal: toZero.vatTotal, correction: null },
+      rows: fromZeroCorrectionRows(before.rows),
+    })
+    toast('Tabela wróciła do faktury', { action: { label: 'Cofnij', onClick: () => setDraft(before) } })
+  }
+
   // ---------- zamówienie garmażu wstawione do tabeli
 
   const forgetDeliOrder = () => setDraft({ ...currentDraft(), deliOrderId: null }, { record: false })
@@ -1697,7 +1741,12 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
         title="Wprowadzanie danych"
         description={
           invoice ? (
-            <DocumentHeading storeId={store.id} invoice={invoice} onEditNumber={() => setSupplierOpen(true)} />
+            <DocumentHeading
+              storeId={store.id}
+              invoice={invoice}
+              onEditNumber={() => setSupplierOpen(true)}
+              onZeroCorrection={startZeroCorrection}
+            />
           ) : (
             storeLabel(store)
           )
@@ -1749,6 +1798,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
           onMacroOpenChange={setCorrectionMacroOpen}
           onDelivery={chooseCorrectionDelivery}
           onLinkRow={openLink}
+          onCancelZero={cancelZeroCorrection}
         />
       )}
 
@@ -2771,17 +2821,28 @@ function DocumentHeading({
   storeId,
   invoice,
   onEditNumber,
+  onZeroCorrection,
 }: {
   storeId: string
   invoice: NonNullable<DataEntryDraft['invoice']>
   onEditNumber: () => void
+  /** Zakończona faktura tego sklepu: tabela staje się korektą do zera jej bonu. */
+  onZeroCorrection: () => void
 }) {
   const navigate = useNavigate()
   const canSeeDocuments = useCan('DOCUMENTS', 'VIEW')
+  const [bonCorrectionOpen, setBonCorrectionOpen] = useState(false)
   const ownDocument = Boolean(invoice.supplier)
   const ksef = useLoadedKsefInvoice(storeId, !ownDocument ? invoice.id : null, invoice.number)
   const documents = ksef.data?.deliveries ?? []
   const correction = ksef.data?.correction ?? false
+  const canZero =
+    Boolean(invoice.id) &&
+    !ownDocument &&
+    !invoice.correction &&
+    ksef.data !== undefined &&
+    !correction &&
+    documents.some((document) => document.storeId === storeId)
   const seller = invoice.supplier ? `dla ${invoice.supplier.name}` : (invoice.sellerName ?? invoice.sellerNip)
   const details = [seller, invoice.fromXml && !invoice.id ? `z pliku ${invoice.fromXml}` : null].filter(Boolean)
   const number = invoice.number
@@ -2832,6 +2893,37 @@ function DocumentHeading({
         </>
       )}
       {invoice.id && <CompletedInvoiceBadge storeId={storeId} invoiceId={invoice.id} documents={documents} size="lg" />}
+      {canZero && (
+        <Button
+          variant="outline"
+          size="xs"
+          onClick={onZeroCorrection}
+          title="Wyzeruj bon tej faktury makrem korekty, np. gdy faktura w KSeF jest błędna i dostawca wystawi nową"
+        >
+          <FileDiffIcon />
+          Korekta do zera
+        </Button>
+      )}
+      {canZero && invoice.id && (
+        <>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => setBonCorrectionOpen(true)}
+            title="Korekta wybranych pozycji bonu: protokół 7 (nasz błąd) albo 8 (błąd dostawcy) z poprawnymi ilościami"
+          >
+            <FileDiffIcon />
+            Korekta bonu
+          </Button>
+          <BonCorrectionDialog
+            storeId={storeId}
+            invoiceId={invoice.id}
+            invoiceNumber={invoice.number ?? null}
+            open={bonCorrectionOpen}
+            onOpenChange={setBonCorrectionOpen}
+          />
+        </>
+      )}
       {details.length > 0 && <span>· {details.join(' · ')}</span>}
     </span>
   )

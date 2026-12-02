@@ -35,7 +35,8 @@ public final class SupplierReturnDtos {
 
     public record Summary(UUID id, SupplierReturnStatus status, SupplierReturn.Source source, SupplierRef supplier,
             String note, Instant createdAt, String createdBy, Instant updatedAt, int lineCount,
-            BigDecimal totalQuantity, List<DocumentRef> deliveries, List<DocumentRef> corrections, InvoiceRef invoice) {
+            BigDecimal totalQuantity, List<DocumentRef> deliveries, List<DocumentRef> corrections,
+            List<InvoiceRef> invoices) {
     }
 
     /** {@code automatic}: zrobione przez aplikację (np. korekta podpięta po EAN-ach). */
@@ -90,7 +91,6 @@ public final class SupplierReturnDtos {
     public record NoteRequest(@Size(max = 500) String note) {
     }
 
-    /** Pusty identyfikator odpina. */
     public record AttachRequest(UUID id) {
     }
 }

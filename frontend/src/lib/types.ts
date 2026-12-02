@@ -5477,7 +5477,8 @@ export type SupplierReturnSummary = {
   deliveries: SupplierReturnDocument[]
   /** Bony korekt (WZ, PK). */
   corrections: SupplierReturnDocument[]
-  invoice: SupplierReturnInvoice | null
+  /** Korekty z KSeF (kilka, gdy dostawca rozlicza zwrot kilkoma fakturami). */
+  invoices: SupplierReturnInvoice[]
 }
 
 export type SupplierReturnDetails = {

@@ -118,10 +118,17 @@ public class SupplierReturnController {
         return service.detach(storeId, id, documentId, principal.getId());
     }
 
-    @PutMapping("/{id}/invoice")
-    public SupplierReturnDtos.Details invoice(@PathVariable UUID storeId, @PathVariable UUID id,
+    /** Podpina korektę z KSeF; zwrot może mieć ich kilka. */
+    @PostMapping("/{id}/invoices")
+    public SupplierReturnDtos.Details attachInvoice(@PathVariable UUID storeId, @PathVariable UUID id,
             @RequestBody SupplierReturnDtos.AttachRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.setInvoice(storeId, id, request, principal.getId());
+        return service.attachInvoice(storeId, id, request, principal.getId());
+    }
+
+    @DeleteMapping("/{id}/invoices/{invoiceId}")
+    public SupplierReturnDtos.Details detachInvoice(@PathVariable UUID storeId, @PathVariable UUID id,
+            @PathVariable UUID invoiceId, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.detachInvoice(storeId, id, invoiceId, principal.getId());
     }
 
     @GetMapping("/{id}/xlsx")

@@ -130,11 +130,16 @@ export function useSupplierReturnActions(storeId: string) {
       mutationFn: ({ id, documentId }: { id: string; documentId: string }) =>
         api<SupplierReturnDetails>(`${basePath(storeId)}/${id}/documents/${documentId}`, { method: 'DELETE' }),
     }),
-    /** Korekta z KSeF (jedna); pusta odpina. */
-    invoice: useMutation({
+    /** Korekta z KSeF: zwrot może mieć ich kilka. */
+    attachInvoice: useMutation({
       ...options,
-      mutationFn: ({ id, invoiceId }: { id: string; invoiceId: string | null }) =>
-        put(id, 'invoice', { id: invoiceId }),
+      mutationFn: ({ id, invoiceId }: { id: string; invoiceId: string }) =>
+        api<SupplierReturnDetails>(`${basePath(storeId)}/${id}/invoices`, { method: 'POST', json: { id: invoiceId } }),
+    }),
+    detachInvoice: useMutation({
+      ...options,
+      mutationFn: ({ id, invoiceId }: { id: string; invoiceId: string }) =>
+        api<SupplierReturnDetails>(`${basePath(storeId)}/${id}/invoices/${invoiceId}`, { method: 'DELETE' }),
     }),
     remove: useMutation({
       ...options,

@@ -6,7 +6,6 @@ import java.util.UUID;
 import org.hibernate.annotations.UuidGenerator;
 
 import com.intermanage.backend.auth.entity.AppUser;
-import com.intermanage.backend.ksef.entity.KsefInvoice;
 import com.intermanage.backend.supplier.entity.Supplier;
 
 import jakarta.persistence.Column;
@@ -21,7 +20,8 @@ import jakarta.persistence.Table;
 
 /**
  * Zwrot do dostawcy: artykuły do oddania, stan rozliczenia i dokumenty: bony dostawy, z którymi towar przyjechał, i
- * bony korekt z raportu dokumentów ({@link SupplierReturnDocument}, po kilka) oraz korekta z KSeF. Zmiany dokumentów i
+ * bony korekt z raportu dokumentów ({@link SupplierReturnDocument}, po kilka) oraz korekty z KSeF
+ * ({@link SupplierReturnInvoice}, też po kilka). Zmiany dokumentów i
  * stanu zapisuje historia ({@link SupplierReturnEvent}); usunięcie to znacznik.
  */
 @Entity
@@ -52,10 +52,6 @@ public class SupplierReturn {
     private Source source;
 
     private String note;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "ksef_invoice_id")
-    private KsefInvoice ksefInvoice;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", updatable = false)
@@ -102,11 +98,6 @@ public class SupplierReturn {
         touch();
     }
 
-    public void setKsefInvoice(KsefInvoice invoice) {
-        this.ksefInvoice = invoice;
-        touch();
-    }
-
     public void markDeleted(AppUser by) {
         deletedAt = Instant.now();
         deletedBy = by;
@@ -144,10 +135,6 @@ public class SupplierReturn {
 
     public String getNote() {
         return note;
-    }
-
-    public KsefInvoice getKsefInvoice() {
-        return ksefInvoice;
     }
 
     public AppUser getCreatedBy() {
