@@ -1,16 +1,8 @@
 import { useRef, useState } from 'react'
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
-  type TextInputInstance,
-} from 'react-native'
+import { Pressable, ScrollView, Text, useWindowDimensions, View, type TextInputInstance } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
+import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { Logo } from '@/components/Logo'
 import { Button, ErrorText, Field } from '@/components/ui'
 import { ApiError, currentServer, normalizeServer, serverPresets, setServer } from '@/lib/api'
@@ -48,7 +40,7 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.background }}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardScreen>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, gap: 28 }}>
           <View style={{ gap: 14 }}>
             <Logo width={Math.min(width - 48, 300)} />
@@ -124,7 +116,7 @@ export default function LoginScreen() {
             </Pressable>
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardScreen>
     </SafeAreaView>
   )
 }

@@ -76,11 +76,22 @@ public final class ChatDtos {
     }
 
     /** Ustawienia czatu konta z wyciszonymi osobami i rozmowami. */
-    public record Settings(boolean readReceipts, ChatUserSettings.Sound sound, List<Person> mutedUsers,
+    public record Settings(boolean readReceipts, ChatUserSettings.Sound sound, ChatUserSettings.Tone tone,
+            CustomSound customSound, List<Person> mutedUsers,
             List<UUID> mutedConversations) {
     }
 
-    public record SettingsRequest(boolean readReceipts, @NotNull ChatUserSettings.Sound sound) {
+    /** Własny dźwięk konta; {@code url} zmienia się z każdym plikiem. */
+    public record CustomSound(UUID id, String name, String url) {
+    }
+
+    /** Wgranie albo usunięcie własnego dźwięku; {@code previousSoundId} do „Przywróć”. */
+    public record SoundChange(Settings settings, UUID previousSoundId) {
+    }
+
+    /** {@code tone} puste = bez zmiany. */
+    public record SettingsRequest(boolean readReceipts, @NotNull ChatUserSettings.Sound sound,
+            ChatUserSettings.Tone tone) {
     }
 
     public record MuteRequest(boolean muted) {

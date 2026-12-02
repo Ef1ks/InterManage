@@ -14,6 +14,8 @@ import type {
   ChatProfile,
   ChatSettings,
   ChatSound,
+  ChatSoundChange,
+  ChatTone,
   ChatTheme,
   ChatThread,
 } from '@/lib/types'
@@ -215,8 +217,26 @@ export function useChatSettingsActions() {
   }
   const save = useMutation({
     ...options,
-    mutationFn: (input: { readReceipts: boolean; sound: ChatSound }) =>
+    mutationFn: (input: { readReceipts: boolean; sound: ChatSound; tone: ChatTone }) =>
       api<ChatSettings>('/chat/settings', { method: 'PUT', json: input }),
+  })
+  const uploadSound = useMutation({
+    meta: NO_GLOBAL_INVALIDATION,
+    mutationFn: (file: File) => {
+      const form = new FormData()
+      form.append('file', file)
+      return api<ChatSoundChange>('/chat/settings/sound', { method: 'PUT', formData: form })
+    },
+    onSuccess: (change: ChatSoundChange) => queryClient.setQueryData(settingsKey, change.settings),
+  })
+  const removeSound = useMutation({
+    meta: NO_GLOBAL_INVALIDATION,
+    mutationFn: () => api<ChatSoundChange>('/chat/settings/sound', { method: 'DELETE' }),
+    onSuccess: (change: ChatSoundChange) => queryClient.setQueryData(settingsKey, change.settings),
+  })
+  const restoreSound = useMutation({
+    ...options,
+    mutationFn: (soundId: string) => api<ChatSettings>(`/chat/settings/sound/${soundId}/restore`, { method: 'POST' }),
   })
   const muteUser = useMutation({
     ...options,
@@ -228,7 +248,7 @@ export function useChatSettingsActions() {
     mutationFn: ({ conversationId, muted }: { conversationId: string; muted: boolean }) =>
       api<ChatSettings>(`/chat/mutes/conversations/${conversationId}`, { method: 'PUT', json: { muted } }),
   })
-  return { save, muteUser, muteConversation }
+  return { save, uploadSound, removeSound, restoreSound, muteUser, muteConversation }
 }
 
 /** Panel informacji o rozmowie; odświeża go wiadomość na żywo o zmianie rozmowy (jak resztę zapytań czatu). */

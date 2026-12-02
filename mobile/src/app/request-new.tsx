@@ -1,9 +1,10 @@
 import * as Haptics from 'expo-haptics'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { CheckIcon, ChevronRightIcon } from '@/components/icons'
 import { Button, ErrorText, Field, Muted } from '@/components/ui'
 import { ApiError } from '@/lib/api'
@@ -65,7 +66,7 @@ export default function NewRequestScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardScreen>
       <ScrollView
         contentContainerStyle={{ padding: 20, gap: 18, paddingBottom: insets.bottom + 24 }}
         keyboardShouldPersistTaps="handled"
@@ -119,7 +120,7 @@ export default function NewRequestScreen() {
         {error ? <ErrorText>{error}</ErrorText> : null}
         <Button title="Wyślij do kierownika" onPress={send} loading={submit.isPending} disabled={disabled} />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   )
 }
 

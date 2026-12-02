@@ -472,6 +472,47 @@ class ChatIntegrationTests {
     }
 
     @Test
+    void ownNotificationSoundIsUploadedRemovedAndRestored() throws Exception {
+        String storeId = store();
+        Account anna = account(storeId, "EMPLOYEE");
+        Account piotr = account(storeId, "EMPLOYEE");
+        byte[] wav = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' '};
+
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/chat/settings/sound")
+                        .file(new MockMultipartFile("file", "dzwiek.txt", "text/plain", "tekst".getBytes()))
+                        .cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isBadRequest());
+        String uploaded = mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/chat/settings/sound")
+                        .file(new MockMultipartFile("file", "Mój gong.wav", "audio/wav", wav))
+                        .cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settings.tone").value("CUSTOM"))
+                .andExpect(jsonPath("$.settings.customSound.name").value("Mój gong"))
+                .andReturn().getResponse().getContentAsString();
+        String url = JsonPath.read(uploaded, "$.settings.customSound.url");
+        String soundId = JsonPath.read(uploaded, "$.settings.customSound.id");
+
+        // Plik słyszy tylko właściciel konta.
+        mvc.perform(get(url).cookie(anna.cookie()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType("audio/wav"));
+        mvc.perform(get(url).cookie(piotr.cookie())).andExpect(status().isNotFound());
+
+        // Usunięcie to znacznik: wraca domyślny dźwięk, „Przywróć” oddaje plik i jego wybór.
+        mvc.perform(delete("/api/chat/settings/sound").cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.previousSoundId").value(soundId))
+                .andExpect(jsonPath("$.settings.tone").value("CHIME"))
+                .andExpect(jsonPath("$.settings.customSound").doesNotExist());
+        mvc.perform(get(url).cookie(anna.cookie())).andExpect(status().isNotFound());
+        mvc.perform(post("/api/chat/settings/sound/" + soundId + "/restore").cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tone").value("CUSTOM"))
+                .andExpect(jsonPath("$.customSound.id").value(soundId));
+    }
+
+    @Test
     void storeChatNameAndLogoAreChangedByChatManager() throws Exception {
         String storeId = store();
         Account manager = account(storeId, "MANAGER");
@@ -558,7 +599,19 @@ class ChatIntegrationTests {
         mvc.perform(put("/api/chat/settings").cookie(piotr.cookie()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("readReceipts", false, "sound", "ALL"))))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tone").value("CHIME"));
+        // Wybrany dźwięk zostaje, gdy starsza aplikacja zapisuje ustawienia bez niego.
+        mvc.perform(put("/api/chat/settings").cookie(piotr.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("readReceipts", false, "sound", "ALL", "tone", "BELL"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tone").value("BELL"));
+        mvc.perform(put("/api/chat/settings").cookie(piotr.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("readReceipts", false, "sound", "ALL"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tone").value("BELL"));
         mvc.perform(post("/api/chat/conversations/" + storeChat + "/read").cookie(piotr.cookie()).with(csrf()))
                 .andExpect(status().isNoContent());
         mvc.perform(post("/api/chat/conversations/" + storeChat + "/read").cookie(kasia.cookie()).with(csrf()))

@@ -63,6 +63,7 @@ import com.intermanage.backend.chat.repository.ChatMuteRepository;
 import com.intermanage.backend.chat.repository.ChatReactionRepository;
 import com.intermanage.backend.chat.repository.ChatThemeRepository;
 import com.intermanage.backend.chat.repository.ChatProfileRepository;
+import com.intermanage.backend.chat.repository.ChatSoundFileRepository;
 import com.intermanage.backend.chat.repository.ChatUserSettingsRepository;
 import com.intermanage.backend.common.component.ImageSize;
 import com.intermanage.backend.common.component.LiveEvents;
@@ -139,6 +140,7 @@ public class ChatService {
     private final PushService push;
     private final ChatThemeRepository themes;
     private final ChatReactionRepository reactions;
+    private final ChatSoundFileRepository soundFiles;
 
     public ChatService(ChatConversationRepository conversations, ChatMemberRepository members,
             ChatMessageRepository messages, ChatAttachmentRepository attachments, AppUserRepository users,
@@ -147,7 +149,7 @@ public class ChatService {
             StaffEmployeeRepository employees, ChatLogoRepository logos, ChatMuteRepository mutes,
             ChatUserSettingsRepository chatSettings, ChatProfileRepository profiles, ChatCrypto crypto,
             PrivateObjectStorage privateStorage, PushService push, ChatThemeRepository themes,
-            ChatReactionRepository reactions) {
+            ChatReactionRepository reactions, ChatSoundFileRepository soundFiles) {
         this.conversations = conversations;
         this.members = members;
         this.messages = messages;
@@ -171,6 +173,7 @@ public class ChatService {
         this.push = push;
         this.themes = themes;
         this.reactions = reactions;
+        this.soundFiles = soundFiles;
     }
 
     /** Plik do wysłania: treść albo ({@code redirectUrl}) krótko ważny adres w prywatnym R2. */
@@ -768,14 +771,22 @@ public class ChatService {
                 .sorted(Comparator.comparing(person -> person.name().toLowerCase())).toList();
         List<UUID> mutedConversations = active.stream().filter(mute -> mute.getKind() == ChatMute.Kind.CONVERSATION)
                 .map(ChatMute::getTargetId).toList();
-        return new ChatDtos.Settings(own.isReadReceipts(), own.getSound(), mutedUsers, mutedConversations);
+        ChatDtos.CustomSound customSound = soundFiles.findActiveOf(userId)
+                .map(file -> new ChatDtos.CustomSound(file.getId(), file.getName(),
+                        "/api/chat/settings/sound/" + file.getId()))
+                .orElse(null);
+        // Własny dźwięk bez pliku (np. starsza aplikacja wybrała CUSTOM) gra domyślny.
+        ChatUserSettings.Tone tone = own.getTone() == ChatUserSettings.Tone.CUSTOM && customSound == null
+                ? ChatUserSettings.Tone.CHIME : own.getTone();
+        return new ChatDtos.Settings(own.isReadReceipts(), own.getSound(), tone, customSound, mutedUsers,
+                mutedConversations);
     }
 
     @Transactional
     public ChatDtos.Settings saveSettings(UUID userId, ChatDtos.SettingsRequest request) {
         ChatUserSettings own = chatSettings.findById(userId).orElseGet(() -> new ChatUserSettings(userId));
         boolean receiptsChanged = own.isReadReceipts() != request.readReceipts();
-        own.change(request.readReceipts(), request.sound());
+        own.change(request.readReceipts(), request.sound(), request.tone());
         chatSettings.save(own);
         if (receiptsChanged) {
             // „Wyświetlone” zmienia się w każdej rozmowie konta, więc członkowie odświeżają odczyty.

@@ -5860,10 +5860,35 @@ export type ChatSearchHit = {
 /** Kiedy przeglądarka gra dźwięk nowej wiadomości. */
 export type ChatSound = 'NONE' | 'MENTIONS' | 'ALL'
 
+/** Dźwięk nowej wiadomości (syntezowany w przeglądarce, `features/chat/sounds.ts`). */
+export type ChatTone =
+  | 'CHIME'
+  | 'DROP'
+  | 'PING'
+  | 'MARIMBA'
+  | 'BELL'
+  | 'KNOCK'
+  | 'POP'
+  | 'BLIP'
+  | 'HARP'
+  | 'XYLOPHONE'
+  | 'GLASS'
+  | 'RISE'
+  | 'DING_DONG'
+  | 'CHIRP'
+  | 'CUSTOM'
+
+/** Własny dźwięk konta; `url` zmienia się z każdym plikiem. */
+export type ChatCustomSound = { id: string; name: string; url: string }
+
+export type ChatSoundChange = { settings: ChatSettings; previousSoundId: string | null }
+
 export type ChatSettings = {
   /** Wyłączone: inni nie widzą moich odczytów, a ja nie widzę ich (w obie strony). */
   readReceipts: boolean
   sound: ChatSound
+  tone: ChatTone
+  customSound: ChatCustomSound | null
   mutedUsers: ChatPerson[]
   mutedConversations: string[]
 }

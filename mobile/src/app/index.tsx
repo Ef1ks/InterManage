@@ -1,17 +1,8 @@
 import { router } from 'expo-router'
 import { useState } from 'react'
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 
+import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { ArrowRightIcon, ChartIcon, ChevronRightIcon, SearchIcon, StoreIcon, TagIcon } from '@/components/icons'
 import { useDockInset } from '@/components/FloatingDock'
 import { MyScheduleCard } from '@/components/MyScheduleCard'
@@ -86,7 +77,7 @@ export default function HomeScreen() {
   const canSearch = code.trim().length > 0
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardScreen>
       <ScrollView
         contentContainerStyle={{ padding: 20, gap: 28, paddingBottom: dockInset }}
         keyboardShouldPersistTaps="handled"
@@ -155,7 +146,7 @@ export default function HomeScreen() {
           <StoreResultsCard storeId={store.id} storeNumber={store.number} />
         ) : null}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   )
 }
 

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import { CheckIcon } from '@/components/icons'
+import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { useDockInset } from '@/components/FloatingDock'
 import { TaskAttachments } from '@/components/TaskAttachments'
 import { Badge, Button, Card, ErrorText, Loading, Muted, SectionTitle } from '@/components/ui'
@@ -46,56 +47,59 @@ export default function TasksScreen() {
   if (!store) return null
 
   return (
-    <ScrollView
-      contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: dockInset }}
-      refreshControl={
-        <RefreshControl
-          refreshing={query.isRefetching}
-          onRefresh={() => void query.refetch()}
-          tintColor={t.mutedText}
-        />
-      }
-    >
-      {owner ? (
-        <View style={[styles.switch, { backgroundColor: t.muted }]} accessibilityRole="tablist">
-          {(
-            [
-              ['assigned', 'Zlecone'],
-              ['mine', 'Moje'],
-            ] as const
-          ).map(([value, label]) => (
-            <Pressable
-              key={value}
-              onPress={() => setView(value)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: view === value }}
-              style={[styles.switchItem, view === value ? { backgroundColor: t.card } : null]}
-            >
-              <Text style={{ color: view === value ? t.text : t.mutedText, fontWeight: '600', fontSize: 15 }}>
-                {label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
+    <KeyboardScreen>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: dockInset }}
+        refreshControl={
+          <RefreshControl
+            refreshing={query.isRefetching}
+            onRefresh={() => void query.refetch()}
+            tintColor={t.mutedText}
+          />
+        }
+      >
+        {owner ? (
+          <View style={[styles.switch, { backgroundColor: t.muted }]} accessibilityRole="tablist">
+            {(
+              [
+                ['assigned', 'Zlecone'],
+                ['mine', 'Moje'],
+              ] as const
+            ).map(([value, label]) => (
+              <Pressable
+                key={value}
+                onPress={() => setView(value)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: view === value }}
+                style={[styles.switchItem, view === value ? { backgroundColor: t.card } : null]}
+              >
+                <Text style={{ color: view === value ? t.text : t.mutedText, fontWeight: '600', fontSize: 15 }}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
 
-      <SectionTitle>{view === 'assigned' ? 'Zlecone w sklepie' : 'Moje zadania'}</SectionTitle>
-      {query.isPending ? (
-        <Loading />
-      ) : query.isError ? (
-        <ErrorText>Nie udało się wczytać zadań.</ErrorText>
-      ) : tasks.length === 0 ? (
-        <Card>
-          <Muted style={{ fontSize: 15 }}>
-            {view === 'assigned' ? 'Nic nie zlecono. Zadania zleca się w przeglądarce.' : 'Nie masz zadań.'}
-          </Muted>
-        </Card>
-      ) : (
-        tasks.map((task) => (
-          <TaskCard key={task.id} storeId={store.id} task={task} showAssignee={view === 'assigned'} />
-        ))
-      )}
-    </ScrollView>
+        <SectionTitle>{view === 'assigned' ? 'Zlecone w sklepie' : 'Moje zadania'}</SectionTitle>
+        {query.isPending ? (
+          <Loading />
+        ) : query.isError ? (
+          <ErrorText>Nie udało się wczytać zadań.</ErrorText>
+        ) : tasks.length === 0 ? (
+          <Card>
+            <Muted style={{ fontSize: 15 }}>
+              {view === 'assigned' ? 'Nic nie zlecono. Zadania zleca się w przeglądarce.' : 'Nie masz zadań.'}
+            </Muted>
+          </Card>
+        ) : (
+          tasks.map((task) => (
+            <TaskCard key={task.id} storeId={store.id} task={task} showAssignee={view === 'assigned'} />
+          ))
+        )}
+      </ScrollView>
+    </KeyboardScreen>
   )
 }
 

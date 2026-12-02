@@ -28,6 +28,7 @@ import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.chat.component.GiphyClient;
 import com.intermanage.backend.chat.dto.ChatDtos;
 import com.intermanage.backend.chat.service.ChatService;
+import com.intermanage.backend.chat.service.ChatSoundService;
 import com.intermanage.backend.common.exception.ApiException;
 
 import jakarta.validation.Valid;
@@ -41,10 +42,12 @@ public class ChatController {
 
     private final ChatService service;
     private final GiphyClient giphy;
+    private final ChatSoundService sounds;
 
-    public ChatController(ChatService service, GiphyClient giphy) {
+    public ChatController(ChatService service, GiphyClient giphy, ChatSoundService sounds) {
         this.service = service;
         this.giphy = giphy;
+        this.sounds = sounds;
     }
 
     /** GIF-y do wyboru w czacie (GIPHY): z zapytaniem wyniki, bez niego popularne. */
@@ -213,6 +216,36 @@ public class ChatController {
     public ChatDtos.Settings saveSettings(@Valid @RequestBody ChatDtos.SettingsRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.saveSettings(principal.getId(), request);
+    }
+
+    /** Własny dźwięk nowej wiadomości (MP3, WAV, OGG, M4A do 1 MB); wgranie go wybiera. */
+    @PutMapping(path = "/api/chat/settings/sound", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ChatDtos.SoundChange uploadSound(@RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return sounds.upload(principal.getId(), file);
+    }
+
+    @DeleteMapping("/api/chat/settings/sound")
+    public ChatDtos.SoundChange removeSound(@AuthenticationPrincipal AppUserPrincipal principal) {
+        return sounds.remove(principal.getId());
+    }
+
+    @PostMapping("/api/chat/settings/sound/{soundId}/restore")
+    public ChatDtos.Settings restoreSound(@PathVariable UUID soundId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return sounds.restore(principal.getId(), soundId);
+    }
+
+    /** Tylko własny; adres zmienia się z każdym plikiem, więc może leżeć w pamięci przeglądarki. */
+    @GetMapping("/api/chat/settings/sound/{soundId}")
+    public ResponseEntity<byte[]> sound(@PathVariable UUID soundId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        ChatService.StoredFile file = sounds.file(principal.getId(), soundId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=31536000, immutable")
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .body(file.content());
     }
 
     /** Profil osoby z moich sklepów; {@code storeId} = bieżący sklep (ranga z niego). */

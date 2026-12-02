@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { BellOffIcon, UserRoundPenIcon, Volume2Icon } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { BellOffIcon, CheckIcon, MusicIcon, Trash2Icon, UploadIcon, UserRoundPenIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -8,10 +8,11 @@ import { Switch } from '@/components/ui/switch'
 import { UserAvatar } from '@/components/UserAvatar'
 import { useCurrentUser } from '@/features/auth/api'
 import { ApiError } from '@/lib/api'
-import type { ChatConversation, ChatSound } from '@/lib/types'
+import type { ChatConversation, ChatSettings, ChatSound, ChatTone } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { useChatSettings, useChatSettingsActions } from './api'
+import { chatFlashEnabled, setChatFlashEnabled } from './flash'
 import { conversationTitle } from './format'
 import {
   chatNotificationsEnabled,
@@ -20,6 +21,10 @@ import {
   setChatNotificationsEnabled,
 } from './notifications'
 import { openProfile } from './profile'
+import { playTone, TONE_OPTIONS } from './sounds'
+
+/** Tak jak serwer (`ChatSoundService.MAX_BYTES`). */
+const MAX_SOUND_BYTES = 1024 * 1024
 
 const SOUNDS: { value: ChatSound; label: string }[] = [
   { value: 'ALL', label: 'Każda wiadomość' },
@@ -44,6 +49,7 @@ export function ChatPreferencesDialog({
   const { data: settings } = useChatSettings()
   const { save, muteUser, muteConversation } = useChatSettingsActions()
   const [systemOn, setSystemOn] = useState(chatNotificationsEnabled)
+  const [flashOn, setFlashOn] = useState(chatFlashEnabled)
   const unsupported = typeof Notification === 'undefined'
   const blocked = !unsupported && Notification.permission === 'denied'
 
@@ -74,7 +80,7 @@ export function ChatPreferencesDialog({
               Mój profil: nick, opis i telefon
             </Button>
             <section>
-              <h3 className="mb-2 text-sm font-medium">Dźwięk nowej wiadomości</h3>
+              <h3 className="mb-2 text-sm font-medium">Kiedy grać dźwięk</h3>
               <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
                 {SOUNDS.map((option) => (
                   <button
@@ -82,8 +88,11 @@ export function ChatPreferencesDialog({
                     type="button"
                     aria-pressed={settings.sound === option.value}
                     onClick={() => {
-                      save.mutate({ readReceipts: settings.readReceipts, sound: option.value }, { onError: showError })
-                      if (option.value !== 'NONE') playChatSound(option.value === 'MENTIONS')
+                      save.mutate(
+                        { readReceipts: settings.readReceipts, sound: option.value, tone: settings.tone },
+                        { onError: showError },
+                      )
+                      if (option.value !== 'NONE') playChatSound(option.value === 'MENTIONS', settings)
                     }}
                     className={cn(
                       'rounded-md px-2 py-1.5 text-xs font-medium transition-colors duration-100',
@@ -96,11 +105,25 @@ export function ChatPreferencesDialog({
                   </button>
                 ))}
               </div>
-              <Button variant="link" size="sm" className="mt-1 h-auto px-0" onClick={() => playChatSound(false)}>
-                <Volume2Icon data-icon="inline-start" />
-                Posłuchaj
-              </Button>
             </section>
+
+            <ToneSection settings={settings} />
+
+            <label className="flex items-start gap-3">
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">Migaj kartą przy nowej wiadomości</span>
+                <span className="block text-xs text-muted-foreground">
+                  Gdy okno nie jest na wierzchu, tytuł i ikonka karty migają, aż do niego wrócisz.
+                </span>
+              </span>
+              <Switch
+                checked={flashOn}
+                onCheckedChange={(checked) => {
+                  setChatFlashEnabled(checked)
+                  setFlashOn(checked)
+                }}
+              />
+            </label>
 
             <label className="flex items-start gap-3">
               <span className="min-w-0 flex-1">
@@ -137,7 +160,10 @@ export function ChatPreferencesDialog({
               <Switch
                 checked={settings.readReceipts}
                 onCheckedChange={(checked) =>
-                  save.mutate({ readReceipts: checked, sound: settings.sound }, { onError: showError })
+                  save.mutate(
+                    { readReceipts: checked, sound: settings.sound, tone: settings.tone },
+                    { onError: showError },
+                  )
                 }
               />
             </label>
@@ -188,6 +214,138 @@ export function ChatPreferencesDialog({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Jaki dźwięk: wbudowane (klik wybiera i odtwarza) i własny plik z „Przywróć” po usunięciu. */
+function ToneSection({ settings }: { settings: ChatSettings }) {
+  const { save, uploadSound, removeSound, restoreSound } = useChatSettingsActions()
+  const input = useRef<HTMLInputElement>(null)
+  const custom = settings.customSound
+
+  const choose = (tone: ChatTone) => {
+    playTone(tone, false, custom?.url)
+    if (tone !== settings.tone)
+      save.mutate({ readReceipts: settings.readReceipts, sound: settings.sound, tone }, { onError: showError })
+  }
+
+  const restore = (soundId: string) => restoreSound.mutate(soundId, { onError: showError })
+
+  const upload = (file: File | undefined) => {
+    if (!file) return
+    if (file.size > MAX_SOUND_BYTES) {
+      toast.error('Dźwięk może mieć najwyżej 1 MB')
+      return
+    }
+    uploadSound.mutate(file, {
+      onError: showError,
+      onSuccess: (change) => {
+        playTone('CUSTOM', false, change.settings.customSound?.url)
+        const previous = change.previousSoundId
+        toast.success('Wgrano własny dźwięk', {
+          action: previous ? { label: 'Przywróć poprzedni', onClick: () => restore(previous) } : undefined,
+        })
+      },
+    })
+  }
+
+  const remove = () =>
+    removeSound.mutate(undefined, {
+      onError: showError,
+      onSuccess: (change) => {
+        const removed = change.previousSoundId
+        toast.success('Usunięto własny dźwięk', {
+          action: removed ? { label: 'Przywróć', onClick: () => restore(removed) } : undefined,
+        })
+      },
+    })
+
+  return (
+    <section>
+      <h3 className="mb-2 text-sm font-medium">Jaki dźwięk</h3>
+      <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+        {TONE_OPTIONS.map((option) => (
+          <ToneButton
+            key={option.value}
+            label={option.label}
+            selected={settings.tone === option.value}
+            onClick={() => choose(option.value)}
+          />
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {custom && (
+          <ToneButton
+            label={custom.name}
+            icon={<MusicIcon className="size-3.5 shrink-0" />}
+            selected={settings.tone === 'CUSTOM'}
+            onClick={() => choose('CUSTOM')}
+            className="min-w-0 flex-1"
+          />
+        )}
+        <Button variant="outline" size="sm" loading={uploadSound.isPending} onClick={() => input.current?.click()}>
+          <UploadIcon data-icon="inline-start" />
+          {custom ? 'Zmień plik' : 'Wgraj własny dźwięk'}
+        </Button>
+        {custom && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Usuń własny dźwięk"
+            loading={removeSound.isPending}
+            onClick={remove}
+          >
+            <Trash2Icon />
+          </Button>
+        )}
+        <input
+          ref={input}
+          type="file"
+          accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.ogg,.m4a"
+          className="hidden"
+          onChange={(event) => {
+            upload(event.target.files?.[0])
+            event.target.value = ''
+          }}
+        />
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Własny: MP3, WAV, OGG albo M4A do 1 MB, gra najwyżej 5 sekund. Oznaczenie gra wybrany dźwięk mocniej.
+      </p>
+    </section>
+  )
+}
+
+function ToneButton({
+  label,
+  selected,
+  onClick,
+  icon,
+  className,
+}: {
+  label: string
+  selected: boolean
+  onClick: () => void
+  icon?: ReactNode
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={cn(
+        'flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs font-medium transition-colors duration-100',
+        selected
+          ? 'border-primary bg-primary/10 text-foreground'
+          : 'border-transparent bg-muted text-muted-foreground hover:text-foreground',
+        className,
+      )}
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {selected && <CheckIcon className="size-3.5 shrink-0" />}
+    </button>
   )
 }
 

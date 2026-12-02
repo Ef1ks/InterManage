@@ -15,6 +15,8 @@ export const PERIOD_MODES: { value: PeriodMode; label: string }[] = [
 
 /** Najdłuższy okres, jak ReportPeriod.MAX_DAYS. */
 export const MAX_PERIOD_DAYS = 366
+/** Sprzedaż za okres: 5 lat, jak `PeriodSalesService.MAX_DAYS`. */
+export const PERIOD_SALES_MAX_DAYS = 1827
 
 /**
  * Z czym porównujemy okres aktualny: ten sam okres rok wcześniej, okres tuż przed nim, ten sam dzień tydzień

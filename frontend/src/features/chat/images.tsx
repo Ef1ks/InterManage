@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { DownloadIcon, ImageOffIcon, XIcon } from 'lucide-react'
 
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -39,16 +39,30 @@ function expired(image: ChatAttachment): boolean {
   return !!image.expiresAt && new Date(image.expiresAt).getTime() <= Date.now()
 }
 
-/** Kształt ramki zdjęcia w dymku: jedno w proporcjach zdjęcia (w granicach), kilka w kwadratach. */
-function frameStyle(ratio: number, single: boolean) {
-  return { aspectRatio: single ? String(Math.min(Math.max(ratio, 0.5), 2.5)) : '1' }
+type Size = { width: number; height: number }
+
+/** Granice zdjęcia w dymku: jedno większe, przy kilku każde mniejsze. */
+const LIMITS = {
+  single: { width: 'min(20rem, 60vw)', height: '20rem' },
+  many: { width: 'min(12rem, 40vw)', height: '12rem' },
 }
 
-const frameClass = (single: boolean) =>
-  cn(
-    'relative block max-w-full overflow-hidden rounded-lg bg-muted',
-    single ? 'w-[min(18rem,60vw)]' : 'w-[min(8.5rem,30vw)]',
-  )
+/**
+ * Ramka zdjęcia w dymku: zdjęcie i GIF w swoim rozmiarze i proporcjach (bez przycinania), a większe od granic
+ * zmniejszone tak, żeby się w nich zmieściły. Bez znanych wymiarów: 4:3 na całą szerokość granicy.
+ */
+function frameStyle(size: Size | null, single: boolean): CSSProperties {
+  const limit = single ? LIMITS.single : LIMITS.many
+  if (!size || size.width <= 0 || size.height <= 0) return { aspectRatio: '4 / 3', width: limit.width }
+  const ratio = size.width / size.height
+  return {
+    aspectRatio: `${size.width} / ${size.height}`,
+    width: `min(${size.width}px, ${limit.width}, calc(${limit.height} * ${ratio}))`,
+  }
+}
+
+const FRAME_CLASS = 'relative block max-w-full shrink-0 overflow-hidden rounded-lg bg-muted'
+const LIST_CLASS = 'flex flex-wrap items-start gap-1'
 
 /**
  * Zdjęcia wiadomości w kolejce wysyłki, z plików w przeglądarce, w tym samym układzie co po wysłaniu
@@ -58,7 +72,7 @@ export function LocalImages({ files }: { files: File[] }) {
   const urls = useObjectUrls(files, anyFile)
   const single = files.length === 1
   return (
-    <span className={cn('grid gap-1', single ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[repeat(2,minmax(0,1fr))]')}>
+    <span className={LIST_CLASS}>
       {files.map((file, index) => (
         <LocalImage key={index} file={file} url={urls[index] ?? ''} single={single} />
       ))}
@@ -68,17 +82,17 @@ export function LocalImages({ files }: { files: File[] }) {
 
 function LocalImage({ file, url, single }: { file: File; url: string; single: boolean }) {
   const known = imageSizeOf(file)
-  const [natural, setNatural] = useState<number | null>(null)
-  const ratio = known ? known.width / known.height : (natural ?? 4 / 3)
+  const [natural, setNatural] = useState<Size | null>(null)
   return (
-    <span style={frameStyle(ratio, single)} className={frameClass(single)} title={file.name}>
+    <span style={frameStyle(known ?? natural, single)} className={FRAME_CLASS} title={file.name}>
       {url && (
         <img
           src={url}
           alt={file.name}
           onLoad={(event) => {
             const image = event.currentTarget
-            if (image.naturalWidth && image.naturalHeight) setNatural(image.naturalWidth / image.naturalHeight)
+            if (image.naturalWidth && image.naturalHeight)
+              setNatural({ width: image.naturalWidth, height: image.naturalHeight })
           }}
           className="size-full object-cover"
         />
@@ -93,7 +107,7 @@ export function MessageImages({ images, mine }: { images: ChatAttachment[]; mine
   const single = images.length === 1
   return (
     <>
-      <span className={cn('grid gap-1', single ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[repeat(2,minmax(0,1fr))]')}>
+      <span className={LIST_CLASS}>
         {images.map((image) =>
           expired(image) ? (
             <span
@@ -121,7 +135,7 @@ function ChatImage({ image, single, onOpen }: { image: ChatAttachment; single: b
   const local = sentImageUrl(image.id)
   const [loaded, setLoaded] = useState(local !== null)
   const [failed, setFailed] = useState(false)
-  const ratio = image.width && image.height ? image.width / image.height : 4 / 3
+  const size = image.width && image.height ? { width: image.width, height: image.height } : null
   if (failed) {
     return (
       <span className="flex items-center gap-1.5 rounded-lg bg-background/70 px-2 py-3 text-xs text-foreground not-italic">
@@ -136,8 +150,8 @@ function ChatImage({ image, single, onOpen }: { image: ChatAttachment; single: b
       onClick={onOpen}
       title={image.fileName}
       // Miejsce na zdjęcie od razu (wymiary z serwera), żeby rozmowa nie skakała przy wczytywaniu.
-      style={frameStyle(ratio, single)}
-      className={cn(frameClass(single), !loaded && 'loading-shimmer')}
+      style={frameStyle(size, single)}
+      className={cn(FRAME_CLASS, !loaded && 'loading-shimmer')}
     >
       <img
         src={local ?? imageViewUrl(image.id)}

@@ -336,9 +336,14 @@ static class Win
             for (var i = 0; i < words.Length; i++)
             {
                 var word = words[i];
-                if (word.StartsWith("ahk_", StringComparison.OrdinalIgnoreCase) && i + 1 < words.Length)
+                if (IsKeyword(word) && i + 1 < words.Length)
                 {
-                    var value = words[i + 1];
+                    // Jak w AutoHotkey wartość sięga do następnego ahk_…, więc klasa może mieć spację
+                    // („ahk_class Internet Explorer_TridentDlgFrame”, okno komunikatu Mercalys).
+                    var end = i + 1;
+                    while (end + 1 < words.Length && !IsKeyword(words[end + 1]))
+                        end++;
+                    var value = string.Join(" ", words, i + 1, end - i).Trim();
                     var known = true;
                     switch (word.ToLowerInvariant())
                     {
@@ -350,7 +355,7 @@ static class Win
                     }
                     if (known)
                     {
-                        i++;
+                        i = end;
                         continue;
                     }
                 }
@@ -360,6 +365,20 @@ static class Win
             }
             filter.text = rest.ToString().Trim();
             return filter;
+        }
+
+        static bool IsKeyword(string word)
+        {
+            switch (word.ToLowerInvariant())
+            {
+                case "ahk_exe":
+                case "ahk_class":
+                case "ahk_id":
+                case "ahk_pid":
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         static long ParseNumber(string value) =>

@@ -8,11 +8,13 @@ import type { ChatSettings } from '@/lib/types'
 
 import { useChatSettings } from './api'
 import { DOCK_MEDIA, dockShows, openChatDock } from './dock'
+import { flashTab, stopFlash } from './flash'
+import { playTone, unlockAudio } from './sounds'
 
 /*
  * Nowa wiadomość na czacie ma być zauważalna: w otwartej karcie toast z treścią (jeden na rozmowę, kolejne go
  * podmieniają) i dźwięk, w karcie w tle powiadomienie systemowe (gdy ktoś je włączył), do tego licznik w tytule karty
- * i kropka na ikonie strony. Wyciszona osoba nie powiadamia wcale, wyciszona rozmowa tylko oznaczeniem albo
+ * i kropka na ikonie strony, a gdy okno nie jest na wierzchu, karta miga (`flash.ts`). Wyciszona osoba nie powiadamia wcale, wyciszona rozmowa tylko oznaczeniem albo
  * odpowiedzią na moją wiadomość. Otwarta rozmowa na ekranie nie powiadamia.
  */
 
@@ -55,37 +57,9 @@ export async function requestChatNotifications(): Promise<boolean> {
 
 // ---------------------------------------------------------------- dźwięk
 
-let audio: AudioContext | null = null
-
-/** Przeglądarka gra dźwięk dopiero po geście na stronie: kontekst powstaje przy pierwszym kliknięciu albo klawiszu. */
-function unlockAudio() {
-  if (audio || typeof AudioContext === 'undefined') return
-  try {
-    audio = new AudioContext()
-  } catch {
-    audio = null
-  }
-}
-
-/** Krótki, miękki dwutonowy sygnał; oznaczenie trzy tony, wyżej. Bez pliku dźwiękowego. */
-export function playChatSound(strong: boolean) {
-  if (!audio) return
-  if (audio.state === 'suspended') void audio.resume().catch(() => undefined)
-  const notes = strong ? [880, 1175, 1568] : [784, 1047]
-  const start = audio.currentTime + 0.01
-  notes.forEach((frequency, index) => {
-    const at = start + index * 0.11
-    const oscillator = audio!.createOscillator()
-    const gain = audio!.createGain()
-    oscillator.type = 'sine'
-    oscillator.frequency.value = frequency
-    gain.gain.setValueAtTime(0, at)
-    gain.gain.linearRampToValueAtTime(0.16, at + 0.015)
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.32)
-    oscillator.connect(gain).connect(audio!.destination)
-    oscillator.start(at)
-    oscillator.stop(at + 0.34)
-  })
+/** Dźwięk z ustawień konta (wbudowany albo własny plik). */
+export function playChatSound(strong: boolean, settings?: Pick<ChatSettings, 'tone' | 'customSound'>) {
+  playTone(settings?.tone ?? 'CHIME', strong, settings?.customSound?.url)
 }
 
 // ---------------------------------------------------------------- odbiór wiadomości
@@ -183,6 +157,11 @@ export function useChatNotifications() {
     if (!meId) return
     return onLiveMessage((_store, message) => {
       if (message.topic !== 'chat') return
+      // Odczyt rozmowy (w tej karcie, innej albo w telefonie) zdejmuje jej powiadomienia.
+      if (message.type === 'read' && message.userId === meId) {
+        dismissConversation(String(message.conversationId))
+        return
+      }
       const event = incoming(message, meId)
       if (!event || viewing(event.conversationId)) return
       if (silenced(event, String(message.authorId), settingsRef.current)) return
@@ -197,6 +176,8 @@ export function useChatNotifications() {
         navigateRef.current(`${CHAT_PATH}?${CONVERSATION_PARAM}=${encodeURIComponent(event.conversationId)}`)
       }
 
+      unread.add(event.conversationId)
+      flashTab(flashText(event))
       if (document.visibilityState === 'visible') {
         showToast(event, strong, open)
         if (claim(event.messageId)) sound(strong, settingsRef.current)
@@ -205,7 +186,7 @@ export function useChatNotifications() {
       window.setTimeout(() => {
         if (!claim(event.messageId)) return
         sound(strong, settingsRef.current)
-        systemNotification(event, strong, open)
+        systemNotification(event, open)
       }, HIDDEN_TAB_DELAY_MS)
     })
   }, [meId])
@@ -213,7 +194,12 @@ export function useChatNotifications() {
 
 function sound(strong: boolean, settings: ChatSettings | undefined) {
   const mode = settings?.sound ?? 'MENTIONS'
-  if (mode === 'ALL' || (mode === 'MENTIONS' && strong)) playChatSound(strong)
+  if (mode === 'ALL' || (mode === 'MENTIONS' && strong)) playChatSound(strong, settings)
+}
+
+function flashText(event: Incoming): string {
+  if (event.mentioned) return `@ ${firstName(event.author)} oznacza Cię`
+  return event.title ? `💬 ${event.title}` : `💬 ${firstName(event.author)} pisze…`
 }
 
 function heading(event: Incoming): { title: string; body: string } {
@@ -244,7 +230,25 @@ function showToast(event: Incoming, strong: boolean, open: () => void) {
   })
 }
 
-function systemNotification(event: Incoming, strong: boolean, open: () => void) {
+/** Powiadomienia systemowe na ekranie, po rozmowie: zamykane po jej odczytaniu. */
+const shown = new Map<string, Notification>()
+/** Rozmowy z powiadomioną, jeszcze nieprzeczytaną wiadomością: karta miga, dopóki jakaś zostaje. */
+const unread = new Set<string>()
+
+/** Rozmowa przeczytana: znika jej toast i powiadomienie systemowe, a bez innych nieprzeczytanych karta przestaje migać. */
+function dismissConversation(conversationId: string) {
+  const id = `chat:${conversationId}`
+  if (pending.has(id)) {
+    pending.delete(id)
+    toast.dismiss(id)
+  }
+  shown.get(conversationId)?.close()
+  shown.delete(conversationId)
+  unread.delete(conversationId)
+  if (unread.size === 0) stopFlash()
+}
+
+function systemNotification(event: Incoming, open: () => void) {
   if (!chatNotificationsEnabled()) return
   const { title, body } = heading(event)
   try {
@@ -254,8 +258,13 @@ function systemNotification(event: Incoming, strong: boolean, open: () => void) 
       tag: `chat:${event.conversationId}`,
       icon: '/favicon.svg',
       silent: true,
-      requireInteraction: strong,
+      // Zostaje w rogu ekranu do kliknięcia albo odczytania rozmowy (Windows i Chrome tego słuchają).
+      requireInteraction: true,
     })
+    shown.set(event.conversationId, notification)
+    notification.onclose = () => {
+      if (shown.get(event.conversationId) === notification) shown.delete(event.conversationId)
+    }
     notification.onclick = () => {
       window.focus()
       open()
