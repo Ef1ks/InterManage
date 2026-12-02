@@ -18,7 +18,7 @@ public interface SupplierReturnRepository extends JpaRepository<SupplierReturn, 
 
     @Query("""
             select r from SupplierReturn r left join fetch r.supplier left join fetch r.createdBy
-            left join fetch r.deliveryDocument left join fetch r.correctionDocument left join fetch r.ksefInvoice
+            left join fetch r.ksefInvoice
             where r.storeId = :storeId and r.deletedAt is null order by r.createdAt desc""")
     List<SupplierReturn> findLatest(UUID storeId, Limit limit);
 
@@ -74,12 +74,25 @@ public interface SupplierReturnRepository extends JpaRepository<SupplierReturn, 
     List<DocumentCandidate> findDocumentCandidates(UUID storeId, Collection<String> types, LocalDateTime since,
             String supplierCode, Collection<String> itm8s, Collection<String> eans);
 
-    /** Dokumenty przypięte już do innego (nieusuniętego) zwrotu jako korekta. */
+    /** Pozycja dokumentu z artykułem zwrotu (po ITM8 albo EAN-ie bez zer wiodących), do pokazania, co się zgadza. */
+    interface DocumentArticle {
+        UUID getDocumentId();
+
+        String getItm8();
+
+        String getEan();
+    }
+
     @Query(value = """
-            select r.correction_document_id from supplier_returns r
-            where r.store_id = :storeId and r.deleted_at is null and r.id <> :returnId
-              and r.correction_document_id is not null""", nativeQuery = true)
-    List<UUID> findTakenCorrectionDocuments(UUID storeId, UUID returnId);
+            select distinct l.document_id as documentId, l.itm8 as itm8, ltrim(l.ean, '0') as ean
+            from document_lines l
+            where l.document_id in (:documentIds) and (l.itm8 in (:itm8s) or ltrim(l.ean, '0') in (:eans))
+            """, nativeQuery = true)
+    List<DocumentArticle> findDocumentArticles(Collection<UUID> documentIds, Collection<String> itm8s,
+            Collection<String> eans);
+
+    @Query(value = "select x.content from ksef_invoice_xml x where x.invoice_id = :invoiceId", nativeQuery = true)
+    List<byte[]> findInvoiceXml(UUID invoiceId);
 
     @Query(value = """
             select r.ksef_invoice_id from supplier_returns r

@@ -1176,4 +1176,28 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
             """, nativeQuery = true)
     UnattachedCorrections sumUnattachedSupplierCorrections(UUID storeId, String supplierCode, LocalDate from,
             LocalDate to);
+
+    /** Zakup netto linii dostawcy (kod z linii, bez niego z nagłówka) w jednej pozycji nomenklatury. */
+    interface SupplierPurchase {
+        String getSupplierCode();
+
+        String getNomenclatureCode();
+
+        BigDecimal getPurchaseValue();
+    }
+
+    /**
+     * Zakup netto według dostawcy i nomenklatury linii z dokumentów podanych typów z datą w {@code [from, to)}, bez
+     * przyjęć oznaczonych jako błąd. Korekty mają kwoty ze znakiem, więc obniżają sumę miesiąca, w którym je
+     * wystawiono.
+     */
+    @Query("""
+            select coalesce(l.supplierCode, d.supplierCode) as supplierCode, l.nomenclatureCode as nomenclatureCode,
+                   sum(l.purchaseValue) as purchaseValue
+            from DocumentLine l join l.document d
+            where d.store.id = :storeId and d.type in :types and d.errorMarkedAt is null
+              and d.documentDate >= :from and d.documentDate < :to and l.purchaseValue is not null
+            group by coalesce(l.supplierCode, d.supplierCode), l.nomenclatureCode""")
+    List<SupplierPurchase> sumPurchaseBySupplierAndNomenclature(UUID storeId, Collection<DocumentType> types,
+            LocalDateTime from, LocalDateTime to);
 }

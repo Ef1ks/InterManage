@@ -13,6 +13,7 @@ import { useProtocolReportsOverview, useSupplierTurnover, useTurnoverSuppliers }
 import { barClass, displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
 import { salesPaths } from '@/features/sales/paths'
 import { StatTile } from '@/features/sales/report-parts'
+import { TurnoverFileDialog } from '@/features/sales/TurnoverFileDialog'
 import { MODE_PARAMS, PeriodPicker, useReportParams, useReportPeriod } from '@/features/sales/report-period'
 import { dayCount, daysLabel, formatRange, type PeriodMode } from '@/features/sales/periods'
 import { todayIso } from '@/lib/dates'
@@ -90,6 +91,9 @@ export function SupplierTurnoverReport({ storeId }: { storeId: string }) {
       <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 className="text-xl font-semibold tracking-tight">Obroty z dostawcami</h2>
         {overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
+        <div className="ml-auto">
+          <TurnoverFileDialog storeId={storeId} />
+        </div>
       </div>
       <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
         Za ile netto kupiliśmy od dostawcy w każdym miesiącu, po nomenklaturze: przyjęcia PZ wg daty przyjęcia razem z

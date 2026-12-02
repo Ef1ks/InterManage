@@ -5147,6 +5147,32 @@ export type SupplierTurnoverReport = {
   unattachedCorrections: { count: number; purchaseValue: number }
 }
 
+/** Kategoria pliku obrotów z dostawcami (Ustawienia): nazwa kolumny z szablonu i kody nomenklatury (2, 4, 6 cyfr). */
+export type TurnoverCategory = {
+  id: string
+  name: string
+  nomenclatureCodes: string[]
+}
+
+/** Uzupełniony plik obrotów (`content` w Base64) i podsumowanie. */
+export type TurnoverFileResult = {
+  fileName: string
+  content: string
+  /** RRRR-MM. */
+  month: string
+  suppliers: number
+  filledSuppliers: number
+  /** Dostawcy z pliku, których NIP-u nie ma na liście dostawców sklepu. */
+  missingSuppliers: string[]
+  /** Kolumny pliku bez kategorii albo bez nomenklatury: zostają puste. */
+  unmappedColumns: string[]
+  /** Kolejne wiersze z tym samym NIP-em: puste, kwoty są w pierwszym. */
+  duplicateSuppliers: string[]
+  total: number
+  /** Zakup dostawców z pliku w nomenklaturze spoza kolumn pliku. */
+  uncategorized: number
+}
+
 /** Dostawca do kontroli strat w raporcie protokołów: własna grupa artykułów z kolorem z palety. */
 export type LossControlGroup = {
   id: string
@@ -5447,23 +5473,36 @@ export type SupplierReturnSummary = {
   updatedAt: string
   lineCount: number
   totalQuantity: number
-  delivery: SupplierReturnDocument | null
-  correction: SupplierReturnDocument | null
+  /** Bony dostawy (PZ): towar ze zwrotu mógł przyjechać kilkoma dostawami. */
+  deliveries: SupplierReturnDocument[]
+  /** Bony korekt (WZ, PK). */
+  corrections: SupplierReturnDocument[]
   invoice: SupplierReturnInvoice | null
 }
 
 export type SupplierReturnDetails = {
   summary: SupplierReturnSummary
   items: CollectorListDetails
+  /** Które wiersze `items.rows` (od zera) są na każdym podpiętym bonie i na korekcie z KSeF (`id` dokumentu). */
+  matches: { id: string; rows: number[] }[]
   events: { kind: string; detail: string | null; createdAt: string; createdBy: string | null; automatic: boolean }[]
+}
+
+/** `rows`: wiersze zwrotu (od zera, jak `lines[].row`) na tym dokumencie; `attached`: już podpięty do zwrotu. */
+export type SupplierReturnDocumentCandidate = {
+  document: SupplierReturnDocument
+  common: number
+  rows: number[]
+  attached: boolean
 }
 
 export type SupplierReturnCandidates = {
   lineCount: number
-  deliveries: { document: SupplierReturnDocument; common: number }[]
-  corrections: { document: SupplierReturnDocument; common: number }[]
+  lines: { row: number; itm8: string | null; ean: string | null; name: string }[]
+  deliveries: SupplierReturnDocumentCandidate[]
+  corrections: SupplierReturnDocumentCandidate[]
   /** `common` puste: XML korekty nie jest jeszcze pobrany. */
-  invoices: { invoice: SupplierReturnInvoice; common: number | null }[]
+  invoices: { invoice: SupplierReturnInvoice; common: number | null; rows: number[]; attached: boolean }[]
 }
 
 /** Zawartość wybranych list razem (CollectorListDetails). */

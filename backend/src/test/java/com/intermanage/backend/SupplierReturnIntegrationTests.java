@@ -2,6 +2,7 @@ package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -112,7 +113,7 @@ class SupplierReturnIntegrationTests {
                 .andExpect(jsonPath("$.summary.supplier.code").value("50"))
                 .andExpect(jsonPath("$.summary.lineCount").value(2))
                 // Korekta z jednym z dwóch artykułów (połowa) i jedyna taka: podpięta sama, zwrot rozliczony.
-                .andExpect(jsonPath("$.summary.correction.number").value("WZ0001"))
+                .andExpect(jsonPath("$.summary.corrections[0].number").value("WZ0001"))
                 .andExpect(jsonPath("$.summary.status").value("CORRECTED"))
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(created, "$.summary.id");
@@ -120,21 +121,40 @@ class SupplierReturnIntegrationTests {
         mvc.perform(get("/api/stores/" + storeId + "/collector-lists").cookie(owner))
                 .andExpect(jsonPath("$[0].protocols[0].kind").value("SUPPLIER_RETURN"));
 
-        mvc.perform(get(base + "/" + id + "/candidates").cookie(owner))
+        // Towar przyjechał dwiema dostawami: na drugim bonie tylko masło. Przy kandydatach widać, które artykuły są.
+        String butterOnly = document("PZ", "999400", today.minusDays(5), "20.00");
+        line(butterOnly, 1, BUTTER, BUTTER_EAN, "4", "20.00");
+        String candidates = mvc.perform(get(base + "/" + id + "/candidates").cookie(owner))
                 .andExpect(jsonPath("$.deliveries[0].document.bonNumber").value("9993"))
-                .andExpect(jsonPath("$.deliveries[0].common").value(2));
-        mvc.perform(put(base + "/" + id + "/delivery").cookie(owner).with(csrf())
+                .andExpect(jsonPath("$.deliveries[0].common").value(2))
+                .andExpect(jsonPath("$.deliveries[1].document.bonNumber").value("9994"))
+                .andExpect(jsonPath("$.deliveries[1].common").value(1))
+                .andExpect(jsonPath("$.deliveries[1].attached").value(false))
+                .andExpect(jsonPath("$.lines.length()").value(2))
+                .andReturn().getResponse().getContentAsString();
+        int butterRow = JsonPath.<java.util.List<Integer>>read(candidates, "$.deliveries[1].rows").getFirst();
+        assertThat(JsonPath.<String>read(candidates, "$.lines[" + butterRow + "].itm8")).isEqualTo(BUTTER);
+        mvc.perform(post(base + "/" + id + "/documents").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + delivery + "\"}"))
-                .andExpect(jsonPath("$.summary.delivery.bonNumber").value("9993"));
+                .andExpect(jsonPath("$.summary.deliveries[0].bonNumber").value("9993"));
+        mvc.perform(post(base + "/" + id + "/documents").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + butterOnly + "\"}"))
+                .andExpect(jsonPath("$.summary.deliveries.length()").value(2))
+                .andExpect(jsonPath("$.summary.deliveries[1].bonNumber").value("9994"))
+                .andExpect(jsonPath("$.matches[?(@.id == '" + butterOnly + "')].rows[0]").value(butterRow));
+        mvc.perform(delete(base + "/" + id + "/documents/" + butterOnly).cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.summary.deliveries.length()").value(1))
+                .andExpect(jsonPath("$.events[-1].detail").value(org.hamcrest.Matchers.startsWith(
+                        "Odpięto bon dostawy 9994")));
         // Bon korekty przy jednym zwrocie: drugi zwrot go nie dostanie.
         String second = JsonPath.read(mvc.perform(post(base + "/from-protocols").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"lines\":[{\"itm8\":\"" + BEER + "\",\"ean\":\"" + BEER_EAN
                                 + "\",\"name\":\"PIWO\",\"quantity\":2}]}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.summary.correction").doesNotExist())
+                .andExpect(jsonPath("$.summary.corrections").isEmpty())
                 .andReturn().getResponse().getContentAsString(), "$.summary.id");
-        mvc.perform(put(base + "/" + second + "/correction").cookie(owner).with(csrf())
+        mvc.perform(post(base + "/" + second + "/documents").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + correction + "\"}"))
                 .andExpect(status().isConflict());
         mvc.perform(put(base + "/" + second + "/status").cookie(owner).with(csrf())

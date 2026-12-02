@@ -6,7 +6,6 @@ import java.util.UUID;
 import org.hibernate.annotations.UuidGenerator;
 
 import com.intermanage.backend.auth.entity.AppUser;
-import com.intermanage.backend.document.entity.Document;
 import com.intermanage.backend.ksef.entity.KsefInvoice;
 import com.intermanage.backend.supplier.entity.Supplier;
 
@@ -21,9 +20,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * Zwrot do dostawcy: artykuły do oddania, stan rozliczenia i dokumenty: bon dostawy, z którą towar przyjechał, bon
- * korekty z raportu dokumentów i korekta z KSeF. Zmiany dokumentów i stanu zapisuje historia
- * ({@link SupplierReturnEvent}); usunięcie to znacznik.
+ * Zwrot do dostawcy: artykuły do oddania, stan rozliczenia i dokumenty: bony dostawy, z którymi towar przyjechał, i
+ * bony korekt z raportu dokumentów ({@link SupplierReturnDocument}, po kilka) oraz korekta z KSeF. Zmiany dokumentów i
+ * stanu zapisuje historia ({@link SupplierReturnEvent}); usunięcie to znacznik.
  */
 @Entity
 @Table(name = "supplier_returns")
@@ -53,14 +52,6 @@ public class SupplierReturn {
     private Source source;
 
     private String note;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "delivery_document_id")
-    private Document deliveryDocument;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "correction_document_id")
-    private Document correctionDocument;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "ksef_invoice_id")
@@ -111,16 +102,6 @@ public class SupplierReturn {
         touch();
     }
 
-    public void setDeliveryDocument(Document document) {
-        this.deliveryDocument = document;
-        touch();
-    }
-
-    public void setCorrectionDocument(Document document) {
-        this.correctionDocument = document;
-        touch();
-    }
-
     public void setKsefInvoice(KsefInvoice invoice) {
         this.ksefInvoice = invoice;
         touch();
@@ -136,7 +117,8 @@ public class SupplierReturn {
         deletedBy = null;
     }
 
-    private void touch() {
+    /** Zmiana poza polami zwrotu (np. podpięty bon). */
+    public void touch() {
         updatedAt = Instant.now();
     }
 
@@ -162,14 +144,6 @@ public class SupplierReturn {
 
     public String getNote() {
         return note;
-    }
-
-    public Document getDeliveryDocument() {
-        return deliveryDocument;
-    }
-
-    public Document getCorrectionDocument() {
-        return correctionDocument;
     }
 
     public KsefInvoice getKsefInvoice() {

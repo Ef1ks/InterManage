@@ -44,6 +44,8 @@ import type {
   ProtocolKind,
   ProtocolReport,
   SupplierTurnoverReport,
+  TurnoverCategory,
+  TurnoverFileResult,
   TurnoverSupplier,
   ProtocolReportGrouping,
   ProtocolReportsOverview,
@@ -1476,6 +1478,56 @@ export function useSupplierTurnover(storeId: string, supplier: string | null, ra
     enabled: enabled && supplier != null,
     placeholderData: keepPreviousData,
   })
+}
+
+/** Uzupełnia szablon obrotów z dostawcami z portalu; `month` (RRRR-MM) puste = miesiąc z pliku. */
+export function useFillTurnoverFile(storeId: string) {
+  return useMutation({
+    mutationFn: ({ file, month }: { file: File; month: string | null }) => {
+      const formData = new FormData()
+      formData.append('file', file)
+      if (month) formData.append('month', month)
+      return api<TurnoverFileResult>(`${reportsPath(storeId)}/supplier-turnover/file`, { method: 'POST', formData })
+    },
+    meta: { invalidates: false },
+  })
+}
+
+const turnoverCategoriesPath = '/settings/supplier-turnover/categories'
+const turnoverCategoriesKey = ['settings', 'supplier-turnover', 'categories'] as const
+
+/** Kategorie pliku obrotów (wspólne dla aplikacji, tylko właściciel). */
+export function useTurnoverCategories(enabled = true) {
+  return useQuery({
+    queryKey: turnoverCategoriesKey,
+    queryFn: () => api<TurnoverCategory[]>(turnoverCategoriesPath),
+    enabled,
+  })
+}
+
+export function useTurnoverCategoryActions() {
+  return {
+    save: useMutation({
+      mutationFn: ({ id, name, nomenclatureCodes }: { id?: string; name: string; nomenclatureCodes: string[] }) =>
+        api<TurnoverCategory>(id ? `${turnoverCategoriesPath}/${id}` : turnoverCategoriesPath, {
+          method: id ? 'PUT' : 'POST',
+          json: { name, nomenclatureCodes },
+        }),
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => api<void>(`${turnoverCategoriesPath}/${id}`, { method: 'DELETE' }),
+    }),
+    restore: useMutation({
+      mutationFn: (id: string) => api<TurnoverCategory>(`${turnoverCategoriesPath}/${id}/restore`, { method: 'POST' }),
+    }),
+    fromTemplate: useMutation({
+      mutationFn: (file: File) => {
+        const formData = new FormData()
+        formData.append('file', file)
+        return api<TurnoverCategory[]>(`${turnoverCategoriesPath}/from-template`, { method: 'POST', formData })
+      },
+    }),
+  }
 }
 
 export function useDailySales(storeId: string, range: DateRange, grouping: DailySalesGrouping, enabled: boolean) {

@@ -323,7 +323,11 @@ function ProductList({
 
   return (
     <Card
-      className={cn('gap-0 py-0 lg:sticky lg:top-[4.5rem] lg:h-[calc(100dvh-5.5rem)] max-lg:max-h-[75dvh]', className)}
+      className={cn(
+        // Pod przyklejoną górą aplikacji (nagłówek, okna, ulubione), z odstępem 1rem u góry i 1,5rem (p-6) u dołu.
+        'gap-0 py-0 lg:sticky lg:top-[calc(var(--chrome-top)+1rem)] lg:h-[calc(100dvh-var(--chrome-top)-2.5rem)] max-lg:max-h-[75dvh]',
+        className,
+      )}
     >
       <div className="grid gap-2 border-b p-3">
         <div className="flex gap-2">
