@@ -1,0 +1,387 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+namespace Intermanage.AutoJob;
+
+/// <summary>
+/// Okna Windows jak w AutoHotkey: WinGetList z SetTitleMatchMode 2 (fragment tytułu, z rozróżnianiem wielkości liter,
+/// tylko widoczne okna, kolejność od wierzchu), ahk_exe, ahk_class, ahk_id, ahk_pid; aktywowanie, zamykanie, tekst kontrolek.
+/// </summary>
+static class Win
+{
+    delegate bool EnumProc(IntPtr hwnd, IntPtr param);
+
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr param);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr param);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr processId);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
+    [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, StringBuilder lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref uint size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Point { public int X; public int Y; }
+
+    const int SW_MINIMIZE = 6;
+    const int SW_RESTORE = 9;
+    const uint WM_CLOSE = 0x0010;
+    const uint WM_GETTEXT = 0x000D;
+    const uint WM_GETTEXTLENGTH = 0x000E;
+    const uint BM_CLICK = 0x00F5;
+    const uint SMTO_ABORTIFHUNG = 2;
+    const uint GW_OWNER = 4;
+    const uint GA_ROOT = 2;
+    const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    /// <summary>Widoczne okna pasujące do opisu, od wierzchu (jak WinGetList).</summary>
+    public static List<IntPtr> List(string title)
+    {
+        var filter = Filter.Parse(title);
+        var found = new List<IntPtr>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (IsWindowVisible(hwnd) && filter.Matches(hwnd))
+                found.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>Pierwsze pasujące okno albo zero (WinExist).</summary>
+    public static IntPtr Find(string title)
+    {
+        var list = List(title);
+        return list.Count > 0 ? list[0] : IntPtr.Zero;
+    }
+
+    /// <summary>Okno istnieje i jest widoczne (AutoHotkey bez DetectHiddenWindows nie widzi schowanych).</summary>
+    public static bool Exists(IntPtr hwnd) => hwnd != IntPtr.Zero && IsWindow(hwnd) && IsWindowVisible(hwnd);
+
+    /// <summary>WinWait: czeka na okno; zero po limicie.</summary>
+    public static IntPtr Wait(string title, int timeoutMs, Action<int>? pause = null)
+    {
+        var deadline = Environment.TickCount + timeoutMs;
+        while (true)
+        {
+            var hwnd = Find(title);
+            if (hwnd != IntPtr.Zero)
+                return hwnd;
+            if (Environment.TickCount - deadline >= 0)
+                return IntPtr.Zero;
+            (pause ?? Thread.Sleep)(100);
+        }
+    }
+
+    /// <summary>WinWaitClose: true, gdy okno zniknęło w limicie.</summary>
+    public static bool WaitClose(IntPtr hwnd, int timeoutMs, Action<int>? pause = null)
+    {
+        var deadline = Environment.TickCount + timeoutMs;
+        while (Exists(hwnd))
+        {
+            if (Environment.TickCount - deadline >= 0)
+                return false;
+            (pause ?? Thread.Sleep)(100);
+        }
+        return true;
+    }
+
+    public static string Title(IntPtr hwnd)
+    {
+        var text = new StringBuilder(1024);
+        GetWindowText(hwnd, text, text.Capacity);
+        return text.ToString();
+    }
+
+    public static string ClassName(IntPtr hwnd)
+    {
+        var text = new StringBuilder(256);
+        GetClassName(hwnd, text, text.Capacity);
+        return text.ToString();
+    }
+
+    public static uint Pid(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out var pid);
+        return pid;
+    }
+
+    public static string ProcessName(IntPtr hwnd)
+    {
+        var path = ProcessPath(hwnd);
+        if (path != "")
+            return System.IO.Path.GetFileName(path);
+        try
+        {
+            using var process = Process.GetProcessById((int)Pid(hwnd));
+            return process.ProcessName + ".exe";
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    /// <summary>Pełna ścieżka programu okna (WinGetProcessPath); bez otwierania procesu z prawami do czytania pamięci.</summary>
+    public static string ProcessPath(IntPtr hwnd)
+    {
+        var handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, Pid(hwnd));
+        if (handle == IntPtr.Zero)
+            return "";
+        try
+        {
+            var name = new StringBuilder(1024);
+            var size = (uint)name.Capacity;
+            return QueryFullProcessImageName(handle, 0, name, ref size) ? name.ToString() : "";
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    public static bool Visible(IntPtr hwnd) => IsWindowVisible(hwnd);
+
+    /// <summary>Wszystkie kontrolki okna (także zagnieżdżone), jak WinGetControlsHwnd.</summary>
+    public static List<IntPtr> Children(IntPtr parent)
+    {
+        var found = new List<IntPtr>();
+        EnumChildWindows(parent, (hwnd, _) =>
+        {
+            found.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>Kontrolka po ClassNN z AutoHotkey, np. Edit1 = pierwsza kontrolka klasy Edit.</summary>
+    public static IntPtr Control(IntPtr window, string classNN)
+    {
+        var digits = classNN.Length;
+        while (digits > 0 && char.IsDigit(classNN[digits - 1]))
+            digits--;
+        var className = classNN.Substring(0, digits);
+        var number = digits < classNN.Length ? int.Parse(classNN.Substring(digits)) : 1;
+        foreach (var child in Children(window))
+        {
+            if (ClassName(child) == className && --number == 0)
+                return child;
+        }
+        return IntPtr.Zero;
+    }
+
+    /// <summary>Tekst okna albo kontrolki z innego programu (WM_GETTEXT; GetWindowText nie czyta pól innych procesów).</summary>
+    public static string ControlText(IntPtr hwnd)
+    {
+        if (SendMessageTimeout(hwnd, WM_GETTEXTLENGTH, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, 2000, out var length) == IntPtr.Zero)
+            return "";
+        var text = new StringBuilder(Math.Max(16, length.ToInt32() + 2));
+        SendMessageTimeout(hwnd, WM_GETTEXT, new IntPtr(text.Capacity), text, SMTO_ABORTIFHUNG, 2000, out _);
+        return text.ToString();
+    }
+
+    /// <summary>WinGetText: tekst widocznych kontrolek okna, każdy w osobnej linii.</summary>
+    public static string WindowText(IntPtr hwnd)
+    {
+        var text = new StringBuilder();
+        foreach (var child in Children(hwnd))
+        {
+            if (!IsWindowVisible(child))
+                continue;
+            var piece = ControlText(child);
+            if (piece != "")
+                text.Append(piece).Append('\n');
+        }
+        return text.ToString();
+    }
+
+    /// <summary>ControlClick po tekście przycisku (np. "&amp;Nie"); false, gdy takiego przycisku nie ma.</summary>
+    public static bool ClickButton(IntPtr window, string label)
+    {
+        foreach (var child in Children(window))
+        {
+            if (IsWindowVisible(child) && ControlText(child) == label)
+            {
+                PostMessage(child, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Okno właściciela (GW_OWNER), np. PDF, do którego należy okno „Zapisz jako”.</summary>
+    public static IntPtr Owner(IntPtr hwnd) => GetWindow(hwnd, GW_OWNER);
+
+    /// <summary>Główne okno pod kursorem myszy (MouseGetPos).</summary>
+    public static IntPtr UnderMouse()
+    {
+        if (!GetCursorPos(out var point))
+            return IntPtr.Zero;
+        var hwnd = WindowFromPoint(point);
+        return hwnd == IntPtr.Zero ? hwnd : GetAncestor(hwnd, GA_ROOT);
+    }
+
+    public static bool IsActive(IntPtr hwnd) => GetForegroundWindow() == hwnd;
+
+    /// <summary>WinActivate i WinWaitActive: przywraca z paska zadań, stawia na wierzchu; true, gdy aktywne w limicie.</summary>
+    public static bool Activate(IntPtr hwnd, int timeoutMs)
+    {
+        if (!IsWindow(hwnd))
+            return false;
+        if (IsIconic(hwnd))
+            ShowWindow(hwnd, SW_RESTORE);
+        var deadline = Environment.TickCount + timeoutMs;
+        var attempt = 0;
+        while (true)
+        {
+            if (GetForegroundWindow() == hwnd)
+                return true;
+            ForceForeground(hwnd, attempt++ > 0);
+            if (Environment.TickCount - deadline >= 0)
+                return GetForegroundWindow() == hwnd;
+            Thread.Sleep(50);
+        }
+    }
+
+    /// <summary>
+    /// Windows nie pozwala programowi w tle zabrać fokusu. Jak AutoHotkey: na chwilę łączymy wejście z wątkiem okna,
+    /// które ma teraz fokus, i dopiero wtedy przełączamy (bez symulowania klawiszy).
+    /// </summary>
+    static void ForceForeground(IntPtr hwnd, bool attach)
+    {
+        if (!attach)
+        {
+            SetForegroundWindow(hwnd);
+            return;
+        }
+        var foreground = GetForegroundWindow();
+        var mine = GetCurrentThreadId();
+        var theirs = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, IntPtr.Zero);
+        var target = GetWindowThreadProcessId(hwnd, IntPtr.Zero);
+        var attachedForeground = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
+        var attachedTarget = target != 0 && target != mine && target != theirs && AttachThreadInput(mine, target, true);
+        try
+        {
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+        }
+        finally
+        {
+            if (attachedTarget)
+                AttachThreadInput(mine, target, false);
+            if (attachedForeground)
+                AttachThreadInput(mine, theirs, false);
+        }
+    }
+
+    /// <summary>ControlFocus: fokus w kontrolce innego programu (przez wspólne wejście z jej wątkiem).</summary>
+    public static bool FocusControl(IntPtr control)
+    {
+        var mine = GetCurrentThreadId();
+        var theirs = GetWindowThreadProcessId(control, IntPtr.Zero);
+        var attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
+        try
+        {
+            return SetFocus(control) != IntPtr.Zero || attached;
+        }
+        finally
+        {
+            if (attached)
+                AttachThreadInput(mine, theirs, false);
+        }
+    }
+
+    public static void Minimize(IntPtr hwnd) => ShowWindow(hwnd, SW_MINIMIZE);
+
+    /// <summary>WinClose: prośba o zamknięcie (WM_CLOSE), bez czekania.</summary>
+    public static void Close(IntPtr hwnd) => PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+
+    sealed class Filter
+    {
+        string text = "";
+        string? exe;
+        string? className;
+        IntPtr? id;
+        uint? pid;
+
+        public static Filter Parse(string title)
+        {
+            var filter = new Filter();
+            var rest = new StringBuilder();
+            var words = title.Split(' ');
+            for (var i = 0; i < words.Length; i++)
+            {
+                var word = words[i];
+                if (word.StartsWith("ahk_", StringComparison.OrdinalIgnoreCase) && i + 1 < words.Length)
+                {
+                    var value = words[i + 1];
+                    var known = true;
+                    switch (word.ToLowerInvariant())
+                    {
+                        case "ahk_exe": filter.exe = value; break;
+                        case "ahk_class": filter.className = value; break;
+                        case "ahk_id": filter.id = new IntPtr(ParseNumber(value)); break;
+                        case "ahk_pid": filter.pid = (uint)ParseNumber(value); break;
+                        default: known = false; break;
+                    }
+                    if (known)
+                    {
+                        i++;
+                        continue;
+                    }
+                }
+                if (rest.Length > 0)
+                    rest.Append(' ');
+                rest.Append(word);
+            }
+            filter.text = rest.ToString().Trim();
+            return filter;
+        }
+
+        static long ParseNumber(string value) =>
+            value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? Convert.ToInt64(value.Substring(2), 16) : long.Parse(value);
+
+        public bool Matches(IntPtr hwnd)
+        {
+            if (id.HasValue && hwnd != id.Value)
+                return false;
+            if (pid.HasValue && Pid(hwnd) != pid.Value)
+                return false;
+            if (className != null && !string.Equals(ClassName(hwnd), className, StringComparison.OrdinalIgnoreCase))
+                return false;
+            // SetTitleMatchMode 2: fragment tytułu, wielkość liter ma znaczenie (jak w AutoHotkey).
+            if (text.Length > 0 && Title(hwnd).IndexOf(text, StringComparison.Ordinal) < 0)
+                return false;
+            if (exe != null && !string.Equals(ProcessName(hwnd), exe, StringComparison.OrdinalIgnoreCase))
+                return false;
+            return true;
+        }
+    }
+
+    /// <summary>Opis okna z uchwytem: "ahk_id 0x…", jak w makrach na kilku Mercalys.</summary>
+    public static string IdTitle(IntPtr hwnd) => "ahk_id 0x" + hwnd.ToInt64().ToString("x");
+}

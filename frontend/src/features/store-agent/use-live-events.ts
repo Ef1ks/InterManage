@@ -337,6 +337,7 @@ function invalidateChat(queryClient: QueryClient, message: LiveMessage) {
     case 'typing':
       return
     case 'read':
+    case 'reaction':
       void queryClient.invalidateQueries({ queryKey: thread })
       return
     case 'conversation':

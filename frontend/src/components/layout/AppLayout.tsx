@@ -152,12 +152,16 @@ export function AppLayout() {
   useStoreFromAddress()
   // Okienko czatu w prawym dolnym rogu pływa nad stroną; przyciski przyklejone do tego rogu stoją obok (--chat-dock).
   const chatDock = dockReserved(useChatDockLayout())
+  // Głębiej niż strona z menu bocznego (narzędzie kategorii, dokument): menu zwija się do ikon jak na szerokich
+  // stronach i wysuwa po najechaniu.
+  const deep = useDeepPage(location.pathname)
 
   return (
     // Szerokie strony (data-wide-page) zwijają menu do paska z ikonami (wariant rail); rozwinięte wysuwa się nad treść.
     <div
       style={chatDock ? ({ '--chat-dock': chatDock } as CSSProperties) : undefined}
-      className="group/layout app-layout isolate min-h-svh bg-muted/30 md:grid md:grid-cols-[15rem_1fr] md:has-[[data-wide-page]]:grid-cols-[3.5rem_1fr]"
+      data-deep-page={deep ? '' : undefined}
+      className="group/layout app-layout isolate min-h-svh bg-muted/30 md:grid md:grid-cols-[15rem_1fr] md:has-[[data-wide-page]]:grid-cols-[3.5rem_1fr] md:data-deep-page:grid-cols-[3.5rem_1fr]"
     >
       <AppBackground />
       <aside
@@ -169,7 +173,8 @@ export function AppLayout() {
           // Wysuwanie: na telefonie przesunięcie, na pasku z ikonami rozszerzenie i zwężenie.
           'transition-[translate,width,box-shadow] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]',
           'md:group-has-[[data-wide-page]]/layout:fixed md:group-has-[[data-wide-page]]/layout:h-full',
-          collapsing && 'md:group-has-[[data-wide-page]]/layout:w-14',
+          'md:group-data-deep-page/layout:fixed md:group-data-deep-page/layout:h-full',
+          collapsing && 'md:group-has-[[data-wide-page]]/layout:w-14 md:group-data-deep-page/layout:w-14',
           'rail:sticky rail:h-svh rail:w-14 rail:transition-none',
           expanded ? 'translate-x-0' : '-translate-x-full',
           hovered && !mobileNavOpen && 'shadow-xl',
@@ -179,7 +184,7 @@ export function AppLayout() {
       </aside>
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/30 animate-in duration-200 fade-in-0 md:hidden md:group-has-[[data-wide-page]]/layout:block"
+          className="fixed inset-0 z-30 bg-black/30 animate-in duration-200 fade-in-0 md:hidden md:group-has-[[data-wide-page]]/layout:block md:group-data-deep-page/layout:block"
           onClick={() => dispatch(closeMobileNav())}
         />
       )}
@@ -194,7 +199,7 @@ export function AppLayout() {
             <Button
               variant="ghost"
               size="icon"
-              className="md:hidden md:group-has-[[data-wide-page]]/layout:inline-flex"
+              className="md:hidden md:group-has-[[data-wide-page]]/layout:inline-flex md:group-data-deep-page/layout:inline-flex"
               aria-label="Menu"
               onClick={() => dispatch(toggleMobileNav())}
             >
@@ -231,6 +236,14 @@ export function AppLayout() {
       <ChatDock />
     </div>
   )
+}
+
+/** Strona głębiej niż pozycje menu bocznego (Pulpit, kategoria albo jej jedyne narzędzie). */
+function useDeepPage(pathname: string) {
+  const groups = useNavGroups(useCurrentUser())
+  const path = pathname.replace(/\/+$/, '') || '/'
+  if (path === '/') return false
+  return !groups.some((group) => group.path === path || groupTarget(group).path === path)
 }
 
 /** Menu boczne: tylko główne kategorie; ich narzędzia są w zakładkach nad stroną i na stronie kategorii. */

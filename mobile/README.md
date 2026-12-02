@@ -56,5 +56,7 @@ czasu aplikacja działa bez nich: różnice i wnioski widać na ekranie Wnioski,
    push nie działają.
 5. Na serwerze `PUSH_ENABLED=true` w `/opt/intermanage/.env` (wzór `deploy/.env.example`) i restart.
 
-Instalacja zależności: `npm install --legacy-peer-deps` (konflikt peer dependencies `@radix-ui` z React 19.3 w
-expo-router był wcześniej, nie dotyczy powiadomień).
+Instalacja zależności: zwykłe `npm install`, bo `mobile/.npmrc` ma `legacy-peer-deps=true` (konflikt peer
+dependencies `react-dom`/`@radix-ui` z React 19.3 w expo-router). Plik działa też na serwerach EAS, bez niego
+`npm ci` w buildzie kończy się błędem ERESOLVE. Wersje paczek Expo podbija `npx expo install --fix`, nigdy
+`npm audit fix --force` (obniża Expo do starego SDK).

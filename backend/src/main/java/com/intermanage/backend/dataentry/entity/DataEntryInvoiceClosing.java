@@ -69,6 +69,14 @@ public class DataEntryInvoiceClosing {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** Ostatni plik CADBEZP tej faktury z nowymi artykułami (opis w V221). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "new_articles_export_id")
+    private ProductFileExport newArticlesExport;
+
+    @Column(name = "new_articles_confirmed_at")
+    private Instant newArticlesConfirmedAt;
+
     protected DataEntryInvoiceClosing() {
     }
 
@@ -113,6 +121,32 @@ public class DataEntryInvoiceClosing {
     public void restore() {
         deletedAt = null;
         deletedBy = null;
+    }
+
+    /** Zapisany plik CADBEZP z nowymi artykułami: czekają na potwierdzenie, że je wprowadzono. */
+    public void newArticlesSaved(ProductFileExport export) {
+        newArticlesExport = export;
+        newArticlesConfirmedAt = null;
+    }
+
+    public void newArticlesConfirmed() {
+        if (newArticlesExport != null && newArticlesConfirmedAt == null) {
+            newArticlesConfirmedAt = Instant.now();
+        }
+    }
+
+    /** „Cofnij” dodania artykułów: faktura znów pyta o nie przed zamknięciem. */
+    public void newArticlesUnconfirmed() {
+        newArticlesConfirmedAt = null;
+    }
+
+    /** Faktura miała nowe artykuły, a nikt nie potwierdził, że są w programie sklepu. */
+    public boolean isNewArticlesPending() {
+        return newArticlesExport != null && newArticlesConfirmedAt == null;
+    }
+
+    public ProductFileExport getNewArticlesExport() {
+        return newArticlesExport;
     }
 
     public UUID getId() {

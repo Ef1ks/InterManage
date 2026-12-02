@@ -15,7 +15,9 @@ import org.springframework.web.bind.annotation.RestController;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.dataentry.dto.InvoiceClosingIdsRequest;
 import com.intermanage.backend.dataentry.dto.InvoiceClosingItem;
+import com.intermanage.backend.dataentry.dto.ProductDraftResult;
 import com.intermanage.backend.dataentry.service.DataEntryInvoiceClosingService;
+import com.intermanage.backend.dataentry.service.DataEntryProductFileService;
 
 import jakarta.validation.Valid;
 
@@ -28,9 +30,21 @@ public class DataEntryInvoiceClosingController {
             "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
     private final DataEntryInvoiceClosingService closings;
+    private final DataEntryProductFileService productFiles;
 
-    public DataEntryInvoiceClosingController(DataEntryInvoiceClosingService closings) {
+    public DataEntryInvoiceClosingController(DataEntryInvoiceClosingService closings,
+            DataEntryProductFileService productFiles) {
         this.closings = closings;
+        this.productFiles = productFiles;
+    }
+
+    /** Przed zamknięciem: nowe artykuły faktur są wprowadzone (szkice jak po „Tak” przy zapisie). */
+    @PostMapping("/new-articles")
+    @PreAuthorize(VIEW)
+    public ProductDraftResult confirmNewArticles(@PathVariable UUID storeId,
+            @Valid @RequestBody InvoiceClosingIdsRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return productFiles.confirmClosings(storeId, request.ids(), principal.getId());
     }
 
     @GetMapping

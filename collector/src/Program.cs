@@ -36,6 +36,8 @@ namespace Intermanage.Collector
             finally
             {
                 Native.ShowTaskbar(true);
+                // Na końcu, po pasku zadań: nowa wersja, którą uruchomi teraz program startowy, sama go chowa.
+                Native.ReleaseInstance();
             }
         }
     }

@@ -42,7 +42,7 @@ public interface ChatMapper {
     @Mapping(target = "clientId", source = "message.clientId")
     ChatDtos.Message toMessage(ChatMessage message, String body, String authorAvatarUrl, boolean retracted,
             List<ChatDtos.Attachment> attachments, List<ChatDtos.Mention> mentions, boolean mentionsMe,
-            boolean canRetract, boolean canRestore, ChatDtos.Reply replyTo);
+            boolean canRetract, boolean canRestore, ChatDtos.Reply replyTo, List<ChatDtos.Reaction> reactions);
 
     ChatDtos.Attachment toAttachment(ChatAttachmentRepository.Summary summary);
 }

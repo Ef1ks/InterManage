@@ -132,7 +132,7 @@ export function ToastHistoryButton() {
               <div className="flex items-center justify-between border-t pt-2 text-xs text-muted-foreground">
                 <span>Ostatnie {entries.length} w tej przeglądarce</span>
                 <Button variant="ghost" size="sm" onClick={clear}>
-                  Wyczyść
+                  Odczytane
                 </Button>
               </div>
             )}

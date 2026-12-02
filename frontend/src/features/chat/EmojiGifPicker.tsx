@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { EmojiPicker } from 'frimousse'
-import { LoaderCircleIcon, SearchIcon, SmileIcon } from 'lucide-react'
+import { LoaderCircleIcon, SearchIcon, SmileIcon, SmilePlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { ApiError } from '@/lib/api'
@@ -103,6 +103,62 @@ export function EmojiGifPicker({
                 }}
               />
             )}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+/** Szybkie reakcje nad pełną listą, jak w Messengerze. */
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
+
+/** Reakcja na wiadomość: szybkie emotki i pod nimi cała lista z wyszukiwarką. */
+export function ReactionPicker({
+  onEmoji,
+  align,
+  mine,
+}: {
+  onEmoji: (emoji: string) => void
+  align: 'start' | 'end'
+  /** Emotki, którymi już zareagowałem (zaznaczone; klik zdejmuje). */
+  mine: string[]
+}) {
+  const [open, setOpen] = useState(false)
+  const pick = (emoji: string) => {
+    setOpen(false)
+    onEmoji(emoji)
+  }
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
+        aria-label="Zareaguj"
+        title="Zareaguj emotką"
+        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-muted data-popup-open:text-foreground"
+      >
+        <SmilePlusIcon className="size-4" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="top" align={align} sideOffset={6} className="isolate z-50">
+          <Popover.Popup className="flex h-[min(24rem,60svh)] w-[min(22rem,calc(100vw-1.5rem))] origin-(--transform-origin) flex-col overflow-hidden rounded-2xl glass-float text-popover-foreground transition-[opacity,scale] duration-150 ease-out data-ending-style:scale-[0.97] data-ending-style:opacity-0 data-starting-style:scale-[0.97] data-starting-style:opacity-0 motion-reduce:transition-none">
+            <div className="flex justify-between gap-1 border-b p-1.5" aria-label="Szybkie reakcje">
+              {QUICK_REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  aria-pressed={mine.includes(emoji)}
+                  onClick={() => pick(emoji)}
+                  className={cn(
+                    'flex size-10 items-center justify-center rounded-full text-2xl transition-[background-color,scale] duration-100 hover:scale-110 hover:bg-muted active:scale-95 motion-reduce:transition-none',
+                    mine.includes(emoji) && 'bg-sky-200 dark:bg-sky-900/70',
+                  )}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+            <EmojiTab onEmoji={pick} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

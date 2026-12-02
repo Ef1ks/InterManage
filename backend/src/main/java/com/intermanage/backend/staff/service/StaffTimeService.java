@@ -930,7 +930,7 @@ public class StaffTimeService {
      */
     @Transactional(readOnly = true)
     public Map<UUID, Map<LocalDate, Integer>> countedMinutes(List<StaffEmployee> team, LocalDate from, LocalDate to) {
-        LocalDate yesterday = LocalDate.now(StoreTime.ZONE).minusDays(1);
+        LocalDate yesterday = LocalDate.now(clock.withZone(StoreTime.ZONE)).minusDays(1);
         LocalDate until = to.isAfter(yesterday) ? yesterday : to;
         if (team.isEmpty() || until.isBefore(from)) {
             return Map.of();

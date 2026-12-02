@@ -26,7 +26,9 @@ import com.intermanage.backend.dataentry.component.ProductFile;
 import com.intermanage.backend.dataentry.dto.ProductDraftRequest;
 import com.intermanage.backend.dataentry.dto.ProductDraftResult;
 import com.intermanage.backend.dataentry.dto.ProductFileRequest;
+import com.intermanage.backend.dataentry.entity.DataEntryInvoiceClosing;
 import com.intermanage.backend.dataentry.entity.ProductFileExport;
+import com.intermanage.backend.dataentry.repository.DataEntryInvoiceClosingRepository;
 import com.intermanage.backend.dataentry.repository.ProductFileExportRepository;
 import com.intermanage.backend.product.entity.ProductDraft;
 import com.intermanage.backend.product.repository.ProductDraftRepository;
@@ -58,13 +60,16 @@ public class DataEntryProductFileService {
     private final AppUserRepository users;
 
     private final ProductFileExportRepository exports;
+    private final DataEntryInvoiceClosingRepository closings;
     private final MercalysSupplierCreationRepository creations;
     private final JsonMapper json;
 
     public DataEntryProductFileService(XlsWriter xlsWriter, SupplierRepository suppliers,
             ProductDraftRepository drafts, StoreRepository stores, AppUserRepository users,
-            ProductFileExportRepository exports, MercalysSupplierCreationRepository creations, JsonMapper json) {
+            ProductFileExportRepository exports, MercalysSupplierCreationRepository creations, JsonMapper json,
+            DataEntryInvoiceClosingRepository closings) {
         this.json = json;
+        this.closings = closings;
         this.exports = exports;
         this.creations = creations;
         this.xlsWriter = xlsWriter;
@@ -78,9 +83,70 @@ public class DataEntryProductFileService {
     public DataEntryService.ExportFile file(UUID storeId, ProductFileRequest request) {
         byte[] content = xlsWriter.write("Arkusz1", ProductFile.HEADERS, ProductFile.rows(request.rows()));
         String fileName = ProductFile.fileName(supplierName(storeId, request), request.invoiceNumber());
-        exports.save(new ProductFileExport(storeId, fileName, sha256(content), supplierCode(storeId, request),
-                ProductFile.articles(request.rows()), json.writeValueAsString(request)));
+        ProductFileExport export = exports.save(new ProductFileExport(storeId, fileName, sha256(content),
+                supplierCode(storeId, request), ProductFile.articles(request.rows()), json.writeValueAsString(request)));
+        if (hasNewArticles(storeId, request)) {
+            closingsOf(storeId, request.invoiceNumber(), export.getSupplierCode())
+                    .forEach(closing -> closing.newArticlesSaved(export));
+        }
         return new DataEntryService.ExportFile(fileName, content);
+    }
+
+    /** Plik ma artykuł z EAN-em spoza kartoteki, bez oczekującego szkicu: ktoś musi potwierdzić, że go wprowadził. */
+    private boolean hasNewArticles(UUID storeId, ProductFileRequest request) {
+        Set<String> eans = request.rows().stream().map(row -> draftEan(row.ean())).filter(ean -> ean != null)
+                .collect(Collectors.toCollection(HashSet::new));
+        if (eans.isEmpty()) {
+            return false;
+        }
+        drafts.findKnownEans(storeId, eans.toArray(String[]::new)).forEach(eans::remove);
+        if (eans.isEmpty()) {
+            return false;
+        }
+        drafts.findPendingByEans(storeId, eans).forEach(draft -> eans.remove(draft.getEan()));
+        return !eans.isEmpty();
+    }
+
+    /**
+     * Faktura z kolejki zamknięć po numerze; ten sam numer u kilku dostawców rozstrzyga kod dostawcy (kolejka bierze go
+     * z nazwy pliku XML, więc bywa pusty, gdy w nazwie był NIP).
+     */
+    private List<DataEntryInvoiceClosing> closingsOf(UUID storeId, String invoiceNumber, String supplierCode) {
+        if (invoiceNumber == null || invoiceNumber.isBlank()) {
+            return List.of();
+        }
+        List<DataEntryInvoiceClosing> found = closings.findByStoreIdAndDocumentNumberAndDeletedAtIsNull(storeId,
+                invoiceNumber.strip());
+        if (found.size() <= 1 || supplierCode == null) {
+            return found;
+        }
+        List<DataEntryInvoiceClosing> sameSupplier = found.stream()
+                .filter(closing -> supplierCode.equals(closing.getSupplierCode())).toList();
+        return sameSupplier.isEmpty() ? found : sameSupplier;
+    }
+
+    /**
+     * „Zamknij faktury”: pracownik potwierdził, że wprowadził nowe artykuły faktur ({@code ids}). Jak „Tak” po zapisie:
+     * artykuły z ich plików CADBEZP zostają szkicami, a faktury przestają o nie pytać.
+     */
+    @Transactional
+    public ProductDraftResult confirmClosings(UUID storeId, List<UUID> ids, UUID userId) {
+        List<UUID> created = new ArrayList<>();
+        int known = 0;
+        int withoutEan = 0;
+        for (DataEntryInvoiceClosing closing : closings.findByStoreIdAndIdIn(storeId, ids)) {
+            if (!closing.isNewArticlesPending()) {
+                continue;
+            }
+            Optional<ProductDraftResult> result = confirm(storeId, closing.getNewArticlesExport(), userId);
+            closing.newArticlesConfirmed();
+            if (result.isPresent()) {
+                created.addAll(result.get().createdIds());
+                known += result.get().knownCount();
+                withoutEan += result.get().withoutEanCount();
+            }
+        }
+        return new ProductDraftResult(created, known, withoutEan);
     }
 
     /** Wydany plik po treści i nazwie: makro potrzebuje jego dostawcy i stawek VAT, których sam plik nie ma. */
@@ -142,6 +208,12 @@ public class DataEntryProductFileService {
      */
     @Transactional
     public ProductDraftResult confirm(UUID storeId, ProductDraftRequest request, UUID userId) {
+        closings.findByStoreIdAndNewArticlesExport_FileNameIn(storeId, List.of(request.fileName().strip()))
+                .forEach(DataEntryInvoiceClosing::newArticlesConfirmed);
+        return createDrafts(storeId, request, userId);
+    }
+
+    private ProductDraftResult createDrafts(UUID storeId, ProductDraftRequest request, UUID userId) {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
         ProductFileRequest file = request.file();
         Map<String, ProductFileRequest.Row> byEan = new LinkedHashMap<>();
@@ -197,6 +269,11 @@ public class DataEntryProductFileService {
         drafts.flush();
         cancelled.stream().map(ProductDraft::getReplaces).filter(draft -> draft != null)
                 .forEach(ProductDraft::restoreReplaced);
+        Set<String> fileNames = cancelled.stream().map(ProductDraft::getFileName).collect(Collectors.toSet());
+        if (!fileNames.isEmpty()) {
+            closings.findByStoreIdAndNewArticlesExport_FileNameIn(storeId, fileNames)
+                    .forEach(DataEntryInvoiceClosing::newArticlesUnconfirmed);
+        }
     }
 
     /** EAN szkicu: kod z cyfr jak w pliku, bez zer wiodących; kod zastępczy (nazwa, indeks) = brak. */

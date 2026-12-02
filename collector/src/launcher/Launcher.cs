@@ -12,7 +12,7 @@ namespace Intermanage.Collector
     /// </summary>
     internal static class Launcher
     {
-        private const int WaitForClose = 20000;
+        private const int WaitForClose = 60000;
 
         [MTAThread]
         private static void Main(string[] args)

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -98,6 +99,53 @@ class ChatIntegrationTests {
         String thread = mvc.perform(get("/api/chat/conversations/" + storeChat + "/messages").cookie(anna.cookie()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat((List<?>) JsonPath.read(thread, "$.messages")).hasSize(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reactionsToggleAndShowWhoReacted() throws Exception {
+        String storeId = store();
+        Account anna = account(storeId, "EMPLOYEE");
+        Account piotr = account(storeId, "EMPLOYEE");
+        String list = mvc.perform(get("/api/chat/conversations").param("storeId", storeId).cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String storeChat = ((List<String>) JsonPath.read(list, "$[?(@.kind == 'STORE')].id")).getFirst();
+        String sent = mvc.perform(post("/api/chat/conversations/" + storeChat + "/messages")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"Dostawa przyszła\"}")
+                        .cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String messageId = JsonPath.read(sent, "$.id");
+        String react = "/api/chat/messages/" + messageId + "/reactions";
+
+        mvc.perform(post(react).contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"👍\"}")
+                        .cookie(piotr.cookie()).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reactions[0].emoji").value("👍"))
+                .andExpect(jsonPath("$.reactions[0].count").value(1))
+                .andExpect(jsonPath("$.reactions[0].mine").value(true));
+        // Emotka z odcieniem skóry to jedna reakcja; tekst nie jest reakcją.
+        mvc.perform(post(react).contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"👍🏽\"}")
+                        .cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reactions.length()").value(2));
+        mvc.perform(post(react).contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"super\"}")
+                        .cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isBadRequest());
+
+        // Ta sama emotka drugi raz zdejmuje reakcję; inni widzą, kto zareagował.
+        mvc.perform(post(react).contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"👍\"}")
+                        .cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reactions[0].count").value(2))
+                .andExpect(jsonPath("$.reactions[0].names.length()").value(2));
+        mvc.perform(post(react).contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"👍\"}")
+                        .cookie(anna.cookie()).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reactions[0].count").value(1))
+                .andExpect(jsonPath("$.reactions[0].mine").value(false));
+        String thread = mvc.perform(get("/api/chat/conversations/" + storeChat + "/messages").cookie(piotr.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat((Boolean) JsonPath.read(thread, "$.messages[0].reactions[0].mine")).isTrue();
     }
 
     @Test

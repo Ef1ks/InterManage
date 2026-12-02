@@ -82,7 +82,7 @@ import {
   messageTime,
 } from './format'
 import { ProfileTrigger } from './profile'
-import { EmojiGifPicker } from './EmojiGifPicker'
+import { EmojiGifPicker, ReactionPicker } from './EmojiGifPicker'
 import { clipboardFiles, isChatImage, prepareChatFiles } from './image-files'
 import { LocalImages, MessageImages, PendingImage } from './images'
 import { MentionText, mentionOptions, useMentionPicker, type MentionOption } from './mentions'
@@ -321,6 +321,7 @@ function queuedMessage(entry: OutboxEntry): ChatMessage {
     mentionsMe: false,
     canRetract: false,
     canRestore: false,
+    reactions: [],
     replyTo: entry.replyTo
       ? {
           id: entry.replyTo.id,
@@ -454,12 +455,15 @@ function MessageList({
     const firstId = messages[0]?.id
     const last = messages.at(-1)
     const newLast = !!last && previousLast.current !== undefined && last.id !== previousLast.current
-    if (previousFirst.current && firstId !== previousFirst.current && !newLast) {
-      element.scrollTop += element.scrollHeight - previousHeight.current
-    } else if (newLast && last.authorId === meId) {
+    // Pierwsza wiadomość zmienia się też bez doczytania starszych: po nowej wiadomości odświeżone strony liczą się od
+    // najnowszej, więc najstarsza wypada. Kto jest na dole, zostaje na dole (przeglądarka sama przycina przewinięcie,
+    // a dodatkowe przesunięcie wyrzucało widok w górę).
+    if (newLast && last.authorId === meId) {
       toBottom()
     } else if (stickToBottom.current) {
       element.scrollTop = element.scrollHeight
+    } else if (previousFirst.current && firstId !== previousFirst.current && !newLast) {
+      element.scrollTop += element.scrollHeight - previousHeight.current
     } else if (newLast) {
       setUnseen((count) => count + 1)
     }
@@ -615,7 +619,7 @@ function Bubble({
   onReply: (message: ChatMessage) => void
   onMuteAuthor?: (message: ChatMessage) => void
 }) {
-  const { retract, restore } = useChatActions()
+  const { retract, restore, react } = useChatActions()
   const hidden = message.retracted && message.body === null
   const images = message.attachments.filter((file) => file.kind === 'IMAGE')
   const documents = message.attachments.filter((file) => file.kind !== 'IMAGE')
@@ -625,6 +629,13 @@ function Bubble({
   const failed = outbox?.state === 'failed'
   const canReply = !message.retracted && !outbox
   const canCopy = !message.retracted && !!message.body
+  const canReact = !message.retracted && !outbox
+  const toggleReaction = (emoji: string) =>
+    react.mutate(
+      { messageId: message.id, emoji },
+      { onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zareagować') },
+    )
+  const reactions = message.retracted ? [] : (message.reactions ?? [])
   // Same emotki (bez plików, cytatu i oznaczeń) stoją duże, bez tła dymka.
   const bigEmoji =
     !message.retracted &&
@@ -739,10 +750,20 @@ function Bubble({
               )}
             </>
           )}
+          {/* Duże emotki nie mają dymka: godzina idzie pod nie, w osobnym wierszu na własnym tle, bo kolor tekstu
+              dymka (jasny przy moich) znikał na tle czatu, a opływanie odsuwało emotkę o szerokość godziny. */}
           <span
             className={cn(
-              'float-right mt-1 ml-2 inline-flex translate-y-0.5 items-center gap-0.5 text-[0.68rem] tabular-nums no-underline not-italic',
-              mine && !message.retracted ? 'text-primary-foreground/75' : 'text-muted-foreground',
+              'inline-flex items-center gap-0.5 text-[0.68rem] leading-tight tabular-nums no-underline not-italic',
+              bigEmoji
+                ? cn(
+                    'mt-0.5 flex w-fit rounded-full bg-background/85 px-1.5 py-0.5 text-muted-foreground shadow-xs',
+                    mine && 'ml-auto',
+                  )
+                : cn(
+                    'float-right mt-1 ml-2 translate-y-0.5',
+                    mine && !message.retracted ? 'text-primary-foreground/75' : 'text-muted-foreground',
+                  ),
             )}
           >
             {outbox ? <OutboxStatus state={outbox.state} /> : messageTime(message.createdAt)}
@@ -750,12 +771,45 @@ function Bubble({
               !message.retracted &&
               !outbox &&
               (read ? (
-                <CheckCheckIcon aria-label="Wyświetlona" className="size-3.5 text-sky-300 dark:text-sky-600" />
+                <CheckCheckIcon
+                  aria-label="Wyświetlona"
+                  className={cn(
+                    'size-3.5',
+                    bigEmoji ? 'text-sky-600 dark:text-sky-400' : 'text-sky-300 dark:text-sky-600',
+                  )}
+                />
               ) : (
                 <CheckIcon aria-label="Wysłana" className="size-3.5" />
               ))}
           </span>
         </div>
+        {reactions.length > 0 && (
+          // Reakcje pod dymkiem, lekko na nim (jak w Messengerze); klik dodaje albo zdejmuje moją.
+          <div className={cn('relative z-10 -mt-1.5 flex flex-wrap gap-1 px-1', mine && 'justify-end')}>
+            {reactions.map((reaction) => (
+              <button
+                key={reaction.emoji}
+                type="button"
+                aria-pressed={reaction.mine}
+                disabled={!canReact || react.isPending}
+                onClick={() => toggleReaction(reaction.emoji)}
+                title={`${reaction.names.join(', ')}${reaction.mine ? ' (klik zdejmuje Twoją reakcję)' : ''}`}
+                className={cn(
+                  'flex h-6 items-center gap-1 rounded-full border bg-background px-1.5 text-sm leading-none shadow-xs transition-[background-color,scale] duration-100 hover:bg-muted active:scale-95 disabled:pointer-events-none motion-reduce:transition-none',
+                  reaction.mine && 'border-sky-400 bg-sky-100 hover:bg-sky-200 dark:border-sky-700 dark:bg-sky-950/70',
+                )}
+              >
+                <span aria-hidden>{reaction.emoji}</span>
+                {reaction.count > 1 && (
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums">{reaction.count}</span>
+                )}
+                <span className="sr-only">
+                  {reaction.emoji}: {reaction.names.join(', ')}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
         {failed && outbox && <FailedActions entry={outbox} />}
         {message.retracted && !hidden && (
           <span className="mt-0.5 px-1 text-[0.7rem] text-muted-foreground">
@@ -764,9 +818,21 @@ function Bubble({
           </span>
         )}
       </div>
-      {(canReply || canCopy || onMuteAuthor || message.canRetract || message.canRestore) && (
+      {(canReply || canCopy || canReact || onMuteAuthor || message.canRetract || message.canRestore) && (
         // Widać je po najechaniu (na dotyku zawsze), a otwarte menu trzyma przycisk widoczny.
-        <div className="flex shrink-0 self-center opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100">
+        <div
+          className={cn(
+            'flex shrink-0 items-center self-center opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100',
+            mine && 'flex-row-reverse',
+          )}
+        >
+          {canReact && (
+            <ReactionPicker
+              align={mine ? 'end' : 'start'}
+              mine={reactions.filter((reaction) => reaction.mine).map((reaction) => reaction.emoji)}
+              onEmoji={toggleReaction}
+            />
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger
               render={<Button variant="ghost" size="icon-sm" aria-label="Opcje wiadomości" title="Opcje wiadomości" />}

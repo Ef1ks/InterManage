@@ -44,7 +44,7 @@ import com.intermanage.backend.store.service.StoreFileQueueService;
 /**
  * Zmiana cen, która pojawiła się w folderze sklepu (zapisał ją agent albo główny agent zobaczył ją w folderze), sama
  * wchodzi do Mercalys: makro idzie na komputer preferowany (sklep bez preferowanego: dowolny wolny, jak inne makra), okno
- * agenta pokazuje zapowiedź i rusza po {@link AgentMacroService#PRICE_CONTROL_COUNTDOWN_SECONDS} s bez ruchu.
+ * agenta pokazuje zapowiedź i rusza po {@link AgentMacroService#COUNTDOWN_SECONDS} s bez ruchu.
  *
  * <p>Gdy komputer jest wyłączony, zablokowany albo zajęty innym makrem, zmiana czeka w bazie, najwyżej
  * {@link DataEntryPriceControlFile#MACRO_WAIT}; po „Anuluj” kolejna próba jest po {@link #RETRY_AFTER}. Wczytanie

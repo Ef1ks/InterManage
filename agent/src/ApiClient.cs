@@ -172,7 +172,7 @@ internal sealed class MacroOffer
     public string Id { get; set; } = "";
     public string Title { get; set; } = "";
     public string RequestedBy { get; set; } = "";
-    public int CountdownSeconds { get; set; } = 5;
+    public int CountdownSeconds { get; set; } = 2;
     /// <summary>Ruch myszy albo klawiatury zaczyna odliczanie od nowa (zmiany cen, od 1.11.0).</summary>
     public bool HoldOnInput { get; set; }
 }

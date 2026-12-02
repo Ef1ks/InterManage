@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ClipboardCopyIcon, MonitorPlayIcon, Trash2Icon } from 'lucide-react'
+import { ClipboardCopyIcon, MonitorPlayIcon, PackagePlusIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -26,11 +26,11 @@ import { RemoteMacroButton, RemoteMacroStatus, useRemoteMacro } from '@/features
 import { useCan } from '@/features/auth/api'
 import { formatMoney } from '@/features/documents/format'
 import { formatDate } from '@/features/ksef/format'
-import { ApiError } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import type { InvoiceClosing } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-import { useInvoiceClosingChange, useInvoiceClosings } from './api'
+import { useConfirmClosingArticles, useInvoiceClosingChange, useInvoiceClosings } from './api'
 import { buildDeliveryMacro } from './mercalys-macro'
 
 const ROW_GRID = 'grid grid-cols-[auto_minmax(0,1.2fr)_minmax(0,1.5fr)_5rem_6rem_1.75rem] items-center gap-3'
@@ -67,6 +67,9 @@ type Props = {
 /** Zamknięcie na komputerze sklepu czeka na „Tak” w okienku na tej stronie: odtwarzacz o nie już nie pyta. */
 type RemoteClose = { items: InvoiceClosing[]; agentId?: string }
 
+/** Faktury z nowymi artykułami bez potwierdzenia i zamknięcie, które czeka na odpowiedź. */
+type ArticlesAsk = { items: InvoiceClosing[]; proceed: () => void }
+
 /**
  * Faktury z plików XML zapisanych na dysku. Skrypt idzie do schowka albo makro na wolny komputer sklepu (agent), i
  * dopiero wtedy faktury stają się wygenerowane. Przy komputerze sklepu pytanie „Zamknąć dostawy?” jest tutaj, przed
@@ -84,6 +87,8 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
   const { data: computers = [] } = useAgentComputers(storeId, open && canRunRemotely)
   const remote = useRemoteMacro(storeId, { matches: (job) => job.kind === 'INVOICE_CLOSE' })
   const [confirm, setConfirm] = useState<RemoteClose | null>(null)
+  const confirmArticles = useConfirmClosingArticles(storeId)
+  const [articlesAsk, setArticlesAsk] = useState<ArticlesAsk | null>(null)
   const remoteJobId = remote.job?.id
   const refetchClosings = closings.refetch
   // Zlecenie oznacza faktury jako wygenerowane na serwerze; lista w oknie musi to pokazać od razu.
@@ -104,6 +109,46 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
       if (!next.delete(id)) next.add(id)
       return next
     })
+
+  // Faktura z nowymi artykułami, których nikt nie potwierdził: przed zamknięciem pytanie, czy są w programie sklepu
+  // (dostawa z artykułem spoza kartoteki się nie zamknie). „Tak” dodaje je do bazy jak „Tak” po zapisie.
+  const withArticles = (picked: InvoiceClosing[], proceed: () => void) => {
+    const unconfirmed = picked.filter((item) => item.newArticlesPending)
+    if (unconfirmed.length === 0) proceed()
+    else setArticlesAsk({ items: unconfirmed, proceed })
+  }
+
+  const confirmAndProceed = ({ items: unconfirmed, proceed }: ArticlesAsk) =>
+    confirmArticles.mutate(
+      unconfirmed.map((item) => item.id),
+      {
+        onSuccess: ({ createdIds }) => {
+          setArticlesAsk(null)
+          if (createdIds.length > 0) {
+            toast.success(`Dodano do bazy nowe artykuły: ${createdIds.length}`, {
+              description:
+                'Resztę danych dopisze kolejny raport kartoteki, a artykuły, których w nim nie będzie, usunie.',
+              duration: 10_000,
+              action: {
+                label: 'Cofnij',
+                onClick: () =>
+                  void api(`/stores/${storeId}/data-entry/product-drafts/undo`, {
+                    method: 'POST',
+                    json: { ids: createdIds },
+                  })
+                    .then(() => {
+                      void refetchClosings()
+                      toast('Cofnięto dodanie artykułów')
+                    })
+                    .catch((error) => toast.error(errorMessage(error, 'Nie udało się cofnąć'))),
+              },
+            })
+          }
+          proceed()
+        },
+        onError: (error) => toast.error(errorMessage(error, 'Nie udało się potwierdzić nowych artykułów')),
+      },
+    )
 
   const copyScript = async (picked: InvoiceClosing[]) => {
     try {
@@ -196,6 +241,15 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
             <span className="mr-2 text-xs text-muted-foreground tabular-nums">{item.supplierCode}</span>
           )}
           {item.supplierName}
+          {item.newArticlesPending && (
+            <span
+              className="ml-2 inline-flex items-center gap-1 rounded-md bg-amber-200 px-1.5 py-0.5 align-middle text-xs font-medium text-amber-950 dark:bg-amber-900/70 dark:text-amber-100"
+              title="Zapisano nowe artykuły z tej faktury, ale nikt nie potwierdził, że są w programie sklepu"
+            >
+              <PackagePlusIcon aria-hidden className="size-3" />
+              nowe artykuły
+            </span>
+          )}
         </span>
         <span className="text-xs text-muted-foreground tabular-nums">{formatDate(item.documentDate)}</span>
         <span className="text-right tabular-nums">{formatMoney(item.netValue)}</span>
@@ -272,7 +326,7 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
             <Button
               variant={remoteReady ? 'outline' : 'default'}
               disabled={pickedPending.length === 0 || change.isPending}
-              onClick={() => void generate()}
+              onClick={() => withArticles(pickedPending, () => void generate())}
             >
               <ClipboardCopyIcon />
               Generuj skrypt ({pickedPending.length})
@@ -283,7 +337,7 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
                 label={`Zamknij na komputerze sklepu (${pickedPending.length})`}
                 busy={remote.busy}
                 disabled={pickedPending.length === 0 || remote.busy || change.isPending}
-                onRun={(agentId) => setConfirm({ items: pickedPending, agentId })}
+                onRun={(agentId) => withArticles(pickedPending, () => setConfirm({ items: pickedPending, agentId }))}
               />
             )}
           </div>
@@ -308,7 +362,11 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
           </Button>
           {generated.length > 0 && (
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="outline" disabled={pickedGenerated.length === 0} onClick={() => void copyAgain()}>
+              <Button
+                variant="outline"
+                disabled={pickedGenerated.length === 0}
+                onClick={() => withArticles(pickedGenerated, () => void copyAgain())}
+              >
                 <ClipboardCopyIcon />
                 Skopiuj ponownie ({pickedGenerated.length})
               </Button>
@@ -316,7 +374,7 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
                 <Button
                   variant="outline"
                   disabled={pickedGenerated.length === 0 || remote.busy}
-                  onClick={() => setConfirm({ items: pickedGenerated })}
+                  onClick={() => withArticles(pickedGenerated, () => setConfirm({ items: pickedGenerated }))}
                 >
                   <MonitorPlayIcon />
                   Na komputerze sklepu ({pickedGenerated.length})
@@ -333,6 +391,38 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
             </div>
           )}
         </DialogFooter>
+
+        <AlertDialog
+          open={articlesAsk !== null}
+          onOpenChange={(next) => !next && !confirmArticles.isPending && setArticlesAsk(null)}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Czy wprowadziłeś nowe artykuły?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {articlesAsk?.items.length === 1 ? 'Ta faktura miała' : 'Te faktury miały'} nowe artykuły, a nikt nie
+                potwierdził, że są w programie sklepu. Bez nich dostawa się nie zamknie.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <ul className="max-h-[40vh] overflow-y-auto rounded-lg border text-sm">
+              {articlesAsk?.items.map((item) => (
+                <li key={item.id} className="flex gap-3 border-b px-3 py-1.5 last:border-b-0">
+                  <span className="font-medium">{item.documentNumber}</span>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {item.supplierCode && <span className="mr-2 tabular-nums">{item.supplierCode}</span>}
+                    {item.supplierName}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={confirmArticles.isPending}>Nie, wrócę do nich</AlertDialogCancel>
+              <Button loading={confirmArticles.isPending} onClick={() => articlesAsk && confirmAndProceed(articlesAsk)}>
+                Tak, zamykaj
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         <AlertDialog open={confirm !== null} onOpenChange={(next) => !next && setConfirm(null)}>
           <AlertDialogContent>

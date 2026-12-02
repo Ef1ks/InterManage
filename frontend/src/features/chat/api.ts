@@ -140,6 +140,13 @@ export function useChatActions() {
     ...options,
     mutationFn: (messageId: string) => api<ChatMessage>(`/chat/messages/${messageId}/restore`, { method: 'POST' }),
   })
+  // Reakcja emotką: ta sama drugi raz ją zdejmuje. Odświeża tylko rozmowę (lista rozmów się nie zmienia).
+  const react = useMutation({
+    meta: NO_GLOBAL_INVALIDATION,
+    mutationFn: ({ messageId, emoji }: { messageId: string; emoji: string }) =>
+      api<ChatMessage>(`/chat/messages/${messageId}/reactions`, { method: 'POST', json: { emoji } }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: [...chatKey, 'thread'] }),
+  })
   const createGroup = useMutation({
     ...options,
     mutationFn: (input: { name: string; storeId: string | null; memberIds: string[] }) =>
@@ -185,7 +192,7 @@ export function useChatActions() {
     ...options,
     mutationFn: (conversationId: string) => api(`/chat/conversations/${conversationId}/read`, { method: 'POST' }),
   })
-  return { retract, restore, createGroup, rename, setLogo, removeLogo, restoreLogo, setMembers, direct, read }
+  return { retract, restore, react, createGroup, rename, setLogo, removeLogo, restoreLogo, setMembers, direct, read }
 }
 
 const settingsKey = [...chatKey, 'settings'] as const

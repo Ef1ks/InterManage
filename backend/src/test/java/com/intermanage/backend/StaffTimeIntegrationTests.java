@@ -800,6 +800,9 @@ class StaffTimeIntegrationTests {
                     + "\",\"kind\":\"OVERTIME\",\"start\":\"" + past + "T" + segment[0] + ":00\",\"end\":\"" + past
                     + "T" + segment[1] + ":00\",\"decision\":\"EMPLOYER_ORDER\"}").andExpect(status().isOk());
         }
+        // Zmiana z setUp w dniu testowym (DAY) też już minęła (zegar serwisu stoi po niej): odbita jak w grafiku.
+        simulate("06:00");
+        simulate("14:00");
 
         String november = send(owner, get(staff("/schedule?departmentId=" + department + "&month=2026-11")), null)
                 .andExpect(status().isOk())

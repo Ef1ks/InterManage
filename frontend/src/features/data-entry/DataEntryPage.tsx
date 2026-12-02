@@ -36,6 +36,7 @@ import {
   SparklesIcon,
   Redo2Icon,
   SettingsIcon,
+  LayoutTemplateIcon,
   TagIcon,
   TagsIcon,
   Trash2Icon,
@@ -170,6 +171,10 @@ import { usageLabel } from '@/features/ai-usage/format'
 
 import { documentSupplier } from './document-supplier'
 import { InvoiceFileActions } from './InvoiceFileActions'
+import { DEFAULT_TOOLBAR, LAYOUT_KEY, parseLayout, type ToolbarLayout } from './layout'
+import { LayoutEditBar, ToolbarGrid } from './ToolbarGrid'
+import { useUserLayoutSaver } from './use-layout-saver'
+import { useUserLayout } from '@/lib/user-layout'
 import { CompletedInvoiceBadge } from './CompletedInvoiceBadge'
 import { InvoicePickerDialog } from './InvoicePickerDialog'
 import { ArticleFileDialog } from './ArticleFileDialog'
@@ -477,6 +482,35 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   )
   // Wysokość przyklejonego paska nad tabelą: pod nim przykleja się nagłówek kolumn.
   const [toolbarHeight, setToolbarHeight] = useState(0)
+  // Układ paska i szerokości kolumn zapisane dla konta; w trybie edycji pasek pokazuje szkic, zapisany po „Gotowe”.
+  const userLayout = useUserLayout(LAYOUT_KEY)
+  const savedLayout = useMemo(() => parseLayout(userLayout.data), [userLayout.data])
+  const [draftToolbar, setDraftToolbar] = useState<ToolbarLayout | null>(null)
+  const editingLayout = draftToolbar !== null
+  const toolbarLayout = draftToolbar ?? savedLayout.toolbar
+  const gridColumns = useMemo(
+    () =>
+      COLUMNS.map((column) => {
+        const width = savedLayout.columns[column.key]
+        return width ? { ...column, width } : column
+      }),
+    [savedLayout.columns],
+  )
+  const saveLayout = useUserLayoutSaver(userLayout)
+  const finishLayoutEdit = () => {
+    if (draftToolbar) saveLayout({ toolbar: draftToolbar, columns: savedLayout.columns }, 'Zapisano układ paska')
+    setDraftToolbar(null)
+  }
+  const resetColumnWidths = () => saveLayout({ ...savedLayout, columns: {} }, 'Przywrócono domyślne szerokości kolumn')
+  const resizeColumn = useCallback(
+    (key: ColumnKey, width: number | null) => {
+      const columns = { ...savedLayout.columns }
+      if (width === null) delete columns[key]
+      else columns[key] = width
+      saveLayout({ ...savedLayout, columns }, width === null ? 'Przywrócono domyślną szerokość kolumny' : null)
+    },
+    [savedLayout, saveLayout],
+  )
   const suggest = useSuggest(store.id)
   const markInvoice = useMarkInvoice(store.id)
 
@@ -729,12 +763,33 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
 
   // ---------- wolne kody 24: nowe artykuły ważone z kodem do założenia w programie sklepu
 
+  // Kody trafiają najpierw do zaznaczonych wierszy z wolnym EAN-em (pusty albo kod zastępczy z faktury; nazwa, ilość
+  // i cena zostają), reszta do najbliższych pustych wierszy pod zaznaczeniem, a bez nich na koniec tabeli jak dotąd.
   const insertScaleCodes = (eans: string[]) => {
     if (eans.length === 0) return
     const before = currentDraft()
-    setRows((current) =>
-      eans.map((ean) => withScannedProduct({ ...emptyRow(), ean }, null)).reduce(withAddedRow, current),
-    )
+    const selected = new Set(selectedRows)
+    setRows((current) => {
+      const next = [...current]
+      const queue = [...eans]
+      const put = (index: number) => {
+        const ean = queue.shift()
+        if (ean) next[index] = withScannedProduct({ ...next[index], ean, eanFallback: null }, null)
+      }
+      let lastSelected = -1
+      next.forEach((row, index) => {
+        if (!selected.has(row.id)) return
+        lastSelected = index
+        const freeEan = (row.ean === '' || !!row.eanFallback) && !row.known && serviceKind(row) === null
+        if (freeEan) put(index)
+      })
+      if (lastSelected >= 0) {
+        for (let index = lastSelected + 1; index < next.length && queue.length > 0; index++) {
+          if (next[index].ean === '' && next[index].name === '') put(index)
+        }
+      }
+      return queue.map((ean) => withScannedProduct({ ...emptyRow(), ean }, null)).reduce(withAddedRow, next)
+    })
     toast.success(`Wstawiono wolne kody: ${eans.length}`, {
       action: { label: 'Przywróć', onClick: () => setDraft(before) },
     })
@@ -1652,6 +1707,17 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
             <HowToButton id="data-entry" />
             {/* Zmiany cen z plików CTRLPRIX czekają tu na jeden plik cenówek dnia. */}
             <PriceLabelsButton storeId={store.id} />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground"
+              onClick={() => (editingLayout ? finishLayoutEdit() : setDraftToolbar(savedLayout.toolbar))}
+              aria-pressed={editingLayout}
+              aria-label="Edytuj układ paska"
+              title="Edytuj układ: położenie i rozmiar przycisków paska (szerokość kolumn tabeli zmieniasz zawsze, przeciągając krawędź nagłówka kolumny)"
+            >
+              <LayoutTemplateIcon />
+            </Button>
             <SettingsButton storeId={store.id} onClick={() => setSaveSettings({ open: true, missing: [] })} />
           </>
         }
@@ -1686,540 +1752,574 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
         />
       )}
 
+      {editingLayout && (
+        <LayoutEditBar
+          onDefault={() => setDraftToolbar(DEFAULT_TOOLBAR)}
+          onCancel={() => setDraftToolbar(null)}
+          onDone={finishLayoutEdit}
+          columnsChanged={Object.keys(savedLayout.columns).length > 0}
+          onDefaultColumns={resetColumnWidths}
+        />
+      )}
+      <input
+        ref={lstInput}
+        type="file"
+        accept=".lst,.txt"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) void loadLst(file)
+        }}
+      />
       <CommandBar onHeightChange={setToolbarHeight}>
-        {(invoice || rows.length > 0) && (
-          <SupplierNumber
-            code={supplier?.code ?? null}
-            name={supplier?.name ?? invoice?.supplier?.name ?? invoice?.sellerName ?? null}
-            problem={
-              supplier?.code || !suppliers
-                ? null
-                : supplier
-                  ? 'dostawca bez numeru (dodany ręcznie)'
-                  : invoice?.supplier || invoice?.sellerNip
-                    ? 'brak dostawcy na liście dostawców'
-                    : 'nie wybrano dostawcy'
-            }
-            changeLabel={
-              rows.length === 0
-                ? null
-                : invoice?.supplier || invoice?.sellerName || invoice?.sellerNip
-                  ? 'Zmień dostawcę'
-                  : 'Wybierz dostawcę'
-            }
-            onChange={() => setSupplierOpen(true)}
-            onCreate={sellerToCreate ? () => setMercalysSupplierOpen(true) : undefined}
-            margin={supplierMarginSummary(supplierMargin)}
-            onMargin={supplier ? () => setSupplierMarginOpen(true) : undefined}
-          />
-        )}
-        <div className="flex shrink-0 gap-1.5" role="group" aria-label="Dokument i pliki">
-          <ActionMenu
-            label="Wczytaj"
-            icon={<FileInputIcon />}
-            tone="load"
-            tile
-            loading={loadingLst}
-            title="Wczytaj do tabeli fakturę z KSeF, dokument z dysku albo listę EAN-ów"
-          >
-            <ActionItem icon={<ReceiptTextIcon />} label="Fakturę z KSeF" onClick={() => setPickerOpen(true)} />
-            <ActionItem icon={<FileCodeIcon />} label="Plik XML" onClick={() => openXml('file')} />
-            <ActionItem
-              icon={<FileUpIcon />}
-              label="Lista EAN-ów"
-              hint="Dopisuje do tabeli kody z listy EAN-ów: jeden kod w wierszu, trafia do kolumny EAN"
-              onClick={() => lstInput.current?.click()}
-            />
-            <DropdownMenuSeparator />
-            <ActionItem
-              icon={<FileClockIcon />}
-              label="Wczytaj tymczasowe"
-              hint="Tabela zapisana tymczasowo, taka jak przy zapisie (10 ostatnich)"
-              onClick={() => openXml('temporary')}
-            />
-            <ActionItem
-              icon={<HistoryIcon />}
-              label="Wczytaj kopię"
-              hint="Kopia pliku XML zapisanego wcześniej na dysku (100 ostatnich)"
-              onClick={() => openXml('history')}
-            />
-          </ActionMenu>
-          <input
-            ref={lstInput}
-            type="file"
-            accept=".lst,.txt"
-            hidden
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              event.target.value = ''
-              if (file) void loadLst(file)
-            }}
-          />
-          <ActionMenu
-            label="Wytwórz"
-            icon={<FileOutputIcon />}
-            tone="make"
-            tile
-            loading={savingOrder || savingLst || savingPrices || xmlSave.savingProducts}
-            title={
-              filled.length === 0
-                ? 'Protokół, zamówienie, etykiety, zmiana cen i pliki artykułów (część wymaga artykułów w tabeli)'
-                : chosenArticles.length > 1
-                  ? `Pliki z zaznaczonych artykułów (${chosenArticles.length}): zamówienie, etykiety, lista EAN-ów`
-                  : 'Protokół, zamówienie, etykiety, zmiana cen i pliki artykułów'
-            }
-          >
-            {badEanTitle && (
-              <p className="mb-1 rounded-md bg-amber-200 px-2 py-1.5 text-xs font-medium text-amber-950 dark:bg-amber-900 dark:text-amber-50">
-                {badEanTitle}
-              </p>
-            )}
-            {invoice?.correction && invoice.id && (
-              <>
+        <ToolbarGrid
+          layout={toolbarLayout}
+          editing={editingLayout}
+          onChange={setDraftToolbar}
+          items={{
+            supplier:
+              invoice || rows.length > 0 ? (
+                <SupplierNumber
+                  code={supplier?.code ?? null}
+                  name={supplier?.name ?? invoice?.supplier?.name ?? invoice?.sellerName ?? null}
+                  problem={
+                    supplier?.code || !suppliers
+                      ? null
+                      : supplier
+                        ? 'dostawca bez numeru (dodany ręcznie)'
+                        : invoice?.supplier || invoice?.sellerNip
+                          ? 'brak dostawcy na liście dostawców'
+                          : 'nie wybrano dostawcy'
+                  }
+                  changeLabel={
+                    rows.length === 0
+                      ? null
+                      : invoice?.supplier || invoice?.sellerName || invoice?.sellerNip
+                        ? 'Zmień dostawcę'
+                        : 'Wybierz dostawcę'
+                  }
+                  onChange={() => setSupplierOpen(true)}
+                  onCreate={sellerToCreate ? () => setMercalysSupplierOpen(true) : undefined}
+                  margin={supplierMarginSummary(supplierMargin)}
+                  onMargin={supplier ? () => setSupplierMarginOpen(true) : undefined}
+                />
+              ) : null,
+            load: (
+              <ActionMenu
+                label="Wczytaj"
+                icon={<FileInputIcon />}
+                tone="load"
+                tile
+                loading={loadingLst}
+                title="Wczytaj do tabeli fakturę z KSeF, dokument z dysku albo listę EAN-ów"
+              >
+                <ActionItem icon={<ReceiptTextIcon />} label="Fakturę z KSeF" onClick={() => setPickerOpen(true)} />
+                <ActionItem icon={<FileCodeIcon />} label="Plik XML" onClick={() => openXml('file')} />
+                <ActionItem
+                  icon={<FileUpIcon />}
+                  label="Lista EAN-ów"
+                  hint="Dopisuje do tabeli kody z listy EAN-ów: jeden kod w wierszu, trafia do kolumny EAN"
+                  onClick={() => lstInput.current?.click()}
+                />
+                <DropdownMenuSeparator />
+                <ActionItem
+                  icon={<FileClockIcon />}
+                  label="Wczytaj tymczasowe"
+                  hint="Tabela zapisana tymczasowo, taka jak przy zapisie (10 ostatnich)"
+                  onClick={() => openXml('temporary')}
+                />
+                <ActionItem
+                  icon={<HistoryIcon />}
+                  label="Wczytaj kopię"
+                  hint="Kopia pliku XML zapisanego wcześniej na dysku (100 ostatnich)"
+                  onClick={() => openXml('history')}
+                />
+              </ActionMenu>
+            ),
+            make: (
+              <ActionMenu
+                label="Wytwórz"
+                icon={<FileOutputIcon />}
+                tone="make"
+                tile
+                loading={savingOrder || savingLst || savingPrices || xmlSave.savingProducts}
+                title={
+                  filled.length === 0
+                    ? 'Protokół, zamówienie, etykiety, zmiana cen i pliki artykułów (część wymaga artykułów w tabeli)'
+                    : chosenArticles.length > 1
+                      ? `Pliki z zaznaczonych artykułów (${chosenArticles.length}): zamówienie, etykiety, lista EAN-ów`
+                      : 'Protokół, zamówienie, etykiety, zmiana cen i pliki artykułów'
+                }
+              >
+                {badEanTitle && (
+                  <p className="mb-1 rounded-md bg-amber-200 px-2 py-1.5 text-xs font-medium text-amber-950 dark:bg-amber-900 dark:text-amber-50">
+                    {badEanTitle}
+                  </p>
+                )}
+                {invoice?.correction && invoice.id && (
+                  <>
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>Korekta</DropdownMenuLabel>
+                      <ActionItem
+                        icon={<ClipboardCopyIcon />}
+                        label="Makro korekty"
+                        disabled={!invoice.correction.delivery}
+                        hint={
+                          invoice.correction.delivery ? 'Podgląd i makro do programu sklepu' : 'Najpierw wybierz bon'
+                        }
+                        onClick={() => setCorrectionMacroOpen(true)}
+                      />
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 <DropdownMenuGroup>
-                  <DropdownMenuLabel>Korekta</DropdownMenuLabel>
+                  <DropdownMenuLabel>Makro</DropdownMenuLabel>
+                  <ActionItem
+                    icon={<ArrowRightLeftIcon />}
+                    label="Przeniesienie"
+                    count={transferMacro.items.length}
+                    disabled={transferMacro.items.length === 0}
+                    hint={
+                      transferMacro.items.length === 0
+                        ? 'Żaden artykuł nie ma EAN-u i ilości'
+                        : 'Do schowka, Alt+E: Przesunięcie stanu w Mercalys, wszystkie artykuły, przeniesienie i wydruk'
+                    }
+                    onClick={() => void copyTransferMacro()}
+                  />
+                  <ActionItem
+                    icon={<BadgePercentIcon />}
+                    label="Ceny artykułów w promocji"
+                    count={promoPrices.items.length}
+                    hint="Lista z zapisanych dokumentów, makro do schowka, Alt+E: cena zwykła od dziś w taryfie każdego artykułu w promocji"
+                    onClick={() => setPromoPricesOpen(true)}
+                  />
+                  <ActionItem
+                    icon={<ScaleIcon />}
+                    label="Kody PLU dla wagi"
+                    count={pluCodes.length}
+                    disabled={pluCodes.length === 0}
+                    hint={
+                      pluCodes.length === 0
+                        ? 'W tabeli nie ma nowych artykułów z kodem 24 (artykuł z kartoteki: zaznacz go w tabeli)'
+                        : 'Do schowka, Alt+E: kod PLU, „KOD:” w tekście dowolnym i format etykiety dla każdego nowego kodu 24'
+                    }
+                    onClick={() => setPluMacroOpen(true)}
+                  />
                   <ActionItem
                     icon={<ClipboardCopyIcon />}
-                    label="Makro korekty"
-                    disabled={!invoice.correction.delivery}
-                    hint={invoice.correction.delivery ? 'Podgląd i makro do programu sklepu' : 'Najpierw wybierz bon'}
-                    onClick={() => setCorrectionMacroOpen(true)}
+                    label="Zamknij faktury"
+                    hint="Faktury z zapisanych plików XML, skrypt do schowka"
+                    onClick={() => setCloseInvoicesOpen(true)}
                   />
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
-              </>
-            )}
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Makro</DropdownMenuLabel>
-              <ActionItem
-                icon={<ArrowRightLeftIcon />}
-                label="Przeniesienie"
-                count={transferMacro.items.length}
-                disabled={transferMacro.items.length === 0}
-                hint={
-                  transferMacro.items.length === 0
-                    ? 'Żaden artykuł nie ma EAN-u i ilości'
-                    : 'Do schowka, Alt+E: Przesunięcie stanu w Mercalys, wszystkie artykuły, przeniesienie i wydruk'
-                }
-                onClick={() => void copyTransferMacro()}
-              />
-              <ActionItem
-                icon={<BadgePercentIcon />}
-                label="Ceny artykułów w promocji"
-                count={promoPrices.items.length}
-                hint="Lista z zapisanych dokumentów, makro do schowka, Alt+E: cena zwykła od dziś w taryfie każdego artykułu w promocji"
-                onClick={() => setPromoPricesOpen(true)}
-              />
-              <ActionItem
-                icon={<ScaleIcon />}
-                label="Kody PLU dla wagi"
-                count={pluCodes.length}
-                disabled={pluCodes.length === 0}
-                hint={
-                  pluCodes.length === 0
-                    ? 'W tabeli nie ma nowych artykułów z kodem 24 (artykuł z kartoteki: zaznacz go w tabeli)'
-                    : 'Do schowka, Alt+E: kod PLU, „KOD:” w tekście dowolnym i format etykiety dla każdego nowego kodu 24'
-                }
-                onClick={() => setPluMacroOpen(true)}
-              />
-              <ActionItem
-                icon={<ClipboardCopyIcon />}
-                label="Zamknij faktury"
-                hint="Faktury z zapisanych plików XML, skrypt do schowka"
-                onClick={() => setCloseInvoicesOpen(true)}
-              />
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Listy</DropdownMenuLabel>
-              <ActionItem
-                icon={<PackageXIcon />}
-                label="Zwrot do dostawcy"
-                count={returnLines.length}
-                disabled={returnLines.length === 0 || returnActions.fromProtocols.isPending}
-                hint={
-                  returnLines.length === 0
-                    ? 'Żaden artykuł nie ma ilości'
-                    : `Lista do Zakupy → Zwroty do dostawcy${supplier ? `, dostawca: ${supplier.name}` : ''}`
-                }
-                onClick={createReturn}
-              />
-              <ActionItem
-                icon={<ClipboardCheckIcon />}
-                label="Inwentaryzacja"
-                count={inventoryItems.length}
-                disabled={inventoryItems.length === 0 || badEanTitle !== null}
-                hint={
-                  inventoryItems.length === 0
-                    ? 'Żaden artykuł nie ma EAN-u i ilości od 0 w górę'
-                    : 'Policzone ilości jako stan: od razu do programu sklepu albo na przyszłość do historii'
-                }
-                onClick={() => setInventoryOpen(true)}
-              />
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Do folderu protokołów</DropdownMenuLabel>
-              <ActionItem
-                icon={<FileOutputIcon />}
-                label="Wygeneruj protokół"
-                disabled={protocolLines.length === 0 || badEanTitle !== null}
-                hint={!badEanTitle && protocolLines.length === 0 ? 'Żaden artykuł nie ma EAN-u i ilości' : undefined}
-                onClick={() => setProtocolOpen(true)}
-              />
-              <ActionItem
-                icon={<ShoppingCartIcon />}
-                label="Stwórz zamówienie"
-                count={order.lines.length}
-                disabled={order.lines.length === 0 || orderBlockedTitle !== null}
-                hint={
-                  badEanTitle
-                    ? undefined
-                    : (orderBlockedTitle ??
-                      (order.lines.length === 0
-                        ? 'Żaden artykuł nie ma EAN-u i ilości'
-                        : orderFromSelection
-                          ? 'Z zaznaczonych artykułów'
-                          : 'Ze wszystkich artykułów tabeli (zaznacz wiersze, żeby wybrać tylko część)'))
-                }
-                onClick={() => void saveOrder()}
-              />
-              <ActionItem
-                icon={<TagsIcon />}
-                label="Etykiety"
-                count={labelLines.length}
-                disabled={labelLines.length === 0 || badEanTitle !== null}
-                hint={
-                  badEanTitle
-                    ? undefined
-                    : labelLines.length === 0
-                      ? 'Żaden artykuł nie ma EAN-u'
-                      : chosenArticles.length > 0
-                        ? 'Etykiety cenowe zaznaczonych artykułów'
-                        : 'Etykiety cenowe wszystkich artykułów tabeli (zaznacz wiersze, żeby wybrać tylko część)'
-                }
-                onClick={() => setLabelsOpen(true)}
-              />
-              <ActionItem
-                icon={<TagIcon />}
-                label="Zmień ceny"
-                count={priceControlRows.length}
-                disabled={priceControlRows.length === 0 || badEanTitle !== null}
-                hint={
-                  badEanTitle
-                    ? undefined
-                    : priceControlRows.length > 0
-                      ? 'Sama zmiana cen, bez pliku XML'
-                      : 'Żaden artykuł z kartoteki nie ma w tabeli zmienionej ceny sprzedaży'
-                }
-                onClick={() => void savePriceChanges()}
-              />
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Promocja</DropdownMenuLabel>
-              <ActionItem
-                icon={<BadgePercentIcon />}
-                label="Ceny promocji"
-                disabled={badEanTitle !== null || filled.length === 0}
-                hint={
-                  badEanTitle
-                    ? undefined
-                    : filled.length === 0
-                      ? 'Najpierw dodaj artykuły do tabeli'
-                      : 'EAN i cena z kolumny „Cena sprz.”, do folderu cen promocji'
-                }
-                onClick={() => setProFileOpen(true)}
-              />
-              <ActionItem
-                icon={<BadgePercentIcon />}
-                label="Przenieś do Ustaw promocje"
-                count={promoCodes.length}
-                disabled={promoCodes.length === 0}
-                hint={
-                  promoCodes.length === 0
-                    ? 'Żaden artykuł nie ma EAN-u'
-                    : chosenArticles.length > 1
-                      ? 'Zaznaczone artykuły trafią do promocji, ceny promocji uzupełnisz tam'
-                      : 'Artykuły widoczne w tabeli (zaznacz wiersze, żeby wybrać tylko część), ceny promocji uzupełnisz tam'
-                }
-                onClick={sendToPromoSetup}
-              />
-              {canEnterMeat && (
-                <ActionItem
-                  icon={<BeefIcon />}
-                  label="Przyjęcie w Zakupie mięsa"
-                  count={meatRows.length}
-                  disabled={meatRows.length === 0 || meatDraft.isPending}
-                  hint={
-                    meatRows.length === 0
-                      ? 'Żaden artykuł nie ma ceny zakupu'
-                      : 'Pozycje z ceną netto i artykułami z tabeli: sprawdzisz je w Zakupie mięsa, dostawa dostanie numer partii'
-                  }
-                  onClick={sendToMeatPurchase}
-                />
-              )}
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Plik artykułów</DropdownMenuLabel>
-              <ActionItem
-                icon={<PackagePlusIcon />}
-                label="Dodaj nowe artykuły"
-                count={productRows.length}
-                disabled={productRows.length === 0 || productFileBlocker !== null}
-                hint={
-                  (productFileBlocker === badEanTitle ? undefined : productFileBlocker) ??
-                  (productRows.length > 0
-                    ? 'Sam plik nowych i zmienionych artykułów, bez pliku XML'
-                    : 'W tabeli nie ma nowych ani zmienionych artykułów')
-                }
-                onClick={() => productFilePayload && void xmlSave.saveProducts(productFilePayload, newArticles)}
-              />
-              <ActionItem
-                icon={<PackageCheckIcon />}
-                label="Zmień artykuły"
-                disabled={filled.length === 0}
-                hint={
-                  filled.length === 0
-                    ? 'Najpierw dodaj artykuły do tabeli'
-                    : 'Wybierz artykuły do pliku, także bez zmian: wczytany plik przepisuje je na dostawcę dokumentu'
-                }
-                onClick={() => setArticleFileOpen(true)}
-              />
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Lista EAN</DropdownMenuLabel>
-              <ActionItem
-                icon={<FileTextIcon />}
-                label="Lista EAN-ów"
-                count={lstEans.length}
-                disabled={lstEans.length === 0}
-                hint={
-                  lstEans.length === 0
-                    ? 'Żaden artykuł nie ma EAN-u'
-                    : chosenArticles.length > 0
-                      ? 'EAN-y zaznaczonych artykułów'
-                      : 'EAN-y artykułów widocznych w tabeli (zaznacz wiersze, żeby wybrać tylko część)'
-                }
-                onClick={() => void saveLst()}
-              />
-            </DropdownMenuGroup>
-          </ActionMenu>
-          {rows.length > 0 && (
-            <div className={cn('flex', TILE_WIDTH)} role="group" aria-label="Zapis">
-              <Button
-                ref={saveButton}
-                className={cn(ACTION_TONES.save, ACTION_TILE, 'min-w-0 flex-1 rounded-r-none')}
-                onClick={onSaveClick}
-                loading={xmlSave.saving}
-                disabled={filled.length === 0}
-                title="Zapisuje plik XML (z nowymi artykułami i zmianą cen) w folderach z ustawień zapisu (Ctrl+S)"
-              >
-                <TileContent
-                  icon={saved && savedState ? <SavedStatus state={savedState} at={saved.at} /> : <FileCodeIcon />}
-                >
-                  Zapisz
-                </TileContent>
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      className={cn(ACTION_TONES.save, '-ml-px h-auto w-7 rounded-l-none rounded-r-md px-0')}
-                      aria-label="Inne sposoby zapisu"
-                      loading={saveTemporaryXml.isPending}
-                      disabled={filled.length === 0}
-                    />
-                  }
-                >
-                  <ChevronDownIcon />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-80">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Listy</DropdownMenuLabel>
                   <ActionItem
-                    icon={<FileClockIcon />}
-                    label="Zapisz tymczasowo"
-                    hint="Tabela na serwerze, bez pliku na dysku; wczytasz ją w „Wczytaj” → „Wczytaj tymczasowe” (10 ostatnich)"
-                    onClick={saveTemporary}
+                    icon={<PackageXIcon />}
+                    label="Zwrot do dostawcy"
+                    count={returnLines.length}
+                    disabled={returnLines.length === 0 || returnActions.fromProtocols.isPending}
+                    hint={
+                      returnLines.length === 0
+                        ? 'Żaden artykuł nie ma ilości'
+                        : `Lista do Zakupy → Zwroty do dostawcy${supplier ? `, dostawca: ${supplier.name}` : ''}`
+                    }
+                    onClick={createReturn}
                   />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          )}
-          {rows.length > 0 && (
-            <Button
-              variant="outline"
-              className={cn(ACTION_TILE, 'ml-1.5 w-20 shrink-0 text-sm min-[106rem]:w-24 min-[106rem]:text-base')}
-              onClick={clearAll}
-              title="Czyści całą tabelę (Ctrl+Z cofa)"
-            >
-              <TileContent icon={<EraserIcon />}>Wyczyść</TileContent>
-            </Button>
-          )}
-        </div>
-        <div className={cn('grid w-28 shrink-0 gap-1', rows.length > 0 && 'grid-rows-[2fr_1fr]')}>
-          <Button
-            variant="outline"
-            className="h-auto rounded-md py-1 font-semibold [&_svg:not([class*='size-'])]:size-5"
-            onClick={() => setCatalogOpen(true)}
-            aria-label="Lista towarów"
-            title="Lista towarów: kartoteka sklepu"
-          >
-            <span className="flex flex-col items-center">
-              <PackageSearchIcon />
-              Lista
-            </span>
-          </Button>
-          {rows.length > 0 && (
-            <div className="flex gap-1" role="group" aria-label="Zaznaczone wiersze">
-              <Button
-                variant="outline"
-                className={ROW_ACTION}
-                onClick={() => gridRef.current?.selectAll()}
-                aria-label="Zaznacz wszystkie"
-                title="Zaznacz wszystkie pozycje (Ctrl+A)"
-              >
-                <CheckCheckIcon />
-              </Button>
-              <Button
-                variant="outline"
-                className={ROW_ACTION}
-                onClick={flipQuantities}
-                disabled={signTargets.length === 0}
-                aria-label="Zmień znak ilości"
-                title={
-                  selectedArticles.length > 0
-                    ? `Zmień znak ilości w zaznaczonych artykułach (${signTargets.length}): + na −, − na +`
-                    : 'Zmień znak ilości we wszystkich artykułach (bez kaucji i dostawy): + na −, − na +'
-                }
-              >
-                <DiffIcon />
-              </Button>
-              <Button
-                variant="outline"
-                className={ROW_ACTION}
-                onClick={() => removeRows(selectedRows)}
-                disabled={selectedRows.length === 0}
-                aria-label="Usuń zaznaczone wiersze"
-                title={
-                  selectedRows.length > 0
-                    ? `Usuń zaznaczone wiersze (${selectedRows.length}) (Ctrl+−)`
-                    : 'Usuń wiersze: zaznacz je w tabeli (klik w numer wiersza, Shift + klik)'
-                }
-              >
-                <Trash2Icon />
-              </Button>
-            </div>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" role="group" aria-label="Dokument">
-            <ActionMenu
-              label={weightIn24 ? 'Kody 24 = waga' : 'Kody 24'}
-              icon={<ScaleIcon />}
-              tone={weightIn24 ? 'warn' : undefined}
-              title="Wolne kody 240001–242999 i odczyt kodów 24 z etykiety"
-            >
-              <ActionItem
-                icon={<ListOrderedIcon />}
-                label="Wolne kody 24"
-                hint="Wolne kody 240001–242999 do zakładania nowych artykułów ważonych"
-                onClick={() => setFreeCodesOpen(true)}
-              />
-              <DropdownMenuCheckboxItem
-                checked={weightIn24}
-                onCheckedChange={setWeightIn24}
-                className="gap-2 pr-1.5 **:data-[slot=dropdown-menu-checkbox-item-indicator]:hidden"
-              >
-                <input
-                  type="checkbox"
-                  checked={weightIn24}
-                  readOnly
-                  tabIndex={-1}
-                  aria-hidden
-                  className="pointer-events-none size-4 shrink-0 accent-primary"
-                />
-                Koniec kodu to waga (24…05000 = 5 kg)
-              </DropdownMenuCheckboxItem>
-            </ActionMenu>
-            {rows.length > 0 && (agreed.length > 0 || canUseAi) && <ToolbarDivider />}
-            {rows.length > 0 && canUseAi && (
-              <Button
-                variant="outline"
-                className={ACTION_TONES.ai}
-                onClick={fillWithAi}
-                // Bez „loading”: spinner zastępuje samą ikonę, więc przycisk nie zmienia szerokości w trakcie czekania.
-                disabled={forAi.length === 0 || suggest.isPending}
-                aria-busy={suggest.isPending || undefined}
-              >
-                {suggest.isPending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
-                Uzupełnij
-                {forAi.length > 0 && ` (${forAi.length} ${forAi.length === 1 ? 'nowy' : 'nowych'})`}
-              </Button>
-            )}
-            {agreed.length > 0 && (
-              <Button variant="outline" onClick={confirmAgreed}>
-                Zatwierdź zgodne ({agreed.length})
-              </Button>
-            )}
-            {invoice?.id && (
-              <>
-                <ToolbarDivider />
-                <InvoiceFileActions storeId={store.id} invoiceId={invoice.id} size="default" />
-              </>
-            )}
-          </div>
-
-          {rows.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" role="group" aria-label="Tabela">
-              <Button
-                variant="outline"
-                onClick={applySuggestedPrices}
-                disabled={priceChanges.size === 0}
-                title={
-                  priceChanges.size > 0
-                    ? 'Wpisuje cenę sugerowaną jako cenę sprzedaży w zaznaczonych wierszach'
-                    : selectedArticles.length === 0
-                      ? 'Zaznacz wiersze w tabeli (Shift + klik, Ctrl+A)'
-                      : 'Zaznaczone wiersze mają już cenę sugerowaną albo nie da się jej policzyć'
-                }
-              >
-                <BadgePercentIcon />
-                Ustaw ceny sugerowane
-                {priceChanges.size > 0 && ` (${priceChanges.size})`}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => setSplitTargets(splittable)}
-                disabled={splittable.length === 0}
-                title={
-                  splittable.length > 0
-                    ? 'Dzieli ilość zaznaczonych pozycji tą samą liczbą (np. opakowania po 10 szt. na sztuki)'
-                    : 'Zaznacz wiersze z ilością i ceną zakupu (Shift + klik, Ctrl+A)'
-                }
-              >
-                <SplitIcon />
-                Podziel ilość
-                {splittable.length > 1 && ` (${splittable.length})`}
-              </Button>
-              <ToolbarDivider />
-              <div className="flex items-center gap-1" role="group" aria-label="Ilość we wszystkich artykułach">
-                <span className="mr-1 text-sm text-muted-foreground">Ilość:</span>
-                {[0, 1].map((quantity) => (
-                  <Button
-                    key={quantity}
-                    variant="outline"
-                    className="min-w-8 tabular-nums"
-                    onClick={() => setAllQuantities(quantity)}
+                  <ActionItem
+                    icon={<ClipboardCheckIcon />}
+                    label="Inwentaryzacja"
+                    count={inventoryItems.length}
+                    disabled={inventoryItems.length === 0 || badEanTitle !== null}
+                    hint={
+                      inventoryItems.length === 0
+                        ? 'Żaden artykuł nie ma EAN-u i ilości od 0 w górę'
+                        : 'Policzone ilości jako stan: od razu do programu sklepu albo na przyszłość do historii'
+                    }
+                    onClick={() => setInventoryOpen(true)}
+                  />
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Do folderu protokołów</DropdownMenuLabel>
+                  <ActionItem
+                    icon={<FileOutputIcon />}
+                    label="Wygeneruj protokół"
+                    disabled={protocolLines.length === 0 || badEanTitle !== null}
+                    hint={
+                      !badEanTitle && protocolLines.length === 0 ? 'Żaden artykuł nie ma EAN-u i ilości' : undefined
+                    }
+                    onClick={() => setProtocolOpen(true)}
+                  />
+                  <ActionItem
+                    icon={<ShoppingCartIcon />}
+                    label="Stwórz zamówienie"
+                    count={order.lines.length}
+                    disabled={order.lines.length === 0 || orderBlockedTitle !== null}
+                    hint={
+                      badEanTitle
+                        ? undefined
+                        : (orderBlockedTitle ??
+                          (order.lines.length === 0
+                            ? 'Żaden artykuł nie ma EAN-u i ilości'
+                            : orderFromSelection
+                              ? 'Z zaznaczonych artykułów'
+                              : 'Ze wszystkich artykułów tabeli (zaznacz wiersze, żeby wybrać tylko część)'))
+                    }
+                    onClick={() => void saveOrder()}
+                  />
+                  <ActionItem
+                    icon={<TagsIcon />}
+                    label="Etykiety"
+                    count={labelLines.length}
+                    disabled={labelLines.length === 0 || badEanTitle !== null}
+                    hint={
+                      badEanTitle
+                        ? undefined
+                        : labelLines.length === 0
+                          ? 'Żaden artykuł nie ma EAN-u'
+                          : chosenArticles.length > 0
+                            ? 'Etykiety cenowe zaznaczonych artykułów'
+                            : 'Etykiety cenowe wszystkich artykułów tabeli (zaznacz wiersze, żeby wybrać tylko część)'
+                    }
+                    onClick={() => setLabelsOpen(true)}
+                  />
+                  <ActionItem
+                    icon={<TagIcon />}
+                    label="Zmień ceny"
+                    count={priceControlRows.length}
+                    disabled={priceControlRows.length === 0 || badEanTitle !== null}
+                    hint={
+                      badEanTitle
+                        ? undefined
+                        : priceControlRows.length > 0
+                          ? 'Sama zmiana cen, bez pliku XML'
+                          : 'Żaden artykuł z kartoteki nie ma w tabeli zmienionej ceny sprzedaży'
+                    }
+                    onClick={() => void savePriceChanges()}
+                  />
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Promocja</DropdownMenuLabel>
+                  <ActionItem
+                    icon={<BadgePercentIcon />}
+                    label="Ceny promocji"
+                    disabled={badEanTitle !== null || filled.length === 0}
+                    hint={
+                      badEanTitle
+                        ? undefined
+                        : filled.length === 0
+                          ? 'Najpierw dodaj artykuły do tabeli'
+                          : 'EAN i cena z kolumny „Cena sprz.”, do folderu cen promocji'
+                    }
+                    onClick={() => setProFileOpen(true)}
+                  />
+                  <ActionItem
+                    icon={<BadgePercentIcon />}
+                    label="Przenieś do Ustaw promocje"
+                    count={promoCodes.length}
+                    disabled={promoCodes.length === 0}
+                    hint={
+                      promoCodes.length === 0
+                        ? 'Żaden artykuł nie ma EAN-u'
+                        : chosenArticles.length > 1
+                          ? 'Zaznaczone artykuły trafią do promocji, ceny promocji uzupełnisz tam'
+                          : 'Artykuły widoczne w tabeli (zaznacz wiersze, żeby wybrać tylko część), ceny promocji uzupełnisz tam'
+                    }
+                    onClick={sendToPromoSetup}
+                  />
+                  {canEnterMeat && (
+                    <ActionItem
+                      icon={<BeefIcon />}
+                      label="Przyjęcie w Zakupie mięsa"
+                      count={meatRows.length}
+                      disabled={meatRows.length === 0 || meatDraft.isPending}
+                      hint={
+                        meatRows.length === 0
+                          ? 'Żaden artykuł nie ma ceny zakupu'
+                          : 'Pozycje z ceną netto i artykułami z tabeli: sprawdzisz je w Zakupie mięsa, dostawa dostanie numer partii'
+                      }
+                      onClick={sendToMeatPurchase}
+                    />
+                  )}
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Plik artykułów</DropdownMenuLabel>
+                  <ActionItem
+                    icon={<PackagePlusIcon />}
+                    label="Dodaj nowe artykuły"
+                    count={productRows.length}
+                    disabled={productRows.length === 0 || productFileBlocker !== null}
+                    hint={
+                      (productFileBlocker === badEanTitle ? undefined : productFileBlocker) ??
+                      (productRows.length > 0
+                        ? 'Sam plik nowych i zmienionych artykułów, bez pliku XML'
+                        : 'W tabeli nie ma nowych ani zmienionych artykułów')
+                    }
+                    onClick={() => productFilePayload && void xmlSave.saveProducts(productFilePayload, newArticles)}
+                  />
+                  <ActionItem
+                    icon={<PackageCheckIcon />}
+                    label="Zmień artykuły"
                     disabled={filled.length === 0}
-                    title={`Ustawia ilość ${quantity} we wszystkich artykułach (bez kaucji i dostawy)`}
+                    hint={
+                      filled.length === 0
+                        ? 'Najpierw dodaj artykuły do tabeli'
+                        : 'Wybierz artykuły do pliku, także bez zmian: wczytany plik przepisuje je na dostawcę dokumentu'
+                    }
+                    onClick={() => setArticleFileOpen(true)}
+                  />
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Lista EAN</DropdownMenuLabel>
+                  <ActionItem
+                    icon={<FileTextIcon />}
+                    label="Lista EAN-ów"
+                    count={lstEans.length}
+                    disabled={lstEans.length === 0}
+                    hint={
+                      lstEans.length === 0
+                        ? 'Żaden artykuł nie ma EAN-u'
+                        : chosenArticles.length > 0
+                          ? 'EAN-y zaznaczonych artykułów'
+                          : 'EAN-y artykułów widocznych w tabeli (zaznacz wiersze, żeby wybrać tylko część)'
+                    }
+                    onClick={() => void saveLst()}
+                  />
+                </DropdownMenuGroup>
+              </ActionMenu>
+            ),
+            save:
+              rows.length > 0 ? (
+                <div className={cn('flex', TILE_WIDTH)} role="group" aria-label="Zapis">
+                  <Button
+                    ref={saveButton}
+                    className={cn(ACTION_TONES.save, ACTION_TILE, 'min-w-0 flex-1 rounded-r-none')}
+                    onClick={onSaveClick}
+                    loading={xmlSave.saving}
+                    disabled={filled.length === 0}
+                    title="Zapisuje plik XML (z nowymi artykułami i zmianą cen) w folderach z ustawień zapisu (Ctrl+S)"
                   >
-                    {quantity}
+                    <TileContent
+                      icon={saved && savedState ? <SavedStatus state={savedState} at={saved.at} /> : <FileCodeIcon />}
+                    >
+                      Zapisz
+                    </TileContent>
                   </Button>
-                ))}
-              </div>
-              {duplicates.length > 0 && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          className={cn(
+                            ACTION_TONES.save,
+                            '-ml-px h-auto w-7 shrink-0 rounded-l-none rounded-r-md px-0',
+                          )}
+                          aria-label="Inne sposoby zapisu"
+                          loading={saveTemporaryXml.isPending}
+                          disabled={filled.length === 0}
+                        />
+                      }
+                    >
+                      <ChevronDownIcon />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-80">
+                      <ActionItem
+                        icon={<FileClockIcon />}
+                        label="Zapisz tymczasowo"
+                        hint="Tabela na serwerze, bez pliku na dysku; wczytasz ją w „Wczytaj” → „Wczytaj tymczasowe” (10 ostatnich)"
+                        onClick={saveTemporary}
+                      />
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              ) : null,
+            clear:
+              rows.length > 0 ? (
+                <Button
+                  variant="outline"
+                  className={cn(ACTION_TILE, 'text-sm min-[106rem]:text-base')}
+                  onClick={clearAll}
+                  title="Czyści całą tabelę (Ctrl+Z cofa)"
+                >
+                  <TileContent icon={<EraserIcon />}>Wyczyść</TileContent>
+                </Button>
+              ) : null,
+            list: (
+              <Button
+                variant="outline"
+                className="h-auto rounded-md py-1 font-semibold [&_svg:not([class*='size-'])]:size-5"
+                onClick={() => setCatalogOpen(true)}
+                aria-label="Lista towarów"
+                title="Lista towarów: kartoteka sklepu"
+              >
+                <span className="flex flex-col items-center">
+                  <PackageSearchIcon />
+                  Lista
+                </span>
+              </Button>
+            ),
+            selectAll:
+              rows.length > 0 ? (
+                <Button
+                  variant="outline"
+                  className={ROW_ACTION}
+                  onClick={() => gridRef.current?.selectAll()}
+                  aria-label="Zaznacz wszystkie"
+                  title="Zaznacz wszystkie pozycje (Ctrl+A)"
+                >
+                  <CheckCheckIcon />
+                </Button>
+              ) : null,
+            flipSign:
+              rows.length > 0 ? (
+                <Button
+                  variant="outline"
+                  className={ROW_ACTION}
+                  onClick={flipQuantities}
+                  disabled={signTargets.length === 0}
+                  aria-label="Zmień znak ilości"
+                  title={
+                    selectedArticles.length > 0
+                      ? `Zmień znak ilości w zaznaczonych artykułach (${signTargets.length}): + na −, − na +`
+                      : 'Zmień znak ilości we wszystkich artykułach (bez kaucji i dostawy): + na −, − na +'
+                  }
+                >
+                  <DiffIcon />
+                </Button>
+              ) : null,
+            deleteRows:
+              rows.length > 0 ? (
+                <Button
+                  variant="outline"
+                  className={ROW_ACTION}
+                  onClick={() => removeRows(selectedRows)}
+                  disabled={selectedRows.length === 0}
+                  aria-label="Usuń zaznaczone wiersze"
+                  title={
+                    selectedRows.length > 0
+                      ? `Usuń zaznaczone wiersze (${selectedRows.length}) (Delete)`
+                      : 'Usuń wiersze: zaznacz je w tabeli (klik w numer wiersza, Shift + klik)'
+                  }
+                >
+                  <Trash2Icon />
+                </Button>
+              ) : null,
+            codes24: (
+              <ActionMenu
+                label={weightIn24 ? 'Kody 24 = waga' : 'Kody 24'}
+                icon={<ScaleIcon />}
+                tone={weightIn24 ? 'warn' : undefined}
+                title="Wolne kody 240001–242999 i odczyt kodów 24 z etykiety"
+              >
+                <ActionItem
+                  icon={<ListOrderedIcon />}
+                  label="Wolne kody 24"
+                  hint="Wolne kody 240001–242999 do zakładania nowych artykułów ważonych"
+                  onClick={() => setFreeCodesOpen(true)}
+                />
+                <DropdownMenuCheckboxItem
+                  checked={weightIn24}
+                  onCheckedChange={setWeightIn24}
+                  className="gap-2 pr-1.5 **:data-[slot=dropdown-menu-checkbox-item-indicator]:hidden"
+                >
+                  <input
+                    type="checkbox"
+                    checked={weightIn24}
+                    readOnly
+                    tabIndex={-1}
+                    aria-hidden
+                    className="pointer-events-none size-4 shrink-0 accent-primary"
+                  />
+                  Koniec kodu to waga (24…05000 = 5 kg)
+                </DropdownMenuCheckboxItem>
+              </ActionMenu>
+            ),
+            ai:
+              rows.length > 0 && canUseAi ? (
+                <Button
+                  variant="outline"
+                  className={ACTION_TONES.ai}
+                  onClick={fillWithAi}
+                  // Bez „loading”: spinner zastępuje samą ikonę, więc przycisk nie zmienia szerokości w trakcie czekania.
+                  disabled={forAi.length === 0 || suggest.isPending}
+                  aria-busy={suggest.isPending || undefined}
+                >
+                  {suggest.isPending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
+                  Uzupełnij
+                  {forAi.length > 0 && ` (${forAi.length} ${forAi.length === 1 ? 'nowy' : 'nowych'})`}
+                </Button>
+              ) : null,
+            agreed:
+              agreed.length > 0 ? (
+                <Button variant="outline" onClick={confirmAgreed}>
+                  Zatwierdź zgodne ({agreed.length})
+                </Button>
+              ) : null,
+            invoiceFiles: invoice?.id ? (
+              <InvoiceFileActions storeId={store.id} invoiceId={invoice.id} size="default" />
+            ) : null,
+            suggestedPrices:
+              rows.length > 0 ? (
+                <Button
+                  variant="outline"
+                  onClick={applySuggestedPrices}
+                  disabled={priceChanges.size === 0}
+                  title={
+                    priceChanges.size > 0
+                      ? 'Wpisuje cenę sugerowaną jako cenę sprzedaży w zaznaczonych wierszach'
+                      : selectedArticles.length === 0
+                        ? 'Zaznacz wiersze w tabeli (Shift + klik, Ctrl+A)'
+                        : 'Zaznaczone wiersze mają już cenę sugerowaną albo nie da się jej policzyć'
+                  }
+                >
+                  <BadgePercentIcon />
+                  Ustaw ceny sugerowane
+                  {priceChanges.size > 0 && ` (${priceChanges.size})`}
+                </Button>
+              ) : null,
+            split:
+              rows.length > 0 ? (
+                <Button
+                  variant="outline"
+                  onClick={() => setSplitTargets(splittable)}
+                  disabled={splittable.length === 0}
+                  title={
+                    splittable.length > 0
+                      ? 'Dzieli ilość zaznaczonych pozycji tą samą liczbą (np. opakowania po 10 szt. na sztuki)'
+                      : 'Zaznacz wiersze z ilością i ceną zakupu (Shift + klik, Ctrl+A)'
+                  }
+                >
+                  <SplitIcon />
+                  Podziel ilość
+                  {splittable.length > 1 && ` (${splittable.length})`}
+                </Button>
+              ) : null,
+            quantity:
+              rows.length > 0 ? (
+                <div className="flex items-center gap-1" role="group" aria-label="Ilość we wszystkich artykułach">
+                  <span className="mr-1 text-sm text-muted-foreground">Ilość:</span>
+                  {[0, 1].map((quantity) => (
+                    <Button
+                      key={quantity}
+                      variant="outline"
+                      className="h-full min-w-8 flex-1 tabular-nums"
+                      onClick={() => setAllQuantities(quantity)}
+                      disabled={filled.length === 0}
+                      title={`Ustawia ilość ${quantity} we wszystkich artykułach (bez kaucji i dostawy)`}
+                    >
+                      {quantity}
+                    </Button>
+                  ))}
+                </div>
+              ) : null,
+            duplicates:
+              rows.length > 0 && duplicates.length > 0 ? (
                 <ActionMenu
                   label={`Ten sam EAN (${duplicates.length})`}
                   icon={<CombineIcon />}
@@ -2246,8 +2346,9 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                     onClick={mergeDuplicates}
                   />
                 </ActionMenu>
-              )}
-              {(lowMarginCount > 0 || rowFilter?.kind === 'margin') && (
+              ) : null,
+            lowMargin:
+              rows.length > 0 && (lowMarginCount > 0 || rowFilter?.kind === 'margin') ? (
                 <Button
                   variant="outline"
                   className={cn(rowFilter?.kind === 'margin' && ACTION_TONES.warn)}
@@ -2258,8 +2359,9 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                   <TrendingDownIcon />
                   Za mała marża ({lowMarginCount})
                 </Button>
-              )}
-              {(depositCount > 0 || rowFilter?.kind === 'deposit') && (
+              ) : null,
+            deposit:
+              rows.length > 0 && (depositCount > 0 || rowFilter?.kind === 'deposit') ? (
                 <Button
                   variant="outline"
                   className={cn(rowFilter?.kind === 'deposit' && ACTION_TONES.warn)}
@@ -2270,44 +2372,42 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                   <RecycleIcon />
                   Brakująca kaucja ({depositCount})
                 </Button>
-              )}
-              {rowFilter && (
+              ) : null,
+            showAll:
+              rows.length > 0 && rowFilter ? (
                 <Button variant="ghost" onClick={() => setRowFilter(null)}>
                   <FilterXIcon />
                   Pokaż wszystkie ({viewRows.length}/{rows.length})
                 </Button>
-              )}
-            </div>
-          )}
-        </div>
-        {rows.length > 0 && (
-          <div
-            className="flex shrink-0 flex-col items-center justify-center gap-1"
-            role="group"
-            aria-label="Historia zmian"
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={history.undo}
-              disabled={!history.canUndo}
-              aria-label="Cofnij"
-              title="Cofnij ostatnią zmianę (Ctrl+Z)"
-            >
-              <Undo2Icon />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={history.redo}
-              disabled={!history.canRedo}
-              aria-label="Ponów"
-              title="Ponów cofniętą zmianę (Ctrl+Y)"
-            >
-              <Redo2Icon />
-            </Button>
-          </div>
-        )}
+              ) : null,
+            undo:
+              rows.length > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={history.undo}
+                  disabled={!history.canUndo}
+                  aria-label="Cofnij"
+                  title="Cofnij ostatnią zmianę (Ctrl+Z)"
+                >
+                  <Undo2Icon />
+                </Button>
+              ) : null,
+            redo:
+              rows.length > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={history.redo}
+                  disabled={!history.canRedo}
+                  aria-label="Ponów"
+                  title="Ponów cofniętą zmianę (Ctrl+Y)"
+                >
+                  <Redo2Icon />
+                </Button>
+              ) : null,
+          }}
+        />
       </CommandBar>
 
       <>
@@ -2374,6 +2474,8 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
           onLinkArticle={openLink}
           onSplitQuantity={(row) => setSplitTargets([row])}
           stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
+          columns={gridColumns}
+          onColumnResize={resizeColumn}
           headerExtra={columnHeader}
           sort={sort}
         />

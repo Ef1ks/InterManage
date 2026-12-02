@@ -257,6 +257,13 @@ public class ChatController {
         return service.retract(principal.getId(), id);
     }
 
+    /** Reakcja emotką: ta sama emotka drugi raz zdejmuje reakcję. */
+    @PostMapping("/api/chat/messages/{id}/reactions")
+    public ChatDtos.Message react(@PathVariable UUID id, @Valid @RequestBody ChatDtos.ReactionRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.react(principal.getId(), id, request.emoji());
+    }
+
     @PostMapping("/api/chat/messages/{id}/restore")
     public ChatDtos.Message restore(@PathVariable UUID id, @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.restore(principal.getId(), id);

@@ -655,6 +655,39 @@ class StaffScheduleIntegrationTests {
     }
 
     @Test
+    void userLayoutsAreKeptPerAccount() throws Exception {
+        String layout = "{\"version\":1,\"columns\":{\"name\":30}}";
+        send(owner, get("/api/auth/layouts/data-entry-test"), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").doesNotExist());
+        send(owner, put("/api/auth/layouts/data-entry-test"), "{\"data\":" + JsonQuote.of(layout) + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(layout));
+        send(owner, get("/api/auth/layouts/data-entry-test"), null)
+                .andExpect(jsonPath("$.data").value(layout));
+        // Inne konto ma swój (domyślny) układ.
+        send(worker(role), get("/api/auth/layouts/data-entry-test"), null)
+                .andExpect(jsonPath("$.data").doesNotExist());
+        send(owner, put("/api/auth/layouts/data-entry-test"), "{\"data\":\"[1,2]\"}")
+                .andExpect(status().isBadRequest());
+        send(owner, put("/api/auth/layouts/data-entry-test"), "{\"data\":\"nie json\"}")
+                .andExpect(status().isBadRequest());
+        send(owner, put("/api/auth/layouts/Zly_Klucz"), "{\"data\":null}")
+                .andExpect(status().isBadRequest());
+        // Powrót do domyślnego układu.
+        send(owner, put("/api/auth/layouts/data-entry-test"), "{\"data\":null}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").doesNotExist());
+    }
+
+    /** Tekst jako napis JSON (cudzysłowy i ukośniki). */
+    private static final class JsonQuote {
+        static String of(String text) {
+            return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        }
+    }
+
+    @Test
     void sameDayTwiceInOneRequestIsRejected() throws Exception {
         send(owner, put(schedule("/entries")), body(department, cell(employee, "2026-12-01", "06:00", "14:00", null) + ","
                 + cell(employee, "2026-12-01", "07:00", "15:00", null)))

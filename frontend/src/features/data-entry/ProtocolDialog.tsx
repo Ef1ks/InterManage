@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useCan } from '@/features/auth/api'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
 import { ApiError, downloadPostedFile, fetchPostedFile } from '@/lib/api'
+import { confirmSave } from '@/lib/cancel-window'
 import { PROTOCOLS, useProtoFolder, useProtoSettings } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import type { ProtocolKind } from '@/lib/types'
@@ -94,6 +95,8 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
     try {
       // Zgoda na zapis w folderze tylko zaraz po kliknięciu, zanim cokolwiek pójdzie do serwera.
       const folderReady = await ensureFolderAccess(folder.key)
+      // Program sklepu wczytuje plik od razu, więc 2 s na „Cofnij” w toaście „Zapisane”.
+      if (!(await confirmSave())) return
       const path = `/stores/${storeId}/data-entry/protocols/${kind}`
       const fallbackName = `PROTO${number}.Traite0`
       if (!folderReady) {

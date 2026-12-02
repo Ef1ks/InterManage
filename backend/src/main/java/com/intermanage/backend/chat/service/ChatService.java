@@ -48,6 +48,7 @@ import com.intermanage.backend.chat.entity.ChatMention;
 import com.intermanage.backend.chat.entity.ChatMentionKind;
 import com.intermanage.backend.chat.entity.ChatMessage;
 import com.intermanage.backend.chat.entity.ChatMute;
+import com.intermanage.backend.chat.entity.ChatReaction;
 import com.intermanage.backend.chat.entity.ChatTheme;
 import com.intermanage.backend.chat.entity.ChatProfile;
 import com.intermanage.backend.chat.entity.ChatUserSettings;
@@ -59,6 +60,7 @@ import com.intermanage.backend.chat.repository.ChatLogoRepository;
 import com.intermanage.backend.chat.repository.ChatMentionRepository;
 import com.intermanage.backend.chat.repository.ChatMessageRepository;
 import com.intermanage.backend.chat.repository.ChatMuteRepository;
+import com.intermanage.backend.chat.repository.ChatReactionRepository;
 import com.intermanage.backend.chat.repository.ChatThemeRepository;
 import com.intermanage.backend.chat.repository.ChatProfileRepository;
 import com.intermanage.backend.chat.repository.ChatUserSettingsRepository;
@@ -136,6 +138,7 @@ public class ChatService {
     private final PrivateObjectStorage privateStorage;
     private final PushService push;
     private final ChatThemeRepository themes;
+    private final ChatReactionRepository reactions;
 
     public ChatService(ChatConversationRepository conversations, ChatMemberRepository members,
             ChatMessageRepository messages, ChatAttachmentRepository attachments, AppUserRepository users,
@@ -143,7 +146,8 @@ public class ChatService {
             ChatTyping typing, LiveEvents live, ChatMapper mapper, ChatMentionRepository mentions,
             StaffEmployeeRepository employees, ChatLogoRepository logos, ChatMuteRepository mutes,
             ChatUserSettingsRepository chatSettings, ChatProfileRepository profiles, ChatCrypto crypto,
-            PrivateObjectStorage privateStorage, PushService push, ChatThemeRepository themes) {
+            PrivateObjectStorage privateStorage, PushService push, ChatThemeRepository themes,
+            ChatReactionRepository reactions) {
         this.conversations = conversations;
         this.members = members;
         this.messages = messages;
@@ -166,6 +170,7 @@ public class ChatService {
         this.privateStorage = privateStorage;
         this.push = push;
         this.themes = themes;
+        this.reactions = reactions;
     }
 
     /** Plik do wysłania: treść albo ({@code redirectUrl}) krótko ważny adres w prywatnym R2. */
@@ -639,6 +644,41 @@ public class ChatService {
         announce(message.getConversation(), audience(message.getConversation()), "retracted",
                 Map.of("messageId", messageId));
         return toMessages(List.of(message), me, moderator, avatarUrls(authorIds(message))).getFirst();
+    }
+
+    /**
+     * Reakcja emotką na wiadomość (każdy członek rozmowy, także na swoją): ta sama emotka drugi raz zdejmuje reakcję
+     * (znacznik). Na cofniętą wiadomość nie da się zareagować.
+     */
+    @Transactional
+    public ChatDtos.Message react(UUID userId, UUID messageId, String text) {
+        AppUser me = user(userId);
+        ChatMessage message = message(me, messageId);
+        if (message.getRetractedAt() != null) {
+            throw ApiException.conflict("Na cofniętą wiadomość nie można zareagować");
+        }
+        String emoji = reactionEmoji(text);
+        reactions.findActive(messageId, userId, emoji).ifPresentOrElse(ChatReaction::remove,
+                () -> reactions.save(new ChatReaction(messageId, userId, emoji)));
+        reactions.flush();
+        announce(message.getConversation(), audience(message.getConversation()), "reaction",
+                Map.of("messageId", messageId));
+        return toMessages(List.of(message), me, moderates(message.getConversation(), me),
+                avatarUrls(authorIds(message))).getFirst();
+    }
+
+    /** Sama emotka (z odcieniem skóry, łącznikami, flagą), nie tekst. */
+    static String reactionEmoji(String text) {
+        String emoji = text == null ? "" : text.strip();
+        boolean parts = !emoji.isEmpty() && emoji.length() <= 32 && emoji.codePoints().allMatch(cp ->
+                Character.isEmoji(cp) || Character.isEmojiComponent(cp) || cp == 0x200D || cp == 0xFE0F
+                        || (cp >= 0xE0020 && cp <= 0xE007F));
+        boolean picture = emoji.codePoints().anyMatch(cp ->
+                Character.isExtendedPictographic(cp) || (cp >= 0x1F1E6 && cp <= 0x1F1FF));
+        if (!parts || !picture) {
+            throw ApiException.badRequest("Reakcja to jedna emotka");
+        }
+        return emoji;
     }
 
     /** Przywrócenie cofniętej: tylko autor, który sam ją cofnął. */
@@ -1408,6 +1448,7 @@ public class ChatService {
         Map<UUID, Long> replyFiles = replyIds.isEmpty() ? Map.of()
                 : attachments.findOfMessages(replyIds).stream().collect(Collectors.groupingBy(
                         ChatAttachmentRepository.Summary::getMessageId, Collectors.counting()));
+        Map<UUID, List<ChatDtos.Reaction>> reactionsOf = reactionsOf(messageIds, me.getId());
         return list.stream().map(message -> {
             boolean retracted = message.getRetractedAt() != null;
             boolean hidden = retracted && !moderator;
@@ -1418,8 +1459,25 @@ public class ChatService {
                     hidden ? List.of() : mentionsOf.getOrDefault(message.getId(), List.of()),
                     !retracted && mentioningMe.contains(message.getId()),
                     !retracted && mine(message, me), retracted && canRestore(message, me),
-                    hidden ? null : reply(message.getReplyTo(), replyFiles));
+                    hidden ? null : reply(message.getReplyTo(), replyFiles),
+                    retracted ? List.of() : reactionsOf.getOrDefault(message.getId(), List.of()));
         }).toList();
+    }
+
+    /** Reakcje wiadomości: emotki w kolejności pierwszej reakcji, z liczbą osób i imionami. */
+    private Map<UUID, List<ChatDtos.Reaction>> reactionsOf(List<UUID> messageIds, UUID meId) {
+        Map<UUID, Map<String, List<ChatReactionRepository.Summary>>> grouped = new HashMap<>();
+        for (ChatReactionRepository.Summary reaction : reactions.findOfMessages(messageIds)) {
+            grouped.computeIfAbsent(reaction.getMessageId(), id -> new LinkedHashMap<>())
+                    .computeIfAbsent(reaction.getEmoji(), emoji -> new ArrayList<>()).add(reaction);
+        }
+        Map<UUID, List<ChatDtos.Reaction>> result = new HashMap<>();
+        grouped.forEach((messageId, byEmoji) -> result.put(messageId, byEmoji.entrySet().stream()
+                .map(entry -> new ChatDtos.Reaction(entry.getKey(), entry.getValue().size(),
+                        entry.getValue().stream().anyMatch(reaction -> reaction.getUserId().equals(meId)),
+                        entry.getValue().stream().map(ChatReactionRepository.Summary::getUserName).toList()))
+                .toList()));
+        return result;
     }
 
     private ChatDtos.Reply reply(ChatMessage original, Map<UUID, Long> files) {
