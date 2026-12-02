@@ -71,11 +71,8 @@ import com.intermanage.backend.store.repository.StoreRepository;
 @Service
 public class AgentMacroService {
 
-    public static final int COUNTDOWN_SECONDS = 5;
-    /** Pliki nowych artykułów: zapisujący miał już chwilę na „Anuluj” w przeglądarce. */
-    public static final int PRODUCT_FILES_COUNTDOWN_SECONDS = 2;
-    /** Zmiany cen: tyle bez ruchu przy komputerze. */
-    public static final int PRICE_CONTROL_COUNTDOWN_SECONDS = 2;
+    /** Odliczanie przed każdym makrem (przy zmianach cen: tyle bez ruchu przy komputerze). */
+    public static final int COUNTDOWN_SECONDS = 2;
     /** Komputer bez ruchu myszy i klawiatury tyle czasu jest wolny (używane też dostają zlecenie, ale na końcu). */
     public static final Duration FREE_AFTER = Duration.ofMinutes(2);
     /** Tyle komputer ma na odliczanie i start (zgłoszenie co kilka sekund + odliczanie + zapas). */
@@ -315,7 +312,7 @@ public class AgentMacroService {
                 .map(job -> new AgentMacroApi.Job(job.getId(), job.getKind().name(), job.getTitle(),
                         job.getStatus().name(), job.getAgentId() == null ? null : labels.get(job.getAgentId()),
                         job.getRequestedBy() == null ? SERVER_REQUEST : job.getRequestedBy(), job.getCreatedAt(),
-                        job.getOfferedAt(), job.getStartedAt(), job.getFinishedAt(), countdown(job.getKind()),
+                        job.getOfferedAt(), job.getStartedAt(), job.getFinishedAt(), COUNTDOWN_SECONDS,
                         job.getDeclinedAgentIds().stream().map(id -> labels.getOrDefault(id, "komputer")).toList(),
                         job.getResultMessage(), job.getResultCodes(), job.getItemCount(), job.getReference(),
                         queue.contains(job.getId()) ? queue.indexOf(job.getId()) + 1 : null, job.getWaitReason()))
@@ -477,7 +474,7 @@ public class AgentMacroService {
             return new AgentMacroApi.PollResponse(null);
         }
         return new AgentMacroApi.PollResponse(new AgentMacroApi.Offer(offered.getId(), offered.getTitle(),
-                requestedBy(offered), countdown(offered.getKind()), preferredOnly(offered)));
+                requestedBy(offered), COUNTDOWN_SECONDS, preferredOnly(offered)));
     }
 
     /** Pracownik przy komputerze anulował odliczanie: zlecenie idzie do kolejnego komputera. */
@@ -553,13 +550,6 @@ public class AgentMacroService {
         return saved;
     }
 
-    private static int countdown(AgentMacroKind kind) {
-        return switch (kind) {
-            case PRODUCT_FILES -> PRODUCT_FILES_COUNTDOWN_SECONDS;
-            case PRICE_CONTROL -> PRICE_CONTROL_COUNTDOWN_SECONDS;
-            default -> COUNTDOWN_SECONDS;
-        };
-    }
 
     private static Duration runTimeout(AgentMacroJob job) {
         return job.getKind() == AgentMacroKind.MEA_CODES || job.getKind() == AgentMacroKind.CAD_PRIORITY
@@ -783,7 +773,7 @@ public class AgentMacroService {
                 .map(id -> agents.findById(id).map(AgentMacroService::label).orElse("komputer")).toList();
         return new AgentMacroApi.Job(job.getId(), job.getKind().name(), job.getTitle(), job.getStatus().name(),
                 computer, requestedBy(job), job.getCreatedAt(), job.getOfferedAt(),
-                job.getStartedAt(), job.getFinishedAt(), countdown(job.getKind()), declined, job.getResultMessage(),
+                job.getStartedAt(), job.getFinishedAt(), COUNTDOWN_SECONDS, declined, job.getResultMessage(),
                 job.getResultCodes(), job.getItemCount(), job.getReference(),
                 position(job.getStore().getId(), job.getId(), job.getStatus()), job.getWaitReason());
     }

@@ -144,7 +144,7 @@ class AgentMacroIntegrationTests {
         poll(kasa, 20, false, true).andExpect(jsonPath("$.offer").doesNotExist());
         poll(biuro, 600, false, true)
                 .andExpect(jsonPath("$.offer.id").value(job))
-                .andExpect(jsonPath("$.offer.countdownSeconds").value(5))
+                .andExpect(jsonPath("$.offer.countdownSeconds").value(2))
                 .andExpect(jsonPath("$.offer.title").value("Zbierz brakujące ITM8 · bon 09516050082"));
 
         // Ktoś pracuje na biurze: anuluje, makro idzie na kasę.
@@ -869,7 +869,7 @@ class AgentMacroIntegrationTests {
         assertThat(second.getAsyncResult(5_000).toString()).contains(job);
         mvc.perform(asyncDispatch(second)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.offer.id").value(job))
-                .andExpect(jsonPath("$.offer.countdownSeconds").value(5));
+                .andExpect(jsonPath("$.offer.countdownSeconds").value(2));
 
         // Makra, które agent już odlicza, nie dostaje drugi raz; bez tego tak (np. po zerwanym połączeniu).
         MvcResult counting = await(kasa, "\"" + job + "\"");

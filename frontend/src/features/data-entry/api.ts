@@ -182,6 +182,17 @@ export function useInvoiceClosingChange(storeId: string) {
   })
 }
 
+/** Nowe artykuły faktur są wprowadzone: szkice w bazie jak po „Tak” przy zapisie (ich „Cofnij”: product-drafts/undo). */
+export function useConfirmClosingArticles(storeId: string) {
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      api<{ createdIds: string[]; knownCount: number; withoutEanCount: number }>(
+        `${path(storeId)}/invoice-closings/new-articles`,
+        { method: 'POST', json: { ids } },
+      ),
+  })
+}
+
 const promoPricesKey = (storeId: string) => ['stores', storeId, 'data-entry', 'promo-prices'] as const
 
 /** Ceny zwykłe artykułów w promocji: do makra i już wygenerowane. */

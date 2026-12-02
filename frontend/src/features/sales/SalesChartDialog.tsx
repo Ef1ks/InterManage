@@ -172,16 +172,20 @@ export function ArticleSalesPanel({
   target,
   lastSaleDate,
   afterFacts,
+  hideUpcomingMea = false,
 }: {
   storeId: string
   target: Extract<SalesChartTarget, { kind: 'article' }>
   lastSaleDate: string
   /** Treść strony między danymi z kartoteki a wykresem (np. sprzedaż dzienna w MEA). */
   afterFacts?: ReactNode
+  /** Bez „Nadchodzących gazetek” (w dokumencie MEA jesteśmy już w gazetce). */
+  hideUpcomingMea?: boolean
 }) {
   return (
     <ChartContent
       afterFacts={afterFacts}
+      hideUpcomingMea={hideUpcomingMea}
       key={chartKey(target)}
       storeId={storeId}
       kind="sales"
@@ -277,6 +281,7 @@ function ChartBody({
   inline = false,
   foreignItm8 = null,
   afterFacts = null,
+  hideUpcomingMea = false,
 }: {
   storeId: string
   kind: ReportKind
@@ -290,6 +295,7 @@ function ChartBody({
   foreignItm8?: string | null
   /** Treść między danymi z kartoteki a wykresem. */
   afterFacts?: ReactNode
+  hideUpcomingMea?: boolean
 }) {
   const metrics = metricsFor(kind, target)
   const [rangeKey, setRangeKey] = useState<ChartRange>('month')
@@ -596,7 +602,7 @@ function ChartBody({
 
       {target.kind === 'article' && (
         <>
-          <ArticleUpcomingMea storeId={storeId} itm8={target.itm8} />
+          {!hideUpcomingMea && <ArticleUpcomingMea storeId={storeId} itm8={target.itm8} />}
           <ArticleDeliveries storeId={storeId} itm8={target.itm8} />
           <ArticleProtocols storeId={storeId} itm8={target.itm8} />
           {/* Na stronie (Magazyn, Ustaw promocje) historię cen pokazuje sama strona pod kartą. */}

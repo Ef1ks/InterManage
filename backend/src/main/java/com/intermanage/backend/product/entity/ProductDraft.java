@@ -227,6 +227,10 @@ public class ProductDraft {
         return subfamilyCode;
     }
 
+    public String getFileName() {
+        return fileName;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

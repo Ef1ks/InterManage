@@ -32,6 +32,7 @@ import {
 
 import { useMeaArticleSales, useMeaDocument } from './api'
 import { averagePrice, salesWeeks, type SalesWeek } from './article-sales'
+import { MeaArticleDeliveries } from './MeaArticleDeliveries'
 import { MeaLeafletsDialog } from './MeaLeafletsDialog'
 import { isCardOnly, promoPricing } from './promo-pricing'
 import { reservationClosed } from './reservation'
@@ -339,6 +340,7 @@ function MeaDocumentView({ store, document }: { store: StoreSummary; document: M
             <ArticleDetails
               store={store}
               line={selectedLine}
+              meaNumber={document.number}
               weeks={weeksOf(selectedLine)}
               weeksLoading={sales.isPending}
               selectedWeek={selectedWeek}
@@ -1195,12 +1197,14 @@ function QuantityStepper({
 function ArticleDetails({
   store,
   line,
+  meaNumber,
   weeks,
   weeksLoading,
   selectedWeek,
 }: {
   store: StoreSummary
   line: MeaDocumentLine
+  meaNumber: string
   weeks: SalesWeek[] | null
   weeksLoading: boolean
   selectedWeek: string | null
@@ -1223,14 +1227,29 @@ function ArticleDetails({
     <div className="grid gap-4">
       <Card className="flex-row items-center gap-4 px-5 py-4 text-sm">
         <ProductPhoto storeId={store.id} ean={line.ean} itm8={product?.itm8} name={line.name ?? product?.name ?? ''} />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="font-semibold">{line.name}</p>
           <p className="tabular-nums text-muted-foreground">
             EAN {line.ean ?? '—'} · ITM8 MEA {line.meaItm8}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">Zdjęcie z portalu Grupy Muszkieterów, klik powiększa.</p>
         </div>
+        {/* Stan na górze: przy zamawianiu na gazetkę liczy się najpierw to, co jest w sklepie. */}
+        <div className="shrink-0 text-right">
+          <p className="text-xs text-muted-foreground">Stan</p>
+          <p
+            className={cn(
+              'text-2xl font-semibold tabular-nums',
+              product?.stock != null && product.stock < 0 && 'text-red-700 dark:text-red-300',
+            )}
+          >
+            {product ? plain(product.stock, 3) || '—' : '—'}
+          </p>
+        </div>
       </Card>
+      {canSeeStats && product?.itm8 && (
+        <MeaArticleDeliveries storeId={store.id} itm8={product.itm8} current={meaNumber} lastSaleDate={lastSaleDate} />
+      )}
       {!withArticleCard && (
         <Card className="gap-3 px-5 py-4 text-sm">
           {product ? (
@@ -1286,6 +1305,7 @@ function ArticleDetails({
               brand: product.brand,
             }}
             lastSaleDate={lastSaleDate}
+            hideUpcomingMea
             afterFacts={<DailySales bare weeks={weeks} loading={weeksLoading} selectedWeek={selectedWeek} />}
           />
         </Card>

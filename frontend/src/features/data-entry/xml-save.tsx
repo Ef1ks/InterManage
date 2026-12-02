@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { ApiError, api, fetchPostedFile, saveBlob } from '@/lib/api'
-import { confirmArticleSave } from '@/lib/cancel-window'
+import { confirmArticleSave, confirmSave } from '@/lib/cancel-window'
 import { useProductFileFolder, useProtoFolder } from '@/lib/proto-files'
 import {
   ensureFolderAccess,
@@ -24,8 +24,8 @@ type SavedFile = { fileName: string; downloaded: boolean }
 
 /**
  * Zapis tabeli: plik XML faktury do folderu z ustawień zapisu (bez obsługi folderów w przeglądarce: pobranie), potem
- * zmienione ceny do pliku CTRLPRIX w folderze protokołów i, po 3 s na „Anuluj”, nowe i zmienione artykuły do pliku
- * CADBEZP; ich błąd nie cofa zapisanego pliku XML. Na końcu jeden komunikat z listą zapisanych plików, a gdy w pliku CADBEZP są nowe
+ * zmienione ceny do pliku CTRLPRIX w folderze protokołów i nowe i zmienione artykuły do pliku CADBEZP, wszystko
+ * po 2 s na „Cofnij” w toaście „Zapisane” (`confirmSave`); ich błąd nie cofa zapisanego pliku XML. Na końcu jeden komunikat z listą zapisanych plików, a gdy w pliku CADBEZP są nowe
  * artykuły, pytanie, czy je wprowadzono (`draftDialog` do wyrenderowania): „Tak” dodaje je do bazy.
  */
 export function useXmlSave(storeId: string, onDraftsChanged?: (eans: string[]) => void) {
@@ -57,6 +57,8 @@ export function useXmlSave(storeId: string, onDraftsChanged?: (eans: string[]) =
       const folderReady = await ensureFolderAccess(XML_FOLDER.key)
       const productFolderReady = productFile ? await ensureFolderAccess(productFolder.key) : false
       const protoFolderReady = priceControl ? await ensureFolderAccess(protoFolder.key) : false
+      // Toast „Zapisane” z „Cofnij”: wszystkie pliki zapisują się razem po 2 s.
+      if (!(await confirmSave())) return null
       const { fileName, blob, headers } = await fetchPostedFile(
         `/stores/${storeId}/data-entry/export/xml`,
         payload,
@@ -86,11 +88,7 @@ export function useXmlSave(storeId: string, onDraftsChanged?: (eans: string[]) =
           supplierCode = result.supplierCode
         }
       }
-      // Artykuły na końcu: reszta jest już zapisana, a je da się jeszcze anulować.
-      const productFileSaved =
-        productFile && (await confirmArticleSave(productFile.rows.length))
-          ? await saveProductFile(productFile, productFolderReady)
-          : null
+      const productFileSaved = productFile ? await saveProductFile(productFile, productFolderReady) : null
       if (productFileSaved) saved.push(productFileSaved)
       toast.success(`Zapisano pliki${supplierCode ? ` dla dostawcy ${supplierCode}` : ''}`, {
         description: (

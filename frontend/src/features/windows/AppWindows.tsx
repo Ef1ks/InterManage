@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import {
   AppWindowIcon,
   ChevronDownIcon,
+  CopyIcon,
+  ExternalLinkIcon,
   LayoutDashboardIcon,
   PencilIcon,
+  PlusIcon,
   StarIcon,
   StarOffIcon,
   XIcon,
@@ -25,18 +28,23 @@ import { useCurrentUser } from '@/features/auth/api'
 import { cn } from '@/lib/utils'
 
 const MAX_WINDOWS = 10
-/** Okno nieotwierane tak długo zamyka się samo (bieżące nigdy). */
+/** Karta nieotwierana tak długo zamyka się sama (bieżąca nigdy). */
 const EXPIRE_MS = 2 * 60 * 60 * 1000
 const CHECK_MS = 60 * 1000
 const STORAGE_KEY = 'intermanage.windows'
 const FAVORITES_KEY = 'intermanage.favorites'
 const MAX_FAVORITES = 20
+/** Karty działają od md, tam gdzie widać ich pasek. */
+const WIDE_SCREEN = '(min-width: 48rem)'
 
-/** Okno = jedna strona aplikacji (`page` z `pageKey`) z ostatnim adresem, na którym była (filtry, podstrona). */
+/** Karta = jedna strona aplikacji (`page` z `pageKey`) z ostatnim adresem, na którym była (filtry, podstrona). */
 type AppWindow = { id: string; page: string; url: string; seenAt: number }
 
 /** Zakładka w pasku ulubionych: adres z filtrami i nazwa (na start nazwa strony, do zmiany). */
 type Favorite = { id: string; url: string; label: string }
+
+/** Menu prawego przycisku na linku w aplikacji: gdzie kliknięto i dokąd prowadzi link. */
+type LinkMenu = { x: number; y: number; url: string }
 
 function loadFavorites(key: string): Favorite[] {
   try {
@@ -58,21 +66,50 @@ function loadFavorites(key: string): Favorite[] {
 
 const pathOf = (url: string) => url.split(/[?#]/)[0]
 
-/** Okna i to, które jest teraz otwarte (po id, bo jedna strona może mieć kilka okien). */
+/** Karty i ta, która jest teraz otwarta (po id, bo jedna strona może mieć kilka kart). */
 type WindowsState = { windows: AppWindow[]; activeId: string | null }
 
-/** Okna nieotwierane od 2 godzin wypadają; bieżące zostaje zawsze. */
+/** Karty nieotwierane od 2 godzin wypadają; bieżąca zostaje zawsze. */
 function withoutExpired(state: WindowsState, now: number): WindowsState {
   const kept = state.windows.filter((item) => item.id === state.activeId || now - item.seenAt < EXPIRE_MS)
   return kept.length === state.windows.length ? state : { ...state, windows: kept }
 }
 
 /**
- * Okna po przejściu na adres:
- * - klik w okno (`targetId`) albo zmiana adresu na stronie bieżącego okna (filtry, podstrona): adres idzie do tego okna;
- * - adres, który ma już któreś okno, albo „Wstecz” / „Dalej” (`pop`) na stronę z oknem: przełącza na to okno;
- * - wejście na inną stronę (menu, link): nowe okno, także gdy ta strona ma już okno z czymś innym, żeby go nie zastąpić.
- * Gdy okien jest już najwięcej, nowe zajmuje miejsce okna najdawniej oglądanego (nigdy bieżącego).
+ * Nowa karta z adresem, wstawiona za kartą `afterId` (bez niej na końcu). Gdy kart jest już najwięcej, nowa zajmuje
+ * miejsce karty najdawniej oglądanej (nigdy bieżącej).
+ */
+function withNewWindow(
+  state: WindowsState,
+  created: AppWindow,
+  { afterId = null, activate }: { afterId?: string | null; activate: boolean },
+): WindowsState {
+  let windows = state.windows
+  if (windows.length >= MAX_WINDOWS) {
+    const candidates = windows.filter((item) => item.id !== state.activeId && item.id !== afterId)
+    if (candidates.length === 0) return state
+    const oldest = candidates.reduce((old, other) => (other.seenAt < old.seenAt ? other : old))
+    windows = windows.filter((item) => item !== oldest)
+  }
+  const index = afterId ? windows.findIndex((item) => item.id === afterId) : -1
+  const next =
+    index < 0 ? [...windows, created] : [...windows.slice(0, index + 1), created, ...windows.slice(index + 1)]
+  return { windows: next, activeId: activate ? created.id : state.activeId }
+}
+
+const newWindow = (url: string, now: number): AppWindow => ({
+  id: crypto.randomUUID(),
+  page: pageKey(pathOf(url)),
+  url,
+  seenAt: now,
+})
+
+/**
+ * Karty po przejściu na adres, jak w przeglądarce:
+ * - klik w kartę (`targetId`): adres idzie do tej karty;
+ * - „Wstecz” / „Dalej” (`pop`, historia jest wspólna dla kart): przełącza na kartę z tym adresem albo tą stroną;
+ * - każde inne przejście (lewy klik w menu, link, przycisk): zostaje w bieżącej karcie. Nową kartę otwiera tylko
+ *   środkowy przycisk, „Otwórz w nowej karcie” i „+” (`withNewWindow`).
  */
 function visit(
   state: WindowsState,
@@ -89,21 +126,17 @@ function visit(
   const target = options.targetId ? windows.find((item) => item.id === options.targetId) : undefined
   if (target) return update(target)
   const active = windows.find((item) => item.id === state.activeId)
-  if (active && active.page === page) return update(active)
-  const exact = windows.find((item) => item.url === url)
-  if (exact) return update(exact)
   if (options.pop) {
+    if (active?.url === url) return update(active)
+    const exact = windows.find((item) => item.url === url)
+    if (exact) return update(exact)
     const samePage = windows
       .filter((item) => item.page === page)
       .reduce<AppWindow | undefined>((best, item) => (!best || item.seenAt > best.seenAt ? item : best), undefined)
     if (samePage) return update(samePage)
   }
-  const created: AppWindow = { id: crypto.randomUUID(), page, url, seenAt: now }
-  if (windows.length < MAX_WINDOWS) return { windows: [...windows, created], activeId: created.id }
-  const oldest = windows
-    .filter((item) => item.id !== state.activeId)
-    .reduce((old, other) => (other.seenAt < old.seenAt ? other : old))
-  return { windows: windows.map((item) => (item === oldest ? created : item)), activeId: created.id }
+  if (active) return update(active)
+  return withNewWindow(state, newWindow(url, now), { activate: true })
 }
 
 function load(key: string): AppWindow[] {
@@ -129,17 +162,48 @@ function save(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value))
   } catch {
-    // Bez localStorage okna działają do odświeżenia strony.
+    // Bez localStorage karty działają do odświeżenia strony.
   }
 }
 
+/** Przesuwa element `id` na miejsce elementu `overId` (przeciąganie karty albo ulubionej). */
+function moved<T extends { id: string }>(list: T[], id: string, overId: string): T[] {
+  const from = list.findIndex((item) => item.id === id)
+  const to = list.findIndex((item) => item.id === overId)
+  if (from < 0 || to < 0 || from === to) return list
+  const next = [...list]
+  const [item] = next.splice(from, 1)
+  next.splice(to, 0, item)
+  return next
+}
+
 /**
- * Okna aplikacji pod nagłówkiem, jak karty w przeglądarce: strona (narzędzie z menu, Pulpit) otwarta z menu albo
- * linku dostaje nowe okno, także gdy ta strona ma już okno z czymś innym (wtedy są dwa), a okno pamięta swój ostatni
- * adres (filtry, otwarty dokument). Klik w okno wraca na nie bez szukania w menu. Najwyżej 10 okien: nowa strona zajmuje miejsce najdawniej oglądanego, a okno nieotwierane od
- * 2 godzin zamyka się samo. Przełączenie to zwykłe przejście na adres okna: strona nie zostaje zamontowana w tle
+ * Adres linku w aplikacji pod kursorem (`a[href]` z tej samej strony, bez API, pobierania i `target=_blank`); inne
+ * elementy zostają przy zwykłym działaniu przeglądarki. `data-native-context-menu` wyłącza przejęcie.
+ */
+function appLinkUrl(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null
+  const anchor = target.closest<HTMLAnchorElement>('a[href]')
+  if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return null
+  if (anchor.closest('[data-native-context-menu]')) return null
+  const url = new URL(anchor.href, window.location.href)
+  if (url.origin !== window.location.origin || url.pathname.startsWith('/api')) return null
+  return `${url.pathname}${url.search}`
+}
+
+const wideScreen = () => window.matchMedia(WIDE_SCREEN).matches
+
+const MENU_ITEM =
+  'flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm outline-hidden select-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0'
+
+/**
+ * Karty aplikacji pod nagłówkiem, jak w przeglądarce: lewy klik (menu, link, kafelek) zostaje w bieżącej karcie,
+ * środkowy przycisk na linku otwiera go w nowej karcie w tle (obok bieżącej, kolejne za nią), a prawy daje menu
+ * „Otwórz w nowej karcie” / ulubione. Karta pamięta swój ostatni adres (filtry, otwarty dokument); karty i ulubione
+ * przestawia się przeciąganiem. Najwyżej 10 kart: nowa zajmuje miejsce najdawniej oglądanej, a karta nieotwierana
+ * od 2 godzin zamyka się sama. Przełączenie to zwykłe przejście na adres karty: strona nie zostaje zamontowana w tle
  * (to kosztowałoby pamięć i zapytania), ale dane z serwera czekają w pamięci zapytań, a przewinięcie przywraca
- * `ScrollRestoration`. Okna są zapamiętane w przeglądarce, osobno dla każdego konta.
+ * `ScrollRestoration`. Karty są zapamiętane w przeglądarce, osobno dla każdego konta.
  */
 export function AppWindowsBar() {
   const me = useCurrentUser()
@@ -156,17 +220,44 @@ export function AppWindowsBar() {
   const { windows, activeId } = state
   const setWindows = (update: (current: AppWindow[]) => AppWindow[]) =>
     setState((current) => ({ ...current, windows: update(current.windows) }))
-  // Okno klikniętej karty: przejście na jego adres ma trafić do niego, a nie do innego okna tej strony.
+  // Karta klikniętej zakładki: przejście na jej adres ma trafić do niej, a nie do bieżącej.
   const targetRef = useRef<string | null>(null)
+  // Karty otwierane w tle z jednej karty stają kolejno za nią (jak w przeglądarce), nie każda tuż obok.
+  const openedFrom = useRef<{ activeId: string | null; lastId: string } | null>(null)
   const [favorites, setFavorites] = useState(() => loadFavorites(favoritesKey))
   const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [linkMenu, setLinkMenu] = useState<LinkMenu | null>(null)
+  const [dragWindowId, setDragWindowId] = useState<string | null>(null)
+  const [dragFavoriteId, setDragFavoriteId] = useState<string | null>(null)
 
-  /** Przejście na okno: jego adres, a efekt niżej wie, które to okno. */
+  /** Przejście na kartę: jej adres, a efekt niżej wie, która to karta. */
   const openWindow = (target: AppWindow) => {
     targetRef.current = target.id
     if (target.url === currentUrl())
       setState((current) => visit(current, target.url, Date.now(), { targetId: target.id }))
     else navigate(target.url)
+  }
+
+  /** Nowa karta w tle za bieżącą (środkowy przycisk, „Otwórz w nowej karcie”). */
+  const openInBackground = (target: string) => {
+    const created = newWindow(target, Date.now())
+    setState((current) => {
+      const chain = openedFrom.current
+      const afterId =
+        chain && chain.activeId === current.activeId && current.windows.some((item) => item.id === chain.lastId)
+          ? chain.lastId
+          : current.activeId
+      openedFrom.current = { activeId: current.activeId, lastId: created.id }
+      return withNewWindow(current, created, { afterId, activate: false })
+    })
+  }
+
+  /** Nowa karta od razu otwarta („+”, „Duplikuj kartę”). */
+  const openInNew = (target: string, afterId: string | null = null) => {
+    const created = newWindow(target, Date.now())
+    setState((current) => withNewWindow(current, created, { afterId, activate: true }))
+    targetRef.current = created.id
+    if (target !== currentUrl()) navigate(target)
   }
 
   // Każde przejście w aplikacji: patrz `visit`.
@@ -184,6 +275,41 @@ export function AppWindowsBar() {
   useEffect(() => save(storageKey, windows), [storageKey, windows])
   useEffect(() => save(favoritesKey, favorites), [favoritesKey, favorites])
 
+  // Linki w całej aplikacji: środkowy przycisk = nowa karta w tle, prawy = menu kart. Lewy zostaje bez zmian.
+  const openInBackgroundRef = useRef(openInBackground)
+  useEffect(() => {
+    openInBackgroundRef.current = openInBackground
+  })
+  useEffect(() => {
+    // Wciśnięcie środkowego przycisku na linku: bez przewijania kółkiem przeglądarki.
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button === 1 && wideScreen() && appLinkUrl(event.target)) event.preventDefault()
+    }
+    const onAuxClick = (event: MouseEvent) => {
+      if (event.button !== 1 || !wideScreen()) return
+      const target = appLinkUrl(event.target)
+      if (!target) return
+      event.preventDefault()
+      event.stopPropagation()
+      openInBackgroundRef.current(target)
+    }
+    const onContextMenu = (event: MouseEvent) => {
+      if (!wideScreen()) return
+      const target = appLinkUrl(event.target)
+      if (!target) return
+      event.preventDefault()
+      setLinkMenu({ x: event.clientX, y: event.clientY, url: target })
+    }
+    document.addEventListener('mousedown', onMouseDown, true)
+    document.addEventListener('auxclick', onAuxClick, true)
+    document.addEventListener('contextmenu', onContextMenu, true)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown, true)
+      document.removeEventListener('auxclick', onAuxClick, true)
+      document.removeEventListener('contextmenu', onContextMenu, true)
+    }
+  }, [])
+
   const describe = (windowUrl: string) => {
     const pathname = pathOf(windowUrl)
     if (pathname === '/') return { label: 'Pulpit', icon: LayoutDashboardIcon }
@@ -193,21 +319,23 @@ export function AppWindowsBar() {
     return { label: 'Strona aplikacji', icon: AppWindowIcon }
   }
 
-  /** Zamyka podane okna (jedno zawsze zostaje), z jednym „Przywróć” dla wszystkich. */
+  /** Zamyka podane karty (jedna zawsze zostaje), z jednym „Przywróć” dla wszystkich. */
   const closeMany = (targets: AppWindow[]) => {
     const ids = new Set(targets.map((item) => item.id))
     const rest = windows.filter((item) => !ids.has(item.id))
     if (targets.length === 0 || rest.length === 0) return
     const before = windows
     setWindows(() => rest)
-    // Jak w przeglądarce: po zamknięciu bieżącego okna otwiera się sąsiednie po prawej, a bez niego po lewej.
+    // Jak w przeglądarce: po zamknięciu bieżącej karty otwiera się sąsiednia po prawej, a bez niej po lewej.
     const activeIndex = windows.findIndex((item) => item.id === activeId)
     if (targets.some((item) => item.id === activeId)) {
       const next = windows.slice(activeIndex + 1).find((item) => !ids.has(item.id)) ?? rest[rest.length - 1]
       openWindow(next)
     }
     toast(
-      targets.length === 1 ? `Zamknięto okno: ${describe(targets[0].url).label}` : `Zamknięto okna: ${targets.length}`,
+      targets.length === 1
+        ? `Zamknięto kartę: ${describe(targets[0].url).label}`
+        : `Zamknięto karty: ${targets.length}`,
       {
         action: {
           label: 'Przywróć',
@@ -228,7 +356,7 @@ export function AppWindowsBar() {
   }
   const close = (target: AppWindow) => closeMany([target])
 
-  /** Pozycje zamykania liczone od wskazanego okna (menu prawego przycisku i strzałka na końcu paska). */
+  /** Pozycje zamykania liczone od wskazanej karty (menu prawego przycisku i strzałka na końcu paska). */
   const closeItems = (target: AppWindow) => {
     const index = windows.findIndex((item) => item.id === target.id)
     const others = windows.filter((item) => item.id !== target.id)
@@ -237,13 +365,13 @@ export function AppWindowsBar() {
     return (
       <>
         <DropdownMenuItem disabled={others.length === 0} onClick={() => closeMany(others)}>
-          Zamknij pozostałe ({others.length})
+          Zamknij pozostałe karty ({others.length})
         </DropdownMenuItem>
         <DropdownMenuItem disabled={toRight.length === 0} onClick={() => closeMany(toRight)}>
-          Zamknij okna po prawej ({toRight.length})
+          Zamknij karty po prawej ({toRight.length})
         </DropdownMenuItem>
         <DropdownMenuItem disabled={toLeft.length === 0} onClick={() => closeMany(toLeft)}>
-          Zamknij okna po lewej ({toLeft.length})
+          Zamknij karty po lewej ({toLeft.length})
         </DropdownMenuItem>
       </>
     )
@@ -324,21 +452,38 @@ export function AppWindowsBar() {
                   render={
                     <button
                       type="button"
-                      title={`${item.label} (prawy przycisk: zmień nazwę albo usuń)`}
+                      title={`${item.label} (środkowy przycisk: nowa karta, prawy: więcej, przeciągnij, żeby przestawić)`}
                       aria-current={current ? 'page' : undefined}
+                      draggable
+                      onDragStart={(event) => {
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('text/plain', item.url)
+                        setDragFavoriteId(item.id)
+                      }}
+                      onDragOver={(event) => {
+                        if (!dragFavoriteId) return
+                        event.preventDefault()
+                        if (dragFavoriteId !== item.id) setFavorites((list) => moved(list, dragFavoriteId, item.id))
+                      }}
+                      onDrop={(event) => event.preventDefault()}
+                      onDragEnd={() => setDragFavoriteId(null)}
                       onClick={() => {
                         if (!current) navigate(item.url)
                       }}
-                      // Środkowy przycisk myszy usuwa z ulubionych, jak zamyka okno.
+                      // Środkowy przycisk otwiera ulubioną w nowej karcie, jak zakładka w przeglądarce.
+                      onMouseDown={(event) => {
+                        if (event.button === 1) event.preventDefault()
+                      }}
                       onAuxClick={(event) => {
                         if (event.button === 1) {
                           event.preventDefault()
-                          removeFavorite(item)
+                          openInBackground(item.url)
                         }
                       }}
                       className={cn(
                         'flex h-6 max-w-48 min-w-0 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-foreground/80 transition-colors duration-150 hover:bg-muted hover:text-foreground',
                         current && 'bg-muted font-medium text-foreground',
+                        dragFavoriteId === item.id && 'opacity-50',
                       )}
                     />
                   }
@@ -347,6 +492,11 @@ export function AppWindowsBar() {
                   <span className="truncate">{item.label}</span>
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-56">
+                  <DropdownMenuItem onClick={() => openInBackground(item.url)}>
+                    <ExternalLinkIcon />
+                    Otwórz w nowej karcie
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => setRenamingId(item.id)}>
                     <PencilIcon />
                     Zmień nazwę
@@ -362,7 +512,7 @@ export function AppWindowsBar() {
         </nav>
       )}
       <nav
-        aria-label="Okna"
+        aria-label="Karty"
         className="hidden h-9 items-end gap-1 overflow-x-auto border-b glass-chrome px-2 pt-1 [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden"
       >
         {windows.map((item) => {
@@ -374,12 +524,26 @@ export function AppWindowsBar() {
               <ContextMenuTrigger
                 render={
                   <div
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move'
+                      event.dataTransfer.setData('text/plain', item.url)
+                      setDragWindowId(item.id)
+                    }}
+                    onDragOver={(event) => {
+                      if (!dragWindowId) return
+                      event.preventDefault()
+                      if (dragWindowId !== item.id) setWindows((list) => moved(list, dragWindowId, item.id))
+                    }}
+                    onDrop={(event) => event.preventDefault()}
+                    onDragEnd={() => setDragWindowId(null)}
                     className={cn(
-                      // Wszystkie okna tej samej szerokości (jak karty przeglądarki); długa nazwa się skraca.
+                      // Wszystkie karty tej samej szerokości (jak w przeglądarce); długa nazwa się skraca.
                       'group/window relative flex h-8 w-48 shrink-0 items-center rounded-t-lg border border-b-0 text-sm transition-colors duration-150',
                       active
                         ? '-mb-px border-border bg-card font-medium text-foreground'
                         : 'border-transparent bg-muted/70 text-foreground/80 hover:bg-muted hover:text-foreground',
+                      dragWindowId === item.id && 'opacity-60',
                     )}
                   />
                 }
@@ -387,11 +551,14 @@ export function AppWindowsBar() {
                 <button
                   type="button"
                   aria-current={active ? 'page' : undefined}
-                  title={`${label} (prawy przycisk: ulubione i zamykanie)`}
+                  title={`${label} (prawy przycisk: więcej, przeciągnij, żeby przestawić)`}
                   onClick={() => {
                     if (!active) openWindow(item)
                   }}
-                  // Środkowy przycisk myszy zamyka okno, jak w przeglądarce.
+                  // Środkowy przycisk myszy zamyka kartę, jak w przeglądarce.
+                  onMouseDown={(event) => {
+                    if (event.button === 1) event.preventDefault()
+                  }}
                   onAuxClick={(event) => {
                     if (event.button === 1) {
                       event.preventDefault()
@@ -409,8 +576,8 @@ export function AppWindowsBar() {
                 {windows.length > 1 && (
                   <button
                     type="button"
-                    aria-label={`Zamknij okno: ${label}`}
-                    title="Zamknij okno"
+                    aria-label={`Zamknij kartę: ${label}`}
+                    title="Zamknij kartę"
                     onClick={() => close(item)}
                     className={cn(
                       'mr-1 grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted-foreground/15 hover:text-foreground',
@@ -422,6 +589,15 @@ export function AppWindowsBar() {
                 )}
               </ContextMenuTrigger>
               <ContextMenuContent className="w-64">
+                <DropdownMenuItem onClick={() => openInNew('/', item.id)}>
+                  <PlusIcon />
+                  Nowa karta po prawej
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => openInNew(item.url, item.id)}>
+                  <CopyIcon />
+                  Duplikuj kartę
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 {favorite ? (
                   <DropdownMenuItem onClick={() => removeFavorite(favorite)}>
                     <StarOffIcon />
@@ -436,34 +612,149 @@ export function AppWindowsBar() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem disabled={windows.length < 2} onClick={() => close(item)}>
                   <XIcon />
-                  Zamknij okno
+                  Zamknij kartę
                 </DropdownMenuItem>
                 {closeItems(item)}
               </ContextMenuContent>
             </ContextMenu>
           )
         })}
+        <button
+          type="button"
+          aria-label="Nowa karta"
+          title="Nowa karta (Pulpit)"
+          onClick={() => openInNew('/', windows[windows.length - 1]?.id ?? null)}
+          className="mb-1 grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <PlusIcon className="size-4" />
+        </button>
         {windows.length > 1 && activeWindow && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <button
                   type="button"
-                  aria-label="Zamknij kilka okien"
-                  title="Zamknij kilka okien"
-                  className="mb-1 ml-1 grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="Zamknij kilka kart"
+                  title="Zamknij kilka kart"
+                  className="mb-1 ml-auto grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
                 />
               }
             >
               <ChevronDownIcon className="size-4" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuContent align="end" className="w-64">
               {closeItems(activeWindow)}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
       </nav>
+      {linkMenu && (
+        <LinkContextMenu
+          menu={linkMenu}
+          favorite={!!favoriteOf(linkMenu.url)}
+          onClose={() => setLinkMenu(null)}
+          onOpenNew={() => openInBackground(linkMenu.url)}
+          onOpenHere={() => navigate(linkMenu.url)}
+          onFavorite={() => {
+            const existing = favoriteOf(linkMenu.url)
+            if (existing) removeFavorite(existing)
+            else addFavorite(linkMenu.url)
+          }}
+        />
+      )}
     </>
+  )
+}
+
+/**
+ * Menu prawego przycisku na linku w aplikacji (menu boczne, zakładki kategorii, kafelki, linki w tabelach). Stoi przy
+ * kursorze, nie wychodzi za okno; zamyka je klik obok, Esc, przewinięcie i zmiana rozmiaru okna.
+ */
+function LinkContextMenu({
+  menu,
+  favorite,
+  onClose,
+  onOpenNew,
+  onOpenHere,
+  onFavorite,
+}: {
+  menu: LinkMenu
+  favorite: boolean
+  onClose: () => void
+  onOpenNew: () => void
+  onOpenHere: () => void
+  onFavorite: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [position, setPosition] = useState({ left: menu.x, top: menu.y })
+
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const { width, height } = element.getBoundingClientRect()
+    setPosition({
+      left: Math.max(8, Math.min(menu.x, window.innerWidth - width - 8)),
+      top: Math.max(8, Math.min(menu.y, window.innerHeight - height - 8)),
+    })
+    element.querySelector<HTMLButtonElement>('button')?.focus()
+  }, [menu.x, menu.y])
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      if (!ref.current?.contains(event.target as Node)) onClose()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const items = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+        const index = items.indexOf(document.activeElement as HTMLButtonElement)
+        const next = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length
+        items[next]?.focus()
+      }
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('scroll', onClose, true)
+    window.addEventListener('resize', onClose)
+    window.addEventListener('blur', onClose)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('scroll', onClose, true)
+      window.removeEventListener('resize', onClose)
+      window.removeEventListener('blur', onClose)
+    }
+  }, [onClose])
+
+  const run = (action: () => void) => () => {
+    onClose()
+    action()
+  }
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label="Link"
+      style={position}
+      onContextMenu={(event) => event.preventDefault()}
+      className="fixed z-50 w-56 rounded-xl glass-float p-1 text-popover-foreground animate-in duration-100 fade-in-0 zoom-in-95"
+    >
+      <button type="button" role="menuitem" className={MENU_ITEM} onClick={run(onOpenNew)}>
+        <ExternalLinkIcon />
+        Otwórz w nowej karcie
+      </button>
+      <button type="button" role="menuitem" className={MENU_ITEM} onClick={run(onOpenHere)}>
+        <AppWindowIcon />
+        Otwórz w tej karcie
+      </button>
+      <div role="separator" className="-mx-1 my-1 h-px bg-border" />
+      <button type="button" role="menuitem" className={MENU_ITEM} onClick={run(onFavorite)}>
+        {favorite ? <StarOffIcon /> : <StarIcon />}
+        {favorite ? 'Usuń z ulubionych' : 'Dodaj do ulubionych'}
+      </button>
+    </div>
   )
 }
 

@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    AutoJob: odtwarzacz makr Mercalys (Intermanage Makra), przepisany 1:1 z player.ahk na C#, bo antywirus sklepów
+    (SentinelOne) oznacza każdy exe z AutoHotkey. Bez hooków klawiatury i myszy, bez przeglądania procesów, bez
+    pobierania i uruchamiania innych programów; skróty przez RegisterHotKey, start z Windows tylko po zgodzie człowieka.
+    Agent sklepu poznaje go tak jak player.ahk od 0.73: mutex Local\Intermanage.AutoJob i plik makra\autojob.txt.
+    Budowanie: dotnet build -c Release (wynik: bin\Release\net48\AutoJob.exe, sam exe wystarcza).
+    x86 jak player.exe (32-bit): tak sprawdzone jest pobieranie stron z okna Mercalys.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>Intermanage.AutoJob</RootNamespace>
+    <AssemblyName>AutoJob</AssemblyName>
+    <ApplicationIcon>..\player.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+
+    <!-- Wersja 0.NN jak w player.ahk (backend porównuje ją z wymaganą przez makro); podbijamy przy każdej zmianie, też w App.Version. -->
+    <Version>0.81.0</Version>
+    <FileVersion>0.81.0.0</FileVersion>
+    <AssemblyVersion>0.81.0.0</AssemblyVersion>
+    <Company>Intermanage</Company>
+    <Product>Intermanage Makra</Product>
+    <AssemblyTitle>Intermanage - odtwarzacz makr</AssemblyTitle>
+    <Description>Intermanage - odtwarzacz makr</Description>
+    <Copyright>Intermanage</Copyright>
+    <NeutralLanguage>pl-PL</NeutralLanguage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

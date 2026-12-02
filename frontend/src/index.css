@@ -1,103 +1,109 @@
-@import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+@import '@fontsource-variable/geist';
 
 @custom-variant dark (&:is(.dark *));
 
-/* Menu zwinięte do ikon: od md na szerokich stronach (data-wide-page), gdy menu nie jest wysunięte (data-rail). */
+/* Menu zwinięte do ikon: od md na szerokich stronach (data-wide-page) i głębiej niż strona z menu bocznego
+   (data-deep-page na .app-layout), gdy menu nie jest wysunięte (data-rail). */
 @custom-variant rail {
   @media (width >= 48rem) {
-    &:where(.app-layout:has([data-wide-page]) [data-rail], .app-layout:has([data-wide-page]) [data-rail] *) {
+    &:where(
+      .app-layout:has([data-wide-page]) [data-rail],
+      .app-layout:has([data-wide-page]) [data-rail] *,
+      .app-layout[data-deep-page] [data-rail],
+      .app-layout[data-deep-page] [data-rail] *
+    ) {
       @slot;
     }
   }
 }
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
-    --color-brand: var(--brand);
-    --color-brand-foreground: var(--brand-foreground);
-    /* Mocny ease-out dla interakcji (wejścia, pływające etykiety, nacisk przycisku). */
-    --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
+  --font-heading: var(--font-sans);
+  --font-sans: 'Geist Variable', sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  /* Mocny ease-out dla interakcji (wejścia, pływające etykiety, nacisk przycisku). */
+  --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 :root {
-    color-scheme: light;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
-    /* Czerwień marki: tylko znak firmowy i wskaźnik aktywnej sekcji, nigdy przyciski (czerwony = usuwanie/błąd). */
-    --brand: oklch(0.56 0.215 27);
-    --brand-foreground: oklch(0.985 0 0);
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  /* Czerwień marki: tylko znak firmowy i wskaźnik aktywnej sekcji, nigdy przyciski (czerwony = usuwanie/błąd). */
+  --brand: oklch(0.56 0.215 27);
+  --brand-foreground: oklch(0.985 0 0);
 }
 
 /*
@@ -106,60 +112,60 @@
  * Neutralne szarości jak w jasnym, czerwień marki rozjaśniona, żeby nie gasła na ciemnym tle.
  */
 .dark {
-    color-scheme: dark;
-    --background: oklch(0.155 0 0);
-    --foreground: oklch(0.965 0 0);
-    --card: oklch(0.2 0 0);
-    --card-foreground: oklch(0.965 0 0);
-    --popover: oklch(0.225 0 0);
-    --popover-foreground: oklch(0.965 0 0);
-    --primary: oklch(0.93 0 0);
-    --primary-foreground: oklch(0.2 0 0);
-    --secondary: oklch(0.27 0 0);
-    --secondary-foreground: oklch(0.965 0 0);
-    --muted: oklch(0.255 0 0);
-    --muted-foreground: oklch(0.72 0 0);
-    --accent: oklch(0.29 0 0);
-    --accent-foreground: oklch(0.965 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 11%);
-    --input: oklch(1 0 0 / 16%);
-    --ring: oklch(0.6 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.155 0 0);
-    --sidebar-foreground: oklch(0.965 0 0);
-    --sidebar-primary: oklch(0.93 0 0);
-    --sidebar-primary-foreground: oklch(0.2 0 0);
-    --sidebar-accent: oklch(0.255 0 0);
-    --sidebar-accent-foreground: oklch(0.965 0 0);
-    --sidebar-border: oklch(1 0 0 / 11%);
-    --sidebar-ring: oklch(0.6 0 0);
-    --brand: oklch(0.67 0.19 25);
-    --brand-foreground: oklch(0.985 0 0);
+  color-scheme: dark;
+  --background: oklch(0.155 0 0);
+  --foreground: oklch(0.965 0 0);
+  --card: oklch(0.2 0 0);
+  --card-foreground: oklch(0.965 0 0);
+  --popover: oklch(0.225 0 0);
+  --popover-foreground: oklch(0.965 0 0);
+  --primary: oklch(0.93 0 0);
+  --primary-foreground: oklch(0.2 0 0);
+  --secondary: oklch(0.27 0 0);
+  --secondary-foreground: oklch(0.965 0 0);
+  --muted: oklch(0.255 0 0);
+  --muted-foreground: oklch(0.72 0 0);
+  --accent: oklch(0.29 0 0);
+  --accent-foreground: oklch(0.965 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.6 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.155 0 0);
+  --sidebar-foreground: oklch(0.965 0 0);
+  --sidebar-primary: oklch(0.93 0 0);
+  --sidebar-primary-foreground: oklch(0.2 0 0);
+  --sidebar-accent: oklch(0.255 0 0);
+  --sidebar-accent-foreground: oklch(0.965 0 0);
+  --sidebar-border: oklch(1 0 0 / 11%);
+  --sidebar-ring: oklch(0.6 0 0);
+  --brand: oklch(0.67 0.19 25);
+  --brand-foreground: oklch(0.985 0 0);
 }
 
 /* Zmiana motywu przenika (useThemeChoice w lib/theme.ts) zamiast skakać jasnością całego ekranu. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
-    animation-duration: 220ms;
-    animation-timing-function: ease;
+  animation-duration: 220ms;
+  animation-timing-function: ease;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
     @apply bg-background text-foreground;
-    }
+  }
   html {
     @apply font-sans;
     -webkit-font-smoothing: antialiased;
-    }
+  }
   /*
    * Na dużych monitorach w sklepie (biuro, zaplecze) czyta się z dalszej odległości: większy rem
    * powiększa cały interfejs proporcjonalnie - tekst, odstępy i pola. Progi stałe, bez płynnej skali.
@@ -167,13 +173,13 @@
   @media (min-width: 80rem) {
     html {
       font-size: 106.25%;
-      }
     }
+  }
   @media (min-width: 100rem) {
     html {
       font-size: 112.5%;
-      }
     }
+  }
   /*
    * Wszystko, co da się kliknąć, ma kursor rączki (Tailwind 4 domyślnie zostawia przyciskom strzałkę).
    * Wyłączone elementy pokazują, że kliknięcie nic nie da.
@@ -205,17 +211,19 @@
   }
   ::selection {
     background: color-mix(in oklch, var(--brand) 18%, transparent);
-    }
+  }
   .dark ::selection {
     background: color-mix(in oklch, var(--brand) 32%, transparent);
-    }
+  }
   /* Liczby w tabelach i licznikach nie skaczą przy zmianie wartości. */
   table {
     font-variant-numeric: tabular-nums;
-    }
-  h1, h2, h3 {
+  }
+  h1,
+  h2,
+  h3 {
     text-wrap: balance;
-    }
+  }
 }
 /* Animacja logo przy pierwszym wejściu (components/SplashScreen). Kawałki czekają niewidoczne, aż wczytają się wszystkie. */
 .splash-piece {
@@ -247,22 +255,50 @@
   transition: transform 420ms cubic-bezier(0.4, 0, 1, 1);
 }
 @keyframes splash-from-left {
-  0% { opacity: 0; transform: translateX(-70vw) skewX(-14deg); }
-  25% { opacity: 1; }
-  100% { opacity: 1; transform: none; }
+  0% {
+    opacity: 0;
+    transform: translateX(-70vw) skewX(-14deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
 }
 @keyframes splash-from-right {
-  0% { opacity: 0; transform: translateX(70vw) skewX(14deg); }
-  25% { opacity: 1; }
-  100% { opacity: 1; transform: none; }
+  0% {
+    opacity: 0;
+    transform: translateX(70vw) skewX(14deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
 }
 @keyframes splash-bar {
-  0% { opacity: 1; transform: scaleX(0); }
-  100% { opacity: 1; transform: none; }
+  0% {
+    opacity: 1;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
 }
 @keyframes splash-accent {
-  0% { opacity: 0; transform: translateY(-160%); }
-  100% { opacity: 1; transform: none; }
+  0% {
+    opacity: 0;
+    transform: translateY(-160%);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /*
@@ -302,21 +338,33 @@
   animation: loading-spin 700ms linear infinite;
 }
 @keyframes loading-sweep {
-  to { transform: translateX(100%); }
+  to {
+    transform: translateX(100%);
+  }
 }
 @keyframes loading-label-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 @keyframes loading-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 /*
  * Kręciołek przy ograniczonym ruchu (np. wyłączone animacje w Windows): zatrzymany wyglądał na zawieszony, więc
  * zamiast obrotu spokojnie pulsuje przezroczystością.
  */
 @keyframes busy-pulse {
-  50% { opacity: 0.35; }
+  50% {
+    opacity: 0.35;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
@@ -335,7 +383,9 @@
   }
 }
 @keyframes loading-fade-in {
-  to { opacity: 1; }
+  to {
+    opacity: 1;
+  }
 }
 
 /*
@@ -346,7 +396,9 @@
   animation: shelf-blink 1.4s ease-in-out infinite;
 }
 @keyframes shelf-blink {
-  50% { opacity: 0.25; }
+  50% {
+    opacity: 0.25;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .shelf-blink {
@@ -363,36 +415,39 @@
  * Żadne szkło nie leży na innym szkle: okna i listy są renderowane w portalu, poza menu i nagłówkiem.
  */
 :root {
-    --glass-chrome: color-mix(in oklch, var(--background) 62%, transparent);
-    --glass-float: color-mix(in oklch, var(--popover) 74%, transparent);
-    --glass-rim: oklch(1 0 0 / 55%);
-    --glass-edge: oklch(0 0 0 / 7%);
-    --glass-shine: linear-gradient(180deg, oklch(1 0 0 / 38%), oklch(1 0 0 / 0%) 42%);
-    --glass-shadow: 0 1px 1px oklch(0 0 0 / 4%), 0 18px 40px -16px oklch(0 0 0 / 22%);
+  --glass-chrome: color-mix(in oklch, var(--background) 62%, transparent);
+  --glass-float: color-mix(in oklch, var(--popover) 74%, transparent);
+  --glass-rim: oklch(1 0 0 / 55%);
+  --glass-edge: oklch(0 0 0 / 7%);
+  --glass-shine: linear-gradient(180deg, oklch(1 0 0 / 38%), oklch(1 0 0 / 0%) 42%);
+  --glass-shadow: 0 1px 1px oklch(0 0 0 / 4%), 0 18px 40px -16px oklch(0 0 0 / 22%);
 }
 .dark {
-    --glass-chrome: color-mix(in oklch, var(--background) 58%, transparent);
-    --glass-float: color-mix(in oklch, var(--popover) 72%, transparent);
-    --glass-rim: oklch(1 0 0 / 16%);
-    --glass-edge: oklch(1 0 0 / 9%);
-    --glass-shine: linear-gradient(180deg, oklch(1 0 0 / 9%), oklch(1 0 0 / 0%) 42%);
-    --glass-shadow: 0 1px 1px oklch(0 0 0 / 30%), 0 22px 48px -16px oklch(0 0 0 / 60%);
+  --glass-chrome: color-mix(in oklch, var(--background) 58%, transparent);
+  --glass-float: color-mix(in oklch, var(--popover) 72%, transparent);
+  --glass-rim: oklch(1 0 0 / 16%);
+  --glass-edge: oklch(1 0 0 / 9%);
+  --glass-shine: linear-gradient(180deg, oklch(1 0 0 / 9%), oklch(1 0 0 / 0%) 42%);
+  --glass-shadow: 0 1px 1px oklch(0 0 0 / 30%), 0 22px 48px -16px oklch(0 0 0 / 60%);
 }
 
 /* Pasek menu i nagłówek: cienkie szkło, treść przewija się pod nagłówkiem i prześwituje rozmyta. */
 @utility glass-chrome {
-    background-color: var(--glass-chrome);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-    backdrop-filter: blur(24px) saturate(180%);
+  background-color: var(--glass-chrome);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
 }
 
 /* Okna, listy, podpowiedzi: grubsze szkło z połyskiem u góry i jasną krawędzią. */
 @utility glass-float {
-    background-color: var(--glass-float);
-    background-image: var(--glass-shine);
-    -webkit-backdrop-filter: blur(32px) saturate(190%);
-    backdrop-filter: blur(32px) saturate(190%);
-    box-shadow: inset 0 1px 0 0 var(--glass-rim), inset 0 0 0 1px var(--glass-edge), var(--glass-shadow);
+  background-color: var(--glass-float);
+  background-image: var(--glass-shine);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  backdrop-filter: blur(32px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 0 var(--glass-rim),
+    inset 0 0 0 1px var(--glass-edge),
+    var(--glass-shadow);
 }
 
 /*
@@ -400,53 +455,59 @@
  * miało co rozmywać. Celowo ledwo widoczne, bo to narzędzie do pracy. Zdjęcie konta (AppBackground) leży nad nimi.
  */
 .app-layout::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -20;
-    pointer-events: none;
-    background:
-        radial-gradient(42rem 32rem at 8% 0%, oklch(0.9 0.05 250 / 55%), transparent 70%),
-        radial-gradient(36rem 28rem at 100% 12%, oklch(0.92 0.05 200 / 45%), transparent 70%),
-        radial-gradient(40rem 30rem at 70% 100%, oklch(0.93 0.04 300 / 40%), transparent 70%);
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -20;
+  pointer-events: none;
+  background:
+    radial-gradient(42rem 32rem at 8% 0%, oklch(0.9 0.05 250 / 55%), transparent 70%),
+    radial-gradient(36rem 28rem at 100% 12%, oklch(0.92 0.05 200 / 45%), transparent 70%),
+    radial-gradient(40rem 30rem at 70% 100%, oklch(0.93 0.04 300 / 40%), transparent 70%);
 }
 .dark .app-layout::before {
-    background:
-        radial-gradient(42rem 32rem at 8% 0%, oklch(0.35 0.08 255 / 45%), transparent 70%),
-        radial-gradient(36rem 28rem at 100% 12%, oklch(0.32 0.06 200 / 35%), transparent 70%),
-        radial-gradient(40rem 30rem at 70% 100%, oklch(0.3 0.07 300 / 30%), transparent 70%);
+  background:
+    radial-gradient(42rem 32rem at 8% 0%, oklch(0.35 0.08 255 / 45%), transparent 70%),
+    radial-gradient(36rem 28rem at 100% 12%, oklch(0.32 0.06 200 / 35%), transparent 70%),
+    radial-gradient(40rem 30rem at 70% 100%, oklch(0.3 0.07 300 / 30%), transparent 70%);
 }
 
 /* Toasty (Sonner) z tego samego materiału: kolor i obrys dają zmienne w components/ui/sonner.tsx. */
 [data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
-    background-image: var(--glass-shine);
-    -webkit-backdrop-filter: blur(32px) saturate(190%);
-    backdrop-filter: blur(32px) saturate(190%);
-    box-shadow: inset 0 1px 0 0 var(--glass-rim), var(--glass-shadow);
+  background-image: var(--glass-shine);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  backdrop-filter: blur(32px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 0 var(--glass-rim),
+    var(--glass-shadow);
 }
 
 /* Ograniczona przezroczystość i większy kontrast w systemie: szkło staje się pełną powierzchnią z wyraźną krawędzią. */
 @media (prefers-reduced-transparency: reduce) {
-    :root, .dark {
-        --glass-chrome: var(--background);
-        --glass-float: var(--popover);
-        --glass-shine: none;
-    }
-    .glass-chrome, .glass-float, [data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-    }
-    .app-layout::before {
-        display: none;
-    }
+  :root,
+  .dark {
+    --glass-chrome: var(--background);
+    --glass-float: var(--popover);
+    --glass-shine: none;
+  }
+  .glass-chrome,
+  .glass-float,
+  [data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .app-layout::before {
+    display: none;
+  }
 }
 @media (prefers-contrast: more) {
-    :root, .dark {
-        --glass-chrome: var(--background);
-        --glass-float: var(--popover);
-        --glass-shine: none;
-        --glass-edge: var(--foreground);
-    }
+  :root,
+  .dark {
+    --glass-chrome: var(--background);
+    --glass-float: var(--popover);
+    --glass-shine: none;
+    --glass-edge: var(--foreground);
+  }
 }
 
 /*
@@ -473,7 +534,9 @@
   background-color: color-mix(in oklch, var(--background) 52%, transparent);
   -webkit-backdrop-filter: blur(28px) saturate(170%);
   backdrop-filter: blur(28px) saturate(170%);
-  box-shadow: inset 1px 0 0 var(--glass-rim), inset -1px 0 0 var(--glass-rim);
+  box-shadow:
+    inset 1px 0 0 var(--glass-rim),
+    inset -1px 0 0 var(--glass-rim);
 }
 /*
  * Karty na matowym szkle: tylko lekko przezroczyste, bez własnego rozmycia (pod nimi jest już rozmyte tło, a szkło
@@ -493,7 +556,10 @@
   --card-surface: var(--card);
 }
 .app-layout:has(> .app-photo) main [data-slot='card'] {
-  box-shadow: inset 0 1px 0 0 var(--glass-rim), inset 0 0 0 1px var(--glass-edge), 0 12px 32px -18px oklch(0 0 0 / 22%);
+  box-shadow:
+    inset 0 1px 0 0 var(--glass-rim),
+    inset 0 0 0 1px var(--glass-edge),
+    0 12px 32px -18px oklch(0 0 0 / 22%);
 }
 @media (prefers-reduced-transparency: reduce) {
   .app-layout:has(> .app-photo) main::before {
@@ -508,12 +574,12 @@
 
 /* Zrzut ekranu bieżącej karty (lib/screen-capture.ts): okna, listy i powiadomienia znikają na czas zrzutu, żeby
  na obrazie był sam widok spod okna zadania. */
-html.screen-capture [data-slot="dialog-overlay"],
-html.screen-capture [data-slot="dialog-content"],
-html.screen-capture [data-slot="dropdown-menu-content"],
-html.screen-capture [data-slot="select-content"],
-html.screen-capture [data-slot="popover-content"],
-html.screen-capture [data-slot="tooltip-content"],
+html.screen-capture [data-slot='dialog-overlay'],
+html.screen-capture [data-slot='dialog-content'],
+html.screen-capture [data-slot='dropdown-menu-content'],
+html.screen-capture [data-slot='select-content'],
+html.screen-capture [data-slot='popover-content'],
+html.screen-capture [data-slot='tooltip-content'],
 html.screen-capture [data-sonner-toaster],
 html.screen-capture [data-quick-task] {
   visibility: hidden !important;

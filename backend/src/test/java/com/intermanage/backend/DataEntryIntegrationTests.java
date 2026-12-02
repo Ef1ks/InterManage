@@ -916,6 +916,25 @@ class DataEntryIntegrationTests {
                 .andExpect(jsonPath("$[0].generatedAt").doesNotExist())
                 .andReturn().getResponse().getContentAsString(), "$[0].id");
         String closingIds = "{\"ids\":[\"" + closingId + "\"]}";
+        mvc.perform(get(url("/invoice-closings")).cookie(owner))
+                .andExpect(jsonPath("$[0].newArticlesPending").value(false));
+        // Plik CADBEZP tej faktury z artykułem spoza kartoteki: zamknięcie pyta, czy go wprowadzono.
+        mvc.perform(post(url("/export/product-file")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sellerName":"Impek","invoiceNumber":"FV/77/2026","rows":[{
+                                 "ean":"5901414299422","name":"NOWY ARTYKUL","unit":"szt.","netContent":1,
+                                 "purchasePrice":1,"vatPercent":5,"salePrice":2,"subfamilyCode":"010205"}]}"""))
+                .andExpect(status().isOk());
+        mvc.perform(get(url("/invoice-closings")).cookie(owner))
+                .andExpect(jsonPath("$[0].newArticlesPending").value(true));
+        // „Tak” w oknie zamykania: artykuł zostaje szkicem, a faktura przestaje pytać.
+        mvc.perform(post(url("/invoice-closings/new-articles")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(closingIds))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdIds.length()").value(1));
+        mvc.perform(get(url("/invoice-closings")).cookie(owner))
+                .andExpect(jsonPath("$[0].newArticlesPending").value(false));
         mvc.perform(post(url("/invoice-closings/generated")).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(closingIds))
                 .andExpect(status().isOk())

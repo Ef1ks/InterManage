@@ -46,6 +46,12 @@ namespace Intermanage.Collector
         private static extern bool CloseHandle(IntPtr handle);
 
         [DllImport("coredll.dll")]
+        private static extern bool ReleaseMutex(IntPtr mutex);
+
+        /// <summary>Blokada „jeden program naraz” trzymana przez ten program (z <c>TakeInstance</c>).</summary>
+        private static IntPtr instance = IntPtr.Zero;
+
+        [DllImport("coredll.dll")]
         private static extern bool PostMessage(IntPtr window, int message, IntPtr wide, IntPtr extra);
 
         [DllImport("coredll.dll")]
@@ -236,8 +242,32 @@ namespace Intermanage.Collector
             {
                 return true;
             }
-            CreateMutex(IntPtr.Zero, true, MutexName);
-            return Marshal.GetLastWin32Error() != AlreadyExists;
+            IntPtr mutex = CreateMutex(IntPtr.Zero, true, MutexName);
+            bool taken = Marshal.GetLastWin32Error() != AlreadyExists;
+            if (taken)
+            {
+                instance = mutex;
+            }
+            else if (mutex != IntPtr.Zero)
+            {
+                CloseHandle(mutex);
+            }
+            return taken;
+        }
+
+        /// <summary>
+        /// Oddaje blokadę przy zamykaniu, zanim system skończy proces: program startowy czeka na nią przy zmianie
+        /// wersji (tylko 20 s w starszych instalacjach), a koniec procesu na kolektorze potrafi trwać dłużej.
+        /// </summary>
+        public static void ReleaseInstance()
+        {
+            if (instance == IntPtr.Zero)
+            {
+                return;
+            }
+            ReleaseMutex(instance);
+            CloseHandle(instance);
+            instance = IntPtr.Zero;
         }
 
         public static bool IsRunning

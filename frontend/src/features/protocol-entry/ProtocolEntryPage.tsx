@@ -39,6 +39,7 @@ import {
 } from '@/features/data-entry/rows'
 import { buildTransferMacro, planTransferMacro } from '@/features/data-entry/transfer-macro'
 import { useUndoHistory, useUndoShortcuts } from '@/features/data-entry/undo-history'
+import { useSaveShortcut } from '@/features/data-entry/use-save-shortcut'
 import { type SalesChartTarget, useSalesReportsOverview } from '@/features/sales/api'
 import { useCanSeeArticleStats } from '@/features/sales/ArticleStatsButton'
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
@@ -150,6 +151,9 @@ function StoreProtocolEntry({ store }: { store: StoreSummary }) {
   const names = useMemo(() => nomenclatureNames(nomenclature), [nomenclature])
   const pricing = useMemo(() => pricingOf(nomenclature, undefined), [nomenclature])
   const gridRef = useRef<GridHandle>(null)
+  // Ctrl+S: „Wytwórz protokół” (wybór protokołu i zapis pliku).
+  const protocolButton = useRef<HTMLButtonElement>(null)
+  useSaveShortcut(protocolButton)
   const [toolbarHeight, setToolbarHeight] = useState(0)
 
   // Pusta tabela: fokus od razu w EAN-ie pierwszego wiersza, więc skan trafia do tabeli bez klikania.
@@ -370,8 +374,8 @@ function StoreProtocolEntry({ store }: { store: StoreSummary }) {
         title="Jak wprowadzić protokół"
         steps={[
           'Zeskanuj albo wpisz EAN w pierwszej kolumnie: artykuł z kartoteki pojawi się z ilością 1, a kursor przejdzie do kolejnego wiersza. Artykuł znajdziesz też w „Lista”.',
-          'Popraw ilości. Zmień znak (+/−) zmienia znak ilości zaznaczonych artykułów albo wszystkich.',
-          'Kliknij „Wytwórz protokół”, wybierz rodzaj protokołu i zapisz plik dla programu sklepu. Przeniesienie stanów w Mercalys: „Przeniesienie” kopiuje makro, potem Alt+E.',
+          'Popraw ilości. Zmień znak (+/−) zmienia znak ilości zaznaczonych artykułów albo wszystkich, a Delete usuwa zaznaczone wiersze.',
+          'Kliknij „Wytwórz protokół” (albo Ctrl+S), wybierz rodzaj protokołu i zapisz plik dla programu sklepu. Przeniesienie stanów w Mercalys: „Przeniesienie” kopiuje makro, potem Alt+E.',
         ]}
       />
 
@@ -422,7 +426,7 @@ function StoreProtocolEntry({ store }: { store: StoreSummary }) {
                 aria-label="Usuń zaznaczone wiersze"
                 title={
                   selectedRows.length > 0
-                    ? `Usuń zaznaczone wiersze (${selectedRows.length}) (Ctrl+−)`
+                    ? `Usuń zaznaczone wiersze (${selectedRows.length}) (Delete)`
                     : 'Usuń wiersze: zaznacz je w tabeli (klik w numer wiersza, Shift + klik)'
                 }
               >
@@ -511,6 +515,7 @@ function StoreProtocolEntry({ store }: { store: StoreSummary }) {
         </Button>
 
         <Button
+          ref={protocolButton}
           className={cn(ACTION_TONES.make, ACTION_TILE, TILE_WIDTH, 'whitespace-normal')}
           variant="outline"
           onClick={() => setProtocolOpen(true)}

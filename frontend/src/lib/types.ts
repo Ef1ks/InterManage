@@ -3400,6 +3400,8 @@ export type InvoiceClosing = {
   netValue: number
   createdAt: string
   generatedAt: string | null
+  /** Zapisano do niej nowe artykuły, a nikt nie potwierdził, że je wprowadził: zamknięcie o nie pyta. */
+  newArticlesPending: boolean
 }
 
 /** Cena zwykła artykułu w promocji w kolejce do makra taryf; `generatedAt`: poszła już do makra. */
@@ -5777,7 +5779,12 @@ export type ChatMessage = {
   replyTo: ChatReply | null
   /** Identyfikator nadany przez nadawcę przed wysłaniem (kolejka bez sieci łączy po nim swoją wiadomość). */
   clientId?: string | null
+  /** Reakcje emotkami, w kolejności pierwszej reakcji. */
+  reactions: ChatReaction[]
 }
+
+/** Reakcja emotką: ile osób, czy jestem wśród nich i kto (podpowiedź). */
+export type ChatReaction = { emoji: string; count: number; mine: boolean; names: string[] }
 
 export type ChatReply = {
   id: string

@@ -17,4 +17,10 @@ public interface DataEntryInvoiceClosingRepository extends JpaRepository<DataEnt
     List<DataEntryInvoiceClosing> findByStoreIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(UUID storeId);
 
     List<DataEntryInvoiceClosing> findByStoreIdAndIdIn(UUID storeId, Collection<UUID> ids);
+
+    List<DataEntryInvoiceClosing> findByStoreIdAndDocumentNumberAndDeletedAtIsNull(UUID storeId,
+            String documentNumber);
+
+    List<DataEntryInvoiceClosing> findByStoreIdAndNewArticlesExport_FileNameIn(UUID storeId,
+            Collection<String> fileNames);
 }

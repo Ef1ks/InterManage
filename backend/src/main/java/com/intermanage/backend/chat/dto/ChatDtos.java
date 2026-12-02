@@ -57,7 +57,14 @@ public final class ChatDtos {
     public record Message(UUID id, UUID authorId, String authorName, String authorAvatarUrl, String body,
             Instant createdAt, boolean retracted, Instant retractedAt, String retractedByName,
             List<Attachment> attachments, List<Mention> mentions, boolean mentionsMe, boolean canRetract,
-            boolean canRestore, Reply replyTo, UUID clientId) {
+            boolean canRestore, Reply replyTo, UUID clientId, List<Reaction> reactions) {
+    }
+
+    /** Reakcja emotką pod wiadomością: ile osób, czy jest wśród nich bieżące konto i kto (do podpowiedzi). */
+    public record Reaction(String emoji, int count, boolean mine, List<String> names) {
+    }
+
+    public record ReactionRequest(@NotBlank(message = "Wybierz emotkę") String emoji) {
     }
 
     /**

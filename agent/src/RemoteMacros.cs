@@ -16,7 +16,7 @@ namespace Intermanage.Agent;
 /// 3 s): serwer odpowiada od razu, gdy wybierze ten komputer, a zmianę stanu agent zgłasza nowym żądaniem. Serwer
 /// proponuje makro najdłużej nieużywanemu. Wtedy okno odlicza; „Anuluj” oddaje zlecenie kolejnemu komputerowi. Ruch myszy nie anuluje: drgająca mysz albo sięganie
 /// po przycisk zamykały okno od razu (07 w 10023, 24.11.2026). Czas odliczania podaje serwer
-/// (5 s, pliki nowych artykułów 2 s), bez względu na to, czy ktoś przy komputerze pracuje (od 1.10.1). Wyjątek: zmiany
+/// (2 s dla każdego makra), bez względu na to, czy ktoś przy komputerze pracuje (od 1.10.1). Wyjątek: zmiany
 /// cen (od 1.11.0) ruszają dopiero po 2 s bez ruchu, a drżenie myszy o kilka pikseli się nie liczy (<see cref="InputWatch"/>).
 ///
 /// Makro składa serwer, wykonuje je odtwarzacz (schowek i lewy Alt+E, jak przy aktualizacji danych). Wynik i zebrane

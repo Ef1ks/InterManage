@@ -1,0 +1,651 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace Intermanage.AutoJob;
+
+/// <summary>
+/// AutoJob działający w tle: ikona przy zegarze, Alt+E (makro ze Schowka), Alt+R (skan okna Mercalys pod kursorem),
+/// Esc w trakcie makra, makra od agenta sklepu (pliki &lt;id&gt;.macro i &lt;id&gt;.stop) i start z Windows.
+/// Bez hooków klawiatury i myszy: skróty przez RegisterHotKey, a obcy Alt+E i Alt+R wracają do programu, w którym je
+/// naciśnięto. Agent poznaje odtwarzacz po mutexie i pliku autojob.txt, tak jak player.ahk od 0.73.
+/// </summary>
+sealed class App : ApplicationContext
+{
+    public const string Product = "Intermanage Makra";
+    public const string Version = "0.81";
+
+    public static readonly string RemoteFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");
+    const string AutostartKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string AutostartName = "IntermanageMakra";
+    const string SettingsKey = @"Software\Intermanage\Makra";
+    static readonly string IdleTip = Product + " " + Version;
+
+    readonly bool agentMode;
+    readonly bool headless;
+    readonly StringBuilder? headlessLog;
+    readonly NotifyIcon? tray;
+    readonly HotkeyWindow? hotkeys;
+    readonly SynchronizationContext? ui;
+    readonly System.Windows.Forms.Timer? remoteTimer;
+    readonly System.Windows.Forms.Timer? hideTimer;
+    ToolStripMenuItem? autostartItem;
+    Mutex? presence;
+    volatile Player? running;
+    volatile bool scanning;
+
+    /// <summary>Tryb bez okien do testu na makiecie (AutoJob.exe --run makro.txt dziennik.txt): okna idą do dziennika, ASK = Tak.</summary>
+    public App(StringBuilder log)
+    {
+        headless = true;
+        headlessLog = log;
+    }
+
+    public App(bool autostart, bool reload)
+    {
+        ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        agentMode = File.Exists(Path.Combine(Path.GetDirectoryName(Application.ExecutablePath) ?? "", "agent-mode"));
+        presence = new Mutex(false, @"Local\Intermanage.AutoJob");
+        AnnounceVersion();
+
+        tray = new NotifyIcon { Text = IdleTip, Visible = !agentMode };
+        try { tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+        catch { tray.Icon = SystemIcons.Application; }
+        SetupTray();
+
+        hotkeys = new HotkeyWindow(this);
+        hotkeys.Register(HotkeyWindow.AltE, HotkeyWindow.ModAlt, Keys.E);
+        hotkeys.Register(HotkeyWindow.AltR, HotkeyWindow.ModAlt, Keys.R);
+
+        remoteTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        remoteTimer.Tick += (_, _) =>
+        {
+            CheckRemoteStop();
+            CheckRemoteMacro();
+        };
+        remoteTimer.Start();
+        hideTimer = new System.Windows.Forms.Timer { Interval = 10000 };
+        hideTimer.Tick += (_, _) =>
+        {
+            hideTimer.Stop();
+            if (agentMode && running == null && tray != null)
+                tray.Visible = false;
+        };
+
+        if (agentMode)
+            TryDeleteAutostart(); // osobny odtwarzacz nie może startować z Windows obok agenta (makro dwa razy)
+        SyncClipboardPrivacy();
+        if (!agentMode && !autostart && !reload)
+        {
+            tray.ShowBalloonTip(5000, Product, "Działa w tle, ikona jest przy zegarze.\nSkopiuj makro ze strony i naciśnij Alt+E.", ToolTipIcon.Info);
+            var askTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+            askTimer.Tick += (_, _) =>
+            {
+                askTimer.Stop();
+                askTimer.Dispose();
+                AskAutostart();
+            };
+            askTimer.Start();
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            hotkeys?.DestroyHandle();
+            if (tray != null)
+            {
+                tray.Visible = false;
+                tray.Dispose();
+            }
+            presence?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    // --- Okna i powiadomienia (bezpieczne z wątku makra) ---
+
+    void OnUi(Action action)
+    {
+        if (ui == null)
+            return;
+        ui.Post(_ =>
+        {
+            try { action(); } catch { }
+        }, null);
+    }
+
+    /// <summary>Powiadomienie przy zegarze. W agencie ikona jest schowana, a bez ikony Windows nie pokaże powiadomienia, więc pokazujemy ją na chwilę.</summary>
+    public void Notify(string text, string title = Product)
+    {
+        if (headless)
+        {
+            headlessLog!.AppendLine("[powiadomienie] " + title + ": " + text);
+            return;
+        }
+        OnUi(() =>
+        {
+            if (agentMode)
+            {
+                tray!.Visible = true;
+                hideTimer!.Stop();
+                hideTimer.Start();
+            }
+            tray!.ShowBalloonTip(5000, title, text, ToolTipIcon.Info);
+        });
+    }
+
+    public void SetTip(string text)
+    {
+        if (headless)
+            return;
+        OnUi(() => tray!.Text = text.Length > 63 ? text.Substring(0, 63) : text);
+    }
+
+    /// <summary>Okno komunikatu zawsze na wierzchu (wynik musi być widać, nawet gdy po zamknięciu otworzy się PDF bonu).</summary>
+    public void ShowBox(string text, string title, MessageBoxIcon icon)
+    {
+        if (headless)
+        {
+            headlessLog!.AppendLine("[okno] " + title + ":\n" + text);
+            return;
+        }
+        Dialogs.Show(text, title, MessageBoxButtons.OK, icon, MessageBoxDefaultButton.Button1);
+    }
+
+    public bool AskYesNo(string text, string title, bool defaultNo)
+    {
+        if (headless)
+        {
+            headlessLog!.AppendLine("[pytanie, odpowiedź Tak] " + title + ":\n" + text);
+            return true;
+        }
+        return Dialogs.Show(text, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            defaultNo ? MessageBoxDefaultButton.Button2 : MessageBoxDefaultButton.Button1) == DialogResult.Yes;
+    }
+
+    public static string SelectFile(string title, string filter)
+    {
+        using var dialog = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true, DereferenceLinks = false };
+        return dialog.ShowDialog() == DialogResult.OK ? dialog.FileName : "";
+    }
+
+    /// <summary>Tekst do Schowka z wątku makra (STA); zajęty Schowek dostaje kilka prób.</summary>
+    public static void SetClipboard(string text)
+    {
+        try
+        {
+            if (text == "")
+                Clipboard.Clear();
+            else
+                Clipboard.SetDataObject(text, true, 10, 100);
+        }
+        catch { }
+    }
+
+    static string ReadClipboard()
+    {
+        try { return Clipboard.ContainsText() ? Clipboard.GetText() : ""; }
+        catch { return ""; }
+    }
+
+    public static void Launch(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+
+    // --- Ustawienia w rejestrze (te same co w player.ahk) ---
+
+    public static string Setting(string name)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(SettingsKey);
+            return Convert.ToString(key?.GetValue(name)) ?? "";
+        }
+        catch { return ""; }
+    }
+
+    public static void SaveSetting(string name, object value)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(SettingsKey);
+            key.SetValue(name, value, value is int ? RegistryValueKind.DWord : RegistryValueKind.String);
+        }
+        catch { }
+    }
+
+    // --- Ikona przy zegarze i start z Windows ---
+
+    void SetupTray()
+    {
+        var menu = new ContextMenuStrip();
+        var title = new ToolStripMenuItem(Product + ", wersja " + Version, null, (_, _) => ShowHelp()) { Font = new Font(SystemFonts.MenuFont, FontStyle.Bold) };
+        autostartItem = new ToolStripMenuItem("Uruchamiaj z Windows", null, (_, _) => ToggleAutostart()) { Checked = AutostartEnabled() };
+        menu.Items.Add(title);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(autostartItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Zakończ", null, (_, _) => Quit()));
+        tray!.ContextMenuStrip = menu;
+        tray.DoubleClick += (_, _) => ShowHelp();
+    }
+
+    static void ShowHelp() => Dialogs.Show(
+        "Program działa w tle i nie trzeba go uruchamiać przed makrem.\n\n"
+        + "Alt+E: wykonuje makro skopiowane ze strony. Makro działa raz, potem Schowek jest pusty.\n"
+        + "Esc w trakcie makra: zatrzymuje makro.\n"
+        + "Alt+R nad oknem Mercalys: lista przycisków i pól strony pod kursorem, kopiowana też do Schowka.",
+        Product + " " + Version, MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1);
+
+    static string AutostartCommand => "\"" + Application.ExecutablePath + "\" autostart";
+
+    static string AutostartValue()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(AutostartKey);
+            return Convert.ToString(key?.GetValue(AutostartName)) ?? "";
+        }
+        catch { return ""; }
+    }
+
+    static bool AutostartEnabled() => AutostartValue() != "";
+
+    /// <summary>
+    /// Wpis startu z Windows zmienia tylko człowiek (pytanie po ręcznym uruchomieniu albo menu ikony): program zapisujący
+    /// go sam przy każdym starcie zachowuje się jak złośliwy. Pyta raz dla miejsca, z którego go uruchomiono.
+    /// </summary>
+    void AskAutostart()
+    {
+        if (Setting("AutostartOff") == "1" || Setting("AutostartAsked") == Application.ExecutablePath)
+            return;
+        var current = AutostartValue();
+        if (current == AutostartCommand)
+            return;
+        SaveSetting("AutostartAsked", Application.ExecutablePath);
+        var question = current == "" ? "Uruchamiać AutoJob razem z Windows?"
+            : "AutoJob startuje z Windows z innego miejsca:\n" + current + "\n\nUruchamiać go odtąd stąd?\n" + Application.ExecutablePath;
+        if (Dialogs.Show(question, Product + " " + Version, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) != DialogResult.Yes)
+            return;
+        try
+        {
+            SetAutostart(true);
+            autostartItem!.Checked = true;
+        }
+        catch (Exception problem)
+        {
+            Dialogs.Show("Nie udało się zmienić startu z Windows: " + problem.Message, Product, MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1);
+        }
+    }
+
+    static void SetAutostart(bool enabled)
+    {
+        using var settings = Registry.CurrentUser.CreateSubKey(SettingsKey);
+        using var run = Registry.CurrentUser.CreateSubKey(AutostartKey);
+        if (enabled)
+        {
+            settings.SetValue("AutostartOff", 0, RegistryValueKind.DWord);
+            run.SetValue(AutostartName, AutostartCommand, RegistryValueKind.String);
+        }
+        else
+        {
+            settings.SetValue("AutostartOff", 1, RegistryValueKind.DWord);
+            run.DeleteValue(AutostartName, false);
+        }
+    }
+
+    void ToggleAutostart()
+    {
+        try
+        {
+            var enable = !AutostartEnabled();
+            SetAutostart(enable);
+            autostartItem!.Checked = enable;
+        }
+        catch (Exception problem)
+        {
+            Dialogs.Show("Nie udało się zmienić startu z Windows: " + problem.Message, Product, MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1);
+        }
+    }
+
+    static void TryDeleteAutostart()
+    {
+        try
+        {
+            using var run = Registry.CurrentUser.OpenSubKey(AutostartKey, true);
+            run?.DeleteValue(AutostartName, false);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Makro skopiowane w przeglądarce trafia do Historii Schowka (Win+V) i do chmury Microsoftu, więc samo wyczyszczenie
+    /// Schowka go stamtąd nie usuwa. Na stacji wyłączamy jedno i drugie (zapis tylko, gdy trzeba).
+    /// </summary>
+    static void SyncClipboardPrivacy()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Clipboard");
+            foreach (var name in new[] { "EnableClipboardHistory", "CloudClipboardAutomaticUpload" })
+            {
+                if (Convert.ToString(key.GetValue(name)) != "0")
+                    key.SetValue(name, 0, RegistryValueKind.DWord);
+            }
+        }
+        catch { }
+    }
+
+    /// <summary>Wersja dla agenta sklepu: plik zapisany raz przy starcie (agent czyta go tylko, gdy mutex mówi, że odtwarzacz działa).</summary>
+    static void AnnounceVersion()
+    {
+        try
+        {
+            Directory.CreateDirectory(RemoteFolder);
+            var temp = Path.Combine(RemoteFolder, "autojob.tmp");
+            File.WriteAllText(temp, Version + "\n" + Application.ExecutablePath, new UTF8Encoding(false));
+            var target = Path.Combine(RemoteFolder, "autojob.txt");
+            if (File.Exists(target))
+                File.Delete(target);
+            File.Move(temp, target);
+        }
+        catch { }
+    }
+
+    void Quit()
+    {
+        remoteTimer?.Stop();
+        ExitThread();
+    }
+
+    /// <summary>
+    /// Ponowne uruchomienie programu (jak Reload w AutoHotkey): kończy makro, nawet gdy czeka na stronę albo na Excela.
+    /// Nowy proces zastępuje ten (Program: zamiana instancji przez nazwane zdarzenie).
+    /// </summary>
+    void Restart()
+    {
+        try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--reload") { UseShellExecute = false }); }
+        catch { }
+        if (tray != null)
+            tray.Visible = false;
+        Environment.Exit(0);
+    }
+
+    // --- Skróty ---
+
+    /// <summary>
+    /// Lewy Alt+E na jedną rękę; AltGr+E (Ctrl+Alt) to inny skrót, więc ę zostaje literą. Makro działa raz: przypadkowy
+    /// skrót w innym programie nie może powtórzyć zamknięcia dostawy ani przeceny. Bez makra w Schowku Alt+E wraca do
+    /// programu, w którym go naciśnięto.
+    /// </summary>
+    internal void OnHotkey(int id)
+    {
+        switch (id)
+        {
+            case HotkeyWindow.AltE:
+                if (running != null || scanning)
+                {
+                    hotkeys!.PassThrough(id, Keys.E);
+                    return;
+                }
+                var clip = ReadClipboard();
+                if (!Player.IsMacro(clip))
+                {
+                    hotkeys!.PassThrough(id, Keys.E);
+                    return;
+                }
+                SetClipboard("");
+                StartMacro(clip.Trim(), true);
+                return;
+            case HotkeyWindow.AltR:
+                var hwnd = Win.UnderMouse();
+                if (running != null || scanning || hwnd == IntPtr.Zero || !Ahk.Eq(Win.ProcessName(hwnd), "Mercalys.exe"))
+                {
+                    hotkeys!.PassThrough(id, Keys.R);
+                    return;
+                }
+                Scan(hwnd);
+                return;
+            case HotkeyWindow.Escape:
+                StopByEscape();
+                return;
+        }
+    }
+
+    /// <summary>Wynik trafia do Schowka (zastępuje skopiowane makro) i do okna.</summary>
+    void Scan(IntPtr hwnd)
+    {
+        scanning = true;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var report = Html.ScanWindow(hwnd, Version);
+                SetClipboard(report);
+                Dialogs.Show(report, "Przyciski strony (skopiowano do Schowka)", MessageBoxButtons.OK, MessageBoxIcon.None, MessageBoxDefaultButton.Button1);
+            }
+            catch (Exception problem)
+            {
+                Dialogs.Show("Skanowanie nie powiodło się: " + problem.Message, Product, MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1);
+            }
+            finally
+            {
+                scanning = false;
+            }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+
+    /// <summary>Stop awaryjny: okno mówi, że makro stoi, a ponowne uruchomienie programu je kończy, nawet gdy czeka na stronę.</summary>
+    void StopByEscape()
+    {
+        var player = running;
+        if (player == null)
+            return;
+        player.FinishRemote("ERROR", "Makro zatrzymane klawiszem Esc na komputerze. Sprawdź w Mercalys, co zostało zrobione.");
+        player.RequestStop();
+        // Wynik makra od agenta pokazuje agent, a otwarte okno blokowałoby kolejne makro.
+        if (!player.IsRemote)
+            Dialogs.Show("Makro zatrzymane. Sprawdź w Mercalys, co zostało zrobione.", "Makro zatrzymane", MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1);
+        Restart();
+    }
+
+    // --- Wykonanie makra ---
+
+    void StartMacro(string macro, bool fromHotkey)
+    {
+        var player = new Player(this);
+        running = player;
+        SetTip(Product + ": makro w toku, Esc zatrzymuje");
+        if (agentMode)
+        {
+            hideTimer!.Stop();
+            tray!.Visible = true;
+        }
+        hotkeys!.Register(HotkeyWindow.Escape, 0, Keys.Escape);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                // Wciśnięty Alt zmieszałby się z klawiszami makra (KeyWait LAlt i E w player.ahk). Stanu klawiszy nie
+                // czytamy (GetAsyncKeyState to dla SentinelOne keylogger), więc chwila przerwy na puszczenie Alt+E.
+                if (fromHotkey)
+                    Thread.Sleep(600);
+                player.Run(macro);
+            }
+            finally
+            {
+                OnUi(() =>
+                {
+                    if (running == player)
+                        running = null;
+                    hotkeys.Unregister(HotkeyWindow.Escape);
+                    tray!.Text = IdleTip;
+                    if (agentMode)
+                    {
+                        hideTimer!.Stop();
+                        hideTimer.Start();
+                    }
+                });
+            }
+        }) { IsBackground = true, Name = "Makro" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+
+    /// <summary>
+    /// Makro od agenta sklepu: plik &lt;id&gt;.macro z pierwszą linią #RESULT|&lt;id&gt;. Plik znika od razu po odczycie, bo
+    /// w pierwszej linii poleceń bywa hasło Mercalys. Plik starszy niż minuta to makro, z którego agent już zrezygnował.
+    /// </summary>
+    void CheckRemoteMacro()
+    {
+        if (running != null || scanning)
+            return;
+        string[] files;
+        try { files = Directory.GetFiles(RemoteFolder, "*.macro"); }
+        catch { return; }
+        foreach (var path in files)
+        {
+            var id = Path.GetFileNameWithoutExtension(path);
+            var stale = true;
+            var macro = "";
+            try
+            {
+                stale = (DateTime.Now - File.GetLastWriteTime(path)).TotalSeconds > 60;
+                if (!stale)
+                    macro = File.ReadAllText(path, Encoding.UTF8).Trim();
+            }
+            catch { }
+            try { File.Delete(path); } catch { }
+            if (stale || !Regex.IsMatch(id, "^[0-9a-f]{32}$") || !Regex.IsMatch(macro, @"^#RESULT\|" + id + @"[ \t]*\r?\n") || !Player.IsMacro(macro))
+                continue;
+            StartMacro(macro, false);
+            return;
+        }
+    }
+
+    /// <summary>Zatrzymanie makra przez agenta: plik &lt;id&gt;.stop zamiast naciśniętego Esc. Prośby do skończonych makr są kasowane.</summary>
+    void CheckRemoteStop()
+    {
+        var player = running;
+        if (player != null && player.IsRemote)
+        {
+            var stop = Path.Combine(RemoteFolder, player.CurrentRemoteId + ".stop");
+            if (!File.Exists(stop))
+                return;
+            try { File.Delete(stop); } catch { }
+            player.FinishRemote("ERROR", "Makro zatrzymane przez agenta sklepu. Sprawdź w Mercalys, co zostało zrobione.");
+            player.RequestStop();
+            Restart();
+            return;
+        }
+        if (player != null)
+            return;
+        try
+        {
+            foreach (var path in Directory.GetFiles(RemoteFolder, "*.stop"))
+            {
+                try { File.Delete(path); } catch { }
+            }
+        }
+        catch { }
+    }
+}
+
+/// <summary>Niewidoczne okno skrótów (RegisterHotKey, bez hooka klawiatury).</summary>
+sealed class HotkeyWindow : NativeWindow
+{
+    public const int AltE = 1;
+    public const int AltR = 2;
+    public const int Escape = 3;
+    public const uint ModAlt = 0x0001;
+    const uint ModNoRepeat = 0x4000;
+    const int WM_HOTKEY = 0x0312;
+
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+
+    readonly App app;
+    readonly System.Collections.Generic.Dictionary<int, (uint Modifiers, Keys Key)> registered = new();
+
+    public HotkeyWindow(App app)
+    {
+        this.app = app;
+        CreateHandle(new CreateParams());
+    }
+
+    public void Register(int id, uint modifiers, Keys key)
+    {
+        if (registered.ContainsKey(id))
+            return;
+        if (RegisterHotKey(Handle, id, modifiers | ModNoRepeat, (uint)key))
+            registered[id] = (modifiers, key);
+    }
+
+    public void Unregister(int id)
+    {
+        if (registered.Remove(id))
+            UnregisterHotKey(Handle, id);
+    }
+
+    /// <summary>
+    /// Skrót nie dla nas: oddajemy klawisz programowi, w którym go naciśnięto. Alt jest jeszcze wciśnięty, więc sam
+    /// klawisz litery daje u niego Alt+litera. Na ten czas skrót jest wyrejestrowany, żeby nie wrócił do nas.
+    /// </summary>
+    public void PassThrough(int id, Keys key)
+    {
+        if (!registered.TryGetValue(id, out var entry))
+            return;
+        Unregister(id);
+        keybd_event((byte)key, 0, 0, UIntPtr.Zero);
+        keybd_event((byte)key, 0, 2, UIntPtr.Zero);
+        var timer = new System.Windows.Forms.Timer { Interval = 50 };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            timer.Dispose();
+            Register(id, entry.Modifiers, entry.Key);
+        };
+        timer.Start();
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == WM_HOTKEY)
+        {
+            app.OnHotkey(message.WParam.ToInt32());
+            return;
+        }
+        base.WndProc(ref message);
+    }
+}
+
+/// <summary>Okna komunikatów na wierzchu, z dowolnego wątku STA (właściciel to niewidoczne okno „zawsze na wierzchu”).</summary>
+static class Dialogs
+{
+    public static DialogResult Show(string text, string title, MessageBoxButtons buttons, MessageBoxIcon icon, MessageBoxDefaultButton defaultButton)
+    {
+        using var owner = new Form
+        {
+            TopMost = true,
+            ShowInTaskbar = false,
+            FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(-32000, -32000),
+            Size = new Size(1, 1)
+        };
+        owner.Show();
+        owner.Activate();
+        return MessageBox.Show(owner, text, title, buttons, icon, defaultButton);
+    }
+}

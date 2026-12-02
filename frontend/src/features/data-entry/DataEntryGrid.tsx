@@ -99,7 +99,7 @@ type Props = {
   /** Wiersze ze zmienionym EAN-em (wpisanym albo wklejonym) - strona szuka ich w kartotece. */
   onEansChanged: (rowIds: string[]) => void
   onSelectedRowsChange: (rowIds: string[]) => void
-  /** Ctrl+− (jak w Excelu): usuwa wiersze zaznaczenia. */
+  /** Delete i Ctrl+− (jak w Excelu): usuwa wiersze zaznaczenia. */
   onDeleteRows?: (rowIds: string[]) => void
   onInvalidPaste: (count: number) => void
   nomenclature: NomenclatureItem[]
@@ -120,6 +120,11 @@ type Props = {
   /** Klik w nagłówek kolumny sortuje tabelę (sortuje strona); {@code sort} to strzałka przy sortowanej kolumnie. */
   onSort?: (key: ColumnKey) => void
   sort?: { key: ColumnKey; direction: 'asc' | 'desc' } | null
+  /**
+   * Zmiana szerokości kolumny przeciągnięciem prawej krawędzi nagłówka (szerokość w em, po puszczeniu myszy); null =
+   * szerokość domyślna (dwuklik w krawędź). Bez niej kolumn nie da się poszerzać.
+   */
+  onColumnResize?: (key: ColumnKey, width: number | null) => void
   ref?: Ref<GridHandle>
 }
 
@@ -212,7 +217,7 @@ type SelectDrag = 'cells' | 'rows' | 'columns'
 
 /**
  * Tabela jak arkusz Excela: zaznaczanie komórki i zakresu (mysz, Shift+strzałki), strzałki, Tab i Enter, edycja przez
- * wpisanie albo F2/podwójne kliknięcie, Esc, Delete (czyści komórki), Ctrl+− (usuwa wiersze), Ctrl+C/Ctrl+V zakresu jako TSV (zgodne z Excelem). Nomenklatura
+ * wpisanie albo F2/podwójne kliknięcie, Esc, Backspace (czyści komórki), Delete i Ctrl+− (usuwa wiersze; bez `onDeleteRows` Delete czyści), Ctrl+C/Ctrl+V zakresu jako TSV (zgodne z Excelem). Nomenklatura
  * i rodzaj sprzedaży wybiera się z listy. Celowo bez animacji: nawigacja klawiaturą ma być natychmiastowa.
  */
 export const DataEntryGrid = memo(function DataEntryGrid({
@@ -229,12 +234,22 @@ export const DataEntryGrid = memo(function DataEntryGrid({
   onLinkArticle,
   onSplitQuantity,
   stickyTop = 'var(--chrome-top)',
-  columns = COLUMNS,
+  columns: columnsProp = COLUMNS,
   headerExtra,
   onSort,
   sort,
+  onColumnResize,
   ref,
 }: Props) {
+  // Kolumna poszerzana właśnie przeciągnięciem: tabela pokazuje nową szerokość, zanim strona ją zapisze.
+  const [resizing, setResizing] = useState<{ key: ColumnKey; width: number } | null>(null)
+  const columns = useMemo(
+    () =>
+      resizing
+        ? columnsProp.map((column) => (column.key === resizing.key ? { ...column, width: resizing.width } : column))
+        : columnsProp,
+    [columnsProp, resizing],
+  )
   const last = columns.length - 1
   // Szerokości w em czcionki tabeli: pierwsza kolumna (EAN, przyklejona) i cała tabela.
   const stickyEm = ROW_HEADER_EM + columns[0].width
@@ -628,6 +643,10 @@ export const DataEntryGrid = memo(function DataEntryGrid({
       case 'Escape':
         return setAnchor(active)
       case 'Delete':
+        // Delete usuwa całe zaznaczone wiersze (toast „Przywróć”, Ctrl+Z), Backspace czyści same komórki.
+        handled()
+        if (onDeleteRows && selectedIds) return onDeleteRows(selectedIds.split(','))
+        return clearRange()
       case 'Backspace':
         handled()
         return clearRange()
@@ -1066,6 +1085,36 @@ export const DataEntryGrid = memo(function DataEntryGrid({
     focusGrid()
   }
 
+  /**
+   * Przeciąganie prawej krawędzi nagłówka: piksele na em z obecnej szerokości kolumny (tabela bywa rozciągnięta do
+   * szerokości strony), krok 0,25 em, od 2 do 60 em. Po puszczeniu szerokość zapisuje strona.
+   */
+  const startColumnResize = (event: React.PointerEvent<HTMLElement>, column: Column) => {
+    if (event.button !== 0 || !onColumnResize) return
+    event.preventDefault()
+    event.stopPropagation()
+    const header = event.currentTarget.parentElement
+    if (!header) return
+    const pxPerEm = header.getBoundingClientRect().width / column.width
+    const startX = event.clientX
+    let width = column.width
+    const move = (e: PointerEvent) => {
+      width = clamp(Math.round((column.width + (e.clientX - startX) / pxPerEm) * 4) / 4, 2, 60)
+      setResizing({ key: column.key, width })
+    }
+    const end = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      if (width !== column.width) onColumnResize(column.key, width)
+      setResizing(null)
+    }
+    setResizing({ key: column.key, width })
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
+
   return (
     <div ref={containerRef} className="@container relative flex flex-col">
       <div
@@ -1166,11 +1215,28 @@ export const DataEntryGrid = memo(function DataEntryGrid({
                   {headerExtra && (
                     // Klik w dodatek (filtr) nie sortuje kolumny.
                     <span
-                      className="absolute inset-y-0 right-0.5 flex items-center"
+                      className={cn('absolute inset-y-0 flex items-center', onColumnResize ? 'right-2' : 'right-0.5')}
                       onClick={(event) => event.stopPropagation()}
                     >
                       {headerExtra(column)}
                     </span>
+                  )}
+                  {onColumnResize && (
+                    <span
+                      aria-hidden
+                      title="Przeciągnij, żeby zmienić szerokość kolumny (dwuklik: domyślna)"
+                      onPointerDown={(event) => startColumnResize(event, column)}
+                      onMouseDown={(event) => event.stopPropagation()}
+                      onClick={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => {
+                        event.stopPropagation()
+                        onColumnResize(column.key, null)
+                      }}
+                      className={cn(
+                        'absolute inset-y-0 right-0 z-10 w-1.5 cursor-col-resize transition-colors duration-150 hover:bg-blue-500/60',
+                        resizing?.key === column.key && 'bg-blue-500/80',
+                      )}
+                    />
                   )}
                   <span className="flex min-w-0 items-center gap-1">
                     <span className={cn('min-w-0 truncate text-[0.86em]', column.align === 'right' && 'ml-auto')}>
