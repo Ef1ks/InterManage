@@ -58,6 +58,7 @@ sealed class DialogCase
 /// <summary>Strony w Internet Explorerze: czekanie na okno i klikanie przycisków przez HTML, bez współrzędnych.</summary>
 sealed partial class Player
 {
+    const string MercalysLoginField = "txtZ1_Identifiant_TxtBox";
     const string MercalysPasswordField = "txtZ2_MotDePasse_TxtBox";
     const string MercalysMenu = "mnTp_ACHAT"; // menu główne po zalogowaniu (Zakup)
 

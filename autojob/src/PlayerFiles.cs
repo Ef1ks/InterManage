@@ -141,7 +141,10 @@ sealed partial class Player
         }
         else
         {
-            var problem = WebKey(title, MercalysPasswordField, "^a{Del}", 10000);
+            var problem = EnsureMercalysLogin(title);
+            if (problem != "")
+                return problem;
+            problem = WebKey(title, MercalysPasswordField, "^a{Del}", 10000);
             if (problem != "")
                 return problem;
             Typing.SendText(password);
@@ -153,6 +156,43 @@ sealed partial class Player
         }
         Pause(5000);
         return "";
+    }
+
+    /// <summary>
+    /// Login wpisuje zwykle Mercalys, ale pole bywa puste. Wtedy bierzemy login z adresu strony logowania (login=…), a bez
+    /// niego ostatni widziany w polu; wypełnione pole tylko zapamiętujemy na taki raz.
+    /// </summary>
+    string EnsureMercalysLogin(string title)
+    {
+        var shown = "";
+        var address = "";
+        foreach (var hwnd in Win.List(title))
+        {
+            foreach (var item in Html.FindElements(Html.Documents(hwnd), MercalysLoginField))
+            {
+                if (!(Html.PageLoaded(item.Doc) && Html.IsShown(item.Element)))
+                    continue;
+                shown = Com.Str(item.Element, "value").Trim();
+                try { address = Html.Url(item.Doc); } catch { }
+                break;
+            }
+        }
+        if (shown != "")
+        {
+            if (shown != App.Setting("MercalysLogin"))
+                App.SaveSetting("MercalysLogin", shown);
+            return "";
+        }
+        var found = Regex.Match(address, @"[?&]login=([^&#]+)", RegexOptions.IgnoreCase);
+        var login = found.Success ? Uri.UnescapeDataString(found.Groups[1].Value).Trim() : App.Setting("MercalysLogin");
+        if (login == "")
+            return "Pole loginu w Mercalys jest puste, a odtwarzacz nie zna loginu. Zaloguj się raz ręcznie i spróbuj ponownie.";
+        var problem = WebKey(title, MercalysLoginField, "^a{Del}", 10000);
+        if (problem != "")
+            return problem;
+        Typing.SendText(login);
+        return WebValue(title, MercalysLoginField, "i)^" + Regex.Escape(login) + "$", 3000, out _) == ""
+            ? "" : "Nie udało się wpisać loginu \"" + login + "\" w Mercalys.";
     }
 
     // --- Okna PDF: zamykanie i drukowanie ---
