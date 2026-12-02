@@ -164,9 +164,9 @@ public class KsefInvoiceService {
         invoices.disableJit();
         // Slice zamiast Page: strona bez osobnego count (liczbę i tak podają sumy), a sumy tylko przy pierwszej
         // stronie, bo lista bierze je z niej. Każde z tych zapytań przechodzi wszystkie faktury firmy z filtrami.
-        PageRequest request = PageRequest.of(Math.max(page, 0), PAGE_SIZE);
-        Slice<KsefInvoice> found = invoices.findBy(matching,
-                query -> query.sortBy(KsefInvoiceSearch.sort(sort, direction)).slice(request));
+        // Sortowanie w PageRequest, nie w sortBy: slice(pageable) bierze tylko sortowanie z pageable i sortBy pomija.
+        PageRequest request = PageRequest.of(Math.max(page, 0), PAGE_SIZE, KsefInvoiceSearch.sort(sort, direction));
+        Slice<KsefInvoice> found = invoices.findBy(matching, query -> query.slice(request));
         KsefInvoiceRepository.Totals totals = request.getPageNumber() == 0
                 ? invoices.totals(matching)
                 : new KsefInvoiceRepository.Totals(0, BigDecimal.ZERO, BigDecimal.ZERO);

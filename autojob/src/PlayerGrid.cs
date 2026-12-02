@@ -24,6 +24,10 @@ sealed partial class Player
         string Summary(string ending)
         {
             AwaitHandledResults(title, grid, column, wanted, handled, results, 15000);
+            // Kliknięty bon potrafi po wygenerowaniu kodu przeskoczyć na inną stronę (lista wraca na pierwszą albo
+            // sortuje się na nowo), a wyżej czytamy tylko widoczną: brakujące wyniki szukamy na wszystkich stronach.
+            if (results.Count < wanted.Count)
+                ScanResultPages(title, grid, column, nextPage, wanted, results);
             return ListSummary(wanted, results, count, ending);
         }
         while (true)
@@ -110,6 +114,31 @@ sealed partial class Player
             if (!waiting || Tick >= deadline)
                 return;
             Pause(300);
+        }
+    }
+
+    /// <summary>
+    /// Czyta wyniki ze wszystkich stron listy bez klikania wierszy: od pierwszej strony (przycisk jak następna strona,
+    /// tylko „Premier” zamiast „Suivant”), potem następne, aż każdy bon ma wynik albo strony się skończą.
+    /// </summary>
+    void ScanResultPages(string title, string grid, int column, string nextPage, SortedDictionary<string, WantedItem> wanted,
+        SortedDictionary<string, string> results)
+    {
+        var firstPage = Regex.Replace(nextPage, "Suivant", "Premier", RegexOptions.IgnoreCase);
+        if (!Ahk.Eq(firstPage, nextPage) && PagerAvailable(title, firstPage))
+        {
+            var before = FirstRowKey(title, grid);
+            if (WebClick(title, firstPage, 5000) == "")
+                WaitForNewPage(title, grid, before, 15000);
+        }
+        for (var i = 0; i < 50; i++)
+        {
+            ReadResults(title, grid, column, wanted, results);
+            if (results.Count >= wanted.Count || !PagerAvailable(title, nextPage))
+                return;
+            var before = FirstRowKey(title, grid);
+            if (WebClick(title, nextPage, 5000) != "" || !WaitForNewPage(title, grid, before, 15000))
+                return;
         }
     }
 
