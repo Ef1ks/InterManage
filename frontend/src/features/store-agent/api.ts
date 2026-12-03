@@ -91,6 +91,21 @@ export function useAgentPreferred(storeId: string) {
   )
 }
 
+/** ID AnyDeska w grupach po trzy cyfry, jak w samym AnyDesku. */
+export const formatAnydeskId = (id: string) => id.replace(/(\d{3})(?=\d)/g, '$1 ')
+
+/**
+ * „Połącz zdalnie”: komputer sklepu uruchamia IntermanageDesk (przez AutoJob). Odpowiedź ma ID AnyDeska albo `null`,
+ * gdy komputer pozna je dopiero po uruchomieniu (wtedy pojawi się w liście agentów).
+ */
+export function useRemoteHelp(storeId: string) {
+  return useMutation({
+    mutationFn: (agentId: string) =>
+      api<{ anydeskId: string | null }>(`/stores/${storeId}/agents/${agentId}/remote-help`, { method: 'POST' }),
+    meta: { invalidates: false },
+  })
+}
+
 export function useAgentEnabled(storeId: string) {
   return useAgentMutation(storeId, (enabled: boolean) =>
     api<StoreAgents>(`/stores/${storeId}/agents/settings`, { method: 'PUT', json: { enabled } }),

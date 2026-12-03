@@ -958,6 +958,51 @@ class AgentMacroIntegrationTests {
     }
 
     /**
+     * „Połącz zdalnie”: agent zgłasza w czekaniu ID AnyDeska i gotowość AutoJob, prośba budzi czekającego agenta
+     * od razu, nie wraca po wykonaniu, a zgubiona odpowiedź nie gubi prośby. Komputer bez AutoJob 0.91 = 409.
+     */
+    @Test
+    void remoteHelpWakesWaitingComputerOnce() throws Exception {
+        String kasa = addAgent("Kasa");
+        String kasaId = jdbc.queryForObject("select id::text from store_agents where store_id = ?::uuid and name = 'Kasa'",
+                String.class, storeId);
+        String help = "/api/stores/" + storeId + "/agents/" + kasaId + "/remote-help";
+
+        // Agent bez gotowego AutoJob: nie ma kto uruchomić AnyDeska.
+        awaitHelp(kasa, false, "null");
+        mvc.perform(post(help).cookie(owner).with(csrf())).andExpect(status().isConflict());
+
+        MvcResult waiting = awaitHelp(kasa, true, "null");
+        mvc.perform(get("/api/stores/" + storeId + "/agents").cookie(owner))
+                .andExpect(jsonPath("$.agents[0].anydeskId").value("123456789"))
+                .andExpect(jsonPath("$.agents[0].remoteHelp").value(true));
+        mvc.perform(post(help).cookie(owner).with(csrf())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.anydeskId").value("123456789"));
+        mvc.perform(asyncDispatch(waiting)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.offer").doesNotExist())
+                .andExpect(jsonPath("$.remoteHelp").isNotEmpty());
+        String token = JsonPath.read(waiting.getResponse().getContentAsString(), "$.remoteHelp");
+
+        // Odpowiedź przepadła: następne czekanie bez wykonanej prośby dostaje ją od razu.
+        assertThat(awaitHelp(kasa, true, "null").getAsyncResult(5_000).toString()).contains(token);
+        // Wykonana nie wraca: agent czeka dalej.
+        MvcResult done = awaitHelp(kasa, true, "\"" + token + "\"");
+        assertThatThrownBy(() -> done.getAsyncResult(300)).isInstanceOf(IllegalStateException.class);
+
+        // Agent spoza sklepu = 404.
+        mvc.perform(post("/api/stores/" + storeId + "/agents/" + UUID.randomUUID() + "/remote-help").cookie(owner)
+                .with(csrf())).andExpect(status().isNotFound());
+    }
+
+    private MvcResult awaitHelp(String key, boolean ready, String handled) throws Exception {
+        return agentPost(key, "/macro-jobs/wait", ("{\"idleSeconds\":5,\"locked\":false,\"playerRunning\":true,"
+                + "\"busy\":false,\"playerVersion\":\"0.91\",\"handled\":null,\"timeout\":25,"
+                + "\"anydeskId\":\"123 456 789\",\"anydeskReady\":%s,\"remoteHelpHandled\":%s}")
+                .formatted(ready, handled))
+                .andExpect(request().asyncStarted()).andReturn();
+    }
+
+    /**
      * Aktualizacja danych ze strony to zwykłe makro serwera (bez nowego agenta): to samo co „Zaktualizuj wszystkie
      * pliki”; „brakujące” = raporty, których dziś nie wgrano. W trakcie agent nie zaczyna własnej aktualizacji.
      */

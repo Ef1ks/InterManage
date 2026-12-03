@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Ylianst/MeshCentral/master/meshcentral-config-schema.json",
+  "__comment__": "MeshCentral za Cloudflare Tunnel: TLS konczy sie w Cloudflare, cloudflared laczy sie po HTTP z meshcentral:4430.",
+  "settings": {
+    "cert": "mesh.intermanage.pl",
+    "port": 4430,
+    "aliasPort": 443,
+    "redirPort": 0,
+    "tlsOffload": true,
+    "sessionSecure": true,
+    "WANonly": true,
+    "ignoreAgentHashCheck": true,
+    "agentPong": 60,
+    "browserPong": 60,
+    "allowLoginToken": false,
+    "allowFraming": false,
+    "webRTC": false,
+    "plugins": { "enabled": false }
+  },
+  "domains": {
+    "": {
+      "title": "Intermanage",
+      "title2": "Zdalny dostęp",
+      "newAccounts": false,
+      "localSessionRecording": false,
+      "minify": true,
+      "agentInviteCodes": false,
+      "passwordRequirements": { "min": 10, "max": 128, "force2factor": false }
+    }
+  }
+}

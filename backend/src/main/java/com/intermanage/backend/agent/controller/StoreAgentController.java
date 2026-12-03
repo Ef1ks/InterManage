@@ -17,8 +17,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.agent.dto.AgentFeatureResponse;
 import com.intermanage.backend.agent.dto.AgentStatusResponse;
+import com.intermanage.backend.agent.dto.RemoteHelpResponse;
 import com.intermanage.backend.agent.dto.StoreAgentsResponse;
 import com.intermanage.backend.agent.entity.AgentFeature;
+import com.intermanage.backend.agent.service.AgentRemoteHelpService;
 import com.intermanage.backend.agent.service.StoreAgentFeatureService;
 import com.intermanage.backend.agent.service.StoreAgentService;
 import com.intermanage.backend.auth.security.Access;
@@ -40,9 +42,13 @@ public class StoreAgentController {
     private final StoreAgentService service;
     private final StoreAgentFeatureService features;
 
-    public StoreAgentController(StoreAgentService service, StoreAgentFeatureService features) {
+    private final AgentRemoteHelpService remoteHelp;
+
+    public StoreAgentController(StoreAgentService service, StoreAgentFeatureService features,
+            AgentRemoteHelpService remoteHelp) {
         this.service = service;
         this.features = features;
+        this.remoteHelp = remoteHelp;
     }
 
     @GetMapping
@@ -78,6 +84,17 @@ public class StoreAgentController {
     public StoreAgentsResponse preferred(@PathVariable UUID storeId, @PathVariable UUID agentId,
             @RequestBody Map<String, Boolean> body) {
         return service.setPreferred(storeId, agentId, Boolean.TRUE.equals(body.get("preferred")));
+    }
+
+    /**
+     * „Połącz zdalnie”: komputer sklepu uruchamia IntermanageDesk (przez AutoJob), a odpowiedź daje jego ID. Tylko
+     * edycja agentów, bo to dostęp do ekranu komputera w sklepie.
+     */
+    @PostMapping("/{agentId}/remote-help")
+    @PreAuthorize(EDIT)
+    public RemoteHelpResponse remoteHelp(@PathVariable UUID storeId, @PathVariable UUID agentId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return remoteHelp.start(storeId, agentId, principal.getUsername());
     }
 
     /** Praca z folderami przez agenta ({@code true}) albo jak dotąd przez przeglądarkę. */
