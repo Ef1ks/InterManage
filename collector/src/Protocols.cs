@@ -253,6 +253,9 @@ namespace Intermanage.Collector
         private DateTime sentAt = DateTime.MinValue;
         private bool justSent;
         private string lastNote = "";
+        // Przywrócona ręcznie: nie znika sama po KeepSent, dopóki nie pójdzie znowu albo nie zostanie usunięta. Bez tego
+        // przywrócona lista miała w pliku starą datę wysyłki i ClearIfOld czyścił ją po kilku sekundach (do 1.12.6).
+        private bool restored;
 
         protected abstract string BaseName { get; }
         protected abstract string OutboxFolder { get; }
@@ -392,6 +395,7 @@ namespace Intermanage.Collector
                     writer.Write(text.ToString());
                 }
                 File.Move(temporary, target);
+                restored = false;
                 Save();
             }
         }
@@ -453,7 +457,7 @@ namespace Intermanage.Collector
         {
             lock (gate)
             {
-                if (lines.Count == 0 || sentAt == DateTime.MinValue || Waiting.Length > 0 || Unsent
+                if (lines.Count == 0 || restored || sentAt == DateTime.MinValue || Waiting.Length > 0 || Unsent
                     || DateTime.Now - sentAt < KeepSent)
                 {
                     return false;
@@ -476,6 +480,7 @@ namespace Intermanage.Collector
                 lines.Clear();
                 sentAt = DateTime.MinValue;
                 justSent = false;
+                restored = false;
                 Cleared();
                 Save();
             }
@@ -493,6 +498,7 @@ namespace Intermanage.Collector
                 if (lines.Count == 0 && File.Exists(BackupName))
                 {
                     ReadFrom(BackupName);
+                    restored = true;
                     Save();
                     File.Delete(BackupName);
                 }
@@ -534,6 +540,7 @@ namespace Intermanage.Collector
                 writer.WriteLine("started=" + started);
                 writer.WriteLine("sent=" + (sentAt == DateTime.MinValue ? ""
                     : sentAt.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)));
+                writer.WriteLine("restored=" + (restored ? "1" : ""));
                 WriteHeader(writer);
                 foreach (ListLine line in lines)
                 {
@@ -550,6 +557,7 @@ namespace Intermanage.Collector
         private void ReadFrom(string file)
         {
             lines.Clear();
+            restored = false;
             // Brak prądu między usunięciem starego a nazwaniem nowego pliku zostawia sam .tmp.
             if (!File.Exists(file) && File.Exists(file + ".tmp"))
             {
@@ -572,6 +580,10 @@ namespace Intermanage.Collector
                         if (key == "started")
                         {
                             started = value;
+                        }
+                        else if (key == "restored")
+                        {
+                            restored = value == "1";
                         }
                         else if (key == "sent")
                         {

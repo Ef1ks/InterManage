@@ -301,13 +301,17 @@ namespace Intermanage.Collector
         private string quickText = "";
         private bool quickBad;
 
-        /// <summary>„4 Druk cenówek” na ekranie głównym: tylko skanowanie, każdy skan od razu drukuje cenówkę.</summary>
-        private void OpenQuickPrint()
+        /// <summary>
+        /// „4 Druk cenówek” na ekranie głównym: tylko skanowanie, każdy skan od razu drukuje cenówkę. „5 Druk naklejek”
+        /// (<paramref name="stickers"/>) to ten sam tryb od razu z naklejkami i listą drukarek naklejek.
+        /// </summary>
+        private void OpenQuickPrint(bool stickers)
         {
             input.Text = "";
             searched = "";
             openedFromList = false;
             mode = Mode.QuickPrint;
+            quickStickers = stickers;
             quickTitle = "";
             if (!presetLoaded)
             {
