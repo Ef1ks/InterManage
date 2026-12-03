@@ -25,6 +25,7 @@ import {
   useCollectorPromotions,
   useRemoveCollectorPromotion,
   useRestoreCollectorPromotion,
+  useResumePromotionMacro,
   useRunPromotionMacro,
 } from './promotions-api'
 
@@ -265,7 +266,9 @@ function Actions({ storeId, details }: { storeId: string; details: CollectorProm
   const navigate = useNavigate()
   const canRun = useCan('DATA_ENTRY', 'EDIT')
   const run = useRunPromotionMacro(storeId)
+  const resume = useResumePromotionMacro(storeId)
   const active = macroActive(promotion)
+  const resumable = promotion.macro?.resumable ? promotion.macro : null
 
   const insert = () => {
     const known = rows.filter((row) => row.known)
@@ -287,6 +290,15 @@ function Actions({ storeId, details }: { storeId: string; details: CollectorProm
       onError: (error) => toast.error(errorMessage(error, 'Nie udało się zlecić makra.')),
     })
 
+  const resumeMacro = (macroId: string) =>
+    resume.mutate(macroId, {
+      onSuccess: () =>
+        toast.success('Zlecono dokończenie promocji', {
+          description: 'Komputer sklepu dopisze resztę artykułów do tej samej operacji w Mercalys.',
+        }),
+      onError: (error) => toast.error(errorMessage(error, 'Nie udało się wznowić makra.')),
+    })
+
   const start = promotion.startDate ? formatDocumentDate(promotion.startDate) : 'dziś'
   return (
     <Card className="grid gap-3 p-4">
@@ -304,16 +316,27 @@ function Actions({ storeId, details }: { storeId: string; details: CollectorProm
       {(promotion.macro?.message || promotion.macroError) && (
         <p
           className={cn(
-            'rounded-lg p-3 text-sm',
+            'rounded-lg p-3 text-sm break-words whitespace-pre-line',
             promotion.macro?.status === 'DONE'
               ? 'bg-muted'
               : 'bg-amber-200 text-amber-950 dark:bg-amber-900/60 dark:text-amber-100',
           )}
         >
           {promotion.macro?.message ?? promotion.macroError}
+          {promotion.macro?.status === 'FAILED' && promotion.macro.stepsDone !== null && (
+            <span className="mt-1 block">
+              Wpisane przed błędem: {promotion.macro.stepsDone} z {promotion.macro.stepsTotal} art.
+            </span>
+          )}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
+        {canRun && resumable && (
+          <Button onClick={() => resumeMacro(resumable.id)} loading={resume.isPending} disabled={active}>
+            <MonitorPlayIcon aria-hidden />
+            Dokończ od artykułu {(resumable.stepsDone ?? 0) + 1} z {resumable.stepsTotal}
+          </Button>
+        )}
         <Button onClick={insert} disabled={!rows.some((row) => row.known)}>
           <BadgePercentIcon aria-hidden />
           Wstaw do Ustaw promocje

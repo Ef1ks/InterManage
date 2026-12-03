@@ -23,12 +23,19 @@ public final class DefaultFolders {
     /** Program Mercalys sklepu: agent podaje go odtwarzaczowi makr, żeby ten uruchomił wyłączony program. */
     public static final String MERCALYS = "mercalys:path";
     /**
-     * Domyślne ścieżki plików (klucz ze ścieżek sklepu, nie folder): zapis listy dostawców z Mercalys, żeby codzienny
-     * raport działał w każdym sklepie bez ustawiania, i program Mercalys (agent od 1.14.0 nie odczytuje jego ścieżki
-     * z działającego programu).
+     * Domyślne ścieżki plików (klucz ze ścieżek sklepu, nie folder): zapis codziennych raportów Importu danych
+     * z Mercalys (układ jak w sklepie 06713: {@code P:\Production\INTERMANAGE\<RAPORT>\<RAPORT>.xlsx}), żeby makro
+     * i agent działały w każdym sklepie bez ustawiania, i program Mercalys (agent od 1.14.0 nie odczytuje jego
+     * ścieżki z działającego programu).
      */
-    public static final Map<String, String> FILES = Map.of("import:SUPPLIERS:path",
-            "P:\\Production\\INTERMANAGE\\DOSTAWCY\\DOSTAWCY.xlsx",
+    public static final Map<String, String> FILES = Map.of(
+            "import:PRODUCTS:path", "P:\\Production\\INTERMANAGE\\BAZA\\BAZA.xlsx",
+            "import:PRODUCT_CODES:path", "P:\\Production\\INTERMANAGE\\MULTIKODY\\MULTIKODY.xlsx",
+            "import:PROMOTIONS:path", "P:\\Production\\INTERMANAGE\\TARYFY\\TARYFY.pdf",
+            "import:CADENCIER:path", "P:\\Production\\INTERMANAGE\\OBECNE\\OBECNE.xlsx",
+            "import:SUPPLIERS:path", "P:\\Production\\INTERMANAGE\\DOSTAWCY\\DOSTAWCY.xlsx",
+            "import:SALES:path", "P:\\Production\\INTERMANAGE\\SPRZEDAZ\\SPRZEDAZ.xlsx",
+            "import:DOCUMENTS:path", "P:\\Production\\INTERMANAGE\\DOKUMENTY\\DOKUMENTY.xlsx",
             MERCALYS, "N:\\AvisoConfig\\UTILITAIRES\\ClientLourd\\Mercalys.exe");
     /** Kolejność kluczy (Map.copyOf jej nie trzyma). */
     public static final List<String> ORDER;

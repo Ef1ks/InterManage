@@ -36,7 +36,9 @@ import com.intermanage.backend.sales.repository.TurnoverCategoryRepository;
  * poprawia przyjęcie z wcześniejszego, a suma może wyjść na minus. Przyjęcia oznaczone jako błąd się nie liczą.
  * <p>
  * Dostawca z pliku to dostawcy sklepu z tym NIP-em (wszystkie ich kody). Linia należy do kategorii z najdłuższym
- * pasującym kodem nomenklatury, a kolumna pliku do kategorii po nazwie. Niczego nie zapisuje.
+ * pasującym kodem nomenklatury, a kolumna pliku do kategorii po nazwie. Ten sam kod bywa w kilku kategoriach (dostawca
+ * raportowany w dwóch kolumnach portalu): linia trafia wtedy do każdej z nich, która ma kolumnę w pliku. Niczego nie
+ * zapisuje.
  */
 @Service
 public class TurnoverFileService {
@@ -57,6 +59,15 @@ public class TurnoverFileService {
     /** {@code month} pusty = miesiąc z nagłówka pliku. */
     @Transactional(readOnly = true)
     public TurnoverFileResult fill(UUID storeId, MultipartFile file, YearMonth month) {
+        return fill(storeId, file, month, Map.of());
+    }
+
+    /**
+     * {@code choices}: decyzje użytkownika przy powtórzonym kodzie nomenklatury (klucz {@code NIP|kod}, wartość = id
+     * kategorii, do których ma trafić kwota). Bez decyzji kwota idzie do wszystkich, a wynik ma {@code needsChoice}.
+     */
+    @Transactional(readOnly = true)
+    public TurnoverFileResult fill(UUID storeId, MultipartFile file, YearMonth month, Map<String, Set<UUID>> choices) {
         TurnoverCsv csv = TurnoverCsv.parse(TurnoverCategoryService.bytes(file));
         YearMonth period = month != null ? month : csv.month();
         if (period == null) {
@@ -68,10 +79,11 @@ public class TurnoverFileService {
 
         // Kolumna pliku -> kategoria z nomenklaturą.
         Map<String, TurnoverCategory> byName = new HashMap<>();
-        Map<String, TurnoverCategory> byCode = new HashMap<>();
+        Map<String, List<TurnoverCategory>> byCode = new HashMap<>();
         for (TurnoverCategory category : categories.findActive()) {
             byName.put(TurnoverCategoryService.key(category.getName()), category);
-            category.getNomenclatureCodes().forEach(code -> byCode.put(code, category));
+            category.getNomenclatureCodes()
+                    .forEach(code -> byCode.computeIfAbsent(code, key -> new ArrayList<>()).add(category));
         }
         Map<Integer, TurnoverCategory> columns = new HashMap<>();
         List<String> unmapped = new ArrayList<>();
@@ -94,16 +106,35 @@ public class TurnoverFileService {
         }
         Map<String, Map<TurnoverCategory, BigDecimal>> purchases = new HashMap<>();
         Map<String, BigDecimal> outside = new HashMap<>();
+        // Kwoty dostawców przy kodzie, który jest w kilku kategoriach z kolumną: o tym, gdzie trafią, decyduje użytkownik.
+        Map<String, Repeated> repeated = new java.util.LinkedHashMap<>();
         for (SupplierPurchase row : lines.sumPurchaseBySupplierAndNomenclature(storeId, TYPES,
                 period.atDay(1).atStartOfDay(), period.plusMonths(1).atDay(1).atStartOfDay())) {
             String nip = nipByCode.get(row.getSupplierCode());
             if (nip == null) {
                 continue;
             }
-            TurnoverCategory category = category(row.getNomenclatureCode(), byCode);
-            if (category != null) {
-                purchases.computeIfAbsent(nip, key -> new HashMap<>())
-                        .merge(category, row.getPurchaseValue(), BigDecimal::add);
+            // Kategorie bez kolumny w tym pliku nie dostają kwoty; gdy żadna jej nie ma, zakup jest „poza plikiem”.
+            Match match = categories(row.getNomenclatureCode(), byCode);
+            List<TurnoverCategory> inFile = match == null ? List.of()
+                    : match.categories().stream().filter(columns::containsValue).toList();
+            List<TurnoverCategory> targets = inFile;
+            if (inFile.size() > 1) {
+                String key = nip + "|" + match.code();
+                Repeated entry = repeated.computeIfAbsent(key, ignored -> new Repeated(nip, match.code(), inFile));
+                entry.amount = entry.amount.add(row.getPurchaseValue());
+                Set<UUID> chosen = choices.getOrDefault(key, Set.of());
+                List<TurnoverCategory> picked = inFile.stream().filter(c -> chosen.contains(c.getId())).toList();
+                if (!picked.isEmpty()) {
+                    targets = picked;
+                    entry.chosen = picked;
+                }
+            }
+            if (!targets.isEmpty()) {
+                for (TurnoverCategory category : targets) {
+                    purchases.computeIfAbsent(nip, key -> new HashMap<>())
+                            .merge(category, row.getPurchaseValue(), BigDecimal::add);
+                }
             } else {
                 outside.merge(nip, row.getPurchaseValue(), BigDecimal::add);
             }
@@ -141,34 +172,63 @@ public class TurnoverFileService {
             if (any) {
                 filled++;
             }
-            BigDecimal rest = outside.getOrDefault(row.nip(), BigDecimal.ZERO);
-            // Kategorie bez kolumny w tym pliku też są „poza plikiem”.
-            for (Map.Entry<TurnoverCategory, BigDecimal> entry : ofSupplier.entrySet()) {
-                if (!columns.containsValue(entry.getKey())) {
-                    rest = rest.add(entry.getValue());
-                }
-            }
-            uncategorized = uncategorized.add(rest);
+            uncategorized = uncategorized.add(outside.getOrDefault(row.nip(), BigDecimal.ZERO));
         }
+
+        // Decyzje tylko dla dostawców z pliku (pierwszy wiersz NIP-u, ze znanym NIP-em), z ich nazwą z pliku.
+        Map<String, String> names = new HashMap<>();
+        rows.forEach(row -> names.putIfAbsent(row.nip(), row.name()));
+        List<TurnoverFileResult.Repeated> choicesNeeded = repeated.entrySet().stream()
+                .filter(entry -> names.containsKey(entry.getValue().nip))
+                .filter(entry -> entry.getValue().amount.setScale(2, RoundingMode.HALF_UP).signum() != 0)
+                .map(entry -> new TurnoverFileResult.Repeated(entry.getKey(),
+                        names.get(entry.getValue().nip) + " (NIP " + entry.getValue().nip + ")", entry.getValue().code,
+                        entry.getValue().amount.setScale(2, RoundingMode.HALF_UP),
+                        entry.getValue().categories.stream()
+                                .map(c -> new TurnoverFileResult.Option(c.getId(), c.getName())).toList(),
+                        entry.getValue().chosen == null ? List.of()
+                                : entry.getValue().chosen.stream().map(TurnoverCategory::getId).toList()))
+                .toList();
+        boolean needsChoice = choicesNeeded.stream().anyMatch(choice -> choice.chosen().isEmpty());
 
         String content = Base64.getEncoder().encodeToString(csv.write());
         return new TurnoverFileResult("im_obroty_" + period + ".csv", content, period.toString(), rows.size(),
-                filled, missing, unmapped, duplicates, total, uncategorized.setScale(2, RoundingMode.HALF_UP));
+                filled, missing, unmapped, duplicates, total, uncategorized.setScale(2, RoundingMode.HALF_UP),
+                choicesNeeded, needsChoice);
     }
 
-    /** Kategoria z najdłuższym kodem, którym zaczyna się kod nomenklatury linii. */
-    private static TurnoverCategory category(String nomenclatureCode, Map<String, TurnoverCategory> byCode) {
+    /** Kategorie z najdłuższym kodem, którym zaczyna się kod nomenklatury linii (kilka, gdy kod się powtarza). */
+    private static Match categories(String nomenclatureCode, Map<String, List<TurnoverCategory>> byCode) {
         if (nomenclatureCode == null) {
             return null;
         }
         String code = nomenclatureCode.replaceAll("\\s", "");
         for (int length = Math.min(6, code.length() - code.length() % 2); length >= 2; length -= 2) {
-            TurnoverCategory category = byCode.get(code.substring(0, length));
-            if (category != null) {
-                return category;
+            List<TurnoverCategory> found = byCode.get(code.substring(0, length));
+            if (found != null) {
+                return new Match(code.substring(0, length), found);
             }
         }
         return null;
+    }
+
+    /** Pasujący kod nomenklatury z kategorii i kategorie z tym kodem. */
+    private record Match(String code, List<TurnoverCategory> categories) {
+    }
+
+    /** Zakup dostawcy przy powtórzonym kodzie: kategorie z kolumną w pliku i wybór użytkownika. */
+    private static final class Repeated {
+        private final String nip;
+        private final String code;
+        private final List<TurnoverCategory> categories;
+        private BigDecimal amount = BigDecimal.ZERO;
+        private List<TurnoverCategory> chosen;
+
+        Repeated(String nip, String code, List<TurnoverCategory> categories) {
+            this.nip = nip;
+            this.code = code;
+            this.categories = categories;
+        }
     }
 
     private static String digits(String nip) {

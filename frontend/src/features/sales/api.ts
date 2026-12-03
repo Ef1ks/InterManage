@@ -27,8 +27,11 @@ import type {
   DailySalesMeasure,
   DailySalesReport,
   PeriodSalesArticle,
+  PeriodSalesBreakdown,
   PeriodSalesDepth,
   PeriodSalesReport,
+  PeriodSalesSlice,
+  PeriodSalesWeekStart,
   PeriodSummary,
   PeriodSummaryLevel,
   DeliveryLineHints,
@@ -336,6 +339,15 @@ export function useArticleMea(storeId: string, itm8: string | null) {
   return useQuery({
     queryKey: [...reportsKey(storeId), 'article', itm8, 'mea'],
     queryFn: () => api<ArticleMea[]>(`${reportsPath(storeId)}/articles/${itm8}/mea`),
+    enabled: itm8 != null,
+  })
+}
+
+/** Poprzednie gazetki MEA artykułu z zamówieniem (z aplikacji albo z eMEA): kartony na rozrzuty, od najnowszej. */
+export function useArticleMeaHistory(storeId: string, itm8: string | null) {
+  return useQuery({
+    queryKey: [...reportsKey(storeId), 'article', itm8, 'mea', 'history'],
+    queryFn: () => api<ArticleMea[]>(`${reportsPath(storeId)}/articles/${itm8}/mea/history`),
     enabled: itm8 != null,
   })
 }
@@ -1015,11 +1027,46 @@ export function usePeriodSalesArticles(storeId: string, query: PeriodSalesQuery,
   })
 }
 
-export type PeriodSalesPrint = { query: PeriodSalesQuery; depth: PeriodSalesDepth }
+/** Sumy okresów podziału do podglądu na stronie (ten sam podział co wydruk). */
+export function usePeriodSalesPeriods(
+  storeId: string,
+  query: PeriodSalesQuery,
+  breakdown: PeriodSalesBreakdown,
+  weekStart: PeriodSalesWeekStart,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: [...reportsKey(storeId), 'period-sales', 'periods', query, breakdown, weekStart],
+    staleTime: REPORT_STALE_TIME,
+    placeholderData: keepPreviousData,
+    queryFn: () => {
+      const params = periodSalesParams(query)
+      params.set('breakdown', breakdown)
+      params.set('weekStart', weekStart)
+      return api<PeriodSalesSlice[]>(`${reportsPath(storeId)}/period-sales/periods?${params}`)
+    },
+    enabled: enabled && breakdown !== 'NONE',
+  })
+}
 
-const periodSalesFilePath = (storeId: string, kind: 'pdf' | 'xlsx', { query, depth }: PeriodSalesPrint) => {
+export type PeriodSalesPrint = {
+  query: PeriodSalesQuery
+  depth: PeriodSalesDepth
+  breakdown: PeriodSalesBreakdown
+  weekStart: PeriodSalesWeekStart
+}
+
+const periodSalesFilePath = (
+  storeId: string,
+  kind: 'pdf' | 'xlsx',
+  { query, depth, breakdown, weekStart }: PeriodSalesPrint,
+) => {
   const params = periodSalesParams(query)
   params.set('depth', depth)
+  if (breakdown !== 'NONE') {
+    params.set('breakdown', breakdown)
+    if (breakdown === 'WEEK') params.set('weekStart', weekStart)
+  }
   return `${reportsPath(storeId)}/period-sales/${kind}?${params}`
 }
 
@@ -1483,10 +1530,22 @@ export function useSupplierTurnover(storeId: string, supplier: string | null, ra
 /** Uzupełnia szablon obrotów z dostawcami z portalu; `month` (RRRR-MM) puste = miesiąc z pliku. */
 export function useFillTurnoverFile(storeId: string) {
   return useMutation({
-    mutationFn: ({ file, month }: { file: File; month: string | null }) => {
+    mutationFn: ({
+      file,
+      month,
+      choices = {},
+    }: {
+      file: File
+      month: string | null
+      /** Decyzje przy powtórzonej nomenklaturze: klucz NIP|kod → id kategorii, do których trafia kwota. */
+      choices?: Record<string, string[]>
+    }) => {
       const formData = new FormData()
       formData.append('file', file)
       if (month) formData.append('month', month)
+      for (const [key, ids] of Object.entries(choices)) {
+        if (ids.length > 0) formData.append('choice', `${key}=${ids.join(',')}`)
+      }
       return api<TurnoverFileResult>(`${reportsPath(storeId)}/supplier-turnover/file`, { method: 'POST', formData })
     },
     meta: { invalidates: false },

@@ -44,6 +44,7 @@ import com.intermanage.backend.basedelivery.service.BaseReceivingService;
 import com.intermanage.backend.basedelivery.service.MeaCodeService;
 import com.intermanage.backend.cadtop.component.CadPriorityMacro;
 import com.intermanage.backend.common.component.LiveEvents;
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.InvoiceCloseMacro;
@@ -112,6 +113,17 @@ public class AgentMacroService {
             AgentMacroKind.INVOICE_CLOSE, AgentMacroKind.PRODUCT_FILES);
     private static final String WAITS_FOR_EXCLUSIVE = "czeka, aż skończą się pozostałe makra sklepu (to makro idzie "
             + "samo)";
+    /**
+     * Makra, które po błędzie wznawia się od pierwszego nieskończonego kroku ({@code #STEP}): pozycje są od siebie
+     * niezależne, a każda zaczyna od swojego ekranu. Promocje z kolektora wznawiają się w tej samej operacji
+     * ({@code PromoEntryMacro.resume}). Zmiany cen ponawia {@code retry} (tylko niewczytane przez program sklepu),
+     * dostawa z bazy wie sama, co już zrobiono, a zamknięcie faktur i dostaw ma etapy zależne od siebie (numery
+     * zamówień z wcześniejszego etapu).
+     */
+    private static final Set<AgentMacroKind> RESUMABLE_KINDS = Set.of(AgentMacroKind.MEA_CODES,
+            AgentMacroKind.ITM8_APPLY, AgentMacroKind.CAD_PRIORITY, AgentMacroKind.PRODUCT_FILES,
+            AgentMacroKind.PROMO_ENTRY);
+    private static final Pattern RESUMED_TITLE = Pattern.compile(" · wznowione, krok \\d+ z \\d+$");
     private static final Pattern ORDER_CODE = Pattern.compile("(\\d{1,10})=(\\d{1,20})");
     private static final Pattern CLOSED_CODE = Pattern.compile("zamkniete=(\\d{1,20})");
 
@@ -329,7 +341,10 @@ public class AgentMacroService {
                         job.getOfferedAt(), job.getStartedAt(), job.getFinishedAt(), COUNTDOWN_SECONDS,
                         job.getDeclinedAgentIds().stream().map(id -> labels.getOrDefault(id, "komputer")).toList(),
                         job.getResultMessage(), job.getResultCodes(), job.getItemCount(), job.getReference(),
-                        queue.contains(job.getId()) ? queue.indexOf(job.getId()) + 1 : null, job.getWaitReason()))
+                        queue.contains(job.getId()) ? queue.indexOf(job.getId()) + 1 : null, job.getWaitReason(),
+                        job.getStepsTotal(), job.getStepsDone(), resumable(job.getKind(), job.getStatus(),
+                                job.getRequestedBy() != null, job.getStepsTotal(), job.getStepsDone(),
+                                job.getResumedAt())))
                 .toList();
         return new AgentMacroApi.Activity(recent, agents.findRunningUpdate(storeId)
                 .map(update -> new AgentMacroApi.Update(update.getMachineName() == null ? update.getName()
@@ -609,9 +624,11 @@ public class AgentMacroService {
                 }
             });
         }
-        String message = request.message() == null || request.message().isBlank() ? null : request.message().strip();
+        // Odtwarzacz od 0.89 zaczyna opis błędu linią #DONE|n: ile kroków makra skończyło się przed błędem.
+        MacroSteps.Result steps = MacroSteps.result(
+                request.message() == null || request.message().isBlank() ? null : request.message().strip());
         job.finish(Boolean.TRUE.equals(request.ok()) ? AgentMacroStatus.DONE : AgentMacroStatus.FAILED,
-                message, List.copyOf(codes), Instant.now());
+                steps.message(), List.copyOf(codes), steps.done(), Instant.now());
         announce(job);
         // Następne z kolejki od razu, zanim makra serwera po końcu tego makra spróbują ruszyć same.
         jobs.flush();
@@ -799,6 +816,11 @@ public class AgentMacroService {
         if (job.getStatus() == AgentMacroStatus.QUEUED && job.getRetryAt() != null) {
             fields.put("postponed", job.getWaitReason());
         }
+        // Powiadomienie o błędzie dostaje „Wznów od kroku”.
+        if (resumable(job)) {
+            fields.put("resumeFrom", job.getStepsDone() + 1);
+            fields.put("stepsTotal", job.getStepsTotal());
+        }
         live.publish(job.getStore().getId(), "agent-macro", fields);
         if (job.getStatus().ended()) {
             events.publishEvent(new MacroEnded(job.getStore().getId(), job.getId(), job.getKind(), job.getStatus()));
@@ -818,7 +840,53 @@ public class AgentMacroService {
                 computer, requestedBy(job), job.getCreatedAt(), job.getOfferedAt(),
                 job.getStartedAt(), job.getFinishedAt(), COUNTDOWN_SECONDS, declined, job.getResultMessage(),
                 job.getResultCodes(), job.getItemCount(), job.getReference(),
-                position(job.getStore().getId(), job.getId(), job.getStatus()), job.getWaitReason());
+                position(job.getStore().getId(), job.getId(), job.getStatus()), job.getWaitReason(),
+                job.getStepsTotal(), job.getStepsDone(), resumable(job));
+    }
+
+    public static boolean resumable(AgentMacroJob job) {
+        return resumable(job.getKind(), job.getStatus(), job.getCreatedBy() != null, job.getStepsTotal(),
+                job.getStepsDone(), job.getResumedAt());
+    }
+
+    /**
+     * Nieudane makro z krokami, o którym odtwarzacz powiedział, ile kroków skończył. ITM8 z cadencier zlecone przez
+     * serwer wznawia się samo (automat bierze nieustawione karty), więc tylko zlecone przez osobę.
+     */
+    private static boolean resumable(AgentMacroKind kind, AgentMacroStatus status, boolean byPerson, int total,
+            Integer done, Instant resumedAt) {
+        return RESUMABLE_KINDS.contains(kind) && status == AgentMacroStatus.FAILED && done != null && done < total
+                && resumedAt == null && (byPerson || kind != AgentMacroKind.CAD_PRIORITY);
+    }
+
+    /**
+     * Nowe zlecenie z kroków, których nieudane makro nie skończyło (z krokiem, na którym stanęło). Zlecenie z kolejki
+     * jak z przeglądarki; powiązania rodzaju (pliki, karty) przenosi wywołujący.
+     */
+    @Transactional
+    public AgentMacroApi.Job resume(UUID storeId, UUID id, UUID userId) {
+        return resume(storeId, id, userId, MacroSteps::remaining);
+    }
+
+    /** {@code rebuild}: makro wznowienia z treści nieudanego i liczby skończonych kroków. */
+    @Transactional
+    public AgentMacroApi.Job resume(UUID storeId, UUID id, UUID userId,
+            java.util.function.BiFunction<String, Integer, String> rebuild) {
+        AgentMacroJob previous = jobs.findByIdAndStoreId(id, storeId)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono makra"));
+        if (previous.getResumedAt() != null) {
+            throw ApiException.conflict("To makro już wznowiono");
+        }
+        if (!resumable(previous)) {
+            throw ApiException.conflict("Tego makra nie da się wznowić od miejsca błędu");
+        }
+        int done = previous.getStepsDone();
+        int total = previous.getStepsTotal();
+        previous.resumed(Instant.now());
+        String title = RESUMED_TITLE.matcher(previous.getTitle()).replaceFirst("") + " · wznowione, krok "
+                + (done + 1) + " z " + total;
+        return create(storeId, previous.getKind(), title, rebuild.apply(previous.getMacro(), done),
+                previous.getReference(), total - done, null, userId);
     }
 
     private Integer position(UUID storeId, UUID id, AgentMacroStatus status) {

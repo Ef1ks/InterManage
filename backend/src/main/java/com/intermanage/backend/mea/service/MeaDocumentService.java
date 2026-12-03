@@ -183,8 +183,7 @@ public class MeaDocumentService {
                         send.getSentAt(), send.getPositions(), send.getColis())).toList(),
                 orders.findByStoreIdAndNumberAndSavedAtIsNotNullOrderBySavedAtDesc(storeId, number).stream()
                         .map(order -> new MeaDocumentResponse.Order(order.getSavedAt(), order.getFileName(),
-                                order.getPositions(), order.getColis(),
-                                order.getCreatedBy() == null ? null : order.getCreatedBy().getDisplayName()))
+                                order.getPositions(), order.getColis(), MeaArticleService.orderedBy(order)))
                         .toList(),
                 orders.findQueued(storeId, number).stream().findFirst()
                         .map(order -> new MeaDocumentResponse.Queued(order.getId(), order.getQueuedAt(),

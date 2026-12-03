@@ -50,7 +50,6 @@ public class TurnoverCategoryService {
         String name = name(request.name());
         requireFreeName(name, null);
         List<String> codes = codes(request.nomenclatureCodes());
-        requireFreeCodes(codes, null);
         return mapper.toResponse(categories.saveAndFlush(new TurnoverCategory(name, codes, user(userId))));
     }
 
@@ -61,7 +60,6 @@ public class TurnoverCategoryService {
         String name = name(request.name());
         requireFreeName(name, id);
         List<String> codes = codes(request.nomenclatureCodes());
-        requireFreeCodes(codes, id);
         category.update(name, codes, user(userId));
         categories.flush();
         return mapper.toResponse(category);
@@ -81,7 +79,6 @@ public class TurnoverCategoryService {
         TurnoverCategory category = found(id);
         if (category.getDeletedAt() != null) {
             requireFreeName(category.getName(), id);
-            requireFreeCodes(category.getNomenclatureCodes(), id);
             category.restore();
             categories.flush();
         }
@@ -127,20 +124,6 @@ public class TurnoverCategoryService {
     private void requireFreeName(String name, UUID exceptId) {
         if (categories.existsActiveName(name, exceptId)) {
             throw ApiException.conflict("Kategoria „" + name + "” już istnieje");
-        }
-    }
-
-    private void requireFreeCodes(List<String> codes, UUID exceptId) {
-        for (TurnoverCategory other : categories.findActive()) {
-            if (other.getId().equals(exceptId)) {
-                continue;
-            }
-            for (String code : codes) {
-                if (other.getNomenclatureCodes().contains(code)) {
-                    throw ApiException.conflict(
-                            "Nomenklatura " + code + " jest już w kategorii „" + other.getName() + "”");
-                }
-            }
         }
     }
 

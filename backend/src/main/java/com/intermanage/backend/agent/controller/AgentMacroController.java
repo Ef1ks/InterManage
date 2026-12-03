@@ -50,6 +50,7 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/{id}/cancel       anuluje przed startem na komputerze
  * POST /api/stores/{storeId}/agent-macros/{id}/retry        ponawia makro nowych artykułów, zmian cen albo promocji
  *                                                       z kolektora
+ * POST /api/stores/{storeId}/agent-macros/{id}/resume       nieudane makro z krokami od kroku, na którym stanęło
  * POST /api/stores/{storeId}/agent-macros/{id}/loaded       pliki nieudanego makra wczytał człowiek
  * GET  /api/stores/{storeId}/agent-macros/product-file?fileName=  czy zapisany plik wczyta komputer sklepu
  * </pre>
@@ -213,5 +214,23 @@ public class AgentMacroController {
             return collectorPromotions.retryMacro(storeId, id, principal.getId());
         }
         return productFiles.retry(storeId, id, principal.getId());
+    }
+
+    /** Nowe zlecenie od kroku, na którym nieudane makro stanęło (409, gdy się nie da albo już wznowione). */
+    @PostMapping("/{id}/resume")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job resume(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        String kind = macros.get(storeId, id).kind();
+        if (kind.equals(AgentMacroKind.PRODUCT_FILES.name())) {
+            return productFiles.resume(storeId, id, principal.getId());
+        }
+        if (kind.equals(AgentMacroKind.CAD_PRIORITY.name())) {
+            return cadPriorities.resume(storeId, id, principal.getId());
+        }
+        if (kind.equals(AgentMacroKind.PROMO_ENTRY.name())) {
+            return collectorPromotions.resumeMacro(storeId, id, principal.getId());
+        }
+        return macros.resume(storeId, id, principal.getId());
     }
 }

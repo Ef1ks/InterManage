@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
@@ -64,6 +65,7 @@ public final class ProductFileMacro {
         for (int i = 0; i < files.size(); i++) {
             steps(out, files.get(i), i + 1);
         }
+        out.add(MacroSteps.END);
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }
@@ -90,6 +92,9 @@ public final class ProductFileMacro {
         }
         String installed = "ZAINSTALOWANE_" + number;
         String stopped = "KOMUNIKAT_" + number;
+        // Krok przed linią pliku: wznowione makro wymaga tylko swoich plików.
+        out.add(MacroSteps.step("plik " + file.path().substring(file.path().lastIndexOf('\\') + 1) + ", dostawca "
+                + supplier));
         out.add(FILE_PREFIX + file.path());
         out.addAll(List.of(
                 "WEBENSURE|" + WINDOW + "|" + MENU + "|" + TAB,

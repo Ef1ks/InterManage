@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { FileUpIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { Form, FormActions, MultiComboboxField, TextField, type ComboboxOption } from '@/components/form'
+import { Form, FormActions, FormNote, MultiComboboxField, TextField, type ComboboxOption } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import { applyServerErrors } from '@/lib/form-errors'
 import type { TurnoverCategory } from '@/lib/types'
+import { cn } from '@/lib/utils'
 
 type FormValues = { name: string; nomenclatureCodes: string[] }
 
@@ -40,6 +41,13 @@ export function TurnoverCategoriesPage() {
     label: `${option.code} ${option.name}`,
     hint: LEVEL_LABEL[option.level],
   }))
+
+  // Kod może być w kilku kategoriach (dostawca w dwóch kolumnach portalu); przy generowaniu pliku użytkownik wybiera,
+  // do której kolumny trafi zakup.
+  const otherCategories = (code: string, exceptId: string | null) =>
+    (categories.data ?? [])
+      .filter((category) => category.id !== exceptId && category.nomenclatureCodes.includes(code))
+      .map((category) => category.name)
 
   const onError = (error: unknown) => toast.error(errorMessage(error, 'Nie udało się zapisać zmiany'))
 
@@ -97,8 +105,9 @@ export function TurnoverCategoriesPage() {
       <Card className="gap-3 p-4">
         <p className="max-w-3xl text-sm text-muted-foreground">
           Kolumna pliku należy do kategorii o tej samej nazwie (wielkość liter się nie liczy). Linia dokumentu trafia do
-          kategorii z najdłuższym pasującym kodem: rejon 40 w jednej, a jego rodzina 4012 w drugiej. Kolumny bez
-          nomenklatury zostają w pliku puste.
+          kategorii z najdłuższym pasującym kodem: rejon 40 w jednej, a jego rodzina 4012 w drugiej. Ten sam kod może
+          być w kilku kategoriach: przy uzupełnianiu pliku wybierzesz, do której kolumny wpisać zakup dostawcy. Kolumny
+          bez nomenklatury zostają w pliku puste.
         </p>
         {categories.isError ? (
           <p className="text-sm text-destructive">Nie udało się wczytać kategorii.</p>
@@ -120,15 +129,25 @@ export function TurnoverCategoriesPage() {
                     </p>
                   ) : (
                     <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Nomenklatura">
-                      {category.nomenclatureCodes.map((code) => (
-                        <li
-                          key={code}
-                          className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums"
-                        >
-                          {code}
-                          {names.get(code) && <span className="text-foreground"> {names.get(code)}</span>}
-                        </li>
-                      ))}
+                      {category.nomenclatureCodes.map((code) => {
+                        const repeated = otherCategories(code, category.id)
+                        return (
+                          <li
+                            key={code}
+                            title={repeated.length > 0 ? `Ten kod jest też w: ${repeated.join(', ')}` : undefined}
+                            className={cn(
+                              'rounded-md px-2 py-0.5 text-xs tabular-nums',
+                              repeated.length > 0
+                                ? 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100'
+                                : 'bg-muted text-muted-foreground',
+                            )}
+                          >
+                            {code}
+                            {names.get(code) && <span className="text-foreground"> {names.get(code)}</span>}
+                            {repeated.length > 0 && <span> · powtarza się ({repeated.join(', ')})</span>}
+                          </li>
+                        )
+                      })}
                     </ul>
                   )}
                 </div>
@@ -164,6 +183,7 @@ export function TurnoverCategoriesPage() {
               category={editing === 'new' ? null : editing}
               options={options}
               loadingOptions={nomenclatures.isPending}
+              otherCategories={(code) => otherCategories(code, editing === 'new' ? null : editing.id)}
               onSubmit={(values) => save.mutateAsync({ id: editing === 'new' ? undefined : editing.id, ...values })}
               onDone={(saved) => {
                 setEditing(null)
@@ -182,6 +202,7 @@ function CategoryForm({
   category,
   options,
   loadingOptions,
+  otherCategories,
   onSubmit,
   onDone,
   onCancel,
@@ -189,6 +210,7 @@ function CategoryForm({
   category: TurnoverCategory | null
   options: ComboboxOption[]
   loadingOptions: boolean
+  otherCategories: (code: string) => string[]
   onSubmit: (values: FormValues) => Promise<TurnoverCategory>
   onDone: (saved: TurnoverCategory) => void
   onCancel: () => void
@@ -211,6 +233,9 @@ function CategoryForm({
       .filter((code) => !options.some((option) => option.value === code))
       .map((code) => ({ value: code, label: `${code} (spoza nomenklatury sklepu)` })),
   ]
+
+  const chosen = useWatch({ control, name: 'nomenclatureCodes' })
+  const repeated = chosen.map((code) => ({ code, in: otherCategories(code) })).filter((item) => item.in.length > 0)
 
   const submit = handleSubmit(async (values) => {
     setFormError(null)
@@ -254,6 +279,12 @@ function CategoryForm({
           />
         )}
       />
+      {repeated.length > 0 && (
+        <FormNote>
+          Powtarza się: {repeated.map((item) => `${item.code} (też w: ${item.in.join(', ')})`).join('; ')}. Przy
+          uzupełnianiu pliku wybierzesz, do której kolumny wpisać zakup dostawcy.
+        </FormNote>
+      )}
       <FormActions>
         <Button type="button" variant="outline" size="lg" onClick={onCancel}>
           Anuluj

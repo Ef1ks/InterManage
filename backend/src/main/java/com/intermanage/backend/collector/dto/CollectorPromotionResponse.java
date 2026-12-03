@@ -14,7 +14,11 @@ public record CollectorPromotionResponse(UUID id, String collectorName, LocalDat
         LocalDate startDate, LocalDate endDate, int lineCount, boolean macroRequested, Macro macro, String macroError,
         boolean labelsQueued, Instant insertedAt, String insertedBy) {
 
-    /** Zlecenie makra ({@code status} jak w makrach agenta: QUEUED, OFFERED, RUNNING, DONE, FAILED…). */
-    public record Macro(UUID id, String status, String message, Instant finishedAt) {
+    /**
+     * Zlecenie makra ({@code status} jak w makrach agenta: QUEUED, OFFERED, RUNNING, DONE, FAILED…). Kroki to
+     * artykuły: {@code stepsDone} wpisane przed błędem, {@code resumable} = da się dokończyć w tej samej operacji.
+     */
+    public record Macro(UUID id, String status, String message, Instant finishedAt, int stepsTotal, Integer stepsDone,
+            boolean resumable) {
     }
 }

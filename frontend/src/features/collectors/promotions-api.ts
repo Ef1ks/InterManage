@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { resumeMacro } from '@/features/agent-macros/api'
 import { api } from '@/lib/api'
 import type { CollectorPromotion, CollectorPromotionDetails } from '@/lib/types'
 
@@ -55,6 +56,11 @@ export function useRunPromotionMacro(storeId: string) {
   return usePromotionMutation(storeId, (id: string) =>
     api<CollectorPromotion>(`${basePath(storeId)}/${id}/macro`, { method: 'POST', json: {} }),
   )
+}
+
+/** Dokończenie nieudanego makra od artykułu, na którym stanęło, w tej samej operacji Mercalys (`macroId`: to makro). */
+export function useResumePromotionMacro(storeId: string) {
+  return usePromotionMutation(storeId, (macroId: string) => resumeMacro(storeId, macroId))
 }
 
 /** Promocje wstawione do Ustaw promocje (woła je strona Ustaw promocje po dopisaniu artykułów). */

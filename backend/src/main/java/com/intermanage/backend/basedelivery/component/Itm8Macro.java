@@ -12,6 +12,7 @@ import java.util.Set;
 
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryLineResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
@@ -218,6 +219,7 @@ public final class Itm8Macro {
             String date = mercalysDate(item.deleteDate());
             String inactive = "nieaktywny-" + (index + 1);
             out.addAll(List.of(
+                    MacroSteps.step("ITM8 " + itm8 + ", EAN " + item.ean()),
                     "# " + (index + 1) + "/" + items.size() + ": ITM8 " + itm8 + " · EAN " + item.ean(),
                     "WEBWAIT|" + WINDOW + "|" + EAN_FIELD + "||" + PAGE_TIMEOUT_MS,
                     "WEBKEY|" + WINDOW + "|" + EAN_FIELD + "|^a" + item.ean() + "{Enter}",
@@ -255,6 +257,7 @@ public final class Itm8Macro {
                     "WEBVALUE|" + WINDOW + "|" + EAN_FIELD + "|^$|" + PAGE_TIMEOUT_MS,
                     "WEBVALUE|" + WINDOW + "|" + ITM8_FIELD + "|^0*$|" + PAGE_TIMEOUT_MS));
         }
+        out.add(MacroSteps.END);
         out.add("WINMIN|" + PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

@@ -6,7 +6,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
@@ -72,6 +75,8 @@ public final class PromoEntryMacro {
     private static final int CN_DIALOG = 1000;
     /** Tyle makro czeka po EAN-ie na kod stawki w polu VAT; zwykle jest od razu. */
     private static final int VAT_LOAD = 2000;
+    private static final Pattern CODE_LINE = Pattern.compile(
+            Pattern.quote("WEBKEY|" + WINDOW + "|" + CODE_FIELD + "|^a") + "(\\d{1,10})" + Pattern.quote("{Tab}"));
 
     /** Artykuł promocji; {@code vatCode}: kod stawki w Mercalys (1 = 23%, 2 = 8%, 6 = 5%), pusty = nieznany. */
     public record Item(String ean, BigDecimal price, LocalDate dateTo, String vatCode) {
@@ -117,6 +122,7 @@ public final class PromoEntryMacro {
         for (int index = 0; index < items.size(); index++) {
             article(out, items.get(index), index, items.size());
         }
+        out.add(MacroSteps.END);
         out.add(lateQuestion());
         out.add("WEBWAIT|" + WINDOW + "|" + ARTICLE_FIELD + "||" + PAGE_TIMEOUT_MS);
         out.add("SLEEP|" + BEFORE_BACK);
@@ -170,6 +176,7 @@ public final class PromoEntryMacro {
         String price = item.price().setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
         String vatLabel = "VAT_OK_" + (index + 1);
         String fixLabel = "VAT_FIX_" + (index + 1);
+        out.add(MacroSteps.step("EAN " + item.ean() + ", " + price + " zł do " + item.dateTo()));
         out.add("# Artykuł " + (index + 1) + "/" + count + ", EAN " + item.ean() + ": " + price + " do " + item.dateTo());
         out.add(lateQuestion());
         out.add("WEBWAIT|" + WINDOW + "|" + ARTICLE_FIELD + "||" + PAGE_TIMEOUT_MS);
@@ -200,6 +207,40 @@ public final class PromoEntryMacro {
         // kolejnym artykułem i przed Powrót.
         out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + QUESTION_AFTER_SAVE);
         out.add("SLEEP|" + AFTER_QUESTION);
+    }
+
+    /**
+     * Wznowienie od artykułu, na którym makro stanęło. Początek makra zakłada operację od nowa (operację z tym kodem
+     * usuwa), więc przy wznowieniu po pierwszym artykule otwiera tylko tę samą operację (ten sam kod) i przechodzi do
+     * Wpisz; bez operacji w Mercalys makro staje na sprawdzeniu nazwy, zamiast zakładać pustą.
+     */
+    public static String resume(String macro, int done) {
+        return MacroSteps.remaining(macro, done, PromoEntryMacro::openExisting);
+    }
+
+    /** Kod operacji z treści makra promocji ({@code null}, gdy go nie ma). */
+    public static String code(String macro) {
+        return (macro == null ? List.<String>of() : macro.lines().toList()).stream()
+                .map(line -> CODE_LINE.matcher(line.strip())).filter(Matcher::matches).map(match -> match.group(1))
+                .findFirst().orElse(null);
+    }
+
+    private static List<String> openExisting(List<String> head) {
+        String code = code(String.join("\n", head));
+        if (code == null) {
+            throw new IllegalArgumentException("Makro promocji bez kodu operacji");
+        }
+        List<String> out = new ArrayList<>();
+        out.add("# Wprowadzanie promocji " + code + ": wznowienie w istniejącej operacji");
+        out.add(ReportSaveMacro.OPEN_LINE);
+        out.add("WEBENSURE|" + WINDOW + "|" + MENU_ITEM + "|" + TARIFF_TAB);
+        out.add("WEBCLICK|" + WINDOW + "|" + MENU_ITEM);
+        out.add("WEBWAIT|" + WINDOW + "|" + CODE_FIELD + "||" + PAGE_TIMEOUT_MS);
+        out.add("WEBKEY|" + WINDOW + "|" + CODE_FIELD + "|^a" + code + "{Tab}");
+        out.add("WEBVALUE|" + WINDOW + "|" + NAME_FIELD + "|\\S|" + PAGE_TIMEOUT_MS);
+        out.add("WEBWAIT|" + WINDOW + "|" + ENTER_BUTTON + "||" + PAGE_TIMEOUT_MS);
+        out.add("WEBCLICK|" + WINDOW + "|" + ENTER_BUTTON);
+        return out;
     }
 
     /** Spóźnione pytanie po zapisie poprzedniego artykułu: sprawdzenie bez czekania. */

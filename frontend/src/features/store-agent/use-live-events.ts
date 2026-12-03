@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { markLoadedByHand, retryMacro } from '@/features/agent-macros/api'
+import { markLoadedByHand, resumeLabel, resumeMacro, retryMacro } from '@/features/agent-macros/api'
 import { flushOutbox, startOutbox } from '@/features/chat/outbox'
 import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { basePath, LOAD_PARAM } from '@/features/base-delivery/paths'
@@ -82,6 +82,8 @@ export function useLiveEvents() {
   // Bony z bazy wprowadza ten, kto wprowadza faktury; faktury przy przyjęciach widzi ten, kto ma dokumenty.
   const hearsBaseDeliveries = hasPermission(me, 'DATA_ENTRY')
   const hearsDocuments = hasPermission(me, 'DOCUMENTS')
+  // Wznowienie nieudanego makra od kroku, na którym stanęło, prosto z powiadomienia.
+  const resumes = hasPermission(me, 'DATA_ENTRY', 'EDIT')
   const navigate = useNavigate()
   const navigateRef = useRef(navigate)
   useEffect(() => {
@@ -205,7 +207,7 @@ export function useLiveEvents() {
             } else if (message.kind === 'PRICE_CONTROL' && message.userId === userId) {
               notifyPriceControl(messageStore, message)
             } else if (hearsAgent) {
-              notifyMacro(message)
+              notifyMacro(messageStore, message, resumes)
             }
             break
           case 'cad-priority':
@@ -235,7 +237,7 @@ export function useLiveEvents() {
             break
         }
       }),
-    [queryClient, userId, hearsAgent, hearsCollectors, hearsBaseDeliveries, hearsDocuments],
+    [queryClient, userId, hearsAgent, hearsCollectors, hearsBaseDeliveries, hearsDocuments, resumes],
   )
 }
 
@@ -284,7 +286,7 @@ function notifyAgent(storeId: string, message: LiveMessage) {
 }
 
 /** Koniec makra na komputerze sklepu; osoba, która zapisała plik makra serwera, ma własne powiadomienie z ponowieniem. */
-function notifyMacro(message: LiveMessage) {
+function notifyMacro(storeId: string, message: LiveMessage, resumes: boolean) {
   const title = text(message.title) ?? 'Makro'
   const tag = `agent-macro:${String(message.id)}`
   const computer = text(message.computer)
@@ -293,7 +295,13 @@ function notifyMacro(message: LiveMessage) {
       announce(`Zakończone: ${title}`, computer, tag, 'success')
       break
     case 'FAILED':
-      announce(`Błąd makra: ${title}`, [computer, text(message.message)].filter(Boolean).join('\n'), tag, 'error')
+      announce(
+        `Błąd makra: ${title}`,
+        [computer, text(message.message)].filter(Boolean).join('\n'),
+        tag,
+        'error',
+        resumes ? resumeAction(storeId, message) : undefined,
+      )
       break
     case 'NO_COMPUTER':
       // Zmiana cen i ITM8 z cadencier ponawiają się same, więc nie ma na co reagować.
@@ -304,6 +312,23 @@ function notifyMacro(message: LiveMessage) {
     case 'QUEUED':
       if (text(message.postponed)) announce(`Makro odłożone: ${title}`, text(message.postponed), tag)
       break
+  }
+}
+
+/** „Wznów od kroku N z M” w powiadomieniu o błędzie makra, które serwer pozwala wznowić. */
+function resumeAction(storeId: string, message: LiveMessage) {
+  const from = Number(message.resumeFrom)
+  const total = Number(message.stepsTotal)
+  if (!from || !total) return undefined
+  return {
+    label: resumeLabel({ stepsDone: from - 1, stepsTotal: total }),
+    onClick: () => {
+      resumeMacro(storeId, String(message.id))
+        .then(() => toast.success('Makro wznowione', { description: text(message.title) }))
+        .catch((error: unknown) =>
+          toast.error(error instanceof ApiError ? error.message : 'Brak połączenia z serwerem'),
+        )
+    },
   }
 }
 
@@ -406,7 +431,8 @@ function notifyProductFiles(storeId: string, message: LiveMessage) {
         id,
         description,
         duration: DURATION.error,
-        action: {
+        // Makro stanęło na którymś pliku: wcześniejsze są już w Mercalys, więc od tego pliku, a nie od początku.
+        action: resumeAction(storeId, message) ?? {
           label: 'Spróbuj ponownie',
           onClick: () => {
             retryMacro(storeId, macroId).catch(showError)

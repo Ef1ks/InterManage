@@ -76,6 +76,15 @@ public class CadPriorityMacroService {
                 priorities.chosenForComputer(storeId, request.chosen()), request.agentId(), userId));
     }
 
+    /** Wznowienie od karty, na której makro stanęło: ona i dalsze znów czekają na wynik (już nowego makra). */
+    public AgentMacroApi.Job resume(UUID storeId, UUID jobId, UUID userId) {
+        return transaction.execute(status -> {
+            AgentMacroApi.Job job = macros.resume(storeId, jobId, userId);
+            priorities.resumed(jobId, job.id(), userId);
+            return job;
+        });
+    }
+
     private AgentMacroApi.Job run(UUID storeId, CadPriorityService.Chosen chosen, UUID agentId, UUID userId) {
         AgentMacroApi.Job job = macros.cadPriorities(storeId, chosen.macroItems(), agentId, userId);
         if (job.status().equals(AgentMacroStatus.OFFERED.name())) {

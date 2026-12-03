@@ -22,6 +22,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
           '--normal-text': 'var(--popover-foreground)',
           '--normal-border': 'var(--glass-edge)',
           '--border-radius': 'var(--radius)',
+          // Szerzej niż domyślne 356 px: komunikaty makr i plików mieszczą się w mniejszej liczbie linii.
+          '--width': '24rem',
         } as React.CSSProperties
       }
       toastOptions={{

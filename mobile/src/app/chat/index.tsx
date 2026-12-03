@@ -16,16 +16,19 @@ import type { ChatConversation, ChatPeople } from '@/lib/types'
 
 type Tab = 'chats' | 'people'
 
-/** Kolejność w części: najpierw grupy (czat sklepu na górze), potem rozmowy z osobami, każde od najświeższej. */
+/** Jedna lista od najświeższej wiadomości: sklepu, niezależne i innych sklepów razem (bez wiadomości na końcu). */
 function ordered(list: ChatConversation[]) {
-  const rank = (conversation: ChatConversation) =>
-    conversation.kind === 'STORE' ? 0 : conversation.kind === 'GROUP' ? 1 : 2
-  return [...list].sort((a, b) => rank(a) - rank(b))
+  return [...list].sort((a, b) => {
+    if (a.lastMessageAt === b.lastMessageAt) return 0
+    if (!a.lastMessageAt) return 1
+    if (!b.lastMessageAt) return -1
+    return b.lastMessageAt.localeCompare(a.lastMessageAt)
+  })
 }
 
 /**
- * Czat w telefonie: rozmowy (najpierw bieżącego sklepu, niżej niezależne od sklepu i z innych sklepów) albo osoby
- * sklepu (w pracy i pozostali). Dotknięcie osoby otwiera rozmowę z nią.
+ * Czat w telefonie: rozmowy (jedna lista od najświeższej wiadomości) albo osoby sklepu (w pracy i pozostali).
+ * Dotknięcie osoby otwiera rozmowę z nią.
  */
 export default function ChatScreen() {
   const t = useTheme()
@@ -41,11 +44,8 @@ export default function ChatScreen() {
 
   const sections = useMemo(() => {
     const list = conversations.data ?? []
-    return [
-      { title: store ? `Sklep ${store.number}` : 'Ten sklep', data: ordered(list.filter((item) => item.local)) },
-      { title: 'Niezależne od sklepu', data: ordered(list.filter((item) => !item.local)) },
-    ].filter((section) => section.data.length > 0)
-  }, [conversations.data, store])
+    return list.length > 0 ? [{ title: '', data: ordered(list) }] : []
+  }, [conversations.data])
 
   const open = useCallback((id: string) => router.push({ pathname: '/chat/[id]', params: { id } }), [])
   const openPerson = useCallback(
@@ -111,11 +111,6 @@ export default function ChatScreen() {
             sections={sections}
             keyExtractor={(item) => item.id}
             renderItem={renderItem}
-            renderSectionHeader={({ section }) => (
-              <Text style={[styles.section, { color: t.mutedText, backgroundColor: t.background }]}>
-                {section.title}
-              </Text>
-            )}
             stickySectionHeadersEnabled={false}
             contentContainerStyle={{ paddingBottom: dockInset }}
             refreshControl={

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BellOffIcon } from 'lucide-react'
 
 import { onLiveMessage } from '@/lib/live-events'
@@ -10,7 +10,7 @@ import { ConversationIcon } from './ConversationIcon'
 import { attachmentsLabel, conversationTitle, listTime } from './format'
 
 /*
- * Lista rozmów (części „Sklep …” i „Niezależne od sklepu”, grupy przed osobami) i „pisze…” na żywo: wspólne dla strony
+ * Lista rozmów (jedna, od najświeższej wiadomości) i „pisze…” na żywo: wspólne dla strony
  * czatu i okienka czatu w rogu (ChatDock).
  */
 
@@ -74,7 +74,6 @@ export function useLiveTyping(): Map<string, ChatPerson[]> {
 
 type SectionsProps = {
   conversations: ChatConversation[]
-  storeNumber: string | undefined
   meId: string
   selected: string | null
   typing: Map<string, ChatPerson[]>
@@ -84,64 +83,39 @@ type SectionsProps = {
 
 export type Muted = { conversations: Set<string>; users: Set<string> }
 
-export function ConversationSections({
-  conversations,
-  storeNumber,
-  meId,
-  selected,
-  typing,
-  muted,
-  onSelect,
-}: SectionsProps) {
-  const local = conversations.filter((conversation) => conversation.local)
-  const other = conversations.filter((conversation) => !conversation.local)
-  const row = (conversation: ChatConversation) => (
-    <ConversationRow
-      key={conversation.id}
-      conversation={conversation}
-      meId={meId}
-      active={conversation.id === selected}
-      typing={typing.get(conversation.id) ?? []}
-      muted={
-        muted.conversations.has(conversation.id) ||
-        (conversation.kind === 'DIRECT' && !!conversation.peer && muted.users.has(conversation.peer.id))
-      }
-      onSelect={onSelect}
-    />
+export function ConversationSections({ conversations, meId, selected, typing, muted, onSelect }: SectionsProps) {
+  // Jedna lista od najświeższej wiadomości: rozmowy sklepu, niezależne i z innych sklepów razem (rozmowa bez
+  // wiadomości na końcu).
+  const ordered = useMemo(
+    () =>
+      [...conversations].sort((a, b) => {
+        if (a.lastMessageAt === b.lastMessageAt) return 0
+        if (!a.lastMessageAt) return 1
+        if (!b.lastMessageAt) return -1
+        return b.lastMessageAt.localeCompare(a.lastMessageAt)
+      }),
+    [conversations],
   )
   if (conversations.length === 0) {
     return <p className="px-4 py-6 text-center text-sm text-muted-foreground">Nie ma takich rozmów.</p>
   }
   return (
-    <>
-      <Part title={storeNumber ? `Sklep ${storeNumber}` : 'Ten sklep'} conversations={local} render={row} />
-      <Part title="Niezależne od sklepu" conversations={other} render={row} />
-    </>
-  )
-}
-
-/** Część listy: najpierw grupy (czat sklepu na samej górze), potem rozmowy z osobami. */
-function Part({
-  title,
-  conversations,
-  render,
-}: {
-  title: string
-  conversations: ChatConversation[]
-  render: (conversation: ChatConversation) => ReactNode
-}) {
-  if (conversations.length === 0) return null
-  const groups = conversations
-    .filter((conversation) => conversation.kind !== 'DIRECT')
-    .sort((a, b) => Number(b.kind === 'STORE') - Number(a.kind === 'STORE'))
-  const people = conversations.filter((conversation) => conversation.kind === 'DIRECT')
-  return (
-    <section className="mt-2">
-      <h2 className="px-4 pt-2 pb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h2>
-      {groups.length > 0 && <ul>{groups.map(render)}</ul>}
-      {groups.length > 0 && people.length > 0 && <div className="mx-4 my-1 border-t" />}
-      {people.length > 0 && <ul>{people.map(render)}</ul>}
-    </section>
+    <ul className="mt-2">
+      {ordered.map((conversation) => (
+        <ConversationRow
+          key={conversation.id}
+          conversation={conversation}
+          meId={meId}
+          active={conversation.id === selected}
+          typing={typing.get(conversation.id) ?? []}
+          muted={
+            muted.conversations.has(conversation.id) ||
+            (conversation.kind === 'DIRECT' && !!conversation.peer && muted.users.has(conversation.peer.id))
+          }
+          onSelect={onSelect}
+        />
+      ))}
+    </ul>
   )
 }
 

@@ -51,6 +51,25 @@ public interface MeaDocumentRepository extends JpaRepository<MeaDocument, UUID> 
             """, nativeQuery = true)
     List<ArticleLine> findArticleLines(UUID storeId, String itm8, LocalDate today);
 
+    /**
+     * Pozycje artykułu (jak {@link #findArticleLines}) w formularzach MEA, których promocja skończyła się przed
+     * {@code :today} i na które sklep zapisał zamówienie (z aplikacji albo z eMEA), od najnowszej promocji.
+     */
+    @Query(value = DocumentLineRepository.ARTICLE_EANS + """
+            select d.number as number, l.mea_itm8 as meaItm8, l.units_per_pack as unitsPerPack
+            from mea_documents d
+            join mea_document_lines l on l.document_id = d.id
+            where d.promo_to < :today
+              and exists (select 1 from mea_orders o
+                          where o.store_id = :storeId and o.number = d.number and o.saved_at is not null)
+              and (l.mea_itm8 = ltrim(:itm8, '0')
+                   or l.parallel_itm8 = ltrim(:itm8, '0')
+                   or ltrim(btrim(l.ean), '0') in (select ean from article_eans where ean <> ''))
+            order by d.promo_from desc nulls last, d.number desc, l.lp
+            limit :limit
+            """, nativeQuery = true)
+    List<ArticleLine> findOrderedArticleLines(UUID storeId, String itm8, LocalDate today, int limit);
+
     /** Pozycja formularza MEA znaleziona wyszukiwarką listy MEA. */
     interface SearchLine {
         String getNumber();

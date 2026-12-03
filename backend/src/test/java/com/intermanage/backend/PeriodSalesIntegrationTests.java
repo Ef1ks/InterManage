@@ -116,6 +116,27 @@ class PeriodSalesIntegrationTests {
                     .andReturn().getResponse().getContentAsByteArray();
             assertEquals("PK", new String(xlsx, 0, 2));
         }
+        // Podział na okresy: każdy okres osobno, tygodnie też od czwartku.
+        for (String breakdown : new String[] {"DAY", "WEEK&weekStart=THURSDAY", "MONTH", "QUARTER"}) {
+            byte[] pdf = mvc.perform(get("/api/stores/" + store + "/reports/period-sales/pdf?" + PERIOD
+                            + "&depth=ARTICLE&breakdown=" + breakdown).cookie(owner))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray();
+            assertEquals("%PDF", new String(pdf, 0, 4));
+            byte[] xlsx = mvc.perform(get("/api/stores/" + store + "/reports/period-sales/xlsx?" + PERIOD
+                            + "&depth=FAMILY&breakdown=" + breakdown).cookie(owner))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray();
+            assertEquals("PK", new String(xlsx, 0, 2));
+            mvc.perform(get("/api/stores/" + store + "/reports/period-sales/periods?" + PERIOD + "&breakdown="
+                            + breakdown).cookie(owner))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].label").isString())
+                    .andExpect(jsonPath("$[0].figures.saleValueGross").exists());
+        }
+        mvc.perform(get("/api/stores/" + store + "/reports/period-sales/periods?" + PERIOD).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
         // EAN-y do pliku .lst: te same filtry co tabela.
         mvc.perform(get("/api/stores/" + store + "/reports/period-sales/eans?" + PERIOD + "&brands=SERY")
                         .cookie(owner))

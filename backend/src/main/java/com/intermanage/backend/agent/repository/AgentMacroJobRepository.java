@@ -94,6 +94,12 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
         int getItemCount();
 
         String getWaitReason();
+
+        int getStepsTotal();
+
+        Integer getStepsDone();
+
+        Instant getResumedAt();
     }
 
     /** Trwające i ostatnie makra sklepu, od najnowszego. */
@@ -102,7 +108,8 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
                    j.agentId as agentId, j.declinedAgentIds as declinedAgentIds, u.displayName as requestedBy,
                    j.createdAt as createdAt, j.offeredAt as offeredAt, j.startedAt as startedAt,
                    j.finishedAt as finishedAt, j.resultMessage as resultMessage, j.resultCodes as resultCodes,
-                   j.itemCount as itemCount, j.waitReason as waitReason
+                   j.itemCount as itemCount, j.waitReason as waitReason, j.stepsTotal as stepsTotal,
+                   j.stepsDone as stepsDone, j.resumedAt as resumedAt
             from AgentMacroJob j left join j.createdBy u
             where j.store.id = :storeId and j.createdAt > :after and j.status not in (
                 com.intermanage.backend.agent.entity.AgentMacroStatus.QUEUED,
@@ -117,7 +124,8 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
                    j.agentId as agentId, j.declinedAgentIds as declinedAgentIds, u.displayName as requestedBy,
                    j.createdAt as createdAt, j.offeredAt as offeredAt, j.startedAt as startedAt,
                    j.finishedAt as finishedAt, j.resultMessage as resultMessage, j.resultCodes as resultCodes,
-                   j.itemCount as itemCount, j.waitReason as waitReason
+                   j.itemCount as itemCount, j.waitReason as waitReason, j.stepsTotal as stepsTotal,
+                   j.stepsDone as stepsDone, j.resumedAt as resumedAt
             from AgentMacroJob j left join j.createdBy u
             where j.store.id = :storeId and j.status in (
                 com.intermanage.backend.agent.entity.AgentMacroStatus.QUEUED,

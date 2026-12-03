@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
@@ -115,6 +116,7 @@ public final class CadPriorityMacro {
         for (int index = 0; index < items.size(); index++) {
             out.addAll(steps(items.get(index), index + 1, items.size()));
         }
+        out.add(MacroSteps.END);
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }
@@ -143,6 +145,7 @@ public final class CadPriorityMacro {
         String menu = "menu-" + card;
         String clear = "czysc-" + card;
         List<String> out = new ArrayList<>();
+        out.add(MacroSteps.step("karta " + card + ", ITM8 z cadencier " + top));
         out.add("# " + number + "/" + count + ": karta " + card + ", ITM8 z cadencier " + top);
         out.add("WEBWAIT|" + WINDOW + "|" + CARD_ITM8 + "||" + PAGE_TIMEOUT_MS);
         out.add("WEBKEY|" + WINDOW + "|" + CARD_ITM8 + "|^a" + card + "{Enter}");

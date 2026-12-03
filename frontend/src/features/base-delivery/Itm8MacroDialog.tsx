@@ -140,7 +140,14 @@ export function Itm8MacroDialog({ storeId, delivery, open, onOpenChange }: Props
           </DialogDescription>
         </DialogHeader>
 
-        {remote.job && <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />}
+        {remote.job && (
+          <RemoteMacroStatus
+            job={remote.job}
+            onCancel={remote.cancel}
+            onClose={remote.close}
+            onResume={remote.resume}
+          />
+        )}
 
         <div className="grid gap-6 lg:grid-cols-[19rem_minmax(0,1fr)]">
           <div className="grid content-start gap-5">

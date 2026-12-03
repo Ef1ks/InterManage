@@ -99,7 +99,17 @@ export async function runMacro(
   { macro, ...body }: MacroRequest,
   onUpdate: (job: AgentMacroJob) => void,
 ): Promise<AgentMacroJob> {
-  let job = await api<AgentMacroJob>(`${path(storeId)}/${macro}`, { method: 'POST', json: body })
+  const job = await api<AgentMacroJob>(`${path(storeId)}/${macro}`, { method: 'POST', json: body })
+  return followMacro(storeId, job, onUpdate)
+}
+
+/** Czeka na koniec zlecenia, które już jest na serwerze (np. wznowionego), z każdym stanem w `onUpdate`. */
+export async function followMacro(
+  storeId: string,
+  started: AgentMacroJob,
+  onUpdate: (job: AgentMacroJob) => void,
+): Promise<AgentMacroJob> {
+  let job = started
   onUpdate(job)
   let offline = false
   while (isActive(job)) {
@@ -121,6 +131,14 @@ export async function runMacro(
 /** Ponowienie makra nowych artykułów albo zmian cen, które nie doszło do końca. */
 export const retryMacro = (storeId: string, id: string) =>
   api<AgentMacroJob>(`${path(storeId)}/${id}/retry`, { method: 'POST' })
+
+/** Nieudane makro z krokami od kroku, na którym stanęło (nowe zlecenie, wcześniejsze kroki są już w Mercalys). */
+export const resumeMacro = (storeId: string, id: string) =>
+  api<AgentMacroJob>(`${path(storeId)}/${id}/resume`, { method: 'POST' })
+
+/** Napis przycisku wznowienia, np. „Wznów od kroku 4 z 10”. */
+export const resumeLabel = (job: Pick<AgentMacroJob, 'stepsDone' | 'stepsTotal'>) =>
+  `Wznów od kroku ${(job.stepsDone ?? 0) + 1} z ${job.stepsTotal}`
 
 /** Pliki nieudanego makra wczytał człowiek: nowe artykuły trafiają do bazy jak po udanym makrze. */
 export const markLoadedByHand = (storeId: string, id: string) =>

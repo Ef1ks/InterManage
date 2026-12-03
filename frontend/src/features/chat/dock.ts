@@ -5,8 +5,8 @@ import { useMediaQuery } from '@/lib/use-media-query'
 
 /*
  * Okienko czatu w prawym dolnym rogu jak w Messengerze (ChatDock): otwarte albo nie, zwinięte do paska albo nie i która
- * rozmowa (pusta = lista rozmów). Stan w tej przeglądarce (localStorage), wspólny dla kart, żeby okienko zostało po
- * odświeżeniu i przejściu na inną stronę.
+ * rozmowa (pusta = lista rozmów). Stan każdej karty osobno (sessionStorage): zostaje po odświeżeniu i przejściu na
+ * inną stronę, ale zamknięcie okienka w jednym oknie nie zamyka go w drugim, a nowe okno przeglądarki zaczyna bez niego.
  */
 
 export type DockState = { open: boolean; minimized: boolean; conversationId: string | null }
@@ -16,7 +16,7 @@ const CLOSED: DockState = { open: false, minimized: false, conversationId: null 
 
 function read(): DockState {
   try {
-    const stored = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<DockState> | null
+    const stored = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Partial<DockState> | null
     if (!stored || typeof stored !== 'object') return CLOSED
     return {
       open: stored.open === true,
@@ -36,21 +36,11 @@ function set(next: DockState) {
     return
   state = next
   try {
-    localStorage.setItem(KEY, JSON.stringify(next))
+    sessionStorage.setItem(KEY, JSON.stringify(next))
   } catch {
     // Bez zapisu okienko zostaje tylko do odświeżenia strony.
   }
   listeners.forEach((listener) => listener())
-}
-
-// Druga karta zmieniła okienko: ta pokazuje to samo.
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (event) => {
-    if (event.key !== KEY) return
-    const next = read()
-    state = next
-    listeners.forEach((listener) => listener())
-  })
 }
 
 export function useChatDock(): DockState {
@@ -86,6 +76,17 @@ export function dockShows(conversationId: string): boolean {
     state.open &&
     !state.minimized &&
     state.conversationId === conversationId &&
+    typeof window !== 'undefined' &&
+    window.matchMedia(DOCK_MEDIA).matches &&
+    window.location.pathname !== CHAT_PAGE
+  )
+}
+
+/** Okienko czatu jest rozwinięte na ekranie (lista albo rozmowa), poza stroną czatu. */
+export function dockExpanded(): boolean {
+  return (
+    state.open &&
+    !state.minimized &&
     typeof window !== 'undefined' &&
     window.matchMedia(DOCK_MEDIA).matches &&
     window.location.pathname !== CHAT_PAGE

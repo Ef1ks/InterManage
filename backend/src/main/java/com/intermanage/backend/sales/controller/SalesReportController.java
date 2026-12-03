@@ -197,6 +197,13 @@ public class SalesReportController {
         return meaArticleService.upcoming(storeId, itm8);
     }
 
+    /** Poprzednie gazetki MEA artykułu z zamówieniem (z aplikacji albo z eMEA): kartony na rozrzuty. */
+    @GetMapping("/articles/{itm8}/mea/history")
+    @PreAuthorize(ARTICLE_VIEW)
+    public List<ArticleMeaResponse> articleMeaHistory(@PathVariable UUID storeId, @PathVariable String itm8) {
+        return meaArticleService.history(storeId, itm8);
+    }
+
     /** Ostatnie protokoły artykułu inne niż przyjęcia i korekty: rodzaj, data i ilość, od najnowszego. */
     @GetMapping("/articles/{itm8}/protocols")
     @PreAuthorize(ARTICLE_VIEW)

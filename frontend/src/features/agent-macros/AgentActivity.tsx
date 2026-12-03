@@ -17,7 +17,10 @@ import {
   markLoadedByHand,
   onComputer,
   type RecentMacro,
+  requestDataUpdate,
   restoreMacro,
+  resumeLabel,
+  resumeMacro,
   retryMacro,
   useAgentActivity,
 } from './api'
@@ -163,6 +166,10 @@ function JobRow({
     newest &&
     failed(job) &&
     (job.kind === 'PRODUCT_FILES' || job.kind === 'PRICE_CONTROL' || job.kind === 'PROMO_ENTRY')
+  // Aktualizacja danych po błędzie rusza od miejsca, w którym stanęła: tylko raporty, których sklep dziś nie wgrał.
+  const canResumeUpdate = newest && failed(job) && job.kind === 'DATA_UPDATE'
+  // Makro z krokami (kody MEA, ITM8, karty, pliki nowych artykułów): od kroku, na którym stanęło, zamiast od początku.
+  const canResume = failed(job) && job.resumable
   return (
     <li className="grid gap-1 rounded-lg px-1 py-1.5">
       <div className="flex items-start gap-2">
@@ -188,9 +195,16 @@ function JobRow({
           {failed(job) && job.message && (
             <p className="mt-1 max-h-24 overflow-auto text-xs break-words whitespace-pre-line">{job.message}</p>
           )}
+          {failed(job) && job.stepsDone !== null && job.stepsTotal > 0 && (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Zrobione przed błędem: {job.stepsDone} z {job.stepsTotal}
+            </p>
+          )}
         </div>
       </div>
-      {((canEdit && (job.status === 'OFFERED' || job.status === 'QUEUED')) || canRetry) && (
+      {((canEdit && (job.status === 'OFFERED' || job.status === 'QUEUED')) ||
+        canRetry ||
+        (canEdit && (canResumeUpdate || canResume))) && (
         <div className="flex flex-wrap gap-2 pl-6">
           {canEdit && (job.status === 'OFFERED' || job.status === 'QUEUED') && (
             <Button
@@ -216,9 +230,39 @@ function JobRow({
               Anuluj
             </Button>
           )}
-          {canRetry && canEdit && (
+          {canResume && canEdit && (
+            <Button
+              size="sm"
+              loading={busy}
+              onClick={() =>
+                act(async () => {
+                  await resumeMacro(storeId, job.id)
+                  toast.success('Makro wznowione', { description: job.title })
+                })
+              }
+            >
+              {resumeLabel(job)}
+            </Button>
+          )}
+          {canRetry && !canResume && canEdit && (
             <Button size="sm" loading={busy} onClick={() => act(() => retryMacro(storeId, job.id))}>
               Spróbuj ponownie
+            </Button>
+          )}
+          {canResumeUpdate && canEdit && (
+            <Button
+              size="sm"
+              loading={busy}
+              onClick={() =>
+                act(async () => {
+                  await requestDataUpdate(storeId, 'MISSING')
+                  toast.success('Aktualizacja danych wznowiona', {
+                    description: 'Tylko raporty, których dziś brakuje.',
+                  })
+                })
+              }
+            >
+              Dokończ brakujące raporty
             </Button>
           )}
           {canRetry && job.kind === 'PRODUCT_FILES' && (

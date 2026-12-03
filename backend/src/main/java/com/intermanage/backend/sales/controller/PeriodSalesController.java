@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.sales.dto.PeriodSalesReport;
 import com.intermanage.backend.sales.dto.PeriodSalesRequest;
+import com.intermanage.backend.sales.dto.PeriodSalesSlice;
 import com.intermanage.backend.sales.service.PeriodSalesService;
 import com.intermanage.backend.sales.service.PeriodSummaryService.ExportFile;
 
@@ -44,6 +45,12 @@ public class PeriodSalesController {
     public List<PeriodSalesReport.Article> articles(@PathVariable UUID storeId,
             @ModelAttribute PeriodSalesRequest request) {
         return service.articles(storeId, request);
+    }
+
+    /** Sumy okresów podziału ({@code breakdown}, {@code weekStart}) z tymi samymi filtrami, do podglądu na ekranie. */
+    @GetMapping("/periods")
+    public List<PeriodSalesSlice> periods(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request) {
+        return service.periods(storeId, request);
     }
 
     /** EAN-y wszystkich artykułów raportu (te same filtry) do pliku .lst, od największej sprzedaży. */

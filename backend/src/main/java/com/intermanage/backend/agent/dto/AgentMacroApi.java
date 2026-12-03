@@ -118,12 +118,14 @@ public final class AgentMacroApi {
 
     /**
      * Zlecenie makra. {@code queuePosition}: miejsce w kolejce sklepu (1 = następne), tylko przy {@code QUEUED};
-     * {@code waitReason}: dlaczego jeszcze czeka.
+     * {@code waitReason}: dlaczego jeszcze czeka. {@code stepsTotal}: kroki makra (0 = bez kroków),
+     * {@code stepsDone}: skończone przed błędem (puste = nie wiadomo), {@code resumable}: da się wznowić od kroku
+     * {@code stepsDone + 1}.
      */
     public record Job(UUID id, String kind, String title, String status, String computer, String requestedBy,
             Instant createdAt, Instant offeredAt, Instant startedAt, Instant finishedAt, int countdownSeconds,
             List<String> declined, String message, List<String> codes, int itemCount, String reference,
-            Integer queuePosition, String waitReason) {
+            Integer queuePosition, String waitReason, int stepsTotal, Integer stepsDone, boolean resumable) {
     }
 
     /** Co robią komputery sklepu: trwające i ostatnie makra (od najnowszego) i trwająca aktualizacja danych. */

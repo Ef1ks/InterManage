@@ -14,7 +14,10 @@ export type ComboboxOption = {
 
 type MultiComboboxFieldProps = {
   label: string
+  /** Opis nad polem. */
   description?: ReactNode
+  /** Podpowiedź pod polem, jak w `TextField`: pola w jednym rzędzie zaczynają się na tej samej wysokości. */
+  hint?: ReactNode
   options: ComboboxOption[]
   /** Wybrane wartości. */
   value: string[]
@@ -59,6 +62,7 @@ function rankOptions(options: ComboboxOption[], query: string): ComboboxOption[]
 export function MultiComboboxField({
   label,
   description,
+  hint,
   options,
   value,
   onChange,
@@ -126,7 +130,7 @@ export function MultiComboboxField({
             id={id}
             placeholder={selected.length === 0 ? placeholder : undefined}
             aria-invalid={error ? true : undefined}
-            aria-describedby={error ? `${id}-error` : undefined}
+            aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
             className="h-7 min-w-24 flex-1 bg-transparent px-1.5 outline-none placeholder:text-muted-foreground"
           />
         </Combobox.Chips>
@@ -163,10 +167,16 @@ export function MultiComboboxField({
         </Combobox.Portal>
       </Combobox.Root>
 
-      {error && (
+      {error ? (
         <p id={`${id}-error`} className="text-xs text-destructive">
           {error}
         </p>
+      ) : (
+        hint && (
+          <p id={`${id}-hint`} className="-mt-0.5 px-1 text-xs text-muted-foreground">
+            {hint}
+          </p>
+        )
       )}
     </div>
   )

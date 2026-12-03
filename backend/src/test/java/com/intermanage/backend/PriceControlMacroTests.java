@@ -19,6 +19,7 @@ class PriceControlMacroTests {
         assertThat(macro.lines()).startsWith(
                 "# Wprowadzenie zmian cen: 1 (odtwarzacz od wersji 0.60)",
                 "WINOPEN|Mercalys ahk_exe Mercalys.exe",
+                "#STEP|zmiana cen 24.11.2026 11:02, cen: 14, DORA   x · FV/1",
                 "# 1/1: 24.11.2026 11:02, cen: 14, DORA   x · FV/1",
                 "WEBENSURE|Mercalys|mnTv_TARIF_ControlePrix|mnTp_TARIF",
                 "WEBOPEN|Mercalys|mnTv_TARIF_ControlePrix|mnTv_TARIF_ar-e083_Dechargement|btnHistorique_LnkBouton",
@@ -38,6 +39,7 @@ class PriceControlMacroTests {
                         + "|zmiana-cen-1-bez-roznic||120000",
                 "LABEL|zmiana-cen-1-bez-roznic",
                 "LABEL|zmiana-cen-1",
+                "#ENDSTEPS",
                 "WINMIN|Mercalys ahk_exe Mercalys.exe");
     }
 

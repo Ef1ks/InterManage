@@ -1525,6 +1525,21 @@ export type PeriodSalesReport = {
 
 export type PeriodSalesDepth = 'REGION' | 'FAMILY' | 'SUBFAMILY' | 'ARTICLE'
 
+/** Podział wydruku i Excela sprzedaży za okres. */
+export type PeriodSalesBreakdown = 'NONE' | 'DAY' | 'WEEK' | 'MONTH' | 'QUARTER'
+
+/** Pierwszy dzień tygodnia w podziale na tygodnie (jak `java.time.DayOfWeek`). */
+export type PeriodSalesWeekStart = 'MONDAY' | 'THURSDAY'
+
+/** Jeden okres podziału z sumami (te same filtry co raport). */
+export type PeriodSalesSlice = {
+  label: string
+  from: string
+  to: string
+  articleCount: number
+  figures: PeriodSalesFigures
+}
+
 /** Sumy pozycji w dniu albo w okresie (sprzedaż dzienna). */
 export type DailySalesFigures = {
   quantity: number
@@ -4224,6 +4239,20 @@ export type MeaOrder = {
 /** Wysyłka zamówienia MEA z ATHOS: kiedy, ile pozycji i kartonów (COLI). */
 export type MeaAthosSend = { sentAt: string; positions: number; colis: number }
 
+/** Wczytanie historii zamówień z eMEA (mea.db): dopisane, pominięte (już były), nieprawidłowe, kartony, daty wysyłki. */
+export type MeaEmeaImport = {
+  id: string
+  fileName: string
+  orders: number
+  skipped: number
+  invalid: number
+  colis: number
+  firstSentAt: string | null
+  lastSentAt: string | null
+  importedBy: string | null
+  importedAt: string
+}
+
 /** Stan odczytów dziennika ATHOS w sklepie; `read`: odczytany choć raz (zakładki liczą się wtedy z wysyłek). */
 export type MeaAthosStatus = {
   read: boolean
@@ -5171,6 +5200,20 @@ export type TurnoverFileResult = {
   total: number
   /** Zakup dostawców z pliku w nomenklaturze spoza kolumn pliku. */
   uncategorized: number
+  /**
+   * Zakup dostawcy przy nomenklaturze, która jest w kilku kategoriach z kolumną w pliku: użytkownik decyduje, do
+   * której kolumny trafi (`chosen`, kilka = do każdej). `key` (NIP|kod) odsyłamy z wyborem.
+   */
+  repeated: {
+    key: string
+    supplier: string
+    code: string
+    amount: number
+    categories: { id: string; name: string }[]
+    chosen: string[]
+  }[]
+  /** Któraś powtórzona nomenklatura czeka na decyzję: pliku jeszcze nie pobieramy. */
+  needsChoice: boolean
 }
 
 /** Dostawca do kontroli strat w raporcie protokołów: własna grupa artykułów z kolorem z palety. */
@@ -5543,7 +5586,16 @@ export type CollectorPromotion = {
   endDate: string
   lineCount: number
   macroRequested: boolean
-  macro: { id: string; status: AgentMacroJob['status']; message: string | null; finishedAt: string | null } | null
+  /** Kroki makra to artykuły: `stepsDone` wpisane przed błędem, `resumable` = da się dokończyć w tej samej operacji. */
+  macro: {
+    id: string
+    status: AgentMacroJob['status']
+    message: string | null
+    finishedAt: string | null
+    stepsTotal: number
+    stepsDone: number | null
+    resumable: boolean
+  } | null
   macroError: string | null
   labelsQueued: boolean
   insertedAt: string | null
@@ -6029,6 +6081,12 @@ export type AgentMacroJob = {
   queuePosition: number | null
   /** Dlaczego zlecenie jeszcze czeka. */
   waitReason: string | null
+  /** Kroki makra (pliki, kody, karty); 0 = makro bez kroków. */
+  stepsTotal: number
+  /** Kroki skończone przed błędem (AutoJob od 0.89); `null` = nie wiadomo. */
+  stepsDone: number | null
+  /** Nieudane makro da się wznowić od kroku `stepsDone + 1` (`resumeMacro`). */
+  resumable: boolean
 }
 
 /** Trwające i ostatnie makra sklepu (od najnowszego) i trwająca aktualizacja danych z Mercalys. */

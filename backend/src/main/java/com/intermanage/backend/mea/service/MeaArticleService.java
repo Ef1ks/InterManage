@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -32,6 +33,9 @@ import com.intermanage.backend.mea.repository.MeaOrderRepository;
 @Service
 public class MeaArticleService {
 
+    /** Ile poprzednich gazetek artykułu z zamówieniem pokazujemy (dwa lata MEA to kilkadziesiąt). */
+    private static final int HISTORY_LIMIT = 60;
+
     private final MeaDocumentRepository documents;
     private final MeaOrderRepository orders;
     private final MeaAthosImportRepository athos;
@@ -50,30 +54,47 @@ public class MeaArticleService {
         Map<String, MeaDocumentRepository.ArticleLine> lines = new LinkedHashMap<>();
         documents.findArticleLines(storeId, itm8.strip(), today)
                 .forEach(line -> lines.putIfAbsent(line.getNumber(), line));
+        return describeAll(storeId, lines, today);
+    }
+
+    /**
+     * Opis każdej gazetki z {@code lines} (numer MEA → pozycja artykułu) w ich kolejności. Zamówienia, kolejka i
+     * wysyłki ATHOS idą jednym zapytaniem na całą listę, nie trzema na gazetkę (historia artykułu ma ich do 60).
+     */
+    private List<ArticleMeaResponse> describeAll(UUID storeId, Map<String, MeaDocumentRepository.ArticleLine> lines,
+            LocalDate today) {
         if (lines.isEmpty()) {
             return List.of();
         }
-        Map<String, MeaDocument> byNumber = documents.findByNumberIn(lines.keySet()).stream()
+        Set<String> numbers = lines.keySet();
+        Map<String, MeaDocument> byNumber = documents.findByNumberIn(numbers).stream()
                 .collect(Collectors.toMap(MeaDocument::getNumber, Function.identity()));
+        Map<String, MeaOrder> saved = orders.findLatestSavedIn(storeId, numbers).stream()
+                .collect(Collectors.toMap(MeaOrder::getNumber, Function.identity(), (a, b) -> a));
+        Map<String, MeaOrder> queued = orders.findQueuedIn(storeId, numbers).stream()
+                .collect(Collectors.toMap(MeaOrder::getNumber, Function.identity(), (a, b) -> a));
+        Map<String, MeaAthosImportRepository.LatestSend> sends = athos.findLatestSendsIn(storeId, numbers).stream()
+                .collect(Collectors.toMap(MeaAthosImportRepository.LatestSend::getNumber, Function.identity(),
+                        (a, b) -> a));
         boolean athosRead = athos.existsByStoreId(storeId);
         List<ArticleMeaResponse> result = new ArrayList<>();
         lines.forEach((number, line) -> {
             MeaDocument document = byNumber.get(number);
             if (document != null) {
-                result.add(describe(storeId, document, line, athosRead, today));
+                result.add(describe(document, line, Optional.ofNullable(saved.get(number)),
+                        Optional.ofNullable(queued.get(number)), Optional.ofNullable(sends.get(number)), athosRead,
+                        today));
             }
         });
         return result;
     }
 
-    private ArticleMeaResponse describe(UUID storeId, MeaDocument document, MeaDocumentRepository.ArticleLine line,
+    private ArticleMeaResponse describe(MeaDocument document, MeaDocumentRepository.ArticleLine line,
+            Optional<MeaOrder> saved, Optional<MeaOrder> waiting, Optional<MeaAthosImportRepository.LatestSend> sent,
             boolean athosRead, LocalDate today) {
         String number = document.getNumber();
-        Optional<MeaOrder> saved = orders.findByStoreIdAndNumberAndSavedAtIsNotNullOrderBySavedAtDesc(storeId, number)
-                .stream().findFirst();
-        Optional<MeaOrder> queued = orders.findQueued(storeId, number).stream().findFirst()
+        Optional<MeaOrder> queued = waiting
                 .filter(order -> saved.isEmpty() || order.getCreatedAt().isAfter(saved.get().getSavedAt()));
-        Optional<MeaAthosImportRepository.LatestSend> sent = athos.findSends(storeId, number).stream().findFirst();
 
         MeaOrder order = queued.orElse(saved.orElse(null));
         int[] colis = order == null ? null : colisOf(order, line.getMeaItm8());
@@ -99,10 +120,31 @@ public class MeaArticleService {
         return new ArticleMeaResponse(number, document.getTitle(), document.getPromoFrom(), document.getPromoTo(),
                 document.getReservationTo(), line.getMeaItm8(), line.getUnitsPerPack(), status,
                 order == null ? null : order.getSavedAt() != null ? order.getSavedAt() : order.getCreatedAt(),
-                order == null || order.getCreatedBy() == null ? null : order.getCreatedBy().getDisplayName(),
+                order == null ? null : orderedBy(order),
                 sent.map(MeaAthosImportRepository.LatestSend::getSentAt).orElse(null),
                 sent.map(MeaAthosImportRepository.LatestSend::getColis).orElse(null),
                 dispatches);
+    }
+
+    /**
+     * Poprzednie gazetki MEA artykułu (promocja już się skończyła), na które sklep wysłał zamówienie z aplikacji albo
+     * z eMEA (historia przeniesiona z mea.db): kartony artykułu na rozrzuty, od najnowszej promocji.
+     */
+    @Transactional(readOnly = true)
+    public List<ArticleMeaResponse> history(UUID storeId, String itm8) {
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        Map<String, MeaDocumentRepository.ArticleLine> lines = new LinkedHashMap<>();
+        documents.findOrderedArticleLines(storeId, itm8.strip(), today, HISTORY_LIMIT)
+                .forEach(line -> lines.putIfAbsent(line.getNumber(), line));
+        return describeAll(storeId, lines, today);
+    }
+
+    /** Kto zapisał zamówienie: osoba z aplikacji albo „eMEA” przy historii przeniesionej z eMEA. */
+    static String orderedBy(MeaOrder order) {
+        if (order.isFromEmea()) {
+            return "eMEA";
+        }
+        return order.getCreatedBy() == null ? null : order.getCreatedBy().getDisplayName();
     }
 
     /** Kartony pozycji z pliku zamówienia; pozycji nie ma w pliku = zero kartonów. */
