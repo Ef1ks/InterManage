@@ -246,6 +246,14 @@ public class CadPriorityService {
         }
     }
 
+    /** Makro wznowione od pierwszej nieskończonej karty: jej i dalsze karty znów czekają na wynik, już nowego makra. */
+    @Transactional
+    public void resumed(UUID previousJobId, UUID jobId, UUID userId) {
+        AppUser by = userId == null ? null : users.getReferenceById(userId);
+        runs.saveAllAndFlush(runs.findByJobIdAndDeletedAtIsNotNull(previousJobId).stream()
+                .filter(CadPriorityRun::droppedByMacro).map(run -> run.forJob(jobId, by)).toList());
+    }
+
     /** „Ustawione”: ITM8 zmieniony w Mercalys ręcznie, artykuł czeka na następny raport kartoteki. */
     @Transactional
     public RunResult mark(UUID storeId, CadPriorityRequest request, UUID userId) {

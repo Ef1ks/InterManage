@@ -249,10 +249,21 @@ export async function flushOutbox(now = false) {
 async function drain() {
   // Stan po innych kartach: wiadomość wysłana tam w międzyczasie już zniknęła z bazy.
   await reload()
+  // Kolejność liczy się tylko w rozmowie: wiadomość, która czeka na ponowienie, wstrzymuje swoją rozmowę, a pozostałe
+  // idą dalej. Wcześniej jedna zawieszona wiadomość (np. w innej rozmowie, sprzed odświeżenia strony) trzymała całą
+  // kolejkę, a nowa wiadomość czekała na kolejne próby tamtej (3, 6, 12 s…).
+  const held = new Set<string>()
+  const retryLater = () => {
+    retryTimer = setTimeout(() => void flushOutbox(), retryDelay)
+    retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS)
+  }
   for (;;) {
-    const entry = entries.find((item) => item.state !== 'failed' && item.author.id === userId)
+    const entry = entries.find(
+      (item) => item.state !== 'failed' && item.author.id === userId && !held.has(item.conversationId),
+    )
     if (!entry) {
-      retryDelay = RETRY_MIN_MS
+      if (held.size > 0) retryLater()
+      else retryDelay = RETRY_MIN_MS
       return
     }
     patch(entry.clientId, { state: 'sending' })
@@ -262,13 +273,16 @@ async function drain() {
       forget(entry.clientId)
       rememberSentImages(message.attachments, entry.files)
       placeInThread(entry.conversationId, message)
-      retryDelay = RETRY_MIN_MS
     } catch (error) {
       if (retryable(error)) {
         patch(entry.clientId, { state: 'waiting' })
-        retryTimer = setTimeout(() => void flushOutbox(), retryDelay)
-        retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS)
-        return
+        // Wylogowanie, limit zapytań i zapora dotyczą każdej rozmowy: czekamy z całą kolejką.
+        if (stopsQueue(error)) {
+          retryLater()
+          return
+        }
+        held.add(entry.conversationId)
+        continue
       }
       patch(entry.clientId, {
         state: 'failed',
@@ -283,6 +297,10 @@ function retryable(error: unknown) {
   if (!(error instanceof ApiError)) return true
   const { status } = error
   return status === 0 || status === 401 || status === 429 || status >= 500 || error.problem.blocked === true
+}
+
+function stopsQueue(error: unknown) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 429 || error.problem.blocked === true)
 }
 
 function send(entry: OutboxEntry) {

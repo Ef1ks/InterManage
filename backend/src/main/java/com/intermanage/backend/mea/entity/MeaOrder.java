@@ -74,6 +74,11 @@ public class MeaOrder {
     @JoinColumn(name = "replaced_by_id")
     private MeaOrder replacedBy;
 
+    /** Zamówienie przeniesione z eMEA (historia sprzed aplikacji); {@code null} = zamówienie z aplikacji. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "emea_import_id", updatable = false)
+    private MeaEmeaImport emeaImport;
+
     protected MeaOrder() {
     }
 
@@ -95,6 +100,20 @@ public class MeaOrder {
         MeaOrder order = new MeaOrder(store, number, fileName, content, positions, colis, createdBy);
         order.queuedAt = order.createdAt;
         return order;
+    }
+
+    /** Zamówienie wysłane z eMEA, zanim sklep przeszedł na aplikację: zapisane w chwili wysyłki z eMEA. */
+    public static MeaOrder fromEmea(Store store, String number, String fileName, String content, int positions,
+            int colis, Instant sentAt, MeaEmeaImport emeaImport) {
+        MeaOrder order = new MeaOrder(store, number, fileName, content, positions, colis, null);
+        order.createdAt = sentAt;
+        order.savedAt = sentAt;
+        order.emeaImport = emeaImport;
+        return order;
+    }
+
+    public boolean isFromEmea() {
+        return emeaImport != null;
     }
 
     /** Czeka w kolejce: dodane do niej, niezapisane, nieusunięte i niezastąpione. */

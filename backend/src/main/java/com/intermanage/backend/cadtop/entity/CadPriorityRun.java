@@ -112,6 +112,16 @@ public class CadPriorityRun {
         deletedBy = null;
     }
 
+    /** Makro nie doszło do tej karty (bez pominięcia i bez cofnięcia przez człowieka). */
+    public boolean droppedByMacro() {
+        return deletedAt != null && deletedBy == null && failure == null;
+    }
+
+    /** To samo zlecenie w makrze wznowionym od pierwszej nieskończonej karty. */
+    public CadPriorityRun forJob(UUID resumedJobId, AppUser by) {
+        return new CadPriorityRun(store, topItm8, itm8, ean, nrCad, source, resumedJobId, by);
+    }
+
     public String getFailure() {
         return failure;
     }

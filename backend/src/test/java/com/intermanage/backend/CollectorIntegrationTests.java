@@ -532,6 +532,31 @@ class CollectorIntegrationTests {
         }
         assertThat(file).isEqualTo("59000000000010001\r\n");
 
+        // Błąd na artykule (AutoJob 0.89 podał, ile artykułów wpisał): wznowienie w tej samej operacji, z tym samym kodem.
+        String code = macro.substring(macro.indexOf("lstZ1_CodeOp_TxtBox|^a") + "lstZ1_CodeOp_TxtBox|^a".length());
+        code = code.substring(0, code.indexOf('{'));
+        jdbc.update("update agent_macro_jobs set status = 'FAILED', steps_done = 0, finished_at = now() where id = ?",
+                job);
+        mvc.perform(get(base + "/" + id).cookie(owner))
+                .andExpect(jsonPath("$.promotion.macro.stepsTotal").value(1))
+                .andExpect(jsonPath("$.promotion.macro.stepsDone").value(0))
+                .andExpect(jsonPath("$.promotion.macro.resumable").value(true));
+        String resumed = JsonPath.read(mvc.perform(post("/api/stores/" + storeId + "/agent-macros/" + job + "/resume")
+                .cookie(owner).with(csrf())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("PROMO_ENTRY"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(jdbc.queryForObject("select macro_job_id from collector_promotions where id = ?::uuid", UUID.class,
+                id)).isEqualTo(UUID.fromString(resumed));
+        assertThat(jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class, resumed))
+                .contains("lstZ1_CodeOp_TxtBox|^a" + code + "{Tab}");
+        // „Ustaw jeszcze raz” po nieudanym: ta sama operacja (kod), więc w Mercalys nie zostaje druga, niepełna.
+        jdbc.update("update agent_macro_jobs set status = 'FAILED', finished_at = now() where id = ?::uuid", resumed);
+        mvc.perform(post(base + "/" + id + "/macro").cookie(owner).with(csrf())).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("""
+                select j.macro from collector_promotions p join agent_macro_jobs j on j.id = p.macro_job_id
+                where p.id = ?::uuid""", String.class, id))
+                .contains("lstZ1_CodeOp_TxtBox|^a" + code + "{Tab}", "btnB3_Supprimer_LnkBouton");
+
         mvc.perform(delete(base + "/" + id).cookie(owner).with(csrf())).andExpect(jsonPath("$.length()").value(1));
         mvc.perform(post(base + "/" + id + "/restore").cookie(owner).with(csrf()))
                 .andExpect(jsonPath("$.length()").value(2));

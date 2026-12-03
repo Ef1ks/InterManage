@@ -1,6 +1,7 @@
 package com.intermanage.backend.mea.repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,6 +47,15 @@ public interface MeaAthosImportRepository extends JpaRepository<MeaAthosImport, 
             order by sent_at desc
             """, nativeQuery = true)
     List<LatestSend> findSends(UUID storeId, String number);
+
+    /** Najnowsza wysyłka każdego z podanych MEA w sklepie. */
+    @Query(value = """
+            select distinct on (number) number, sent_at, positions, colis
+            from mea_athos_sends
+            where store_id = :storeId and number in (:numbers)
+            order by number, sent_at desc
+            """, nativeQuery = true)
+    List<LatestSend> findLatestSendsIn(UUID storeId, Collection<String> numbers);
 
     @Query(value = "select count(*) from mea_athos_sends where store_id = :storeId", nativeQuery = true)
     long countSends(UUID storeId);

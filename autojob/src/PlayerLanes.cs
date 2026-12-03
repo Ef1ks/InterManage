@@ -20,7 +20,9 @@ sealed partial class Player
     {
         public int No;
         public string Title = "";
+        public IntPtr Hwnd;
         public uint Pid;
+        public bool Dead;
         public LaneContext? Ctx;
         public Job? Job;
         public bool Clean;
@@ -51,7 +53,7 @@ sealed partial class Player
         }
         var lanes = new List<Lane>();
         for (var i = 0; i < windows.Count; i++)
-            lanes.Add(new Lane { No = i + 1, Title = Win.IdTitle(windows[i]), Pid = Win.Pid(windows[i]) });
+            lanes.Add(new Lane { No = i + 1, Title = Win.IdTitle(windows[i]), Hwnd = windows[i], Pid = Win.Pid(windows[i]) });
         var jobs = new List<Job>();
         for (var i = 0; i < plan.Parts.Count; i++)
         {
@@ -69,9 +71,19 @@ sealed partial class Player
             var busy = lanes.Count(lane => lane.Ctx != null);
             if (jobs.Count == 0 && busy == 0)
                 break;
+            if (lanes.All(lane => lane.Dead))
+            {
+                // Żadne okno nie działa: reszta raportów na liście nieudanych (do „Dokończ brakujące raporty”).
+                foreach (var job in jobs)
+                    failed.Append(job.Part.Name).Append(":\nŻaden Mercalys nie jest zalogowany.\n\n");
+                jobs.Clear();
+                break;
+            }
             AssignWorkbooks(lanes, excelSeen, claimed, unknown, note);
             foreach (var lane in lanes)
             {
+                if (lane.Dead)
+                    continue;
                 if (lane.Ctx == null)
                 {
                     var next = NextJob(jobs, lanes);
@@ -96,7 +108,18 @@ sealed partial class Player
                     var shown = CleanAfterFailure(lane.Pid);
                     if (shown != "")
                         text += "\nKomunikat Mercalys: " + shown;
-                    if (job.Attempt >= job.Part.Tries || Tick - job.Started > 5400000)
+                    var lost = lanes.Count(other => !other.Dead) > 1 ? LaneLost(lane, password) : "";
+                    if (lost != "")
+                    {
+                        // Okno wypadło z pracy (zamknięte, wylogowane bez ponownego logowania): raport bierze inne
+                        // okno, a ta próba się nie liczy, bo to nie raport zawiódł.
+                        lane.Dead = true;
+                        job.Attempt--;
+                        jobs.Insert(0, job);
+                        note.Append("Mercalys ").Append(lane.No).Append(" odpadł w trakcie (").Append(lost).Append("), reszta raportów na pozostałych.\n");
+                        Notify("Mercalys " + lane.No + " odpadł, raporty idą na pozostałych.");
+                    }
+                    else if (job.Attempt >= job.Part.Tries || Tick - job.Started > 5400000)
                         failed.Append(job.Part.Name).Append(" (próby: ").Append(job.Attempt).Append("):\n").Append(text).Append("\n\n");
                     else
                     {
@@ -144,15 +167,98 @@ sealed partial class Player
         while (windows.Count < wanted)
         {
             Notify("Uruchamiam kolejny Mercalys (" + (windows.Count + 1) + " z " + wanted + ")…");
-            var hwnd = StartAnotherMercalys(password, out problem);
+            var before = MercalysPids();
+            IntPtr hwnd;
+            try
+            {
+                hwnd = StartAnotherMercalys(password, windows.Count > 0, out problem);
+            }
+            catch (MacroStopped)
+            {
+                throw;
+            }
+            catch (Exception error)
+            {
+                // Kolejny Mercalys jest dodatkiem: jego błąd nie może zatrzymać raportów na tych, które już działają.
+                hwnd = IntPtr.Zero;
+                problem = error.Message;
+            }
             if (hwnd == IntPtr.Zero)
             {
-                note.Append("Raporty na ").Append(windows.Count).Append(" z ").Append(wanted).Append(" Mercalys: ").Append(problem).Append('\n');
+                CloseNewMercalys(before, windows);
+                note.Append("Raporty na ").Append(windows.Count).Append(" z ").Append(wanted).Append(" Mercalys, kolejny się nie zalogował: ").Append(problem).Append('\n');
+                Notify("Kolejny Mercalys się nie zalogował, raporty idą na " + windows.Count + ".");
                 break;
             }
             windows.Add(hwnd);
         }
         return windows.Count > 0 ? "" : "Nie znaleziono okna Mercalys.";
+    }
+
+    static HashSet<int> MercalysPids()
+    {
+        var pids = new HashSet<int>();
+        foreach (var process in System.Diagnostics.Process.GetProcessesByName("Mercalys"))
+        {
+            pids.Add(process.Id);
+            process.Dispose();
+        }
+        return pids;
+    }
+
+    /// <summary>
+    /// Kolejny Mercalys, który nie wstał albo się nie zalogował: jego komunikaty i okna zamykamy, a proces kończymy, żeby
+    /// ekran logowania nie przeszkadzał następnym makrom. Procesu, w którym działa okno do pracy, nie ruszamy.
+    /// </summary>
+    void CloseNewMercalys(HashSet<int> before, List<IntPtr> windows)
+    {
+        var working = new HashSet<int>(windows.Select(hwnd => (int)Win.Pid(hwnd)));
+        foreach (var process in System.Diagnostics.Process.GetProcessesByName("Mercalys"))
+        {
+            using (process)
+            {
+                if (before.Contains(process.Id) || working.Contains(process.Id))
+                    continue;
+                try
+                {
+                    CleanAfterFailure((uint)process.Id);
+                    if (!process.CloseMainWindow() || !process.WaitForExit(5000))
+                        process.Kill();
+                }
+                catch (MacroStopped)
+                {
+                    throw;
+                }
+                catch { }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Okno części po błędzie: "" = działa (zalogowane albo zalogowane ponownie), inaczej dlaczego odpada z pracy
+    /// (zamknięte albo nie da się zalogować).
+    /// </summary>
+    string LaneLost(Lane lane, string password)
+    {
+        if (!Win.Exists(lane.Hwnd))
+            return "okno Mercalys zostało zamknięte";
+        try
+        {
+            if (MercalysState(lane.Title) != "LOGIN")
+                return "";
+            if (password == "")
+                return "Mercalys się wylogował, a w ustawieniach agenta nie ma hasła";
+            var problem = MercalysLogin(lane.Title, password, false);
+            return problem == "" ? "" : "Mercalys się wylogował i nie zalogował ponownie: " + problem;
+        }
+        catch (MacroStopped)
+        {
+            throw;
+        }
+        catch (Exception error)
+        {
+            return error.Message;
+        }
     }
 
     /// <summary>Główne okna Mercalys (z menu albo z logowaniem), bez okien komunikatów.</summary>
@@ -171,8 +277,17 @@ sealed partial class Player
         return list;
     }
 
-    IntPtr StartAnotherMercalys(string password, out string problem)
+    /// <summary>
+    /// Kolejny Mercalys z logowaniem. {@code extra}: są już okna do pracy, więc bez hasła nie czekamy 5 minut na
+    /// człowieka, tylko robimy raporty na tych, które są.
+    /// </summary>
+    IntPtr StartAnotherMercalys(string password, bool extra, out string problem)
     {
+        if (extra && password == "")
+        {
+            problem = "w ustawieniach agenta nie ma hasła do Mercalys.";
+            return IntPtr.Zero;
+        }
         var path = App.Setting("MercalysPath");
         if (path == "" || !System.IO.File.Exists(path))
         {
@@ -180,6 +295,7 @@ sealed partial class Player
             return IntPtr.Zero;
         }
         var before = new HashSet<IntPtr>(Win.List("ahk_exe Mercalys.exe"));
+        var beforePids = MercalysPids();
         try
         {
             App.Launch(path);
@@ -189,9 +305,31 @@ sealed partial class Player
             problem = "nie udało się uruchomić Mercalys: " + error.Message;
             return IntPtr.Zero;
         }
+        var launched = Tick;
         var deadline = Tick + 120000;
         while (true)
         {
+            // Nowy Mercalys pokazał sam komunikat (np. limit zalogowanych) albo się zamknął: bez czekania 2 minut.
+            if (Tick - launched > 10000)
+            {
+                var fresh = MercalysPids();
+                fresh.ExceptWith(beforePids);
+                if (fresh.Count == 0)
+                {
+                    problem = "kolejny Mercalys zamknął się zaraz po uruchomieniu.";
+                    return IntPtr.Zero;
+                }
+                foreach (var pid in fresh)
+                {
+                    if (Win.List("ahk_class #32770 ahk_pid " + pid).Count == 0)
+                        continue;
+                    if (MercalysMains().Any(hwnd => !before.Contains(hwnd)))
+                        break;
+                    var shown = CleanAfterFailure((uint)pid);
+                    problem = "kolejny Mercalys pokazał komunikat" + (shown != "" ? ": " + shown : ".");
+                    return IntPtr.Zero;
+                }
+            }
             foreach (var hwnd in MercalysMains())
             {
                 if (before.Contains(hwnd))

@@ -254,6 +254,21 @@ public class ProductFileMacroService {
         });
     }
 
+    /**
+     * Wznowienie od pliku, na którym makro stanęło: wcześniejsze pliki są już w Mercalys. Wszystkie pliki przechodzą do
+     * nowego makra, więc po jego końcu nowe artykuły ze wszystkich trafiają do bazy.
+     */
+    public AgentMacroApi.Job resume(UUID storeId, UUID jobId, UUID userId) {
+        return transaction.execute(status -> {
+            unfinished(storeId, jobId);
+            List<UUID> files = queue.findMacroFiles(jobId).stream().map(StoreFileQueueRepository.MacroFile::getId)
+                    .toList();
+            AgentMacroApi.Job job = macros.resume(storeId, jobId, userId);
+            queue.assignMacro(files, job.id());
+            return job;
+        });
+    }
+
     private AgentMacroApi.Job run(UUID storeId, List<StoreFileQueueRepository.MacroFile> files, UUID userId) {
         String folder = agents.folders(storeId).get(DefaultFolders.PRODUCT_FILE);
         Map<UUID, ProductFileExport> exports = productFiles.exported(files.stream()

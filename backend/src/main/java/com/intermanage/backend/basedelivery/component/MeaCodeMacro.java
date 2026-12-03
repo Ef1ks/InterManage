@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
@@ -62,6 +63,7 @@ public final class MeaCodeMacro {
                 throw new IllegalArgumentException("Niedozwolony kod MEA: " + code);
             }
             String label = "mea-" + code;
+            out.add(MacroSteps.step("kod MEA " + code));
             out.add("# Kod MEA " + code);
             for (int file = 1; file <= MAX_FILES; file++) {
                 String typed = label + "-" + file;
@@ -103,6 +105,7 @@ public final class MeaCodeMacro {
             }
             out.add("LABEL|" + label);
         }
+        out.add(MacroSteps.END);
         out.add("WINMIN|" + PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

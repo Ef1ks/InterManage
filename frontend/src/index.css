@@ -480,6 +480,42 @@
   box-shadow:
     inset 0 1px 0 0 var(--glass-rim),
     var(--glass-shadow);
+  align-items: flex-start;
+}
+/* Ikona na wysokości pierwszej linii tytułu, a nie środka długiego toastu. */
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] {
+  margin-top: 0.125rem;
+}
+/*
+ * Długie komunikaty (błędy makr, ścieżki plików, nazwy bez spacji): tekst się zawija w każdym miejscu, nowe linie
+ * z komunikatu zostają, a bardzo długi opis kończy się po 10 liniach (całość jest w „Komputerach sklepu” w nagłówku).
+ */
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] :is([data-title], [data-description]) {
+  overflow-wrap: anywhere;
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-title] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-description] {
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+  overflow: hidden;
+}
+/* Toast z opisem albo z dwoma przyciskami: przyciski schodzą pod tekst, zamiast ściskać go do wąskiej kolumny. */
+[data-sonner-toaster]
+  [data-sonner-toast][data-styled='true']:is(:has([data-description]), :has([data-cancel])):has([data-button]) {
+  flex-wrap: wrap;
+  row-gap: 0.625rem;
+}
+[data-sonner-toaster]
+  [data-sonner-toast][data-styled='true']:is(:has([data-description]), :has([data-cancel])):has([data-button])
+  [data-content] {
+  flex-basis: calc(100% - 1.75rem);
 }
 
 /* Ograniczona przezroczystość i większy kontrast w systemie: szkło staje się pełną powierzchnią z wyraźną krawędzią. */

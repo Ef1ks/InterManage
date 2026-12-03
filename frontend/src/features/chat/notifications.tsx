@@ -1,3 +1,4 @@
+import { AtSignIcon, MessageCircleIcon, ReplyIcon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -7,7 +8,7 @@ import { onLiveMessage, type LiveMessage } from '@/lib/live-events'
 import type { ChatSettings } from '@/lib/types'
 
 import { useChatSettings } from './api'
-import { DOCK_MEDIA, dockShows, openChatDock } from './dock'
+import { DOCK_MEDIA, dockExpanded, dockShows, openChatDock } from './dock'
 import { flashTab, stopFlash } from './flash'
 import { playTone, unlockAudio } from './sounds'
 
@@ -83,6 +84,14 @@ function viewing(conversationId: string): boolean {
     window.location.pathname === CHAT_PATH &&
     new URLSearchParams(window.location.search).get(CONVERSATION_PARAM) === conversationId
   )
+}
+
+/**
+ * Ktoś jest w czacie (strona czatu albo rozwinięte okienko w rogu): wiadomość z innej rozmowy widać na liście rozmów,
+ * a toast zasłaniałby pole pisania, więc go nie ma (dźwięk zostaje).
+ */
+function inChat(): boolean {
+  return document.visibilityState === 'visible' && (window.location.pathname === CHAT_PATH || dockExpanded())
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
@@ -179,7 +188,7 @@ export function useChatNotifications() {
       unread.add(event.conversationId)
       flashTab(flashText(event))
       if (document.visibilityState === 'visible') {
-        showToast(event, strong, open)
+        if (!inChat()) showToast(event, strong, open)
         if (claim(event.messageId)) sound(strong, settingsRef.current)
         return
       }
@@ -213,9 +222,11 @@ function showToast(event: Incoming, strong: boolean, open: () => void) {
   const count = (pending.get(id) ?? 0) + 1
   pending.set(id, count)
   const { title, body } = heading(event)
-  const show = strong ? toast.warning : toast.info
-  show(title + newMessagesLabel(count), {
+  // Wiadomość to nie ostrzeżenie: neutralny toast z ikoną czatu, a oznaczenie i odpowiedź tylko dłużej zostają.
+  const Icon = event.mentioned ? AtSignIcon : event.replyToMe ? ReplyIcon : MessageCircleIcon
+  toast(title + newMessagesLabel(count), {
     id,
+    icon: <Icon className="size-4 text-sky-600 dark:text-sky-400" />,
     description: body,
     duration: strong ? 15_000 : 8_000,
     action: {

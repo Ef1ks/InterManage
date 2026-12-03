@@ -5,6 +5,7 @@ import type {
   MeaArticleSales,
   MeaArticleSearch,
   MeaDocument,
+  MeaEmeaImport,
   MeaLeafletSummary,
   MeaList,
   MeaQueueItem,
@@ -13,6 +14,48 @@ import type {
 
 const listKey = (storeId: string) => ['stores', storeId, 'mea'] as const
 const settingsKey = (storeId: string) => ['stores', storeId, 'mea', 'settings'] as const
+const emeaImportsKey = (storeId: string) => ['stores', storeId, 'mea', 'emea-imports'] as const
+
+/** Wczytania historii zamówień z eMEA w sklepie, od najnowszego. */
+export function useEmeaImports(storeId: string, enabled = true) {
+  return useQuery({
+    queryKey: emeaImportsKey(storeId),
+    queryFn: () => api<MeaEmeaImport[]>(`/stores/${storeId}/mea/emea-imports`),
+    enabled,
+  })
+}
+
+/** Zamówień w jednym żądaniu: ok. 1 MB JSON-u, mieści się z zapasem w limicie i czasie Cloudflare. */
+const EMEA_BATCH = 200
+
+/**
+ * Wysyła zamówienia odczytane z mea.db porcjami do jednego wczytania; `onProgress` dostaje liczbę wysłanych.
+ * Unieważnienie zapytań (lista MEA, dokumenty, karta artykułu) jest raz, po całości.
+ */
+export function useEmeaImport(storeId: string) {
+  return useMutation({
+    mutationFn: async ({
+      fileName,
+      orders,
+      onProgress,
+    }: {
+      fileName: string
+      orders: { number: string; sentAt: string; lines: { itm8: string; colis: number[] }[] }[]
+      onProgress: (sent: number) => void
+    }) => {
+      const base = `/stores/${storeId}/mea/emea-imports`
+      let result = await api<MeaEmeaImport>(base, { method: 'POST', json: { fileName } })
+      for (let start = 0; start < orders.length; start += EMEA_BATCH) {
+        result = await api<MeaEmeaImport>(`${base}/${result.id}/orders`, {
+          method: 'POST',
+          json: { orders: orders.slice(start, start + EMEA_BATCH) },
+        })
+        onProgress(Math.min(orders.length, start + EMEA_BATCH))
+      }
+      return result
+    },
+  })
+}
 
 /** Lista MEA sklepu z portalu (loguje się kluczem API sklepu). Nie ponawiamy: błąd portalu pokazujemy od razu. */
 export function useMeaList(storeId: string, enabled = true) {

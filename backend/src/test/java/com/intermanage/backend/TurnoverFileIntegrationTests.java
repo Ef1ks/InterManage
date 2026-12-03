@@ -91,10 +91,11 @@ class TurnoverFileIntegrationTests {
         mvc.perform(post(CATEGORIES).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"tradycja - DRÓB\",\"nomenclatureCodes\":[\"4012\"]}"))
                 .andExpect(status().isOk());
-        // Ten sam kod w drugiej kategorii: 409.
+        // Ten sam kod może być w drugiej kategorii (dostawca w dwóch kolumnach portalu). Ta kategoria nie ma kolumny
+        // w pliku, więc kwoty zostają w „tradycja - DRÓB” i nic nie wypada „poza plik”.
         mvc.perform(post(CATEGORIES).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Inna\",\"nomenclatureCodes\":[\"4012\"]}"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isOk());
         // Szablon dopisuje brakujące kolumny bez nomenklatury.
         mvc.perform(multipart(CATEGORIES + "/from-template").file(file()).cookie(owner).with(csrf()))
                 .andExpect(status().isOk())
@@ -142,6 +143,36 @@ class TurnoverFileIntegrationTests {
         mvc.perform(delete(CATEGORIES + "/" + drob).cookie(owner).with(csrf())).andExpect(status().isOk());
         mvc.perform(post(CATEGORIES + "/" + drob + "/restore").cookie(owner).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.nomenclatureCodes[0]").value("4012"));
+
+        // Ten sam kod w dwóch kategoriach z kolumną: kwota czeka na decyzję użytkownika, potem idzie tylko tam,
+        // gdzie wybrał.
+        String industrial = JsonPath.<java.util.List<String>>read(mvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(CATEGORIES).cookie(owner))
+                .andReturn().getResponse().getContentAsString(),
+                "$[?(@.name == 'Artykuły Przemysłowe, różne')].id").getFirst();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(CATEGORIES + "/" + industrial)
+                        .cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Artykuły Przemysłowe, różne\",\"nomenclatureCodes\":[\"4012\"]}"))
+                .andExpect(status().isOk());
+        String waiting = mvc.perform(multipart("/api/stores/" + store + "/reports/supplier-turnover/file")
+                        .file(file()).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.needsChoice").value(true))
+                .andExpect(jsonPath("$.repeated.length()").value(1))
+                .andExpect(jsonPath("$.repeated[0].code").value("4012"))
+                .andExpect(jsonPath("$.repeated[0].amount").value(50.00))
+                .andExpect(jsonPath("$.repeated[0].categories.length()").value(2))
+                .andReturn().getResponse().getContentAsString();
+        String key = JsonPath.read(waiting, "$.repeated[0].key");
+        String chosen = mvc.perform(multipart("/api/stores/" + store + "/reports/supplier-turnover/file")
+                        .file(file()).param("choice", key + "=" + industrial).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.needsChoice").value(false))
+                .andExpect(jsonPath("$.repeated[0].chosen[0]").value(industrial))
+                .andExpect(jsonPath("$.total").value(120.00))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(new String(Base64.getDecoder().decode((String) JsonPath.read(chosen, "$.content")), CP1250))
+                .contains("(W)_Waldi Zakłady mięsne,7880012512,90.00,,50.00,");
     }
 
     private static MockMultipartFile file() {

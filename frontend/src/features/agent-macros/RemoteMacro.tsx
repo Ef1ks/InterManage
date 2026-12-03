@@ -9,7 +9,17 @@ import type { AgentComputer, AgentMacroJob } from '@/lib/types'
 import { Spinner } from '@/components/Spinner'
 import { cn } from '@/lib/utils'
 
-import { cancelMacro, isActive, type MacroRequest, restoreMacro, runMacro, useAgentActivity } from './api'
+import {
+  cancelMacro,
+  followMacro,
+  isActive,
+  type MacroRequest,
+  restoreMacro,
+  resumeLabel,
+  resumeMacro,
+  runMacro,
+  useAgentActivity,
+} from './api'
 import { hiddenResults, hideResult } from './hidden-results'
 
 /** Makra, których podsumowanie warto pokazać także po udanym przebiegu. */
@@ -98,7 +108,27 @@ export function useRemoteMacro(storeId: string, { matches, onFinished }: Restore
     }
   }
 
-  return { job, busy: starting || (job !== null && isActive(job)), run, cancel, close }
+  /** Nieudane makro od kroku, na którym stanęło; koniec idzie do `onFinished` jak przy makrze sprzed odświeżenia. */
+  const resume = async () => {
+    if (!job) return
+    setStarting(true)
+    try {
+      const next = await resumeMacro(storeId, job.id)
+      const finished = await followMacro(storeId, next, (update) => {
+        setStarting(false)
+        setJob(update)
+      })
+      onFinished?.(finished)
+    } catch (error) {
+      toast.error('Nie udało się wznowić makra', {
+        description: error instanceof ApiError ? error.message : 'Brak połączenia z serwerem',
+      })
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  return { job, busy: starting || (job !== null && isActive(job)), run, cancel, close, resume }
 }
 
 type ButtonProps = {
@@ -162,10 +192,13 @@ export function RemoteMacroStatus({
   job,
   onCancel,
   onClose,
+  onResume,
 }: {
   job: AgentMacroJob
   onCancel: () => void
   onClose: () => void
+  /** Wznowienie od kroku, na którym makro stanęło (przycisk tylko przy makrze, które da się wznowić). */
+  onResume?: () => void
 }) {
   const failed = job.status === 'FAILED' || job.status === 'NO_COMPUTER'
   const done = job.status === 'DONE'
@@ -210,6 +243,18 @@ export function RemoteMacroStatus({
         )}
         {(failed || (done && SHOWN_RESULTS.includes(job.kind))) && job.message && (
           <p className="max-h-32 overflow-auto break-words whitespace-pre-line">{job.message}</p>
+        )}
+        {failed && job.stepsDone !== null && job.stepsTotal > 0 && (
+          <p>
+            Zrobione przed błędem: {job.stepsDone} z {job.stepsTotal}
+          </p>
+        )}
+        {failed && job.resumable && onResume && (
+          <div className="mt-1.5">
+            <Button size="sm" onClick={onResume}>
+              {resumeLabel(job)}
+            </Button>
+          </div>
         )}
       </div>
       {(job.status === 'OFFERED' || job.status === 'QUEUED') && (

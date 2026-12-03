@@ -10,6 +10,7 @@ import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
 import com.intermanage.backend.auth.entity.AppUser;
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.store.entity.Store;
 
 import jakarta.persistence.Column;
@@ -108,6 +109,18 @@ public class AgentMacroJob {
     @Column(name = "retry_at")
     private Instant retryAt;
 
+    /** Kroki makra ({@code #STEP}, {@link MacroSteps}); 0 = makro bez kroków. */
+    @Column(name = "steps_total", nullable = false, updatable = false)
+    private int stepsTotal;
+
+    /** Ile kroków skończyło się przed błędem (z wyniku odtwarzacza); puste = nie wiadomo. */
+    @Column(name = "steps_done")
+    private Integer stepsDone;
+
+    /** Wznowione od następnego kroku (nowym zleceniem): drugi raz już się nie da. */
+    @Column(name = "resumed_at")
+    private Instant resumedAt;
+
     protected AgentMacroJob() {
     }
 
@@ -118,6 +131,7 @@ public class AgentMacroJob {
         this.kind = kind;
         this.title = title.length() > 200 ? title.substring(0, 200) : title;
         this.macro = macro;
+        this.stepsTotal = MacroSteps.count(macro);
         this.itemCount = itemCount;
         this.targetAgentId = targetAgentId;
         this.createdBy = createdBy;
@@ -179,10 +193,32 @@ public class AgentMacroJob {
     }
 
     public void finish(AgentMacroStatus result, String message, List<String> codes, Instant now) {
+        finish(result, message, codes, null, now);
+    }
+
+    /** {@code done}: kroki skończone przed błędem, gdy odtwarzacz je podał. */
+    public void finish(AgentMacroStatus result, String message, List<String> codes, Integer done, Instant now) {
         status = result;
         resultMessage = message;
         resultCodes = new ArrayList<>(codes);
+        stepsDone = done == null || stepsTotal == 0 ? null : Math.min(Math.max(done, 0), stepsTotal);
         finishedAt = now;
+    }
+
+    public void resumed(Instant now) {
+        resumedAt = now;
+    }
+
+    public int getStepsTotal() {
+        return stepsTotal;
+    }
+
+    public Integer getStepsDone() {
+        return stepsDone;
+    }
+
+    public Instant getResumedAt() {
+        return resumedAt;
     }
 
     public void cancel(AppUser by, Instant now) {

@@ -186,7 +186,12 @@ function StoreMeaCodes({ store }: { store: StoreSummary }) {
         </header>
         {remote.job && (
           <div className="px-3 pt-3">
-            <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />
+            <RemoteMacroStatus
+              job={remote.job}
+              onCancel={remote.cancel}
+              onClose={remote.close}
+              onResume={remote.resume}
+            />
           </div>
         )}
         {overview.isPending ? (

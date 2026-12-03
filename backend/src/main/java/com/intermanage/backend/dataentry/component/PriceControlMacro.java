@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
@@ -84,6 +85,7 @@ public final class PriceControlMacro {
         for (int i = 0; i < files.size(); i++) {
             steps(out, files.get(i), i + 1, files.size());
         }
+        out.add(MacroSteps.END);
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }
@@ -98,6 +100,7 @@ public final class PriceControlMacro {
         String label = (LABEL_TIME.format(time) + ", cen: " + file.lineCount() + ", " + file.title())
                 .replaceAll("[|\\r\\n]", " ");
         out.addAll(List.of(
+                MacroSteps.step("zmiana cen " + label),
                 "# " + number + "/" + count + ": " + label,
                 "WEBENSURE|" + WINDOW + "|" + CONTROL_MENU + "|" + TARIFF_TAB,
                 "WEBOPEN|" + WINDOW + "|" + CONTROL_MENU + "|" + DOWNLOAD_MENU + "|" + HISTORY,

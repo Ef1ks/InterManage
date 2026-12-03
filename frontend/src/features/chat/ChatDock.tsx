@@ -137,7 +137,7 @@ function DockPanel() {
           headerActions={actions}
         />
       ) : (
-        <DockList storeId={store?.id} storeNumber={store?.number} meId={me.id} typing={typing} actions={actions} />
+        <DockList storeId={store?.id} meId={me.id} typing={typing} actions={actions} />
       )}
       <ProfileDialogHost />
     </section>
@@ -146,13 +146,11 @@ function DockPanel() {
 
 function DockList({
   storeId,
-  storeNumber,
   meId,
   typing,
   actions,
 }: {
   storeId: string | undefined
-  storeNumber: string | undefined
   meId: string
   typing: ReturnType<typeof useLiveTyping>
   actions: ReactNode
@@ -179,7 +177,6 @@ function DockList({
         ) : (
           <ConversationSections
             conversations={filtered}
-            storeNumber={storeNumber}
             meId={meId}
             selected={null}
             typing={typing}

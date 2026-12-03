@@ -1,4 +1,12 @@
-import { ListChecksIcon, LockIcon, NewspaperIcon, RefreshCwIcon, SendIcon, SettingsIcon } from 'lucide-react'
+import {
+  HistoryIcon,
+  ListChecksIcon,
+  LockIcon,
+  NewspaperIcon,
+  RefreshCwIcon,
+  SendIcon,
+  SettingsIcon,
+} from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 
@@ -8,6 +16,7 @@ import { SortableHead } from '@/components/SortableHead'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useCan } from '@/features/auth/api'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { todayIso } from '@/lib/dates'
 import { nextSort, sortRows, type SortAccessors, type SortState } from '@/lib/table-sort'
@@ -20,6 +29,7 @@ import { useAthosQueue, useMeaArticleSearch, useMeaList, useMeaSettings } from '
 import { useAthosHistorySync, useAthosStatus } from './athos-history'
 import { AthosDialog } from './AthosDialog'
 import { AthosQueueDialog } from './AthosQueueDialog'
+import { EmeaImportDialog } from './EmeaImportDialog'
 import { MeaLeafletsDialog } from './MeaLeafletsDialog'
 import { MeaSettingsDialog } from './MeaSettingsDialog'
 import { meaDocumentPath } from './paths'
@@ -57,6 +67,8 @@ function StoreMea({ store }: { store: StoreSummary }) {
   const [athosOpen, setAthosOpen] = useState(false)
   const [queueOpen, setQueueOpen] = useState(false)
   const [leafletsOpen, setLeafletsOpen] = useState(false)
+  const [emeaOpen, setEmeaOpen] = useState(false)
+  const canImportEmea = useCan('DATA_ENTRY', 'EDIT')
   const athosQueue = useAthosQueue(store.id)
   const athos = useAthosHistorySync(store.id)
   const athosStatus = useAthosStatus(store.id)
@@ -109,6 +121,16 @@ function StoreMea({ store }: { store: StoreSummary }) {
               <NewspaperIcon />
               Opisy gazetek
             </Button>
+            {canImportEmea && (
+              <Button
+                variant="outline"
+                onClick={() => setEmeaOpen(true)}
+                title="Jednorazowo przy przejściu na aplikację: wysłane zamówienia z bazy programu eMEA"
+              >
+                <HistoryIcon />
+                Historia z eMEA
+              </Button>
+            )}
             {configured && (
               <Button variant="outline" onClick={() => list.refetch()} loading={list.isFetching}>
                 <RefreshCwIcon />
@@ -153,6 +175,7 @@ function StoreMea({ store }: { store: StoreSummary }) {
       />
       <AthosQueueDialog storeId={store.id} open={queueOpen} onOpenChange={setQueueOpen} />
       <MeaLeafletsDialog storeId={store.id} open={leafletsOpen} onOpenChange={setLeafletsOpen} />
+      <EmeaImportDialog storeId={store.id} storeName={storeLabel(store)} open={emeaOpen} onOpenChange={setEmeaOpen} />
       <AthosDialog
         storeId={store.id}
         open={athosOpen}

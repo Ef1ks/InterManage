@@ -129,7 +129,6 @@ export function ChatPage() {
             ) : (
               <ConversationSections
                 conversations={filtered}
-                storeNumber={store?.number}
                 meId={me.id}
                 selected={selected}
                 typing={typing}

@@ -15,6 +15,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,9 @@ import com.intermanage.backend.document.repository.DocumentLineRepository.LastSu
 import com.intermanage.backend.nomenclature.entity.Nomenclature;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.sales.component.PeriodSalesPdf;
+import com.intermanage.backend.sales.component.PeriodSalesPdf.Section;
+import com.intermanage.backend.sales.component.PeriodSlices;
+import com.intermanage.backend.sales.component.PeriodSlices.Slice;
 import com.intermanage.backend.sales.component.TopSalesPdf;
 import com.intermanage.backend.sales.dto.PeriodSalesDepth;
 import com.intermanage.backend.sales.dto.PeriodSalesReport;
@@ -41,6 +45,7 @@ import com.intermanage.backend.sales.dto.PeriodSalesReport.Brand;
 import com.intermanage.backend.sales.dto.PeriodSalesReport.Figures;
 import com.intermanage.backend.sales.dto.PeriodSalesReport.Node;
 import com.intermanage.backend.sales.dto.PeriodSalesRequest;
+import com.intermanage.backend.sales.dto.PeriodSalesSlice;
 import com.intermanage.backend.sales.repository.SaleRepository;
 import com.intermanage.backend.sales.repository.SaleRepository.ArticleSales;
 import com.intermanage.backend.sales.service.PeriodSummaryService.ExportFile;
@@ -126,40 +131,122 @@ public class PeriodSalesService {
         return chosen.stream().sorted(BY_SALE).map(PeriodSalesService::article).toList();
     }
 
+    /** Sumy każdego okresu podziału na ekranie (ten sam podział i filtry co wydruk). Bez podziału pusta lista. */
+    @Transactional(readOnly = true)
+    public List<PeriodSalesSlice> periods(UUID storeId, PeriodSalesRequest request) {
+        check(request);
+        List<Slice> slices = slices(request);
+        if (slices.getFirst().label() == null) {
+            return List.of();
+        }
+        return slices.stream().map(slice -> {
+            PeriodSalesReport part = compute(storeId, request.withRange(slice.from(), slice.to())).report();
+            return new PeriodSalesSlice(slice.label(), slice.from(), slice.to(), part.articleCount(), part.total());
+        }).toList();
+    }
+
     @Transactional(readOnly = true)
     public ExportFile pdf(UUID storeId, PeriodSalesRequest request, UUID userId) {
         Computed computed = compute(storeId, request);
         if (computed.articles().isEmpty()) {
             throw ApiException.badRequest("Brak sprzedaży do wydruku");
         }
-        PeriodSalesDepth depth = request.depth() == null ? PeriodSalesDepth.FAMILY : request.depth();
-        Map<String, List<Article>> articles = new HashMap<>();
-        if (depth == PeriodSalesDepth.ARTICLE) {
-            computed.articles().stream().sorted(BY_SALE).forEach(article -> articles
-                    .computeIfAbsent(subfamilyOf(article), code -> new ArrayList<>()).add(article(article)));
-        }
+        PeriodSalesDepth depth = depthOf(request);
+        List<Section> sections = sections(storeId, request, computed, depth);
         Store store = stores.findById(storeId).orElseThrow();
         String printedBy = userId != null ? users.findById(userId).map(AppUser::getDisplayName).orElse(null) : null;
-        byte[] content = reportPdf.pdf(store.getNumber(), store.getName(), computed.report(), depth, articles,
+        byte[] content = reportPdf.pdf(store.getNumber(), store.getName(), computed.report(), depth, sections,
+                PeriodSlices.describe(request.breakdown(), request.weekStart()),
                 filterNotes(storeId, request, computed.names()), printedBy);
         return new ExportFile("sprzedaz-" + store.getNumber() + "-" + request.from() + "-" + request.to() + ".pdf",
                 "application/pdf", content);
     }
 
-    /** Excel: te same wiersze co wydruk do wybranego poziomu, kwoty jako liczby. */
+    /**
+     * Excel: te same wiersze co wydruk do wybranego poziomu, kwoty jako liczby. Z podziałem pierwsza kolumna to okres,
+     * a każdy okres ma swoje wiersze i „Razem”, żeby dało się je filtrować i zestawiać w Excelu.
+     */
     @Transactional(readOnly = true)
     public ExportFile xlsx(UUID storeId, PeriodSalesRequest request) {
         Computed computed = compute(storeId, request);
         if (computed.articles().isEmpty()) {
             throw ApiException.badRequest("Brak sprzedaży do eksportu");
         }
-        PeriodSalesDepth depth = request.depth() == null ? PeriodSalesDepth.FAMILY : request.depth();
+        PeriodSalesDepth depth = depthOf(request);
+        List<Section> sections = sections(storeId, request, computed, depth);
+        boolean split = sections.getFirst().title() != null;
+        List<Row> rows = new ArrayList<>();
+        for (Section section : sections) {
+            if (section.report().articleCount() == 0) {
+                continue;
+            }
+            List<Row> sectionRows = sectionRows(section, depth);
+            sectionRows.forEach(row -> rows.add(split ? withPeriod(section.title(), row) : row));
+        }
+        if (split) {
+            PeriodSalesReport report = computed.report();
+            rows.add(withPeriod(Cell.bold("Cały okres"), figuresRow(Cell.bold("Razem"), null, Cell.bold("Razem"),
+                    null, null, null, report.total(), report.total().saleValueGross(), true)));
+        }
+        Store store = stores.findById(storeId).orElseThrow();
+        List<Row> intro = new ArrayList<>();
+        intro.add(Row.of(Cell.bold("Sprzedaż za okres · sklep " + store.getNumber() + " · " + request.from() + " – "
+                + request.to() + " · artykułów: " + computed.report().articleCount())));
+        List<String> notes = filterNotes(storeId, request, computed.names());
+        String breakdown = PeriodSlices.describe(request.breakdown(), request.weekStart());
+        intro.add(Row.of((breakdown != null ? "Podział: " + breakdown + ", udział w okresie. " : "")
+                + "Marża od sprzedaży brutto, zakup w cenach FIFO. "
+                + (notes.isEmpty() ? "Cała sprzedaż sklepu." : "Filtry: " + String.join(" · ", notes))));
+        List<Column> columns = split ? PERIOD_XLSX_COLUMNS : XLSX_COLUMNS;
+        byte[] content = xlsx.writeRows("Sprzedaż", intro, columns, rows);
+        return new ExportFile("sprzedaz-" + store.getNumber() + "-" + request.from() + "-" + request.to() + ".xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", content);
+    }
+
+    private static PeriodSalesDepth depthOf(PeriodSalesRequest request) {
+        return request.depth() == null ? PeriodSalesDepth.FAMILY : request.depth();
+    }
+
+    /**
+     * Bez podziału jedna sekcja z policzonego raportu, z podziałem każdy okres liczony osobno z tymi samymi filtrami.
+     * Za dużo okresów (np. dni z kilku lat) to błąd, bo każdy okres to osobne zapytanie i kilka stron wydruku.
+     */
+    private List<Section> sections(UUID storeId, PeriodSalesRequest request, Computed computed,
+            PeriodSalesDepth depth) {
+        List<Slice> slices = slices(request);
+        if (slices.getFirst().label() == null) {
+            return List.of(new Section(null, computed.report(), articlesBySubfamily(computed, depth)));
+        }
+        List<Section> sections = new ArrayList<>();
+        for (Slice slice : slices) {
+            Computed part = compute(storeId, request.withRange(slice.from(), slice.to()));
+            sections.add(new Section(slice.label(), part.report(), articlesBySubfamily(part, depth)));
+        }
+        return sections;
+    }
+
+    private static List<Slice> slices(PeriodSalesRequest request) {
+        List<Slice> slices = PeriodSlices.split(request.from(), request.to(), request.breakdown(),
+                request.weekStart());
+        if (slices.size() > MAX_SLICES) {
+            throw ApiException.badRequest("Podział daje " + slices.size() + " okresów, najwyżej " + MAX_SLICES
+                    + ". Wybierz dłuższe okresy podziału albo krótszy okres raportu");
+        }
+        return slices;
+    }
+
+    private static Map<String, List<Article>> articlesBySubfamily(Computed computed, PeriodSalesDepth depth) {
         Map<String, List<Article>> articles = new HashMap<>();
         if (depth == PeriodSalesDepth.ARTICLE) {
             computed.articles().stream().sorted(BY_SALE).forEach(article -> articles
                     .computeIfAbsent(subfamilyOf(article), code -> new ArrayList<>()).add(article(article)));
         }
-        PeriodSalesReport report = computed.report();
+        return articles;
+    }
+
+    private static List<Row> sectionRows(Section section, PeriodSalesDepth depth) {
+        PeriodSalesReport report = section.report();
+        Map<String, List<Article>> articles = section.articles();
         BigDecimal total = report.total().saleValueGross();
         List<Row> rows = new ArrayList<>();
         for (Node region : report.regions()) {
@@ -188,23 +275,27 @@ public class PeriodSalesService {
         }
         rows.add(figuresRow(Cell.bold("Razem"), null, Cell.bold("Razem"), null, null, null, report.total(), total,
                 true));
-        Store store = stores.findById(storeId).orElseThrow();
-        List<Row> intro = new ArrayList<>();
-        intro.add(Row.of(Cell.bold("Sprzedaż za okres · sklep " + store.getNumber() + " · " + request.from() + " – "
-                + request.to() + " · artykułów: " + report.articleCount())));
-        List<String> notes = filterNotes(storeId, request, computed.names());
-        intro.add(Row.of("Marża od sprzedaży brutto, zakup w cenach FIFO. "
-                + (notes.isEmpty() ? "Cała sprzedaż sklepu." : "Filtry: " + String.join(" · ", notes))));
-        byte[] content = xlsx.writeRows("Sprzedaż", intro, XLSX_COLUMNS, rows);
-        return new ExportFile("sprzedaz-" + store.getNumber() + "-" + request.from() + "-" + request.to() + ".xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", content);
+        return rows;
     }
+
+    private static Row withPeriod(Object period, Row row) {
+        List<Object> cells = new ArrayList<>();
+        cells.add(period);
+        cells.addAll(row.cells());
+        return new Row(cells, row.outlineLevel());
+    }
+
+    /** Najwięcej okresów w podziale: dni z czterech miesięcy, tygodnie z ponad dwóch lat. */
+    static final int MAX_SLICES = 125;
 
     private static final List<Column> XLSX_COLUMNS = List.of(new Column("Poziom", 12), new Column("Kod", 10),
             new Column("Nazwa", 40), new Column("ITM8", 10), new Column("EAN", 15), new Column("Marka", 18),
             new Column("Ilość", 11), new Column("Zakup FIFO", 13), new Column("Sprzedaż netto", 14),
             new Column("Sprzedaż brutto", 15), new Column("Marża", 13), new Column("Marża %", 9),
             new Column("Udział %", 9));
+
+    private static final List<Column> PERIOD_XLSX_COLUMNS = Stream
+            .concat(Stream.of(new Column("Okres", 26)), XLSX_COLUMNS.stream()).toList();
 
     private static Row nodeRow(String level, Node node, BigDecimal total, boolean bold) {
         String name = node.code().isEmpty() ? "Bez nomenklatury"

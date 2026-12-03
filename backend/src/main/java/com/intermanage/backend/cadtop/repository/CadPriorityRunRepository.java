@@ -27,6 +27,8 @@ public interface CadPriorityRunRepository extends JpaRepository<CadPriorityRun, 
 
     List<CadPriorityRun> findByJobIdAndDeletedAtIsNull(UUID jobId);
 
+    List<CadPriorityRun> findByJobIdAndDeletedAtIsNotNull(UUID jobId);
+
     /** Karty, których zlecenie ktoś cofnął po tej chwili: automat nie zleca ich od razu z powrotem. */
     @Query("""
             select r.itm8 from CadPriorityRun r

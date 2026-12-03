@@ -244,7 +244,8 @@ class AgentMacroIntegrationTests {
         assertThat(macro).startsWith("# Kody MEA: 1\r\nWINOPEN|Mercalys ahk_exe Mercalys.exe\r\n")
                 .contains("WEBKEY|Mercalys|txtZ1_LibelleCadencier_TxtBox|^a52817{Enter}")
                 .contains("WEBIFROW|Mercalys|txtZ1_LibelleCadencier_TxtBox|dgDetail|ibtC11_Traitement|1|52817|mea-52817|30000")
-                .endsWith("LABEL|mea-52817\r\nWINMIN|Mercalys ahk_exe Mercalys.exe\r\n");
+                .contains("#STEP|kod MEA 52817\r\n# Kod MEA 52817\r\n")
+                .endsWith("LABEL|mea-52817\r\n#ENDSTEPS\r\nWINMIN|Mercalys ahk_exe Mercalys.exe\r\n");
         agentPost(kasa, "/macro-jobs/" + job + "/finish",
                 "{\"ok\":true,\"message\":\"52817: obsłużone pliki: 2 (0 wierszy)\"}").andExpect(status().isNoContent());
         mvc.perform(get(base() + "/" + job).cookie(owner))
@@ -254,6 +255,52 @@ class AgentMacroIntegrationTests {
         // Makro niczego nie potwierdza: kod zostaje na liście do „Potwierdź wpisanie”.
         mvc.perform(get("/api/stores/" + storeId + "/mea-codes").cookie(owner))
                 .andExpect(jsonPath("$.pending[0].code").value("52817"));
+        // Udane makro nie ma czego wznawiać.
+        resume(job).andExpect(status().isConflict());
+    }
+
+    @Test
+    void failedMacroResumesFromStepWhereItStopped() throws Exception {
+        uploadDelivery();
+        String kasa = addAgent("Kasa");
+        poll(kasa, 900, false, true);
+        String job = JsonPath.read(meaCodes("[\"52817\"]").andExpect(status().isOk())
+                .andExpect(jsonPath("$.stepsTotal").value(1))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+        // AutoJob od 0.89: pierwsza linia opisu błędu mówi, ile kroków skończyło się przed nim.
+        agentPost(kasa, "/macro-jobs/" + job + "/finish", "{\"ok\":false,\"message\":\"#DONE|0\\nZatrzymane na kroku 1 "
+                + "z 1: kod MEA 52817.\\nBrak okna\"}").andExpect(status().isNoContent());
+        mvc.perform(get(base() + "/" + job).cookie(owner))
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.message").value("Zatrzymane na kroku 1 z 1: kod MEA 52817.\nBrak okna"))
+                .andExpect(jsonPath("$.stepsDone").value(0))
+                .andExpect(jsonPath("$.resumable").value(true));
+        mvc.perform(get(base() + "/recent").cookie(owner))
+                .andExpect(jsonPath("$.jobs[0].resumable").value(true));
+
+        String again = JsonPath.read(resume(job).andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("MEA_CODES"))
+                .andExpect(jsonPath("$.title").value(org.hamcrest.Matchers.endsWith(" · wznowione, krok 1 z 1")))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        String macro = JsonPath.read(agentPost(kasa, "/macro-jobs/" + again + "/start", "")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.macro");
+        assertThat(macro).contains("#STEP|kod MEA 52817").endsWith("#ENDSTEPS\r\nWINMIN|Mercalys ahk_exe Mercalys.exe\r\n");
+        // Wznawia się raz; stary wynik nie ma już przycisku.
+        resume(job).andExpect(status().isConflict());
+        mvc.perform(get(base() + "/" + job).cookie(owner)).andExpect(jsonPath("$.resumable").value(false));
+
+        // Błąd bez wiadomego kroku (starszy AutoJob) nie da się wznowić.
+        agentPost(kasa, "/macro-jobs/" + again + "/finish", "{\"ok\":false,\"message\":\"Błąd makra\"}")
+                .andExpect(status().isNoContent());
+        mvc.perform(get(base() + "/" + again).cookie(owner))
+                .andExpect(jsonPath("$.stepsDone").doesNotExist())
+                .andExpect(jsonPath("$.resumable").value(false));
+        resume(again).andExpect(status().isConflict());
+    }
+
+    private ResultActions resume(String job) throws Exception {
+        return mvc.perform(post(base() + "/" + job + "/resume").cookie(owner).with(csrf()));
     }
 
     @Test
@@ -931,7 +978,7 @@ class AgentMacroIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"MISSING\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.kind").value("DATA_UPDATE"))
-                .andExpect(jsonPath("$.title").value("Aktualizuj brakujące raporty (2, 3 Mercalys)"))
+                .andExpect(jsonPath("$.title").value("Aktualizuj brakujące raporty (5, 3 Mercalys)"))
                 .andExpect(jsonPath("$.computer").value("Kasa"))
                 .andReturn().getResponse().getContentAsString(), "$.id");
         mvc.perform(asyncDispatch(waiting)).andExpect(jsonPath("$.offer.id").value(job));
@@ -940,7 +987,7 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("SPRZEDAZ.xlsx")))
                 .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("#LANES|3")));
 
-        // Sprzedaż (ścieżka z ustawień) i lista dostawców (ścieżka domyślna każdego sklepu).
+        // Sprzedaż (ścieżka z ustawień) i pozostałe codzienne raporty (ścieżki domyślne każdego sklepu).
         // Makro trwa: własna aktualizacja agenta i druga ze strony czekają.
         agentPost(kasa, "/report-macro", "{\"kinds\":[],\"automatic\":false}").andExpect(status().isConflict());
         agentPost(kasa, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"Zapisano\"}")

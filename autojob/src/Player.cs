@@ -59,6 +59,12 @@ sealed partial class Player
     string ExcelSaveNote = "";
     PdfBatchState PdfBatch = new();
     Collected MacroCollected = new();
+    // Kroki makra (#STEP|nazwa przed każdą pozycją, #ENDSTEPS po ostatniej): przy błędzie wynik mówi, ile kroków
+    // skończyło się przed nim, a serwer wznawia makro od następnego.
+    volatile int StepsTotal;
+    volatile int StepIndex;
+    volatile bool StepsEnded;
+    volatile string StepName = "";
 
     sealed class PdfBatchState
     {
@@ -99,6 +105,10 @@ sealed partial class Player
         RemoteId = remote.Success ? remote.Groups[1].Value : "";
         RemoteFinished = false;
         MacroCollected = new Collected();
+        StepsTotal = Regex.Matches(macro, @"^[ \t]*#STEP\|",RegexOptions.Multiline | RegexOptions.IgnoreCase).Count;
+        StepIndex = 0;
+        StepsEnded = false;
+        StepName = "";
         if (RemoteId != "")
             WriteRemote("RUNNING", "");
         try
@@ -113,7 +123,7 @@ sealed partial class Player
         catch (Exception problem)
         {
             if (RemoteId == "")
-                app.ShowResult("Błąd odtwarzacza: " + problem.Message, "Błąd makra", MessageBoxIcon.Error);
+                app.ShowResult(StepWhere() + "Błąd odtwarzacza: " + problem.Message, "Błąd makra", MessageBoxIcon.Error);
             else
                 FinishRemote("ERROR", problem.Message);
         }
@@ -151,7 +161,7 @@ sealed partial class Player
             FinishRemote(Ahk.Eq(title, "Makro zakończone") ? "OK" : "ERROR", text);
             return;
         }
-        app.ShowResult(text, title, icon);
+        app.ShowResult(Ahk.Eq(title, "Makro zakończone") ? text : StepWhere() + text, title, icon);
     }
 
     /// <summary>Wynik makra zleconego przez agenta, tylko pierwszy (błąd nie może zostać nadpisany końcem makra).</summary>
@@ -162,6 +172,9 @@ sealed partial class Player
             if (RemoteId == "" || RemoteFinished)
                 return;
             RemoteFinished = true;
+            // Pierwsza linia opisu, bo agent przycina długi opis od końca; serwer ją zdejmuje.
+            if (state == "ERROR" && StepsTotal > 0)
+                text = "#DONE|" + (StepsEnded ? StepsTotal : Math.Max(0, StepIndex - 1)) + "\n" + StepWhere() + text;
             WriteRemote(state, text);
         }
     }
@@ -186,6 +199,32 @@ sealed partial class Player
     }
 
     public string CurrentRemoteId => RemoteId;
+
+    /// <summary>Gdzie stanęło makro z krokami, na początek opisu błędu ("" bez kroków).</summary>
+    string StepWhere()
+    {
+        if (StepsTotal == 0)
+            return "";
+        if (StepsEnded)
+            return "Wszystkie kroki (" + StepsTotal + ") zrobione, błąd przy zakończeniu makra.\n";
+        if (StepIndex == 0)
+            return "Zatrzymane przed pierwszym krokiem (z " + StepsTotal + ").\n";
+        return "Zatrzymane na kroku " + StepIndex + " z " + StepsTotal + (StepName != "" ? ": " + StepName : "") + ".\n";
+    }
+
+    /// <summary>Linia #STEP: poprzedni krok skończony, w pliku wyniku i w podpowiedzi ikony widać bieżący.</summary>
+    void StepStarted(string name)
+    {
+        StepIndex++;
+        StepName = name;
+        var text = "krok " + StepIndex + " z " + StepsTotal + (name != "" ? ": " + name : "");
+        lock (remoteLock)
+        {
+            if (RemoteId != "" && !RemoteFinished)
+                WriteRemote("RUNNING", text);
+        }
+        app.SetTip("Makro, " + text);
+    }
 
     // --- Makro w częściach (#PART) ---
 
@@ -474,6 +513,17 @@ sealed partial class Player
                     Title = batch.Groups[2].Value.Trim(),
                     Every = Math.Max(1, Ahk.Int(batch.Groups[3].Value))
                 };
+                continue;
+            }
+            var stepLine = Regex.Match(line, @"^#STEP\|(.*)$", RegexOptions.IgnoreCase);
+            if (stepLine.Success)
+            {
+                StepStarted(stepLine.Groups[1].Value.Trim());
+                continue;
+            }
+            if (Regex.IsMatch(line, @"^#ENDSTEPS\s*$", RegexOptions.IgnoreCase))
+            {
+                StepsEnded = true;
                 continue;
             }
             if (line == "" || line.StartsWith("#", StringComparison.Ordinal))

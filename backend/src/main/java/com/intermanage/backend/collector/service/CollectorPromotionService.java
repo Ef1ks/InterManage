@@ -169,14 +169,34 @@ public class CollectorPromotionService {
         return macros.get(storeId, promotion.getMacroJobId());
     }
 
+    /**
+     * Wznowienie od artykułu, na którym makro stanęło, w tej samej operacji Mercalys (to samo „Spróbuj ponownie”
+     * zakładało nową operację z losowym kodem, a stara zostawała z częścią artykułów).
+     */
+    @Transactional
+    public AgentMacroApi.Job resumeMacro(UUID storeId, UUID jobId, UUID userId) {
+        CollectorPromotion promotion = promotions.findByMacroJobId(jobId)
+                .filter(found -> found.getStoreId().equals(storeId))
+                .orElseThrow(() -> ApiException.notFound("To makro nie ustawiało promocji z kolektora"));
+        AgentMacroApi.Job job = macros.resume(storeId, jobId, userId, PromoEntryMacro::resume);
+        promotion.macroStarted(job.id());
+        promotions.flush();
+        live.publish(storeId, "collector-lists", Map.of("action", "promotion-macro", "id", promotion.getId().toString()));
+        return job;
+    }
+
     @Transactional
     public CollectorPromotionResponse runMacro(UUID storeId, UUID id, UUID agentId, UUID userId) {
         CollectorPromotion promotion = find(storeId, id);
+        // Ponowienie bierze kod operacji z poprzedniego makra: początek makra usuwa operację z tym kodem i zakłada ją
+        // od nowa, więc w Mercalys nie zostaje druga, niepełna operacja z częścią artykułów.
+        String previousCode = null;
         if (promotion.getMacroJobId() != null) {
             AgentMacroJob job = jobs.findById(promotion.getMacroJobId()).orElse(null);
             if (job != null && job.getFinishedAt() == null) {
                 throw ApiException.conflict("Te promocje czekają już na komputer sklepu albo właśnie się ustawiają");
             }
+            previousCode = job == null ? null : PromoEntryMacro.code(job.getMacro());
         }
         LocalDate today = LocalDate.now(StoreTime.ZONE);
         LocalDate start = promotion.getStartDate() != null && promotion.getStartDate().isAfter(today)
@@ -199,7 +219,7 @@ public class CollectorPromotionService {
         if (items.isEmpty()) {
             throw ApiException.conflict("Wszystkie promocje z tej listy kończą się przed " + from + ".");
         }
-        String code = PromoEntryMacro.randomCode();
+        String code = previousCode != null ? previousCode : PromoEntryMacro.randomCode();
         String macro = PromoEntryMacro.build(code, PromoEntryMacro.name(from, PromoEntryMacro.end(items)), start, items);
         String title = "Ustaw promocje z kolektora (" + items.size() + " art.)"
                 + (ended > 0 ? ", pominięte zakończone: " + ended : "") + " · " + promotion.getCollector().getName();
@@ -322,7 +342,8 @@ public class CollectorPromotionService {
             AgentMacroJob job = promotion.getMacroJobId() == null ? null : byId.get(promotion.getMacroJobId());
             CollectorPromotionResponse.Macro macro = job == null ? null : new CollectorPromotionResponse.Macro(
                     job.getId(), job.getStatus().name(), job.getResultMessage() != null ? job.getResultMessage()
-                            : job.getWaitReason(), job.getFinishedAt());
+                            : job.getWaitReason(), job.getFinishedAt(), job.getStepsTotal(), job.getStepsDone(),
+                    AgentMacroService.resumable(job));
             return mapper.toResponse(promotion, macro);
         }).toList();
     }

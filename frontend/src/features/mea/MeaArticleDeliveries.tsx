@@ -2,9 +2,9 @@ import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { Card } from '@/components/ui/card'
-import { reportsKey, useArticleDeliveries } from '@/features/sales/api'
+import { reportsKey, useArticleDeliveries, useArticleMeaHistory } from '@/features/sales/api'
 import { api } from '@/lib/api'
-import type { ArticleDelivery, SalesHistory } from '@/lib/types'
+import type { ArticleDelivery, ArticleMea, SalesHistory } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { meaDocumentPath } from './paths'
@@ -19,18 +19,34 @@ type MeaDeliveries = {
   mea: ArticleDelivery['mea'][number]
   quantity: number
   deliveries: ArticleDelivery[]
+  /** Zamówienie artykułu na tę gazetkę (z aplikacji albo z eMEA); brak = sklep go nie zapisał. */
+  order: ArticleMea | null
 }
 
-/** Dostawy artykułu po gazetkach MEA, od najnowszej; dostawa na kilka MEA liczy się do każdego. */
-function byMea(deliveries: ArticleDelivery[]): MeaDeliveries[] {
+/**
+ * Dostawy artykułu po gazetkach MEA i zamówienia na poprzednie gazetki, od najnowszej; dostawa na kilka MEA liczy się
+ * do każdego, a gazetka z zamówieniem bez dostawy też jest na liście.
+ */
+function byMea(deliveries: ArticleDelivery[], orders: ArticleMea[]): MeaDeliveries[] {
   const groups = new Map<string, MeaDeliveries>()
   for (const delivery of deliveries) {
     for (const mea of delivery.mea) {
-      const group = groups.get(mea.number) ?? { mea, quantity: 0, deliveries: [] }
+      const group = groups.get(mea.number) ?? { mea, quantity: 0, deliveries: [], order: null }
       group.quantity += delivery.quantity
       group.deliveries.push(delivery)
       groups.set(mea.number, group)
     }
+  }
+  for (const order of orders) {
+    const group = groups.get(order.number)
+    if (group) group.order = order
+    else
+      groups.set(order.number, {
+        mea: { number: order.number, title: order.title, promoFrom: order.promoFrom, promoTo: order.promoTo },
+        quantity: 0,
+        deliveries: [],
+        order,
+      })
   }
   const latest = (group: MeaDeliveries) =>
     group.mea.promoFrom ?? group.deliveries.reduce((max, d) => (d.documentDate > max ? d.documentDate : max), '')
@@ -54,7 +70,8 @@ export function MeaArticleDeliveries({
   lastSaleDate: string
 }) {
   const deliveries = useArticleDeliveries(storeId, itm8)
-  const groups = byMea(deliveries.data ?? [])
+  const history = useArticleMeaHistory(storeId, itm8)
+  const groups = byMea(deliveries.data ?? [], history.data ?? [])
   const periods = groups.map(({ mea }) =>
     mea.promoFrom && mea.promoTo && mea.promoFrom <= lastSaleDate
       ? { from: mea.promoFrom, to: mea.promoTo < lastSaleDate ? mea.promoTo : lastSaleDate }
@@ -75,11 +92,13 @@ export function MeaArticleDeliveries({
 
   return (
     <Card className="gap-3 px-5 py-4 text-sm">
-      <h3 className="font-semibold">Dostawy na gazetki MEA</h3>
-      {deliveries.isLoading ? (
+      <h3 className="font-semibold">Poprzednie gazetki MEA</h3>
+      {deliveries.isLoading || history.isLoading ? (
         <div className="loading-shimmer h-16 rounded-lg" />
       ) : groups.length === 0 ? (
-        <p className="text-muted-foreground">Ten artykuł nie przyszedł jeszcze na żadną gazetkę MEA.</p>
+        <p className="text-muted-foreground">
+          Tego artykułu nie zamawiano jeszcze na gazetkę MEA i nie przyszedł na żadną.
+        </p>
       ) : (
         <ul className="grid gap-2">
           {groups.map((group, index) => {
@@ -113,7 +132,8 @@ export function MeaArticleDeliveries({
                     {mea.promoFrom && mea.promoTo ? `${day(mea.promoFrom)}–${day(mea.promoTo)}` : 'bez okresu'}
                   </span>
                 </div>
-                <dl className="grid grid-cols-2 gap-x-4 tabular-nums">
+                <dl className="grid grid-cols-3 gap-x-4 tabular-nums">
+                  <OrderedColis order={group.order} />
                   <div>
                     <dt className="text-xs text-muted-foreground">
                       Dostawa
@@ -125,8 +145,15 @@ export function MeaArticleDeliveries({
                         .map((d) => `${day(d.documentDate)} ${d.documentNumber}: ${plain(d.quantity)} szt.`)
                         .join('\n')}
                     >
-                      {plain(group.quantity)} szt.
+                      {group.deliveries.length === 0 ? (
+                        <span className="text-sm font-normal text-muted-foreground">
+                          {orderedUnits(group.order) === 0 ? '—' : 'nie przyszła'}
+                        </span>
+                      ) : (
+                        `${plain(group.quantity)} szt.`
+                      )}
                     </dd>
+                    <Fulfilment group={group} />
                   </div>
                   <div>
                     <dt className="text-xs text-muted-foreground">
@@ -154,5 +181,88 @@ export function MeaArticleDeliveries({
         </ul>
       )}
     </Card>
+  )
+}
+
+/**
+ * Zamówione sztuki artykułu na gazetkę (kartony R1-R4 × sztuk w COLI): `null` = nie wiadomo (brak zamówienia albo
+ * sztuk w kartonie), 0 = zamówienie bez tego artykułu.
+ */
+function orderedUnits(order: ArticleMea | null): number | null {
+  if (!order) return null
+  const colis = order.dispatches.reduce((sum, dispatch) => sum + (dispatch.colis ?? 0), 0)
+  if (colis === 0) return 0
+  return order.unitsPerPack ? colis * order.unitsPerPack : null
+}
+
+/**
+ * Ile z zamówienia przyszło (PZ na tę gazetkę ÷ zamówione sztuki): potwierdzenie zamówienia dostawą, a przy
+ * obciętej dostawie ostrzeżenie. Dostawa bez znanego zamówienia (gazetki sprzed historii eMEA) dostaje dopisek.
+ */
+function Fulfilment({ group }: { group: MeaDeliveries }) {
+  const ordered = orderedUnits(group.order)
+  const delivered = group.quantity
+  if (group.deliveries.length > 0 && group.order === null) {
+    return <p className="text-xs text-muted-foreground">zamówienie nieznane</p>
+  }
+  if (group.deliveries.length > 0 && ordered === 0) {
+    return <p className="text-xs text-muted-foreground">nie było w zamówieniu</p>
+  }
+  if (ordered === null || ordered === 0) return null
+  const percent = Math.round((delivered / ordered) * 100)
+  const full = percent >= 95
+  return (
+    <p
+      className={cn(
+        'mt-0.5 inline-block w-fit rounded px-1.5 text-xs font-medium',
+        full
+          ? 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100'
+          : 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100',
+      )}
+      title={`Zamówiono ${plain(ordered)} szt., przyszło ${plain(delivered)} szt.`}
+    >
+      {percent}% zamówienia
+    </p>
+  )
+}
+
+/** Zamówione kartony artykułu na gazetkę (suma R1-R4, rozbicie i kto zapisał w podpowiedzi). */
+function OrderedColis({ order }: { order: ArticleMea | null }) {
+  const dispatches = order?.dispatches.filter((dispatch) => dispatch.colis != null) ?? []
+  const colis = dispatches.reduce((sum, dispatch) => sum + (dispatch.colis ?? 0), 0)
+  const units = order?.unitsPerPack ? colis * order.unitsPerPack : null
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">Zamówiono</dt>
+      <dd
+        className="text-base font-semibold"
+        title={
+          order && dispatches.length > 0
+            ? [
+                ...dispatches.map(
+                  (dispatch) =>
+                    `R${dispatch.index}${dispatch.date ? ` ${day(dispatch.date)}` : ''}: ${dispatch.colis} kart.`,
+                ),
+                order.orderedBy ? `Zapisał(a): ${order.orderedBy}` : null,
+              ]
+                .filter(Boolean)
+                .join('\n')
+            : undefined
+        }
+      >
+        {order === null ? (
+          <span className="text-sm font-normal text-muted-foreground">—</span>
+        ) : colis === 0 ? (
+          <span className="text-sm font-normal text-muted-foreground">nie zamawiano</span>
+        ) : (
+          <>
+            {plain(colis)} kart.
+            {units != null && (
+              <span className="ml-1 text-sm font-normal text-muted-foreground">({plain(units)} szt.)</span>
+            )}
+          </>
+        )}
+      </dd>
+    </div>
   )
 }

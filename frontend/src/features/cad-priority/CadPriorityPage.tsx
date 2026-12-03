@@ -364,7 +364,12 @@ function Priorities({ storeId, report }: { storeId: string; report: CadPriorityR
       </div>
       {remote.job && (
         <div className="mb-3">
-          <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />
+          <RemoteMacroStatus
+            job={remote.job}
+            onCancel={remote.cancel}
+            onClose={remote.close}
+            onResume={remote.resume}
+          />
         </div>
       )}
 

@@ -38,6 +38,9 @@ import com.lowagie.text.pdf.PdfWriter;
  * Wydruk sprzedaży za okres: A4 pionowo, jedna tabela z nagłówkiem kolumn na każdej stronie, wiersze nomenklatury do
  * wybranego poziomu (wcięte, rejon na szarym tle), przy poziomie artykułów artykuły pod swoją podrodziną, na końcu
  * „Razem”. Udział = sprzedaż brutto pozycji w sprzedaży brutto wydruku.
+ * <p>
+ * Z podziałem (dni, tygodnie, miesiące, kwartały) najpierw tabela okresów z sumami, potem dla każdego okresu ze
+ * sprzedażą ta sama tabela nomenklatury z nazwą okresu w powtarzanym nagłówku; udział liczy się wtedy w okresie.
  */
 @Component
 public class PeriodSalesPdf {
@@ -67,9 +70,19 @@ public class PeriodSalesPdf {
         this.bold = fonts.bold();
     }
 
-    /** {@code articles}: artykuły według podrodziny (kod pusty = bez nomenklatury), tylko przy poziomie artykułów. */
+    /**
+     * Jeden okres raportu. {@code title}: nazwa okresu podziału, {@code null} bez podziału. {@code articles}: artykuły
+     * według podrodziny (kod pusty = bez nomenklatury), tylko przy poziomie artykułów.
+     */
+    public record Section(String title, PeriodSalesReport report, Map<String, List<Article>> articles) {
+    }
+
+    /**
+     * {@code report}: cały okres (nagłówek), {@code sections}: jedna sekcja bez tytułu albo okresy podziału.
+     * {@code breakdown}: opis podziału do nagłówka, {@code null} bez podziału.
+     */
     public byte[] pdf(String storeNumber, String storeName, PeriodSalesReport report, PeriodSalesDepth depth,
-            Map<String, List<Article>> articles, List<String> filters, String printedBy) {
+            List<Section> sections, String breakdown, List<String> filters, String printedBy) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         com.lowagie.text.Document document = new com.lowagie.text.Document(PageSize.A4, MARGIN, MARGIN, MARGIN,
                 MARGIN_BOTTOM);
@@ -82,8 +95,20 @@ public class PeriodSalesPdf {
             document.addTitle("Sprzedaż za okres");
             document.addCreator("Intermanage");
             document.open();
-            document.add(header(storeNumber, storeName, report, depth, filters));
-            document.add(table(report, depth, articles));
+            document.add(header(storeNumber, storeName, report, depth, breakdown, filters));
+            if (breakdown == null) {
+                document.add(table(null, sections.getFirst().report(), depth, sections.getFirst().articles()));
+            } else {
+                document.add(summary(report, sections));
+                for (Section section : sections) {
+                    if (section.report().articleCount() == 0) {
+                        continue;
+                    }
+                    PdfPTable table = table(section.title(), section.report(), depth, section.articles());
+                    table.setSpacingBefore(14);
+                    document.add(table);
+                }
+            }
             document.close();
         } catch (DocumentException e) {
             throw new IllegalStateException("Nie udało się utworzyć wydruku sprzedaży", e);
@@ -92,31 +117,55 @@ public class PeriodSalesPdf {
     }
 
     private Paragraph header(String storeNumber, String storeName, PeriodSalesReport report, PeriodSalesDepth depth,
-            List<String> filters) {
+            String breakdown, List<String> filters) {
         Paragraph header = new Paragraph();
         header.setSpacingAfter(8);
         header.add(new Phrase("Sprzedaż za okres\n", font(bold, 14, INK)));
         header.add(new Phrase("Sklep " + storeNumber + " · " + storeName + " · " + DATE.format(report.from()) + " – "
                 + DATE.format(report.to()) + " · artykułów: " + report.articleCount() + "\n", font(bold, 9, INK)));
-        String notes = "Szczegółowość: " + depthLabel(depth) + ". Marża od sprzedaży brutto, zakup w cenach FIFO."
+        String notes = "Szczegółowość: " + depthLabel(depth) + "." + (breakdown != null ? " Podział: " + breakdown
+                + "." : "") + " Marża od sprzedaży brutto, zakup w cenach FIFO."
                 + (filters.isEmpty() ? " Cała sprzedaż sklepu." : " Tylko sprzedaż spełniająca filtry: "
                         + String.join(" · ", filters) + ".");
         header.add(new Phrase(notes, font(regular, 7.5f, MUTED)));
         return header;
     }
 
-    private PdfPTable table(PeriodSalesReport report, PeriodSalesDepth depth, Map<String, List<Article>> articles)
-            throws DocumentException {
+    /** Okresy podziału z sumami; okres bez sprzedaży ma kreski. Udział w całym okresie raportu. */
+    private PdfPTable summary(PeriodSalesReport report, List<Section> sections) throws DocumentException {
         PdfPTable table = new PdfPTable(WIDTHS);
         table.setWidthPercentage(100);
-        table.setHeaderRows(1);
-        for (int column = 0; column < HEADERS.length; column++) {
-            PdfPCell cell = cell(new Phrase(HEADERS[column], font(bold, 7, MUTED)), HEAD);
-            if (column > 0) {
-                cell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+        title(table, "Okresy");
+        columns(table, "Okres");
+        table.setHeaderRows(2);
+        BigDecimal total = report.total().saleValueGross();
+        for (Section section : sections) {
+            if (section.report().articleCount() == 0) {
+                PdfPCell name = cell(new Phrase(section.title(), font(regular, 7.5f, MUTED)), null);
+                table.addCell(name);
+                for (int column = 1; column < HEADERS.length; column++) {
+                    PdfPCell empty = cell(new Phrase("–", font(regular, 7.5f, MUTED)), null);
+                    empty.setHorizontalAlignment(Element.ALIGN_RIGHT);
+                    table.addCell(empty);
+                }
+                continue;
             }
-            table.addCell(cell);
+            row(table, new Phrase(section.title(), font(regular, 7.5f, INK)), section.report().total(), total, 0,
+                    regular, 7.5f, null);
         }
+        row(table, new Phrase("Razem", font(bold, 8, INK)), report.total(), total, 0, bold, 8, HEAD);
+        return table;
+    }
+
+    private PdfPTable table(String title, PeriodSalesReport report, PeriodSalesDepth depth,
+            Map<String, List<Article>> articles) throws DocumentException {
+        PdfPTable table = new PdfPTable(WIDTHS);
+        table.setWidthPercentage(100);
+        if (title != null) {
+            title(table, title + " · artykułów: " + report.articleCount());
+        }
+        columns(table, HEADERS[0]);
+        table.setHeaderRows(title != null ? 2 : 1);
         BigDecimal total = report.total().saleValueGross();
         for (Node region : report.regions()) {
             boolean unassigned = region.code().isEmpty();
@@ -146,6 +195,26 @@ public class PeriodSalesPdf {
         }
         row(table, new Phrase("Razem", font(bold, 8, INK)), report.total(), total, 0, bold, 8, HEAD);
         return table;
+    }
+
+    /** Nazwa okresu nad nagłówkiem kolumn, powtarzana na każdej stronie tabeli. */
+    private void title(PdfPTable table, String title) {
+        PdfPCell cell = new PdfPCell(new Phrase(title, font(bold, 10, INK)));
+        cell.setColspan(HEADERS.length);
+        cell.setBorder(Rectangle.NO_BORDER);
+        cell.setPaddingLeft(0);
+        cell.setPaddingBottom(4);
+        table.addCell(cell);
+    }
+
+    private void columns(PdfPTable table, String first) {
+        for (int column = 0; column < HEADERS.length; column++) {
+            PdfPCell cell = cell(new Phrase(column == 0 ? first : HEADERS[column], font(bold, 7, MUTED)), HEAD);
+            if (column > 0) {
+                cell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+            }
+            table.addCell(cell);
+        }
     }
 
     private void articles(PdfPTable table, List<Article> articles, BigDecimal total, int level) {
