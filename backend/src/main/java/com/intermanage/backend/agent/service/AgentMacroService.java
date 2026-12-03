@@ -10,10 +10,12 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
@@ -101,6 +103,15 @@ public class AgentMacroService {
     /** Makra zlecane przez serwer po pojawieniu się pliku: wynik idzie w powiadomieniu. */
     private static final Set<AgentMacroKind> SERVER_KINDS = Set.of(AgentMacroKind.PRODUCT_FILES,
             AgentMacroKind.PRICE_CONTROL);
+    /**
+     * Makra, które idą w sklepie same: zakończenie dostaw z bazy, zamknięcie faktur (integracja PZ) i wczytanie plików
+     * nowych artykułów (CADBEZP). Czekają na koniec wszystkich makr sklepu, a w trakcie nie rusza żadne inne. Pozostałe
+     * idą równolegle, każde na innym komputerze.
+     */
+    private static final Set<AgentMacroKind> EXCLUSIVE_KINDS = Set.of(AgentMacroKind.BASE_CLOSE,
+            AgentMacroKind.INVOICE_CLOSE, AgentMacroKind.PRODUCT_FILES);
+    private static final String WAITS_FOR_EXCLUSIVE = "czeka, aż skończą się pozostałe makra sklepu (to makro idzie "
+            + "samo)";
     private static final Pattern ORDER_CODE = Pattern.compile("(\\d{1,10})=(\\d{1,20})");
     private static final Pattern CLOSED_CODE = Pattern.compile("zamkniete=(\\d{1,20})");
 
@@ -147,8 +158,11 @@ public class AgentMacroService {
     @Transactional(readOnly = true)
     public List<AgentMacroApi.Computer> computers(UUID storeId) {
         Instant now = Instant.now();
+        Map<UUID, String> running = new HashMap<>();
+        jobs.findPending(storeId).stream().filter(job -> job.getAgentId() != null)
+                .forEach(job -> running.putIfAbsent(job.getAgentId(), job.getTitle()));
         return agents.findByStore(storeId).stream().filter(agent -> agent.getDeletedAt() == null)
-                .map(agent -> computer(agent, now)).toList();
+                .map(agent -> computer(agent, running.get(agent.getId()), now)).toList();
     }
 
     @Transactional
@@ -376,27 +390,29 @@ public class AgentMacroService {
                 .isEmpty()) {
             throw ApiException.notFound("Nie znaleziono komputera sklepu");
         }
-        // Blokada kolejki przed sprawdzeniem trwającego: równoległe przydziały idą po kolei.
+        // Blokada kolejki przed sprawdzeniem trwających: równoległe przydziały idą po kolei.
         List<AgentMacroJob> queued = jobs.findQueuedForUpdate(storeId);
-        boolean busy = !jobs.findActiveForUpdate(storeId).isEmpty();
+        List<AgentMacroJob> active = jobs.findActiveForUpdate(storeId);
         AgentMacroJob job = new AgentMacroJob(stores.getReferenceById(storeId), kind, title, macro, reference,
                 itemCount, targetAgentId, userId == null ? null : users.getReferenceById(userId));
         if (!queueable(job)) {
             // Makra serwera czekają u siebie i ustępują zleceniom z przeglądarki.
-            if (busy || !queued.isEmpty()) {
-                throw ApiException.conflict(busy ? "W sklepie trwa już makro na innym komputerze."
-                        : "W sklepie czekają makra zlecone z przeglądarki.");
+            if (blockedBy(job, active) != null) {
+                throw ApiException.conflict(EXCLUSIVE_KINDS.contains(kind)
+                        ? "W sklepie trwa makro na innym komputerze, a to makro idzie samo."
+                        : "W sklepie trwa makro, które idzie samo.");
+            }
+            if (!queued.isEmpty()) {
+                throw ApiException.conflict("W sklepie czekają makra zlecone z przeglądarki.");
             }
             offerNext(job, now, false);
             jobs.saveAndFlush(job);
             announce(job);
             return response(job);
         }
-        job.queue(busy ? WAITS_FOR_EARLIER : null, null);
+        job.queue(null, null);
         jobs.saveAndFlush(job);
-        if (!busy) {
-            dispatch(storeId, now);
-        }
+        dispatch(storeId, now);
         if (job.getStatus() == AgentMacroStatus.QUEUED) {
             if (job.getWaitReason() == null) {
                 job.waiting(WAITS_FOR_EARLIER);
@@ -416,29 +432,51 @@ public class AgentMacroService {
     }
 
     /**
-     * Pierwsze zlecenie z kolejki, które może ruszyć, dostaje komputer. Po kolei według chwili zlecenia; zlecenie
-     * czekające na konkretny (wyłączony) komputer albo po „Anuluj” nie blokuje kolejnych.
+     * Zlecenia z kolejki dostają wolne komputery, po kolei według chwili zlecenia, każde na innym komputerze. Zlecenie
+     * czekające na konkretny (zajęty albo wyłączony) komputer albo po „Anuluj” nie blokuje kolejnych. Makro, które idzie
+     * samo ({@link #EXCLUSIVE_KINDS}), czeka na koniec trwających, a późniejsze zlecenia czekają za nim.
      */
     private void dispatch(UUID storeId, Instant now) {
         List<AgentMacroJob> queued = jobs.findQueuedForUpdate(storeId);
-        if (queued.isEmpty() || !jobs.findActiveForUpdate(storeId).isEmpty()) {
+        if (queued.isEmpty()) {
             return;
         }
+        List<AgentMacroJob> active = new ArrayList<>(jobs.findActiveForUpdate(storeId));
+        boolean behindExclusive = false;
         for (AgentMacroJob job : queued) {
             if (job.getRetryAt() != null && job.getRetryAt().isAfter(now)) {
                 continue;
             }
-            offerNext(job, now, false);
+            String before = job.getWaitReason();
+            String blocked = behindExclusive ? WAITS_FOR_EARLIER : blockedBy(job, active);
+            if (blocked != null) {
+                job.waiting(blocked);
+                behindExclusive |= EXCLUSIVE_KINDS.contains(job.getKind());
+            } else {
+                offerNext(job, now, false);
+            }
             if (job.getStatus() == AgentMacroStatus.OFFERED) {
-                // Pozostałe czekają na to makro.
-                queued.stream().filter(other -> other.getStatus() == AgentMacroStatus.QUEUED
-                        && (other.getRetryAt() == null || !other.getRetryAt().isAfter(now)))
-                        .forEach(other -> other.waiting(WAITS_FOR_EARLIER));
+                active.add(job);
                 jobs.flush();
                 announce(job);
-                return;
+            } else if (!Objects.equals(before, job.getWaitReason())) {
+                announce(job);
             }
         }
+        jobs.flush();
+    }
+
+    /** Powód, dla którego zlecenie musi poczekać na trwające makra sklepu, albo {@code null}. */
+    private static String blockedBy(AgentMacroJob job, List<AgentMacroJob> active) {
+        List<AgentMacroJob> others = active.stream().filter(other -> !other.getId().equals(job.getId())).toList();
+        if (others.isEmpty()) {
+            return null;
+        }
+        if (EXCLUSIVE_KINDS.contains(job.getKind())) {
+            return WAITS_FOR_EXCLUSIVE;
+        }
+        return others.stream().anyMatch(other -> EXCLUSIVE_KINDS.contains(other.getKind())) ? WAITS_FOR_EARLIER
+                : null;
     }
 
     // --- Agent ---
@@ -637,6 +675,10 @@ public class AgentMacroService {
      */
     private void offerNext(AgentMacroJob job, Instant now, boolean declinedByPerson) {
         UUID storeId = job.getStore().getId();
+        // Komputer z innym makrem sklepu (odliczanie albo w trakcie) nie dostaje drugiego.
+        Set<UUID> taken = jobs.findActiveForUpdate(storeId).stream()
+                .filter(other -> other != job && other.getAgentId() != null)
+                .map(AgentMacroJob::getAgentId).collect(Collectors.toSet());
         Map<StoreAgent, AgentMachineStates.State> candidates = new LinkedHashMap<>();
         List<String> reasons = new ArrayList<>();
         for (StoreAgent agent : eligible(storeId, preferredOnly(job))) {
@@ -645,7 +687,8 @@ public class AgentMacroService {
                 continue;
             }
             AgentMachineStates.State state = states.get(agent.getId()).orElse(null);
-            String reason = unavailable(state, now, job.getKind());
+            String reason = taken.contains(agent.getId()) ? "trwa inne makro"
+                    : unavailable(state, now, job.getKind());
             if (reason == null) {
                 candidates.put(agent, state);
             } else {
@@ -720,9 +763,9 @@ public class AgentMacroService {
         return null;
     }
 
-    private AgentMacroApi.Computer computer(StoreAgent agent, Instant now) {
+    private AgentMacroApi.Computer computer(StoreAgent agent, String runningTitle, Instant now) {
         AgentMachineStates.State state = states.get(agent.getId()).orElse(null);
-        String reason = unavailable(state, now, null);
+        String reason = runningTitle != null ? "trwa makro: " + runningTitle : unavailable(state, now, null);
         boolean online = StoreAgentService.online(agent, now);
         return new AgentMacroApi.Computer(agent.getId(), agent.getName(), agent.getMachineName(), online,
                 reason == null, reason == null && free(state, now), state == null ? null : state.idleAt(now),

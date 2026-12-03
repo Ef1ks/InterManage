@@ -58,6 +58,12 @@ static class Win
     const uint GA_ROOT = 2;
     const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
+    public const string AcrobatClass = "AcrobatSDIWindow";
+    public const string SumatraClass = "SUMATRA_PDF_FRAME";
+
+    /// <summary>Okno SumatraPDF (skróty inne niż w Acrobacie: zapis Ctrl+S, puste okno ma tytuł „SumatraPDF”).</summary>
+    public static bool IsSumatra(IntPtr hwnd) => string.Equals(ClassName(hwnd), SumatraClass, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Widoczne okna pasujące do opisu, od wierzchu (jak WinGetList).</summary>
     public static List<IntPtr> List(string title)
     {
@@ -381,6 +387,15 @@ static class Win
             }
         }
 
+        /// <summary>
+        /// Okno PDF z makra (ahk_class AcrobatSDIWindow) to też okno SumatraPDF: Mercalys otwiera bony w programie PDF
+        /// ustawionym w Windows. Porównanie tej samej nazwy klasy, bez żadnego czekania.
+        /// </summary>
+        static bool ClassMatches(string actual, string wanted) =>
+            string.Equals(actual, wanted, StringComparison.OrdinalIgnoreCase)
+            || (string.Equals(wanted, AcrobatClass, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(actual, SumatraClass, StringComparison.OrdinalIgnoreCase));
+
         static long ParseNumber(string value) =>
             value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? Convert.ToInt64(value.Substring(2), 16) : long.Parse(value);
 
@@ -390,7 +405,7 @@ static class Win
                 return false;
             if (pid.HasValue && Pid(hwnd) != pid.Value)
                 return false;
-            if (className != null && !string.Equals(ClassName(hwnd), className, StringComparison.OrdinalIgnoreCase))
+            if (className != null && !ClassMatches(ClassName(hwnd), className))
                 return false;
             // SetTitleMatchMode 2: fragment tytułu, wielkość liter ma znaczenie (jak w AutoHotkey).
             if (text.Length > 0 && Title(hwnd).IndexOf(text, StringComparison.Ordinal) < 0)
