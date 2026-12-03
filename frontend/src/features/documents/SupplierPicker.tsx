@@ -29,12 +29,17 @@ export function SupplierPicker({
   onSelect,
   suggested,
   onAdd,
+  suggestedLabel = 'z dokumentu',
+  autoFocus,
 }: {
   storeId: string
   selectedId: string | null
   onSelect: (id: string) => void
   suggested: Supplier | null
   onAdd?: (query: string) => void
+  /** Plakietka przy podpowiedzi na górze listy. */
+  suggestedLabel?: string
+  autoFocus?: boolean
 }) {
   const { data: suppliers, isPending, isError, refetch } = useSuppliers(storeId)
   const [query, setQuery] = useState('')
@@ -63,7 +68,12 @@ export function SupplierPicker({
 
   return (
     <div className="grid gap-2">
-      <SearchInput value={query} onChange={setQuery} placeholder="Szukaj dostawcy: nazwa, kod, NIP, miasto" />
+      <SearchInput
+        value={query}
+        onChange={setQuery}
+        placeholder="Szukaj dostawcy: nazwa, kod, NIP, miasto"
+        autoFocus={autoFocus}
+      />
       <div className="h-72 overflow-y-auto overscroll-contain rounded-xl border">
         {isPending ? (
           <LoadingPanel className="m-2 h-24 rounded-lg" />
@@ -74,10 +84,14 @@ export function SupplierPicker({
             aria-label="Dostawca"
             value={selectedId}
             onValueChange={(value) => onSelect(value as string)}
-            className="grid p-1"
+            className="grid grid-cols-1 p-1"
           >
             {visible.map((supplier) => (
-              <SupplierOption key={supplier.id} supplier={supplier} suggested={supplier.id === suggested?.id} />
+              <SupplierOption
+                key={supplier.id}
+                supplier={supplier}
+                suggested={supplier.id === suggested?.id ? suggestedLabel : null}
+              />
             ))}
           </RadioGroup>
         )}
@@ -92,7 +106,7 @@ export function SupplierPicker({
   )
 }
 
-function SupplierOption({ supplier, suggested }: { supplier: Supplier; suggested: boolean }) {
+function SupplierOption({ supplier, suggested }: { supplier: Supplier; suggested: string | null }) {
   const details = [supplier.code ?? 'dodany ręcznie', supplier.city, supplier.nip && `NIP ${supplier.nip}`]
   return (
     <label className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-muted/60 has-data-checked:bg-muted">
@@ -108,7 +122,7 @@ function SupplierOption({ supplier, suggested }: { supplier: Supplier; suggested
           {details.filter(Boolean).join(' · ')}
         </span>
       </span>
-      {suggested && <span className="shrink-0 text-xs text-muted-foreground">z dokumentu</span>}
+      {suggested && <span className="shrink-0 text-xs text-muted-foreground">{suggested}</span>}
     </label>
   )
 }

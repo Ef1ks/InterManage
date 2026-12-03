@@ -56,6 +56,32 @@ public class JwtService {
      * tokenu go nie zmienia, więc {@link WorkdayLock} wie, czy konto otwarto przed godziną blokady.
      */
     public static final String UNLOCKED_AT_CLAIM = "ua";
+    /** Do czego token służy ({@link Use}); filtr przyjmuje go tylko tam. */
+    public static final String USE_CLAIM = "use";
+
+    /**
+     * Przeznaczenie tokenu. Token konta w tle (ciasteczko {@value #ACCOUNTS_COOKIE_NAME}) nie loguje żadnego żądania,
+     * tylko pozwala przejść na konto (z PIN-em), a token z ciasteczka nie działa w nagłówku Bearer. Inaczej token
+     * skopiowany z ciasteczek wspólnego komputera omijał PIN i blokadę po bezczynności i po pracy.
+     */
+    public enum Use {
+        /** Aktywne konto w przeglądarce, ciasteczko {@value #COOKIE_NAME}. */
+        WEB("web"),
+        /** Konto zalogowane w tle w przeglądarce, wraca po PIN-ie. */
+        BACKGROUND("bg"),
+        /** Aplikacja mobilna i kiosk: nagłówek {@code Authorization: Bearer}. */
+        MOBILE("mob");
+
+        private final String claim;
+
+        Use(String claim) {
+            this.claim = claim;
+        }
+
+        public String claim() {
+            return claim;
+        }
+    }
     /** Konta w tle zmienione w tym żądaniu (np. przez {@link WorkdayLock}); mają pierwszeństwo przed ciasteczkiem. */
     private static final String ACCOUNTS_ATTRIBUTE = JwtService.class.getName() + ".accounts";
     /** Aplikacja mobilna wysyła token w {@code Authorization: Bearer}, a odnowiony dostaje w tym nagłówku. */
@@ -107,9 +133,15 @@ public class JwtService {
 
     /** Token bez ciasteczka (aplikacja mobilna trzyma go sama i wysyła w {@code Authorization: Bearer}). */
     public String issueToken(AppUserPrincipal principal, boolean rememberMe) {
-        return issue(principal, rememberMe).getTokenValue();
+        return issue(principal, rememberMe, Instant.now(), Instant.now(), Use.MOBILE).getTokenValue();
     }
 
+    /** Token konta odkładanego do tła ({@link Use#BACKGROUND}). */
+    public Jwt issueBackground(AppUserPrincipal principal, boolean rememberMe) {
+        return issue(principal, rememberMe, Instant.now(), Instant.now(), Use.BACKGROUND);
+    }
+
+    /** Token aktywnego konta w przeglądarce ({@link Use#WEB}). */
     public Jwt issue(AppUserPrincipal principal, boolean rememberMe) {
         return issue(principal, rememberMe, Instant.now());
     }
@@ -118,8 +150,12 @@ public class JwtService {
         return issue(principal, rememberMe, unlockedAt, Instant.now());
     }
 
-    /** Token wystawiony w podanej chwili (testy blokady po bezczynności). */
+    /** Token przeglądarki wystawiony w podanej chwili (testy blokady po bezczynności). */
     public Jwt issue(AppUserPrincipal principal, boolean rememberMe, Instant unlockedAt, Instant now) {
+        return issue(principal, rememberMe, unlockedAt, now, Use.WEB);
+    }
+
+    public Jwt issue(AppUserPrincipal principal, boolean rememberMe, Instant unlockedAt, Instant now, Use use) {
         Duration ttl = rememberMe ? rememberMeTtl : tokenTtl;
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .subject(principal.getId().toString())
@@ -128,6 +164,7 @@ public class JwtService {
                 .claim(SESSION_VERSION_CLAIM, principal.getSessionVersion())
                 .claim(REMEMBER_ME_CLAIM, rememberMe)
                 .claim(UNLOCKED_AT_CLAIM, unlockedAt.getEpochSecond())
+                .claim(USE_CLAIM, use.claim())
                 .build();
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims));
     }
@@ -150,7 +187,7 @@ public class JwtService {
         if (issuedAt != null && !issuedAt.plus(refreshAfter).isBefore(Instant.now())) {
             return false;
         }
-        Jwt fresh = issue(principal, rememberMe(jwt), unlockedAt(jwt));
+        Jwt fresh = issue(principal, rememberMe(jwt), unlockedAt(jwt), Instant.now(), bearer ? Use.MOBILE : Use.WEB);
         if (bearer) {
             response.setHeader(REFRESHED_TOKEN_HEADER, fresh.getTokenValue());
         } else {
@@ -159,15 +196,27 @@ public class JwtService {
         return true;
     }
 
-    public Optional<Jwt> decode(String token) {
+    /** Ważny token o podanym przeznaczeniu; token bez oznaczenia (sprzed jego wprowadzenia) nie przechodzi. */
+    public Optional<Jwt> decode(String token, Use use) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
         try {
-            return Optional.of(decoder.decode(token));
+            Jwt jwt = decoder.decode(token);
+            return use.claim().equals(jwt.getClaimAsString(USE_CLAIM)) ? Optional.of(jwt) : Optional.empty();
         } catch (JwtException e) {
             return Optional.empty();
         }
+    }
+
+    /** Token aktywnego konta z żądania: z nagłówka Bearer tylko mobilny, z ciasteczka tylko przeglądarki. */
+    public Optional<Jwt> decodeActive(HttpServletRequest request) {
+        String bearer = bearerToken(request);
+        if (bearer != null) {
+            return decode(bearer, Use.MOBILE);
+        }
+        Cookie cookie = WebUtils.getCookie(request, COOKIE_NAME);
+        return decode(cookie == null ? null : cookie.getValue(), Use.WEB);
     }
 
     /** Tokeny kont zalogowanych w tle z ciasteczka {@value #ACCOUNTS_COOKIE_NAME}, w kolejności zapisu. */
@@ -223,14 +272,7 @@ public class JwtService {
     /** Czy ciasteczko żądania ma „nie wylogowuj mnie”; nowy token po zmianie hasła je zachowuje. */
     public boolean rememberMe(HttpServletRequest request) {
         Cookie cookie = WebUtils.getCookie(request, COOKIE_NAME);
-        if (cookie == null || cookie.getValue().isBlank()) {
-            return false;
-        }
-        try {
-            return rememberMe(decoder.decode(cookie.getValue()));
-        } catch (JwtException e) {
-            return false;
-        }
+        return decode(cookie == null ? null : cookie.getValue(), Use.WEB).map(JwtService::rememberMe).orElse(false);
     }
 
     public static boolean rememberMe(Jwt jwt) {

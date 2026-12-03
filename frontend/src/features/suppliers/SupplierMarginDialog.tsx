@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import { PercentIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { ListTreeIcon, PercentIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { NomenclatureTreePicker } from '@/components/NomenclatureTreePicker'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -15,7 +16,6 @@ import { Input } from '@/components/ui/input'
 import { useSalesNomenclatures } from '@/features/sales/api'
 import { type SupplierMarginInput, useSaveSupplierMargin, useSupplierMargins } from '@/features/store-settings/api'
 import { ApiError } from '@/lib/api'
-import { cn } from '@/lib/utils'
 
 type Props = {
   storeId: string
@@ -58,7 +58,6 @@ function Body({ storeId, supplier, canEdit, onOpenChange }: Props) {
   const [rules, setRules] = useState(() =>
     (current?.rules ?? []).map((rule) => ({ code: rule.code, text: formatPercent(rule.marginPercent) })),
   )
-  const [search, setSearch] = useState('')
   // Wartości z serwera dochodzą po otwarciu okna: wpisujemy je raz, póki nikt nic nie zmienił.
   const [loadedFrom, setLoadedFrom] = useState(current)
   if (current !== loadedFrom && loadedFrom === undefined) {
@@ -71,35 +70,19 @@ function Body({ storeId, supplier, canEdit, onOpenChange }: Props) {
     () => new Map((nomenclatures.data ?? []).map((item) => [item.code, item.name])),
     [nomenclatures.data],
   )
-  const chosen = new Set(rules.map((rule) => rule.code))
-  const matches = useMemo(() => {
-    const words = search
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/\p{Diacritic}/gu, '')
-      .split(/\s+/)
-      .filter(Boolean)
-    if (words.length === 0) return []
-    return (nomenclatures.data ?? [])
-      .filter((item) => {
-        const text = `${item.code} ${item.name}`
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(/\p{Diacritic}/gu, '')
-        return words.every((word) => text.includes(word))
-      })
-      .slice(0, 30)
-  }, [search, nomenclatures.data])
+  const chosen = rules.map((rule) => rule.code)
 
   const defaultPercent = parsePercent(defaultText)
   const parsedRules = rules.map((rule) => ({ code: rule.code, marginPercent: parsePercent(rule.text) }))
   const invalid = defaultPercent === undefined || parsedRules.some((rule) => rule.marginPercent == null)
 
-  const addRule = (code: string) => {
-    if (chosen.has(code)) return
-    setRules((list) => [...list, { code, text: '' }].sort((a, b) => a.code.localeCompare(b.code)))
-    setSearch('')
-  }
+  // Klik w pozycję drzewa dokłada wyjątek, a klik w zaznaczoną go zdejmuje.
+  const toggleRule = (code: string) =>
+    setRules((list) =>
+      list.some((rule) => rule.code === code)
+        ? list.filter((rule) => rule.code !== code)
+        : [...list, { code, text: '' }].sort((a, b) => a.code.localeCompare(b.code)),
+    )
 
   const submit = (input: SupplierMarginInput, message: string) =>
     save.mutate(
@@ -173,7 +156,7 @@ function Body({ storeId, supplier, canEdit, onOpenChange }: Props) {
         <h3 className="text-sm font-medium">Wyjątki na nomenklaturze ({rules.length})</h3>
         {rules.length > 0 && (
           <ul className="max-h-[32vh] overflow-y-auto rounded-lg border">
-            {rules.map((rule, index) => {
+            {rules.map((rule) => {
               const value = parsePercent(rule.text)
               return (
                 <li key={rule.code} className="flex items-center gap-3 border-b px-3 py-1.5 text-sm last:border-b-0">
@@ -186,7 +169,6 @@ function Body({ storeId, supplier, canEdit, onOpenChange }: Props) {
                     inputMode="decimal"
                     value={rule.text}
                     placeholder="%"
-                    autoFocus={rule.text === '' && index === rules.length - 1}
                     disabled={!canEdit}
                     aria-label={`Marża: ${rule.code}`}
                     aria-invalid={value == null}
@@ -213,42 +195,22 @@ function Body({ storeId, supplier, canEdit, onOpenChange }: Props) {
           </ul>
         )}
         {canEdit && (
-          <div className="flex flex-col gap-1">
-            <Input
-              value={search}
-              placeholder="Dodaj wyjątek: wpisz kod albo nazwę rejonu, rodziny, podrodziny"
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={(event) => {
-                const first = matches.find((item) => !chosen.has(item.code))
-                if (event.key === 'Enter' && first) {
-                  event.preventDefault()
-                  addRule(first.code)
-                }
-              }}
-            />
-            {matches.length > 0 && (
-              <ul className="max-h-48 overflow-y-auto rounded-lg border">
-                {matches.map((item) => (
-                  <li key={item.code}>
-                    <button
-                      type="button"
-                      disabled={chosen.has(item.code)}
-                      onClick={() => addRule(item.code)}
-                      className={cn(
-                        'flex w-full items-center gap-3 px-3 py-1.5 text-left text-sm hover:bg-accent disabled:opacity-50',
-                        item.code.length === 2 && 'font-medium',
-                      )}
-                    >
-                      <PlusIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="w-16 shrink-0 font-mono tabular-nums">{item.code}</span>
-                      <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                      <span className="text-xs text-muted-foreground">{LEVEL_LABELS[item.code.length]}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <NomenclatureTreePicker
+            storeId={storeId}
+            selected={chosen}
+            onChoose={toggleRule}
+            keepOpen
+            triggerLabel="Dodaj wyjątek z drzewa nomenklatury"
+            chooseTitle={(item) =>
+              chosen.includes(item.code) ? `Usuń wyjątek: ${item.name}` : `Dodaj wyjątek: ${item.name}`
+            }
+            trigger={
+              <Button variant="outline" className="self-start">
+                <ListTreeIcon />
+                Dodaj wyjątek
+              </Button>
+            }
+          />
         )}
       </section>
 

@@ -130,6 +130,41 @@ class AccountSwitchIntegrationTests {
         assertThat(removed.getResponse().getCookie(JwtService.ACCOUNTS_COOKIE_NAME).getMaxAge()).isZero();
     }
 
+    /**
+     * Token konta w tle skopiowany z ciasteczek wspólnego komputera nie loguje (ani w ciasteczku, ani w nagłówku), więc
+     * PIN-u nie da się obejść. Token przeglądarki nie działa w nagłówku Bearer (tam nie ma blokady po bezczynności),
+     * a token aplikacji mobilnej nie działa w ciasteczku.
+     */
+    @Test
+    void copiedTokensWorkOnlyWhereTheyWereIssued() throws Exception {
+        String anna = createAccount("Anna Kopia");
+        String jan = createAccount("Jan Kopia");
+        Cookie annaToken = login(anna);
+        MvcResult added = mvc.perform(post("/api/auth/accounts").cookie(annaToken).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + jan + "\",\"password\":\"" + PASSWORD + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        Cookie janToken = cookie(added, JwtService.COOKIE_NAME);
+        String annaInBackground = cookie(added, JwtService.ACCOUNTS_COOKIE_NAME).getValue();
+
+        mvc.perform(get("/api/auth/me").cookie(new Cookie(JwtService.COOKIE_NAME, annaInBackground)))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + annaInBackground))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + janToken.getValue()))
+                .andExpect(status().isUnauthorized());
+        String mobile = jwtService.issueToken(principal(jan), true);
+        mvc.perform(get("/api/auth/me").cookie(new Cookie(JwtService.COOKIE_NAME, mobile)))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + mobile))
+                .andExpect(jsonPath("$.username").value(jan));
+        // Token przeglądarki nie może też udawać konta w tle.
+        mvc.perform(get("/api/auth/accounts").cookie(janToken,
+                        new Cookie(JwtService.ACCOUNTS_COOKIE_NAME, janToken.getValue() + "|" + annaToken.getValue())))
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
     @Test
     void accountWithoutPinRequirementSwitchesWithoutPin() throws Exception {
         String anna = createAccount("Anna Bez Pinu");
@@ -310,7 +345,7 @@ class AccountSwitchIntegrationTests {
         MvcResult kept = mvc.perform(get("/api/auth/me").cookie(openedLongAgo)).andExpect(status().isOk()).andReturn();
         assertThat(kept.getResponse().getCookies()).filteredOn(c -> c.getName().equals(JwtService.COOKIE_NAME))
                 .singleElement()
-                .satisfies(c -> assertThat(JwtService.unlockedAt(jwtService.decode(c.getValue()).orElseThrow()))
+                .satisfies(c -> assertThat(JwtService.unlockedAt(jwtService.decode(c.getValue(), JwtService.Use.WEB).orElseThrow()))
                         .isAfter(Instant.now().minus(Duration.ofMinutes(1))));
 
         // Krótszy czas niż domyślny.

@@ -18,7 +18,8 @@ import jakarta.servlet.http.HttpServletRequest;
  * Logowanie, PIN i hasło mają ciasny limit, czytniki kart własny, agent sklepu własny na każdy klucz (wiele sklepów
  * może wychodzić przez jeden adres), a reszta API szeroki, bo komputery jednego sklepu
  * wychodzą do internetu z tego samego adresu. Do tego nieudane logowania liczone po loginie: po
- * {@code app.rate-limit.login-failures} w oknie login jest blokowany do końca okna, także z innego adresu.
+ * {@code app.rate-limit.login-failures} w oknie login czeka do końca okna na tym adresie, a po
+ * {@code app.rate-limit.login-failures-total} na każdym.
  */
 @Component
 public class RequestLimits {
@@ -31,6 +32,7 @@ public class RequestLimits {
     private final int timeClockPerMinute;
     private final int apiPerMinute;
     private final int loginFailures;
+    private final int loginFailuresTotal;
     private final Duration loginFailureWindow;
     private final RateLimiter limiter;
 
@@ -40,18 +42,20 @@ public class RequestLimits {
             @Value("${app.rate-limit.time-clock-per-minute:300}") int timeClockPerMinute,
             @Value("${app.rate-limit.api-per-minute:3000}") int apiPerMinute,
             @Value("${app.rate-limit.login-failures:10}") int loginFailures,
+            @Value("${app.rate-limit.login-failures-total:100}") int loginFailuresTotal,
             @Value("${app.rate-limit.login-failure-window:15m}") Duration loginFailureWindow) {
-        this(enabled, authPerMinute, timeClockPerMinute, apiPerMinute, loginFailures, loginFailureWindow,
-                Clock.systemUTC());
+        this(enabled, authPerMinute, timeClockPerMinute, apiPerMinute, loginFailures, loginFailuresTotal,
+                loginFailureWindow, Clock.systemUTC());
     }
 
     public RequestLimits(boolean enabled, int authPerMinute, int timeClockPerMinute, int apiPerMinute, int loginFailures,
-            Duration loginFailureWindow, Clock clock) {
+            int loginFailuresTotal, Duration loginFailureWindow, Clock clock) {
         this.enabled = enabled;
         this.authPerMinute = authPerMinute;
         this.timeClockPerMinute = timeClockPerMinute;
         this.apiPerMinute = apiPerMinute;
         this.loginFailures = loginFailures;
+        this.loginFailuresTotal = loginFailuresTotal;
         this.loginFailureWindow = loginFailureWindow;
         this.limiter = new RateLimiter(clock);
     }
@@ -77,18 +81,29 @@ public class RequestLimits {
         return limiter.acquire("api:" + ip, apiPerMinute, MINUTE);
     }
 
-    /** Ile jeszcze login jest zablokowany po nieudanych logowaniach ({@link Duration#ZERO} = nie jest). */
-    public Duration loginBlocked(String username) {
-        return enabled ? limiter.check(loginKey(username), loginFailures) : Duration.ZERO;
+    /**
+     * Ile jeszcze login jest zablokowany po nieudanych logowaniach ({@link Duration#ZERO} = nie jest). Po
+     * {@code login-failures} błędach login czeka tylko na adresie, z którego padły, więc obcy nie zablokuje konta
+     * pracownikom sklepu; z każdego adresu dopiero po {@code login-failures-total} (zgadywanie z wielu adresów).
+     */
+    public Duration loginBlocked(String username, String ip) {
+        if (!enabled) {
+            return Duration.ZERO;
+        }
+        Duration fromAddress = limiter.check(loginKey(username, ip), loginFailures);
+        Duration total = limiter.check(loginKey(username), loginFailuresTotal);
+        return fromAddress.compareTo(total) >= 0 ? fromAddress : total;
     }
 
-    public void loginFailed(String username) {
+    public void loginFailed(String username, String ip) {
         if (enabled) {
+            limiter.record(loginKey(username, ip), loginFailureWindow);
             limiter.record(loginKey(username), loginFailureWindow);
         }
     }
 
-    public void loginSucceeded(String username) {
+    public void loginSucceeded(String username, String ip) {
+        limiter.reset(loginKey(username, ip));
         limiter.reset(loginKey(username));
     }
 
@@ -112,5 +127,9 @@ public class RequestLimits {
 
     private static String loginKey(String username) {
         return "login:" + (username == null ? "" : username.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private static String loginKey(String username, String ip) {
+        return loginKey(username) + "@" + ip;
     }
 }

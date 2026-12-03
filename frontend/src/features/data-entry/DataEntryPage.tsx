@@ -439,6 +439,14 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
     )
     return () => setFileQueueDocument(store.id, null)
   }, [store.id, queueDocumentKey, queueDocumentLabel])
+  // Filtr dostawcy z dostawy w „Liście towarów” należy do dostawy: zostaje w jej szkicu, nie jest krokiem do cofania.
+  const setCatalogSupplier = useCallback(
+    (on: boolean) => {
+      const draft = currentDraft()
+      if (draft.invoice) setDraft({ ...draft, invoice: { ...draft.invoice, catalogSupplier: on } }, { record: false })
+    },
+    [currentDraft, setDraft],
+  )
   // NIP sprzedawcy z faktury, którego nie ma na liście dostawców (i nie wybrano innego): można go założyć w Mercalys.
   const sellerToCreate =
     suppliers && !supplier && !invoice?.supplier && invoice?.sellerNip?.replace(/\D/g, '').length === 10
@@ -2208,7 +2216,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                 aria-label="Lista towarów"
                 title="Lista towarów: kartoteka sklepu"
               >
-                <span className="flex flex-col items-center">
+                <span className="flex flex-col items-center in-data-[rows=1]:flex-row in-data-[rows=1]:gap-1.5">
                   <PackageSearchIcon />
                   Lista
                 </span>
@@ -2301,14 +2309,20 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                   aria-busy={suggest.isPending || undefined}
                 >
                   {suggest.isPending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
-                  Uzupełnij
-                  {forAi.length > 0 && ` (${forAi.length} ${forAi.length === 1 ? 'nowy' : 'nowych'})`}
+                  <span className="min-w-0 truncate">
+                    Uzupełnij
+                    {forAi.length > 0 && (
+                      <span className="@max-[11rem]:hidden">
+                        {` (${forAi.length} ${forAi.length === 1 ? 'nowy' : 'nowych'})`}
+                      </span>
+                    )}
+                  </span>
                 </Button>
               ) : null,
             agreed:
               agreed.length > 0 ? (
-                <Button variant="outline" onClick={confirmAgreed}>
-                  Zatwierdź zgodne ({agreed.length})
+                <Button variant="outline" onClick={confirmAgreed} title={`Zatwierdź zgodne (${agreed.length})`}>
+                  <span className="min-w-0 truncate">Zatwierdź zgodne ({agreed.length})</span>
                 </Button>
               ) : null,
             invoiceFiles: invoice?.id ? (
@@ -2329,8 +2343,10 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                   }
                 >
                   <BadgePercentIcon />
-                  Ustaw ceny sugerowane
-                  {priceChanges.size > 0 && ` (${priceChanges.size})`}
+                  <span className="min-w-0 truncate">
+                    Ustaw ceny sugerowane
+                    {priceChanges.size > 0 && ` (${priceChanges.size})`}
+                  </span>
                 </Button>
               ) : null,
             split:
@@ -2346,8 +2362,10 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                   }
                 >
                   <SplitIcon />
-                  Podziel ilość
-                  {splittable.length > 1 && ` (${splittable.length})`}
+                  <span className="min-w-0 truncate">
+                    Podziel ilość
+                    {splittable.length > 1 && ` (${splittable.length})`}
+                  </span>
                 </Button>
               ) : null,
             quantity:
@@ -2407,7 +2425,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                   title="Artykuły z marżą poniżej wymaganej na ich nomenklaturze (Ustawienia sklepu → Marża wymagana)"
                 >
                   <TrendingDownIcon />
-                  Za mała marża ({lowMarginCount})
+                  <span className="min-w-0 truncate">Za mała marża ({lowMarginCount})</span>
                 </Button>
               ) : null,
             deposit:
@@ -2420,14 +2438,16 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                   title="Nowe artykuły z kaucją wskazane przez „Uzupełnij”: kaucję trzeba ustawić przy zakładaniu w Mercalys"
                 >
                   <RecycleIcon />
-                  Brakująca kaucja ({depositCount})
+                  <span className="min-w-0 truncate">Brakująca kaucja ({depositCount})</span>
                 </Button>
               ) : null,
             showAll:
               rows.length > 0 && rowFilter ? (
                 <Button variant="ghost" onClick={() => setRowFilter(null)}>
                   <FilterXIcon />
-                  Pokaż wszystkie ({viewRows.length}/{rows.length})
+                  <span className="min-w-0 truncate">
+                    Pokaż wszystkie ({viewRows.length}/{rows.length})
+                  </span>
                 </Button>
               ) : null,
             undo:
@@ -2610,6 +2630,9 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
         inTable={tableEans}
         onAdd={addFromCatalog}
         lastSaleDate={canSeeSales ? (salesOverview.data?.lastSaleDate ?? addDays(todayIso(), -1)) : null}
+        deliverySupplier={supplier}
+        deliverySupplierOn={invoice?.catalogSupplier === true}
+        onDeliverySupplierChange={setCatalogSupplier}
       />
 
       <FreeScaleCodesDialog
@@ -2778,8 +2801,8 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
 
 const NO_FILTER: string[] = []
 
-/** Przycisk pod „Lista”: trzy dzielą szerokość po równo, wysokość bierze z bloku. */
-const ROW_ACTION = 'h-full min-w-0 flex-1 rounded-md px-0'
+/** Przycisk działania na wierszach (sama ikona); w bardzo wąskim polu paska ikona maleje, żeby się zmieściła. */
+const ROW_ACTION = 'h-full min-w-0 flex-1 rounded-md px-0 @max-[1.1rem]:[&_svg]:size-3!'
 
 /**
  * Filtr wierszy z chwili włączenia (szybki filtr z paska i filtry kolumn z nagłówków): wszystkie wtedy znane wiersze i

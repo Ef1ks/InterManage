@@ -79,7 +79,7 @@ public class BackgroundAccounts {
         }
         List<Account> accounts = new ArrayList<>();
         for (String token : JwtService.accountTokens(request)) {
-            jwtService.decode(token)
+            jwtService.decode(token, JwtService.Use.BACKGROUND)
                     .flatMap(jwt -> principalOf(jwt).map(principal -> new Account(jwt, principal)))
                     .filter(account -> seen.add(account.principal().getId()))
                     .ifPresent(accounts::add);
@@ -93,7 +93,7 @@ public class BackgroundAccounts {
 
     /** Nowy token dla konta odkładanego w tle (np. aktywnego przy przełączeniu), z tym samym „nie wylogowuj mnie”. */
     public Account fresh(AppUserPrincipal principal, boolean rememberMe) {
-        return new Account(jwtService.issue(principal, rememberMe), principal);
+        return new Account(jwtService.issueBackground(principal, rememberMe), principal);
     }
 
     /**

@@ -33,7 +33,7 @@ export function InvoiceFileActions({
       <Button
         variant="outline"
         size={size}
-        className="rounded-r-none"
+        className="min-w-0 shrink rounded-r-none"
         loading={files.busy === 'print'}
         onClick={() => files.print(invoiceId)}
         title={
@@ -43,8 +43,9 @@ export function InvoiceFileActions({
         }
       >
         <PrinterIcon />
-        Drukuj fakturę
-        <span className="text-muted-foreground">({PRINT_VARIANT_LABELS[files.variant]})</span>
+        <span className="min-w-0 truncate">Drukuj fakturę</span>
+        {/* W wąskim polu paska (edycja układu) zostaje sam napis, wariant jest w menu obok. */}
+        <span className="text-muted-foreground @max-[15rem]:hidden">({PRINT_VARIANT_LABELS[files.variant]})</span>
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger

@@ -1,18 +1,20 @@
 import { Popover } from '@base-ui/react/popover'
 import { CheckIcon, ChevronRightIcon, ListTreeIcon, SearchIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { type ReactElement, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import type { NomenclatureItem } from '@/lib/types'
+import { useSalesNomenclatures } from '@/features/sales/api'
 import { cn } from '@/lib/utils'
 
-import { useDataEntryNomenclature } from './api'
-import { plain } from './rows'
+type Item = { code: string; name: string }
 
 /** "250401" -> "25 04 01" jak w kartotece. */
-const formatCode = (code: string) => code.replace(/(\d{2})(?=\d)/g, '$1 ')
+const formatNomenclatureCode = (code: string) => code.replace(/(\d{2})(?=\d)/g, '$1 ')
 
 const LEVEL_NAMES = ['Rejon', 'Rodzina', 'Podrodzina']
+
+/** Wielkie litery bez polskich znaków, do szukania po nazwie. */
+const plain = (text: string) => text.toUpperCase().replace(/Ł/g, 'L').normalize('NFD').replace(/\p{M}/gu, '')
 
 /** Kody nadrzędne: dla 250401 to 25 i 2504. */
 const ancestorsOf = (code: string) => {
@@ -23,28 +25,46 @@ const ancestorsOf = (code: string) => {
 
 /**
  * Wybór nomenklatury drzewem dla osób, które nie znają kodów ani nazw: rejony rozwijają się do rodzin, rodziny do
- * podrodzin, a klik w nazwę zawęża listę towarów do tej pozycji (filtr dostaje kod, czyli początek kodu podrodziny).
- * Pole szukania nad drzewem pokazuje pasujące pozycje z ich ścieżką.
+ * podrodzin, a klik w nazwę wybiera pozycję. Pole szukania nad drzewem pokazuje pasujące pozycje z ich ścieżką.
+ * Nomenklatura to słownik sklepu (`/reports/nomenclatures`), więc widzi ją każdy z dostępem do sklepu.
+ *
+ * Jeden wybór (filtr): `selected` z jednym kodem, okno zamyka się po wyborze. Kilka (np. wyjątki marży):
+ * `keepOpen`, a `onChoose` sam dokłada albo zdejmuje kod.
  */
-export function NomenclatureTreeFilter({
+export function NomenclatureTreePicker({
   storeId,
-  value,
-  onChange,
+  selected,
+  onChoose,
+  onClear,
+  keepOpen = false,
+  trigger,
+  triggerLabel = 'Wybierz nomenklaturę z drzewa',
+  chooseTitle,
+  disabled,
 }: {
   storeId: string
-  /** Bieżący tekst filtra nomenklatury. */
-  value: string
-  onChange: (code: string) => void
+  /** Zaznaczone kody (podświetlone z ptaszkiem). */
+  selected: string[]
+  onChoose: (code: string) => void
+  /** Przycisk „Wyczyść” przy wybranej pozycji. */
+  onClear?: () => void
+  keepOpen?: boolean
+  /** Własny przycisk otwierający; domyślnie kwadrat z ikoną drzewa. */
+  trigger?: ReactElement
+  triggerLabel?: string
+  /** Podpowiedź pozycji w drzewie. */
+  chooseTitle?: (item: Item) => string
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const nomenclature = useDataEntryNomenclature(storeId, open)
+  const nomenclature = useSalesNomenclatures(storeId, open)
 
   const { byCode, children } = useMemo(() => {
     const items = [...(nomenclature.data ?? [])].sort((a, b) => a.code.localeCompare(b.code))
-    const byCode = new Map(items.map((item) => [item.code, item]))
-    const children = new Map<string, NomenclatureItem[]>()
+    const byCode = new Map<string, Item>(items.map((item) => [item.code, item]))
+    const children = new Map<string, Item[]>()
     for (const item of items) {
       const parent = item.code.length > 2 ? item.code.slice(0, -2) : ''
       const list = children.get(parent) ?? []
@@ -54,14 +74,20 @@ export function NomenclatureTreeFilter({
     return { byCode, children }
   }, [nomenclature.data])
 
-  const selected = /^\d{2,6}$/.test(value.trim()) ? value.trim() : null
-  const selectedItem = selected ? byCode.get(selected) : undefined
+  const selectedSet = useMemo(() => new Set(selected), [selected])
+  const single = selected.length === 1 ? byCode.get(selected[0]) : undefined
 
   const needle = plain(query.trim())
   const matches = useMemo(() => {
     if (!needle) return []
+    const words = needle.split(/\s+/)
+    const digits = needle.replace(/\s/g, '')
     return [...byCode.values()]
-      .filter((item) => plain(item.name).includes(needle) || item.code.startsWith(needle.replace(/\s/g, '')))
+      .filter(
+        (item) =>
+          (/^\d+$/.test(digits) && item.code.startsWith(digits)) ||
+          words.every((word) => plain(item.name).includes(word)),
+      )
       .slice(0, 200)
   }, [byCode, needle])
 
@@ -74,14 +100,14 @@ export function NomenclatureTreeFilter({
     })
 
   const choose = (code: string) => {
-    onChange(code)
-    setOpen(false)
+    onChoose(code)
+    if (!keepOpen) setOpen(false)
   }
 
-  const row = (item: NomenclatureItem, depth: number) => {
+  const row = (item: Item, depth: number) => {
     const hasChildren = (children.get(item.code)?.length ?? 0) > 0
     const isOpen = expanded.has(item.code)
-    const isSelected = selected === item.code
+    const isSelected = selectedSet.has(item.code)
     return (
       <li key={item.code}>
         <div className="flex items-center gap-0.5" style={{ paddingLeft: `${depth * 1.25}rem` }}>
@@ -101,7 +127,8 @@ export function NomenclatureTreeFilter({
           <button
             type="button"
             onClick={() => choose(item.code)}
-            title={`${LEVEL_NAMES[item.code.length / 2 - 1] ?? ''}: pokaż tylko artykuły z ${item.name}`}
+            title={chooseTitle?.(item) ?? `${LEVEL_NAMES[item.code.length / 2 - 1] ?? ''}: ${item.name}`}
+            aria-pressed={keepOpen ? isSelected : undefined}
             className={cn(
               'flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30',
               isSelected &&
@@ -109,7 +136,9 @@ export function NomenclatureTreeFilter({
               depth === 0 && 'font-medium',
             )}
           >
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatCode(item.code)}</span>
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+              {formatNomenclatureCode(item.code)}
+            </span>
             <span className="min-w-0 truncate">{item.name}</span>
             {isSelected && <CheckIcon className="ml-auto size-4 shrink-0" aria-hidden />}
           </button>
@@ -126,23 +155,31 @@ export function NomenclatureTreeFilter({
         setOpen(next)
         if (next) {
           // Otwiera drzewo na wybranej pozycji, żeby było widać, gdzie się jest.
-          if (selected) setExpanded(new Set(ancestorsOf(selected)))
+          if (selected.length === 1) setExpanded(new Set(ancestorsOf(selected[0])))
         } else setQuery('')
       }}
     >
       <Popover.Trigger
-        aria-label="Wybierz nomenklaturę z drzewa"
+        disabled={disabled}
+        aria-label={triggerLabel}
         title={
-          selectedItem
-            ? `Nomenklatura: ${formatCode(selectedItem.code)} ${selectedItem.name}`
-            : 'Wybierz rejon, rodzinę albo podrodzinę z drzewa'
+          trigger
+            ? undefined
+            : single
+              ? `Nomenklatura: ${formatNomenclatureCode(single.code)} ${single.name}`
+              : 'Wybierz rejon, rodzinę albo podrodzinę z drzewa'
         }
-        className={cn(
-          'grid size-8 shrink-0 place-items-center rounded-md border border-input bg-background text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30 data-popup-open:bg-muted dark:bg-input/30',
-          selectedItem && 'border-blue-700 bg-blue-600 text-white hover:bg-blue-700 hover:text-white dark:bg-blue-500',
-        )}
+        render={trigger}
+        className={
+          trigger
+            ? undefined
+            : cn(
+                'grid size-8 shrink-0 place-items-center rounded-md border border-input bg-background text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30 data-popup-open:bg-muted dark:bg-input/30',
+                single && 'border-blue-700 bg-blue-600 text-white hover:bg-blue-700 hover:text-white dark:bg-blue-500',
+              )
+        }
       >
-        <ListTreeIcon className="size-4" />
+        {trigger ? undefined : <ListTreeIcon className="size-4" />}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={12} className="z-50">
@@ -164,12 +201,12 @@ export function NomenclatureTreeFilter({
                 className="h-8 min-w-0 flex-1 bg-transparent outline-none"
               />
             </label>
-            {selectedItem && (
+            {single && onClear && (
               <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
                 <span className="min-w-0 truncate">
                   Wybrano:{' '}
                   <span className="text-foreground">
-                    {formatCode(selectedItem.code)} {selectedItem.name}
+                    {formatNomenclatureCode(single.code)} {single.name}
                   </span>
                 </span>
                 <Button
@@ -177,7 +214,7 @@ export function NomenclatureTreeFilter({
                   size="sm"
                   className="ml-auto"
                   onClick={() => {
-                    onChange('')
+                    onClear()
                     setOpen(false)
                   }}
                 >
@@ -202,20 +239,22 @@ export function NomenclatureTreeFilter({
                         .map((code) => byCode.get(code)?.name)
                         .filter(Boolean)
                         .join(' › ')
+                      const isSelected = selectedSet.has(item.code)
                       return (
                         <li key={item.code}>
                           <button
                             type="button"
                             onClick={() => choose(item.code)}
+                            aria-pressed={keepOpen ? isSelected : undefined}
                             className={cn(
                               'flex w-full flex-col rounded-md px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30',
-                              selected === item.code &&
+                              isSelected &&
                                 'bg-blue-200 text-blue-950 hover:bg-blue-300 dark:bg-blue-900 dark:text-blue-50',
                             )}
                           >
                             <span className="flex items-baseline gap-2">
                               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                                {formatCode(item.code)}
+                                {formatNomenclatureCode(item.code)}
                               </span>
                               <span className="min-w-0 truncate font-medium">{item.name}</span>
                               <span className="ml-auto shrink-0 text-[0.7rem] text-muted-foreground">

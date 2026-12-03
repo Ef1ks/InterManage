@@ -20,10 +20,13 @@ export const TILE_WIDTH = 'w-28 shrink-0 min-[106rem]:w-36'
 export const ACTION_TILE =
   "h-auto min-h-18 rounded-md p-1.5 text-base font-semibold [&_svg:not([class*='size-'])]:size-6"
 
-/** Ikona nad nazwą; jeden element, bo przycisk w trakcie ładowania chowa treść w wierszu. */
+/**
+ * Ikona nad nazwą, a w polu paska na jeden rząd (`data-rows="1"` z układu) obok niej; jeden element, bo przycisk
+ * w trakcie ładowania chowa treść w wierszu.
+ */
 export function TileContent({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <span className="flex flex-col items-center gap-1">
+    <span className="flex flex-col items-center gap-1 in-data-[rows=1]:flex-row in-data-[rows=1]:gap-1.5">
       {icon}
       <span className="flex items-center gap-1">{children}</span>
     </span>
@@ -68,12 +71,14 @@ export function ActionMenu({
         {tile ? (
           <TileContent icon={icon}>
             {label}
-            <ChevronDownIcon className="size-4" />
+            {/* W wąskim polu paska strzałka ustępuje nazwie (kafelek i tak otwiera menu). */}
+            <ChevronDownIcon className="size-4 @max-[6.5rem]:hidden" />
           </TileContent>
         ) : (
           <>
             {icon}
-            {label}
+            {/* Za wąskie pole paska kończy napis wielokropkiem zamiast go uciąć. */}
+            <span className="min-w-0 truncate">{label}</span>
             <ChevronDownIcon className="ml-auto" />
           </>
         )}
