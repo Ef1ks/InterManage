@@ -6,6 +6,40 @@ using System.Text;
 
 namespace Intermanage.Collector
 {
+    /// <summary>
+    /// Co serwer robi z listy od razu przy wysyłce („Wyślij i zrób…”): protokół 1-6 (numer pliku PROTO w programie
+    /// sklepu, backend: ProtocolKind), zamówienie albo inwentaryzacja; plik idzie na komputer sklepu.
+    /// </summary>
+    internal static class ListOutputs
+    {
+        public const string Order = "order";
+        public const string Inventory = "inventory";
+
+        public static readonly string[] Protocols = { "Likwidacje", "Potrzeby sklepu", "Reklama", "Darowizna",
+            "Reprezentacja", "MM" };
+
+        /// <summary>„Protokół „Likwidacje””, „Zamówienie”, „Inwentaryzacja”.</summary>
+        public static string Label(string output)
+        {
+            if (output == Order)
+            {
+                return "Zamówienie";
+            }
+            if (output == Inventory)
+            {
+                return "Inwentaryzacja";
+            }
+            for (int i = 0; i < Protocols.Length; i++)
+            {
+                if ((i + 1).ToString(CultureInfo.InvariantCulture) == output)
+                {
+                    return "Protokół „" + Protocols[i] + "”";
+                }
+            }
+            return "Plik " + output;
+        }
+    }
+
     /// <summary>Pozycja listy na kolektorze (protokół albo promocja), z tym, co z niej już wysłano.</summary>
     internal abstract class ListLine
     {
@@ -732,11 +766,18 @@ namespace Intermanage.Collector
             }
         }
 
-        /// <summary>Wysyłka zmian z nazwą listy z tej chwili.</summary>
-        public void PrepareSend()
+        /// <summary>
+        /// Wysyłka zmian z nazwą listy z tej chwili. {@code output} (ListOutputs: 1-6 protokół, zamówienie,
+        /// inwentaryzacja) = serwer od razu robi z niej plik na komputer sklepu; pusty = sama lista.
+        /// </summary>
+        public void PrepareSend(string output)
         {
             Dictionary<string, string> extra = new Dictionary<string, string>();
             extra["name"] = Title;
+            if (output.Length > 0)
+            {
+                extra["output"] = output;
+            }
             PrepareSend(extra);
         }
 
@@ -868,9 +909,15 @@ namespace Intermanage.Collector
         protected override void Post(string id, string startedAt, Dictionary<string, string> header, string body,
             out string note)
         {
-            Http.Text("POST", "/api/collector/lists", "id=" + id + "&started=" + startedAt + "&name="
-                + Http.Encode(Pairs.Get(header, "name")) + "&lines=" + Http.Encode(body));
-            note = "";
+            string output = Pairs.Get(header, "output");
+            Dictionary<string, string> answer = Http.Text("POST", "/api/collector/lists", "id=" + id + "&started="
+                + startedAt + "&name=" + Http.Encode(Pairs.Get(header, "name"))
+                + (output.Length > 0 ? "&output=" + output : "") + "&lines=" + Http.Encode(body));
+            string outcome = Pairs.Get(answer, "output");
+            note = output.Length == 0 ? ""
+                : outcome == "ok" ? ListOutputs.Label(output) + ": plik poszedł na komputer sklepu."
+                : ListOutputs.Label(output) + ": pliku nie zrobiono, " + outcome
+                    + " Zrób go w Intermanage: Kolektory, Dane z kolektorów.";
         }
 
         private ProtocolLine Find(ProtocolLine wanted)

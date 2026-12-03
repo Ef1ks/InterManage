@@ -128,8 +128,10 @@ public class KsefInvoiceService {
     public KsefOverview overview(UUID storeId) {
         KsefConnection connection = connections.findById(storeId).orElse(null);
         String nip = connection != null ? connection.getNip() : null;
-        KsefSyncState state = nip != null ? syncStates.findById(nip).orElse(null) : null;
+        // Najpierw postęp, potem wynik: pobieranie zapisuje wynik, zanim zniknie z trwających. W odwrotnej kolejności
+        // nagłówek mógł pokazać koniec pobierania ze starym wynikiem (wynik odczytany przed zapisem).
         KsefSyncService.Progress progress = nip != null ? syncService.progress(nip) : null;
+        KsefSyncState state = nip != null ? syncStates.findById(nip).orElse(null) : null;
         return new KsefOverview(connection != null, nip,
                 state != null ? state.getSyncedAt() : null,
                 state != null ? state.getSyncOk() : null,

@@ -194,6 +194,7 @@ import { ProFileDialog } from './ProFileDialog'
 import { ProtocolDialog, type ProtocolLine } from './ProtocolDialog'
 import { SaveSettingsDialog } from './SaveSettingsDialog'
 import { type RowSplit, SplitQuantityDialog } from './SplitQuantityDialog'
+import { ProductFileSupplierDialog } from './ProductFileSupplierDialog'
 import { SupplierChangeDialog } from './SupplierChangeDialog'
 import { NOMENCLATURE_TINTS, ROW_TINTS } from './row-tints'
 import { buildTransferMacro, planTransferMacro } from './transfer-macro'
@@ -1508,9 +1509,12 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const productFilePayload = productRows.length > 0 ? productFileOf(productRows) : null
 
   // O wprowadzenie pytamy tylko przy nowych artykułach; zmiany artykułów z kartoteki idą do pliku bez pytania.
-  const newArticlesOf = (source: DataEntryRow[]): NewArticles | null => {
+  const newArticlesOf = (source: DataEntryRow[], fileSupplier?: Supplier): NewArticles | null => {
     const fresh = source.filter((row) => !row.known)
-    return fresh.length > 0 ? { payload: productFileOf(fresh), supplierCode: supplier?.code ?? null } : null
+    if (fresh.length === 0) return null
+    return fileSupplier
+      ? { payload: withFileSupplier(productFileOf(fresh), fileSupplier), supplierCode: fileSupplier.code ?? null }
+      : { payload: productFileOf(fresh), supplierCode: supplier?.code ?? null }
   }
   const newArticles = newArticlesOf(productRows)
 
@@ -1705,9 +1709,30 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       setDataEntrySaved({ storeId: store.id, saved: { at: nowIso(), fileName, signature, document: documentKey } }),
     )
   }
+  // Sam plik CADBEZP bez faktury i bez wybranego dostawcy nie miałby numeru dostawcy: najpierw okno wyboru dostawcy
+  // pliku (dostawca dokumentu się nie zmienia).
+  const [fileSupplierRows, setFileSupplierRows] = useState<DataEntryRow[] | null>(null)
+  const saveProductRows = async (source: DataEntryRow[], fileSupplier?: Supplier) => {
+    if (!fileSupplier && !supplier && !invoice?.sellerNip) {
+      setFileSupplierRows(source)
+      return false
+    }
+    const file = productFileOf(source)
+    return xmlSave.saveProducts(
+      fileSupplier ? withFileSupplier(file, fileSupplier) : file,
+      newArticlesOf(source, fileSupplier),
+    )
+  }
   // „Zmień artykuły”: plik CADBEZP z artykułów wybranych w oknie, także niezmienionych.
   const saveChosenArticles = async (chosen: DataEntryRow[]) => {
-    if (await xmlSave.saveProducts(productFileOf(chosen), newArticlesOf(chosen))) setArticleFileOpen(false)
+    if (await saveProductRows(chosen)) setArticleFileOpen(false)
+  }
+  const saveWithFileSupplier = async (fileSupplier: Supplier) => {
+    if (!fileSupplierRows) return
+    if (await saveProductRows(fileSupplierRows, fileSupplier)) {
+      setFileSupplierRows(null)
+      setArticleFileOpen(false)
+    }
   }
   const checkAndSave = () => {
     if (hasProblems) setCheckOpen(true)
@@ -2119,7 +2144,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                         ? 'Sam plik nowych i zmienionych artykułów, bez pliku XML'
                         : 'W tabeli nie ma nowych ani zmienionych artykułów')
                     }
-                    onClick={() => productFilePayload && void xmlSave.saveProducts(productFilePayload, newArticles)}
+                    onClick={() => productRows.length > 0 && void saveProductRows(productRows)}
                   />
                   <ActionItem
                     icon={<PackageCheckIcon />}
@@ -2777,6 +2802,14 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
         </AlertDialogContent>
       </AlertDialog>
 
+      <ProductFileSupplierDialog
+        storeId={store.id}
+        open={fileSupplierRows !== null}
+        onOpenChange={(open) => !open && setFileSupplierRows(null)}
+        saving={xmlSave.savingProducts}
+        onChoose={(chosen) => void saveWithFileSupplier(chosen)}
+      />
+
       <SupplierChangeDialog
         storeId={store.id}
         invoice={invoice}
@@ -2819,6 +2852,11 @@ type RowFilter = {
 const nowIso = () => new Date().toISOString()
 
 /** Tabela z zapisu tymczasowego; zepsuty albo obcy JSON = null (wtedy wczytuje się sam plik XML). */
+/** Plik CADBEZP dla dostawcy wybranego w oknie pliku zamiast dostawcy dokumentu. */
+function withFileSupplier(file: ProductFilePayload, supplier: Supplier): ProductFilePayload {
+  return { ...file, supplierId: supplier.id, sellerNip: supplier.nip, sellerName: supplier.name }
+}
+
 function parseDraft(json: string | null): DataEntryDraft | null {
   if (!json) return null
   try {

@@ -44,9 +44,11 @@ import com.intermanage.backend.dataentry.dto.ProtocolRequest;
 import com.intermanage.backend.dataentry.service.DataEntryProtocolService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.store.component.DefaultFolders;
 import com.intermanage.backend.store.entity.ProtocolKind;
 import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.repository.StoreRepository;
+import com.intermanage.backend.store.service.StoreFileQueueService;
 
 /**
  * Listy zeskanowane na kolektorach: przyjęcie listy z podstawki, podgląd z cenami z kartoteki, protokół (PROTO1-PROTO6
@@ -60,6 +62,7 @@ public class CollectorListService {
     private static final int FIELDS = 8;
     private static final DateTimeFormatter STARTED = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final BigDecimal MAX_QUANTITY = new BigDecimal("999999");
+    private static final String COLLECTOR_LOGIN = "kolektor";
 
     private final CollectorListRepository lists;
     private final CollectorListLineRepository lines;
@@ -73,11 +76,13 @@ public class CollectorListService {
     private final CollectorListPdf pdf;
     private final XlsxWriter xlsx;
     private final LiveEvents live;
+    private final StoreFileQueueService fileQueue;
 
     public CollectorListService(CollectorListRepository lists, CollectorListLineRepository lines,
             CollectorListProtocolRepository protocols, StoreCollectorRepository collectors, ProductRepository products,
             StoreRepository stores, AppUserRepository users, DataEntryProtocolService protocolFiles,
-            CollectorListMapper mapper, CollectorListPdf pdf, XlsxWriter xlsx, LiveEvents live) {
+            CollectorListMapper mapper, CollectorListPdf pdf, XlsxWriter xlsx, LiveEvents live,
+            StoreFileQueueService fileQueue) {
         this.lists = lists;
         this.lines = lines;
         this.protocols = protocols;
@@ -90,6 +95,7 @@ public class CollectorListService {
         this.pdf = pdf;
         this.xlsx = xlsx;
         this.live = live;
+        this.fileQueue = fileQueue;
     }
 
     /**
@@ -113,6 +119,70 @@ public class CollectorListService {
         lines.saveAll(parsed);
         live.publish(context.storeId(), "collector-lists", Map.of("action", "received", "id", id.toString(),
                 "collector", collector.getName(), "name", listName == null ? "" : listName, "lines", parsed.size()));
+    }
+
+    /** Login w nazwie plików zamówionych z kolektora (kolektor nie ma logowania osoby). */
+    public static String collectorLogin() {
+        return COLLECTOR_LOGIN;
+    }
+
+    /** Lista wysłana przez ten kolektor (zamówienie protokołu, zamówienia albo inwentaryzacji przy wysyłce). */
+    @Transactional(readOnly = true)
+    public CollectorList collectorList(CollectorContext context, UUID listId) {
+        return lists.findById(listId)
+                .filter(found -> found.getCollector().getId().equals(context.collectorId()))
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono listy z kolektora"));
+    }
+
+    /** Plik tego rodzaju już powstał z listy (i nie cofnięto oznaczenia): powtórzona wysyłka nie robi drugiego. */
+    @Transactional(readOnly = true)
+    public boolean hasOutput(UUID listId, CollectorListOutput output) {
+        return protocols.findByLists(List.of(listId)).stream()
+                .anyMatch(done -> done.getKind() == output && done.getUndoneAt() == null);
+    }
+
+    /** Plik złożony z listy kolektora do kolejki plików sklepu (folder protokołów, zapisze go agent). */
+    public void queueFile(UUID storeId, String fileName, byte[] content) {
+        fileQueue.add(storeId, DefaultFolders.PROTO, "Protokół", null, null, fileName, content, null);
+    }
+
+    /**
+     * Protokół zamówiony na kolektorze razem z wysyłką listy („Wyślij i zrób…”, protokół): plik PROTO idzie do kolejki
+     * plików sklepu (zapisze go agent w folderze protokołów, jak cenówki promocji z kolektora), a lista dostaje
+     * oznaczenie protokołu bez osoby, więc w Danych z kolektorów jest w historii jak zapisany ze strony. Powtórzona
+     * wysyłka (urwane potwierdzenie) nie robi drugiego pliku.
+     */
+    @Transactional
+    public void protocolFromCollector(CollectorContext context, UUID listId, ProtocolKind kind) {
+        CollectorList list = collectorList(context, listId);
+        CollectorListOutput output = CollectorListOutput.of(kind);
+        if (hasOutput(listId, output)) {
+            return;
+        }
+        DataEntryProtocolService.ProtocolFile file = protocol(list.getStoreId(), kind, List.of(listId),
+                COLLECTOR_LOGIN);
+        queueFile(list.getStoreId(), file.fileName(), file.content());
+        markSaved(list.getStoreId(), output, List.of(listId), file.fileName(), null);
+        published(context, listId, output);
+    }
+
+    /** Rodzaj protokołu z kolektora: numer pliku PROTO (1-6); pusty = bez protokołu. */
+    public static ProtocolKind protocolKind(String number) {
+        if (number == null || number.isBlank()) {
+            return null;
+        }
+        for (ProtocolKind kind : ProtocolKind.values()) {
+            if (String.valueOf(kind.number()).equals(number.strip())) {
+                return kind;
+            }
+        }
+        throw ApiException.badRequest("Nieznany rodzaj pliku z kolektora: " + cut(number, 10));
+    }
+
+    /** Wiadomość na żywo: Dane z kolektorów odświeżają oznaczenia list. */
+    public void published(CollectorContext context, UUID listId, CollectorListOutput output) {
+        live.publish(context.storeId(), "collector-lists", Map.of("action", "output", "id", listId.toString(),
+                "kind", output.name()));
     }
 
     /** Nazwa z kolektora: bez znaków sterujących, do 60 znaków; pusta = bez nazwy (kolektor sprzed 1.11.0). */
@@ -256,7 +326,9 @@ public class CollectorListService {
             throw ApiException.badRequest("Brak nazwy pliku protokołu");
         }
         for (CollectorList list : find(storeId, ids)) {
-            protocols.save(new CollectorListProtocol(list.getId(), kind, fileName, users.getReferenceById(actorId)));
+            // Bez osoby: plik zamówiony z kolektora (w historii „z kolektora”).
+            protocols.save(new CollectorListProtocol(list.getId(), kind, fileName,
+                    actorId == null ? null : users.getReferenceById(actorId)));
         }
         protocols.flush();
         return list(storeId);

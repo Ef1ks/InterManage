@@ -195,7 +195,7 @@ function FileRow({ storeId, file }: { storeId: string; file: CollectorFile }) {
           <Icon aria-hidden className="size-4 text-muted-foreground" />
           {dateTime.format(new Date(file.createdAt))}
         </span>
-        {file.createdBy && <span className="block text-xs text-muted-foreground">{file.createdBy}</span>}
+        <span className="block text-xs text-muted-foreground">{file.createdBy ?? 'z kolektora'}</span>
       </TableCell>
       <TableCell className="text-right tabular-nums">{file.lineCount}</TableCell>
       <TableCell>

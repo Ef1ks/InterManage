@@ -416,6 +416,68 @@ class CollectorIntegrationTests {
     }
 
     @Test
+    void collectorSendsListWithProtocolStraightToStoreComputer() throws Exception {
+        String report = productImport("2026-11-02 06:00:00");
+        product(BUTTER, "5900000000001", "MASLO EXTRA 200G", report, report);
+        String key = newCollector();
+        String id = UUID.randomUUID().toString();
+        String lines = BUTTER + "\t5900000000001\t5900000000001\tMASLO EXTRA 200G\t\t2\t2\t1\n";
+        Map<String, String> answer = lines(sendList(key, id, "Rej. 01", "1", lines).andExpect(status().isOk())
+                .andReturn().getResponse());
+        assertThat(answer.get("output")).isEqualTo("ok");
+        // Urwane potwierdzenie: drugi raz bez drugiego pliku.
+        assertThat(lines(sendList(key, id, "Rej. 01", "1", lines).andReturn().getResponse()).get("output"))
+                .isEqualTo("ok");
+
+        List<Map<String, Object>> queued = jdbc.queryForList("""
+                select file_name, folder_key, created_by, convert_from(content, 'UTF8') as content
+                from store_file_queue where store_id = ?::uuid""", UUID.fromString(storeId));
+        assertThat(queued).hasSize(1);
+        assertThat((String) queued.getFirst().get("file_name")).startsWith("PROTO1_").contains("kolektor");
+        assertThat(queued.getFirst().get("content")).isEqualTo("5900000000001000002000\r\n");
+        assertThat(queued.getFirst().get("created_by")).isNull();
+
+        String base = "/api/stores/" + storeId + "/collector-lists";
+        mvc.perform(get(base).cookie(owner)).andExpect(jsonPath("$[0].protocols.length()").value(1))
+                .andExpect(jsonPath("$[0].protocols[0].kind").value("LIQUIDATION"))
+                .andExpect(jsonPath("$[0].protocols[0].fileName").value(queued.getFirst().get("file_name")));
+        mvc.perform(get(base + "/count").cookie(owner)).andExpect(jsonPath("$.waiting").value(0));
+
+        // Nieznany rodzaj odrzuca całą wysyłkę (kolektor wyśle ją jeszcze raz po aktualizacji).
+        sendList(key, UUID.randomUUID().toString(), null, "9", lines).andExpect(status().isBadRequest());
+
+        // Zamówienie: 2,4 szt. na liście = 2 kartony; drugi raz bez drugiego pliku. Inwentaryzacja: ilość wprost.
+        String orderList = UUID.randomUUID().toString();
+        String orderLines = BUTTER + "\t5900000000001\t5900000000001\tMASLO EXTRA 200G\t\t2.4\t2.4\t1\n";
+        assertThat(lines(sendList(key, orderList, null, "order", orderLines).andReturn().getResponse())
+                .get("output")).isEqualTo("ok");
+        sendList(key, orderList, null, "order", orderLines).andExpect(status().isOk());
+        String inventoryList = UUID.randomUUID().toString();
+        assertThat(lines(sendList(key, inventoryList, null, "inventory", orderLines).andReturn().getResponse())
+                .get("output")).isEqualTo("ok");
+        List<String> names = jdbc.queryForList("""
+                select file_name from store_file_queue where store_id = ?::uuid order by created_at""", String.class,
+                UUID.fromString(storeId));
+        assertThat(names).hasSize(3);
+        assertThat(names.get(1)).startsWith("COMMANDE_").contains("kolektor");
+        assertThat(names.get(2)).startsWith("INVENTAIRE_");
+        mvc.perform(get("/api/stores/" + storeId + "/collector-files").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[?(@.kind == 'ORDER')].status").value("LOADED"))
+                .andExpect(jsonPath("$[?(@.kind == 'INVENTORY')].status").value("LOADED"));
+        mvc.perform(get(base + "/count").cookie(owner)).andExpect(jsonPath("$.waiting").value(0));
+        String orderFile = jdbc.queryForObject(
+                "select id::text from collector_files where kind = 'ORDER' and store_id = ?::uuid", String.class,
+                UUID.fromString(storeId));
+        mvc.perform(get("/api/stores/" + storeId + "/collector-files/" + orderFile).cookie(owner))
+                .andExpect(jsonPath("$.rows[0].quantity").value(2));
+        // Ujemna lista (same zmiany w dół) nie ma czego zamówić: lista przyjęta, kolektor dostaje opis.
+        assertThat(lines(sendList(key, UUID.randomUUID().toString(), null, "order",
+                orderLines.replace("\t2.4\t2.4\t", "\t-1\t-1\t")).andExpect(status().isOk()).andReturn()
+                .getResponse()).get("output")).isEqualTo("Zamówienie nie ma artykułów");
+    }
+
+    @Test
     void promotionsFromCollectorGoToComputerAndLabels() throws Exception {
         String report = productImport("2026-11-02 06:00:00");
         product(BUTTER, "5900000000001", "MASLO EXTRA 200G", report, report);
@@ -486,9 +548,15 @@ class CollectorIntegrationTests {
     }
 
     private ResultActions sendList(String key, String id, String name, String lines) throws Exception {
+        return sendList(key, id, name, null, lines);
+    }
+
+    private ResultActions sendList(String key, String id, String name, String output, String lines)
+            throws Exception {
         return mvc.perform(post("/api/collector/lists").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("id=" + id + "&started=20261125081500"
                         + (name == null ? "" : "&name=" + URLEncoder.encode(name, StandardCharsets.UTF_8))
+                        + (output == null ? "" : "&output=" + output)
                         + "&lines=" + URLEncoder.encode(lines, StandardCharsets.UTF_8)));
     }
 
