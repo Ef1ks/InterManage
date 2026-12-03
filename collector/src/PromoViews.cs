@@ -376,6 +376,9 @@ namespace Intermanage.Collector
     internal class AskView : Surface
     {
         private const int OptionHeight = 50;
+        /// <summary>Najniższy wiersz odpowiedzi, gdy jest ich dużo (np. rodzaj protokołu): sam napis, bez opisu.</summary>
+        private const int CompactHeight = 28;
+        private int rowHeight = OptionHeight;
         private string title = "";
         private string text = "";
         private string[] options = new string[0];
@@ -422,7 +425,7 @@ namespace Intermanage.Collector
             base.OnMouseDown(e);
             for (int i = 0; i < tops.Length; i++)
             {
-                if (e.Y >= tops[i] && e.Y < tops[i] + OptionHeight)
+                if (e.Y >= tops[i] && e.Y < tops[i] + rowHeight)
                 {
                     Choose(i);
                     return;
@@ -444,22 +447,39 @@ namespace Intermanage.Collector
                 Write(g, line, Theme.Text, Theme.Muted, 8, y);
                 y += LineHeight(g, Theme.Text) + 2;
             }
-            // Odpowiedzi przy dolnej krawędzi, gdy jest miejsce: kciuk sięga tam najłatwiej.
-            y = Math.Max(y + 8, height - options.Length * OptionHeight);
+            // Odpowiedzi przy dolnej krawędzi, gdy jest miejsce: kciuk sięga tam najłatwiej. Gdy się nie mieszczą,
+            // wiersze są niższe (bez opisu), żeby ostatnia odpowiedź nie uciekła pod pasek.
+            int fit = options.Length == 0 ? OptionHeight : (height - y - 8) / options.Length;
+            int compact = Math.Max(CompactHeight, LineHeight(g, Theme.Title) + 8);
+            rowHeight = Math.Max(compact, Math.Min(OptionHeight, fit));
+            bool full = rowHeight >= OptionHeight - 4;
+            y = Math.Max(y + 8, height - options.Length * rowHeight);
             for (int i = 0; i < options.Length; i++)
             {
                 tops[i] = y;
                 if (i == Selected)
                 {
-                    Fill(g, Theme.Selected, 0, y, width, OptionHeight);
+                    Fill(g, Theme.Selected, 0, y, width, rowHeight);
                 }
-                Fill(g, Theme.Ink, 8, y + 7, 36, 36);
                 string number = (i + 1).ToString();
-                Write(g, number, Theme.Number, Color.White, 8 + (36 - TextWidth(g, number, Theme.Number)) / 2, y + 11);
-                Write(g, Cut(g, options[i], Theme.Title, width - 60), Theme.Title, Theme.Ink, 54, y + 6);
-                Write(g, Cut(g, notes[i], Theme.Text, width - 60), Theme.Text, Theme.Muted, 54, y + 28);
-                Rule(g, y + OptionHeight - 1, width);
-                y += OptionHeight;
+                if (full)
+                {
+                    Fill(g, Theme.Ink, 8, y + 7, 36, 36);
+                    Write(g, number, Theme.Number, Color.White, 8 + (36 - TextWidth(g, number, Theme.Number)) / 2, y + 11);
+                    Write(g, Cut(g, options[i], Theme.Title, width - 60), Theme.Title, Theme.Ink, 54, y + 6);
+                    Write(g, Cut(g, notes[i], Theme.Text, width - 60), Theme.Text, Theme.Muted, 54, y + 28);
+                }
+                else
+                {
+                    int box = rowHeight - 6;
+                    Fill(g, Theme.Ink, 8, y + 3, box, box);
+                    Write(g, number, Theme.Title, Color.White, 8 + (box - TextWidth(g, number, Theme.Title)) / 2,
+                        y + 3 + (box - LineHeight(g, Theme.Title)) / 2);
+                    Write(g, Cut(g, options[i], Theme.Title, width - box - 24), Theme.Title, Theme.Ink, box + 18,
+                        y + (rowHeight - LineHeight(g, Theme.Title)) / 2);
+                }
+                Rule(g, y + rowHeight - 1, width);
+                y += rowHeight;
             }
         }
     }

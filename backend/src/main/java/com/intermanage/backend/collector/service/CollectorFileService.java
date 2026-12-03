@@ -1,6 +1,7 @@
 package com.intermanage.backend.collector.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -20,9 +21,11 @@ import com.intermanage.backend.collector.dto.CollectorFileDtos;
 import com.intermanage.backend.collector.dto.CollectorListDetails;
 import com.intermanage.backend.collector.entity.CollectorFile;
 import com.intermanage.backend.collector.entity.CollectorFileLine;
+import com.intermanage.backend.collector.entity.CollectorList;
 import com.intermanage.backend.collector.entity.CollectorListOutput;
 import com.intermanage.backend.collector.repository.CollectorFileLineRepository;
 import com.intermanage.backend.collector.repository.CollectorFileRepository;
+import com.intermanage.backend.collector.service.StoreCollectorService.CollectorContext;
 import com.intermanage.backend.common.component.XlsxWriter;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.InventoryFile;
@@ -138,6 +141,53 @@ public class CollectorFileService {
             lists.markSaved(storeId, output, listIds, "Historia: " + DAY.format(file.getCreatedAt()), actorId);
         }
         return new CollectorFileDtos.Created(response(file, items.size()), skipped);
+    }
+
+    /**
+     * Zamówienie albo inwentaryzacja zamówione na kolektorze razem z wysyłką listy: jak „Zrób teraz” w Danych z
+     * kolektorów, tylko bez osoby. Pozycja w historii od razu wgrana, plik idzie do kolejki plików sklepu (folder
+     * protokołów, zapisze go agent), a lista dostaje oznaczenie. Zamówienie: ilość z listy to liczba kartonów
+     * zaokrąglona do 1-99, jak domyślnie w oknie zamówienia na stronie; artykuły z ilością na minusie i bez EAN-u
+     * odpadają. Powtórzona wysyłka nie robi drugiego pliku.
+     */
+    @Transactional
+    public void fromCollector(CollectorContext context, UUID listId, CollectorFile.Kind kind) {
+        CollectorList list = lists.collectorList(context, listId);
+        CollectorListOutput output = kind == CollectorFile.Kind.INVENTORY ? CollectorListOutput.INVENTORY
+                : CollectorListOutput.ORDER;
+        if (lists.hasOutput(listId, output)) {
+            return;
+        }
+        UUID storeId = list.getStoreId();
+        List<CollectorListService.Item> items = new ArrayList<>();
+        for (CollectorListDetails.Row row : lists.details(storeId, List.of(listId)).rows()) {
+            if (PriceControlFile.ean(row.ean()) == null || row.quantity().signum() < 0
+                    || (kind == CollectorFile.Kind.ORDER && row.quantity().signum() == 0)) {
+                continue;
+            }
+            BigDecimal quantity = kind == CollectorFile.Kind.INVENTORY ? row.quantity()
+                    : BigDecimal.valueOf(Math.min(OrderFile.MAX_QUANTITY,
+                            Math.max(1, row.quantity().setScale(0, RoundingMode.HALF_UP).intValue())));
+            items.add(new CollectorListService.Item(row.itm8(), row.ean(), row.name(), row.brand(), quantity));
+        }
+        if (items.isEmpty()) {
+            throw ApiException.badRequest(kind == CollectorFile.Kind.INVENTORY
+                    ? "Na liście nie ma artykułów z EAN-em do inwentaryzacji" : "Zamówienie nie ma artykułów");
+        }
+        CollectorFile file = files.saveAndFlush(new CollectorFile(storeId, kind, null, null));
+        int position = 1;
+        for (CollectorListService.Item item : items) {
+            lines.save(new CollectorFileLine(file.getId(), position++, blankToNull(item.itm8()), item.ean(),
+                    cut(item.name(), 200), item.brand() == null ? null : cut(item.brand(), 100), item.quantity()));
+        }
+        lines.flush();
+        files.addSource(file.getId(), listId);
+        StoredFile stored = file(storeId, file.getId(), CollectorListService.collectorLogin());
+        lists.queueFile(storeId, stored.fileName(), stored.content());
+        file.loaded(stored.fileName(), null);
+        files.flush();
+        lists.markSaved(storeId, output, List.of(listId), "Historia: " + DAY.format(file.getCreatedAt()), null);
+        lists.published(context, listId, output);
     }
 
     /** Plik dla programu sklepu z artykułów z historii; nazwa z chwili pobrania. */

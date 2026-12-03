@@ -23,7 +23,7 @@ $dist = Join-Path $root 'dist'
 $work = Join-Path $root 'obj'
 
 # Wersja programu: wyzsza niz na kolektorach = kolektory pobiora ja po wdrozeniu. Zmiana w src = nowa wersja.
-$version = '1.12.5'
+$version = '1.12.6'
 
 if ($TestVersion) {
     $version = $TestVersion

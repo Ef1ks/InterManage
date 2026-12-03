@@ -12,7 +12,7 @@ namespace Intermanage.Collector
     internal partial class MainForm
     {
         private enum CalendarFor { Start, DefaultEnd, LineEnd }
-        private enum AskFor { None, SendProtocol, SendPromo, DeleteProtocol, DeletePromo }
+        private enum AskFor { None, SendProtocol, OutputKind, ProtocolKind, SendPromo, DeleteProtocol, DeletePromo }
 
         private readonly PromoStore promos = new PromoStore();
         private readonly PromoView promoList = new PromoView();
@@ -496,7 +496,8 @@ namespace Intermanage.Collector
             {
                 askedLists = sent;
                 AskDelete(AskFor.DeleteProtocol, sent.Count == 1 ? "Lista „" + sent[0].Title + "” wysłana"
-                    : "Wysłano listy: " + sent.Count, Titles(sent) + " Są w Kolektory, Dane z kolektorów.",
+                    : "Wysłano listy: " + sent.Count, Titles(sent) + " Są w Kolektory, Dane z kolektorów."
+                    + ProtocolNotes(sent),
                     sent.Count == 1 ? "Usuń z kolektora" : "Usuń wysłane (" + sent.Count + ")");
             }
             else if (promos.JustSent)
@@ -511,8 +512,10 @@ namespace Intermanage.Collector
                     : "Wysłać listy (" + unsent.Count + ")?", Titles(unsent)
                     + (resend ? " Z wysłanych wcześniej pójdą same zmiany." : "") + " Listy zostają na kolektorze.",
                     new string[] { unsent.Count == 1 ? "Wyślij do Intermanage" : "Wyślij wszystkie (" + unsent.Count + ")",
-                        "Nie teraz" },
-                    new string[] { "każda osobno, resztę zrobisz w Intermanage", "zapytam po ponownym włożeniu" });
+                        "Wyślij i zrób…", "Nie teraz" },
+                    new string[] { "każda osobno, resztę zrobisz w Intermanage",
+                        (resend ? "z samych zmian: " : "") + "protokół, zamówienie, inwentaryzacja",
+                        "zapytam po ponownym włożeniu" });
             }
             else if (onCradle && !declinedPromo && promos.Unsent && promos.Waiting.Length == 0)
             {
@@ -540,6 +543,20 @@ namespace Intermanage.Collector
                 text.Append(" i ").Append(lists.Count - 5).Append(" inne");
             }
             return text.Append('.').ToString();
+        }
+
+        /// <summary>Co z protokołami zamówionymi przy wysyłce (poszedł na komputer sklepu albo dlaczego nie).</summary>
+        private static string ProtocolNotes(List<ProtocolStore> lists)
+        {
+            System.Text.StringBuilder text = new System.Text.StringBuilder();
+            foreach (ProtocolStore list in lists)
+            {
+                if (list.LastNote.Length > 0)
+                {
+                    text.Append(' ').Append(lists.Count > 1 ? list.Number + ". " : "").Append(list.LastNote);
+                }
+            }
+            return text.ToString();
         }
 
         private void AskDelete(AskFor kind, string title, string note, string remove)
@@ -581,13 +598,34 @@ namespace Intermanage.Collector
                         {
                             declinedProtocol = true;
                         }
+                        else if (option == 1)
+                        {
+                            // „Wyślij i zrób…”: co zrobić, jedno dla wszystkich wysyłanych list.
+                            AskOutput(lists);
+                            return;
+                        }
                         else
                         {
-                            foreach (ProtocolStore list in lists)
-                            {
-                                list.PrepareSend();
-                            }
-                            sync.Request();
+                            Send(lists, "");
+                        }
+                        break;
+                    case AskFor.OutputKind:
+                        // 1 Protokół (dalej rodzaj), 2 Zamówienie, 3 Inwentaryzacja; ostatnia „Wróć”: nic nie idzie,
+                        // pytanie o wysyłkę wróci za chwilę.
+                        if (option == 0)
+                        {
+                            AskProtocolKind(lists);
+                            return;
+                        }
+                        if (!last)
+                        {
+                            Send(lists, option == 1 ? ListOutputs.Order : ListOutputs.Inventory);
+                        }
+                        break;
+                    case AskFor.ProtocolKind:
+                        if (!last)
+                        {
+                            Send(lists, (option + 1).ToString(CultureInfo.InvariantCulture));
                         }
                         break;
                     case AskFor.SendPromo:
@@ -626,6 +664,46 @@ namespace Intermanage.Collector
                 Dialog.Info("Nie udało się przygotować wysyłki: " + error.Message, "Intermanage");
             }
             RefreshMode();
+        }
+
+        /// <summary>Co zrobić z wysyłanych list na komputerze sklepu: protokół, zamówienie, inwentaryzacja.</summary>
+        private void AskOutput(List<ProtocolStore> lists)
+        {
+            Control returnTo = beforeAsk;
+            askedLists = lists;
+            ShowAsk(AskFor.OutputKind, "Co zrobić z " + (lists.Count == 1 ? "listy?" : "list?"),
+                lists.Count > 1 ? "Z każdej listy osobny plik." : "",
+                new string[] { "Protokół", "Zamówienie", "Inwentaryzacja", "Wróć" },
+                new string[] { "likwidacje, potrzeby sklepu, MM…", "ilość z listy = kartony (1-99)",
+                    "ilość z listy = stan", "" });
+            beforeAsk = returnTo;
+        }
+
+        /// <summary>Rodzaj protokołu do wysyłki: 1-6 jak pliki PROTO, ostatnia „Wróć”.</summary>
+        private void AskProtocolKind(List<ProtocolStore> lists)
+        {
+            Control returnTo = beforeAsk;
+            string[] options = new string[ListOutputs.Protocols.Length + 1];
+            string[] notes = new string[options.Length];
+            for (int i = 0; i < ListOutputs.Protocols.Length; i++)
+            {
+                options[i] = ListOutputs.Protocols[i];
+                notes[i] = "";
+            }
+            options[options.Length - 1] = "Wróć";
+            notes[notes.Length - 1] = "";
+            askedLists = lists;
+            ShowAsk(AskFor.ProtocolKind, "Jaki protokół?", "", options, notes);
+            beforeAsk = returnTo;
+        }
+
+        private void Send(List<ProtocolStore> lists, string output)
+        {
+            foreach (ProtocolStore list in lists)
+            {
+                list.PrepareSend(output);
+            }
+            sync.Request();
         }
 
         /// <summary>Po pytaniu i po zmianie list: bieżący ekran od nowa.</summary>

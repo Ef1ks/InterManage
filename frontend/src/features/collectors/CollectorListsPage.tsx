@@ -237,7 +237,7 @@ function ListPicker({
                     list.protocols.map((protocol) => (
                       <Badge
                         key={protocol.id}
-                        title={`${protocol.createdBy ?? ''} ${dateTime.format(new Date(protocol.createdAt))}`.trim()}
+                        title={`${protocol.createdBy ?? 'z kolektora'} ${dateTime.format(new Date(protocol.createdAt))}`}
                         className="bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100"
                       >
                         <CheckIcon aria-hidden />
@@ -580,7 +580,7 @@ function Actions({
               <span className="min-w-0 text-muted-foreground">
                 <span className="font-medium text-foreground">{protocolLabel(protocol.kind)}</span>
                 {lists.length > 1 && ` (${listTitle(list)})`}, {dateTime.format(new Date(protocol.createdAt))}
-                {protocol.createdBy && `, ${protocol.createdBy}`}
+                {`, ${protocol.createdBy ?? 'z kolektora'}`}
               </span>
               <Button
                 variant="ghost"

@@ -23,6 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.collector.component.CollectorProgram;
 import com.intermanage.backend.collector.service.CollectorCatalogService;
+import com.intermanage.backend.collector.service.CollectorFileService;
+import com.intermanage.backend.collector.entity.CollectorFile;
 import com.intermanage.backend.collector.entity.CollectorPromotion;
 import com.intermanage.backend.collector.service.CollectorListService;
 import com.intermanage.backend.collector.service.CollectorLogService;
@@ -32,6 +34,7 @@ import com.intermanage.backend.collector.service.StorePrinterService;
 import com.intermanage.backend.collector.service.StoreCollectorService.CollectorContext;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.store.entity.ProtocolKind;
 
 /**
  * API kolektora (Windows CE, {@code collector/}): bez logowania i CSRF (wyjątek w {@code SecurityConfig}), kolektor
@@ -45,7 +48,8 @@ import com.intermanage.backend.common.exception.ApiException;
  * GET  /api/collector/catalog  → plik kartoteki spakowany zlib; nagłówki X-Catalog-Version, X-Catalog-Size, X-Catalog-Sha256
  * POST /api/collector/synced   version (formularz): kolektor zapisał dane tej wersji
  * POST /api/collector/log      log (formularz): dziennik kolektora do sprawdzenia zdalnie
- * POST /api/collector/lists   id, started, name, lines (formularz): lista z Protokołów; ta sama drugi raz jest pomijana
+ * POST /api/collector/lists   id, started, name, output (1-6 protokół, order, inventory; opcjonalnie), lines: lista;
+ *                             ta sama drugi raz jest pomijana, z output od razu plik do kolejki plików sklepu → output=ok|opis
  * POST /api/collector/promotions id, started, start, macro (1 = ustaw makrem), lines: promocje → macro=ok|opis
  * GET  /api/collector/program  → version, files i przy każdym pliku .size i .sha256 (nowa wersja programu)
  * GET  /api/collector/program/{plik}?version=  plik tej wersji (409, gdy serwer ma już inną)
@@ -70,11 +74,13 @@ public class CollectorApiController {
     private final CollectorPromotionService promotions;
     private final StorePrinterService printers;
     private final CollectorLogService logs;
+    private final CollectorFileService files;
 
     public CollectorApiController(StoreCollectorService collectors, CollectorCatalogService catalog,
             CollectorProgram program, CollectorListService lists, CollectorPromotionService promotions,
-            StorePrinterService printers, CollectorLogService logs) {
+            StorePrinterService printers, CollectorLogService logs, CollectorFileService files) {
         this.logs = logs;
+        this.files = files;
         this.printers = printers;
         this.lists = lists;
         this.promotions = promotions;
@@ -166,10 +172,38 @@ public class CollectorApiController {
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestHeader(value = VERSION_HEADER, required = false) String programVersion,
             @RequestParam UUID id, @RequestParam(required = false) String started,
-            @RequestParam(required = false) String name, @RequestParam String lines) {
+            @RequestParam(required = false) String name, @RequestParam(required = false) String output,
+            @RequestParam String lines) {
         CollectorContext collector = collector(authorization, programVersion);
+        // Co zrobić z listy od razu: 1-6 protokół (numer pliku PROTO), order = zamówienie, inventory = inwentaryzacja.
+        ProtocolKind protocol = null;
+        CollectorFile.Kind file = null;
+        if ("order".equals(output)) {
+            file = CollectorFile.Kind.ORDER;
+        } else if ("inventory".equals(output)) {
+            file = CollectorFile.Kind.INVENTORY;
+        } else {
+            protocol = CollectorListService.protocolKind(output);
+        }
         lists.receive(collector, id, started, name, lines);
-        return text(describe(collector));
+        Map<String, String> values = describe(collector);
+        if (protocol != null || file != null) {
+            // Lista jest już przyjęta: błąd pliku (np. protokół wyłączony w sklepie) nie może cofnąć wysyłki, bo kolektor
+            // ponawiałby ją bez końca; dostaje opis, a plik da się zrobić w Danych z kolektorów.
+            String outcome;
+            try {
+                if (protocol != null) {
+                    lists.protocolFromCollector(collector, id, protocol);
+                } else {
+                    files.fromCollector(collector, id, file);
+                }
+                outcome = "ok";
+            } catch (ApiException e) {
+                outcome = e.getMessage();
+            }
+            values.put("output", outcome.replaceAll("\\s+", " "));
+        }
+        return text(values);
     }
 
     /**
