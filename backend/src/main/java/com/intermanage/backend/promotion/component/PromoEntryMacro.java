@@ -64,6 +64,10 @@ public final class PromoEntryMacro {
     private static final int AFTER_SAVE = 1500;
     private static final int EXISTING_CHECK = 3000;
     private static final int BEFORE_BACK = 500;
+    /** Po pytaniu klikniętym tuż po zapisie strona znowu się przeładowuje. */
+    private static final int AFTER_QUESTION = 500;
+    /** Pytanie o inną stawkę promocyjną po zapisie przychodzi w ciągu sekundy. */
+    private static final int QUESTION_AFTER_SAVE = 1000;
     /** Okno o kodzie CN czeka tylko przy pustym albo zerowym VAT, więc może dłużej. */
     private static final int CN_DIALOG = 1000;
     /** Tyle makro czeka po EAN-ie na kod stawki w polu VAT; zwykle jest od razu. */
@@ -113,8 +117,10 @@ public final class PromoEntryMacro {
         for (int index = 0; index < items.size(); index++) {
             article(out, items.get(index), index, items.size());
         }
+        out.add(lateQuestion());
         out.add("WEBWAIT|" + WINDOW + "|" + ARTICLE_FIELD + "||" + PAGE_TIMEOUT_MS);
         out.add("SLEEP|" + BEFORE_BACK);
+        out.add(lateQuestion());
         out.add("WEBCLICK|" + WINDOW + "|" + BACK_BUTTON);
         out.add("WEBWAIT|" + WINDOW + "|" + CODE_FIELD + "||" + PAGE_TIMEOUT_MS);
         out.add("WINMIN|" + PROGRAM_WINDOW);
@@ -149,9 +155,13 @@ public final class PromoEntryMacro {
         }
         out.add("WEBVALUE|" + WINDOW + "|" + END_FIELD + "|" + datePattern(end));
         out.add("WEBCLICK|" + WINDOW + "|" + APPROVE_BUTTON);
+        // Pytanie o inną stawkę promocyjną przed „Utworzyć zapis ?” albo po nim; WEBDIALOG zostawia od razu każde inne
+        // okno z Tak, więc przed zapisem nie wydłuża makra.
+        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
         out.add("WEBWAIT|" + DIALOG + "|Oui|" + CREATE_TEXT + "|" + PAGE_TIMEOUT_MS);
         out.add("WEBCLICK|" + DIALOG + "|Oui");
-        out.add("SLEEP|" + AFTER_SAVE);
+        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + QUESTION_AFTER_SAVE);
+        out.add("SLEEP|" + AFTER_QUESTION);
         out.add("WEBWAIT|" + WINDOW + "|" + ENTER_BUTTON + "||" + PAGE_TIMEOUT_MS);
         out.add("WEBCLICK|" + WINDOW + "|" + ENTER_BUTTON);
     }
@@ -161,6 +171,7 @@ public final class PromoEntryMacro {
         String vatLabel = "VAT_OK_" + (index + 1);
         String fixLabel = "VAT_FIX_" + (index + 1);
         out.add("# Artykuł " + (index + 1) + "/" + count + ", EAN " + item.ean() + ": " + price + " do " + item.dateTo());
+        out.add(lateQuestion());
         out.add("WEBWAIT|" + WINDOW + "|" + ARTICLE_FIELD + "||" + PAGE_TIMEOUT_MS);
         out.add("WEBKEY|" + WINDOW + "|" + ARTICLE_FIELD + "|^a" + item.ean() + "{Enter}");
         out.add("SLEEP|" + AFTER_EAN);
@@ -184,7 +195,16 @@ public final class PromoEntryMacro {
         out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + LOSS_DIALOG_TIMEOUT_MS);
         out.add("WEBWAIT|" + DIALOG + "|Oui|" + CREATE_TEXT + "|" + PAGE_TIMEOUT_MS);
         out.add("WEBCLICK|" + DIALOG + "|Oui");
-        out.add("SLEEP|" + AFTER_SAVE);
+        // Pytanie o inną stawkę promocyjną przychodzi też dopiero po „Utworzyć zapis ?” („…zamieniona przez tę, którą
+        // potwierdzasz”), w ciągu sekundy: czekanie na nie zastępuje przerwę na przeładowanie strony, a spóźnione łapie sprawdzenie przed
+        // kolejnym artykułem i przed Powrót.
+        out.add("WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|" + QUESTION_AFTER_SAVE);
+        out.add("SLEEP|" + AFTER_QUESTION);
+    }
+
+    /** Spóźnione pytanie po zapisie poprzedniego artykułu: sprawdzenie bez czekania. */
+    private static String lateQuestion() {
+        return "WEBDIALOG|" + DIALOG + "|" + QUESTIONS + "|Oui|0";
     }
 
     /** Skok bez warunku: pola nie ma, więc WEBIFVALUE od razu przeskakuje (działa w każdym odtwarzaczu z LABEL). */

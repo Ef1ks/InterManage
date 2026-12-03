@@ -508,11 +508,11 @@ namespace Intermanage.Collector
                 askedLists = unsent;
                 bool resend = unsent.Exists(delegate(ProtocolStore list) { return list.SentAt != DateTime.MinValue; });
                 ShowAsk(AskFor.SendProtocol, unsent.Count == 1 ? "Wysłać listę „" + unsent[0].Title + "”?"
-                    : "Wysłać listy protokołów (" + unsent.Count + ")?", Titles(unsent)
+                    : "Wysłać listy (" + unsent.Count + ")?", Titles(unsent)
                     + (resend ? " Z wysłanych wcześniej pójdą same zmiany." : "") + " Listy zostają na kolektorze.",
                     new string[] { unsent.Count == 1 ? "Wyślij do Intermanage" : "Wyślij wszystkie (" + unsent.Count + ")",
                         "Nie teraz" },
-                    new string[] { "każda osobno, protokół wybierzesz w Intermanage", "zapytam po ponownym włożeniu" });
+                    new string[] { "każda osobno, resztę zrobisz w Intermanage", "zapytam po ponownym włożeniu" });
             }
             else if (onCradle && !declinedPromo && promos.Unsent && promos.Waiting.Length == 0)
             {

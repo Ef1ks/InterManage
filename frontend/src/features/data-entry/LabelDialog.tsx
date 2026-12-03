@@ -28,8 +28,27 @@ type Props = {
   selection: boolean
   /** Artykuły pominięte, bo nie mają EAN-u. */
   skipped: number
+  /** Skąd są artykuły: tabela wprowadzania danych albo listy z kolektora (słowa w opisach okna). */
+  source?: LabelSource
   open: boolean
   onOpenChange: (open: boolean) => void
+}
+
+type LabelSource = 'table' | 'collector'
+
+const SOURCE_TEXT: Record<LabelSource, { all: string; by: string; empty: string; quantity: string }> = {
+  table: {
+    all: 'Wszystkie artykuły tabeli',
+    by: 'Według tabeli',
+    empty: 'Brak artykułów z EAN-em w tabeli.',
+    quantity: 'Cała ilość z tabeli bez znaku',
+  },
+  collector: {
+    all: 'Artykuły z kolektora',
+    by: 'Według kolektora',
+    empty: 'Brak artykułów z EAN-em na liście z kolektora.',
+    quantity: 'Cała ilość z kolektora bez znaku',
+  },
 }
 
 const MAX_LABELS = 9999
@@ -101,7 +120,8 @@ export function LabelDialog(props: Props) {
   )
 }
 
-function LabelDialogBody({ storeId, lines, selection, skipped, onOpenChange }: Props) {
+function LabelDialogBody({ storeId, lines, selection, skipped, source = 'table', onOpenChange }: Props) {
+  const text = SOURCE_TEXT[source]
   const folder = useProtoFolder(storeId)
   const [saving, setSaving] = useState(false)
   const [unchecked, setUnchecked] = useState<ReadonlySet<number>>(new Set())
@@ -205,7 +225,7 @@ function LabelDialogBody({ storeId, lines, selection, skipped, onOpenChange }: P
       <DialogHeader>
         <DialogTitle>Etykiety cenowe</DialogTitle>
         <DialogDescription>
-          {selection ? `Zaznaczone: ${articles}.` : `Wszystkie artykuły tabeli: ${articles}.`}
+          {selection ? `Zaznaczone: ${articles}.` : `${text.all}: ${articles}.`}
           {skipped > 0 && ` Bez EAN-u: ${skipped}, nie trafią do pliku.`} Przy każdym artykule wpiszesz, ile etykiet
           wydrukować; każda grupa tworzy się w osobnym pliku.
         </DialogDescription>
@@ -244,7 +264,7 @@ function LabelDialogBody({ storeId, lines, selection, skipped, onOpenChange }: P
           </form>
           {hasQuantities && (
             <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-              Według tabeli
+              {text.by}
               <div className="flex gap-1">
                 <Button
                   variant="outline"
@@ -258,7 +278,7 @@ function LabelDialogBody({ storeId, lines, selection, skipped, onOpenChange }: P
                   variant="outline"
                   size="sm"
                   disabled={picked.length === 0}
-                  title="Cała ilość z tabeli bez znaku; towar na wagę (ilość z ułamkiem) dostaje 1 etykietę"
+                  title={`${text.quantity}; towar na wagę (ilość z ułamkiem) dostaje 1 etykietę`}
                   onClick={() =>
                     setCountsOf(
                       picked,
@@ -378,9 +398,7 @@ function LabelDialogBody({ storeId, lines, selection, skipped, onOpenChange }: P
             </li>
           ))}
         </ul>
-        {lines.length === 0 && (
-          <p className="px-3 py-6 text-center text-sm text-muted-foreground">Brak artykułów z EAN-em w tabeli.</p>
-        )}
+        {lines.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted-foreground">{text.empty}</p>}
       </div>
 
       <SavedFolder folder={folder} />
