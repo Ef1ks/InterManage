@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.agent.component.AgentLimits;
+import com.intermanage.backend.agent.component.AgentRemoteHelp;
 import com.intermanage.backend.agent.dto.AgentApi;
 import com.intermanage.backend.agent.dto.AgentStatusResponse;
 import com.intermanage.backend.agent.dto.StoreAgentResponse;
@@ -94,12 +95,14 @@ public class StoreAgentService {
     private final StoreAgentFeatureService features;
     private final AgentMacroJobRepository macroJobs;
     private final AgentDataFreshnessService freshness;
+    private final AgentRemoteHelp remoteHelp;
 
     public StoreAgentService(StoreAgentRepository agents, StoreAgentSettingsRepository settings,
             StoreRepository stores, AppUserRepository users, StoreFileLocationService locations,
             StoreProtoSettingsService protoSettings, StoreAgentMapper mapper, LiveEvents live,
             AgentReportService reports, DownloadService downloads, StoreAgentFeatureService features,
-            AgentMacroJobRepository macroJobs, AgentDataFreshnessService freshness) {
+            AgentMacroJobRepository macroJobs, AgentDataFreshnessService freshness, AgentRemoteHelp remoteHelp) {
+        this.remoteHelp = remoteHelp;
         this.freshness = freshness;
         this.macroJobs = macroJobs;
         this.features = features;
@@ -120,8 +123,13 @@ public class StoreAgentService {
         Instant now = Instant.now();
         UUID leader = agents.findLeader(storeId).orElse(null);
         return new StoreAgentsResponse(enabled(storeId), agents.findByStore(storeId).stream()
-                .map(agent -> mapper.toResponse(agent, online(agent, now),
-                        agent.getDeletedAt() == null && agent.getId().equals(leader), null))
+                .map(agent -> {
+                    boolean online = online(agent, now);
+                    AgentRemoteHelp.Info help = remoteHelp.get(agent.getId()).orElse(null);
+                    return mapper.toResponse(agent, online,
+                            agent.getDeletedAt() == null && agent.getId().equals(leader), null,
+                            help == null ? null : help.anydeskId(), online && help != null && help.ready());
+                })
                 .toList(), downloads.agentUpdate().map(AgentUpdateInfo::version).orElse(null));
     }
 
@@ -365,7 +373,7 @@ public class StoreAgentService {
     private static StoreAgentResponse withKey(StoreAgentResponse item, String key) {
         return new StoreAgentResponse(item.id(), item.name(), item.createdAt(), item.createdBy(), item.lastSeenAt(),
                 item.lastVersion(), item.machineName(), item.machineUser(), item.online(), item.preferred(),
-                item.leader(), item.deletedAt(), key);
+                item.leader(), item.deletedAt(), key, item.anydeskId(), item.remoteHelp());
     }
 
     private static String cut(String value, int max) {

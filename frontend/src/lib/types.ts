@@ -5408,6 +5408,10 @@ export type StoreAgent = {
   leader: boolean
   deletedAt: string | null
   key: string | null
+  /** ID AnyDeska komputera (IntermanageDesk), gdy agent od 1.16.0 je zna. */
+  anydeskId: string | null
+  /** Komputer uruchomi AnyDeska na prośbę („Połącz zdalnie”): online, agent od 1.16.0 i AutoJob od 0.91. */
+  remoteHelp: boolean
 }
 
 /** Kolektor sklepu (StoreCollectorResponse); `pairCode` tylko w odpowiedzi, która go utworzyła. */

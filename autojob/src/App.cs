@@ -21,7 +21,7 @@ namespace Intermanage.AutoJob;
 sealed class App : ApplicationContext
 {
     public const string Product = "Intermanage Makra";
-    public const string Version = "0.90";
+    public const string Version = "0.91";
 
     public static readonly string RemoteFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");
@@ -73,6 +73,7 @@ sealed class App : ApplicationContext
         {
             CheckRemoteStop();
             CheckRemoteMacro();
+            CheckRemoteHelp();
         };
         remoteTimer.Start();
         hideTimer = new System.Windows.Forms.Timer { Interval = 10000 };
@@ -568,6 +569,65 @@ sealed class App : ApplicationContext
             StartMacro(macro, false);
             return;
         }
+    }
+
+    /// <summary>
+    /// „Połącz zdalnie” ze strony (od 0.91): agent zostawia plik anydesk.start, a AutoJob uruchamia IntermanageDesk.exe
+    /// (AnyDesk pod naszą nazwą, z „Do pobrania”, zapisany w Dokumentach; agent sam programów nie uruchamia). Działa też
+    /// w trakcie makra: AnyDesk wchodzi do tej samej sesji i makru nie przeszkadza. Plik starszy niż minuta to prośba,
+    /// z której już zrezygnowano.
+    /// </summary>
+    void CheckRemoteHelp()
+    {
+        var path = Path.Combine(RemoteFolder, "anydesk.start");
+        bool fresh;
+        try
+        {
+            if (!File.Exists(path))
+                return;
+            fresh = Fresh(path);
+            File.Delete(path);
+        }
+        catch { return; }
+        if (!fresh)
+            return;
+        var exe = FindRemoteDesk();
+        if (exe == null)
+        {
+            Notify("Pomoc zdalna: brak programu IntermanageDesk w Dokumentach. Pobierz go ze strony Intermanage (Do pobrania) i zapisz w Dokumentach.");
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) ?? "" });
+            Notify("Pomoc zdalna: uruchamiam IntermanageDesk na prośbę ze strony Intermanage.");
+        }
+        catch (Exception problem)
+        {
+            Notify("Pomoc zdalna: IntermanageDesk się nie uruchomił: " + problem.Message);
+        }
+    }
+
+    /// <summary>Program pomocy zdalnej w Dokumentach.</summary>
+    const string RemoteDeskExe = "IntermanageDesk.exe";
+
+    /// <summary>IntermanageDesk.exe z Dokumentów, a bez niego zainstalowany AnyDesk.</summary>
+    static string? FindRemoteDesk()
+    {
+        try
+        {
+            var inDocuments = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), RemoteDeskExe);
+            if (File.Exists(inDocuments))
+                return inDocuments;
+        }
+        catch { }
+        foreach (var folder in new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles })
+        {
+            var installed = Path.Combine(Environment.GetFolderPath(folder), "AnyDesk", "AnyDesk.exe");
+            if (File.Exists(installed))
+                return installed;
+        }
+        return null;
     }
 
     /// <summary>Plik makra młodszy niż minuta (starszy to makro, z którego agent już zrezygnował).</summary>

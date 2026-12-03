@@ -24,7 +24,10 @@ public interface StoreAgentMapper {
     @Mapping(target = "preferred", source = "agent.preferred")
     @Mapping(target = "leader", source = "leader")
     @Mapping(target = "key", source = "key")
-    StoreAgentResponse toResponse(StoreAgent agent, boolean online, boolean leader, String key);
+    @Mapping(target = "anydeskId", source = "anydeskId")
+    @Mapping(target = "remoteHelp", source = "remoteHelp")
+    StoreAgentResponse toResponse(StoreAgent agent, boolean online, boolean leader, String key, String anydeskId,
+            boolean remoteHelp);
 
     AgentReportFileResponse toResponse(AgentReportFile file);
 }

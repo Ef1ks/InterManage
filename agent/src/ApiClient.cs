@@ -165,6 +165,8 @@ internal sealed class MacroPoll
     public MacroOffer? Offer { get; set; }
     /// <summary>Dzisiejsze dane sklepu są kompletne (tylko w odpowiedzi bez makra).</summary>
     public DataFreshness? DataUpdate { get; set; }
+    /// <summary>Prośba „Połącz zdalnie”: uruchomić AnyDeska (od 1.16.0); po wykonaniu odsyłana w czekaniu.</summary>
+    public string? RemoteHelp { get; set; }
 }
 
 internal sealed class MacroOffer
@@ -411,9 +413,14 @@ internal sealed class ApiClient : IDisposable
     /// albo wykonywane, serwer nie przyśle go drugi raz.
     /// </summary>
     public Task<MacroPoll> MacroWaitAsync(int idleSeconds, bool locked, bool playerRunning, string? playerVersion,
-        bool busy, string? handled, int timeout, CancellationToken cancel) =>
+        bool busy, string? handled, int timeout, string? anydeskId, bool anydeskReady, string? remoteHelpHandled,
+        CancellationToken cancel) =>
         SendJsonAsync<MacroPoll>(HttpMethod.Post, "/api/store-agent/macro-jobs/wait",
-            new { idleSeconds, locked, playerRunning, busy, playerVersion, handled, timeout },
+            new
+            {
+                idleSeconds, locked, playerRunning, busy, playerVersion, handled, timeout, anydeskId, anydeskReady,
+                remoteHelpHandled,
+            },
             TimeSpan.FromSeconds(timeout + 20), cancel);
 
     /// <summary>Plik zapisany przez makro, spakowany gzipem.</summary>

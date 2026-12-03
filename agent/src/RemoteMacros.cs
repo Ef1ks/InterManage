@@ -46,6 +46,8 @@ internal sealed class RemoteMacros : IDisposable
     private volatile bool sessionLocked;
     private volatile bool playerReady;
     private volatile string? playerVersion;
+    private volatile bool anydeskReady;
+    private string? remoteHelpHandled;
     private DateTime playerCheckedAt = DateTime.MinValue;
     private string? current;
     private bool problemLogged;
@@ -100,6 +102,7 @@ internal sealed class RemoteMacros : IDisposable
                     var offer = answer?.Offer;
                     // Odpowiedź z makrem nie niesie stanu danych; stan zgłasza dopiero odpowiedź bez makra.
                     if (answer != null && offer == null) host.ReportDataUpdate(answer.DataUpdate);
+                    if (HandleRemoteHelp(answer?.RemoteHelp)) changed = true;
                     if (offer != null && Interlocked.CompareExchange(ref current, offer.Id, null) == null)
                     {
                         _ = Task.Run(() => HandleAsync(api, offer, cancel));
@@ -135,15 +138,19 @@ internal sealed class RemoteMacros : IDisposable
         public bool PlayerReady;
         public string? PlayerVersion;
         public int IdleSeconds;
+        public string? AnydeskId;
+        public bool AnydeskReady;
 
         public bool CanRun => PlayerReady && !Locked && !Busy;
 
         /// <summary>
         /// Zmiana, którą serwer ma znać od razu. Rosnącą bezczynność liczy sam, więc liczy się tylko ruch przy
-        /// komputerze, który zgłosiliśmy jako wolny (albo stał się wolny w trakcie czekania).
+        /// komputerze, który zgłosiliśmy jako wolny (albo stał się wolny w trakcie czekania). ID AnyDeska pojawia się
+        /// zaraz po jego pierwszym uruchomieniu, a „Połącz zdalnie” na nie czeka.
         /// </summary>
         public bool DiffersFrom(MachineState reported, int waitedSeconds) => Locked != reported.Locked
             || Busy != reported.Busy || PlayerReady != reported.PlayerReady || PlayerVersion != reported.PlayerVersion
+            || AnydeskId != reported.AnydeskId || AnydeskReady != reported.AnydeskReady
             || (IdleSeconds < InUseSeconds && reported.IdleSeconds + waitedSeconds >= InUseSeconds);
     }
 
@@ -158,7 +165,28 @@ internal sealed class RemoteMacros : IDisposable
             PlayerReady = playerReady,
             PlayerVersion = playerVersion,
             IdleSeconds = MacroRunner.IdleSeconds(),
+            AnydeskId = AnyDesk.ReadId(),
+            AnydeskReady = anydeskReady,
         };
+    }
+
+    /// <summary>
+    /// Prośba „Połącz zdalnie” z serwera: AutoJob uruchamia AnyDeska (plik w folderze makr). Ta sama prośba drugi raz
+    /// nic nie robi; wykonaną odsyłamy w kolejnym czekaniu. True = nowa prośba (czekanie od razu, z nowym ID).
+    /// </summary>
+    private bool HandleRemoteHelp(string? token)
+    {
+        if (string.IsNullOrEmpty(token) || token == remoteHelpHandled) return false;
+        try
+        {
+            AnyDesk.RequestStart(token!);
+        }
+        catch (Exception error)
+        {
+            Log.Warn("Pomoc zdalna: nie udało się przekazać prośby do AutoJob: " + error.Message);
+        }
+        remoteHelpHandled = token;
+        return true;
     }
 
     /// <summary>Czeka na makro albo na zmianę stanu komputera (wtedy przerywa żądanie, a kolejne zgłosi nowy stan).</summary>
@@ -167,7 +195,8 @@ internal sealed class RemoteMacros : IDisposable
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         var request = api.MacroWaitAsync(state.IdleSeconds, state.Locked, state.PlayerReady, state.PlayerVersion,
-            state.Busy, Volatile.Read(ref current), state.CanRun ? WaitSeconds : UnavailableWaitSeconds, stop.Token);
+            state.Busy, Volatile.Read(ref current), state.CanRun ? WaitSeconds : UnavailableWaitSeconds,
+            state.AnydeskId, state.AnydeskReady, remoteHelpHandled, stop.Token);
         var started = DateTime.UtcNow;
         try
         {
@@ -200,6 +229,8 @@ internal sealed class RemoteMacros : IDisposable
         if (DateTime.UtcNow - playerCheckedAt < (playerReady ? PlayerCheckEvery : PlayerSearchEvery)) return;
         playerCheckedAt = DateTime.UtcNow;
         var version = MacroRunner.FindPlayer()?.Version;
+        // AnyDesk to nie makro: uruchomi go każdy AutoJob od 0.91, także przy makrach wyłączonych na tym komputerze.
+        anydeskReady = version != null && version >= AnyDesk.PlayerFrom;
         // Makra wyłączone w ustawieniach komputera: serwer nie daje mu żadnego.
         if (!settings().AllowMacros) version = null;
         playerReady = version != null && version >= NeededPlayer;

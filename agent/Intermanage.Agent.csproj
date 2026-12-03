@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     Agent sklepu Intermanage: zapis plików z kolejki sklepu w folderach na dysku sieciowym i pilnowanie folderów.
@@ -19,9 +19,9 @@
     <Deterministic>true</Deterministic>
 
     <!-- Zasoby wersji pliku exe (Właściwości → Szczegóły w Eksploratorze). -->
-    <Version>1.15.0</Version>
-    <FileVersion>1.15.0.0</FileVersion>
-    <AssemblyVersion>1.15.0.0</AssemblyVersion>
+    <Version>1.16.0</Version>
+    <FileVersion>1.16.0.0</FileVersion>
+    <AssemblyVersion>1.16.0.0</AssemblyVersion>
     <Company>Intermanage</Company>
     <Product>Intermanage – agent sklepu</Product>
     <AssemblyTitle>Intermanage – agent sklepu</AssemblyTitle>

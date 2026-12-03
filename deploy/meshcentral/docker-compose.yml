@@ -1,0 +1,32 @@
+# MeshCentral (https://mesh.intermanage.pl): zdalny dostęp do komputerów sklepów (pulpit, pliki, terminal).
+# Osobny stos na tym samym LXC (192.168.33.113), w /opt/meshcentral obok config.json. Workflow wdrożenia go
+# nie kopiuje ani nie restartuje; instalacja i aktualizacja ręcznie, patrz deploy/README.md, sekcja 9.
+name: meshcentral
+
+services:
+  meshcentral:
+    image: ghcr.io/ylianst/meshcentral:latest
+    restart: unless-stopped
+    environment:
+      # Bez dynamicznej konfiguracji: entrypoint nie rusza naszego config.json.
+      DYNAMIC_CONFIG: "false"
+      TZ: Europe/Warsaw
+    volumes:
+      # Konfiguracja z repo, podmontowana na plik w wolumenie danych (zmiana = edycja pliku i restart).
+      - ./config.json:/opt/meshcentral/meshcentral-data/config.json:ro
+      - data:/opt/meshcentral/meshcentral-data
+      - files:/opt/meshcentral/meshcentral-files
+      - backups:/opt/meshcentral/meshcentral-backups
+    # Bez portów na hoście: ruch przychodzi tylko przez cloudflared ze stosu produkcji (sieć intermanage_default).
+    networks:
+      - intermanage
+
+volumes:
+  data:
+  files:
+  backups:
+
+networks:
+  intermanage:
+    name: intermanage_default
+    external: true

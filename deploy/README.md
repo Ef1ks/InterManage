@@ -178,6 +178,24 @@ Zmiany idą najpierw na gałąź `beta`, a po sprawdzeniu merge do `main`. Push 
 
 Na co dzień: commit na `beta` → sprawdzenie na beta.intermanage.pl → `git switch main && git merge beta && git push` (wdrożenie produkcji) → `git switch beta && git merge main`, żeby gałęzie się nie rozjeżdżały. Migracji z bety nie poprawia się po wdrożeniu na betę (inna suma kontrolna = backend bety nie wstanie): nowa poprawka to kolejna migracja albo odświeżenie bazy bety skryptem.
 
+## 9. MeshCentral (https://mesh.intermanage.pl)
+
+Zdalny dostęp do komputerów sklepów (pulpit, pliki, terminal). Osobny stos ([meshcentral/](meshcentral/)) na tym samym LXC, w `/opt/meshcentral`; workflow wdrożenia go nie dotyka. Nie ma portów na hoście: kontener siedzi w sieci `intermanage_default`, a ruch przychodzi przez cloudflared produkcji. TLS kończy się w Cloudflare, stąd w `config.json` `tlsOffload` i `ignoreAgentHashCheck` (certyfikat Cloudflare zmienia się między serwerami i przy odnowieniu, agent i tak sprawdza podpis serwera MeshCentral). `agentPong` co 60 s, bo Cloudflare zrywa bezczynne WebSockety po 100 s.
+
+Instalacja (raz, jako `deploy`, stos produkcji musi już działać):
+
+```bash
+mkdir -p /opt/meshcentral
+# z repo: deploy/meshcentral/docker-compose.yml i config.json do /opt/meshcentral
+cd /opt/meshcentral && docker compose up -d && docker compose logs -f
+```
+
+W tunelu produkcji (Zero Trust → Networks → Tunnels → Public Hostname) dodaj `mesh.intermanage.pl`, Service `HTTP`, URL `meshcentral:4430`. WebSockets w strefie muszą być włączone (Network → WebSockets, domyślnie są).
+
+Pierwsze konto założone na `https://mesh.intermanage.pl` zostaje administratorem serwera, więc załóż je od razu po starcie (potem rejestracja jest wyłączona, `newAccounts: false`). Następnie: Moje urządzenia → Dodaj grupę urządzeń (np. „Sklep 09575”, typ: zarządzane agentem) → Dodaj agenta → Windows (.exe, 64-bit) → na komputerze uruchom jako administrator i wybierz Instaluj. Komputer pojawia się w grupie jako usługa „Mesh Agent”, działa też po restarcie i bez zalogowanego użytkownika.
+
+Aktualizacja: `cd /opt/meshcentral && docker compose pull && docker compose up -d` (agenty aktualizują się same). Zmiana `config.json` wymaga `docker compose restart`. Kopie zapasowe MeshCentral robi sam do wolumenu `meshcentral_backups`.
+
 ## Na co dzień
 
 - Każdy commit na `main` wdraża się sam, tylko gdy przejdą testy backendu oraz build i lint frontu.

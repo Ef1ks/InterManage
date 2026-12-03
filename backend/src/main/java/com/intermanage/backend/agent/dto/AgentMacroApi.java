@@ -24,10 +24,18 @@ public final class AgentMacroApi {
 
     /**
      * Czekanie na makro (od agenta 1.9.0): stan komputera, {@code handled} = makro, które agent już odlicza albo
-     * wykonuje, {@code timeout} w sekundach.
+     * wykonuje, {@code timeout} w sekundach. Pomoc zdalna (agent od 1.16.0, {@code AgentRemoteHelp}): {@code anydeskId}
+     * z konfiguracji AnyDeska, {@code anydeskReady} = AutoJob od 0.91 działa i uruchomi AnyDeska,
+     * {@code remoteHelpHandled} = ostatnia wykonana prośba o uruchomienie.
      */
     public record Wait(Integer idleSeconds, Boolean locked, Boolean playerRunning, Boolean busy,
-            @Size(max = 20) String playerVersion, UUID handled, Integer timeout) {
+            @Size(max = 20) String playerVersion, UUID handled, Integer timeout, @Size(max = 20) String anydeskId,
+            Boolean anydeskReady, UUID remoteHelpHandled) {
+
+        public Wait(Integer idleSeconds, Boolean locked, Boolean playerRunning, Boolean busy, String playerVersion,
+                UUID handled, Integer timeout) {
+            this(idleSeconds, locked, playerRunning, busy, playerVersion, handled, timeout, null, null, null);
+        }
 
         public Poll state() {
             return new Poll(idleSeconds, locked, playerRunning, busy, playerVersion);
@@ -36,12 +44,17 @@ public final class AgentMacroApi {
 
     /**
      * Makro zaproponowane temu komputerowi albo {@code null}. {@code dataUpdate}: dzisiejsze dane sklepu są kompletne
-     * (tylko w odpowiedzi bez makra; agent od 1.15.0 pokazuje raz dziennie powiadomienie).
+     * (tylko w odpowiedzi bez makra; agent od 1.15.0 pokazuje raz dziennie powiadomienie). {@code remoteHelp}: prośba
+     * o uruchomienie AnyDeska (agent od 1.16.0 odsyła ją potem jako {@code remoteHelpHandled}).
      */
-    public record PollResponse(Offer offer, AgentApi.DataUpdate dataUpdate) {
+    public record PollResponse(Offer offer, AgentApi.DataUpdate dataUpdate, UUID remoteHelp) {
 
         public PollResponse(Offer offer) {
-            this(offer, null);
+            this(offer, null, null);
+        }
+
+        public PollResponse(Offer offer, AgentApi.DataUpdate dataUpdate) {
+            this(offer, dataUpdate, null);
         }
     }
 

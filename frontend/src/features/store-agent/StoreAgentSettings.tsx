@@ -15,7 +15,16 @@ import { useSaveStoreLocations, useStoreLocations } from '@/lib/store-locations'
 import type { StoreAgent } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-import { useAddAgent, useAgentEnabled, useAgentPreferred, useRemoveAgent, useRestoreAgent, useStoreAgents } from './api'
+import {
+  formatAnydeskId,
+  useAddAgent,
+  useAgentEnabled,
+  useAgentPreferred,
+  useRemoveAgent,
+  useRestoreAgent,
+  useStoreAgents,
+} from './api'
+import { RemoteHelpButton } from './RemoteHelpButton'
 import { setSystemNotificationsEnabled, systemNotificationsEnabled } from './use-live-events'
 
 const dateTime = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'short', timeStyle: 'medium' })
@@ -207,7 +216,16 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
                     {agent.machineUser && ` · ${agent.machineUser}`}
                     {agent.lastSeenAt && ` · ostatni kontakt ${dateTime.format(new Date(agent.lastSeenAt))}`}
                   </p>
+                  {agent.anydeskId && (
+                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                      AnyDesk {formatAnydeskId(agent.anydeskId)}
+                      <CopyButton value={agent.anydeskId} label="Skopiuj ID AnyDeska" />
+                    </p>
+                  )}
                 </div>
+                {canEdit && agent.online && (
+                  <RemoteHelpButton storeId={storeId} agent={agent} refetch={agents.refetch} />
+                )}
                 <label className="flex shrink-0 items-center gap-2 self-center text-xs text-muted-foreground">
                   Preferowany
                   <Switch
