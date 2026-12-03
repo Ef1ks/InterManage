@@ -1,5 +1,5 @@
 import { CheckIcon, LayoutTemplateIcon, RotateCcwIcon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -10,6 +10,7 @@ import {
   TOOLBAR_COLUMNS,
   TOOLBAR_ITEMS,
   TOOLBAR_LABELS,
+  TOOLBAR_MIN,
   TOOLBAR_ROW,
   overlaps,
   type Placement,
@@ -51,10 +52,50 @@ export function ToolbarGrid({
 }) {
   const gridRef = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
+  // Szerokość kolumny siatki w px, odstęp i rem: z nich minimalny rozmiar przycisku w kolumnach.
+  const [metrics, setMetrics] = useState<{ colStep: number; gapX: number; rem: number } | null>(null)
+  useEffect(() => {
+    const grid = gridRef.current
+    if (!grid) return
+    const observer = new ResizeObserver(() => {
+      const gapX = parseFloat(getComputedStyle(grid).columnGap) || 0
+      setMetrics({
+        colStep: (grid.getBoundingClientRect().width + gapX) / TOOLBAR_COLUMNS,
+        gapX,
+        rem: parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
+      })
+    })
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }, [])
 
   const shown = TOOLBAR_ITEMS.filter((id) => editing || (items[id] !== null && items[id] !== undefined))
   const usedRows = Math.max(1, ...shown.map((id) => layout[id].y + layout[id].h))
   const rows = editing ? Math.min(MAX_TOOLBAR_ROWS, usedRows + 1) : usedRows
+
+  /**
+   * Najmniejsza szerokość przycisku w kolumnach przy danej wysokości: rem z {@link TOOLBAR_MIN} przeliczone na kolumny
+   * bieżącej szerokości siatki, żeby zmniejszony przycisk nie ucinał napisu ani ikony.
+   */
+  const minColumns = (id: ToolbarItemId, h: number) => {
+    if (!metrics) return 1
+    const min = TOOLBAR_MIN[id]
+    const width = (h >= 2 ? (min.tallWidth ?? min.width) : min.width) * metrics.rem
+    return clamp(Math.ceil((width + metrics.gapX) / metrics.colStep), 1, TOOLBAR_COLUMNS)
+  }
+
+  /** Rozmiar po zmianie: nie mniejszy niż treść przycisku i nie poza siatkę. */
+  const resized = (id: ToolbarItemId, start: Placement, w: number, h: number): Placement => {
+    const height = clamp(h, TOOLBAR_MIN[id].rows, Math.min(MAX_ITEM_ROWS, MAX_TOOLBAR_ROWS - start.y))
+    const width = clamp(w, Math.min(minColumns(id, height), TOOLBAR_COLUMNS - start.x), TOOLBAR_COLUMNS - start.x)
+    return { ...start, w: width, h: height }
+  }
+
+  /** Przycisk mniejszy niż jego treść (układ z szerszego ekranu albo sprzed tej zasady): w edycji widać ostrzeżenie. */
+  const tooSmall = (id: ToolbarItemId) => {
+    const { w, h } = layout[id]
+    return h < TOOLBAR_MIN[id].rows || w < minColumns(id, h)
+  }
 
   /** Nowe położenie przycisku: dozwolone, gdy nic nie zasłania, albo zamiana miejscami z jednym przyciskiem. */
   const resolve = (id: ToolbarItemId, start: Placement, target: Placement, mode: Drag['mode']) => {
@@ -90,11 +131,7 @@ export function ToolbarGrid({
     const dx = Math.round((clientX - current.startX) / colStep)
     const dy = Math.round((clientY - current.startY) / rowStep)
     const { start } = current
-    if (current.mode === 'resize') {
-      const w = clamp(start.w + dx, 1, TOOLBAR_COLUMNS - start.x)
-      const h = clamp(start.h + dy, 1, Math.min(MAX_ITEM_ROWS, MAX_TOOLBAR_ROWS - start.y))
-      return { ...start, w, h }
-    }
+    if (current.mode === 'resize') return resized(current.id, start, start.w + dx, start.h + dy)
     return {
       ...start,
       x: clamp(start.x + dx, 0, TOOLBAR_COLUMNS - start.w),
@@ -150,11 +187,7 @@ export function ToolbarGrid({
     event.preventDefault()
     const start = layout[id]
     const target = event.shiftKey
-      ? {
-          ...start,
-          w: clamp(start.w + step[0], 1, TOOLBAR_COLUMNS - start.x),
-          h: clamp(start.h + step[1], 1, Math.min(MAX_ITEM_ROWS, MAX_TOOLBAR_ROWS - start.y)),
-        }
+      ? resized(id, start, start.w + step[0], start.h + step[1])
       : {
           ...start,
           x: clamp(start.x + step[0], 0, TOOLBAR_COLUMNS - start.w),
@@ -181,13 +214,17 @@ export function ToolbarGrid({
         const placement = layout[id]
         const content = items[id]
         const dragged = drag?.id === id
+        const small = editing && tooSmall(id)
         return (
           <div
             key={id}
+            // Kafelki w polu na jeden rząd kładą ikonę obok napisu (`in-data-[rows=1]:` w ich treści).
+            data-rows={placement.h}
             className={cn(
               // Przycisk wypełnia pole: nadpisuje stałe szerokości i wysokości kafelków.
               // Kafelki mają w środku najmniejszą wysokość (min-h-18), która w niskim polu też musi zniknąć.
-              'relative flex min-h-0 min-w-0 *:min-h-0! *:w-auto! *:min-w-0 *:flex-1 *:shrink *:h-auto! *:overflow-hidden [&_.min-h-18]:min-h-0',
+              // @container: dopiski (liczba nowych, wariant wydruku) chowają się w wąskim polu.
+              '@container relative flex min-h-0 min-w-0 *:min-h-0! *:w-auto! *:min-w-0 *:flex-1 *:shrink *:h-auto! *:overflow-hidden [&_.min-h-18]:min-h-0',
               dragged && 'opacity-40',
             )}
             style={{
@@ -201,14 +238,27 @@ export function ToolbarGrid({
                 role="button"
                 tabIndex={0}
                 aria-label={`${TOOLBAR_LABELS[id]}: przeciągnij, żeby przenieść; strzałki przesuwają, Shift+strzałki zmieniają rozmiar`}
-                title={`${TOOLBAR_LABELS[id]} · przeciągnij, róg zmienia rozmiar`}
+                title={
+                  small
+                    ? `${TOOLBAR_LABELS[id]} · za mały, treść się nie mieści: powiększ go (róg)`
+                    : `${TOOLBAR_LABELS[id]} · przeciągnij, róg zmienia rozmiar`
+                }
                 onPointerDown={(event) => startDrag(event, id, 'move')}
                 onKeyDown={(event) => onKeyDown(event, id)}
-                className="absolute! inset-0 z-10 flex! cursor-grab items-end justify-start overflow-hidden rounded-md border-2 border-blue-500 bg-blue-500/10 outline-none select-none focus-visible:ring-3 focus-visible:ring-blue-500/50 active:cursor-grabbing dark:border-blue-400 dark:bg-blue-400/10"
+                className={cn(
+                  'absolute! inset-0 z-10 flex! cursor-grab items-end justify-start overflow-hidden rounded-md border-2 border-blue-500 bg-blue-500/10 outline-none select-none focus-visible:ring-3 focus-visible:ring-blue-500/50 active:cursor-grabbing dark:border-blue-400 dark:bg-blue-400/10',
+                  small && 'border-amber-500 bg-amber-500/15 dark:border-amber-400',
+                )}
               >
-                <span className="m-0.5 max-w-full truncate rounded bg-blue-600 px-1 text-[0.65rem] leading-4 font-medium text-white dark:bg-blue-500">
+                <span
+                  className={cn(
+                    'm-0.5 max-w-full truncate rounded px-1 text-[0.65rem] leading-4 font-medium',
+                    small ? 'bg-amber-300 text-amber-950' : 'bg-blue-600 text-white dark:bg-blue-500',
+                  )}
+                >
                   {TOOLBAR_LABELS[id]}
                   {content === null || content === undefined ? ' (teraz ukryty)' : ''}
+                  {small ? ' · za mały' : ''}
                 </span>
                 <span
                   aria-hidden

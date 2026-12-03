@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-import org.springframework.web.util.WebUtils;
 
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
@@ -23,7 +22,6 @@ import com.intermanage.backend.auth.security.StoreAccess;
 import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.exception.ApiException;
 
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -60,16 +58,16 @@ public class LiveController {
     @PreAuthorize(Access.STORE)
     public SseEmitter live(@PathVariable UUID storeId, @AuthenticationPrincipal AppUserPrincipal principal,
             HttpServletRequest request, HttpServletResponse response) {
-        String bearer = JwtService.bearerToken(request);
-        Cookie cookie = WebUtils.getCookie(request, JwtService.COOKIE_NAME);
-        String token = bearer != null ? bearer : cookie != null ? cookie.getValue() : null;
-        Jwt jwt = jwtService.decode(token).orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Zaloguj się ponownie"));
+        Jwt jwt = jwtService.decodeActive(request)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Zaloguj się ponownie"));
+        String token = jwt.getTokenValue();
+        JwtService.Use use = JwtService.bearerToken(request) != null ? JwtService.Use.MOBILE : JwtService.Use.WEB;
         Instant expiresAt = jwt.getExpiresAt() != null ? jwt.getExpiresAt() : Instant.now().plusSeconds(3600);
         // nginx nie buforuje strumienia (dla pewności także nagłówkiem, gdyby konfiguracja go pominęła).
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache");
         UUID userId = principal.getId();
-        return live.subscribe(storeId, userId, expiresAt, () -> jwtService.decode(token)
+        return live.subscribe(storeId, userId, expiresAt, () -> jwtService.decode(token, use)
                 .flatMap(accounts::principalOf)
                 .filter(fresh -> fresh.getId().equals(userId))
                 .map(fresh -> storeAccess.canAccess(UsernamePasswordAuthenticationToken.authenticated(fresh, null,

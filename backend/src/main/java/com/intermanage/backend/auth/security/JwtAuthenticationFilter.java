@@ -11,11 +11,9 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.util.WebUtils;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -60,14 +58,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        // Aplikacja mobilna wysyła token w nagłówku; z nagłówkiem ciasteczko się nie liczy.
+        // Aplikacja mobilna wysyła token w nagłówku; z nagłówkiem ciasteczko się nie liczy. Z nagłówka przechodzi tylko
+        // token mobilny, a z ciasteczka tylko token przeglądarki (token konta w tle nie loguje żadnego żądania).
         String bearer = JwtService.bearerToken(request);
-        Cookie cookie = WebUtils.getCookie(request, JwtService.COOKIE_NAME);
-        String token = bearer != null ? bearer : cookie != null ? cookie.getValue() : null;
         boolean logout = LOGOUT_PATH.equals(request.getRequestURI());
         boolean live = LIVE_PATH.matcher(request.getRequestURI()).matches();
         UUID storeId = storeOf(request.getRequestURI());
-        jwtService.decode(token).ifPresent(jwt -> backgroundAccounts.principalOf(jwt).map(found -> found.forStore(storeId))
+        jwtService.decodeActive(request).ifPresent(jwt -> backgroundAccounts.principalOf(jwt).map(found -> found.forStore(storeId))
                 .ifPresent(principal -> {
             Instant now = Instant.now();
             boolean workdayDue = workdayLock.due(jwt, now);

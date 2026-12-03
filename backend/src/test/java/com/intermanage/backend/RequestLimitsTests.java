@@ -16,7 +16,7 @@ import com.intermanage.backend.auth.security.RequestLimits;
 class RequestLimitsTests {
 
     private final MutableClock clock = new MutableClock();
-    private final RequestLimits limits = new RequestLimits(true, 3, 5, 10, 2, Duration.ofMinutes(15), clock);
+    private final RequestLimits limits = new RequestLimits(true, 3, 5, 10, 2, 4, Duration.ofMinutes(15), clock);
 
     @Test
     void loginEndpointsHaveTightLimitPerAddress() {
@@ -69,18 +69,31 @@ class RequestLimitsTests {
 
     @Test
     void loginIsBlockedAfterFailuresUntilWindowEnds() {
-        limits.loginFailed("Anna");
-        assertThat(limits.loginBlocked("anna")).isZero();
-        limits.loginFailed("anna ");
-        assertThat(limits.loginBlocked("ANNA")).isPositive();
+        limits.loginFailed("Anna", "1.1.1.1");
+        assertThat(limits.loginBlocked("anna", "1.1.1.1")).isZero();
+        limits.loginFailed("anna ", "1.1.1.1");
+        assertThat(limits.loginBlocked("ANNA", "1.1.1.1")).isPositive();
+        // Obcy, który zna login, nie blokuje konta pracownikom sklepu z innego adresu.
+        assertThat(limits.loginBlocked("anna", "2.2.2.2")).isZero();
 
         clock.advance(Duration.ofMinutes(15));
-        assertThat(limits.loginBlocked("anna")).isZero();
+        assertThat(limits.loginBlocked("anna", "1.1.1.1")).isZero();
 
-        limits.loginFailed("anna");
-        limits.loginSucceeded("anna");
-        limits.loginFailed("anna");
-        assertThat(limits.loginBlocked("anna")).isZero();
+        limits.loginFailed("anna", "1.1.1.1");
+        limits.loginSucceeded("anna", "1.1.1.1");
+        limits.loginFailed("anna", "1.1.1.1");
+        assertThat(limits.loginBlocked("anna", "1.1.1.1")).isZero();
+    }
+
+    /** Zgadywanie hasła jednego loginu z wielu adresów: po progu całkowitym login czeka na każdym adresie. */
+    @Test
+    void loginIsBlockedEverywhereAfterManyFailuresFromManyAddresses() {
+        for (int i = 0; i < 4; i++) {
+            assertThat(limits.loginBlocked("jan", "10.0.0." + i)).isZero();
+            limits.loginFailed("jan", "10.0.0." + i);
+        }
+        assertThat(limits.loginBlocked("jan", "10.0.0.99")).isPositive();
+        assertThat(limits.loginBlocked("ewa", "10.0.0.99")).isZero();
     }
 
     @Test
@@ -93,10 +106,10 @@ class RequestLimitsTests {
 
     @Test
     void disabledLimitsLetEverythingThrough() {
-        RequestLimits off = new RequestLimits(false, 0, 0, 0, 0, Duration.ofMinutes(15), clock);
+        RequestLimits off = new RequestLimits(false, 0, 0, 0, 0, 0, Duration.ofMinutes(15), clock);
         assertThat(off.acquire(request("POST", "/api/auth/login", "1.1.1.1"))).isZero();
-        off.loginFailed("anna");
-        assertThat(off.loginBlocked("anna")).isZero();
+        off.loginFailed("anna", "1.1.1.1");
+        assertThat(off.loginBlocked("anna", "1.1.1.1")).isZero();
     }
 
     private static MockHttpServletRequest request(String method, String path, String ip) {

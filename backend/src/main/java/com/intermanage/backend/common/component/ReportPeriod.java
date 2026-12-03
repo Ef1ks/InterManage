@@ -22,8 +22,14 @@ public final class ReportPeriod {
         check(from, to, maxDays, "Okres");
     }
 
-    /** 400, gdy okres jest odwrócony albo dłuższy niż {@code maxDays}; {@code label} nazywa okres w komunikacie. */
+    /**
+     * 400, gdy brakuje daty, okres jest odwrócony albo dłuższy niż {@code maxDays}; {@code label} nazywa okres
+     * w komunikacie.
+     */
     public static void check(LocalDate from, LocalDate to, int maxDays, String label) {
+        if (from == null || to == null) {
+            throw ApiException.badRequest(label + ": podaj datę „od” i „do”");
+        }
         if (from.isAfter(to)) {
             throw ApiException.badRequest(label + ": data „od” jest późniejsza niż „do”");
         }

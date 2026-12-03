@@ -49,6 +49,40 @@ export type ToolbarLayout = Record<ToolbarItemId, Placement>
 export type ColumnWidths = Partial<Record<ColumnKey, number>>
 export type DataEntryLayout = { toolbar: ToolbarLayout; columns: ColumnWidths }
 
+/**
+ * Najmniejszy rozmiar przycisku, przy którym treść się mieści: `rows` rzędów i szerokość w rem w polu na jeden rząd
+ * (ikona obok napisu) albo `tallWidth` w wyższym (kafelek: ikona nad napisem). Rem, nie kolumny, bo kolumna siatki
+ * rośnie z szerokością ekranu; edycja układu przelicza to na kolumny i nie pozwala zmniejszyć przycisku bardziej.
+ * Liczone dla napisu bez licznika: licznik, „= waga” i inne dopiski w wąskim polu kończą się wielokropkiem (pełny
+ * napis w podpowiedzi). Domyślny układ mieści się w tych minimach od ekranu 1366 px.
+ */
+export const TOOLBAR_MIN: Record<ToolbarItemId, { rows: number; width: number; tallWidth?: number }> = {
+  supplier: { rows: 2, width: 5.5 },
+  load: { rows: 1, width: 8, tallWidth: 5 },
+  make: { rows: 1, width: 8.5, tallWidth: 5.25 },
+  save: { rows: 1, width: 8, tallWidth: 5.5 },
+  clear: { rows: 1, width: 6.75, tallWidth: 4.5 },
+  list: { rows: 1, width: 5, tallWidth: 3.25 },
+  selectAll: { rows: 1, width: 0.8 },
+  flipSign: { rows: 1, width: 0.8 },
+  deleteRows: { rows: 1, width: 0.8 },
+  codes24: { rows: 1, width: 7.5 },
+  // Liczba nowych artykułów chowa się w węższym polu (@container).
+  ai: { rows: 1, width: 7 },
+  agreed: { rows: 1, width: 9 },
+  // Wariant wydruku chowa się w węższym polu (@container).
+  invoiceFiles: { rows: 1, width: 10.5 },
+  suggestedPrices: { rows: 1, width: 13 },
+  split: { rows: 1, width: 8.5 },
+  quantity: { rows: 1, width: 6.75 },
+  duplicates: { rows: 1, width: 10.5 },
+  lowMargin: { rows: 1, width: 10.5 },
+  deposit: { rows: 1, width: 11.5 },
+  showAll: { rows: 1, width: 11.5 },
+  undo: { rows: 1, width: 2 },
+  redo: { rows: 1, width: 2 },
+}
+
 /** Nazwy przycisków w trybie edycji (także tych, których teraz nie widać, np. ostrzeżeń tabeli). */
 export const TOOLBAR_LABELS: Record<ToolbarItemId, string> = {
   supplier: 'Nr dostawcy',
@@ -75,28 +109,32 @@ export const TOOLBAR_LABELS: Record<ToolbarItemId, string> = {
   redo: 'Ponów',
 }
 
-/** Układ domyślny, jak pasek przed edycją: kafelki na dwa rzędy, ostrzeżenia tabeli w trzecim (gdy są). */
+/**
+ * Układ domyślny: kafelki na dwa rzędy, ostrzeżenia tabeli w trzecim (gdy są), a „Pokaż wszystkie” (tylko przy
+ * włączonym filtrze ostrzeżenia, więc trzeci rząd wtedy jest) w czwartym.
+ * Od ekranu 1366 px każdy przycisk mieści się w {@link TOOLBAR_MIN}.
+ */
 export const DEFAULT_TOOLBAR: ToolbarLayout = {
   supplier: { x: 0, y: 0, w: 5, h: 2 },
   load: { x: 5, y: 0, w: 5, h: 2 },
   make: { x: 10, y: 0, w: 5, h: 2 },
   save: { x: 15, y: 0, w: 5, h: 2 },
   clear: { x: 20, y: 0, w: 4, h: 2 },
-  list: { x: 24, y: 0, w: 3, h: 1 },
-  selectAll: { x: 24, y: 1, w: 1, h: 1 },
-  flipSign: { x: 25, y: 1, w: 1, h: 1 },
-  deleteRows: { x: 26, y: 1, w: 1, h: 1 },
-  codes24: { x: 27, y: 0, w: 5, h: 1 },
-  ai: { x: 32, y: 0, w: 8, h: 1 },
-  agreed: { x: 40, y: 0, w: 6, h: 1 },
-  invoiceFiles: { x: 46, y: 0, w: 8, h: 1 },
-  suggestedPrices: { x: 27, y: 1, w: 9, h: 1 },
-  split: { x: 36, y: 1, w: 6, h: 1 },
-  quantity: { x: 42, y: 1, w: 6, h: 1 },
-  duplicates: { x: 48, y: 1, w: 7, h: 1 },
-  lowMargin: { x: 27, y: 2, w: 8, h: 1 },
-  deposit: { x: 35, y: 2, w: 9, h: 1 },
-  showAll: { x: 44, y: 2, w: 8, h: 1 },
+  list: { x: 24, y: 0, w: 3, h: 2 },
+  codes24: { x: 27, y: 0, w: 8, h: 1 },
+  ai: { x: 35, y: 0, w: 9, h: 1 },
+  agreed: { x: 44, y: 0, w: 8, h: 1 },
+  quantity: { x: 52, y: 0, w: 6, h: 1 },
+  selectAll: { x: 27, y: 1, w: 1, h: 1 },
+  flipSign: { x: 28, y: 1, w: 1, h: 1 },
+  deleteRows: { x: 29, y: 1, w: 1, h: 1 },
+  suggestedPrices: { x: 30, y: 1, w: 11, h: 1 },
+  split: { x: 41, y: 1, w: 8, h: 1 },
+  invoiceFiles: { x: 49, y: 1, w: 9, h: 1 },
+  duplicates: { x: 27, y: 2, w: 9, h: 1 },
+  lowMargin: { x: 36, y: 2, w: 9, h: 1 },
+  deposit: { x: 45, y: 2, w: 10, h: 1 },
+  showAll: { x: 27, y: 3, w: 10, h: 1 },
   undo: { x: 58, y: 0, w: 2, h: 1 },
   redo: { x: 58, y: 1, w: 2, h: 1 },
 }

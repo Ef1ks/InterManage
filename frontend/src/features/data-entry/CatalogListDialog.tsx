@@ -1,26 +1,39 @@
-import { ChartColumnIcon, CheckIcon, EyeIcon, EyeOffIcon, ListPlusIcon, PlusIcon, XIcon } from 'lucide-react'
+import { Popover } from '@base-ui/react/popover'
+import {
+  ChartColumnIcon,
+  CheckIcon,
+  EyeIcon,
+  EyeOffIcon,
+  ListIcon,
+  ListPlusIcon,
+  PlusIcon,
+  TruckIcon,
+  XIcon,
+} from 'lucide-react'
 import { Fragment, type ReactNode, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 
 import { Form, FormActions, TextField } from '@/components/form'
 import { SortableHead } from '@/components/SortableHead'
+import { NomenclatureTreePicker } from '@/components/NomenclatureTreePicker'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { TableHead } from '@/components/ui/table'
+import { useSuppliers } from '@/features/documents/api'
 import { formatMoney, formatPrice, formatQuantity } from '@/features/documents/format'
+import { SupplierPicker } from '@/features/documents/SupplierPicker'
 import type { SalesChartTarget } from '@/features/sales/api'
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import { formatShortDate } from '@/lib/dates'
 import { nextSort, type SortState } from '@/lib/table-sort'
-import type { DataEntryCatalogArticle, DataEntryCatalogListItem } from '@/lib/types'
+import type { DataEntryCatalogArticle, DataEntryCatalogListItem, Supplier } from '@/lib/types'
 import { useDebouncedValue } from '@/lib/use-debounced-value'
 import { useLoadMore } from '@/lib/use-load-more'
 import { cn } from '@/lib/utils'
 
 import { type CatalogListFilters, type CatalogSortKey, fetchCatalogPage, useCatalogList } from './api'
 import { parseNumber } from './grid-values'
-import { NomenclatureTreeFilter } from './NomenclatureTreeFilter'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
 const NO_FILTERS: CatalogListFilters = {
@@ -77,7 +90,7 @@ const COLUMNS: {
       placeholder: 'Dostawca (6 mies.)',
       title: 'Kod albo nazwa dostawcy: artykuły, które przyjechały od niego w przyjęciach PZ z ostatnich 6 miesięcy',
     },
-    className: 'w-40',
+    className: 'w-56',
   },
   {
     key: 'nomenclature',
@@ -145,6 +158,16 @@ const NO_NOMENCLATURE_FILTER: string[] = []
 
 const withoutZeros = (ean: string) => ean.replace(/^0+/, '')
 
+/** Filtr dostawcy z listy dostawców: kod trafia dokładnie, a dostawca dodany ręcznie (bez kodu) szuka po nazwie. */
+const supplierFilterOf = (supplier: Supplier) => supplier.code ?? supplier.name
+
+/** Kwadratowy przycisk przy polu filtra, jak drzewo nomenklatury; włączony niebieski. */
+const filterButtonClass = (active: boolean) =>
+  cn(
+    'grid size-8 shrink-0 place-items-center rounded-md border border-input bg-background text-muted-foreground outline-none transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30 data-popup-open:bg-muted dark:bg-input/30',
+    active && 'border-blue-700 bg-blue-600 text-white hover:bg-blue-700 hover:text-white dark:bg-blue-500',
+  )
+
 export type CatalogAddition = { item: DataEntryCatalogListItem; quantity: number; unitNet: number | null }
 
 /** Artykuły do dodania naraz i ile pominięto (już w tabeli albo bez EAN-u). */
@@ -169,6 +192,9 @@ export function CatalogListDialog({
   initialQuery = '',
   title = 'Lista towarów',
   lastSaleDate,
+  deliverySupplier = null,
+  deliverySupplierOn = false,
+  onDeliverySupplierChange,
 }: {
   storeId: string
   open: boolean
@@ -186,9 +212,18 @@ export function CatalogListDialog({
   title?: string
   /** Ostatni dzień ze sprzedażą; {@code null} = bez dostępu do raportów sprzedaży, bez statystyk. */
   lastSaleDate: string | null
+  /** Dostawca wprowadzanej dostawy: przycisk przy filtrze dostawcy wpisuje go do filtra. */
+  deliverySupplier?: Supplier | null
+  /** Filtr dostawcy z dostawy włączony; zapamiętuje go dostawa (nowa ma wyłączony). */
+  deliverySupplierOn?: boolean
+  onDeliverySupplierChange?: (on: boolean) => void
 }) {
   const [chartTarget, setChartTarget] = useState<SalesChartTarget | null>(null)
-  const [filters, setFilters] = useState(() => ({ ...NO_FILTERS, query: initialQuery }))
+  const [ownFilters, setFilters] = useState(() => ({ ...NO_FILTERS, query: initialQuery }))
+  // Włączony dostawca z dostawy jest filtrem dostawcy, także po zmianie dostawcy dokumentu i po ponownym otwarciu.
+  const deliveryFilter = deliverySupplier && onDeliverySupplierChange ? supplierFilterOf(deliverySupplier) : null
+  const deliveryActive = deliverySupplierOn && deliveryFilter !== null
+  const filters = deliveryActive ? { ...ownFilters, supplier: deliveryFilter } : ownFilters
   const [sort, setSort] = useState(DEFAULT_SORT)
   const onSort = (key: CatalogSortKey) => setSort((current) => nextSort(current, key))
   const [hidden, setHidden] = useState(storedHiddenColumns)
@@ -205,8 +240,26 @@ export function CatalogListDialog({
     items.length,
   )
   const filtered = Object.values(filters).some((value) => value.trim() !== '')
-  const setFilter = (key: keyof CatalogListFilters, value: string) =>
+  const setFilter = (key: keyof CatalogListFilters, value: string) => {
+    // Wpisany albo wyczyszczony dostawca zastępuje dostawcę z dostawy.
+    if (key === 'supplier' && deliveryActive) onDeliverySupplierChange?.(false)
     setFilters((current) => ({ ...current, [key]: value }))
+  }
+  const clearFilters = () => {
+    if (deliveryActive) onDeliverySupplierChange?.(false)
+    setFilters(NO_FILTERS)
+  }
+  const toggleDeliverySupplier = () => {
+    if (deliveryFilter === null) return
+    onDeliverySupplierChange?.(!deliveryActive)
+    setFilters((current) => ({ ...current, supplier: deliveryActive ? '' : deliveryFilter }))
+  }
+  const chooseSupplier = (supplier: Supplier) => {
+    if (deliverySupplier && supplier.id === deliverySupplier.id && onDeliverySupplierChange) {
+      onDeliverySupplierChange(true)
+      setFilters((current) => ({ ...current, supplier: supplierFilterOf(supplier) }))
+    } else setFilter('supplier', supplierFilterOf(supplier))
+  }
   const columns = COLUMNS.filter((column) => !hidden.includes(column.key))
 
   const changeHidden = (next: ColumnKey[]) => {
@@ -493,7 +546,7 @@ export function CatalogListDialog({
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      onClick={() => setFilters(NO_FILTERS)}
+                      onClick={clearFilters}
                       aria-label="Wyczyść filtry"
                       title="Wyczyść filtry"
                     >
@@ -516,11 +569,41 @@ export function CatalogListDialog({
                           className={filterInputClass}
                         />
                         {column.key === 'nomenclature' && (
-                          <NomenclatureTreeFilter
+                          <NomenclatureTreePicker
                             storeId={storeId}
-                            value={filters.nomenclature}
-                            onChange={(code) => setFilter('nomenclature', code)}
+                            selected={
+                              /^\d{2,6}$/.test(filters.nomenclature.trim()) ? [filters.nomenclature.trim()] : []
+                            }
+                            onChoose={(code) => setFilter('nomenclature', code)}
+                            onClear={() => setFilter('nomenclature', '')}
+                            chooseTitle={(item) => `Pokaż tylko artykuły z ${item.name}`}
                           />
+                        )}
+                        {column.key === 'supplier' && (
+                          <>
+                            {deliverySupplier && deliveryFilter !== null && (
+                              <button
+                                type="button"
+                                onClick={toggleDeliverySupplier}
+                                aria-pressed={deliveryActive}
+                                aria-label={`Dostawca tej dostawy: ${deliverySupplier.name}`}
+                                title={
+                                  deliveryActive
+                                    ? `Filtr: dostawca tej dostawy (${deliverySupplier.name}). Kliknij, żeby wyłączyć.`
+                                    : `Wpisz dostawcę tej dostawy: ${deliverySupplier.name}. Wybór zapamięta ta dostawa.`
+                                }
+                                className={filterButtonClass(deliveryActive)}
+                              >
+                                <TruckIcon className="size-4" />
+                              </button>
+                            )}
+                            <SupplierFilterPicker
+                              storeId={storeId}
+                              value={filters.supplier}
+                              suggested={deliverySupplier}
+                              onChoose={chooseSupplier}
+                            />
+                          </>
                         )}
                       </div>
                     )}
@@ -664,6 +747,66 @@ export function CatalogListDialog({
         />
       )}
     </Dialog>
+  )
+}
+
+/**
+ * Wybór dostawcy do filtra z tej samej wyszukiwarki co dostawca dokumentu (nazwa, kod, NIP, miasto), żeby nie pisać.
+ * Dostawca tej dostawy stoi na górze listy.
+ */
+function SupplierFilterPicker({
+  storeId,
+  value,
+  suggested,
+  onChoose,
+}: {
+  storeId: string
+  /** Bieżący filtr dostawcy: dostawca o tym kodzie jest zaznaczony. */
+  value: string
+  suggested: Supplier | null
+  onChoose: (supplier: Supplier) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const { data: suppliers } = useSuppliers(storeId)
+  const typed = value.trim()
+  const selected =
+    typed === ''
+      ? null
+      : (suppliers?.find((supplier) => supplier.code === typed) ??
+        suppliers?.find((supplier) => !supplier.code && supplier.name === typed) ??
+        null)
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
+        aria-label="Wybierz dostawcę z listy"
+        title={selected ? `Dostawca: ${selected.name}` : 'Wybierz dostawcę z listy dostawców sklepu'}
+        className={filterButtonClass(false)}
+      >
+        <ListIcon className="size-4" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={12} className="z-50">
+          <Popover.Popup className="w-lg max-w-[calc(100vw-2rem)] rounded-xl glass-float p-2 text-sm font-normal text-popover-foreground outline-none">
+            {open && (
+              <SupplierPicker
+                storeId={storeId}
+                selectedId={selected?.id ?? null}
+                suggested={suggested}
+                suggestedLabel="z tej dostawy"
+                autoFocus
+                onSelect={(id) => {
+                  const supplier = suppliers?.find((candidate) => candidate.id === id)
+                  if (!supplier) return
+                  onChoose(supplier)
+                  setOpen(false)
+                }}
+              />
+            )}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }
 

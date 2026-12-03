@@ -47,6 +47,8 @@ export type DraftInvoice = {
   vatTotal?: number | null
   supplier?: { id: string; name: string; nip: string | null } | null
   correction?: DraftCorrection | null
+  /** „Lista towarów” filtruje po dostawcy tej dostawy (przełącznik przy filtrze dostawcy); nowa dostawa go nie ma. */
+  catalogSupplier?: boolean
 }
 
 /**
