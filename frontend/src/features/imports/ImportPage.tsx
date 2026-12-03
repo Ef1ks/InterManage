@@ -50,6 +50,7 @@ import {
   useSalesImports,
   useSupplierImports,
 } from '@/features/imports/api'
+import { DataUpdateReportsDialog } from '@/features/imports/DataUpdateReportsDialog'
 import { ImportSourcesDialog } from '@/features/imports/ImportSourcesDialog'
 import { AgentReportFiles, agentNote } from '@/features/imports/AgentReportFiles'
 import { CadTopsCard } from '@/features/imports/CadTopsCard'
@@ -356,10 +357,11 @@ function StoreImports({ store }: { store: StoreSummary }) {
 
   // Aktualizacja na komputerze sklepu (agent): to samo co przy starcie komputera, zlecone stąd.
   const [updating, setUpdating] = useState(false)
-  const updateOnComputer = async (mode: DataUpdateMode) => {
+  const [chooseReports, setChooseReports] = useState(false)
+  const updateOnComputer = async (mode: DataUpdateMode, kinds?: MacroReport[]) => {
     setUpdating(true)
     try {
-      const job = await requestDataUpdate(store.id, mode)
+      const job = await requestDataUpdate(store.id, mode, kinds)
       toast.success(job.title, {
         description:
           job.status === 'QUEUED'
@@ -473,9 +475,24 @@ function StoreImports({ store }: { store: StoreSummary }) {
                         </span>
                       </span>
                     </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setChooseReports(true)}>
+                      <span className="grid gap-0.5">
+                        <span className="font-medium">Wybrane raporty…</span>
+                        <span className="text-xs text-muted-foreground">Zaznaczasz w oknie, które raporty zrobić</span>
+                      </span>
+                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
+              <DataUpdateReportsDialog
+                open={chooseReports}
+                onOpenChange={setChooseReports}
+                lastImported={lastImported}
+                onConfirm={(kinds) => {
+                  setChooseReports(false)
+                  void updateOnComputer('SELECTED', kinds)
+                }}
+              />
               <Button
                 variant="outline"
                 size="lg"

@@ -7,6 +7,8 @@ import java.util.UUID;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import com.intermanage.backend.importguide.entity.ImportReportKind;
+
 /** Makra na komputerach sklepu: żądania i odpowiedzi agenta i przeglądarki. */
 public final class AgentMacroApi {
 
@@ -91,13 +93,19 @@ public final class AgentMacroApi {
     List<@NotNull UUID> ids, boolean print, boolean confirmed, UUID agentId) {
     }
 
-    /** Aktualizacja danych z Mercalys: wszystkie raporty z makra albo tylko te, których dziś nie wgrano. */
+    /**
+     * Aktualizacja danych z Mercalys: wszystkie raporty z makra, tylko te, których dziś nie wgrano, albo wybrane
+     * na stronie ({@code kinds}).
+     */
     public enum DataUpdateMode {
         ALL,
-        MISSING
+        MISSING,
+        SELECTED
     }
 
-    public record DataUpdateRequest(@NotNull DataUpdateMode mode, UUID agentId) {
+    /** {@code kinds}: tylko przy {@link DataUpdateMode#SELECTED}, raporty z makra zaznaczone w oknie. */
+    public record DataUpdateRequest(@NotNull DataUpdateMode mode, List<@NotNull ImportReportKind> kinds,
+            UUID agentId) {
     }
 
     /** Bon dostawy z bazy („Wprowadź dostawę” i „Zatwierdź”). */

@@ -953,6 +953,29 @@ class AgentMacroIntegrationTests {
                 .content("{\"mode\":\"ALL\"}")).andExpect(status().isConflict());
     }
 
+    /** „Wybrane raporty”: tylko zaznaczone w oknie raporty z makra, pusty wybór = 400. */
+    @Test
+    void dataUpdateFromPageTakesSelectedReports() throws Exception {
+        String update = base() + "/data-update";
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/stores/" + storeId + "/file-locations").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"locations\":{\"import:SALES:path\":\"P:\\\\IMPORT\\\\SPRZEDAZ.xlsx\"}}"))
+                .andExpect(status().isOk());
+        String kasa = addAgent("Kasa");
+        mvc.perform(post(update).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mode\":\"SELECTED\",\"kinds\":[]}")).andExpect(status().isBadRequest());
+
+        MvcResult waiting = await(kasa, "null");
+        String job = JsonPath.read(mvc.perform(post(update).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"SELECTED\",\"kinds\":[\"SALES\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Aktualizuj wybrane raporty (1)"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(asyncDispatch(waiting)).andExpect(jsonPath("$.offer.id").value(job));
+        agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("SPRZEDAZ.xlsx")));
+    }
+
     /** Restart serwera (pusty stan komputerów) w trakcie makra: makro zostaje, aż komputer milczy 2 minuty. */
     @Test
     void serverRestartDoesNotFailRunningMacro() throws Exception {

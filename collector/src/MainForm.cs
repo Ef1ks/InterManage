@@ -9,7 +9,7 @@ using System.Windows.Forms;
 namespace Intermanage.Collector
 {
     /// <summary>
-    /// Okno kolektora: ekran główny (1 Skanowanie, 2 Listy, 3 Ustaw promocje, 4 Druk cenówek) i narzędzia. W obu jest pole skanowania i szukania,
+    /// Okno kolektora: ekran główny (1 Skanowanie, 2 Listy, 3 Ustaw promocje, 4 Druk cenówek, 5 Druk naklejek) i narzędzia. W obu jest pole skanowania i szukania,
     /// a fokus zawsze wraca do pola, więc kolejny skan działa z każdego miejsca. Treść wyższa niż ekran dostaje suwak.
     /// </summary>
     internal partial class MainForm : Form
@@ -419,6 +419,10 @@ namespace Intermanage.Collector
                 ListsNote(), "Cena promocji i koniec, potem Mercalys",
                 "Skan od razu drukuje cenówkę" });
             titles.Add("Druk cenówek");
+            // Naklejki osobno (od 1.12.8): bez wchodzenia w cenówki i przełączania w stopce.
+            Printer sticker = Printers.StickerChosen;
+            titles.Add("Druk naklejek");
+            notes.Add(sticker == null ? "Skan otwiera naklejkę z przeceną" : "Naklejki z przeceną: " + sticker.Name);
             // Daty ważności tylko w sklepie, w którym właściciel je włączył.
             if (Expiry.Enabled)
             {
@@ -441,16 +445,19 @@ namespace Intermanage.Collector
         /// <summary>„Druk cenówek”: skan od razu drukuje cenówkę (od 1.12.0).</summary>
         private const int QuickPrintOption = 3;
 
-        /// <summary>Pozycja „Daty ważności”: za Drukiem cenówek, tylko gdy włączone.</summary>
+        /// <summary>„Druk naklejek”: ten sam tryb od razu z naklejkami i drukarką naklejek (od 1.12.8).</summary>
+        private const int QuickStickerOption = 4;
+
+        /// <summary>Pozycja „Daty ważności”: za Drukiem naklejek, tylko gdy włączone.</summary>
         private static int ExpiryOption
         {
-            get { return Expiry.Enabled ? 4 : -1; }
+            get { return Expiry.Enabled ? 5 : -1; }
         }
 
         /// <summary>Pozycja „Drukarka” na ekranie głównym: ostatnia, za Datami ważności, gdy są.</summary>
         private static int PrinterOption
         {
-            get { return Expiry.Enabled ? 5 : 4; }
+            get { return Expiry.Enabled ? 6 : 5; }
         }
 
         private void Open(int option)
@@ -465,9 +472,9 @@ namespace Intermanage.Collector
                 OpenExpiry();
                 return;
             }
-            if (option == QuickPrintOption)
+            if (option == QuickPrintOption || option == QuickStickerOption)
             {
-                OpenQuickPrint();
+                OpenQuickPrint(option == QuickStickerOption);
                 return;
             }
             input.Text = "";

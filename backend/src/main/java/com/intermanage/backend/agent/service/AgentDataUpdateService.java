@@ -57,10 +57,15 @@ public class AgentDataUpdateService {
         if (agents.isUpdating(storeId)) {
             throw ApiException.conflict("Dane z Mercalys już się aktualizują na komputerze sklepu");
         }
-        boolean missing = request.mode() == AgentMacroApi.DataUpdateMode.MISSING;
-        List<ImportReportKind> kinds = missing ? notImportedToday(storeId) : ReportSaveMacro.MACRO_REPORTS;
+        List<ImportReportKind> kinds = switch (request.mode()) {
+            case ALL -> ReportSaveMacro.MACRO_REPORTS;
+            case MISSING -> notImportedToday(storeId);
+            case SELECTED -> selected(request.kinds());
+        };
         if (kinds.isEmpty()) {
-            throw ApiException.conflict("Wszystkie raporty są już dziś wgrane");
+            throw request.mode() == AgentMacroApi.DataUpdateMode.MISSING
+                    ? ApiException.conflict("Wszystkie raporty są już dziś wgrane")
+                    : ApiException.badRequest("Zaznacz raporty do aktualizacji");
         }
         int mercalys = mercalys(storeId);
         ReportMacroResponse macro = reportMacros.build(storeId, kinds, mercalys);
@@ -68,7 +73,11 @@ public class AgentDataUpdateService {
             throw ApiException.conflict("Raporty do aktualizacji nie mają ustawień makra (ścieżka zapisu z Mercalys) "
                     + "w ustawieniach importu");
         }
-        String title = (missing ? "Aktualizuj brakujące raporty" : "Aktualizuj wszystkie raporty") + " ("
+        String title = switch (request.mode()) {
+            case ALL -> "Aktualizuj wszystkie raporty";
+            case MISSING -> "Aktualizuj brakujące raporty";
+            case SELECTED -> "Aktualizuj wybrane raporty";
+        } + " ("
                 + macro.reports().size() + (mercalys > 1 ? ", " + mercalys + " Mercalys" : "") + ")";
         return macros.dataUpdate(storeId, title, macro.macro(), macro.reports().size(), request.agentId(), userId);
     }
@@ -93,6 +102,14 @@ public class AgentDataUpdateService {
         } catch (NumberFormatException e) {
             return Optional.empty();
         }
+    }
+
+    /** Zaznaczone raporty z makra, w kolejności makra (inne rodzaje są pomijane). */
+    private static List<ImportReportKind> selected(List<ImportReportKind> kinds) {
+        if (kinds == null) {
+            return List.of();
+        }
+        return ReportSaveMacro.MACRO_REPORTS.stream().filter(kinds::contains).toList();
     }
 
     /** Raporty z makra, których dziś (czas sklepu) jeszcze nie wgrano. */
