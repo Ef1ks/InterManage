@@ -9,7 +9,7 @@ using System.Windows.Forms;
 namespace Intermanage.Collector
 {
     /// <summary>
-    /// Okno kolektora: ekran główny (1 Skanowanie, 2 Protokoły, 3 Ustaw promocje, 4 Druk cenówek) i narzędzia. W obu jest pole skanowania i szukania,
+    /// Okno kolektora: ekran główny (1 Skanowanie, 2 Listy, 3 Ustaw promocje, 4 Druk cenówek) i narzędzia. W obu jest pole skanowania i szukania,
     /// a fokus zawsze wraca do pola, więc kolejny skan działa z każdego miejsca. Treść wyższa niż ekran dostaje suwak.
     /// </summary>
     internal partial class MainForm : Form
@@ -413,7 +413,7 @@ namespace Intermanage.Collector
 
         private void RefreshHome()
         {
-            List<string> titles = new List<string>(new string[] { "Skanowanie", "Protokoły", "Ustaw promocje" });
+            List<string> titles = new List<string>(new string[] { "Skanowanie", "Listy", "Ustaw promocje" });
             List<string> notes = new List<string>(new string[] {
                 catalog == null ? "Brak danych, zostaw na podstawce" : "Sprawdź informacje o produkcie",
                 ListsNote(), "Cena promocji i koniec, potem Mercalys",
@@ -524,7 +524,7 @@ namespace Intermanage.Collector
 
         // ---- kilka list protokołu ----
 
-        /// <summary>Opis „2 Protokoły” na ekranie głównym: ile list i ile czeka na wysłanie.</summary>
+        /// <summary>Opis „2 Listy” na ekranie głównym: ile list i ile czeka na wysłanie.</summary>
         private string ListsNote()
         {
             int filled = 0;
@@ -542,7 +542,7 @@ namespace Intermanage.Collector
             }
             if (filled == 0)
             {
-                return "Dowolny protokół, kilka list naraz";
+                return "Protokół, zamówienie, inwentura, zwrot";
             }
             return "Listy: " + filled + (unsent > 0 ? ", do wysłania " + unsent : ", wysłane");
         }
@@ -784,7 +784,7 @@ namespace Intermanage.Collector
             if (line.Code.Length == 0 || line.Ean.Length == 0)
             {
                 Native.ErrorBeep();
-                message.Show("Artykuł bez EAN-u", article.Name + "\nnie trafi do protokołu.", true);
+                message.Show("Artykuł bez EAN-u", article.Name + "\nnie trafi na listę.", true);
                 ShowView(message);
                 return;
             }
@@ -851,7 +851,7 @@ namespace Intermanage.Collector
         {
             int size = pendingArticle.Multipack;
             unit.Show(new string[] { "Sztuki", size + "-paki" }, new string[] {
-                size + " szt. = 1 na protokole", "1 wielopak = 1 na protokole" });
+                size + " szt. = 1 na liście", "1 wielopak = 1 na liście" });
             unit.Select(pieces ? 0 : 1);
             ShowView(unit);
         }
@@ -998,7 +998,7 @@ namespace Intermanage.Collector
             string result = "";
             if (typed >= 0 && line.Numerator != line.Denominator)
             {
-                result = "= " + Show(ProtocolLine.Convert(typed, line.Numerator, line.Denominator)) + " na protokole";
+                result = "= " + Show(ProtocolLine.Convert(typed, line.Numerator, line.Denominator)) + " na liście";
             }
             string note = already == 0
                 ? scaleCode.Length > 0 && editedLine == null
@@ -1083,7 +1083,7 @@ namespace Intermanage.Collector
 
         private static bool Ask(string question)
         {
-            return Dialog.Ask("Protokół", question, false);
+            return Dialog.Ask("Lista", question, false);
         }
 
         // ---- klawisze i skaner ----
@@ -1461,7 +1461,7 @@ namespace Intermanage.Collector
             else if (view == listMenu)
             {
                 int count = protocolLists.Visible.Count;
-                title = "Protokoły: " + count + (count == 1 ? " lista" : count >= 2 && count <= 4 ? " listy" : " list");
+                title = "Listy: " + count;
             }
             else if (view == nameView)
             {

@@ -195,6 +195,16 @@ namespace Intermanage.Collector
         private static readonly object LinkGate = new object();
         private static BluetoothLink kept;
         private static string keptMac = "";
+        /// <summary>Trzymane połączenie dostało już ustawienie orientacji przed pierwszą cenówką (OrientationPrime).</summary>
+        private static bool keptPrimed;
+
+        /// <summary>
+        /// Format bez pól (nic nie drukuje), który ustawia obrót o 180° przed pierwszą cenówką połączenia. Pierwsza
+        /// cenówka po włączeniu drukarki wychodziła w górę i w lewo (zgłoszone 3.12.2026), czyli o podwojone przesunięcie
+        /// ^LS/^LT: drukarka po starcie ma orientację normalną i przy pierwszej etykiecie liczy przesunięcie jeszcze w niej,
+        /// mimo ^POI w samej cenówce. Od 1.12.4, przyczyna niepotwierdzona.
+        /// </summary>
+        private const string OrientationPrime = "^XA^POI^MMT^XZ";
         private static int lastUse;
         private static System.Threading.Timer idleTimer;
         private const int KeepLinkMs = 45000;
@@ -220,6 +230,7 @@ namespace Intermanage.Collector
                         CloseKept();
                         kept = BluetoothLink.Connect(printer.Mac, printer.Pin);
                         keptMac = printer.Mac;
+                        keptPrimed = false;
                     }
                     try
                     {
@@ -511,6 +522,11 @@ namespace Intermanage.Collector
                 if (LabelZpl.UseOwnFont && !printer.FontSent)
                 {
                     PrepareFont(link, printer);
+                }
+                if (!keptPrimed)
+                {
+                    link.Send(OrientationPrime);
+                    keptPrimed = true;
                 }
                 string zpl = LabelZpl.Build(label, dpi, printer.PriceFont);
                 link.Send(Encoding.UTF8.GetBytes(zpl));

@@ -214,7 +214,7 @@ namespace Intermanage.Collector
         public string Ean = "";
         /// <summary>Kaucja za opakowanie (doliczana na kasie, nie wchodzi w cenę); 0 = bez.</summary>
         public decimal Deposit;
-        /// <summary>Kaucja jest za sztukę wielopaku (czteropak: 0,50 zł za każdą puszkę), a nie za całą cenówkę.</summary>
+        /// <summary>Kaucja za sztukę: każda do 1 zł (puszka, butelka, też w czteropaku), a nie za skrzynkę.</summary>
         public bool DepositPerPiece;
         public DateTime PrintedOn = DateTime.Today;
 
@@ -242,12 +242,10 @@ namespace Intermanage.Collector
                 label.Name = article.Name;
                 label.Price = articlePrice;
                 label.Ean = article.Ean;
-                // Wielopak bez własnej kaucji (czteropak ma w danych kod 0): kaucja sztuki, na cenówce za sztukę.
-                // Własna kaucja opakowania (skrzynka: transporter 15 zł) jest za całość, bez „/szt.”.
+                // Wielopak bez własnej kaucji (czteropak ma w danych kod 0): kaucja kodu sztuki.
                 if (article.Multipack > 1 && DepositValue(deposit) <= 0)
                 {
                     deposit = article.PieceDeposit();
-                    label.DepositPerPiece = true;
                 }
             }
             else
@@ -260,6 +258,10 @@ namespace Intermanage.Collector
                 contentShare = (decimal)match.Numerator / match.Denominator;
             }
             label.Deposit = DepositValue(deposit);
+            // Od 1.12.4 każda drobna kaucja (puszka, butelka: do 1 zł) jest „/szt.”, bo czteropak bywa jednym kodem
+            // z kaucją puszki (Tyskie, Warka 4X0.5L: kod 70, 0,50 zł) i bez „/szt.” wyglądała na kaucję za całość.
+            // Wyższa (skrzynka: transporter 15 zł) jest za całe opakowanie.
+            label.DepositPerPiece = label.Deposit > 0 && label.Deposit <= PieceDepositMax;
             // Jednostka z multikodów: kod zeskanowany (puszka, karton, kod na kg), a główny EAN, ITM8 i nazwa jednostka
             // głównego EAN-u. Kod z etykiety wagi i nieznana jednostka: jak dotąd z kartoteki (A.Wa = kg).
             string saleUnit = match != null && match.ScaleCode.Length > 0 ? ""
@@ -267,6 +269,9 @@ namespace Intermanage.Collector
             Measure(label, article.Unit, article.NetContent, contentShare, saleUnit);
             return label;
         }
+
+        /// <summary>Najwyższa kaucja sztuki (puszka i butelka plastikowa 0,50 zł, szklana 1 zł); wyższa jest za skrzynkę.</summary>
+        private const decimal PieceDepositMax = 1m;
 
         /// <summary>Wartość z „wartość;nazwa”; brak = 0.</summary>
         private static decimal DepositValue(string deposit)

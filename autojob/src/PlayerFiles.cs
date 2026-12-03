@@ -107,37 +107,35 @@ sealed partial class Player
 
     /// <summary>
     /// Ekran logowania (login wpisany przez Mercalys) albo już menu główne. Po Enterze program startuje 10-15 s, więc
-    /// czekamy na menu i chwilę dłużej. Działający Mercalys bez ekranu logowania idzie dalej od razu.
+    /// czekamy na menu i chwilę dłużej. Działający Mercalys z widocznym menu idzie dalej od razu (jedno sprawdzenie).
+    /// Okno, które jest, ale bez menu i bez logowania (dopiero się wczytuje albo stoi na komunikacie z „Powrót”), dostaje
+    /// do 20 s: wcześniej sprawdzenie bez czekania brało wczytujące się logowanie za zalogowany program i makro stało.
     /// </summary>
     string MercalysLogin(string title, string password, bool started)
     {
-        if (!started)
+        var deadline = Tick + (started ? 120000 : 20000);
+        var waited = false;
+        while (true)
         {
-            if (WebWait(title, MercalysPasswordField, "", 0) != "")
-                return "";
-        }
-        else
-        {
-            var deadline = Tick + 120000;
-            while (true)
+            var state = MercalysState(title);
+            if (state == "MENU")
             {
-                if (WebWait(title, MercalysMenu, "", 0) == "")
-                {
+                if (started || waited)
                     Pause(5000);
-                    return "";
-                }
-                if (WebWait(title, MercalysPasswordField, "", 0) == "")
-                    break;
-                if (Tick >= deadline)
-                    return "Mercalys nie pokazał ani logowania, ani menu głównego w ciągu 2 minut.";
-                Pause(300);
+                return "";
             }
+            if (state == "LOGIN")
+                break;
+            if (Tick >= deadline)
+                return started ? "Mercalys nie pokazał ani logowania, ani menu głównego w ciągu 2 minut." : "";
+            waited = true;
+            Pause(300);
         }
         if (password == "")
         {
             Notify("Zaloguj się w Mercalys, makro ruszy samo po zalogowaniu.");
-            if (WebWait(title, MercalysMenu, "", 300000) != "")
-                return "Nie zalogowano się w Mercalys w ciągu 5 minut.";
+            if (WaitForMercalysMenu(title, 300000) != "")
+                return "Nie zalogowano się w Mercalys w ciągu 5 minut (w ustawieniach agenta nie ma hasła do Mercalys).";
         }
         else
         {
@@ -149,12 +147,67 @@ sealed partial class Player
                 return problem;
             Typing.SendText(password);
             Typing.Send("{Enter}");
-            if (WebWait(title, MercalysMenu, "", 90000) != "")
+            if (WaitForMercalysMenu(title, 90000) != "")
                 return WebWait(title, MercalysPasswordField, "", 0) == ""
                     ? "Mercalys nie przyjął hasła. Popraw je w aplikacji (Do pobrania → Logowanie do Mercalys)."
                     : "Mercalys nie pokazał menu głównego w ciągu 90 s od logowania.";
         }
         Pause(5000);
+        return "";
+    }
+
+    /// <summary>Menu główne w limicie; komunikat z „Powrót” zamiast menu (pierwsze wejście w sklepie danego dnia) zamyka.</summary>
+    string WaitForMercalysMenu(string title, int timeoutMs)
+    {
+        var deadline = Tick + timeoutMs;
+        while (true)
+        {
+            if (MercalysState(title) == "MENU")
+                return "";
+            if (Tick >= deadline)
+                return "Nie pojawił się element \"" + MercalysMenu + "\".";
+            Pause(300);
+        }
+    }
+
+    /// <summary>
+    /// "MENU", "LOGIN" albo "" (jeszcze nic). Komunikat na głównej stronie z przyciskiem „Powrót” (bywa przy pierwszym
+    /// wejściu w sklepie w danym dniu) klika i odpowiada "": szukamy go tylko, gdy nie ma menu ani logowania, więc
+    /// zalogowany Mercalys nic na tym nie traci.
+    /// </summary>
+    string MercalysState(string title)
+    {
+        if (WebWait(title, MercalysMenu, "", 0) == "")
+            return "MENU";
+        if (WebWait(title, MercalysPasswordField, "", 0) == "")
+            return "LOGIN";
+        foreach (var hwnd in Win.List(title))
+        {
+            foreach (var doc in Html.Documents(hwnd))
+            {
+                if (!Html.PageLoaded(doc))
+                    continue;
+                var button = Html.ById(doc, "btnB1_Retour_LnkBouton");
+                if (button == null)
+                {
+                    foreach (var element in Html.AllElements(doc))
+                    {
+                        if (Ahk.Match(Com.Str(element, "id"), @"i)^btnB\d+_Retour_LnkBouton$") || Html.IsButton(element, "Powrót"))
+                        {
+                            button = element;
+                            break;
+                        }
+                    }
+                }
+                if (button == null || Com.Truthy(button, "disabled") || !Html.IsShown(button))
+                    continue;
+                Activate(hwnd);
+                try { Html.ClickWithoutWaiting(doc, button); }
+                catch { continue; }
+                Pause(1000); // strona po Powrót dopiero się przeładowuje
+                return "";
+            }
+        }
         return "";
     }
 
@@ -213,10 +266,10 @@ sealed partial class Player
                 ClosePdfWindow(hwnd);
             WaitForStableWindows(title, 3000);
         }
-        return Win.List(title).Count == 0 ? "" : "Acrobat nie zamknął się sam, zamknij PDF-y ręcznie.";
+        return Win.List(title).Count == 0 ? "" : "Program PDF nie zamknął się sam, zamknij PDF-y ręcznie.";
     }
 
-    /// <summary>Zamyka okno Acrobata; gdy zostaje (karty w jednym oknie), zamyka po kolei dokumenty Ctrl+W.</summary>
+    /// <summary>Zamyka okno Acrobata albo SumatraPDF; gdy zostaje (karty w jednym oknie), zamyka po kolei dokumenty Ctrl+W.</summary>
     void ClosePdfWindow(IntPtr hwnd)
     {
         Win.Close(hwnd);
@@ -325,6 +378,7 @@ sealed partial class Player
     string ClosePdfDocument(IntPtr hwnd, string name)
     {
         var pid = Win.Pid(hwnd);
+        var printingUntil = Tick + 60000;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             Win.Activate(hwnd, 2000);
@@ -340,8 +394,21 @@ sealed partial class Player
                 if (dialog != IntPtr.Zero)
                 {
                     var text = Ahk.Collapse(Win.WindowText(dialog).Trim());
+                    // SumatraPDF drukuje w tle i przy zamykaniu pyta, czy przerwać wydruk: Nie, chwila i zamykamy znowu.
+                    if (Regex.IsMatch(text, "druk|print", RegexOptions.IgnoreCase) && Tick < printingUntil)
+                    {
+                        foreach (var label in new[] { "&Nie", "Nie", "&No", "No" })
+                        {
+                            if (Win.ClickButton(dialog, label))
+                                break;
+                        }
+                        Win.WaitClose(dialog, 5000, Pause);
+                        Pause(1000);
+                        attempt--;
+                        break;
+                    }
                     if (!Regex.IsMatch(text, "zapis|save", RegexOptions.IgnoreCase))
-                        return "Acrobat pokazał okno: " + Ahk.Left(text, 200);
+                        return "Program PDF pokazał okno: " + Ahk.Left(text, 200);
                     var answered = false;
                     foreach (var label in new[] { "&Nie", "Nie", "&No", "No" })
                     {
@@ -352,7 +419,7 @@ sealed partial class Player
                         }
                     }
                     if (!answered)
-                        return "Acrobat pyta o zapis zmian i nie udało się odpowiedzieć Nie";
+                        return "Program PDF pyta o zapis zmian i nie udało się odpowiedzieć Nie";
                     Win.WaitClose(dialog, 5000, Pause);
                 }
             }
@@ -360,8 +427,11 @@ sealed partial class Player
         return "dokument nie zamknął się po Ctrl+W";
     }
 
-    /// <summary>Okno z dokumentem ma w tytule nazwę pliku przed „Adobe Acrobat…”; puste okno ma sam tytuł programu.</summary>
-    static bool PdfHasDocument(string name) => name.Trim() != "" && !Regex.IsMatch(name, @"^\s*Adobe Acrobat", RegexOptions.IgnoreCase);
+    /// <summary>
+    /// Okno z dokumentem ma w tytule nazwę pliku przed „Adobe Acrobat…” / „SumatraPDF”; puste okno ma sam tytuł programu.
+    /// </summary>
+    static bool PdfHasDocument(string name) =>
+        name.Trim() != "" && !Regex.IsMatch(name, @"^\s*(Adobe Acrobat|SumatraPDF\s*$)", RegexOptions.IgnoreCase);
 
     string PrintActivePdf(IntPtr hwnd)
     {
@@ -696,7 +766,8 @@ sealed partial class Player
                 if (title == "" || seen.Contains(hwnd.ToInt64() + ":" + title))
                     continue;
                 seen.Add(hwnd.ToInt64() + ":" + title);
-                Pause(1500); // dokument jeszcze się wczytuje, a zamknięcie w trakcie potrafi zostawić puste okno
+                // Acrobat jeszcze wczytuje dokument, a zamknięcie w trakcie potrafi zostawić puste okno; Sumatra wczytuje od razu
+                Pause(Win.IsSumatra(hwnd) ? 300 : 1500);
                 Win.Close(hwnd);
                 return Win.WaitClose(hwnd, 10000, Pause) ? "" : "PDF \"" + title + "\" się nie zamknął, zamknij go ręcznie.";
             }
@@ -804,7 +875,7 @@ sealed partial class Player
         seen.Add(hwnd.ToInt64() + ":" + title);
         if (PartMode) // zdejmie je dopiero udany zapis
             FailedPdfs.Add(hwnd);
-        Pause(2000); // dokument jeszcze się wczytuje
+        Pause(Win.IsSumatra(hwnd) ? 300 : 2000); // Acrobat jeszcze wczytuje dokument, Sumatra od razu
 
         // Najpierw kopia pliku, który otworzył Acrobat (bez okien), a bez niego „Zapisz jako”.
         var source = PdfSourceFile(title, since);
@@ -903,7 +974,7 @@ sealed partial class Player
             try { File.Delete(path); }
             catch { return "Nie da się zastąpić pliku \"" + path + "\" (otwarty w innym programie?)."; }
         }
-        Typing.Send("^+s");
+        Typing.Send(Win.IsSumatra(hwnd) ? "^s" : "^+s"); // w SumatraPDF „Zapisz jako” to Ctrl+S
         var dialog = Win.Wait("ahk_class #32770 ahk_exe " + exe, 20000, Pause);
         if (dialog == IntPtr.Zero)
             return "Nie otworzyło się okno „Zapisz jako” (Ctrl+Shift+S). W Acrobacie: Edycja → Preferencje → Ogólne, wyłącz „Pokaż magazyn online przy zapisywaniu plików”.";
@@ -930,6 +1001,6 @@ sealed partial class Player
             }
             Pause(300);
         }
-        return "Acrobat nie zapisał pliku w ciągu 60 s.";
+        return "Program PDF nie zapisał pliku w ciągu 60 s.";
     }
 }

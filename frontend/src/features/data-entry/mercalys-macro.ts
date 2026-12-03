@@ -565,6 +565,10 @@ export const PROMO_MACRO_CONFIG = {
   afterEan: 800,
   /** Po „Utworzyć zapis ?” strona się przeładowuje przed kolejnym artykułem. */
   afterSave: AFTER_CONFIRM_SLEEP_MS,
+  /** Po pytaniu klikniętym tuż po zapisie strona znowu się przeładowuje. */
+  afterQuestion: 500,
+  /** Pytanie o inną stawkę promocyjną po zapisie przychodzi w ciągu sekundy. */
+  questionAfterSave: 1000,
   /** Tyle makro czeka po kodzie, czy Mercalys wypełni panel istniejącej operacji (nazwa w polu). */
   existingCheck: 3000,
   /** Po przeładowaniu strony artykułów, przed Powrót. */
@@ -655,9 +659,12 @@ function promoHeaderLines({
     ...(start ? [`WEBVALUE|${WINDOW}|${screen.startField}|${datePattern(start)}`] : []),
     `WEBVALUE|${WINDOW}|${screen.endField}|${datePattern(end)}`,
     `WEBCLICK|${WINDOW}|${screen.approveButton}`,
+    // Pytanie o inną stawkę promocyjną przed „Utworzyć zapis ?” albo po nim; WEBDIALOG od razu zostawia inne okno z Tak.
+    promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
     `WEBWAIT|${DIALOG}|Oui|${screen.createText}|${PAGE_TIMEOUT_MS}`,
     `WEBCLICK|${DIALOG}|Oui`,
-    `SLEEP|${c.afterSave}`,
+    promoQuestion(c.questionAfterSave),
+    `SLEEP|${c.afterQuestion}`,
     `WEBWAIT|${WINDOW}|${screen.enterButton}||${PAGE_TIMEOUT_MS}`,
     `WEBCLICK|${WINDOW}|${screen.enterButton}`,
   ]
@@ -800,6 +807,7 @@ function promoArticleLines(items: PromoMacroItem[], from: number) {
     const fixLabel = `VAT_FIX_${index + 1}`
     out.push(
       `# Artykuł ${index + 1}/${items.length}, EAN ${item.ean}: ${price} do ${item.dateTo}`,
+      promoQuestion(0),
       `WEBWAIT|${WINDOW}|${screen.articleField}||${PAGE_TIMEOUT_MS}`,
       `WEBKEY|${WINDOW}|${screen.articleField}|^a${item.ean}{Enter}`,
       `SLEEP|${c.afterEan}`,
@@ -821,14 +829,22 @@ function promoArticleLines(items: PromoMacroItem[], from: number) {
       `WEBVALUE|${WINDOW}|${screen.saleEndField}|${datePattern(item.dateTo)}`,
       `WEBKEY|${WINDOW}|${screen.priceField}|^a${price}{Enter}`,
       // Pytanie o stratę i o inną stawkę promocyjną (czasem oba po kolei); „Utworzyć zapis” WEBDIALOG zostawia od razu.
-      `WEBDIALOG|${DIALOG}|${screen.lossText};${screen.promoConflictText}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
-      `WEBDIALOG|${DIALOG}|${screen.lossText};${screen.promoConflictText}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
+      promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
+      promoQuestion(LOSS_DIALOG_TIMEOUT_MS),
       `WEBWAIT|${DIALOG}|Oui|${screen.createText}|${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${DIALOG}|Oui`,
-      `SLEEP|${c.afterSave}`,
+      // To samo pytanie przychodzi też dopiero po „Utworzyć zapis ?” („…zamieniona przez tę, którą potwierdzasz”):
+      // czekanie na nie zastępuje przerwę na przeładowanie strony, spóźnione łapie sprawdzenie przed kolejnym artykułem.
+      promoQuestion(c.questionAfterSave),
+      `SLEEP|${c.afterQuestion}`,
     )
   })
   return out
+}
+
+/** Pytanie o sprzedaż ze stratą albo o inną stawkę promocyjną tego dnia (Tak); 0 = sprawdzenie bez czekania. */
+function promoQuestion(timeoutMs: number) {
+  return `WEBDIALOG|${DIALOG}|${PROMO_SCREEN.lossText};${PROMO_SCREEN.promoConflictText}|Oui|${timeoutMs}`
 }
 
 function promoEndLines() {
@@ -836,8 +852,10 @@ function promoEndLines() {
   return [
     // Po ostatnim zapisie strona artykułów się przeładowuje: klik w starą stronę by przepadł, a schowany program
     // wracał na wierzch po przeładowaniu. Powrót dopiero na nowej stronie, chowanie po wejściu na nagłówek operacji.
+    promoQuestion(0),
     `WEBWAIT|${WINDOW}|${screen.articleField}||${PAGE_TIMEOUT_MS}`,
     `SLEEP|${PROMO_MACRO_CONFIG.beforeBack}`,
+    promoQuestion(0),
     `WEBCLICK|${WINDOW}|${screen.backButton}`,
     `WEBWAIT|${WINDOW}|${screen.codeField}||${PAGE_TIMEOUT_MS}`,
     `WINMIN|${PROGRAM_WINDOW}`,

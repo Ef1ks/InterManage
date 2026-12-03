@@ -244,13 +244,17 @@ export function rowFromLine(line: DataEntryLine): DataEntryRow {
   // Ciąg 8-14 cyfr z innego pola faktury to EAN z błędem dostawcy (np. Indeks 59010058003643 z dodatkową cyfrą):
   // idzie do kolumny jako EAN, żeby tabela pokazała błędny EAN i nie dała zapisać pliku, zamiast zer w pliku.
   const digitFallback = !line.ean && line.fallbackCode !== null && /^\d{8,14}$/.test(line.fallbackCode)
+  // Multikod i dawny EAN z faktury zamieniają się na EAN priorytetowy z kartoteki jak wpisany kod, więc kilka kodów
+  // jednego artykułu (bułki w kilku smakach pod jednym ITM8) to jeden artykuł: „Ten sam EAN” i zapis je łączą.
+  const priorityEan = line.ean && product?.itm8 && product.catalogEan && !keepTypedEan() ? product.catalogEan : null
+  // Bez EAN-u kolumna dostaje inny kod z faktury albo nazwę, żeby pozycję dało się rozpoznać.
+  const ean = priorityEan ?? line.ean ?? line.fallbackCode ?? ''
   const row: DataEntryRow = {
     ...emptyRow(),
-    // Bez EAN-u kolumna dostaje inny kod z faktury albo nazwę, żeby pozycję dało się rozpoznać.
-    ean: line.ean ?? line.fallbackCode ?? '',
+    ean,
     eanFallback: line.ean || digitFallback ? null : line.fallbackSource,
     // Pozycje faktury backend sprawdził już w kartotece.
-    eanChecked: line.ean ?? line.fallbackCode ?? '',
+    eanChecked: ean,
     supplierCode: line.supplierCode,
     cn: line.cn,
     quantity: line.quantity,

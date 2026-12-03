@@ -113,7 +113,7 @@ sealed partial class Player
         catch (Exception problem)
         {
             if (RemoteId == "")
-                app.ShowBox("Błąd odtwarzacza: " + problem.Message, "Błąd makra", MessageBoxIcon.Error);
+                app.ShowResult("Błąd odtwarzacza: " + problem.Message, "Błąd makra", MessageBoxIcon.Error);
             else
                 FinishRemote("ERROR", problem.Message);
         }
@@ -151,7 +151,7 @@ sealed partial class Player
             FinishRemote(Ahk.Eq(title, "Makro zakończone") ? "OK" : "ERROR", text);
             return;
         }
-        app.ShowBox(text, title, icon);
+        app.ShowResult(text, title, icon);
     }
 
     /// <summary>Wynik makra zleconego przez agenta, tylko pierwszy (błąd nie może zostać nadpisany końcem makra).</summary>

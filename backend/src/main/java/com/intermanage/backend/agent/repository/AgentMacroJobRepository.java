@@ -18,7 +18,7 @@ import jakarta.persistence.LockModeType;
 
 public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UUID> {
 
-    /** Trwające makro sklepu (najwyżej jedno), z blokadą: przydział komputera robi jedno żądanie naraz. */
+    /** Trwające makra sklepu (najwyżej jedno na komputer), z blokadą: przydział komputera robi jedno żądanie naraz. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select j from AgentMacroJob j

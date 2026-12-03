@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -20,7 +21,7 @@ namespace Intermanage.AutoJob;
 sealed class App : ApplicationContext
 {
     public const string Product = "Intermanage Makra";
-    public const string Version = "0.86";
+    public const string Version = "0.88";
 
     public static readonly string RemoteFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");
@@ -41,6 +42,8 @@ sealed class App : ApplicationContext
     Mutex? presence;
     volatile Player? running;
     volatile bool scanning;
+    /// <summary>Niewidoczny właściciel otwartego okna wyniku makra ze Schowka (zero, gdy okna nie ma).</summary>
+    volatile IntPtr resultOwner;
 
     /// <summary>Tryb bez okien do testu na makiecie (AutoJob.exe --run makro.txt dziennik.txt): okna idą do dziennika, ASK = Tak.</summary>
     public App(StringBuilder log)
@@ -160,6 +163,27 @@ sealed class App : ApplicationContext
             return;
         }
         Dialogs.Show(text, title, MessageBoxButtons.OK, icon, MessageBoxDefaultButton.Button1);
+    }
+
+    /// <summary>
+    /// Okno końca makra ze Schowka (wynik albo błąd). Makro trwa do „OK”, więc makro ze strony zamyka to okno
+    /// (<see cref="CheckRemoteMacro"/>): inaczej komputer wybrany na stronie jako wolny nie podjąłby makra.
+    /// </summary>
+    public void ShowResult(string text, string title, MessageBoxIcon icon)
+    {
+        if (headless)
+        {
+            ShowBox(text, title, icon);
+            return;
+        }
+        try
+        {
+            Dialogs.Show(text, title, MessageBoxButtons.OK, icon, MessageBoxDefaultButton.Button1, owner => resultOwner = owner);
+        }
+        finally
+        {
+            resultOwner = IntPtr.Zero;
+        }
     }
 
     public bool AskYesNo(string text, string title, bool defaultNo)
@@ -508,11 +532,24 @@ sealed class App : ApplicationContext
     /// </summary>
     void CheckRemoteMacro()
     {
-        if (running != null || scanning)
+        if (scanning)
             return;
         string[] files;
         try { files = Directory.GetFiles(RemoteFolder, "*.macro"); }
         catch { return; }
+        var player = running;
+        if (player != null)
+        {
+            // Makro ze Schowka już skończone, czeka tylko okno wyniku: zamykamy je, a makro ze strony rusza po zamknięciu
+            // (kolejne sprawdzenie za sekundę, agent czeka na podjęcie kilkanaście sekund).
+            var owner = resultOwner;
+            if (!player.IsRemote && owner != IntPtr.Zero && files.Any(Fresh) && Dialogs.CloseOwned(owner))
+            {
+                resultOwner = IntPtr.Zero;
+                Notify("Zamknięto okno wyniku poprzedniego makra, bo komputer dostał makro ze strony.");
+            }
+            return;
+        }
         foreach (var path in files)
         {
             var id = Path.GetFileNameWithoutExtension(path);
@@ -531,6 +568,13 @@ sealed class App : ApplicationContext
             StartMacro(macro, false);
             return;
         }
+    }
+
+    /// <summary>Plik makra młodszy niż minuta (starszy to makro, z którego agent już zrezygnował).</summary>
+    static bool Fresh(string path)
+    {
+        try { return (DateTime.Now - File.GetLastWriteTime(path)).TotalSeconds <= 60; }
+        catch { return false; }
     }
 
     /// <summary>Zatrzymanie makra przez agenta: plik &lt;id&gt;.stop zamiast naciśniętego Esc. Prośby do skończonych makr są kasowane.</summary>
@@ -633,7 +677,20 @@ sealed class HotkeyWindow : NativeWindow
 /// <summary>Okna komunikatów na wierzchu, z dowolnego wątku STA (właściciel to niewidoczne okno „zawsze na wierzchu”).</summary>
 static class Dialogs
 {
-    public static DialogResult Show(string text, string title, MessageBoxButtons buttons, MessageBoxIcon icon, MessageBoxDefaultButton defaultButton)
+    [DllImport("user32.dll")] static extern IntPtr GetLastActivePopup(IntPtr hwnd);
+
+    /// <summary>Zamyka okno pokazane z właścicielem <paramref name="owner"/> (WM_CLOSE = „OK”); false, gdy okna jeszcze nie ma.</summary>
+    public static bool CloseOwned(IntPtr owner)
+    {
+        var popup = GetLastActivePopup(owner);
+        if (popup == IntPtr.Zero || popup == owner)
+            return false;
+        Win.Close(popup);
+        return true;
+    }
+
+    public static DialogResult Show(string text, string title, MessageBoxButtons buttons, MessageBoxIcon icon, MessageBoxDefaultButton defaultButton,
+        Action<IntPtr>? shown = null)
     {
         using var owner = new Form
         {
@@ -646,6 +703,7 @@ static class Dialogs
         };
         owner.Show();
         owner.Activate();
+        shown?.Invoke(owner.Handle);
         return MessageBox.Show(owner, text, title, buttons, icon, defaultButton);
     }
 }

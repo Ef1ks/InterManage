@@ -133,12 +133,20 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$.status").value("OFFERED"))
                 .andExpect(jsonPath("$.computer").value("Biuro"))
                 .andReturn().getResponse().getContentAsString(), "$.id");
-        // Drugie makro w tym czasie czeka w kolejce: sklep ma jeden Mercalys.
+        // Drugie makro w tym czasie idzie równolegle na inny komputer, a biuro pokazuje, że ma już makro.
         String second = JsonPath.read(collect(deliveryId).andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("QUEUED"))
-                .andExpect(jsonPath("$.queuePosition").value(1))
-                .andExpect(jsonPath("$.waitReason").value("czeka na wcześniejsze makro sklepu"))
+                .andExpect(jsonPath("$.status").value("OFFERED"))
+                .andExpect(jsonPath("$.computer").value("Kasa"))
                 .andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(get(base() + "/computers").cookie(owner))
+                .andExpect(jsonPath("$[?(@.name == 'Biuro')].available").value(false))
+                .andExpect(jsonPath("$[?(@.name == 'Biuro')].reason").value(
+                        "trwa makro: Zbierz brakujące ITM8 · bon 09516050082"));
+        // Trzecie czeka, bo oba komputery z odtwarzaczem mają już makro.
+        String third = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.status").value("QUEUED"))
+                .andExpect(jsonPath("$.waitReason").value(org.hamcrest.Matchers.containsString("trwa inne makro")))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        cancel(third).andExpect(jsonPath("$.status").value("CANCELLED"));
         cancel(second).andExpect(jsonPath("$.status").value("CANCELLED"));
 
         poll(kasa, 20, false, true).andExpect(jsonPath("$.offer").doesNotExist());
@@ -156,14 +164,15 @@ class AgentMacroIntegrationTests {
         agentPost(biuro, "/macro-jobs/" + job + "/start", "").andExpect(status().isConflict());
         // Strona po odświeżeniu: trwające makro na górze, z bonem i komputerem, wcześniejsza próba pod nim.
         mvc.perform(get(base() + "/recent").cookie(owner)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.jobs.length()").value(3))
-                .andExpect(jsonPath("$.jobs[0].id").value(second))
-                .andExpect(jsonPath("$.jobs[1].id").value(job))
-                .andExpect(jsonPath("$.jobs[1].status").value("OFFERED"))
-                .andExpect(jsonPath("$.jobs[1].reference").value("09516050082"))
-                .andExpect(jsonPath("$.jobs[1].computer").value("Kasa"))
-                .andExpect(jsonPath("$.jobs[1].declined[0]").value("Biuro"))
-                .andExpect(jsonPath("$.jobs[2].status").value("CANCELLED"))
+                .andExpect(jsonPath("$.jobs.length()").value(4))
+                .andExpect(jsonPath("$.jobs[0].id").value(third))
+                .andExpect(jsonPath("$.jobs[1].id").value(second))
+                .andExpect(jsonPath("$.jobs[2].id").value(job))
+                .andExpect(jsonPath("$.jobs[2].status").value("OFFERED"))
+                .andExpect(jsonPath("$.jobs[2].reference").value("09516050082"))
+                .andExpect(jsonPath("$.jobs[2].computer").value("Kasa"))
+                .andExpect(jsonPath("$.jobs[2].declined[0]").value("Biuro"))
+                .andExpect(jsonPath("$.jobs[3].status").value("CANCELLED"))
                 .andExpect(jsonPath("$.update").doesNotExist());
 
         String macro = JsonPath.read(agentPost(kasa, "/macro-jobs/" + job + "/start", "")
@@ -347,9 +356,28 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$.suppliers[1].order.enteredBy").isNotEmpty());
 
         poll(kasa, "0.67");
+        // Zakończenie dostaw idzie w sklepie samo: czeka na makro drugiego komputera, choć kasa jest wolna, a
+        // późniejsze zlecenie czeka za nim.
+        String biuro = addAgent("Biuro");
+        agentPost(biuro, "/macro-jobs/poll", "{\"idleSeconds\":3000,\"locked\":false,\"playerRunning\":true,"
+                + "\"busy\":false,\"playerVersion\":\"0.66\"}").andExpect(status().isOk());
+        String other = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.status").value("OFFERED"))
+                .andExpect(jsonPath("$.computer").value("Biuro"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
         String close = JsonPath.read(base("base-close", deliveryId).andExpect(status().isOk())
                 .andExpect(jsonPath("$.itemCount").value(2))
+                .andExpect(jsonPath("$.status").value("QUEUED"))
+                .andExpect(jsonPath("$.waitReason").value(org.hamcrest.Matchers.containsString("to makro idzie samo")))
                 .andReturn().getResponse().getContentAsString(), "$.id");
+        String later = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.status").value("QUEUED"))
+                .andExpect(jsonPath("$.waitReason").value("czeka na wcześniejsze makro sklepu"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        cancel(later);
+        agentPost(biuro, "/macro-jobs/" + other + "/start", "").andExpect(status().isOk());
+        agentPost(biuro, "/macro-jobs/" + other + "/finish", "{\"ok\":true}").andExpect(status().isNoContent());
+        mvc.perform(get(base() + "/" + close).cookie(owner))
+                .andExpect(jsonPath("$.status").value("OFFERED"))
+                .andExpect(jsonPath("$.computer").value("Kasa"));
         String closeMacro = JsonPath.read(agentPost(kasa, "/macro-jobs/" + close + "/start", "")
                 .andReturn().getResponse().getContentAsString(), "$.macro");
         assertThat(closeMacro).contains("WEBRESULT|11233|538|09516050082\r\n")

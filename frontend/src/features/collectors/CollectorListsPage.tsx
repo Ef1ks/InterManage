@@ -9,6 +9,7 @@ import {
   PrinterIcon,
   ScanBarcodeIcon,
   ShoppingCartIcon,
+  TagsIcon,
   Trash2Icon,
   Undo2Icon,
 } from 'lucide-react'
@@ -40,6 +41,7 @@ import { ApiError, downloadFile, downloadPostedFile, fetchPostedFile, printFile 
 import { PROTOCOLS, useProtoFolder, useProtoSettings } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import { ZeroStockOrderDialog } from '@/features/sales/ZeroStockOrderDialog'
+import { LabelDialog, type LabelLine } from '@/features/data-entry/LabelDialog'
 import type { CollectorList, CollectorListDetails, CollectorListOutput, ProtocolKind } from '@/lib/types'
 import { useLoadMore } from '@/lib/use-load-more'
 import { cn } from '@/lib/utils'
@@ -316,6 +318,11 @@ function Actions({
     .filter((row) => row.quantity > 0)
     .map((row) => ({ itm8: row.itm8, ean: row.ean, name: row.name, brand: row.brand, stock: null }))
   const listQuantity = new Map(rows.map((row) => [row.itm8, row.quantity]))
+  // Etykiety cenowe artykułów listy, tylko z prawdziwym EAN-em (jak we wprowadzaniu danych).
+  const [labelsOpen, setLabelsOpen] = useState(false)
+  const labelLines: LabelLine[] = rows
+    .filter((row) => /^(\d{1,6}|\d{8,14})$/.test(row.ean))
+    .map((row) => ({ ean: row.ean, name: row.name, quantity: row.quantity }))
   const [missingFolder, setMissingFolder] = useState<ProtocolKind | null>(null)
   const visible = PROTOCOLS.filter((protocol) => !settings?.hiddenProtocols.includes(protocol.kind))
   const done = lists.flatMap((list) => list.protocols.map((protocol) => ({ list, protocol })))
@@ -473,7 +480,26 @@ function Actions({
           <PackageXIcon aria-hidden />
           Zwrot do dostawcy
         </Button>
+        <Button
+          variant="outline"
+          disabled={pending !== null || labelLines.length === 0}
+          title={labelLines.length === 0 ? 'Żaden artykuł na liście nie ma EAN-u' : 'Etykiety cenowe artykułów z listy'}
+          onClick={() => setLabelsOpen(true)}
+        >
+          <TagsIcon aria-hidden />
+          Etykiety
+        </Button>
       </div>
+
+      <LabelDialog
+        storeId={storeId}
+        lines={labelLines}
+        selection={false}
+        skipped={rows.length - labelLines.length}
+        source="collector"
+        open={labelsOpen}
+        onOpenChange={setLabelsOpen}
+      />
 
       <InventoryDialog storeId={storeId} listIds={ids} open={inventory} onOpenChange={setInventory} />
 
