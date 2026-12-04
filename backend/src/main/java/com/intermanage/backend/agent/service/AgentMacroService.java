@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.intermanage.backend.agent.component.AgentMachineStates;
+import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.agent.component.ProductFileMacro;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
@@ -272,6 +273,13 @@ public class AgentMacroService {
                 CadPriorityMacro.build(items), null, items.size(), agentId, userId);
     }
 
+    /** Oczekujące etykiety ({@link PendingLabelsMacroService}), co godzinę na preferowanym komputerze. */
+    @Transactional
+    public AgentMacroApi.Job pendingLabels(UUID storeId) {
+        return create(storeId, AgentMacroKind.PENDING_LABELS, "Oczekujące etykiety", PendingLabelsMacro.build(), null,
+                0, null, null);
+    }
+
     /**
      * Promocje z kolektora ({@code CollectorPromotionService}). Zlecone z kolektora nie mają osoby ({@code userId}
      * puste), ale czekają w kolejce jak zlecenia z przeglądarki i podlegają przełącznikowi makr z przeglądarki.
@@ -300,9 +308,12 @@ public class AgentMacroService {
                 .anyMatch(agent -> unavailable(states.get(agent.getId()).orElse(null), now, kind) == null);
     }
 
-    /** Zmiany cen i automatyczne ITM8 z cadencier: preferowany komputer i chwila bez ruchu przed startem. */
+    /**
+     * Zmiany cen, oczekujące etykiety i automatyczne ITM8 z cadencier: preferowany komputer i chwila bez ruchu przed
+     * startem.
+     */
     private static boolean preferredOnly(AgentMacroJob job) {
-        return job.getKind() == AgentMacroKind.PRICE_CONTROL
+        return job.getKind() == AgentMacroKind.PRICE_CONTROL || job.getKind() == AgentMacroKind.PENDING_LABELS
                 || job.getKind() == AgentMacroKind.CAD_PRIORITY && job.getCreatedBy() == null;
     }
 
@@ -606,7 +617,8 @@ public class AgentMacroService {
 
     private static Duration runTimeout(AgentMacroJob job) {
         return job.getKind() == AgentMacroKind.MEA_CODES || job.getKind() == AgentMacroKind.CAD_PRIORITY
-                || job.getKind() == AgentMacroKind.DATA_UPDATE ? LONG_RUN_TIMEOUT : RUN_TIMEOUT;
+                || job.getKind() == AgentMacroKind.DATA_UPDATE || job.getKind() == AgentMacroKind.PENDING_LABELS
+                ? LONG_RUN_TIMEOUT : RUN_TIMEOUT;
     }
 
     /** Wynik makra z odtwarzacza (zebrane kody przy „Zbierz brakujące ITM8”). */
@@ -770,6 +782,9 @@ public class AgentMacroService {
         }
         if (kind == AgentMacroKind.PRODUCT_FILES && !state.playerAtLeast(ProductFileMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr AutoJob 0." + ProductFileMacro.PLAYER_MINOR + " albo nowszy";
+        }
+        if (kind == AgentMacroKind.PENDING_LABELS && !state.playerAtLeast(PendingLabelsMacro.PLAYER_MINOR)) {
+            return "potrzebny odtwarzacz makr AutoJob 0." + PendingLabelsMacro.PLAYER_MINOR + " albo nowszy";
         }
         if (state.locked()) {
             return "ekran zablokowany";

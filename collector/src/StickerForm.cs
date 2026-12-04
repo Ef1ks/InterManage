@@ -20,6 +20,7 @@ namespace Intermanage.Collector
         private readonly Printer printer;
         private readonly Label title = new Label();
         private readonly Label info = new Label();
+        private readonly Button code = new Button();
         private readonly Label priceLabel = new Label();
         private readonly TextBox price = new TextBox();
         private readonly Label percent = new Label();
@@ -40,6 +41,8 @@ namespace Intermanage.Collector
         private readonly Button back = new Button();
 
         private int kindIndex;
+        /// <summary>Wybrany kod: -1 = główny EAN, inaczej indeks w sticker.MarkdownCodes.</summary>
+        private int codeIndex = -1;
         private volatile bool printing;
         private string printResult = "";
         private bool printFailed;
@@ -76,9 +79,11 @@ namespace Intermanage.Collector
             title.Text = sticker.Name;
             info.Font = Theme.Small;
             info.ForeColor = Theme.Muted;
-            // Od 1.12.0 pod ceną na kasie ostatni zakup i dostawca, żeby nie przecenić poniżej zakupu.
-            info.Text = "Na kasie: " + Sticker.Money(sticker.OldPrice) + "   " + sticker.Code
-                + (sticker.PurchaseNote.Length > 0 ? "\r\n" + sticker.PurchaseNote : "");
+            ShowInfo();
+            // Od 1.13.0 wybór multikodu przeceny (np. „50” + reszta EAN-u): kod i cena z kasy od razu na naklejce.
+            code.Font = Theme.Bold;
+            code.Visible = sticker.MarkdownCodes.Count > 0;
+            code.Click += new EventHandler(OnCode);
             Caption(priceLabel, "Cena po przecenie");
             price.Font = Theme.Input;
             price.MaxLength = 9;
@@ -121,14 +126,25 @@ namespace Intermanage.Collector
             back.Text = "Wróć";
             back.Click += new EventHandler(OnBack);
 
-            Control[] all = { title, info, priceLabel, price, percent, kindLabel, kind, reasonLabel, reason, dateLabel,
+            Control[] all = { title, info, code, priceLabel, price, percent, kindLabel, kind, reasonLabel, reason, dateLabel,
                 date, countLabel, count, withoutMarkdown, withoutPrice, remember, status, print, back };
             foreach (Control control in all)
             {
                 Controls.Add(control);
             }
             ShowKind();
+            codeIndex = sticker.Chosen == null ? -1 : sticker.MarkdownCodes.IndexOf(sticker.Chosen);
+            ShowCode();
             status.Text = "Drukarka naklejek: " + printer.Name;
+        }
+
+        /// <summary>Cena na kasie i kod naklejki (bez kodu, gdy pokazuje go przycisk wyboru), pod nimi ostatni zakup.</summary>
+        private void ShowInfo()
+        {
+            // Od 1.12.0 pod ceną na kasie ostatni zakup i dostawca, żeby nie przecenić poniżej zakupu.
+            info.Text = "Na kasie: " + Sticker.Money(sticker.OldPrice)
+                + (sticker.MarkdownCodes.Count > 0 ? "" : "   " + sticker.Code)
+                + (sticker.PurchaseNote.Length > 0 ? "\r\n" + sticker.PurchaseNote : "");
         }
 
         private static void Caption(Label label, string text)
@@ -151,7 +167,15 @@ namespace Intermanage.Collector
                 ClientSize = new Size(320, 320);
             }
             Arrange();
-            price.Focus();
+            // Zeskanowany multikod przeceny ma cenę z kasy, więc od razu przyczyna.
+            if (sticker.Chosen != null)
+            {
+                reason.Focus();
+            }
+            else
+            {
+                price.Focus();
+            }
         }
 
         protected override void OnResize(EventArgs e)
@@ -167,11 +191,19 @@ namespace Intermanage.Collector
             int height = ClientSize.Height;
             int half = (width - 3 * Pad) / 2;
             int right = Pad * 2 + half;
+            // Z przyciskiem kodu odstępy są ciaśniejsze, żeby wszystko zmieściło się nad stanem i przyciskami.
+            bool codes = code.Visible;
+            int gap = codes ? 2 : 4;
             int y = Pad;
-            title.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 30);
-            y += 30;
+            title.Bounds = new Rectangle(Pad, y, width - 2 * Pad, codes ? 24 : 30);
+            y += codes ? 24 : 30;
             info.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 30);
-            y += 32;
+            y += codes ? 30 : 32;
+            if (codes)
+            {
+                code.Bounds = new Rectangle(Pad, y, width - 2 * Pad, Row);
+                y += Row + 2;
+            }
 
             priceLabel.Bounds = new Rectangle(Pad, y, half, 14);
             kindLabel.Bounds = new Rectangle(right, y, half, 14);
@@ -180,27 +212,32 @@ namespace Intermanage.Collector
             kind.Bounds = new Rectangle(right, y, half, Row);
             y += Row + 2;
             percent.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 18);
-            y += 20;
+            y += codes ? 18 : 20;
 
             reasonLabel.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 14);
             y += 14;
             reason.Bounds = new Rectangle(Pad, y, width - 2 * Pad, Row);
-            y += Row + 4;
+            y += Row + gap;
 
             dateLabel.Bounds = new Rectangle(Pad, y, half, 14);
             countLabel.Bounds = new Rectangle(right, y, half, 14);
             y += 14;
             date.Bounds = new Rectangle(Pad, y, half, Row);
             count.Bounds = new Rectangle(right, y, half, Row);
-            y += Row + 4;
+            y += Row + gap;
 
             withoutMarkdown.Bounds = new Rectangle(Pad, y, half, 20);
             withoutPrice.Bounds = new Rectangle(right, y, half, 20);
             y += 22;
             remember.Bounds = new Rectangle(Pad, y, width - 2 * Pad, 18);
+            if (remember.Visible)
+            {
+                y += 18;
+            }
 
             int buttonsTop = height - Pad - 34;
-            status.Bounds = new Rectangle(Pad, buttonsTop - 28, width - 2 * Pad, 26);
+            int statusTop = Math.Max(y + 2, buttonsTop - 28);
+            status.Bounds = new Rectangle(Pad, statusTop, width - 2 * Pad, Math.Max(14, buttonsTop - statusTop - 2));
             print.Bounds = new Rectangle(Pad, buttonsTop, half, 34);
             back.Bounds = new Rectangle(right, buttonsTop, half, 34);
         }
@@ -216,6 +253,64 @@ namespace Intermanage.Collector
         private void ShowKind()
         {
             kind.Text = Sticker.Kinds[kindIndex];
+        }
+
+        /// <summary>
+        /// „Kod”: lista z dużymi przyciskami (główny EAN i multikody przeceny z ceną na kasie), zaznaczony bieżący.
+        /// </summary>
+        private void OnCode(object sender, EventArgs e)
+        {
+            string[] options = new string[sticker.MarkdownCodes.Count + 1];
+            options[0] = "Główny EAN, cena wpisana";
+            for (int i = 0; i < sticker.MarkdownCodes.Count; i++)
+            {
+                StickerCode option = sticker.MarkdownCodes[i];
+                options[i + 1] = option.Code + "  " + Sticker.Money(option.Price) + " (-" + option.Percent + "%)";
+            }
+            int picked = Dialog.Pick("Kod na naklejce",
+                "Multikod przeceny: kasa po zeskanowaniu weźmie od razu jego cenę.", options, codeIndex + 1);
+            if (picked < 0)
+            {
+                return;
+            }
+            codeIndex = picked - 1;
+            ShowCode();
+            if (codeIndex < 0)
+            {
+                price.Text = "";
+                price.Focus();
+            }
+            else
+            {
+                reason.Focus();
+            }
+        }
+
+        /// <summary>
+        /// Multikod przeceny: jego kod na naklejce i cena z kasy w polu ceny (bez zmiany, bo kasa i tak weźmie tę),
+        /// zawsze z przeceną. Główny EAN: cena wpisana ręcznie.
+        /// </summary>
+        private void ShowCode()
+        {
+            StickerCode chosen = codeIndex < 0 ? null : sticker.MarkdownCodes[codeIndex];
+            sticker.Choose(chosen);
+            if (!code.Visible)
+            {
+                return;
+            }
+            // Dotknięcie otwiera listę kodów.
+            code.Text = (chosen == null ? "Kod: główny EAN " + sticker.Code
+                : "Kod: " + chosen.Code + " (-" + chosen.Percent + "%)") + "  ...";
+            if (chosen != null)
+            {
+                withoutPrice.Checked = false;
+                withoutMarkdown.Checked = false;
+                price.Text = Sticker.Money(chosen.Price).Replace("zł", "");
+            }
+            bool manual = chosen == null;
+            price.Enabled = manual;
+            withoutMarkdown.Enabled = manual;
+            withoutPrice.Enabled = manual;
         }
 
         private void OnPriceTyped(object sender, EventArgs e)
@@ -269,7 +364,7 @@ namespace Intermanage.Collector
                 withoutPrice.Checked = false;
             }
             bool markdown = !withoutMarkdown.Checked;
-            price.Enabled = markdown;
+            price.Enabled = markdown && sticker.Chosen == null;
             kind.Enabled = markdown;
             reason.Enabled = markdown;
             date.Enabled = markdown;
@@ -308,7 +403,7 @@ namespace Intermanage.Collector
             {
                 OnPrint(this, EventArgs.Empty);
             }
-            else if (price.Focused)
+            else if (price.Focused || code.Focused)
             {
                 reason.Focus();
             }

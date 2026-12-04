@@ -8,7 +8,7 @@ import java.util.UUID;
 import com.intermanage.backend.deliprice.entity.CalculationMode;
 
 /**
- * Kalkulacja ze składnikami i ich zapamiętanymi cenami. {@code markupPercent} to marża doliczana do kosztu, z którą
+ * Kalkulacja ze składnikami i ich zapamiętanymi cenami. {@code markupPercent} to marża od sprzedaży brutto, z którą
  * liczy się {@code salePrice}: {@code targetMarkup} ustawiona na wyrobie, a bez niej standardowa.
  */
 public record PriceCalculationResponse(

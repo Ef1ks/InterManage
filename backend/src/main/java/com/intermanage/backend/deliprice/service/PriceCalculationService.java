@@ -374,6 +374,10 @@ public class PriceCalculationService {
         if (!VAT_RATES.contains(request.vatRate())) {
             throw ApiException.badRequest("Stawka VAT to 0, 5, 8 albo 23%");
         }
+        if (!PriceCalculation.markupReachable(request.targetMarkup(), request.vatRate())) {
+            String message = PriceCalculation.unreachableMarkupMessage(request.vatRate());
+            throw ApiException.badRequest(message).withProperty("errors", Map.of("targetMarkup", message));
+        }
         // Wyrób może jeszcze nie istnieć w kartotece (kalkulacja przed jego założeniem): wtedy wystarczy nazwa,
         // a z kartoteką łączy się go później, przy kolejnej edycji.
         Product finished = null;

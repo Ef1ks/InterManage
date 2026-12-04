@@ -80,6 +80,12 @@ const GROUPS: { title: string; items: Item[] }[] = [
         description: 'Po aktualizacji danych komputer sam ustawia ITM8 priorytetowy i aktywny.',
       },
       {
+        key: 'PENDING_LABELS_MACRO',
+        title: 'Oczekujące etykiety',
+        description:
+          'Od 6:00 do 15:00 co godzinę komputer sam drukuje oczekujące etykiety, format po formacie. Błąd przychodzi od razu w powiadomieniu (AutoJob 0.95 albo nowszy).',
+      },
+      {
         key: 'REMOTE_MACROS',
         title: 'Makra zlecane z przeglądarki',
         description: 'Uzupełnij ITM8, kody MEA, dostawa z bazy i ITM8 z cadencier na wolnym komputerze.',

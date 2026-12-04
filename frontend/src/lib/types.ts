@@ -5652,6 +5652,7 @@ export type AgentFeatureKey =
   | 'PRODUCT_FILE_MACRO'
   | 'PRICE_CONTROL_MACRO'
   | 'CAD_PRIORITY_MACRO'
+  | 'PENDING_LABELS_MACRO'
   | 'REMOTE_MACROS'
 
 /** Funkcja agenta włączona albo wyłączona w sklepie (AgentFeatureResponse). */
@@ -6079,6 +6080,7 @@ export type AgentMacroJob = {
     | 'PROMO_ENTRY'
     | 'INVOICE_CLOSE'
     | 'DATA_UPDATE'
+    | 'PENDING_LABELS'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'

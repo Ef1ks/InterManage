@@ -23,7 +23,7 @@ import com.intermanage.backend.common.component.LiveEvents;
 
 /**
  * Co agent robi w sklepie: każdą funkcję sklep włącza i wyłącza sam. Bez zapisanego wyboru funkcja jest włączona, poza
- * ITM8 z cadencier, które ma własne ustawienie (to samo co na swojej stronie).
+ * {@link #OFF_BY_DEFAULT} i ITM8 z cadencier, które ma własne ustawienie (to samo co na swojej stronie).
  */
 @Service
 public class StoreAgentFeatureService {
@@ -31,6 +31,9 @@ public class StoreAgentFeatureService {
     /** Sklep wyłączył funkcję: pliki czekające na jej makro zostają do wczytania ręcznie. */
     public record SwitchedOff(UUID storeId, AgentFeature feature) {
     }
+
+    /** Funkcje, które bez zapisanego wyboru są wyłączone (nowe makra, zanim sklep je sprawdzi). */
+    private static final Set<AgentFeature> OFF_BY_DEFAULT = EnumSet.of(AgentFeature.PENDING_LABELS_MACRO);
 
     private final StoreAgentFeatureRepository features;
     private final CadPrioritySettingsRepository cadPriorities;
@@ -55,9 +58,14 @@ public class StoreAgentFeatureService {
     /** Wyłączone funkcje sklepu. */
     @Transactional(readOnly = true)
     public Set<AgentFeature> off(UUID storeId) {
-        Set<AgentFeature> off = EnumSet.noneOf(AgentFeature.class);
-        features.findByStoreId(storeId).stream().filter(item -> !item.isEnabled())
-                .forEach(item -> off.add(item.getFeature()));
+        Set<AgentFeature> off = EnumSet.copyOf(OFF_BY_DEFAULT);
+        features.findByStoreId(storeId).forEach(item -> {
+            if (item.isEnabled()) {
+                off.remove(item.getFeature());
+            } else {
+                off.add(item.getFeature());
+            }
+        });
         if (!cadPriorities.findById(storeId).map(CadPrioritySettings::isAutomatic).orElse(false)) {
             off.add(AgentFeature.CAD_PRIORITY_MACRO);
         }

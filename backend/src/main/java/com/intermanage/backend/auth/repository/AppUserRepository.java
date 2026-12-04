@@ -40,6 +40,9 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
     @Query("select u from AppUser u where u.role.owner = true and u.enabled = true and u.email is not null")
     List<AppUser> findActiveOwnersWithEmail();
 
+    @Query("select u.id from AppUser u where u.role.owner = true and u.enabled = true and u.deletedAt is null")
+    List<UUID> findActiveOwnerIds();
+
     @Query("select u.role.id, count(u) from AppUser u group by u.role.id")
     List<Object[]> countUsersPerRole();
 

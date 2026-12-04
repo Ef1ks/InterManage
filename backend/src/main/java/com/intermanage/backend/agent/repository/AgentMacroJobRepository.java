@@ -58,6 +58,9 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
             order by j.createdAt, j.id""")
     List<UUID> findQueuedIds(UUID storeId);
 
+    /** Najnowsze makro sklepu tego rodzaju (do odstępów makr serwera co godzinę). */
+    Optional<AgentMacroJob> findFirstByStoreIdAndKindOrderByCreatedAtDesc(UUID storeId, AgentMacroKind kind);
+
     long countByStoreIdAndKindAndStatusAndCreatedByIsNullAndCreatedAtAfter(UUID storeId, AgentMacroKind kind,
             AgentMacroStatus status, Instant after);
 

@@ -77,6 +77,12 @@ function StoreInventory({ store }: { store: StoreSummary }) {
     window.scrollTo({ top: 0 })
   }, [selected])
 
+  // Od lg karta artykułu przewija się w swoim panelu: kolejny artykuł zaczyna się od góry.
+  const articlePane = useRef<HTMLElement>(null)
+  useEffect(() => {
+    articlePane.current?.scrollTo({ top: 0 })
+  }, [selected])
+
   const setParam = (key: string, value: string | null) =>
     setParams(
       (current) => {
@@ -94,14 +100,15 @@ function StoreInventory({ store }: { store: StoreSummary }) {
   const lastSaleDate = savedUntil && savedUntil < yesterday ? savedUntil : yesterday
 
   return (
-    <>
-      <span data-wide-page hidden />
+    // Od lg strona ma wysokość okna (data-fit-page): lista po lewej i karta artykułu przewijają się każda w sobie,
+    // więc dół listy jest zawsze widoczny, także od razu pod nagłówkiem strony.
+    <div data-wide-page data-fit-page className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         title="Magazyn i produkty"
         description={`Kartoteka sklepu ${storeLabel(store)}: stan, sprzedaż, dostawy i historia cen każdego artykułu.`}
         actions={<PriceLabelsButton storeId={store.id} />}
       />
-      <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[26rem_minmax(0,1fr)]">
+      <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[22rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[26rem_minmax(0,1fr)]">
         <ProductList
           storeId={store.id}
           query={query}
@@ -114,7 +121,11 @@ function StoreInventory({ store }: { store: StoreSummary }) {
           onSelect={(itm8) => setParam('artykul', itm8)}
           className={cn(selected && 'max-lg:hidden')}
         />
-        <section className={cn('min-w-0', !selected && 'max-lg:hidden')} aria-label="Karta artykułu">
+        <section
+          ref={articlePane}
+          className={cn('min-w-0 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain', !selected && 'max-lg:hidden')}
+          aria-label="Karta artykułu"
+        >
           {selected ? (
             <>
               <div className="sticky top-(--chrome-top) z-10 mb-3 grid justify-items-start gap-1 bg-background py-2 lg:hidden">
@@ -161,7 +172,7 @@ function StoreInventory({ store }: { store: StoreSummary }) {
           )}
         </section>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -324,8 +335,8 @@ function ProductList({
   return (
     <Card
       className={cn(
-        // Pod przyklejoną górą aplikacji (nagłówek, okna, ulubione), z odstępem 1rem u góry i 1,5rem (p-6) u dołu.
-        'gap-0 py-0 lg:sticky lg:top-[calc(var(--chrome-top)+1rem)] lg:h-[calc(100dvh-var(--chrome-top)-2.5rem)] max-lg:max-h-[75dvh]',
+        // Od lg wysokość wiersza siatki (strona ma wysokość okna), niżej najwyżej 75% ekranu.
+        'gap-0 py-0 lg:min-h-0 max-lg:max-h-[75dvh]',
         className,
       )}
     >

@@ -1,4 +1,5 @@
 import { TOOL_ROUTES } from '@/features/tools/categories'
+import { salePriceFor } from '@/lib/margin'
 
 const base = TOOL_ROUTES.DELI_PRICES.path
 
@@ -43,14 +44,17 @@ export function parsePrice(raw: string): { value?: number; error?: string } {
 }
 
 /** Marża docelowa wpisana ręcznie: przecinek albo kropka, najwyżej 2 miejsca po przecinku, poniżej 1000%. */
-export function parseMarkup(raw: string): { value?: number; error?: string } {
+/** Marża od sprzedaży brutto przy stawce VAT: musi być mniejsza niż 100 / (1 + VAT), np. przy 23% od 81,3%. */
+export function parseMarkup(raw: string, vatRate: number): { value?: number; error?: string } {
   const text = raw.trim().replace(',', '.')
   if (text === '') return { error: 'Podaj marżę' }
   if (!/^\d+(\.\d+)?$/.test(text)) return { error: 'Wpisz liczbę' }
   if ((text.split('.')[1]?.length ?? 0) > 2) return { error: 'Najwyżej 2 miejsca po przecinku' }
   const value = Number(text)
   if (value <= 0) return { error: 'Więcej niż zero' }
-  if (value >= 1000) return { error: 'Mniej niż 1000%' }
+  const max = 10_000 / (100 + vatRate)
+  if (value >= max)
+    return { error: `Przy VAT ${vatRate}% mniej niż ${(Math.floor(max * 10) / 10).toLocaleString('pl-PL')}%` }
   return { value }
 }
 
@@ -98,18 +102,20 @@ export function parsePieceWeight(raw: string): { value?: number | null; error?: 
   return parsed.error ? { error: parsed.error } : { value: parsed.value }
 }
 
-/** Marża standardowa, gdy wyrób nie ma docelowej. */
+/** Marża standardowa (od sprzedaży brutto, jak w całym programie), gdy wyrób nie ma docelowej. */
 export const DEFAULT_MARKUP_PERCENT = 60
 export const VAT_RATES = [0, 5, 8, 23] as const
 export const DEFAULT_VAT_RATE = 5
 
 /**
- * Cena sprzedaży brutto 1 kg jak na serwerze: koszt + marża + VAT, zaokrąglona w górę do ,99 zł
- * (15,40 -> 15,99; 16,00 -> 16,99). Pusta, gdy nie ma kosztu.
+ * Cena sprzedaży brutto 1 kg jak na serwerze: cena, przy której koszt daje marżę liczoną od sprzedaży brutto
+ * (`salePriceFor`, jak w całym programie), zaokrąglona w górę do ,99 zł (15,40 -> 15,99; 16,00 -> 16,99).
+ * Pusta, gdy nie ma kosztu albo marży nie da się osiągnąć przy tym VAT.
  */
 export function salePrice(costPerKg: number | null, markupPercent: number, vatRate: number): number | null {
   if (costPerKg == null || costPerKg <= 0) return null
-  const gross = (costPerKg * (100 + markupPercent) * (100 + vatRate)) / 10_000
+  const gross = salePriceFor(costPerKg, vatRate, markupPercent)
+  if (gross == null) return null
   let price = Math.ceil(gross - 1e-9) - 0.01
   if (price + 1e-9 < gross) price += 1
   return Math.round(price * 100) / 100

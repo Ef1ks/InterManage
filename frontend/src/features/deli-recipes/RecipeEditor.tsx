@@ -235,7 +235,7 @@ function Editor({ store, recipe }: { store: StoreSummary; recipe: Recipe | undef
     mercalysFactor: parseNumber(fields.mercalysFactor),
     trialDays: parseNumber(fields.trialDays),
   }
-  const markupParsed = parseMarkup(fields.targetMarkup)
+  const markupParsed = parseMarkup(fields.targetMarkup, fields.vatRate)
   const manualParsed = parsePrice(fields.manualPrice)
   const hasManualPrice = fields.manualPrice.trim() !== ''
   const laborHoursParsed = parseLaborHours(fields.laborHours)
@@ -521,7 +521,7 @@ function Editor({ store, recipe }: { store: StoreSummary; recipe: Recipe | undef
         ) : hasManualPrice ? (
           'Do Kalkulatora cen idzie Twoja cena.'
         ) : (
-          `Koszt partii / ilość gotowego + ${formatQuantity(markupPercent)}% marży${fields.ownMarkup ? ' docelowej' : ''} + VAT ${fields.vatRate}%, zaokrąglone w górę do ,99 zł.`
+          `Cena z ${formatQuantity(markupPercent)}% marży${fields.ownMarkup ? ' docelowej' : ''} od sprzedaży brutto (VAT ${fields.vatRate}%) przy koszcie partii / ilość gotowego, zaokrąglona w górę do ,99 zł.`
         )}
       </p>
       {!batchYield && (

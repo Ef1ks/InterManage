@@ -14,6 +14,7 @@ import java.util.function.Function;
 import org.hibernate.annotations.UuidGenerator;
 
 import com.intermanage.backend.auth.entity.AppUser;
+import com.intermanage.backend.common.component.Margin;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.store.entity.Store;
 
@@ -33,8 +34,8 @@ import jakarta.persistence.Table;
 
 /**
  * Kalkulacja ceny gotowego wyrobu garmażeryjnego z kartoteki ({@link #getProduct()}): składniki z ilościami, na 1 kg
- * albo na cały przepis. Koszt 1 kg + marża ({@link #getMarkupPercent()}: docelowa wyrobu albo standardowa
- * {@value #MARKUP_PERCENT}%) + VAT daje cenę wyliczoną, zaokrągloną w górę do ,99 zł; zamiast niej można ustawić
+ * albo na cały przepis. Cena wyliczona daje z kosztu 1 kg marżę {@link #getMarkupPercent()} (docelową wyrobu albo
+ * standardową {@value #MARKUP_PERCENT}%) liczoną od sprzedaży brutto jak w całym programie, w górę do ,99 zł; zamiast niej można ustawić
  * własną ({@link #getManualPrice()}). Ceny składników są zapamiętane ({@link PriceCalculationItem}). Kalkulacja bez
  * składników (automatyczny import) to wyrób bez przepisu: nie ma kosztu, a ceną jest cena z półki. Usunięcie to znacznik.
  */
@@ -42,7 +43,7 @@ import jakarta.persistence.Table;
 @Table(name = "price_calculations")
 public class PriceCalculation {
 
-    /** Standardowa marża doliczana do kosztu składników. */
+    /** Standardowa marża od sprzedaży brutto. */
     public static final int MARKUP_PERCENT = 60;
     public static final short DEFAULT_VAT_RATE = 5;
 
@@ -247,7 +248,8 @@ public class PriceCalculation {
     }
 
     /**
-     * Wyliczona cena sprzedaży brutto 1 kg: koszt + marża ({@link #getMarkupPercent()}) + VAT, zaokrąglona w górę
+     * Wyliczona cena sprzedaży brutto 1 kg: cena, przy której koszt daje marżę {@link #getMarkupPercent()} liczoną od
+     * sprzedaży brutto (jak w całym programie, {@link Margin#salePrice}), zaokrąglona w górę
      * do ,99 zł (15,40 -> 15,99; 16,00 -> 16,99). Pusta, gdy nie ma kosztu.
      */
     public BigDecimal getCalculatedPrice() {
@@ -270,9 +272,12 @@ public class PriceCalculation {
         if (perKg == null || perKg.signum() <= 0) {
             return null;
         }
-        BigDecimal gross = perKg
-                .multiply(HUNDRED.add(getMarkupPercent())).divide(HUNDRED)
-                .multiply(BigDecimal.valueOf(100 + vatRate)).divide(HUNDRED);
+        // Marża jak w całym programie: od ceny sprzedaży brutto (Margin), nie narzut na koszt.
+        BigDecimal gross = Margin.salePrice(perKg, BigDecimal.valueOf(vatRate), getMarkupPercent(), 6,
+                RoundingMode.HALF_UP);
+        if (gross == null) {
+            return null;
+        }
         BigDecimal price = gross.setScale(0, RoundingMode.CEILING).subtract(CENT);
         return price.compareTo(gross) < 0 ? price.add(BigDecimal.ONE) : price;
     }
@@ -368,7 +373,23 @@ public class PriceCalculation {
         return targetMarkup;
     }
 
-    /** Marża, z którą liczy się cena: docelowa wyrobu, a bez niej standardowa. */
+    /**
+     * Czy marżę od sprzedaży brutto da się osiągnąć przy tej stawce VAT (marża &lt; 100 / (1 + VAT), np. przy 23% do
+     * 81,3%); {@code null} = standardowa, zawsze osiągalna.
+     */
+    public static boolean markupReachable(BigDecimal markup, short vatRate) {
+        return markup == null
+                || Margin.salePrice(BigDecimal.ONE, BigDecimal.valueOf(vatRate), markup, 6, RoundingMode.HALF_UP) != null;
+    }
+
+    /** Komunikat, gdy {@link #markupReachable} nie przechodzi. */
+    public static String unreachableMarkupMessage(short vatRate) {
+        BigDecimal max = BigDecimal.valueOf(10_000).divide(BigDecimal.valueOf(100 + vatRate), 1, RoundingMode.DOWN);
+        return "Marża od sprzedaży brutto przy VAT " + vatRate + "% musi być mniejsza niż "
+                + max.toPlainString().replace('.', ',') + "%";
+    }
+
+    /** Marża od sprzedaży brutto, z którą liczy się cena: docelowa wyrobu, a bez niej standardowa. */
     public BigDecimal getMarkupPercent() {
         return targetMarkup != null ? targetMarkup : BigDecimal.valueOf(MARKUP_PERCENT);
     }

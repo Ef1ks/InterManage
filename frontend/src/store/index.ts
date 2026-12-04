@@ -1,6 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { useDispatch, useSelector } from 'react-redux'
 
+import cardDraftReducer, { persistCardDrafts } from './cardDraftSlice'
 import baseDeliveryDraftReducer, { persistBaseDeliveryDrafts } from './baseDeliveryDraftSlice'
 import dataEntryDraftReducer, { persistDataEntryDrafts } from './dataEntryDraftSlice'
 import deliOrderDraftReducer, { persistDrafts } from './deliOrderDraftSlice'
@@ -45,6 +46,7 @@ export const store = configureStore({
     protocolEntryDraft: protocolEntryDraftReducer,
     meaOrderDraft: meaOrderDraftReducer,
     salesBasket: salesBasketReducer,
+    cardDraft: cardDraftReducer,
   },
 })
 
@@ -114,6 +116,16 @@ store.subscribe(() => {
   if (state !== savedMeaOrder) {
     savedMeaOrder = state
     persistMeaOrderDrafts(state)
+  }
+})
+
+// Niezapisane karty produkcji i HACCP też.
+let savedCardDrafts = store.getState().cardDraft
+store.subscribe(() => {
+  const state = store.getState().cardDraft
+  if (state !== savedCardDrafts) {
+    savedCardDrafts = state
+    persistLater('cardDraft', () => persistCardDrafts(state))
   }
 })
 

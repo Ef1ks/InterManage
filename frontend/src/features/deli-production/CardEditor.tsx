@@ -1,21 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowUpIcon, ScanBarcodeIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { useBlocker, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
 import { DateField, TextField } from '@/components/form'
 import { FullPageMessage } from '@/components/FullPageMessage'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { RestoredDraftNote } from '@/components/RestoredDraftNote'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
@@ -33,7 +24,9 @@ import { PdfButtons } from '@/features/deli-production/PdfButtons'
 import { ApiError, printFile } from '@/lib/api'
 import { formatShortDate, todayIso } from '@/lib/dates'
 import type { ProductionArticle, ProductionCard, StoreSummary } from '@/lib/types'
+import { useKeepCardDraft, useRestoredCardDraft } from '@/lib/use-card-draft'
 import { cn } from '@/lib/utils'
+import { cardDraftBase, cardDraftKey } from '@/store/cardDraftSlice'
 
 type Row = {
   key: string
@@ -180,18 +173,11 @@ function CardForm({ store, card }: { store: StoreSummary; card: ProductionCard |
   const remove = useDeleteCard(store.id)
   const restore = useRestoreCard(store.id)
 
-  const [date, setDate] = useState(card?.productionDate ?? todayIso())
-  const [rows, setRows] = useState<Row[]>(() =>
-    (card?.lines ?? []).map((line) => ({
-      key: line.id,
-      articleId: line.articleId,
-      name: line.name,
-      code: line.code,
-      quantity: String(line.quantity).replace('.', ','),
-      startHour: String(line.startHour),
-      shelfLifeDays: line.shelfLifeDays,
-    })),
-  )
+  const draftKey = cardDraftKey('deli', store.id, card?.id)
+  const draftBase = cardDraftBase(card)
+  const restored = useRestoredCardDraft<Row>(draftKey, draftBase)
+  const [date, setDate] = useState(restored?.date ?? card?.productionDate ?? todayIso())
+  const [rows, setRows] = useState<Row[]>(() => restored?.rows ?? cardRows(card))
   const [query, setQuery] = useState('')
   const [invalid, setInvalid] = useState<Set<string>>(new Set())
   const [flashKey, setFlashKey] = useState<string | null>(null)
@@ -200,21 +186,17 @@ function CardForm({ store, card }: { store: StoreSummary; card: ProductionCard |
   const quantityInputs = useRef(new Map<string, HTMLInputElement>())
   const hourInputs = useRef(new Map<string, HTMLInputElement>())
   const saveButton = useRef<HTMLButtonElement>(null)
-  const leaving = useRef(false)
 
   const initial = useMemo(() => snapshot(card?.productionDate ?? todayIso(), rowsOf(card)), [card])
   const dirty = snapshot(date, rows) !== initial && (card != null || rows.length > 0)
 
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname,
-  )
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  // Wpisane dane zostają w szkicu po wyjściu do innej zakładki albo strony i po odświeżeniu.
+  const clearDraft = useKeepCardDraft(draftKey, draftBase, date, rows, dirty)
+  const discardChanges = () => {
+    setDate(card?.productionDate ?? todayIso())
+    setRows(cardRows(card))
+    setInvalid(new Set())
+  }
 
   useEffect(() => {
     if (!flashKey) return
@@ -396,8 +378,8 @@ function CardForm({ store, card }: { store: StoreSummary; card: ProductionCard |
                 ),
             },
           })
+          clearDraft()
           if (!card) {
-            leaving.current = true
             navigate(productionPaths.card(saved.id), { replace: true })
           }
         },
@@ -410,7 +392,7 @@ function CardForm({ store, card }: { store: StoreSummary; card: ProductionCard |
     if (!card) return
     remove.mutate(card.id, {
       onSuccess: () => {
-        leaving.current = true
+        clearDraft()
         navigate(productionPaths.cards)
         toast.success('Usunięto kartę', {
           action: { label: 'Przywróć', onClick: () => restore.mutate(card.id) },
@@ -441,6 +423,8 @@ function CardForm({ store, card }: { store: StoreSummary; card: ProductionCard |
           )}
         </div>
       </div>
+
+      {restored && dirty && <RestoredDraftNote onDiscard={discardChanges} />}
 
       <section className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-[16rem_1fr]">
         <DateField label="Data produkcji" value={date} onChange={setDate} />
@@ -641,23 +625,20 @@ function CardForm({ store, card }: { store: StoreSummary; card: ProductionCard |
           {card ? 'Zapisz zmiany' : 'Zapisz kartę'}
         </Button>
       </div>
-
-      <AlertDialog open={blocker.state === 'blocked'} onOpenChange={(open) => !open && blocker.reset?.()}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Wyjść bez zapisywania?</AlertDialogTitle>
-            <AlertDialogDescription>Zmiany na tej karcie nie zostały zapisane i przepadną.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Zostań</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => blocker.proceed?.()}>
-              Wyjdź bez zapisu
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
+}
+
+function cardRows(card: ProductionCard | null): Row[] {
+  return (card?.lines ?? []).map((line) => ({
+    key: line.id,
+    articleId: line.articleId,
+    name: line.name,
+    code: line.code,
+    quantity: String(line.quantity).replace('.', ','),
+    startHour: String(line.startHour),
+    shelfLifeDays: line.shelfLifeDays,
+  }))
 }
 
 function rowsOf(card: ProductionCard | null) {
