@@ -189,7 +189,7 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
   const costTotal = totals.total + labor
   const costPerKg =
     mode === 'PER_KG' ? costTotal : yieldParsed.value !== undefined ? costTotal / yieldParsed.value : null
-  const markupParsed = parseMarkup(targetMarkup)
+  const markupParsed = parseMarkup(targetMarkup, vatRate)
   const markupPercent = ownMarkup ? (markupParsed.value ?? DEFAULT_MARKUP_PERCENT) : DEFAULT_MARKUP_PERCENT
   const calculatedPrice = salePrice(costPerKg, markupPercent, vatRate)
   // Z 3 kg surowców wychodzi np. 1 kg wyrobu (33%); liczymy tylko, gdy znamy wagę wszystkich składników.
@@ -413,7 +413,7 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
         ) : hasManualPrice ? (
           'Do eksportu idzie Twoja cena. Przy odświeżaniu cen zapytamy, czy ją zostawić, gdy wyliczona się zmieni.'
         ) : (
-          `Koszt 1 kg + ${formatQuantity(markupPercent)}% marży${ownMarkup ? ' docelowej' : ''} + VAT ${vatRate}%, zaokrąglone w górę do ,99 zł.${ownMarkup ? ' Marża zostaje przy odświeżaniu cen.' : ''}`
+          `Cena z ${formatQuantity(markupPercent)}% marży${ownMarkup ? ' docelowej' : ''} od sprzedaży brutto (VAT ${vatRate}%) przy koszcie 1 kg, zaokrąglona w górę do ,99 zł.${ownMarkup ? ' Marża zostaje przy odświeżaniu cen.' : ''}`
         )}
       </p>
       {totals.unweighed > 0 && totals.weight > 0 && (
@@ -497,8 +497,9 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
               surowców.
             </>,
             <>
-              Cena sprzedaży to koszt 1 kg + marża ({formatQuantity(markupPercent)}%, na wyrobie możesz ustawić
-              docelową) + VAT, w górę do ,99 zł. Później zaktualizujesz ją przyciskiem „Odśwież ceny”, z tą samą marżą.
+              Cena sprzedaży daje z kosztu 1 kg marżę {formatQuantity(markupPercent)}% liczoną od sprzedaży brutto, jak
+              w całym programie (na wyrobie możesz ustawić docelową), w górę do ,99 zł. Później zaktualizujesz ją
+              przyciskiem „Odśwież ceny”, z tą samą marżą.
             </>,
           ]}
         />

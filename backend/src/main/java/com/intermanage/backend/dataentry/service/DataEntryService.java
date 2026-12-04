@@ -589,7 +589,9 @@ public class DataEntryService {
                         number.strip())
                 : store.getNumber() + (supplierLabel.isEmpty() ? "" : "_" + supplierLabel) + "_wprowadzanie_"
                         + now.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-        fileName = fileName.replaceAll("[\\\\/:*?\"<>|()\\p{Cntrl}\\s]+", "_").replaceAll("_+", "_") + ".xml";
+        // Bez „..” i kropki na końcu: agent odrzuca taką nazwę.
+        fileName = fileName.replaceAll("[\\\\/:*?\"<>|()\\p{Cntrl}\\s]+", "_").replaceAll("_+", "_")
+                .replaceAll("\\.{2,}", ".").replaceAll("[._-]+$", "") + ".xml";
         return new XmlFile(fileName, content, invoice != null ? invoice.id() : null, documentNumber, date,
                 supplierName, nip, lines.size(), InvoiceXml.netValue(lines));
     }

@@ -207,14 +207,14 @@ class DeliRecipeIntegrationTests {
         send(put(url("/links")), "{\"name\":\"MIĘSO\",\"itm8\":\"4002\"}").andExpect(status().isOk());
         send(put(url("/links")), "{\"name\":\"CZOSNEK\",\"itm8\":\"4003\"}").andExpect(status().isOk());
 
-        // 12 kg × 20 + 0,2 kg × 30 + 2 h × 30 = 306 zł na 10 kg: 30,60 zł/kg, + 60% marży + 5% VAT = 51,41 -> 51,99.
+        // 12 kg × 20 + 0,2 kg × 30 + 2 h × 30 = 306 zł na 10 kg: 30,60 zł/kg, cena z 60% marży od brutto przy VAT 5% = 86,84 -> 86,99.
         String recipe = mvc.perform(get(url("/" + recipeId)).cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].price.unitCost").value(20.0))
                 .andExpect(jsonPath("$.items[2].price").doesNotExist())
                 .andExpect(jsonPath("$.calculation.costPerKg").value(30.6))
                 .andExpect(jsonPath("$.calculation.laborCost").value(60.0))
-                .andExpect(jsonPath("$.calculation.salePrice").value(51.99))
+                .andExpect(jsonPath("$.calculation.salePrice").value(86.99))
                 .andExpect(jsonPath("$.calculation.recipeId").value(recipeId))
                 .andReturn().getResponse().getContentAsString();
         String calculationId = JsonPath.read(recipe, "$.calculation.id");

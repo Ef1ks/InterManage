@@ -24,6 +24,8 @@ public enum AgentFeature {
     PRICE_CONTROL_MACRO,
     /** ITM8 z cadencier po aktualizacji danych; przełącznik jest też na swojej stronie, domyślnie wyłączony. */
     CAD_PRIORITY_MACRO,
+    /** Oczekujące etykiety co godzinę; domyślnie wyłączone, dopóki sklep go nie włączy. */
+    PENDING_LABELS_MACRO,
     /** Makra zlecane z przeglądarki na komputer sklepu. */
     REMOTE_MACROS
 }

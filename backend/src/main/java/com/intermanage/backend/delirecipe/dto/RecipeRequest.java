@@ -30,7 +30,7 @@ public record RecipeRequest(
         Boolean onForm,
         /** Cena jak w kalkulatorze: VAT 0, 5, 8 albo 23 (pusty = bez zmian, nowy wyrób 5). */
         Short vatRate,
-        /** Marża docelowa w procentach doliczana do kosztu; pusta = standardowa. */
+        /** Marża docelowa w procentach od sprzedaży brutto; pusta = standardowa. */
         @DecimalMin(value = "0", inclusive = false, message = "Marża musi być większa od zera")
         @Digits(integer = 3, fraction = 2, message = "Najwyżej 3 cyfry i 2 miejsca po przecinku") BigDecimal targetMarkup,
         /** Własna cena sprzedaży 1 kg zamiast wyliczonej. */

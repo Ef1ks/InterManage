@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ScanBarcodeIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { useBlocker, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
 import { DateField } from '@/components/form'
 import { FullPageMessage } from '@/components/FullPageMessage'
+import { RestoredDraftNote } from '@/components/RestoredDraftNote'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCan } from '@/features/auth/api'
 import {
   butcherPaths,
@@ -25,7 +25,9 @@ import { formatNumber, matchesText, parseNumber, toField } from '@/features/deli
 import { ApiError, printFile } from '@/lib/api'
 import { formatShortDate, todayIso } from '@/lib/dates'
 import type { ButcherCard, ButcherCardLine, RecipeSummary, StoreSummary } from '@/lib/types'
+import { useKeepCardDraft, useRestoredCardDraft } from '@/lib/use-card-draft'
 import { cn } from '@/lib/utils'
+import { cardDraftBase, cardDraftKey } from '@/store/cardDraftSlice'
 
 type Row = {
   key: string
@@ -91,28 +93,27 @@ function CardForm({ store, card }: { store: StoreSummary; card: ButcherCard | nu
   const recipes = useMemo(() => recipeList ?? [], [recipeList])
   const byId = useMemo(() => new Map(recipes.map((recipe) => [recipe.id, recipe])), [recipes])
 
-  const [date, setDate] = useState(card?.productionDate ?? todayIso())
-  const [rows, setRows] = useState<Row[]>(() => rowsOf(card, byId))
+  const draftKey = cardDraftKey('butcher', store.id, card?.id)
+  const draftBase = cardDraftBase(card)
+  const restored = useRestoredCardDraft<Row>(draftKey, draftBase)
+  const [date, setDate] = useState(restored?.date ?? card?.productionDate ?? todayIso())
+  const [rows, setRows] = useState<Row[]>(() => restored?.rows ?? rowsOf(card, byId))
   const [initial] = useState(() => snapshot(card?.productionDate ?? todayIso(), rowsOf(card, new Map())))
   const [query, setQuery] = useState('')
   const [invalid, setInvalid] = useState<Set<string>>(new Set())
   const [flashKey, setFlashKey] = useState<string | null>(null)
   const scanInput = useRef<HTMLInputElement>(null)
   const quantityInputs = useRef(new Map<string, HTMLInputElement>())
-  const leaving = useRef(false)
 
   const readOnly = !canEdit || card?.deletedAt != null
   const dirty = !readOnly && snapshot(date, rows) !== initial && (card != null || rows.length > 0)
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname,
-  )
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  // Wpisane dane zostają w szkicu po wyjściu do innej zakładki albo strony i po odświeżeniu.
+  const clearDraft = useKeepCardDraft(draftKey, draftBase, date, rows, dirty)
+  const discardChanges = () => {
+    setDate(card?.productionDate ?? todayIso())
+    setRows(rowsOf(card, byId))
+    setInvalid(new Set())
+  }
   useEffect(() => {
     if (!flashKey) return
     const timer = window.setTimeout(() => setFlashKey(null), 900)
@@ -250,7 +251,7 @@ function CardForm({ store, card }: { store: StoreSummary; card: ButcherCard | nu
                 ),
             },
           })
-          leaving.current = true
+          clearDraft()
           navigate(butcherPaths.card(saved.id), { replace: true })
         },
         onError: (error) => toast.error(errorMessage(error, 'Nie udało się zapisać karty')),
@@ -262,7 +263,7 @@ function CardForm({ store, card }: { store: StoreSummary; card: ButcherCard | nu
     if (!card) return
     remove.mutate(card.id, {
       onSuccess: () => {
-        leaving.current = true
+        clearDraft()
         navigate(butcherPaths.cards)
         toast.success('Usunięto kartę', { action: { label: 'Przywróć', onClick: () => restore.mutate(card.id) } })
       },
@@ -321,6 +322,8 @@ function CardForm({ store, card }: { store: StoreSummary; card: ButcherCard | nu
           )}
         </div>
       )}
+
+      {restored && dirty && <RestoredDraftNote onDiscard={discardChanges} />}
 
       <section className="space-y-4 rounded-xl border bg-card p-5">
         <div className="grid gap-3 sm:grid-cols-[16rem_minmax(0,1fr)]">
@@ -498,23 +501,6 @@ function CardForm({ store, card }: { store: StoreSummary; card: ButcherCard | nu
           </div>
         </div>
       )}
-
-      <Dialog open={blocker.state === 'blocked'} onOpenChange={(open) => !open && blocker.reset?.()}>
-        <DialogContent className="gap-4 p-6 sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-lg">Wyjść bez zapisu?</DialogTitle>
-            <DialogDescription>Zmiany na karcie nie zostały zapisane.</DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => blocker.reset?.()}>
-              Zostań
-            </Button>
-            <Button variant="destructive" onClick={() => blocker.proceed?.()}>
-              Wyjdź bez zapisu
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

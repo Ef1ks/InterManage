@@ -48,6 +48,9 @@ class ProductFileTests {
 
         assertThat(ProductFile.fileName("Impek Sp. z o.o.", "FV 12/2026")).isEqualTo("CADBEZP-IMPEK_SP._Z_O.O.-FV_12_2026.xls");
         assertThat(ProductFile.fileName(null, null)).isEqualTo("CADBEZP.xls");
+        // Bez faktury nazwa kończąca się kropką dawała „..xls”, a agent odrzuca nazwy z „..”.
+        assertThat(ProductFile.fileName("TRYTOMA SP. Z O.O.", null)).isEqualTo("CADBEZP-TRYTOMA_SP._Z_O.O.xls");
+        assertThat(ProductFile.fileName("Firma..", "FV..1.")).isEqualTo("CADBEZP-FIRMA.-FV.1.xls");
     }
 
     /**

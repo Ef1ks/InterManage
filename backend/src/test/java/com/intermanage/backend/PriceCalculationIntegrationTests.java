@@ -73,8 +73,8 @@ class PriceCalculationIntegrationTests {
                 .andExpect(jsonPath("$[0].unitCost").value(30.7273))
                 .andExpect(jsonPath("$[0].priceSource").value("CATALOG"));
 
-        // Cały przepis na 3 kg: 6,50 + 15,3637 + 8,00 = 29,8637 zł, czyli 9,95 zł/kg; z narzutem 60% i VAT 5%
-        // 16,72 zł, zaokrąglone w górę do 16,99.
+        // Cały przepis na 3 kg: 6,50 + 15,3637 + 8,00 = 29,8637 zł, czyli 9,95 zł/kg; cena z 60% marży od sprzedaży
+        // brutto przy VAT 5%: 9,95 * 1,05 / (1 - 0,6 * 1,05) = 28,25 zł, zaokrąglone w górę do 28,99.
         String json = send(owner, post(url(storeId, "")), body(cheesecake, "PER_BATCH", "3", 5,
                 item(flour, "2.5"), item(cream, "0.5"), item(eggs, "10")))
                 .andExpect(status().isCreated())
@@ -83,7 +83,7 @@ class PriceCalculationIntegrationTests {
                 .andExpect(jsonPath("$.markupPercent").value(60))
                 .andExpect(jsonPath("$.totalCost").value(29.86))
                 .andExpect(jsonPath("$.costPerKg").value(9.95))
-                .andExpect(jsonPath("$.salePrice").value(16.99))
+                .andExpect(jsonPath("$.salePrice").value(28.99))
                 .andExpect(jsonPath("$.items[0].priceDocumentId").value(newest))
                 .andExpect(jsonPath("$.items[1].priceSource").value("CATALOG"))
                 .andReturn().getResponse().getContentAsString();
@@ -103,55 +103,55 @@ class PriceCalculationIntegrationTests {
                 item(flour, "2.5"), item(cream, "0.5"), item(eggs, "10")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.costPerKg").value(9.95))
-                .andExpect(jsonPath("$.salePrice").value(19.99));
-        // Odświeżenie podnosi cenę z 19,99 na 22,99 (+15%), więc najpierw pyta; bez decyzji nic się nie zmienia.
+                .andExpect(jsonPath("$.salePrice").value(46.99));
+        // Odświeżenie podnosi cenę z 46,99 na 53,99 (+14,9%), więc najpierw pyta; bez decyzji nic się nie zmienia.
         mvc.perform(post(url(storeId, "/refresh-prices/preview")).param("calculationId", id).cookie(owner).with(csrf()))
-                .andExpect(jsonPath("$[0].previousCalculatedPrice").value(19.99))
-                .andExpect(jsonPath("$[0].newCalculatedPrice").value(22.99))
-                .andExpect(jsonPath("$[0].changePercent").value(15.0))
+                .andExpect(jsonPath("$[0].previousCalculatedPrice").value(46.99))
+                .andExpect(jsonPath("$[0].newCalculatedPrice").value(53.99))
+                .andExpect(jsonPath("$[0].changePercent").value(14.9))
                 .andExpect(jsonPath("$[0].needsDecision").value(true));
         refresh(owner, storeId, id).andExpect(status().isConflict());
         refresh(owner, storeId, id, decision(id, "ACCEPT"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].costPerKg").value(11.50))
-                .andExpect(jsonPath("$[0].salePrice").value(22.99));
+                .andExpect(jsonPath("$[0].salePrice").value(53.99));
         mvc.perform(get(url(storeId, "/" + id)).cookie(owner)).andExpect(jsonPath("$.items[1].unitCost").value(40));
 
         // Własna cena: idzie do eksportu zamiast wyliczonej.
         String salad = send(owner, post(url(storeId, "")), body(otherDeli, "PER_KG", null, 5, item(eggs, "10")))
-                .andExpect(jsonPath("$.salePrice").value(13.99))
+                .andExpect(jsonPath("$.salePrice").value(22.99))
                 .andReturn().getResponse().getContentAsString();
         String saladId = JsonPath.read(salad, "$.id");
         send(owner, put(url(storeId, "/" + id)), bodyWithPrice(cheesecake, "PER_BATCH", "3", 23, "24.49",
                 item(flour, "2.5"), item(cream, "0.5"), item(eggs, "10")))
                 .andExpect(jsonPath("$.salePrice").value(24.49))
-                .andExpect(jsonPath("$.calculatedPrice").value(22.99))
+                .andExpect(jsonPath("$.calculatedPrice").value(53.99))
                 .andExpect(jsonPath("$.manualPrice").value(24.49))
                 .andExpect(jsonPath("$.manualPriceSetBy").isNotEmpty());
 
-        // Nowa dostawa mąki i droższe jaja: sernik ma własną cenę i nową wyliczoną (23,99), więc pyta; sałatka
-        // zmienia się o 7% (13,99 -> 14,99) i odświeża się bez pytania. "Zostaw" trzyma własną cenę.
+        // Nowa dostawa mąki i droższe jaja: sernik ma własną cenę i nową wyliczoną (56,99), więc pyta; sałatka
+        // zmienia się o 4% (22,99 -> 23,99) i odświeża się bez pytania. "Zostaw" trzyma własną cenę.
         insertDelivery(storeId, "PZ3", LocalDateTime.of(2026, 10, 24, 0, 0), itm8(flour), "3.00");
         jdbc.update("update products set purchase_price = 0.84 where id = ?::uuid", eggs);
         mvc.perform(post(url(storeId, "/refresh-prices/preview")).cookie(owner).with(csrf()))
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[?(@.calculationId == '" + id + "')].needsDecision").value(true))
-                .andExpect(jsonPath("$[?(@.calculationId == '" + id + "')].newCalculatedPrice").value(23.99))
+                .andExpect(jsonPath("$[?(@.calculationId == '" + id + "')].newCalculatedPrice").value(56.99))
                 .andExpect(jsonPath("$[?(@.calculationId == '" + saladId + "')].needsDecision").value(false));
         refresh(owner, storeId, null, decision(id, "KEEP"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == '" + id + "')].salePrice").value(24.49))
-                .andExpect(jsonPath("$[?(@.id == '" + id + "')].calculatedPrice").value(23.99))
-                .andExpect(jsonPath("$[?(@.id == '" + saladId + "')].salePrice").value(14.99));
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].calculatedPrice").value(56.99))
+                .andExpect(jsonPath("$[?(@.id == '" + saladId + "')].salePrice").value(23.99));
 
-        // Jaja o połowę droższe: sałatka skacze o 40% - "Zostaw" zapisuje dotychczasową cenę jako własną;
+        // Jaja o połowę droższe: sałatka skacze o 46% - "Zostaw" zapisuje dotychczasową cenę jako własną;
         // sernik przyjmuje nową wyliczoną i traci własną cenę.
         jdbc.update("update products set purchase_price = 1.20 where id = ?::uuid", eggs);
         refresh(owner, storeId, null, decision(id, "ACCEPT"), decision(saladId, "KEEP"))
-                .andExpect(jsonPath("$[?(@.id == '" + saladId + "')].salePrice").value(14.99))
-                .andExpect(jsonPath("$[?(@.id == '" + saladId + "')].manualPrice").value(14.99))
-                .andExpect(jsonPath("$[?(@.id == '" + saladId + "')].calculatedPrice").value(20.99))
-                .andExpect(jsonPath("$[?(@.id == '" + id + "')].salePrice").value(25.99))
+                .andExpect(jsonPath("$[?(@.id == '" + saladId + "')].salePrice").value(23.99))
+                .andExpect(jsonPath("$[?(@.id == '" + saladId + "')].manualPrice").value(23.99))
+                .andExpect(jsonPath("$[?(@.id == '" + saladId + "')].calculatedPrice").value(34.99))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].salePrice").value(61.99))
                 .andExpect(jsonPath("$[?(@.id == '" + id + "')].manualPrice").value(Matchers.contains((Object) null)));
         mvc.perform(get(url(storeId, "/finished-products")).cookie(owner))
                 .andExpect(jsonPath("$[?(@.productId == '" + cheesecake + "')].calculationId").value(id));
@@ -167,7 +167,7 @@ class PriceCalculationIntegrationTests {
         mvc.perform(get(url(storeId, "")).cookie(owner)).andExpect(jsonPath("$.length()").value(1));
         mvc.perform(post(url(storeId, "/" + id + "/restore")).cookie(owner).with(csrf()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.salePrice").value(25.99));
+                .andExpect(jsonPath("$.salePrice").value(61.99));
     }
 
     private ResultActions refresh(Cookie owner, String storeId, String calculationId, String... decisions)
@@ -208,12 +208,12 @@ class PriceCalculationIntegrationTests {
                 .andExpect(status().isBadRequest());
         mvc.perform(get(url(storeId, "/export/xlsx")).cookie(owner)).andExpect(status().isBadRequest());
 
-        // Skład na 1 kg: 0,8 kg ogórka po 4 zł = 3,20 zł/kg -> 3,20 * 1,6 * 1,05 = 5,376 -> 5,99.
+        // Skład na 1 kg: 0,8 kg ogórka po 4 zł = 3,20 zł/kg -> 3,20 * 1,05 / (1 - 0,6 * 1,05) = 9,08 -> 9,99.
         send(owner, post(url(storeId, "")), body(salad, "PER_KG", "3", 5, item(cucumber, "0.8")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.batchYield").value(Matchers.nullValue()))
                 .andExpect(jsonPath("$.costPerKg").value(3.20))
-                .andExpect(jsonPath("$.salePrice").value(5.99));
+                .andExpect(jsonPath("$.salePrice").value(9.99));
     }
 
     @Test
@@ -355,28 +355,33 @@ class PriceCalculationIntegrationTests {
         String cake = insertProduct(storeId, "SERNIK DOMOWY", "36 60 01", "kg", "1.000", "10.00");
         String flour = insertProduct(storeId, "MAKA TORTOWA 1KG", "01 02 03", "kg", "1.000", "10.00");
 
-        // Bez marży docelowej standardowe 60%: 10 zł * 1,6 * 1,05 = 16,80 -> 16,99.
+        // Bez marży docelowej standardowe 60% od sprzedaży brutto: 10 zł * 1,05 / (1 - 0,6 * 1,05) = 28,38 -> 28,99.
         String created = send(owner, post(path), recipe(cake, flour, null))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.markupPercent").value(60))
                 .andExpect(jsonPath("$.targetMarkup").doesNotExist())
-                .andExpect(jsonPath("$.calculatedPrice").value(16.99))
+                .andExpect(jsonPath("$.calculatedPrice").value(28.99))
                 .andReturn().getResponse().getContentAsString();
         String calculationId = JsonPath.read(created, "$.id");
 
-        // Marża docelowa 100%: 10 zł * 2 * 1,05 = 21,00 -> 21,99.
-        send(owner, put(path + "/" + calculationId), recipe(cake, flour, "100"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.markupPercent").value(100.0))
-                .andExpect(jsonPath("$.targetMarkup").value(100.0))
-                .andExpect(jsonPath("$.calculatedPrice").value(21.99));
+        // Marża od sprzedaży brutto przy VAT 5% musi być mniejsza niż 95,2%, inaczej ceny nie ma.
+        send(owner, put(path + "/" + calculationId), recipe(cake, flour, "96"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.targetMarkup").exists());
 
-        // Składnik drożeje do 10,50 zł: 10,50 * 2 * 1,05 = 22,05 -> 22,99, nadal z marżą 100%.
+        // Marża docelowa 40%: 10 zł * 1,05 / (1 - 0,4 * 1,05) = 18,10 -> 18,99.
+        send(owner, put(path + "/" + calculationId), recipe(cake, flour, "40"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.markupPercent").value(40.0))
+                .andExpect(jsonPath("$.targetMarkup").value(40.0))
+                .andExpect(jsonPath("$.calculatedPrice").value(18.99));
+
+        // Składnik drożeje do 10,50 zł: 19,01 -> 19,99, nadal z marżą 40%.
         jdbc.update("update products set purchase_price = 10.50 where id = ?::uuid", flour);
         send(owner, post(path + "/refresh-prices"), "{\"calculationId\":null,\"decisions\":[]}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].targetMarkup").value(100.0))
-                .andExpect(jsonPath("$[0].calculatedPrice").value(22.99));
+                .andExpect(jsonPath("$[0].targetMarkup").value(40.0))
+                .andExpect(jsonPath("$[0].calculatedPrice").value(19.99));
 
         // Powrót do standardowej.
         send(owner, put(path + "/" + calculationId), recipe(cake, flour, null))
@@ -393,14 +398,14 @@ class PriceCalculationIntegrationTests {
         String cake = insertProduct(storeId, "SERNIK DOMOWY", "36 60 01", "kg", "1.000", "10.00");
         String flour = insertProduct(storeId, "MAKA TORTOWA 1KG", "01 02 03", "kg", "1.000", "10.00");
 
-        // 10 zł składników + 30 min × 20 zł/h = 20 zł/kg: 20 * 1,6 * 1,05 = 33,60 -> 33,99.
+        // 10 zł składników + 30 min × 20 zł/h = 20 zł/kg: 20 * 1,05 / (1 - 0,6 * 1,05) = 56,76 -> 56,99.
         send(owner, post(path), """
                 {"productId":"%s","mode":"PER_KG","vatRate":5,"laborMinutes":30,"laborRate":20,
                  "items":[{"productId":"%s","quantity":1}]}""".formatted(cake, flour))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.laborCost").value(10.0))
                 .andExpect(jsonPath("$.costPerKg").value(20.0))
-                .andExpect(jsonPath("$.calculatedPrice").value(33.99))
+                .andExpect(jsonPath("$.calculatedPrice").value(56.99))
                 .andExpect(jsonPath("$.recipeId").doesNotExist());
     }
 
@@ -424,7 +429,7 @@ class PriceCalculationIntegrationTests {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Sernik z brzoskwinią"))
                 .andExpect(jsonPath("$.product").doesNotExist())
-                .andExpect(jsonPath("$.calculatedPrice").value(16.99))
+                .andExpect(jsonPath("$.calculatedPrice").value(28.99))
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(created, "$.id");
 
@@ -488,7 +493,7 @@ class PriceCalculationIntegrationTests {
                 .andExpect(jsonPath("$[?(@.name == 'KOTLET WIOSENNY')].withoutRecipe").value(hasItem(true)))
                 .andExpect(jsonPath("$[?(@.name == 'SALATKA JARZYNOWA LUZ')].link.itm8").value(hasItem(mySaladItm8)))
                 .andExpect(jsonPath("$[?(@.name == 'SALATKA JARZYNOWA LUZ')].link.auto").value(hasItem(true)))
-                .andExpect(jsonPath("$[?(@.name == 'SALATKA JARZYNOWA LUZ')].salePrice").value(hasItem(16.99)))
+                .andExpect(jsonPath("$[?(@.name == 'SALATKA JARZYNOWA LUZ')].salePrice").value(hasItem(28.99)))
                 .andReturn().getResponse().getContentAsString();
         mvc.perform(get(partners + "/" + partner + "/export/xlsx").cookie(owner)).andExpect(status().isOk());
 

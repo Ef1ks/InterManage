@@ -114,7 +114,10 @@ public final class ProductFile {
         return value == null || value.isBlank() ? null : value.strip();
     }
 
-    /** Nazwa pliku: CADBEZP-<dostawca>[-<nr faktury>].xls, bez znaków niedozwolonych w nazwach plików. */
+    /**
+     * Nazwa pliku: CADBEZP-<dostawca>[-<nr faktury>].xls, bez znaków niedozwolonych w nazwach plików i bez „..”:
+     * agent odrzuca taką nazwę (wyjście z folderu), a „SP. Z O.O.” bez numeru faktury dawało „O.O..xls”.
+     */
     public static String fileName(String supplierName, String invoiceNumber) {
         String supplier = supplierPart(supplierName);
         StringBuilder name = new StringBuilder("CADBEZP");
@@ -124,7 +127,8 @@ public final class ProductFile {
         if (invoiceNumber != null && !invoiceNumber.isBlank()) {
             name.append('-').append(invoiceNumber.strip());
         }
-        return name.toString().replaceAll("[\\\\/:*?\"<>|()\\p{Cntrl}\\s]+", "_").replaceAll("_+", "_") + ".xls";
+        return name.toString().replaceAll("[\\\\/:*?\"<>|()\\p{Cntrl}\\s]+", "_").replaceAll("_+", "_")
+                .replaceAll("\\.{2,}", ".").replaceAll("[._-]+$", "") + ".xls";
     }
 
     /** Wielkie litery bez polskich znaków. */

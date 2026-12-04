@@ -95,8 +95,32 @@ namespace Intermanage.Collector
         }
 
         /// <summary>
+        /// Kody artykułu z multikodów poza głównym EAN-em, z nazwą, mnożnikiem ceny i kaucją. Pole: „EAN;mnożnik;wartość
+        /// kaucji;nazwa kaucji;nazwa kodu;jednostka” rozdzielone „|”.
+        /// </summary>
+        public List<LabelCode> Codes()
+        {
+            List<LabelCode> result = new List<LabelCode>();
+            foreach (string entry in Optional(23).Split('|'))
+            {
+                string[] parts = entry.Split(';');
+                if (parts.Length >= 5 && parts[0].Length > 0)
+                {
+                    LabelCode found = new LabelCode();
+                    found.Ean = parts[0];
+                    found.Multiplier = decimal.Parse(parts[1], CultureInfo.InvariantCulture);
+                    found.Deposit = parts[2].Length == 0 ? "" : parts[2] + ";" + parts[3];
+                    found.Name = parts[4];
+                    found.SaleUnit = parts.Length >= 6 ? parts[5] : "";
+                    result.Add(found);
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
         /// Kod z multikodów do cenówki: nazwa, mnożnik ceny i kaucja tego kodu; null, gdy to główny EAN albo kod
-        /// spoza multikodów. Pole: „EAN;mnożnik;wartość kaucji;nazwa kaucji;nazwa kodu” rozdzielone „|”.
+        /// spoza multikodów.
         /// </summary>
         public LabelCode CodeFor(string code)
         {
@@ -105,20 +129,50 @@ namespace Intermanage.Collector
             {
                 return null;
             }
-            foreach (string entry in Optional(23).Split('|'))
+            foreach (LabelCode found in Codes())
             {
-                string[] parts = entry.Split(';');
-                if (parts.Length >= 5 && parts[0].TrimStart('0') == digits)
+                if (found.Ean.TrimStart('0') == digits)
                 {
-                    LabelCode found = new LabelCode();
-                    found.Multiplier = decimal.Parse(parts[1], CultureInfo.InvariantCulture);
-                    found.Deposit = parts[2].Length == 0 ? "" : parts[2] + ";" + parts[3];
-                    found.Name = parts[4];
-                    found.SaleUnit = parts.Length >= 6 ? parts[5] : "";
                     return found;
                 }
             }
             return null;
+        }
+
+        /// <summary>
+        /// Multikody przeceny (od 1.13.0): sklep zakłada artykułowi multikod z innymi dwiema pierwszymi cyframi i tą samą
+        /// resztą głównego EAN-u (np. „50” + reszta) ze współczynnikiem ceny poniżej 1, więc kasa po zeskanowaniu go
+        /// od razu bierze cenę po przecenie (0,5 = połowa). Od najmniejszej przeceny.
+        /// </summary>
+        public List<LabelCode> MarkdownCodes()
+        {
+            List<LabelCode> result = new List<LabelCode>();
+            foreach (LabelCode code in Codes())
+            {
+                if (IsMarkdownCode(code))
+                {
+                    int at = 0;
+                    while (at < result.Count && result[at].Multiplier >= code.Multiplier)
+                    {
+                        at++;
+                    }
+                    result.Insert(at, code);
+                }
+            }
+            return result;
+        }
+
+        public bool IsMarkdownCode(LabelCode code)
+        {
+            if (code == null || code.Multiplier <= 0 || code.Multiplier >= 1)
+            {
+                return false;
+            }
+            string main = Ean.PadLeft(13, '0');
+            string other = code.Ean.PadLeft(13, '0');
+            // Reszta kodu bez dwóch pierwszych cyfr i bez cyfry kontrolnej, która przy innym początku wychodzi inna.
+            return main.Length == 13 && other.Length == 13 && Catalog.IsDigits(main) && Catalog.IsDigits(other)
+                && main.Substring(0, 2) != other.Substring(0, 2) && main.Substring(2, 10) == other.Substring(2, 10);
         }
 
         /// <summary>
@@ -127,13 +181,11 @@ namespace Intermanage.Collector
         /// </summary>
         public string PieceDeposit()
         {
-            foreach (string entry in Optional(23).Split('|'))
+            foreach (LabelCode code in Codes())
             {
-                string[] parts = entry.Split(';');
-                if (parts.Length >= 5 && parts[2].Length > 0
-                    && decimal.Parse(parts[1], CultureInfo.InvariantCulture) < 1)
+                if (code.Deposit.Length > 0 && code.Multiplier < 1)
                 {
-                    return parts[2] + ";" + parts[3];
+                    return code.Deposit;
                 }
             }
             return "";
@@ -222,6 +274,9 @@ namespace Intermanage.Collector
     /// <summary>Kod artykułu z multikodów do cenówki (puszka z czteropaka): własna nazwa, cena i kaucja.</summary>
     internal class LabelCode
     {
+        /// <summary>Kod z pliku (jak w multikodach, bez dopełnienia zerami).</summary>
+        public string Ean = "";
+
         /// <summary>Cena kodu = cena artykułu × mnożnik (puszka z czteropaka 0,25).</summary>
         public decimal Multiplier = 1;
 

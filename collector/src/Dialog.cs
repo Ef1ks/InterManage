@@ -26,6 +26,7 @@ namespace Intermanage.Collector
         private readonly int shownAt = Environment.TickCount;
         private int selected;
         private int chosen = -1;
+        private int escapeResult;
 
         private Dialog(string caption, string message, string[] options, int defaultOption)
         {
@@ -78,7 +79,22 @@ namespace Intermanage.Collector
             Show(caption, message, new string[] { "OK" }, 0);
         }
 
+        /// <summary>
+        /// Lista do wyboru (od 1.13.0, np. kod naklejki): każda pozycja to duży przycisk, zaznaczona jest bieżąca.
+        /// Zwraca numer wybranej pozycji albo -1 po Esc (bez zmiany).
+        /// </summary>
+        public static int Pick(string caption, string message, string[] options, int current)
+        {
+            return Show(caption, message, options, current, -1);
+        }
+
         private static int Show(string caption, string message, string[] options, int defaultOption)
+        {
+            return Show(caption, message, options, defaultOption, options.Length - 1);
+        }
+
+        /// <summary>Okno z przyciskami; escapeResult = wynik po Esc albo zamknięciu bez wyboru.</summary>
+        private static int Show(string caption, string message, string[] options, int defaultOption, int escapeResult)
         {
             bool wasOpen = Open;
             Open = true;
@@ -86,8 +102,9 @@ namespace Intermanage.Collector
             {
                 using (Dialog dialog = new Dialog(caption, message, options, defaultOption))
                 {
+                    dialog.escapeResult = escapeResult;
                     dialog.ShowDialog();
-                    return dialog.chosen < 0 ? options.Length - 1 : dialog.chosen;
+                    return dialog.chosen < 0 ? escapeResult : dialog.chosen;
                 }
             }
             finally
@@ -193,7 +210,7 @@ namespace Intermanage.Collector
             }
             else if (e.KeyChar == (char)27)
             {
-                Choose(buttons.Length - 1);
+                Choose(escapeResult);
             }
             else if (e.KeyChar >= '1' && e.KeyChar < '1' + buttons.Length)
             {

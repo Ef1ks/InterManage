@@ -38,6 +38,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.intermanage.backend.agent.component.AgentMachineStates;
 import com.intermanage.backend.agent.service.AgentMacroWaitService;
+import com.intermanage.backend.agent.service.PendingLabelsMacroService;
 import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.XlsWriter;
@@ -88,6 +89,9 @@ class AgentMacroIntegrationTests {
 
     @Autowired
     PasswordEncoder passwordEncoder;
+
+    @Autowired
+    PendingLabelsMacroService pendingLabels;
 
     private Cookie owner;
     private String storeId;
@@ -760,7 +764,7 @@ class AgentMacroIntegrationTests {
         String features = "/api/stores/" + storeId + "/agents/features";
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}"))).andExpect(status().isForbidden());
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"EDIT\"}"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(12));
+                .andExpect(jsonPath("$.length()").value(13));
 
         automatic("PRICE_FILES", false);
         automatic("PRICE_CONTROL_FILES", false);
@@ -854,6 +858,62 @@ class AgentMacroIntegrationTests {
     private void poll(String key, String playerVersion) throws Exception {
         agentPost(key, "/macro-jobs/poll", ("{\"idleSeconds\":900,\"locked\":false,\"playerRunning\":true,"
                 + "\"busy\":false,\"playerVersion\":\"%s\"}").formatted(playerVersion)).andExpect(status().isOk());
+    }
+
+    /** Oczekujące etykiety: tylko po włączeniu w sklepie, z nowym odtwarzaczem, co godzinę, nie podjęte po 15 min. */
+    @Test
+    void pendingLabelsMacroRunsHourlyWhenSwitchedOn() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String biuro = addAgent("Biuro");
+        mvc.perform(get("/api/stores/" + storeId + "/agents/features").cookie(owner))
+                .andExpect(jsonPath("$[?(@.feature == 'PENDING_LABELS_MACRO')].enabled").value(false));
+        UUID store = UUID.fromString(storeId);
+        Instant now = Instant.now();
+        poll(biuro, "0.94");
+        pendingLabels.dispatchHourly();
+        pendingLabels.dispatch(store, now);
+        assertThat(labelJobs()).isEmpty();
+
+        automatic("PENDING_LABELS_MACRO", true)
+                .andExpect(jsonPath("$[?(@.feature == 'PENDING_LABELS_MACRO')].enabled").value(true))
+                .andExpect(jsonPath("$[?(@.feature == 'PRICE_CONTROL_MACRO')].enabled").value(true));
+        // Odtwarzacz bez polecenia WEBLABELS nie dostaje makra.
+        pendingLabels.dispatch(store, now);
+        assertThat(labelJobs()).isEmpty();
+
+        poll(biuro, "0.95");
+        pendingLabels.dispatch(store, now);
+        String job = labelJobs().getFirst();
+        mvc.perform(get(base() + "/" + job).cookie(owner)).andExpect(jsonPath("$.status").value("OFFERED"));
+        assertThat(jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class, job))
+                .contains("WEBLABELS|Mercalys|Les Mousquetaires|40|PRINT|10,46,99:25|900000");
+        pendingLabels.dispatch(store, now);
+        assertThat(labelJobs()).hasSize(1);
+
+        // „Anuluj” na komputerze: kolejna próba po 15 minutach, nie po godzinie.
+        agentPost(biuro, "/macro-jobs/" + job + "/decline", "{}").andExpect(status().isNoContent());
+        poll(biuro, "0.95");
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(10)));
+        assertThat(labelJobs()).hasSize(1);
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(16)));
+        assertThat(labelJobs()).hasSize(2);
+
+        // Makro skończone: następne dopiero po godzinie od poprzedniego.
+        String second = labelJobs().getLast();
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", second);
+        poll(biuro, "0.95");
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(40)));
+        assertThat(labelJobs()).hasSize(2);
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(80)));
+        assertThat(labelJobs()).hasSize(3);
+    }
+
+    private List<String> labelJobs() {
+        return jdbc.queryForList("select id::text from agent_macro_jobs where store_id = ?::uuid "
+                + "and kind = 'PENDING_LABELS' order by created_at", String.class, storeId);
     }
 
     /** Zamknięcie faktur na komputerze sklepu: potwierdzenie na stronie, odtwarzacz o nie już nie pyta. */

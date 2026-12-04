@@ -349,6 +349,10 @@ public class DeliRecipeService {
         if (vatRate != 0 && vatRate != 5 && vatRate != 8 && vatRate != 23) {
             throw ApiException.badRequest("Stawka VAT to 0, 5, 8 albo 23%");
         }
+        if (!PriceCalculation.markupReachable(request.targetMarkup(), vatRate)) {
+            String message = PriceCalculation.unreachableMarkupMessage(vatRate);
+            throw ApiException.badRequest(message).withProperty("errors", Map.of("targetMarkup", message));
+        }
         recipe.price(vatRate, request.targetMarkup(), request.manualPrice(), request.laborMinutes(),
                 request.laborRate());
     }

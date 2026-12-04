@@ -67,7 +67,7 @@ export const COLUMNS: Column[] = [
     align: 'right',
     kind: 'number',
   },
-  { key: 'vat', header: 'VAT', width: 5, align: 'right', kind: 'number' },
+  { key: 'vat', header: 'VAT', width: 6.5, align: 'right', kind: 'number' },
   { key: 'salePrice', header: 'Cena sprz.', title: 'Cena sprzedaży brutto', width: 6, align: 'right', kind: 'number' },
   {
     key: 'margin',

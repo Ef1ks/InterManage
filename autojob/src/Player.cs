@@ -1405,6 +1405,23 @@ sealed partial class Player
                     }
                     break;
                 }
+                case "WEBLABELS":
+                {
+                    // WEBLABELS|okno|okno pytań|limit stron|PRINT albo TEST|końce rejonów (koniec:procent po przecinku)|limit PDF w ms
+                    if (parts.Count < 6)
+                    {
+                        MacroBox(report + "Linia WEBLABELS wymaga okna, okna pytań, limitu stron, trybu i końców rejonów.", "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    problem = WebLabels(parts.P(2), parts.P(3), parts.I(4), Ahk.Eq(parts.P(5), "PRINT"), parts.P(6), parts.I(7, 900000), out var summary);
+                    report += summary;
+                    if (problem != "")
+                    {
+                        MacroBox(report + StopAt(problem), "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    break;
+                }
                 case "WEBSHOW":
                     // WEBSHOW|okno|elementy po przecinku: tylko pokazuje ich HTML (do Schowka), niczego nie klika
                     if (parts.Count >= 3)

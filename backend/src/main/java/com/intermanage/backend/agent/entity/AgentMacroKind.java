@@ -26,5 +26,7 @@ public enum AgentMacroKind {
      * Aktualizacja danych z Mercalys zlecona ze strony: to samo makro co „Zaktualizuj wszystkie pliki” w Imporcie
      * danych; zapisane raporty wgrywa agent z pilnowanych folderów.
      */
-    DATA_UPDATE
+    DATA_UPDATE,
+    /** Oczekujące etykiety (Artykuł → Etykietki → Oczekuje) wydrukowane co godzinę; zleca je serwer. */
+    PENDING_LABELS
 }
