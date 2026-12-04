@@ -67,7 +67,7 @@ class PermissionRulesIntegrationTests {
         // Pracownik z samym grafikiem (żadne narzędzie towarowe) korzysta ze słowników sklepu.
         Cookie scheduler = employee("{\"STAFF_SCHEDULE\":\"VIEW\"}", storeId);
         for (String path : new String[] {"/suppliers", "/reports/nomenclatures", "/partners", "/products?query=mleko",
-                "/price-rounding"}) {
+                "/price-rounding", "/deposit-kinds"}) {
             mvc.perform(get(store(path)).cookie(scheduler)).andExpect(status().isOk());
         }
         mvc.perform(get("/api/gus/companies?nip=5260250274").cookie(scheduler)).andExpect(NOT_FORBIDDEN);

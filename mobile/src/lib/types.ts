@@ -672,3 +672,56 @@ export type ChatProfile = {
 
 /** Po wymianie albo usunięciu logo: {@code previousLogoId} do „Przywróć”. */
 export type ChatLogoChange = { conversation: ChatConversation; previousLogoId: string | null }
+
+/** Karta PLU ze zdjęcia etykiety (`/stores/{id}/plu-cards`). */
+export type PluCardStatus =
+  | 'TO_CONFIRM'
+  | 'WAITING'
+  | 'RUNNING'
+  | 'FAILED'
+  | 'LABELS'
+  | 'DONE'
+  | 'LABELS_FAILED'
+  | 'CANCELLED'
+
+export type PluProductType = 'CHEESE' | 'COLD_CUT' | 'OTHER'
+
+export type PluCardArticle = {
+  id: string
+  itm8: string
+  ean: string
+  name: string
+  brand: string | null
+}
+
+export type PluMacroState = {
+  id: string
+  status: string
+  computer: string | null
+  queuePosition: number | null
+  waitReason: string | null
+  message: string | null
+  finishedAt: string | null
+}
+
+export type PluCard = {
+  id: string
+  status: PluCardStatus
+  labelName: string | null
+  composition: string | null
+  producer: string | null
+  storage: string | null
+  productType: PluProductType
+  shelfLifeDays: number | null
+  confidence: number | null
+  /** Odczyt pewny: makro ruszyło od razu, bez potwierdzenia. */
+  certain: boolean
+  article: PluCardArticle | null
+  candidates: PluCardArticle[]
+  macro: PluMacroState | null
+  labels: PluMacroState | null
+  createdBy: string | null
+  createdAt: string
+  sentAt: string | null
+  cancelledAt: string | null
+}

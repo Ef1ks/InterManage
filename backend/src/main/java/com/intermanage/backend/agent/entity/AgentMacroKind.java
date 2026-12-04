@@ -28,5 +28,7 @@ public enum AgentMacroKind {
      */
     DATA_UPDATE,
     /** Oczekujące etykiety (Artykuł → Etykietki → Oczekuje) wydrukowane co godzinę; zleca je serwer. */
-    PENDING_LABELS
+    PENDING_LABELS,
+    /** Karta PLU ze zdjęcia etykiety (skład, producent, przechowywanie, termin); zleca ją osoba z telefonu. */
+    PLU_CARD
 }

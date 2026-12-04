@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +26,7 @@ import com.intermanage.backend.common.exception.InvalidReportException;
 import com.intermanage.backend.product.component.DepositKindReportParser;
 import com.intermanage.backend.product.dto.DepositKindImportOverview;
 import com.intermanage.backend.product.dto.DepositKindImportResponse;
+import com.intermanage.backend.product.dto.DepositKindResponse;
 import com.intermanage.backend.product.dto.ParsedDepositKindReport;
 import com.intermanage.backend.product.entity.DepositKind;
 import com.intermanage.backend.product.entity.DepositKindImport;
@@ -71,6 +73,12 @@ public class DepositKindService {
         return new DepositKindImportOverview(
                 kinds.findAllByStore(storeId).stream().map(mapper::toResponse).toList(),
                 imports.findLatest(storeId, Limit.of(HISTORY_SIZE)).stream().map(mapper::toResponse).toList());
+    }
+
+    /** Słownik kodów kaucji sklepu (np. do makra ustawiającego kaucję na karcie artykułu). */
+    @Transactional(readOnly = true)
+    public List<DepositKindResponse> kinds(UUID storeId) {
+        return kinds.findAllByStore(storeId).stream().map(mapper::toResponse).toList();
     }
 
     public DepositKindImportResponse importReport(UUID storeId, MultipartFile file, UUID userId) {

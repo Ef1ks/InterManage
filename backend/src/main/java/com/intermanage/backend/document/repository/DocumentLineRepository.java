@@ -1034,6 +1034,70 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
             """, nativeQuery = true)
     List<LastDeliveryPrice> findLastDeliveryPrices(UUID storeId, LocalDateTime since);
 
+    /** Artykuł w przyjęciu PZ z ceną zakupu netto za sztukę i danymi z kartoteki. */
+    interface DeliveryPrice {
+        String getItm8();
+
+        UUID getDocumentId();
+
+        String getDocumentNumber();
+
+        LocalDateTime getDocumentDate();
+
+        String getSupplierCode();
+
+        String getSupplierName();
+
+        BigDecimal getQuantity();
+
+        BigDecimal getPrice();
+
+        String getEan();
+
+        String getName();
+
+        String getNomenclature();
+    }
+
+    /**
+     * Artykuły przyjęć PZ z okresu {@code since}-{@code until} (bez {@code until}) z ceną zakupu netto za sztukę z bonu
+     * (linie artykułu w przyjęciu zsumowane, bez korekt i bez gratisów, czyli linii z wartością 0). EAN, nazwa i
+     * nomenklatura z kartoteki sklepu, a bez artykułu w kartotece z linii.
+     */
+    @Query(value = STORE_ARTICLE_EANS + """
+            , delivered as (
+                select d.id as document_id, d.number as document_number, d.document_date, l.supplier_code,
+                       l.supplier_name, l.quantity, l.purchase_value, l.ean as line_ean, l.name as line_name,
+                       l.nomenclature_code, coalesce(mm.main_itm8, p.itm8, e.itm8) as itm8
+                from document_lines l
+                join documents d on d.id = l.document_id and d.error_marked_at is null
+                left join products p on p.store_id = :storeId and p.itm8 = l.itm8
+                left join merged mm on mm.alias_itm8 = l.itm8
+                                    and mm.until_day = article_line_epoch(:storeId, l.itm8, l.ean,
+                                                                          cast(d.document_date as date))
+                left join article_eans e on p.id is null and e.ean = ltrim(btrim(l.ean), '0')
+                where d.store_id = :storeId and d.type = 'PZ' and l.quantity > 0
+                  and d.document_date >= :since and d.document_date < :until
+            ), per_document as (
+                select itm8, document_id, min(document_number) as document_number,
+                       min(document_date) as document_date, min(supplier_code) as supplier_code,
+                       min(supplier_name) as supplier_name, sum(quantity) as quantity,
+                       sum(purchase_value) as purchase_value, min(line_ean) as line_ean,
+                       min(line_name) as line_name, min(nomenclature_code) as nomenclature_code
+                from delivered
+                where itm8 is not null and coalesce(purchase_value, 0) > 0
+                group by itm8, document_id
+            )
+            select pd.itm8, pd.document_id, pd.document_number, pd.document_date, pd.supplier_code,
+                   pd.supplier_name, pd.quantity, round(pd.purchase_value / pd.quantity, 4) as price,
+                   coalesce(p.ean, pd.line_ean) as ean, coalesce(p.name, pd.line_name) as name,
+                   coalesce(p.subfamily_code,
+                            nullif(left(replace(pd.nomenclature_code, ' ', ''), 6), '')) as nomenclature
+            from per_document pd
+            left join products p on p.store_id = :storeId and p.itm8 = pd.itm8
+            """, nativeQuery = true)
+    List<DeliveryPrice> findDeliveryPrices(UUID storeId, LocalDateTime since, LocalDateTime until);
+
     /** Artykuły, których pierwsza dostawa w historii {@code since} była {@code firstFrom} albo później. */
     @Query(value = DELIVERED_LINES + """
             select itm8 from delivered

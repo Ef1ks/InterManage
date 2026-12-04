@@ -1,0 +1,210 @@
+package com.intermanage.backend;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+
+import com.intermanage.backend.auth.security.JwtService;
+import com.jayway.jsonpath.JsonPath;
+
+import jakarta.servlet.http.Cookie;
+
+/**
+ * Porównanie cen zakupu w sklepach: ceny z przyjęć PZ okresu, w sklepie różne ceny od najniższej, towar po EAN-ie,
+ * a wagowy (rejony 32-35, kod wagi inny w każdym sklepie) dopiero po połączeniu artykułów sklepów.
+ */
+@SpringBootTest(properties = {
+        "app.bootstrap.owner-username=wlasciciel",
+        "app.bootstrap.owner-password=haslo-wlasciciela"
+})
+@AutoConfigureMockMvc
+@Import({TestcontainersConfiguration.class, RecordingAccountMailer.Config.class})
+class PurchasePriceComparisonIntegrationTests {
+
+    private static final String MILK_EAN = "5900000000017";
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    private final LocalDate today = LocalDate.now(ZoneId.of("Europe/Warsaw"));
+    private Cookie owner;
+    private String ours;
+    private String theirs;
+    private int nextNumber = 500000;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        owner = login();
+        ours = createStore();
+        theirs = createStore();
+    }
+
+    @Test
+    void comparesPurchasePricesByEanAndWeightedArticlesAfterLinking() throws Exception {
+        product(ours, "0000000000301", MILK_EAN, "MLEKO 2%", "01 01 01");
+        product(theirs, "0000000000302", MILK_EAN, "MLEKO 2% LACIATE", "01 01 01");
+        // Ser na wagę: w każdym sklepie inny kod wagi i inny ITM8.
+        product(ours, "0000000003301", "2330100000000", "SER GOUDA WAGA", "33 01 01");
+        product(theirs, "0000000003302", "2330200000000", "GOUDA NA WAGE", "33 01 01");
+
+        // U nas mleko dwa razy po 2,49 i raz po 2,59; gratis (wartość 0) i dostawa sprzed okresu się nie liczą.
+        delivery(ours, 3, "0000000000301", MILK_EAN, "10", "24.90");
+        delivery(ours, 5, "0000000000301", MILK_EAN, "20", "49.80");
+        String expensive = delivery(ours, 7, "0000000000301", MILK_EAN, "10", "25.90");
+        delivery(ours, 8, "0000000000301", MILK_EAN, "5", "0");
+        delivery(ours, 60, "0000000000301", MILK_EAN, "10", "19.90");
+        delivery(theirs, 4, "0000000000302", MILK_EAN, "12", "28.68");
+        delivery(ours, 2, "0000000003301", "2330100000000", "3.5", "87.50");
+        delivery(theirs, 2, "0000000003302", "2330200000000", "4", "92.00");
+
+        String url = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(30) + "&to=" + today
+                + "&stores=" + ours + "&stores=" + theirs;
+        mvc.perform(get(url + "&query=mleko").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stores[0].id").value(ours))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].ean").value(MILK_EAN))
+                .andExpect(jsonPath("$.rows[0].name").value("MLEKO 2%"))
+                .andExpect(jsonPath("$.rows[0].weighted").value(false))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices.length()").value(2))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].price").value(2.49))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].deliveries.length()").value(2))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[1].price").value(2.59))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[1].deliveries[0].documentId").value(expensive))
+                .andExpect(jsonPath("$.rows[0].cells[1].itm8").value("0000000000302"))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].price").value(2.39))
+                // 2,49 wobec 2,39: o 4,2% drożej.
+                .andExpect(jsonPath("$.rows[0].spread").value(4.2));
+
+        // Ser bez połączenia: dwa wiersze, oba do połączenia.
+        mvc.perform(get(url + "&view=TO_LINK").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.rows[0].weighted").value(true));
+        String candidates = mvc.perform(get("/api/stores/" + ours + "/reports/purchase-prices/link-candidates?from="
+                        + today.minusDays(30) + "&to=" + today + "&stores=" + ours + "&stores=" + theirs
+                        + "&sourceStore=" + ours + "&itm8=3301").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].storeId").value(theirs))
+                .andReturn().getResponse().getContentAsString();
+        List<String> itm8s = JsonPath.read(candidates, "$[0].candidates[*].itm8");
+        assertThat(itm8s).containsExactly("0000000003302");
+
+        mvc.perform(post("/api/stores/" + ours + "/article-links").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"storeId\":\"" + ours + "\",\"itm8\":\"3301\",\"linkedStoreId\":\"" + theirs
+                                + "\",\"linkedItm8\":\"3302\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(get(url + "&nomenclatures=33").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].linked").value(true))
+                .andExpect(jsonPath("$.rows[0].name").value("SER GOUDA WAGA"))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].price").value(25.00))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].price").value(23.00))
+                .andExpect(jsonPath("$.rows[0].cells[1].linkId").isNotEmpty());
+        mvc.perform(get(url + "&view=TO_LINK").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+
+        // Strony: jeden wiersz na stronę, sortowanie po różnicy cen (ser 8,7%, mleko 4,2%).
+        mvc.perform(get(url + "&sort=SPREAD&limit=1").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.hasMore").value(true))
+                .andExpect(jsonPath("$.rows[0].name").value("SER GOUDA WAGA"));
+        mvc.perform(get(url + "&sort=SPREAD&limit=1&offset=1").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasMore").value(false))
+                .andExpect(jsonPath("$.rows[0].name").value("MLEKO 2%"));
+
+        // Bon przyjęcia przez raport (sklep przyjęcia w adresie, bo kolumny to różne sklepy).
+        mvc.perform(get("/api/stores/" + ours + "/reports/purchase-prices/stores/" + ours + "/documents/" + expensive
+                        + "/delivery-note").cookie(owner))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void rejectsStoresOutsideUserAccessAndTooLongPeriods() throws Exception {
+        String base = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(10) + "&to=" + today;
+        mvc.perform(get(base + "&stores=" + UUID.randomUUID()).cookie(owner))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(400) + "&to="
+                        + today).cookie(owner))
+                .andExpect(status().isBadRequest());
+    }
+
+    private void product(String store, String itm8, String ean, String name, String nomenclature) {
+        String productImport = jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    unchanged_count, missing_count)
+                values (?::uuid, 'test.xlsx', 1, 1, 0, 0, 0) returning id""", String.class, store);
+        jdbc.update("""
+                insert into products (store_id, itm8, ean, name, nomenclature, unit, net_content, purchase_price,
+                    sale_price, active, first_seen_import_id, last_seen_import_id)
+                values (?::uuid, ?, ?, ?, ?, 'szt.', 1, 1, 9.99, true, ?::uuid, ?::uuid)""",
+                store, itm8, ean, name, nomenclature, productImport, productImport);
+    }
+
+    private String delivery(String store, int daysAgo, String itm8, String ean, String quantity, String value) {
+        String documentImport = jdbc.queryForObject("""
+                insert into document_imports (store_id, file_name, report_generated_at, period_from, period_to,
+                    total_lines, saved_lines, created_count, updated_count, skipped_lines)
+                values (?::uuid, 'Zeszyt2.xlsx', ?::timestamp, ?::date, ?::date, 1, 1, 1, 0, 0) returning id""",
+                String.class, store, today + " 08:00", today.minusDays(200), today);
+        String id = jdbc.queryForObject("""
+                insert into documents (store_id, type, number, document_date, supplier_code, supplier_name,
+                    line_count, purchase_value, sale_value_gross, first_import_id, last_import_id)
+                values (?::uuid, 'PZ', ?, ?::timestamp, '100', 'Dostawca 100', 1, ?::numeric, 0, ?::uuid, ?::uuid)
+                returning id""",
+                String.class, store, String.valueOf(nextNumber++), today.minusDays(daysAgo) + " 10:00", value,
+                documentImport, documentImport);
+        jdbc.update("""
+                insert into document_lines (document_id, line_number, itm8, ean, supplier_code, supplier_name,
+                    quantity, purchase_value)
+                values (?::uuid, 1, ?, ?, '100', 'Dostawca 100', ?::numeric, ?::numeric)""",
+                id, itm8, ean, quantity, value);
+        return id;
+    }
+
+    private String createStore() throws Exception {
+        String number = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000, 9_999_999_999L));
+        String json = mvc.perform(post("/api/settings/stores").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"number\":\"" + number + "\",\"name\":\"Sklep " + number + "\",\"active\":true}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(json, "$.id");
+    }
+
+    private Cookie login() throws Exception {
+        return mvc.perform(post("/api/auth/login").with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"wlasciciel\",\"password\":\"haslo-wlasciciela\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getCookie(JwtService.COOKIE_NAME);
+    }
+}

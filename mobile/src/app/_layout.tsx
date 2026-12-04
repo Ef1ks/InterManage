@@ -135,6 +135,7 @@ function Navigator() {
             <Stack.Screen name="chat/group" options={{ title: 'Grupa' }} />
             <Stack.Screen name="store-results" options={{ title: 'Wyniki sklepów' }} />
             <Stack.Screen name="ending-promotions" options={{ title: 'Kończące się promocje' }} />
+            <Stack.Screen name="plu-card" options={{ title: 'Karta PLU ze zdjęcia' }} />
             <Stack.Screen name="reports/index" options={{ title: 'Raporty' }} />
             <Stack.Screen name="reports/comparison" options={{ title: 'Porównanie' }} />
             <Stack.Screen name="reports/summary" options={{ title: 'Podsumowanie' }} />

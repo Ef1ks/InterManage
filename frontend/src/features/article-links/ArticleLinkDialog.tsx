@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link2Icon, Unlink2Icon } from 'lucide-react'
 
 import { SegmentedField } from '@/components/form'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -43,7 +44,7 @@ function similarity(source: string[], candidate: string | null) {
 
 /**
  * Łączy artykuł jednego sklepu z tym samym towarem w innym sklepie, który ma inne kody i nazwę. Połączenie zapisuje
- * się w bazie i od razu działa w raporcie lady i w porównaniu cen mięsa, w obie strony.
+ * się w bazie i od razu działa w raporcie lady, w porównaniu cen mięsa i w porównaniu cen zakupu, w obie strony.
  */
 export function ArticleLinkDialog({
   storeId,
@@ -53,6 +54,7 @@ export function ArticleLinkDialog({
   linked,
   targets,
   canEdit,
+  loading = false,
 }: {
   storeId: string
   open: boolean
@@ -61,6 +63,8 @@ export function ArticleLinkDialog({
   linked: ExistingLink[]
   targets: LinkTarget[]
   canEdit: boolean
+  /** Kandydaci jeszcze się wczytują (raport ze stronami pobiera ich z serwera po otwarciu okna). */
+  loading?: boolean
 }) {
   const links = useArticleLinks(storeId)
   const [targetId, setTargetId] = useState<string | null>(null)
@@ -89,8 +93,8 @@ export function ArticleLinkDialog({
         <DialogHeader>
           <DialogTitle>Połącz artykuły sklepów</DialogTitle>
           <DialogDescription>
-            Każdy sklep ma własne kody i nazwy. Połączony artykuł raporty porównują w jednym wierszu, także później i w
-            obu sklepach.
+            Każdy sklep ma własne kody i nazwy (towar na wagę ma inny kod wagi w każdym sklepie). Połączony artykuł
+            raporty porównujące sklepy pokazują w jednym wierszu, także później i w obu sklepach.
           </DialogDescription>
         </DialogHeader>
 
@@ -121,7 +125,9 @@ export function ArticleLinkDialog({
           </section>
         )}
 
-        {canEdit && target && (
+        {canEdit && loading && <LoadingPanel className="h-48 rounded-lg" />}
+
+        {canEdit && !loading && target && (
           <section className="space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <h3 className="text-sm font-medium">Ten sam towar w sklepie {target.store.number}</h3>

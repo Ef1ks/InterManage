@@ -33,6 +33,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.common.component.PairEan;
 import com.intermanage.backend.common.component.Percent;
 import com.intermanage.backend.common.component.ReportPeriod;
 import com.intermanage.backend.common.component.StoreTime;
@@ -377,21 +378,8 @@ public class MarginGapService {
         if (links.linkId(storeId, itm8) != null) {
             return "L" + links.key(storeId, itm8);
         }
-        String code = pairEan(ean);
+        String code = PairEan.of(ean);
         return code != null ? "E" + code : "I" + itm8;
-    }
-
-    /** EAN, po którym łączymy sklepy; kod sklepu albo wagi (od 2), krótki albo nie z cyfr = {@code null}. */
-    static String pairEan(String ean) {
-        if (ean == null) {
-            return null;
-        }
-        String code = ean.strip().replaceFirst("^0+", "");
-        if (code.length() < 8 || !code.chars().allMatch(Character::isDigit)
-                || code.length() >= 12 && code.charAt(0) == '2') {
-            return null;
-        }
-        return code;
     }
 
     private static Data pair(UUID storeId, UUID otherId, Raw raw, ArticleLinks links) {

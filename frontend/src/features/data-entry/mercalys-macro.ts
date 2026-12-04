@@ -1168,8 +1168,20 @@ const PLU_SCREEN = {
   itm8Field: 'txtZ1_CodeITM_TxtBox',
   /** „Kod EAN13 :” na karcie: link pojawia się dopiero po wczytaniu artykułu. */
   eanCodesButton: 'lnkZ4_CodeEAN_LnkAviso',
+  /** Jednostka miary na karcie artykułu (2 = kg). */
+  cardUnitField: 'lstZ28_Unite_TxtBox',
+  /** „Kaucja :” na karcie artykułu: kod z listy opakowań zwrotnych (np. 70 puszka, 80 PET), do 3 cyfr. */
+  depositField: 'lstZ45_Consigne_TxtBox',
   /** ar-e005: EAN wybranego wiersza; pusty, dopóki wiersz nie jest otwarty. */
   eanDetailField: 'txtZ02_CodeEAN_TxtBox',
+  /** Jednostka sprzedaży EAN-u (2 = kg) i typ PLU (2 = na wagę, 1 = na sztuki). */
+  eanUnitField: 'lstZ05_Unite_TxtBox',
+  pluTypeField: 'lstZ16_TypePLU_TxtBox',
+  /** „Karta PLU” (ar-e125) z terminem spożycia w dniach. */
+  pluCardButton: 'btnB6_FichePLU_LnkBouton',
+  pluCardEanField: 'txtZ03_CodeEAN_TxtBox',
+  shelfLifeField: 'txtZ10_DateLimiteConso_TxtBox',
+  pluCardApproveButton: 'btnB5_Valider_LnkBouton',
   /** „Sekcja wagi” (1, 2): po wyborze Mercalys nadaje numer klawisza wagi. */
   sectionField: 'lstZ11_SectionPLUCode_TxtBox',
   scaleKeyField: 'txeZ14_ToucheBalance_TxtBox',
@@ -1205,61 +1217,140 @@ export const PLU_MACRO_CONFIG = {
 } as const
 
 export type PluSection = '1' | '2'
+/** Typ PLU: 2 = na wagę (domyślny), 1 = na sztuki. */
+export type PluType = '1' | '2'
+
+/** Jednostka „kg” na karcie artykułu i przy EAN-ie. */
+const KG_UNIT = '2'
 
 /**
- * Makro kodów PLU dla nowych kodów 24…: dla każdego EAN-u po kolei karta artykułu, „Kod EAN13”, podwójny klik w wiersz
- * z tym EAN-em, sekcja wagi, numer klawisza wagi przepisany do kodu PLU, Zatwierdź, Tak, Powrót, „Tekst dowolny”
- * z komentarzem „KOD: <PLU>”, Zatwierdź, Tak, Powrót, format etykiety sekcji, Zatwierdź i ZER. Artykuł, który ma już kod PLU,
- * nie dostaje nowego, ale jego kod trafia do komentarza i format jest ustawiany. EAN-u bez artykułu w Mercalys makro
- * nie przeskakuje: staje z błędem (najpierw trzeba wczytać plik nowych artykułów). Na końcu chowa Mercalys.
+ * Makro kodów PLU dla nowych kodów 24…: dla każdego EAN-u po kolei karta artykułu (jednostka miary inna niż kg: kg
+ * i Zatwierdź; z kaucją zawsze kg, kod kaucji i Zatwierdź), „Kod EAN13”, podwójny klik w wiersz z tym EAN-em, jednostka sprzedaży kg, typ PLU, sekcja wagi, numer
+ * klawisza wagi przepisany do kodu PLU, Zatwierdź, Tak. Z terminem spożycia jeszcze raz wiersz, „Karta PLU”, liczba dni,
+ * Zatwierdź, Tak, Powrót. Dalej Powrót, „Tekst dowolny” z komentarzem „KOD: <PLU>”, Zatwierdź, Tak, Powrót, format
+ * etykiety sekcji, Zatwierdź i ZER. Artykuł, który ma już kod PLU, nie dostaje nowego (jednostka i typ są zapisywane),
+ * jego kod trafia do komentarza i format jest ustawiany. EAN-u bez artykułu w Mercalys makro nie przeskakuje: staje
+ * z błędem (najpierw trzeba wczytać plik nowych artykułów). Na końcu chowa Mercalys.
  * Wymaga odtwarzacza od wersji 41 (WEBDBLROW, WEBREAD).
  */
 export function buildPluMacro({
   eans,
   section,
   labelFormat,
+  pluType = '2',
+  shelfLifeDays = null,
+  deposits = {},
 }: {
   eans: string[]
   section: PluSection
   labelFormat: string
+  pluType?: PluType
+  /** Termin spożycia w dniach na karcie PLU; null = makro go nie wpisuje. */
+  shelfLifeDays?: number | null
+  /** Kod kaucji z listy opakowań zwrotnych dla EAN-u; bez wpisu makro nie zmienia kaucji. */
+  deposits?: Record<string, number>
 }) {
   const screen = PLU_SCREEN
   const c = PLU_MACRO_CONFIG
   const plu = `%${PLU_VARIABLE}%`
+  const withDeposit = eans.filter((ean) => deposits[ean] !== undefined).length
   const out = [
-    `# Kody PLU: ${eans.length}, sekcja wagi ${section}, format ${labelFormat}`,
+    `# Kody PLU: ${eans.length}, sekcja wagi ${section}, format ${labelFormat}, typ PLU ${pluType}` +
+      (shelfLifeDays ? `, termin spożycia ${shelfLifeDays} dni` : '') +
+      (withDeposit ? `, z kaucją: ${withDeposit}` : ''),
     mercalysOpenLine(PROGRAM_WINDOW),
     `WEBENSURE|${WINDOW}|${screen.articleMenuItem}|${screen.articleTab}`,
     `WEBCLICK|${WINDOW}|${screen.articleMenuItem}`,
   ]
   eans.forEach((ean, index) => {
     const hasPlu = `plu-ma-${index + 1}`
+    const unitKg = `jednostka-kg-${index + 1}`
+    const deposit = deposits[ean]
     // Kod 12-cyfrowy Mercalys może pokazać jako EAN-13 z zerem z przodu.
     const eanValue = `^0*${ean.replace(/^0+/, '')}$`
+    const openEanRow = [
+      `WEBWAIT|${WINDOW}|${screen.eanDetailField}||${PAGE_TIMEOUT_MS}`,
+      `WEBDBLROW|${WINDOW}|${GRID}|${ean}|${PAGE_TIMEOUT_MS}`,
+      `WEBVALUE|${WINDOW}|${screen.eanDetailField}|${eanValue}|${PAGE_TIMEOUT_MS}`,
+    ]
+    const saveCard = [
+      `WEBCLICK|${WINDOW}|${screen.cardApproveButton}`,
+      `WEBDIALOG|${DIALOG}|${screen.cardConfirmText}|Oui|${c.cardDialogTimeout}`,
+      `SLEEP|${c.afterConfirm}`,
+      `WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*[1-9]\\d*$|${PAGE_TIMEOUT_MS}`,
+      `WEBVALUE|${WINDOW}|${screen.cardUnitField}|^0*${KG_UNIT}$|${PAGE_TIMEOUT_MS}`,
+    ]
     out.push(
-      `# ${index + 1}/${eans.length}: EAN ${ean}`,
+      `# ${index + 1}/${eans.length}: EAN ${ean}` + (deposit !== undefined ? `, kaucja ${deposit}` : ''),
       `WEBWAIT|${WINDOW}|${screen.eanField}||${PAGE_TIMEOUT_MS}`,
       `WEBKEY|${WINDOW}|${screen.eanField}|^a${ean}{Enter}`,
       // Wczytany artykuł ma ITM8; po ZER. pole jest puste, więc stara karta nie uda wczytanej.
       `WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*[1-9]\\d*$|${PAGE_TIMEOUT_MS}`,
       `WEBVALUE|${WINDOW}|${screen.eanField}|${eanValue}`,
+    )
+    if (deposit === undefined) {
+      out.push(
+        // Jednostka miary karty inna niż kg: kg i zapis karty, zanim makro wejdzie w EAN-y. Na kg: bez zapisu.
+        `WEBIFVALUE|${WINDOW}|${screen.cardUnitField}|^(?!\\s*0*${KG_UNIT}\\s*$)|${unitKg}|500`,
+        `WEBKEY|${WINDOW}|${screen.cardUnitField}|^a${KG_UNIT}{Tab}`,
+        `WEBVALUE|${WINDOW}|${screen.cardUnitField}|^0*${KG_UNIT}$`,
+        ...saveCard,
+        `LABEL|${unitKg}`,
+      )
+    } else {
+      // Z kaucją karta jest zapisywana zawsze: jednostka kg i kod kaucji w jednym Zatwierdź.
+      out.push(
+        `WEBKEY|${WINDOW}|${screen.cardUnitField}|^a${KG_UNIT}{Tab}`,
+        `WEBVALUE|${WINDOW}|${screen.cardUnitField}|^0*${KG_UNIT}$`,
+        `WEBKEY|${WINDOW}|${screen.depositField}|^a${deposit}{Tab}`,
+        `WEBVALUE|${WINDOW}|${screen.depositField}|^0*${deposit}$`,
+        ...saveCard,
+        `WEBVALUE|${WINDOW}|${screen.depositField}|^0*${deposit}$|${PAGE_TIMEOUT_MS}`,
+      )
+    }
+    out.push(
+      `WEBWAIT|${WINDOW}|${screen.eanCodesButton}||${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${WINDOW}|${screen.eanCodesButton}`,
-      `WEBWAIT|${WINDOW}|${screen.eanDetailField}||${PAGE_TIMEOUT_MS}`,
-      `WEBDBLROW|${WINDOW}|${GRID}|${ean}|${PAGE_TIMEOUT_MS}`,
-      `WEBVALUE|${WINDOW}|${screen.eanDetailField}|${eanValue}|${PAGE_TIMEOUT_MS}`,
-      // Kod PLU już jest: zapamiętany od razu (po zapisie Mercalys czyści szczegóły wiersza), bez nowej sekcji
-      // i zapisu, dalej tylko komentarz i format. Pusty kod nadpisze odczyt numeru klawisza wagi.
+      ...openEanRow,
+      // Kod PLU już jest: zapamiętany od razu (po zapisie Mercalys czyści szczegóły wiersza), bez nowej sekcji,
+      // zapis tylko jednostki i typu. Pusty kod nadpisze odczyt numeru klawisza wagi.
       `WEBREAD|${WINDOW}|${screen.pluField}|${PLU_VARIABLE}|^(\\d{1,4})?$|${PAGE_TIMEOUT_MS}`,
+      `WEBKEY|${WINDOW}|${screen.eanUnitField}|^a${KG_UNIT}{Tab}`,
+      `WEBVALUE|${WINDOW}|${screen.eanUnitField}|^0*${KG_UNIT}$`,
+      `WEBKEY|${WINDOW}|${screen.pluTypeField}|^a${pluType}{Tab}`,
+      `WEBVALUE|${WINDOW}|${screen.pluTypeField}|^${pluType}$`,
       `WEBIFVALUE|${WINDOW}|${screen.pluField}|^0?$|${hasPlu}|500`,
       `WEBKEY|${WINDOW}|${screen.sectionField}|^a${section}{Tab}`,
       `WEBREAD|${WINDOW}|${screen.scaleKeyField}|${PLU_VARIABLE}|${PLU_PATTERN}|${c.scaleKeyTimeout}`,
       `WEBKEY|${WINDOW}|${screen.pluField}|^a${plu}{Tab}`,
       `WEBVALUE|${WINDOW}|${screen.pluField}|^${plu}$`,
+      `LABEL|${hasPlu}`,
+      // Sekcja wagi odświeża stronę: jednostka i typ sprawdzone jeszcze raz tuż przed zapisem.
+      `WEBVALUE|${WINDOW}|${screen.eanUnitField}|^0*${KG_UNIT}$`,
+      `WEBVALUE|${WINDOW}|${screen.pluTypeField}|^${pluType}$`,
       `WEBCLICK|${WINDOW}|${screen.eanApproveButton}`,
       `WEBWAIT|${DIALOG}|Oui|${screen.keepText}|${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${DIALOG}|Oui`,
       `SLEEP|${c.afterConfirm}`,
-      `LABEL|${hasPlu}`,
+    )
+    if (shelfLifeDays) {
+      // Po zapisie szczegóły wiersza są puste: wiersz jeszcze raz, „Karta PLU”, dni, Zatwierdź, Tak, Powrót do EAN-ów.
+      out.push(
+        ...openEanRow,
+        `WEBCLICK|${WINDOW}|${screen.pluCardButton}`,
+        `WEBWAIT|${WINDOW}|${screen.shelfLifeField}||${PAGE_TIMEOUT_MS}`,
+        `WEBVALUE|${WINDOW}|${screen.pluCardEanField}|${eanValue}|${PAGE_TIMEOUT_MS}`,
+        `WEBKEY|${WINDOW}|${screen.shelfLifeField}|^a${shelfLifeDays}`,
+        `WEBVALUE|${WINDOW}|${screen.shelfLifeField}|^${shelfLifeDays}$`,
+        `WEBCLICK|${WINDOW}|${screen.pluCardApproveButton}`,
+        `WEBWAIT|${DIALOG}|Oui|${screen.keepText}|${PAGE_TIMEOUT_MS}`,
+        `WEBCLICK|${DIALOG}|Oui`,
+        `SLEEP|${c.afterConfirm}`,
+        `WEBCLICK|${WINDOW}|${screen.backButton}`,
+        `WEBWAIT|${WINDOW}|${screen.eanDetailField}||${PAGE_TIMEOUT_MS}`,
+      )
+    }
+    out.push(
       `WEBCLICK|${WINDOW}|${screen.backButton}`,
       `WEBWAIT|${WINDOW}|${screen.freeTextButton}||${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${WINDOW}|${screen.freeTextButton}`,
@@ -1281,6 +1372,49 @@ export function buildPluMacro({
       `WEBWAIT|${WINDOW}|${screen.resetButton}||${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${WINDOW}|${screen.resetButton}`,
       // Pusta karta: kolejny EAN nie trafi w stary artykuł, a jego ITM8 nie uda wczytanego.
+      `WEBVALUE|${WINDOW}|${screen.eanField}|^$|${PAGE_TIMEOUT_MS}`,
+      `WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*$|${PAGE_TIMEOUT_MS}`,
+    )
+  })
+  out.push(`WINMIN|${PROGRAM_WINDOW}`)
+  return out.join('\r\n') + '\r\n'
+}
+
+/**
+ * Makro samej kaucji: dla każdego EAN-u karta artykułu, kod kaucji z listy opakowań zwrotnych w polu „Kaucja”,
+ * Zatwierdź i ZER. Artykuł, który ma już ten kod, nie jest zapisywany. EAN-u bez artykułu w Mercalys makro nie
+ * przeskakuje: staje z błędem (nowe artykuły najpierw z pliku). Na końcu chowa Mercalys.
+ */
+export function buildDepositMacro(items: { ean: string; deposit: number }[]) {
+  const screen = PLU_SCREEN
+  const c = PLU_MACRO_CONFIG
+  const out = [
+    `# Kaucje: ${items.length}`,
+    mercalysOpenLine(PROGRAM_WINDOW),
+    `WEBENSURE|${WINDOW}|${screen.articleMenuItem}|${screen.articleTab}`,
+    `WEBCLICK|${WINDOW}|${screen.articleMenuItem}`,
+  ]
+  items.forEach(({ ean, deposit }, index) => {
+    const hasDeposit = `kaucja-jest-${index + 1}`
+    const eanValue = `^0*${ean.replace(/^0+/, '')}$`
+    out.push(
+      `# ${index + 1}/${items.length}: EAN ${ean}, kaucja ${deposit}`,
+      `WEBWAIT|${WINDOW}|${screen.eanField}||${PAGE_TIMEOUT_MS}`,
+      `WEBKEY|${WINDOW}|${screen.eanField}|^a${ean}{Enter}`,
+      `WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*[1-9]\\d*$|${PAGE_TIMEOUT_MS}`,
+      `WEBVALUE|${WINDOW}|${screen.eanField}|${eanValue}`,
+      // Ten sam kod już jest: bez zapisu karty.
+      `WEBIFVALUE|${WINDOW}|${screen.depositField}|^(?!\\s*0*${deposit}\\s*$)|${hasDeposit}|500`,
+      `WEBKEY|${WINDOW}|${screen.depositField}|^a${deposit}{Tab}`,
+      `WEBVALUE|${WINDOW}|${screen.depositField}|^0*${deposit}$`,
+      `WEBCLICK|${WINDOW}|${screen.cardApproveButton}`,
+      `WEBDIALOG|${DIALOG}|${screen.cardConfirmText}|Oui|${c.cardDialogTimeout}`,
+      `SLEEP|${c.afterConfirm}`,
+      `WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*[1-9]\\d*$|${PAGE_TIMEOUT_MS}`,
+      `WEBVALUE|${WINDOW}|${screen.depositField}|^0*${deposit}$|${PAGE_TIMEOUT_MS}`,
+      `LABEL|${hasDeposit}`,
+      `WEBWAIT|${WINDOW}|${screen.resetButton}||${PAGE_TIMEOUT_MS}`,
+      `WEBCLICK|${WINDOW}|${screen.resetButton}`,
       `WEBVALUE|${WINDOW}|${screen.eanField}|^$|${PAGE_TIMEOUT_MS}`,
       `WEBVALUE|${WINDOW}|${screen.itm8Field}|^0*$|${PAGE_TIMEOUT_MS}`,
     )

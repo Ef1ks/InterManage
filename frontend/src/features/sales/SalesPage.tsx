@@ -10,6 +10,7 @@ import { LowMarginReport } from '@/features/sales/LowMarginReport'
 import { OverpaymentReport } from '@/features/sales/OverpaymentReport'
 import { PeriodSummaryReport } from '@/features/sales/PeriodSummaryReport'
 import { PriceCheckReport } from '@/features/sales/PriceCheckReport'
+import { PurchasePriceReport } from '@/features/sales/PurchasePriceReport'
 import { PromotionReport } from '@/features/sales/PromotionReport'
 import { ProtocolReport } from '@/features/sales/ProtocolReport'
 import { ReportsGrid } from '@/features/sales/ReportsGrid'
@@ -56,6 +57,7 @@ function StoreReports({ store }: { store: StoreSummary }) {
         <Route path="koszty-garmazu" element={<SalesComparisonReport key="deli" storeId={store.id} kind="deli" />} />
         <Route path="zakup-bazowy-poza-baza" element={<PriceCheckReport storeId={store.id} />} />
         <Route path="przeplacone-artykuly" element={<OverpaymentReport storeId={store.id} />} />
+        <Route path="ceny-zakupu-w-sklepach" element={<PurchasePriceReport storeId={store.id} />} />
         <Route path="za-niskie-marze" element={<LowMarginReport storeId={store.id} />} />
         <Route path="marze-artykulow" element={<ArticleMarginsReport storeId={store.id} />} />
         <Route path="aktualne-promocje" element={<CurrentPromotionsReport storeId={store.id} />} />
