@@ -125,7 +125,32 @@ type Props = {
    * szerokość domyślna (dwuklik w krawędź). Bez niej kolumn nie da się poszerzać.
    */
   onColumnResize?: (key: ColumnKey, width: number | null) => void
+  /** Wiersz „Razem” na dole tabeli: każda suma pod swoją kolumną, a sumy bez kolumny (np. brutto) pod nazwą. */
+  footer?: GridFooter
   ref?: Ref<GridHandle>
+}
+
+/** Suma w stopce; {@code tone}: zgodna z fakturą (ok) albo różna (error), {@code title} = szczegóły w podpowiedzi. */
+export type FooterCell = { label: string; value: React.ReactNode; tone?: 'ok' | 'error'; title?: string }
+
+export type GridFooter = {
+  label: React.ReactNode
+  cells: Partial<Record<ColumnKey, FooterCell>>
+  extra?: FooterCell[]
+}
+
+const FOOTER_TONES = {
+  ok: 'rounded bg-emerald-200 px-1 text-emerald-950 dark:bg-emerald-900 dark:text-emerald-50',
+  error: 'rounded bg-red-300 px-1 text-red-950 dark:bg-red-800 dark:text-red-50',
+} as const
+
+function FooterValue({ cell, withLabel }: { cell: FooterCell; withLabel?: boolean }) {
+  return (
+    <span title={cell.title ?? cell.label}>
+      {withLabel && <span className="mr-1 font-normal text-muted-foreground">{cell.label}</span>}
+      <span className={cell.tone ? FOOTER_TONES[cell.tone] : undefined}>{cell.value}</span>
+    </span>
+  )
 }
 
 const NO_RANGE = { top: -1, bottom: -2, left: -1, right: -2 }
@@ -239,6 +264,7 @@ export const DataEntryGrid = memo(function DataEntryGrid({
   onSort,
   sort,
   onColumnResize,
+  footer,
   ref,
 }: Props) {
   // Kolumna poszerzana właśnie przeciągnięciem: tabela pokazuje nową szerokość, zanim strona ją zapisze.
@@ -1356,6 +1382,7 @@ export const DataEntryGrid = memo(function DataEntryGrid({
               </tr>
             )}
           </tbody>
+          {footer && <GridFooterRow footer={footer} columns={columns} />}
         </table>
       </div>
 
@@ -1410,6 +1437,50 @@ export const DataEntryGrid = memo(function DataEntryGrid({
     </div>
   )
 })
+
+/**
+ * Wiersz „Razem” przyklejony do dołu ekranu (przy przewijaniu tabeli w poziomie na końcu tabeli): suma stoi pod swoją
+ * kolumną, sumy, których kolumny nie ma, idą pod nazwę. Komórki bez data-r/data-c, więc zaznaczenie ich nie łapie.
+ */
+function GridFooterRow({ footer, columns }: { footer: GridFooter; columns: Column[] }) {
+  const missing = Object.entries(footer.cells).flatMap(([key, cell]) =>
+    cell && !columns.some((column) => column.key === key) ? [cell] : [],
+  )
+  const extra = [...missing, ...(footer.extra ?? [])]
+  const extraKey = columns.some((column) => column.key === 'name') ? 'name' : columns[0].key
+  const cellClass = cn('sticky bottom-0 z-20 h-9 truncate border-t border-t-foreground/20 bg-muted px-2', CELL_RULES)
+  return (
+    <tfoot>
+      <tr>
+        <td aria-hidden className={cn(cellClass, 'left-0 z-30')} />
+        {columns.map((column, index) => {
+          const cell = footer.cells[column.key]
+          return (
+            <td
+              key={column.key}
+              className={cn(
+                cellClass,
+                'font-semibold whitespace-nowrap',
+                (column.align === 'right' || column.key === extraKey) && 'text-right',
+                index === 0 && cn('left-(--sticky-left) z-30 text-left', FROZEN_RULE),
+              )}
+            >
+              {index === 0 && footer.label}
+              {cell && <FooterValue cell={cell} />}
+              {column.key === extraKey && (
+                <span className="inline-flex gap-4">
+                  {extra.map((item) => (
+                    <FooterValue key={item.label} cell={item} withLabel />
+                  ))}
+                </span>
+              )}
+            </td>
+          )
+        })}
+      </tr>
+    </tfoot>
+  )
+}
 
 type RowProps = {
   columns: Column[]

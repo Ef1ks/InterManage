@@ -891,9 +891,6 @@ const SUPPLIER_SCREEN = {
   approveButton: 'btnB9_Valider_LnkBouton',
   createText: 'Utworzy',
   excelButton: 'btnB10_Excel_LnkBouton',
-  /** Ekran Excel: zakres kodów, domyślnie cała lista. */
-  excelFromField: 'lstZ1_FrsMin_TxtBox',
-  excelApproveButton: 'btnB2_Valider_LnkBouton',
 } as const
 
 /** Tyle makro czeka po kodzie, czy Mercalys wczyta kartę istniejącego dostawcy (nazwa w polu). */
@@ -922,10 +919,11 @@ export const SUPPLIER_CODE_TRIES = 10
 /**
  * Nowy dostawca: Obsługa → Dostawcy, kod (zajęty, czyli z wczytaną kartą: kolejny, najwyżej {@link SUPPLIER_CODE_TRIES}
  * prób, potem makro staje), Pochodz. 2, hasło, NIP, nazwa, adres, kod pocztowy, biuro dystr., telefon 11 i 11, pola Aktu.
- * stanów zamknięcie dostawy i Pełna realiz. zamów., Zatwierdź, Tak, potem Excel z całą listą dostawców i Mercalys na
- * pasek zadań. Wymaga odtwarzacza od wersji 40 (WEBFREECODE).
+ * stanów zamknięcie dostawy i Pełna realiz. zamów., Zatwierdź, Tak, potem zapis listy dostawców krokami z serwera
+ * (`listSaveSteps`, te same co w codziennej aktualizacji raportów: Excel i zapis pod ścieżką z Importu danych; puste =
+ * bez zapisu) i Mercalys na pasek zadań. Wymaga odtwarzacza od wersji 46 (WEBFREECODE, EXCELSAVE).
  */
-export function buildSupplierMacro(supplier: SupplierMacro) {
+export function buildSupplierMacro(supplier: SupplierMacro, listSaveSteps: readonly string[]) {
   const s = SUPPLIER_SCREEN
   const key = (field: string, value: string, end = '{Tab}') => `WEBKEY|${WINDOW}|${field}|^a${keysText(value)}${end}`
   return (
@@ -959,11 +957,11 @@ export function buildSupplierMacro(supplier: SupplierMacro) {
       `WEBWAIT|${DIALOG}|Oui|${s.createText}|${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${DIALOG}|Oui`,
       `SLEEP|${AFTER_CONFIRM_SLEEP_MS}`,
+      // Karta zapisana, gdy strona wróciła (przycisk Excel); dopiero wtedy zapis listy dostawców.
       `WEBWAIT|${WINDOW}|${s.excelButton}||${PAGE_TIMEOUT_MS}`,
-      `WEBCLICK|${WINDOW}|${s.excelButton}`,
-      `WEBWAIT|${WINDOW}|${s.excelFromField}||${PAGE_TIMEOUT_MS}`,
-      `WEBCLICK|${WINDOW}|${s.excelApproveButton}`,
-      `SLEEP|${AFTER_CONFIRM_SLEEP_MS}`,
+      ...(listSaveSteps.length > 0
+        ? ['# Lista dostawców do pliku z Importu danych (jak w aktualizacji raportów)', ...listSaveSteps]
+        : ['# Brak ścieżki zapisu listy dostawców w ustawieniach Importu danych: lista nie zostanie zapisana']),
       `WINMIN|${PROGRAM_WINDOW}`,
     ].join('\r\n') + '\r\n'
   )

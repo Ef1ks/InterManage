@@ -335,6 +335,12 @@ internal sealed class DataUpdate
         {
             return Nothing(macro, "Nie działa odtwarzacz makr (AutoJob). Uruchom go i kliknij „Spróbuj ponownie”.");
         }
+        form.MacroRunning(true);
+        for (var left = MacroRunner.CountdownSeconds; left > 0; left--)
+        {
+            form.Status("Makro w Mercalys rusza za " + left + " s. Odejdź od komputera.");
+            await Task.Delay(1000, cancel).ConfigureAwait(false);
+        }
         form.Status("Uruchamiam makro w Mercalys…");
         var version = MacroRunner.FindPlayer()?.Version;
         if (version != null && version < MacroPlayback.ResultsFrom)
@@ -359,6 +365,7 @@ internal sealed class DataUpdate
             }
             if (run.Playback == null)
             {
+                form.MacroRunning(false);
                 return Nothing(macro, "Odtwarzacz makr (AutoJob) nie podjął makra. Zamknij okno poprzedniego makra "
                     + "(komunikat z błędem) albo uruchom odtwarzacz ponownie i kliknij „Spróbuj ponownie”.");
             }
@@ -369,7 +376,7 @@ internal sealed class DataUpdate
             .ConfigureAwait(false);
     }
 
-    private const string Working = "Mercalys zapisuje raporty. Nie używaj komputera, aż okno potwierdzi wgranie danych.";
+    private const string Working = "Mercalys zapisuje raporty. Komputer będzie wolny, gdy to okno zmieni nagłówek na „Aktualizacja danych”.";
 
     private static Outcome Nothing(ReportMacro macro, string problem) => new()
     {
@@ -518,6 +525,7 @@ internal sealed class DataUpdate
                     {
                         Log.Warn("Aktualizacja danych: makro z błędem: " + state.Text);
                     }
+                    form.MacroRunning(false);
                     form.Status(state.State == MacroPlayback.PlayState.Ok
                         ? "Mercalys zapisał raporty, czekam na wgranie na serwer. Możesz już używać komputera."
                         : "Makro skończyło się z błędem, czekam na wgranie zapisanych plików.");

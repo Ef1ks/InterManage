@@ -285,9 +285,12 @@ public class ProductImportService {
         ProductDraftService.Result draftResult = drafts.resolve(productImport, reportByEan);
         productImport.recordDrafts(draftResult.matched(), draftResult.removed());
         stages.mark("szkice");
-        // Artykuł, którego zabrakło w raporcie, a jego EAN ma teraz inny artykuł, staje się jego częścią.
+        // Wcielenia ITM8 (kod, który dostał inny towar, zaczyna historię od nowa), a wcielenie, którego zabrakło
+        // w raporcie, a jego EAN ma teraz inny artykuł, staje się jego częścią.
         merges.analyze();
         stages.mark("statystyki");
+        merges.refreshEpochs(storeId);
+        stages.mark("wcielenia");
         merges.endStale(storeId);
         stages.mark("koniec połączeń");
         merges.insertNew(storeId);

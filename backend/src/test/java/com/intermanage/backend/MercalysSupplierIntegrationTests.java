@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -118,6 +119,21 @@ class MercalysSupplierIntegrationTests {
         mvc.perform(get(base + "/mercalys-draft").param("nip", NEW_NIP).cookie(owner))
                 .andExpect(jsonPath("$.code").value("4"))
                 .andExpect(jsonPath("$.previous").doesNotExist());
+    }
+
+    @Test
+    void draftCarriesSupplierListSaveStepsFromImportSettings() throws Exception {
+        String base = "/api/stores/" + storeId;
+        mvc.perform(put(base + "/file-locations").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"locations\":{\"import:SUPPLIERS:path\":\"P:\\\\Raporty\\\\dostawcy.xlsx\"}}"))
+                .andExpect(status().isOk());
+        // Te same kroki co w aktualizacji raportów, ale bez #PART: ponowienie części powtórzyłoby zakładanie dostawcy.
+        mvc.perform(get(base + "/suppliers/mercalys-draft").param("nip", NEW_NIP).cookie(owner))
+                .andExpect(jsonPath("$.listSaveProblem").doesNotExist())
+                .andExpect(jsonPath("$.listSaveSteps[0]")
+                        .value("WEBENSURE|Mercalys|mnTv_MAINTENANCE_ac-e001_Fournisseurs|mnTp_MAINTENANCE"))
+                .andExpect(jsonPath("$.listSaveSteps[-1]").value("EXCELSAVE|P:\\Raporty\\dostawcy.xlsx|600000|Kod dost"))
+                .andExpect(jsonPath("$.listSaveSteps[?(@ =~ /^#.*/)]").isEmpty());
     }
 
     @Test

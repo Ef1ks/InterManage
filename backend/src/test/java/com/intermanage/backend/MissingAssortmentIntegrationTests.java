@@ -191,6 +191,20 @@ class MissingAssortmentIntegrationTests {
     }
 
     @Test
+    void orderDialogGetsStockAndRotationFromDaysInStock() throws Exception {
+        // Ta sama rotacja co w raporcie (25 szt. w 15 dniach na stanie), w kolejności z żądania, bez powtórzeń.
+        mvc.perform(post("/api/stores/" + store + "/reports/in-stock-rotation").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itm8s\":[\"" + NEVER_SOLD + "\",\"" + MISSING + "\",\"" + MISSING + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].itm8", contains(NEVER_SOLD, MISSING)))
+                .andExpect(jsonPath("$[0].weekly").value(nullValue()))
+                .andExpect(jsonPath("$[1].weekly").value(11.67))
+                .andExpect(jsonPath("$[1].days").value(15))
+                .andExpect(jsonPath("$[1].stock").value(0.0));
+    }
+
+    @Test
     void categoriesAreSharedWithPartnersAndAssignedPerStore() throws Exception {
         String json = mvc.perform(post(categories(store)).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Wycofane z produkcji\"}"))

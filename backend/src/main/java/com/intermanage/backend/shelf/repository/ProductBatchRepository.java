@@ -67,6 +67,7 @@ public interface ProductBatchRepository extends JpaRepository<ProductBatch, UUID
                        select s.quantity from article_merges m
                        join sales s on s.store_id = m.store_id and s.itm8 = m.alias_itm8
                             and s.sale_date >= b.sales_from
+                            and article_line_epoch(m.store_id, s.itm8, s.ean, s.sale_date) = m.until_day
                        where m.store_id = b.store_id and m.main_itm8 = b.itm8 and m.ended_at is null) x), 0) as sold
             from product_batches b
             left join products p on p.store_id = b.store_id and p.itm8 = b.itm8

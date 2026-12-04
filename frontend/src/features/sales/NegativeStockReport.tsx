@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { BackLink } from '@/components/BackLink'
 import {
   DateField,
-  MultiComboboxField,
+  NomenclatureTreeField,
   SegmentedField,
   SearchableSelectField,
   SwitchField,
@@ -26,9 +26,8 @@ import type { TaskItemDraft } from '@/features/tasks/api'
 import { AssignTaskButton } from '@/features/tasks/AssignTaskButton'
 import { taskMoney, taskNumber, useTaskSelection, useTaskSource } from '@/features/tasks/task-helpers'
 import { TaskSelectCell, TaskSelectHead, TaskSelectionBar } from '@/features/tasks/task-selection'
-import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
 import { salesPaths } from '@/features/sales/paths'
-import { nomenclatureName, StatTile } from '@/features/sales/report-parts'
+import { StatTile } from '@/features/sales/report-parts'
 import { rangeError, useReportParams } from '@/features/sales/report-period'
 import { addDays, todayIso } from '@/lib/dates'
 import { nextSort, type SortAccessors, sortRows, type SortState } from '@/lib/table-sort'
@@ -286,19 +285,13 @@ export function NegativeStockReport({ storeId }: { storeId: string }) {
         </div>
         <p className="text-sm text-muted-foreground">{delivery.hint}</p>
         <div className="grid gap-3 lg:grid-cols-2">
-          <MultiComboboxField
+          <NomenclatureTreeField
             label="Nomenklatura"
             description="Tylko wybrane rejony, rodziny albo podrodziny. Puste = wszystkie."
-            options={(nomenclatures.data ?? []).map((item) => ({
-              value: item.code,
-              label: `${displayCode(item.code)} ${nomenclatureName(item.name)}`,
-              hint: LEVEL_STYLES[item.level].label,
-            }))}
+            options={nomenclatures.data}
+            loading={nomenclatures.isPending}
             value={query.nomenclatures}
             onChange={(codes) => update({ nom: codes })}
-            placeholder={
-              nomenclatures.data?.length === 0 ? 'Brak wgranej nomenklatury' : 'Szukaj po kodzie albo nazwie…'
-            }
           />
           <SearchableSelectField
             label="Ostatni dostawca"

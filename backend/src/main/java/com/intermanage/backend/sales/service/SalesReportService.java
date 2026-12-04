@@ -484,9 +484,11 @@ public class SalesReportService {
             vatPercent = rate == null ? null : BigDecimal.valueOf(rate);
         }
         List<SalesArticleResponse.Merged> merged = merges.findAliases(storeId, product.getItm8()).stream()
-                .map(merge -> merged(storeId, merge.getAliasItm8(), merge.getEan()))
+                // Nazwa wcielenia, bo kod połączonego artykułu mógł dostać już inny towar.
+                .map(merge -> new SalesArticleResponse.Merged(merge.getAliasItm8(),
+                        merges.epochName(storeId, merge.getAliasItm8(), merge.getUntilDay()), merge.getEan()))
                 .toList();
-        SalesArticleResponse.Merged mergedInto = merges.findMain(storeId, product.getItm8())
+        SalesArticleResponse.Merged mergedInto = merges.findMain(storeId, product.getItm8()).stream().findFirst()
                 .map(merge -> merged(storeId, merge.getMainItm8(), merge.getEan()))
                 .orElse(null);
         boolean inCadencier = cadencier.isInCadencier(storeId, product.getItm8());

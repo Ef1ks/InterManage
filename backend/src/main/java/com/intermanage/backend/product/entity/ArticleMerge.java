@@ -1,6 +1,7 @@
 package com.intermanage.backend.product.entity;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import org.hibernate.annotations.Immutable;
@@ -11,9 +12,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * Artykuł {@code aliasItm8}, którego nie ma już w raporcie kartoteki, a jego EAN ({@code ean}) należy teraz do
- * {@code mainItm8} (multikod albo główny EAN): to jeden artykuł, więc karta {@code mainItm8} liczy też sprzedaż
- * i dokumenty {@code aliasItm8}. Wiersze zapisuje i kończy tylko {@code ArticleMergeRepository.refresh*}.
+ * Zamknięte wcielenie {@code aliasItm8} (dzień {@code untilDay}, patrz {@code article_epochs}): artykuł usunięty
+ * z kartoteki albo kod zajęty potem przez inny towar, a jego EAN ({@code ean}) należy teraz do {@code mainItm8}
+ * (multikod albo główny EAN): to jeden artykuł, więc karta {@code mainItm8} liczy też sprzedaż i dokumenty tego
+ * wcielenia {@code aliasItm8}. Wiersze zapisuje i kończy tylko {@code ArticleMergeRepository.refresh*}.
  */
 @Entity
 @Immutable
@@ -28,6 +30,9 @@ public class ArticleMerge {
 
     @Column(name = "alias_itm8", nullable = false, length = 13)
     private String aliasItm8;
+
+    @Column(name = "until_day")
+    private LocalDate untilDay;
 
     @Column(name = "main_itm8", nullable = false, length = 13)
     private String mainItm8;
@@ -54,6 +59,10 @@ public class ArticleMerge {
 
     public String getAliasItm8() {
         return aliasItm8;
+    }
+
+    public LocalDate getUntilDay() {
+        return untilDay;
     }
 
     public String getMainItm8() {

@@ -6,6 +6,7 @@ import { api, ApiError, downloadFile, downloadPostedFile, printFile, printPosted
 import type {
   ArticleCodes,
   ArticleDelivery,
+  InStockRotation,
   ArticleMea,
   ArticleProtocol,
   ArticleRowsPage,
@@ -670,6 +671,17 @@ export function useBasketPreview(storeId: string, itm8s: string[]) {
     staleTime: REPORT_STALE_TIME,
     queryFn: () =>
       api<BasketArticleDetails[]>(`${reportsPath(storeId)}/basket/preview`, { method: 'POST', json: { itm8s } }),
+  })
+}
+
+/** Stan i rotacja na stanie (sprzedaż tygodniowa z dni, w których towar był) do okna zamówienia. */
+export function useInStockRotation(storeId: string, itm8s: string[]) {
+  return useQuery({
+    queryKey: [...reportsKey(storeId), 'in-stock-rotation', itm8s],
+    enabled: itm8s.length > 0,
+    staleTime: REPORT_STALE_TIME,
+    queryFn: () =>
+      api<InStockRotation[]>(`${reportsPath(storeId)}/in-stock-rotation`, { method: 'POST', json: { itm8s } }),
   })
 }
 

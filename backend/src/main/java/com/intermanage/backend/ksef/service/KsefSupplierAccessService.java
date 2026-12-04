@@ -20,6 +20,7 @@ import com.intermanage.backend.ksef.dto.KsefSupplierAccessResponse;
 import com.intermanage.backend.ksef.entity.KsefAllSuppliersAccess;
 import com.intermanage.backend.ksef.entity.KsefInvoice;
 import com.intermanage.backend.ksef.repository.KsefAllSuppliersAccessRepository;
+import com.intermanage.backend.ksef.repository.KsefInvoiceRepository;
 import com.intermanage.backend.ksef.repository.KsefInvoiceSearch;
 import com.intermanage.backend.store.repository.StoreRepository;
 import com.intermanage.backend.supplier.repository.SupplierRepository;
@@ -30,7 +31,11 @@ import com.intermanage.backend.task.repository.StoreTaskRepository;
  * sklepu (wgranej z raportu); wszystkich widzą właściciel, Aderon i ranga Księgowość, a pozostałym kontom włącza to
  * Aderon (albo właściciel) osobno w każdym sklepie. Dotyczy listy Faktur KSeF i okna wczytywania faktur we
  * wprowadzaniu danych. Faktury dostawcy spoza listy takie konto znajdzie, wpisując jego NIP: najwyżej
- * {@value #NIP_LOOKUP_LIMIT} najnowsze z ostatniego miesiąca.
+ * {@value #NIP_LOOKUP_LIMIT} najnowsze z ostatnich {@value #UNLISTED_DAYS} dni.
+ * <p>
+ * To samo ograniczenie obowiązuje fakturę otwieraną po id (PDF, XML, bon, wczytanie do tabeli,
+ * {@link #requireReadable}) i podpowiedzi faktur przy dokumencie ({@link #candidatesFilter}); wcześniej po id i w
+ * podpowiedziach dało się dojść do każdej faktury firmy (ustalenie z 4.12.2026).
  */
 @Service
 public class KsefSupplierAccessService {
@@ -41,16 +46,21 @@ public class KsefSupplierAccessService {
     /** Ile faktur dostawcy spoza listy pokazuje wpisany NIP. */
     public static final int NIP_LOOKUP_LIMIT = 3;
 
+    /** Faktury dostawcy spoza listy: z tylu ostatnich dni (wyszukiwanie po NIP-ie i otwieranie po id). */
+    public static final int UNLISTED_DAYS = 14;
+
     private final KsefAllSuppliersAccessRepository access;
     private final AppUserRepository users;
     private final StoreRepository stores;
     private final StoreTaskRepository tasks;
     private final KsefInvoiceService invoices;
     private final SupplierRepository suppliers;
+    private final KsefInvoiceRepository invoiceRepository;
 
     public KsefSupplierAccessService(KsefAllSuppliersAccessRepository access, AppUserRepository users,
             StoreRepository stores, StoreTaskRepository tasks, KsefInvoiceService invoices,
-            SupplierRepository suppliers) {
+            SupplierRepository suppliers, KsefInvoiceRepository invoiceRepository) {
+        this.invoiceRepository = invoiceRepository;
         this.invoices = invoices;
         this.suppliers = suppliers;
         this.access = access;
@@ -102,10 +112,70 @@ public class KsefSupplierAccessService {
 
     private List<UUID> recentOfSeller(UUID storeId, String nip, KsefInvoiceSearch.Filter filter,
             Specification<KsefInvoice> extra) {
-        LocalDate since = LocalDate.now(StoreTime.ZONE).minusMonths(1);
+        LocalDate since = unlistedSince();
         Specification<KsefInvoice> seller = (root, query, cb) -> cb.and(cb.equal(root.get("sellerNip"), nip),
                 cb.greaterThanOrEqualTo(root.get("issueDate"), since));
         return invoices.ids(storeId, filter.withQuery(null), and(seller, extra), NIP_LOOKUP_LIMIT);
+    }
+
+    private static LocalDate unlistedSince() {
+        return LocalDate.now(StoreTime.ZONE).minusDays(UNLISTED_DAYS);
+    }
+
+    /**
+     * Faktura otwierana po id (PDF, XML, bon, wczytanie do tabeli): konto bez wglądu we wszystkich dostawców dostaje ją,
+     * gdy sprzedawca jest na liście dostawców sklepu, faktura jest już w pracy sklepów firmy (dokument, zwrot,
+     * piekarnia, mięso, wprowadzanie danych; korekta takiej faktury też) albo ma najwyżej {@value #UNLISTED_DAYS} dni.
+     */
+    @Transactional(readOnly = true)
+    public void requireReadable(UUID viewerId, UUID storeId, UUID invoiceId) {
+        if (seesAllSuppliers(storeId, viewerId)) {
+            return;
+        }
+        KsefInvoice invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono faktury"));
+        if (listed(storeId, invoice) || recent(invoice) || inWork(invoice)
+                || invoiceRepository.findCorrectedIds(invoiceId).stream().anyMatch(this::inWork)) {
+            return;
+        }
+        throw ApiException.forbidden("Ta faktura jest od dostawcy spoza listy dostawców sklepu i ma więcej niż "
+                + UNLISTED_DAYS + " dni. Wszystkie faktury widzą Aderon, Księgowość i konta, którym Aderon to włączy.");
+    }
+
+    /**
+     * Podpowiedzi faktur przy dokumencie: dla konta bez wglądu we wszystkich dostawców tylko dostawcy z listy i faktury
+     * już przypięte do dokumentów firmy; {@code null} = bez ograniczenia.
+     */
+    @Transactional(readOnly = true)
+    public Specification<KsefInvoice> candidatesFilter(UUID viewerId, UUID storeId, String nip) {
+        if (seesAllSuppliers(storeId, viewerId)) {
+            return null;
+        }
+        Specification<KsefInvoice> listed = KsefInvoiceSearch.listedSuppliersOnly(storeId);
+        return listed.or((root, query, cb) -> KsefInvoiceSearch.hasDocument(root, query, cb, nip));
+    }
+
+    private boolean listed(UUID storeId, KsefInvoice invoice) {
+        return invoice.getSellerNip() != null
+                && !suppliers.findCodesByNips(storeId, List.of(invoice.getSellerNip())).isEmpty();
+    }
+
+    private static boolean recent(KsefInvoice invoice) {
+        return invoice.getIssueDate() != null && !invoice.getIssueDate().isBefore(unlistedSince());
+    }
+
+    private boolean inWork(UUID invoiceId) {
+        return invoiceRepository.findById(invoiceId).map(this::inWork).orElse(false);
+    }
+
+    private boolean inWork(KsefInvoice invoice) {
+        if (invoiceRepository.isAttached(invoice.getId())) {
+            return true;
+        }
+        Specification<KsefInvoice> withDocument = (root, query, cb) -> cb.and(
+                cb.equal(root.get("id"), invoice.getId()),
+                KsefInvoiceSearch.hasDocument(root, query, cb, invoice.getNip()));
+        return invoiceRepository.count(withDocument) > 0;
     }
 
     /** NIP wpisany w wyszukiwarkę (z kreskami, spacjami albo „PL”), gdy dostawcy nie ma na liście dostawców sklepu. */

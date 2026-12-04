@@ -4,7 +4,7 @@ import { Link, useBlocker, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
-import { FormAlert, SegmentedField } from '@/components/form'
+import { FormAlert, SegmentedField, TextField } from '@/components/form'
 import { HowTo } from '@/components/HowTo'
 import {
   AlertDialog,
@@ -66,6 +66,14 @@ import { cn } from '@/lib/utils'
 /** {@code pieceWeight}: średnia waga 1 sztuki w kg, tylko dla składników na sztuki (pusty tekst = nieznana). */
 type Row = { product: PriceProduct; quantity: string; pieceWeight: string }
 
+type ProductSource = 'CATALOG' | 'NEW'
+
+/** Wyrób z kartoteki albo nowy, którego jeszcze w niej nie ma (kalkulacja powstaje przed założeniem artykułu). */
+const PRODUCT_SOURCES: { value: ProductSource; label: string }[] = [
+  { value: 'CATALOG', label: 'Z kartoteki' },
+  { value: 'NEW', label: 'Nowy wyrób' },
+]
+
 const MODES: { value: CalculationMode; label: string }[] = [
   { value: 'PER_KG', label: 'Skład na 1 kg' },
   { value: 'PER_BATCH', label: 'Skład na cały przepis' },
@@ -97,7 +105,11 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
   )
   const { remove, restore } = useDeleteCalculation(storeId)
 
-  const [product, setProduct] = useState<FinishedProduct | null>(calculation?.product ?? null)
+  const [catalogProduct, setProduct] = useState<FinishedProduct | null>(calculation?.product ?? null)
+  // Kalkulacja bez wyrobu z kartoteki otwiera się jako nowy wyrób z wpisaną nazwą.
+  const [source, setSource] = useState<ProductSource>(calculation && !calculation.product ? 'NEW' : 'CATALOG')
+  const [newName, setNewName] = useState(calculation && !calculation.product ? calculation.name : '')
+  const product = source === 'CATALOG' ? catalogProduct : null
   const [mode, setMode] = useState<CalculationMode>(calculation?.mode ?? 'PER_KG')
   const [batchYield, setBatchYield] = useState(toInputValue(calculation?.batchYield))
   const [vatRate, setVatRate] = useState(calculation?.vatRate ?? DEFAULT_VAT_RATE)
@@ -126,7 +138,7 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
   const leaving = useRef(false)
 
   const current = snapshot(
-    product?.productId ?? null,
+    source === 'CATALOG' ? (product?.productId ?? null) : `new:${newName.trim()}`,
     mode,
     batchYield,
     vatRate,
@@ -201,7 +213,11 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
   const removeRow = (productId: string) =>
     setRows((current) => current.filter((row) => row.product.productId !== productId))
 
-  const productError = submitted && !product ? 'Wybierz wyrób z kartoteki' : undefined
+  const productError =
+    submitted && source === 'CATALOG' && !product
+      ? 'Wybierz wyrób z kartoteki albo, gdy go jeszcze nie ma, „Nowy wyrób”'
+      : undefined
+  const nameError = submitted && source === 'NEW' && !newName.trim() ? 'Wpisz nazwę nowego wyrobu' : undefined
   const yieldError = submitted && mode === 'PER_BATCH' ? yieldParsed.error : undefined
   const markupError = submitted && ownMarkup ? markupParsed.error : undefined
   const priceError = hasManualPrice && (submitted || !editingPrice) ? manualParsed.error : undefined
@@ -214,7 +230,7 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
       isPieceUnit(row.product.unit) ? parsePieceWeight(row.pieceWeight) : { value: null },
     )
     if (
-      !product ||
+      (source === 'CATALOG' ? !product : !newName.trim()) ||
       (mode === 'PER_BATCH' && yieldParsed.error) ||
       (ownMarkup && markupParsed.error) ||
       (hasManualPrice && manualParsed.error) ||
@@ -234,7 +250,8 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
       {
         id: calculation?.id,
         request: {
-          productId: product.productId,
+          productId: product?.productId ?? null,
+          name: source === 'NEW' ? newName.trim() : null,
           mode,
           batchYield: mode === 'PER_BATCH' ? (yieldParsed.value ?? null) : null,
           vatRate,
@@ -465,7 +482,9 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
           steps={[
             <>
               Wybierz <strong className="font-semibold text-foreground">wyrób z kartoteki</strong> (działy 24, 36, 46) -
-              jego EAN trafi do eksportu.
+              jego EAN trafi do eksportu. Wyrób, którego jeszcze nie ma w kartotece, policzysz jako{' '}
+              <strong className="font-semibold text-foreground">nowy wyrób</strong> z samą nazwą, a po założeniu
+              artykułu wybierzesz go tutaj.
             </>,
             <>
               Zdecyduj, czy wpisujesz skład <strong className="font-semibold text-foreground">na 1 kg</strong>, czy{' '}
@@ -489,8 +508,13 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
         <div className="grid gap-4">
           <Card className="gap-4 p-5">
             <div className="grid gap-1.5">
-              <h2 className="text-sm font-medium">Wyrób</h2>
-              {canEdit && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-medium">Wyrób</h2>
+                {canEdit && (
+                  <SegmentedField label="Skąd wyrób" options={PRODUCT_SOURCES} value={source} onChange={setSource} />
+                )}
+              </div>
+              {canEdit && source === 'CATALOG' && (
                 <FinishedProductPicker
                   storeId={storeId}
                   calculationId={calculation?.id}
@@ -498,6 +522,22 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
                   onChange={setProduct}
                   invalid={productError !== undefined}
                 />
+              )}
+              {canEdit && source === 'NEW' && (
+                <TextField
+                  label="Nazwa nowego wyrobu"
+                  value={newName}
+                  maxLength={150}
+                  onChange={(event) => setNewName(event.target.value)}
+                  error={nameError}
+                  hint="Wyrobu nie ma jeszcze w kartotece, więc cena nie trafi do eksportu ani do tabeli. Gdy założysz artykuł, wybierz go „Z kartoteki”."
+                />
+              )}
+              {!canEdit && !product && calculation && (
+                <p className="text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">{calculation.name}</span> · wyrobu nie ma jeszcze w
+                  kartotece
+                </p>
               )}
               {productError && <p className="text-sm text-destructive">{productError}</p>}
               {product && (

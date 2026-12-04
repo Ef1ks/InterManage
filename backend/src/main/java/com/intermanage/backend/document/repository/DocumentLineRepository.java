@@ -366,26 +366,42 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
      * którego nie ma w kartotece, więc taka linia należy do artykułu po EAN-ie (główny, dawne pary, multikody; bez zer
      * wiodących, też krótkie kody towaru luzem, np. 219394). Linia z ITM8 z kartoteki należy tylko do swojego
      * artykułu, bo EAN-y bywają przenoszone między artykułami. Warunek {@link #ARTICLE_LINE} korzysta z {@link #ARTICLE_EANS}.
-     * Artykuł obejmuje też połączone z nim artykuły usunięte z kartoteki ({@code article_merges}): ich linie i EAN-y.
+     * Artykuł to jego wcielenia ({@code article_members}): bieżące i połączone z nim zamknięte wcielenia innych ITM8
+     * (artykuły usunięte z kartoteki), z ich liniami i EAN-ami. Zamknięte wcielenia własnego ITM8 (kod miał wcześniej
+     * inny towar) do artykułu nie należą.
      */
-    String ARTICLE_EANS = """
-            with article_eans as (
-                select ltrim(btrim(p.ean), '0') as ean from products p
-                where p.store_id = :storeId and p.itm8 in """ + ArticleMergeRepository.ARTICLE_ITM8S + """
+    String ARTICLE_EANS = "with " + ArticleMergeRepository.ARTICLE_MEMBERS + """
 
+            , article_eans as (
+                select ltrim(btrim(p.ean), '0') as ean
+                from article_members m join products p on p.store_id = :storeId and p.itm8 = m.itm8
+                where m.until = date 'infinity'
                 union
-                select ltrim(btrim(pe.ean), '0') from product_eans pe join products p on p.id = pe.product_id
-                where p.store_id = :storeId and p.itm8 in """ + ArticleMergeRepository.ARTICLE_ITM8S + """
-
+                select ltrim(btrim(pe.ean), '0')
+                from article_members m
+                join products p on p.store_id = :storeId and p.itm8 = m.itm8
+                join product_eans pe on pe.product_id = p.id
+                where m.until = date 'infinity'
+                  and (m.plain or not exists (select 1 from article_epochs e
+                                              where e.store_id = :storeId and e.itm8 = m.itm8
+                                                and ltrim(btrim(pe.ean), '0') = any (e.eans)))
+                union
+                select u.ean
+                from article_members m
+                join article_epochs e on e.store_id = :storeId and e.itm8 = m.itm8 and e.until_day = m.until
+                cross join unnest(e.eans) as u(ean)
                 union
                 select ltrim(btrim(pc.ean), '0') from product_codes pc
                 where pc.store_id = :storeId and pc.itm8 = :itm8 and pc.current
             )
             """;
 
+    /** Linia {@code l} artykułu w zapytaniu z {@link #ARTICLE_EANS}; {@code d} to dokument, którego datę bierze. */
     String ARTICLE_LINE = """
-            (l.itm8 in """ + ArticleMergeRepository.ARTICLE_ITM8S + """
-
+            (exists (select 1 from article_members m
+                     where m.itm8 = l.itm8
+                       and (m.plain or m.until = article_line_epoch(:storeId, l.itm8, l.ean,
+                                                                    cast(d.document_date as date))))
              or ltrim(btrim(l.ean), '0') in (select ean from article_eans where ean <> '')
                 and not exists (select 1 from products o where o.store_id = :storeId and o.itm8 = l.itm8))
             """;
@@ -394,12 +410,19 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
      * Id linii dokumentów artykułu, ta sama reguła co {@link #ARTICLE_LINE}, ale jako dwie gałęzie po indeksach
      * ({@code document_lines_itm8_idx} i {@code document_lines_ean_plain}, V164) zamiast warunku z OR, przy którym
      * baza przeglądała całe {@code document_lines} (ok. 0,6 s przy każdym otwarciu karty). Liczone raz
-     * ({@code materialized}). Linie wszystkich sklepów: sklep zawęża złączenie z dokumentem.
+     * ({@code materialized}). Linie wszystkich sklepów: sklep zawęża złączenie z dokumentem; wcielenie linii liczy
+     * się tylko dla ITM8 z zamkniętymi wcieleniami i tylko dla linii sklepu.
      */
     String ARTICLE_LINE_IDS = """
             , article_line_ids as materialized (
-                select l.id from document_lines l where l.itm8 in """ + ArticleMergeRepository.ARTICLE_ITM8S + """
-
+                select l.id
+                from article_members m
+                join document_lines l on l.itm8 = m.itm8
+                where m.plain
+                   or exists (select 1 from documents d
+                              where d.id = l.document_id and d.store_id = :storeId
+                                and m.until = article_line_epoch(:storeId, l.itm8, l.ean,
+                                                                 cast(d.document_date as date)))
                 union
                 select l.id
                 from article_eans e
@@ -642,11 +665,14 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
      * Likwidacje (PL) artykułu dzień po dniu wg daty dokumentu, {@code from} i {@code to} włącznie: wartość zakupu
      * netto linii (wydanie, więc z minusem). Dni bez likwidacji nie ma w wyniku.
      */
-    @Query(value = """
+    @Query(value = "with " + ArticleMergeRepository.ARTICLE_MEMBERS + """
+
             select cast(d.document_date as date) as day, coalesce(sum(l.purchase_value), 0) as purchase_value
-            from document_lines l
+            from article_members m
+            join document_lines l on l.itm8 = m.itm8
             join documents d on d.id = l.document_id and d.error_marked_at is null
-            where d.store_id = :storeId and d.type = 'PL' and l.itm8 in """ + ArticleMergeRepository.ARTICLE_ITM8S + """
+            where d.store_id = :storeId and d.type = 'PL'
+              and (m.plain or m.until = article_line_epoch(:storeId, l.itm8, l.ean, cast(d.document_date as date)))
               and d.document_date >= cast(:from as timestamp)
               and d.document_date < cast(:to as timestamp) + interval '1 day'
             group by 1
@@ -920,7 +946,7 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
                 where p.store_id = :storeId
             ), article_eans as (
                 select c.ean, min(coalesce(mm.main_itm8, c.itm8)) as itm8
-                from article_codes c left join merged mm on mm.alias_itm8 = c.itm8
+                from article_codes c left join merged mm on mm.alias_itm8 = c.itm8 and c.ean = any (mm.eans)
                 where c.ean <> '' group by c.ean
             )
             """;
@@ -933,6 +959,8 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
                 join documents d on d.id = l.document_id and d.error_marked_at is null
                 left join products p on p.store_id = :storeId and p.itm8 = l.itm8
                 left join merged mm on mm.alias_itm8 = l.itm8
+                                    and mm.until_day = article_line_epoch(:storeId, l.itm8, l.ean,
+                                                                          cast(d.document_date as date))
                 left join article_eans e on p.id is null and e.ean = ltrim(btrim(l.ean), '0')
                 where d.store_id = :storeId and d.type = 'PZ' and l.quantity > 0
                   and d.document_date >= :since

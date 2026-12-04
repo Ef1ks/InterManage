@@ -21,7 +21,7 @@ namespace Intermanage.AutoJob;
 sealed class App : ApplicationContext
 {
     public const string Product = "Intermanage Makra";
-    public const string Version = "0.91";
+    public const string Version = "0.94";
 
     public static readonly string RemoteFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");
@@ -37,6 +37,7 @@ sealed class App : ApplicationContext
     readonly HotkeyWindow? hotkeys;
     readonly SynchronizationContext? ui;
     readonly System.Windows.Forms.Timer? remoteTimer;
+    readonly System.Windows.Forms.Timer? foregroundTimer;
     readonly System.Windows.Forms.Timer? hideTimer;
     ToolStripMenuItem? autostartItem;
     Mutex? presence;
@@ -76,7 +77,11 @@ sealed class App : ApplicationContext
             CheckRemoteHelp();
         };
         remoteTimer.Start();
-        hideTimer = new System.Windows.Forms.Timer { Interval = 10000 };
+        // Co 200 ms: pulpit zdalny na wierzchu zdejmuje Alt+E i Alt+R (bez hooków, samo okno na pierwszym planie).
+        foregroundTimer = new System.Windows.Forms.Timer { Interval = 200 };
+        foregroundTimer.Tick += (_, _) => hotkeys?.Suspend(running == null && Win.IsRemoteDesktop(Win.Foreground()));
+        foregroundTimer.Start();
+        hideTimer =new System.Windows.Forms.Timer { Interval = 10000 };
         hideTimer.Tick += (_, _) =>
         {
             hideTimer.Stop();
@@ -388,6 +393,7 @@ sealed class App : ApplicationContext
     void Quit()
     {
         remoteTimer?.Stop();
+        foregroundTimer?.Stop();
         ExitThread();
     }
 
@@ -597,6 +603,12 @@ sealed class App : ApplicationContext
             Notify("Pomoc zdalna: brak programu IntermanageDesk w Dokumentach. Pobierz go ze strony Intermanage (Do pobrania) i zapisz w Dokumentach.");
             return;
         }
+        if (IsRunning(exe))
+        {
+            // Druga kopia AnyDeska bez instalacji (to samo ID) wywraca działającą i połączenie się nie udaje (od 0.92).
+            Notify("Pomoc zdalna: IntermanageDesk już działa, połączenie przyjdzie do niego.");
+            return;
+        }
         try
         {
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) ?? "" });
@@ -628,6 +640,23 @@ sealed class App : ApplicationContext
                 return installed;
         }
         return null;
+    }
+
+    /// <summary>Program już działa (proces o nazwie pliku, tylko przy prośbie o pomoc zdalną, bez przeglądania co chwilę).</summary>
+    static bool IsRunning(string exe)
+    {
+        var processes = Array.Empty<Process>();
+        try
+        {
+            processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe));
+            return processes.Length > 0;
+        }
+        catch { return false; }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
     }
 
     /// <summary>Plik makra młodszy niż minuta (starszy to makro, z którego agent już zrezygnował).</summary>
@@ -688,8 +717,44 @@ sealed class HotkeyWindow : NativeWindow
         CreateHandle(new CreateParams());
     }
 
+    readonly System.Collections.Generic.Dictionary<int, (uint Modifiers, Keys Key)> paused = new();
+    bool suspended;
+
+    /// <summary>
+    /// Alt+E i Alt+R zdjęte, gdy na wierzchu jest pulpit zdalny (AnyDesk do innego sklepu): skrót zarejestrowany
+    /// w Windows łapie klawisz, zanim dostanie go AnyDesk, a schowek AnyDesk przenosi, więc makro skopiowane dla
+    /// innego sklepu ruszało na tym komputerze (4.12.2026). Zdjęty skrót idzie prosto do okna zdalnego.
+    /// </summary>
+    public void Suspend(bool value)
+    {
+        if (suspended == value)
+            return;
+        suspended = value;
+        foreach (var id in new[] { AltE, AltR })
+        {
+            if (value)
+            {
+                if (registered.TryGetValue(id, out var entry))
+                {
+                    paused[id] = entry;
+                    Unregister(id);
+                }
+            }
+            else if (paused.TryGetValue(id, out var entry))
+            {
+                paused.Remove(id);
+                Register(id, entry.Modifiers, entry.Key);
+            }
+        }
+    }
+
     public void Register(int id, uint modifiers, Keys key)
     {
+        if (suspended && (id == AltE || id == AltR))
+        {
+            paused[id] = (modifiers, key);
+            return;
+        }
         if (registered.ContainsKey(id))
             return;
         if (RegisterHotKey(Handle, id, modifiers | ModNoRepeat, (uint)key))

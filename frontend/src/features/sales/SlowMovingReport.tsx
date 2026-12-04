@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
-import { MultiComboboxField, SegmentedField, SearchableSelectField, TextField } from '@/components/form'
+import { NomenclatureTreeField, SegmentedField, SearchableSelectField, TextField } from '@/components/form'
 import { compareSupplierCodes } from '@/lib/supplier-order'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
@@ -27,7 +27,6 @@ import {
   useSlowMoving,
   useSlowMovingPdf,
 } from '@/features/sales/api'
-import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
 import { salesPaths } from '@/features/sales/paths'
 import { dayCount, daysLabel, formatRange, PERIOD_MODES, type PeriodMode } from '@/features/sales/periods'
 import {
@@ -37,7 +36,7 @@ import {
   type CategoryKey,
   OTHER_CATEGORY,
 } from '@/features/sales/price-review'
-import { ChartButton, nomenclatureName, StatTile } from '@/features/sales/report-parts'
+import { ChartButton, StatTile } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
   MODE_PARAMS,
@@ -211,19 +210,13 @@ export function SlowMovingReport({ storeId }: { storeId: string }) {
         </div>
 
         <div className="grid gap-3 lg:grid-cols-2">
-          <MultiComboboxField
+          <NomenclatureTreeField
             label="Nomenklatura"
             description="Tylko wybrane rejony, rodziny albo podrodziny. Puste = wszystkie."
-            options={(nomenclatures.data ?? []).map((item) => ({
-              value: item.code,
-              label: `${displayCode(item.code)} ${nomenclatureName(item.name)}`,
-              hint: LEVEL_STYLES[item.level].label,
-            }))}
+            options={nomenclatures.data}
+            loading={nomenclatures.isPending}
             value={query.nomenclatures}
             onChange={(codes) => update({ nom: codes })}
-            placeholder={
-              nomenclatures.data?.length === 0 ? 'Brak wgranej nomenklatury' : 'Szukaj po kodzie albo nazwie…'
-            }
           />
           <div className="flex flex-wrap items-start gap-3">
             <SearchableSelectField

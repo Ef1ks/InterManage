@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { BackLink } from '@/components/BackLink'
 import { LST_FOLDER, lstFile, lstFileName } from '@/features/data-entry/lst-file'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
-import { MultiComboboxField, SegmentedField, TextField } from '@/components/form'
+import { MultiComboboxField, NomenclatureTreeField, SegmentedField, TextField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { Button } from '@/components/ui/button'
@@ -244,19 +244,13 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
         </div>
 
         <div className="grid items-start gap-x-4 gap-y-5 border-t p-4 md:grid-cols-2 xl:grid-cols-3">
-          <MultiComboboxField
+          <NomenclatureTreeField
             label="Nomenklatura"
             hint="Rejony, rodziny albo podrodziny. Puste = cały sklep."
-            options={(nomenclatures.data ?? []).map((item) => ({
-              value: item.code,
-              label: `${displayCode(item.code)} ${nomenclatureName(item.name)}`,
-              hint: LEVEL_STYLES[item.level].label,
-            }))}
+            options={nomenclatures.data}
+            loading={nomenclatures.isPending}
             value={filter}
             onChange={(codes) => update({ nom: codes })}
-            placeholder={
-              nomenclatures.data?.length === 0 ? 'Brak wgranej nomenklatury' : 'Szukaj po kodzie albo nazwie…'
-            }
           />
           <MultiComboboxField
             label="Marka"

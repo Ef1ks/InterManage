@@ -1064,6 +1064,9 @@ export type MercalysSupplierDraft = {
   fromGus: boolean
   gusProblem: string | null
   previous: MercalysSupplierCreation | null
+  /** Kroki makra raportów zapisujące listę dostawców (puste, gdy brakuje ustawień: `listSaveProblem`). */
+  listSaveSteps: string[]
+  listSaveProblem: string | null
 }
 
 export type Supplier = {
@@ -1961,7 +1964,7 @@ export type FinishedProduct = {
 /** Kalkulacja na liście: koszt 1 kg z zapamiętanych cen składników i cena sprzedaży (narzut + VAT, do ,99 zł). */
 export type PriceCalculationSummary = {
   id: string
-  /** Pusty tylko w kalkulacjach sprzed powiązania z kartoteką. */
+  /** Pusty, gdy wyrobu jeszcze nie ma w kartotece (wtedy `name` wpisano w kreatorze) i w starych kalkulacjach. */
   product: FinishedProduct | null
   name: string
   mode: CalculationMode
@@ -2087,7 +2090,9 @@ export type CalculationImport = {
 }
 
 export type PriceCalculationRequest = {
-  productId: string
+  /** {@code null}: wyrobu nie ma jeszcze w kartotece, kalkulacja nosi nazwę `name`. */
+  productId: string | null
+  name: string | null
   mode: CalculationMode
   batchYield: number | null
   vatRate: number
@@ -2436,6 +2441,17 @@ export type ZeroStockItem = {
   name: string | null
   brand: string | null
   stock: number | null
+}
+
+/**
+ * Stan z kartoteki i rotacja tygodniowa liczona tylko z dni na stanie ({@code days}); puste {@code weekly}, gdy po
+ * żadnej dostawie z ostatniego roku nic się nie sprzedało.
+ */
+export type InStockRotation = {
+  itm8: string
+  stock: number | null
+  weekly: number | null
+  days: number | null
 }
 
 /** Rodziny w kolejności kodów; pusty {@code cadencierGeneratedAt} = sklep nie ma listy cadencier. */

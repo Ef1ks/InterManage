@@ -134,7 +134,7 @@ import {
   usePriceControlPendingCount,
   useAddPromoPrices,
 } from './api'
-import { DataEntryGrid, type GridHandle } from './DataEntryGrid'
+import { DataEntryGrid, type FooterCell, type GridFooter, type GridHandle } from './DataEntryGrid'
 import {
   duplicateGroups,
   eanDuplicateGroups,
@@ -162,7 +162,7 @@ import {
   type SortDirection,
   sortedRows,
 } from './column-filters'
-import { addTotals, differs, invoiceTotals, signedMoney } from './invoice-totals'
+import { addTotals, differs, type InvoiceTotals, invoiceTotals, signedMoney } from './invoice-totals'
 import { type CatalogAddition, CatalogListDialog } from './CatalogListDialog'
 import { BonCorrectionDialog } from './BonCorrectionDialog'
 import { CorrectionBanner } from './CorrectionBanner'
@@ -1004,6 +1004,29 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const lowMargin = (row: DataEntryRow) => serviceKind(row) === null && belowRequiredMargin(row, pricing)
   const lowMarginCount = filled.filter(lowMargin).length
   const totals = useMemo(() => invoiceTotals(rows, invoice), [rows, invoice])
+  // Sumy w wierszu „Razem” pod tabelą, każda pod swoją kolumną (wcześniej w rzędzie nad tabelą).
+  const footer: GridFooter = {
+    label: `Razem · ${filled.length} poz.`,
+    cells: {
+      quantity: {
+        label: 'Ilość razem',
+        value: totals.quantity.toLocaleString('pl-PL', { maximumFractionDigits: 3 }),
+      },
+      value: comparedCell('Suma netto', totals.net, totals.invoiceNet, totals.netDiff),
+      vat: comparedCell('VAT', totals.vat, totals.invoiceVat, totals.vatDiff),
+      salePrice: {
+        label: 'Wartość w cenach sprzedaży',
+        value: formatMoney(totals.saleValue),
+        title: 'Wartość w cenach sprzedaży brutto (ilość × cena sprzedaży)',
+      },
+    },
+    extra: [
+      {
+        ...comparedCell('Brutto', totals.gross, totals.invoiceGross, totals.grossDiff),
+        value: `${formatMoney(totals.gross)} zł`,
+      },
+    ],
+  }
 
   const removeRows = (ids: string[]) => {
     const before = currentDraft()
@@ -2508,21 +2531,17 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       <>
         <div className="mb-2 flex items-start gap-3">
           <dl className="flex min-w-0 flex-1 flex-wrap gap-x-6 gap-y-1 text-sm tabular-nums">
-            <Stat label="Pozycje" value={filled.length} />
-            <Stat
-              label="Suma netto"
-              value={<ComparedSum value={totals.net} document={totals.invoiceNet} diff={totals.netDiff} />}
-            />
-            <Stat
-              label="VAT"
-              value={<ComparedSum value={totals.vat} document={totals.invoiceVat} diff={totals.vatDiff} />}
-            />
-            <Stat
-              label="Suma brutto"
-              value={<ComparedSum value={totals.gross} document={totals.invoiceGross} diff={totals.grossDiff} />}
-            />
-            <Stat label="Ilość razem" value={totals.quantity.toLocaleString('pl-PL', { maximumFractionDigits: 3 })} />
-            <Stat label="Wartość w cenach sprzedaży" value={`${formatMoney(totals.saleValue)} zł`} />
+            {totals.mismatch && (
+              <div className="flex items-baseline gap-1.5">
+                <dt className="text-muted-foreground">Sumy z fakturą</dt>
+                <dd
+                  className="rounded bg-red-300 px-1.5 font-semibold text-red-950 dark:bg-red-800 dark:text-red-50"
+                  title="Sprawdź ilości i ceny: program sklepu nie przyjmie dokumentu z błędną ilością"
+                >
+                  {invoiceDiffText(totals)}
+                </dd>
+              </div>
+            )}
             <Stat label="Nowe" value={newCount} />
             {changedCount > 0 && <Stat label="Zmienione z kartoteki" value={changedCount} />}
             <Stat label="Do sprawdzenia" value={toCheck} highlight={toCheck > 0} />
@@ -2571,6 +2590,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
           stickyTop={`calc(var(--chrome-top) + ${toolbarHeight}px)`}
           columns={gridColumns}
           onColumnResize={resizeColumn}
+          footer={footer}
           headerExtra={columnHeader}
           sort={sort}
         />
@@ -3180,37 +3200,30 @@ export function ToolbarDivider() {
   return <span aria-hidden className="mx-1 h-5 w-px bg-border" />
 }
 
-/**
- * Suma tabeli i porównanie z sumą z faktury: zgodna (do 2 gr zaokrągleń) na zielono, różna na czerwono z różnicą
- * tabela − faktura. Bez faktury (albo bez sum w dokumencie) sama suma tabeli.
- */
-function ComparedSum({ value, document, diff }: { value: number; document: number | null; diff: number | null }) {
-  const money = `${formatMoney(value)} zł`
-  if (document === null || diff === null) return money
-  if (!differs(diff)) {
-    return (
-      <span className="flex items-baseline gap-1.5">
-        {money}
-        <span
-          className="rounded bg-emerald-200 px-1.5 text-xs font-medium text-emerald-950 dark:bg-emerald-900 dark:text-emerald-50"
-          title={`Na fakturze ${formatMoney(document)} zł`}
-        >
-          zgodna z fakturą
-        </span>
-      </span>
-    )
-  }
-  return (
-    <span className="flex items-baseline gap-1.5">
-      {money}
-      <span
-        className="rounded bg-red-300 px-1.5 text-xs font-medium text-red-950 dark:bg-red-800 dark:text-red-50"
-        title="Sprawdź ilości i ceny: program sklepu nie przyjmie dokumentu z błędną ilością"
-      >
-        faktura {formatMoney(document)} zł · różnica {signedMoney(diff)} zł
-      </span>
-    </span>
-  )
+/** Różnice tabela − faktura, które przekraczają zaokrąglenia, np. „netto +12,30 zł · VAT +2,83 zł”. */
+function invoiceDiffText(totals: InvoiceTotals) {
+  const parts: string[] = []
+  if (totals.netDiff !== null && differs(totals.netDiff)) parts.push(`netto ${signedMoney(totals.netDiff)} zł`)
+  if (totals.vatDiff !== null && differs(totals.vatDiff)) parts.push(`VAT ${signedMoney(totals.vatDiff)} zł`)
+  return `różnica ${parts.join(' · ')}`
+}
+
+/** Suma w stopce porównana z fakturą: zielona zgodna (do 2 gr), czerwona różna, bez faktury bez koloru. */
+function comparedCell(label: string, value: number, document: number | null, diff: number | null): FooterCell {
+  if (document === null || diff === null) return { label, value: formatMoney(value) }
+  return differs(diff)
+    ? {
+        label,
+        value: formatMoney(value),
+        tone: 'error',
+        title: `${label}: na fakturze ${formatMoney(document)} zł, różnica ${signedMoney(diff)} zł`,
+      }
+    : {
+        label,
+        value: formatMoney(value),
+        tone: 'ok',
+        title: `${label}: zgodna z fakturą (${formatMoney(document)} zł)`,
+      }
 }
 
 export function Stat({ label, value, highlight }: { label: string; value: React.ReactNode; highlight?: boolean }) {

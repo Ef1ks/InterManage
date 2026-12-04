@@ -10,7 +10,7 @@ import {
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
-import { MultiComboboxField, SegmentedField, SelectField, TextField } from '@/components/form'
+import { MultiComboboxField, NomenclatureTreeField, SegmentedField, SelectField, TextField } from '@/components/form'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -26,7 +26,7 @@ import {
   useTopSalesPdf,
   useTurnoverSuppliers,
 } from '@/features/sales/api'
-import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
+import { displayCode } from '@/features/sales/nomenclature-levels'
 import { NomenclatureNav, type NomenclatureNavItem } from '@/features/sales/NomenclatureNav'
 import { salesPaths } from '@/features/sales/paths'
 import { ChartButton, formatPercent, nomenclatureName } from '@/features/sales/report-parts'
@@ -199,19 +199,13 @@ export function TopSalesReport({ storeId }: { storeId: string }) {
         </div>
 
         <div className="grid gap-3 lg:grid-cols-2">
-          <MultiComboboxField
+          <NomenclatureTreeField
             label="Nomenklatura"
             description="Tylko wybrane rejony, rodziny albo podrodziny. Puste = wszystkie."
-            options={(nomenclatures.data ?? []).map((item) => ({
-              value: item.code,
-              label: `${displayCode(item.code)} ${nomenclatureName(item.name)}`,
-              hint: LEVEL_STYLES[item.level].label,
-            }))}
+            options={nomenclatures.data}
+            loading={nomenclatures.isPending}
             value={filter}
             onChange={(codes) => update({ nom: codes })}
-            placeholder={
-              nomenclatures.data?.length === 0 ? 'Brak wgranej nomenklatury' : 'Szukaj po kodzie albo nazwie…'
-            }
           />
           <MultiComboboxField
             label="Marka"

@@ -3,7 +3,7 @@ import { DownloadIcon, FileSpreadsheetIcon, PrinterIcon, RotateCcwIcon } from 'l
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
-import { DateField, MultiComboboxField, SearchableSelectField, SegmentedField, TextField } from '@/components/form'
+import { DateField, MultiComboboxField, NomenclatureTreeField, SearchableSelectField, SegmentedField, TextField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
@@ -320,17 +320,13 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
 
         <div className="grid gap-3 lg:grid-cols-2">
           <SearchField />
-          <MultiComboboxField
+          <NomenclatureTreeField
             label="Nomenklatura"
             description="Rejony, rodziny albo podrodziny. Puste = wszystkie."
-            options={(nomenclatures.data ?? []).map((item) => ({
-              value: item.code,
-              label: `${displayCode(item.code)} ${nomenclatureName(item.name)}`,
-              hint: LEVEL_STYLES[item.level].label,
-            }))}
+            options={nomenclatures.data}
+            loading={nomenclatures.isPending}
             value={query.nomenclatures as string[]}
             onChange={(codes) => update({ nom: codes, bez_nom: null })}
-            placeholder="Szukaj po kodzie albo nazwie…"
           />
           <MultiComboboxField
             label="Marka"

@@ -1,6 +1,7 @@
 export { DateField } from '@/components/form/date-field'
 export { Form, FormActions, FormAlert, FormNote } from '@/components/form/form'
 export { MultiComboboxField, type ComboboxOption } from '@/components/form/multi-combobox-field'
+export { NomenclatureTreeField } from '@/components/form/nomenclature-tree-field'
 export { SegmentedField, type SegmentOption } from '@/components/form/segmented-field'
 export { SelectField, type SelectOption } from '@/components/form/select-field'
 export { SearchableSelectField } from '@/components/form/searchable-select-field'

@@ -150,7 +150,7 @@ export function TurnoverFileDialog({ storeId }: { storeId: string }) {
             <DialogDescription>
               Wgraj szablon CSV z portalu. Przy każdym dostawcy (po NIP-ie) wpiszemy zakup netto z miesiąca w jego
               kategoriach: przyjęcia z tego miesiąca i korekty wystawione w tym miesiącu (obniżają miesiąc korekty,
-              kwota może wyjść na minus). Plik wraca z kolumnami oddzielonymi przecinkami.
+              kwota może wyjść na minus). Plik wraca w formacie szablonu, gotowy do wgrania na portal.
             </DialogDescription>
           </DialogHeader>
 

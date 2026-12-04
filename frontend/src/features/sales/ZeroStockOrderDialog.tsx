@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ClockIcon, ShoppingCartIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -6,11 +6,13 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { MAX_QUANTITY, ORDER_EAN, type OrderLine } from '@/features/data-entry/order-file'
+import { formatQuantity } from '@/features/documents/format'
+import { useInStockRotation } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError, fetchPostedFile, saveBlob } from '@/lib/api'
 import { useProtoFolder } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
-import type { ZeroStockItem } from '@/lib/types'
+import type { InStockRotation, ZeroStockItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const DEFAULT_QUANTITY = '1'
@@ -65,6 +67,9 @@ function OrderList({
   onPrepare,
 }: OrderOptions & { storeId: string; items: ZeroStockItem[]; onDone: () => void }) {
   const folder = useProtoFolder(storeId)
+  const itm8s = useMemo(() => items.map((item) => item.itm8), [items])
+  const rotation = useInStockRotation(storeId, itm8s)
+  const rotationOf = useMemo(() => new Map((rotation.data ?? []).map((entry) => [entry.itm8, entry])), [rotation.data])
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set())
   const [quantities, setQuantities] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -170,6 +175,11 @@ function OrderList({
                   {item.brand && <span className="text-muted-foreground"> · {item.brand}</span>}
                 </span>
               </label>
+              <StockAndRotation
+                stock={rotationOf.get(item.itm8)?.stock ?? item.stock}
+                rotation={rotationOf.get(item.itm8)}
+                loading={rotation.isPending}
+              />
               <ArticleStatsButton article={item} skipTab />
               <Input
                 aria-label={`Ilość: ${item.name}`}
@@ -217,5 +227,36 @@ function OrderList({
         </Button>
       </div>
     </>
+  )
+}
+
+/**
+ * „S:12 R:3,5/tydz” przy artykule: stan i sprzedaż tygodniowa liczona tylko z dni, w których towar był na stanie
+ * (od dostawy do ostatniej sprzedaży przed kolejną), żeby przy wpisywaniu ilości widać było prawdziwe tempo.
+ */
+function StockAndRotation({
+  stock,
+  rotation,
+  loading,
+}: {
+  stock: number | null
+  rotation: InStockRotation | undefined
+  loading: boolean
+}) {
+  if (loading) return <span aria-hidden className="loading-shimmer h-4 w-28 shrink-0 rounded" />
+  const weekly = rotation?.weekly ?? null
+  const title = [
+    `Stan: ${stock == null ? 'nieznany' : formatQuantity(stock)}`,
+    weekly == null
+      ? 'Rotacja: brak sprzedaży po dostawach z ostatniego roku'
+      : `Rotacja: ${formatQuantity(weekly)} na tydzień, z ${rotation!.days} dni, w których towar był na stanie`,
+  ].join(' · ')
+  return (
+    <span className="w-28 shrink-0 text-right text-xs text-muted-foreground tabular-nums" title={title}>
+      <span className={cn(stock != null && stock < 0 && 'text-red-700 dark:text-red-300')}>
+        S:{stock == null ? '–' : formatQuantity(stock)}
+      </span>{' '}
+      R:{weekly == null ? '–' : formatQuantity(weekly)}/tydz
+    </span>
   )
 }

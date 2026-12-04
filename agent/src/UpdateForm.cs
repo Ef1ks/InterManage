@@ -13,7 +13,8 @@ internal enum RowState
 }
 
 /// <summary>
-/// Okno „AKTUALIZACJA DANYCH – POCZEKAJ DO POTWIERDZENIA” na wierzchu, na czas aktualizacji z Mercalys: lista plików,
+/// Okno aktualizacji danych na wierzchu, na środku ekranu: na czas makra „TRWA AUTOMATYCZNA PRACA – NIE KORZYSTAJ
+/// Z KOMPUTERA”, potem „AKTUALIZACJA DANYCH”; lista plików,
 /// które zapisze makro, ze stanem wgrania na serwer. Bez przycisku zamknięcia, dopóki trwa (można je tylko ukryć);
 /// po wgraniu wszystkiego pokazuje „Dane zaktualizowane” i znika samo, przy błędzie czeka na „Spróbuj ponownie” albo
 /// „Zamknij”. „Przerwij” kończy aktualizację w trakcie. Metody można wołać z dowolnego wątku.
@@ -38,9 +39,9 @@ internal sealed class UpdateForm : Form
     {
         Text = "POCZEKAJ DO POTWIERDZENIA",
         Dock = DockStyle.Top,
-        Height = 36,
+        Height = 52,
         TextAlign = ContentAlignment.MiddleCenter,
-        Font = new Font("Segoe UI", 14f, FontStyle.Bold),
+        Font = new Font("Segoe UI", 20f, FontStyle.Bold),
         ForeColor = Working,
     };
     private readonly Label status = new()
@@ -133,6 +134,21 @@ internal sealed class UpdateForm : Form
     }
 
     public void Status(string text) => OnUi(() => status.Text = text);
+
+    /// <summary>
+    /// Makro w Mercalys: od odliczania do jego końca okno mówi wprost, że komputera nie wolno używać; potem (pliki
+    /// czekają już tylko na wgranie) wraca zwykły nagłówek aktualizacji.
+    /// </summary>
+    public void MacroRunning(bool running) => OnUi(() =>
+    {
+        if (finished) return;
+        title.Text = running ? "TRWA AUTOMATYCZNA PRACA" : "AKTUALIZACJA DANYCH";
+        subtitle.Text = running ? "NIE KORZYSTAJ Z KOMPUTERA" : "KOMPUTER JEST WOLNY · CZEKAM NA WGRANIE";
+        subtitle.Font = new Font("Segoe UI", running ? 20f : 14f, FontStyle.Bold);
+        // W trakcie makra ostrzeżenia nie da się schować: ma je widzieć każdy, kto podejdzie do komputera.
+        hide.Enabled = !running;
+        if (running && !Visible) Show();
+    });
 
     /// <summary>Ukryte okno wraca na wierzch (druga aktualizacja w trakcie pierwszej).</summary>
     public void BringBack() => OnUi(() =>

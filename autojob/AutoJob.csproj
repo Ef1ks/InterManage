@@ -23,9 +23,9 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
 
     <!-- Wersja 0.NN jak w player.ahk (backend porównuje ją z wymaganą przez makro); podbijamy przy każdej zmianie, też w App.Version. -->
-    <Version>0.91.0</Version>
-    <FileVersion>0.91.0.0</FileVersion>
-    <AssemblyVersion>0.91.0.0</AssemblyVersion>
+    <Version>0.94.0</Version>
+    <FileVersion>0.94.0.0</FileVersion>
+    <AssemblyVersion>0.94.0.0</AssemblyVersion>
     <Company>Intermanage</Company>
     <Product>Intermanage Makra</Product>
     <AssemblyTitle>Intermanage - odtwarzacz makr</AssemblyTitle>

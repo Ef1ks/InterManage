@@ -634,6 +634,113 @@ class SalesReportIntegrationTests {
         transaction.executeWithoutResult(status -> merges.refresh(UUID.fromString(storeId)));
     }
 
+    /**
+     * 10023, 0000099044893: papierosy usunięte w Mercalys (EAN multikodem innego artykułu), a zwolniony kod dostał
+     * napój energetyczny. Dostawa napoju pod tym kodem nie jest dostawą papierosów, przed wejściem napoju do kartoteki
+     * (obcy EAN) i po nim, a historia papierosów zostaje przy artykule głównym, choć kod jest znowu w kartotece.
+     */
+    @Test
+    void reusedItm8StartsNewHistoryAndKeepsOldOneWithMergedArticle() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        String first = productReport(storeId, "2026-11-19 06:48");
+        String lastOld = productReport(storeId, "2026-12-02 12:57");
+        String latest = productReport(storeId, "2026-12-03 06:28");
+        String main = insertProduct(storeId, latest, "PAPIEROSY KS", "01 01 01");
+        String reused = insertProduct(storeId, first, "PAPIEROSY", "01 01 01");
+        jdbc.update("update products set last_seen_import_id = ?::uuid where store_id = ?::uuid and itm8 = ?",
+                lastOld, storeId, reused);
+        String oldEan = jdbc.queryForObject("select ean from products where store_id = ?::uuid and itm8 = ?",
+                String.class, storeId, reused);
+        jdbc.update("""
+                insert into product_eans (product_id, ean, first_seen_import_id, last_seen_import_id)
+                select id, ean, ?::uuid, ?::uuid from products where store_id = ?::uuid and itm8 = ?""",
+                first, lastOld, storeId, reused);
+        String codes = jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, total_rows)
+                values (?::uuid, 'Multikody.xlsx', 2) returning id""", String.class, storeId);
+        jdbc.update("""
+                insert into product_codes (store_id, itm8, ean, prio, first_import_id, last_import_id)
+                values (?::uuid, ?, ?, false, ?::uuid, ?::uuid)""", storeId, main, oldEan, codes, codes);
+        String drinkEan = "5904988312955";
+
+        String documentImport = jdbc.queryForObject("""
+                insert into document_imports (store_id, file_name, report_generated_at, period_from, period_to,
+                    total_lines, saved_lines, created_count, updated_count, skipped_lines)
+                values (?::uuid, 'Zeszyt2.xlsx', timestamp '2026-12-03 08:00:00', date '2026-11-01',
+                    date '2026-12-02', 3, 3, 3, 0, 0) returning id""", String.class, storeId);
+        String oldDelivery = insertDocument(storeId, documentImport, "PZ", "1100001", "2026-11-18 00:00");
+        insertLine(oldDelivery, 1, reused, oldEan, "60", "900");
+        String drinkDelivery = insertDocument(storeId, documentImport, "PZ", "1137600", "2026-12-02 00:00");
+        insertLine(drinkDelivery, 1, reused, drinkEan, "24", "76.56");
+        String liquidation = insertDocument(storeId, documentImport, "PL", "PL01", "2026-12-02 14:11");
+        insertLine(liquidation, 1, reused, oldEan, "1", "-15");
+        String salesImport = jdbc.queryForObject("""
+                insert into sales_imports (store_id, file_name, report_generated_at, period_from, period_to,
+                    total_rows, created_count, existing_count, conflict_count)
+                values (?::uuid, 'sprzedaz.xlsx', timestamp '2026-12-03 07:15:00', date '2026-11-25',
+                    date '2026-12-02', 2, 2, 0, 0) returning id""", String.class, storeId);
+        insertSale(storeId, salesImport, "2026-11-25", reused, oldEan, "4", "60", "80", "15", "5");
+        insertSale(storeId, salesImport, "2026-12-02", reused, drinkEan, "2", "6.38", "10", "1.87", "1.75");
+        String history = reportsUrl(storeId) + "/sales-history?from=2026-11-01&to=2026-12-05&itm8=";
+
+        // Napoju nie ma jeszcze w kartotece: jego linie mają obcy EAN od dnia, w którym papierosy były ostatni raz.
+        refreshMerges(storeId);
+        mvc.perform(get(reportsUrl(storeId) + "/articles/" + main + "/deliveries").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].documentId").value(oldDelivery));
+        mvc.perform(get(history + main).cookie(owner))
+                .andExpect(jsonPath("$.total.quantity").value(4.0))
+                .andExpect(jsonPath("$.lossValue").value(15.0));
+
+        // Napój w kartotece pod tym samym kodem: nowe wcielenie, połączenie papierosów zostaje.
+        jdbc.update("""
+                update products set ean = ?, name = 'NAPOJ ENERGETYCZNY 500ML', last_seen_import_id = ?::uuid
+                where store_id = ?::uuid and itm8 = ?""", drinkEan, latest, storeId, reused);
+        jdbc.update("""
+                insert into product_eans (product_id, ean, first_seen_import_id, last_seen_import_id)
+                select id, ?, ?::uuid, ?::uuid from products where store_id = ?::uuid and itm8 = ?""",
+                drinkEan, latest, latest, storeId, reused);
+        refreshMerges(storeId);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from article_merges where store_id = ?::uuid and ended_at is null""",
+                Integer.class, storeId)).isEqualTo(1);
+        mvc.perform(get(reportsUrl(storeId) + "/articles/" + main + "/deliveries").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].documentId").value(oldDelivery));
+        mvc.perform(get(history + main).cookie(owner))
+                .andExpect(jsonPath("$.total.quantity").value(4.0))
+                .andExpect(jsonPath("$.lossValue").value(15.0));
+        mvc.perform(get(reportsUrl(storeId) + "/articles/" + main).cookie(owner))
+                .andExpect(jsonPath("$.mergedArticles.length()").value(1))
+                .andExpect(jsonPath("$.mergedArticles[0].itm8").value(reused))
+                .andExpect(jsonPath("$.mergedArticles[0].name").value("PAPIEROSY"));
+        mvc.perform(get(reportsUrl(storeId) + "/articles/" + reused).cookie(owner))
+                .andExpect(jsonPath("$.mergedInto").value(nullValue()));
+        mvc.perform(get(reportsUrl(storeId) + "/articles/" + reused + "/deliveries").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].documentId").value(drinkDelivery));
+        mvc.perform(get(reportsUrl(storeId) + "/articles/" + reused + "/protocols").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(history + reused).cookie(owner))
+                .andExpect(jsonPath("$.total.quantity").value(2.0));
+    }
+
+    private String productReport(String storeId, String generatedAt) {
+        return jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, report_generated_at, total_rows, created_count,
+                    updated_count, unchanged_count, missing_count)
+                values (?::uuid, 'kartoteka.xlsx', ?::timestamp, 1, 1, 0, 0, 0) returning id""",
+                String.class, storeId, generatedAt);
+    }
+
+    private void insertLine(String documentId, int lineNumber, String itm8, String ean, String quantity,
+            String value) {
+        insertDeliveryLine(documentId, lineNumber, itm8, quantity, value);
+        jdbc.update("update document_lines set ean = ? where document_id = ?::uuid and line_number = ?", ean,
+                documentId, lineNumber);
+    }
+
     @Test
     void listsArticleProtocolsWithoutDeliveriesAndCorrections() throws Exception {
         Cookie owner = login();
