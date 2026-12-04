@@ -21,6 +21,7 @@ import com.intermanage.backend.agent.service.AgentDataUpdateService;
 import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.CadPriorityMacroService;
 import com.intermanage.backend.agent.service.InvoiceCloseMacroService;
+import com.intermanage.backend.agent.service.PendingLabelsMacroService;
 import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.agent.service.ProductFileMacroService;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
@@ -45,6 +46,10 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/invoice-close     {ids, print, confirmed, agentId?} zamknij faktury z kolejki
  * POST /api/stores/{storeId}/agent-macros/data-update     {mode: ALL|MISSING, agentId?} aktualizacja danych z Mercalys
  *                                                       jako makro na komputerze sklepu (IMPORTS:EDIT albo DATA_ENTRY:EDIT)
+ * GET  /api/stores/{storeId}/agent-macros/pending-labels    oczekujące etykiety i ceny na kasy: następny start automatu
+ *                                                       (STORE_AGENT:VIEW albo DATA_ENTRY:VIEW)
+ * POST /api/stores/{storeId}/agent-macros/pending-labels    wywołaj teraz, bez zmiany harmonogramu
+ *                                                       (STORE_AGENT:EDIT albo DATA_ENTRY:EDIT)
  * GET  /api/stores/{storeId}/agent-macros/recent            trwające i ostatnie makra, trwająca aktualizacja danych
  * GET  /api/stores/{storeId}/agent-macros/{id}              stan (odliczanie, w toku, wynik, zebrane kody)
  * POST /api/stores/{storeId}/agent-macros/{id}/cancel       anuluje przed startem na komputerze
@@ -78,10 +83,13 @@ public class AgentMacroController {
 
     private final CollectorPromotionService collectorPromotions;
 
+    private final PendingLabelsMacroService pendingLabels;
+
     public AgentMacroController(AgentMacroService macros, ProductFileMacroService productFiles,
             PriceControlMacroService priceControl, CadPriorityMacroService cadPriorities,
             InvoiceCloseMacroService invoiceClose, AgentDataUpdateService dataUpdates,
-            CollectorPromotionService collectorPromotions) {
+            CollectorPromotionService collectorPromotions, PendingLabelsMacroService pendingLabels) {
+        this.pendingLabels = pendingLabels;
         this.collectorPromotions = collectorPromotions;
         this.dataUpdates = dataUpdates;
         this.invoiceClose = invoiceClose;
@@ -160,6 +168,19 @@ public class AgentMacroController {
             @Valid @RequestBody AgentMacroApi.DataUpdateRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return dataUpdates.request(storeId, request, principal.getId());
+    }
+
+    @GetMapping("/pending-labels")
+    @PreAuthorize("hasAnyAuthority('STORE_AGENT:VIEW', 'DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    public AgentMacroApi.PendingLabelsStatus pendingLabelsStatus(@PathVariable UUID storeId) {
+        return pendingLabels.status(storeId);
+    }
+
+    @PostMapping("/pending-labels")
+    @PreAuthorize("hasAnyAuthority('STORE_AGENT:EDIT', 'DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    public AgentMacroApi.Job pendingLabelsNow(@PathVariable UUID storeId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return pendingLabels.runNow(storeId, principal.getId());
     }
 
     @GetMapping("/recent")

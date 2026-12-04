@@ -36,6 +36,10 @@ sealed partial class Player
     const string LabelsRemaining = "txtZ3_NbRestant_TxtBox";
     const string LabelsAnyDialog = "ahk_class Internet Explorer_TridentDlgFrame";
     const int LabelsPageMs = 60000;
+    /** Operację przetwarza inny użytkownik: czekamy minutę i próbujemy ponownie, najwyżej tyle razy (decyzja użytkownika 4.12.2026). */
+    const string MercalysLockText = "trakcie przetwarzania";
+    const int MercalysLockWaitMs = 60000;
+    const int MercalysLockRetries = 15;
     /** Kolejne wydruki z tabeli po wydruku: zabezpieczenie przed pętlą, gdy tabela się nie opróżnia. */
     const int LabelsMaxReprints = 5;
     /** Zakresy nomenklatury w jednym makrze (każdy to wejście w Oczekuje i wszystkie formaty). */
@@ -57,6 +61,8 @@ sealed partial class Player
         public int PdfMs;
         public StringBuilder Report = new();
         public int Printed;
+        public int LockRetries = MercalysLockRetries;
+        public string LastLock = "";
     }
 
     /// <summary>"" albo opis problemu; summary to raport dla podsumowania makra.</summary>
@@ -178,12 +184,40 @@ sealed partial class Player
     /// </summary>
     string OpenLabelsBox(LabelsRun run, string box, string field, out bool empty, int end = -1)
     {
+        for (var attempt = 1; ; attempt++)
+        {
+            var problem = OpenLabelsBoxOnce(run, box, field, out empty, out var locked, end);
+            if (!locked)
+                return problem;
+            if (attempt > run.LockRetries)
+                return "Etykiety w oczekiwaniu dalej przetwarza inny użytkownik (po " + run.LockRetries
+                    + " próbach co minutę). Komunikat Mercalys: " + run.LastLock;
+            run.Report.Append("Etykiety w oczekiwaniu przetwarza inny użytkownik, czekam minutę (próba ").Append(attempt)
+                .Append(" z ").Append(run.LockRetries).Append(").\n");
+            Pause(MercalysLockWaitMs);
+        }
+    }
+
+    /// <summary>Kroku nie dało się zrobić, bo stoi komunikat o blokadzie: zamyka go i zgłasza locked zamiast błędu.</summary>
+    string LockOr(LabelsRun run, string problem, out bool locked)
+    {
+        locked = CloseMercalysLock(out var alert);
+        if (!locked)
+            return problem;
+        run.LastLock = alert;
+        return "";
+    }
+
+    /// <summary>locked: Mercalys odrzucił wejście, bo tę operację przetwarza inny użytkownik (komunikat zamknięty).</summary>
+    string OpenLabelsBoxOnce(LabelsRun run, string box, string field, out bool empty, out bool locked, int end)
+    {
         empty = false;
+        locked = false;
         var problem = WebEnsure(run.Title, LabelsFolder, LabelsTab);
         if (problem == "")
             problem = WebOpen(run.Title, LabelsFolder, LabelsMenu, box);
         if (problem != "")
-            return problem;
+            return LockOr(run, problem, out locked);
         // Ekran wyboru mógł już być otwarty: klik w menu go przeładowuje, a przycisk ze starej strony by przepadł.
         Pause(1500);
         problem = WebClick(run.Title, box, 10000);
@@ -192,7 +226,7 @@ sealed partial class Player
         if (problem == "")
             problem = WebWait(run.Title, LabelsApprove, "", 10000);
         if (problem != "")
-            return problem;
+            return LockOr(run, problem, out locked);
         if (end >= 0)
         {
             Pause(500);
@@ -200,12 +234,18 @@ sealed partial class Player
             if (problem == "")
                 problem = LabelsField(run.Title, field, end.ToString(CultureInfo.InvariantCulture));
             if (problem != "")
-                return problem;
+                return LockOr(run, problem, out locked);
         }
         problem = WebClick(run.Title, LabelsApprove, 10000);
         if (problem != "")
-            return problem;
+            return LockOr(run, problem, out locked);
         problem = LabelsScreen(run, LabelsEnter, LabelsDateFrom, out var alert);
+        if (IsMercalysLock(alert))
+        {
+            locked = true;
+            run.LastLock = alert;
+            return "";
+        }
         if (alert != "")
         {
             empty = true;
@@ -214,6 +254,21 @@ sealed partial class Player
         }
         return problem;
     }
+
+    /// <summary>
+    /// „Operacja … zabroniona: … w trakcie przetwarzania przez użytkownika UT…” (BoiteAlerte przy Oczekuje i przy Wysyłaniu
+    /// do Kas, gdy tę samą operację robi ktoś inny): zamyka komunikat; alert zawsze zawiera <see cref="MercalysLockText"/>.
+    /// </summary>
+    bool CloseMercalysLock(out string alert)
+    {
+        alert = "";
+        if (CloseAlert(LabelsAnyDialog, MercalysLockText, "Fermer", out var shown) != "DIALOG")
+            return false;
+        alert = Ahk.Has(shown, MercalysLockText) ? shown : MercalysLockText + " (" + (shown == "" ? "bez treści" : shown) + ")";
+        return true;
+    }
+
+    static bool IsMercalysLock(string alert) => Ahk.Has(alert, MercalysLockText);
 
     /// <summary>Pole własne Mercalys: zaznaczenie, wartość i Tab, potem sprawdzenie (Mercalys formatuje po wyjściu z pola).</summary>
     string LabelsField(string title, string field, string value)
@@ -237,6 +292,8 @@ sealed partial class Player
         var deadline = Tick + timeoutMs;
         while (true)
         {
+            if (CloseMercalysLock(out alert))
+                return "";
             if (CloseAlert(LabelsAnyDialog, "BoiteAlerte", "Fermer", out var shown) == "DIALOG")
             {
                 alert = shown == "" ? "(bez treści)" : shown;
@@ -270,16 +327,14 @@ sealed partial class Player
                 line.Append(" komunikat: ").Append(alert);
                 break;
             }
-            problem = LabelFormatOptions(run.Title, out var options, out var how);
-            if (problem != "")
-                return problem;
-            problem = FixLabelsDate(run, line, options.Count == 0, out var changed);
+            // Najpierw data (od niej zależy lista formatów), dopiero potem okienko listy.
+            problem = FixLabelsDate(run, line);
             if (problem == "NONE")
                 break;
             if (problem != "")
                 return problem;
-            // Inna data może zmienić listę formatów.
-            if (changed && (problem = LabelFormatOptions(run.Title, out options, out how)) != "")
+            problem = LabelFormatOptions(run.Title, out var options, out var how);
+            if (problem != "")
                 return problem;
             if (handled.Count == 0 && !run.Print)
                 line.Append(" formaty na liście (").Append(how).Append("): ").Append(options.Count == 0 ? "brak" : string.Join(", ", options)).Append(';');
@@ -413,22 +468,26 @@ sealed partial class Player
 
     /// <summary>
     /// „Data wydruku od” musi równać się dacie „Etykiety w oczekiwaniu od” (po wydruku wszystkiego z tej daty Mercalys
-    /// przestawia ją na dziś, więc sprawdzamy przy każdym powrocie).
+    /// przestawia ją na dziś, więc sprawdzamy przy każdym powrocie). Sprawdzane przed otwarciem listy Format (decyzja
+    /// użytkownika 4.12.2026): data w oczekiwaniu późniejsza niż dziś = nic do druku ("NONE"), wcześniejsza = wpisana
+    /// od razu, a lista dopiero potem.
     /// </summary>
-    string FixLabelsDate(LabelsRun run, StringBuilder line, bool emptyList, out bool changed)
+    string FixLabelsDate(LabelsRun run, StringBuilder line)
     {
-        changed = false;
         var waiting = LabelsWaitingDate(run.Title, out var page);
         if (waiting == "")
         {
-            // Bez daty i bez formatów: nic nie czeka. Bez daty przy formatach nie wiemy, od kiedy drukować.
-            if (emptyList)
-                return "NONE";
             App.SetClipboard(page);
             return "Nie znalazłem daty „Etykiety w oczekiwaniu od” na ekranie (treść strony skopiowana do Schowka):\n" + Ahk.Left(page, 800);
         }
         if (!run.Print && line.Length == 0)
             line.Append(" etykiety w oczekiwaniu od ").Append(waiting).Append(';');
+        if (DateTime.TryParseExact(waiting, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var since)
+            && since.Date > DateTime.Today)
+        {
+            line.Append(" w oczekiwaniu od ").Append(waiting).Append(", później niż dziś: nic do druku;");
+            return "NONE";
+        }
         if (WebValue(run.Title, LabelsDateFrom, "^" + Regex.Escape(waiting) + "$", 0, out var current) == "")
             return "";
         WebValue(run.Title, LabelsDateFrom, ".*", 0, out current);
@@ -440,7 +499,6 @@ sealed partial class Player
         if (problem != "")
             return problem;
         line.Append(" data wydruku od ").Append(current == "" ? "(pusta)" : current).Append(" → ").Append(waiting).Append(';');
-        changed = true;
         return "";
     }
 
@@ -516,9 +574,21 @@ sealed partial class Player
                 }
                 if (selects.Count == 0)
                 {
+                    // Lista Mercalys to okienko oPopup (strzałka w dół albo lstZ05_Format_ZoneClickable), poza stroną.
+                    var popup = LabelFormatPopup(doc);
+                    var fromPopup = PopupCodes(popup);
+                    if (fromPopup != null)
+                    {
+                        codes = fromPopup.ToList();
+                        how = "okienko listy: " + Ahk.Left(Ahk.Collapse(System.Net.WebUtility.HtmlDecode(Regex.Replace(PopupMarkup(popup), "<[^>]+>", " "))), 300);
+                        return "";
+                    }
+                    var zone = Html.ById(doc, prefix + "_ZoneClickable");
                     var html = Ahk.Left(Com.Str(Com.TryGet(Com.TryGet(field, "parentElement"), "parentElement"), "outerHTML"), 4000);
-                    App.SetClipboard("Odtwarzacz w wersji " + App.Version + "\n\n" + html);
-                    return "Nie znalazłem listy (select) przy polu Format. HTML pola skopiowany do Schowka.";
+                    App.SetClipboard("Odtwarzacz w wersji " + App.Version + "\n\nOkienko listy:\n" + Ahk.Left(popup, 6000)
+                        + "\n\nZoneClickable:\n" + Ahk.Left(zone == null ? "(brak)" : Com.Str(zone, "outerHTML"), 3000)
+                        + "\n\nPole:\n" + html);
+                    return "Nie odczytałem pozycji listy Format (okienko listy i HTML pola skopiowane do Schowka).";
                 }
                 var found = new SortedSet<int>();
                 foreach (var select in selects)
@@ -540,6 +610,88 @@ sealed partial class Player
         }
         return "Nie ma pola \"" + LabelsFormat + "\" w oknie \"" + title + "\".";
     }
+
+    /// <summary>
+    /// Otwiera okienko listy Format tak jak strzałka w dół w polu (champ1/champ2 i współrzędne jak przy klawiszu, potem
+    /// klik w ZoneClickable), przepisuje jego HTML do atrybutu strony i chowa okienko. "" = okienko się nie otworzyło;
+    /// "ERR …" = błąd skryptu strony.
+    /// </summary>
+    string LabelFormatPopup(object doc)
+    {
+        try
+        {
+            var body = Com.Get(doc, "body");
+            Com.Call(body, "removeAttribute", "macroPopup");
+            var window = Com.Get(doc, "parentWindow");
+            Com.Call(window, "setTimeout",
+                "try{var t=document.getElementById('lstZ05_Format_TxtBox');t.focus();champ1='lstZ05_Format_TxtBox';"
+                + "champ2='lstZ05_Format_Lib';try{calcCoordinate(t)}catch(e){};__CancelPopup=false;"
+                + "document.all['lstZ05_Format_ZoneClickable'].fireEvent('onclick')}"
+                + "catch(e){document.body.setAttribute('macroPopup','ERR open '+e.message)}", 0, "JScript");
+            var deadline = Tick + 8000;
+            while (Tick < deadline)
+            {
+                Pause(500);
+                // Okienko czytane, gdy ma już pozycje (setChoice z kodem albo option); przed końcem limitu takie, jakie jest.
+                var last = Tick + 1500 >= deadline ? "true" : "false";
+                Com.Call(window, "setTimeout",
+                    "try{if(!document.body.getAttribute('macroPopup')&&oPopup&&oPopup.isOpen){"
+                    + "var h=oPopup.document.body.innerHTML;if(" + last + "||/setChoice\\(\\s*(&quot;|['\\x22])?\\s*\\d|<option/i.test(h)){"
+                    + "document.body.setAttribute('macroPopup',h);oPopup.hide()}}}"
+                    + "catch(e){document.body.setAttribute('macroPopup','ERR read '+e.message)}", 0, "JScript");
+                Pause(200);
+                var html = Com.Text(Com.Call(body, "getAttribute", "macroPopup"));
+                if (html != "")
+                    return html;
+            }
+        }
+        catch (MacroStopped) { throw; }
+        catch (Exception e) { return "ERR " + e.Message; }
+        return "";
+    }
+
+    /// <summary>
+    /// Kody z HTML okienka listy: wywołania setChoice('10', …) w wierszach (okienko Mercalys zaczyna się skryptem z
+    /// definicją setChoice(code, libelle), 0.96 brało go za listę bez pozycji), potem opcje selecta, potem komórki
+    /// tabeli z samym numerem albo zaczynające się numerem. null = nic nie odczytane (też pusta lista: bez pewności,
+    /// że nic nie czeka, makro staje ze Schowkiem zamiast uznać, że nie ma czego drukować).
+    /// </summary>
+    static SortedSet<int>? PopupCodes(string html)
+    {
+        if (html == "" || html.StartsWith("ERR", StringComparison.Ordinal))
+            return null;
+        var found = new SortedSet<int>();
+        foreach (Match call in Regex.Matches(html, @"setChoice\(\s*(?:&quot;|[""'])?\s*0*(\d{1,2})\s*(?:&quot;|[""'])?\s*,", RegexOptions.IgnoreCase))
+            found.Add(Ahk.Int(call.Groups[1].Value));
+        var markup = PopupMarkup(html);
+        if (found.Count == 0)
+        {
+            foreach (Match option in Regex.Matches(markup, @"<option[^>]*?value=[""']?0*(\d{1,2})(?![\d/])", RegexOptions.IgnoreCase))
+                found.Add(Ahk.Int(option.Groups[1].Value));
+        }
+        if (found.Count == 0)
+        {
+            foreach (var row in Regex.Split(markup, @"<tr\b", RegexOptions.IgnoreCase).Skip(1))
+            {
+                foreach (var cell in Regex.Split(row, @"<t[dh]\b", RegexOptions.IgnoreCase).Skip(1))
+                {
+                    var text = System.Net.WebUtility.HtmlDecode(Regex.Replace("<" + cell, "<[^>]+>", " "));
+                    var match = Regex.Match(text, @"^\s*0*(\d{1,2})(?![\d/,.])");
+                    if (match.Success)
+                    {
+                        found.Add(Ahk.Int(match.Groups[1].Value));
+                        break;
+                    }
+                }
+            }
+        }
+        found.Remove(0);
+        return found.Count > 0 ? found : null;
+    }
+
+    /// <summary>HTML okienka bez skryptów i stylów (do szukania pozycji i do raportu testu).</summary>
+    static string PopupMarkup(string html) =>
+        Regex.Replace(html, @"<(script|style)\b.*?</\1\s*>", " ", RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
     /// <summary>
     /// Format jak Kryterium w Zakupie: kod i Enter. Gdy Enter sam otwiera listę etykiet, Wpisz już nie trzeba;

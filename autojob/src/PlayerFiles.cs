@@ -305,6 +305,34 @@ sealed partial class Player
         }
     }
 
+    /// <summary>
+    /// PDFPRINTALL z podsumowaniem: bony wydrukowane wcześniej porcjami (#PDFBATCH) dochodzą do liczby, a gdy wydruków
+    /// jest mniej niż zamkniętych dostaw, podsumowanie mówi to wprost.
+    /// </summary>
+    string PrintAllPdfs(string title, int timeoutMs, bool closingRan, int closedCount)
+    {
+        var text = PdfPrintAll(title, timeoutMs);
+        var found = Regex.Match(text, @"Wydrukowane bony: (\d+)");
+        if (PdfBatch.Printed > 0 && found.Success)
+            text = text.Replace(found.Value, "Wydrukowane bony: " + (Ahk.Int(found.Groups[1].Value) + PdfBatch.Printed));
+        if (PdfBatch.Failed != "")
+            text += (Ahk.Has(text, "NIE WYDRUKOWANE") ? "" : "\nNIE WYDRUKOWANE (PDF zostaje otwarty):\n") + PdfBatch.Failed;
+        // Każda zamknięta dostawa daje bon: mniej wydruków niż zamknięć widać od razu w podsumowaniu.
+        var total = Regex.Match(text, @"Wydrukowane bony: (\d+)");
+        if (closingRan && total.Success && Ahk.Int(total.Groups[1].Value) < closedCount)
+            text += "\nUWAGA: zamknięte dostawy: " + closedCount + ", wydrukowane bony: " + total.Groups[1].Value
+                + ". Sprawdź w Acrobacie, które bony się nie wydrukowały.";
+        return text;
+    }
+
+    /// <summary>Bony po zatrzymanym zamykaniu dostaw: to samo, co zrobiłaby linia PDFPRINTALL albo WINCLOSEALL na końcu makra.</summary>
+    string FinishPdfs(string mode, string title, int closedCount)
+    {
+        if (mode == "PDFPRINTALL")
+            return PrintAllPdfs(title, 20000, true, closedCount);
+        return WinCloseAll(title, 20000);
+    }
+
     /// <summary>Bony zebrane od ostatniej porcji (#PDFBATCH): drukuje i zamyka albo tylko zamyka, potem wraca do okna Mercalys.</summary>
     void PdfBatchRun(string returnTitle)
     {

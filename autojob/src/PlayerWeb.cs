@@ -188,12 +188,12 @@ sealed partial class Player
         {
             var item = pair.Value;
             var order = results[pair.Key];
+            var current = "?";
             var problem = WebWait(step.Title, step.Open, "", 30000);
             if (problem == "")
-                problem = ShowOrderRow(step, order);
+                problem = FindOrderRow(step, order, out current);
             if (problem != "")
                 return Done("ZATRZYMANE przy " + order + ": " + problem);
-            var current = GridCell(step, order, step.FieldColumn);
             if (current == "?")
             {
                 // Powtórka zdalnego makra po przerwaniu: zakończonej już dostawy nie ma na liście, pozostałe idą dalej.
@@ -288,16 +288,16 @@ sealed partial class Player
         {
             var item = pair.Value;
             var order = results[pair.Key];
+            var current = "?";
             var problem = WebWait(step.Title, step.Close, "", 30000);
             if (problem == "")
-                problem = ShowOrderRow(step, order);
+                problem = FindOrderRow(step, order, out current);
             if (problem != "")
             {
                 finished = false;
                 count = closedCount;
                 return Done("ZATRZYMANE przy " + order + ": " + problem);
             }
-            var current = GridCell(step, order, step.FieldColumn);
             if (current == "?")
             {
                 skipped.Append(order).Append(": nie ma na liście\n");
@@ -474,6 +474,47 @@ sealed partial class Player
             if (problem != "")
                 return problem;
         }
+    }
+
+    /// <summary>
+    /// Wartość kolumny pola w wierszu dostawy albo "?", gdy jej nie ma na żadnej stronie listy. Lista po zamknięciu
+    /// poprzedniej dostawy bywa chwilę w przeładowaniu, a pusta siatka wyglądała jak brak dostawy (10023, 4.12.2026:
+    /// 11418 z wpisanym nagłówkiem pominięta jako „nie ma na liście”). Dlatego "?" dopiero po trzech przejściach
+    /// wczytanej listy z wierszami, sekundę od siebie; pusta albo przeładowywana lista czeka do 30 s.
+    /// </summary>
+    string FindOrderRow(Step step, string order, out string current)
+    {
+        current = "?";
+        var deadline = Tick + 30000;
+        var misses = 0;
+        while (true)
+        {
+            if (HasGridRows(step.Title, step.Grid))
+            {
+                var problem = ShowOrderRow(step, order);
+                if (problem != "")
+                    return problem;
+                current = GridCell(step, order, step.FieldColumn);
+                if (current != "?" || ++misses >= 3)
+                    return "";
+            }
+            if (Tick >= deadline)
+                return "";
+            Pause(1000);
+        }
+    }
+
+    static bool HasGridRows(string title, string grid)
+    {
+        foreach (var hwnd in Win.List(title))
+        {
+            foreach (var doc in Html.Documents(hwnd))
+            {
+                if (Html.GridRows(doc, grid).Count > 0)
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>Na pierwszej stronie nie ma przycisku pierwszej, a na ostatniej następnej.</summary>

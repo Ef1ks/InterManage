@@ -273,11 +273,14 @@ public class AgentMacroService {
                 CadPriorityMacro.build(items), null, items.size(), agentId, userId);
     }
 
-    /** Oczekujące etykiety ({@link PendingLabelsMacroService}), co godzinę na preferowanym komputerze. */
+    /**
+     * Oczekujące etykiety i wysłanie cen na kasy ({@link PendingLabelsMacroService}), co godzinę na preferowanym
+     * komputerze; {@code userId} = „Wywołaj teraz” (harmonogramu nie przesuwa).
+     */
     @Transactional
-    public AgentMacroApi.Job pendingLabels(UUID storeId) {
-        return create(storeId, AgentMacroKind.PENDING_LABELS, "Oczekujące etykiety", PendingLabelsMacro.build(), null,
-                0, null, null);
+    public AgentMacroApi.Job pendingLabels(UUID storeId, UUID userId) {
+        return create(storeId, AgentMacroKind.PENDING_LABELS, PendingLabelsMacro.TITLE, PendingLabelsMacro.build(),
+                null, 0, null, userId);
     }
 
     /**
@@ -783,8 +786,9 @@ public class AgentMacroService {
         if (kind == AgentMacroKind.PRODUCT_FILES && !state.playerAtLeast(ProductFileMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr AutoJob 0." + ProductFileMacro.PLAYER_MINOR + " albo nowszy";
         }
-        if (kind == AgentMacroKind.PENDING_LABELS && !state.playerAtLeast(PendingLabelsMacro.PLAYER_MINOR)) {
-            return "potrzebny odtwarzacz makr AutoJob 0." + PendingLabelsMacro.PLAYER_MINOR + " albo nowszy";
+        if (kind == AgentMacroKind.PENDING_LABELS
+                && !state.playerAtLeast(PendingLabelsMacro.PLAYER_MAJOR, PendingLabelsMacro.PLAYER_MINOR)) {
+            return "potrzebny odtwarzacz makr AutoJob " + PendingLabelsMacro.PLAYER_VERSION + " albo nowszy";
         }
         if (state.locked()) {
             return "ekran zablokowany";

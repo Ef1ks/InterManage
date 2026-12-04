@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { PendingLabelsPin } from '@/features/agent-macros/PendingLabelsPin'
 import { useCurrentUser } from '@/features/auth/api'
 import {
   clearToastHistory,
@@ -49,6 +50,7 @@ export function ToastHistoryButton() {
   useEffect(() => (userId ? startToastHistory(userId) : undefined), [userId])
   const { entries, seenAt } = useToastHistory()
   const [filter, setFilter] = useState<Filter>('all')
+  const [open, setOpen] = useState(false)
   const navigate = useNavigate()
 
   const unseen = entries.filter((entry) => entry.updatedAt > seenAt)
@@ -74,8 +76,9 @@ export function ToastHistoryButton() {
 
   return (
     <Popover.Root
-      onOpenChange={(open) => {
-        if (!open) markToastsSeen()
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) markToastsSeen()
       }}
     >
       <Popover.Trigger
@@ -117,6 +120,7 @@ export function ToastHistoryButton() {
                 ))}
               </div>
             </div>
+            <PendingLabelsPin open={open} />
             {shown.length === 0 ? (
               <p className="px-1 py-6 text-center text-muted-foreground">
                 {entries.length === 0 ? 'Nie było jeszcze żadnych powiadomień.' : 'Brak błędów i ostrzeżeń.'}

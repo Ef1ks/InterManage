@@ -67,6 +67,22 @@ static class Typing
         }
     }
 
+    /// <summary>
+    /// Puszcza Ctrl, Alt i Shift (lewe i prawe). Makro przerwane w pół klawisza (Esc albo .stop kończą proces) zostawiało
+    /// wciśnięty modyfikator, więc Ctrl+C dawało Ctrl+Alt+C i kopiowanie, też przez AnyDeska, przestawało działać.
+    /// Stanu klawiszy nie czytamy (GetAsyncKeyState to dla SentinelOne keylogger), a samo puszczenie bez wciśnięcia
+    /// niczego nie robi.
+    /// </summary>
+    public static void ReleaseModifiers()
+    {
+        var keys = new ushort[] { 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5 }; // VK_LSHIFT … VK_RMENU
+        var inputs = new Input[keys.Length];
+        for (var i = 0; i < keys.Length; i++)
+            inputs[i] = new Input { Type = INPUT_KEYBOARD, Ki = new KeyboardInput { Vk = keys[i], Flags = KEYEVENTF_KEYUP } };
+        try { SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))); }
+        catch { }
+    }
+
     static void SendUnicode(char c)
     {
         var inputs = new[]

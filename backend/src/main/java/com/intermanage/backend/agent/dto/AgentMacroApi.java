@@ -141,6 +141,14 @@ public final class AgentMacroApi {
             Integer queuePosition, String waitReason, int stepsTotal, Integer stepsDone, boolean resumable) {
     }
 
+    /**
+     * Oczekujące etykiety i ceny na kasy co godzinę: włączone w Funkcjach agenta, trwa, następny start automatu
+     * ({@code null}, gdy wyłączone), wstrzymane do jutra po błędach, wynik i koniec ostatniego makra.
+     */
+    public record PendingLabelsStatus(boolean enabled, boolean running, Instant nextAt, boolean pausedToday,
+            String lastStatus, Instant lastFinishedAt) {
+    }
+
     /** Co robią komputery sklepu: trwające i ostatnie makra (od najnowszego) i trwająca aktualizacja danych. */
     public record Activity(List<Job> jobs, Update update, WaitingFiles waitingFiles) {
 

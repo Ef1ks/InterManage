@@ -81,9 +81,9 @@ const GROUPS: { title: string; items: Item[] }[] = [
       },
       {
         key: 'PENDING_LABELS_MACRO',
-        title: 'Oczekujące etykiety',
+        title: 'Oczekujące etykiety i ceny na kasy',
         description:
-          'Od 6:00 do 15:00 co godzinę komputer sam drukuje oczekujące etykiety, format po formacie. Błąd przychodzi od razu w powiadomieniu (AutoJob 0.95 albo nowszy).',
+          'Od 6:00 do 15:00 co godzinę komputer sam drukuje oczekujące etykiety, format po formacie, a potem wysyła ceny na kasy. Odliczanie i „Wywołaj teraz” są na górze powiadomień. Błąd przychodzi od razu w powiadomieniu (AutoJob 1.01 albo nowszy).',
       },
       {
         key: 'REMOTE_MACROS',
