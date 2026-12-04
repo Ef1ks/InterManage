@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ClipboardCopyIcon, MonitorPlayIcon, PackagePlusIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -58,6 +58,52 @@ function savePrint(print: boolean) {
   }
 }
 
+/** „Zaznacz wszystkie” nad listą: częściowo zaznaczona lista pokazuje stan pośredni, klik zaznacza całą. */
+function SectionHeader({
+  label,
+  items,
+  unchecked,
+  onChange,
+}: {
+  label: string
+  items: InvoiceClosing[]
+  unchecked: ReadonlySet<string>
+  onChange: (ids: string[], checked: boolean) => void
+}) {
+  const box = useRef<HTMLInputElement>(null)
+  const picked = items.filter((item) => !unchecked.has(item.id)).length
+  const all = items.length > 0 && picked === items.length
+  const some = picked > 0 && !all
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = some
+  }, [some])
+  return (
+    <h3 className="text-sm font-medium">
+      <label
+        data-drag-select="off"
+        className={cn('inline-flex items-center gap-3 px-3', items.length > 0 && 'cursor-pointer')}
+        title={all ? 'Odznacz wszystkie' : 'Zaznacz wszystkie'}
+      >
+        <input
+          ref={box}
+          type="checkbox"
+          checked={all}
+          disabled={items.length === 0}
+          aria-label={all ? `Odznacz wszystkie: ${label}` : `Zaznacz wszystkie: ${label}`}
+          onChange={() =>
+            onChange(
+              items.map((item) => item.id),
+              !all,
+            )
+          }
+          className="size-4 accent-blue-600"
+        />
+        {label} ({items.length})
+      </label>
+    </h3>
+  )
+}
+
 type Props = {
   storeId: string
   open: boolean
@@ -107,6 +153,16 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
     setUnchecked((current) => {
       const next = new Set(current)
       if (!next.delete(id)) next.add(id)
+      return next
+    })
+
+  const setAll = (ids: string[], checked: boolean) =>
+    setUnchecked((current) => {
+      const next = new Set(current)
+      for (const id of ids) {
+        if (checked) next.delete(id)
+        else next.add(id)
+      }
       return next
     })
 
@@ -305,7 +361,7 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
         {remote.job && <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />}
 
         <section aria-label="Do zamknięcia" className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">Do zamknięcia ({pending.length})</h3>
+          <SectionHeader label="Do zamknięcia" items={pending} unchecked={unchecked} onChange={setAll} />
           <div className="max-h-[32vh] overflow-y-auto rounded-lg border">
             <ul aria-label="Faktury do zamknięcia">{pending.map(row)}</ul>
             {pending.length === 0 && (
@@ -345,7 +401,7 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
 
         {generated.length > 0 && (
           <section aria-label="Wygenerowane" className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">Wygenerowane ({generated.length})</h3>
+            <SectionHeader label="Wygenerowane" items={generated} unchecked={unchecked} onChange={setAll} />
             <div className="max-h-[24vh] overflow-y-auto rounded-lg border">
               <ul aria-label="Faktury wygenerowane">{generated.map(row)}</ul>
             </div>

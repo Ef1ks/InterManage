@@ -671,21 +671,7 @@ sealed partial class Player
                 case "PDFPRINTALL":
                     // PDFPRINTALL|okno|limit w ms: jak WINCLOSEALL, ale każdy PDF przed zamknięciem idzie do drukarki domyślnej.
                     if (parts.Count >= 2 && (!closingRan || closedCount > 0))
-                    {
-                        var text = PdfPrintAll(parts.P(2), parts.Count >= 3 ? parts.I(3) : closingRan ? 20000 : 0);
-                        var found = Regex.Match(text, @"Wydrukowane bony: (\d+)");
-                        // Bony wydrukowane wcześniej porcjami (#PDFBATCH) dochodzą do liczby.
-                        if (PdfBatch.Printed > 0 && found.Success)
-                            text = text.Replace(found.Value, "Wydrukowane bony: " + (Ahk.Int(found.Groups[1].Value) + PdfBatch.Printed));
-                        if (PdfBatch.Failed != "")
-                            text += (Ahk.Has(text, "NIE WYDRUKOWANE") ? "" : "\nNIE WYDRUKOWANE (PDF zostaje otwarty):\n") + PdfBatch.Failed;
-                        // Każda zamknięta dostawa daje bon: mniej wydruków niż zamknięć widać od razu w podsumowaniu.
-                        var total = Regex.Match(text, @"Wydrukowane bony: (\d+)");
-                        if (closingRan && total.Success && Ahk.Int(total.Groups[1].Value) < closedCount)
-                            text += "\nUWAGA: zamknięte dostawy: " + closedCount + ", wydrukowane bony: " + total.Groups[1].Value
-                                + ". Sprawdź w Acrobacie, które bony się nie wydrukowały.";
-                        report += "\n" + text + "\n";
-                    }
+                        report += "\n" + PrintAllPdfs(parts.P(2), parts.Count >= 3 ? parts.I(3) : closingRan ? 20000 : 0, closingRan, closedCount) + "\n";
                     break;
                 case "WINMIN":
                     // WINMIN|okno: chowa program na pasek zadań; brak okna nie jest błędem
@@ -992,6 +978,10 @@ sealed partial class Player
                     report += "\n" + summary + "\n";
                     if (!finished)
                     {
+                        // Bony dostaw zamkniętych przed zatrzymaniem idą do drukarki (albo są zamykane) jak na końcu makra:
+                        // wcześniej zostawały w Acrobacie (10023, 4.12.2026: 3 bony po ostatniej porcji #PDFBATCH).
+                        if (closedCount > 0 && PdfBatch.Mode != "")
+                            report += "\n" + FinishPdfs(PdfBatch.Mode, PdfBatch.Title, closedCount) + "\n";
                         MacroBox(report, "Makro zatrzymane", MessageBoxIcon.Warning);
                         return "";
                     }
@@ -1415,6 +1405,23 @@ sealed partial class Player
                     }
                     problem = WebLabels(parts.P(2), parts.P(3), parts.I(4), Ahk.Eq(parts.P(5), "PRINT"), parts.P(6), parts.I(7, 900000), out var summary);
                     report += summary;
+                    if (problem != "")
+                    {
+                        MacroBox(report + StopAt(problem), "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    break;
+                }
+                case "WEBTILLS":
+                {
+                    // WEBTILLS|okno|SEND albo TEST|limit wysyłania w ms
+                    if (parts.Count < 3)
+                    {
+                        MacroBox(report + "Linia WEBTILLS wymaga okna i trybu.", "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    problem = WebTills(parts.P(2), Ahk.Eq(parts.P(3), "SEND"), parts.I(4, 900000), out var tills);
+                    report += tills;
                     if (problem != "")
                     {
                         MacroBox(report + StopAt(problem), "Błąd makra", MessageBoxIcon.Warning);

@@ -31,11 +31,17 @@ public class AgentMachineStates {
 
         /** Odtwarzacz w wersji co najmniej {@code 0.<minor>}. */
         public boolean playerAtLeast(int minor) {
+            return playerAtLeast(0, minor);
+        }
+
+        /** Odtwarzacz w wersji co najmniej {@code <major>.<minor>} (AutoJob od 1.00; 1.01 = 1 i 1). */
+        public boolean playerAtLeast(int major, int minor) {
             if (playerVersion == null || !playerVersion.matches("\\d{1,4}\\.\\d{1,5}(\\..*)?")) {
                 return false;
             }
             String[] parts = playerVersion.split("\\.");
-            return Integer.parseInt(parts[0]) > 0 || Integer.parseInt(parts[1]) >= minor;
+            int playerMajor = Integer.parseInt(parts[0]);
+            return playerMajor > major || playerMajor == major && Integer.parseInt(parts[1]) >= minor;
         }
 
         public boolean fresh(Instant now) {

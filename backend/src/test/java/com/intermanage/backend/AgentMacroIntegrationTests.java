@@ -872,7 +872,7 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$[?(@.feature == 'PENDING_LABELS_MACRO')].enabled").value(false));
         UUID store = UUID.fromString(storeId);
         Instant now = Instant.now();
-        poll(biuro, "0.94");
+        poll(biuro, "1.00");
         pendingLabels.dispatchHourly();
         pendingLabels.dispatch(store, now);
         assertThat(labelJobs()).isEmpty();
@@ -880,22 +880,23 @@ class AgentMacroIntegrationTests {
         automatic("PENDING_LABELS_MACRO", true)
                 .andExpect(jsonPath("$[?(@.feature == 'PENDING_LABELS_MACRO')].enabled").value(true))
                 .andExpect(jsonPath("$[?(@.feature == 'PRICE_CONTROL_MACRO')].enabled").value(true));
-        // Odtwarzacz bez polecenia WEBLABELS nie dostaje makra.
+        // Odtwarzacz bez WEBTILLS i ponawiania przy blokadzie (przed 1.01) nie dostaje makra.
         pendingLabels.dispatch(store, now);
         assertThat(labelJobs()).isEmpty();
 
-        poll(biuro, "0.95");
+        poll(biuro, "1.01");
         pendingLabels.dispatch(store, now);
         String job = labelJobs().getFirst();
         mvc.perform(get(base() + "/" + job).cookie(owner)).andExpect(jsonPath("$.status").value("OFFERED"));
         assertThat(jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class, job))
-                .contains("WEBLABELS|Mercalys|Les Mousquetaires|40|PRINT|10,46,99:25|900000");
+                .contains("WEBLABELS|Mercalys|Les Mousquetaires|40|PRINT|10,46,99:25|900000\r\n"
+                        + "WEBTILLS|Mercalys|SEND|900000\r\n");
         pendingLabels.dispatch(store, now);
         assertThat(labelJobs()).hasSize(1);
 
         // „Anuluj” na komputerze: kolejna próba po 15 minutach, nie po godzinie.
         agentPost(biuro, "/macro-jobs/" + job + "/decline", "{}").andExpect(status().isNoContent());
-        poll(biuro, "0.95");
+        poll(biuro, "1.01");
         pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(10)));
         assertThat(labelJobs()).hasSize(1);
         pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(16)));
@@ -904,11 +905,30 @@ class AgentMacroIntegrationTests {
         // Makro skończone: następne dopiero po godzinie od poprzedniego.
         String second = labelJobs().getLast();
         jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", second);
-        poll(biuro, "0.95");
+        poll(biuro, "1.01");
         pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(40)));
         assertThat(labelJobs()).hasSize(2);
         pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(80)));
         assertThat(labelJobs()).hasSize(3);
+        mvc.perform(get(base() + "/pending-labels").cookie(owner))
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.running").value(true))
+                .andExpect(jsonPath("$.nextAt").exists());
+
+        // „Wywołaj teraz”: od razu, drugi raz w trakcie 409, a harmonogram automatu dalej od jego ostatniego makra.
+        String third = labelJobs().getLast();
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", third);
+        poll(biuro, "1.01");
+        String manual = JsonPath.read(mvc.perform(post(base() + "/pending-labels").cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("PENDING_LABELS"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(post(base() + "/pending-labels").cookie(owner).with(csrf())).andExpect(status().isConflict());
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now(), "
+                + "created_at = now() + interval '30 minutes' where id = ?::uuid", manual);
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(70)));
+        assertThat(labelJobs()).hasSize(5);
     }
 
     private List<String> labelJobs() {

@@ -61,6 +61,10 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
     /** Najnowsze makro sklepu tego rodzaju (do odstępów makr serwera co godzinę). */
     Optional<AgentMacroJob> findFirstByStoreIdAndKindOrderByCreatedAtDesc(UUID storeId, AgentMacroKind kind);
 
+    /** Ostatnie makro z automatu (bez osoby): od niego liczy się harmonogram, „Wywołaj teraz” go nie przesuwa. */
+    Optional<AgentMacroJob> findFirstByStoreIdAndKindAndCreatedByIsNullOrderByCreatedAtDesc(UUID storeId,
+            AgentMacroKind kind);
+
     long countByStoreIdAndKindAndStatusAndCreatedByIsNullAndCreatedAtAfter(UUID storeId, AgentMacroKind kind,
             AgentMacroStatus status, Instant after);
 

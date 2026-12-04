@@ -6112,6 +6112,17 @@ export type AgentMacroJob = {
 }
 
 /** Trwające i ostatnie makra sklepu (od najnowszego) i trwająca aktualizacja danych z Mercalys. */
+/** Oczekujące etykiety i ceny na kasy co godzinę: następny start automatu (`null`, gdy wyłączone w Funkcjach agenta). */
+export type PendingLabelsStatus = {
+  enabled: boolean
+  running: boolean
+  nextAt: string | null
+  /** Po 2 błędach w dniu automat czeka do jutra. */
+  pausedToday: boolean
+  lastStatus: AgentMacroJob['status'] | null
+  lastFinishedAt: string | null
+}
+
 export type AgentActivity = {
   jobs: AgentMacroJob[]
   update: { computer: string; startedAt: string } | null

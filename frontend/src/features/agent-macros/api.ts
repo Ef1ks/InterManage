@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api, ApiError } from '@/lib/api'
-import type { AgentActivity, AgentComputer, AgentMacroJob } from '@/lib/types'
+import type { AgentActivity, AgentComputer, AgentMacroJob, PendingLabelsStatus } from '@/lib/types'
 
 /*
  * Makra Mercalys na wolnym komputerze sklepu (agent sklepu), także z innego miasta: serwer składa makro i wybiera
@@ -154,3 +154,20 @@ export const cancelMacro = (storeId: string, id: string) =>
 /** Anulowane przed startem wraca do kolejki na swoje miejsce. */
 export const restoreMacro = (storeId: string, id: string) =>
   api<AgentMacroJob>(`${path(storeId)}/${id}/restore`, { method: 'POST' })
+
+/** Oczekujące etykiety i ceny na kasy: kiedy automat ruszy (przypięty wiersz w powiadomieniach). */
+export function usePendingLabelsStatus(storeId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'agent-macros', 'pending-labels'],
+    queryFn: () => api<PendingLabelsStatus>(`${path(storeId ?? '')}/pending-labels`),
+    enabled: enabled && !!storeId,
+    refetchInterval: 60_000,
+  })
+}
+
+/** „Wywołaj teraz”: makro od razu, harmonogram automatu zostaje bez zmian. */
+export function useRunPendingLabels(storeId: string | undefined) {
+  return useMutation({
+    mutationFn: () => api<AgentMacroJob>(`${path(storeId ?? '')}/pending-labels`, { method: 'POST' }),
+  })
+}

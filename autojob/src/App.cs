@@ -21,7 +21,7 @@ namespace Intermanage.AutoJob;
 sealed class App : ApplicationContext
 {
     public const string Product = "Intermanage Makra";
-    public const string Version = "0.95";
+    public const string Version = "1.01";
 
     public static readonly string RemoteFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");
@@ -42,6 +42,7 @@ sealed class App : ApplicationContext
     ToolStripMenuItem? autostartItem;
     Mutex? presence;
     volatile Player? running;
+    volatile Thread? macroThread;
     volatile bool scanning;
     /// <summary>Niewidoczny właściciel otwartego okna wyniku makra ze Schowka (zero, gdy okna nie ma).</summary>
     volatile IntPtr resultOwner;
@@ -92,6 +93,9 @@ sealed class App : ApplicationContext
         if (agentMode)
             TryDeleteAutostart(); // osobny odtwarzacz nie może startować z Windows obok agenta (makro dwa razy)
         SyncClipboardPrivacy();
+        // Po Esc i .stop poprzedni proces mógł skończyć się w pół klawisza mimo czekania w Restart.
+        if (reload)
+            Typing.ReleaseModifiers();
         if (!agentMode && !autostart && !reload)
         {
             tray.ShowBalloonTip(5000, Product, "Działa w tle, ikona jest przy zegarze.\nSkopiuj makro ze strony i naciśnij Alt+E.", ToolTipIcon.Info);
@@ -403,6 +407,13 @@ sealed class App : ApplicationContext
     /// </summary>
     void Restart()
     {
+        // Makro dostało już RequestStop: chwila, żeby stanęło na najbliższej przerwie, a nie w pół klawisza.
+        var thread = macroThread;
+        if (thread != null && thread != Thread.CurrentThread)
+        {
+            try { thread.Join(3000); } catch { }
+        }
+        Typing.ReleaseModifiers();
         try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--reload") { UseShellExecute = false }); }
         catch { }
         if (tray != null)
@@ -529,6 +540,7 @@ sealed class App : ApplicationContext
                 });
             }
         }) { IsBackground = true, Name = "Makro" };
+        macroThread = thread;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
     }
