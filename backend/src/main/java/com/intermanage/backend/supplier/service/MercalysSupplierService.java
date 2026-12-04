@@ -1,6 +1,8 @@
 package com.intermanage.backend.supplier.service;
 
 import java.text.Normalizer;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Optional;
@@ -13,10 +15,14 @@ import org.springframework.transaction.annotation.Transactional;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.Nip;
+import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.gus.component.GusClient;
 import com.intermanage.backend.gus.dto.GusCompany;
 import com.intermanage.backend.gus.service.GusService;
+import com.intermanage.backend.importguide.component.ReportSaveMacro;
+import com.intermanage.backend.importguide.entity.ImportReportKind;
+import com.intermanage.backend.store.service.StoreFileLocationService;
 import com.intermanage.backend.supplier.dto.MercalysSupplierCreationRequest;
 import com.intermanage.backend.supplier.dto.MercalysSupplierCreationResponse;
 import com.intermanage.backend.supplier.dto.MercalysSupplierDraft;
@@ -27,8 +33,8 @@ import com.intermanage.backend.supplier.repository.MercalysSupplierCreationRepos
 import com.intermanage.backend.supplier.repository.SupplierRepository;
 
 /**
- * Zakładanie dostawcy w Mercalys makrem (składa je przeglądarka): dane z GUS przycięte do pól programu i pierwszy wolny
- * kod sklepu. Kody sklepu idą po kolei od 1 (bazy i sklepy mają swoje, dużo wyższe), więc wolny to pierwsza liczba,
+ * Zakładanie dostawcy w Mercalys makrem (składa je przeglądarka, kroki zapisu listy dostawców daje
+ * {@link ReportSaveMacro}): dane z GUS przycięte do pól programu i pierwszy wolny kod sklepu. Kody sklepu idą po kolei od 1 (bazy i sklepy mają swoje, dużo wyższe), więc wolny to pierwsza liczba,
  * której nie ma ani na liście dostawców, ani w makrach skopiowanych przed wgraniem nowej listy.
  */
 @Service
@@ -43,15 +49,18 @@ public class MercalysSupplierService {
     private final GusClient gusClient;
     private final SupplierMapper mapper;
     private final AppUserRepository users;
+    private final StoreFileLocationService locations;
 
     public MercalysSupplierService(SupplierRepository suppliers, MercalysSupplierCreationRepository creations,
-            GusService gus, GusClient gusClient, SupplierMapper mapper, AppUserRepository users) {
+            GusService gus, GusClient gusClient, SupplierMapper mapper, AppUserRepository users,
+            StoreFileLocationService locations) {
         this.suppliers = suppliers;
         this.creations = creations;
         this.gus = gus;
         this.gusClient = gusClient;
         this.mapper = mapper;
         this.users = users;
+        this.locations = locations;
     }
 
     /** Dane do makra; dostawca o tym NIP-ie na liście sklepu = 409, bo nie ma czego zakładać. */
@@ -80,11 +89,14 @@ public class MercalysSupplierService {
         MercalysSupplierCreationResponse previous = creations
                 .findFirstByStoreIdAndNipAndDeletedAtIsNullOrderByCreatedAtDesc(storeId, nip).map(mapper::toResponse)
                 .orElse(null);
+        // Po założeniu dostawcy makro zapisuje listę dostawców tymi samymi krokami co codzienna aktualizacja raportów.
+        ReportSaveMacro.Steps listSave = ReportSaveMacro.reportSteps(ImportReportKind.SUPPLIERS,
+                locations.get(storeId).locations(), LocalDate.now(StoreTime.ZONE));
         return new MercalysSupplierDraft(nip, freeCode(storeId), keyword(names[0]), names[0], names[1],
                 cut(mercalysText(company.map(GusCompany::street).orElse("")), NAME_LENGTH),
                 company.map(GusCompany::postalCode).orElse("").replaceAll("\\D", ""),
                 cut(mercalysText(company.map(GusCompany::city).orElse("")), NAME_LENGTH),
-                company.isPresent(), gusProblem, previous);
+                company.isPresent(), gusProblem, previous, listSave.lines(), listSave.problem());
     }
 
     /** Makro skopiowane: kod jest zarezerwowany do wgrania listy dostawców. Zajęty kod = 409. */

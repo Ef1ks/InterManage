@@ -27,7 +27,8 @@ import type { PriceCalculationSummary, StoreSummary } from '@/lib/types'
 /**
  * Kalkulacje sklepu z wyszukiwarką (nazwa, marka, EAN wyrobu). Na górze automatyczny import wyrobów z nomenklatury 36,
  * odświeżenie cen wszystkich składników (ostatnia dostawa PZ, a bez niej kartoteka) i eksport cen sprzedaży do Excela.
- * Kalkulacje bez przepisu mają plakietkę i filtr w adresie ({@code ?przepis=bez}).
+ * Kalkulacje bez przepisu mają plakietkę i filtr w adresie ({@code ?przepis=bez}), a nowe wyroby, których nie ma
+ * jeszcze w kartotece, plakietkę „poza kartoteką” i filtr {@code ?kartoteka=bez}.
  */
 export function CalculationsList({ store }: { store: StoreSummary }) {
   const canEdit = useCan('DELI_PRICES', 'EDIT')
@@ -40,16 +41,34 @@ export function CalculationsList({ store }: { store: StoreSummary }) {
 
   const withoutRecipeCount = useMemo(() => (calculations ?? []).filter(isWithoutRecipe).length, [calculations])
   const onlyWithoutRecipe = searchParams.get('przepis') === 'bez' && withoutRecipeCount > 0
-  const toggleWithoutRecipe = () => setSearchParams(onlyWithoutRecipe ? {} : { przepis: 'bez' }, { replace: true })
+  const unlinkedCount = useMemo(
+    () => (calculations ?? []).filter((calculation) => !calculation.product).length,
+    [calculations],
+  )
+  const onlyUnlinked = searchParams.get('kartoteka') === 'bez' && unlinkedCount > 0
+  // Oba filtry działają razem, więc każdy zmienia tylko swój parametr.
+  const toggleParam = (key: string, on: boolean) =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        if (on) next.delete(key)
+        else next.set(key, 'bez')
+        return next
+      },
+      { replace: true },
+    )
+  const toggleWithoutRecipe = () => toggleParam('przepis', onlyWithoutRecipe)
+  const toggleUnlinked = () => toggleParam('kartoteka', onlyUnlinked)
 
   const visible = useMemo(
     () =>
       (calculations ?? []).filter(
         (calculation) =>
           (!onlyWithoutRecipe || isWithoutRecipe(calculation)) &&
+          (!onlyUnlinked || !calculation.product) &&
           matchesSearch([calculation.name, calculation.product?.brand, calculation.product?.ean], deferredQuery),
       ),
-    [calculations, deferredQuery, onlyWithoutRecipe],
+    [calculations, deferredQuery, onlyWithoutRecipe, onlyUnlinked],
   )
   // Najstarsze odświeżenie mówi, od kiedy najdłużej czeka któraś kalkulacja.
   const oldestRefresh = useMemo(
@@ -147,6 +166,16 @@ export function CalculationsList({ store }: { store: StoreSummary }) {
                   Bez przepisu ({withoutRecipeCount})
                 </Button>
               )}
+              {unlinkedCount > 0 && (
+                <Button
+                  variant={onlyUnlinked ? 'secondary' : 'outline'}
+                  aria-pressed={onlyUnlinked}
+                  onClick={toggleUnlinked}
+                  title="Wyroby, których nie ma jeszcze w kartotece: wybierz je w kalkulacji, gdy założysz artykuł"
+                >
+                  Poza kartoteką ({unlinkedCount})
+                </Button>
+              )}
               {oldestRefresh && (
                 <span className="text-sm text-muted-foreground tabular-nums">
                   Ceny składników z {formatDay(oldestRefresh)} lub nowsze
@@ -196,6 +225,14 @@ export function CalculationsList({ store }: { store: StoreSummary }) {
                           {isWithoutRecipe(calculation) && (
                             <Badge className="bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
                               bez przepisu
+                            </Badge>
+                          )}
+                          {!calculation.product && (
+                            <Badge
+                              title="Wyrobu nie ma jeszcze w kartotece: nie trafi do eksportu ani do tabeli, dopóki nie wybierzesz go w kalkulacji."
+                              className="bg-violet-200 text-violet-950 dark:bg-violet-900/70 dark:text-violet-100"
+                            >
+                              poza kartoteką
                             </Badge>
                           )}
                           {calculation.recipeId && (

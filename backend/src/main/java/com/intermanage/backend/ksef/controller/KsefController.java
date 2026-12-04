@@ -180,7 +180,9 @@ public class KsefController {
 
     @GetMapping("/invoices/{id}/xml")
     @PreAuthorize(READ)
-    public ResponseEntity<byte[]> xml(@PathVariable UUID storeId, @PathVariable UUID id) {
+    public ResponseEntity<byte[]> xml(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        supplierAccess.requireReadable(principal.getId(), storeId, id);
         return download(invoiceService.xml(storeId, id));
     }
 
@@ -192,6 +194,7 @@ public class KsefController {
     @PreAuthorize(READ)
     public ResponseEntity<byte[]> deliveryNote(@PathVariable UUID storeId, @PathVariable UUID id,
             @PathVariable UUID documentId, @AuthenticationPrincipal AppUserPrincipal principal) {
+        supplierAccess.requireReadable(principal.getId(), storeId, id);
         UUID deliveryStore = invoiceService.companyDeliveryStore(storeId, id, documentId);
         DocumentService.ExportFile file = documentService.deliveryNote(deliveryStore, "pz", documentId,
                 principal.getId());
@@ -201,7 +204,9 @@ public class KsefController {
     /** Faktura jako PDF do czytania i wydruku, zrobiona z XML z KSeF. */
     @GetMapping("/invoices/{id}/pdf")
     @PreAuthorize(READ)
-    public ResponseEntity<byte[]> pdf(@PathVariable UUID storeId, @PathVariable UUID id) {
+    public ResponseEntity<byte[]> pdf(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        supplierAccess.requireReadable(principal.getId(), storeId, id);
         return download(invoiceService.pdf(storeId, id));
     }
 

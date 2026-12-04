@@ -136,8 +136,9 @@ public class DocumentController {
     @PreAuthorize(VIEW)
     public List<KsefInvoiceCandidate> ksefInvoiceCandidates(@PathVariable UUID storeId, @PathVariable String type,
             @PathVariable UUID id, @RequestParam(required = false) String query,
-            @RequestParam(defaultValue = "true") boolean amountRange) {
-        return ksefLinks.invoiceCandidates(storeId, type, id, query, amountRange);
+            @RequestParam(defaultValue = "true") boolean amountRange,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return ksefLinks.invoiceCandidates(storeId, type, id, query, amountRange, principal.getId());
     }
 
     /**

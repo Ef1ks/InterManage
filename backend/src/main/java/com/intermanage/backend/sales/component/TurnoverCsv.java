@@ -25,8 +25,9 @@ import com.intermanage.backend.common.exception.ApiException;
  * kategorii. Wiersz nazw kategorii to ostatni wiersz przed pierwszym dostawcą; dostawca to wiersz z NIP-em (10 cyfr)
  * w trzeciej kolumnie.
  * <p>
- * Plik wraca w tym samym kodowaniu i z tymi samymi końcami linii, ale kolumny są oddzielone przecinkami, kwoty mają
- * kropkę dziesiętną, a komórki z przecinkiem albo cudzysłowem są w cudzysłowie.
+ * Plik wraca w formacie szablonu, jak zapisuje go polski Excel (wzór od użytkownika z 4.12.2026): to samo kodowanie
+ * i końce linii, kolumny oddzielone średnikami, kwota z przecinkiem dziesiętnym ({@code 1234,56}), a w cudzysłowie
+ * tylko komórki ze średnikiem, cudzysłowem albo końcem linii.
  */
 public final class TurnoverCsv {
 
@@ -141,16 +142,16 @@ public final class TurnoverCsv {
         return YearMonth.of(year < 100 ? 2000 + year : year, month);
     }
 
-    /** Wpisuje kwotę (dwa miejsca, kropka) w komórkę; {@code null} czyści komórkę. */
+    /** Wpisuje kwotę (dwa miejsca, przecinek dziesiętny) w komórkę; {@code null} czyści komórkę. */
     public void set(int row, int column, BigDecimal value) {
         List<String> cells = rows.get(row);
         while (cells.size() <= column) {
             cells.add("");
         }
-        cells.set(column, value == null ? "" : value.setScale(2, RoundingMode.HALF_UP).toPlainString());
+        cells.set(column, value == null ? "" : value.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ','));
     }
 
-    /** Plik z przecinkami, w kodowaniu i z końcami linii szablonu. */
+    /** Plik ze średnikami, w kodowaniu i z końcami linii szablonu. */
     public byte[] write() {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < rows.size(); i++) {
@@ -160,7 +161,7 @@ public final class TurnoverCsv {
             List<String> cells = rows.get(i);
             for (int j = 0; j < cells.size(); j++) {
                 if (j > 0) {
-                    text.append(',');
+                    text.append(';');
                 }
                 text.append(quote(cells.get(j)));
             }
@@ -177,7 +178,7 @@ public final class TurnoverCsv {
     }
 
     private static String quote(String cell) {
-        if (cell.indexOf(',') < 0 && cell.indexOf('"') < 0 && cell.indexOf('\n') < 0 && cell.indexOf('\r') < 0) {
+        if (cell.indexOf(';') < 0 && cell.indexOf('"') < 0 && cell.indexOf('\n') < 0 && cell.indexOf('\r') < 0) {
             return cell;
         }
         return '"' + cell.replace("\"", "\"\"") + '"';

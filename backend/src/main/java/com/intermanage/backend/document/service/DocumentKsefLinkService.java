@@ -49,6 +49,7 @@ import com.intermanage.backend.ksef.repository.KsefConnectionRepository;
 import com.intermanage.backend.ksef.repository.KsefInternalIdRepository;
 import com.intermanage.backend.ksef.repository.KsefInvoiceRepository;
 import com.intermanage.backend.ksef.repository.KsefInvoiceSearch;
+import com.intermanage.backend.ksef.service.KsefSupplierAccessService;
 import com.intermanage.backend.supplier.entity.Supplier;
 import com.intermanage.backend.supplier.repository.SupplierRepository;
 
@@ -80,12 +81,14 @@ public class DocumentKsefLinkService {
     private final AppUserRepository users;
     private final DeliveryCorrectionService corrections;
     private final DeliveryInvoiceMatch numberMatch;
+    private final KsefSupplierAccessService supplierAccess;
 
     public DocumentKsefLinkService(DocumentKsefInvoiceRepository links, DocumentRepository documents,
             KsefInvoiceRepository invoices, KsefConnectionRepository connections,
             KsefInternalIdRepository internalIds, SupplierRepository suppliers, AppUserRepository users,
             DocumentManualInvoiceRepository manualInvoices, DeliveryCorrectionService corrections,
-            DeliveryInvoiceMatch numberMatch) {
+            DeliveryInvoiceMatch numberMatch, KsefSupplierAccessService supplierAccess) {
+        this.supplierAccess = supplierAccess;
         this.links = links;
         this.numberMatch = numberMatch;
         this.corrections = corrections;
@@ -173,7 +176,7 @@ public class DocumentKsefLinkService {
      */
     @Transactional(readOnly = true)
     public List<KsefInvoiceCandidate> invoiceCandidates(UUID storeId, String typeCode, UUID documentId, String query,
-            boolean amountRange) {
+            boolean amountRange, UUID viewerId) {
         Document document = linkableDocument(storeId, typeCode, documentId);
         String nip = nip(storeId);
         if (nip == null) {
@@ -183,6 +186,11 @@ public class DocumentKsefLinkService {
         Specification<KsefInvoice> matching = KsefInvoiceSearch.matching(storeId, nip, ownInternalIds(storeId),
                 new KsefInvoiceSearch.Filter(query, null, null, KsefInvoiceSearch.Entered.ALL,
                         KsefInvoiceSearch.Kind.ALL, null, true));
+        // Bez wglądu we wszystkich dostawców: tylko dostawcy z listy i faktury już przypięte (jak lista Faktur KSeF).
+        Specification<KsefInvoice> visible = supplierAccess.candidatesFilter(viewerId, storeId, nip);
+        if (visible != null) {
+            matching = matching.and(visible);
+        }
         if (amountRange && value.signum() > 0) {
             BigDecimal[] range = range(value);
             matching = matching.and((root, q, cb) -> cb.between(cb.abs(root.<BigDecimal>get("netAmount")),

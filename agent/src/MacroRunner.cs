@@ -26,6 +26,9 @@ internal static class MacroRunner
     /// <summary>Jedno makro naraz na komputerze: aktualizacja danych i makra zlecone z przeglądarki.</summary>
     public static readonly SemaphoreSlim Gate = new(1, 1);
 
+    /// <summary>Odliczanie przed każdym makrem (zlecone z przeglądarki i aktualizacja danych).</summary>
+    public const int CountdownSeconds = 2;
+
     /// <summary>Produkt z <c>;@Ahk2Exe-SetName</c> w player.ahk.</summary>
     private const string Product = "Intermanage Makra";
 

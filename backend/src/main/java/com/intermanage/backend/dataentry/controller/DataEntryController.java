@@ -83,6 +83,7 @@ import com.intermanage.backend.dataentry.service.DataEntryProductFileService;
 import com.intermanage.backend.dataentry.service.DataEntryXmlService;
 import com.intermanage.backend.ksef.component.KsefInvoicePdf;
 import com.intermanage.backend.ksef.service.KsefInvoiceService;
+import com.intermanage.backend.ksef.service.KsefSupplierAccessService;
 import com.intermanage.backend.store.entity.ProtocolKind;
 
 import jakarta.validation.Valid;
@@ -111,12 +112,15 @@ public class DataEntryController {
     private final DataEntryPriceControlService priceControlService;
     private final DataEntryCorrectionService corrections;
     private final BaseSupplierCodeService baseSupplierCodes;
+    private final KsefSupplierAccessService supplierAccess;
 
     public DataEntryController(DataEntryService service, DataEntrySuggestionService suggestionService,
             DataEntryProtocolService protocolService, DataEntryLinkService linkService,
             DataEntryInvoiceService invoiceService, DataEntryXmlService xmlService,
             DataEntryProductFileService productFileService, DataEntryPriceControlService priceControlService,
-            DataEntryCorrectionService corrections, BaseSupplierCodeService baseSupplierCodes) {
+            DataEntryCorrectionService corrections, BaseSupplierCodeService baseSupplierCodes,
+            KsefSupplierAccessService supplierAccess) {
+        this.supplierAccess = supplierAccess;
         this.service = service;
         this.baseSupplierCodes = baseSupplierCodes;
         this.suggestionService = suggestionService;
@@ -199,6 +203,7 @@ public class DataEntryController {
     public ResponseEntity<byte[]> invoicePdf(@PathVariable UUID storeId, @PathVariable UUID invoiceId,
             @RequestParam(defaultValue = "BASIC") KsefInvoicePdf.Variant variant,
             @AuthenticationPrincipal AppUserPrincipal principal) {
+        supplierAccess.requireReadable(principal.getId(), storeId, invoiceId);
         KsefInvoiceService.ExportFile file = invoiceService.pdf(storeId, invoiceId, variant, principal.getId());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
@@ -276,7 +281,8 @@ public class DataEntryController {
     @GetMapping("/invoices/{invoiceId}")
     @PreAuthorize(INVOICES)
     public DataEntryInvoice invoice(@PathVariable UUID storeId, @PathVariable UUID invoiceId,
-            @RequestParam(required = false) String source) {
+            @RequestParam(required = false) String source, @AuthenticationPrincipal AppUserPrincipal principal) {
+        supplierAccess.requireReadable(principal.getId(), storeId, invoiceId);
         return service.invoice(storeId, invoiceId, source);
     }
 
@@ -284,7 +290,8 @@ public class DataEntryController {
     @GetMapping("/invoices/{invoiceId}/correction-deliveries")
     @PreAuthorize(INVOICES)
     public List<CorrectionDelivery> correctionDeliveries(@PathVariable UUID storeId, @PathVariable UUID invoiceId,
-            @RequestParam(required = false) String query) {
+            @RequestParam(required = false) String query, @AuthenticationPrincipal AppUserPrincipal principal) {
+        supplierAccess.requireReadable(principal.getId(), storeId, invoiceId);
         return corrections.deliveries(storeId, invoiceId, query);
     }
 
@@ -292,7 +299,9 @@ public class DataEntryController {
     @GetMapping("/invoices/{invoiceId}/correction-deliveries/{documentId}/lines")
     @PreAuthorize(INVOICES)
     public List<CorrectionDeliveryLine> correctionDeliveryLines(@PathVariable UUID storeId,
-            @PathVariable UUID invoiceId, @PathVariable UUID documentId) {
+            @PathVariable UUID invoiceId, @PathVariable UUID documentId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        supplierAccess.requireReadable(principal.getId(), storeId, invoiceId);
         return corrections.lines(storeId, invoiceId, documentId);
     }
 

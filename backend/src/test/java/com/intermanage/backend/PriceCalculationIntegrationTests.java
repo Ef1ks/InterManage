@@ -405,6 +405,40 @@ class PriceCalculationIntegrationTests {
     }
 
     @Test
+    void newProductOutsideCatalogIsCalculatedByNameAndLinkedLater() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        String path = "/api/stores/" + storeId + "/price-calculations";
+        String flour = insertProduct(storeId, "MAKA TORTOWA 1KG", "01 02 03", "kg", "1.000", "10.00");
+
+        send(owner, post(path), """
+                {"productId":null,"name":"  ","mode":"PER_KG","vatRate":5,
+                 "items":[{"productId":"%s","quantity":1}]}""".formatted(flour))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.name").exists());
+
+        // Wyrobu nie ma jeszcze w kartotece: kalkulacja liczy cenę, ale bez EAN-u nie trafia do eksportu.
+        String created = send(owner, post(path), """
+                {"productId":null,"name":" Sernik z brzoskwinią ","mode":"PER_KG","vatRate":5,
+                 "items":[{"productId":"%s","quantity":1}]}""".formatted(flour))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Sernik z brzoskwinią"))
+                .andExpect(jsonPath("$.product").doesNotExist())
+                .andExpect(jsonPath("$.calculatedPrice").value(16.99))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$.id");
+
+        // Po założeniu artykułu w kartotece kalkulacja dostaje wyrób i jego nazwę.
+        String cake = insertProduct(storeId, "SERNIK BRZOSKWINIA", "36 60 01", "kg", "1.000", "20.00");
+        send(owner, put(path + "/" + id), """
+                {"productId":"%s","name":null,"mode":"PER_KG","vatRate":5,
+                 "items":[{"productId":"%s","quantity":1}]}""".formatted(cake, flour))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("SERNIK BRZOSKWINIA"))
+                .andExpect(jsonPath("$.product.productId").value(cake));
+    }
+
+    @Test
     void partnerStorePricesAreLinkedToOwnArticlesAndExported() throws Exception {
         Cookie owner = login();
         String mine = createStore(owner);

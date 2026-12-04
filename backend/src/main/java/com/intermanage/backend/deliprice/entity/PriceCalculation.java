@@ -57,12 +57,15 @@ public class PriceCalculation {
     @JoinColumn(name = "store_id", nullable = false, updatable = false)
     private Store store;
 
-    /** Gotowy wyrób, którego cenę liczymy; pusty tylko w kalkulacjach sprzed powiązania z kartoteką. */
+    /**
+     * Gotowy wyrób, którego cenę liczymy; pusty, gdy wyrobu jeszcze nie ma w kartotece (nowy wyrób, liczony przed
+     * założeniem) i w kalkulacjach sprzed powiązania z kartoteką.
+     */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "product_id")
     private Product product;
 
-    /** Nazwa wyrobu z kartoteki w chwili zapisu. */
+    /** Nazwa wyrobu z kartoteki w chwili zapisu, a bez wyrobu z kartoteki nazwa wpisana w kreatorze. */
     @Column(nullable = false, length = 150)
     private String name;
 
@@ -164,8 +167,18 @@ public class PriceCalculation {
      */
     public void update(Product product, CalculationMode mode, BigDecimal batchYield, short vatRate,
             List<Ingredient> ingredients, Map<UUID, IngredientPrice> prices, AppUser by) {
+        update(product, null, mode, batchYield, vatRate, ingredients, prices, by);
+    }
+
+    /**
+     * Jak {@link #update(Product, CalculationMode, BigDecimal, short, List, Map, AppUser)}, ale wyrób może jeszcze
+     * nie być w kartotece: wtedy {@code product} jest pusty, a kalkulacja nosi podaną nazwę {@code newName}.
+     */
+    public void update(Product product, String newName, CalculationMode mode, BigDecimal batchYield, short vatRate,
+            List<Ingredient> ingredients, Map<UUID, IngredientPrice> prices, AppUser by) {
         this.product = product;
-        this.name = product.getName() != null ? product.getName() : "ITM8 " + product.getItm8();
+        this.name = product == null ? newName
+                : product.getName() != null ? product.getName() : "ITM8 " + product.getItm8();
         this.mode = mode;
         this.batchYield = mode == CalculationMode.PER_BATCH ? batchYield : null;
         this.vatRate = vatRate;

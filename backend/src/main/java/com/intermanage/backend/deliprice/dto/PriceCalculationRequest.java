@@ -15,12 +15,15 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
- * Kalkulacja z kreatora dla gotowego wyrobu {@code productId} z kartoteki. {@code batchYield} (kg wyrobu z przepisu)
+ * Kalkulacja z kreatora dla gotowego wyrobu {@code productId} z kartoteki, a dla wyrobu, którego jeszcze nie ma
+ * w kartotece, bez {@code productId} i z nazwą {@code name}. {@code batchYield} (kg wyrobu z przepisu)
  * jest wymagane przy {@code PER_BATCH}. Ilości w jednostce produktu z kartoteki (kg, L, szt.). {@code vatRate}
  * w procentach: 0, 5, 8 albo 23.
  */
 public record PriceCalculationRequest(
-        @NotNull(message = "Wybierz wyrób z kartoteki") UUID productId,
+        UUID productId,
+        /** Nazwa nowego wyrobu spoza kartoteki; przy {@code productId} pomijana (nazwa idzie z kartoteki). */
+        @Size(max = 150, message = "Najwyżej 150 znaków") String name,
         @NotNull(message = "Wybierz, jak wpisujesz skład") CalculationMode mode,
         @DecimalMin(value = "0", inclusive = false, message = "Podaj, ile kg wychodzi z przepisu")
         @Digits(integer = 9, fraction = 3, message = "Najwyżej 3 miejsca po przecinku") BigDecimal batchYield,

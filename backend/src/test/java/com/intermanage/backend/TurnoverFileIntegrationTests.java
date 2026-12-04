@@ -118,17 +118,17 @@ class TurnoverFileIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         String csv = new String(Base64.getDecoder().decode((String) JsonPath.read(json, "$.content")), CP1250);
         assertThat(csv.split("\r\n")).containsExactly(
-                "55e562bfee2bde4f9e71b8885eb5e303,,,,,,",
-                "lis.26,TRYTOMA,,,,,",
-                ",,,5965d44bad8e69223ab36138,590a03d31f27cc28f42d61a5,590a20ec1f27cc28f42d6c42,59f067580646251221ccf6e4",
-                ",,,Mięso czerwone,Tradycja - drób,\"Artykuły Przemysłowe, różne\",Świeże OiW",
-                "5cffaa323cf0df2f5595e4b3,(W)_Waldi Zakłady mięsne,7880012512,90.00,50.00,,",
-                "58df6f92944dc13f8a3272e5,NITOR,9271003771,-20.00,,,",
-                "595a14513f4dda21220d009a,(W)_NITOR druga gama,9271003771,,,,",
-                "68ff84dd7a1fa82224910f7a,(W)_YOCLUB,7312082709,,,,");
+                "55e562bfee2bde4f9e71b8885eb5e303;;;;;;",
+                "lis.26;TRYTOMA;;;;;",
+                ";;;5965d44bad8e69223ab36138;590a03d31f27cc28f42d61a5;590a20ec1f27cc28f42d6c42;59f067580646251221ccf6e4",
+                ";;;Mięso czerwone;Tradycja - drób;Artykuły Przemysłowe, różne;Świeże OiW",
+                "5cffaa323cf0df2f5595e4b3;(W)_Waldi Zakłady mięsne;7880012512;90,00;50,00;;",
+                "58df6f92944dc13f8a3272e5;NITOR;9271003771;-20,00;;;",
+                "595a14513f4dda21220d009a;(W)_NITOR druga gama;9271003771;;;;",
+                "68ff84dd7a1fa82224910f7a;(W)_YOCLUB;7312082709;;;;");
         assertThat(csv).endsWith("\r\n");
 
-        // Miesiąc z formularza wygrywa z plikiem; plik oddany przez nas (przecinki) da się wgrać ponownie.
+        // Miesiąc z formularza wygrywa z plikiem; plik oddany przez nas da się wgrać ponownie.
         mvc.perform(multipart("/api/stores/" + store + "/reports/supplier-turnover/file")
                         .file(new MockMultipartFile("file", "im.csv", "text/csv", csv.getBytes(CP1250)))
                         .param("month", "2026-10").cookie(owner).with(csrf()))
@@ -172,7 +172,7 @@ class TurnoverFileIntegrationTests {
                 .andExpect(jsonPath("$.total").value(120.00))
                 .andReturn().getResponse().getContentAsString();
         assertThat(new String(Base64.getDecoder().decode((String) JsonPath.read(chosen, "$.content")), CP1250))
-                .contains("(W)_Waldi Zakłady mięsne,7880012512,90.00,,50.00,");
+                .contains("(W)_Waldi Zakłady mięsne;7880012512;90,00;;50,00;");
     }
 
     private static MockMultipartFile file() {

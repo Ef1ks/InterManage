@@ -155,14 +155,8 @@ public final class ReportSaveMacro {
                         : "";
                 String path = partPath(settings.path().strip(), part + 1, parts.size());
                 files.add(new SavedFile(kind, path, path.substring(path.lastIndexOf('\\') + 1)));
-                int wait = switch (kind) {
-                    case CADENCIER, SUPPLIERS -> EXCEL_WAIT_MS;
-                    case DOCUMENTS -> DOCUMENTS_EXCEL_WAIT_MS;
-                    default -> LONG_EXCEL_WAIT_MS;
-                };
                 List<String> save = new ArrayList<>();
-                save.add(kind == ImportReportKind.PROMOTIONS ? "PDFSAVE|" + path + "|" + wait
-                        : "EXCELSAVE|" + path + "|" + wait + "|" + workbookMatch(kind, period));
+                save.add(saveLine(kind, path, period));
                 if (kind == ImportReportKind.SALES) {
                     save.add("LABEL|" + emptyLabel);
                 }
@@ -180,6 +174,40 @@ public final class ReportSaveMacro {
         lines.add("WINMIN|" + PROGRAM_WINDOW);
         return new Result(String.join("\r\n", lines) + "\r\n", List.copyOf(ready), List.copyOf(skipped),
                 List.copyOf(files), version);
+    }
+
+    /** Kroki jednego raportu do wklejenia w inne makro; {@code problem} (bez kroków), gdy brakuje mu ustawień. */
+    public record Steps(List<String> lines, String problem) {
+    }
+
+    /**
+     * Kroki raportu bez okresu (lista dostawców, multikody…) do dołożenia na końcu innego makra, które ma już otwarty
+     * Mercalys: te same co w {@link #build}, ale bez nagłówka, WINOPEN i części {@code #PART}. Ponowienie części
+     * odtwarza też początek makra, więc po np. założeniu dostawcy powtórzyłoby całe zakładanie.
+     */
+    public static Steps reportSteps(ImportReportKind kind, Map<String, String> locations, LocalDate today) {
+        if (!MACRO_REPORTS.contains(kind) || PERIOD_MONTHS.containsKey(kind)) {
+            throw new IllegalArgumentException("Raport bez makra albo z okresem: " + kind);
+        }
+        Settings settings = Settings.of(locations, kind);
+        String reason = notReady(kind, settings);
+        if (reason != null) {
+            return new Steps(List.of(), reason);
+        }
+        List<String> lines = new ArrayList<>(openSteps(kind, settings, null, "", false, today));
+        lines.add(saveLine(kind, settings.path().strip(), null));
+        return new Steps(List.copyOf(lines), null);
+    }
+
+    /** Zapis skoroszytu (lista promocji: PDF) z limitem czekania i wzorem nagłówka raportu. */
+    private static String saveLine(ImportReportKind kind, String path, Period period) {
+        int wait = switch (kind) {
+            case CADENCIER, SUPPLIERS -> EXCEL_WAIT_MS;
+            case DOCUMENTS -> DOCUMENTS_EXCEL_WAIT_MS;
+            default -> LONG_EXCEL_WAIT_MS;
+        };
+        return kind == ImportReportKind.PROMOTIONS ? "PDFSAVE|" + path + "|" + wait
+                : "EXCELSAVE|" + path + "|" + wait + "|" + workbookMatch(kind, period);
     }
 
     /**

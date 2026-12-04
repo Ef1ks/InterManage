@@ -1171,6 +1171,9 @@ class DataEntryIntegrationTests {
     @Test
     void permissions() throws Exception {
         // Samo narzędzie wystarczy do pracy z fakturami KSeF (bez osobnego dostępu do KSeF), ale nie do propozycji AI.
+        // Sprzedawca z listy dostawców: fakturę dostawcy spoza listy sprzed 14 dni pracownik otwiera tylko w pracy sklepu.
+        jdbc.update("insert into suppliers (store_id, code, name, nip) values (?::uuid, '9901', 'SERY I CHIPSY SA', ?)",
+                storeId, SELLER_NIP);
         Cookie viewer = employee("{\"DATA_ENTRY\":\"VIEW\"}", storeId);
         mvc.perform(get(url("/nomenclatures")).cookie(viewer)).andExpect(status().isOk());
         mvc.perform(get(url("/invoices/" + invoiceId)).cookie(viewer)).andExpect(status().isOk());

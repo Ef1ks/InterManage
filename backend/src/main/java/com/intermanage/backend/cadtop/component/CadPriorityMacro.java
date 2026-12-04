@@ -76,7 +76,8 @@ public final class CadPriorityMacro {
 
     private static final List<VatRate> VAT_RATES = List.of(new VatRate(5, 6), new VatRate(8, 2), new VatRate(23, 1));
     /** Pytania po Zatwierdź na karcie: zapis i, czasem, sprzedaż ze stratami. */
-    private static final String CARD_SAVE_QUESTIONS = "zachowa;stratami";
+    private static final String LOSS_QUESTION = "stratami";
+    private static final String CARD_SAVE_QUESTIONS = "zachowa;" + LOSS_QUESTION;
     private static final String CARD_APPROVE = "btnB6_Valider_LnkBouton";
     private static final String NEW_ITM8 = "txtZ02_Itm_TxtBox";
     private static final String NEW_ITM8_SUPPLIER = "lstZ04_Fournisseur_TxtBox";
@@ -196,8 +197,12 @@ public final class CadPriorityMacro {
         out.add("IFDIALOG|" + ALERT + "|" + LOSS_ALERT + "|Fermer|" + question + "|1000");
         out.add("WEBIFSEEN|" + DIALOG + "|Oui|" + back + "|5000");
         out.add("LABEL|" + question);
-        out.add("WEBWAIT|" + DIALOG + "|Oui|zachowa;Utworzy|" + PAGE_TIMEOUT_MS);
+        // Po Zatwierdź bywa też pytanie „Sprzedaż ze stratami! … Czy potwierdzasz” (Tak / Nie, jak przy zapisie
+        // karty), przed albo po „Czy zachować wpis?” (4.12.2026 makro stało na nim): zatwierdza się Tak.
+        out.add("WEBWAIT|" + DIALOG + "|Oui|zachowa;Utworzy;" + LOSS_QUESTION + "|" + PAGE_TIMEOUT_MS);
+        out.add("WEBDIALOG|" + DIALOG + "|" + LOSS_QUESTION + "|Oui|1500");
         out.add("IFDIALOG|" + DIALOG + "|zachowa|Oui|" + creates + "|5000");
+        out.add("WEBDIALOG|" + DIALOG + "|" + LOSS_QUESTION + "|Oui|2000");
         out.add(closeLossAlert(2_000));
         // Zapis potrafi chwilę trwać, a Powrót kliknięty w trakcie ginie (25.11.2026 makro stało na karcie
         // 30 s): czekanie na przycisk po zapisie, a gdy karta nie wróci, drugi klik.

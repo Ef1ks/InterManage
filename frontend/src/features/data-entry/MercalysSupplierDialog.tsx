@@ -57,8 +57,8 @@ export function MercalysSupplierDialog({ storeId, nip, invoiceName, open, onOpen
         <DialogHeader>
           <DialogTitle>Nowy dostawca w Mercalys</DialogTitle>
           <DialogDescription>
-            Makro założy dostawcę w Obsługa → Dostawcy i wyeksportuje listę dostawców do Excela. Sprawdź dane, skopiuj
-            makro, przejdź do Mercalys i naciśnij Alt+E.
+            Makro założy dostawcę w Obsługa → Dostawcy i zapisze listę dostawców z Excela do pliku z Importu danych.
+            Sprawdź dane, skopiuj makro, przejdź do Mercalys i naciśnij Alt+E.
           </DialogDescription>
         </DialogHeader>
         {draft.isPending ? (
@@ -133,7 +133,7 @@ function SupplierForm({
       return
     }
     try {
-      await navigator.clipboard.writeText(buildSupplierMacro(values))
+      await navigator.clipboard.writeText(buildSupplierMacro(values, draft.listSaveSteps))
     } catch {
       await release(creation.id)
       toast.error('Nie udało się skopiować makra do schowka')
@@ -142,7 +142,9 @@ function SupplierForm({
     onDone()
     toast.success(`Skopiowano makro: dostawca ${creation.code} albo kolejny wolny kod`, {
       description:
-        'Przejdź do Mercalys i naciśnij Alt+E. Potem wgraj w Imporcie danych listę dostawców, żeby numer pojawił się tutaj.',
+        draft.listSaveSteps.length > 0
+          ? 'Przejdź do Mercalys i naciśnij Alt+E. Makro zapisze listę dostawców; potem odśwież ją w Imporcie danych, żeby numer pojawił się tutaj.'
+          : 'Przejdź do Mercalys i naciśnij Alt+E. Potem zapisz listę dostawców z Mercalys i wgraj ją w Imporcie danych, żeby numer pojawił się tutaj.',
       duration: 15000,
       action: {
         label: 'Cofnij',
@@ -164,8 +166,14 @@ function SupplierForm({
 
   return (
     <>
-      {(draft.gusProblem || draft.previous) && (
+      {(draft.gusProblem || draft.previous || draft.listSaveProblem) && (
         <div className="grid gap-2">
+          {draft.listSaveProblem && (
+            <Notice>
+              Lista dostawców: {draft.listSaveProblem}. Makro założy dostawcę, ale listy nie zapisze: ustaw ścieżkę
+              zapisu z Mercalys przy „Lista dostawców” w Imporcie danych.
+            </Notice>
+          )}
           {draft.previous && (
             <Notice>
               Makro dla tego NIP-u skopiowano już {formatDocumentDate(draft.previous.createdAt)} (kod{' '}

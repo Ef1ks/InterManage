@@ -5,7 +5,8 @@ using System.Windows.Forms;
 namespace Intermanage.Agent;
 
 /// <summary>
-/// Okno makra zleconego z przeglądarki: odliczanie z „Anuluj”, potem mały pasek w rogu na czas makra i wynik. Nie zabiera
+/// Okno makra zleconego z przeglądarki: odliczanie 2 s z „Anuluj”, potem duże ostrzeżenie na środku ekranu na czas makra
+/// i wynik. Nie zabiera
 /// fokusu (klawisze makra idą do Mercalys). Udane znika samo, błąd zostaje do zamknięcia. Metody można wołać
 /// z dowolnego wątku.
 /// </summary>
@@ -82,34 +83,63 @@ internal sealed class MacroForm : Form
         FormClosed += (_, _) => closeTimer.Dispose();
     }
 
+    /// <summary>
+    /// Kliknięcie w okno nie zabiera fokusu (WS_EX_NOACTIVATE): pracownik, który kliknie w ostrzeżenie w trakcie makra,
+    /// nie przejmie klawiszy wpisywanych do Mercalys. Przyciski dalej działają.
+    /// </summary>
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            parameters.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+            return parameters;
+        }
+    }
+
     public void Countdown(int seconds) => OnUi(() => count.Text = seconds.ToString());
 
+    /// <summary>
+    /// Na czas makra duże ostrzeżenie na środku ekranu, nad wszystkimi oknami: każdy, kto podejdzie do komputera,
+    /// ma od razu wiedzieć, że nie wolno go teraz używać.
+    /// </summary>
     public void Running(string title) => OnUi(() =>
     {
         counting = false;
-        count.Visible = false;
         button.Visible = false;
-        head.Text = "MAKRO W TOKU";
-        text.Text = title + "\nNie używaj komputera. Esc zatrzymuje makro.";
-        ClientSize = new Size(420, 130);
-        var area = Screen.PrimaryScreen.WorkingArea;
-        Location = new Point(area.Right - Width - 12, area.Bottom - Height - 12);
+        head.Text = "TRWA AUTOMATYCZNA PRACA";
+        head.Height = LogicalToDeviceUnits(56);
+        head.Font = new Font("Segoe UI", 20f, FontStyle.Bold);
+        count.Text = "NIE KORZYSTAJ Z KOMPUTERA";
+        count.Font = new Font("Segoe UI", 26f, FontStyle.Bold);
+        count.Height = LogicalToDeviceUnits(96);
+        count.Visible = true;
+        text.Font = new Font("Segoe UI", 12f);
+        text.Text = "Program sam obsługuje Mercalys myszą i klawiaturą.\n" + title
+            + "\n\nOkno zmieni się na zielone, gdy praca się skończy. Esc zatrzymuje makro.";
+        ClientSize = new Size(LogicalToDeviceUnits(680), LogicalToDeviceUnits(320));
+        CenterOnScreen();
     });
 
     public void Finish(bool ok, string message) => OnUi(() =>
     {
         counting = false;
         count.Visible = false;
-        head.Text = ok ? "MAKRO ZAKOŃCZONE" : "MAKRO ZATRZYMANE";
+        head.Text = ok ? "MAKRO ZAKOŃCZONE · MOŻESZ PRACOWAĆ" : "MAKRO ZATRZYMANE";
         head.BackColor = ok ? Done : Failed;
-        text.Text = ok ? "Możesz pracować." : message.Length > 500 ? message.Substring(0, 500) + "…" : message;
+        text.Text = ok ? "Komputer jest wolny." : message.Length > 500 ? message.Substring(0, 500) + "…" : message;
         button.Text = "OK";
         button.Visible = true;
-        ClientSize = new Size(420, ok ? 160 : 320);
-        var area = Screen.PrimaryScreen.WorkingArea;
-        Location = new Point(area.Right - Width - 12, area.Bottom - Height - 12);
+        ClientSize = new Size(LogicalToDeviceUnits(560), LogicalToDeviceUnits(ok ? 180 : 340));
+        CenterOnScreen();
         if (ok) closeTimer.Start();
     });
+
+    private void CenterOnScreen()
+    {
+        var area = Screen.PrimaryScreen.WorkingArea;
+        Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+    }
 
     public void CloseNow() => OnUi(Close);
 

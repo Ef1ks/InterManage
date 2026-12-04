@@ -108,6 +108,17 @@ const ACCESSORS: SortAccessors<MissingAssortmentItem, SortKey> = {
   value: (item) => item.weeklyValue,
 }
 
+const CADENCIER_ONLY = 'tak'
+/** Artykuł z cadencier zamawia się przez bazę, więc zwykle chcemy go ukryć ({@code ?cadencier=nie}). */
+const CADENCIER_OPTIONS = [
+  { value: ALL, label: 'Wszystkie' },
+  { value: 'nie', label: 'Bez cadencier' },
+  { value: CADENCIER_ONLY, label: 'Tylko cadencier' },
+]
+
+const inCadencierFilter = (item: MissingAssortmentItem, filter: string) =>
+  filter === ALL || item.cadencier === (filter === CADENCIER_ONLY)
+
 const DEFAULT_SORT: SortState<SortKey> = { key: 'value', direction: 'desc' }
 
 const money = (value: number) => `${formatMoney(value)} zł`
@@ -165,6 +176,7 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
   const tabParam = params.get('kategoria')
   const tab = tabParam === ALL || categories.some((category) => category.id === tabParam) ? tabParam : TO_CHECK
   const supplier = params.get('dostawca') ?? ALL_SUPPLIERS
+  const cadencier = CADENCIER_OPTIONS.find((option) => option.value === params.get('cadencier'))?.value ?? ALL
   const sortKey = (Object.keys(SORT_PARAMS) as SortKey[]).find((key) => SORT_PARAMS[key] === params.get('sortuj'))
   const direction = params.get('kierunek') === 'malejaco' ? 'desc' : 'asc'
   const sort = useMemo<SortState<SortKey>>(
@@ -176,13 +188,16 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
     update({ sortuj: SORT_PARAMS[next.key], kierunek: next.direction === 'desc' ? 'malejaco' : null })
   }
 
-  // Dostawca i wyszukiwarka zawężają wszystkie zakładki, więc liczniki przy zakładkach też.
+  // Dostawca, cadencier i wyszukiwarka zawężają wszystkie zakładki, więc liczniki przy zakładkach też.
   const filtered = useMemo(() => {
     const words = searchField.debounced.toLowerCase().split(/\s+/).filter(Boolean)
     return (report.data?.items ?? []).filter(
-      (item) => (supplier === ALL_SUPPLIERS || item.supplierCode === supplier) && matches(item, words),
+      (item) =>
+        (supplier === ALL_SUPPLIERS || item.supplierCode === supplier) &&
+        inCadencierFilter(item, cadencier) &&
+        matches(item, words),
     )
-  }, [report.data, searchField.debounced, supplier])
+  }, [report.data, searchField.debounced, supplier, cadencier])
   const items = useMemo(
     () =>
       sortRows(
@@ -195,13 +210,13 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
   const suppliers = useMemo(() => {
     const found = new Map<string, { name: string | null; count: number }>()
     for (const item of report.data?.items ?? []) {
-      if ((tab === ALL || item.categoryId === tab) && item.supplierCode) {
+      if ((tab === ALL || item.categoryId === tab) && inCadencierFilter(item, cadencier) && item.supplierCode) {
         const known = found.get(item.supplierCode)
         found.set(item.supplierCode, { name: item.supplierName, count: (known?.count ?? 0) + 1 })
       }
     }
     return [...found.entries()].sort(([a], [b]) => compareSupplierCodes(a, b))
-  }, [report.data, tab])
+  }, [report.data, tab, cadencier])
 
   const tabs: { key: string | null; label: string; hint?: string }[] = [
     { key: TO_CHECK, label: 'Do sprawdzenia' },
@@ -283,7 +298,7 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
             </div>
           </FilterGroup>
         </div>
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <FilterGroup legend="Nomenklatura">
             <NomenclatureTreeField
               label="Nomenklatura"
@@ -306,6 +321,15 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
               ]}
               value={supplier}
               onChange={(next) => update({ dostawca: next === ALL_SUPPLIERS ? null : next })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Cadencier">
+            <SegmentedField
+              label="Cadencier"
+              size="field"
+              options={CADENCIER_OPTIONS}
+              value={cadencier}
+              onChange={(next) => update({ cadencier: next === ALL ? null : next })}
             />
           </FilterGroup>
         </div>

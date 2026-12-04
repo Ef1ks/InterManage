@@ -61,7 +61,7 @@ sealed partial class Player
             started = true;
             hwnd = Win.Find(title);
         }
-        if (!Win.Activate(hwnd, 5000))
+        if (!ActivateWindow(title, ref hwnd, started ? 30000 : 15000))
             return "Okno \"" + title + "\" nie stało się aktywne.";
         if (Ahk.Has(title, "Mercalys.exe"))
         {
@@ -69,6 +69,26 @@ sealed partial class Player
             return MercalysLogin(title, password, started);
         }
         return "";
+    }
+
+    /// <summary>
+    /// Okno na wierzch w limicie, próbami po 5 s. Między próbami szukamy okna od nowa: świeżo uruchomiony Mercalys
+    /// zamienia ekran ładowania na główne okno, a pierwszy znaleziony uchwyt potrafi już nie istnieć.
+    /// </summary>
+    bool ActivateWindow(string title, ref IntPtr hwnd, int timeoutMs)
+    {
+        var deadline = Tick + timeoutMs;
+        while (true)
+        {
+            if (hwnd != IntPtr.Zero && Win.Activate(hwnd, 5000))
+                return true;
+            if (Tick >= deadline)
+                return false;
+            Pause(500);
+            var again = Win.Find(title);
+            if (again != IntPtr.Zero)
+                hwnd = again;
+        }
     }
 
     /// <summary>Ścieżka do Mercalys.exe zapamiętywana, gdy program działa, więc zwykle nie trzeba jej podawać.</summary>

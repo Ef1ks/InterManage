@@ -11,9 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableMap;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -42,8 +40,6 @@ import com.intermanage.backend.sales.repository.MissingAssortmentAssignmentRepos
 import com.intermanage.backend.sales.repository.MissingAssortmentCategoryRepository;
 import com.intermanage.backend.sales.repository.MissingAssortmentRepository;
 import com.intermanage.backend.sales.repository.MissingAssortmentRepository.BoughtArticle;
-import com.intermanage.backend.sales.repository.MissingAssortmentRepository.DaySale;
-import com.intermanage.backend.sales.repository.MissingAssortmentRepository.DeliveryDay;
 import com.intermanage.backend.sales.repository.SaleRepository;
 import com.intermanage.backend.sales.repository.StockGapRepository;
 import com.intermanage.backend.store.entity.Store;
@@ -63,8 +59,6 @@ public class MissingAssortmentService {
     public static final int DEFAULT_MONTHS = 3;
     public static final int DEFAULT_SILENT_DAYS = 7;
     private static final BigDecimal MAX_STOCK_LIMIT = BigDecimal.valueOf(1000);
-    /** Z ilu dni wstecz odtwarzamy okresy na stanie. */
-    private static final int HISTORY_DAYS = 365;
     /** Mięso, garmaż i wyroby własne: stan nie mówi tu, ile jest towaru, bo schodzi na produkcję. */
     private static final List<String> PRODUCTION_REGIONS = List.of("24", "36", "46");
     private static final UUID NONE = new UUID(0, 0);
@@ -79,11 +73,12 @@ public class MissingAssortmentService {
     private final StorePartnerRepository partners;
     private final AppUserRepository users;
     private final MissingAssortmentMapper mapper;
+    private final InStockRotationService inStockRotation;
 
     public MissingAssortmentService(MissingAssortmentRepository report, MissingAssortmentCategoryRepository categories,
             MissingAssortmentAssignmentRepository assignments, StockGapRepository stockGaps, SaleRepository sales,
             ProductImportRepository productImports, StoreRepository stores, StorePartnerRepository partners,
-            AppUserRepository users, MissingAssortmentMapper mapper) {
+            AppUserRepository users, MissingAssortmentMapper mapper, InStockRotationService inStockRotation) {
         this.report = report;
         this.categories = categories;
         this.assignments = assignments;
@@ -94,6 +89,7 @@ public class MissingAssortmentService {
         this.partners = partners;
         this.users = users;
         this.mapper = mapper;
+        this.inStockRotation = inStockRotation;
     }
 
     @Transactional(readOnly = true)
@@ -124,7 +120,8 @@ public class MissingAssortmentService {
                 .filter(article -> maxStock != null || isSilent(article.getLastSale(), lastSaleDate, silentDays))
                 .toList();
 
-        Map<String, InStockSales.Result> inStock = inStock(storeId, bought, lastSaleDate);
+        Map<String, InStockSales.Result> inStock = inStockRotation.compute(storeId,
+                bought.stream().map(BoughtArticle::getItm8).toList(), lastSaleDate);
         List<MissingAssortmentCategoryResponse> visible = visibleCategories(storeId);
         Set<UUID> visibleIds = visible.stream().map(MissingAssortmentCategoryResponse::id).collect(Collectors.toSet());
         Map<String, UUID> assigned = new HashMap<>();
@@ -154,36 +151,6 @@ public class MissingAssortmentService {
     private static boolean isSilent(LocalDate lastSale, LocalDate lastSaleDate, int silentDays) {
         return lastSale == null || lastSaleDate == null
                 || ChronoUnit.DAYS.between(lastSale, lastSaleDate) >= silentDays;
-    }
-
-    private Map<String, InStockSales.Result> inStock(UUID storeId, List<BoughtArticle> bought,
-            LocalDate lastSaleDate) {
-        if (bought.isEmpty() || lastSaleDate == null) {
-            return Map.of();
-        }
-        String[] itm8s = bought.stream().map(BoughtArticle::getItm8).toArray(String[]::new);
-        LocalDate from = lastSaleDate.minusDays(HISTORY_DAYS);
-        Map<String, List<LocalDate>> deliveries = report.findDeliveryDays(storeId, from.atStartOfDay(), itm8s)
-                .stream()
-                .collect(Collectors.groupingBy(DeliveryDay::getItm8,
-                        Collectors.mapping(DeliveryDay::getDay, Collectors.toList())));
-        Map<String, NavigableMap<LocalDate, BigDecimal>> daily = new HashMap<>();
-        for (DaySale sale : report.findDailySales(storeId, from, lastSaleDate, itm8s)) {
-            daily.computeIfAbsent(sale.getItm8(), key -> new TreeMap<>()).merge(sale.getDay(), sale.getQuantity(),
-                    BigDecimal::add);
-        }
-        Map<String, InStockSales.Result> result = new HashMap<>();
-        deliveries.forEach((itm8, days) -> {
-            NavigableMap<LocalDate, BigDecimal> articleSales = daily.get(itm8);
-            if (articleSales != null) {
-                InStockSales.Result computed = InStockSales.of(days.stream().sorted().toList(), articleSales,
-                        lastSaleDate);
-                if (computed != null) {
-                    result.put(itm8, computed);
-                }
-            }
-        });
-        return result;
     }
 
     private static Item item(BoughtArticle article, InStockSales.Result inStock, LocalDate lastSaleDate,

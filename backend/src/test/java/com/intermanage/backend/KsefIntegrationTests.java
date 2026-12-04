@@ -115,6 +115,9 @@ class KsefIntegrationTests {
     KsefCorrectedInvoiceService correctedInvoices;
 
     @Autowired
+    com.intermanage.backend.ksef.service.KsefSupplierAccessService supplierAccess;
+
+    @Autowired
     DocumentKsefLinkService ksefLinks;
 
     @Autowired
@@ -891,6 +894,28 @@ class KsefIntegrationTests {
                         .value(org.hamcrest.Matchers.containsInAnyOrder("FV/33/2026", "FV/34/2026", "FV/35/2026")));
         // NIP dostawcy z listy to zwykłe wyszukiwanie.
         list(employee, storeId, "&query=1111111111").andExpect(jsonPath("$.nipLookup").value(false));
+
+        // Po id: dostawca spoza listy tylko z ostatnich 14 dni albo faktura już w pracy sklepu (tu: wprowadzona).
+        String old = jdbc.queryForObject("select id::text from ksef_invoices where invoice_number = 'FV/31/2026' "
+                + "and nip = ?", String.class, nip);
+        String recent = jdbc.queryForObject("select id::text from ksef_invoices where invoice_number = 'FV/32/2026' "
+                + "and nip = ?", String.class, nip);
+        String listed = jdbc.queryForObject("select id::text from ksef_invoices where invoice_number = 'FV/30/2026' "
+                + "and nip = ?", String.class, nip);
+        mvc.perform(get(url(storeId, "/invoices/" + old + "/pdf")).cookie(employee))
+                .andExpect(status().isForbidden());
+        Cookie entering = employeeWith("{\"DATA_ENTRY\":\"EDIT\"}", storeId);
+        mvc.perform(get("/api/stores/" + storeId + "/data-entry/invoices/" + old).cookie(entering))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value(containsString("spoza listy dostawców")));
+        // Dozwolone sprawdzamy w serwisie: PDF w teście poszedłby po XML do atrapy KSeF.
+        UUID employeeUser = UUID.fromString(JsonPath.read(mvc.perform(get("/api/auth/me").cookie(employee))
+                .andReturn().getResponse().getContentAsString(), "$.id"));
+        UUID store = UUID.fromString(storeId);
+        supplierAccess.requireReadable(employeeUser, store, UUID.fromString(recent));
+        supplierAccess.requireReadable(employeeUser, store, UUID.fromString(listed));
+        send(owner, put(url(storeId, "/invoices/" + old + "/entered")), "").andExpect(status().isOk());
+        supplierAccess.requireReadable(employeeUser, store, UUID.fromString(old));
 
         // To samo w oknie wczytywania faktur we wprowadzaniu danych.
         Cookie dataEntry = employeeWith("{\"DATA_ENTRY\":\"EDIT\"}", storeId);

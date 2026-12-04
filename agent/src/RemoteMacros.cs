@@ -305,10 +305,13 @@ internal sealed class RemoteMacros : IDisposable
         }
     }
 
-    /// <summary>Odliczanie; false = anulowane („Anuluj”, zablokowany ekran albo ktoś cały czas pracuje).</summary>
+    /// <summary>
+    /// Odliczanie zawsze 2 s (ustalenie z 4.12.2026: każde okno makra odlicza tyle samo, bez względu na serwer);
+    /// false = anulowane („Anuluj”, zablokowany ekran albo ktoś cały czas pracuje).
+    /// </summary>
     private async Task<bool> CountdownAsync(MacroForm form, MacroOffer offer, CancellationToken cancel)
     {
-        var length = TimeSpan.FromSeconds(Math.Max(1, Math.Min(offer.CountdownSeconds, 20)));
+        var length = TimeSpan.FromSeconds(MacroRunner.CountdownSeconds);
         var giveUp = DateTime.UtcNow + LongestHold;
         var end = DateTime.UtcNow + length;
         var input = offer.HoldOnInput ? OnUi(() => new InputWatch()) : null;

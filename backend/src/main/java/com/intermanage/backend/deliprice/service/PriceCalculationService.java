@@ -374,13 +374,26 @@ public class PriceCalculationService {
         if (!VAT_RATES.contains(request.vatRate())) {
             throw ApiException.badRequest("Stawka VAT to 0, 5, 8 albo 23%");
         }
-        Product finished = products.findByIdAndStoreId(request.productId(), storeId)
-                .orElseThrow(() -> ApiException.badRequest("Wybierz wyrób z kartoteki tego sklepu"));
-        if (!isFinished(finished)) {
-            throw ApiException.badRequest("Kalkulację robimy dla wyrobów z działów garmażu (nomenklatury 24, 36, 46)");
-        }
-        if (calculations.existsActiveForProductExcept(storeId, finished.getId(), calculation.getId())) {
-            throw ApiException.conflict(finished.getName() + " ma już kalkulację - otwórz ją z listy");
+        // Wyrób może jeszcze nie istnieć w kartotece (kalkulacja przed jego założeniem): wtedy wystarczy nazwa,
+        // a z kartoteką łączy się go później, przy kolejnej edycji.
+        Product finished = null;
+        String newName = null;
+        if (request.productId() != null) {
+            finished = products.findByIdAndStoreId(request.productId(), storeId)
+                    .orElseThrow(() -> ApiException.badRequest("Wybierz wyrób z kartoteki tego sklepu"));
+            if (!isFinished(finished)) {
+                throw ApiException.badRequest(
+                        "Kalkulację robimy dla wyrobów z działów garmażu (nomenklatury 24, 36, 46)");
+            }
+            if (calculations.existsActiveForProductExcept(storeId, finished.getId(), calculation.getId())) {
+                throw ApiException.conflict(finished.getName() + " ma już kalkulację - otwórz ją z listy");
+            }
+        } else {
+            newName = request.name() == null ? "" : request.name().strip();
+            if (newName.isEmpty()) {
+                throw ApiException.badRequest("Wybierz wyrób z kartoteki albo wpisz nazwę nowego wyrobu")
+                        .withProperty("errors", Map.of("name", "Wpisz nazwę nowego wyrobu"));
+            }
         }
 
         Set<UUID> ids = new HashSet<>();
@@ -410,7 +423,8 @@ public class PriceCalculationService {
                 .map(item -> new PriceCalculation.Ingredient(found.get(item.productId()), item.quantity()))
                 .toList();
         BigDecimal batchYield = request.mode() == CalculationMode.PER_BATCH ? request.batchYield() : null;
-        calculation.update(finished, request.mode(), batchYield, request.vatRate(), ingredients, prices, user);
+        calculation.update(finished, newName, request.mode(), batchYield, request.vatRate(), ingredients, prices,
+                user);
         calculation.setTargetMarkup(request.targetMarkup());
         calculation.setManualPrice(request.manualPrice(), user);
         calculation.setLabor(request.laborMinutes(), request.laborRate());

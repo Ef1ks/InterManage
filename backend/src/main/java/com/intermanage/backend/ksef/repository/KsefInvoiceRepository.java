@@ -33,6 +33,29 @@ public interface KsefInvoiceRepository extends JpaRepository<KsefInvoice, UUID>,
     @Query(value = "select set_config('jit', 'off', true)", nativeQuery = true)
     String disableJit();
 
+    /**
+     * Faktura jest już w pracy sklepów firmy: przypięta do dokumentu, w zwrocie do dostawcy, w weryfikacji piekarni,
+     * w dostawie mięsa, zapisana z wprowadzania danych albo oznaczona jako wprowadzona. Taką fakturę otworzy każdy
+     * z dostępem do faktur, także dostawcy spoza listy dostawców ({@code KsefSupplierAccessService.requireReadable}).
+     */
+    @Query(value = """
+            select exists(select 1 from document_ksef_invoices where invoice_id = :id and unlinked_at is null)
+                or exists(select 1 from supplier_return_invoices where invoice_id = :id)
+                or exists(select 1 from bakery_check_invoices where invoice_id = :id and removed_at is null)
+                or exists(select 1 from meat_deliveries where ksef_invoice_id = :id)
+                or exists(select 1 from data_entry_xml_exports where invoice_id = :id and deleted_at is null)
+                or exists(select 1 from ksef_invoice_entries where invoice_id = :id)""", nativeQuery = true)
+    boolean isAttached(UUID id);
+
+    /** Faktury firmy, które poprawia ta korekta (po numerze KSeF, a bez niego po numerze faktury i sprzedawcy). */
+    @Query(value = """
+            select i.id from ksef_invoice_corrected c
+            join ksef_invoices k on k.id = c.invoice_id
+            join ksef_invoices i on i.nip = k.nip and (i.ksef_number = c.ksef_number
+                or (c.ksef_number is null and i.invoice_number = c.invoice_number and i.seller_nip = k.seller_nip))
+            where c.invoice_id = :id""", nativeQuery = true)
+    List<UUID> findCorrectedIds(UUID id);
+
     @Query("""
             select r.internalId as internalId, max(r.name) as name, count(i) as invoiceCount
             from KsefInvoice i join i.internalIds r where i.nip = :nip

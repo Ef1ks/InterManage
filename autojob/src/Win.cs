@@ -32,6 +32,8 @@ static class Win
     [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr hwnd, bool altTab);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, StringBuilder lParam, uint flags, uint timeout, out IntPtr result);
@@ -57,6 +59,8 @@ static class Win
     const uint GW_OWNER = 4;
     const uint GA_ROOT = 2;
     const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    const byte VK_MENU = 0x12;
+    const uint KEYEVENTF_KEYUP = 0x0002;
 
     public const string AcrobatClass = "AcrobatSDIWindow";
     public const string SumatraClass = "SUMATRA_PDF_FRAME";
@@ -253,6 +257,28 @@ static class Win
 
     public static bool IsActive(IntPtr hwnd) => GetForegroundWindow() == hwnd;
 
+    public static IntPtr Foreground() => GetForegroundWindow();
+
+    static IntPtr lastRemoteCheck;
+    static bool lastRemote;
+
+    /// <summary>
+    /// Okno pulpitu zdalnego (AnyDesk, Pulpit zdalny, TeamViewer, RustDesk, VNC): klawisze wciśnięte w nim są dla
+    /// innego komputera, więc skróty odtwarzacza nie mogą ich łapać. Wynik zapamiętany dla ostatniego okna.
+    /// </summary>
+    public static bool IsRemoteDesktop(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+            return false;
+        if (hwnd == lastRemoteCheck)
+            return lastRemote;
+        var name = ProcessName(hwnd).ToLowerInvariant();
+        lastRemoteCheck = hwnd;
+        lastRemote = name.Contains("anydesk") || name.Contains("teamviewer") || name.Contains("rustdesk")
+            || name.Contains("vnc") || name == "mstsc.exe" || name == "msrdc.exe";
+        return lastRemote;
+    }
+
     /// <summary>WinActivate i WinWaitActive: przywraca z paska zadań, stawia na wierzchu; true, gdy aktywne w limicie.</summary>
     public static bool Activate(IntPtr hwnd, int timeoutMs)
     {
@@ -266,7 +292,9 @@ static class Win
         {
             if (GetForegroundWindow() == hwnd)
                 return true;
-            ForceForeground(hwnd, attempt++ > 0);
+            if (!IsWindow(hwnd))
+                return false;
+            ForceForeground(hwnd, attempt++);
             if (Environment.TickCount - deadline >= 0)
                 return GetForegroundWindow() == hwnd;
             Thread.Sleep(50);
@@ -274,15 +302,30 @@ static class Win
     }
 
     /// <summary>
-    /// Windows nie pozwala programowi w tle zabrać fokusu. Jak AutoHotkey: na chwilę łączymy wejście z wątkiem okna,
-    /// które ma teraz fokus, i dopiero wtedy przełączamy (bez symulowania klawiszy).
+    /// Windows nie pozwala programowi w tle zabrać fokusu (blokada pierwszego planu), np. gdy na wierzchu stoi okno
+    /// aktualizacji agenta. Kolejne próby coraz mocniej, jak WinActivate w AutoHotkey: zwykłe przełączenie, potem
+    /// wspólne wejście z wątkiem okna z fokusem, co kilka prób jeszcze puknięcie Alt (ostatnie wejście należy wtedy do
+    /// nas, więc Windows zdejmuje blokadę), SwitchToThisWindow i zminimalizowanie z przywróceniem. 0.92 bez Alt
+    /// i bez minimalizowania nie wyciągnęła w 10023 świeżo uruchomionego Mercalys spod okna agenta (4.12.2026).
     /// </summary>
-    static void ForceForeground(IntPtr hwnd, bool attach)
+    static void ForceForeground(IntPtr hwnd, int attempt)
     {
-        if (!attach)
+        if (attempt == 0)
         {
             SetForegroundWindow(hwnd);
             return;
+        }
+        if (attempt % 4 == 2)
+        {
+            keybd_event(VK_MENU, 0, 0, UIntPtr.Zero);
+            keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        }
+        else if (attempt % 4 == 3)
+            SwitchToThisWindow(hwnd, true);
+        else if (attempt % 20 == 0)
+        {
+            ShowWindow(hwnd, SW_MINIMIZE);
+            ShowWindow(hwnd, SW_RESTORE);
         }
         var foreground = GetForegroundWindow();
         var mine = GetCurrentThreadId();
