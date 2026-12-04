@@ -12,8 +12,9 @@ import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.repository.StoreRepository;
 
 /**
- * Pierwsze wypełnienie połączeń artykułów (V165 tworzy pustą tabelę): po starcie, w tle, gdy tabela jest pusta,
- * każdy sklep we własnej transakcji (ok. 2 s na sklep). Dalej połączenia odświeżają importy kartoteki i multikodów.
+ * Pierwsze wypełnienie wcieleń ITM8 i połączeń artykułów (V165 i V231 tworzą puste tabele, a połączenia sprzed V231
+ * nie mają wcielenia): po starcie, w tle, gdy nie ma żadnego wcielenia, każdy sklep we własnej transakcji (ok. 2 s
+ * na sklep). Dalej odświeżają je importy kartoteki i multikodów.
  */
 @Component
 public class ArticleMergeBootstrap {
@@ -33,7 +34,7 @@ public class ArticleMergeBootstrap {
 
     @EventListener(ApplicationReadyEvent.class)
     public void fillOnStart() {
-        if (merges.count() > 0) {
+        if (merges.anyEpochs()) {
             return;
         }
         Thread.ofVirtual().name("article-merges-bootstrap").start(() -> {

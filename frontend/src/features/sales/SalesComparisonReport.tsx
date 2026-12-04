@@ -16,7 +16,7 @@ import { toast } from 'sonner'
 import { Link } from 'react-router'
 
 import { BackLink } from '@/components/BackLink'
-import { DateField, MultiComboboxField, SegmentedField, SelectField } from '@/components/form'
+import { DateField, NomenclatureTreeField, SegmentedField, SelectField } from '@/components/form'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -305,21 +305,14 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
 
             <FilterRow label={deli ? 'Sprzedaż' : 'Pokaż'}>
               {!deli && (
-                <MultiComboboxField
+                <NomenclatureTreeField
                   label="Nomenklatura"
                   hideLabel
-                  options={(nomenclatures.data ?? []).map((item) => ({
-                    value: item.code,
-                    label: `${displayCode(item.code)} ${nomenclatureName(item.name)}`,
-                    hint: LEVEL_STYLES[item.level].label,
-                  }))}
+                  options={nomenclatures.data}
+                  loading={nomenclatures.isPending}
                   value={filter}
                   onChange={(codes) => update({ nom: codes })}
-                  placeholder={
-                    nomenclatures.data?.length === 0
-                      ? 'Brak wgranej nomenklatury'
-                      : 'Cały sklep · zawęź do rejonów, rodzin albo podrodzin…'
-                  }
+                  placeholder="Cały sklep"
                   className="min-w-64 flex-1"
                 />
               )}

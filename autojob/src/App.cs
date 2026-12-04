@@ -21,7 +21,7 @@ namespace Intermanage.AutoJob;
 sealed class App : ApplicationContext
 {
     public const string Product = "Intermanage Makra";
-    public const string Version = "0.91";
+    public const string Version = "0.92";
 
     public static readonly string RemoteFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");
@@ -597,6 +597,12 @@ sealed class App : ApplicationContext
             Notify("Pomoc zdalna: brak programu IntermanageDesk w Dokumentach. Pobierz go ze strony Intermanage (Do pobrania) i zapisz w Dokumentach.");
             return;
         }
+        if (IsRunning(exe))
+        {
+            // Druga kopia AnyDeska bez instalacji (to samo ID) wywraca działającą i połączenie się nie udaje (od 0.92).
+            Notify("Pomoc zdalna: IntermanageDesk już działa, połączenie przyjdzie do niego.");
+            return;
+        }
         try
         {
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) ?? "" });
@@ -628,6 +634,23 @@ sealed class App : ApplicationContext
                 return installed;
         }
         return null;
+    }
+
+    /// <summary>Program już działa (proces o nazwie pliku, tylko przy prośbie o pomoc zdalną, bez przeglądania co chwilę).</summary>
+    static bool IsRunning(string exe)
+    {
+        var processes = Array.Empty<Process>();
+        try
+        {
+            processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe));
+            return processes.Length > 0;
+        }
+        catch { return false; }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
     }
 
     /// <summary>Plik makra młodszy niż minuta (starszy to makro, z którego agent już zrezygnował).</summary>

@@ -391,11 +391,13 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
 
     /**
      * Sprzedaż artykułu (ITM8, ze wszystkich EAN-ów, razem z połączonymi z nim artykułami usuniętymi z kartoteki)
-     * dzień po dniu; z indeksu (sklep, ITM8, dzień).
+     * dzień po dniu; z indeksu (sklep, ITM8, dzień). Wcielenie sprzedaży sprawdza się tylko przy ITM8 z zamkniętymi
+     * wcieleniami (kod miał inny towar).
      */
-    @Query(value = DAY_SUMS + """
-            from sales s
-            where s.store_id = :storeId and s.itm8 in """ + ArticleMergeRepository.ARTICLE_ITM8S + """
+    @Query(value = "with " + ArticleMergeRepository.ARTICLE_MEMBERS + DAY_SUMS + """
+            from article_members m
+            join sales s on s.store_id = :storeId and s.itm8 = m.itm8
+            where (m.plain or m.until = article_line_epoch(:storeId, s.itm8, s.ean, s.sale_date))
               and s.sale_date between :from and :to
             group by s.sale_date
             order by s.sale_date

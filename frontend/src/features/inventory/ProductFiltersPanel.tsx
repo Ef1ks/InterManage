@@ -1,7 +1,7 @@
 import { ArrowDownWideNarrowIcon, ArrowUpNarrowWideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { MultiComboboxField, SegmentedField, SelectField, TextField } from '@/components/form'
+import { NomenclatureTreeField, SegmentedField, SelectField, TextField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import {
   activeFilterCount,
@@ -12,7 +12,6 @@ import {
   type StockSign,
 } from '@/features/inventory/filters'
 import { useSalesNomenclatures } from '@/features/sales/api'
-import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
 
 const SORTS: { value: ProductSort; label: string }[] = [
   { value: 'name', label: 'Nazwa' },
@@ -99,14 +98,11 @@ export function ProductFiltersPanel({
         />
       </Group>
 
-      <MultiComboboxField
+      <NomenclatureTreeField
         label="Nomenklatura"
         description="Rejony, rodziny albo podrodziny. Puste = cała kartoteka."
-        options={(nomenclatures.data ?? []).map((item) => ({
-          value: item.code,
-          label: `${displayCode(item.code)} ${item.name.replace(/^\d+_/, '')}`,
-          hint: LEVEL_STYLES[item.level].label,
-        }))}
+        options={nomenclatures.data}
+        loading={nomenclatures.isPending}
         value={filters.nomenclatures}
         onChange={(codes) => update({ nomenclatures: codes })}
         placeholder={nomenclatures.data?.length === 0 ? 'Brak wgranej nomenklatury' : 'Szukaj po kodzie albo nazwie…'}

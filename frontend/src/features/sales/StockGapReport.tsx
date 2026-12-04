@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ShoppingBasketIcon, ShoppingCartIcon, XIcon } from 'lucide-react'
 
 import { BackLink } from '@/components/BackLink'
-import { MultiComboboxField, SegmentedField, SearchableSelectField, TextField } from '@/components/form'
+import { NomenclatureTreeField, SegmentedField, SearchableSelectField, TextField } from '@/components/form'
 import { compareSupplierCodes } from '@/lib/supplier-order'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
@@ -19,9 +19,8 @@ import {
   useStockGaps,
 } from '@/features/sales/api'
 import { BulkBasketDialog } from '@/features/sales/BulkBasketDialog'
-import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
 import { salesPaths } from '@/features/sales/paths'
-import { ChartButton, FilterGroup, nomenclatureName, StatTile } from '@/features/sales/report-parts'
+import { ChartButton, FilterGroup, StatTile } from '@/features/sales/report-parts'
 import { lastCompleteDay, useReportParams } from '@/features/sales/report-period'
 import { BasketRowButton, SelectCell, SelectHead, useRowSelection } from '@/features/sales/row-selection'
 import { AddToBasketDialog, type BasketArticle, BasketButton, useBasket } from '@/features/sales/SalesBasket'
@@ -254,21 +253,13 @@ export function StockGapReport({ storeId }: { storeId: string }) {
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           <FilterGroup legend="Nomenklatura">
-            <MultiComboboxField
+            <NomenclatureTreeField
               label="Nomenklatura"
               hideLabel
-              options={(nomenclatures.data ?? []).map((item) => ({
-                value: item.code,
-                label: `${displayCode(item.code)} ${nomenclatureName(item.name)}`,
-                hint: LEVEL_STYLES[item.level].label,
-              }))}
+              options={nomenclatures.data}
+              loading={nomenclatures.isPending}
               value={query.nomenclatures}
               onChange={(codes) => update({ nom: codes })}
-              placeholder={
-                nomenclatures.data?.length === 0
-                  ? 'Brak wgranej nomenklatury'
-                  : 'Wszystkie. Szukaj po kodzie albo nazwie…'
-              }
             />
           </FilterGroup>
           <FilterGroup legend="Dostawca">

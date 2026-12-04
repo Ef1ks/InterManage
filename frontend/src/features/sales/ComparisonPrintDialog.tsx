@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { DownloadIcon, PrinterIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { MultiComboboxField, SegmentedField, SwitchField } from '@/components/form'
+import { NomenclatureTreeField, SegmentedField, SwitchField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -20,9 +20,7 @@ import {
   type SalesScope,
   useSalesNomenclatures,
 } from '@/features/sales/api'
-import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
 import type { Periods } from '@/features/sales/periods'
-import { nomenclatureName } from '@/features/sales/report-parts'
 import { ApiError } from '@/lib/api'
 
 type Depth = ComparisonPrintRequest['depth']
@@ -102,13 +100,10 @@ export function ComparisonPrintDialog({
             A4 poziomo, ten sam okres co na ekranie. Na górze podsumowanie: całość, w promocji i bez promocji.
           </DialogDescription>
         </DialogHeader>
-        <MultiComboboxField
+        <NomenclatureTreeField
           label="Nomenklatura"
-          options={(nomenclatures.data ?? []).map((item) => ({
-            value: item.code,
-            label: `${displayCode(item.code)} ${nomenclatureName(item.name)}`,
-            hint: LEVEL_STYLES[item.level].label,
-          }))}
+          options={nomenclatures.data}
+          loading={nomenclatures.isPending}
           value={codes}
           onChange={setCodes}
           placeholder="Cały sklep"

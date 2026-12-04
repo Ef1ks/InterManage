@@ -15,7 +15,7 @@ import { BackLink } from '@/components/BackLink'
 import {
   Form,
   FormActions,
-  MultiComboboxField,
+  NomenclatureTreeField,
   SearchableSelectField,
   SegmentedField,
   TextField,
@@ -48,9 +48,8 @@ import {
   useSalesReportsOverview,
 } from '@/features/sales/api'
 import { BulkBasketDialog } from '@/features/sales/BulkBasketDialog'
-import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
 import { salesPaths } from '@/features/sales/paths'
-import { ChartButton, FilterGroup, nomenclatureName, StatTile } from '@/features/sales/report-parts'
+import { ChartButton, FilterGroup, StatTile } from '@/features/sales/report-parts'
 import { lastCompleteDay, useReportParams } from '@/features/sales/report-period'
 import { BasketRowButton, SelectCell, SelectHead, useRowSelection } from '@/features/sales/row-selection'
 import { AddToBasketDialog, type BasketArticle, BasketButton, useBasket } from '@/features/sales/SalesBasket'
@@ -286,21 +285,13 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           <FilterGroup legend="Nomenklatura">
-            <MultiComboboxField
+            <NomenclatureTreeField
               label="Nomenklatura"
               hideLabel
-              options={(nomenclatures.data ?? []).map((item) => ({
-                value: item.code,
-                label: `${displayCode(item.code)} ${nomenclatureName(item.name)}`,
-                hint: LEVEL_STYLES[item.level].label,
-              }))}
+              options={nomenclatures.data}
+              loading={nomenclatures.isPending}
               value={query.nomenclatures}
               onChange={(codes) => update({ nom: codes })}
-              placeholder={
-                nomenclatures.data?.length === 0
-                  ? 'Brak wgranej nomenklatury'
-                  : 'Wszystkie. Szukaj po kodzie albo nazwie…'
-              }
             />
           </FilterGroup>
           <FilterGroup legend="Dostawca">

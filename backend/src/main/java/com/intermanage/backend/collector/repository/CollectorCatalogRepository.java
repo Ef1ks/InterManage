@@ -47,6 +47,7 @@ public interface CollectorCatalogRepository extends Repository<Product, UUID> {
             + """
             select coalesce(m.main_itm8, s.itm8) as itm8, s.sale_date, sum(s.quantity) as quantity
             from sales s left join merged m on m.alias_itm8 = s.itm8
+                and m.until_day = article_line_epoch(:storeId, s.itm8, s.ean, s.sale_date)
             where s.store_id = :storeId and s.sale_date between :from and :to
             group by 1, 2""")
     List<DaySale> findDaySales(UUID storeId, LocalDate from, LocalDate to);

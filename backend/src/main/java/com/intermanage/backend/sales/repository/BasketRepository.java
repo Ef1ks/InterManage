@@ -69,23 +69,43 @@ public interface BasketRepository extends Repository<Sale, Sale.Key> {
      */
     @Query(value = "with " + ArticleMergeRepository.MERGED + """
             , members as materialized (
-                select x.itm8 as article, x.itm8
-                from unnest(cast(:itm8s as varchar[])) as x(itm8)
-                union
-                select m.main_itm8, m.alias_itm8 from merged m where m.main_itm8 = any (cast(:itm8s as varchar[]))
+                select x.article, x.itm8, x.until,
+                       not exists (select 1 from article_epochs e
+                                   where e.store_id = :storeId and e.itm8 = x.itm8) as plain
+                from (select x.itm8 as article, x.itm8, date 'infinity' as until
+                      from unnest(cast(:itm8s as varchar[])) as x(itm8)
+                      union
+                      select m.main_itm8, m.alias_itm8, m.until_day from merged m
+                      where m.main_itm8 = any (cast(:itm8s as varchar[]))) x
             ), article_codes as materialized (
                 select ltrim(btrim(p.ean), '0') as ean, m.article
                 from members m join products p on p.store_id = :storeId and p.itm8 = m.itm8
+                where m.until = date 'infinity'
                 union
                 select ltrim(btrim(pc.ean), '0'), m.article
                 from members m join product_codes pc on pc.store_id = :storeId and pc.itm8 = m.itm8 and pc.current
+                where m.until = date 'infinity'
                 union
                 select ltrim(btrim(pe.ean), '0'), m.article
                 from members m
                 join products p on p.store_id = :storeId and p.itm8 = m.itm8
                 join product_eans pe on pe.product_id = p.id
+                where m.until = date 'infinity'
+                  and (m.plain or not exists (select 1 from article_epochs e
+                                              where e.store_id = :storeId and e.itm8 = m.itm8
+                                                and ltrim(btrim(pe.ean), '0') = any (e.eans)))
+                union
+                select u.ean, m.article
+                from members m
+                join merged mm on mm.alias_itm8 = m.itm8 and mm.until_day = m.until
+                cross join unnest(mm.eans) as u(ean)
             ), article_lines as materialized (
                 select m.article, l.id from members m join document_lines l on l.itm8 = m.itm8
+                where m.plain
+                   or exists (select 1 from documents d
+                              where d.id = l.document_id and d.store_id = :storeId
+                                and m.until = article_line_epoch(:storeId, l.itm8, l.ean,
+                                                                 cast(d.document_date as date)))
                 union
                 select e.article, l.id
                 from (select ean, min(article) as article from article_codes where ean <> '' group by ean) e
