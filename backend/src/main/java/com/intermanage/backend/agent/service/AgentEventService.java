@@ -1,7 +1,10 @@
 package com.intermanage.backend.agent.service;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,6 +26,7 @@ import com.intermanage.backend.agent.dto.AgentApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
 import com.intermanage.backend.common.component.CompressedUploads;
 import com.intermanage.backend.common.component.LiveEvents;
+import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.dto.PriceControlFileItem;
 import com.intermanage.backend.dataentry.dto.PriceControlFiles;
@@ -40,7 +44,8 @@ import com.intermanage.backend.product.service.PriceFileService;
  * <li>TRACEART: nowe nazwy → {@link PriceFileService#pending}, czyli prośba o pliki, których sklep jeszcze nie ma;
  * <li>CTRLPRIX: nazwa z końcówką .TraiteN → {@link DataEntryPriceControlService#seen} (program sklepu wczytał
  * zmianę cen), z wiadomością na żywo {@code price-control}, a .traite0 (czeka) → {@link PriceControlMacroService};
- * <li>ATHOS: zmieniony {@code Histo.Log} nowszy niż ostatnio wczytany → prośba o plik;
+ * <li>ATHOS: zmieniony {@code Histo.Log} nowszy niż ostatnio wczytany → prośba o plik, ale nie od 22:00 do 5:00
+ * (w nocy nikt nie wysyła MEA, a nocny wpis i tak przyjdzie przy pierwszym skanie po 5:00, bo plik jest nowszy);
  * <li>raporty Importu danych ({@code IMPORT_…}): {@link AgentReportService#handle}.
  * </ul>
  * Zdarzenia przyjmujemy tylko od głównego agenta sklepu ({@link StoreAgentService}).
@@ -54,6 +59,9 @@ public class AgentEventService {
     private static final Logger log = LoggerFactory.getLogger(AgentEventService.class);
     private static final long MAX_PRICE_FILE_BYTES = PriceFileService.MAX_FILE_BYTES;
     private static final long MAX_ATHOS_BYTES = 50L * 1024 * 1024;
+    /** Noc bez próśb o dziennik ATHOS, czas sklepu: od {@code ATHOS_NIGHT_FROM} do {@code ATHOS_NIGHT_TO}. */
+    private static final LocalTime ATHOS_NIGHT_FROM = LocalTime.of(22, 0);
+    private static final LocalTime ATHOS_NIGHT_TO = LocalTime.of(5, 0);
 
     private final PriceFileService priceFiles;
     private final DataEntryPriceControlService priceControl;
@@ -62,6 +70,7 @@ public class AgentEventService {
     private final AgentReportService reports;
     private final PriceControlMacroService priceControlMacros;
     private final StoreAgentFeatureService features;
+    private Clock clock = Clock.system(StoreTime.ZONE);
 
     public AgentEventService(PriceFileService priceFiles, DataEntryPriceControlService priceControl,
             MeaAthosService athos, LiveEvents live, AgentReportService reports,
@@ -132,9 +141,12 @@ public class AgentEventService {
             priceControlMacros.seenWaiting(storeId, processed.entrySet().stream()
                     .filter(entry -> entry.getValue() == 0).map(Map.Entry::getKey).toList());
         }
-        if (athosName != null && !off.contains(AgentFeature.ATHOS)) {
+        if (athosName != null && !off.contains(AgentFeature.ATHOS) && !athosNight()) {
             MeaAthosStatus status = athos.status(storeId);
-            if (status.fileModified() == null || athosModified.isAfter(status.fileModified())) {
+            // Agent podaje datę zmiany w zdarzeniu z dokładnością NTFS (100 ns), a przy wysyłce pliku w milisekundach,
+            // więc bez obcięcia ten sam, niezmieniony dziennik był „nowszy” przy każdym skanie (co 5 minut).
+            Instant seen = athosModified.truncatedTo(ChronoUnit.MILLIS);
+            if (status.fileModified() == null || seen.isAfter(status.fileModified().truncatedTo(ChronoUnit.MILLIS))) {
                 requests.add(new AgentApi.FileRequest(StoreAgentService.ATHOS, athosName));
             }
         }
@@ -189,6 +201,16 @@ public class AgentEventService {
                 modified == null ? null : Instant.ofEpochMilli(modified), bytes, null, partial);
         live.publish(agent.storeId(), "athos", Map.of("added", status.addedCount(), "at", Instant.now()));
         return status;
+    }
+
+    /** Tylko dla testów: zegar nocnej przerwy dziennika ATHOS ({@code null} = zegar systemowy). */
+    public void useClock(Clock clock) {
+        this.clock = clock == null ? Clock.system(StoreTime.ZONE) : clock;
+    }
+
+    private boolean athosNight() {
+        LocalTime now = LocalTime.now(clock.withZone(StoreTime.ZONE));
+        return !now.isBefore(ATHOS_NIGHT_FROM) || now.isBefore(ATHOS_NIGHT_TO);
     }
 
     /** Jak przeglądarka: plik z historii łączy się z nazwą w folderze bez końcówki, bez wielkości liter. */

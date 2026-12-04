@@ -7,5 +7,7 @@ public enum AiFeature {
     /** Skracanie za długich nazw artykułów. */
     DATA_ENTRY_NAMES,
     /** Odczyt skanu WZ w zakupie mięsa. */
-    MEAT_SCAN
+    MEAT_SCAN,
+    /** Odczyt zdjęcia etykiety na Kartę PLU (skład, producent, przechowywanie, artykuł wagowy). */
+    PLU_LABEL_SCAN
 }

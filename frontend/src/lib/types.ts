@@ -1369,6 +1369,76 @@ export type CounterArticle = {
 /** Ten sam towar w dwóch sklepach o różnych kodach (raport lady, porównanie cen mięsa). */
 export type ArticleLinkRequest = { storeId: string; itm8: string; linkedStoreId: string; linkedItm8: string }
 
+/** Porównanie cen zakupu w sklepach: wiersz = towar, kolumna = sklep; strona wierszy od `offset`. */
+export type PurchasePriceComparison = {
+  from: string
+  to: string
+  stores: { id: string; number: string; name: string }[]
+  /** Wiersze po filtrach (wszystkie strony). */
+  total: number
+  offset: number
+  hasMore: boolean
+  rows: PurchasePriceRow[]
+}
+
+export type PurchasePriceView = 'ALL' | 'COMPARED' | 'DIFFERENT' | 'TO_LINK' | 'PACK'
+export type PurchasePriceCadencier = 'ALL' | 'IN' | 'OUT'
+export type PurchasePriceSort = 'NAME' | 'EAN' | 'SPREAD'
+
+export type PurchasePriceRow = {
+  key: string
+  ean: string | null
+  name: string | null
+  nomenclature: string | null
+  /** Towar wagowy (rejony 32-35) albo bez wspólnego EAN-u: łączy się ręcznie. */
+  weighted: boolean
+  linked: boolean
+  /** Ceny sklepów różnią się mniej więcej całą wielokrotnością (2, 4, 12…): najpewniej inne opakowanie. */
+  packSuspect: boolean
+  /** Artykuł choć jednego sklepu jest w cadencier. */
+  cadencier: boolean
+  /** O ile % najwyższa z najniższych cen sklepów jest wyższa od najniższej; `null` = kupił jeden sklep albo `packSuspect`. */
+  spread: number | null
+  /** W kolejności `stores`. */
+  cells: PurchasePriceCell[]
+}
+
+export type PurchasePriceCell = {
+  storeId: string
+  /** `null` = sklep nie ma artykułu w tym wierszu. */
+  itm8: string | null
+  name: string | null
+  linkId: string | null
+  /**
+   * Ile sztuk porównania (sztuk artykułu pierwszego sklepu) to sztuka tego artykułu: 4 = sklep przyjmuje 4-pak jako
+   * sztukę (z multikodów), 1 = ta sama jednostka. Ceny w `prices` są już przeliczone na sztukę porównania.
+   */
+  packFactor: number | null
+  /** Cena z cadencier za sztukę tego sklepu, `null` = poza cadencier. */
+  cadencierPrice: number | null
+  /** Różne ceny z okresu (za sztukę porównania) od najniższej; pusta = sklep nie kupił. */
+  prices: { price: number; deliveries: PurchasePriceDelivery[] }[]
+}
+
+export type PurchasePriceDelivery = {
+  documentId: string
+  number: string
+  date: string
+  supplierCode: string | null
+  supplierName: string | null
+  quantity: number
+  /** Cena za sztukę z przyjęcia (przed przeliczeniem opakowania). */
+  price: number
+  packFactor: number
+  invoiceId: string | null
+  invoiceNumber: string | null
+}
+
+export type PurchasePriceLinkTarget = {
+  storeId: string
+  candidates: { itm8: string; name: string | null; hint: string }[]
+}
+
 export type CounterStoreOption = { id: string; number: string; name: string; partner: boolean }
 
 export type CounterMetric = 'QUANTITY' | 'COST' | 'SALE' | 'MARGIN' | 'MARGIN_PERCENT' | 'SHARE' | 'LOSSES'
@@ -1706,6 +1776,8 @@ export type SalesArticle = {
   stock: number | null
   rotation: number | null
   caseSize: number | null
+  /** PLU z raportu kartoteki; ten sam numer może mieć kilka artykułów (różne działy). */
+  plu: string | null
   reportGeneratedAt: string | null
   /** Rejon, rodzina, podrodzina (te, które są w nomenklaturze sklepu). */
   nomenclaturePath: NomenclatureOption[]
@@ -3567,7 +3639,7 @@ export type AiUsageSummary = {
 }
 
 /** Do czego posłużyło zapytanie do AI (AiFeature.java). */
-export type AiFeature = 'DATA_ENTRY_SUGGESTIONS' | 'DATA_ENTRY_NAMES' | 'MEAT_SCAN'
+export type AiFeature = 'DATA_ENTRY_SUGGESTIONS' | 'DATA_ENTRY_NAMES' | 'MEAT_SCAN' | 'PLU_LABEL_SCAN'
 
 export type AiUsageFigures = {
   requests: number
@@ -6081,6 +6153,7 @@ export type AgentMacroJob = {
     | 'INVOICE_CLOSE'
     | 'DATA_UPDATE'
     | 'PENDING_LABELS'
+    | 'PLU_CARD'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'

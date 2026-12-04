@@ -7,8 +7,22 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
-import { buildPluMacro, type PluSection } from './mercalys-macro'
+import { useDepositKinds } from './api'
+import { DepositSelect } from './DepositSelect'
+import { buildPluMacro, type PluSection, type PluType } from './mercalys-macro'
 import type { PluItem } from './plu-macro'
+
+const PLU_TYPES: { value: PluType; label: string }[] = [
+  { value: '2', label: 'Na wagę (kg)' },
+  { value: '1', label: 'Na sztuki' },
+]
+
+/** Szybki wybór terminu spożycia; pusty = makro go nie wpisuje. */
+const SHELF_LIFE_PRESETS: { days: string; label: string }[] = [
+  { days: '', label: 'Brak' },
+  { days: '10', label: 'Sery · 10 dni' },
+  { days: '4', label: 'Wędliny · 4 dni' },
+]
 
 /** Wybrana sekcja wagi i format etykiety każdej sekcji: ustawienie stanowiska, zapamiętane w przeglądarce. */
 const SETTINGS_KEY = 'intermanage.pluMacro'
@@ -42,6 +56,7 @@ function writeSettings(settings: Settings) {
 }
 
 type Props = {
+  storeId: string
   open: boolean
   onOpenChange: (open: boolean) => void
   items: PluItem[]
@@ -52,20 +67,35 @@ type Props = {
  * Lista to tylko nowe artykuły (z kartoteki mają już kod PLU), na start wszystkie zaznaczone; makro przechodzi je po
  * kolei w jednej pętli.
  */
-export function PluMacroDialog({ open, onOpenChange, items }: Props) {
+export function PluMacroDialog({ storeId, open, onOpenChange, items }: Props) {
+  const depositKinds = useDepositKinds(storeId, open).data ?? []
+  const [deposits, setDeposits] = useState<Record<string, number>>({})
   const [settings, setSettings] = useState(readSettings)
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
+  const [pluType, setPluType] = useState<PluType>('2')
+  const [shelfLife, setShelfLife] = useState('')
   const [wasOpen, setWasOpen] = useState(false)
 
-  // Każde otwarcie: wszystkie zaznaczone.
+  // Każde otwarcie: wszystkie zaznaczone, na wagę, bez terminu spożycia (zależą od towaru, nie od stanowiska).
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) setExcluded(new Set())
+    if (open) {
+      setExcluded(new Set())
+      setPluType('2')
+      setShelfLife('')
+      setDeposits({})
+    }
   }
 
   const chosen = items.filter((item) => !excluded.has(item.ean))
+  const withDeposit = chosen.filter((item) => item.ean in deposits).length
   const format = settings.formats[settings.section].trim()
-  const formatError = /^\d{1,2}$/.test(format) ? null : 'Wpisz format etykiety tej sekcji (1-2 cyfry)'
+  const shelfLifeDays = shelfLife === '' ? null : Number(shelfLife)
+  const formatError = /^\d{1,2}$/.test(format)
+    ? shelfLifeDays === 0
+      ? 'Termin spożycia: co najmniej 1 dzień albo „Brak”'
+      : null
+    : 'Wpisz format etykiety tej sekcji (1-2 cyfry)'
 
   const update = (next: Settings) => {
     setSettings(next)
@@ -83,14 +113,27 @@ export function PluMacroDialog({ open, onOpenChange, items }: Props) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(
-        buildPluMacro({ eans: chosen.map((item) => item.ean), section: settings.section, labelFormat: format }),
+        buildPluMacro({
+          eans: chosen.map((item) => item.ean),
+          section: settings.section,
+          labelFormat: format,
+          pluType,
+          shelfLifeDays,
+          deposits: Object.fromEntries(
+            chosen.flatMap((item) => (item.ean in deposits ? [[item.ean, deposits[item.ean]]] : [])),
+          ),
+        }),
       )
     } catch {
       toast.error('Nie udało się skopiować makra do schowka')
       return
     }
     toast.success(`Makro w schowku: ${chosen.length} kod${chosen.length === 1 ? '' : 'ów'} PLU`, {
-      description: `Naciśnij Alt+E. Sekcja wagi ${settings.section}, format etykiety ${format}. Potrzebny odtwarzacz od wersji 0.41.`,
+      description:
+        `Naciśnij Alt+E. Sekcja wagi ${settings.section}, format etykiety ${format}, ` +
+        `${pluType === '2' ? 'na wagę' : 'na sztuki'}` +
+        (shelfLifeDays ? `, termin spożycia ${shelfLifeDays} dni` : ', bez terminu spożycia') +
+        (withDeposit > 0 ? `, z kaucją: ${withDeposit}.` : '.'),
     })
     onOpenChange(false)
   }
@@ -101,9 +144,10 @@ export function PluMacroDialog({ open, onOpenChange, items }: Props) {
         <DialogHeader>
           <DialogTitle>Kody PLU dla wagi</DialogTitle>
           <DialogDescription>
-            Każdy nowy kod 24 musi mieć kod PLU. Makro po kolei otwiera kartę artykułu, nadaje kod PLU z sekcji wagi,
-            wpisuje „KOD: …” w tekście dowolnym i ustawia format etykiety. Najpierw wczytaj w Mercalys plik nowych
-            artykułów.
+            Każdy nowy kod 24 musi mieć kod PLU. Makro po kolei otwiera kartę artykułu, ustawia jednostkę kg (i kaucję,
+            gdy ją wybierzesz przy artykule) na karcie i jednostkę przy EAN-ie, nadaje kod PLU z sekcji wagi, wpisuje
+            termin spożycia na karcie PLU, „KOD: …” w tekście dowolnym i ustawia format etykiety. Najpierw wczytaj w
+            Mercalys plik nowych artykułów.
           </DialogDescription>
         </DialogHeader>
 
@@ -146,6 +190,46 @@ export function PluMacroDialog({ open, onOpenChange, items }: Props) {
           ))}
         </div>
 
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="grid gap-1 text-sm">
+            <span className="text-muted-foreground">Typ PLU</span>
+            <div className="flex gap-1">
+              {PLU_TYPES.map((type) => (
+                <Button
+                  key={type.value}
+                  variant={pluType === type.value ? 'default' : 'outline'}
+                  onClick={() => setPluType(type.value)}
+                >
+                  {type.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-1 text-sm">
+            <span className="text-muted-foreground">Termin spożycia</span>
+            <div className="flex flex-wrap items-center gap-1">
+              {SHELF_LIFE_PRESETS.map((preset) => (
+                <Button
+                  key={preset.label}
+                  variant={shelfLife === preset.days ? 'default' : 'outline'}
+                  onClick={() => setShelfLife(preset.days)}
+                >
+                  {preset.label}
+                </Button>
+              ))}
+              <Input
+                inputMode="numeric"
+                maxLength={3}
+                aria-label="Termin spożycia w dniach"
+                placeholder="dni"
+                className="w-16 tabular-nums dark:bg-input/30"
+                value={shelfLife}
+                onChange={(event) => setShelfLife(event.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))}
+              />
+            </div>
+          </div>
+        </div>
+
         {items.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             W tabeli nie ma nowych artykułów z kodem 24. Artykuł z kartoteki zaznacz w tabeli.
@@ -153,27 +237,46 @@ export function PluMacroDialog({ open, onOpenChange, items }: Props) {
         ) : (
           <div className="grid max-h-[50vh] gap-0.5 overflow-y-auto rounded-lg border p-2">
             {items.map((item) => (
-              <label
+              <div
                 key={item.ean}
                 className={cn(
-                  'flex cursor-pointer items-center gap-3 rounded-md px-2 py-1 text-sm hover:bg-muted',
+                  'flex items-center gap-2 rounded-md pr-1 text-sm hover:bg-muted',
                   !excluded.has(item.ean) && 'bg-primary/10',
                 )}
               >
-                <input
-                  type="checkbox"
-                  className="size-4 accent-primary"
-                  checked={!excluded.has(item.ean)}
-                  onChange={() => toggle(item.ean)}
-                />
-                <span className="tabular-nums">{item.ean}</span>
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                {item.inCatalog && (
-                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                    z kartoteki
-                  </span>
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-2 py-1">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    checked={!excluded.has(item.ean)}
+                    onChange={() => toggle(item.ean)}
+                  />
+                  <span className="tabular-nums">{item.ean}</span>
+                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  {item.inCatalog && (
+                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                      z kartoteki
+                    </span>
+                  )}
+                </label>
+                {depositKinds.length > 0 && (
+                  <DepositSelect
+                    kinds={depositKinds}
+                    value={deposits[item.ean] ?? null}
+                    noneLabel="Bez kaucji"
+                    aria-label={`Kaucja: ${item.name}`}
+                    className="w-44 shrink-0"
+                    onChange={(code) =>
+                      setDeposits((current) => {
+                        const next = { ...current }
+                        if (code === null) delete next[item.ean]
+                        else next[item.ean] = code
+                        return next
+                      })
+                    }
+                  />
                 )}
-              </label>
+              </div>
             ))}
           </div>
         )}

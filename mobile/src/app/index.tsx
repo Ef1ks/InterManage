@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import { KeyboardScreen } from '@/components/KeyboardScreen'
-import { ArrowRightIcon, ChartIcon, ChevronRightIcon, SearchIcon, StoreIcon, TagIcon } from '@/components/icons'
+import { ArrowRightIcon, ChartIcon, ChevronRightIcon, ScanIcon, SearchIcon, StoreIcon, TagIcon } from '@/components/icons'
 import { useDockInset } from '@/components/FloatingDock'
 import { MyScheduleCard } from '@/components/MyScheduleCard'
 import { ProductChoices } from '@/components/ProductChoices'
@@ -138,6 +138,7 @@ export default function HomeScreen() {
 
         <ReportShortcuts reports={canSeeReports} results={resultStores.length > 0} />
         {store ? <EndingPromotionsShortcut storeId={store.id} /> : null}
+        {store && (me.owner || me.permissions.DATA_ENTRY === 'EDIT') ? <PluCardShortcut /> : null}
         {store ? <TasksCard storeId={store.id} /> : null}
         <TimeAnomaliesCard />
         <MyScheduleCard storeNumber={store?.number} />
@@ -183,6 +184,29 @@ function EndingPromotionsShortcut({ storeId }: { storeId: string }) {
       <View style={{ flex: 1, gap: 1, paddingVertical: 8 }}>
         <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>Kończące się promocje</Text>
         {hint ? <Muted style={overdue ? { color: t.dangerText } : undefined}>{hint}</Muted> : null}
+      </View>
+      <ChevronRightIcon color={t.mutedText} size={18} />
+    </Pressable>
+  )
+}
+
+/** Karta PLU ze zdjęcia etykiety (edycja Wprowadzania danych). */
+function PluCardShortcut() {
+  const t = useTheme()
+  return (
+    <Pressable
+      onPress={() => router.push('/plu-card')}
+      accessibilityRole="link"
+      style={({ pressed }) => [
+        styles.shortcut,
+        { flex: 0, backgroundColor: t.card, borderColor: t.border, opacity: pressed ? 0.8 : 1 },
+        pressed && { transform: [{ scale: 0.98 }] },
+      ]}
+    >
+      <ScanIcon color={t.chartNow} size={22} />
+      <View style={{ flex: 1, gap: 1, paddingVertical: 8 }}>
+        <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>Karta PLU ze zdjęcia</Text>
+        <Muted>Skład, producent i przechowywanie z etykiety</Muted>
       </View>
       <ChevronRightIcon color={t.mutedText} size={18} />
     </Pressable>

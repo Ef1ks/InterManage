@@ -283,6 +283,12 @@ public class AgentMacroService {
                 null, 0, null, userId);
     }
 
+    /** Karta PLU ze zdjęcia etykiety ({@code PluCardService}), zlecona z telefonu; {@code reference} = EAN. */
+    @Transactional
+    public AgentMacroApi.Job pluCard(UUID storeId, String title, String macro, String ean, UUID userId) {
+        return create(storeId, AgentMacroKind.PLU_CARD, title, macro, ean, 1, null, userId);
+    }
+
     /**
      * Promocje z kolektora ({@code CollectorPromotionService}). Zlecone z kolektora nie mają osoby ({@code userId}
      * puste), ale czekają w kolejce jak zlecenia z przeglądarki i podlegają przełącznikowi makr z przeglądarki.

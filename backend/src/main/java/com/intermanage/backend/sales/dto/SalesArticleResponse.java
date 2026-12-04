@@ -32,6 +32,7 @@ public record SalesArticleResponse(
         BigDecimal stock,
         BigDecimal rotation,
         BigDecimal caseSize,
+        String plu,
         LocalDateTime reportGeneratedAt,
         List<NomenclatureOption> nomenclaturePath,
         boolean cadencier,

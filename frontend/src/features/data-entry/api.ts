@@ -26,6 +26,7 @@ import type {
   BaseSupplierCodeAssignment,
   DataEntryXmlDocument,
   DataEntryXmlExport,
+  DepositKind,
   InvoiceClosing,
   PromoPriceItem,
   InvoiceBulkResult,
@@ -69,6 +70,15 @@ export function useFreeScaleCodes(storeId: string, enabled: boolean) {
     queryFn: () => api<string[]>(`${path(storeId)}/free-scale-codes`),
     enabled,
     staleTime: 0,
+  })
+}
+
+/** Kody kaucji sklepu z listy opakowań zwrotnych (Import danych): do makr ustawiających kaucję na karcie artykułu. */
+export function useDepositKinds(storeId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'deposit-kinds'],
+    queryFn: () => api<DepositKind[]>(`/stores/${storeId}/deposit-kinds`),
+    enabled,
   })
 }
 

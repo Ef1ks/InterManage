@@ -18,6 +18,7 @@ import {
   PackageXIcon,
   PercentIcon,
   ScaleIcon,
+  StoreIcon,
   TagIcon,
   TrendingDownIcon,
   TrophyIcon,
@@ -121,6 +122,14 @@ const REPORT_GROUPS: { title: string; reports: Report[] }[] = [
           'Artykuły kupione o ponad 5% drożej niż w jednej z trzech poprzednich dostaw. Do wyjaśnienia z dostawcą.',
         icon: BadgeAlertIcon,
         fromDocuments: 'Z przyjęć PZ i ich korekt',
+      },
+      {
+        path: salesPaths.purchasePrices,
+        title: 'Ceny zakupu w sklepach',
+        description:
+          'Ten sam towar w Twoich sklepach obok siebie: ceny zakupu z przyjęć PZ od najniższej, z fakturą i bonem.',
+        icon: StoreIcon,
+        fromDocuments: 'Z przyjęć PZ',
       },
       {
         path: salesPaths.articleMargins,

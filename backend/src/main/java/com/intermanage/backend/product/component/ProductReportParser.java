@@ -199,7 +199,27 @@ public class ProductReportParser {
                     text(cells, "RODZ", 30),
                     smallInteger(cells, "JMSP"),
                     text(cells, "CN", 30),
-                    decimal(cells, "CENA_CAD", 2));
+                    decimal(cells, "CENA_CAD", 2),
+                    plu(cells));
+        }
+
+        /**
+         * PLU z kolumny dodanej do raportu w 12.2026; starsze raporty jej nie mają ({@code null}, zapisane PLU
+         * zostaje). Liczba z Excela bywa zapisana jako „12.0”, więc końcowe zera po kropce odcinamy.
+         */
+        private String plu(List<String> cells) {
+            if (!columns.containsKey("PLU")) {
+                return null;
+            }
+            String value = text(cells, "PLU", 64);
+            if (value == null) {
+                return "";
+            }
+            String plain = value.replaceFirst("^(\\d+)[.,]0+$", "$1");
+            if (plain.length() > 40) {
+                throw new IllegalArgumentException("PLU jest dłuższe niż 40 znaków");
+            }
+            return plain;
         }
 
         /** Kod z samych cyfr (EAN, ITM8). Zera wiodące są częścią kodu. */

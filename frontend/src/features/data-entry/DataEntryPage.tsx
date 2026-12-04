@@ -237,6 +237,8 @@ import { useUndoHistory, useUndoShortcuts } from './undo-history'
 import { CloseInvoicesDialog } from './CloseInvoicesDialog'
 import { PluMacroDialog } from './PluMacroDialog'
 import { pluItems } from './plu-macro'
+import { DepositMacroDialog } from './DepositMacroDialog'
+import { depositItems } from './deposit-macro'
 import { XmlOpenDialog, type XmlSource } from './XmlOpenDialog'
 import { XmlSaveDialog } from './XmlSaveDialog'
 import { useXmlSave } from './xml-save'
@@ -393,6 +395,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const [closeInvoicesOpen, setCloseInvoicesOpen] = useState(false)
   const { data: priceControlPending = 0 } = usePriceControlPendingCount(store.id, true)
   const [pluMacroOpen, setPluMacroOpen] = useState(false)
+  const [depositMacroOpen, setDepositMacroOpen] = useState(false)
   const [inventoryOpen, setInventoryOpen] = useState(false)
   const returnActions = useSupplierReturnActions(store.id)
   const [promoPricesOpen, setPromoPricesOpen] = useState(false)
@@ -1070,6 +1073,9 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const chosenArticles = selectedArticles.filter(isArticle)
   // Nowe kody 24 z tabeli i każdy zaznaczony kod 24, także z kartoteki.
   const pluCodes = pluItems(filled, chosenArticles)
+  // Artykuły z EAN-em do makra kaucji, na start zaznaczone te z kaucją od AI.
+  const depositCodes = depositItems(filled.filter(isArticle))
+  const aiDeposits = depositCodes.filter((item) => item.ai).length
   // Ceny zwykłe artykułów w promocji z całej tabeli: zapis pliku XML dopisuje je do kolejki makra.
   const promoPrices = planPromoPrices(filled, pricing)
   const promoDocument = [invoice?.supplier?.name ?? supplier?.name ?? invoice?.sellerName, invoice?.number]
@@ -2014,6 +2020,18 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                     onClick={() => setPluMacroOpen(true)}
                   />
                   <ActionItem
+                    icon={<RecycleIcon />}
+                    label="Kaucje"
+                    count={aiDeposits}
+                    disabled={depositCodes.length === 0}
+                    hint={
+                      depositCodes.length === 0
+                        ? 'W tabeli nie ma artykułów z EAN-em'
+                        : 'Do schowka, Alt+E: kod kaucji na karcie artykułu; zaznaczone na start artykuły z kaucją od AI'
+                    }
+                    onClick={() => setDepositMacroOpen(true)}
+                  />
+                  <ActionItem
                     icon={<ClipboardCopyIcon />}
                     label="Zamknij faktury"
                     hint="Faktury z zapisanych plików XML, skrypt do schowka"
@@ -2709,7 +2727,13 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       />
 
       <CloseInvoicesDialog storeId={store.id} open={closeInvoicesOpen} onOpenChange={setCloseInvoicesOpen} />
-      <PluMacroDialog open={pluMacroOpen} onOpenChange={setPluMacroOpen} items={pluCodes} />
+      <PluMacroDialog storeId={store.id} open={pluMacroOpen} onOpenChange={setPluMacroOpen} items={pluCodes} />
+      <DepositMacroDialog
+        storeId={store.id}
+        open={depositMacroOpen}
+        onOpenChange={setDepositMacroOpen}
+        items={depositCodes}
+      />
       <InventoryDialog storeId={store.id} items={inventoryItems} open={inventoryOpen} onOpenChange={setInventoryOpen} />
       <PromoPricesDialog
         storeId={store.id}

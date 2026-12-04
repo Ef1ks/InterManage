@@ -1,0 +1,110 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { api, filePart } from './api'
+import type { PickedImage } from './chat-images'
+import type { PluCard, PluCardArticle, PluCardStatus, PluProductType } from './types'
+
+const key = (storeId: string) => ['stores', storeId, 'plu-cards'] as const
+const path = (storeId: string) => `/stores/${storeId}/plu-cards`
+
+/** Limity wagi (ustalenie z 4.12.2026), te same co na serwerze (`PluText`). */
+export const PLU_LIMITS = {
+  composition: 500,
+  producer: 100,
+  storage: 100,
+} as const
+
+/** Odczyt zdjęcia przez AI trwa kilka do kilkunastu sekund, przy przeciążeniu modelu dłużej. */
+const SCAN_TIMEOUT_MS = 150_000
+
+/** Stany, w których coś jeszcze się dzieje na komputerze sklepu: wtedy karta odświeża się sama. */
+export const ACTIVE: ReadonlySet<PluCardStatus> = new Set(['WAITING', 'RUNNING', 'LABELS'])
+
+export const STATUS_LABEL: Record<PluCardStatus, string> = {
+  TO_CONFIRM: 'Do potwierdzenia',
+  WAITING: 'Czeka na komputer',
+  RUNNING: 'Wpisuję w Mercalys',
+  FAILED: 'Makro nie przeszło',
+  LABELS: 'Etykiety i kasy',
+  DONE: 'Gotowe',
+  LABELS_FAILED: 'Etykiety nie przeszły',
+  CANCELLED: 'Anulowana',
+}
+
+export const TYPE_OPTIONS: { value: PluProductType; label: string }[] = [
+  { value: 'COLD_CUT', label: 'Wędlina · 4 dni' },
+  { value: 'CHEESE', label: 'Ser · 10 dni' },
+  { value: 'OTHER', label: 'Inne' },
+]
+
+/** Ostatnie karty sklepu (20); odświeża się, póki któraś jest w drodze. */
+export function usePluCards(storeId: string | undefined) {
+  return useQuery({
+    queryKey: key(storeId ?? ''),
+    queryFn: () => api<PluCard[]>(path(storeId!)),
+    enabled: storeId !== undefined,
+    refetchInterval: (query) => (query.state.data?.some((card) => ACTIVE.has(card.status)) ? 4000 : false),
+  })
+}
+
+export function usePluCard(storeId: string | undefined, id: string | null) {
+  return useQuery({
+    queryKey: [...key(storeId ?? ''), id],
+    queryFn: () => api<PluCard>(`${path(storeId!)}/${id}`),
+    enabled: storeId !== undefined && id !== null,
+    refetchInterval: (query) => (query.state.data && ACTIVE.has(query.state.data.status) ? 3000 : false),
+  })
+}
+
+/** Artykuły wagowe z kartoteki po nazwie, marce, EAN-ie albo ITM8 (gdy propozycje AI nie pasują). */
+export function useScaleArticles(storeId: string, query: string) {
+  return useQuery({
+    queryKey: [...key(storeId), 'articles', query],
+    queryFn: () => api<PluCardArticle[]>(`${path(storeId)}/articles?${new URLSearchParams({ query })}`),
+    enabled: query.trim().length > 0,
+    staleTime: 60_000,
+  })
+}
+
+export type PluCardUpdate = {
+  productId: string
+  composition: string
+  producer: string
+  storage: string
+  productType: PluProductType
+}
+
+export function usePluCardActions(storeId: string) {
+  const queryClient = useQueryClient()
+  const store = (card: PluCard) => {
+    queryClient.setQueryData([...key(storeId), card.id], card)
+    void queryClient.invalidateQueries({ queryKey: key(storeId), exact: true })
+  }
+  return {
+    scan: useMutation({
+      mutationFn: (photo: PickedImage) => {
+        const form = new FormData()
+        form.append('file', filePart(photo.uri, photo.name, photo.type))
+        return api<PluCard>(`${path(storeId)}/scan`, {
+          method: 'POST',
+          form,
+          timeoutMs: SCAN_TIMEOUT_MS,
+        })
+      },
+      onSuccess: store,
+    }),
+    confirm: useMutation({
+      mutationFn: ({ id, update }: { id: string; update: PluCardUpdate }) =>
+        api<PluCard>(`${path(storeId)}/${id}`, { method: 'PUT', json: update }),
+      onSuccess: store,
+    }),
+    cancel: useMutation({
+      mutationFn: (id: string) => api<PluCard>(`${path(storeId)}/${id}/cancel`, { method: 'POST' }),
+      onSuccess: store,
+    }),
+    restore: useMutation({
+      mutationFn: (id: string) => api<PluCard>(`${path(storeId)}/${id}/restore`, { method: 'POST' }),
+      onSuccess: store,
+    }),
+  }
+}

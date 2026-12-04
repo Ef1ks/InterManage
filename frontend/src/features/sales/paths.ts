@@ -12,6 +12,7 @@ export const salesPaths = {
   dailySales: `${base}/sprzedaz-dzienna`,
   priceCheck: `${base}/zakup-bazowy-poza-baza`,
   overpayments: `${base}/przeplacone-artykuly`,
+  purchasePrices: `${base}/ceny-zakupu-w-sklepach`,
   lowMargins: `${base}/za-niskie-marze`,
   articleMargins: `${base}/marze-artykulow`,
   currentPromotions: `${base}/aktualne-promocje`,

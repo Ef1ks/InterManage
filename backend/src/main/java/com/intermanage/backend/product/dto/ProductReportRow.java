@@ -30,5 +30,10 @@ public record ProductReportRow(
         Short saleUnitCode,
         String cnCode,
         /** CENA_CAD: cena sprzedaży sztuki narzucona przez centralę (cadencier); starsze raporty jej nie mają. */
-        BigDecimal cadencierPrice) {
+        BigDecimal cadencierPrice,
+        /**
+         * PLU (zwykle liczba całkowita, „12.0” z Excela jako „12”). {@code null} = raport bez kolumny PLU, wtedy
+         * zapisana wartość zostaje; pusty tekst = kolumna jest, a komórka pusta (czyści PLU).
+         */
+        String plu) {
 }

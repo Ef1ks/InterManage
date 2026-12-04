@@ -15,10 +15,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,7 +36,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.intermanage.backend.agent.component.AgentPresenceJob;
+import com.intermanage.backend.agent.service.AgentEventService;
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.common.component.StoreTime;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.AsyncEvent;
@@ -61,6 +66,14 @@ class StoreAgentIntegrationTests {
 
     @Autowired
     AgentPresenceJob presence;
+
+    @Autowired
+    AgentEventService agentEvents;
+
+    @AfterEach
+    void systemClock() {
+        agentEvents.useClock(null);
+    }
 
     @Test
     void keyWorksUntilAgentIsRemoved() throws Exception {
@@ -354,6 +367,9 @@ class StoreAgentIntegrationTests {
 
     @Test
     void folderEventsGoToPriceControlTraceartAndAthos() throws Exception {
+        // Dzień: dziennik ATHOS jest pilnowany od 5:00 do 22:00 (czas sklepu).
+        agentEvents.useClock(Clock.fixed(ZonedDateTime.of(2026, 11, 20, 12, 0, 0, 0, StoreTime.ZONE).toInstant(),
+                StoreTime.ZONE));
         Cookie owner = login();
         String storeId = createStore(owner);
         String key = addAgent(owner, storeId, "Biuro");
@@ -389,7 +405,8 @@ class StoreAgentIntegrationTests {
         assertThat(stream.getResponse().getContentAsString()).contains("\"action\":\"loaded\"");
 
         // Wolne łącze: końcówka dziennika ATHOS spakowana gzipem. Bez wysyłek to nie błąd, a odczyt zapamiętuje datę
-        // pliku, więc to samo zdarzenie nie prosi już o plik.
+        // pliku, więc to samo zdarzenie nie prosi już o plik. Zdarzenie niesie datę z dokładnością NTFS (100 ns), a wysyłka
+        // w milisekundach: niezmieniony dziennik nie może wyglądać na nowszy (dawniej szedł co 5 minut).
         java.io.ByteArrayOutputStream packed = new java.io.ByteArrayOutputStream();
         try (java.util.zip.GZIPOutputStream zip = new java.util.zip.GZIPOutputStream(packed)) {
             zip.write("linia bez wysylek\r\n".getBytes(StandardCharsets.US_ASCII));
@@ -397,7 +414,8 @@ class StoreAgentIntegrationTests {
         mvc.perform(multipart("/api/store-agent/athos-history")
                         .file(new MockMultipartFile("file", "Histo.Log.gz", "application/octet-stream",
                                 packed.toByteArray()))
-                        .param("modified", String.valueOf(Instant.parse("2026-11-20T09:00:00Z").toEpochMilli()))
+                        .param("modified",
+                                String.valueOf(Instant.parse("2026-11-20T09:00:00.1234567Z").toEpochMilli()))
                         .param("partial", "true")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + key))
                 .andExpect(status().isOk())
@@ -406,8 +424,31 @@ class StoreAgentIntegrationTests {
         mvc.perform(post("/api/store-agent/events").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"events":[{"kind":"CHANGED","folderKey":"ATHOS","fileName":"Histo.Log",
-                                  "modified":"2026-11-20T09:00:00Z"}]}"""))
+                                  "modified":"2026-11-20T09:00:00.1234567Z"}]}"""))
                 .andExpect(jsonPath("$.requests.length()").value(0));
+        mvc.perform(post("/api/store-agent/events").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"events":[{"kind":"CHANGED","folderKey":"ATHOS","fileName":"Histo.Log",
+                                  "modified":"2026-11-20T09:00:00.124Z"}]}"""))
+                .andExpect(jsonPath("$.requests[0].folderKey").value("ATHOS"));
+
+        // Noc (22:00-5:00): bez prośby o nowszy dziennik; przyjdzie przy pierwszym skanie po 5:00.
+        for (int hour : new int[] { 22, 2, 4 }) {
+            agentEvents.useClock(Clock.fixed(ZonedDateTime.of(2026, 11, 21, hour, 30, 0, 0, StoreTime.ZONE)
+                    .toInstant(), StoreTime.ZONE));
+            mvc.perform(post("/api/store-agent/events").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                            .contentType(MediaType.APPLICATION_JSON).content("""
+                                    {"events":[{"kind":"CHANGED","folderKey":"ATHOS","fileName":"Histo.Log",
+                                      "modified":"2026-11-20T09:00:00.124Z"}]}"""))
+                    .andExpect(jsonPath("$.requests.length()").value(0));
+        }
+        agentEvents.useClock(Clock.fixed(ZonedDateTime.of(2026, 11, 21, 5, 0, 0, 0, StoreTime.ZONE).toInstant(),
+                StoreTime.ZONE));
+        mvc.perform(post("/api/store-agent/events").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"events":[{"kind":"CHANGED","folderKey":"ATHOS","fileName":"Histo.Log",
+                                  "modified":"2026-11-20T09:00:00.124Z"}]}"""))
+                .andExpect(jsonPath("$.requests[0].folderKey").value("ATHOS"));
     }
 
     @Test
