@@ -51,6 +51,12 @@ class ProductImportIntegrationTests {
     private static final String[] HEADER = {"EAN", "NAZWA", "CENA_SPRZEDAZY", "STAN", "ROTACJA", "COLI", "MARKA",
             "CENA_ZAKUPU", "ITM8", "PRIO", "NOM", "DOST", "AKTYWNY", "VAT", "JED", "WAGA", "DLV", "RP", "KAUCJA",
             "REFERENCJA", "KASA", "TYP", "RODZ", "JMSP", "CN", "CENA_CAD"};
+    /** Nagłówek raportu z kolumną PLU (od 12.2026). */
+    private static final String[] PLU_HEADER = Arrays.copyOf(HEADER, HEADER.length + 1);
+
+    static {
+        PLU_HEADER[HEADER.length] = "PLU";
+    }
     private static final DateTimeFormatter REPORT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy  HH:mm:ss");
     /** Każdy import w teście ma późniejszą datę raportu niż poprzedni, bo starsze raporty są odrzucane. */
     private static final AtomicInteger REPORT_HOUR = new AtomicInteger();
@@ -348,6 +354,34 @@ class ProductImportIntegrationTests {
         Map<String, Object> returned = jdbc.queryForMap("select * from products where itm8 = ?", c);
         assertThat(returned.get("stock")).isEqualTo(new BigDecimal("4.000"));
         assertThat(returned.get("active")).isEqualTo(true);
+    }
+
+    @Test
+    void pluColumnIsSavedRepeatedAndKeptByReportsWithoutIt() throws Exception {
+        Cookie owner = login();
+        String a = itm8();
+        String b = itm8();
+        String c = itm8();
+
+        // PLU z Excela jako liczba „12.0”, ten sam numer u dwóch artykułów (inne działy), pusta komórka.
+        upload(owner, pluReport(nextReportDate(), withPlu(product(a, "8.99", "1", "A"), "12.0"),
+                withPlu(product(b, "3.49", "1", "B"), "12"), withPlu(product(c, "1.99", "1", "C"), "")))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, a)).isEqualTo("12");
+        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, b)).isEqualTo("12");
+        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, c)).isNull();
+
+        // Raport bez kolumny PLU nie czyści zapisanych numerów.
+        upload(owner, report(nextReportDate(), product(a, "8.99", "1", "A"), product(b, "3.49", "1", "B")))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, a)).isEqualTo("12");
+
+        // Pusta komórka w raporcie z kolumną czyści, nowa wartość zastępuje.
+        upload(owner, pluReport(nextReportDate(), withPlu(product(a, "8.99", "1", "A"), ""),
+                withPlu(product(b, "3.49", "1", "B"), "345")))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, a)).isNull();
+        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, b)).isEqualTo("345");
     }
 
     @Test
@@ -897,6 +931,29 @@ class ProductImportIntegrationTests {
         return report(STORE_NUMBER, generatedAt, products);
     }
 
+    private static String[] withPlu(String[] product, String plu) {
+        String[] row = Arrays.copyOf(product, HEADER.length + 1);
+        for (int i = product.length; i < HEADER.length; i++) {
+            row[i] = "";
+        }
+        row[HEADER.length] = plu;
+        return row;
+    }
+
+    /** Raport z kolumną PLU. */
+    private static byte[] pluReport(LocalDateTime generatedAt, String[]... products) throws IOException {
+        List<String[]> rows = new ArrayList<>();
+        rows.add(row("TRYTOMA  Sp. z o.o. - Numer punktu sprzedaży " + STORE_NUMBER));
+        rows.add(row("Data : " + REPORT_DATE.format(generatedAt)));
+        rows.add(row("DANE DO IMPEKA"));
+        rows.add(row());
+        rows.add(PLU_HEADER);
+        rows.addAll(List.of(products));
+        rows.add(row());
+        rows.add(row("Ilość linii: :%06d".formatted(products.length)));
+        return workbook(rows);
+    }
+
     private static byte[] report(String storeNumber, LocalDateTime generatedAt, String[]... products)
             throws IOException {
         List<String[]> rows = new ArrayList<>();
@@ -923,9 +980,10 @@ class ProductImportIntegrationTests {
             sheet.append("<row r=\"").append(r + 1).append("\">");
             String[] cells = rows.get(r);
             for (int c = 0; c < cells.length; c++) {
-                String ref = (char) ('A' + c) + String.valueOf(r + 1);
+                String ref = (c < 26 ? "" : String.valueOf((char) ('A' + c / 26 - 1))) + (char) ('A' + c % 26)
+                        + String.valueOf(r + 1);
                 String value = cells[c];
-                if (cells == HEADER) {
+                if (cells == HEADER || cells == PLU_HEADER) {
                     sheet.append("<c r=\"").append(ref).append("\" t=\"s\"><v>").append(shared.size()).append("</v></c>");
                     shared.add(value);
                 } else if (value.matches("-?\\d+\\.\\d+|-?[1-9]\\d{0,5}|0")) {

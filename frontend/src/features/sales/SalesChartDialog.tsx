@@ -974,6 +974,11 @@ function ArticleFacts({
           </Detail>
         )}
         {article.caseSize != null && <Detail label="W kartonie">{formatQuantity(article.caseSize)}</Detail>}
+        {article.plu && (
+          <Detail label="PLU">
+            <span className="tabular-nums">{article.plu}</span>
+          </Detail>
+        )}
         {article.vatPercent != null && <Detail label="VAT">{article.vatPercent}%</Detail>}
         <Detail label="Cadencier">
           {article.cadencier ? (

@@ -50,6 +50,7 @@ import type {
   PurchasePriceRow,
   PurchasePriceSort,
   PurchasePriceView,
+  PurchasePriceCadencier,
 } from '@/lib/types'
 import { useLoadMore } from '@/lib/use-load-more'
 import { useSearchParamText } from '@/lib/use-search-param-text'
@@ -63,11 +64,18 @@ const PERIOD_MODES: { value: Exclude<PeriodMode, 'day'>; label: string }[] = [
   { value: 'month', label: 'Miesiąc' },
 ]
 
+const CADENCIER: { value: PurchasePriceCadencier; param: string | null; label: string }[] = [
+  { value: 'ALL', param: null, label: 'Wszystko' },
+  { value: 'IN', param: 'tak', label: 'W cadencier' },
+  { value: 'OUT', param: 'nie', label: 'Poza cadencier' },
+]
+
 const VIEWS: { value: PurchasePriceView; param: string | null; label: string }[] = [
   { value: 'ALL', param: null, label: 'Wszystko' },
   { value: 'COMPARED', param: 'w-kilku', label: 'W kilku sklepach' },
   { value: 'DIFFERENT', param: 'rozne-ceny', label: 'Różne ceny' },
   { value: 'TO_LINK', param: 'do-polaczenia', label: 'Wagowe do połączenia' },
+  { value: 'PACK', param: 'opakowanie', label: 'Sprawdź opakowanie' },
 ]
 
 const SORTS: { value: PurchasePriceSort; param: string | null; label: string }[] = [
@@ -110,6 +118,7 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
   const nomenclatureFilter = useMemo(() => [...new Set(params.getAll('nom'))].sort(), [params])
   const view = VIEWS.find((item) => item.param === params.get('widok'))?.value ?? 'ALL'
   const sort = SORTS.find((item) => item.param === params.get('sortuj'))?.value ?? 'NAME'
+  const cadencier = CADENCIER.find((item) => item.param === params.get('cad'))?.value ?? 'ALL'
 
   const query: PurchasePriceQuery = {
     range: period.range,
@@ -117,6 +126,7 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
     query: search.debounced,
     nomenclatures: nomenclatureFilter,
     view,
+    cadencier,
     sort,
   }
   const report = usePurchasePrices(storeId, query, !period.customError)
@@ -181,6 +191,12 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
             options={VIEWS}
             value={view}
             onChange={(next) => update({ widok: VIEWS.find((item) => item.value === next)?.param ?? null })}
+          />
+          <SegmentedField
+            label="Cadencier"
+            options={CADENCIER}
+            value={cadencier}
+            onChange={(next) => update({ cad: CADENCIER.find((item) => item.value === next)?.param ?? null })}
           />
           <SegmentedField
             label="Sortuj"
@@ -338,7 +354,8 @@ function PriceRow({
   onLink: (storeId: string) => void
 }) {
   const bought = row.cells.filter((cell) => cell.prices.length > 0)
-  const lowest = bought.length > 1 ? Math.min(...bought.map((cell) => cell.prices[0].price)) : null
+  // Przy podejrzeniu innego opakowania nie pokazujemy, kto kupuje taniej: ceny są nieporównywalne.
+  const lowest = bought.length > 1 && !row.packSuspect ? Math.min(...bought.map((cell) => cell.prices[0].price)) : null
   const own = row.cells.find((cell) => cell.storeId === storeId && cell.itm8)
   const statsArticle = own ?? row.cells.find((cell) => cell.itm8)
   const linkSource = row.cells.find((cell) => cell.itm8 && cell.prices.length > 0)
@@ -397,7 +414,16 @@ function PriceRow({
       })}
       {stores.length > 1 && (
         <td className="border-b px-3 py-2 text-right tabular-nums">
-          <Spread value={row.spread} />
+          {row.packSuspect ? (
+            <span
+              className="rounded-md bg-amber-200 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-amber-950 dark:bg-amber-900 dark:text-amber-100"
+              title="Ceny sklepów różnią się mniej więcej całą wielokrotnością (2, 4, 6, 12…). Najpewniej jeden sklep przyjmuje opakowanie zbiorcze jako sztukę."
+            >
+              sprawdź opakowanie
+            </span>
+          ) : (
+            <Spread value={row.spread} />
+          )}
         </td>
       )}
     </tr>
@@ -457,12 +483,50 @@ function StoreCell({
           +{formatPercent(Math.round(((cheapest - lowest) / lowest) * 1000) / 10)}
         </span>
       )}
-      {row.linked && cell.name && cell.name !== row.name && (
+      <PackNote factor={cell.packFactor} />
+      {cell.cadencierPrice != null && (
+        <span
+          className={cn(
+            'text-xs tabular-nums',
+            cheapest > comparedCadencier(cell) + 0.005 ? 'text-red-700 dark:text-red-400' : 'text-muted-foreground',
+          )}
+          title="Cena zakupu z cadencier tego sklepu (za sztukę porównania)"
+        >
+          cad. {priceLabel(comparedCadencier(cell))}
+        </span>
+      )}
+      {(row.linked || (cell.packFactor ?? 1) !== 1) && cell.name && cell.name !== row.name && (
         <span className="max-w-40 truncate text-xs text-muted-foreground" title={cell.name}>
           {cell.name}
         </span>
       )}
     </div>
+  )
+}
+
+/** Cena z cadencier w jednostce porównania (sklep z 4-pakiem jako sztuką: cena 4-paku ÷ 4). */
+const comparedCadencier = (cell: PurchasePriceCell) => cell.cadencierPrice! / (cell.packFactor ?? 1)
+
+const factorFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 3 })
+
+/**
+ * Sklep przyjmuje towar w innym opakowaniu niż pierwszy sklep wiersza (z multikodów z liczbą sztuk): ceny w komórce
+ * są przeliczone na sztukę porównania.
+ */
+function PackNote({ factor }: { factor: number | null }) {
+  if (factor == null || factor === 1) return null
+  const label = factor > 1 ? `opak. ${factorFormat.format(factor)} szt.` : `1/${factorFormat.format(1 / factor)} opak.`
+  return (
+    <span
+      className="rounded-md bg-sky-200 px-1.5 text-xs font-medium whitespace-nowrap text-sky-950 dark:bg-sky-900 dark:text-sky-100"
+      title={
+        factor > 1
+          ? `Ten sklep przyjmuje opakowanie ${factorFormat.format(factor)} szt. jako jedną sztukę (multikod z liczbą sztuk). Cena przeliczona na sztukę.`
+          : `Ten sklep przyjmuje pojedynczą sztukę, a porównanie jest za opakowanie ${factorFormat.format(1 / factor)} szt. Cena przeliczona na opakowanie.`
+      }
+    >
+      {label} · przeliczone
+    </span>
   )
 }
 
@@ -521,6 +585,7 @@ function PriceButton({
               <span className="block text-xs tabular-nums">
                 {delivery.supplierName ?? delivery.supplierCode ?? 'Dostawca nieznany'} ·{' '}
                 {formatQuantity(delivery.quantity)} × {priceLabel(delivery.price)}
+                {delivery.packFactor !== 1 && ` (opak. ${factorFormat.format(delivery.packFactor)} szt.)`}
               </span>
             </DropdownMenuLabel>
             <DropdownMenuItem disabled={!delivery.invoiceId} onClick={() => void open(delivery, 'invoice')}>

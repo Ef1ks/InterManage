@@ -1381,7 +1381,8 @@ export type PurchasePriceComparison = {
   rows: PurchasePriceRow[]
 }
 
-export type PurchasePriceView = 'ALL' | 'COMPARED' | 'DIFFERENT' | 'TO_LINK'
+export type PurchasePriceView = 'ALL' | 'COMPARED' | 'DIFFERENT' | 'TO_LINK' | 'PACK'
+export type PurchasePriceCadencier = 'ALL' | 'IN' | 'OUT'
 export type PurchasePriceSort = 'NAME' | 'EAN' | 'SPREAD'
 
 export type PurchasePriceRow = {
@@ -1392,7 +1393,11 @@ export type PurchasePriceRow = {
   /** Towar wagowy (rejony 32-35) albo bez wspólnego EAN-u: łączy się ręcznie. */
   weighted: boolean
   linked: boolean
-  /** O ile % najwyższa z najniższych cen sklepów jest wyższa od najniższej; `null` = kupił jeden sklep. */
+  /** Ceny sklepów różnią się mniej więcej całą wielokrotnością (2, 4, 12…): najpewniej inne opakowanie. */
+  packSuspect: boolean
+  /** Artykuł choć jednego sklepu jest w cadencier. */
+  cadencier: boolean
+  /** O ile % najwyższa z najniższych cen sklepów jest wyższa od najniższej; `null` = kupił jeden sklep albo `packSuspect`. */
   spread: number | null
   /** W kolejności `stores`. */
   cells: PurchasePriceCell[]
@@ -1404,7 +1409,14 @@ export type PurchasePriceCell = {
   itm8: string | null
   name: string | null
   linkId: string | null
-  /** Różne ceny z okresu od najniższej; pusta = sklep nie kupił. */
+  /**
+   * Ile sztuk porównania (sztuk artykułu pierwszego sklepu) to sztuka tego artykułu: 4 = sklep przyjmuje 4-pak jako
+   * sztukę (z multikodów), 1 = ta sama jednostka. Ceny w `prices` są już przeliczone na sztukę porównania.
+   */
+  packFactor: number | null
+  /** Cena z cadencier za sztukę tego sklepu, `null` = poza cadencier. */
+  cadencierPrice: number | null
+  /** Różne ceny z okresu (za sztukę porównania) od najniższej; pusta = sklep nie kupił. */
   prices: { price: number; deliveries: PurchasePriceDelivery[] }[]
 }
 
@@ -1415,7 +1427,9 @@ export type PurchasePriceDelivery = {
   supplierCode: string | null
   supplierName: string | null
   quantity: number
+  /** Cena za sztukę z przyjęcia (przed przeliczeniem opakowania). */
   price: number
+  packFactor: number
   invoiceId: string | null
   invoiceNumber: string | null
 }
@@ -1762,6 +1776,8 @@ export type SalesArticle = {
   stock: number | null
   rotation: number | null
   caseSize: number | null
+  /** PLU z raportu kartoteki; ten sam numer może mieć kilka artykułów (różne działy). */
+  plu: string | null
   reportGeneratedAt: string | null
   /** Rejon, rodzina, podrodzina (te, które są w nomenklaturze sklepu). */
   nomenclaturePath: NomenclatureOption[]

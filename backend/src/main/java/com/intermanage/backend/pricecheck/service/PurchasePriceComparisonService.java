@@ -1,6 +1,7 @@
 package com.intermanage.backend.pricecheck.service;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.text.Collator;
 import java.time.Duration;
@@ -54,7 +55,8 @@ import com.intermanage.backend.store.service.StoreService;
 
 /**
  * Porównanie cen zakupu w sklepach użytkownika: ceny netto z przyjęć PZ okresu (z bonu, bez korekt), w każdym sklepie
- * wszystkie różne ceny od najniższej. Towar łączy się między sklepami po EAN-ie z kartoteki, a towar wagowy (rejony
+ * wszystkie różne ceny od najniższej. Towar łączy się między sklepami po wspólnym EAN-ie (główny z kartoteki albo
+ * multikod), a towar wagowy (rejony
  * {@link #WEIGHTED_REGIONS}) i bez wspólnego EAN-u przez połączenia artykułów sklepów (jak raport lady).
  * <p>
  * Przyjęcia każdego sklepu czekają w pamięci {@value #CACHE_MINUTES} min (kolejne strony i filtry bez zapytań), a
@@ -71,6 +73,10 @@ public class PurchasePriceComparisonService {
     private static final int CACHE_SIZE = 64;
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal ONE_ZLOTY = BigDecimal.ONE;
+    private static final MathContext UNIT_MATH = MathContext.DECIMAL64;
+    /** Typowe wielopaki: cena sklepu tyle razy wyższa od najniższej to zwykle inne opakowanie, nie drożej. */
+    private static final int[] PACK_SIZES = {2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24};
+    private static final BigDecimal PACK_TOLERANCE = new BigDecimal("0.05");
 
     /** Które wiersze pokazać. */
     public enum View {
@@ -81,7 +87,14 @@ public class PurchasePriceComparisonService {
         /** Kupione w co najmniej dwóch sklepach w różnych najniższych cenach. */
         DIFFERENT,
         /** Wagowe bez połączenia, których brakuje w części sklepów. */
-        TO_LINK
+        TO_LINK,
+        /** Ceny sklepów różnią się mniej więcej całą wielokrotnością: do sprawdzenia opakowania. */
+        PACK
+    }
+
+    /** Towar z cadencier: artykuł choć jednego sklepu ma cenę z cadencier i jest na jego bieżącej liście. */
+    public enum Cadencier {
+        ALL, IN, OUT
     }
 
     public enum Sort {
@@ -89,7 +102,7 @@ public class PurchasePriceComparisonService {
     }
 
     public record Request(LocalDate from, LocalDate to, List<UUID> stores, String query, List<String> nomenclatures,
-            View view, Sort sort, int offset, int limit) {
+            View view, Cadencier cadencier, Sort sort, int offset, int limit) {
     }
 
     private final DocumentLineRepository lines;
@@ -104,7 +117,7 @@ public class PurchasePriceComparisonService {
     private final TransactionTemplate readOnly;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     /** Wczytywanie w toku: kolejne żądania z tym samym sklepem i okresem czekają na nie. */
-    private final Map<String, CompletableFuture<List<Line>>> loading = new ConcurrentHashMap<>();
+    private final Map<String, CompletableFuture<StoreData>> loading = new ConcurrentHashMap<>();
 
     public PurchasePriceComparisonService(DocumentLineRepository lines, DocumentRepository documents,
             DocumentKsefLinkService invoiceLinks, DocumentService documentService, KsefInvoiceService ksefInvoices,
@@ -135,8 +148,10 @@ public class PurchasePriceComparisonService {
                 : request.nomenclatures().stream().map(code -> code.replaceAll("\\D", "")).filter(c -> !c.isEmpty())
                         .toList();
         View view = request.view() == null ? View.ALL : request.view();
+        Cadencier cadencier = request.cadencier() == null ? Cadencier.ALL : request.cadencier();
         List<RowData> filtered = rows.stream()
-                .filter(row -> row.matches(words) && row.inNomenclature(codes) && row.inView(view, ids.size()))
+                .filter(row -> row.matches(words) && row.inNomenclature(codes) && row.inCadencier(cadencier)
+                        && row.inView(view, ids.size()))
                 .sorted(comparator(request.sort()))
                 .toList();
 
@@ -240,26 +255,69 @@ public class PurchasePriceComparisonService {
         return ordered;
     }
 
+    /**
+     * Wiersze towarów. Artykuły sklepów są jednym towarem, gdy mają wspólny EAN (główny z kartoteki albo multikod),
+     * są połączone ręcznie, a bez żadnego używalnego EAN-u ten sam krajowy ITM8 (lokalny {@code 99…} jest w każdym
+     * sklepie innym towarem). Multikod wspólny dla kilku artykułów jednego sklepu (np. kod kartonu kilku smaków)
+     * nie łączy; główny EAN łączy zawsze. Multikod z liczbą sztuk (4-pak) łączy z przelicznikiem: cena sklepu, który
+     * przyjmuje 4-pak jako jedną sztukę, jest w wierszu dzielona przez 4 ({@link Units}).
+     */
     private List<RowData> rows(List<UUID> storeIds, LocalDate from, LocalDate to) {
-        Map<UUID, List<Line>> raw = load(storeIds, from, to);
+        Map<UUID, StoreData> raw = load(storeIds, from, to);
         ArticleLinks links = articleLinks.between(storeIds);
-        Map<String, RowData> rows = new LinkedHashMap<>();
+        Units units = new Units();
+        Map<String, Article> articles = new LinkedHashMap<>();
         for (UUID storeId : storeIds) {
-            for (Line line : raw.get(storeId)) {
-                String key = key(links, storeId, line.itm8, line.ean);
-                RowData row = rows.computeIfAbsent(key, RowData::new);
-                row.linked |= key.startsWith("L");
-                row.articles.computeIfAbsent(storeId, id -> new Article(line)).deliveries.add(line);
+            StoreData data = raw.get(storeId);
+            for (Line line : data.lines) {
+                String node = storeId + "|" + line.itm8;
+                Article article = articles.get(node);
+                if (article == null) {
+                    Map<String, BigDecimal> codes = data.codesOf(line.itm8, line.ean);
+                    article = new Article(storeId, line, codes.keySet());
+                    articles.put(node, article);
+                    units.find(node);
+                    // Opakowanie z EAN-em = tyle sztuk artykułu.
+                    codes.forEach((ean, pack) -> units.union(node, "E|" + ean, pack));
+                    article.linkId = links.linkId(storeId, line.itm8);
+                    if (article.linkId != null) {
+                        units.union(node, "L|" + links.key(storeId, line.itm8), BigDecimal.ONE);
+                    } else if (codes.isEmpty() && !line.itm8.replaceFirst("^0+", "").startsWith("99")) {
+                        units.union(node, "I|" + line.itm8, BigDecimal.ONE);
+                    }
+                }
+                article.lines.add(line);
             }
+        }
+        Map<String, RowData> rows = new LinkedHashMap<>();
+        for (Map.Entry<String, Article> entry : articles.entrySet()) {
+            Article article = entry.getValue();
+            BigDecimal weight = units.weight(entry.getKey());
+            article.lines.forEach(line -> article.deliveries.add(new Delivered(line, weight)));
+            RowData row = rows.computeIfAbsent(units.find(entry.getKey()), root -> new RowData());
+            // Dwa artykuły jednego sklepu w wierszu (np. stary i nowy ITM8 z tym samym EAN-em): przyjęcia razem.
+            Article current = row.articles.putIfAbsent(article.storeId, article);
+            if (current != null) {
+                current.deliveries.addAll(article.deliveries);
+                current.eans.addAll(article.eans);
+            } else {
+                article.weight = weight;
+            }
+            row.linked |= article.linkId != null;
         }
         for (RowData row : rows.values()) {
             if (row.linked) {
-                String groupKey = row.key.substring(1);
-                for (UUID storeId : storeIds) {
-                    String member = links.member(groupKey, storeId);
-                    if (member != null) {
-                        row.linkIds.put(storeId, links.linkId(storeId, member));
-                        row.memberItm8.put(storeId, member);
+                for (Article article : List.copyOf(row.articles.values())) {
+                    if (article.linkId == null) {
+                        continue;
+                    }
+                    String groupKey = links.key(article.storeId, article.itm8);
+                    for (UUID storeId : storeIds) {
+                        String member = links.member(groupKey, storeId);
+                        if (member != null && !row.memberItm8.containsKey(storeId)) {
+                            row.linkIds.put(storeId, links.linkId(storeId, member));
+                            row.memberItm8.put(storeId, member);
+                        }
                     }
                 }
             }
@@ -269,19 +327,51 @@ public class PurchasePriceComparisonService {
     }
 
     /**
-     * Wiersz towaru: połączone artykuły sklepów razem, inaczej EAN z kartoteki, a bez wspólnego EAN-u ITM8 (lokalny
-     * ITM8 {@code 99…} jest w każdym sklepie innym towarem, więc tylko w swoim sklepie).
+     * Grupy towarów z jednostkami (union-find z wagami): waga węzła to jego jednostka wyrażona w jednostkach korzenia
+     * grupy. Węzły to artykuły sklepów („sklep|ITM8”, jednostka = sztuka z przyjęcia) i kody (EAN, połączenie, ITM8;
+     * jednostka = opakowanie z tym kodem). Sprzeczny przelicznik w już połączonej grupie jest pomijany.
      */
-    static String key(ArticleLinks links, UUID storeId, String itm8, String ean) {
-        if (links.linkId(storeId, itm8) != null) {
-            return "L" + links.key(storeId, itm8);
+    static final class Units {
+        private final Map<String, String> parent = new HashMap<>();
+        private final Map<String, BigDecimal> weights = new HashMap<>();
+
+        String find(String node) {
+            parent.putIfAbsent(node, node);
+            weights.putIfAbsent(node, BigDecimal.ONE);
+            List<String> path = new ArrayList<>();
+            String current = node;
+            while (!parent.get(current).equals(current)) {
+                path.add(current);
+                current = parent.get(current);
+            }
+            String root = current;
+            for (int i = path.size() - 1; i >= 0; i--) {
+                String child = path.get(i);
+                String above = parent.get(child);
+                if (!above.equals(root)) {
+                    weights.put(child, weights.get(child).multiply(weights.get(above), UNIT_MATH));
+                }
+                parent.put(child, root);
+            }
+            return root;
         }
-        String code = PairEan.of(ean);
-        if (code != null) {
-            return "E" + code;
+
+        /** Jednostka węzła w jednostkach korzenia jego grupy. */
+        BigDecimal weight(String node) {
+            find(node);
+            return weights.get(node);
         }
-        String shortItm8 = itm8.replaceFirst("^0+", "");
-        return shortItm8.startsWith("99") ? "S" + storeId + "|" + itm8 : "I" + itm8;
+
+        /** Jednostka {@code b} = {@code ratio} jednostek {@code a}. */
+        void union(String a, String b, BigDecimal ratio) {
+            String rootA = find(a);
+            String rootB = find(b);
+            if (rootA.equals(rootB)) {
+                return;
+            }
+            parent.put(rootB, rootA);
+            weights.put(rootB, ratio.multiply(weights.get(a), UNIT_MATH).divide(weights.get(b), UNIT_MATH));
+        }
     }
 
     private static Comparator<RowData> comparator(Sort sort) {
@@ -320,8 +410,8 @@ public class PurchasePriceComparisonService {
     private Map<UUID, LinkedKsefInvoice> invoices(List<RowData> page) {
         Map<UUID, Set<UUID>> byStore = new HashMap<>();
         for (RowData row : page) {
-            row.articles.forEach((storeId, article) -> article.deliveries
-                    .forEach(line -> byStore.computeIfAbsent(storeId, id -> new HashSet<>()).add(line.documentId)));
+            row.articles.forEach((storeId, article) -> article.deliveries.forEach(delivered -> byStore
+                    .computeIfAbsent(storeId, id -> new HashSet<>()).add(delivered.line().documentId)));
         }
         if (byStore.isEmpty()) {
             return Map.of();
@@ -339,14 +429,14 @@ public class PurchasePriceComparisonService {
         return result;
     }
 
-    private Map<UUID, List<Line>> load(List<UUID> storeIds, LocalDate from, LocalDate to) {
-        Map<UUID, List<Line>> result = new HashMap<>();
+    private Map<UUID, StoreData> load(List<UUID> storeIds, LocalDate from, LocalDate to) {
+        Map<UUID, StoreData> result = new HashMap<>();
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            Map<UUID, Future<List<Line>>> futures = new LinkedHashMap<>();
+            Map<UUID, Future<StoreData>> futures = new LinkedHashMap<>();
             for (UUID storeId : storeIds) {
                 futures.put(storeId, pool.submit(() -> raw(storeId, from, to)));
             }
-            for (Map.Entry<UUID, Future<List<Line>>> entry : futures.entrySet()) {
+            for (Map.Entry<UUID, Future<StoreData>> entry : futures.entrySet()) {
                 result.put(entry.getKey(), entry.getValue().get());
             }
         } catch (InterruptedException e) {
@@ -361,16 +451,16 @@ public class PurchasePriceComparisonService {
         return result;
     }
 
-    /** Przyjęcia sklepu z okresu, z pamięci albo z bazy; to samo wczytywanie w toku jest wspólne. */
-    private List<Line> raw(UUID storeId, LocalDate from, LocalDate to) {
+    /** Przyjęcia i EAN-y artykułów sklepu, z pamięci albo z bazy; to samo wczytywanie w toku jest wspólne. */
+    private StoreData raw(UUID storeId, LocalDate from, LocalDate to) {
         String key = storeId + "|" + from + "|" + to;
         Instant now = Instant.now();
         Cached cached = cache.get(key);
         if (cached != null && cached.at.plus(Duration.ofMinutes(CACHE_MINUTES)).isAfter(now)) {
-            return cached.lines;
+            return cached.data;
         }
-        CompletableFuture<List<Line>> mine = new CompletableFuture<>();
-        CompletableFuture<List<Line>> running = loading.putIfAbsent(key, mine);
+        CompletableFuture<StoreData> mine = new CompletableFuture<>();
+        CompletableFuture<StoreData> running = loading.putIfAbsent(key, mine);
         if (running != null) {
             try {
                 return running.join();
@@ -382,9 +472,12 @@ public class PurchasePriceComparisonService {
             }
         }
         try {
-            List<Line> loaded = readOnly.execute(status -> lines
-                    .findDeliveryPrices(storeId, from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
-                    .map(Line::of).toList());
+            StoreData loaded = readOnly.execute(status -> {
+                List<Line> delivered = lines
+                        .findDeliveryPrices(storeId, from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
+                        .map(Line::of).toList();
+                return StoreData.of(delivered, lines.findArticleEans(storeId));
+            });
             if (cache.size() >= CACHE_SIZE) {
                 cache.entrySet().removeIf(entry -> entry.getValue().at
                         .plus(Duration.ofMinutes(CACHE_MINUTES)).isBefore(now));
@@ -417,55 +510,168 @@ public class PurchasePriceComparisonService {
                 : price.setScale(4, RoundingMode.HALF_UP);
     }
 
-    private record Cached(List<Line> lines, Instant at) {
+    /**
+     * Czy najniższe ceny sklepów różnią się mniej więcej całą wielokrotnością ({@link #PACK_SIZES}, ±
+     * {@link #PACK_TOLERANCE}): wtedy sklepy najpewniej przyjmują towar w innym opakowaniu (4-pak i sztuka), a nie
+     * kupują drożej.
+     */
+    static boolean packSuspect(List<BigDecimal> lowest) {
+        if (lowest.size() < 2) {
+            return false;
+        }
+        BigDecimal min = lowest.stream().min(Comparator.naturalOrder()).orElseThrow();
+        if (min.signum() <= 0) {
+            return false;
+        }
+        for (BigDecimal price : lowest) {
+            BigDecimal ratio = price.divide(min, 6, RoundingMode.HALF_UP);
+            for (int size : PACK_SIZES) {
+                BigDecimal pack = BigDecimal.valueOf(size);
+                if (ratio.subtract(pack).abs().compareTo(pack.multiply(PACK_TOLERANCE)) <= 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private record Cached(StoreData data, Instant at) {
+    }
+
+    /**
+     * Przyjęcia sklepu z okresu i obowiązujące EAN-y jego artykułów z liczbą sztuk w opakowaniu. {@code ambiguous}:
+     * EAN-y wspólne dla kilku artykułów sklepu (np. kod kartonu kilku smaków), które nie łączą sklepów (główny EAN
+     * artykułu łączy zawsze).
+     */
+    private record StoreData(List<Line> lines, Map<String, Map<String, BigDecimal>> eans, Set<String> ambiguous) {
+
+        static StoreData of(List<Line> lines, List<DocumentLineRepository.ArticleEan> pairs) {
+            Set<String> delivered = new HashSet<>();
+            lines.forEach(line -> delivered.add(line.itm8));
+            Map<String, Map<String, BigDecimal>> eans = new HashMap<>();
+            Map<String, Set<String>> articlesOfEan = new HashMap<>();
+            for (DocumentLineRepository.ArticleEan pair : pairs) {
+                String ean = PairEan.of(pair.getEan());
+                if (ean == null) {
+                    continue;
+                }
+                articlesOfEan.computeIfAbsent(ean, code -> new HashSet<>()).add(pair.getItm8());
+                if (delivered.contains(pair.getItm8())) {
+                    BigDecimal pack = pair.getPack() == null || pair.getPack().signum() <= 0 ? BigDecimal.ONE
+                            : pair.getPack();
+                    // Ten sam kod z kartoteki (1 szt.) i z multikodów (4 szt.): liczy się opakowanie z multikodów.
+                    eans.computeIfAbsent(pair.getItm8(), itm8 -> new HashMap<>())
+                            .merge(ean, pack, (a, b) -> a.compareTo(BigDecimal.ONE) != 0 ? a : b);
+                }
+            }
+            Set<String> ambiguous = new HashSet<>();
+            articlesOfEan.forEach((ean, articles) -> {
+                if (articles.size() > 1) {
+                    ambiguous.add(ean);
+                }
+            });
+            return new StoreData(lines, eans, ambiguous);
+        }
+
+        /** EAN-y artykułu, po których łączy się z innymi sklepami (główny i jednoznaczne multikody), z opakowaniem. */
+        Map<String, BigDecimal> codesOf(String itm8, String mainEan) {
+            Map<String, BigDecimal> known = eans.getOrDefault(itm8, Map.of());
+            Map<String, BigDecimal> result = new HashMap<>();
+            known.forEach((ean, pack) -> {
+                if (!ambiguous.contains(ean)) {
+                    result.put(ean, pack);
+                }
+            });
+            String main = PairEan.of(mainEan);
+            if (main != null) {
+                result.putIfAbsent(main, known.getOrDefault(main, BigDecimal.ONE));
+            }
+            return result;
+        }
     }
 
     /** Artykuł w przyjęciu PZ. */
     private record Line(String itm8, UUID documentId, String number, LocalDate date, String supplierCode,
             String supplierName, BigDecimal quantity, BigDecimal price, String ean, String name,
-            String nomenclature) {
+            String nomenclature, BigDecimal cadencierPrice) {
 
         static Line of(DocumentLineRepository.DeliveryPrice row) {
             return new Line(row.getItm8(), row.getDocumentId(), row.getDocumentNumber(),
                     row.getDocumentDate().toLocalDate(), row.getSupplierCode(), row.getSupplierName(),
-                    row.getQuantity(), row.getPrice(), row.getEan(), row.getName(), row.getNomenclature());
+                    row.getQuantity(), row.getPrice(), row.getEan(), row.getName(), row.getNomenclature(),
+                    row.getCadencierPrice());
         }
+    }
+
+    /** Przyjęcie artykułu; {@code weight}: sztuka artykułu w jednostkach grupy ({@link Units}). */
+    private record Delivered(Line line, BigDecimal weight) {
+
+        /** Ile jednostek porównania (sztuk artykułu pierwszego sklepu) to jedna sztuka z tego przyjęcia. */
+        BigDecimal factor(BigDecimal reference) {
+            return weight.divide(reference, UNIT_MATH);
+        }
+
+        /** Cena za jednostkę porównania. */
+        BigDecimal compared(BigDecimal reference) {
+            return priceGroup(line.price.divide(factor(reference), UNIT_MATH));
+        }
+    }
+
+    /** Ile sztuk porównania: 4, 0,25; bez zbędnych zer. */
+    private static BigDecimal factorOf(BigDecimal factor) {
+        return factor.setScale(3, RoundingMode.HALF_UP).stripTrailingZeros();
     }
 
     /** Artykuł sklepu w wierszu z jego przyjęciami. */
     private static final class Article {
+        final UUID storeId;
         final String itm8;
         final String name;
         final String ean;
         final String nomenclature;
-        final List<Line> deliveries = new ArrayList<>();
+        final BigDecimal cadencierPrice;
+        /** EAN-y, po których artykuł łączy się z innymi sklepami. */
+        final Set<String> eans;
+        final List<Line> lines = new ArrayList<>();
+        final List<Delivered> deliveries = new ArrayList<>();
+        UUID linkId;
+        BigDecimal weight = BigDecimal.ONE;
+        BigDecimal reference = BigDecimal.ONE;
         BigDecimal lowest;
 
-        Article(Line line) {
+        Article(UUID storeId, Line line, Set<String> eans) {
+            this.storeId = storeId;
             this.itm8 = line.itm8;
             this.name = line.name;
             this.ean = line.ean;
             this.nomenclature = line.nomenclature;
+            this.cadencierPrice = line.cadencierPrice;
+            this.eans = new HashSet<>(eans);
         }
 
-        /** Ceny od najniższej (bez faktur, do porównań i filtrów). */
-        void finish() {
-            Map<BigDecimal, List<Line>> grouped = new TreeMap<>();
-            for (Line line : deliveries) {
-                grouped.computeIfAbsent(priceGroup(line.price), price -> new ArrayList<>()).add(line);
-            }
-            deliveries.sort(Comparator.comparing((Line line) -> line.date).reversed()
-                    .thenComparing(line -> line.number, Comparator.reverseOrder()));
-            lowest = grouped.isEmpty() ? null : grouped.keySet().iterator().next();
+        /** Ceny za jednostkę porównania od najniższej (bez faktur, do porównań i filtrów). */
+        void finish(BigDecimal reference) {
+            this.reference = reference;
+            deliveries.sort(Comparator.comparing((Delivered delivered) -> delivered.line.date).reversed()
+                    .thenComparing(delivered -> delivered.line.number, Comparator.reverseOrder()));
+            lowest = deliveries.stream().map(delivered -> delivered.compared(reference))
+                    .min(Comparator.naturalOrder()).orElse(null);
+        }
+
+        /** Sztuka artykułu w jednostkach porównania (4 = artykuł to 4-pak sztuki porównania). */
+        BigDecimal factor() {
+            return factorOf(weight.divide(reference, UNIT_MATH));
         }
 
         List<PurchasePriceComparison.Price> prices(Map<UUID, LinkedKsefInvoice> invoices) {
             Map<BigDecimal, List<PurchasePriceComparison.Delivery>> grouped = new TreeMap<>();
-            for (Line line : deliveries) {
+            for (Delivered delivered : deliveries) {
+                Line line = delivered.line;
                 LinkedKsefInvoice invoice = invoices.get(line.documentId);
-                grouped.computeIfAbsent(priceGroup(line.price), price -> new ArrayList<>())
+                grouped.computeIfAbsent(delivered.compared(reference), price -> new ArrayList<>())
                         .add(new PurchasePriceComparison.Delivery(line.documentId, line.number, line.date,
                                 line.supplierCode, line.supplierName, line.quantity, line.price,
+                                factorOf(delivered.factor(reference)),
                                 invoice == null ? null : invoice.id(),
                                 invoice == null ? null : invoice.invoiceNumber()));
             }
@@ -477,7 +683,7 @@ public class PurchasePriceComparisonService {
         PurchasePriceComparison.LinkCandidate candidate() {
             String code = ean == null ? null : ean.strip().replaceFirst("^0+(?=\\d)", "");
             String hint = (code == null || code.isEmpty() ? "" : "EAN " + code + " · ")
-                    + "ostatnio " + deliveries.getFirst().price.setScale(2, RoundingMode.HALF_UP)
+                    + "ostatnio " + deliveries.getFirst().line.price.setScale(2, RoundingMode.HALF_UP)
                             .toPlainString().replace('.', ',')
                     + " zł";
             return new PurchasePriceComparison.LinkCandidate(itm8, name, hint);
@@ -486,36 +692,42 @@ public class PurchasePriceComparisonService {
 
     /** Wiersz raportu przed filtrami. */
     private static final class RowData {
-        final String key;
         final Map<UUID, Article> articles = new LinkedHashMap<>();
         final Map<UUID, UUID> linkIds = new HashMap<>();
         final Map<UUID, String> memberItm8 = new HashMap<>();
+        /** Stały klucz wiersza: najmniejszy „sklep|ITM8” jego artykułów. */
+        String key;
         boolean linked;
         String ean;
         String name;
         String nomenclature;
         boolean weighted;
+        boolean packSuspect;
+        boolean cadencier;
         BigDecimal spread;
         String haystack;
 
-        RowData(String key) {
-            this.key = key;
-        }
-
         void finish(List<UUID> storeIds) {
-            articles.values().forEach(Article::finish);
+            key = articles.values().stream().map(article -> article.storeId + "|" + article.itm8)
+                    .min(Comparator.naturalOrder()).orElseThrow();
             Article first = storeIds.stream().map(articles::get).filter(Objects::nonNull).findFirst().orElseThrow();
+            // Jednostka porównania: sztuka artykułu pierwszego sklepu.
+            BigDecimal reference = first.weight;
+            articles.values().forEach(article -> article.finish(reference));
             String pair = PairEan.of(first.ean);
             ean = pair != null ? pair
                     : first.ean == null ? null : first.ean.strip().replaceFirst("^0+(?=\\d)", "");
             name = first.name;
             nomenclature = first.nomenclature;
-            weighted = !key.startsWith("E") || articles.values().stream().anyMatch(article -> article.nomenclature != null
-                    && article.nomenclature.length() >= 2
-                    && WEIGHTED_REGIONS.contains(article.nomenclature.substring(0, 2)));
+            weighted = articles.values().stream().allMatch(article -> article.eans.isEmpty())
+                    || articles.values().stream().anyMatch(article -> article.nomenclature != null
+                            && article.nomenclature.length() >= 2
+                            && WEIGHTED_REGIONS.contains(article.nomenclature.substring(0, 2)));
+            cadencier = articles.values().stream().anyMatch(article -> article.cadencierPrice != null);
             List<BigDecimal> lowest = articles.values().stream().map(article -> article.lowest)
                     .filter(Objects::nonNull).toList();
-            if (lowest.size() >= 2) {
+            packSuspect = packSuspect(lowest);
+            if (lowest.size() >= 2 && !packSuspect) {
                 BigDecimal min = lowest.stream().min(Comparator.naturalOrder()).orElseThrow();
                 BigDecimal max = lowest.stream().max(Comparator.naturalOrder()).orElseThrow();
                 spread = min.signum() > 0
@@ -530,8 +742,9 @@ public class PurchasePriceComparisonService {
                 if (article.ean != null) {
                     text.append(' ').append(article.ean.strip().replaceFirst("^0+(?=\\d)", ""));
                 }
-                article.deliveries.stream().map(line -> line.supplierName).filter(Objects::nonNull).distinct()
-                        .forEach(supplier -> text.append(' ').append(supplier));
+                article.eans.forEach(code -> text.append(' ').append(code));
+                article.deliveries.stream().map(delivered -> delivered.line.supplierName).filter(Objects::nonNull)
+                        .distinct().forEach(supplier -> text.append(' ').append(supplier));
             }
             haystack = " " + ReportText.normalize(text.toString()) + " ";
         }
@@ -555,11 +768,20 @@ public class PurchasePriceComparisonService {
                     && codes.stream().anyMatch(article.nomenclature::startsWith));
         }
 
+        boolean inCadencier(Cadencier filter) {
+            return switch (filter) {
+                case ALL -> true;
+                case IN -> cadencier;
+                case OUT -> !cadencier;
+            };
+        }
+
         boolean inView(View view, int storeCount) {
             return switch (view) {
                 case ALL -> true;
                 case COMPARED -> articles.size() >= 2;
                 case DIFFERENT -> spread != null && spread.signum() > 0;
+                case PACK -> packSuspect;
                 case TO_LINK -> weighted && !linked && storeCount > 1 && articles.size() < storeCount;
             };
         }
@@ -569,12 +791,14 @@ public class PurchasePriceComparisonService {
                 Article article = articles.get(storeId);
                 if (article != null) {
                     return new PurchasePriceComparison.Cell(storeId, article.itm8, article.name,
-                            linkIds.get(storeId), article.prices(invoices));
+                            linkIds.get(storeId), article.factor(), article.cadencierPrice,
+                            article.prices(invoices));
                 }
                 return new PurchasePriceComparison.Cell(storeId, memberItm8.get(storeId), null,
-                        linkIds.get(storeId), List.of());
+                        linkIds.get(storeId), null, null, List.of());
             }).toList();
-            return new PurchasePriceComparison.Row(key, ean, name, nomenclature, weighted, linked, spread, cells);
+            return new PurchasePriceComparison.Row(key, ean, name, nomenclature, weighted, linked, packSuspect,
+                    cadencier, spread, cells);
         }
     }
 }

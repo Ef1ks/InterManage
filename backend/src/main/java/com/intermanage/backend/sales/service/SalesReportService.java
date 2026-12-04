@@ -522,7 +522,7 @@ public class SalesReportService {
         return new SalesArticleResponse(article.itm8(), article.ean(), article.name(), article.brand(),
                 article.supplier(), article.unit(), article.active(), salePrice, article.purchasePrice(),
                 article.vatPercent(), article.stock(), article.rotation(), article.caseSize(),
-                article.reportGeneratedAt(), article.nomenclaturePath(), article.cadencier(),
+                article.plu(), article.reportGeneratedAt(), article.nomenclaturePath(), article.cadencier(),
                 article.cadencierPrice(), article.cadencierCurrent(),
                 article.promoPrice() != null ? article.promoPrice() : promotion.getPromoPrice(),
                 article.promoPrice() != null ? article.promoFrom() : promotion.getPromoFrom(),

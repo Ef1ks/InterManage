@@ -4,6 +4,7 @@ import { reportsKey } from '@/features/sales/api'
 import type { DateRange } from '@/features/sales/periods'
 import { api, fetchNamedFile } from '@/lib/api'
 import type {
+  PurchasePriceCadencier,
   PurchasePriceComparison,
   PurchasePriceLinkTarget,
   PurchasePriceSort,
@@ -23,6 +24,7 @@ export type PurchasePriceQuery = {
   query: string
   nomenclatures: string[]
   view: PurchasePriceView
+  cadencier: PurchasePriceCadencier
   sort: PurchasePriceSort
 }
 
@@ -44,6 +46,7 @@ export function usePurchasePrices(storeId: string, query: PurchasePriceQuery, en
       if (query.query.trim()) search.set('query', query.query.trim())
       query.nomenclatures.forEach((code) => search.append('nomenclatures', code))
       search.set('view', query.view)
+      search.set('cadencier', query.cadencier)
       search.set('sort', query.sort)
       search.set('offset', String(pageParam))
       search.set('limit', String(PAGE_SIZE))

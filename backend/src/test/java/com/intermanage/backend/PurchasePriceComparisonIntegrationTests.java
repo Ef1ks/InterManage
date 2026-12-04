@@ -148,6 +148,76 @@ class PurchasePriceComparisonIntegrationTests {
     }
 
     @Test
+    void joinsMulticodesWithPackSizeFlagsPackMismatchAndFiltersCadencier() throws Exception {
+        // Jogurt: u nas sztuka, a 4-pak to nasz multikod z 4 szt.; drugi sklep przyjmuje 4-pak jako sztukę.
+        product(ours, "0000000000601", "5904444444442", "JOGURT 150G", "01 02 01");
+        String codes = jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, report_generated_at, total_rows)
+                values (?::uuid, 'Multikody.xlsx', now(), 1) returning id""", String.class, ours);
+        jdbc.update("""
+                insert into product_codes (store_id, itm8, ean, prio, sale_pack, first_import_id, last_import_id)
+                values (?::uuid, '0000000000601', '5905555555559', false, 4, ?::uuid, ?::uuid)""",
+                ours, codes, codes);
+        product(theirs, "0000000000602", "5905555555559", "JOGURT 4X150G", "01 02 01");
+        delivery(ours, 3, "0000000000601", "5904444444442", "24", "36.00");
+        delivery(theirs, 3, "0000000000602", "5905555555559", "6", "34.80");
+        // Kawa: połączona ręcznie, bez danych o opakowaniu, a cena 4 razy wyższa: do sprawdzenia opakowania.
+        product(ours, "0000000000701", "5906666666661", "KAWA 250G", "01 03 01");
+        product(theirs, "0000000000702", "5907777777772", "KAWA ZESTAW 4X250G", "01 03 01");
+        delivery(ours, 3, "0000000000701", "5906666666661", "10", "120.00");
+        delivery(theirs, 3, "0000000000702", "5907777777772", "5", "241.00");
+        jdbc.update("""
+                insert into article_store_links (id, store_id, itm8, linked_store_id, linked_itm8, created_at)
+                values (gen_random_uuid(), ?::uuid, '0000000000701', ?::uuid, '0000000000702', now())""",
+                ours, theirs);
+        // Cadencier: tylko nasza kawa.
+        String cadencier = jdbc.queryForObject("""
+                insert into cadencier_imports (store_id, file_name, total_rows) values (?::uuid, 'cad.xlsx', 1)
+                returning id""", String.class, ours);
+        jdbc.update("insert into cadencier_items (store_id, itm8, import_id) values (?::uuid, ?, ?::uuid)",
+                ours, "0000000000701", cadencier);
+        jdbc.update("update products set cadencier_price = 11.50 where store_id = ?::uuid and itm8 = ?",
+                ours, "0000000000701");
+
+        String url = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(30) + "&to=" + today
+                + "&stores=" + ours + "&stores=" + theirs;
+        // 4-pak drugiego sklepu po 5,80 zł to 1,45 zł za sztukę.
+        mvc.perform(get(url + "&query=jogurt").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[0].packFactor").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].price").value(1.5))
+                .andExpect(jsonPath("$.rows[0].cells[1].packFactor").value(4))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].price").value(1.45))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].deliveries[0].price").value(5.8))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].deliveries[0].packFactor").value(4))
+                .andExpect(jsonPath("$.rows[0].packSuspect").value(false))
+                .andExpect(jsonPath("$.rows[0].spread").value(3.4));
+        // Wyszukiwanie po multikodzie.
+        mvc.perform(get(url + "&query=5905555555559").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1));
+
+        String pack = mvc.perform(get(url + "&view=PACK").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].name").value("KAWA 250G"))
+                .andExpect(jsonPath("$.rows[0].packSuspect").value(true))
+                .andReturn().getResponse().getContentAsString();
+        assertThat((Object) JsonPath.read(pack, "$.rows[0].spread")).isNull();
+
+        mvc.perform(get(url + "&cadencier=IN").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].cadencier").value(true))
+                .andExpect(jsonPath("$.rows[0].cells[0].cadencierPrice").value(11.5));
+        mvc.perform(get(url + "&cadencier=OUT").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].name").value("JOGURT 150G"));
+    }
+
+    @Test
     void rejectsStoresOutsideUserAccessAndTooLongPeriods() throws Exception {
         String base = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(10) + "&to=" + today;
         mvc.perform(get(base + "&stores=" + UUID.randomUUID()).cookie(owner))

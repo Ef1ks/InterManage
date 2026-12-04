@@ -1057,7 +1057,35 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
         String getName();
 
         String getNomenclature();
+
+        /** Cena z cadencier, gdy artykuł jest na bieżącej liście cadencier; inaczej {@code null}. */
+        BigDecimal getCadencierPrice();
     }
+
+    /** Para artykuł sklepu + EAN (bez zer wiodących) i ile sztuk artykułu jest w opakowaniu z tym EAN-em. */
+    interface ArticleEan {
+        String getItm8();
+
+        String getEan();
+
+        BigDecimal getPack();
+    }
+
+    /**
+     * Wszystkie obowiązujące EAN-y artykułów sklepu: główny z kartoteki (1 szt.), multikody (z liczbą sztuk
+     * {@code sale_pack}, np. 4-pak; bez kodów przecen ze współczynnikiem ceny) i dawne pary z kartoteki
+     * ({@code product_eans}, 1 szt.), bez zer wiodących.
+     */
+    @Query(value = """
+            select p.itm8, ltrim(btrim(p.ean), '0') as ean, 1 as pack from products p where p.store_id = :storeId
+            union
+            select pc.itm8, ltrim(btrim(pc.ean), '0'), coalesce(nullif(pc.sale_pack, 0), 1) from product_codes pc
+            where pc.store_id = :storeId and pc.current and (pc.price_factor is null or pc.price_factor = 1)
+            union
+            select p.itm8, ltrim(btrim(pe.ean), '0'), 1 from product_eans pe join products p on p.id = pe.product_id
+            where p.store_id = :storeId
+            """, nativeQuery = true)
+    List<ArticleEan> findArticleEans(UUID storeId);
 
     /**
      * Artykuły przyjęć PZ z okresu {@code since}-{@code until} (bez {@code until}) z ceną zakupu netto za sztukę z bonu
@@ -1092,9 +1120,12 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
                    pd.supplier_name, pd.quantity, round(pd.purchase_value / pd.quantity, 4) as price,
                    coalesce(p.ean, pd.line_ean) as ean, coalesce(p.name, pd.line_name) as name,
                    coalesce(p.subfamily_code,
-                            nullif(left(replace(pd.nomenclature_code, ' ', ''), 6), '')) as nomenclature
+                            nullif(left(replace(pd.nomenclature_code, ' ', ''), 6), '')) as nomenclature,
+                   case when p.cadencier_price > 0 and c.itm8 is not null then p.cadencier_price end
+                       as cadencier_price
             from per_document pd
             left join products p on p.store_id = :storeId and p.itm8 = pd.itm8
+            left join cadencier_items c on c.store_id = :storeId and c.itm8 = pd.itm8
             """, nativeQuery = true)
     List<DeliveryPrice> findDeliveryPrices(UUID storeId, LocalDateTime since, LocalDateTime until);
 

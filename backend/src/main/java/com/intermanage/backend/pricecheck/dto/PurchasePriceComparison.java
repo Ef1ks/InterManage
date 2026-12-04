@@ -22,10 +22,13 @@ public record PurchasePriceComparison(
     }
 
     /**
+     * Artykuły sklepów są w jednym wierszu, gdy mają wspólny EAN (główny albo multikod) albo są połączone.
      * {@code ean}: EAN artykułu pierwszego sklepu z zakupem (bez zer wiodących). {@code weighted}: towar wagowy
-     * (rejony {@code 32}-{@code 35}) albo bez EAN-u wspólnego dla sklepów, czyli do połączenia ręcznie.
+     * (rejony {@code 32}-{@code 35}) albo bez używalnego EAN-u, czyli do połączenia ręcznie.
      * {@code linked}: wiersz łączy artykuły sklepów przez połączenie. {@code spread}: o ile % najwyższa z najniższych
-     * cen sklepów jest wyższa od najniższej; {@code null}, gdy kupił tylko jeden sklep.
+     * cen sklepów jest wyższa od najniższej; {@code null}, gdy kupił tylko jeden sklep albo przy {@code packSuspect}.
+     * {@code packSuspect}: ceny sklepów różnią się mniej więcej całą wielokrotnością (2, 4, 6, 12…), czyli najpewniej
+     * inne opakowanie (4-pak i sztuka). {@code cadencier}: artykuł choć jednego sklepu jest w cadencier.
      */
     public record Row(
             String key,
@@ -34,23 +37,36 @@ public record PurchasePriceComparison(
             String nomenclature,
             boolean weighted,
             boolean linked,
+            boolean packSuspect,
+            boolean cadencier,
             BigDecimal spread,
             List<Cell> cells) {
     }
 
     /**
      * Sklep w wierszu, w kolejności {@link #stores()}. {@code itm8}: artykuł sklepu ({@code null} = sklep nie ma
-     * artykułu w tym wierszu), {@code linkId}: połączenie, które go dołącza. {@code prices}: różne ceny z okresu od
-     * najniższej; pusta lista = sklep nie kupił.
+     * artykułu w tym wierszu), {@code linkId}: połączenie, które go dołącza. {@code packFactor}: ile sztuk porównania
+     * (sztuk artykułu pierwszego sklepu w wierszu) to sztuka tego artykułu, np. 4, gdy sklep przyjmuje 4-pak jako
+     * jedną sztukę (z multikodów z liczbą sztuk); 1 = ta sama jednostka. {@code cadencierPrice}: cena z cadencier
+     * sklepu ({@code null} = poza cadencier). {@code prices}: różne ceny z okresu od najniższej; pusta lista = sklep
+     * nie kupił.
      */
-    public record Cell(UUID storeId, String itm8, String name, UUID linkId, List<Price> prices) {
+    public record Cell(UUID storeId, String itm8, String name, UUID linkId, BigDecimal packFactor,
+            BigDecimal cadencierPrice,
+            List<Price> prices) {
     }
 
-    /** Cena zakupu netto za sztukę (kg) i przyjęcia z tą ceną, od najnowszego. */
+    /**
+     * Cena zakupu netto za sztukę porównania (sztuka albo kg artykułu pierwszego sklepu w wierszu) i przyjęcia z tą
+     * ceną, od najnowszego.
+     */
     public record Price(BigDecimal price, List<Delivery> deliveries) {
     }
 
-    /** Przyjęcie PZ; {@code invoiceId}: faktura KSeF przyjęcia (przypięta albo po numerze), bez niej {@code null}. */
+    /**
+     * Przyjęcie PZ z ceną za jego własną sztukę ({@code price}) i {@code packFactor} jak w {@link Cell};
+     * {@code invoiceId}: faktura KSeF przyjęcia (przypięta albo po numerze), bez niej {@code null}.
+     */
     public record Delivery(
             UUID documentId,
             String number,
@@ -59,6 +75,7 @@ public record PurchasePriceComparison(
             String supplierName,
             BigDecimal quantity,
             BigDecimal price,
+            BigDecimal packFactor,
             UUID invoiceId,
             String invoiceNumber) {
     }
