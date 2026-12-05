@@ -958,7 +958,7 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
                 join documents d on d.id = l.document_id and d.error_marked_at is null
                 left join products p on p.store_id = :storeId and p.itm8 = l.itm8
                 left join merged mm on mm.alias_itm8 = l.itm8
-                                    and mm.until_day = article_line_epoch(:storeId, l.itm8, l.ean,
+                                    and mm.until_day is not distinct from article_line_epoch(:storeId, l.itm8, l.ean,
                                                                           cast(d.document_date as date))
                 left join article_eans e on p.id is null and e.ean = ltrim(btrim(l.ean), '0')
                 where d.store_id = :storeId and d.type = 'PZ' and l.quantity > 0
@@ -1100,7 +1100,7 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
                 join documents d on d.id = l.document_id and d.error_marked_at is null
                 left join products p on p.store_id = :storeId and p.itm8 = l.itm8
                 left join merged mm on mm.alias_itm8 = l.itm8
-                                    and mm.until_day = article_line_epoch(:storeId, l.itm8, l.ean,
+                                    and mm.until_day is not distinct from article_line_epoch(:storeId, l.itm8, l.ean,
                                                                           cast(d.document_date as date))
                 left join article_eans e on p.id is null and e.ean = ltrim(btrim(l.ean), '0')
                 where d.store_id = :storeId and d.type = 'PZ' and l.quantity > 0
@@ -1128,20 +1128,23 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
             """, nativeQuery = true)
     List<DeliveryPrice> findDeliveryPrices(UUID storeId, LocalDateTime since, LocalDateTime until);
 
-    /** Pierwsza dostawa artykułu. */
-    interface FirstDelivery {
-        String getItm8();
-
-        LocalDateTime getDocumentDate();
+    /** Ostatnia dostawa artykułu z datą pierwszej. */
+    interface DeliverySpan extends LastDelivery {
+        LocalDateTime getFirstDocumentDate();
     }
 
-    /** Pierwsza dostawa każdego artykułu sklepu od {@code since} (artykułów bez przyjęcia nie ma w wyniku). */
+    /**
+     * Ostatnia i pierwsza dostawa każdego artykułu sklepu od {@code since} (artykułów bez przyjęcia nie ma w wyniku),
+     * jednym przejściem po przyjęciach: z całej historii to kilka sekund, więc nie liczymy go dwa razy.
+     */
     @Query(value = DELIVERED_LINES + """
-            select itm8, min(document_date) as document_date from delivered
+            select distinct on (itm8) itm8, document_date, supplier_code, supplier_name,
+                   min(document_date) over (partition by itm8) as first_document_date
+            from delivered
             where itm8 is not null
-            group by itm8
+            order by itm8, document_date desc, document_number desc
             """, nativeQuery = true)
-    List<FirstDelivery> findFirstDeliveries(UUID storeId, LocalDateTime since);
+    List<DeliverySpan> findDeliverySpans(UUID storeId, LocalDateTime since);
 
     /** Artykuł w przyjęciu: linie tego samego artykułu są zsumowane. */
     interface DeliveredArticle {
