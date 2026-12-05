@@ -28,7 +28,7 @@ import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.document.repository.DocumentLineRepository.DeliveredArticle;
-import com.intermanage.backend.document.repository.DocumentLineRepository.FirstDelivery;
+import com.intermanage.backend.document.repository.DocumentLineRepository.DeliverySpan;
 import com.intermanage.backend.document.repository.DocumentLineRepository.LastDelivery;
 import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.pricecheck.entity.PriceCheckCategory;
@@ -117,10 +117,11 @@ public class SlowMovingService {
         sales.tuneForReport();
         List<String> nomenclatures = request.nomenclatures() != null ? request.nomenclatures() : List.of();
         long days = request.from().datesUntil(request.to()).count() + 1;
-        Map<String, LastDelivery> lastDeliveries = documentLines.findLastDeliveries(storeId, ALL_HISTORY).stream()
+        List<DeliverySpan> spans = documentLines.findDeliverySpans(storeId, ALL_HISTORY);
+        Map<String, LastDelivery> lastDeliveries = spans.stream()
                 .collect(Collectors.toMap(LastDelivery::getItm8, Function.identity()));
-        Map<String, LocalDate> firstDeliveries = documentLines.findFirstDeliveries(storeId, ALL_HISTORY).stream()
-                .collect(Collectors.toMap(FirstDelivery::getItm8, delivery -> delivery.getDocumentDate().toLocalDate()));
+        Map<String, LocalDate> firstDeliveries = spans.stream().collect(Collectors.toMap(DeliverySpan::getItm8,
+                delivery -> delivery.getFirstDocumentDate().toLocalDate()));
         Set<String> excludedArticles = new HashSet<>(excluded.findActiveItm8s(storeId));
         LocalDate today = LocalDate.now(StoreTime.ZONE);
         LocalDate periodEnd = request.to().isAfter(today) ? today : request.to();

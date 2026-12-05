@@ -68,10 +68,12 @@ const SUPPLIERS: { value: PurchasePriceSuppliers; param: string | null; label: s
   { value: 'WITHOUT_SCAPR', param: 'bez-scapr', label: 'Bez SCAPR' },
 ]
 
+/**
+ * Raport pokazuje tylko towary kupione w którymś sklepie drożej niż w innym (bez równych cen i zakupów jednego
+ * sklepu). Pozostałe widoki to narzędzia: wagowe bez połączenia (bez niego nie da się ich porównać) i inne opakowania.
+ */
 const VIEWS: { value: PurchasePriceView; param: string | null; label: string }[] = [
-  { value: 'ALL', param: null, label: 'Wszystko' },
-  { value: 'COMPARED', param: 'w-kilku', label: 'W kilku sklepach' },
-  { value: 'DIFFERENT', param: 'rozne-ceny', label: 'Różne ceny' },
+  { value: 'DIFFERENT', param: null, label: 'Drożej w którymś sklepie' },
   { value: 'TO_LINK', param: 'do-polaczenia', label: 'Wagowe do połączenia' },
   { value: 'PACK', param: 'opakowanie', label: 'Sprawdź opakowanie' },
 ]
@@ -114,7 +116,7 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
   })
   const stores = useMemo(() => [...new Set(params.getAll('sklep'))].sort(), [params])
   const nomenclatureFilter = useMemo(() => [...new Set(params.getAll('nom'))].sort(), [params])
-  const view = VIEWS.find((item) => item.param === params.get('widok'))?.value ?? 'ALL'
+  const view = VIEWS.find((item) => item.param === params.get('widok'))?.value ?? 'DIFFERENT'
   const sort = SORTS.find((item) => item.param === params.get('sortuj'))?.value ?? 'NAME'
   const cadencier = CADENCIER.find((item) => item.param === params.get('cad'))?.value ?? 'ALL'
   const suppliers = SUPPLIERS.find((item) => item.param === params.get('dostawcy'))?.value ?? 'ALL'
@@ -155,9 +157,10 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
         {overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
       </div>
       <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
-        Cena zakupu netto z przyjęć PZ (z bonu, przed korektami) w każdym Twoim sklepie. Różne ceny z okresu stoją pod
-        sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy wszystkich sklepów z fakturą i bonem. Towar na wagę ma w
-        każdym sklepie inny kod, więc połącz go ikoną łańcucha.
+        Towary, które jeden z Twoich sklepów kupił drożej niż inny: cena zakupu netto z przyjęć PZ (z bonu, przed
+        korektami). Towary w tych samych cenach i kupione tylko w jednym sklepie są pominięte. Różne ceny z okresu stoją
+        pod sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy wszystkich sklepów z fakturą i bonem. Towar na wagę
+        ma w każdym sklepie inny kod, więc połącz go w widoku „Wagowe do połączenia”.
       </p>
 
       <Card className="mb-4 gap-4 p-4">
@@ -247,13 +250,17 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
         <LoadingPanel className="h-96 rounded-xl" />
       ) : rows.length === 0 ? (
         <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Brak przyjęć do pokazania</p>
+          <p className="font-medium">
+            {view === 'DIFFERENT' ? 'Brak towarów kupionych drożej' : 'Brak przyjęć do pokazania'}
+          </p>
           <p className="max-w-sm text-sm text-muted-foreground">
             {view === 'TO_LINK'
               ? 'Wszystkie towary na wagę z tego okresu są połączone albo kupił je tylko jeden sklep.'
-              : suppliers === 'WITHOUT_SCAPR'
-                ? 'W tym okresie nie ma przyjęć PZ spoza SCAPR pasujących do filtrów.'
-                : 'W tym okresie nie ma przyjęć PZ pasujących do filtrów.'}
+              : view === 'PACK'
+                ? 'W tym okresie żaden towar nie ma cen różniących się o całe opakowanie.'
+                : first.stores.length < 2
+                  ? 'Wybierz co najmniej dwa sklepy, żeby porównać ceny zakupu.'
+                  : 'W tym okresie wszystkie sklepy kupiły pasujące towary w tych samych cenach.'}
           </p>
         </Card>
       ) : (

@@ -54,8 +54,11 @@ public interface ArticleMergeRepository extends JpaRepository<ArticleMerge, UUID
     /**
      * Połączenia obowiązujące sklepu {@code :storeId} jako CTE {@code merged} (alias_itm8 i until_day wcielenia →
      * main_itm8, eans wcielenia), do raportów, które przypisują linie dokumentów artykułom. Linię {@code l} dokumentu
-     * {@code d} łączy {@code mm.alias_itm8 = l.itm8 and mm.until_day = article_line_epoch(:storeId, l.itm8, l.ean,
-     * cast(d.document_date as date))}.
+     * {@code d} łączy {@code mm.alias_itm8 = l.itm8 and mm.until_day is not distinct from
+     * article_line_epoch(:storeId, l.itm8, l.ean, cast(d.document_date as date))}. Nie {@code =}: przy {@code =}
+     * planista wkłada funkcję do klucza złączenia haszującego i woła ją dla każdej linii sklepu (912 tys. linii PZ
+     * w 09575: 45 s zamiast 10 s), a {@code is not distinct from} jest tylko filtrem złączenia, więc liczy się dla
+     * linii aliasów ({@code until_day} nigdy nie jest {@code null}, wynik ten sam).
      */
     String MERGED = """
             merged as (select am.alias_itm8, am.main_itm8, am.until_day, e.eans from article_merges am
