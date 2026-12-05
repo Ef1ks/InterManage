@@ -8,6 +8,9 @@ services:
   backend:
     image: ghcr.io/ef1ks/intermanage-backend:${IMAGE_TAG:-beta}
     restart: unless-stopped
+    # Limit pamięci (sterta = 75%), żeby beta nie zabierała RAM-u produkcji w tym samym LXC.
+    mem_limit: ${BACKEND_MEM_LIMIT:-1536m}
+    memswap_limit: ${BACKEND_MEM_LIMIT:-1536m}
     environment:
       DB_URL: ${DB_URL:?ustaw DB_URL w .env}
       DB_USERNAME: ${DB_USERNAME:?ustaw DB_USERNAME w .env}
@@ -58,6 +61,9 @@ services:
       AUTH_COOKIE_SECURE: "true"
       SERVER_FORWARD_HEADERS_STRATEGY: native
       TZ: Europe/Warsaw
+      APP_VERSION: ${IMAGE_TAG:-beta}
+      ADMIN_URL: https://admin-beta.intermanage.pl
+      ADMIN_ALERTS_ENABLED: "false"
       STORE_EVENTS_SPOOL_DIR: /app/store-events
     volumes:
       - store-events:/app/store-events

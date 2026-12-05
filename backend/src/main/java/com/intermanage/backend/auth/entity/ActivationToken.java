@@ -14,7 +14,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
-/** Jednorazowy link aktywacyjny. W bazie trzymamy tylko skrót SHA-256 tokenu. */
+/** Link aktywacyjny, ważny do ustawienia hasła. W bazie trzymamy tylko skrót SHA-256 tokenu. */
 @Entity
 @Table(name = "user_activation_tokens")
 public class ActivationToken {
@@ -53,16 +53,15 @@ public class ActivationToken {
         createdAt = Instant.now();
     }
 
-    public boolean isUsable(Instant now) {
-        return usedAt == null && now.isBefore(expiresAt);
+    public boolean isExpired(Instant now) {
+        return !now.isBefore(expiresAt);
     }
 
-    public boolean isUsed() {
-        return usedAt != null;
-    }
-
+    /** Zapamiętuje pierwsze otwarcie linku. Link działa dalej, aż pracownik ustawi hasło. */
     public void markUsed(Instant now) {
-        usedAt = now;
+        if (usedAt == null) {
+            usedAt = now;
+        }
     }
 
     public AppUser getUser() {

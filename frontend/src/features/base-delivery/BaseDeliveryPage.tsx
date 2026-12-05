@@ -190,18 +190,25 @@ const pieces = (count: number) =>
 
 /**
  * Szybki filtr tabeli: ujemne marże, nowe artykuły, towar, który nie przyjechał, krótkie terminy, błędy kaucji albo
- * błędny VAT
+ * błędny VAT, artykuły zablokowane na kasie
  * (liczniki nad tabelą są przyciskami tych filtrów).
  */
-type QuickFilter = 'negative' | 'new' | 'missing' | 'short' | 'deposit' | 'vat'
+type QuickFilter = 'negative' | 'new' | 'missing' | 'short' | 'deposit' | 'vat' | 'till'
 
-const QUICK_FILTERS: Record<QuickFilter, (row: DataEntryRow) => boolean> = {
+/**
+ * `tillBlocked`: linie dokumentu z artykułem zablokowanym na kasie (KASA = 1, „Brak przejścia do kasy”), ze świeżego
+ * dokumentu, bo wiersze szkicu z localStorage pamiętają kartotekę z chwili wczytania.
+ */
+type QuickContext = { tillBlocked: Set<string> }
+
+const QUICK_FILTERS: Record<QuickFilter, (row: DataEntryRow, context: QuickContext) => boolean> = {
   negative: negativeMargin,
   new: isNewArticle,
   missing: notDelivered,
   short: (row) => row.base?.shortDated === true,
   deposit: (row) => depositError(row) !== null,
   vat: vatMismatch,
+  till: (row, context) => row.base != null && context.tillBlocked.has(row.base.lineId),
 }
 
 /**
@@ -317,12 +324,18 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
   // ---------- filtry
 
   const [applied, setApplied] = useState<AppliedFilter | null>(null)
+  const quickContext = useMemo<QuickContext>(
+    () => ({
+      tillBlocked: new Set(delivery?.lines.filter((line) => line.tillBlocked).map((line) => line.id) ?? []),
+    }),
+    [delivery],
+  )
   const passes = useCallback(
     (row: DataEntryRow, filters: ColumnFilters, quick: QuickFilter | null) => {
-      if (quick && !QUICK_FILTERS[quick](row)) return false
+      if (quick && !QUICK_FILTERS[quick](row, quickContext)) return false
       return matchesColumns(row, filters, pricing)
     },
-    [pricing],
+    [pricing, quickContext],
   )
   const applyFilter = useCallback(
     (filters: ColumnFilters, quick: QuickFilter | null) => {
@@ -629,12 +642,15 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
   const tableStats = useMemo(
     () => ({
       quick: Object.fromEntries(
-        (Object.keys(QUICK_FILTERS) as QuickFilter[]).map((quick) => [quick, rows.filter(QUICK_FILTERS[quick]).length]),
+        (Object.keys(QUICK_FILTERS) as QuickFilter[]).map((quick) => [
+          quick,
+          rows.filter((row) => QUICK_FILTERS[quick](row, quickContext)).length,
+        ]),
       ) as Record<QuickFilter, number>,
       net: rows.reduce((sum, row) => sum + (netValue(row) ?? 0), 0),
       incompleteEans: rows.filter(incompleteEan).length,
     }),
-    [rows],
+    [rows, quickContext],
   )
   const quickCounts = tableStats.quick
   const negativeCount = quickCounts.negative
@@ -1270,6 +1286,13 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
                 count={quickCounts.vat}
                 active={applied?.quick === 'vat'}
                 onClick={() => toggleQuick('vat')}
+                tone="red"
+              />
+              <FilterStat
+                label="Zablokowane na kasie"
+                count={quickCounts.till}
+                active={applied?.quick === 'till'}
+                onClick={() => toggleQuick('till')}
                 tone="red"
               />
             </div>

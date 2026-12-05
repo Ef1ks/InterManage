@@ -70,7 +70,11 @@ public class JwtService {
         /** Konto zalogowane w tle w przeglądarce, wraca po PIN-ie. */
         BACKGROUND("bg"),
         /** Aplikacja mobilna i kiosk: nagłówek {@code Authorization: Bearer}. */
-        MOBILE("mob");
+        MOBILE("mob"),
+        /** Panel administratora (admin.intermanage.pl) po haśle i kodzie z aplikacji, własne ciasteczko. */
+        ADMIN("adm"),
+        /** Panel administratora po samym haśle: pozwala tylko podać kod z aplikacji (albo ją połączyć). */
+        ADMIN_PENDING("admp");
 
         private final String claim;
 
@@ -156,7 +160,16 @@ public class JwtService {
     }
 
     public Jwt issue(AppUserPrincipal principal, boolean rememberMe, Instant unlockedAt, Instant now, Use use) {
-        Duration ttl = rememberMe ? rememberMeTtl : tokenTtl;
+        return issue(principal, rememberMe, unlockedAt, now, use, rememberMe ? rememberMeTtl : tokenTtl);
+    }
+
+    /** Token o własnej ważności (panel administratora: {@code AdminSession}). */
+    public Jwt issue(AppUserPrincipal principal, Use use, Instant unlockedAt, Duration ttl) {
+        return issue(principal, false, unlockedAt, Instant.now(), use, ttl);
+    }
+
+    private Jwt issue(AppUserPrincipal principal, boolean rememberMe, Instant unlockedAt, Instant now, Use use,
+            Duration ttl) {
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .subject(principal.getId().toString())
                 .issuedAt(now)
@@ -281,6 +294,27 @@ public class JwtService {
 
     public void clearTokenCookie(HttpServletResponse response) {
         response.addHeader(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString());
+    }
+
+    /** Ważny token o podanym przeznaczeniu z ciasteczka {@code name}. */
+    public Optional<Jwt> decodeCookie(HttpServletRequest request, String name, Use use) {
+        Cookie cookie = WebUtils.getCookie(request, name);
+        return decode(cookie == null ? null : cookie.getValue(), use);
+    }
+
+    /**
+     * Ciasteczko HttpOnly bez domeny, więc tylko dla adresu, który je ustawił (admin.intermanage.pl nie dostaje
+     * ciasteczek sklepu i odwrotnie). Ujemny {@code maxAge} = sesyjne, zero = usunięcie.
+     */
+    public void writeCookie(HttpServletResponse response, String name, String path, String value, Duration maxAge) {
+        response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(name, value)
+                .httpOnly(true)
+                .secure(secureCookie)
+                .sameSite("Strict")
+                .path(path)
+                .maxAge(maxAge)
+                .build()
+                .toString());
     }
 
     private ResponseCookie cookie(String value, Duration maxAge) {

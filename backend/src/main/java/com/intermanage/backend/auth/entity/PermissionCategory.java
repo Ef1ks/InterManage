@@ -29,7 +29,8 @@ public enum PermissionCategory {
     CHAT("Czat", "Zarządzanie czatem: zakładanie grup, członkowie i podgląd cofniętych wiadomości (pisze każdy)"),
     STORE_AGENT("Agent sklepu", "Podgląd: lista komputerów z agentem i wybór preferowanego. Edycja: dodawanie i usuwanie agentów, praca przez agenta"),
     SHELF_MAP("Mapa sklepu i daty ważności", "Mapa sklepu 2D z półkami i produktami, partie z datami ważności i poranny obchód na kolektorze. Edycja: układ mapy i dni alertu"),
-    BUTCHER_PRODUCTION("Rzeźnia: karty HACCP i receptury wędzarni", "Karty produkcji wędlin z rozchodem surowca i przypraw z numerami partii z przyjęć");
+    BUTCHER_PRODUCTION("Rzeźnia: karty HACCP i receptury wędzarni", "Karty produkcji wędlin z rozchodem surowca i przypraw z numerami partii z przyjęć"),
+    ACCOUNTS("Zakładanie kont", "Podgląd: lista kont z dostępem do sklepu. Edycja: zakładanie kont pracownikom (zaproszenie e-mailem, konto zawsze ze stanowiskiem) i ponowne linki aktywacyjne");
 
     private final String label;
     private final String description;

@@ -5,7 +5,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -1129,14 +1128,20 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
             """, nativeQuery = true)
     List<DeliveryPrice> findDeliveryPrices(UUID storeId, LocalDateTime since, LocalDateTime until);
 
-    /** Artykuły, których pierwsza dostawa w historii {@code since} była {@code firstFrom} albo później. */
+    /** Pierwsza dostawa artykułu. */
+    interface FirstDelivery {
+        String getItm8();
+
+        LocalDateTime getDocumentDate();
+    }
+
+    /** Pierwsza dostawa każdego artykułu sklepu od {@code since} (artykułów bez przyjęcia nie ma w wyniku). */
     @Query(value = DELIVERED_LINES + """
-            select itm8 from delivered
+            select itm8, min(document_date) as document_date from delivered
             where itm8 is not null
             group by itm8
-            having min(document_date) >= :firstFrom
             """, nativeQuery = true)
-    Set<String> findFirstDeliveredSince(UUID storeId, LocalDateTime since, LocalDateTime firstFrom);
+    List<FirstDelivery> findFirstDeliveries(UUID storeId, LocalDateTime since);
 
     /** Artykuł w przyjęciu: linie tego samego artykułu są zsumowane. */
     interface DeliveredArticle {

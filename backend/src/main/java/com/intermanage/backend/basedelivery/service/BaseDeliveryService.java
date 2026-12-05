@@ -313,9 +313,9 @@ public class BaseDeliveryService {
         }
         Set<String> catalogItm8s = catalog.values().stream().map(CatalogProduct::itm8).filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        Map<String, Short> deposits = new HashMap<>();
-        products.findByStoreIdAndItm8In(storeId, catalogItm8s).forEach(product -> deposits.put(product.getItm8(),
-                product.getDepositCode() == null ? 0 : product.getDepositCode()));
+        Map<String, Product> catalogProducts = new HashMap<>();
+        products.findByStoreIdAndItm8In(storeId, catalogItm8s)
+                .forEach(product -> catalogProducts.putIfAbsent(product.getItm8(), product));
 
         Map<String, int[]> counts = new LinkedHashMap<>();
         Map<String, BigDecimal> values = new HashMap<>();
@@ -323,7 +323,11 @@ public class BaseDeliveryService {
         for (BaseDeliveryLine line : lines) {
             String key = keys.get(line.getId());
             CatalogProduct product = key == null ? null : catalog.get(key);
-            responses.add(mapper.toLine(line, product, product == null ? null : deposits.get(product.itm8())));
+            Product catalogProduct = product == null ? null : catalogProducts.get(product.itm8());
+            Short deposit = catalogProduct == null ? null
+                    : catalogProduct.getDepositCode() == null ? 0 : catalogProduct.getDepositCode();
+            responses.add(mapper.toLine(line, product, deposit,
+                    catalogProduct != null && catalogProduct.isTillBlocked()));
             counts.computeIfAbsent(line.getCarrier(), carrier -> new int[1])[0]++;
             values.merge(line.getCarrier(), line.getNetValue(), BigDecimal::add);
         }

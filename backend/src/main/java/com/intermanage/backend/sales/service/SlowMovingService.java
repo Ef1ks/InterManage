@@ -28,6 +28,7 @@ import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.document.repository.DocumentLineRepository.DeliveredArticle;
+import com.intermanage.backend.document.repository.DocumentLineRepository.FirstDelivery;
 import com.intermanage.backend.document.repository.DocumentLineRepository.LastDelivery;
 import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.pricecheck.entity.PriceCheckCategory;
@@ -54,9 +55,10 @@ import com.intermanage.backend.store.repository.StoreRepository;
  * Niesprzedające się artykuły: na stanie, z rotacją tygodniową (sprzedana ilość × 7 / dni okresu) nie wyższą
  * niż próg. Bez rejonów, które nie są towarem. Stany i ceny zakupu są z ostatniego raportu kartoteki, więc wartość
  * stanu to zamrożony w towarze zakup. Z wybranym okresem dostaw raport pokazuje też przyjęcia z takimi artykułami,
- * żeby było widać, co dalej zamawiamy mimo braku sprzedaży. Artykuły z listy pomijanych sklepu nie wchodzą do raportu,
- * tak samo nowy towar: pierwsza dostawa musi być co najmniej miesiąc przed dniem sprawdzania, bo inaczej artykuł nie
- * miał kiedy się sprzedać.
+ * żeby było widać, co dalej zamawiamy mimo braku sprzedaży. Artykuły z listy pomijanych sklepu nie wchodzą do raportu.
+ * Artykuł jest w sklepie od pierwszej dostawy albo pierwszej sprzedaży: musi być co najmniej miesiąc przed końcem
+ * okresu (towar, którego w okresie nie było albo był krócej, nie miał kiedy się sprzedać), a rotację liczymy tylko z
+ * dni okresu, w których już był.
  */
 @Service
 @Transactional(readOnly = true)
@@ -117,14 +119,29 @@ public class SlowMovingService {
         long days = request.from().datesUntil(request.to()).count() + 1;
         Map<String, LastDelivery> lastDeliveries = documentLines.findLastDeliveries(storeId, ALL_HISTORY).stream()
                 .collect(Collectors.toMap(LastDelivery::getItm8, Function.identity()));
+        Map<String, LocalDate> firstDeliveries = documentLines.findFirstDeliveries(storeId, ALL_HISTORY).stream()
+                .collect(Collectors.toMap(FirstDelivery::getItm8, delivery -> delivery.getDocumentDate().toLocalDate()));
         Set<String> excludedArticles = new HashSet<>(excluded.findActiveItm8s(storeId));
-        excludedArticles.addAll(documentLines.findFirstDeliveredSince(storeId, ALL_HISTORY,
-                LocalDate.now(StoreTime.ZONE).minusMonths(NEW_ARTICLE_MONTHS).plusDays(1).atStartOfDay()));
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        LocalDate periodEnd = request.to().isAfter(today) ? today : request.to();
+        LocalDate newFrom = periodEnd.minusMonths(NEW_ARTICLE_MONTHS).plusDays(1);
         List<Item> articles = sales.findSlowMoving(storeId, request.from(), request.to(),
                 maxRotation.multiply(BigDecimal.valueOf(days)), nomenclatures.toArray(String[]::new)).stream()
                 .filter(article -> !RegionGroups.isNotGoods(article.getSubfamilyCode()))
                 .filter(article -> !excludedArticles.contains(article.getItm8()))
-                .map(article -> item(article, days, lastDeliveries.get(article.getItm8())))
+                .<Item>mapMulti((article, accepted) -> {
+                    LocalDate since = inStoreSince(article, firstDeliveries.get(article.getItm8()));
+                    if (since != null && !since.isBefore(newFrom)) {
+                        return;
+                    }
+                    LocalDate countedFrom = since == null || since.isBefore(request.from()) ? request.from() : since;
+                    long countedDays = countedFrom.datesUntil(request.to()).count() + 1;
+                    if (article.getSoldQuantity().multiply(BigDecimal.valueOf(DAYS_IN_WEEK))
+                            .compareTo(maxRotation.multiply(BigDecimal.valueOf(countedDays))) > 0) {
+                        return;
+                    }
+                    accepted.accept(item(article, countedDays, lastDeliveries.get(article.getItm8())));
+                })
                 .filter(article -> !hidesRawMaterials(request, nomenclatures) || !isRawMaterial(article))
                 .filter(filters(request))
                 .toList();
@@ -171,6 +188,18 @@ public class SlowMovingService {
         String printedBy = userId != null ? users.findById(userId).map(AppUser::getDisplayName).orElse(null) : null;
         return new ExportFile("niesprzedajace-sie-" + report.storeNumber() + ".pdf", "application/pdf",
                 reportPdf.pdf(report, filterNotes(storeId, request, report), printedBy));
+    }
+
+    /**
+     * Od kiedy artykuł jest w sklepie: pierwsza dostawa albo pierwsza sprzedaż, co było wcześniej. {@code null}, gdy
+     * historia nie zna ani jednego, czyli towar leży od czasów sprzed historii.
+     */
+    private static LocalDate inStoreSince(SlowMovingArticle article, LocalDate firstDelivery) {
+        LocalDate firstSale = article.getFirstSaleDate();
+        if (firstDelivery == null || firstSale == null) {
+            return firstDelivery != null ? firstDelivery : firstSale;
+        }
+        return firstSale.isBefore(firstDelivery) ? firstSale : firstDelivery;
     }
 
     private static Item item(SlowMovingArticle article, long days, LastDelivery delivery) {
@@ -315,7 +344,7 @@ public class SlowMovingService {
         if (excludedCount > 0) {
             notes.add("Bez artykułów pomijanych (" + excludedCount + ")");
         }
-        notes.add("Bez artykułów z pierwszą dostawą w ostatnim miesiącu");
+        notes.add("Bez artykułów, które pojawiły się w sklepie później niż miesiąc przed końcem okresu");
         if (hidesRawMaterials(request, report.selection().stream().map(NomenclatureOption::code).toList())) {
             notes.add("Bez rejonów surowców " + String.join(" i ", RAW_MATERIAL_REGIONS));
         }

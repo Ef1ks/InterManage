@@ -45,6 +45,17 @@ class StoreTaskIntegrationTests {
     MockMvc mvc;
 
     @Autowired
+    JwtService jwtService;
+
+    @Autowired
+    com.intermanage.backend.auth.security.BackgroundAccounts backgroundAccounts;
+
+    /** Sesja panelu administratora właściciela (konta firmy są tylko w panelu). */
+    private Cookie admin(Cookie owner) {
+        return AdminCookies.of(owner, jwtService, backgroundAccounts);
+    }
+
+    @Autowired
     JdbcTemplate jdbc;
 
     @Autowired
@@ -200,7 +211,7 @@ class StoreTaskIntegrationTests {
                                 {"title":"Policz kawę","priority":"NORMAL","assigneeId":"%s"}""".formatted(managerId)))
                 .andExpect(status().isForbidden());
 
-        mvc.perform(put("/api/settings/users/" + assignerId).cookie(owner).with(csrf())
+        mvc.perform(put("/api/settings/users/" + assignerId).cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"displayName":"Kierownik","owner":false,"enabled":true,"canAssignTasks":true}"""))

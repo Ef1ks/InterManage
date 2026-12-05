@@ -58,9 +58,10 @@ public record PurchasePriceComparison(
 
     /**
      * Cena zakupu netto za sztukę porównania (sztuka albo kg artykułu pierwszego sklepu w wierszu) i przyjęcia z tą
-     * ceną, od najnowszego.
+     * ceną, od najnowszego. {@code outlier}: cena co najmniej 3 razy niższa od mediany dostaw sklepu (gratis na bonie,
+     * krótki termin, błąd), nie liczy się do najniższej ceny sklepu ani różnicy.
      */
-    public record Price(BigDecimal price, List<Delivery> deliveries) {
+    public record Price(BigDecimal price, boolean outlier, List<Delivery> deliveries) {
     }
 
     /**

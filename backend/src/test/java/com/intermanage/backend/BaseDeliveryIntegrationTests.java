@@ -116,6 +116,9 @@ class BaseDeliveryIntegrationTests {
 
     @Test
     void uploadsDeliveryWithCatalogArticlesAndCarriers() throws Exception {
+        // 7 UP zablokowany na kasie (KASA = 1, „Brak przejścia do kasy”), piwo przechodzi normalnie (2).
+        jdbc.update("update products set till_code = case itm8 when '0000006893790' then 1 else 2 end "
+                + "where store_id = ?::uuid", storeId);
         String json = mvc.perform(multipart(path()).file(file(storeNumber)).cookie(owner).with(csrf()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.number").value("09516050082"))
@@ -127,12 +130,15 @@ class BaseDeliveryIntegrationTests {
                 .andExpect(jsonPath("$.lines[0].itm8").value("61111111"))
                 .andExpect(jsonPath("$.lines[0].product.itm8").value("0000061111111"))
                 .andExpect(jsonPath("$.lines[0].catalogDeposit").value(0))
+                .andExpect(jsonPath("$.lines[0].tillBlocked").value(false))
                 .andExpect(jsonPath("$.lines[0].deposit").value("PUS"))
                 .andExpect(jsonPath("$.lines[0].quantity").value(24))
                 .andExpect(jsonPath("$.lines[1].itm8").value("61652855"))
                 .andExpect(jsonPath("$.lines[1].product.itm8").value("0000006893790"))
                 .andExpect(jsonPath("$.lines[1].catalogDeposit").value(80))
+                .andExpect(jsonPath("$.lines[1].tillBlocked").value(true))
                 .andExpect(jsonPath("$.lines[2].product").doesNotExist())
+                .andExpect(jsonPath("$.lines[2].tillBlocked").value(false))
                 .andExpect(jsonPath("$.lines[2].shortDated").value(true))
                 .andExpect(jsonPath("$.lines[2].requiredBestBefore").value("2026-12-02"))
                 .andExpect(jsonPath("$.lines[2].regionCode").value("14"))

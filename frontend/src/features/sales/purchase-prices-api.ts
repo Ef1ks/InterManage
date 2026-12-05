@@ -8,6 +8,7 @@ import type {
   PurchasePriceComparison,
   PurchasePriceLinkTarget,
   PurchasePriceSort,
+  PurchasePriceSuppliers,
   PurchasePriceView,
 } from '@/lib/types'
 
@@ -25,6 +26,7 @@ export type PurchasePriceQuery = {
   nomenclatures: string[]
   view: PurchasePriceView
   cadencier: PurchasePriceCadencier
+  suppliers: PurchasePriceSuppliers
   sort: PurchasePriceSort
 }
 
@@ -47,6 +49,7 @@ export function usePurchasePrices(storeId: string, query: PurchasePriceQuery, en
       query.nomenclatures.forEach((code) => search.append('nomenclatures', code))
       search.set('view', query.view)
       search.set('cadencier', query.cadencier)
+      search.set('suppliers', query.suppliers)
       search.set('sort', query.sort)
       search.set('offset', String(pageParam))
       search.set('limit', String(PAGE_SIZE))
