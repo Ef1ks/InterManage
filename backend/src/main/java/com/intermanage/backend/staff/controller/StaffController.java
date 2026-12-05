@@ -47,6 +47,14 @@ public class StaffController {
     private static final String VIEW = "hasAuthority('STAFF:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT = "hasAuthority('STAFF:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String OWNER = Access.STORE_ADMIN;
+    /** Struktura (stanowiska) potrzebna też przy zakładaniu konta, bo konto zawsze dostaje stanowisko. */
+    private static final String STRUCTURE = "hasAnyAuthority('STAFF:VIEW', 'ACCOUNTS:VIEW')"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
+    /** Nowe konto (zaproszenie, ponowny link): tylko z uprawnieniem „Zakładanie kont”, które nadaje Aderon. */
+    private static final String ACCOUNTS = "hasAuthority('ACCOUNTS:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+    /** Pracownik z kontem, które już ma dostęp do sklepu: Pracownicy albo Zakładanie kont. */
+    private static final String EXISTING_ACCOUNT = "hasAnyAuthority('STAFF:EDIT', 'ACCOUNTS:EDIT')"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
 
     private final StaffStructureService structure;
     private final StaffEmployeeService employees;
@@ -59,13 +67,13 @@ public class StaffController {
     }
 
     @GetMapping("/structure")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(STRUCTURE)
     public List<DepartmentResponse> structure(@PathVariable UUID storeId) {
         return structure.list(storeId);
     }
 
     @GetMapping("/roles")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EXISTING_ACCOUNT)
     public List<RoleOption> roles(@PathVariable UUID storeId, @AuthenticationPrincipal AppUserPrincipal principal) {
         return structure.roles(storeId, principal.getId());
     }
@@ -132,20 +140,20 @@ public class StaffController {
     }
 
     @GetMapping("/accounts")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EXISTING_ACCOUNT)
     public List<AccountOption> accounts(@PathVariable UUID storeId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return employees.accounts(storeId, principal.getId());
     }
 
     @GetMapping("/login-suggestion")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(ACCOUNTS)
     public LoginSuggestion loginSuggestion(@PathVariable UUID storeId, @RequestParam String name) {
         return new LoginSuggestion(users.suggestUsername(name));
     }
 
     @PostMapping("/employees")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(ACCOUNTS)
     @ResponseStatus(HttpStatus.CREATED)
     public EmployeeResponse invite(@PathVariable UUID storeId, @Valid @RequestBody CreateEmployeeRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -162,21 +170,21 @@ public class StaffController {
     }
 
     @PostMapping("/employees/{id}/account")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EXISTING_ACCOUNT)
     public EmployeeResponse linkAccount(@PathVariable UUID storeId, @PathVariable UUID id,
             @Valid @RequestBody LinkAccountRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         return employees.linkAccount(storeId, id, request, principal.getId());
     }
 
     @PostMapping("/employees/{id}/account/invite")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(ACCOUNTS)
     public EmployeeResponse inviteAccount(@PathVariable UUID storeId, @PathVariable UUID id,
             @Valid @RequestBody InviteAccountRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         return employees.inviteAccount(storeId, id, request, principal.getId());
     }
 
     @PostMapping("/employees/existing")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EXISTING_ACCOUNT)
     @ResponseStatus(HttpStatus.CREATED)
     public EmployeeResponse assign(@PathVariable UUID storeId, @Valid @RequestBody AssignEmployeeRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -236,7 +244,7 @@ public class StaffController {
     }
 
     @PostMapping("/employees/{id}/invitation")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(ACCOUNTS)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resendInvitation(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {

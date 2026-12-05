@@ -393,7 +393,9 @@ function EmployeeRow({
   /** Brak = firma nie ma innego sklepu, do którego można przenieść. */
   onMove?: () => void
 }) {
-  const pending = employee.pendingActivation && employee.enabled
+  const canCreateAccounts = useCan('ACCOUNTS', 'EDIT')
+  // Ponowny link aktywacyjny tylko z uprawnieniem „Zakładanie kont”.
+  const pending = employee.pendingActivation && employee.enabled && canCreateAccounts
   return (
     <li
       className={cn(

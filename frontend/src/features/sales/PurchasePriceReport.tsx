@@ -10,15 +10,6 @@ import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { ArticleLinkDialog, type ExistingLink, type LinkStore } from '@/features/article-links/ArticleLinkDialog'
 import { shortItm8 } from '@/features/article-links/format'
 import { useCan, useMe } from '@/features/auth/api'
@@ -47,8 +38,10 @@ import { todayIso } from '@/lib/dates'
 import type {
   PurchasePriceCell,
   PurchasePriceDelivery,
+  PurchasePricePrice,
   PurchasePriceRow,
   PurchasePriceSort,
+  PurchasePriceSuppliers,
   PurchasePriceView,
   PurchasePriceCadencier,
 } from '@/lib/types'
@@ -68,6 +61,11 @@ const CADENCIER: { value: PurchasePriceCadencier; param: string | null; label: s
   { value: 'ALL', param: null, label: 'Wszystko' },
   { value: 'IN', param: 'tak', label: 'W cadencier' },
   { value: 'OUT', param: 'nie', label: 'Poza cadencier' },
+]
+
+const SUPPLIERS: { value: PurchasePriceSuppliers; param: string | null; label: string }[] = [
+  { value: 'ALL', param: null, label: 'Wszyscy' },
+  { value: 'WITHOUT_SCAPR', param: 'bez-scapr', label: 'Bez SCAPR' },
 ]
 
 const VIEWS: { value: PurchasePriceView; param: string | null; label: string }[] = [
@@ -119,6 +117,7 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
   const view = VIEWS.find((item) => item.param === params.get('widok'))?.value ?? 'ALL'
   const sort = SORTS.find((item) => item.param === params.get('sortuj'))?.value ?? 'NAME'
   const cadencier = CADENCIER.find((item) => item.param === params.get('cad'))?.value ?? 'ALL'
+  const suppliers = SUPPLIERS.find((item) => item.param === params.get('dostawcy'))?.value ?? 'ALL'
 
   const query: PurchasePriceQuery = {
     range: period.range,
@@ -127,6 +126,7 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
     nomenclatures: nomenclatureFilter,
     view,
     cadencier,
+    suppliers,
     sort,
   }
   const report = usePurchasePrices(storeId, query, !period.customError)
@@ -156,8 +156,8 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
       </div>
       <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
         Cena zakupu netto z przyjęć PZ (z bonu, przed korektami) w każdym Twoim sklepie. Różne ceny z okresu stoją pod
-        sobą od najniższej; kliknij cenę, żeby otworzyć fakturę albo bon. Towar na wagę ma w każdym sklepie inny kod,
-        więc połącz go ikoną łańcucha.
+        sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy wszystkich sklepów z fakturą i bonem. Towar na wagę ma w
+        każdym sklepie inny kod, więc połącz go ikoną łańcucha.
       </p>
 
       <Card className="mb-4 gap-4 p-4">
@@ -197,6 +197,12 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
             options={CADENCIER}
             value={cadencier}
             onChange={(next) => update({ cad: CADENCIER.find((item) => item.value === next)?.param ?? null })}
+          />
+          <SegmentedField
+            label="Dostawcy"
+            options={SUPPLIERS}
+            value={suppliers}
+            onChange={(next) => update({ dostawcy: SUPPLIERS.find((item) => item.value === next)?.param ?? null })}
           />
           <SegmentedField
             label="Sortuj"
@@ -245,7 +251,9 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
           <p className="max-w-sm text-sm text-muted-foreground">
             {view === 'TO_LINK'
               ? 'Wszystkie towary na wagę z tego okresu są połączone albo kupił je tylko jeden sklep.'
-              : 'W tym okresie nie ma przyjęć PZ pasujących do filtrów.'}
+              : suppliers === 'WITHOUT_SCAPR'
+                ? 'W tym okresie nie ma przyjęć PZ spoza SCAPR pasujących do filtrów.'
+                : 'W tym okresie nie ma przyjęć PZ pasujących do filtrów.'}
           </p>
         </Card>
       ) : (
@@ -292,6 +300,15 @@ function PriceTable({
   onLink: (row: PurchasePriceRow, storeId: string) => void
 }) {
   const compared = stores.length > 1
+  // Rozwinięty wiersz pokazuje dostawy we wszystkich sklepach naraz, żeby porównać je obok siebie.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const toggle = (key: string) =>
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
   return (
     <div className="overflow-x-auto rounded-xl border bg-card lg:overflow-x-visible">
       <table className="w-full border-separate border-spacing-0 text-sm">
@@ -330,6 +347,8 @@ function PriceTable({
               storeId={storeId}
               stores={stores}
               row={row}
+              expanded={expanded.has(row.key)}
+              onToggle={() => toggle(row.key)}
               canLink={canLink}
               onLink={(target) => onLink(row, target)}
             />
@@ -340,25 +359,31 @@ function PriceTable({
   )
 }
 
+/** Najniższa cena sklepu bez dostaw nietypowych; `null` = sklep nie kupił albo kupił tylko nietypowo. */
+const cellLowest = (cell: PurchasePriceCell) => cell.prices.find((price) => !price.outlier)?.price ?? null
+
 function PriceRow({
   storeId,
   stores,
   row,
+  expanded,
+  onToggle,
   canLink,
   onLink,
 }: {
   storeId: string
   stores: ReportStore[]
   row: PurchasePriceRow
+  expanded: boolean
+  onToggle: () => void
   canLink: boolean
   onLink: (storeId: string) => void
 }) {
-  const bought = row.cells.filter((cell) => cell.prices.length > 0)
+  const lowestPrices = row.cells.map(cellLowest).filter((price) => price != null)
   // Przy podejrzeniu innego opakowania nie pokazujemy, kto kupuje taniej: ceny są nieporównywalne.
-  const lowest = bought.length > 1 && !row.packSuspect ? Math.min(...bought.map((cell) => cell.prices[0].price)) : null
-  const own = row.cells.find((cell) => cell.storeId === storeId && cell.itm8)
-  const statsArticle = own ?? row.cells.find((cell) => cell.itm8)
+  const lowest = lowestPrices.length > 1 && !row.packSuspect ? Math.min(...lowestPrices) : null
   const linkSource = row.cells.find((cell) => cell.itm8 && cell.prices.length > 0)
+  const bought = row.cells.some((cell) => cell.prices.length > 0)
 
   return (
     <tr className="align-top even:bg-muted/40">
@@ -376,12 +401,6 @@ function PriceRow({
             )}
           </div>
           <div className="ml-auto flex shrink-0 items-center">
-            {statsArticle?.itm8 && (
-              <ArticleStatsButton
-                article={{ itm8: statsArticle.itm8, name: statsArticle.name ?? row.name, ean: row.ean }}
-                foreign={statsArticle.storeId !== storeId}
-              />
-            )}
             {row.linked && linkSource && (
               <Button
                 variant="ghost"
@@ -393,6 +412,20 @@ function PriceRow({
                 <Link2Icon />
               </Button>
             )}
+            {bought && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-expanded={expanded}
+                aria-label={expanded ? 'Zwiń dostawy' : 'Pokaż dostawy we wszystkich sklepach'}
+                title={expanded ? 'Zwiń dostawy' : 'Pokaż dostawy we wszystkich sklepach'}
+                onClick={onToggle}
+              >
+                <ChevronDownIcon
+                  className={cn('transition-transform duration-150 ease-out', expanded && 'rotate-180')}
+                />
+              </Button>
+            )}
           </div>
         </div>
       </td>
@@ -402,10 +435,12 @@ function PriceRow({
           <td key={store.id} className="border-b px-3 py-2 text-right">
             <StoreCell
               storeId={storeId}
-              documentStoreId={store.id}
+              store={store}
               row={row}
               cell={cell}
               lowest={lowest}
+              expanded={expanded}
+              onToggle={onToggle}
               linkable={canLink && row.weighted && !cell.itm8 && linkSource != null && stores.length > 1}
               onLink={() => onLink(store.id)}
             />
@@ -432,21 +467,35 @@ function PriceRow({
 
 function StoreCell({
   storeId,
-  documentStoreId,
+  store,
   row,
   cell,
   lowest,
+  expanded,
+  onToggle,
   linkable,
   onLink,
 }: {
   storeId: string
-  documentStoreId: string
+  store: ReportStore
   row: PurchasePriceRow
   cell: PurchasePriceCell
   lowest: number | null
+  expanded: boolean
+  onToggle: () => void
   linkable: boolean
   onLink: () => void
 }) {
+  // Statystyki artykułu w sklepie tej kolumny (jego kartoteka, sprzedaż i dostawy).
+  const stats = cell.itm8 ? (
+    <ArticleStatsButton
+      storeId={store.id}
+      article={{ itm8: cell.itm8, name: cell.name ?? row.name, ean: row.ean }}
+      label={`Statystyki artykułu w sklepie ${store.number}`}
+      className="mt-1"
+    />
+  ) : null
+
   if (cell.prices.length === 0) {
     if (linkable) {
       return (
@@ -457,28 +506,35 @@ function StoreCell({
       )
     }
     return (
-      <span
-        className="text-muted-foreground"
-        title={cell.itm8 ? 'Połączony artykuł bez zakupu w tym okresie' : undefined}
-      >
-        {cell.itm8 ? 'brak zakupu' : '—'}
-      </span>
+      <div className="flex items-start justify-end gap-1">
+        {stats}
+        <span
+          className="text-muted-foreground"
+          title={cell.itm8 ? 'Artykuł bez zakupu w tym okresie (albo tylko od pominiętych dostawców)' : undefined}
+        >
+          {cell.itm8 ? 'brak zakupu' : '—'}
+        </span>
+      </div>
     )
   }
-  const cheapest = cell.prices[0].price
+  const cheapest = cellLowest(cell)
   return (
     <div className="flex flex-col items-end gap-0.5">
-      {cell.prices.map((price, index) => (
-        <PriceButton
-          key={price.price}
-          storeId={storeId}
-          documentStoreId={documentStoreId}
-          price={price.price}
-          deliveries={price.deliveries}
-          best={index === 0 && lowest != null && price.price === lowest}
-        />
-      ))}
-      {lowest != null && cheapest > lowest && (
+      <div className="flex items-start gap-0.5">
+        {stats}
+        <div className="flex flex-col items-end gap-0.5">
+          {cell.prices.map((price) => (
+            <PriceButton
+              key={price.price}
+              price={price}
+              best={!price.outlier && lowest != null && price.price === lowest}
+              expanded={expanded}
+              onToggle={onToggle}
+            />
+          ))}
+        </div>
+      </div>
+      {lowest != null && cheapest != null && cheapest > lowest && (
         <span className="text-xs text-red-700 tabular-nums dark:text-red-400">
           +{formatPercent(Math.round(((cheapest - lowest) / lowest) * 1000) / 10)}
         </span>
@@ -488,7 +544,9 @@ function StoreCell({
         <span
           className={cn(
             'text-xs tabular-nums',
-            cheapest > comparedCadencier(cell) + 0.005 ? 'text-red-700 dark:text-red-400' : 'text-muted-foreground',
+            cheapest != null && cheapest > comparedCadencier(cell) + 0.005
+              ? 'text-red-700 dark:text-red-400'
+              : 'text-muted-foreground',
           )}
           title="Cena zakupu z cadencier tego sklepu (za sztukę porównania)"
         >
@@ -500,6 +558,7 @@ function StoreCell({
           {cell.name}
         </span>
       )}
+      {expanded && <DeliveryList storeId={storeId} documentStoreId={store.id} prices={cell.prices} />}
     </div>
   )
 }
@@ -530,21 +589,73 @@ function PackNote({ factor }: { factor: number | null }) {
   )
 }
 
-/** Cena z menu przyjęć: faktura i bon każdego przyjęcia z tą ceną, a w bieżącym sklepie też samo przyjęcie. */
+const OUTLIER_TITLE =
+  'Co najmniej 3 razy taniej niż pozostałe dostawy tego sklepu (gratis rozpisany na bonie, krótki termin albo błąd). Nie liczy się do porównania sklepów.'
+
+/** Cena w komórce: kliknięcie rozwija dostawy całego wiersza (we wszystkich sklepach naraz). */
 function PriceButton({
+  price,
+  best,
+  expanded,
+  onToggle,
+}: {
+  price: PurchasePricePrice
+  best: boolean
+  expanded: boolean
+  onToggle: () => void
+}) {
+  const latest = price.deliveries[0]
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      className={cn(
+        'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium tabular-nums hover:bg-foreground/10',
+        best && 'bg-emerald-200 text-emerald-950 hover:bg-emerald-300 dark:bg-emerald-900 dark:text-emerald-100',
+        price.outlier && 'font-normal text-muted-foreground',
+      )}
+      title={
+        price.outlier
+          ? OUTLIER_TITLE
+          : `Ostatnio ${formatDocumentDate(latest.date)}, ${latest.supplierName ?? latest.supplierCode ?? 'dostawca nieznany'}`
+      }
+    >
+      {price.outlier && (
+        <span className="rounded bg-amber-200 px-1 text-[0.7rem] font-medium text-amber-950 dark:bg-amber-900 dark:text-amber-100">
+          nietypowa
+        </span>
+      )}
+      {priceLabel(price.price)}
+      {price.deliveries.length > 1 && (
+        <span className="text-xs font-normal opacity-70">×{price.deliveries.length}</span>
+      )}
+      <ChevronDownIcon
+        className={cn('size-3 opacity-60 transition-transform duration-150 ease-out', expanded && 'rotate-180')}
+      />
+    </button>
+  )
+}
+
+/** Dostawy sklepu z rozwiniętego wiersza, od najnowszej: faktura, bon, a w bieżącym sklepie samo przyjęcie. */
+function DeliveryList({
   storeId,
   documentStoreId,
-  price,
-  deliveries,
-  best,
+  prices,
 }: {
   storeId: string
   documentStoreId: string
-  price: number
-  deliveries: PurchasePriceDelivery[]
-  best: boolean
+  prices: PurchasePricePrice[]
 }) {
   const navigate = useNavigate()
+  const deliveries = prices
+    .flatMap((price) => price.deliveries.map((delivery) => ({ delivery, price })))
+    .sort(
+      (a, b) =>
+        b.delivery.date.localeCompare(a.delivery.date) ||
+        b.delivery.number.length - a.delivery.number.length ||
+        b.delivery.number.localeCompare(a.delivery.number),
+    )
   const open = (delivery: PurchasePriceDelivery, kind: 'delivery-note' | 'invoice') =>
     openPdfInTab(purchasePriceFilePath(storeId, documentStoreId, delivery.documentId, kind)).catch((error) =>
       toast.error(
@@ -555,57 +666,64 @@ function PriceButton({
             : 'Nie udało się otworzyć bonu',
       ),
     )
-  const latest = deliveries[0]
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <button
-            type="button"
-            className={cn(
-              'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium tabular-nums hover:bg-foreground/10',
-              best && 'bg-emerald-200 text-emerald-950 hover:bg-emerald-300 dark:bg-emerald-900 dark:text-emerald-100',
-            )}
-            title={`Ostatnio ${formatDocumentDate(latest.date)}, ${latest.supplierName ?? latest.supplierCode ?? 'dostawca nieznany'}`}
-          />
-        }
-      >
-        {priceLabel(price)}
-        {deliveries.length > 1 && <span className="text-xs font-normal opacity-70">×{deliveries.length}</span>}
-        <ChevronDownIcon className="size-3 opacity-60" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-h-96 min-w-72">
-        {deliveries.map((delivery, index) => (
-          <DropdownMenuGroup key={delivery.documentId}>
-            {index > 0 && <DropdownMenuSeparator />}
-            <DropdownMenuLabel className="font-normal">
-              <span className="block font-medium text-foreground tabular-nums">
-                {formatDocumentDate(delivery.date)} · bon {bonNumber(delivery.number)}
-              </span>
-              <span className="block text-xs tabular-nums">
-                {delivery.supplierName ?? delivery.supplierCode ?? 'Dostawca nieznany'} ·{' '}
-                {formatQuantity(delivery.quantity)} × {priceLabel(delivery.price)}
-                {delivery.packFactor !== 1 && ` (opak. ${factorFormat.format(delivery.packFactor)} szt.)`}
-              </span>
-            </DropdownMenuLabel>
-            <DropdownMenuItem disabled={!delivery.invoiceId} onClick={() => void open(delivery, 'invoice')}>
-              <FileTextIcon />
-              {delivery.invoiceId ? `Faktura ${delivery.invoiceNumber ?? ''}` : 'Brak faktury KSeF'}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void open(delivery, 'delivery-note')}>
-              <ReceiptTextIcon />
-              Bon dostawy
-            </DropdownMenuItem>
-            {documentStoreId === storeId && (
-              <DropdownMenuItem onClick={() => navigate(documentPaths.document('PZ', delivery.documentId))}>
-                <SquareArrowOutUpRightIcon />
-                Otwórz przyjęcie
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <ul className="mt-1 w-full min-w-52 divide-y border-t text-left text-xs">
+      {deliveries.map(({ delivery, price }) => (
+        <li
+          key={delivery.documentId}
+          className={cn('py-1.5', price.outlier && 'text-muted-foreground')}
+          title={price.outlier ? OUTLIER_TITLE : undefined}
+        >
+          <div className="flex items-baseline justify-between gap-2 tabular-nums">
+            <span className="font-medium text-foreground">
+              {formatDocumentDate(delivery.date)} · bon {bonNumber(delivery.number)}
+            </span>
+            <span className={cn('font-medium', !price.outlier && 'text-foreground')}>{priceLabel(price.price)}</span>
+          </div>
+          <div className="truncate text-muted-foreground" title={delivery.supplierName ?? undefined}>
+            {delivery.supplierName ?? delivery.supplierCode ?? 'Dostawca nieznany'}
+          </div>
+          <div className="flex items-center justify-between gap-2 text-muted-foreground tabular-nums">
+            <span>
+              {formatQuantity(delivery.quantity)} × {priceLabel(delivery.price)}
+              {delivery.packFactor !== 1 && ` (opak. ${factorFormat.format(delivery.packFactor)} szt.)`}
+            </span>
+            <span className="-my-0.5 flex shrink-0">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                disabled={!delivery.invoiceId}
+                aria-label={delivery.invoiceId ? `Faktura ${delivery.invoiceNumber ?? ''}` : 'Brak faktury KSeF'}
+                title={delivery.invoiceId ? `Faktura ${delivery.invoiceNumber ?? ''}` : 'Brak faktury KSeF'}
+                onClick={() => void open(delivery, 'invoice')}
+              >
+                <FileTextIcon />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Bon dostawy"
+                title="Bon dostawy"
+                onClick={() => void open(delivery, 'delivery-note')}
+              >
+                <ReceiptTextIcon />
+              </Button>
+              {documentStoreId === storeId && (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Otwórz przyjęcie"
+                  title="Otwórz przyjęcie"
+                  onClick={() => navigate(documentPaths.document('PZ', delivery.documentId))}
+                >
+                  <SquareArrowOutUpRightIcon />
+                </Button>
+              )}
+            </span>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 

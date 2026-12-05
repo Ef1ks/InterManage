@@ -14,7 +14,7 @@ import {
 } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { useCurrentUser } from '@/features/auth/api'
+import { useCan, useCurrentUser } from '@/features/auth/api'
 import { useEmployeeActions, useLoginSuggestion, useStaffAccounts, useStaffStructure } from '@/features/staff/api'
 import { ShiftPicker } from '@/features/staff/ShiftPicker'
 import { storeLabel } from '@/features/stores/current-store'
@@ -50,9 +50,11 @@ type Props = {
   stores: StoreSummary[]
   /** Brak = nowy pracownik. */
   employee?: StaffEmployee
+  /** Tylko nowe konto (Użytkownicy sklepu): bez wyboru „Bez konta” i „Ma już konto”. */
+  accountOnly?: boolean
 }
 
-export function EmployeeDialog({ storeId, open, onOpenChange, stores, employee }: Props) {
+export function EmployeeDialog({ storeId, open, onOpenChange, stores, employee, accountOnly = false }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-5 p-6 sm:max-w-lg">
@@ -62,6 +64,7 @@ export function EmployeeDialog({ storeId, open, onOpenChange, stores, employee }
             storeId={storeId}
             stores={stores}
             employee={employee}
+            accountOnly={accountOnly}
             onDone={() => onOpenChange(false)}
           />
         )}
@@ -74,18 +77,25 @@ function EmployeeFormBody({
   storeId,
   stores,
   employee,
+  accountOnly,
   onDone,
 }: {
   storeId: string
   stores: StoreSummary[]
   employee?: StaffEmployee
+  accountOnly: boolean
   onDone: () => void
 }) {
   const me = useCurrentUser()
+  // Nowe konto tylko z uprawnieniem „Zakładanie kont” (nadaje je Aderon), bez niego pracownik bez konta.
+  const canCreateAccounts = useCan('ACCOUNTS', 'EDIT')
+  const modes = accountOnly
+    ? MODES.filter((option) => option.value === 'invite')
+    : MODES.filter((option) => option.value !== 'invite' || canCreateAccounts)
   // Nowy pracownik powstaje w wybranym sklepie, a zmiany przechodzą przez bieżący, bo serwer widzi całą firmę.
   const [targetStoreId, setTargetStoreId] = useState(storeId)
   const { invite, createWithoutAccount, assign, update, end, restore } = useEmployeeActions(targetStoreId)
-  const [mode, setMode] = useState<Mode>('plain')
+  const [mode, setMode] = useState<Mode>(accountOnly ? 'invite' : 'plain')
   const [formError, setFormError] = useState<string | null>(null)
   const [loginEdited, setLoginEdited] = useState(false)
   const isNew = employee === undefined
@@ -236,7 +246,9 @@ function EmployeeFormBody({
   return (
     <Form onSubmit={onSubmit} error={formError}>
       <DialogHeader>
-        <DialogTitle className="text-lg">{employee ? employee.displayName : 'Dodaj pracownika'}</DialogTitle>
+        <DialogTitle className="text-lg">
+          {employee ? employee.displayName : accountOnly ? 'Załóż konto' : 'Dodaj pracownika'}
+        </DialogTitle>
         <DialogDescription>
           {employee
             ? employee.hasAccount
@@ -250,8 +262,8 @@ function EmployeeFormBody({
         </DialogDescription>
       </DialogHeader>
 
-      {isNew && (
-        <SegmentedField label="Konto pracownika" options={MODES} value={mode} onChange={setMode} className="w-fit" />
+      {isNew && modes.length > 1 && (
+        <SegmentedField label="Konto pracownika" options={modes} value={mode} onChange={setMode} className="w-fit" />
       )}
 
       {isNew && stores.length > 1 && (

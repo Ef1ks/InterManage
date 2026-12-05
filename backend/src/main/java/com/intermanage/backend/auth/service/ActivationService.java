@@ -57,18 +57,22 @@ public class ActivationService {
                 frontendUrl + "/aktywacja?token=" + token, saved.getExpiresAt());
     }
 
-    /** Zużywa link i zwraca użytkownika do zalogowania. Po aktywacji musi on ustawić hasło. */
+    /**
+     * Loguje użytkownika z linku, który potem musi ustawić hasło. Link działa (do wygaśnięcia) aż do ustawienia
+     * hasła, bo dopiero to kończy aktywację: wcześniej zużyty link zostawiał konto bez hasła i bez sposobu wejścia,
+     * gdy ktoś zamknął stronę przed ustawieniem hasła albo skaner poczty otworzył link przed pracownikiem.
+     */
     @Transactional
     public AppUser activate(String token) {
         Instant now = Instant.now();
         ActivationToken found = tokens.findByTokenHash(hash(token)).orElse(null);
-        // Ponowne wejście w wykorzystany link: konto już jest aktywne, front prowadzi na stronę główną.
-        if (found != null && (found.isUsed() || !found.getUser().isPendingActivation())) {
+        // Ponowne wejście w link po ustawieniu hasła: konto już jest aktywne, front prowadzi na stronę główną.
+        if (found != null && !found.getUser().isPendingActivation()) {
             throw ApiException.conflict(USED_MESSAGE);
         }
         ActivationToken activation = Optional.ofNullable(found)
-                .filter(t -> t.isUsable(now))
-                .filter(t -> t.getUser().isEnabled() && t.getUser().isPendingActivation())
+                .filter(t -> !t.isExpired(now))
+                .filter(t -> t.getUser().isEnabled())
                 .orElseThrow(() -> ApiException.badRequest(
                         "Link aktywacyjny jest nieprawidłowy, wygasł albo został już użyty. "
                                 + "Poproś właściciela o wysłanie nowego."));

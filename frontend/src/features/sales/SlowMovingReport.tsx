@@ -186,8 +186,9 @@ export function SlowMovingReport({ storeId }: { storeId: string }) {
       </div>
       <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
         Artykuły na stanie, które sprzedają się najwyżej w podanej ilości na tydzień: sprzedana ilość z okresu × 7 /
-        liczba dni. Bez nowego towaru: pierwsza dostawa musi być co najmniej miesiąc temu. Stany i ceny zakupu z raportu
-        kartoteki.
+        liczba dni, w których artykuł był już w sklepie (od pierwszej dostawy albo sprzedaży). Bez towaru, który pojawił
+        się później niż miesiąc przed końcem okresu. Stany i ceny zakupu z ostatniego raportu kartoteki, czyli
+        dzisiejsze.
       </p>
 
       <Card className="mb-4 gap-4 p-4">

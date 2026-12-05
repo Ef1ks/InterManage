@@ -42,6 +42,17 @@ class AuthAndRolesIntegrationTests {
     MockMvc mvc;
 
     @Autowired
+    JwtService jwtService;
+
+    @Autowired
+    com.intermanage.backend.auth.security.BackgroundAccounts backgroundAccounts;
+
+    /** Sesja panelu administratora właściciela (konta firmy są tylko w panelu). */
+    private Cookie admin(Cookie owner) {
+        return AdminCookies.of(owner, jwtService, backgroundAccounts);
+    }
+
+    @Autowired
     RecordingAccountMailer mailer;
 
     @Test
@@ -60,14 +71,12 @@ class AuthAndRolesIntegrationTests {
         mvc.perform(loginRequest(username, "cokolwiek-123")).andExpect(status().isUnauthorized());
 
         String token = mailer.lastTokenFor(emailOf(username));
-        MvcResult activated = mvc.perform(activateRequest(token))
+        mvc.perform(activateRequest(token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.passwordChangeRequired").value(true))
-                .andReturn();
-        Cookie invited = tokenCookie(activated);
+                .andExpect(jsonPath("$.passwordChangeRequired").value(true));
 
-        // Link jest jednorazowy: ponowne wejście to 409, front prowadzi wtedy na stronę główną.
-        mvc.perform(activateRequest(token)).andExpect(status().isConflict());
+        // Dopóki hasło nie jest ustawione, link działa dalej (strona zamknięta przed hasłem, skaner poczty).
+        Cookie invited = tokenCookie(mvc.perform(activateRequest(token)).andExpect(status().isOk()).andReturn());
 
         // Dopóki hasło nie jest ustawione, reszta API jest zablokowana.
         mvc.perform(get("/api/auth/me").cookie(invited)).andExpect(status().isOk());
@@ -84,6 +93,8 @@ class AuthAndRolesIntegrationTests {
                 .andReturn();
         mvc.perform(get("/api/permission-categories").cookie(tokenCookie(setUp))).andExpect(status().isOk());
         mvc.perform(setUpPasswordRequest("inne-haslo-123").cookie(tokenCookie(setUp))).andExpect(status().isConflict());
+        // Ustawienie hasła kończy aktywację: link już nie loguje.
+        mvc.perform(activateRequest(token)).andExpect(status().isBadRequest());
         login(username, "haslo-pracownika");
     }
 
@@ -94,7 +105,7 @@ class AuthAndRolesIntegrationTests {
         String username = inviteUser(owner, roleId);
         String firstToken = mailer.lastTokenFor(emailOf(username));
 
-        mvc.perform(post("/api/settings/users/" + userId(owner, username) + "/activation-link").cookie(owner).with(csrf()))
+        mvc.perform(post("/api/settings/users/" + userId(owner, username) + "/activation-link").cookie(admin(owner)).with(csrf()))
                 .andExpect(status().isNoContent());
 
         mvc.perform(activateRequest(firstToken)).andExpect(status().isBadRequest());
@@ -108,7 +119,7 @@ class AuthAndRolesIntegrationTests {
         String username = createUser(owner, roleId);
         String userId = userId(owner, username);
 
-        mvc.perform(put("/api/settings/users/" + userId).cookie(owner).with(csrf())
+        mvc.perform(put("/api/settings/users/" + userId).cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"displayName\":\"Jan\",\"email\":\"" + emailOf(username) + "\",\"owner\":false,"
                                 + "\"enabled\":true,\"newPassword\":\"tymczasowe-123\"}"))
@@ -126,7 +137,7 @@ class AuthAndRolesIntegrationTests {
         String roleId = createRole(owner, "{}");
         String username = inviteUser(owner, roleId);
 
-        mvc.perform(post("/api/settings/users").cookie(owner).with(csrf())
+        mvc.perform(post("/api/settings/users").cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"inny" + username + "\",\"displayName\":\"Jan\","
                                 + "\"email\":\"" + emailOf(username).toUpperCase() + "\",\"owner\":false}"))
@@ -190,7 +201,7 @@ class AuthAndRolesIntegrationTests {
     void mutatingRequestWithoutCsrfIsRejected() throws Exception {
         Cookie session = login(OWNER, OWNER_PASSWORD);
 
-        mvc.perform(post("/api/settings/users").cookie(session)
+        mvc.perform(post("/api/settings/users").cookie(admin(session))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"bezcsrf\",\"displayName\":\"Bez CSRF\",\"email\":\"b@sklep.test\"}"))
                 .andExpect(status().isForbidden());
@@ -240,7 +251,7 @@ class AuthAndRolesIntegrationTests {
         String userId = userId(owner, username);
         Cookie employee = login(username, "haslo-pracownika");
 
-        mvc.perform(put("/api/settings/users/" + userId).cookie(owner).with(csrf())
+        mvc.perform(put("/api/settings/users/" + userId).cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"displayName\":\"Jan\",\"email\":\"" + emailOf(username) + "\",\"owner\":false,"
                                 + "\"enabled\":false}"))
@@ -259,35 +270,35 @@ class AuthAndRolesIntegrationTests {
         String userId = userId(owner, username);
         Cookie employee = login(username, "haslo-pracownika");
 
-        mvc.perform(delete("/api/settings/users/" + userId).cookie(owner).with(csrf()))
+        mvc.perform(delete("/api/settings/users/" + userId).cookie(admin(owner)).with(csrf()))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/auth/me").cookie(employee)).andExpect(status().isUnauthorized());
         mvc.perform(loginRequest(username, "haslo-pracownika")).andExpect(status().isUnauthorized());
-        String list = mvc.perform(get("/api/settings/users").cookie(owner)).andReturn().getResponse()
+        String list = mvc.perform(get("/api/settings/users").cookie(admin(owner))).andReturn().getResponse()
                 .getContentAsString();
         assertThat(list).doesNotContain(username);
 
         // Adres usuniętego konta jest wolny, ale wtedy przywrócenie się nie uda, dopóki go nie zwolnimy.
-        mvc.perform(post("/api/settings/users").cookie(owner).with(csrf())
+        mvc.perform(post("/api/settings/users").cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "x\",\"displayName\":\"Jan\",\"email\":\""
                                 + emailOf(username) + "\",\"owner\":false,\"storeIds\":[\""
                                 + defaultStore(owner) + "\"]}"))
                 .andExpect(status().isCreated());
-        mvc.perform(post("/api/settings/users/" + userId + "/restore").cookie(owner).with(csrf()))
+        mvc.perform(post("/api/settings/users/" + userId + "/restore").cookie(admin(owner)).with(csrf()))
                 .andExpect(status().isConflict());
         String otherId = userId(owner, username + "x");
-        mvc.perform(delete("/api/settings/users/" + otherId).cookie(owner).with(csrf()))
+        mvc.perform(delete("/api/settings/users/" + otherId).cookie(admin(owner)).with(csrf()))
                 .andExpect(status().isNoContent());
 
-        mvc.perform(post("/api/settings/users/" + userId + "/restore").cookie(owner).with(csrf()))
+        mvc.perform(post("/api/settings/users/" + userId + "/restore").cookie(admin(owner)).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.enabled").value(true));
         login(username, "haslo-pracownika");
 
         // Siebie właściciel nie usunie.
         String ownerId = userId(owner, OWNER);
-        mvc.perform(delete("/api/settings/users/" + ownerId).cookie(owner).with(csrf()))
+        mvc.perform(delete("/api/settings/users/" + ownerId).cookie(admin(owner)).with(csrf()))
                 .andExpect(status().isConflict());
     }
 
@@ -299,7 +310,7 @@ class AuthAndRolesIntegrationTests {
         String userId = userId(owner, username);
         Cookie employee = login(username, "haslo-pracownika");
 
-        mvc.perform(put("/api/settings/users/" + userId).cookie(owner).with(csrf())
+        mvc.perform(put("/api/settings/users/" + userId).cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"displayName\":\"Jan\",\"email\":\"" + emailOf(username) + "\",\"owner\":false,"
                                 + "\"enabled\":true,\"newPassword\":\"nowe-haslo-123\"}"))
@@ -339,11 +350,11 @@ class AuthAndRolesIntegrationTests {
         MvcResult me = mvc.perform(get("/api/auth/me").cookie(owner)).andReturn();
         String ownerId = ((String) JsonPath.read(me.getResponse().getContentAsString(), "$.id"));
         // Jedyny właściciel nie może odebrać sobie roli ani się zablokować.
-        mvc.perform(put("/api/settings/users/" + ownerId).cookie(owner).with(csrf())
+        mvc.perform(put("/api/settings/users/" + ownerId).cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"displayName\":\"Właściciel\",\"owner\":false,\"enabled\":true}"))
                 .andExpect(status().isConflict());
-        mvc.perform(put("/api/settings/users/" + ownerId).cookie(owner).with(csrf())
+        mvc.perform(put("/api/settings/users/" + ownerId).cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"displayName\":\"Właściciel\",\"owner\":true,\"enabled\":false}"))
                 .andExpect(status().isConflict());
@@ -363,7 +374,7 @@ class AuthAndRolesIntegrationTests {
     void validationErrorsAreReturnedPerField() throws Exception {
         Cookie owner = login(OWNER, OWNER_PASSWORD);
 
-        mvc.perform(post("/api/settings/users").cookie(owner).with(csrf())
+        mvc.perform(post("/api/settings/users").cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"a\",\"displayName\":\"\",\"email\":\"to-nie-mail\"}"))
                 .andExpect(status().isBadRequest())
@@ -380,7 +391,7 @@ class AuthAndRolesIntegrationTests {
         String username = createUser(owner, roleId);
         String assignedRank = createRank(owner, assigned, "{\"IMPORTS\":\"VIEW\"}");
 
-        mvc.perform(put("/api/settings/users/" + userId(owner, username)).cookie(owner).with(csrf())
+        mvc.perform(put("/api/settings/users/" + userId(owner, username)).cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"displayName\":\"Jan\",\"email\":\"" + emailOf(username) + "\",\"owner\":false,"
                                 + "\"enabled\":true,\"storeIds\":[\"" + assigned + "\"],\"storeRoles\":{\"" + assigned
@@ -418,7 +429,7 @@ class AuthAndRolesIntegrationTests {
         mvc.perform(activateRequest(token)).andExpect(status().isForbidden());
 
         // Odrzucony link nie został zużyty: po przypisaniu sklepu ten sam link działa.
-        mvc.perform(put("/api/settings/users/" + userId(owner, username)).cookie(owner).with(csrf())
+        mvc.perform(put("/api/settings/users/" + userId(owner, username)).cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"displayName\":\"Jan\",\"email\":\"" + emailOf(username) + "\",\"owner\":false,"
                                 + "\"enabled\":true,\"storeIds\":[\"" + defaultStore(owner) + "\"]}"))
@@ -507,7 +518,7 @@ class AuthAndRolesIntegrationTests {
     /** Pracownik bez sklepu nie może się zalogować, więc zwykle zapraszamy go do wspólnego sklepu testowego. */
     private String inviteUser(Cookie owner, String roleId, String storeIdsJson) throws Exception {
         String username = "user" + UUID.randomUUID().toString().substring(0, 8);
-        mvc.perform(post("/api/settings/users").cookie(owner).with(csrf())
+        mvc.perform(post("/api/settings/users").cookie(admin(owner)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"displayName\":\"Jan\","
                                 + "\"email\":\"" + emailOf(username) + "\",\"owner\":false"
@@ -547,7 +558,7 @@ class AuthAndRolesIntegrationTests {
     }
 
     private String userId(Cookie owner, String username) throws Exception {
-        String json = mvc.perform(get("/api/settings/users").cookie(owner)).andReturn().getResponse().getContentAsString();
+        String json = mvc.perform(get("/api/settings/users").cookie(admin(owner))).andReturn().getResponse().getContentAsString();
         return ((String) JsonPath.<java.util.List<Object>>read(json, "$[?(@.username == '" + username + "')].id").get(0));
     }
 

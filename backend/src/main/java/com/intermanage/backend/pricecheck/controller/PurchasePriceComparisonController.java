@@ -23,6 +23,7 @@ import com.intermanage.backend.pricecheck.dto.PurchasePriceComparison;
 import com.intermanage.backend.pricecheck.service.PurchasePriceComparisonService;
 import com.intermanage.backend.pricecheck.service.PurchasePriceComparisonService.Cadencier;
 import com.intermanage.backend.pricecheck.service.PurchasePriceComparisonService.Sort;
+import com.intermanage.backend.pricecheck.service.PurchasePriceComparisonService.Suppliers;
 import com.intermanage.backend.pricecheck.service.PurchasePriceComparisonService.View;
 
 /**
@@ -51,12 +52,13 @@ public class PurchasePriceComparisonController {
             @RequestParam(required = false) List<String> nomenclatures,
             @RequestParam(defaultValue = "ALL") View view,
             @RequestParam(defaultValue = "ALL") Cadencier cadencier,
+            @RequestParam(defaultValue = "ALL") Suppliers suppliers,
             @RequestParam(defaultValue = "NAME") Sort sort,
             @RequestParam(defaultValue = "0") int offset,
             @RequestParam(defaultValue = "100") int limit,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.report(storeId, principal.getId(), new PurchasePriceComparisonService.Request(from, to, stores,
-                query, nomenclatures, view, cadencier, sort, offset, limit));
+                query, nomenclatures, view, cadencier, suppliers, sort, offset, limit));
     }
 
     /** Artykuły innych sklepów raportu do połączenia z artykułem {@code itm8} sklepu {@code sourceStore}. */

@@ -41,8 +41,10 @@ public interface BaseDeliveryMapper {
     @Mapping(target = "subfamilyCode", source = "line.subfamilyCode")
     @Mapping(target = "product", source = "product")
     @Mapping(target = "catalogDeposit", source = "catalogDeposit")
+    @Mapping(target = "tillBlocked", source = "tillBlocked")
     @Mapping(target = "supplierCode", expression = "java(com.intermanage.backend.basedelivery.component.BaseSupplier.of(line, product))")
-    BaseDeliveryLineResponse toLine(BaseDeliveryLine line, CatalogProduct product, Short catalogDeposit);
+    BaseDeliveryLineResponse toLine(BaseDeliveryLine line, CatalogProduct product, Short catalogDeposit,
+            boolean tillBlocked);
 
     @Mapping(target = "confirmedBy", source = "confirmedBy.displayName")
     @Mapping(target = "deletedBy", source = "deletedBy.displayName")

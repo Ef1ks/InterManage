@@ -1,6 +1,6 @@
 import { useState, type MouseEvent } from 'react'
 
-import { useCan } from '@/features/auth/api'
+import { canInStore, useCan, useCurrentUser } from '@/features/auth/api'
 import { type SalesChartTarget, useSalesReportsOverview } from '@/features/sales/api'
 import { ChartButton } from '@/features/sales/report-parts'
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
@@ -24,6 +24,15 @@ export function useCanSeeArticleStats() {
   return sales || inventory || dataEntry
 }
 
+/** To samo w innym sklepie konta (np. kolumna sklepu w raporcie kilku sklepów). */
+function useCanSeeArticleStatsIn(storeId: string | undefined) {
+  const me = useCurrentUser()
+  if (!storeId) return false
+  return (
+    canInStore(me, storeId, 'SALES') || canInStore(me, storeId, 'INVENTORY') || canInStore(me, storeId, 'DATA_ENTRY')
+  )
+}
+
 export type ArticleStatsTarget = {
   itm8: string
   name?: string | null
@@ -38,21 +47,29 @@ export type ArticleStatsTarget = {
  *
  * {@code foreign}: artykuł pochodzi z innego sklepu (ruch międzymagazynowy, formularz dostawcy), więc lokalny ITM8
  * pokazałby u nas inny towar i przycisku wtedy nie ma. {@code skipTab}: wiersz z polem ilości, gdzie Tab ma przechodzić
- * od pola do pola.
+ * od pola do pola. {@code storeId}: statystyki w podanym sklepie konta zamiast bieżącego (artykuł z kolumny tego sklepu,
+ * np. w porównaniu cen zakupu), z uprawnieniami w tamtym sklepie.
  */
 export function ArticleStatsButton({
   article,
   foreign = false,
   skipTab = false,
+  storeId,
+  label = 'Statystyki artykułu',
   className,
 }: {
   article: ArticleStatsTarget
   foreign?: boolean
   skipTab?: boolean
+  storeId?: string
+  label?: string
   className?: string
 }) {
-  const canSee = useCanSeeArticleStats()
-  const store = useCurrentStore()
+  const current = useCurrentStore()
+  const canSeeHere = useCanSeeArticleStats()
+  const canSeeThere = useCanSeeArticleStatsIn(storeId)
+  const store = storeId ? { id: storeId } : current
+  const canSee = storeId && storeId !== current?.id ? canSeeThere : canSeeHere
   // Okno montuje się przy pierwszym kliknięciu, a później zostaje na czas animacji zamykania.
   const [mounted, setMounted] = useState(false)
   const [target, setTarget] = useState<SalesChartTarget | null>(null)
@@ -73,12 +90,7 @@ export function ArticleStatsButton({
 
   return (
     <>
-      <ChartButton
-        label="Statystyki artykułu"
-        onClick={open}
-        tabIndex={skipTab ? -1 : undefined}
-        className={className}
-      />
+      <ChartButton label={label} onClick={open} tabIndex={skipTab ? -1 : undefined} className={className} />
       {mounted && <ArticleStatsDialog storeId={store.id} target={target} onClose={() => setTarget(null)} />}
     </>
   )

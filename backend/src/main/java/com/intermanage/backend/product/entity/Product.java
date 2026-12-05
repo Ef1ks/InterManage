@@ -33,6 +33,9 @@ import jakarta.persistence.Table;
 @Table(name = "products")
 public class Product {
 
+    /** Kod KASA artykułu zablokowanego na kasie („Brak przejścia do kasy”). */
+    public static final short TILL_BLOCKED = 1;
+
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
     private UUID id;
@@ -338,6 +341,16 @@ public class Product {
     /** Kod kaucji z raportu kartoteki (KAUCJA): 60 szkło, 70 puszka, 80 PET, 1 butelka zwrotna, 0 bez kaucji. */
     public Short getDepositCode() {
         return depositCode;
+    }
+
+    /** Kod przejścia na kasy z raportu kartoteki (KASA): {@value #TILL_BLOCKED} = brak przejścia do kasy. */
+    public Short getTillCode() {
+        return tillCode;
+    }
+
+    /** Artykuł zablokowany na kasie: „Przejście na kasy” ustawione na „Brak przejścia do kasy” (KASA = 1). */
+    public boolean isTillBlocked() {
+        return tillCode != null && tillCode == TILL_BLOCKED;
     }
 
     public String getName() {

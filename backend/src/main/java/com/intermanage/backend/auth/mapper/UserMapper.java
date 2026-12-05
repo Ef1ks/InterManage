@@ -16,11 +16,13 @@ import org.mapstruct.Mapping;
 import com.intermanage.backend.auth.dto.AvatarResponse;
 import com.intermanage.backend.auth.dto.BackgroundResponse;
 import com.intermanage.backend.auth.dto.MeResponse;
+import com.intermanage.backend.auth.dto.StoreUserResponse;
 import com.intermanage.backend.auth.dto.UserResponse;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.entity.PermissionCategory;
 import com.intermanage.backend.auth.entity.PermissionLevel;
 import com.intermanage.backend.auth.entity.StoreRole;
+import com.intermanage.backend.staff.entity.StaffEmployee;
 import com.intermanage.backend.store.dto.StoreSummary;
 import com.intermanage.backend.store.entity.Store;
 
@@ -52,6 +54,23 @@ public interface UserMapper {
     @Mapping(target = "storeIds", source = "user.stores")
     @Mapping(target = "positionName", source = "positionName")
     UserResponse toResponse(AppUser user, String positionName);
+
+    /** Konto na liście Użytkowników sklepu; {@code employee} = jego bieżące stanowisko (w dowolnym sklepie) albo brak. */
+    @Mapping(target = "id", source = "user.id")
+    @Mapping(target = "displayName", source = "user.displayName")
+    @Mapping(target = "username", source = "user.username")
+    @Mapping(target = "email", source = "user.email")
+    @Mapping(target = "enabled", source = "user.enabled")
+    @Mapping(target = "pendingActivation", source = "user.pendingActivation")
+    @Mapping(target = "createdAt", source = "user.createdAt")
+    @Mapping(target = "owner", expression = "java(user.isOwner())")
+    @Mapping(target = "rankName", expression = "java(user.isOwner() ? user.getRole().getName() : user.rankNameIn(storeId))")
+    @Mapping(target = "employeeId",
+            expression = "java(employee != null && employee.getStore().getId().equals(storeId) ? employee.getId() : null)")
+    @Mapping(target = "positionName", expression = "java(employee == null ? null : employee.getPosition().getName())")
+    @Mapping(target = "positionStoreNumber", expression = "java(employee == null || employee.getStore().getId()"
+            + ".equals(storeId) ? null : employee.getStore().getNumber())")
+    StoreUserResponse toStoreUser(AppUser user, UUID storeId, StaffEmployee employee);
 
     default List<UUID> storeIds(Collection<Store> stores) {
         return stores.stream().map(Store::getId).sorted().toList();

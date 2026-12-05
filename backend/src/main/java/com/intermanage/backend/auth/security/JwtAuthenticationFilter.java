@@ -1,5 +1,12 @@
 package com.intermanage.backend.auth.security;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+
 import java.io.IOException;
 import java.time.Instant;
 import java.util.UUID;
@@ -31,6 +38,7 @@ import jakarta.servlet.http.HttpServletResponse;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String LOGOUT_PATH = "/api/auth/logout";
+    private static final String ADMIN_LOGOUT_PATH = "/api/admin/auth/logout";
     /**
      * Strumień wiadomości na żywo ({@code GET /api/stores/{id}/live}): przeglądarka łączy się sama, także bez ruchu
      * użytkownika, więc ten żądanie nie odnawia tokenu (inaczej blokada po bezczynności i po pracy nigdy by nie nadeszła).
@@ -44,15 +52,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final WorkdayLock workdayLock;
     private final IdleLock idleLock;
     private final AutoLogout autoLogout;
+    private final AdminSession adminSession;
     private final SecurityContextHolderStrategy contextHolder = SecurityContextHolder.getContextHolderStrategy();
 
     public JwtAuthenticationFilter(JwtService jwtService, BackgroundAccounts backgroundAccounts,
-            WorkdayLock workdayLock, IdleLock idleLock, AutoLogout autoLogout) {
+            WorkdayLock workdayLock, IdleLock idleLock, AutoLogout autoLogout, AdminSession adminSession) {
         this.jwtService = jwtService;
         this.backgroundAccounts = backgroundAccounts;
         this.workdayLock = workdayLock;
         this.idleLock = idleLock;
         this.autoLogout = autoLogout;
+        this.adminSession = adminSession;
     }
 
     @Override
@@ -64,6 +74,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         boolean logout = LOGOUT_PATH.equals(request.getRequestURI());
         boolean live = LIVE_PATH.matcher(request.getRequestURI()).matches();
         UUID storeId = storeOf(request.getRequestURI());
+        if (authenticateAdmin(request, response, storeId)) {
+            chain.doFilter(request, response);
+            return;
+        }
         jwtService.decodeActive(request).ifPresent(jwt -> backgroundAccounts.principalOf(jwt).map(found -> found.forStore(storeId))
                 .ifPresent(principal -> {
             Instant now = Instant.now();
@@ -95,6 +109,31 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }));
         chain.doFilter(request, response);
+    }
+
+    /**
+     * Panel administratora: sesja z ciasteczka {@link AdminSession#COOKIE} (tylko na adresie panelu) daje właścicielowi
+     * jego uprawnienia i {@link AdminSession#AUTHORITY}. Konto, które przestało być właścicielem, traci panel od razu.
+     */
+    private boolean authenticateAdmin(HttpServletRequest request, HttpServletResponse response, UUID storeId) {
+        Jwt jwt = adminSession.active(request).orElse(null);
+        if (jwt == null) {
+            return false;
+        }
+        AppUserPrincipal principal = backgroundAccounts.principalOf(jwt).filter(AppUserPrincipal::isOwner)
+                .map(found -> found.forStore(storeId)).orElse(null);
+        if (principal == null) {
+            return false;
+        }
+        List<GrantedAuthority> authorities = new ArrayList<>(principal.getAuthorities());
+        authorities.add(new SimpleGrantedAuthority(AdminSession.AUTHORITY));
+        SecurityContext context = contextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(principal, null, authorities));
+        contextHolder.setContext(context);
+        if (!ADMIN_LOGOUT_PATH.equals(request.getRequestURI()) && !LIVE_PATH.matcher(request.getRequestURI()).matches()) {
+            adminSession.refreshIfDue(response, jwt, principal);
+        }
+        return true;
     }
 
     static UUID storeOf(String path) {

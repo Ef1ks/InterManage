@@ -5,6 +5,8 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { Provider } from 'react-redux'
 import { ThemeProvider } from 'next-themes'
 
+import { AdminApp } from '@/admin/AdminApp'
+import { isAdminHost } from '@/admin/host'
 import { App } from '@/App'
 import { SplashScreen } from '@/components/SplashScreen'
 import { StaleToastSweeper } from '@/components/StaleToastSweeper'
@@ -28,8 +30,15 @@ createRoot(document.getElementById('root')!).render(
     >
       <Provider store={store}>
         <QueryClientProvider client={queryClient}>
-          <App />
-          <SplashScreen />
+          {/* admin.intermanage.pl: panel administratora z własnym logowaniem, ten sam build. */}
+          {isAdminHost() ? (
+            <AdminApp />
+          ) : (
+            <>
+              <App />
+              <SplashScreen />
+            </>
+          )}
           {/* Pod nagłówkiem (h-14), żeby powiadomienie nie zasłaniało jego przycisków. */}
           <Toaster position="top-right" richColors offset={{ top: '4.25rem' }} mobileOffset={{ top: '4.25rem' }} />
           <StaleToastSweeper />

@@ -107,9 +107,34 @@ public class RequestLimits {
         limiter.reset(loginKey(username));
     }
 
+    /** Błędne kody z aplikacji w panelu administratora: po tylu w oknie kont czeka (na każdym adresie). */
+    static final int ADMIN_CODE_FAILURES = 5;
+
+    /**
+     * Ile jeszcze konto czeka po błędnych kodach z aplikacji uwierzytelniającej. Licznik jest osobny od haseł
+     * i udane hasło go nie zeruje, inaczej znający hasło zgadywałby kod w kolejnych seriach.
+     */
+    public Duration adminCodeBlocked(String username) {
+        return enabled ? limiter.check(adminCodeKey(username), ADMIN_CODE_FAILURES) : Duration.ZERO;
+    }
+
+    public void adminCodeFailed(String username) {
+        if (enabled) {
+            limiter.record(adminCodeKey(username), loginFailureWindow);
+        }
+    }
+
+    public void adminCodeSucceeded(String username) {
+        limiter.reset(adminCodeKey(username));
+    }
+
+    private static String adminCodeKey(String username) {
+        return "admin-code:" + username.trim().toLowerCase(Locale.ROOT);
+    }
+
     public static boolean isAuth(String method, String path) {
         return switch (method) {
-            case "POST" -> path.equals("/api/auth/login") || path.equals("/api/auth/mobile/login")
+            case "POST" -> path.startsWith("/api/admin/auth/") || path.equals("/api/auth/login") || path.equals("/api/auth/mobile/login")
                     || path.equals("/api/auth/activate") || path.equals("/api/auth/password/setup")
                     || path.equals("/api/auth/accounts") || path.equals("/api/collector/pair") || SWITCH.matcher(path).matches();
             case "PUT" -> path.equals("/api/auth/pin") || path.equals("/api/auth/pin/required")

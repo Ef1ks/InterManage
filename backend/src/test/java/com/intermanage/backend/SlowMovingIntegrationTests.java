@@ -103,6 +103,9 @@ class SlowMovingIntegrationTests {
         sale(from, SLOW, "1");
         sale(to, FAST, "2");
         sale(from.minusDays(1), UNSOLD, "50");
+        // Sprzedaż sprzed okresu mówi, że oba artykuły są w sklepie dłużej niż miesiąc.
+        sale(today.minusMonths(2), UNSOLD, "1");
+        sale(today.minusMonths(2), FAST, "1");
         jdbc.update("""
                 insert into cadencier_imports (store_id, file_name, report_generated_at, total_rows)
                 values (?::uuid, 'obecne w cad.xlsx', '2026-11-04 15:02', 1)""", store);
@@ -217,7 +220,7 @@ class SlowMovingIntegrationTests {
     }
 
     @Test
-    void firstDeliveryMustBeAtLeastMonthOld() throws Exception {
+    void firstDeliveryMustBeAtLeastMonthBeforePeriodEnd() throws Exception {
         String monthOld = "0000000000511";
         String tooNew = "0000000000512";
         String newLocal = "9900000000512";
@@ -225,14 +228,44 @@ class SlowMovingIntegrationTests {
         product(monthOld, "5900000000086", "MIESIAC", "01 01 01", "1", "1", true);
         product(tooNew, "5900000000093", "NOWY", "01 01 01", "1", "1", true);
         product(newLocalArticle, "5900000000109", "NOWY LOKALNY", "01 01 01", "1", "1", true);
-        delivery("301", today.minusMonths(1), monthOld, null, "1", "1");
-        delivery("302", today.minusMonths(1).plusDays(1), tooNew, null, "1", "1");
+        delivery("301", to.minusMonths(1), monthOld, null, "1", "1");
+        delivery("302", to.minusMonths(1).plusDays(1), tooNew, null, "1", "1");
         // Pierwsza dostawa pod lokalnym ITM8 dostawcy też się liczy.
         delivery("303", today.minusDays(2), newLocal, "5900000000109", "1", "1");
 
         mvc.perform(report())
                 .andExpect(jsonPath("$.items[*].itm8",
                         containsInAnyOrder(UNSOLD, SLOW, OTHER_REGION, monthOld)));
+    }
+
+    @Test
+    void pastPeriodCountsOnlyDaysArticleWasInStore() throws Exception {
+        LocalDate pastTo = today.minusMonths(4);
+        // 84 dni, więc próg 0,25 na tydzień to 3 sztuki w całym okresie.
+        LocalDate pastFrom = pastTo.minusDays(83);
+        String old = "0000000000521";
+        String halfPeriodSlow = "0000000000522";
+        String halfPeriodSelling = "0000000000523";
+        String soldBeforeHistory = "0000000000524";
+        product(old, "5900000000116", "STARY", "01 01 01", "1", "1", true);
+        product(halfPeriodSlow, "5900000000123", "OD POLOWY", "01 01 01", "1", "1", true);
+        product(halfPeriodSelling, "5900000000130", "OD POLOWY SCHODZI", "01 01 01", "1", "1", true);
+        product(soldBeforeHistory, "5900000000147", "SPRZED HISTORII", "01 01 01", "1", "1", true);
+        delivery("401", pastFrom.minusMonths(1), old, null, "1", "1");
+        // 42 dni w sklepie: 1 sztuka to rotacja 0,167, 2 sztuki to 0,333 (od całego okresu byłoby 0,167).
+        delivery("402", pastTo.minusDays(41), halfPeriodSlow, null, "1", "1");
+        delivery("403", pastTo.minusDays(41), halfPeriodSelling, null, "1", "1");
+        sale(pastTo.minusDays(5), halfPeriodSlow, "1");
+        sale(pastTo.minusDays(5), halfPeriodSelling, "2");
+        // Dostawy dopiero po okresie, ale sprzedaż sprzed niego mówi, że towar już był.
+        delivery("404", today.minusDays(40), soldBeforeHistory, null, "1", "1");
+        sale(pastFrom.minusDays(10), soldBeforeHistory, "1");
+
+        // Artykuły z setUp przyszły do sklepu po okresie, więc wtedy ich nie było.
+        mvc.perform(get(url()).cookie(owner).param("from", pastFrom.toString()).param("to", pastTo.toString())
+                        .param("sort", "itm8").param("direction", "asc"))
+                .andExpect(jsonPath("$.items[*].itm8", contains(old, halfPeriodSlow, soldBeforeHistory)))
+                .andExpect(jsonPath("$.items[1].weeklyRotation").value(0.167));
     }
 
     @Test

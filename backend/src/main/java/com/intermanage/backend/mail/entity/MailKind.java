@@ -4,7 +4,9 @@ package com.intermanage.backend.mail.entity;
 public enum MailKind {
 
     ACCOUNT_ACTIVATION(true),
-    BACKUP_FAILED(false);
+    BACKUP_FAILED(false),
+    /** Poważny alert z wykrywania nieprawidłowości w panelu administratora. */
+    ADMIN_ALERT(false);
 
     private final boolean secret;
 

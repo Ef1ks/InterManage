@@ -28,4 +28,6 @@ RUN useradd --system --uid 10001 app && install -d -o app /app/store-events
 COPY --from=build /app/app.jar app.jar
 USER app
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]
+# Sterta = 75% limitu pamięci kontenera (mem_limit w compose; bez limitu JVM liczy od całego LXC). Okresowy GC oddaje
+# systemowi nieużywaną stertę po importach i zadaniach startowych, zamiast trzymać ją do restartu.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=60000", "-jar", "app.jar"]

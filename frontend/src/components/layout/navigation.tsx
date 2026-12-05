@@ -31,7 +31,6 @@ import {
   StoreIcon,
   TagIcon,
   TruckIcon,
-  UserCogIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -92,7 +91,14 @@ export type NavGroup = {
 
 /** Narzędzie z kategorii uprawnień albo strona z własnym warunkiem dostępu (ustawienia, koszty garmażu). */
 type ItemSpec =
-  | { category: ToolCategory; label?: string; badge?: (me: Me) => ReactNode; section?: string }
+  | {
+      category: ToolCategory
+      label?: string
+      /** Opis w menu zamiast opisu uprawnienia (ten jest pisany pod Hierarchię). */
+      description?: string
+      badge?: (me: Me) => ReactNode
+      section?: string
+    }
   | (Omit<NavItem, 'badge'> & { visible: (me: Me) => boolean; badge?: (me: Me) => ReactNode })
 
 type GroupSpec = Omit<NavGroup, 'items'> & { items: ItemSpec[] }
@@ -468,6 +474,12 @@ const GROUPS: GroupSpec[] = [
         icon: ShieldIcon,
         visible: (me) => me.owner || hasPermission(me, 'STAFF'),
       },
+      {
+        category: 'ACCOUNTS',
+        section: STORE_SCOPE,
+        label: 'Użytkownicy',
+        description: 'Konta z dostępem do sklepu i zakładanie kont pracownikom.',
+      },
       { category: 'STORE_LOG', section: STORE_SCOPE },
       {
         key: 'stores',
@@ -476,15 +488,6 @@ const GROUPS: GroupSpec[] = [
         label: 'Sklepy',
         description: 'Sklepy firmy: numer, nazwa, adres, NIP.',
         icon: StoreIcon,
-        visible: (me) => me.owner,
-      },
-      {
-        key: 'users',
-        section: COMPANY_SCOPE,
-        path: '/ustawienia/uzytkownicy',
-        label: 'Użytkownicy',
-        description: 'Zaproszenia, sklepy i rangi kont w sklepach.',
-        icon: UserCogIcon,
         visible: (me) => me.owner,
       },
       {
@@ -569,7 +572,7 @@ function resolveItem(spec: ItemSpec, me: Me, categories: PermissionCategoryInfo[
       path,
       icon,
       label: spec.label ?? info.label,
-      description: info.description,
+      description: spec.description ?? info.description,
       badge: spec.badge?.(me),
       section: spec.section,
     }

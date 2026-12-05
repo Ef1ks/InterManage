@@ -24,8 +24,12 @@ import org.springframework.security.web.authentication.logout.HttpStatusReturnin
 import org.springframework.security.web.csrf.CsrfFilter;
 
 import com.intermanage.backend.activity.component.StoreEventBuffer;
+import com.intermanage.backend.admin.component.AdminLogBuffer;
+import com.intermanage.backend.admin.component.RequestLogContent;
+import com.intermanage.backend.admin.component.RequestLogFilter;
 import com.intermanage.backend.activity.component.StoreEventFilter;
 import com.intermanage.backend.auth.security.AppUserDetailsService;
+import com.intermanage.backend.auth.security.AdminSession;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.auth.security.AutoLogout;
 import com.intermanage.backend.auth.security.BackgroundAccounts;
@@ -50,7 +54,9 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService,
             BackgroundAccounts backgroundAccounts, WorkdayLock workdayLock, IdleLock idleLock,
-            AutoLogout autoLogout, RequestLimits requestLimits, StoreEventBuffer storeEvents) throws Exception {
+            AutoLogout autoLogout, AdminSession adminSession, RequestLimits requestLimits,
+            StoreEventBuffer storeEvents, AdminLogBuffer adminLogs, RequestLogContent requestContent)
+            throws Exception {
         http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Czytniki kart NFC nie mają sesji ani ciasteczek: przedstawiają się kluczem (TimeClockController).
@@ -77,6 +83,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/accounts/*/switch", "/api/auth/accounts/logout")
                         .permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/api/auth/accounts/*").permitAll()
+                        // Panel administratora: hasło, kod z aplikacji i jej połączenie sprawdza AdminAuthService
+                        // (ciasteczko po haśle), reszta panelu tylko z sesją panelu (AdminSession).
+                        .requestMatchers("/api/admin/auth/**").permitAll()
+                        .requestMatchers("/api/admin/**").hasAuthority(AdminSession.AUTHORITY)
                         .requestMatchers("/api/time-clock/**").permitAll()
                         // Agent sklepu przedstawia się własnym kluczem (StoreAgentApiController).
                         .requestMatchers("/api/store-agent/**").permitAll()
@@ -84,6 +94,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/collector/**").permitAll()
                         // Jedyne endpointy dostępne, zanim użytkownik ustawi własne hasło.
                         .requestMatchers("/api/auth/me", "/api/auth/password/setup").authenticated()
+                        // Konta całej firmy tylko z panelu administratora (sesja po kodzie z aplikacji), nie
+                        // ze zwykłego logowania właściciela w sklepie; konta sklepu są w StoreUserController.
+                        .requestMatchers("/api/settings/users/**").hasAuthority(AdminSession.AUTHORITY)
                         .requestMatchers("/api/settings/**").hasAuthority(AppUserPrincipal.OWNER_AUTHORITY)
                         .anyRequest().access(AuthorizationManagers.allOf(
                                 AuthenticatedAuthorizationManager.authenticated(),
@@ -98,8 +111,10 @@ public class SecurityConfig {
                         .accessDeniedHandler(new ProblemAccessDeniedHandler()))
                 // Limity zapytań przed CSRF i JWT, żeby żądania ponad limit nie sięgały do bazy.
                 .addFilterBefore(new RateLimitFilter(requestLimits), CsrfFilter.class)
+                // Logi panelu administratora: każde żądanie, też odrzucone limitem albo bez logowania.
+                .addFilterBefore(new RequestLogFilter(adminLogs, requestContent), RateLimitFilter.class)
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService, backgroundAccounts, workdayLock, idleLock,
-                                autoLogout),
+                                autoLogout, adminSession),
                         AnonymousAuthenticationFilter.class)
                 // Dziennik sklepu: po JWT, żeby znać osobę, i przed autoryzacją, żeby widzieć też odmowy.
                 .addFilterAfter(new StoreEventFilter(storeEvents), JwtAuthenticationFilter.class);

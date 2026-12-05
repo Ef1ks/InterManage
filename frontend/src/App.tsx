@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, type RouteObject, RouterProvider } from 'react-router'
 
 import { AppLayout } from '@/components/layout/AppLayout'
 import { MOVED_GROUP_PATHS, NAV_GROUP_PATHS } from '@/components/layout/navigation'
@@ -47,6 +47,7 @@ import { ImportPage } from '@/features/imports/ImportPage'
 import { InventoryPage } from '@/features/inventory/InventoryPage'
 import { KsefPage } from '@/features/ksef/KsefPage'
 import { MeatPurchasesPage } from '@/features/meat/MeatPurchasesPage'
+import { AccountsMovedPage } from '@/features/settings/AccountsMovedPage'
 import { BackupPage } from '@/features/settings/BackupPage'
 import { TurnoverCategoriesPage } from '@/features/settings/TurnoverCategoriesPage'
 import { FeedbackPage } from '@/features/feedback/FeedbackPage'
@@ -61,7 +62,6 @@ import { TimePage } from '@/features/staff-time/TimePage'
 import { StaffPage } from '@/features/staff/StaffPage'
 import { StaffRecordsPage } from '@/features/staff-records/StaffRecordsPage'
 import { SuppliersPage } from '@/features/suppliers/SuppliersPage'
-import { UsersPage } from '@/features/settings/UsersPage'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { NavGroupPage } from '@/features/tools/NavGroupPage'
 import { ToolPlaceholderPage } from '@/features/tools/ToolPlaceholderPage'
@@ -69,6 +69,7 @@ import type { PermissionCategory, ToolCategory } from '@/lib/types'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { CashPage } from '@/features/cash/CashPage'
 import { StoreLogPage } from '@/features/store-log/StoreLogPage'
+import { StoreUsersPage } from '@/features/store-users/StoreUsersPage'
 import { StoreResultsPage } from '@/features/store-results/StoreResultsPage'
 import { ShelfMapPage } from '@/features/shelf-map/ShelfMapPage'
 
@@ -92,6 +93,7 @@ const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
   STAFF_TIME: <TimePage />,
   CASH_REPORT: <CashPage />,
   STORE_LOG: <StoreLogPage />,
+  ACCOUNTS: <StoreUsersPage />,
   STORE_RESULTS: <StoreResultsPage />,
   SHELF_MAP: <ShelfMapPage />,
 }
@@ -106,7 +108,8 @@ const toolRoutes = (Object.keys(TOOL_ROUTES) as ToolCategory[]).map((category) =
   ),
 }))
 
-const router = createBrowserRouter([
+// Router powstaje dopiero przy pierwszym wyświetleniu, bo pod adresem panelu administratora działa inna aplikacja.
+const routes: RouteObject[] = [
   { path: '/logowanie', element: <LoginPage /> },
   { path: '/aktywacja', element: <ActivationPage /> },
   {
@@ -316,7 +319,7 @@ const router = createBrowserRouter([
         path: '/ustawienia/uzytkownicy',
         element: (
           <RequireAuth ownerOnly>
-            <UsersPage />
+            <AccountsMovedPage />
           </RequireAuth>
         ),
       },
@@ -348,8 +351,11 @@ const router = createBrowserRouter([
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
-])
+]
+
+let router: ReturnType<typeof createBrowserRouter> | undefined
 
 export function App() {
+  router ??= createBrowserRouter(routes)
   return <RouterProvider router={router} />
 }

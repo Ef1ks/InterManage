@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { Form, FormActions, FormNote, SegmentedField, SelectField, TextField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useCan } from '@/features/auth/api'
 import { useEmployeeActions, useLoginSuggestion, useStaffAccounts } from '@/features/staff/api'
 import { applyServerErrors } from '@/lib/form-errors'
 import type { StaffEmployee } from '@/lib/types'
@@ -52,6 +53,8 @@ function LinkAccountBody({
   onDone: () => void
 }) {
   const [mode, setMode] = useState<Mode>('existing')
+  // Zaproszenie (nowe konto) tylko z uprawnieniem „Zakładanie kont”.
+  const canCreateAccounts = useCan('ACCOUNTS', 'EDIT')
   const [formError, setFormError] = useState<string | null>(null)
   const { linkAccount, inviteAccount } = useEmployeeActions(storeId)
   const { data: accounts = [] } = useStaffAccounts(storeId, true)
@@ -105,7 +108,9 @@ function LinkAccountBody({
         </DialogDescription>
       </DialogHeader>
 
-      <SegmentedField label="Konto" options={MODES} value={mode} onChange={setMode} className="w-fit" />
+      {canCreateAccounts && (
+        <SegmentedField label="Konto" options={MODES} value={mode} onChange={setMode} className="w-fit" />
+      )}
 
       {mode === 'existing' ? (
         <Controller

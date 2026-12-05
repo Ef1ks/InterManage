@@ -25,6 +25,7 @@ export type PermissionCategory =
   | 'STORE_AGENT'
   | 'SHELF_MAP'
   | 'BUTCHER_PRODUCTION'
+  | 'ACCOUNTS'
 
 /**
  * Kategorie, które są narzędziem z własną stroną (DASHBOARD to tylko zawartość pulpitu, CHAT to zarządzanie czatem,
@@ -226,6 +227,25 @@ export type User = {
   positionName: string | null
   /** Właściciel włączył temu kontu zlecanie zadań (właściciel zleca zawsze). */
   canAssignTasks: boolean
+  createdAt: string
+}
+
+/** Konto z dostępem do sklepu (Użytkownicy sklepu). */
+export type StoreUser = {
+  id: string
+  displayName: string
+  username: string
+  email: string | null
+  owner: boolean
+  enabled: boolean
+  pendingActivation: boolean
+  /** Ranga w tym sklepie („Właściciel” dla właściciela aplikacji), brak = bez rangi. */
+  rankName: string | null
+  /** Wpis w Pracownikach tego sklepu (do ponownego linku aktywacyjnego). */
+  employeeId: string | null
+  positionName: string | null
+  /** Numer innego sklepu, w którym konto pracuje na stanowisku. */
+  positionStoreNumber: string | null
   createdAt: string
 }
 
@@ -1383,6 +1403,8 @@ export type PurchasePriceComparison = {
 
 export type PurchasePriceView = 'ALL' | 'COMPARED' | 'DIFFERENT' | 'TO_LINK' | 'PACK'
 export type PurchasePriceCadencier = 'ALL' | 'IN' | 'OUT'
+/** Zakupy od wszystkich dostawców albo bez bazy (SCAPR). */
+export type PurchasePriceSuppliers = 'ALL' | 'WITHOUT_SCAPR'
 export type PurchasePriceSort = 'NAME' | 'EAN' | 'SPREAD'
 
 export type PurchasePriceRow = {
@@ -1417,7 +1439,14 @@ export type PurchasePriceCell = {
   /** Cena z cadencier za sztukę tego sklepu, `null` = poza cadencier. */
   cadencierPrice: number | null
   /** Różne ceny z okresu (za sztukę porównania) od najniższej; pusta = sklep nie kupił. */
-  prices: { price: number; deliveries: PurchasePriceDelivery[] }[]
+  prices: PurchasePricePrice[]
+}
+
+export type PurchasePricePrice = {
+  price: number
+  /** Co najmniej 3 razy taniej niż mediana dostaw sklepu (gratis na bonie, krótki termin): bez udziału w porównaniu. */
+  outlier: boolean
+  deliveries: PurchasePriceDelivery[]
 }
 
 export type PurchasePriceDelivery = {
@@ -4263,6 +4292,8 @@ export type BaseDeliveryLine = {
   cn: string | null
   product: DataEntryCatalogProduct | null
   catalogDeposit: number | null
+  /** Artykuł z kartoteki zablokowany na kasie (KASA = 1, „Brak przejścia do kasy”). */
+  tillBlocked: boolean
 }
 
 export type BaseDelivery = {

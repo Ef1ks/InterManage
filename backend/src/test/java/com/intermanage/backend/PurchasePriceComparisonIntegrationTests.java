@@ -218,6 +218,38 @@ class PurchasePriceComparisonIntegrationTests {
     }
 
     @Test
+    void skipsOutlierDeliveriesAndFiltersOutBaseSupplier() throws Exception {
+        product(ours, "0000000000801", "5908888888883", "GROSZEK 400G", "01 04 01");
+        product(theirs, "0000000000801", "5908888888883", "GROSZEK 400G", "01 04 01");
+        // U nas dwie dostawy po 3,59 i jedna po 0,41 (gratis rozpisany na bonie): nie liczy się do porównania.
+        delivery(ours, 3, "0000000000801", "5908888888883", "40", "143.60", "SCAPR POLSKA SP.Z.O.O.");
+        delivery(ours, 5, "0000000000801", "5908888888883", "40", "143.60", "SCAPR POLSKA SP.Z.O.O.");
+        delivery(ours, 7, "0000000000801", "5908888888883", "972", "398.52", "SCAPR POLSKA SP.Z.O.O.");
+        delivery(theirs, 3, "0000000000801", "5908888888883", "40", "143.60", "SCAPR POLSKA SP.Z.O.O.");
+        delivery(theirs, 4, "0000000000801", "5908888888883", "10", "34.90", "DABEX");
+
+        String url = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(30) + "&to=" + today
+                + "&stores=" + ours + "&stores=" + theirs + "&query=groszek";
+        mvc.perform(get(url).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].price").value(0.41))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].outlier").value(true))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[1].price").value(3.59))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[1].outlier").value(false))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].price").value(3.49))
+                // 3,59 wobec 3,49, a nie 3,49 wobec 0,41.
+                .andExpect(jsonPath("$.rows[0].spread").value(2.9));
+
+        // Bez bazy: u nas nic nie zostaje, w drugim sklepie tylko DABEX.
+        mvc.perform(get(url + "&suppliers=WITHOUT_SCAPR").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices.length()").value(0))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices.length()").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].price").value(3.49));
+    }
+
+    @Test
     void rejectsStoresOutsideUserAccessAndTooLongPeriods() throws Exception {
         String base = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(10) + "&to=" + today;
         mvc.perform(get(base + "&stores=" + UUID.randomUUID()).cookie(owner))
@@ -240,6 +272,11 @@ class PurchasePriceComparisonIntegrationTests {
     }
 
     private String delivery(String store, int daysAgo, String itm8, String ean, String quantity, String value) {
+        return delivery(store, daysAgo, itm8, ean, quantity, value, "Dostawca 100");
+    }
+
+    private String delivery(String store, int daysAgo, String itm8, String ean, String quantity, String value,
+            String supplier) {
         String documentImport = jdbc.queryForObject("""
                 insert into document_imports (store_id, file_name, report_generated_at, period_from, period_to,
                     total_lines, saved_lines, created_count, updated_count, skipped_lines)
@@ -248,15 +285,15 @@ class PurchasePriceComparisonIntegrationTests {
         String id = jdbc.queryForObject("""
                 insert into documents (store_id, type, number, document_date, supplier_code, supplier_name,
                     line_count, purchase_value, sale_value_gross, first_import_id, last_import_id)
-                values (?::uuid, 'PZ', ?, ?::timestamp, '100', 'Dostawca 100', 1, ?::numeric, 0, ?::uuid, ?::uuid)
+                values (?::uuid, 'PZ', ?, ?::timestamp, '100', ?, 1, ?::numeric, 0, ?::uuid, ?::uuid)
                 returning id""",
-                String.class, store, String.valueOf(nextNumber++), today.minusDays(daysAgo) + " 10:00", value,
-                documentImport, documentImport);
+                String.class, store, String.valueOf(nextNumber++), today.minusDays(daysAgo) + " 10:00", supplier,
+                value, documentImport, documentImport);
         jdbc.update("""
                 insert into document_lines (document_id, line_number, itm8, ean, supplier_code, supplier_name,
                     quantity, purchase_value)
-                values (?::uuid, 1, ?, ?, '100', 'Dostawca 100', ?::numeric, ?::numeric)""",
-                id, itm8, ean, quantity, value);
+                values (?::uuid, 1, ?, ?, '100', ?, ?::numeric, ?::numeric)""",
+                id, itm8, ean, supplier, quantity, value);
         return id;
     }
 

@@ -77,6 +77,13 @@ public class PurchasePriceComparisonService {
     /** Typowe wielopaki: cena sklepu tyle razy wyższa od najniższej to zwykle inne opakowanie, nie drożej. */
     private static final int[] PACK_SIZES = {2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24};
     private static final BigDecimal PACK_TOLERANCE = new BigDecimal("0.05");
+    /**
+     * Dostawa co najmniej tyle razy tańsza od mediany dostaw artykułu w sklepie (np. 0,41 zł przy 3,59 zł: gratis
+     * rozpisany na bonie, wyprzedaż krótkiego terminu, błąd) jest nietypowa i nie liczy się do porównania sklepów.
+     */
+    static final BigDecimal OUTLIER_RATIO = BigDecimal.valueOf(3);
+    /** Dostawca bazy: nazwa z bonu zaczyna się od SCAPR (SCAPR POLSKA, CNUF88110, IMC, DDD). */
+    private static final String BASE_SUPPLIER_PREFIX = "SCAPR";
 
     /** Które wiersze pokazać. */
     public enum View {
@@ -101,8 +108,13 @@ public class PurchasePriceComparisonService {
         NAME, EAN, SPREAD
     }
 
+    /** Zakupy od których dostawców liczyć: wszystkie albo bez bazy (SCAPR). */
+    public enum Suppliers {
+        ALL, WITHOUT_SCAPR
+    }
+
     public record Request(LocalDate from, LocalDate to, List<UUID> stores, String query, List<String> nomenclatures,
-            View view, Cadencier cadencier, Sort sort, int offset, int limit) {
+            View view, Cadencier cadencier, Suppliers suppliers, Sort sort, int offset, int limit) {
     }
 
     private final DocumentLineRepository lines;
@@ -141,7 +153,8 @@ public class PurchasePriceComparisonService {
         checkPeriod(request.from(), request.to());
         List<StoreSummary> stores = stores(storeId, userId, request.stores());
         List<UUID> ids = stores.stream().map(StoreSummary::id).toList();
-        List<RowData> rows = rows(ids, request.from(), request.to());
+        List<RowData> rows = rows(ids, request.from(), request.to(),
+                request.suppliers() == Suppliers.WITHOUT_SCAPR);
 
         List<String> words = words(request.query());
         List<String> codes = request.nomenclatures() == null ? List.of()
@@ -178,7 +191,7 @@ public class PurchasePriceComparisonService {
             throw ApiException.badRequest("Sklepu artykułu nie ma w raporcie");
         }
         String code = padItm8(itm8);
-        List<RowData> rows = rows(ids, from, to);
+        List<RowData> rows = rows(ids, from, to, false);
         RowData source = rows.stream()
                 .filter(row -> row.articles.containsKey(sourceStoreId)
                         && row.articles.get(sourceStoreId).itm8.equals(code))
@@ -260,9 +273,10 @@ public class PurchasePriceComparisonService {
      * są połączone ręcznie, a bez żadnego używalnego EAN-u ten sam krajowy ITM8 (lokalny {@code 99…} jest w każdym
      * sklepie innym towarem). Multikod wspólny dla kilku artykułów jednego sklepu (np. kod kartonu kilku smaków)
      * nie łączy; główny EAN łączy zawsze. Multikod z liczbą sztuk (4-pak) łączy z przelicznikiem: cena sklepu, który
-     * przyjmuje 4-pak jako jedną sztukę, jest w wierszu dzielona przez 4 ({@link Units}).
+     * przyjmuje 4-pak jako jedną sztukę, jest w wierszu dzielona przez 4 ({@link Units}). {@code withoutScapr}: bez
+     * przyjęć od bazy, więc towar kupiony tylko w bazie wypada z raportu.
      */
-    private List<RowData> rows(List<UUID> storeIds, LocalDate from, LocalDate to) {
+    private List<RowData> rows(List<UUID> storeIds, LocalDate from, LocalDate to, boolean withoutScapr) {
         Map<UUID, StoreData> raw = load(storeIds, from, to);
         ArticleLinks links = articleLinks.between(storeIds);
         Units units = new Units();
@@ -270,6 +284,9 @@ public class PurchasePriceComparisonService {
         for (UUID storeId : storeIds) {
             StoreData data = raw.get(storeId);
             for (Line line : data.lines) {
+                if (withoutScapr && line.fromScapr()) {
+                    continue;
+                }
                 String node = storeId + "|" + line.itm8;
                 Article article = articles.get(node);
                 if (article == null) {
@@ -601,6 +618,11 @@ public class PurchasePriceComparisonService {
                     row.getQuantity(), row.getPrice(), row.getEan(), row.getName(), row.getNomenclature(),
                     row.getCadencierPrice());
         }
+
+        boolean fromScapr() {
+            return supplierName != null
+                    && supplierName.strip().toUpperCase(Locale.ROOT).startsWith(BASE_SUPPLIER_PREFIX);
+        }
     }
 
     /** Przyjęcie artykułu; {@code weight}: sztuka artykułu w jednostkach grupy ({@link Units}). */
@@ -615,6 +637,16 @@ public class PurchasePriceComparisonService {
         BigDecimal compared(BigDecimal reference) {
             return priceGroup(line.price.divide(factor(reference), UNIT_MATH));
         }
+    }
+
+    /** Mediana posortowanych cen; {@code null}, gdy jest mniej niż dwie. */
+    static BigDecimal median(List<BigDecimal> sorted) {
+        int size = sorted.size();
+        if (size < 2) {
+            return null;
+        }
+        return size % 2 == 1 ? sorted.get(size / 2)
+                : sorted.get(size / 2 - 1).add(sorted.get(size / 2)).divide(BigDecimal.TWO, UNIT_MATH);
     }
 
     /** Ile sztuk porównania: 4, 0,25; bez zbędnych zer. */
@@ -638,6 +670,8 @@ public class PurchasePriceComparisonService {
         BigDecimal weight = BigDecimal.ONE;
         BigDecimal reference = BigDecimal.ONE;
         BigDecimal lowest;
+        /** Mediana cen dostaw za jednostkę porównania (każda dostawa raz); {@code null} przy jednej dostawie. */
+        BigDecimal median;
 
         Article(UUID storeId, Line line, Set<String> eans) {
             this.storeId = storeId;
@@ -649,13 +683,20 @@ public class PurchasePriceComparisonService {
             this.eans = new HashSet<>(eans);
         }
 
-        /** Ceny za jednostkę porównania od najniższej (bez faktur, do porównań i filtrów). */
+        /** Najniższa cena za jednostkę porównania bez dostaw nietypowych (do porównań i filtrów). */
         void finish(BigDecimal reference) {
             this.reference = reference;
             deliveries.sort(Comparator.comparing((Delivered delivered) -> delivered.line.date).reversed()
                     .thenComparing(delivered -> delivered.line.number, Comparator.reverseOrder()));
-            lowest = deliveries.stream().map(delivered -> delivered.compared(reference))
-                    .min(Comparator.naturalOrder()).orElse(null);
+            List<BigDecimal> prices = deliveries.stream().map(delivered -> delivered.compared(reference)).sorted()
+                    .toList();
+            median = median(prices);
+            lowest = prices.stream().filter(price -> !outlier(price)).findFirst().orElse(null);
+        }
+
+        /** Cena co najmniej {@link #OUTLIER_RATIO} razy niższa od mediany dostaw sklepu (od dwóch dostaw). */
+        boolean outlier(BigDecimal price) {
+            return median != null && price.multiply(OUTLIER_RATIO).compareTo(median) < 0;
         }
 
         /** Sztuka artykułu w jednostkach porównania (4 = artykuł to 4-pak sztuki porównania). */
@@ -676,7 +717,8 @@ public class PurchasePriceComparisonService {
                                 invoice == null ? null : invoice.invoiceNumber()));
             }
             return grouped.entrySet().stream()
-                    .map(entry -> new PurchasePriceComparison.Price(entry.getKey(), entry.getValue()))
+                    .map(entry -> new PurchasePriceComparison.Price(entry.getKey(), outlier(entry.getKey()),
+                            entry.getValue()))
                     .toList();
         }
 

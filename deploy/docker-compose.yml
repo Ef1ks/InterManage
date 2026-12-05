@@ -7,6 +7,9 @@ services:
   backend:
     image: ghcr.io/ef1ks/intermanage-backend:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    # Limit pamięci: JVM bierze na stertę 75% tej wartości. Bez limitu widziała cały LXC (wspólny z betą) i zajmowała 6-7 GB.
+    mem_limit: ${BACKEND_MEM_LIMIT:-8g}
+    memswap_limit: ${BACKEND_MEM_LIMIT:-8g}
     environment:
       DB_URL: ${DB_URL:?ustaw DB_URL w .env}
       DB_USERNAME: ${DB_USERNAME:?ustaw DB_USERNAME w .env}
@@ -63,6 +66,10 @@ services:
       # nginx podaje X-Forwarded-Proto, więc Spring wie, że żądanie przyszło po HTTPS.
       SERVER_FORWARD_HEADERS_STRATEGY: native
       TZ: Europe/Warsaw
+      # Wersja na stronie Serwer w panelu administratora.
+      APP_VERSION: ${IMAGE_TAG:-latest}
+      # Panel administratora: adres w mailach z alertami.
+      ADMIN_URL: https://admin.intermanage.pl
       # Dziennik sklepu: zdarzenia, których baza nie przyjęła (utrata połączenia), czekają tu na odtworzenie.
       STORE_EVENTS_SPOOL_DIR: /app/store-events
     volumes:

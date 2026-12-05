@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -51,6 +52,17 @@ class StaffIntegrationTests {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    JwtService jwtService;
+
+    @Autowired
+    com.intermanage.backend.auth.security.BackgroundAccounts backgroundAccounts;
+
+    /** Sesja panelu administratora właściciela (konta firmy są tylko w panelu). */
+    private Cookie admin(Cookie owner) {
+        return AdminCookies.of(owner, jwtService, backgroundAccounts);
+    }
 
     @Autowired
     JdbcTemplate jdbc;
@@ -173,11 +185,11 @@ class StaffIntegrationTests {
         assertThat(role(userId)).isEqualTo(other);
 
         // W Użytkownikach roli takiego konta nie da się zmienić.
-        send(owner, put("/api/settings/users/" + userId), "{\"displayName\":\"Jan " + surname + "\",\"email\":\""
+        send(admin(owner), put("/api/settings/users/" + userId), "{\"displayName\":\"Jan " + surname + "\",\"email\":\""
                 + email(surname) + "\",\"owner\":false,\"enabled\":true,\"storeRoles\":{\"" + store + "\":\""
                 + TestRanks.rank(jdbc, cashierRole, store) + "\"}}")
                 .andExpect(status().isConflict());
-        mvc.perform(get("/api/settings/users").cookie(owner))
+        mvc.perform(get("/api/settings/users").cookie(admin(owner)))
                 .andExpect(jsonPath("$[?(@.id == '" + userId + "')].positionName").value("Kierownik kas"));
     }
 
@@ -307,17 +319,19 @@ class StaffIntegrationTests {
 
     @Test
     void personWithStaffEditCannotGrantMoreThanOwnPermissions() throws Exception {
-        String limited = createRole("{\"STAFF\":\"EDIT\"}");
+        String limited = createRole("{\"STAFF\":\"EDIT\",\"ACCOUNTS\":\"EDIT\"}");
         Cookie manager = worker(limited);
-        String boss = createPosition(department, "Kierownik", managerRole, List.of());
+        // Ranga wyżej od zarządzającego (więcej uprawnień niż jego Pracownicy i Zakładanie kont).
+        String higher = createRole("{\"STAFF\":\"EDIT\",\"ACCOUNTS\":\"EDIT\",\"SALES\":\"EDIT\"}");
+        String boss = createPosition(department, "Kierownik", higher, List.of());
         String surname = surname();
 
         // Stanowisko z większą rolą: ani go nie nada, ani nie założy, ani nie zmieni nim czyjejś roli.
         send(manager, post(path("/employees")), employeeBody("Jan " + surname, boss, email(surname)))
                 .andExpect(status().isForbidden());
-        send(manager, post(path("/positions")), position(department, "Inny", managerRole, List.of()))
+        send(manager, post(path("/positions")), position(department, "Inny", higher, List.of()))
                 .andExpect(status().isForbidden());
-        send(manager, put(path("/positions/" + cashier)), position(department, "Kasjer", managerRole, List.of()))
+        send(manager, put(path("/positions/" + cashier)), position(department, "Kasjer", higher, List.of()))
                 .andExpect(status().isForbidden());
 
         // Konta z większą rolą nie zmieni, np. podmieniając adres na swój.
@@ -332,6 +346,39 @@ class StaffIntegrationTests {
         String other = surname();
         send(manager, post(path("/employees")), employeeBody("Ewa " + other, allowed, email(other)))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    void onlyAccountCreatorsInviteAndSeeStoreUsers() throws Exception {
+        // Pracownicy bez „Zakładania kont”: pracownik bez konta tak, nowe konto nie, lista kont sklepu też nie.
+        Cookie staffOnly = worker(createRole("{\"STAFF\":\"EDIT\"}"));
+        String surname = surname();
+        send(staffOnly, post(path("/employees")), employeeBody("Jan " + surname, cashier, email(surname)))
+                .andExpect(status().isForbidden());
+        send(staffOnly, post(path("/employees/without-account")),
+                "{\"displayName\":\"Ola " + surname + "\",\"positionId\":\"" + cashier + "\",\"shifts\":[]}")
+                .andExpect(status().isCreated());
+        mvc.perform(get("/api/stores/" + store + "/users").cookie(staffOnly)).andExpect(status().isForbidden());
+
+        // Samo „Zakładanie kont”: widzi stanowiska i zakłada konto (zawsze jako pracownik ze stanowiskiem).
+        Cookie creator = worker(createRole("{\"ACCOUNTS\":\"EDIT\"}"));
+        mvc.perform(get(path("/structure")).cookie(creator)).andExpect(status().isOk());
+        String cheap = createPosition(department, "Pomocnik " + surname, createRole("{}"), List.of());
+        String invited = surname();
+        String employee = id(send(creator, post(path("/employees")), employeeBody("Ewa " + invited, cheap, email(invited)))
+                .andExpect(status().isCreated()));
+        send(creator, post(path("/employees/" + employee + "/invitation")), null).andExpect(status().isNoContent());
+
+        // Lista kont sklepu: każdy z dostępem, z rangą i stanowiskiem, zaproszony czeka na aktywację.
+        String users = mvc.perform(get("/api/stores/" + store + "/users").cookie(creator))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<Map<String, Object>> found = JsonPath.read(users, "$[?(@.username == 'e" + invited + "')]");
+        assertThat(found).hasSize(1);
+        assertThat(found.getFirst()).containsEntry("positionName", "Pomocnik " + surname)
+                .containsEntry("employeeId", employee)
+                .containsEntry("pendingActivation", true);
+        assertThat(JsonPath.<List<Object>>read(users, "$[?(@.owner == true)]")).isNotEmpty();
     }
 
     @Test
