@@ -37,6 +37,7 @@ import com.intermanage.backend.dataentry.dto.CatalogListItem;
 import com.intermanage.backend.dataentry.dto.CatalogListPage;
 import com.intermanage.backend.dataentry.dto.CatalogListRequest;
 import com.intermanage.backend.dataentry.dto.CatalogProduct;
+import com.intermanage.backend.dataentry.dto.DataEntryDelivery;
 import com.intermanage.backend.dataentry.dto.DataEntryInvoice;
 import com.intermanage.backend.dataentry.dto.DataEntryInvoiceItem;
 import com.intermanage.backend.dataentry.dto.DataEntryInvoicePage;
@@ -303,6 +304,24 @@ public class DataEntryController {
             @AuthenticationPrincipal AppUserPrincipal principal) {
         supplierAccess.requireReadable(principal.getId(), storeId, invoiceId);
         return corrections.lines(storeId, invoiceId, documentId);
+    }
+
+    /**
+     * Przyjęcie PZ z raportu (Weryfikacja przyjęć, przepłacone, ceny zakupu…) do tabeli: faktury KSeF, które konto może
+     * otworzyć, i linie bonu po korektach.
+     */
+    @GetMapping("/deliveries/{documentId}")
+    @PreAuthorize(VIEW)
+    public DataEntryDelivery delivery(@PathVariable UUID storeId, @PathVariable UUID documentId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return corrections.delivery(storeId, documentId, invoiceId -> {
+            try {
+                supplierAccess.requireReadable(principal.getId(), storeId, invoiceId);
+                return true;
+            } catch (ApiException e) {
+                return false;
+            }
+        });
     }
 
     /** Artykuły z kartoteki dla wpisanych EAN-ów albo ITM8 ({@code ?ean=…&ean=…}). */

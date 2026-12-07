@@ -106,7 +106,7 @@ export function BonCorrectionDialog({
     const quantities = new Map(selected.map((row) => [row.id, row.value ?? 0]))
     const items = bonCorrectionItems(bon.number, merged, quantities)
     try {
-      await navigator.clipboard.writeText(buildCorrectionMacro(items, todayIso(), true, type, print))
+      await navigator.clipboard.writeText(buildCorrectionMacro(items, todayIso(), type, print))
     } catch {
       toast.error('Nie udało się skopiować makra do schowka')
       return

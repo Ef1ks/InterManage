@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -24,7 +25,9 @@ import com.intermanage.backend.agent.entity.AgentFeature;
 import com.intermanage.backend.agent.entity.AgentMacroJob;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
+import com.intermanage.backend.agent.entity.AgentPriceChange;
 import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
+import com.intermanage.backend.agent.repository.AgentPriceChangeRepository;
 import com.intermanage.backend.agent.repository.StoreAgentFeatureRepository;
 import com.intermanage.backend.agent.repository.StoreAgentRepository;
 import com.intermanage.backend.auth.entity.PermissionCategory;
@@ -45,6 +48,11 @@ import com.intermanage.backend.store.entity.Store;
  * danych ani gdy komputer jest zajęty; makro, którego nikt nie podjął (brak komputera, „Anuluj”), ponawia po
  * {@link #RETRY_AFTER}. Błąd od razu idzie powiadomieniem push do właścicieli aplikacji i osób z edycją agenta w sklepie
  * (toast w przeglądarce jest jak przy każdym makrze); po {@link #MAX_FAILURES} błędach w dniu automat czeka do jutra.
+ *
+ * <p>Po zmianie cen (makro promocji, zmiana cen z folderu, makro promocji skopiowane do Schowka) automat rusza
+ * wcześniej i także poza godzinami: po {@link #PRICE_QUIET} bez kolejnej zmiany, najpóźniej {@link #PRICE_LIMIT} od
+ * pierwszej niewysłanej, żeby przy wprowadzaniu promocji co chwilę nie wysyłał po każdej. Taki przebieg liczy się jak
+ * przebieg automatu, więc następny godzinowy jest godzinę po nim.
  */
 @Service
 public class PendingLabelsMacroService {
@@ -52,6 +60,13 @@ public class PendingLabelsMacroService {
     private static final Logger log = LoggerFactory.getLogger(PendingLabelsMacroService.class);
     static final Duration EVERY = Duration.ofHours(1);
     static final Duration RETRY_AFTER = Duration.ofMinutes(15);
+    static final Duration PRICE_QUIET = Duration.ofMinutes(10);
+    static final Duration PRICE_LIMIT = Duration.ofMinutes(30);
+    /** Zmiana starsza (np. wieczorem, gdy komputer był wyłączony) czeka już na automat godzinowy. */
+    static final Duration PRICE_STALE = Duration.ofHours(12);
+    /** Makra, po których udanym końcu ceny w Mercalys są inne. */
+    private static final Set<AgentMacroKind> PRICE_MACROS = Set.of(AgentMacroKind.PROMO_ENTRY,
+            AgentMacroKind.PRICE_CONTROL);
     static final int SPREAD_MINUTES = 5;
     static final int MAX_FAILURES = 2;
     private static final int MESSAGE_LENGTH = 300;
@@ -66,6 +81,7 @@ public class PendingLabelsMacroService {
     private final AppUserRepository users;
     private final UserStoreRoleRepository storeRoles;
     private final PushService push;
+    private final AgentPriceChangeRepository priceChanges;
     private final TransactionTemplate transaction;
     private final boolean enabled;
     private final LocalTime from;
@@ -74,7 +90,8 @@ public class PendingLabelsMacroService {
     public PendingLabelsMacroService(AgentMacroService macros, AgentMacroJobRepository jobs,
             StoreAgentRepository agents, StoreAgentFeatureRepository features,
             StoreAgentFeatureService featureSwitches, AppUserRepository users,
-            UserStoreRoleRepository storeRoles, PushService push, TransactionTemplate transaction,
+            UserStoreRoleRepository storeRoles, PushService push, AgentPriceChangeRepository priceChanges,
+            TransactionTemplate transaction,
             @Value("${app.agent.pending-labels-macro.enabled:true}") boolean enabled,
             @Value("${app.agent.pending-labels-macro.from:06:00}") LocalTime from,
             @Value("${app.agent.pending-labels-macro.to:15:00}") LocalTime to) {
@@ -86,6 +103,7 @@ public class PendingLabelsMacroService {
         this.users = users;
         this.storeRoles = storeRoles;
         this.push = push;
+        this.priceChanges = priceChanges;
         this.transaction = transaction;
         this.enabled = enabled;
         this.from = from;
@@ -98,8 +116,8 @@ public class PendingLabelsMacroService {
             return;
         }
         LocalTime now = LocalTime.now(StoreTime.ZONE);
-        features.findStoreIdsSwitchedOn(AgentFeature.PENDING_LABELS_MACRO).stream()
-                .filter(storeId -> inHours(storeId, now)).forEach(this::tryDispatch);
+        features.findStoreIdsSwitchedOn(AgentFeature.PENDING_LABELS_MACRO)
+                .forEach(storeId -> tryDispatch(storeId, inHours(storeId, now)));
     }
 
     /** Godziny pracy automatu; start dnia przesunięty o 0..2×{@value #SPREAD_MINUTES} min według sklepu. */
@@ -107,9 +125,9 @@ public class PendingLabelsMacroService {
         return !now.isBefore(from.plusMinutes(shift(storeId) + SPREAD_MINUTES)) && now.isBefore(to);
     }
 
-    private void tryDispatch(UUID storeId) {
+    private void tryDispatch(UUID storeId, boolean hourly) {
         try {
-            transaction.executeWithoutResult(status -> dispatch(storeId, Instant.now()));
+            transaction.executeWithoutResult(status -> dispatch(storeId, Instant.now(), hourly));
         } catch (ApiException e) {
             // W sklepie trwa inne makro: kolejna próba przy następnym sprawdzeniu.
             log.debug("Oczekujące etykiety w sklepie {} jeszcze nie ruszyły: {}", storeId, e.getMessage());
@@ -121,17 +139,93 @@ public class PendingLabelsMacroService {
     /**
      * Sklep z włączoną funkcją: makro, gdy minął odstęp od ostatniego makra z automatu i komputer może je wziąć
      * ({@code now}: chwila sprawdzenia). Trwające „Wywołaj teraz” wstrzymuje automat do swojego końca, ale odstępu nie
-     * przesuwa.
+     * przesuwa. Zmiana cen czekająca na wysyłkę ({@link #priceRun}) uruchamia je bez względu na odstęp.
      */
     public void dispatch(UUID storeId, Instant now) {
-        if (active(jobs.findFirstByStoreIdAndKindOrderByCreatedAtDesc(storeId, AgentMacroKind.PENDING_LABELS)
-                .orElse(null))
-                || !due(lastAutomatic(storeId), now, shift(storeId))
-                || agents.isUpdating(storeId) || !macros.canRun(storeId, AgentMacroKind.PENDING_LABELS)
+        dispatch(storeId, now, true);
+    }
+
+    /** {@code hourly}: w godzinach automatu; poza nimi rusza tylko po zmianie cen. */
+    public void dispatch(UUID storeId, Instant now, boolean hourly) {
+        AgentMacroJob latest = jobs.findFirstByStoreIdAndKindOrderByCreatedAtDesc(storeId,
+                AgentMacroKind.PENDING_LABELS).orElse(null);
+        if (active(latest)) {
+            return;
+        }
+        boolean hourlyDue = hourly && due(lastAutomatic(storeId), now, shift(storeId));
+        Instant price = hourlyDue ? null : priceRun(storeId, latest, now);
+        if (!hourlyDue && (price == null || price.isAfter(now))) {
+            return;
+        }
+        if (agents.isUpdating(storeId) || !macros.canRun(storeId, AgentMacroKind.PENDING_LABELS)
                 || pausedToday(storeId, now)) {
             return;
         }
         macros.pendingLabels(storeId, null);
+    }
+
+    /**
+     * Zmiana cen w Mercalys (makro promocji, zmiana cen, makro promocji skopiowane do Schowka): odlicza do wysłania na
+     * kasy. Tylko w sklepie z włączoną funkcją; kolejna zmiana przed wysyłką przesuwa start, ale nie dalej niż
+     * {@link #PRICE_LIMIT} od pierwszej.
+     */
+    @Transactional
+    public void priceChanged(UUID storeId, Instant at) {
+        if (!enabled || !featureSwitches.isOn(storeId, AgentFeature.PENDING_LABELS_MACRO)) {
+            return;
+        }
+        AgentMacroJob sent = lastTaken(storeId);
+        AgentPriceChange change = priceChanges.findById(storeId).orElse(null);
+        if (change == null) {
+            priceChanges.save(new AgentPriceChange(storeId, at));
+            return;
+        }
+        change.changed(at, !waiting(change, sent, at));
+    }
+
+    /**
+     * Kiedy wysłać czekającą zmianę cen: {@link #PRICE_QUIET} po ostatniej, najpóźniej {@link #PRICE_LIMIT} po pierwszej;
+     * po makrze, którego nikt nie podjął, nie wcześniej niż {@link #RETRY_AFTER} po nim. Pusty = nic nie czeka.
+     */
+    Instant priceRun(UUID storeId, AgentMacroJob latest, Instant now) {
+        AgentPriceChange change = priceChanges.findById(storeId).orElse(null);
+        if (change == null || !waiting(change, lastTaken(storeId), now)) {
+            return null;
+        }
+        Instant quiet = change.getLastAt().plus(PRICE_QUIET);
+        Instant limit = change.getFirstAt().plus(PRICE_LIMIT);
+        Instant at = quiet.isBefore(limit) ? quiet : limit;
+        if (latest != null && NOT_TAKEN.contains(latest.getStatus())
+                && latest.getCreatedAt().plus(RETRY_AFTER).isAfter(at)) {
+            at = latest.getCreatedAt().plus(RETRY_AFTER);
+        }
+        return at;
+    }
+
+    /** Zmiana po ostatnim makrze, które komputer podjął (z automatu albo „Wywołaj teraz”), i nie za stara. */
+    private static boolean waiting(AgentPriceChange change, AgentMacroJob sent, Instant now) {
+        return !change.getLastAt().isBefore(now.minus(PRICE_STALE))
+                && (sent == null || change.getLastAt().isAfter(sent.getCreatedAt()));
+    }
+
+    private AgentMacroJob lastTaken(UUID storeId) {
+        return jobs.findFirstByStoreIdAndKindAndStatusNotInOrderByCreatedAtDesc(storeId,
+                AgentMacroKind.PENDING_LABELS, NOT_TAKEN).orElse(null);
+    }
+
+    /** Udane makro promocji albo zmiany cen: odliczanie do wydruku oczekujących etykiet i wysłania na kasy. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void afterPriceMacro(AgentMacroService.MacroEnded event) {
+        if (!PRICE_MACROS.contains(event.kind()) || event.status() != AgentMacroStatus.DONE) {
+            return;
+        }
+        Thread.ofVirtual().name("price-change-" + event.jobId()).start(() -> {
+            try {
+                transaction.executeWithoutResult(status -> priceChanged(event.storeId(), Instant.now()));
+            } catch (RuntimeException e) {
+                log.warn("Zmiana cen po makrze {} w sklepie {}", event.jobId(), event.storeId(), e);
+            }
+        });
     }
 
     /** „Wywołaj teraz” z przeglądarki: makro od razu, bez zmiany harmonogramu automatu. */
@@ -154,6 +248,10 @@ public class PendingLabelsMacroService {
                 AgentMacroKind.PENDING_LABELS).orElse(null);
         boolean paused = on && pausedToday(storeId, now);
         Instant next = !on || !enabled ? null : nextRun(lastAutomatic(storeId), now, shift(storeId), paused);
+        Instant price = next == null || paused ? null : priceRun(storeId, latest, now);
+        if (price != null && price.isBefore(next)) {
+            next = price.isBefore(now) ? now : price;
+        }
         return new AgentMacroApi.PendingLabelsStatus(on, active(latest), next, paused,
                 latest == null ? null : latest.getStatus().name(),
                 latest == null ? null : latest.getFinishedAt());

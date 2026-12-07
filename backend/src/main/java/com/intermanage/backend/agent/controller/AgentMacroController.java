@@ -1,5 +1,6 @@
 package com.intermanage.backend.agent.controller;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -50,6 +51,8 @@ import jakarta.validation.Valid;
  *                                                       (STORE_AGENT:VIEW albo DATA_ENTRY:VIEW)
  * POST /api/stores/{storeId}/agent-macros/pending-labels    wywołaj teraz, bez zmiany harmonogramu
  *                                                       (STORE_AGENT:EDIT albo DATA_ENTRY:EDIT)
+ * POST /api/stores/{storeId}/agent-macros/pending-labels/price-change   makro promocji skopiowane do Schowka: odliczanie
+ *                                                       do wydruku etykiet i wysłania na kasy (STORE_AGENT:VIEW albo DATA_ENTRY:VIEW)
  * GET  /api/stores/{storeId}/agent-macros/recent            trwające i ostatnie makra, trwająca aktualizacja danych
  * GET  /api/stores/{storeId}/agent-macros/{id}              stan (odliczanie, w toku, wynik, zebrane kody)
  * POST /api/stores/{storeId}/agent-macros/{id}/cancel       anuluje przed startem na komputerze
@@ -181,6 +184,14 @@ public class AgentMacroController {
     public AgentMacroApi.Job pendingLabelsNow(@PathVariable UUID storeId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return pendingLabels.runNow(storeId, principal.getId());
+    }
+
+    /** Makro promocji skopiowane do Schowka: serwer nie zobaczy jego końca, więc odliczanie od skopiowania. */
+    @PostMapping("/pending-labels/price-change")
+    @PreAuthorize("hasAnyAuthority('STORE_AGENT:VIEW', 'DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void pendingLabelsPriceChange(@PathVariable UUID storeId) {
+        pendingLabels.priceChanged(storeId, Instant.now());
     }
 
     @GetMapping("/recent")

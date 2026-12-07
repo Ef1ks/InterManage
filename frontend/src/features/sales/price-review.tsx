@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { OpenDeliveryInDataEntry } from '@/features/data-entry/OpenDeliveryInDataEntry'
 import { useCan } from '@/features/auth/api'
 import { bonNumber, documentPaths, formatDocumentDate, formatPercent, formatPrice } from '@/features/documents/format'
 import { usePriceReviewActions, type ReviewedReport } from '@/features/sales/api'
@@ -374,6 +375,7 @@ export function ReviewedDeliveryRow({
               label={`Kopiuj numer bonu ${bonNumber(delivery.number)}`}
               className="-ml-2 mr-auto"
             />
+            <OpenDeliveryInDataEntry documentId={delivery.id} size="default" />
             {canEdit && (
               <div className="flex flex-wrap gap-2">
                 {status !== 'REPORTED' && status !== 'RESOLVED' && (

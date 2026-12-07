@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { EmojiPicker } from 'frimousse'
 import { LoaderCircleIcon, SearchIcon, SmileIcon, SmilePlusIcon } from 'lucide-react'
@@ -267,6 +267,7 @@ function GifTab({ onGif }: { onGif: (file: File) => void }) {
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState<string | null>(null)
   const sentinel = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(text.trim()), 350)
@@ -279,7 +280,13 @@ function GifTab({ onGif }: { onGif: (file: File) => void }) {
   const items = pages.flatMap((page) => page.items)
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = gifs
 
-  // Kolejne GIF-y doczytują się przy końcu listy.
+  // Nowe wyszukiwanie zaczyna od góry. Bez tego lista zostawała przewinięta jak poprzednia, a wyniki z pamięci
+  // (kilka doczytanych porcji) stawały od razu daleko w dole.
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0
+  }, [query])
+
+  // Kolejne GIF-y doczytują się przy końcu listy (licząc od samej listy, nie od okna przeglądarki).
   useEffect(() => {
     const element = sentinel.current
     if (!element || !hasNextPage) return
@@ -287,7 +294,7 @@ function GifTab({ onGif }: { onGif: (file: File) => void }) {
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting) && !isFetchingNextPage) void fetchNextPage()
       },
-      { rootMargin: '200px' },
+      { root: list.current, rootMargin: '200px' },
     )
     observer.observe(element)
     return () => observer.disconnect()
@@ -332,7 +339,11 @@ function GifTab({ onGif }: { onGif: (file: File) => void }) {
           className="h-9 w-full rounded-lg border border-input bg-background pr-3 pl-8 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2" aria-busy={gifs.isFetching}>
+      <div
+        ref={list}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 [overflow-anchor:none]"
+        aria-busy={gifs.isFetching}
+      >
         {gifs.isError ? (
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">
             {gifs.error instanceof ApiError ? gifs.error.message : 'Nie udało się wczytać GIF-ów'}

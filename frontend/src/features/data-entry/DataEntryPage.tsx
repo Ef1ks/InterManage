@@ -50,7 +50,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from 'react-redux'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { CopyButton } from '@/components/CopyButton'
@@ -103,7 +103,9 @@ import { ensureFolderAccess, folderSavingSupported, type SavedFolderSpec, saveTo
 import { addDays, todayIso } from '@/lib/dates'
 import type {
   DataEntryCatalogProduct,
+  DataEntryDelivery,
   DataEntryDocument,
+  LinkedKsefInvoice,
   DataEntryXmlDocument,
   StoreSummary,
   Supplier,
@@ -122,6 +124,7 @@ import {
   type ExportPayload,
   type PriceControlPayload,
   type ProductFilePayload,
+  fetchDataEntryDelivery,
   lookupProducts,
   useDataEntryNomenclature,
   useLinkProduct,
@@ -179,7 +182,9 @@ import { LayoutEditBar, ToolbarGrid } from './ToolbarGrid'
 import { useUserLayoutSaver } from './use-layout-saver'
 import { useUserLayout } from '@/lib/user-layout'
 import { CompletedInvoiceBadge } from './CompletedInvoiceBadge'
-import { InvoicePickerDialog, usePrefetchInvoicePicker } from './InvoicePickerDialog'
+import { InvoicePickerDialog, type PickedInvoice, usePrefetchInvoicePicker } from './InvoicePickerDialog'
+import { bonLinesToInsert, DeliveryOpenDialog } from './DeliveryOpenDialog'
+import { DELIVERY_PARAM } from './OpenDeliveryInDataEntry'
 import { ArticleFileDialog } from './ArticleFileDialog'
 import { ACTION_TILE, ACTION_TONES, ActionItem, ActionMenu, TILE_WIDTH, TileContent } from './ActionMenu'
 import { LabelDialog, type LabelLine } from './LabelDialog'
@@ -386,6 +391,9 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   )
 
   const [pickerOpen, setPickerOpen] = useState(false)
+  // Faktura bonu otwartego z raportu: okno wczytywania zaczyna od jej podglądu.
+  const [pickerInvoice, setPickerInvoice] = useState<PickedInvoice | null>(null)
+  const [openedDelivery, setOpenedDelivery] = useState<DataEntryDelivery | null>(null)
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [freeCodesOpen, setFreeCodesOpen] = useState(false)
   // Kody 24 z wagą zamiast ceny (24…05000 = 5 kg). Celowo bez zapamiętania: po odświeżeniu wraca zwykłe działanie.
@@ -535,6 +543,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const load = ({ data, fromXml }: PendingDocument, mode: 'replace' | 'append') => {
     setPendingInvoice(null)
     setPickerOpen(false)
+    setPickerInvoice(null)
     setXmlOpenOpen(false)
     resetView()
     const loaded = data.lines.map(rowFromLine)
@@ -589,6 +598,102 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       setPendingInvoice(pending)
     } else {
       load(pending, 'replace')
+    }
+  }
+
+  // ---------- bon PZ z raportu (?bon=id przyjęcia): jedna faktura od razu w podglądzie, inaczej okno wyboru
+
+  const openDeliveryInvoice = (linked: LinkedKsefInvoice) => {
+    setOpenedDelivery(null)
+    setPickerInvoice({
+      id: linked.id,
+      invoiceNumber: linked.invoiceNumber,
+      sellerName: linked.sellerName,
+      sellerNip: null,
+      issueDate: linked.issueDate,
+    })
+    setPickerOpen(true)
+  }
+
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deliveryParam = searchParams.get(DELIVERY_PARAM)
+  const openingDelivery = useRef<string | null>(null)
+  useEffect(() => {
+    if (!deliveryParam) {
+      openingDelivery.current = null
+      return
+    }
+    if (openingDelivery.current === deliveryParam) return
+    openingDelivery.current = deliveryParam
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete(DELIVERY_PARAM)
+        return next
+      },
+      { replace: true },
+    )
+    const loading = toast.loading('Otwieram bon…')
+    fetchDataEntryDelivery(store.id, deliveryParam)
+      .then((delivery) => {
+        if (delivery.invoices.length === 1) openDeliveryInvoice(delivery.invoices[0])
+        else setOpenedDelivery(delivery)
+      })
+      .catch((error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się otworzyć bonu'))
+      .finally(() => toast.dismiss(loading))
+    // openDeliveryInvoice ustawia tylko stan okien.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deliveryParam, setSearchParams, store.id])
+
+  const insertBon = async (delivery: DataEntryDelivery, mode: 'replace' | 'append') => {
+    setOpenedDelivery(null)
+    const lines = bonLinesToInsert(delivery)
+    const codeOf = (line: (typeof lines)[number]) => line.articleEan ?? line.ean ?? line.itm8
+    try {
+      const byKey = await lookupByKey([...new Set(lines.map(codeOf))])
+      const added = lines.map((line) => {
+        const code = codeOf(line)
+        const scanned = withScannedProduct(
+          {
+            ...emptyRow(),
+            ean: code,
+            name: line.name ?? '',
+            brand: line.brand ?? '',
+            quantity: line.quantity,
+            unitNet: line.purchasePrice,
+          },
+          byKey.get(code.replace(/^0+/, '')) ?? null,
+        )
+        return { ...scanned, quantity: line.quantity, unitNet: line.purchasePrice ?? scanned.unitNet }
+      })
+      const before = currentDraft()
+      const kept = mode === 'append' ? before.rows.filter((row) => row.ean !== '' || row.name !== '') : []
+      const listed = suppliers?.find((item) => item.code !== null && item.code === delivery.supplierCode) ?? null
+      resetView()
+      forgetSaved()
+      setDraft({
+        invoice:
+          mode === 'append'
+            ? before.invoice
+            : {
+                id: null,
+                number: delivery.supplierDocumentNumber,
+                sellerName: delivery.supplierName,
+                sellerNip: listed?.nip ?? null,
+                issueDate: delivery.documentDate.slice(0, 10),
+                supplier: listed ? { id: listed.id, name: listed.name, nip: listed.nip } : null,
+              },
+        rows: [...kept, ...added],
+        deliOrderId: mode === 'append' ? before.deliOrderId : null,
+      })
+      toast.success(`Bon ${delivery.number} w tabeli`, {
+        description: `Artykuły: ${added.length}, ilość i cena zakupu po korektach. Popraw ceny sprzedaży i kliknij „Zmień ceny”.`,
+        action: before.rows.some((row) => row.ean !== '' || row.name !== '')
+          ? { label: 'Przywróć', onClick: () => setDraft(before) }
+          : undefined,
+      })
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : 'Nie udało się wstawić bonu do tabeli')
     }
   }
 
@@ -1926,7 +2031,14 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                 loading={loadingLst}
                 title="Wczytaj do tabeli fakturę z KSeF, dokument z dysku albo listę EAN-ów"
               >
-                <ActionItem icon={<ReceiptTextIcon />} label="Fakturę z KSeF" onClick={() => setPickerOpen(true)} />
+                <ActionItem
+                  icon={<ReceiptTextIcon />}
+                  label="Fakturę z KSeF"
+                  onClick={() => {
+                    setPickerInvoice(null)
+                    setPickerOpen(true)
+                  }}
+                />
                 <ActionItem icon={<FileCodeIcon />} label="Plik XML" onClick={() => openXml('file')} />
                 <ActionItem
                   icon={<FileUpIcon />}
@@ -2722,8 +2834,20 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       <InvoicePickerDialog
         storeId={store.id}
         open={pickerOpen}
-        onOpenChange={setPickerOpen}
+        onOpenChange={(open) => {
+          setPickerOpen(open)
+          if (!open) setPickerInvoice(null)
+        }}
         onConfirm={(data) => confirmDocument({ data })}
+        initialInvoice={pickerInvoice}
+      />
+
+      <DeliveryOpenDialog
+        delivery={openedDelivery}
+        tableHasRows={rows.some((row) => row.ean !== '' || row.name !== '')}
+        onClose={() => setOpenedDelivery(null)}
+        onInvoice={openDeliveryInvoice}
+        onBon={(delivery, mode) => void insertBon(delivery, mode)}
       />
 
       <CloseInvoicesDialog storeId={store.id} open={closeInvoicesOpen} onOpenChange={setCloseInvoicesOpen} />

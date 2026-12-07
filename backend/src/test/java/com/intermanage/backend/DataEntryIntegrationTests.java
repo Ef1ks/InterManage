@@ -1663,6 +1663,17 @@ class DataEntryIntegrationTests {
                 .andExpect(jsonPath("$[0].articleItm8").value("0000000000101"))
                 .andExpect(jsonPath("$[0].articleEan").value("5900000000012"));
 
+        // Bon otwierany z raportu: wszystkie korekty odjęte i faktura korekty przypiętej do bonu.
+        mvc.perform(get(url("/deliveries/" + bon)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.number").value("1050000"))
+                .andExpect(jsonPath("$.supplierDocumentNumber").value("FV/77/2026"))
+                .andExpect(jsonPath("$.lines.length()").value(1))
+                .andExpect(jsonPath("$.lines[0].quantity").value(5))
+                .andExpect(jsonPath("$.lines[0].articleEan").value("5900000000012"))
+                .andExpect(jsonPath("$.invoices[?(@.id == '" + correctionId + "')]").exists());
+        mvc.perform(get(url("/deliveries/" + thisOne)).cookie(owner)).andExpect(status().isNotFound());
+
         // Korekta do zera zwykłej faktury (np. błędne podsumowanie w KSeF): faktura koryguje samą siebie, więc jej bon.
         mvc.perform(get(url("/invoices/" + invoiceId + "/correction-deliveries")).cookie(owner))
                 .andExpect(status().isOk())

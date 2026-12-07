@@ -10,6 +10,7 @@ import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { OpenDeliveryInDataEntry } from '@/features/data-entry/OpenDeliveryInDataEntry'
 import { ArticleLinkDialog, type ExistingLink, type LinkStore } from '@/features/article-links/ArticleLinkDialog'
 import { shortItm8 } from '@/features/article-links/format'
 import { useCan, useMe } from '@/features/auth/api'
@@ -725,6 +726,9 @@ function DeliveryList({
                 >
                   <SquareArrowOutUpRightIcon />
                 </Button>
+              )}
+              {documentStoreId === storeId && (
+                <OpenDeliveryInDataEntry documentId={delivery.documentId} label={null} variant="ghost" size="icon-xs" />
               )}
             </span>
           </div>

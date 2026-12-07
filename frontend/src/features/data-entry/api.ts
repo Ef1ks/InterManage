@@ -17,6 +17,7 @@ import type {
   DataEntryCatalogListPage,
   CorrectionDelivery,
   CorrectionDeliveryLine,
+  DataEntryDelivery,
   DataEntryCatalogProduct,
   DataEntryInvoice,
   DataEntryInvoiceItem,
@@ -59,6 +60,10 @@ export function useLoadedKsefInvoice(storeId: string, invoiceId: string | null, 
     enabled: Boolean(invoiceId && number),
   })
 }
+
+/** Przyjęcie PZ z raportu do tabeli: faktury KSeF przyjęcia i linie bonu po korektach. */
+export const fetchDataEntryDelivery = (storeId: string, documentId: string) =>
+  api<DataEntryDelivery>(`${path(storeId)}/deliveries/${documentId}`)
 
 /**
  * Wolne kody 240001-242999 do zakładania artykułów ważonych (pełne EAN-y, np. 2400010000000), bez zajętych w kartotece,

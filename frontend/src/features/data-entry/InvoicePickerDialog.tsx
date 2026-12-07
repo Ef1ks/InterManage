@@ -87,6 +87,7 @@ export function InvoicePickerDialog({
   onConfirm,
   variant = DATA_ENTRY_PICKER,
   confirming = false,
+  initialInvoice = null,
 }: {
   storeId: string
   open: boolean
@@ -96,16 +97,30 @@ export function InvoicePickerDialog({
   variant?: InvoicePickerVariant
   /** Wczytywanie po „Wczytaj” trwa (np. szkic przyjęcia mięsa), przycisk się kręci. */
   confirming?: boolean
+  /** Okno otwiera się od razu na tej fakturze (np. bon z raportu), „Wstecz” prowadzi do listy. */
+  initialInvoice?: PickedInvoice | null
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 p-6 sm:max-w-4xl">
         {/* Okno odmontowuje treść dopiero po animacji zamknięcia, więc każde otwarcie zaczyna od listy faktur, a przy
             zamykaniu treść nie znika przed oknem (zostawało puste okno). */}
-        <Steps storeId={storeId} onConfirm={onConfirm} variant={variant} confirming={confirming} />
+        <Steps
+          storeId={storeId}
+          onConfirm={onConfirm}
+          variant={variant}
+          confirming={confirming}
+          initialInvoice={initialInvoice}
+        />
       </DialogContent>
     </Dialog>
   )
+}
+
+/** Faktura wybrana do podglądu: z listy okna albo podana z zewnątrz (faktura przyjęcia z raportu). */
+export type PickedInvoice = Pick<KsefInvoice, 'id' | 'invoiceNumber' | 'sellerName'> & {
+  sellerNip: string | null
+  issueDate: string | null
 }
 
 function Steps({
@@ -113,13 +128,15 @@ function Steps({
   onConfirm,
   variant,
   confirming,
+  initialInvoice,
 }: {
   storeId: string
   onConfirm: (invoice: DataEntryInvoice) => void
   variant: InvoicePickerVariant
   confirming: boolean
+  initialInvoice: PickedInvoice | null
 }) {
-  const [picked, setPicked] = useState<KsefInvoice | null>(null)
+  const [picked, setPicked] = useState<PickedInvoice | null>(initialInvoice)
   // Lista zostaje zamontowana pod drugim krokiem: „Wstecz” wraca do tego samego wyszukiwania, zaznaczenia i miejsca.
   return (
     <>
@@ -964,7 +981,7 @@ function SourceStep({
   confirming,
 }: {
   storeId: string
-  invoice: KsefInvoice
+  invoice: PickedInvoice
   onBack: () => void
   onConfirm: (invoice: DataEntryInvoice) => void
   confirmLabel: string
@@ -981,8 +998,10 @@ function SourceStep({
       <DialogHeader>
         <DialogTitle className="text-lg">Faktura {invoice.invoiceNumber}</DialogTitle>
         <DialogDescription>
-          {invoice.sellerName ?? invoice.sellerNip} · {formatDate(invoice.issueDate)}. Skąd wziąć EAN, po którym szukamy
-          artykułu w kartotece?
+          {[invoice.sellerName ?? invoice.sellerNip, invoice.issueDate && formatDate(invoice.issueDate)]
+            .filter(Boolean)
+            .join(' · ')}
+          . Skąd wziąć EAN, po którym szukamy artykułu w kartotece?
         </DialogDescription>
       </DialogHeader>
 

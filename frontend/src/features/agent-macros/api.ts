@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, ApiError } from '@/lib/api'
 import type { AgentActivity, AgentComputer, AgentMacroJob, PendingLabelsStatus } from '@/lib/types'
@@ -162,6 +162,19 @@ export function usePendingLabelsStatus(storeId: string | undefined, enabled: boo
     queryFn: () => api<PendingLabelsStatus>(`${path(storeId ?? '')}/pending-labels`),
     enabled: enabled && !!storeId,
     refetchInterval: 60_000,
+  })
+}
+
+/**
+ * Makro promocji skopiowane do Schowka zmienia ceny w Mercalys, a serwer nie zobaczy jego końca: odliczanie do wydruku
+ * oczekujących etykiet i wysłania cen na kasy liczy się od skopiowania (kolejne kopiowanie przesuwa start).
+ */
+export function useNotifyPriceChange(storeId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<void>(`${path(storeId ?? '')}/pending-labels/price-change`, { method: 'POST' }),
+    meta: { invalidates: false },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'agent-macros', 'pending-labels'] }),
   })
 }
 

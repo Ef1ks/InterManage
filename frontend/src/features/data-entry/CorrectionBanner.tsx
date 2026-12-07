@@ -21,14 +21,7 @@ import { cn } from '@/lib/utils'
 import type { DraftCorrection, DraftDelivery, DraftInvoice } from '@/store/dataEntryDraftSlice'
 
 import { useCorrectionBons, useCorrectionDeliveries } from './api'
-import {
-  buildCorrectionMacro,
-  isBaseProtocol,
-  isBaseSeller,
-  planCorrectionMacro,
-  readPrint,
-  savePrint,
-} from './correction-macro'
+import { buildCorrectionMacro, isBaseProtocol, planCorrectionMacro, readPrint, savePrint } from './correction-macro'
 import { type DataEntryRow, serviceKind } from './rows'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -226,7 +219,6 @@ export function CorrectionBanner({
           deliveries={[delivery, ...extra]}
           hasBeforeRows={correction.hasBeforeRows}
           toZero={toZero}
-          fromBase={isBaseSeller(invoice.sellerNip)}
           baseProtocol={isBaseProtocol(delivery.supplierCode, invoice.sellerNip)}
           print={print}
           rows={rows}
@@ -379,7 +371,6 @@ function MacroDialog({
   deliveries,
   hasBeforeRows,
   toZero,
-  fromBase,
   baseProtocol,
   print,
   rows,
@@ -392,8 +383,6 @@ function MacroDialog({
   deliveries: Delivery[]
   hasBeforeRows: boolean
   toZero: boolean
-  /** Korekta od SCA PR: makro wpisuje ITM8 z bonu zamiast EAN-u. */
-  fromBase: boolean
   /** Bon dostawcy bazy (538, 88110): protokół typu 9 zamiast 8. */
   baseProtocol: boolean
   /** Po zakończeniu PDF korekty idzie do drukarki domyślnej. */
@@ -418,7 +407,7 @@ function MacroDialog({
   const copy = async () => {
     if (!plan) return
     try {
-      await navigator.clipboard.writeText(buildCorrectionMacro(plan.items, todayIso(), fromBase, baseProtocol, print))
+      await navigator.clipboard.writeText(buildCorrectionMacro(plan.items, todayIso(), baseProtocol, print))
     } catch {
       toast.error('Nie udało się skopiować makra do schowka')
       return
@@ -472,9 +461,7 @@ function MacroDialog({
                         <td className="max-w-0 px-3 py-1.5">
                           <span className="block truncate font-medium">{item.name}</span>
                           <span className="block text-xs text-muted-foreground tabular-nums">
-                            {fromBase && item.itm8
-                              ? `ITM8 ${item.itm8.replace(/^0+/, '')} · EAN ${item.ean}`
-                              : item.ean}
+                            {item.itm8 ? `ITM8 ${item.itm8.replace(/^0+/, '')} · EAN ${item.ean}` : item.ean}
                             {deliveries.length > 1 && ` · bon ${item.bonNumber}`}
                           </span>
                           {item.added && (

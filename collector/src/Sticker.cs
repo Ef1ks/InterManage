@@ -77,13 +77,25 @@ namespace Intermanage.Collector
                 }
                 return "Artykuł nie ma multikodu przeceny " + CodePrefix + "…, a kasa bez niego nie da ceny po przecenie.";
             }
-            decimal price = decimal.Round(sticker.OldPrice * (100 - Percent) / 100m, 2);
+            decimal price = EndingNine(sticker.OldPrice * (100 - Percent) / 100m);
             if (price <= 0 || price >= sticker.OldPrice)
             {
                 return "Przecena " + Percent + "% od " + Sticker.Money(sticker.OldPrice) + " nie daje niższej ceny.";
             }
             sticker.NewPrice = price;
             return "";
+        }
+
+        /// <summary>
+        /// Cena po przecenie z procentu w dół do najbliższej końcówki 9 gr (od 1.13.1): 5,99 zł −50% = 2,995 → 2,99,
+        /// 4,20 → 4,19, 6,00 → 5,99. Wcześniej zwykłe zaokrąglenie dawało „okrągłe” ceny (3,00) zamiast 2,99.
+        /// Poniżej 0,09 zł zwraca 0 (Apply odrzuca taką przecenę).
+        /// </summary>
+        public static decimal EndingNine(decimal exact)
+        {
+            long cents = (long)decimal.Truncate(exact * 100m);
+            long nine = (cents + 1) / 10 * 10 - 1;
+            return nine <= 0 ? 0 : nine / 100m;
         }
 
         /// <summary>Krótki opis na ekran: „−30%, PRZECENA, KRÓTKA DATA, ważne do jutra, 1 szt.”.</summary>
