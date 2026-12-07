@@ -23,6 +23,14 @@ public final class SuggestionPrompt {
               1. "ten sam producent (prefiks EAN)": inne produkty tego producenta w kartotece i ich podrodziny.
                  Producent zwykle robi jeden rodzaj towaru, ale sprawdź, czy ten produkt pasuje do tej samej grupy.
               2. "podobne nazwy w kartotece": gdzie sklep trzyma produkty o podobnej nazwie.
+              Rejon 55 (kultura, rozrywka, sezony), nazwy podrodzin bywają mylące:
+              * 550601 ART. BALOWE to artykuły na przyjęcia i urodziny: balony, świeczki urodzinowe, serpentyny,
+                konfetti, papierowe talerze i kubki, oraz stroje karnawałowe;
+              * towar na Sylwestra i Nowy Rok (rok w nazwie, np. 2027, "NOWY ROK", "HAPPY NEW YEAR", "SYLWESTER",
+                seria "CELEBRATE!") idzie do 551110 FAJERWERKI, także balony, czapeczki, gwizdki i girlandy;
+              * towar na Wielkanoc do 551106, na Boże Narodzenie do 551107-551109 (choinki, oświetlenie, bombki);
+              * 551102 DMUCHAŃCE to tylko towar do wody i na plażę (baseny, koła, materace, piłki plażowe),
+                nigdy balony.
             - name: nazwa artykułu dla klienta, najwyżej 30 znaków razem ze spacjami i miarą (policz je):
               * jak najbardziej czytelna: pełne słowa, skróty tylko wtedy, gdy bez nich nazwa się nie mieści;
                 wtedy skracaj słowa opisowe (CZEKOLADOWY -> CZEKOL), a rodzaj towaru i wariant (smak, kolor) zostaw;

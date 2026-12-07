@@ -23,6 +23,8 @@ static class Win
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
@@ -282,17 +284,19 @@ static class Win
     /// <summary>WinActivate i WinWaitActive: przywraca z paska zadań, stawia na wierzchu; true, gdy aktywne w limicie.</summary>
     public static bool Activate(IntPtr hwnd, int timeoutMs)
     {
-        if (!IsWindow(hwnd))
+        // Zawieszone okno (Acrobat w trakcie otwierania kolejnego PDF-a) nie odbiera komunikatów, a BringWindowToTop
+        // i ShowWindow czekają na nie bez końca: makro stawało razem z nim.
+        if (!IsWindow(hwnd) || IsHung(hwnd))
             return false;
         if (IsIconic(hwnd))
-            ShowWindow(hwnd, SW_RESTORE);
+            ShowWindowAsync(hwnd, SW_RESTORE);
         var deadline = Environment.TickCount + timeoutMs;
         var attempt = 0;
         while (true)
         {
             if (GetForegroundWindow() == hwnd)
                 return true;
-            if (!IsWindow(hwnd))
+            if (!IsWindow(hwnd) || IsHung(hwnd))
                 return false;
             ForceForeground(hwnd, attempt++);
             if (Environment.TickCount - deadline >= 0)
@@ -324,8 +328,8 @@ static class Win
             SwitchToThisWindow(hwnd, true);
         else if (attempt % 20 == 0)
         {
-            ShowWindow(hwnd, SW_MINIMIZE);
-            ShowWindow(hwnd, SW_RESTORE);
+            ShowWindowAsync(hwnd, SW_MINIMIZE);
+            ShowWindowAsync(hwnd, SW_RESTORE);
         }
         var foreground = GetForegroundWindow();
         var mine = GetCurrentThreadId();
@@ -365,6 +369,24 @@ static class Win
     }
 
     public static void Minimize(IntPtr hwnd) => ShowWindow(hwnd, SW_MINIMIZE);
+
+    /// <summary>Okno nie odbiera komunikatów od 5 s (Windows dopisuje mu wtedy „Nie odpowiada”).</summary>
+    public static bool IsHung(IntPtr hwnd) => IsWindow(hwnd) && IsHungAppWindow(hwnd);
+
+    /// <summary>Kończy program okna (ostatnia deska ratunku, gdy okno się zawiesiło albo nie chce się zamknąć).</summary>
+    public static bool KillProcess(IntPtr hwnd)
+    {
+        try
+        {
+            using var process = Process.GetProcessById((int)Pid(hwnd));
+            process.Kill();
+            return process.WaitForExit(5000);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     /// <summary>WinClose: prośba o zamknięcie (WM_CLOSE), bez czekania.</summary>
     public static void Close(IntPtr hwnd) => PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);

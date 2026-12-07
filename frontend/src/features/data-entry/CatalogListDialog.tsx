@@ -140,7 +140,7 @@ const DEFAULT_SORT: SortState<CatalogSortKey> = { key: 'name', direction: 'asc' 
 /** Nagłówek z sortowaniem; mniejszy niż w zwykłych tabelach, bo nad nim są pola filtrów. */
 const headClass = 'group/head h-auto px-2 py-1 text-xs'
 
-/** Komórka listy: jedna linia, żeby wiersze miały równą wysokość (pełna treść w podpowiedzi). */
+/** Komórka listy: jedna linia, żeby wiersze miały równą wysokość (pełna treść w podpowiedzi); wyjątek to nazwa, która się zawija. */
 const cellClass = 'px-2 py-1.5 whitespace-nowrap'
 
 /**
@@ -366,9 +366,10 @@ export function CatalogListDialog({
         return <td className={cellClass}>{item.ean}</td>
       case 'name':
         return (
-          <td className={cn(cellClass, 'max-w-0')}>
+          // Nazwa zawija się zamiast ucinać: długie nazwy z kartoteki muszą być widoczne w całości.
+          <td className="max-w-0 px-2 py-1.5">
             <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate font-medium" title={item.name ?? undefined}>
+              <span className="min-w-0 font-medium wrap-break-word" title={item.name ?? undefined}>
                 {item.name}
               </span>
               {lastSaleDate && itm8 !== null && (

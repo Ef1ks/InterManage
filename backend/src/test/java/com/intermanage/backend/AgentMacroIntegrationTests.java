@@ -931,6 +931,66 @@ class AgentMacroIntegrationTests {
         assertThat(labelJobs()).hasSize(5);
     }
 
+    /**
+     * Po zmianie cen (makro promocji ze Schowka, makro promocji, zmiana cen) etykiety i kasy ruszają po 10 min spokoju,
+     * najpóźniej 30 min od pierwszej zmiany, także poza godzinami automatu.
+     */
+    @Test
+    void pendingLabelsRunSoonAfterPriceChanges() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String biuro = addAgent("Biuro");
+        UUID store = UUID.fromString(storeId);
+        Instant now = Instant.now();
+
+        // Funkcja wyłączona: zmiana cen nic nie zleca.
+        mvc.perform(post(base() + "/pending-labels/price-change").cookie(owner).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("select count(*) from agent_price_changes where store_id = ?::uuid",
+                Integer.class, storeId)).isZero();
+
+        automatic("PENDING_LABELS_MACRO", true);
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, now);
+        finishLabels(biuro, now);
+
+        // Makro promocji skopiowane do Schowka: wysyłka 10 min po skopiowaniu, poza godzinami też.
+        mvc.perform(post(base() + "/pending-labels/price-change").cookie(owner).with(csrf()))
+                .andExpect(status().isNoContent());
+        Instant next = Instant.parse(JsonPath.read(mvc.perform(get(base() + "/pending-labels").cookie(owner))
+                .andReturn().getResponse().getContentAsString(), "$.nextAt"));
+        assertThat(next).isBetween(now.plus(Duration.ofMinutes(9)), now.plus(Duration.ofMinutes(11)));
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(5)), false);
+        assertThat(labelJobs()).hasSize(1);
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(11)), false);
+        assertThat(labelJobs()).hasSize(2);
+        finishLabels(biuro, now.plus(Duration.ofMinutes(11)));
+
+        // Zmiany co 8 min odsuwają wysyłkę, ale najpóźniej 30 min od pierwszej.
+        for (int minute = 20; minute <= 44; minute += 8) {
+            pendingLabels.priceChanged(store, now.plus(Duration.ofMinutes(minute)));
+            pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(minute + 1)), false);
+        }
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(49)), false);
+        assertThat(labelJobs()).hasSize(2);
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(50)), false);
+        assertThat(labelJobs()).hasSize(3);
+        finishLabels(biuro, now.plus(Duration.ofMinutes(50)));
+
+        // Wysłane: nic więcej nie czeka.
+        pendingLabels.dispatch(store, now.plus(Duration.ofMinutes(70)), false);
+        assertThat(labelJobs()).hasSize(3);
+    }
+
+    /** Ostatnie makro etykiet skończone, jakby ruszyło o {@code at}. */
+    private void finishLabels(String agent, Instant at) throws Exception {
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now(), created_at = ? "
+                + "where id = ?::uuid", java.sql.Timestamp.from(at), labelJobs().getLast());
+        poll(agent, "1.01");
+    }
+
     private List<String> labelJobs() {
         return jdbc.queryForList("select id::text from agent_macro_jobs where store_id = ?::uuid "
                 + "and kind = 'PENDING_LABELS' order by created_at", String.class, storeId);

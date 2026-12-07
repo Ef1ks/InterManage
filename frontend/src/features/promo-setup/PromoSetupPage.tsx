@@ -8,6 +8,7 @@ import { SegmentedField } from '@/components/form'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { useNotifyPriceChange } from '@/features/agent-macros/api'
 import { useCan } from '@/features/auth/api'
 import { CatalogListDialog } from '@/features/data-entry/CatalogListDialog'
 import { formatDocumentDate } from '@/features/documents/format'
@@ -126,6 +127,8 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
   const [generated, setGenerated] = useState<ProFile[] | null>(null)
   const labelsFolder = useProtoFolder(store.id)
   const addMarkdowns = useAddPriceMarkdowns(store.id)
+  // Ceny w Mercalys zmieni makro ze Schowka: odliczanie do oczekujących etykiet i wysłania na kasy (błąd nie przeszkadza).
+  const notifyPriceChange = useNotifyPriceChange(store.id)
 
   const canSeeSales = useCan('SALES')
   const canSeeInventory = useCan('INVENTORY')
@@ -321,26 +324,31 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
     toast.success(`Skopiowano makro: ${items.length} art., operacja ${code}`, {
       description: 'Przejdź do Mercalys i naciśnij Alt+E.',
     })
-    // Każdy artykuł z makra na listę cenówek, ale raz: wiersz pamięta, z czym już na nią trafił. Szkic artykułu (bez
-    // ITM8) czeka na raport kartoteki.
-    const labelKey = (row: PromoRow) =>
-      row.article?.itm8 && row.article.ean && row.price !== null && row.dateTo
-        ? promoLabelKey(row.article.itm8, row.price, row.dateTo)
-        : null
-    const toLabel = tile.rows.filter((row) => {
-      const key = labelKey(row)
-      return key !== null && row.labeled !== key
-    })
-    const markdowns = toLabel.map((row) => ({
-      itm8: row.article!.itm8!,
-      newPrice: row.price!,
-      validFrom: start,
-      validTo: row.dateTo!,
-    }))
+    notifyPriceChange.mutate()
     const latest = draftsOf(mode)[store.id] ?? draft
     setDraft({ ...latest, operation })
-    if (markdowns.length === 0) return
-    const labeled = new Map(toLabel.map((row) => [row.id, labelKey(row) ?? undefined]))
+    addToLabels(tile.rows.flatMap((row) => (row.dateTo ? [{ row, validFrom: start, validTo: row.dateTo }] : [])))
+  }
+
+  /**
+   * Artykuły promocji na listę cenówek z Magazynu, ale raz: wiersz pamięta, z czym już na nią trafił, więc kolejne
+   * kopiowanie makra albo zapis plików .PRO dodaje tylko zmienione. Szkic artykułu (bez ITM8) czeka na raport kartoteki.
+   */
+  const addToLabels = (entries: { row: PromoRow; validFrom: string; validTo: string }[]) => {
+    const toLabel = entries.flatMap((entry) => {
+      const { article, price } = entry.row
+      if (!article?.itm8 || !article.ean || price === null || price <= 0) return []
+      const key = promoLabelKey(article.itm8, price, entry.validTo)
+      return entry.row.labeled === key ? [] : [{ ...entry, itm8: article.itm8, price, key }]
+    })
+    if (toLabel.length === 0) return
+    const markdowns = toLabel.map((entry) => ({
+      itm8: entry.itm8,
+      newPrice: entry.price,
+      validFrom: entry.validFrom,
+      validTo: entry.validTo,
+    }))
+    const labeled = new Map(toLabel.map((entry) => [entry.row.id, entry.key]))
     addMarkdowns.mutate(markdowns, {
       onSuccess: () => {
         const current = draftsOf(mode)[store.id]
@@ -360,6 +368,23 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
     })
   }
 
+  /** Pliki .PRO zapisane: artykuły ich kafelków na listę cenówek, od początku okresu (nie wcześniej niż dziś). */
+  const addProFilesToLabels = (saved: ProFile[]) => {
+    const tariffs = new Set(saved.map((file) => file.tariff))
+    const today = todayIso()
+    addToLabels(
+      draft.tiles
+        .filter((tile) => tariffs.has(tileTariff(draft, tile)) && hasPeriod(tile))
+        .flatMap((tile) =>
+          tile.rows.map((row) => ({
+            row,
+            validFrom: tile.dateFrom > today ? tile.dateFrom : today,
+            validTo: tile.dateTo,
+          })),
+        ),
+    )
+  }
+
   /** Po błędzie makra: od wskazanego artykułu, bez zakładania operacji od nowa. */
   const copyResumeMacro = async (tile: PromoTile, from: number) => {
     const items = macroItems(tile)
@@ -373,6 +398,7 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
     toast.success(`Skopiowano makro od artykułu ${from + 1} z ${items.length}`, {
       description: 'Przejdź do Mercalys (ekran wpisywania artykułów promocji) i naciśnij Alt+E.',
     })
+    notifyPriceChange.mutate()
   }
 
   const setRowEnd = (tile: PromoTile, row: PromoRow, dateTo: string) =>
@@ -586,7 +612,10 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
         copy={PRO_COPY}
         labels={{
           folder: labelsFolder,
-          save: (files, folderReady) => savePromoLabels(store.id, files, labelsFolder.key, folderReady),
+          save: (files, folderReady) => {
+            addProFilesToLabels(files)
+            return savePromoLabels(store.id, files, labelsFolder.key, folderReady)
+          },
         }}
         notice={
           generated !== null && generated.length > 1 && incomplete.length > 0

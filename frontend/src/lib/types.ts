@@ -3480,6 +3480,21 @@ export type CorrectionDeliveryLine = {
   articleEan: string | null
 }
 
+/**
+ * Przyjęcie PZ otwierane z raportu we wprowadzaniu danych: faktury KSeF przyjęcia i jego korekt (te, które konto może
+ * otworzyć) i linie bonu po korektach.
+ */
+export type DataEntryDelivery = {
+  id: string
+  number: string
+  documentDate: string
+  supplierCode: string | null
+  supplierName: string | null
+  supplierDocumentNumber: string | null
+  invoices: LinkedKsefInvoice[]
+  lines: CorrectionDeliveryLine[]
+}
+
 export type DataEntryInvoice = {
   invoiceId: string
   invoiceNumber: string

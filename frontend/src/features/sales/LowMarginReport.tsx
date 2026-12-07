@@ -322,7 +322,7 @@ function InsertLinesIntoDataEntry({ storeId, delivery }: { storeId: string; deli
           unitNet: line.purchasePrice,
         }))
       }
-      label={`Do wprowadzania danych (${lines.length})`}
+      label={`Anomalie do wprowadzania danych (${lines.length})`}
       title="Artykuły z anomalią trafią do tabeli wprowadzania danych, gdzie poprawisz ceny"
       successTitle={`Bon ${bonNumber(delivery.number)} w tabeli`}
       successDescription={(count) =>

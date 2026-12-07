@@ -9,6 +9,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Base64;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -79,7 +80,7 @@ class KsefInvoicePdfTests {
     }
 
     @Test
-    void basicVariantHasTotalsDeliveryNotesInOneLineAndLineNotesUnderLines() throws IOException {
+    void basicVariantHasTotalsDeliveryNotesAndLineNotesUnderLines() throws IOException {
         String xml = new String(fixture(), StandardCharsets.UTF_8)
                 .replace("<WZ>WZ/881/2026</WZ>", "<WZ>WZ/881/2026</WZ><WZ>WZ/882/2026</WZ>")
                 .replace("<DodatkowyOpis>", "<DodatkowyOpis><NrWiersza>000001</NrWiersza><Klucz>PARTIA</Klucz>"
@@ -93,6 +94,25 @@ class KsefInvoicePdfTests {
         assertThat(text).doesNotContain("poz. 000001");
         // Numery WZ stoją pod numerem dokumentu, przed pozycjami.
         assertThat(text.indexOf("WZ/881/2026")).isLessThan(text.indexOf("Mleko 3,2% 1 l karton"));
+    }
+
+    @Test
+    void manyDeliveryNotesWrapIntoNextLinesWithoutBreakingNumbers() throws IOException {
+        StringBuilder notes = new StringBuilder();
+        for (int i = 0; i < 40; i++) {
+            notes.append("<WZ>WZ-RABEN/").append(1000 + i).append("/2026</WZ>");
+        }
+        String xml = new String(fixture(), StandardCharsets.UTF_8).replace("<WZ>WZ/881/2026</WZ>", notes.toString());
+        byte[] file = pdf.pdf(xml.getBytes(StandardCharsets.UTF_8), KSEF_NUMBER, "1111111111",
+                Instant.parse("2026-10-19T09:20:00Z"), KsefInvoicePdf.Variant.BASIC);
+
+        String text = new PdfTextExtractor(new PdfReader(file)).getTextFromPage(1);
+        List<String> noteLines = text.lines().filter(line -> line.contains("WZ-RABEN/")).toList();
+        // Stała czcionka: 40 numerów nie mieści się w jednym wierszu, więc idą do kolejnych.
+        assertThat(noteLines).hasSizeGreaterThan(2);
+        for (int i = 0; i < 40; i++) {
+            assertThat(text).contains("WZ-RABEN/" + (1000 + i) + "/2026");
+        }
     }
 
     @Test

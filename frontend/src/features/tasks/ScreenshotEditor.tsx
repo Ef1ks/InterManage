@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   CropIcon,
+  EraserIcon,
   HighlighterIcon,
+  MousePointer2Icon,
   MoveUpRightIcon,
   PencilIcon,
   Redo2Icon,
@@ -9,6 +11,7 @@ import {
   Trash2Icon,
   TypeIcon,
   Undo2Icon,
+  XIcon,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -16,11 +19,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from '@/lib/utils'
 
 type Point = { x: number; y: number }
-type Tool = 'pen' | 'marker' | 'arrow' | 'rect' | 'text' | 'crop'
+type Tool = 'select' | 'pen' | 'marker' | 'arrow' | 'rect' | 'text' | 'eraser' | 'crop'
 type Shape =
   | { kind: 'path'; marker: boolean; color: string; width: number; points: Point[] }
   | { kind: 'arrow' | 'rect'; color: string; width: number; from: Point; to: Point }
   | { kind: 'text'; color: string; size: number; at: Point; text: string }
+  /** Ślad gumki: wymazuje rysunki pod sobą, sam zrzut zostaje nietknięty. */
+  | { kind: 'erase'; width: number; points: Point[] }
 type Crop = { x: number; y: number; w: number; h: number }
 type Drawing = { shapes: Shape[]; crop: Crop | null }
 
@@ -28,11 +33,13 @@ type Drawing = { shapes: Shape[]; crop: Crop | null }
 const MAX_WIDTH = 2400
 
 const TOOLS: { value: Tool; label: string; icon: typeof PencilIcon; key: string }[] = [
+  { value: 'select', label: 'Zaznacz', icon: MousePointer2Icon, key: 'v' },
   { value: 'arrow', label: 'Strzałka', icon: MoveUpRightIcon, key: 'a' },
   { value: 'rect', label: 'Ramka', icon: SquareIcon, key: 'r' },
   { value: 'pen', label: 'Pióro', icon: PencilIcon, key: 'p' },
   { value: 'marker', label: 'Zakreślacz', icon: HighlighterIcon, key: 'z' },
   { value: 'text', label: 'Napis', icon: TypeIcon, key: 't' },
+  { value: 'eraser', label: 'Gumka', icon: EraserIcon, key: 'g' },
   { value: 'crop', label: 'Przytnij', icon: CropIcon, key: 'c' },
 ]
 
@@ -52,8 +59,10 @@ const SIZES = [
 ]
 
 /**
- * Popisanie zrzutu przed dołączeniem do zadania: strzałki, ramki, pióro, zakreślacz, napisy i przycięcie. Rysunki są
- * listą kształtów nad obrazem (cofanie i ponawianie, Ctrl+Z / Ctrl+Y), a zapis spłaszcza je w jeden obraz WEBP.
+ * Popisanie zrzutu przed dołączeniem do zadania: strzałki, ramki, pióro, zakreślacz, napisy, gumka i przycięcie.
+ * Rysunki są listą kształtów nad obrazem (cofanie i ponawianie, Ctrl+Z / Ctrl+Y); „Zaznacz” wskazuje jeden z nich do
+ * usunięcia (Delete). Gumka to też kształt, który wymazuje warstwę rysunków, nie zrzut. Zapis spłaszcza wszystko
+ * w jeden obraz WEBP.
  */
 export function ScreenshotEditor({
   source,
@@ -106,6 +115,10 @@ function Editor({
   const [cropDraft, setCropDraft] = useState<{ from: Point; to: Point } | null>(null)
   const [text, setText] = useState<{ at: Point; value: string; scale: number } | null>(null)
   const [saving, setSaving] = useState(false)
+  /** Indeks zaznaczonego kształtu; każda zmiana rysunku (też cofnięcie) zdejmuje zaznaczenie. */
+  const [selected, setSelected] = useState<number | null>(null)
+  /** Kursor nad obrazem: kółko gumki i podświetlenie kształtu pod wskaźnikiem. */
+  const [hover, setHover] = useState<Point | null>(null)
   const pointerRef = useRef<number | null>(null)
   const textRef = useRef<HTMLInputElement>(null)
   const textOpen = text !== null
@@ -139,6 +152,8 @@ function Editor({
   }, [source])
 
   const unit = base ? Math.max(2, base.width / 600) : 2
+  const eraserWidth = unit * (4 + size * 4)
+  const hovered = tool === 'select' && hover ? hitTest(drawing.shapes, hover, unit) : null
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -154,13 +169,19 @@ function Editor({
     render(context, base, draft ? [...drawing.shapes, draft] : drawing.shapes)
     const crop = cropDraft ? normalize(cropDraft.from, cropDraft.to) : drawing.crop
     if (crop) shadeOutside(context, crop, unit)
-  }, [base, drawing, draft, cropDraft, unit])
+    if (tool === 'select') {
+      if (hovered !== null && hovered !== selected) outlineShape(context, drawing.shapes[hovered], unit, false)
+      if (selected !== null && drawing.shapes[selected]) outlineShape(context, drawing.shapes[selected], unit, true)
+    }
+    if (tool === 'eraser' && hover) eraserRing(context, hover, eraserWidth, unit)
+  }, [base, drawing, draft, cropDraft, unit, tool, hover, hovered, selected, eraserWidth])
 
   const commit = useCallback(
     (next: Drawing) => {
       setPast([...past, drawing])
       setFuture([])
       setDrawing(next)
+      setSelected(null)
     },
     [past, drawing],
   )
@@ -170,6 +191,7 @@ function Editor({
     setFuture([drawing, ...future])
     setDrawing(past[past.length - 1])
     setPast(past.slice(0, -1))
+    setSelected(null)
   }, [past, future, drawing])
 
   const redo = useCallback(() => {
@@ -177,7 +199,18 @@ function Editor({
     setPast([...past, drawing])
     setDrawing(future[0])
     setFuture(future.slice(1))
+    setSelected(null)
   }, [past, future, drawing])
+
+  const removeSelected = useCallback(() => {
+    if (selected === null) return
+    commit({ ...drawing, shapes: drawing.shapes.filter((_, index) => index !== selected) })
+  }, [selected, commit, drawing])
+
+  const chooseTool = (next: Tool) => {
+    setTool(next)
+    if (next !== 'select') setSelected(null)
+  }
 
   const commitText = useCallback(() => {
     if (text && text.value.trim() !== '') {
@@ -198,7 +231,10 @@ function Editor({
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea')) return
       const key = event.key.toLowerCase()
-      if ((event.ctrlKey || event.metaKey) && key === 'z') {
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selected !== null) {
+        event.preventDefault()
+        removeSelected()
+      } else if ((event.ctrlKey || event.metaKey) && key === 'z') {
         event.preventDefault()
         if (event.shiftKey) redo()
         else undo()
@@ -207,12 +243,15 @@ function Editor({
         redo()
       } else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
         const found = TOOLS.find((option) => option.key === key)
-        if (found) setTool(found.value)
+        if (found) {
+          setTool(found.value)
+          if (found.value !== 'select') setSelected(null)
+        }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [undo, redo, text])
+  }, [undo, redo, text, selected, removeSelected])
 
   const toImage = (event: ReactPointerEvent<HTMLCanvasElement>): Point => {
     const canvas = event.currentTarget
@@ -226,6 +265,11 @@ function Editor({
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0 || !base) return
     const at = toImage(event)
+    if (tool === 'select') {
+      // Klik w pusty obszar zdejmuje zaznaczenie.
+      setSelected(hitTest(drawing.shapes, at, unit))
+      return
+    }
     if (tool === 'text') {
       if (text) commitText()
       // Skala widocznego obrazu: pole napisu stoi nad nim w miejscu kliknięcia.
@@ -236,21 +280,23 @@ function Editor({
     pointerRef.current = event.pointerId
     const width = unit * size
     if (tool === 'crop') setCropDraft({ from: at, to: at })
+    else if (tool === 'eraser') setDraft({ kind: 'erase', width: eraserWidth, points: [at] })
     else if (tool === 'pen' || tool === 'marker')
       setDraft({ kind: 'path', marker: tool === 'marker', color, width, points: [at] })
     else setDraft({ kind: tool, color, width, from: at, to: at })
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (pointerRef.current !== event.pointerId) return
     const at = toImage(event)
+    if (tool === 'select' || tool === 'eraser') setHover(at)
+    if (pointerRef.current !== event.pointerId) return
     if (cropDraft) {
       setCropDraft({ from: cropDraft.from, to: at })
       return
     }
     setDraft((current) => {
       if (!current || current.kind === 'text') return current
-      if (current.kind === 'path') return { ...current, points: [...current.points, at] }
+      if (current.kind === 'path' || current.kind === 'erase') return { ...current, points: [...current.points, at] }
       return { ...current, to: at }
     })
   }
@@ -266,11 +312,10 @@ function Editor({
       return
     }
     if (!draft) return
-    const tiny =
-      draft.kind !== 'path' &&
-      draft.kind !== 'text' &&
-      Math.hypot(draft.to.x - draft.from.x, draft.to.y - draft.from.y) < unit * 3
-    if (!tiny) commit({ ...drawing, shapes: [...drawing.shapes, draft] })
+    const tiny = 'from' in draft && Math.hypot(draft.to.x - draft.from.x, draft.to.y - draft.from.y) < unit * 3
+    // Gumka bez rysunków pod spodem niczego nie zmienia, więc nie zaśmieca historii cofania.
+    const idle = draft.kind === 'erase' && !drawing.shapes.some((shape) => shape.kind !== 'erase')
+    if (!tiny && !idle) commit({ ...drawing, shapes: [...drawing.shapes, draft] })
     setDraft(null)
   }
 
@@ -291,7 +336,8 @@ function Editor({
       <DialogHeader>
         <DialogTitle className="text-lg">Popisz zrzut</DialogTitle>
         <DialogDescription>
-          Zaznacz, o co chodzi: strzałka, ramka, napis. Przytnij, żeby zostało samo to, co ważne.
+          Zaznacz, o co chodzi: strzałka, ramka, napis. Przytnij, żeby zostało samo to, co ważne. Zbędny element wskaż
+          narzędziem „Zaznacz” i usuń albo zetrzyj gumką.
         </DialogDescription>
       </DialogHeader>
 
@@ -305,7 +351,7 @@ function Editor({
               variant={tool === option.value ? 'default' : 'ghost'}
               aria-pressed={tool === option.value}
               title={`${option.label} (${option.key.toUpperCase()})`}
-              onClick={() => setTool(option.value)}
+              onClick={() => chooseTool(option.value)}
             >
               <option.icon />
               <span className="hidden lg:inline">{option.label}</span>
@@ -353,6 +399,19 @@ function Editor({
           ))}
         </div>
         <div className="flex items-center gap-1">
+          {tool === 'select' && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={removeSelected}
+              disabled={selected === null}
+              title="Usuń zaznaczony element (Delete)"
+            >
+              <XIcon />
+              Usuń element
+            </Button>
+          )}
           <Button
             type="button"
             size="icon-sm"
@@ -400,9 +459,18 @@ function Editor({
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
+              onPointerLeave={() => setHover(null)}
               className={cn(
                 'block max-h-[calc(100svh-17rem)] max-w-full touch-none rounded shadow-sm',
-                tool === 'text' ? 'cursor-text' : 'cursor-crosshair',
+                tool === 'text'
+                  ? 'cursor-text'
+                  : tool === 'select'
+                    ? hovered !== null
+                      ? 'cursor-pointer'
+                      : 'cursor-default'
+                    : tool === 'eraser'
+                      ? 'cursor-none'
+                      : 'cursor-crosshair',
                 !base && 'invisible',
               )}
               aria-label="Zrzut do popisania"
@@ -471,29 +539,47 @@ function outlineFor(color: string) {
   return `-1px -1px 0 ${outline}, 1px -1px 0 ${outline}, -1px 1px 0 ${outline}, 1px 1px 0 ${outline}`
 }
 
+/** Warstwa rysunków dla każdego zrzutu: gumka wymazuje na niej, więc zrzut pod spodem zostaje cały. */
+const layers = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>()
+
 function render(context: CanvasRenderingContext2D, base: HTMLCanvasElement, shapes: Shape[]) {
   context.clearRect(0, 0, base.width, base.height)
   context.drawImage(base, 0, 0)
-  for (const shape of shapes) drawShape(context, shape)
+  let layer = layers.get(base)
+  if (!layer) {
+    layer = document.createElement('canvas')
+    layer.width = base.width
+    layer.height = base.height
+    layers.set(base, layer)
+  }
+  const layerContext = layer.getContext('2d')
+  if (!layerContext) return
+  layerContext.clearRect(0, 0, layer.width, layer.height)
+  for (const shape of shapes) drawShape(layerContext, shape)
+  context.drawImage(layer, 0, 0)
+}
+
+function fontFor(size: number) {
+  return `700 ${size}px system-ui, "Segoe UI", sans-serif`
 }
 
 function drawShape(context: CanvasRenderingContext2D, shape: Shape) {
   context.save()
   context.lineCap = 'round'
   context.lineJoin = 'round'
-  if (shape.kind === 'path') {
+  if (shape.kind === 'erase') {
+    context.globalCompositeOperation = 'destination-out'
+    context.strokeStyle = '#000000'
+    context.lineWidth = shape.width
+    strokePoints(context, shape.points)
+  } else if (shape.kind === 'path') {
     context.strokeStyle = shape.color
     context.lineWidth = shape.marker ? shape.width * 5 : shape.width
     if (shape.marker) {
       context.globalAlpha = 0.35
       context.lineCap = 'square'
     }
-    context.beginPath()
-    shape.points.forEach((point, index) =>
-      index === 0 ? context.moveTo(point.x, point.y) : context.lineTo(point.x, point.y),
-    )
-    if (shape.points.length === 1) context.lineTo(shape.points[0].x + 0.1, shape.points[0].y)
-    context.stroke()
+    strokePoints(context, shape.points)
   } else if (shape.kind === 'rect') {
     const box = normalize(shape.from, shape.to)
     context.strokeStyle = shape.color
@@ -502,7 +588,7 @@ function drawShape(context: CanvasRenderingContext2D, shape: Shape) {
   } else if (shape.kind === 'arrow') {
     drawArrow(context, shape.from, shape.to, shape.color, shape.width)
   } else if (shape.kind === 'text') {
-    context.font = `700 ${shape.size}px system-ui, "Segoe UI", sans-serif`
+    context.font = fontFor(shape.size)
     context.textBaseline = 'top'
     context.lineWidth = Math.max(2, shape.size / 7)
     context.strokeStyle = contrastOf(shape.color)
@@ -512,6 +598,135 @@ function drawShape(context: CanvasRenderingContext2D, shape: Shape) {
       context.strokeText(line, shape.at.x, y)
       context.fillText(line, shape.at.x, y)
     })
+  }
+  context.restore()
+}
+
+function strokePoints(context: CanvasRenderingContext2D, points: Point[]) {
+  context.beginPath()
+  points.forEach((point, index) => (index === 0 ? context.moveTo(point.x, point.y) : context.lineTo(point.x, point.y)))
+  if (points.length === 1) context.lineTo(points[0].x + 0.1, points[0].y)
+  context.stroke()
+}
+
+/** Odległość punktu od odcinka (dla strzałek, ramek i śladów pióra). */
+function segmentDistance(point: Point, a: Point, b: Point) {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const length = dx * dx + dy * dy
+  const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length))
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy))
+}
+
+let measureContext: CanvasRenderingContext2D | null = null
+
+function textBox(shape: Extract<Shape, { kind: 'text' }>): Crop {
+  measureContext ??= document.createElement('canvas').getContext('2d')
+  const measure = measureContext
+  const lines = shape.text.split('\n')
+  let width = shape.size * 0.6 * Math.max(...lines.map((line) => line.length))
+  if (measure) {
+    measure.font = fontFor(shape.size)
+    width = Math.max(...lines.map((line) => measure.measureText(line).width))
+  }
+  return { x: shape.at.x, y: shape.at.y, w: width, h: lines.length * shape.size * 1.15 }
+}
+
+/** Obrys kształtu z grubością linii, do ramki zaznaczenia. */
+function boundsOf(shape: Shape): Crop {
+  if (shape.kind === 'text') return textBox(shape)
+  if (shape.kind === 'path' || shape.kind === 'erase') {
+    const half = (shape.kind === 'path' && shape.marker ? shape.width * 5 : shape.width) / 2
+    const xs = shape.points.map((point) => point.x)
+    const ys = shape.points.map((point) => point.y)
+    const x = Math.min(...xs) - half
+    const y = Math.min(...ys) - half
+    return { x, y, w: Math.max(...xs) + half - x, h: Math.max(...ys) + half - y }
+  }
+  const box = normalize(shape.from, shape.to)
+  const pad = shape.kind === 'arrow' ? shape.width * 3 : shape.width / 2
+  return { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 }
+}
+
+/**
+ * Kształt pod punktem, od wierzchniego. Najpierw same linie, dopiero potem wnętrza ramek, żeby duża ramka nie
+ * zasłaniała strzałki narysowanej w środku. Ślady gumki nie są do zaznaczania.
+ */
+function hitTest(shapes: Shape[], point: Point, unit: number): number | null {
+  const tolerance = unit * 3
+  for (let index = shapes.length - 1; index >= 0; index--) {
+    const shape = shapes[index]
+    if (shape.kind === 'erase') continue
+    if (shape.kind === 'text') {
+      const box = textBox(shape)
+      if (inside(point, box, tolerance)) return index
+    } else if (shape.kind === 'path') {
+      const reach = (shape.marker ? shape.width * 5 : shape.width) / 2 + tolerance
+      const points = shape.points
+      if (points.length === 1 && Math.hypot(point.x - points[0].x, point.y - points[0].y) <= reach) return index
+      for (let i = 1; i < points.length; i++)
+        if (segmentDistance(point, points[i - 1], points[i]) <= reach) return index
+    } else if (shape.kind === 'arrow') {
+      if (segmentDistance(point, shape.from, shape.to) <= shape.width * 2 + tolerance) return index
+    } else {
+      const { x, y, w, h } = normalize(shape.from, shape.to)
+      const corners = [
+        { x, y },
+        { x: x + w, y },
+        { x: x + w, y: y + h },
+        { x, y: y + h },
+      ]
+      const reach = shape.width / 2 + tolerance
+      if (corners.some((corner, i) => segmentDistance(point, corner, corners[(i + 1) % 4]) <= reach)) return index
+    }
+  }
+  for (let index = shapes.length - 1; index >= 0; index--) {
+    const shape = shapes[index]
+    if (shape.kind === 'rect' && inside(point, normalize(shape.from, shape.to), 0)) return index
+  }
+  return null
+}
+
+function inside(point: Point, box: Crop, margin: number) {
+  return (
+    point.x >= box.x - margin &&
+    point.x <= box.x + box.w + margin &&
+    point.y >= box.y - margin &&
+    point.y <= box.y + box.h + margin
+  )
+}
+
+/** Przerywana ramka wokół kształtu: pełna dla zaznaczonego, blada dla tego pod kursorem (tylko na ekranie). */
+function outlineShape(context: CanvasRenderingContext2D, shape: Shape, unit: number, active: boolean) {
+  const box = boundsOf(shape)
+  const pad = unit * 2
+  context.save()
+  context.globalAlpha = active ? 1 : 0.6
+  context.lineWidth = Math.max(1, unit / 2)
+  context.setLineDash([unit * 2.5, unit * 1.5])
+  for (const [stroke, offset] of [
+    ['#ffffff', 0],
+    ['#2563eb', unit * 2.5],
+  ] as const) {
+    context.strokeStyle = stroke
+    context.lineDashOffset = offset
+    context.strokeRect(box.x - pad, box.y - pad, box.w + pad * 2, box.h + pad * 2)
+  }
+  context.restore()
+}
+
+/** Kółko w miejscu gumki, wielkości śladu, który zostawi. */
+function eraserRing(context: CanvasRenderingContext2D, at: Point, width: number, unit: number) {
+  context.save()
+  for (const [stroke, lineWidth] of [
+    ['#ffffff', Math.max(2, unit)],
+    ['#111827', Math.max(1, unit / 2)],
+  ] as const) {
+    context.strokeStyle = stroke
+    context.lineWidth = lineWidth
+    context.beginPath()
+    context.arc(at.x, at.y, width / 2, 0, Math.PI * 2)
+    context.stroke()
   }
   context.restore()
 }

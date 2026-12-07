@@ -52,9 +52,8 @@ export type CorrectionMacroItem = {
   bonNumber: string
   ean: string
   /**
-   * ITM8 z linii bonu (13 cyfr z zerami). W korekcie bazy makro wpisuje go zamiast EAN-u, bo EAN z kilkoma ITM8 otwiera
-   * w Mercalys okno wyboru; u zwykłych dostawców wystarcza EAN. `null`, gdy artykułu nie ma na bonie albo bonu nie ma
-   * w raportach (wtedy EAN).
+   * ITM8 z linii bonu (13 cyfr z zerami), a dla artykułu dopisanego korektą z kartoteki. Makro wpisuje go zamiast
+   * EAN-u, bo EAN z kilkoma ITM8 otwiera w Mercalys okno „Wybierz ITM”. `null`, gdy ITM8 nie ma (wtedy EAN).
    */
   itm8: string | null
   name: string
@@ -85,15 +84,19 @@ export type CorrectionMacroPlan<Row extends CorrectionRow = CorrectionRow> = {
 
 const key = (code: string | null | undefined) => (code ?? '').replace(/^0+/, '')
 
-/** ITM8 linii bonu do pola kodu artykułu: 13 cyfr z zerami, jak w Mercalys. */
-const bonItm8 = (line: CorrectionDeliveryLine | null) => {
-  const digits = (line?.itm8 ?? '').replace(/\D/g, '')
+/** ITM8 do pola kodu artykułu: 13 cyfr z zerami, jak w Mercalys. */
+const itm8Code = (code: string | null | undefined) => {
+  const digits = (code ?? '').replace(/\D/g, '')
   return digits === '' || /^0+$/.test(digits) || digits.length > 13 ? null : digits.padStart(13, '0')
 }
 
-/** Kod, który makro wpisuje w pole artykułu: w korekcie bazy ITM8 z bonu, poza nią i bez niego EAN. */
-export const correctionArticleCode = (item: Pick<CorrectionMacroItem, 'ean' | 'itm8'>, fromBase: boolean) =>
-  (fromBase ? item.itm8 : null) ?? item.ean
+const bonItm8 = (line: CorrectionDeliveryLine | null) => itm8Code(line?.itm8)
+
+/**
+ * Kod, który makro wpisuje w pole artykułu: zawsze ITM8 (z bonu, a dla artykułu dopisanego korektą z kartoteki), bo
+ * EAN z kilkoma ITM8 otwiera w Mercalys okno „Wybierz ITM” i kolejne klawisze trafiłyby w złe pola. EAN tylko bez ITM8.
+ */
+export const correctionArticleCode = (item: Pick<CorrectionMacroItem, 'ean' | 'itm8'>) => item.itm8 ?? item.ean
 
 const round = (value: number, digits: number) => Number(value.toFixed(digits))
 
@@ -246,7 +249,7 @@ export function planCorrectionMacro<Row extends CorrectionRow>(
         key: id,
         bonNumber,
         ean,
-        itm8: bonItm8(line),
+        itm8: bonItm8(line) ?? itm8Code(first.itm8),
         name: first.name,
         bonQuantity,
         bonPrice,
@@ -275,7 +278,7 @@ export function planCorrectionMacro<Row extends CorrectionRow>(
         key: id,
         bonNumber,
         ean,
-        itm8: bonItm8(line),
+        itm8: bonItm8(line) ?? itm8Code(first.itm8),
         name: first.name,
         bonQuantity,
         bonPrice,
@@ -306,7 +309,7 @@ export const bonLineKey = (line: CorrectionDeliveryLine) => key(line.itm8) || ke
 
 /**
  * Korekta bonu wpisana ręcznie (zwykła faktura, typ 7 albo 8): zaznaczone linie bonu z poprawną ilością i ceną z bonu.
- * Kod artykułu to ITM8 z bonu (makro z `fromBase`), bo jest na bonie na pewno, a EAN z kilkoma ITM8 otwiera okno wyboru.
+ * Kod artykułu to ITM8 z bonu, bo jest na bonie na pewno, a EAN z kilkoma ITM8 otwiera okno wyboru.
  */
 export function bonCorrectionItems(
   bonNumber: string,
@@ -397,14 +400,13 @@ export const isBaseProtocol = (supplierCode: string | null | undefined, sellerNi
 /**
  * Skrypt makra: nowy protokół, numer bonu pozycji i kroki osobno dla każdej pozycji (pozycje różnych bonów w jednym
  * protokole), po potwierdzeniu pracownika zakończenie; linie z `#` odtwarzacz pomija. `today`: termin płatności,
- * RRRR-MM-DD. `fromBase`: korekta od SCA PR (ITM8 zamiast EAN-u), `baseProtocol`: protokół typu 9 (albo podany typ),
- * `print`: wydruk PDF-a po zakończeniu. CRLF jak w Windows.
+ * RRRR-MM-DD. `baseProtocol`: protokół typu 9 (albo podany typ), `print`: wydruk PDF-a po zakończeniu. CRLF jak
+ * w Windows.
  */
 export function buildCorrectionMacro(
   items: CorrectionMacroItem[],
   today: string,
-  fromBase = false,
-  baseProtocol: boolean | CorrectionProtocolType = fromBase,
+  baseProtocol: boolean | CorrectionProtocolType = false,
   print = false,
 ) {
   const bonNumbers = [...new Set(items.map((item) => item.bonNumber))].join(', ')
@@ -418,7 +420,7 @@ export function buildCorrectionMacro(
 
   out.push(`# Korekta bonu ${bonNumbers}: ${items.length} poz.`, ...correctionStartLines(today, baseProtocol))
   for (const item of items) {
-    const code = correctionArticleCode(item, fromBase)
+    const code = correctionArticleCode(item)
     out.push(
       `# ${code === item.ean ? 'EAN' : 'ITM8'} ${code}, bon ${item.bonNumber}`,
       correctionBonLine(item.bonNumber),

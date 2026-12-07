@@ -270,38 +270,75 @@ sealed partial class Player
 
     // --- Okna PDF: zamykanie i drukowanie ---
 
+    /// <summary>Tyle po zamknięciu PDF-a czekamy na następny: po integracji alkoholi Mercalys otwiera 2-3 raporty po kolei.</summary>
+    const int NextPdfMs = 6000;
+
     /// <summary>
     /// Ostatni PDF przychodzi po chwili: zamykamy dopiero, gdy okna i ich tytuły nie zmieniają się przez 4 sekundy. Po
-    /// zamknięciu czeka jeszcze chwilę i zamyka kolejne (drugi PDF przychodzi czasem dopiero po zamknięciu pierwszego).
+    /// zamknięciu czeka na kolejne (drugi i trzeci PDF przychodzą czasem kilka sekund po zamknięciu pierwszego) i też je
+    /// zamyka. Acrobat zawieszony przy otwieraniu następnego PDF-a jest zamykany siłą, żeby makro nie stało.
     /// </summary>
     string WinCloseAll(string title, int timeoutMs)
     {
         WaitForStableWindows(title, timeoutMs);
-        for (var i = 0; i < 6; i++)
+        var forced = false;
+        for (var i = 0; i < 8; i++)
         {
             var found = Win.List(title);
             if (found.Count == 0)
-                return "";
+                return forced ? "Program PDF się zawiesił i został zamknięty siłą." : "";
             foreach (var hwnd in found)
-                ClosePdfWindow(hwnd);
-            WaitForStableWindows(title, 3000);
+                forced |= ClosePdfWindow(hwnd);
+            WaitForNextWindow(title, NextPdfMs);
         }
         return Win.List(title).Count == 0 ? "" : "Program PDF nie zamknął się sam, zamknij PDF-y ręcznie.";
     }
 
-    /// <summary>Zamyka okno Acrobata albo SumatraPDF; gdy zostaje (karty w jednym oknie), zamyka po kolei dokumenty Ctrl+W.</summary>
-    void ClosePdfWindow(IntPtr hwnd)
+    /// <summary>
+    /// Zamyka okno Acrobata albo SumatraPDF; gdy zostaje (karty w jednym oknie), zamyka po kolei dokumenty Ctrl+W. Klawisze
+    /// idą tylko do aktywnego okna PDF (inaczej Ctrl+W trafiłby w Mercalys). Okno, które się zawiesiło albo mimo to nie
+    /// zamknęło (np. okienko błędu Acrobata), kończy program siłą; true, gdy tak było.
+    /// </summary>
+    bool ClosePdfWindow(IntPtr hwnd)
     {
         Win.Close(hwnd);
         if (Win.WaitClose(hwnd, 3000, Pause))
-            return;
+            return false;
         for (var i = 0; i < 10; i++)
         {
             if (!Win.Exists(hwnd))
-                return;
-            Activate(hwnd);
-            Typing.Send("^w");
+                return false;
+            if (Win.IsHung(hwnd))
+                break;
+            if (Win.Activate(hwnd, 300))
+                Typing.Send("^w");
             Pause(500);
+        }
+        if (!Win.Exists(hwnd))
+            return false;
+        // Zawieszony Acrobat zwykle odżywa po otwarciu PDF-a: dajemy mu chwilę, zanim zamkniemy go siłą.
+        Win.Close(hwnd);
+        if (Win.WaitClose(hwnd, 10000, Pause))
+            return false;
+        return IsPdfProgram(hwnd) && Win.KillProcess(hwnd);
+    }
+
+    /// <summary>Siłą zamykamy tylko przeglądarkę PDF, nigdy inny program, który przypadkiem pasowałby do okna z makra.</summary>
+    static bool IsPdfProgram(IntPtr hwnd) =>
+        Regex.IsMatch(Win.ProcessName(hwnd), @"^(Acrobat|AcroRd32|SumatraPDF)\.exe$", RegexOptions.IgnoreCase);
+
+    /// <summary>Czeka do <paramref name="quietMs"/> na nowe okno; gdy przyjdzie, czeka, aż ustoi (do 30 s).</summary>
+    void WaitForNextWindow(string title, int quietMs)
+    {
+        var deadline = Tick + quietMs;
+        while (Tick < deadline)
+        {
+            if (Win.List(title).Count > 0)
+            {
+                WaitForStableWindows(title, 30000);
+                return;
+            }
+            Pause(200);
         }
     }
 
@@ -429,6 +466,12 @@ sealed partial class Player
         var printingUntil = Tick + 60000;
         for (var attempt = 0; attempt < 3; attempt++)
         {
+            // Zawieszony Acrobat nie wyjdzie na wierzch, a Ctrl+W trafiłby wtedy w okno pod spodem (Mercalys).
+            var hungUntil = Tick + 15000;
+            while (Win.IsHung(hwnd) && Tick < hungUntil)
+                Pause(500);
+            if (Win.IsHung(hwnd))
+                return "Acrobat nie odpowiada";
             Win.Activate(hwnd, 2000);
             Typing.Send("^w");
             for (var i = 0; i < 40; i++)
@@ -483,6 +526,12 @@ sealed partial class Player
 
     string PrintActivePdf(IntPtr hwnd)
     {
+        // Acrobat otwierający kolejny bon potrafi chwilę nie odpowiadać; Ctrl+P poszedłby wtedy do okna pod spodem.
+        var hungUntil = Tick + 15000;
+        while (Win.IsHung(hwnd) && Tick < hungUntil)
+            Pause(500);
+        if (Win.IsHung(hwnd))
+            return "Acrobat nie odpowiada";
         if (!Win.Activate(hwnd, 3000) && !Win.Exists(hwnd))
             return "nie da się przełączyć na okno PDF";
         var dialogs = "ahk_class #32770 ahk_pid " + Win.Pid(hwnd);

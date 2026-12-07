@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.PageRequest;
@@ -27,6 +28,8 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.dto.CatalogProduct;
 import com.intermanage.backend.dataentry.dto.CorrectionDelivery;
 import com.intermanage.backend.dataentry.dto.CorrectionDeliveryLine;
+import com.intermanage.backend.dataentry.dto.DataEntryDelivery;
+import com.intermanage.backend.document.dto.LinkedKsefInvoice;
 import com.intermanage.backend.document.dto.CorrectedDelivery;
 import com.intermanage.backend.document.entity.DeliveryCorrection;
 import com.intermanage.backend.document.entity.Document;
@@ -155,7 +158,29 @@ public class DataEntryCorrectionService {
                 .filter(link -> !thisCorrection.contains(link.getCorrection().getId())).toList();
         List<CorrectedDelivery.CorrectedLine> lines = corrections
                 .corrected(delivery, corrections.correctionDocuments(storeId, attached)).lines();
+        return withCatalog(storeId, lines);
+    }
 
+    /**
+     * Przyjęcie PZ otwierane z raportu we wprowadzaniu danych: faktury KSeF przyjęcia i jego korekt od dostawcy, które
+     * konto może otworzyć ({@code readable}), i linie bonu po wszystkich przypiętych korektach.
+     */
+    @Transactional(readOnly = true)
+    public DataEntryDelivery delivery(UUID storeId, UUID documentId, Predicate<UUID> readable) {
+        Document delivery = documents.findWithLines(storeId, DocumentType.PZ, documentId)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono przyjęcia"));
+        Map<UUID, List<DeliveryCorrection>> attached = corrections.correctionsOf(List.of(delivery));
+        List<LinkedKsefInvoice> linked = ksefLinkService.invoicesWithCorrections(storeId, List.of(delivery), attached)
+                .getOrDefault(delivery.getId(), List.of()).stream()
+                .filter(invoice -> readable.test(invoice.id())).toList();
+        List<CorrectedDelivery.CorrectedLine> lines = corrections.corrected(delivery, corrections
+                .correctionDocuments(storeId, attached.getOrDefault(delivery.getId(), List.of()))).lines();
+        return new DataEntryDelivery(delivery.getId(), delivery.getNumber(),
+                delivery.getDocumentDate().toLocalDate(), delivery.getSupplierCode(), delivery.getSupplierName(),
+                delivery.getSupplierDocumentNumber(), linked, withCatalog(storeId, lines));
+    }
+
+    private List<CorrectionDeliveryLine> withCatalog(UUID storeId, List<CorrectedDelivery.CorrectedLine> lines) {
         Map<String, CatalogProduct> byEan = products(storeId, lines.stream()
                 .map(CorrectedDelivery.CorrectedLine::ean).toList(), false);
         Map<String, CatalogProduct> byItm8 = products(storeId, lines.stream()

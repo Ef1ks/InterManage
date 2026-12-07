@@ -43,6 +43,7 @@ import com.intermanage.backend.ksef.component.KsefInvoiceReader.Party;
 import com.intermanage.backend.ksef.component.KsefInvoiceReader.Table;
 import com.intermanage.backend.ksef.component.KsefInvoiceReader.TaxRow;
 import com.lowagie.text.BadElementException;
+import com.lowagie.text.Chunk;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Element;
@@ -52,6 +53,7 @@ import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
 import com.lowagie.text.Rectangle;
+import com.lowagie.text.SplitCharacter;
 import com.lowagie.text.pdf.BaseFont;
 import com.lowagie.text.pdf.ColumnText;
 import com.lowagie.text.pdf.PdfContentByte;
@@ -83,6 +85,9 @@ public class KsefInvoicePdf {
     private static final Pattern LINE_NOTE = Pattern.compile("(.*) \\(poz\\. ([^)]+)\\)");
     /** Numery WZ: element WZ faktury ("Dokumenty WZ") i dodatkowe opisy w rodzaju "Nr WZ RABEN". */
     private static final Pattern DELIVERY_NOTES = Pattern.compile("\\bWZ\\b", Pattern.CASE_INSENSITIVE);
+    /** Wiersz numerów WZ łamie się tylko na spacji po przecinku, czyli między numerami, nie w środku numeru. */
+    private static final SplitCharacter AFTER_COMMA = (start, current, end, chars, chunks) ->
+            current > start && chars[current] == ' ' && chars[current - 1] == ',';
 
     private final KsefInvoiceReader reader;
     private final BaseFont regular;
@@ -373,16 +378,19 @@ public class KsefInvoicePdf {
                 .toList();
     }
 
-    /** Numery WZ w jednej linii na całą szerokość, czcionka zmniejszana tak, żeby się zmieściły. */
+    /**
+     * Numery WZ na całą szerokość stałą czcionką 9 pt; gdy się nie mieszczą, przechodzą do kolejnych wierszy. Wiersz łamie
+     * się tylko między numerami, nigdy w środku numeru (np. na „-” albo spacji).
+     */
     private void writeDeliveryNotes(Document document, List<Entry> deliveryNotes) throws DocumentException {
         if (deliveryNotes.isEmpty()) {
             return;
         }
         PdfPTable table = sectionTable("Dokumenty WZ", new float[] {1}, 0);
-        String text = deliveryNotes.stream().map(Entry::value).collect(Collectors.joining(", "));
-        float width = document.right() - document.left();
-        PdfPCell cell = cell(new Phrase(text, font(regular, oneLineSize(text, width, 9), INK)));
-        cell.setNoWrap(true);
+        Font font = font(regular, 9, INK);
+        String notes = deliveryNotes.stream().map(entry -> entry.value().strip()).collect(Collectors.joining(", "));
+        Phrase text = new Phrase(12, new Chunk(notes, font).setSplitCharacter(AFTER_COMMA));
+        PdfPCell cell = cell(text);
         cell.setPaddingTop(2);
         cell.setPaddingBottom(3);
         table.addCell(cell);
@@ -392,12 +400,6 @@ public class KsefInvoicePdf {
     /** Numer wiersza bez zer wiodących: opis ma "000001", pozycja "1". */
     private static String lineKey(String number) {
         return number.trim().replaceFirst("^0+(?=.)", "");
-    }
-
-    /** Rozmiar czcionki (najwyżej {@code max}, najmniej 4 pt), przy którym tekst mieści się w jednej linii. */
-    private float oneLineSize(String text, float width, float max) {
-        float atOne = regular.getWidthPoint(text, 1);
-        return atOne <= 0 ? max : Math.max(4, Math.min(max, (width - 1) / atOne));
     }
 
     /** Rodzaj i numer faktury po lewej, kod QR weryfikacji z numerem KSeF po prawej. */

@@ -16,8 +16,8 @@ export type PromoRow = {
   discount: number | null
   dateTo?: string
   /**
-   * Tryb makra: artykuł, cena i koniec, z którymi wiersz trafił już na listę cenówek ({@link promoLabelKey}). Kolejne
-   * „Stwórz automatycznie” dodaje cenówkę tylko, gdy coś się zmieniło.
+   * Artykuł, cena i koniec, z którymi wiersz trafił już na listę cenówek ({@link promoLabelKey}). Kolejne
+   * „Stwórz automatycznie” albo zapis plików .PRO dodaje cenówkę tylko, gdy coś się zmieniło.
    */
   labeled?: string
 }

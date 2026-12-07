@@ -13,6 +13,7 @@ import { useTheme } from 'next-themes'
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
+  ArrowUpIcon,
   BellIcon,
   BellOffIcon,
   CheckCheckIcon,
@@ -22,6 +23,7 @@ import {
   CopyIcon,
   EllipsisVerticalIcon,
   FileTextIcon,
+  LoaderCircleIcon,
   PaperclipIcon,
   ReplyIcon,
   SendHorizonalIcon,
@@ -431,7 +433,45 @@ function MessageList({
   }
   useEffect(() => () => window.clearTimeout(hideDay.current), [])
   const content = useRef<HTMLDivElement>(null)
+  const divider = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
+
+  // Nieprzeczytane z chwili otwarcia (jak w WhatsAppie): kreska przed pierwszą i przycisk skoku do niej. Stan odczytu
+  // zapamiętany przy otwarciu, bo zaraz potem rozmowa oznacza się jako przeczytana.
+  const [opened] = useState(() => {
+    const readAt = thread.reads.find((entry) => entry.userId === meId)?.lastReadAt ?? null
+    const newestAt = messages.filter((message) => !outbox.has(message.id)).at(-1)?.createdAt ?? null
+    return { readAt, newestAt, unread: thread.conversation.unread }
+  })
+  const isUnread = (message: ChatMessage) =>
+    !!opened.readAt &&
+    !!opened.newestAt &&
+    message.authorId !== meId &&
+    !outbox.has(message.id) &&
+    message.createdAt > opened.readAt &&
+    message.createdAt <= opened.newestAt
+  const firstUnreadIndex = messages.findIndex(isUnread)
+  // Pierwsza wczytana może nie być pierwszą nieprzeczytaną: kreska dopiero, gdy wcześniejsze też są wczytane.
+  const dividerIndex = firstUnreadIndex > 0 || (firstUnreadIndex === 0 && !hasMore) ? firstUnreadIndex : -1
+  const unreadCount = Math.max(opened.unread, messages.filter(isUnread).length)
+  // Przycisk „↑ nieprzeczytane” znika, gdy kreska raz pokaże się na ekranie (albo po kliknięciu).
+  const [unreadSeen, setUnreadSeen] = useState(false)
+  const [seekingUnread, setSeekingUnread] = useState(false)
+  // Daleko od dołu: okrągły przycisk „na dół”.
+  const [farFromBottom, setFarFromBottom] = useState(false)
+  // Płynny skok do kreski nie doczytuje po drodze: dopisanie starszych przesuwa widok i przerywa przewijanie.
+  const autoLoadPausedUntil = useRef(0)
+  const loadMoreWhenNearTop = (element: HTMLDivElement) => {
+    if (Date.now() < autoLoadPausedUntil.current) return
+    if (element.scrollTop < 400 && hasMore && !loadingMore && !searching) onLoadMore()
+  }
+
+  const checkDivider = () => {
+    const element = scroller.current
+    const line = divider.current
+    if (!element || !line || unreadSeen) return
+    if (line.getBoundingClientRect().bottom > element.getBoundingClientRect().top) setUnreadSeen(true)
+  }
   const previousFirst = useRef<string | undefined>(undefined)
   const previousLast = useRef<string | undefined>(undefined)
   const previousHeight = useRef(0)
@@ -489,6 +529,32 @@ function MessageList({
     return () => observer.disconnect()
   }, [])
 
+  // Kreska widoczna od razu po otwarciu (mało nieprzeczytanych): przycisk niepotrzebny.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => checkDivider(), [dividerIndex])
+
+  // Skok do nieprzeczytanych: doczytuje starsze porcje, aż kreska stanie, i przewija do niej.
+  useEffect(() => {
+    if (!seekingUnread) return
+    const element = scroller.current
+    const line = divider.current
+    if (element && line) {
+      setSeekingUnread(false)
+      setUnreadSeen(true)
+      stickToBottom.current = false
+      const top = element.scrollTop + line.getBoundingClientRect().top - element.getBoundingClientRect().top - 8
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      autoLoadPausedUntil.current = Date.now() + 1200
+      element.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' })
+      return
+    }
+    if (!hasMore || firstUnreadIndex < 0) {
+      setSeekingUnread(false)
+      return
+    }
+    if (!loadingMore) onLoadMore()
+  }, [seekingUnread, dividerIndex, firstUnreadIndex, hasMore, loadingMore, onLoadMore])
+
   const readers = (message: ChatMessage) =>
     thread.reads.filter((entry) => entry.userId !== meId && entry.lastReadAt >= message.createdAt)
   const lastMine = [...messages].reverse().find((message) => message.authorId === meId && !outbox.has(message.id))
@@ -502,18 +568,29 @@ function MessageList({
           const element = event.currentTarget
           stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
           if (stickToBottom.current) setUnseen(0)
+          setFarFromBottom(element.scrollHeight - element.scrollTop - element.clientHeight > 600)
           previousHeight.current = element.scrollHeight
           showFloatingDay(element)
+          checkDivider()
+          // Starsze wiadomości doczytują się same przy górze (widok zostaje w miejscu, efekt wyżej).
+          loadMoreWhenNearTop(element)
         }}
         style={background}
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 [overflow-anchor:none] sm:px-5"
       >
         <div ref={content}>
           {hasMore && (
-            <div className="mb-4 flex justify-center">
-              <Button variant="outline" size="sm" loading={loadingMore} onClick={onLoadMore}>
-                Starsze wiadomości
-              </Button>
+            <div className="mb-4 flex h-8 items-center justify-center" aria-live="polite">
+              {loadingMore ? (
+                <span className="flex items-center gap-2 rounded-full bg-card/90 px-3 py-1 text-xs text-muted-foreground shadow-xs">
+                  <LoaderCircleIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
+                  Wczytuję starsze…
+                </span>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={onLoadMore}>
+                  Starsze wiadomości
+                </Button>
+              )}
             </div>
           )}
           {messages.length === 0 && (
@@ -538,6 +615,15 @@ function MessageList({
                   data-at={message.createdAt}
                   className="rounded-xl"
                 >
+                  {index === dividerIndex && (
+                    <div ref={divider} className="my-4 flex items-center gap-3" role="separator">
+                      <span className="h-px flex-1 bg-sky-400 dark:bg-sky-600" />
+                      <span className="rounded-full bg-sky-200 px-3 py-0.5 text-xs font-semibold text-sky-950 dark:bg-sky-900 dark:text-sky-50">
+                        {unreadLabel(unreadCount)}
+                      </span>
+                      <span className="h-px flex-1 bg-sky-400 dark:bg-sky-600" />
+                    </div>
+                  )}
                   {newDay && (
                     <div className="my-4 flex justify-center">
                       <span className="rounded-full bg-muted px-3 py-0.5 text-xs font-medium text-muted-foreground first-letter:uppercase">
@@ -582,6 +668,31 @@ function MessageList({
         <span className="absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-md">
           Szukam wiadomości…
         </span>
+      )}
+      {unreadCount > 0 && !unreadSeen && !searching && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="absolute top-2 right-3 z-10 rounded-full shadow-md ring-1 ring-border animate-in fade-in-0 slide-in-from-top-2 duration-200 motion-reduce:animate-none"
+          loading={seekingUnread}
+          onClick={() => setSeekingUnread(true)}
+          title="Przewiń do pierwszej nieprzeczytanej"
+        >
+          {!seekingUnread && <ArrowUpIcon data-icon="inline-start" />}
+          {unreadLabel(unreadCount)}
+        </Button>
+      )}
+      {unseen === 0 && farFromBottom && (
+        <Button
+          size="icon"
+          variant="secondary"
+          aria-label="Przewiń na dół"
+          title="Przewiń do najnowszych"
+          className="absolute right-3 bottom-3 z-10 rounded-full shadow-md ring-1 ring-border animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none"
+          onClick={() => toBottom(true)}
+        >
+          <ArrowDownIcon />
+        </Button>
       )}
       {unseen > 0 && (
         <Button
@@ -975,6 +1086,13 @@ function ReplyQuote({
       <span className={cn('line-clamp-2 opacity-85', reply.retracted && 'italic')}>{replyText(reply)}</span>
     </button>
   )
+}
+
+function unreadLabel(count: number): string {
+  if (count === 1) return '1 nieprzeczytana wiadomość'
+  const tens = count % 100
+  const few = count % 10 >= 2 && count % 10 <= 4 && (tens < 12 || tens > 14)
+  return `${count} ${few ? 'nieprzeczytane wiadomości' : 'nieprzeczytanych wiadomości'}`
 }
 
 function SeenLine({ seenBy, total }: { seenBy: string[]; total: number }) {

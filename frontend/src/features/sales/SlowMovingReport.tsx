@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { OpenDeliveryInDataEntry } from '@/features/data-entry/OpenDeliveryInDataEntry'
 import { useCan } from '@/features/auth/api'
 import { bonNumber, documentPaths, formatDocumentDate, formatMoney, formatQuantity } from '@/features/documents/format'
 import {
@@ -612,6 +613,7 @@ function DeliveryCard({
         ) : (
           <span className="tabular-nums">bon {bonNumber(delivery.documentNumber)}</span>
         )}
+        <OpenDeliveryInDataEntry documentId={delivery.documentId} label={null} variant="ghost" size="icon-xs" />
         <span className="text-muted-foreground tabular-nums">artykułów: {delivery.items.length}</span>
         <span className="font-medium tabular-nums">{money(delivery.purchaseValue)}</span>
       </div>

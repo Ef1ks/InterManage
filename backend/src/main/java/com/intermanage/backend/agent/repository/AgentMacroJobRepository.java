@@ -1,6 +1,7 @@
 package com.intermanage.backend.agent.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -60,6 +61,10 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
 
     /** Najnowsze makro sklepu tego rodzaju (do odstępów makr serwera co godzinę). */
     Optional<AgentMacroJob> findFirstByStoreIdAndKindOrderByCreatedAtDesc(UUID storeId, AgentMacroKind kind);
+
+    /** Najnowsze makro tego rodzaju poza podanymi stanami (np. podjęte przez komputer, bez anulowanych). */
+    Optional<AgentMacroJob> findFirstByStoreIdAndKindAndStatusNotInOrderByCreatedAtDesc(UUID storeId,
+            AgentMacroKind kind, Collection<AgentMacroStatus> statuses);
 
     /** Ostatnie makro z automatu (bez osoby): od niego liczy się harmonogram, „Wywołaj teraz” go nie przesuwa. */
     Optional<AgentMacroJob> findFirstByStoreIdAndKindAndCreatedByIsNullOrderByCreatedAtDesc(UUID storeId,
