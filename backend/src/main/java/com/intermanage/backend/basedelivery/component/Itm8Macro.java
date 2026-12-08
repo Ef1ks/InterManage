@@ -165,8 +165,11 @@ public final class Itm8Macro {
         String digits = key(bonNumber);
         String waitForFiles = "WEBWAIT|" + WINDOW + "|" + BL_SELECTION + "|" + BL_FILES_HEADING + "|" + PAGE_TIMEOUT_MS;
         List<String> openFiles = List.of(
+                // Poprzednia strona (wyczyszczenie błędów, Powrót) potrafi się jeszcze wczytywać dłużej niż domyślne 10 s
+                // klików: najpierw wczytane menu, a klik w Obsługę BL ponawiany, aż pokaże się lista plików.
+                "WEBWAIT|" + WINDOW + "|" + PURCHASES_TAB + "||" + PAGE_TIMEOUT_MS,
                 "WEBENSURE|" + WINDOW + "|" + DELIVERIES + "|" + PURCHASES_TAB,
-                "WEBOPEN|" + WINDOW + "|" + DELIVERIES + "|" + BL_MENU_ITEM,
+                "WEBOPEN|" + WINDOW + "|" + DELIVERIES + "|" + BL_MENU_ITEM + "|" + BL_SELECTION,
                 "SLEEP|" + BL_REOPEN_MS,
                 waitForFiles);
         List<String> out = new ArrayList<>();
@@ -183,12 +186,12 @@ public final class Itm8Macro {
             }
             out.add("WEBPICKRE|" + WINDOW + "|" + BL_FILES_GRID + "|(?<!\\d)0*" + digits + "\\D+0*" + supplier
                     + "(?!\\d)|" + PAGE_TIMEOUT_MS + "|" + label);
-            out.add("WEBCLICK|" + WINDOW + "|" + BL_SELECTION);
+            out.add("WEBCLICK|" + WINDOW + "|" + BL_SELECTION + "|" + PAGE_TIMEOUT_MS);
             out.add("WEBWAIT|" + WINDOW + "|" + BL_DETAIL_SCREEN + "||" + BL_TIMEOUT_MS);
             out.add("WEBCOLLECT|" + WINDOW + "|" + BL_LINES_GRID + "|" + MISSING_ITM8_TEXT + "|" + BL_ITM8_COLUMN + "|"
                     + BL_NEXT_PAGE + "|" + BL_PAGE_LIST + "|" + BL_STOP_ON_EMPTY_PAGE + "|" + BL_BON_COLUMN + "|"
                     + bonNumber);
-            out.add("WEBCLICK|" + WINDOW + "|" + BL_BACK);
+            out.add("WEBCLICK|" + WINDOW + "|" + BL_BACK + "|" + PAGE_TIMEOUT_MS);
             out.add(waitForFiles);
             out.addAll(openFiles);
             out.add("LABEL|" + label);

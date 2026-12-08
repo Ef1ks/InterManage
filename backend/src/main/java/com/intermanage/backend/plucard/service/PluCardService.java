@@ -126,12 +126,14 @@ public class PluCardService {
         List<String> barcodes = LabelBarcodes.valid(reading.barcodes());
         List<Product> byCode = transaction.execute(status -> byCodes(storeId, LabelBarcodes.keys(barcodes), articles));
         boolean barcodeMatch = !byCode.isEmpty();
-        List<UUID> candidates = barcodeMatch
-                ? byCode.stream().limit(CANDIDATES).map(Product::getId).toList()
-                : candidates(reading, articles);
         boolean certain = barcodeMatch ? byCode.size() == 1
                 : reading.articleNo() >= 1 && reading.articleNo() <= articles.size()
                         && reading.confidence() != null && reading.confidence().compareTo(CERTAIN) >= 0;
+        // Niepewny odczyt: propozycje z marką producenta z etykiety przed innymi (model potrafi wskazać podobną
+        // nazwę innej marki, np. Sokołów przy etykiecie Pekpol).
+        List<UUID> candidates = barcodeMatch
+                ? byCode.stream().limit(CANDIDATES).map(Product::getId).toList()
+                : candidates(reading, articles, !certain);
         BigDecimal confidence = barcodeMatch ? (byCode.size() == 1 ? BigDecimal.ONE : null) : reading.confidence();
         UUID id = transaction.execute(status -> {
             PluCardRequest request = new PluCardRequest(storeId, contentType, content,
@@ -191,12 +193,13 @@ public class PluCardService {
      * albo ITM8.
      */
     @Transactional(readOnly = true)
-    public List<PluCardResponse.PluCardArticle> search(UUID storeId, String query) {
+    public List<PluCardResponse.PluCardArticle> search(UUID storeId, String query, String producer) {
         List<String> words = List.of(normalized(query).split(" ")).stream().filter(word -> !word.isEmpty()).toList();
         if (words.isEmpty()) {
             return List.of();
         }
         List<Product> all = catalog.findScaleArticles(storeId);
+        String producerText = normalized(producer);
         if (words.stream().allMatch(word -> word.matches("[0-9]{8,14}"))) {
             List<Product> byCode = byCodes(storeId, LabelBarcodes.keys(words), all);
             if (!byCode.isEmpty()) {
@@ -210,6 +213,8 @@ public class PluCardService {
                             product.getItm8() == null ? "" : product.getItm8()));
                     return words.stream().allMatch(text::contains);
                 })
+                // Marka zgodna z producentem z karty pierwsza (przed ucięciem listy), reszta dalej po nazwie.
+                .sorted(java.util.Comparator.comparing((Product product) -> !sameBrand(product, producerText)))
                 .limit(SEARCH_LIMIT).map(mapper::toArticle).toList();
     }
 
@@ -388,18 +393,43 @@ public class PluCardService {
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono karty PLU"));
     }
 
-    /** Wskazany artykuł i podobne z odczytu, każdy raz, najwyżej {@value #CANDIDATES}. */
-    private static List<UUID> candidates(PluLabelReader.Reading reading, List<Product> articles) {
+    /**
+     * Wskazany artykuł i podobne z odczytu, każdy raz, najwyżej {@value #CANDIDATES}. {@code brandFirst}: artykuły
+     * z marką zgodną z producentem z etykiety przed innymi (kolejność modelu w obu grupach zostaje).
+     */
+    private static List<UUID> candidates(PluLabelReader.Reading reading, List<Product> articles,
+            boolean brandFirst) {
         Set<Integer> numbers = new LinkedHashSet<>();
         numbers.add(reading.articleNo());
         numbers.addAll(reading.alternatives());
-        List<UUID> ids = new ArrayList<>();
+        List<Product> found = new ArrayList<>();
         for (int number : numbers) {
-            if (number >= 1 && number <= articles.size() && ids.size() < CANDIDATES) {
-                ids.add(articles.get(number - 1).getId());
+            if (number >= 1 && number <= articles.size() && found.size() < CANDIDATES) {
+                found.add(articles.get(number - 1));
             }
         }
-        return ids;
+        if (brandFirst) {
+            String producer = normalized(reading.producer());
+            found.sort(java.util.Comparator.comparing((Product product) -> !sameBrand(product, producer)));
+        }
+        return found.stream().map(Product::getId).toList();
+    }
+
+    /**
+     * Marka artykułu z kartoteki jest w tekście producenta (już {@link #normalized}): któreś jej słowo od 3 liter, np.
+     * „PEKPOL” w „PEKPOL OSTROLEKA S.A., UL. …”. Wyrób własny („NASZ WYROB”) i pusty producent nie pasują.
+     */
+    static boolean sameBrand(Product product, String producer) {
+        if (producer == null || producer.isBlank() || product.getBrand() == null) {
+            return false;
+        }
+        String brand = normalized(product.getBrand());
+        if (brand.isBlank() || brand.contains("NASZ WYROB")) {
+            return false;
+        }
+        Set<String> producerWords = Set.of(producer.split("[^A-Z0-9]+"));
+        return java.util.Arrays.stream(brand.split("[^A-Z0-9]+"))
+                .anyMatch(word -> word.length() >= 3 && producerWords.contains(word));
     }
 
     private static String label(Product product) {

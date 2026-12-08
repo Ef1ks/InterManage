@@ -64,6 +64,7 @@ import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.intake.component.PackCount;
 import com.intermanage.backend.intake.dto.EntryAcceptRequest;
+import com.intermanage.backend.intake.dto.EntryPriceResponse;
 import com.intermanage.backend.intake.dto.EntryProposal;
 import com.intermanage.backend.intake.entity.Delivery;
 import com.intermanage.backend.intake.entity.EntryState;
@@ -85,6 +86,7 @@ import com.intermanage.backend.product.repository.DepositKindRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.push.service.PushService;
 import com.intermanage.backend.store.component.DefaultFolders;
+import com.intermanage.backend.store.repository.StoreFileQueueRepository;
 import com.intermanage.backend.store.service.StoreFileQueueService;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -135,6 +137,7 @@ public class DeliveryEntryService {
     private final DeliveryProgressService progress;
     private final DeliveryInvoiceService invoiceService;
     private final StoreFileQueueService fileQueue;
+    private final StoreFileQueueRepository fileQueueItems;
     private final StoreAgentService agents;
     private final InvoiceCloseMacroService closeMacro;
     private final ProductRepository products;
@@ -155,7 +158,8 @@ public class DeliveryEntryService {
             SupplierMarginService supplierMargins, SupplierSalePriceService supplierPrices,
             NomenclatureMarginService nomenclatureMargins, PriceRoundingService rounding,
             KsefInvoiceService ksefInvoices, DeliveryProgressService progress, DeliveryInvoiceService invoiceService,
-            StoreFileQueueService fileQueue, StoreAgentService agents, InvoiceCloseMacroService closeMacro,
+            StoreFileQueueService fileQueue, StoreFileQueueRepository fileQueueItems, StoreAgentService agents,
+            InvoiceCloseMacroService closeMacro,
             ProductRepository products, AppUserRepository users, PushService push, DeliveryEntryAssistant assistant,
             AgentMacroService macros, DepositKindRepository depositKinds, NomenclatureRepository nomenclatures,
             JsonMapper json, TransactionTemplate transaction) {
@@ -178,6 +182,7 @@ public class DeliveryEntryService {
         this.progress = progress;
         this.invoiceService = invoiceService;
         this.fileQueue = fileQueue;
+        this.fileQueueItems = fileQueueItems;
         this.agents = agents;
         this.closeMacro = closeMacro;
         this.products = products;
@@ -1057,7 +1062,7 @@ public class DeliveryEntryService {
         if (!waiting) {
             throw ApiException.conflict("Dostawa nie czeka na zamknięcie");
         }
-        startClose(storeId, deliveryId);
+        startClose(storeId, List.of(deliveryId));
     }
 
     // ---------- dalsze kroki po agencie i makrach
@@ -1133,8 +1138,15 @@ public class DeliveryEntryService {
     }
 
     private void afterProductFile(AgentMacroService.MacroEnded event) {
-        List<UUID> waiting = transaction.execute(status -> deliveries.findWaitingForProductFile(event.storeId())
-                .stream().map(Delivery::getId).toList());
+        // Tylko dostawy, których plik wczytało to makro: druga dostawa wprowadzana w tym samym czasie czeka na swoje
+        // (zamknięcie przed wczytaniem jej nowych artykułów kończyło się błędem w programie sklepu).
+        List<UUID> waiting = transaction.execute(status -> {
+            Set<UUID> files = fileQueueItems.findMacroFiles(event.jobId()).stream()
+                    .map(StoreFileQueueRepository.MacroFile::getId).collect(Collectors.toSet());
+            return deliveries.findWaitingForProductFile(event.storeId()).stream()
+                    .filter(delivery -> files.contains(delivery.getProductFileItemId()))
+                    .map(Delivery::getId).toList();
+        });
         for (UUID id : waiting) {
             if (event.status() == AgentMacroStatus.DONE) {
                 afterArticles(event.storeId(), id);
@@ -1166,7 +1178,7 @@ public class DeliveryEntryService {
             return new Deposits(List.copyOf(items.values()), proposal.invoiceNumber(), delivery.getEntryStartedBy());
         });
         if (deposits.items().isEmpty()) {
-            startClose(storeId, deliveryId);
+            queueClose(storeId, deliveryId);
             return;
         }
         try {
@@ -1198,12 +1210,40 @@ public class DeliveryEntryService {
                     }
                 }));
         if (found[1] != null) {
-            startClose(found[0], found[1]);
+            queueClose(found[0], found[1]);
         }
     }
 
+    /** Dostawa czeka na najbliższe godzinne makro zamknięć ({@link #closeQueued()}), żeby nie zamykać po jednej. */
+    private void queueClose(UUID storeId, UUID deliveryId) {
+        transaction.executeWithoutResult(status -> load(storeId, deliveryId).queueClose());
+    }
+
+    /**
+     * Co godzinę: dostawy z kolejki zamknięć każdego sklepu idą jednym makrem zamknięcia z wydrukiem. Zwraca liczbę
+     * dostaw zleconych do zamknięcia.
+     */
+    public int closeQueued() {
+        Map<UUID, List<UUID>> byStore = transaction.execute(status -> {
+            Map<UUID, List<UUID>> result = new java.util.LinkedHashMap<>();
+            for (Delivery delivery : deliveries.findQueuedForClose()) {
+                result.computeIfAbsent(delivery.getStoreId(), key -> new ArrayList<>()).add(delivery.getId());
+            }
+            return result;
+        });
+        int started = 0;
+        for (Map.Entry<UUID, List<UUID>> store : byStore.entrySet()) {
+            try {
+                started += startClose(store.getKey(), store.getValue());
+            } catch (RuntimeException e) {
+                log.warn("Kolejka zamknięć dostaw sklepu {}", store.getKey(), e);
+            }
+        }
+        return started;
+    }
+
     private void closed(AgentMacroService.MacroEnded event) {
-        transaction.executeWithoutResult(status -> deliveries.findByCloseJobId(event.jobId()).ifPresent(delivery -> {
+        transaction.executeWithoutResult(status -> deliveries.findByCloseJobId(event.jobId()).forEach(delivery -> {
             if (event.status() == AgentMacroStatus.DONE) {
                 delivery.entered();
                 ksefInvoices.setEntered(delivery.getStoreId(), delivery.getKsefInvoiceId(), true,
@@ -1218,35 +1258,49 @@ public class DeliveryEntryService {
         }));
     }
 
-    /** Zamknięcie dostawy z wydrukiem: wpis z kolejki zamknięć (z tego pliku XML) idzie do makra. */
-    private void startClose(UUID storeId, UUID deliveryId) {
-        record Closing(UUID closingId, UUID userId, boolean newArticles) {
+    /**
+     * Zamknięcie dostaw sklepu z wydrukiem jednym makrem: wpisy z kolejki zamknięć (z ich plików XML). Dostawa bez
+     * wpisu dostaje błąd, reszta idzie dalej. Zwraca liczbę dostaw zleconych do zamknięcia.
+     */
+    private int startClose(UUID storeId, List<UUID> deliveryIds) {
+        record Closing(UUID deliveryId, UUID closingId, UUID userId, boolean newArticles) {
         }
-        Closing closing = transaction.execute(status -> {
-            Delivery delivery = load(storeId, deliveryId);
-            EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
-            DataEntryInvoiceClosing found = closings.findByStoreIdAndDocumentNumberAndDeletedAtIsNull(storeId,
-                    proposal.invoiceNumber().strip()).stream()
-                    .filter(item -> proposal.exportId().equals(item.getExportId())).findFirst().orElse(null);
-            if (found == null) {
-                delivery.failed("Faktury nie ma w kolejce zamknięć (Wprowadzanie danych → Zamknij faktury)");
-                return null;
+        List<Closing> found = transaction.execute(status -> {
+            List<Closing> result = new ArrayList<>();
+            for (UUID deliveryId : deliveryIds) {
+                Delivery delivery = load(storeId, deliveryId);
+                EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
+                DataEntryInvoiceClosing closing = closings.findByStoreIdAndDocumentNumberAndDeletedAtIsNull(storeId,
+                        proposal.invoiceNumber().strip()).stream()
+                        .filter(item -> proposal.exportId().equals(item.getExportId())).findFirst().orElse(null);
+                if (closing == null) {
+                    delivery.failed("Faktury nie ma w kolejce zamknięć (Wprowadzanie danych → Zamknij faktury)");
+                } else {
+                    result.add(new Closing(deliveryId, closing.getId(), delivery.getEntryStartedBy(),
+                            closing.isNewArticlesPending()));
+                }
             }
-            return new Closing(found.getId(), delivery.getEntryStartedBy(), found.isNewArticlesPending());
+            return result;
         });
-        if (closing == null) {
-            return;
+        if (found.isEmpty()) {
+            return 0;
         }
+        UUID userId = found.getFirst().userId();
+        List<UUID> ids = found.stream().map(Closing::deliveryId).toList();
         try {
-            if (closing.newArticles()) {
-                productFiles.confirmClosings(storeId, List.of(closing.closingId()), closing.userId());
+            for (Closing closing : found) {
+                if (closing.newArticles()) {
+                    productFiles.confirmClosings(storeId, List.of(closing.closingId()), closing.userId());
+                }
             }
             AgentMacroApi.Job job = closeMacro.run(storeId, new AgentMacroApi.InvoiceCloseRequest(
-                    List.of(closing.closingId()), true, true, null), closing.userId());
-            transaction.executeWithoutResult(status -> load(storeId, deliveryId).closing(job.id()));
+                    found.stream().map(Closing::closingId).toList(), true, true, null), userId);
+            transaction.executeWithoutResult(status -> ids.forEach(id -> load(storeId, id).closing(job.id())));
+            return ids.size();
         } catch (ApiException e) {
-            transaction.executeWithoutResult(status -> load(storeId, deliveryId)
-                    .failed("Zamknięcie dostawy: " + e.getMessage()));
+            transaction.executeWithoutResult(status -> ids.forEach(id -> load(storeId, id)
+                    .failed("Zamknięcie dostawy: " + e.getMessage())));
+            return 0;
         }
     }
 
@@ -1295,6 +1349,22 @@ public class DeliveryEntryService {
             }
         }
         return entered;
+    }
+
+    /**
+     * Cena pozycji podglądu po zmianie podrodziny (nowy artykuł bez pewnej podrodziny nie miał z czego policzyć ceny)
+     * albo ceny zakupu sztuki; liczona tak samo jak przy tworzeniu podglądu.
+     */
+    public EntryPriceResponse linePrice(UUID storeId, UUID deliveryId, int lineNo, String subfamily,
+            BigDecimal unitNet) {
+        EntryProposal proposal = proposal(storeId, deliveryId);
+        EntryProposal.Line line = proposal.lines().stream().filter(item -> item.no() == lineNo).findFirst()
+                .orElseThrow(() -> ApiException.notFound("Nie ma takiej pozycji w podglądzie"));
+        String code = blank(subfamily) ? line.subfamilyCode() : subfamily.strip();
+        BigDecimal net = unitNet != null && unitNet.signum() > 0 ? unitNet : line.unitNet();
+        Price price = price(line.known(), line.cadencierPrice(), net, line.vatPercent(), code,
+                line.currentSalePrice(), pricing(storeId, proposal.supplierId()));
+        return new EntryPriceResponse(price.suggested(), price.salePrice(), price.source());
     }
 
     /** Podgląd dostawy do strony (zapisany JSON). */

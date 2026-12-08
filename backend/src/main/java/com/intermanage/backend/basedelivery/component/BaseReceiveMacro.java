@@ -142,8 +142,11 @@ public final class BaseReceiveMacro {
             LocalDate today, String folder) {
         String bon = Itm8Macro.key(bonNumber);
         List<String> openFiles = List.of(
+                // Poprzednia strona (wyczyszczenie błędów, Powrót) potrafi się jeszcze wczytywać dłużej niż domyślne 10 s
+                // klików: najpierw wczytane menu, a klik w Obsługę BL ponawiany, aż pokaże się lista plików.
+                "WEBWAIT|" + WINDOW + "|" + PURCHASES_TAB + "||" + PAGE_TIMEOUT_MS,
                 "WEBENSURE|" + WINDOW + "|" + DELIVERIES + "|" + PURCHASES_TAB,
-                "WEBOPEN|" + WINDOW + "|" + DELIVERIES + "|" + BL_MENU_ITEM,
+                "WEBOPEN|" + WINDOW + "|" + DELIVERIES + "|" + BL_MENU_ITEM + "|" + BL_SELECTION,
                 "SLEEP|" + RELOAD_MS,
                 "WEBWAIT|" + WINDOW + "|" + BL_SELECTION + "|" + BL_FILES_HEADING + "|" + PAGE_TIMEOUT_MS);
         List<String> out = new ArrayList<>();
@@ -167,12 +170,12 @@ public final class BaseReceiveMacro {
             String done = "koniec-" + code;
             out.add("# Plik bonu " + bonNumber + " od dostawcy " + code);
             out.add("WEBPICKRE|" + WINDOW + "|" + GRID + "|" + fileRow(bon, code) + "|" + PAGE_TIMEOUT_MS + "|" + none);
-            out.add("WEBCLICK|" + WINDOW + "|" + BL_SELECTION);
+            out.add("WEBCLICK|" + WINDOW + "|" + BL_SELECTION + "|" + PAGE_TIMEOUT_MS);
             out.add("WEBWAIT|" + WINDOW + "|" + BL_INTEGRATION + "||" + BL_TIMEOUT_MS);
             // Sprawdza, że otwarte linie są z tego bonu, i dopisuje do wyniku linie bez ITM8.
             out.add("WEBCOLLECT|" + WINDOW + "|" + BL_LINES_GRID + "|" + BL_LINE_ERROR_TEXT + "|0|" + NEXT_PAGE + "|"
                     + PAGE_LIST + "|1|" + BL_BON_COLUMN + "|" + bonNumber);
-            out.add("WEBCLICK|" + WINDOW + "|" + BL_INTEGRATION);
+            out.add("WEBCLICK|" + WINDOW + "|" + BL_INTEGRATION + "|" + PAGE_TIMEOUT_MS);
             // Pytanie o błędne linie albo o uruchomienie integracji (czasem jedno po drugim): Tak i dalej. Zamiast panelu może
             // też przyjść komunikat „0 artykuł(y) zaimportowany(e) - 450 błąd(błędy)”: Zamknij.
             String importedAlert = "|" + ALERT_WINDOW + "|" + ANY_ALERT + "|Fermer|" + imported;
@@ -271,6 +274,9 @@ public final class BaseReceiveMacro {
             out.add("EXCELSAVE|" + notePath(folder, bonNumber, supplier.code()) + "|" + EXCEL_TIMEOUT_MS);
             out.add("LABEL|" + label);
         }
+        // Bony ostatniego dostawcy (88110) Mercalys otwiera z opóźnieniem, już po jego WINCLOSEALL; bony 538 zamykał
+        // dopiero przebieg 88110, a po 88110 nie było już nic, więc 1-2 PDF-y zostawały otwarte.
+        out.add("WINCLOSEALL|" + PDF_WINDOW + "|" + LATE_PDF_MS);
         out.add("WINMIN|" + PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

@@ -71,10 +71,10 @@ export function usePluCard(storeId: string | undefined, id: string | null) {
  * Artykuły wagowe z kartoteki po nazwie, marce, EAN-ie albo ITM8; pełny kod z etykiety (z wagą)
  * też trafia. Poprzednie wyniki zostają na ekranie, póki pisanie trwa.
  */
-export function useScaleArticles(storeId: string, query: string) {
+export function useScaleArticles(storeId: string, query: string, producer: string) {
   return useQuery({
-    queryKey: [...key(storeId), 'articles', query],
-    queryFn: () => api<PluCardArticle[]>(`${path(storeId)}/articles?${new URLSearchParams({ query })}`),
+    queryKey: [...key(storeId), 'articles', query, producer],
+    queryFn: () => api<PluCardArticle[]>(`${path(storeId)}/articles?${new URLSearchParams({ query, producer })}`),
     enabled: query.trim().length > 0,
     placeholderData: (previous) => (query.trim() ? previous : undefined),
     staleTime: 60_000,

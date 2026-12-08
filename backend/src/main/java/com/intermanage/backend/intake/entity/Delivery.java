@@ -155,6 +155,10 @@ public class Delivery {
     @Column(name = "deposit_job_id")
     private UUID depositJobId;
 
+    /** Dostawa czeka w kolejce zamknięć; makro zamyka kolejkę sklepu co godzinę ({@code closeQueued}). */
+    @Column(name = "close_queued_at")
+    private Instant closeQueuedAt;
+
     @Column(name = "sla_notified_at")
     private Instant slaNotifiedAt;
 
@@ -352,9 +356,16 @@ public class Delivery {
         this.depositJobId = jobId;
     }
 
+    /** Artykuły i kaucje są już w programie sklepu: zamknie ją najbliższe godzinne makro zamknięć. */
+    public void queueClose() {
+        this.closeQueuedAt = Instant.now();
+        this.entryError = null;
+    }
+
     public void closing(UUID jobId) {
         this.entryState = EntryState.CLOSING;
         this.closeJobId = jobId;
+        this.closeQueuedAt = null;
     }
 
     public void entered() {
@@ -365,6 +376,7 @@ public class Delivery {
 
     public void failed(String error) {
         this.entryState = EntryState.FAILED;
+        this.closeQueuedAt = null;
         this.entryError = error == null ? null : error.substring(0, Math.min(error.length(), 1000));
     }
 
@@ -379,6 +391,7 @@ public class Delivery {
         this.priceFileId = null;
         this.closeJobId = null;
         this.depositJobId = null;
+        this.closeQueuedAt = null;
     }
 
     public void slaNotified() {
@@ -451,6 +464,10 @@ public class Delivery {
 
     public UUID getPriceFileId() {
         return priceFileId;
+    }
+
+    public Instant getCloseQueuedAt() {
+        return closeQueuedAt;
     }
 
     public UUID getCloseJobId() {

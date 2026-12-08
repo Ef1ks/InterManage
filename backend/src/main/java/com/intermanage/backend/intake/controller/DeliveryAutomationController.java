@@ -1,5 +1,6 @@
 package com.intermanage.backend.intake.controller;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.intake.dto.DeliveryResponse;
 import com.intermanage.backend.intake.dto.EntryAcceptRequest;
+import com.intermanage.backend.intake.dto.EntryPriceResponse;
 import com.intermanage.backend.intake.dto.EntryProposal;
 import com.intermanage.backend.intake.dto.FreshPriceDecisionRequest;
 import com.intermanage.backend.intake.dto.FreshPriceResponse;
@@ -91,6 +93,15 @@ public class DeliveryAutomationController {
     public EntryProposal proposal(@PathVariable UUID storeId, @PathVariable UUID id) {
         intake.testStore(storeId);
         return entries.proposal(storeId, id);
+    }
+
+    /** Cena pozycji po zmianie podrodziny albo sztuk w opakowaniu w podglądzie (bez zapisu). */
+    @GetMapping("/{id}/entry/lines/{no}/price")
+    @PreAuthorize(VIEW)
+    public EntryPriceResponse linePrice(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable int no,
+            @RequestParam(required = false) String subfamily, @RequestParam(required = false) BigDecimal unitNet) {
+        intake.testStore(storeId);
+        return entries.linePrice(storeId, id, no, subfamily, unitNet);
     }
 
     @PostMapping("/{id}/entry/accept")

@@ -8,9 +8,9 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
 /**
  * Karta PLU jednego artykułu wagowego w Mercalys, składana przez serwer. Karta artykułu po EAN-ie (jednostka miary inna
  * niż kg: kg i Zatwierdź), „Kod EAN13” (ar-e005), dwuklik w wiersz z tym EAN-em. Artykuł bez kodu PLU dostaje go jak
- * w makrze „Kody PLU dla wagi” ({@code buildPluMacro} we froncie): jednostka kg, typ PLU na wagę, sekcja wagi, numer
- * klawisza wagi jako kod PLU, Zatwierdź, Tak; po Karcie PLU jeszcze „KOD: &lt;PLU&gt;” w tekście dowolnym i format
- * etykiety sekcji. Artykuł z kodem PLU ma zapisane tylko jednostkę i typ. W obu przypadkach potem jeszcze raz wiersz,
+ * w makrze „Kody PLU dla wagi” ({@code buildPluMacro} we froncie): jednostka kg, sekcja wagi, numer klawisza wagi
+ * jako kod PLU, typ PLU na wagę (po kodzie), Zatwierdź, Tak; po Karcie PLU jeszcze „KOD: &lt;PLU&gt;” w tekście
+ * dowolnym i format etykiety sekcji. Artykuł z kodem PLU ma zapisane tylko jednostkę i typ. W obu przypadkach potem jeszcze raz wiersz,
  * „Karta PLU” (ar-e125): Zestaw, Producent, Przechowywanie ({@code WEBSET}, bo teksty są długie) i termin spożycia
  * (tylko sery i wędliny), Zatwierdź, Tak, Powrót, Powrót i ZER. Pole bez tekstu zostaje bez zmian. Polecenia
  * odtwarzacza są dostępne od dawna (WEBDBLROW, WEBREAD, WEBIFVALUE, WEBSET, WEBGOTO), test Karty PLU przeszedł
@@ -97,13 +97,15 @@ public final class PluCardMacro {
         out.add(web("WEBREAD", PLU_FIELD, "PLU", "^(\\d{1,4})?$", PAGE_TIMEOUT_MS));
         out.add(web("WEBIFVALUE", PLU_FIELD, "^0?$", "ma-plu", 500));
 
-        // Bez kodu PLU: nowy z sekcji wagi.
+        // Bez kodu PLU: nowy z sekcji wagi. Sekcja (nadaje numer klawisza wagi), kod PLU, dopiero potem typ PLU
+        // (typ bez kodu PLU Mercalys odrzuca komunikatem „uzupełnij kod PLU”).
         out.add("# Nowy kod PLU, sekcja wagi " + card.section());
-        out.addAll(unitAndType());
+        out.addAll(unit());
         out.add(web("WEBKEY", SECTION, "^a" + card.section() + "{Tab}"));
         out.add(web("WEBREAD", SCALE_KEY, "PLU", "^[1-9]\\d{0,3}$", SCALE_KEY_TIMEOUT_MS));
         out.add(web("WEBKEY", PLU_FIELD, "^a" + PLU + "{Tab}"));
         out.add(web("WEBVALUE", PLU_FIELD, "^" + PLU + "$"));
+        out.addAll(type());
         out.addAll(saveEan());
         out.addAll(pluCard(card, ean, eanValue));
         out.addAll(List.of(
@@ -151,9 +153,19 @@ public final class PluCardMacro {
     }
 
     private static List<String> unitAndType() {
+        List<String> out = new ArrayList<>(unit());
+        out.addAll(type());
+        return out;
+    }
+
+    private static List<String> unit() {
         return List.of(
                 web("WEBKEY", EAN_UNIT, "^a" + KG_UNIT + "{Tab}"),
-                web("WEBVALUE", EAN_UNIT, "^0*" + KG_UNIT + "$"),
+                web("WEBVALUE", EAN_UNIT, "^0*" + KG_UNIT + "$"));
+    }
+
+    private static List<String> type() {
+        return List.of(
                 web("WEBKEY", PLU_TYPE, "^a" + WEIGHED_PLU_TYPE + "{Tab}"),
                 web("WEBVALUE", PLU_TYPE, "^" + WEIGHED_PLU_TYPE + "$"));
     }

@@ -46,12 +46,15 @@ public class PluCardController {
         return service.recent(storeId);
     }
 
-    /** Artykuły wagowe (kod 24) po nazwie, marce, EAN-ie albo ITM8, gdy propozycje AI nie pasują. */
+    /**
+     * Artykuły wagowe (kod 24) po nazwie, marce, EAN-ie albo ITM8, gdy propozycje AI nie pasują; marka zgodna
+     * z {@code producer} (producent z karty) na górze.
+     */
     @GetMapping("/articles")
     @PreAuthorize(VIEW)
     public List<PluCardResponse.PluCardArticle> articles(@PathVariable UUID storeId,
-            @RequestParam(defaultValue = "") String query) {
-        return service.search(storeId, query);
+            @RequestParam(defaultValue = "") String query, @RequestParam(required = false) String producer) {
+        return service.search(storeId, query, producer);
     }
 
     @GetMapping("/{id}")
