@@ -55,21 +55,42 @@ public class AgentMachineStates {
     }
 
     private final Map<UUID, State> states = new ConcurrentHashMap<>();
+    /** Ostatni kontakt komputera: zgłoszenie stanu albo ping jego strumienia (agent od 1.18.0). */
+    private final Map<UUID, Instant> seen = new ConcurrentHashMap<>();
     private final Instant startedAt = Instant.now();
 
     public void report(UUID agentId, int idleSeconds, boolean locked, boolean playerRunning, boolean busy,
             String playerVersion, Instant now, Duration validFor) {
         states.put(agentId, new State(Math.max(0, idleSeconds), locked, playerRunning, busy, playerVersion, now,
                 now.plus(validFor)));
+        seen.put(agentId, now);
     }
 
     /**
-     * Od kiedy komputer milczy: ostatnie zgłoszenie, a bez niego start serwera. Restart (wdrożenie) w trakcie makra
+     * Strumień agenta żyje (ping co 20 s): zgłoszony stan obowiązuje dalej, bo agent zgłasza tylko zmiany. Bez
+     * zgłoszonego stanu nic się nie dzieje (agent zgłosi go zaraz po połączeniu).
+     */
+    public void keepAlive(UUID agentId, Instant now, Duration validFor) {
+        State state = states.computeIfPresent(agentId, (key, current) -> current.validUntil().isAfter(now.plus(validFor))
+                ? current
+                : new State(current.idleSeconds(), current.locked(), current.playerRunning(), current.busy(),
+                        current.playerVersion(), current.reportedAt(), now.plus(validFor)));
+        if (state != null) {
+            seen.put(agentId, now);
+        }
+    }
+
+    /**
+     * Od kiedy komputer milczy: ostatnie zgłoszenie albo ping jego strumienia, a bez zgłoszenia start serwera. Restart (wdrożenie) w trakcie makra
      * nie może go uznać za zgubione, zanim agent zdąży się odezwać.
      */
     public Instant lastSeen(UUID agentId) {
         State state = agentId == null ? null : states.get(agentId);
-        return state == null ? startedAt : state.reportedAt();
+        if (state == null) {
+            return startedAt;
+        }
+        Instant last = seen.get(agentId);
+        return last != null && last.isAfter(state.reportedAt()) ? last : state.reportedAt();
     }
 
     /** Czy komputer milczy dłużej, niż zapowiedział (po starcie serwera dopiero po {@link #FRESH}). */

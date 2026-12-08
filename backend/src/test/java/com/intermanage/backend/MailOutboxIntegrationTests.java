@@ -60,7 +60,7 @@ class MailOutboxIntegrationTests {
 
         Sent sent = await(() -> transport.sent.stream()
                 .filter(m -> m.email().equals(email)).findFirst().orElse(null));
-        assertThat(sent.subject()).isEqualTo("Zaproszenie do Intermanage");
+        assertThat(sent.subject()).isEqualTo("Zaproszenie do retilo");
         assertThat(sent.text()).contains("https://intermanage.pl/aktywacja?token=sekret", "anowak",
                 "31.10.2026, 12:00");
         assertThat(sent.html()).contains("href=\"https://intermanage.pl/aktywacja?token=sekret\"");

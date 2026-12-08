@@ -295,7 +295,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Promocje: " + error);
-                Dialog.Info("Nie udało się zapisać promocji: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się zapisać promocji: " + error.Message, "retilo");
                 return false;
             }
             EndPromoEntry();
@@ -350,7 +350,7 @@ namespace Intermanage.Collector
         {
             if (promos.Count > 0)
             {
-                string unsent = promos.Unsent ? " Lista nie poszła jeszcze do Intermanage." : "";
+                string unsent = promos.Unsent ? " Lista nie poszła jeszcze do retilo." : "";
                 if (Ask("Wyczyścić promocje (" + promos.Count + " art.)?" + unsent))
                 {
                     promos.Reset();
@@ -502,7 +502,7 @@ namespace Intermanage.Collector
             }
             else if (promos.JustSent)
             {
-                AskDelete(AskFor.DeletePromo, "Promocje wysłane do Intermanage", promos.LastNote, "Usuń z kolektora");
+                AskDelete(AskFor.DeletePromo, "Promocje wysłane do retilo", promos.LastNote, "Usuń z kolektora");
             }
             else if (onCradle && !declinedProtocol && unsent.Count > 0)
             {
@@ -511,9 +511,9 @@ namespace Intermanage.Collector
                 ShowAsk(AskFor.SendProtocol, unsent.Count == 1 ? "Wysłać listę „" + unsent[0].Title + "”?"
                     : "Wysłać listy (" + unsent.Count + ")?", Titles(unsent)
                     + (resend ? " Z wysłanych wcześniej pójdą same zmiany." : "") + " Listy zostają na kolektorze.",
-                    new string[] { unsent.Count == 1 ? "Wyślij do Intermanage" : "Wyślij wszystkie (" + unsent.Count + ")",
+                    new string[] { unsent.Count == 1 ? "Wyślij do retilo" : "Wyślij wszystkie (" + unsent.Count + ")",
                         "Wyślij i zrób…", "Nie teraz" },
-                    new string[] { "każda osobno, resztę zrobisz w Intermanage",
+                    new string[] { "każda osobno, resztę zrobisz w retilo",
                         (resend ? "z samych zmian: " : "") + "protokół, zamówienie, inwentaryzacja",
                         "zapytam po ponownym włożeniu" });
             }
@@ -661,7 +661,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Wysyłka listy: " + error);
-                Dialog.Info("Nie udało się przygotować wysyłki: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się przygotować wysyłki: " + error.Message, "retilo");
             }
             RefreshMode();
         }

@@ -1,23 +1,29 @@
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { FileIcon, UploadIcon } from 'lucide-react'
+import { FileIcon, ImageIcon, Trash2Icon, UploadIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Form, FormActions, SwitchField, TextareaField, TextField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
+  downloadIconUrl,
   useCreateDownload,
+  useRestoreDownloadIcon,
   useUpdateDownload,
   type Download,
   type DownloadChangesForm,
   type DownloadForm,
 } from '@/features/downloads/api'
+import { DownloadIcon } from '@/features/downloads/DownloadIcon'
 import { CHANGE_KINDS, changesText, formatSize } from '@/features/downloads/format'
 import { applyServerErrors } from '@/lib/form-errors'
 
 /** Tyle przyjmuje serwer (`DownloadService.MAX_FILE_BYTES`). */
 const MAX_FILE_MB = 50
+/** Ikona: `DownloadService.MAX_ICON_BYTES`, typ sprawdza serwer po bajtach. */
+const MAX_ICON_MB = 1
+const ICON_TYPES = 'image/png,image/jpeg,image/webp,image/x-icon,.ico'
 
 const CHANGE_HINTS: Record<keyof DownloadChangesForm, string> = {
   added: 'Np. Makro korekty z faktury.',
@@ -32,7 +38,7 @@ type Props = {
   download?: Download
 }
 
-type Values = Omit<DownloadForm, 'file' | 'announce' | 'changesEdited' | 'agentPackage'>
+type Values = Omit<DownloadForm, 'file' | 'announce' | 'changesEdited' | 'agentPackage' | 'icon' | 'removeIcon'>
 
 export function DownloadFormDialog({ open, onOpenChange, download }: Props) {
   return (
@@ -47,6 +53,9 @@ export function DownloadFormDialog({ open, onOpenChange, download }: Props) {
 function Body({ download, onDone }: { download?: Download; onDone: () => void }) {
   const create = useCreateDownload()
   const update = useUpdateDownload()
+  const restoreIcon = useRestoreDownloadIcon()
+  const [icon, setIcon] = useState<File | null>(null)
+  const [removeIcon, setRemoveIcon] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [announce, setAnnounce] = useState(true)
@@ -78,9 +87,14 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
   const onSubmit = handleSubmit((values) => {
     setFormError(null)
     const changesEdited = CHANGE_KINDS.some(({ field }) => dirtyFields[field])
-    const form: DownloadForm = { ...values, file, announce, changesEdited, agentPackage }
+    const form: DownloadForm = { ...values, file, announce, changesEdited, agentPackage, icon, removeIcon }
     const done = {
       onSuccess: () => {
+        if (download && removeIcon && !icon) {
+          toast.success('Usunięto ikonę', {
+            action: { label: 'Przywróć', onClick: () => restoreIcon.mutate(download.id) },
+          })
+        }
         toast.success(
           isNew
             ? `Dodano „${values.title.trim()}”`
@@ -111,6 +125,16 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
     setFile(picked)
   }
 
+  const pickIcon = (picked: File | undefined) => {
+    if (!picked) return
+    if (picked.size > MAX_ICON_MB * 1024 * 1024) {
+      toast.error(`Ikona jest za duża (najwyżej ${MAX_ICON_MB} MB)`)
+      return
+    }
+    setIcon(picked)
+    setRemoveIcon(false)
+  }
+
   const showsChanges = file !== null || current !== null
 
   return (
@@ -126,7 +150,7 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
         label="Nazwa"
         autoComplete="off"
         autoFocus={isNew}
-        hint="Np. AutoJob - odtwarzacz makr."
+        hint="Np. RetiloDo - odtwarzacz makr."
         error={errors.title?.message}
         {...register('title', {
           required: 'Podaj nazwę',
@@ -140,6 +164,16 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
         hint="Do czego służy i jak zainstalować. Każda linia to osobny akapit."
         error={errors.description?.message}
         {...register('description', { maxLength: { value: 2000, message: 'Maksymalnie 2000 znaków' } })}
+      />
+
+      <IconPicker
+        icon={icon}
+        currentIconId={removeIcon ? null : (download?.iconId ?? null)}
+        onPick={pickIcon}
+        onRemove={() => {
+          setIcon(null)
+          setRemoveIcon(download?.iconId != null)
+        }}
       />
 
       <SwitchField
@@ -248,5 +282,59 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
         </Button>
       </FormActions>
     </Form>
+  )
+}
+
+/** Ikona pozycji: podgląd, wybór obrazka i usunięcie (usunięcie obecnej ikony idzie przy zapisie, z „Przywróć”). */
+function IconPicker({
+  icon,
+  currentIconId,
+  onPick,
+  onRemove,
+}: {
+  icon: File | null
+  currentIconId: string | null
+  onPick: (file: File | undefined) => void
+  onRemove: () => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  // Podgląd wybranego pliku: adres tworzony raz na plik, zwalniany przy zmianie i zamknięciu okna.
+  const preview = useMemo(() => (icon ? URL.createObjectURL(icon) : null), [icon])
+  useEffect(() => () => (preview ? URL.revokeObjectURL(preview) : undefined), [preview])
+
+  const src = preview ?? (currentIconId ? downloadIconUrl(currentIconId) : null)
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-dashed p-3">
+      <input
+        ref={input}
+        type="file"
+        accept={ICON_TYPES}
+        className="hidden"
+        onChange={(event) => {
+          onPick(event.target.files?.[0])
+          event.target.value = ''
+        }}
+      />
+      <DownloadIcon src={src} />
+      <div className="min-w-0 flex-1 text-sm">
+        <div className="font-medium">Ikona (opcjonalnie)</div>
+        <div className="truncate text-xs text-muted-foreground">
+          {icon
+            ? icon.name
+            : src
+              ? 'Widać ją na karcie programu.'
+              : 'PNG, JPEG, WebP albo ICO, do 1 MB, najlepiej kwadrat.'}
+        </div>
+      </div>
+      {src && (
+        <Button type="button" variant="ghost" size="icon-sm" title="Usuń ikonę" onClick={onRemove}>
+          <Trash2Icon />
+        </Button>
+      )}
+      <Button type="button" variant="outline" onClick={() => input.current?.click()}>
+        <ImageIcon />
+        {src ? 'Zmień' : 'Wybierz'}
+      </Button>
+    </div>
   )
 }

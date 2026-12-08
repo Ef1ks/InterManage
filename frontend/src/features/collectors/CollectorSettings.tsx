@@ -33,7 +33,7 @@ const INSTALLER_ADDRESS = 'intermanage.pl/k'
 const INSTALLER_CODE = INSTALLER_ADDRESS + '\r'
 
 const printInstallerCode = () =>
-  printCode128(INSTALLER_CODE, 'Intermanage - instalator kolektora', INSTALLER_ADDRESS, [
+  printCode128(INSTALLER_CODE, 'retilo - instalator kolektora', INSTALLER_ADDRESS, [
     'Na kolektorze włącz DataWedge.',
     'Otwórz przeglądarkę i stuknij w pasek adresu.',
     'Zeskanuj kod. Strona instalatora otworzy się sama.',
@@ -134,7 +134,7 @@ export function CollectorSettings({ storeId }: { storeId: string }) {
               </p>
               <Code128 value={shown.code} />
               <p className="max-w-prose text-sm text-muted-foreground">
-                Postaw kolektor na podstawce, uruchom na nim Intermanage i zeskanuj ten kod albo go wpisz. Działa raz,
+                Postaw kolektor na podstawce, uruchom na nim retilo i zeskanuj ten kod albo go wpisz. Działa raz,
                 do {time.format(new Date(shown.expiresAt))}.
               </p>
             </>

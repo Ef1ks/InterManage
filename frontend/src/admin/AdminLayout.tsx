@@ -39,7 +39,7 @@ export function AdminLayout() {
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4 sm:px-6">
           <div className="flex items-center gap-2 font-semibold tracking-tight">
             <ShieldCheckIcon className="size-5 text-muted-foreground" aria-hidden />
-            Intermanage <span className="font-normal text-muted-foreground">· administrator</span>
+            retilo <span className="font-normal text-muted-foreground">· administrator</span>
           </div>
           <nav className="flex min-w-0 items-center gap-1 overflow-x-auto">
             {NAV.map((item) => (

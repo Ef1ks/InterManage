@@ -25,7 +25,7 @@ internal static class Program
         {
             Log.Info("Agent " + Version + " nie wystartował: na tym koncie działa już agent");
             MessageBox.Show("Agent sklepu już działa (ikona przy zegarze). Nowa wersja ruszy po ponownym włączeniu komputera.",
-                "Intermanage – agent sklepu", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "ARetilo – agent sklepu", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         Application.ThreadException += (_, e) => Log.Error("Nieobsłużony błąd okna", e.Exception);
@@ -54,11 +54,11 @@ internal static class Program
             || error?.InnerException is System.IO.FileNotFoundException;
         var text = "Agent sklepu nie mógł się uruchomić.\n\n" + (error == null ? "Nieznany błąd" : error.GetType().Name
             + ": " + error.Message) + (missing
-            ? "\n\nObok IntermanageAgent.exe brakuje bibliotek. Rozpakuj cały folder agenta z archiwum (exe razem z plikami .dll i .config)."
+            ? "\n\nObok ARetilo.exe brakuje bibliotek. Rozpakuj cały folder agenta z archiwum (exe razem z plikami .dll i .config)."
             : "") + "\n\nDziennik: " + Log.Folder;
         try
         {
-            MessageBox.Show(text, "Intermanage – agent sklepu", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(text, "ARetilo – agent sklepu", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         catch
         {

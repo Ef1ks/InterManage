@@ -10,13 +10,13 @@ using System.Windows.Forms;
 namespace Intermanage.Agent;
 
 /// <summary>
-/// Ikona przy zegarze, zawsze widoczna: „Intermanage – agent sklepu”. Kolor = stan (zielona działa, bursztynowa dysk
-/// albo serwer niedostępny, czerwona zły klucz, szara bez klucza). Menu: Stan, Otwórz Intermanage, Ustawienia,
+/// Ikona przy zegarze, zawsze widoczna: „ARetilo – agent sklepu”, logo retilo z kropką w kolorze stanu (zielona działa, bursztynowa dysk
+/// albo serwer niedostępny, czerwona zły klucz, szara bez klucza). Menu: Stan, Otwórz retilo, Ustawienia,
 /// Sprawdź teraz, Pokaż logi, Uruchamiaj z Windows, Zakończ.
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
-    private const string Title = "Intermanage – agent sklepu";
+    private const string Title = "ARetilo – agent sklepu";
 
     private readonly AgentHost host = new();
     private readonly NotifyIcon icon;
@@ -61,7 +61,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(updateStatus);
         menu.Items.Add(showUpdate);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Otwórz Intermanage", null, (_, _) => Open(settings.ServerUrl));
+        menu.Items.Add("Otwórz retilo", null, (_, _) => Open(settings.ServerUrl));
         menu.Items.Add("Ustawienia…", null, (_, _) => ShowSettings());
         menu.Items.Add("Sprawdź teraz", null, (_, _) => host.ScanNow());
         menu.Items.Add("Aktualizuj dane z Mercalys", null,
@@ -122,6 +122,38 @@ internal sealed class TrayApp : ApplicationContext
         else
         {
             host.Start(settings);
+            ui.BeginInvoke(new Action(AskAutostart));
+        }
+    }
+
+    /// <summary>
+    /// Start z Windows wskazuje inny program (np. IntermanageAgent.exe sprzed zmiany nazwy na ARetilo.exe): pyta raz,
+    /// czy uruchamiać odtąd ten. Tylko za zgodą człowieka (agent sam autostartu nie przestawia, patrz SentinelOne);
+    /// wyłączonego autostartu nie włącza.
+    /// </summary>
+    private void AskAutostart()
+    {
+        string? current;
+        try { current = AgentSettings.AutostartPath; }
+        catch (Exception) { return; }
+        var here = Application.ExecutablePath;
+        if (current == null || string.Equals(current, here, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(settings.AutostartAskedFor, here, StringComparison.OrdinalIgnoreCase)) return;
+        settings.AutostartAskedFor = here;
+        try { settings.Save(); }
+        catch (Exception error) { Log.Warn("Nie udało się zapisać ustawień: " + error.Message); }
+        var answer = MessageBox.Show("Agent startuje z Windows z innego miejsca:\n" + current
+            + "\n\nUruchamiać go odtąd stąd?\n" + here, Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (answer != DialogResult.Yes) return;
+        try
+        {
+            AgentSettings.AutostartPath = here;
+            autostart.Checked = true;
+            Log.Info("Start z Windows: " + here);
+        }
+        catch (Exception error)
+        {
+            Log.Error("Autostart", error);
         }
     }
 
@@ -166,7 +198,7 @@ internal sealed class TrayApp : ApplicationContext
         var text = "Wszystkie dzisiejsze raporty są wgrane" + (at != null ? ", ostatni o " + at : "") + ".";
         if (freshness.Reports.Count > 0) text += "\n" + string.Join(", ", freshness.Reports);
         if (text.Length > 250) text = text.Substring(0, 249) + "…";
-        icon.ShowBalloonTip(10000, "Dane w Intermanage są aktualne", text, ToolTipIcon.Info);
+        icon.ShowBalloonTip(10000, "Dane w retilo są aktualne", text, ToolTipIcon.Info);
         Log.Info("Dane sklepu aktualne (" + freshness.Date + (at != null ? " " + at : "") + "): powiadomienie");
     }
 
@@ -212,22 +244,29 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
-    /// <summary>Okrągła ikona w kolorze stanu, rysowana w pamięci (bez plików ikon).</summary>
+    /// <summary>
+    /// Jasne logo retilo (jak ikona ARetilo.exe; RetiloDo ma ciemne), zasób <c>tray-base.png</c> bez kropki, z kropką
+    /// w kolorze stanu w miejscu kropki logo;
+    /// kropka większa niż w logo, żeby stan było widać przy 16 px.
+    /// </summary>
     private static Icon Dot(Color color)
     {
         using var bitmap = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bitmap))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.Clear(Color.Transparent);
+            using (var stream = typeof(TrayApp).Assembly.GetManifestResourceStream("tray-base.png"))
+            {
+                if (stream != null)
+                {
+                    using var logo = Image.FromStream(stream);
+                    g.DrawImage(logo, 0, 0, 32, 32);
+                }
+            }
             using var fill = new SolidBrush(color);
-            g.FillEllipse(fill, 3, 3, 26, 26);
-            using var pen = new Pen(Color.White, 3);
-            g.DrawEllipse(pen, 3, 3, 26, 26);
-            using var letter = new Font("Segoe UI", 13f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var white = new SolidBrush(Color.White);
-            var size = g.MeasureString("i", letter);
-            g.DrawString("i", letter, white, (32 - size.Width) / 2, (32 - size.Height) / 2);
+            g.FillEllipse(fill, 18, 17.5f, 10, 10);
         }
         var handle = bitmap.GetHicon();
         // Kopia ikony, żeby nie trzymać uchwytu GDI z bitmapy.

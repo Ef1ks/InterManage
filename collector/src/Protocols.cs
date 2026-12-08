@@ -929,7 +929,7 @@ namespace Intermanage.Collector
             note = output.Length == 0 ? ""
                 : outcome == "ok" ? ListOutputs.Label(output) + ": plik poszedł na komputer sklepu."
                 : ListOutputs.Label(output) + ": pliku nie zrobiono, " + outcome
-                    + " Zrób go w Intermanage: Kolektory, Dane z kolektorów.";
+                    + " Zrób go w retilo: Kolektory, Dane z kolektorów.";
         }
 
         private ProtocolLine Find(ProtocolLine wanted)
@@ -1137,9 +1137,9 @@ namespace Intermanage.Collector
             Dictionary<string, string> answer = Http.Text("POST", "/api/collector/promotions", "id=" + id + "&started="
                 + startedAt + "&start=" + Pairs.Get(header, "start") + "&macro=" + macro + "&lines=" + Http.Encode(body));
             string outcome = Pairs.Get(answer, "macro");
-            note = macro != "1" ? "Wstaw je w Intermanage: Kolektory, Promocje z kolektorów."
+            note = macro != "1" ? "Wstaw je w retilo: Kolektory, Promocje z kolektorów."
                 : outcome == "ok" ? "Komputer sklepu ustawi je w Mercalys, potem zrobi cenówki."
-                : "Makro nie ruszyło: " + outcome + " Promocje są w Intermanage: Kolektory, Promocje z kolektorów.";
+                : "Makro nie ruszyło: " + outcome + " Promocje są w retilo: Kolektory, Promocje z kolektorów.";
         }
     }
 }

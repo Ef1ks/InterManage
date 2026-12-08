@@ -56,7 +56,7 @@ export function AutoLogoutSettings() {
             label="Wylogowuj mnie automatycznie"
             description={
               enabled
-                ? 'Gdy przez wybrany czas nie ruszysz myszą ani klawiaturą w Intermanage.'
+                ? 'Gdy przez wybrany czas nie ruszysz myszą ani klawiaturą w retilo.'
                 : 'Bez „Nie wylogowuj mnie” przy logowaniu konto i tak wyloguje się po zamknięciu przeglądarki albo po 8 godzinach bez połączenia.'
             }
             checked={enabled}

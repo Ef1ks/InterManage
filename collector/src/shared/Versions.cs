@@ -269,9 +269,28 @@ namespace Intermanage.Collector
             Write(Startup, target, true);
         }
 
+        /// <summary>Czy kolektor ma autostart (skrót w Startup, nowy albo sprzed zmiany nazwy).</summary>
+        public static bool InStartup
+        {
+            get
+            {
+                return File.Exists(Path.Combine(Startup, FileName)) || File.Exists(Path.Combine(Startup, OldFileName));
+            }
+        }
+
         public static void RemoveStartup()
         {
-            string file = Path.Combine(Startup, "Intermanage.lnk");
+            Delete(Path.Combine(Startup, FileName));
+            Delete(Path.Combine(Startup, OldFileName));
+        }
+
+        /// <summary>Nazwa skrótu na pulpicie; ikonę bierze z programu startowego.</summary>
+        private const string FileName = "retilo.lnk";
+        /// <summary>Skrót do 1.13.x: przy zakładaniu nowego stary znika, żeby nie było dwóch.</summary>
+        private const string OldFileName = "Intermanage.lnk";
+
+        private static void Delete(string file)
+        {
             if (File.Exists(file))
             {
                 File.Delete(file);
@@ -284,7 +303,8 @@ namespace Intermanage.Collector
             {
                 return;
             }
-            string file = Path.Combine(folder, "Intermanage.lnk");
+            Delete(Path.Combine(folder, OldFileName));
+            string file = Path.Combine(folder, FileName);
             if (File.Exists(file) && !overwrite)
             {
                 return;

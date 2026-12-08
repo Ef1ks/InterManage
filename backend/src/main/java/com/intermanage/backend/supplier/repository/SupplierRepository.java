@@ -20,6 +20,10 @@ public interface SupplierRepository extends JpaRepository<Supplier, UUID> {
     @Query("select s from Supplier s where s.store.id = :storeId order by lower(s.name), s.code")
     List<Supplier> findByStore(UUID storeId);
 
+    /** Dostawcy sklepu z tym NIP-em (dostawca z raportu przed dodanym ręcznie). */
+    @Query("select s from Supplier s where s.store.id = :storeId and s.nip = :nip order by s.code nulls last, s.name")
+    List<Supplier> findByNip(UUID storeId, String nip);
+
     @Query("select s from Supplier s where s.id = :id and s.store.id = :storeId")
     Optional<Supplier> findInStore(UUID storeId, UUID id);
 

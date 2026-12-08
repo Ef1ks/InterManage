@@ -11,7 +11,9 @@ namespace Intermanage.Collector
     /// </summary>
     internal static class Settings
     {
-        private const string DefaultServer = "https://intermanage.pl";
+        private const string DefaultServer = "https://retilo.app";
+        /// <summary>Adres produkcji do 1.13.x: od 1.14.0 kolektor sam przechodzi na retilo.app.</summary>
+        private const string OldServer = "https://intermanage.pl";
         private static Dictionary<string, string> values = new Dictionary<string, string>();
 
         /// <summary>
@@ -33,7 +35,19 @@ namespace Intermanage.Collector
 
         public static string Server
         {
-            get { return Value("server", DefaultServer).TrimEnd('/'); }
+            get
+            {
+                string server = Value("server", DefaultServer).TrimEnd('/');
+                if (server == OldServer)
+                {
+                    // Zapamiętane adresy IP należały do starej domeny, więc zaczynamy od nowa z DNS.
+                    server = DefaultServer;
+                    values["server"] = server;
+                    values["addresses"] = "";
+                    Save();
+                }
+                return server;
+            }
         }
 
         public static string Key
@@ -180,6 +194,29 @@ namespace Intermanage.Collector
         {
             values.Remove("key");
             Save();
+        }
+
+        /// <summary>Wersja programu startowego podmienionego przez sam program (<see cref="LauncherUpdate"/>), 0 = z instalatora.</summary>
+        public static int LauncherRevision
+        {
+            get
+            {
+                int revision;
+                try
+                {
+                    revision = int.Parse(Value("launcher", "0"));
+                }
+                catch (FormatException)
+                {
+                    revision = 0;
+                }
+                return revision;
+            }
+            set
+            {
+                values["launcher"] = value.ToString();
+                Save();
+            }
         }
 
         private static string Value(string key, string fallback)

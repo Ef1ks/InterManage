@@ -155,17 +155,20 @@ public class DeliveryCorrectionService {
             links.findActiveByCorrectionIds(ids).forEach(link -> taken.add(link.getCorrection().getId()));
             receipts.findActiveByDocumentIds(ids).forEach(receipt -> taken.add(receipt.getDocument().getId()));
         }
-        Set<String> items = itm8s(document);
+        Map<String, ArticleTotal> items = articleTotals(document);
         List<String> words = DocumentSearch.words(query);
         Comparator<CorrectionCandidate> closest = Comparator.comparing(CorrectionCandidate::documentDate);
         return found.stream()
                 .filter(candidate -> !taken.contains(candidate.getId()) && matches(candidate, words))
-                .map(candidate -> new CorrectionCandidate(candidate.getId(), candidate.getType().name(),
-                        candidate.getType().singular(), candidate.getNumber(), candidate.getDocumentDate(),
-                        candidate.getSupplierName(), candidate.getSupplierDocumentNumber(), candidate.getLineCount(),
-                        candidate.getPurchaseValue(),
-                        (int) itm8s(candidate).stream().filter(items::contains).count()))
+                .map(candidate -> {
+                    List<CorrectionCandidate.CommonArticle> common = commonArticles(candidate, items);
+                    return new CorrectionCandidate(candidate.getId(), candidate.getType().name(),
+                            candidate.getType().singular(), candidate.getNumber(), candidate.getDocumentDate(),
+                            candidate.getSupplierName(), candidate.getSupplierDocumentNumber(),
+                            candidate.getLineCount(), candidate.getPurchaseValue(), common.size(), common);
+                })
                 .sorted(Comparator.comparing(CorrectionCandidate::commonItems).reversed()
+                        .thenComparing(Comparator.comparingLong(DeliveryCorrectionService::sameQuantities).reversed())
                         .thenComparing(delivery ? closest : closest.reversed()))
                 .limit(CANDIDATES)
                 .toList();
@@ -335,8 +338,42 @@ public class DeliveryCorrectionService {
                 .entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
     }
 
-    private static Set<String> itm8s(Document document) {
-        return document.getLines().stream().map(DocumentLine::getItm8).collect(Collectors.toSet());
+    /** Artykuł dokumentu: suma ilości linii o tym ITM8 i nazwa, jednostka i cena zakupu z pierwszej z nich. */
+    private record ArticleTotal(DocumentLine first, BigDecimal quantity) {
+    }
+
+    private static Map<String, ArticleTotal> articleTotals(Document document) {
+        Map<String, ArticleTotal> totals = new LinkedHashMap<>();
+        for (DocumentLine line : document.getLines()) {
+            BigDecimal quantity = line.getQuantity() != null ? line.getQuantity() : BigDecimal.ZERO;
+            totals.merge(line.getItm8(), new ArticleTotal(line, quantity),
+                    (a, b) -> new ArticleTotal(a.first(), a.quantity().add(b.quantity())));
+        }
+        return totals;
+    }
+
+    /** Wspólne artykuły kandydata i dokumentu, w kolejności linii kandydata. */
+    private static List<CorrectionCandidate.CommonArticle> commonArticles(Document candidate,
+            Map<String, ArticleTotal> document) {
+        List<CorrectionCandidate.CommonArticle> common = new ArrayList<>();
+        articleTotals(candidate).forEach((itm8, mine) -> {
+            ArticleTotal theirs = document.get(itm8);
+            if (theirs != null) {
+                DocumentLine line = mine.first();
+                common.add(new CorrectionCandidate.CommonArticle(itm8,
+                        line.getName() != null ? line.getName() : theirs.first().getName(), line.getUnit(),
+                        mine.quantity(), line.getPurchasePrice(), theirs.quantity(),
+                        theirs.first().getPurchasePrice()));
+            }
+        });
+        return common;
+    }
+
+    /** Ile wspólnych artykułów ma po obu stronach tę samą ilość (bez znaku: korekta zwykle jest na minus). */
+    private static long sameQuantities(CorrectionCandidate candidate) {
+        return candidate.commonArticles().stream()
+                .filter(article -> article.candidateQuantity().abs().compareTo(article.documentQuantity().abs()) == 0)
+                .count();
     }
 
     private static boolean matches(Document document, List<String> words) {

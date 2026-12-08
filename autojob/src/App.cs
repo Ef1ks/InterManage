@@ -20,8 +20,8 @@ namespace Intermanage.AutoJob;
 /// </summary>
 sealed class App : ApplicationContext
 {
-    public const string Product = "Intermanage Makra";
-    public const string Version = "1.02";
+    public const string Product = "RetiloDo";
+    public const string Version = "1.04";
 
     public static readonly string RemoteFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");
@@ -305,8 +305,8 @@ sealed class App : ApplicationContext
         if (current == AutostartCommand)
             return;
         SaveSetting("AutostartAsked", Application.ExecutablePath);
-        var question = current == "" ? "Uruchamiać AutoJob razem z Windows?"
-            : "AutoJob startuje z Windows z innego miejsca:\n" + current + "\n\nUruchamiać go odtąd stąd?\n" + Application.ExecutablePath;
+        var question = current == "" ? "Uruchamiać RetiloDo razem z Windows?"
+            : "RetiloDo startuje z Windows z innego miejsca:\n" + current + "\n\nUruchamiać go odtąd stąd?\n" + Application.ExecutablePath;
         if (Dialogs.Show(question, Product + " " + Version, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) != DialogResult.Yes)
             return;
         try
@@ -590,8 +590,9 @@ sealed class App : ApplicationContext
     }
 
     /// <summary>
-    /// „Połącz zdalnie” ze strony (od 0.91): agent zostawia plik anydesk.start, a AutoJob uruchamia IntermanageDesk.exe
-    /// (AnyDesk pod naszą nazwą, z „Do pobrania”, zapisany w Dokumentach; agent sam programów nie uruchamia). Działa też
+    /// „Połącz zdalnie” ze strony (od 0.91): agent zostawia plik anydesk.start, a RetiloDo uruchamia RetiloDesk.exe
+    /// (AnyDesk pod naszą nazwą, z „Do pobrania”, zapisany w Dokumentach; do 1.02 IntermanageDesk.exe, który dalej
+    /// działa; agent sam programów nie uruchamia). Działa też
     /// w trakcie makra: AnyDesk wchodzi do tej samej sesji i makru nie przeszkadza. Plik starszy niż minuta to prośba,
     /// z której już zrezygnowano.
     /// </summary>
@@ -612,37 +613,44 @@ sealed class App : ApplicationContext
         var exe = FindRemoteDesk();
         if (exe == null)
         {
-            Notify("Pomoc zdalna: brak programu IntermanageDesk w Dokumentach. Pobierz go ze strony Intermanage (Do pobrania) i zapisz w Dokumentach.");
+            Notify("Pomoc zdalna: brak programu RetiloDesk w Dokumentach. Pobierz go ze strony retilo (Do pobrania) i zapisz w Dokumentach.");
             return;
         }
-        if (IsRunning(exe))
+        if (RemoteDeskExes.Any(name => IsRunning(name)) || IsRunning(exe))
         {
             // Druga kopia AnyDeska bez instalacji (to samo ID) wywraca działającą i połączenie się nie udaje (od 0.92).
-            Notify("Pomoc zdalna: IntermanageDesk już działa, połączenie przyjdzie do niego.");
+            Notify("Pomoc zdalna: RetiloDesk już działa, połączenie przyjdzie do niego.");
             return;
         }
         try
         {
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) ?? "" });
-            Notify("Pomoc zdalna: uruchamiam IntermanageDesk na prośbę ze strony Intermanage.");
+            Notify("Pomoc zdalna: uruchamiam " + Path.GetFileNameWithoutExtension(exe) + " na prośbę ze strony retilo.");
         }
         catch (Exception problem)
         {
-            Notify("Pomoc zdalna: IntermanageDesk się nie uruchomił: " + problem.Message);
+            Notify("Pomoc zdalna: " + Path.GetFileNameWithoutExtension(exe) + " się nie uruchomił: " + problem.Message);
         }
     }
 
-    /// <summary>Program pomocy zdalnej w Dokumentach.</summary>
-    const string RemoteDeskExe = "IntermanageDesk.exe";
+    /// <summary>
+    /// Program pomocy zdalnej w Dokumentach: RetiloDesk.exe, a na komputerach sprzed zmiany nazwy IntermanageDesk.exe.
+    /// Działający pod którąkolwiek nazwą nie dostaje drugiej kopii (to samo ID AnyDeska wywraca działającą).
+    /// </summary>
+    static readonly string[] RemoteDeskExes = { "RetiloDesk.exe", "IntermanageDesk.exe" };
 
-    /// <summary>IntermanageDesk.exe z Dokumentów, a bez niego zainstalowany AnyDesk.</summary>
+    /// <summary>RetiloDesk.exe albo IntermanageDesk.exe z Dokumentów, a bez nich zainstalowany AnyDesk.</summary>
     static string? FindRemoteDesk()
     {
         try
         {
-            var inDocuments = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), RemoteDeskExe);
-            if (File.Exists(inDocuments))
-                return inDocuments;
+            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            foreach (var name in RemoteDeskExes)
+            {
+                var inDocuments = Path.Combine(documents, name);
+                if (File.Exists(inDocuments))
+                    return inDocuments;
+            }
         }
         catch { }
         foreach (var folder in new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles })

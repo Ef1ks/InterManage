@@ -57,8 +57,10 @@ function ToolTile({ item }: { item: NavItem }) {
   return (
     <Link
       to={item.path}
+      // data-slot="card": przy zdjęciu w tle kafelek jest szkłem jak karty (index.css), bez zdjęcia pełny.
+      data-slot="card"
       className={cn(
-        'group flex flex-col gap-3 rounded-xl border bg-card p-4 transition-[border-color,box-shadow] duration-150 outline-none',
+        'group flex flex-col gap-3 rounded-xl border bg-(--card-surface) p-4 transition-[border-color,box-shadow] duration-150 outline-none',
         'hover:border-foreground/20 hover:shadow-[0_2px_8px_-2px_rgb(0_0_0/0.08)] focus-visible:ring-3 focus-visible:ring-ring/50',
       )}
     >

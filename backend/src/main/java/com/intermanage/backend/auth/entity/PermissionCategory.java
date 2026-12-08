@@ -30,7 +30,8 @@ public enum PermissionCategory {
     STORE_AGENT("Agent sklepu", "Podgląd: lista komputerów z agentem i wybór preferowanego. Edycja: dodawanie i usuwanie agentów, praca przez agenta"),
     SHELF_MAP("Mapa sklepu i daty ważności", "Mapa sklepu 2D z półkami i produktami, partie z datami ważności i poranny obchód na kolektorze. Edycja: układ mapy i dni alertu"),
     BUTCHER_PRODUCTION("Rzeźnia: karty HACCP i receptury wędzarni", "Karty produkcji wędlin z rozchodem surowca i przypraw z numerami partii z przyjęć"),
-    ACCOUNTS("Zakładanie kont", "Podgląd: lista kont z dostępem do sklepu. Edycja: zakładanie kont pracownikom (zaproszenie e-mailem, konto zawsze ze stanowiskiem) i ponowne linki aktywacyjne");
+    ACCOUNTS("Zakładanie kont", "Podgląd: lista kont z dostępem do sklepu. Edycja: zakładanie kont pracownikom (zaproszenie e-mailem, konto zawsze ze stanowiskiem) i ponowne linki aktywacyjne"),
+    DELIVERY_INTAKE("Przyjęcie dostaw", "Podgląd: zgłaszanie dostaw telefonem (zdjęcia, dostawca, rozbieżności, temperatura), lista i rejestr temperatur. Edycja: potwierdzanie i anulowanie dostaw w Nowych dostawach");
 
     private final String label;
     private final String description;

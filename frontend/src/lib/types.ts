@@ -26,6 +26,7 @@ export type PermissionCategory =
   | 'SHELF_MAP'
   | 'BUTCHER_PRODUCTION'
   | 'ACCOUNTS'
+  | 'DELIVERY_INTAKE'
 
 /**
  * Kategorie, które są narzędziem z własną stroną (DASHBOARD to tylko zawartość pulpitu, CHAT to zarządzanie czatem,
@@ -134,6 +135,8 @@ export type StoreSummary = {
   number: string
   name: string
   active: boolean
+  /** Tryb testowy (przełącznik właściciela): automatyzacje w budowie, np. przyjęcie dostaw, działają tylko tu. */
+  testMode: boolean
 }
 
 export type Store = StoreSummary & {
@@ -151,6 +154,8 @@ export type StoreRequest = {
   address: string
   nip: string
   active: boolean
+  /** Brak = bez zmian. */
+  testMode?: boolean
 }
 
 export type PermissionCategoryInfo = {
@@ -905,7 +910,11 @@ export type CorrectedDelivery = {
   lines: CorrectedLine[]
 }
 
-/** Dokument do przypięcia: korekta do przyjęcia albo przyjęcie do korekty; {@code commonItems}: wspólne artykuły. */
+/**
+ * Dokument do przypięcia: korekta do przyjęcia albo przyjęcie do korekty; {@code commonItems}: wspólne artykuły,
+ * {@code commonArticles}: one z ilością i ceną zakupu w kandydacie i w dokumencie, z którego się przypina
+ * (przy przyjęciu od innego sklepu pusta lista).
+ */
 export type CorrectionCandidate = {
   id: string
   type: string
@@ -917,6 +926,18 @@ export type CorrectionCandidate = {
   lineCount: number
   purchaseValue: number
   commonItems: number
+  commonArticles: CorrectionCommonArticle[]
+}
+
+/** Wspólny artykuł kandydata; ilości to sumy linii ze znakiem (korekta zwykle na minus). */
+export type CorrectionCommonArticle = {
+  itm8: string
+  name: string | null
+  unit: string | null
+  candidateQuantity: number
+  candidatePrice: number | null
+  documentQuantity: number
+  documentPrice: number | null
 }
 
 /**
@@ -3246,6 +3267,68 @@ export type ArticleMarginReport = {
   items: ArticleMarginItem[]
 }
 
+/** Złamana reguła ceny na półce: inna niż w gazetce, poniżej cadencier, marża poniżej wymaganej. */
+export type ShelfPriceRule = 'LEAFLET' | 'CADENCIER' | 'MARGIN'
+
+/** Artykuł z ceną na półce poza regułą sklepu. */
+export type ShelfPriceItem = {
+  itm8: string
+  ean: string | null
+  name: string | null
+  brand: string | null
+  nomenclatureCode: string | null
+  regionCode: string | null
+  supplierCode: string | null
+  supplierName: string | null
+  vatRate: number | null
+  rule: ShelfPriceRule
+  /** Cena na kasie dziś: promocja, gdy trwa, inaczej cena zwykła. */
+  shelfPrice: number
+  regularPrice: number
+  promoPrice: number | null
+  promoFrom: string | null
+  promoTo: string | null
+  promoSource: 'LIST' | 'TILL' | null
+  purchasePrice: number | null
+  purchaseSource: 'DELIVERY' | 'CATALOG' | null
+  lastPurchaseDate: string | null
+  /** Marża na cenie z półki (% od sprzedaży brutto). */
+  shelfMargin: number | null
+  requiredMargin: number | null
+  /** Cena, którą artykuł powinien mieć: z gazetki, cadencier albo dająca marżę wymaganą. */
+  minimumPrice: number
+  /** Cena po zaokrągleniu sklepu (reguła marży), inaczej jak `minimumPrice`. */
+  suggestedPrice: number
+  /** `minimumPrice − shelfPrice` brutto na sztuce; w gazetce ujemna, gdy na półce jest drożej. */
+  difference: number
+  cadencierSource: 'TOP' | 'CATALOG' | null
+  cadencierNumber: string | null
+  leafletNumber: string | null
+  leafletFrom: string | null
+  leafletTo: string | null
+  soldQuantity: number | null
+  /** Różnica × sprzedaż 3 miesięcy, tylko gdy na półce jest za tanio. */
+  lostValue: number | null
+}
+
+export type ShelfPriceReport = {
+  today: string
+  minGap: number
+  marginsConfigured: boolean
+  cadencierNumber: string | null
+  cadencierFrom: string | null
+  /** Artykuły z gazetki z ceną zgodną z gazetką (nie ma ich w raporcie). */
+  leafletMatching: number
+  leafletWithoutPrice: number
+  excludedSuppliers: ReportSupplier[]
+  excludedNomenclatures: string[]
+  nomenclatureSkipped: number
+  skippedSuppliers: ReportSupplier[]
+  supplierSkipped: number
+  suppliers: ReportSupplier[]
+  items: ShelfPriceItem[]
+}
+
 /** Własna kategoria raportu zakupu bazowego poza bazą: nazwa i rejony nomenklatury. */
 export type PriceCheckCategory = {
   id: string
@@ -3683,7 +3766,13 @@ export type AiUsageSummary = {
 }
 
 /** Do czego posłużyło zapytanie do AI (AiFeature.java). */
-export type AiFeature = 'DATA_ENTRY_SUGGESTIONS' | 'DATA_ENTRY_NAMES' | 'MEAT_SCAN' | 'PLU_LABEL_SCAN'
+export type AiFeature =
+  | 'DATA_ENTRY_SUGGESTIONS'
+  | 'DATA_ENTRY_NAMES'
+  | 'MEAT_SCAN'
+  | 'PLU_LABEL_SCAN'
+  | 'DELIVERY_DOCUMENT_SCAN'
+  | 'DELIVERY_ENTRY'
 
 export type AiUsageFigures = {
   requests: number
@@ -5542,7 +5631,7 @@ export type StoreAgent = {
   leader: boolean
   deletedAt: string | null
   key: string | null
-  /** ID AnyDeska komputera (IntermanageDesk), gdy agent od 1.16.0 je zna. */
+  /** ID AnyDeska komputera (RetiloDesk), gdy agent od 1.16.0 je zna. */
   anydeskId: string | null
   /** Komputer uruchomi AnyDeska na prośbę („Połącz zdalnie”): online, agent od 1.16.0 i AutoJob od 0.91. */
   remoteHelp: boolean
@@ -5675,16 +5764,29 @@ export type SupplierReturnDocumentCandidate = {
   document: SupplierReturnDocument
   common: number
   rows: number[]
+  amounts: SupplierReturnRowAmount[]
   attached: boolean
 }
 
+/**
+ * Artykuł zwrotu (wiersz `row`) na dokumencie: suma ilości ze znakiem (korekta zwykle na minus, w KSeF „po” minus
+ * „przed korektą”) i cena zakupu netto; puste, gdy dokument ich nie podaje.
+ */
+export type SupplierReturnRowAmount = { row: number; quantity: number | null; price: number | null }
+
 export type SupplierReturnCandidates = {
   lineCount: number
-  lines: { row: number; itm8: string | null; ean: string | null; name: string }[]
+  lines: { row: number; itm8: string | null; ean: string | null; name: string; quantity: number }[]
   deliveries: SupplierReturnDocumentCandidate[]
   corrections: SupplierReturnDocumentCandidate[]
   /** `common` puste: XML korekty nie jest jeszcze pobrany. */
-  invoices: { invoice: SupplierReturnInvoice; common: number | null; rows: number[]; attached: boolean }[]
+  invoices: {
+    invoice: SupplierReturnInvoice
+    common: number | null
+    rows: number[]
+    amounts: SupplierReturnRowAmount[]
+    attached: boolean
+  }[]
 }
 
 /** Zawartość wybranych list razem (CollectorListDetails). */
@@ -5771,6 +5873,8 @@ export type AgentFeatureKey =
   | 'PRICE_CONTROL_MACRO'
   | 'CAD_PRIORITY_MACRO'
   | 'PENDING_LABELS_MACRO'
+  | 'CORRECTION_MACRO'
+  | 'CORRECTION_MACRO_PRINT'
   | 'REMOTE_MACROS'
 
 /** Funkcja agenta włączona albo wyłączona w sklepie (AgentFeatureResponse). */
@@ -6183,6 +6287,9 @@ export type AgentComputer = {
   reason: string | null
 }
 
+/** Komputer wybrany w sklepie dla rodzaju makra (`agentId` pusty: wybiera serwer, najpierw preferowany). */
+export type AgentMacroComputerChoice = { kind: AgentMacroJob['kind']; agentId: string | null }
+
 /** Makro zlecone na wolnym komputerze sklepu. */
 export type AgentMacroJob = {
   id: string
@@ -6200,6 +6307,7 @@ export type AgentMacroJob = {
     | 'DATA_UPDATE'
     | 'PENDING_LABELS'
     | 'PLU_CARD'
+    | 'CORRECTION'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'
@@ -6488,4 +6596,200 @@ export type RawBatch = {
   deliveryId: string | null
   documentNumber: string | null
   supplierName: string | null
+}
+
+/** Przyjęcie dostaw (DeliveryResponse). `status`: NEW, CONFIRMED albo CANCELLED (anulowana, da się przywrócić). */
+export type DeliveryKind = 'DOCUMENT' | 'COURIER'
+export type DeliveryStatus = 'NEW' | 'CONFIRMED' | 'CANCELLED'
+export type DeliveryPhotoKind = 'DOCUMENT' | 'PALLET' | 'PARCEL'
+export type DiscrepancyResolution = 'CORRECTION' | 'REDUCED_INVOICE'
+
+export type IntakeDelivery = {
+  id: string
+  kind: DeliveryKind
+  status: DeliveryStatus
+  supplier: { id: string; code: string | null; name: string; nip: string | null } | null
+  supplierName: string | null
+  supplierNip: string | null
+  supplierRecognized: boolean
+  documentNumber: string | null
+  documentDate: string | null
+  description: string | null
+  quantitiesMatch: boolean
+  discrepancyNote: string | null
+  discrepancyResolution: DiscrepancyResolution | null
+  chilledTemperature: number | null
+  frozenTemperature: number | null
+  /** Temperatura poza normą przyjęcia (chłodzone do 8 °C, mrożone do -15 °C). */
+  temperatureAlert: boolean
+  /** `path` = adres zdjęcia (`/api/...`); `null` po 60 dniach (zdjęcie usunięte). */
+  photos: { id: string; kind: DeliveryPhotoKind; path: string | null; expiresAt: string }[]
+  createdBy: string
+  createdAt: string
+  confirmedBy: string | null
+  confirmedAt: string | null
+  cancelledBy: string | null
+  cancelledAt: string | null
+  /** Ta osoba może potwierdzić (inna niż zgłaszający); EDIT sprawdza front. */
+  canConfirm: boolean
+  progress: DeliveryProgress
+}
+
+/** Etap drogi dostawy do wprowadzenia (stan wprowadzania przez serwer albo czekanie na fakturę). */
+export type DeliveryStage =
+  | 'NEW'
+  | 'CANCELLED'
+  | 'WAITING_INVOICE'
+  | 'WAITING_CORRECTION'
+  | 'ALREADY_ENTERED'
+  | 'READY'
+  | 'PREVIEW'
+  | 'SAVING'
+  | 'CLOSING'
+  | 'ENTERED'
+  | 'FAILED'
+  | 'MANUAL'
+
+export type DeliveryInvoiceRef = {
+  id: string
+  invoiceNumber: string
+  issueDate: string
+  netAmount: number
+  grossAmount: number
+}
+
+export type DeliveryProgress = {
+  stage: DeliveryStage
+  invoice: DeliveryInvoiceRef | null
+  correction: DeliveryInvoiceRef | null
+  invoiceLinkedManually: boolean
+  entryError: string | null
+  entryAuto: boolean
+  entryEdits: number | null
+  enteredAt: string | null
+  /** Dostawca warzyw i mięsa: ceny ustala pracownik działu. */
+  fresh: boolean
+  autoEntry: boolean
+}
+
+export type DeliveryInvoiceCandidate = {
+  id: string
+  invoiceNumber: string
+  issueDate: string
+  sellerName: string | null
+  sellerNip: string
+  netAmount: number
+  grossAmount: number
+  correction: boolean
+  numberMatches: boolean
+  /** Data innej dostawy, która ma tę fakturę. */
+  takenBy: string | null
+  entered: boolean
+}
+
+export type EntryProposalLine = {
+  no: number
+  invoiceName: string | null
+  invoiceUnit: string | null
+  ean: string | null
+  itm8: string | null
+  name: string | null
+  brand: string | null
+  known: boolean
+  linkCode: string | null
+  invoiceQuantity: number | null
+  invoiceUnitNet: number | null
+  packSize: number | null
+  packSource: string | null
+  quantity: number | null
+  unitNet: number | null
+  lineNet: number | null
+  vatPercent: number | null
+  catalogVat: number | null
+  previousPurchase: number | null
+  currentSalePrice: number | null
+  cadencierPrice: number | null
+  suggestedPrice: number | null
+  salePrice: number | null
+  priceSource: string | null
+  margin: number | null
+  subfamilyCode: string | null
+  subfamilyProposals: string[]
+  unit: string | null
+  netContent: number | null
+  suggestionStatus: string | null
+  suggestionId: string | null
+  supplierCode: string | null
+  cn: string | null
+  flags: string[]
+  manual: boolean
+}
+
+export type EntryProposal = {
+  invoiceId: string
+  invoiceNumber: string
+  issueDate: string
+  sellerName: string | null
+  sellerNip: string | null
+  supplierId: string | null
+  supplierCode: string | null
+  fresh: boolean
+  invoiceNet: number | null
+  linesNet: number | null
+  flags: string[]
+  lines: EntryProposalLine[]
+  skippedDeposits: number
+  exportId: string | null
+  createdAt: string
+}
+
+export type EntryLineEdit = {
+  no: number
+  salePrice?: number | null
+  subfamilyCode?: string | null
+  packSize?: number | null
+}
+
+export type IntakeSupplierSetting = {
+  supplierId: string
+  supplierCode: string | null
+  supplierName: string
+  fresh: boolean
+  assigneeId: string | null
+  assigneeName: string | null
+  marginAlert: number | null
+  autoEntry: boolean
+  entered: number
+  withoutEdits: number
+}
+
+export type IntakeSettings = {
+  slaHours: number
+  priceDropPercent: number
+  freshMarginAlert: number
+  suppliers: IntakeSupplierSetting[]
+  assignees: { id: string; name: string }[]
+}
+
+export type FreshPrice = {
+  id: string
+  deliveryId: string
+  supplierName: string | null
+  documentNumber: string | null
+  deliveredAt: string
+  itm8: string
+  ean: string | null
+  name: string
+  purchasePrice: number
+  vatPercent: number | null
+  salePriceBefore: number | null
+  marginBefore: number | null
+  marginAlert: number
+  belowAlert: boolean
+  status: 'OPEN' | 'CHANGED' | 'KEPT'
+  newSalePrice: number | null
+  doneBy: string | null
+  doneAt: string | null
+  assignee: string | null
+  canDecide: boolean
 }

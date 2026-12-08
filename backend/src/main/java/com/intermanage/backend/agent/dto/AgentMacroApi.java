@@ -1,9 +1,11 @@
 package com.intermanage.backend.agent.dto;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -36,6 +38,19 @@ public final class AgentMacroApi {
                 UUID handled, Integer timeout) {
             this(idleSeconds, locked, playerRunning, busy, playerVersion, handled, timeout, null, null, null);
         }
+
+        public Poll state() {
+            return new Poll(idleSeconds, locked, playerRunning, busy, playerVersion);
+        }
+    }
+
+    /**
+     * Stan komputera (agent od 1.18.0, {@code POST /api/store-agent/machine-state}): zgłaszany tylko przy zmianie i po
+     * każdym połączeniu strumienia, a ważny, dopóki strumień agenta działa. Pola jak w {@link Wait}.
+     */
+    public record MachineState(Integer idleSeconds, Boolean locked, Boolean playerRunning, Boolean busy,
+            @Size(max = 20) String playerVersion, @Size(max = 20) String anydeskId, Boolean anydeskReady,
+            UUID remoteHelpHandled) {
 
         public Poll state() {
             return new Poll(idleSeconds, locked, playerRunning, busy, playerVersion);
@@ -104,6 +119,21 @@ public final class AgentMacroApi {
      */
     public record InvoiceCloseRequest(@NotNull @Size(min = 1, max = 200, message = "Zaznacz od 1 do 200 faktur")
     List<@NotNull UUID> ids, boolean print, boolean confirmed, UUID agentId) {
+    }
+
+    /**
+     * Korekta bonu z okna makra korekty, zatwierdzona na stronie ({@code confirmed}), bo zakończenia protokołu nie da
+     * się cofnąć. {@code invoiceId}: faktura korygująca z KSeF (pusta przy korekcie bonu bez faktury),
+     * {@code protocolType}: 7, 8 albo 9, {@code print}: PDF korekty do drukarki domyślnej komputera sklepu.
+     */
+    public record CorrectionRequest(UUID invoiceId, @NotNull String protocolType, boolean print, boolean confirmed,
+            @NotNull @Size(min = 1, max = 300, message = "Korekta ma od 1 do 300 pozycji")
+            List<@NotNull @Valid CorrectionItem> items, UUID agentId) {
+    }
+
+    /** Pozycja korekty: bon, kod artykułu (ITM8 z bonu albo EAN), ilość i cena po korekcie. */
+    public record CorrectionItem(@NotNull String bonNumber, @NotNull String code, @NotNull BigDecimal quantity,
+            @NotNull BigDecimal price, boolean waitForPrice) {
     }
 
     /**

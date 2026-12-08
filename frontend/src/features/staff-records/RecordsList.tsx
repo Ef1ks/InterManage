@@ -60,7 +60,13 @@ export function RecordsList({ storeId }: { storeId: string }) {
   if (current) stores.set(current.id, current)
   for (const row of rows ?? []) {
     if (!stores.has(row.storeId)) {
-      stores.set(row.storeId, { id: row.storeId, number: row.storeNumber, name: row.storeName, active: true })
+      stores.set(row.storeId, {
+        id: row.storeId,
+        number: row.storeNumber,
+        name: row.storeName,
+        active: true,
+        testMode: false,
+      })
     }
   }
   const storeList = [...stores.values()].sort((a, b) => a.number.localeCompare(b.number))

@@ -224,7 +224,7 @@ public class DocumentTransferService {
                         document.getType().singular(), document.getNumber(), document.getDocumentDate(),
                         document.getSupplierName(), document.getSupplierDocumentNumber(), document.getLineCount(),
                         document.getPurchaseValue(), (int) document.getLines().stream().map(DocumentLine::getItm8)
-                                .distinct().filter(items::contains).count()))
+                                .distinct().filter(items::contains).count(), List.of()))
                 .sorted(Comparator.comparing(CorrectionCandidate::commonItems).reversed()
                         .thenComparing(CorrectionCandidate::documentDate))
                 .limit(RECEIPT_CANDIDATES)

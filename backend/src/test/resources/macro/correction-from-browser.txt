@@ -1,0 +1,74 @@
+WINOPEN|Mercalys ahk_exe Mercalys.exe
+WEBENSURE|Mercalys|mnTv_VENTE_ve-e040_GestionProtocole|mnTp_STOCK
+WEBCLICK|Mercalys|mnTv_VENTE_ve-e040_GestionProtocole
+WEBWAIT|Mercalys|lstZ2_TypeProtocole_TxtBox||30000
+WEBKEY|Mercalys|lstZ2_TypeProtocole_TxtBox|^a9{Enter}
+SLEEP|1500
+WEBKEY|Mercalys|txdZ6_DateEcheance_TxtBox|^a071226{Tab}
+WEBVALUE|Mercalys|lstZ2_TypeProtocole_TxtBox|^0*9$
+WEBVALUE|Mercalys|txdZ6_DateEcheance_TxtBox|^07/?12/?(20)?26$
+WEBCLICK|Mercalys|btnB4_Valider_LnkBouton
+WEBWAIT|Les Mousquetaires|Oui|Utworzy|30000
+WEBCLICK|Les Mousquetaires|Oui
+SLEEP|1500
+WEBENSURE|Mercalys|txtZ19_NumBL_TxtBox|btnB3_Detail_LnkBouton
+WEBKEY|Mercalys|txtZ19_NumBL_TxtBox|^a1076600{Enter}
+SLEEP|800
+KEY|{Enter}
+SLEEP|100
+WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^0*(,0*)?$|20000
+WEBKEY|Mercalys|txtZ6_CodeArticle_TxtBox|^a0000012345678{Enter}
+WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^(?!-?0*(,0*)?$)-?[0-9 \x{A0}]+(,[0-9]+)?$|20000
+WEBKEY|Mercalys|txnZ9_Quantite_TxtBox|^a1,5{Enter}
+SLEEP|300
+WEBVALUE|Mercalys|txnZ9_Quantite_TxtBox|^1,50{0,2}$|20000
+WEBKEY|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^a2,49
+WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^2,49$|20000
+KEY|{Enter}
+WEBDIALOG|okno dialogowe strony|Minimalna cena;ze strat|Oui|200
+SLEEP|500
+WEBDIALOG|okno dialogowe strony|Minimalna cena;ze strat|Oui|0
+SLEEP|500
+WEBKEY|Mercalys|txtZ19_NumBL_TxtBox|^a1076601{Enter}
+SLEEP|800
+KEY|{Enter}
+SLEEP|100
+WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^0*(,0*)?$|20000
+WEBKEY|Mercalys|txtZ6_CodeArticle_TxtBox|^a5900000000002{Enter}
+SLEEP|800
+WEBKEY|Mercalys|txnZ9_Quantite_TxtBox|^a1234{Enter}
+SLEEP|300
+WEBVALUE|Mercalys|txnZ9_Quantite_TxtBox|^1[ \x{A0}]?2[ \x{A0}]?3[ \x{A0}]?4(,0{0,3})?$|20000
+WEBKEY|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^a10,00
+WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^10,00$|20000
+KEY|{Enter}
+WEBDIALOG|okno dialogowe strony|Minimalna cena;ze strat|Oui|200
+SLEEP|500
+WEBDIALOG|okno dialogowe strony|Minimalna cena;ze strat|Oui|0
+SLEEP|500
+WEBKEY|Mercalys|txtZ19_NumBL_TxtBox|^a1076600{Enter}
+SLEEP|800
+KEY|{Enter}
+SLEEP|100
+WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^0*(,0*)?$|20000
+WEBKEY|Mercalys|txtZ6_CodeArticle_TxtBox|^a0000099999999{Enter}
+SLEEP|800
+WEBKEY|Mercalys|txnZ9_Quantite_TxtBox|^a0{Enter}
+SLEEP|300
+WEBVALUE|Mercalys|txnZ9_Quantite_TxtBox|^0(,0{0,3})?$|20000
+WEBKEY|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^a0,50
+WEBVALUE|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^0,50$|20000
+KEY|{Enter}
+WEBDIALOG|okno dialogowe strony|Minimalna cena;ze strat|Oui|200
+SLEEP|500
+WEBDIALOG|okno dialogowe strony|Minimalna cena;ze strat|Oui|0
+SLEEP|500
+WINCLOSEALL|ahk_class AcrobatSDIWindow|0
+WEBCLICK|Mercalys|btnB3_Cloturer_LnkBouton
+WEBWAIT|Les Mousquetaires|Oui|zatwierdzi|30000
+WEBCLICK|Les Mousquetaires|Oui
+SLEEP|2000
+WEBWAIT|Les Mousquetaires|Oui||30000
+WEBCLICK|Les Mousquetaires|Oui
+WINMIN|Mercalys ahk_exe Mercalys.exe
+PDFPRINTALL|ahk_class AcrobatSDIWindow|20000

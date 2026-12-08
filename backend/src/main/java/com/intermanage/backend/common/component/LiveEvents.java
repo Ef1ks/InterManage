@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 import org.slf4j.Logger;
@@ -30,15 +32,82 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>Co 20 s każde połączenie dostaje komentarz {@code :ping} (Cloudflare zrywa bezczynne po 100 s), a przy okazji
  * sprawdzamy, czy jego właściciel dalej ma dostęp ({@link Subscription#stillValid}): wygasły token, konto w tle albo
  * odebrany sklep zamykają strumień.
+ *
+ * <p>Zapis do połączeń idzie w tle, osobną kolejką dla każdego połączenia ({@link Subscription#enqueue}), nigdy w wątku
+ * żądania ani zadania w tle. Połączenie karty zamkniętej albo odświeżonej (F5) przez Cloudflare i nginx jeszcze przez
+ * chwilę wygląda na otwarte, a zapis do niego wisi do limitu czasu: wcześniej wysyłka wiadomości na czacie czekała na
+ * to kilkadziesiąt sekund (autor jest członkiem rozmowy, więc sygnał szedł też do jego martwego strumienia), a ping
+ * blokował wspólny wątek zadań {@code @Scheduled}.
  */
 @Component
 public class LiveEvents {
 
     private static final Logger log = LoggerFactory.getLogger(LiveEvents.class);
 
-    /** Jedno połączenie: kto słucha i do kiedy (ważność tokenu). */
-    public record Subscription(UUID storeId, UUID userId, Instant expiresAt, SseEmitter emitter,
-            BooleanSupplier stillValid) {
+    /** Zapis do połączenia: wiadomość, komentarz albo zamknięcie. */
+    @FunctionalInterface
+    private interface Write {
+        void to(SseEmitter emitter) throws IOException;
+    }
+
+    /** Jedno połączenie: kto słucha i do kiedy (ważność tokenu), z własną kolejką zapisów. */
+    private static final class Subscription {
+        private final UUID userId;
+        private final Instant expiresAt;
+        private final SseEmitter emitter;
+        private final BooleanSupplier stillValid;
+        private final Set<Subscription> set;
+        private final ConcurrentLinkedQueue<Write> writes = new ConcurrentLinkedQueue<>();
+        private final AtomicBoolean draining = new AtomicBoolean();
+
+        private Subscription(UUID userId, Instant expiresAt, SseEmitter emitter, BooleanSupplier stillValid,
+                Set<Subscription> set) {
+            this.userId = userId;
+            this.expiresAt = expiresAt;
+            this.emitter = emitter;
+            this.stillValid = stillValid;
+            this.set = set;
+        }
+
+        /** Zapis po kolei w wirtualnym wątku: zawieszone połączenie wstrzymuje tylko siebie. */
+        void enqueue(Write write) {
+            writes.add(write);
+            if (draining.compareAndSet(false, true)) {
+                Thread.ofVirtual().name("live-write").start(this::drain);
+            }
+        }
+
+        private void drain() {
+            for (;;) {
+                Write write;
+                while ((write = writes.poll()) != null) {
+                    if (!set.contains(this)) {
+                        // Połączenie zamknięte: dalsze zapisy przepadają (przeglądarka po ponownym połączeniu odświeża).
+                        writes.clear();
+                        continue;
+                    }
+                    try {
+                        write.to(emitter);
+                    } catch (IOException | IllegalStateException e) {
+                        set.remove(this);
+                        writes.clear();
+                    }
+                }
+                draining.set(false);
+                // Zapis dodany po opróżnieniu, a przed zdjęciem znacznika: ten wątek go jeszcze wyśle.
+                if (writes.isEmpty() || !draining.compareAndSet(false, true)) {
+                    return;
+                }
+            }
+        }
+
+        /** Usuwa połączenie z listy i zamyka je w tle. */
+        void close() {
+            if (set.remove(this)) {
+                writes.clear();
+                Thread.ofVirtual().name("live-close").start(emitter::complete);
+            }
+        }
     }
 
     private final Map<UUID, Set<Subscription>> byStore = new ConcurrentHashMap<>();
@@ -52,8 +121,8 @@ public class LiveEvents {
     public SseEmitter subscribe(UUID storeId, UUID userId, Instant expiresAt, BooleanSupplier stillValid) {
         long timeout = Math.max(1_000, expiresAt.toEpochMilli() - System.currentTimeMillis());
         SseEmitter emitter = new SseEmitter(timeout);
-        Subscription subscription = new Subscription(storeId, userId, expiresAt, emitter, stillValid);
         Set<Subscription> set = byStore.computeIfAbsent(storeId, key -> ConcurrentHashMap.newKeySet());
+        Subscription subscription = new Subscription(userId, expiresAt, emitter, stillValid, set);
         set.add(subscription);
         Runnable remove = () -> set.remove(subscription);
         emitter.onCompletion(remove);
@@ -97,18 +166,15 @@ public class LiveEvents {
             if (data == null) {
                 return;
             }
-            byStore.values().forEach(set -> set.stream().filter(sub -> users.contains(sub.userId()))
-                    .forEach(sub -> deliver(set, sub, data)));
+            byStore.values().forEach(set -> set.stream().filter(sub -> users.contains(sub.userId))
+                    .forEach(sub -> deliver(sub, data)));
         });
     }
 
     /** Zamyka połączenia osoby (konto przeszło do tła albo się wylogowało); przeglądarka połączy się od nowa. */
     public void closeUser(UUID userId) {
-        byStore.values().forEach(set -> set.stream().filter(sub -> sub.userId().equals(userId)).toList()
-                .forEach(sub -> {
-                    set.remove(sub);
-                    sub.emitter().complete();
-                }));
+        byStore.values().forEach(set -> set.stream().filter(sub -> sub.userId.equals(userId)).toList()
+                .forEach(Subscription::close));
     }
 
     /** Liczba połączeń sklepu (testy, diagnostyka). */
@@ -123,20 +189,15 @@ public class LiveEvents {
         byStore.values().forEach(set -> set.forEach(sub -> {
             boolean valid;
             try {
-                valid = sub.expiresAt().isAfter(now) && sub.stillValid().getAsBoolean();
+                valid = sub.expiresAt.isAfter(now) && sub.stillValid.getAsBoolean();
             } catch (RuntimeException e) {
                 valid = false;
             }
             if (!valid) {
-                set.remove(sub);
-                sub.emitter().complete();
+                sub.close();
                 return;
             }
-            try {
-                sub.emitter().send(SseEmitter.event().comment("ping"));
-            } catch (IOException | IllegalStateException e) {
-                set.remove(sub);
-            }
+            sub.enqueue(emitter -> emitter.send(SseEmitter.event().comment("ping")));
         }));
     }
 
@@ -150,7 +211,7 @@ public class LiveEvents {
             return;
         }
         for (Subscription sub : set) {
-            deliver(set, sub, data);
+            deliver(sub, data);
         }
     }
 
@@ -163,12 +224,8 @@ public class LiveEvents {
         }
     }
 
-    private static void deliver(Set<Subscription> set, Subscription sub, String data) {
-        try {
-            sub.emitter().send(SseEmitter.event().data(data, MediaType.APPLICATION_JSON));
-        } catch (IOException | IllegalStateException e) {
-            set.remove(sub);
-        }
+    private static void deliver(Subscription sub, String data) {
+        sub.enqueue(emitter -> emitter.send(SseEmitter.event().data(data, MediaType.APPLICATION_JSON)));
     }
 
     /** Uruchamia po zatwierdzeniu bieżącej transakcji albo od razu, gdy jej nie ma. */

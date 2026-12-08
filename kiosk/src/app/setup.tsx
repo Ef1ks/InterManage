@@ -74,7 +74,7 @@ export default function SetupScreen() {
         />
         {!reader ? (
           <View style={{ gap: 12, paddingTop: 24 }}>
-            <Logo width={220} />
+            <Logo variant="text" width={200} />
             <Text style={{ color: t.text, fontSize: 26, fontWeight: '700' }}>Kiosk czasu pracy</Text>
             <Muted style={{ fontSize: 16 }}>
               W przeglądarce otwórz Zespół → Czas pracy → Ustawienia (koło zębate), dodaj czytnik i przepisz jego klucz.

@@ -2,8 +2,8 @@ import { PinIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
-import { Button } from '@/components/ui/button'
-import { usePendingLabelsStatus, useRunPendingLabels } from '@/features/agent-macros/api'
+import { useAgentComputers, usePendingLabelsStatus, useRunPendingLabels } from '@/features/agent-macros/api'
+import { RemoteMacroButton } from '@/features/agent-macros/RemoteMacro'
 import { useCan } from '@/features/auth/api'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
@@ -31,6 +31,7 @@ export function PendingLabelsPin({ open }: { open: boolean }) {
   const canRun = agentEdit || dataEntryEdit
   const { data } = usePendingLabelsStatus(store?.id, canSee && open)
   const run = useRunPendingLabels(store?.id)
+  const { data: computers = [] } = useAgentComputers(store?.id ?? '', !!store && canRun && open)
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -48,8 +49,8 @@ export function PendingLabelsPin({ open }: { open: boolean }) {
       ? 'Wstrzymane do jutra po błędach makra'
       : 'Najpierw oczekujące etykiety, co godzinę od 6:00 do 15:00'
 
-  const runNow = () =>
-    run.mutate(undefined, {
+  const runNow = (agentId?: string) =>
+    run.mutate(agentId, {
       onSuccess: () =>
         toast.success('Zlecono etykiety i wysłanie cen na kasy', {
           description: 'Godzinny harmonogram zostaje bez zmian.',
@@ -71,9 +72,16 @@ export function PendingLabelsPin({ open }: { open: boolean }) {
         <p className="text-xs text-muted-foreground">{state}</p>
       </div>
       {canRun && (
-        <Button size="xs" variant="outline" loading={run.isPending} disabled={data.running} onClick={runNow}>
-          Wywołaj teraz
-        </Button>
+        <RemoteMacroButton
+          size="xs"
+          variant="outline"
+          plain
+          computers={computers}
+          label="Wywołaj teraz"
+          busy={run.isPending}
+          disabled={data.running}
+          onRun={runNow}
+        />
       )}
     </div>
   )

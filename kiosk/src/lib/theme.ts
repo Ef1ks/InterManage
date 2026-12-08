@@ -34,8 +34,8 @@ const light = {
   chartYearAgoWash: 'rgba(217, 119, 6, 0.15)',
   chartMuted: '#d6d3d1',
   up: '#15803d',
-  /** Kolor czarnych części logo; `null` = oryginalna grafika. */
-  logoInk: null as string | null,
+  /** Kolory logo retilo (jak pliki black / white w frontend/public/retilo). */
+  logo: { ink: '#0B0C0E', muted: '#505257', brand: '#C71E2E' },
 }
 
 const dark: typeof light = {
@@ -66,7 +66,7 @@ const dark: typeof light = {
   chartYearAgoWash: 'rgba(180, 83, 9, 0.22)',
   chartMuted: '#57534e',
   up: '#4ade80',
-  logoInk: '#f5f5f4',
+  logo: { ink: '#FFFFFF', muted: '#B0B4B6', brand: '#D62839' },
 }
 
 export type Theme = typeof light

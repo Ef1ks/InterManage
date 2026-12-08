@@ -48,8 +48,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import com.intermanage.backend.agent.service.CorrectionMacroService;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.dataentry.component.SuggestionModel;
+import com.intermanage.backend.ksef.service.KsefCorrectedInvoiceService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -84,6 +86,12 @@ class DataEntryIntegrationTests {
 
     @Autowired
     AiUsageMeter usageMeter;
+
+    @Autowired
+    CorrectionMacroService correctionMacros;
+
+    @Autowired
+    KsefCorrectedInvoiceService correctedInvoices;
 
     private Cookie owner;
     private String storeId;
@@ -1698,6 +1706,91 @@ class DataEntryIntegrationTests {
                 .andExpect(jsonPath("$[0].quantityMatches").value(2))
                 .andExpect(jsonPath("$[0].quantityArticles").value(2))
                 .andExpect(jsonPath("$[?(@.id == '" + bon + "')].quantityMatches").value(0));
+    }
+
+    @Test
+    void correctionGoesToStoreComputerOnlyWhenEverythingMatches() throws Exception {
+        String correctionId = jdbc.queryForObject("""
+                insert into ksef_invoices (id, ksef_number, invoice_number, issue_date, invoicing_date,
+                    permanent_storage_date, seller_nip, seller_name, net_amount, gross_amount, vat_amount, currency,
+                    invoice_type, has_attachment, created_at, updated_at, nip)
+                select gen_random_uuid(), ?, 'KOR/2/2026', date '2026-11-02', now(), now(), seller_nip, seller_name,
+                    -4, -4.2, -0.2, 'PLN', 'Kor', false, now(), now(), nip
+                from ksef_invoices where id = ?::uuid returning id""", String.class,
+                SELLER_NIP + "-20261102-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase(),
+                UUID.fromString(invoiceId));
+        String xml = correctionXml()
+                .replaceAll("(?s)<FaWiersz><NrWierszaFa>1</NrWierszaFa>.*?</FaWiersz>", "")
+                .replaceAll("(?s)<FaWiersz><NrWierszaFa>4</NrWierszaFa>.*?</FaWiersz>", "");
+        jdbc.update("insert into ksef_invoice_xml (invoice_id, content, downloaded_at) values (?::uuid, ?, now())",
+                UUID.fromString(correctionId), xml.getBytes(StandardCharsets.UTF_8));
+        String documentImport = jdbc.queryForObject("""
+                insert into document_imports (store_id, file_name, total_lines, saved_lines, created_count,
+                    updated_count, skipped_lines)
+                values (?::uuid, 'Zeszyt2.xlsx', 1, 1, 1, 0, 0) returning id""", String.class, storeId);
+        String bon = correctionDocument("PZ", "1050000", "FV/77/2026", "12.00", documentImport);
+        correctionLine(bon, "0000000000101", "5900000000012", "6", "2.00", "12.00");
+
+        // Korekta czeka na wczytanie, ale tylko pobrana po włączeniu automatu (faktury korygowane odczytuje tło).
+        correctedInvoices.read(jdbc.queryForObject("select nip from ksef_connections where store_id = ?::uuid",
+                String.class, storeId));
+        assertThat(correctionMacros.candidates(UUID.fromString(storeId), java.time.Instant.now().minusSeconds(600)))
+                .contains(UUID.fromString(correctionId));
+        assertThat(correctionMacros.candidates(UUID.fromString(storeId), java.time.Instant.now().plusSeconds(60)))
+                .doesNotContain(UUID.fromString(correctionId));
+
+        // Bon faktury korygowanej z ilością jak na fakturze przed korektą: mleko 6 → 4, kod ITM8 z bonu.
+        assertThat(correctionMacros.prepare(UUID.fromString(storeId), UUID.fromString(correctionId)))
+                .hasValueSatisfying(prepared -> {
+                    assertThat(prepared.protocolType()).isEqualTo("8");
+                    assertThat(prepared.invoiceNumber()).isEqualTo("KOR/2/2026");
+                    assertThat(prepared.items()).singleElement().satisfies(item -> {
+                        assertThat(item.bonNumber()).isEqualTo("1050000");
+                        assertThat(item.code()).isEqualTo("0000000000101");
+                        assertThat(item.quantity()).isEqualByComparingTo("4");
+                        assertThat(item.price()).isEqualByComparingTo("2");
+                        assertThat(item.waitForPrice()).isTrue();
+                    });
+                });
+
+        // Na bonie inna ilość niż na fakturze przed korektą: automat zostawia korektę człowiekowi.
+        jdbc.update("update document_lines set quantity = 7, purchase_value = 14 where document_id = ?::uuid",
+                UUID.fromString(bon));
+        assertThat(correctionMacros.prepare(UUID.fromString(storeId), UUID.fromString(correctionId))).isEmpty();
+
+        // Z okna makra korekty: bez pytania przed zakończeniem, z wydrukiem wybranym przed zleceniem.
+        String macroUrl = "/api/stores/" + storeId + "/agent-macros/correction";
+        String body = """
+                {"invoiceId":"%s","protocolType":"8","print":%s,"confirmed":%s,
+                 "items":[{"bonNumber":"1050000","code":"0000000000101","quantity":4,"price":2.0,"waitForPrice":true}]}""";
+        mvc.perform(post(macroUrl).with(csrf()).cookie(owner).contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(correctionId, true, false)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(macroUrl).with(csrf()).cookie(owner).contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(correctionId, true, true)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("CORRECTION"))
+                .andExpect(jsonPath("$.title").value("Korekta bonu 1050000 (1 poz.)"))
+                .andExpect(jsonPath("$.reference").value(correctionId));
+        String macro = jdbc.queryForObject("select macro from agent_macro_jobs where reference = ?", String.class,
+                correctionId);
+        assertThat(macro).doesNotContain("ASK|").contains("PDFPRINTALL|ahk_class AcrobatSDIWindow|20000")
+                .contains("WEBKEY|Mercalys|txtZ6_CodeArticle_TxtBox|^a0000000000101{Enter}");
+        // Wczytana do tabeli: automat jej nie bierze.
+        mvc.perform(post(url("/invoices/" + correctionId + "/marks")).with(csrf()).cookie(owner)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"LOADED\"}"))
+                .andExpect(status().isOk());
+        assertThat(correctionMacros.candidates(UUID.fromString(storeId), java.time.Instant.now().minusSeconds(600)))
+                .doesNotContain(UUID.fromString(correctionId));
+        // Ta sama korekta drugi raz, póki pierwsza czeka: odmowa.
+        mvc.perform(post(macroUrl).with(csrf()).cookie(owner).contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(correctionId, false, true)))
+                .andExpect(status().isConflict());
+        // Kod, którego makro nie wpisze (separator pól makra).
+        mvc.perform(post(macroUrl).with(csrf()).cookie(owner).contentType(MediaType.APPLICATION_JSON)
+                        .content(body.formatted(correctionId, false, true).replace("\"1050000\"", "\"1|WINOPEN\"")
+                                .replace("\"%s\"".formatted(correctionId), "null")))
+                .andExpect(status().isBadRequest());
     }
 
     private String correctionDocument(String type, String number, String invoiceNumber, String value,

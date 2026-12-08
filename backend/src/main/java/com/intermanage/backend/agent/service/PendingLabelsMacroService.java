@@ -161,7 +161,7 @@ public class PendingLabelsMacroService {
                 || pausedToday(storeId, now)) {
             return;
         }
-        macros.pendingLabels(storeId, null);
+        macros.pendingLabels(storeId, null, null);
     }
 
     /**
@@ -229,12 +229,12 @@ public class PendingLabelsMacroService {
     }
 
     /** „Wywołaj teraz” z przeglądarki: makro od razu, bez zmiany harmonogramu automatu. */
-    public AgentMacroApi.Job runNow(UUID storeId, UUID userId) {
+    public AgentMacroApi.Job runNow(UUID storeId, UUID agentId, UUID userId) {
         if (active(jobs.findFirstByStoreIdAndKindOrderByCreatedAtDesc(storeId, AgentMacroKind.PENDING_LABELS)
                 .orElse(null))) {
             throw ApiException.conflict("Etykiety i wysłanie cen na kasy już trwają");
         }
-        return macros.pendingLabels(storeId, userId);
+        return macros.pendingLabels(storeId, agentId, userId);
     }
 
     /**

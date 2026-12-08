@@ -343,6 +343,10 @@ class DocumentImportIntegrationTests {
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].number").value(storeError))
                 .andExpect(jsonPath("$[0].commonItems").value(2))
+                .andExpect(jsonPath("$[0].commonArticles.length()").value(2))
+                .andExpect(jsonPath("$[0].commonArticles[0].itm8").isNotEmpty())
+                .andExpect(jsonPath("$[0].commonArticles[0].candidateQuantity").isNumber())
+                .andExpect(jsonPath("$[0].commonArticles[0].documentQuantity").isNumber())
                 .andExpect(jsonPath("$[1].number").value(supplierCorrection));
         mvc.perform(get(url(store, "/wz/" + supplierCorrectionId + "/corrections/candidates")).cookie(owner))
                 .andExpect(jsonPath("$[0].number").value(delivery))

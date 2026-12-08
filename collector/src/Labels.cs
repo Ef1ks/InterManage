@@ -251,7 +251,7 @@ namespace Intermanage.Collector
             else
             {
                 label.Name = code.Name.Length > 0 ? code.Name : article.Name;
-                label.Price = decimal.Round(articlePrice * code.Multiplier, 2);
+                label.Price = code.PriceAt(articlePrice);
                 label.Ean = match.Code;
                 deposit = code.Deposit;
                 // Zawartość sztuki z przelicznika opakowań (puszka z czteropaka: 1/4 zawartości czteropaku).

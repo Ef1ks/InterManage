@@ -58,6 +58,9 @@ public interface ArticleMarginRepository extends Repository<CadencierImport, UUI
 
         BigDecimal getCadencierPrice();
 
+        /** Na bieżącej liście cadencier sklepu, także bez CENA_CAD w kartotece. */
+        boolean getCadencierListed();
+
         boolean getLeaflet();
 
         /** Ostatnie przyjęcie PZ w okresie filtra przyjęcia; puste bez filtra. */
@@ -223,6 +226,7 @@ public interface ArticleMarginRepository extends Repository<CadencierImport, UUI
                    p.purchase_price as catalogPurchasePrice, p.sold_quantity as soldQuantity,
                    coalesce(p.cadencier_price > 0 and c.itm8 is not null, false) as cadencier,
                    case when p.cadencier_price > 0 and c.itm8 is not null then p.cadencier_price end as cadencierPrice,
+                   c.itm8 is not null as cadencierListed,
                    g.itm8 is not null as leaflet,
                    pd.delivered_at as periodDeliveryDate,
                    case when pd.itm8 is not null then coalesce(sd.quantity, 0) end as soldSinceDelivery

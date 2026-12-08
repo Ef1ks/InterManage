@@ -117,7 +117,7 @@ export default function PunchScreen() {
     <SafeAreaView style={[styles.screen, { backgroundColor: t.background }]}>
       <UsbCardInput enabled={listening} onCard={(uid) => void handleCard(uid)} />
       <View style={styles.top}>
-        <Logo width={Math.min(width * 0.3, 220)} />
+        <Logo width={Math.min(width * 0.22, 150)} />
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={[styles.store, { color: t.text }]}>{reader?.storeName}</Text>
           <Text style={{ color: t.mutedText, fontSize: 14 }}>

@@ -41,6 +41,12 @@ internal sealed class AgentSettings
         set => ProtectedKey = Protect(value?.Trim());
     }
 
+    /// <summary>
+    /// Program, przy którym agent już zapytał o start z Windows z jego miejsca (np. ARetilo.exe po IntermanageAgent.exe):
+    /// pyta raz, odmowa zostaje.
+    /// </summary>
+    public string? AutostartAskedFor { get; set; }
+
     /// <summary>Hasło Mercalys zaszyfrowane DPAPI (Base64): makro aktualizacji danych samo loguje się do Mercalys.</summary>
     public string? ProtectedMercalysPassword { get; set; }
 

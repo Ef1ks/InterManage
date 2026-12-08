@@ -42,7 +42,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 MessageBox.Show("Nie udało się uruchomić programu: " + error.Message
-                    + "\r\nUruchom jeszcze raz instalator.", "Intermanage");
+                    + "\r\nUruchom jeszcze raz instalator.", "retilo");
             }
         }
 

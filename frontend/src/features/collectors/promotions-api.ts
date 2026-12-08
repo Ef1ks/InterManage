@@ -53,8 +53,8 @@ function usePromotionMutation<T, R>(storeId: string, request: (value: T) => Prom
 
 /** Ustawienie w Mercalys makrem na wolnym komputerze sklepu; po udanym cenówki idą do kolejki plików. */
 export function useRunPromotionMacro(storeId: string) {
-  return usePromotionMutation(storeId, (id: string) =>
-    api<CollectorPromotion>(`${basePath(storeId)}/${id}/macro`, { method: 'POST', json: {} }),
+  return usePromotionMutation(storeId, ({ id, agentId }: { id: string; agentId?: string }) =>
+    api<CollectorPromotion>(`${basePath(storeId)}/${id}/macro`, { method: 'POST', json: { agentId } }),
   )
 }
 

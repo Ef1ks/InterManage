@@ -12,5 +12,7 @@ public record StoreRequest(
         @Size(max = 255, message = "Maksymalnie 255 znaków") String address,
         /** NIP firmy (opcjonalny, z sumą kontrolną); po nim KSeF łączy sklepy jednej firmy. */
         @Size(max = 20, message = "Nieprawidłowy NIP") String nip,
-        boolean active) {
+        boolean active,
+        /** Tryb testowy automatyzacji; {@code null} = bez zmian. */
+        Boolean testMode) {
 }

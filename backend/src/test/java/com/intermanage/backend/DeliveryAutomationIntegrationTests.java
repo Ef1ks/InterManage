@@ -1,0 +1,296 @@
+package com.intermanage.backend;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.intake.component.DeliveryDocumentReader;
+import com.intermanage.backend.intake.component.DeliveryEntryAssistant;
+import com.jayway.jsonpath.JsonPath;
+
+import jakarta.servlet.http.Cookie;
+
+/**
+ * Przyjęcie dostaw, kroki 2-5: dopasowanie faktury KSeF po numerze, blokada faktury innej dostawy i już wprowadzonej,
+ * podgląd (cena sugerowana tylko w górę, spadek ceny zakupu, kaucja poza pozycjami), akceptacja z plikiem XML i zmianą
+ * cen w kolejce agenta oraz warzywa i mięso (ceny bez zmian, pozycje do ustawienia przez pracownika działu).
+ */
+@SpringBootTest(properties = {
+        "app.bootstrap.owner-username=wlasciciel",
+        "app.bootstrap.owner-password=haslo-wlasciciela",
+        "app.ksef.sync-enabled=false",
+        "app.intake.automation.enabled=false"
+})
+@AutoConfigureMockMvc
+@Import({TestcontainersConfiguration.class, RecordingAccountMailer.Config.class})
+class DeliveryAutomationIntegrationTests {
+
+    private static final byte[] PHOTO = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10};
+    private static final String SELLER_NIP = "9261674156";
+    private static final String BREAD_EAN = "5900000000017";
+    private static final String ROLL_EAN = "5900000000024";
+    private static final String NUMBER = "2039/10/2026/FA";
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @MockitoBean
+    DeliveryDocumentReader reader;
+
+    @MockitoBean
+    DeliveryEntryAssistant assistant;
+
+    private Cookie owner;
+    private String storeId;
+    private String supplierId;
+    private String nip;
+    private final LocalDate day = LocalDate.now();
+
+    @BeforeEach
+    void setUp() throws Exception {
+        owner = mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"wlasciciel\",\"password\":\"haslo-wlasciciela\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getCookie(JwtService.COOKIE_NAME);
+        String number = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000, 9_999_999_999L));
+        storeId = JsonPath.read(mvc.perform(post("/api/settings/stores").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"number\":\"" + number + "\",\"name\":\"Sklep automatu\",\"active\":true,"
+                                + "\"testMode\":true}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        nip = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        jdbc.update("""
+                insert into ksef_connections (store_id, nip, certificate_pem, private_key_pem, password_encrypted,
+                    certificate_subject, certificate_valid_to, updated_at)
+                values (?::uuid, ?, 'x', 'x', 'x', 'TEST', now() + interval '1 year', now())""", storeId, nip);
+        supplierId = jdbc.queryForObject("""
+                insert into suppliers (id, store_id, code, keyword, name, nip, created_at, updated_at)
+                values (gen_random_uuid(), ?::uuid, '50', 'SIKORA', 'Piekarnia Sikora', ?, now(), now())
+                returning id::text""", String.class, storeId, SELLER_NIP);
+        String productImport = jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    unchanged_count, missing_count)
+                values (?::uuid, 'test.xlsx', 2, 2, 0, 0, 0) returning id""", String.class, storeId);
+        product(productImport, "11111111", BREAD_EAN, "CHLEB KRAKOWSKI 350G", "3.0000", "2.50");
+        product(productImport, "22222222", ROLL_EAN, "BULKA KAJZERKA", "1.0000", "9.99");
+        mvc.perform(put("/api/stores/" + storeId + "/supplier-sale-prices/" + supplierId).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"salePrice\":3.49}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void matchesInvoiceByNumberAndEntersDelivery() throws Exception {
+        String invoiceId = invoice(NUMBER);
+        String other = invoice("2040/10/2026/FA");
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+
+        mvc.perform(get(path("/" + id + "/invoice-candidates")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(invoiceId))
+                .andExpect(jsonPath("$[0].numberMatches").value(true));
+        String second = confirmedDelivery(null);
+        mvc.perform(put(path("/" + second + "/invoice")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"invoiceId\":\"" + invoiceId + "\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(put(path("/" + second + "/invoice")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"invoiceId\":\"" + other + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("READY"))
+                .andExpect(jsonPath("$.progress.invoiceLinkedManually").value(true));
+
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("PREVIEW"));
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.skippedDeposits").value(1))
+                .andExpect(jsonPath("$.flags.length()").value(0))
+                .andExpect(jsonPath("$.lines.length()").value(2))
+                .andExpect(jsonPath("$.lines[0].known").value(true))
+                .andExpect(jsonPath("$.lines[0].suggestedPrice").value(3.49))
+                .andExpect(jsonPath("$.lines[0].salePrice").value(3.49))
+                .andExpect(jsonPath("$.lines[1].salePrice").value(9.99))
+                .andReturn().getResponse().getContentAsString();
+        List<String> breadFlags = JsonPath.read(proposal, "$.lines[0].flags");
+        assertThat(breadFlags).anyMatch(flag -> flag.contains("niższa o 33.3%"));
+
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isConflict());
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lines\":[{\"no\":2,\"salePrice\":10.49}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("SAVING"))
+                .andExpect(jsonPath("$.progress.entryEdits").value(1));
+        assertThat(jdbc.queryForObject("""
+                select count(*) from store_file_queue where store_id = ?::uuid and folder_key = 'data-entry-xml'""",
+                Integer.class, storeId)).isEqualTo(1);
+        assertThat(jdbc.queryForList("""
+                select content from data_entry_price_control_files where store_id = ?::uuid""", byte[].class,
+                storeId)).singleElement().satisfies(content -> assertThat(new String(content,
+                        StandardCharsets.ISO_8859_1)).contains(BREAD_EAN).contains(ROLL_EAN));
+        mvc.perform(post(path("/" + id + "/entry/reset")).cookie(owner).with(csrf()))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void invoiceEnteredInStoreBlocksSecondEntry() throws Exception {
+        String invoiceId = invoice(NUMBER);
+        jdbc.update("insert into ksef_invoice_entries (store_id, invoice_id, entered_at) values (?::uuid, ?::uuid, now())",
+                storeId, invoiceId);
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("ALREADY_ENTERED"));
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void freshSupplierKeepsPricesAndWaitsForDepartmentWorker() throws Exception {
+        mvc.perform(put(path("/settings/suppliers/" + supplierId)).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fresh\":true,\"marginAlert\":20,\"autoEntry\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.suppliers[0].fresh").value(true));
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        String invoiceId = invoice(NUMBER);
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.fresh").value(true))
+                .andExpect(jsonPath("$.lines[0].salePrice").value(2.5));
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select count(*) from data_entry_price_control_files where store_id = ?::uuid",
+                Integer.class, storeId)).isZero();
+
+        String prices = mvc.perform(get(path("/fresh-prices")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andReturn().getResponse().getContentAsString();
+        List<String> below = JsonPath.read(prices, "$[?(@.ean == '" + BREAD_EAN + "')].id");
+        List<Boolean> belowAlert = JsonPath.read(prices, "$[?(@.ean == '" + BREAD_EAN + "')].belowAlert");
+        assertThat(belowAlert).containsExactly(true);
+        mvc.perform(post(path("/fresh-prices/decide")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\":[{\"id\":\"" + below.getFirst() + "\",\"salePrice\":2.99}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.ean == '" + BREAD_EAN + "')].status").value("CHANGED"));
+        assertThat(jdbc.queryForObject("select count(*) from data_entry_price_control_files where store_id = ?::uuid",
+                Integer.class, storeId)).isEqualTo(1);
+    }
+
+    private String confirmedDelivery(String documentNumber) throws Exception {
+        String photo = JsonPath.read(mvc.perform(multipart(path("/photos")).file(new MockMultipartFile("file",
+                        "paleta.jpg", "image/jpeg", PHOTO)).param("kind", "PALLET").cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.photoId");
+        String id = UUID.randomUUID().toString();
+        mvc.perform(post(path("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"id":"%s","kind":"DOCUMENT","supplierId":"%s","supplierRecognized":true,
+                                 "documentNumber":%s,"quantitiesMatch":true,"photoIds":["%s"]}"""
+                                .formatted(id, supplierId, documentNumber == null ? "null" : "\"" + documentNumber
+                                        + "\"", photo)))
+                .andExpect(status().isOk());
+        mvc.perform(post(path("/" + id + "/confirm")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        return id;
+    }
+
+    private void waitFor(String sql, Object... args) throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            Integer count = jdbc.queryForObject(sql, Integer.class, args);
+            if (count != null && count > 0) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Nie doczekano się: " + sql);
+    }
+
+    private void product(String productImport, String itm8, String ean, String name, String purchase, String sale) {
+        jdbc.update("""
+                insert into products (store_id, itm8, ean, name, supplier, active, first_seen_import_id,
+                    last_seen_import_id, purchase_price, sale_price)
+                values (?::uuid, ?, ?, ?, 'PIEKARNIA SIKORA', true, ?::uuid, ?::uuid, ?::numeric, ?::numeric)""",
+                storeId, itm8, ean, name, productImport, productImport, purchase, sale);
+    }
+
+    private String invoice(String number) {
+        String id = jdbc.queryForObject("""
+                insert into ksef_invoices (id, ksef_number, invoice_number, issue_date, invoicing_date,
+                    permanent_storage_date, seller_nip, seller_name, net_amount, gross_amount, vat_amount, currency,
+                    invoice_type, has_attachment, created_at, updated_at, nip)
+                values (gen_random_uuid(), ?, ?, ?::date, now(), now(), ?, 'PIEKARNIA SIKORA', 26.00, 27.53, 1.53,
+                    'PLN', 'VAT', false, now(), now(), ?) returning id::text""", String.class,
+                SELLER_NIP + "-" + UUID.randomUUID().toString().substring(0, 20).toUpperCase(), number,
+                day.toString(), SELLER_NIP, nip);
+        jdbc.update("insert into ksef_invoice_xml (invoice_id, content, downloaded_at) values (?::uuid, ?, now())",
+                UUID.fromString(id), xml(number).getBytes(StandardCharsets.UTF_8));
+        return id;
+    }
+
+    private String xml(String number) {
+        return """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">
+                  <Naglowek><KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza></Naglowek>
+                  <Podmiot1><DaneIdentyfikacyjne><NIP>%s</NIP><Nazwa>PIEKARNIA SIKORA</Nazwa>
+                    </DaneIdentyfikacyjne></Podmiot1>
+                  <Podmiot2><DaneIdentyfikacyjne><NIP>%s</NIP><Nazwa>SKLEP</Nazwa></DaneIdentyfikacyjne>
+                    </Podmiot2>
+                  <Fa>
+                    <KodWaluty>PLN</KodWaluty><P_1>%s</P_1><P_2>%s</P_2>
+                    <P_15>27.53</P_15><RodzajFaktury>VAT</RodzajFaktury>
+                    <FaWiersz><NrWierszaFa>1</NrWierszaFa><P_7>CHLEB KR 350G</P_7><GTIN>%s</GTIN>
+                      <P_8A>SZT</P_8A><P_8B>10</P_8B><P_9A>2.00</P_9A><P_11>20.00</P_11><P_12>5</P_12></FaWiersz>
+                    <FaWiersz><NrWierszaFa>2</NrWierszaFa><P_7>BULKA</P_7><GTIN>%s</GTIN>
+                      <P_8A>SZT</P_8A><P_8B>5</P_8B><P_9A>1.00</P_9A><P_11>5.00</P_11><P_12>5</P_12></FaWiersz>
+                    <FaWiersz><NrWierszaFa>3</NrWierszaFa><P_7>KAUCJA BUTELKA</P_7>
+                      <P_8A>SZT</P_8A><P_8B>2</P_8B><P_9A>0.50</P_9A><P_11>1.00</P_11><P_12>23</P_12></FaWiersz>
+                  </Fa>
+                </Faktura>""".formatted(SELLER_NIP, nip, day, number, BREAD_EAN, ROLL_EAN);
+    }
+
+    private String path(String rest) {
+        return "/api/stores/" + storeId + "/deliveries" + rest;
+    }
+}

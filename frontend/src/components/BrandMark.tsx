@@ -1,14 +1,17 @@
+import { RetiloLogo } from '@/components/RetiloLogo'
 import { cn } from '@/lib/utils'
 
-/** Znak aplikacji: napis Intermanage (hero.webp), a w wersji kompaktowej kwadratowe logo (favicon.svg). W ciemnym motywie napis ma odwróconą jasność (czarne „Inter” robi się białe, czerwień zostaje). Jedyne miejsce, gdzie czerwień marki gra pierwsze skrzypce. */
-export function BrandMark({ className, compact }: { className?: string; compact?: boolean }) {
+/**
+ * Znak aplikacji w lewym górnym rogu: kwadratowa ikona (favicon.svg) zawsze w tym samym miejscu, a przy rozwiniętym
+ * menu obok niej napis retilo, więc zwijanie i rozwijanie menu nie przesuwa logo. Ikona jest bezpośrednim dzieckiem
+ * `[data-brand-mark]`, bo na nią ląduje animacja po zalogowaniu (`LoginIntro`). Jedyne miejsce, gdzie czerwień marki
+ * gra pierwsze skrzypce.
+ */
+export function BrandMark({ className }: { className?: string }) {
   return (
-    <div className={cn('flex items-center', className)}>
-      {compact ? (
-        <img src="/favicon.svg" alt="Intermanage" className="size-8 shrink-0" />
-      ) : (
-        <img src="/hero.webp" alt="Intermanage" className="h-7 w-auto dark:[filter:invert(1)_hue-rotate(180deg)_saturate(2.4)_brightness(0.92)]" />
-      )}
+    <div data-brand-mark className={cn('flex items-center gap-2.5', className)}>
+      <img src="/favicon.svg" alt="retilo" className="size-8 shrink-0" />
+      <RetiloLogo className="h-5 w-auto rail:hidden" />
     </div>
   )
 }

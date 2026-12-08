@@ -57,7 +57,7 @@ internal sealed class MacroForm : Form
 
     public MacroForm(MacroOffer offer)
     {
-        Text = "Intermanage – makro";
+        Text = "ARetilo – makro";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ControlBox = false;
         TopMost = true;

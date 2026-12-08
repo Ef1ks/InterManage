@@ -143,7 +143,7 @@ internal sealed class DataUpdate
             catch (ServerUnavailableException error)
             {
                 Log.Warn("Aktualizacja danych: serwer nie dał makra: " + error.Message);
-                if (force) ShowInfo("Serwer Intermanage nie odpowiada: " + error.Message);
+                if (force) ShowInfo("Serwer retilo nie odpowiada: " + error.Message);
                 return false;
             }
             locked = api;
@@ -330,10 +330,10 @@ internal sealed class DataUpdate
         var paths = SavedPaths(macro);
         var before = await ModifiedAsync(paths.Values, cancel).ConfigureAwait(false);
 
-        form.Status("Szukam odtwarzacza makr (AutoJob)…");
+        form.Status("Szukam odtwarzacza makr (RetiloDo)…");
         if (!await WaitForPlayerAsync(form, cancel).ConfigureAwait(false))
         {
-            return Nothing(macro, "Nie działa odtwarzacz makr (AutoJob). Uruchom go i kliknij „Spróbuj ponownie”.");
+            return Nothing(macro, "Nie działa odtwarzacz makr (RetiloDo). Uruchom go i kliknij „Spróbuj ponownie”.");
         }
         form.MacroRunning(true);
         for (var left = MacroRunner.CountdownSeconds; left > 0; left--)
@@ -366,7 +366,7 @@ internal sealed class DataUpdate
             if (run.Playback == null)
             {
                 form.MacroRunning(false);
-                return Nothing(macro, "Odtwarzacz makr (AutoJob) nie podjął makra. Zamknij okno poprzedniego makra "
+                return Nothing(macro, "Odtwarzacz makr (RetiloDo) nie podjął makra. Zamknij okno poprzedniego makra "
                     + "(komunikat z błędem) albo uruchom odtwarzacz ponownie i kliknij „Spróbuj ponownie”.");
             }
         }
@@ -673,7 +673,7 @@ internal sealed class DataUpdate
                 Log.Info("Aktualizacja danych: czekam na odtwarzacz makr");
                 logged = true;
             }
-            form.Status("Czekam na odtwarzacz makr (AutoJob), jeszcze " + Math.Ceiling(left.TotalSeconds) + " s…");
+            form.Status("Czekam na odtwarzacz makr (RetiloDo), jeszcze " + Math.Ceiling(left.TotalSeconds) + " s…");
             await Task.Delay(2000, cancel).ConfigureAwait(false);
         }
     }
@@ -681,5 +681,5 @@ internal sealed class DataUpdate
     private T OnUi<T>(Func<T> action) => (T)ui.Invoke(action);
 
     private void ShowInfo(string text) => ui.BeginInvoke(new Action(() =>
-        MessageBox.Show(text, "Intermanage – aktualizacja danych", MessageBoxButtons.OK, MessageBoxIcon.Information)));
+        MessageBox.Show(text, "ARetilo – aktualizacja danych", MessageBoxButtons.OK, MessageBoxIcon.Information)));
 }

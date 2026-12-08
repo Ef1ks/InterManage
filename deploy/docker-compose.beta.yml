@@ -53,6 +53,7 @@ services:
       BACKUP_SCHEDULE_ENABLED: "false"
       CASH_CLOSING_ENABLED: "false"
       PUSH_ENABLED: "false"
+      INTAKE_AUTOMATION_ENABLED: "false"
       # Agenty i kolektory sklepów łączą się z produkcją, ale makra serwera i tak nie mają tu po co ruszać.
       PRODUCT_FILE_MACRO_ENABLED: "false"
       PRICE_CONTROL_MACRO_ENABLED: "false"

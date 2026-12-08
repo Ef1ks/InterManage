@@ -96,7 +96,7 @@ namespace Intermanage.Collector
 
         /// <summary>
         /// Kody artykułu z multikodów poza głównym EAN-em, z nazwą, mnożnikiem ceny i kaucją. Pole: „EAN;mnożnik;wartość
-        /// kaucji;nazwa kaucji;nazwa kodu;jednostka” rozdzielone „|”.
+        /// kaucji;nazwa kaucji;nazwa kodu;jednostka;cena kodu” rozdzielone „|” (cena od 1.13.2, pusta = nieznana).
         /// </summary>
         public List<LabelCode> Codes()
         {
@@ -112,6 +112,8 @@ namespace Intermanage.Collector
                     found.Deposit = parts[2].Length == 0 ? "" : parts[2] + ";" + parts[3];
                     found.Name = parts[4];
                     found.SaleUnit = parts.Length >= 6 ? parts[5] : "";
+                    found.Price = parts.Length >= 7 && parts[6].Length > 0
+                        ? decimal.Parse(parts[6], CultureInfo.InvariantCulture) : 0;
                     result.Add(found);
                 }
             }
@@ -287,6 +289,24 @@ namespace Intermanage.Collector
 
         /// <summary>Jednostka sprzedaży kodu z multikodów: „kg”, „l”, „szt”; pusta = nieznana (od 1.11.6).</summary>
         public string SaleUnit = "";
+
+        /// <summary>Cena kodu z raportu multikodów, czyli z kasy (od 1.13.2); 0 = nieznana.</summary>
+        public decimal Price;
+
+        /// <summary>
+        /// Cena kodu przy danej cenie artykułu: cena z multikodów, gdy różni się od iloczynu o mniej niż grosz (kasa
+        /// 5,99 przy 23,99 × 0,25 = 5,9975, a zaokrąglenie dawało 6,00); inaczej (promocja, nowa cena artykułu po imporcie
+        /// multikodów) iloczyn zaokrąglony do groszy.
+        /// </summary>
+        public decimal PriceAt(decimal articlePrice)
+        {
+            decimal exact = articlePrice * Multiplier;
+            if (Price > 0 && Math.Abs(Price - exact) < 0.01m)
+            {
+                return Price;
+            }
+            return decimal.Round(exact, 2);
+        }
     }
 
     /// <summary>

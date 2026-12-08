@@ -3,7 +3,14 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { ApiError } from '@/lib/api'
 import type { AgentComputer, AgentMacroJob } from '@/lib/types'
 import { Spinner } from '@/components/Spinner'
@@ -29,6 +36,7 @@ const SHOWN_RESULTS: AgentMacroJob['kind'][] = [
   'BASE_CLOSE',
   'CAD_PRIORITY',
   'INVOICE_CLOSE',
+  'CORRECTION',
 ]
 
 type Restore = {
@@ -136,16 +144,33 @@ type ButtonProps = {
   label: string
   disabled?: boolean
   busy: boolean
-  size?: 'default' | 'xl'
+  size?: 'xs' | 'sm' | 'default' | 'xl'
+  variant?: 'default' | 'outline'
+  /** Bez ikony komputera (np. przycisk w wierszu listy makr). */
+  plain?: boolean
   onRun: (agentId?: string) => void
 }
 
-/** Przycisk zlecenia; wybór konkretnego komputera jest schowany pod kropkami, bo zwykle wybiera serwer. */
-export function RemoteMacroButton({ computers, label, disabled, busy, size = 'default', onRun }: ButtonProps) {
+const ICON_SIZES = { xs: 'icon-xs', sm: 'icon-sm', default: 'icon', xl: 'icon' } as const
+
+/**
+ * Przycisk zlecenia; wybór konkretnego komputera jest schowany pod kropkami, bo zwykle wybiera serwer (komputer z
+ * Ustawień sklepu dla tego rodzaju makra, inaczej najpierw preferowany).
+ */
+export function RemoteMacroButton({
+  computers,
+  label,
+  disabled,
+  busy,
+  size = 'default',
+  variant = 'default',
+  plain,
+  onRun,
+}: ButtonProps) {
   return (
     <div className="flex items-center gap-1">
-      <Button size={size} disabled={disabled} loading={busy} onClick={() => onRun()}>
-        <MonitorPlayIcon />
+      <Button size={size} variant={variant} disabled={disabled} loading={busy} onClick={() => onRun()}>
+        {!plain && <MonitorPlayIcon />}
         {label}
       </Button>
       <DropdownMenu>
@@ -153,8 +178,8 @@ export function RemoteMacroButton({ computers, label, disabled, busy, size = 'de
           render={
             <Button
               variant="ghost"
-              size="icon"
-              disabled={disabled || busy}
+              size={ICON_SIZES[size]}
+              disabled={disabled || busy || computers.length === 0}
               aria-label="Wybierz komputer"
               title="Wybierz komputer"
             />
@@ -163,24 +188,30 @@ export function RemoteMacroButton({ computers, label, disabled, busy, size = 'de
           <MoreVerticalIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-80">
-          {computers.map((computer) => (
-            <DropdownMenuItem
-              key={computer.id}
-              disabled={!computer.available}
-              onClick={() => onRun(computer.id)}
-              className="flex-col items-start gap-0"
-            >
-              <span className="font-medium">
-                {computer.name}
-                {computer.machineName && (
-                  <span className="font-normal text-muted-foreground"> · {computer.machineName}</span>
-                )}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {computer.reason ?? (computer.free ? 'wolny' : 'ktoś na nim pracuje')}
-              </span>
-            </DropdownMenuItem>
-          ))}
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Uruchom na komputerze</DropdownMenuLabel>
+            {computers.map((computer) => (
+              <DropdownMenuItem
+                key={computer.id}
+                onClick={() => onRun(computer.id)}
+                className="flex-col items-start gap-0"
+              >
+                <span className="font-medium">
+                  {computer.name}
+                  {computer.machineName && (
+                    <span className="font-normal text-muted-foreground"> · {computer.machineName}</span>
+                  )}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {computer.reason
+                    ? `${computer.reason}, makro poczeka na ten komputer`
+                    : computer.free
+                      ? 'wolny'
+                      : 'ktoś na nim pracuje'}
+                </span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

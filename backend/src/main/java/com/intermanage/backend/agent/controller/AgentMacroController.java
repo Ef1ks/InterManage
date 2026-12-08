@@ -2,6 +2,7 @@ package com.intermanage.backend.agent.controller;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -21,6 +22,7 @@ import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.service.AgentDataUpdateService;
 import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.CadPriorityMacroService;
+import com.intermanage.backend.agent.service.CorrectionMacroService;
 import com.intermanage.backend.agent.service.InvoiceCloseMacroService;
 import com.intermanage.backend.agent.service.PendingLabelsMacroService;
 import com.intermanage.backend.agent.service.PriceControlMacroService;
@@ -45,6 +47,8 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/base-close        {deliveryId, agentId?} Nr BL i zakończenie dostaw bonu
  * POST /api/stores/{storeId}/agent-macros/cad-priorities    {items, agentId?} ITM8 z cadencier: priorytet i aktywność
  * POST /api/stores/{storeId}/agent-macros/invoice-close     {ids, print, confirmed, agentId?} zamknij faktury z kolejki
+ * POST /api/stores/{storeId}/agent-macros/correction        {invoiceId?, protocolType, print, confirmed, items, agentId?}
+ *                                                       korekta bonu bez pytania przed zakończeniem
  * POST /api/stores/{storeId}/agent-macros/data-update     {mode: ALL|MISSING, agentId?} aktualizacja danych z Mercalys
  *                                                       jako makro na komputerze sklepu (IMPORTS:EDIT albo DATA_ENTRY:EDIT)
  * GET  /api/stores/{storeId}/agent-macros/pending-labels    oczekujące etykiety i ceny na kasy: następny start automatu
@@ -88,10 +92,14 @@ public class AgentMacroController {
 
     private final PendingLabelsMacroService pendingLabels;
 
+    private final CorrectionMacroService corrections;
+
     public AgentMacroController(AgentMacroService macros, ProductFileMacroService productFiles,
             PriceControlMacroService priceControl, CadPriorityMacroService cadPriorities,
             InvoiceCloseMacroService invoiceClose, AgentDataUpdateService dataUpdates,
-            CollectorPromotionService collectorPromotions, PendingLabelsMacroService pendingLabels) {
+            CollectorPromotionService collectorPromotions, PendingLabelsMacroService pendingLabels,
+            CorrectionMacroService corrections) {
+        this.corrections = corrections;
         this.pendingLabels = pendingLabels;
         this.collectorPromotions = collectorPromotions;
         this.dataUpdates = dataUpdates;
@@ -164,6 +172,14 @@ public class AgentMacroController {
         return invoiceClose.run(storeId, request, principal.getId());
     }
 
+    @PostMapping("/correction")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job correction(@PathVariable UUID storeId,
+            @Valid @RequestBody AgentMacroApi.CorrectionRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return corrections.run(storeId, request, principal.getId());
+    }
+
     /** Aktualizacja danych z Mercalys ze strony (dotąd tylko przy starcie komputera i z menu ikony agenta). */
     @PostMapping("/data-update")
     @PreAuthorize("hasAnyAuthority('IMPORTS:EDIT', 'DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
@@ -182,8 +198,8 @@ public class AgentMacroController {
     @PostMapping("/pending-labels")
     @PreAuthorize("hasAnyAuthority('STORE_AGENT:EDIT', 'DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
     public AgentMacroApi.Job pendingLabelsNow(@PathVariable UUID storeId,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        return pendingLabels.runNow(storeId, principal.getId());
+            @RequestBody(required = false) Map<String, UUID> body, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return pendingLabels.runNow(storeId, body == null ? null : body.get("agentId"), principal.getId());
     }
 
     /** Makro promocji skopiowane do Schowka: serwer nie zobaczy jego końca, więc odliczanie od skopiowania. */
@@ -211,6 +227,14 @@ public class AgentMacroController {
     public AgentMacroApi.Job cancel(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return macros.cancel(storeId, id, principal.getId());
+    }
+
+    /** Makro czekające na start przeniesione na wybrany komputer ({@code agentId} pusty: wybiera serwer). */
+    @PostMapping("/{id}/move")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job move(@PathVariable UUID storeId, @PathVariable UUID id,
+            @RequestBody(required = false) Map<String, UUID> body) {
+        return macros.move(storeId, id, body == null ? null : body.get("agentId"));
     }
 
     /** „Przywróć” po anulowaniu: zlecenie wraca do kolejki na swoje miejsce. */

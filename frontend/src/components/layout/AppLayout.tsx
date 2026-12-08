@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeftIcon,
-  ChevronRightIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
   LogOutIcon,
@@ -12,10 +11,11 @@ import {
   SunIcon,
   UsersRoundIcon,
 } from 'lucide-react'
-import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router'
+import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { BrandMark } from '@/components/BrandMark'
+import { LoginIntro } from '@/components/LoginIntro'
 import { AppBackground } from '@/components/layout/AppBackground'
 import { groupTarget, locate, useNavGroups } from '@/components/layout/navigation'
 import { Button } from '@/components/ui/button'
@@ -88,7 +88,7 @@ export function AppLayout() {
   const hovered = hoveredPath === location.pathname
   const hoverTimer = useRef<number | undefined>(undefined)
   const expanded = mobileNavOpen || hovered
-  // Zwijanie paska: menu najpierw zwęża się z pełną treścią, dopiero po animacji przechodzi na ikony.
+  // Zwijanie paska: panel zwęża się z animacją, a jego treść (data-collapsing, wariant rail) od razu ma układ ikon.
   const [collapsing, setCollapsing] = useState(false)
   const [prevExpanded, setPrevExpanded] = useState(expanded)
   if (prevExpanded !== expanded) {
@@ -114,7 +114,7 @@ export function AppLayout() {
   // Nieprzeczytane wiadomości czatu: liczba w tytule i kropka na ikonie, widoczne też z innej karty i programu.
   const chatUnread = useChatUnread().data?.total ?? 0
   useEffect(() => {
-    const base = currentStore ? `${currentStore.number} - InterManage` : 'InterManage'
+    const base = currentStore ? `${currentStore.number} - retilo` : 'retilo'
     document.title = chatUnread > 0 ? `(${chatUnread > 99 ? '99+' : chatUnread}) ${base}` : base
   }, [currentStore, chatUnread])
   useFaviconBadge(chatUnread)
@@ -152,80 +152,86 @@ export function AppLayout() {
   useStoreFromAddress()
   // Okienko czatu w prawym dolnym rogu pływa nad stroną; przyciski przyklejone do tego rogu stoją obok (--chat-dock).
   const chatDock = dockReserved(useChatDockLayout())
-  // Głębiej niż strona z menu bocznego (narzędzie kategorii, dokument): menu zwija się do ikon jak na szerokich
-  // stronach i wysuwa po najechaniu.
-  const deep = useDeepPage(location.pathname)
-
+  // Miejsce na rząd ulubionych pod nagłówkiem (wypełnia go AppWindowsBar przez portal).
+  const [favoritesSlot, setFavoritesSlot] = useState<HTMLElement | null>(null)
   return (
-    // Szerokie strony (data-wide-page) zwijają menu do paska z ikonami (wariant rail); rozwinięte wysuwa się nad treść.
+    // Od md menu to pływający panel z ikonami (wariant rail) w pierwszej kolumnie; po najechaniu rozwija się nad treść.
     <div
       style={chatDock ? ({ '--chat-dock': chatDock } as CSSProperties) : undefined}
-      data-deep-page={deep ? '' : undefined}
-      className="group/layout app-layout isolate min-h-svh bg-muted/30 md:grid md:grid-cols-[15rem_1fr] md:has-[[data-wide-page]]:grid-cols-[3.5rem_1fr] md:data-deep-page:grid-cols-[3.5rem_1fr]"
+      className="group/layout app-layout isolate min-h-svh bg-background md:grid md:grid-cols-[4.75rem_1fr]"
     >
       <AppBackground />
+      <LoginIntro />
       <aside
         data-rail={expanded || collapsing ? undefined : ''}
+        data-collapsing={collapsing ? '' : undefined}
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
         className={cn(
-          'fixed inset-y-0 left-0 z-40 w-60 overflow-x-hidden overflow-y-auto border-r glass-chrome md:sticky md:top-0 md:h-svh md:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 w-64 p-3 md:translate-x-0',
           // Wysuwanie: na telefonie przesunięcie, na pasku z ikonami rozszerzenie i zwężenie.
-          'transition-[translate,width,box-shadow] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]',
-          'md:group-has-[[data-wide-page]]/layout:fixed md:group-has-[[data-wide-page]]/layout:h-full',
-          'md:group-data-deep-page/layout:fixed md:group-data-deep-page/layout:h-full',
-          collapsing && 'md:group-has-[[data-wide-page]]/layout:w-14 md:group-data-deep-page/layout:w-14',
-          'rail:sticky rail:h-svh rail:w-14 rail:transition-none',
+          'transition-[translate,width] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]',
+          collapsing && 'md:w-[4.75rem]',
+          'rail:w-[4.75rem] rail:transition-none',
           expanded ? 'translate-x-0' : '-translate-x-full',
-          hovered && !mobileNavOpen && 'shadow-xl',
         )}
       >
-        <Sidebar />
+        <div
+          // Pływający panel ze szkła (jak okna i listy): przy zdjęciu w tle widać je przez menu, przy ograniczonej
+          // przezroczystości glass-float robi się pełne.
+          className="h-full overflow-hidden rounded-2xl glass-float"
+        >
+          <Sidebar />
+        </div>
       </aside>
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/30 animate-in duration-200 fade-in-0 md:hidden md:group-has-[[data-wide-page]]/layout:block md:group-data-deep-page/layout:block"
+          className="fixed inset-0 z-30 bg-black/30 animate-in duration-200 fade-in-0"
           onClick={() => dispatch(closeMobileNav())}
         />
       )}
 
       {/* col-start-2: wysunięte menu wypada z siatki, a treść ma zostać w swojej kolumnie. */}
-      {/* --chrome-top: wysokość przyklejonej góry (nagłówek, od md też pasek okien i ulubione); pod nią kleją się
+      {/* --chrome-top: wysokość przyklejonej góry (nagłówek z kartami, od md też ulubione); pod nią kleją się
           paski stron (`top-(--chrome-top)`). */}
-      <div className="flex min-w-0 flex-col [--chrome-top:3.5rem] md:col-start-2 md:[--chrome-top:calc(5.75rem+var(--favorites-bar,0rem))] [&:has([data-favorites-bar])]:[--favorites-bar:2rem]">
+      <div className="flex min-w-0 flex-col [--chrome-top:3.5rem] md:col-start-2 md:[--chrome-top:calc(3.5rem+var(--favorites-bar,0rem))] [&:has([data-favorites-bar])]:[--favorites-bar:2rem]">
         {/* Nagłówek, okna i ulubione zostają na górze przy każdym przewinięciu strony. */}
-        <div className="sticky top-0 z-20">
-          <header className="flex h-14 items-center gap-2 border-b glass-chrome px-4">
+        <div className="chrome-edge sticky top-0 z-20">
+          <header className="flex h-14 items-center gap-2 px-4 md:px-5">
             <Button
               variant="ghost"
               size="icon"
-              className="md:hidden md:group-has-[[data-wide-page]]/layout:inline-flex md:group-data-deep-page/layout:inline-flex"
+              // Od md menu rozwija się po najechaniu myszą; na ekranie dotykowym zostaje przycisk.
+              className="md:hidden md:pointer-coarse:inline-flex"
               aria-label="Menu"
               onClick={() => dispatch(toggleMobileNav())}
             >
               <MenuIcon />
             </Button>
             <BackButton />
-            <GroupTabs />
-            <div className="ml-auto flex shrink-0 items-center gap-2">
+            {/* Karty okien w torze; klucz = konto, bo po przełączeniu konta są jego okna. */}
+            <div className="min-w-0 flex-1">
+              <AppWindowsBar key={me.id} favoritesSlot={favoritesSlot} />
+            </div>
+            <div className="header-actions ml-auto flex shrink-0 items-center gap-2">
+              <HeaderSearch />
               <AgentActivity />
               <AgentStatusDot />
               <ChatHeaderButton />
               <ToastHistoryButton />
               <FeedbackButton />
-              <UserMenu />
             </div>
           </header>
-          {/* Okna jak karty przeglądarki; klucz = konto, bo po przełączeniu konta są jego okna. */}
-          <AppWindowsBar key={me.id} />
+          {/* Rząd ulubionych (portal z AppWindowsBar), gdy są jakieś. */}
+          <div ref={setFavoritesSlot} />
         </div>
         <DownloadUpdatesBanner />
         <FileQueueBanner />
         {/* Szerokie strony (data-wide-page) zajmują całą szerokość, a menu jest zwinięte do ikon. */}
-        {/* Strony z data-fit-page (od lg) mają wysokość okna pod nagłówkiem (3,5rem) i paskiem okien (2,25rem)
+        {/* Strony z data-fit-page (od lg) mają wysokość okna pod nagłówkiem z kartami (3,5rem) i ulubionymi
             i przewijają się w środku, nie całe.
             flex-none, bo flex-1 w kolumnie bez wysokości bierze wysokość treści i wygrywa z h-[…]. */}
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6 has-[[data-wide-page]]:max-w-none lg:has-[[data-fit-page]]:flex lg:has-[[data-fit-page]]:h-[calc(100svh-5.75rem-var(--favorites-bar,0rem))] lg:has-[[data-fit-page]]:flex-none lg:has-[[data-fit-page]]:flex-col lg:has-[[data-fit-page]]:overflow-y-auto">
+        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6 has-[[data-wide-page]]:max-w-none lg:has-[[data-fit-page]]:flex lg:has-[[data-fit-page]]:h-[calc(100svh-3.5rem-var(--favorites-bar,0rem))] lg:has-[[data-fit-page]]:flex-none lg:has-[[data-fit-page]]:flex-col lg:has-[[data-fit-page]]:overflow-y-auto">
           <Outlet />
         </main>
         {/* Przewinięcie zapamiętane per ścieżka: powrót na listę wraca w to samo miejsce, a zmiana filtrów
@@ -238,47 +244,27 @@ export function AppLayout() {
   )
 }
 
-/** Strona głębiej niż pozycje menu bocznego (Pulpit, kategoria albo jej jedyne narzędzie). */
-function useDeepPage(pathname: string) {
-  const groups = useNavGroups(useCurrentUser())
-  const path = pathname.replace(/\/+$/, '') || '/'
-  if (path === '/') return false
-  return !groups.some((group) => group.path === path || groupTarget(group).path === path)
-}
-
-/** Menu boczne: tylko główne kategorie; ich narzędzia są w zakładkach nad stroną i na stronie kategorii. */
+/** Menu boczne: tylko główne kategorie; ich narzędzia są na stronie kategorii. */
 function Sidebar() {
   const me = useCurrentUser()
   const { pathname } = useLocation()
   const groups = useNavGroups(me)
   const current = locate(groups, pathname)?.group
-  const canSearchArticles = useCan('INVENTORY')
-  const dispatch = useAppDispatch()
 
   return (
     // Minimalna szerokość: przy rozszerzaniu paska treść od razu ma docelowy układ i odsłania się, zamiast się ściskać.
     // Pasek to to samo menu, tylko węższe: wiersze mają stałe wysokości, więc nic nie zmienia miejsca przy rozwijaniu.
-    <nav className="flex h-full min-w-52 flex-col gap-6 p-3 rail:min-w-0">
-      <div className="grid gap-5">
-        <BrandMark className="h-9 px-2 rail:hidden" />
-        <BrandMark compact className="hidden h-9 rail:flex" />
-        <div className="grid min-h-14.5">
+    <nav className="flex h-full min-w-56 flex-col gap-5 p-1.5 rail:min-w-0">
+      <div className="grid gap-4 pt-1.5">
+        {/* Ikona logo w tej samej kolumnie co ikony menu (pl-1 przy ikonie size-8 = środek jak ikony kategorii). */}
+        <BrandMark className="h-9 pl-1" />
+        <div className="grid">
           <StoreSwitcher />
         </div>
       </div>
 
-      <div className="grid gap-1">
-        {/* Skrót do Magazynu z kursorem w wyszukiwarce; na samym Magazynie zaczyna nowe szukanie. */}
-        {canSearchArticles && (
-          <SidebarLink
-            to={TOOL_ROUTES.INVENTORY.path}
-            state={{ focusSearch: true }}
-            icon={SearchIcon}
-            label="Szukaj artykułu"
-            active={false}
-            onClick={() => dispatch(closeMobileNav())}
-          />
-        )}
+      {/* Kategorie przewijają się w środku, a konto zostaje przypięte na dole panelu. */}
+      <div className="-mx-1.5 grid min-h-0 flex-1 content-start gap-1 overflow-y-auto px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <SidebarLink to="/" icon={LayoutDashboardIcon} label="Pulpit" active={pathname === '/'} />
         {groups.map((group) => {
           const target = groupTarget(group)
@@ -294,55 +280,9 @@ function Sidebar() {
           )
         })}
       </div>
-    </nav>
-  )
-}
-
-/**
- * Narzędzia bieżącej kategorii w nagłówku (jak zakładki), żeby przejść obok bez wracania do menu. Nagłówek ma stałą
- * wysokość, więc przyklejone paski stron (`top-(--chrome-top)`) zostają na miejscu; nadmiar przewija się w bok.
- */
-function GroupTabs() {
-  const me = useCurrentUser()
-  const { pathname } = useLocation()
-  const located = locate(useNavGroups(me), pathname)
-  if (!located || located.group.items.length < 2) return null
-  const { group, item: active } = located
-
-  return (
-    <nav
-      aria-label={group.label}
-      className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      <NavLink
-        to={group.path}
-        end
-        title={group.label}
-        className={cn(
-          'flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted',
-          active === null && 'bg-muted',
-        )}
-      >
-        <group.icon className="size-4 text-muted-foreground" />
-        <span className="hidden lg:inline">{group.label}</span>
-      </NavLink>
-      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/60" />
-      {group.items.map((item) => (
-        <Link
-          key={item.key}
-          to={item.path}
-          title={item.label}
-          aria-current={item === active ? 'page' : undefined}
-          className={cn(
-            'flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
-            item === active && 'bg-muted font-medium text-foreground',
-          )}
-        >
-          <item.icon className={cn('size-4', item === active && 'text-brand')} />
-          <span className="whitespace-nowrap">{item.label}</span>
-          {item.badge}
-        </Link>
-      ))}
+      <div className="shrink-0 pb-0.5">
+        <UserMenu />
+      </div>
     </nav>
   )
 }
@@ -351,6 +291,58 @@ function GroupTabs() {
  * Powrót do poprzedniego ekranu w aplikacji. Bez historii (strona otwarta z linku albo po odświeżeniu na pierwszym
  * ekranie) przenosi na Pulpit; na samym Pulpicie jest wtedy wyłączony.
  */
+/**
+ * Wyszukiwarka artykułów w nagłówku: pisze się od razu tutaj, Enter albo lupa przenosi do Magazynu z tym zapytaniem
+ * (jeden wynik, np. zeskanowany EAN, otwiera się sam). Puste pole przenosi do Magazynu z kursorem w jego wyszukiwarce.
+ */
+function HeaderSearch() {
+  const canSearchArticles = useCan('INVENTORY')
+  const navigate = useNavigate()
+  const [text, setText] = useState('')
+  if (!canSearchArticles) return null
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    const query = text.trim()
+    setText('')
+    navigate(query ? `${TOOL_ROUTES.INVENTORY.path}?szukaj=${encodeURIComponent(query)}` : TOOL_ROUTES.INVENTORY.path, {
+      state: { focusSearch: true },
+    })
+  }
+
+  return (
+    <form
+      role="search"
+      onSubmit={submit}
+      className="group/search flex h-9 items-center rounded-full border bg-card p-0.5 shadow-xs transition-colors duration-150 focus-within:border-ring/60 hover:border-ring/50 dark:bg-input/30"
+    >
+      <input
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setText('')
+            event.currentTarget.blur()
+          }
+        }}
+        aria-label="Szukaj artykułu"
+        placeholder="Szukaj artykułu…"
+        autoComplete="off"
+        spellCheck={false}
+        className="hidden h-full w-52 min-w-0 bg-transparent pr-2 pl-3.5 text-sm outline-none placeholder:text-faint-foreground lg:block xl:w-60"
+      />
+      <button
+        type="submit"
+        aria-label="Szukaj artykułu w Magazynie"
+        title="Szukaj w Magazynie"
+        className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors duration-150 hover:bg-primary-hover"
+      >
+        <SearchIcon className="size-4" />
+      </button>
+    </form>
+  )
+}
+
 function BackButton() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -378,8 +370,6 @@ function SidebarLink({
   label,
   active,
   badge,
-  state,
-  onClick,
 }: {
   to: string
   icon: React.ComponentType<{ className?: string }>
@@ -388,23 +378,19 @@ function SidebarLink({
   active: boolean
   /** Np. licznik nowych zamówień, wyrównany do prawej. */
   badge?: React.ReactNode
-  /** Stan nawigacji dla strony docelowej. */
-  state?: unknown
-  onClick?: () => void
 }) {
   return (
     <Link
       to={to}
-      state={state}
-      onClick={onClick}
       title={label}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'group/link relative flex h-9 items-center gap-2.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
-        active && 'bg-muted font-medium text-foreground',
+        'group/link relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground',
+        // Aktywna kategoria: pełne czarne pole (w ciemnym jasne), jak główny przycisk.
+        active && 'bg-primary font-medium text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground',
       )}
     >
-      <Icon className={cn('size-4 transition-colors duration-150', active && 'text-brand')} />
+      <Icon className="size-4 transition-colors duration-150" />
       <span className="min-w-0 flex-1 truncate rail:hidden">{label}</span>
       {/* W pasku z ikonami licznik siedzi w rogu ikony. */}
       {badge && <span className="flex gap-1 rail:absolute rail:-top-1 rail:-right-1">{badge}</span>}
@@ -434,11 +420,17 @@ function UserMenu() {
         onSwitched={(next) => window.location.replace(next.passwordChangeRequired ? '/ustaw-haslo' : '/')}
       />
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="ghost" />}>
-          <UserAvatar name={me.displayName} url={me.avatar?.url} className="size-6 text-[0.625rem]" />
-          <span className="max-w-40 truncate">{me.displayName}</span>
+        <DropdownMenuTrigger
+          render={<Button variant="ghost" className="h-12 w-full justify-start gap-2.5 rounded-xl px-1 text-left" />}
+          title={me.displayName}
+        >
+          <UserAvatar name={me.displayName} url={me.avatar?.url} className="size-8 text-xs" />
+          <span className="grid min-w-0 flex-1 rail:hidden">
+            <span className="truncate">{me.displayName}</span>
+            <span className="truncate text-xs font-normal text-muted-foreground">{me.roleName}</span>
+          </span>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuContent side="right" align="end" sideOffset={12} className="w-56">
           <DropdownMenuGroup>
             <DropdownMenuLabel>
               <div className="truncate font-medium text-foreground">{me.displayName}</div>

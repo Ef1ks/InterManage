@@ -20,6 +20,7 @@ import {
   ScaleIcon,
   StoreIcon,
   TagIcon,
+  TagsIcon,
   TrendingDownIcon,
   TrophyIcon,
   TruckIcon,
@@ -138,6 +139,14 @@ const REPORT_GROUPS: { title: string; reports: Report[] }[] = [
           'Cała kartoteka: marża z aktualnej ceny na kasie i ostatniego zakupu poniżej wymaganej o wybrany próg. Cadencier osobno.',
         icon: PercentIcon,
         fromDocuments: 'Z kartoteki i ostatnich przyjęć PZ',
+      },
+      {
+        path: salesPaths.shelfPrices,
+        title: 'Ceny na półce',
+        description:
+          'Dzisiejsza cena na kasie wobec reguł: gazetka po cenie z gazetki, cadencier nie taniej niż cadencier, reszta w marży wymaganej.',
+        icon: TagsIcon,
+        fromDocuments: 'Z kartoteki, gazetki, cadencier i ostatnich przyjęć PZ',
       },
       {
         path: salesPaths.supplierTurnover,

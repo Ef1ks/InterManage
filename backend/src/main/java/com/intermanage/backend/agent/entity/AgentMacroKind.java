@@ -30,5 +30,10 @@ public enum AgentMacroKind {
     /** Oczekujące etykiety (Artykuł → Etykietki → Oczekuje) wydrukowane co godzinę; zleca je serwer. */
     PENDING_LABELS,
     /** Karta PLU ze zdjęcia etykiety (skład, producent, przechowywanie, termin); zleca ją osoba z telefonu. */
-    PLU_CARD
+    PLU_CARD,
+    /**
+     * Korekta bonu z faktury korygującej (protokół korekty dostawy do zakończenia): zleca ją osoba z okna makra korekty
+     * albo automat korekt, gdy wszystko się zgadza ({@code reference} = id faktury z KSeF, przy korekcie bonu pusty).
+     */
+    CORRECTION
 }

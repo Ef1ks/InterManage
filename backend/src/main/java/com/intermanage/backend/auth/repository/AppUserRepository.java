@@ -49,4 +49,10 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
     /** Konta, które mają jeszcze dawną rolę globalną zamiast rang w sklepach (przed przeniesieniem). */
     @Query("select u from AppUser u join fetch u.role r where r.owner = false and r.systemKey is null")
     List<AppUser> findWithLegacyRole();
+
+    /** Aktywne konta z dostępem do sklepu (właściciele i konta przypisane do sklepu), z rangami do uprawnień. */
+    @Query("""
+            select distinct u from AppUser u join fetch u.role r left join u.stores s
+            where u.enabled = true and u.deletedAt is null and (r.owner = true or s.id = :storeId)""")
+    List<AppUser> findActiveWithStoreAccess(UUID storeId);
 }

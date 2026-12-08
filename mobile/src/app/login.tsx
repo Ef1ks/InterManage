@@ -43,7 +43,7 @@ export default function LoginScreen() {
       <KeyboardScreen>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, gap: 28 }}>
           <View style={{ gap: 14 }}>
-            <Logo width={Math.min(width - 48, 300)} />
+            <Logo variant="text" width={Math.min(width - 48, 220)} />
             <Text style={{ color: t.mutedText, fontSize: 15 }}>Zaloguj się tym samym kontem co w przeglądarce.</Text>
           </View>
 

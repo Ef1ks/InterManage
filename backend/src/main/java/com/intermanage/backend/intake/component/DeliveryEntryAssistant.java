@@ -1,0 +1,34 @@
+package com.intermanage.backend.intake.component;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Model językowy przy wprowadzaniu dostawy przez serwer: ile sztuk jest w opakowaniu z faktury (display, karton) i
+ * który artykuł z kartoteki to pozycja faktury bez EAN-u. Oba pytania zbiorczo, jedno zapytanie na fakturę.
+ */
+public interface DeliveryEntryAssistant {
+
+    boolean available();
+
+    /**
+     * Pozycja w jednostce innej niż szt i kg. {@code catalogPurchase}: ostatnia cena zakupu sztuki z kartoteki
+     * (pusta przy nowym artykule).
+     */
+    record PackQuestion(int no, String invoiceName, String invoiceUnit, BigDecimal unitNet, String catalogName,
+            BigDecimal catalogPurchase) {
+    }
+
+    /** Pozycja → sztuk w opakowaniu (1 = cena już za sztukę); brak klucza = model nie wie. */
+    Map<Integer, Integer> packSizes(List<PackQuestion> questions);
+
+    record Candidate(String itm8, String name, String brand, BigDecimal purchasePrice) {
+    }
+
+    record LinkQuestion(int no, String invoiceName, String code, BigDecimal unitNet, List<Candidate> candidates) {
+    }
+
+    /** Pozycja → ITM8 wybranego kandydata; brak klucza = żaden nie pasuje na pewno. */
+    Map<Integer, String> pickProducts(List<LinkQuestion> questions);
+}

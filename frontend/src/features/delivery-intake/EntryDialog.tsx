@@ -1,0 +1,342 @@
+import { useMemo, useState } from 'react'
+import { AlertTriangleIcon, SparklesIcon } from 'lucide-react'
+import { toast } from 'sonner'
+
+import { LoadingPanel } from '@/components/LoadingPanel'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { parseNumber } from '@/features/data-entry/grid-values'
+import { useAcceptEntry, useEntryAction, useEntryProposal } from '@/features/delivery-intake/api'
+import { formatPrice, formatQuantity } from '@/features/documents/format'
+import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
+import { ApiError } from '@/lib/api'
+import { marginOf } from '@/lib/margin'
+import type { EntryLineEdit, EntryProposalLine, IntakeDelivery } from '@/lib/types'
+import { cn } from '@/lib/utils'
+
+type Draft = { salePrice?: string; packSize?: string; subfamilyCode?: string }
+
+const inputClass =
+  'h-8 rounded-md border border-input bg-background px-2 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/40 dark:bg-input/30'
+
+const percent = (value: number | null) =>
+  value === null ? '–' : `${value.toLocaleString('pl-PL', { maximumFractionDigits: 1 })}%`
+
+/**
+ * Podgląd zmian „Wprowadź”: pozycje faktury z artykułami, cenami zakupu po podziale opakowań, cenami sprzedaży
+ * (sugerowana tylko w górę) i uwagami. Zmiany wpisane tu liczą się do trafności automatu dla dostawcy.
+ */
+export function EntryDialog({
+  storeId,
+  delivery,
+  onClose,
+}: {
+  storeId: string
+  delivery: IntakeDelivery
+  onClose: () => void
+}) {
+  const proposal = useEntryProposal(storeId, delivery.id)
+  const accept = useAcceptEntry(storeId)
+  const reset = useEntryAction(storeId)
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({})
+  const [onlyFlagged, setOnlyFlagged] = useState(false)
+  const data = proposal.data
+
+  const lines = useMemo(() => {
+    if (!data) return []
+    return data.lines.map((line) => withDraft(line, drafts[line.no]))
+  }, [data, drafts])
+
+  const flagged = lines.filter((line) => line.flags.length > 0 || line.manual).length
+  const shown = onlyFlagged ? lines.filter((line) => line.flags.length > 0 || line.manual) : lines
+  const invalid = lines.some((line) => line.invalid)
+  const priceChanges = lines.filter(
+    (line) => line.known && line.salePrice !== null && line.salePrice !== line.currentSalePrice,
+  ).length
+
+  const edit = (no: number, change: Draft) =>
+    setDrafts((current) => ({ ...current, [no]: { ...current[no], ...change } }))
+
+  const submit = () => {
+    const edits: EntryLineEdit[] = []
+    for (const line of lines) {
+      const draft = drafts[line.no]
+      if (!draft) continue
+      const item: EntryLineEdit = { no: line.no }
+      const price = draft.salePrice === undefined ? undefined : parseNumber(draft.salePrice)
+      const pack = draft.packSize === undefined ? undefined : parseNumber(draft.packSize)
+      if (typeof price === 'number') item.salePrice = price
+      if (typeof pack === 'number') item.packSize = Math.round(pack)
+      if (draft.subfamilyCode?.trim()) item.subfamilyCode = draft.subfamilyCode.trim()
+      if (Object.keys(item).length > 1) edits.push(item)
+    }
+    accept.mutate(
+      { id: delivery.id, lines: edits },
+      {
+        onSuccess: () => {
+          toast.success('Dostawa zatwierdzona', {
+            description: 'Agent zapisze plik faktury i zmianę cen, potem makro zamknie dostawę z wydrukiem.',
+          })
+          onClose()
+        },
+        onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zatwierdzić'),
+      },
+    )
+  }
+
+  const discard = () =>
+    reset.mutate(
+      { id: delivery.id, action: 'reset' },
+      {
+        onSuccess: () => {
+          toast.success('Odrzucono podgląd')
+          onClose()
+        },
+        onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się'),
+      },
+    )
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="sm:max-w-7xl">
+        <DialogHeader>
+          <DialogTitle>
+            Podgląd zmian · {data?.sellerName ?? delivery.supplier?.name ?? 'dostawa'} {data?.invoiceNumber}
+          </DialogTitle>
+          <DialogDescription>
+            {data?.fresh
+              ? 'Warzywa i mięso: ceny sprzedaży zostają, po wprowadzeniu ustala je pracownik działu.'
+              : 'Cena sprzedaży rośnie do sugerowanej, wyższa obecna zostaje. Zmienione ceny trafią do cenówek.'}
+          </DialogDescription>
+        </DialogHeader>
+
+        {proposal.isPending && <LoadingPanel className="h-96 rounded-xl" />}
+        {proposal.isError && <p className="text-sm text-destructive">Nie udało się wczytać podglądu.</p>}
+        {data && (
+          <div className="space-y-3">
+            {(data.flags.length > 0 || data.skippedDeposits > 0) && (
+              <ul className="space-y-1 rounded-lg bg-amber-200 px-3 py-2 text-sm text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
+                {data.flags.map((flag) => (
+                  <li key={flag} className="flex gap-2">
+                    <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    {flag}
+                  </li>
+                ))}
+                {data.skippedDeposits > 0 && (
+                  <li className="pl-6">Kaucje ({data.skippedDeposits}) pominięte: program sklepu dolicza je sam.</li>
+                )}
+              </ul>
+            )}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              <span>Pozycje: {lines.length}</span>
+              <span>Z uwagami: {flagged}</span>
+              {!data.fresh && <span>Zmiany cen: {priceChanges}</span>}
+              {data.invoiceNet !== null && <span>Netto faktury: {formatPrice(data.invoiceNet)} zł</span>}
+              <label className="ml-auto flex items-center gap-2 text-foreground">
+                <input
+                  type="checkbox"
+                  checked={onlyFlagged}
+                  onChange={(event) => setOnlyFlagged(event.target.checked)}
+                />
+                Tylko z uwagami
+              </label>
+            </div>
+            <div className="max-h-[60vh] overflow-auto rounded-lg border">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 z-10 bg-muted text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-2 py-2 font-medium">Nr</th>
+                    <th className="px-2 py-2 font-medium">Artykuł</th>
+                    <th className="px-2 py-2 text-right font-medium">Ilość</th>
+                    <th className="px-2 py-2 text-right font-medium">Zakup netto</th>
+                    <th className="px-2 py-2 text-right font-medium">Cena sprzedaży</th>
+                    <th className="px-2 py-2 text-right font-medium">Marża</th>
+                    <th className="px-2 py-2 font-medium">Uwagi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((line) => {
+                    const draft = drafts[line.no] ?? {}
+                    const packEditable = line.invoiceUnit !== null && line.packSize !== 1
+                    return (
+                      <tr
+                        key={line.no}
+                        className={cn(
+                          'border-t align-top',
+                          (line.flags.length > 0 || line.manual) && 'bg-amber-100/70 dark:bg-amber-950/40',
+                        )}
+                      >
+                        <td className="px-2 py-2 text-muted-foreground tabular-nums">{line.no}</td>
+                        <td className="max-w-80 px-2 py-2">
+                          <span className="flex items-start gap-1">
+                            <span className="min-w-0">
+                              <span className="block font-medium">{line.name ?? line.invoiceName}</span>
+                              <span className="block text-xs text-muted-foreground">
+                                {line.known ? 'z kartoteki' : line.manual ? 'bez artykułu' : 'nowy artykuł'}
+                                {line.linkCode && (
+                                  <>
+                                    {' · '}
+                                    <SparklesIcon className="inline size-3" aria-hidden /> połączony przez AI
+                                  </>
+                                )}
+                                {line.ean && ` · EAN ${line.ean}`}
+                              </span>
+                              {line.name !== line.invoiceName && (
+                                <span className="block text-xs text-muted-foreground">Faktura: {line.invoiceName}</span>
+                              )}
+                            </span>
+                            {line.itm8 && <ArticleStatsButton article={{ itm8: line.itm8, name: line.name ?? '' }} />}
+                          </span>
+                          {!line.known && !line.manual && (
+                            <span className="mt-1 flex items-center gap-1 text-xs">
+                              Podrodzina
+                              <input
+                                list={`subfamilies-${line.no}`}
+                                value={draft.subfamilyCode ?? line.subfamilyCode ?? ''}
+                                maxLength={6}
+                                aria-label={`Podrodzina ${line.name ?? line.no}`}
+                                onChange={(event) => edit(line.no, { subfamilyCode: event.target.value })}
+                                className={cn(
+                                  inputClass,
+                                  'w-24 text-left',
+                                  !line.subfamilyCode && 'border-destructive',
+                                )}
+                              />
+                              <datalist id={`subfamilies-${line.no}`}>
+                                {line.subfamilyProposals.map((code) => (
+                                  <option key={code} value={code} />
+                                ))}
+                              </datalist>
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                          {line.quantity === null ? '–' : formatQuantity(line.quantity)}
+                          {packEditable && (
+                            <span className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                              {line.invoiceQuantity !== null &&
+                                `${formatQuantity(line.invoiceQuantity)} ${line.invoiceUnit} ×`}
+                              <input
+                                inputMode="numeric"
+                                value={draft.packSize ?? (line.packSize === null ? '' : String(line.packSize))}
+                                aria-label={`Sztuk w opakowaniu ${line.name ?? line.no}`}
+                                onChange={(event) => edit(line.no, { packSize: event.target.value })}
+                                className={cn(inputClass, 'w-14', line.packSize === null && 'border-destructive')}
+                              />
+                            </span>
+                          )}
+                          {line.packSource && (
+                            <span className="block text-xs text-muted-foreground">{line.packSource}</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                          {line.unitNet === null ? '–' : formatPrice(line.unitNet)}
+                          {line.previousPurchase !== null && (
+                            <span className="block text-xs text-muted-foreground">
+                              było {formatPrice(line.previousPurchase)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 text-right whitespace-nowrap">
+                          {data.fresh && line.known ? (
+                            <span className="tabular-nums">{formatPrice(line.currentSalePrice)}</span>
+                          ) : (
+                            <input
+                              inputMode="decimal"
+                              value={draft.salePrice ?? (line.salePrice === null ? '' : formatPrice(line.salePrice))}
+                              aria-label={`Cena sprzedaży ${line.name ?? line.no}`}
+                              aria-invalid={line.invalid || undefined}
+                              onFocus={(event) => event.target.select()}
+                              onChange={(event) => edit(line.no, { salePrice: event.target.value })}
+                              className={cn(
+                                inputClass,
+                                'w-24',
+                                line.salePrice !== line.currentSalePrice && 'font-semibold',
+                                line.invalid && 'border-destructive ring-3 ring-destructive/20',
+                              )}
+                            />
+                          )}
+                          <span className="block text-xs text-muted-foreground tabular-nums">
+                            {line.currentSalePrice !== null && `było ${formatPrice(line.currentSalePrice)}`}
+                            {line.suggestedPrice !== null && ` · sugerowana ${formatPrice(line.suggestedPrice)}`}
+                          </span>
+                          {line.priceSource && (
+                            <span className="block max-w-48 text-xs whitespace-normal text-muted-foreground">
+                              {line.priceSource}
+                            </span>
+                          )}
+                        </td>
+                        <td
+                          className={cn(
+                            'px-2 py-2 text-right tabular-nums',
+                            line.liveMargin !== null && line.liveMargin < 0 && 'font-semibold text-destructive',
+                          )}
+                        >
+                          {percent(line.liveMargin)}
+                        </td>
+                        <td className="max-w-72 px-2 py-2 text-xs">
+                          {line.manual && <p className="font-medium text-destructive">Brak artykułu w kartotece</p>}
+                          {line.flags.map((flag) => (
+                            <p key={flag}>{flag}</p>
+                          ))}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" loading={reset.isPending} disabled={accept.isPending} onClick={discard}>
+            Odrzuć podgląd
+          </Button>
+          <Button
+            size="lg"
+            loading={accept.isPending}
+            disabled={!data || invalid || lines.some((line) => line.manual)}
+            onClick={submit}
+          >
+            Zatwierdź i wprowadź
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Pozycja po zmianach z podglądu: ilość i cena po nowym opakowaniu, marża wpisanej ceny. */
+function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
+  let { quantity, unitNet, salePrice, packSize, subfamilyCode } = line
+  let invalid = false
+  if (draft?.packSize !== undefined) {
+    const pack = parseNumber(draft.packSize)
+    if (typeof pack === 'number' && pack >= 1 && line.invoiceQuantity !== null && line.invoiceUnitNet !== null) {
+      packSize = Math.round(pack)
+      quantity = line.invoiceQuantity * packSize
+      unitNet = line.invoiceUnitNet / packSize
+    } else {
+      invalid = true
+    }
+  }
+  if (draft?.salePrice !== undefined) {
+    const price = parseNumber(draft.salePrice)
+    if (typeof price === 'number' && price > 0) salePrice = price
+    else invalid = true
+  }
+  if (draft?.subfamilyCode !== undefined) subfamilyCode = draft.subfamilyCode.trim() || null
+  const liveMargin =
+    salePrice !== null && unitNet !== null && line.vatPercent !== null
+      ? marginOf(salePrice, line.vatPercent, unitNet)
+      : line.margin
+  return { ...line, quantity, unitNet, salePrice, packSize, subfamilyCode, liveMargin, invalid }
+}

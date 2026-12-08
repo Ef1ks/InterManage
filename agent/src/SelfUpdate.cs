@@ -18,7 +18,7 @@ internal sealed class SelfUpdate
     /// <summary>Opis do menu ikony (null = nic nie czeka).</summary>
     public string? Status => NewerVersion == null
         ? null
-        : "Nowa wersja " + NewerVersion + " w „Do pobrania” – podmień IntermanageAgent.exe";
+        : "Nowa wersja " + NewerVersion + " w „Do pobrania” – podmień ARetilo.exe";
 
     public event Action? StatusChanged;
 

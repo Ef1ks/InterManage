@@ -48,7 +48,8 @@ public final class CollectorCatalogFile {
      * <li>{@code deposit}: kaucja głównego EAN-u (kod kaucji z kartoteki) jako {@code wartość;nazwa}, pusta = bez;</li>
      * <li>{@code codes}: inne kody z multikodów do cenówki, rozdzielone {@code |}, każdy
      * {@code EAN;mnożnik ceny;wartość kaucji;nazwa kaucji;nazwa kodu;jednostka} (cena kodu = cena artykułu × mnożnik,
-     * np. puszka z czteropaka 0,25; jednostka sprzedaży kodu {@code kg|l|szt}, pusta = nieznana, od programu 1.11.6).</li>
+     * np. puszka z czteropaka 0,25; jednostka sprzedaży kodu {@code kg|l|szt}, pusta = nieznana, od programu 1.11.6),
+     * od programu 1.13.2 jeszcze {@code ;cena kodu} z raportu multikodów (cena z kasy, pusta = nieznana).</li>
      * <li>{@code cadencierPurchase}: cena zakupu netto sztuki z dzisiejszego pliku TOP, tylko artykułu aktywnego
      * w cadencier (od programu 1.8.3, okno ilości w protokole); pusta = poza cadencier.</li>
      * <li>{@code sales}: sprzedana ilość w 5 dniach do {@code salesTo} z nagłówka, od najstarszego, rozdzielona

@@ -35,7 +35,7 @@ internal sealed class SettingsForm : Form
     };
     private readonly CheckBox notifyDataUpdated = new()
     {
-        Text = "Powiadamiaj, gdy dzisiejsze dane w Intermanage są aktualne",
+        Text = "Powiadamiaj, gdy dzisiejsze dane w retilo są aktualne",
         AutoSize = true,
     };
     private readonly CheckBox autostart = new() { Text = "Uruchamiaj agenta z Windows", AutoSize = true };
@@ -47,7 +47,7 @@ internal sealed class SettingsForm : Form
     public SettingsForm(AgentSettings settings)
     {
         this.settings = settings;
-        Text = "Intermanage – agent sklepu: ustawienia";
+        Text = "ARetilo – agent sklepu: ustawienia";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -80,7 +80,7 @@ internal sealed class SettingsForm : Form
         {
             Text = settings.HasKey
                 ? "Klucz jest zapisany. Wklej nowy tylko, gdy go zmieniasz (Ustawienia sklepu → Agent sklepu)."
-                : "Klucz skopiujesz w Intermanage: Ustawienia sklepu → Agent sklepu → Dodaj agenta.",
+                : "Klucz skopiujesz w retilo: Ustawienia sklepu → Agent sklepu → Dodaj agenta.",
             AutoSize = false,
             Dock = DockStyle.Fill,
             Height = 36,
@@ -116,7 +116,7 @@ internal sealed class SettingsForm : Form
         var lanes = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         lanes.Controls.Add(new Label
         {
-            Text = "Aktualizacja danych na tylu Mercalys naraz (AutoJob od 0.73):",
+            Text = "Aktualizacja danych na tylu Mercalys naraz (RetiloDo od 0.73):",
             AutoSize = true,
             Margin = new Padding(3, 6, 3, 3),
         });

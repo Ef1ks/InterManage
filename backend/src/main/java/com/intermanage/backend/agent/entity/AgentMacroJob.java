@@ -171,6 +171,16 @@ public class AgentMacroJob {
         }
     }
 
+    /** Osoba przeniosła zlecenie przed startem na wybrany komputer ({@code null}: wybiera serwer). */
+    public void retarget(UUID agent) {
+        targetAgentId = agent;
+        if (agent != null && declinedAgentIds.contains(agent)) {
+            List<UUID> list = new ArrayList<>(declinedAgentIds);
+            list.remove(agent);
+            declinedAgentIds = list;
+        }
+    }
+
     /** Anulowane przed startem wraca do kolejki na swoje miejsce. */
     public void restore() {
         cancelledBy = null;

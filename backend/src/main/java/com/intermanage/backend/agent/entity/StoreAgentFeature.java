@@ -61,6 +61,11 @@ public class StoreAgentFeature {
         return feature;
     }
 
+    /** Chwila ostatniej zmiany przełącznika (automat korekt bierze tylko faktury pobrane po włączeniu). */
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
     public boolean isEnabled() {
         return enabled;
     }

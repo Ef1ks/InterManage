@@ -27,6 +27,7 @@ type StoreForm = {
   address: string
   nip: string
   active: boolean
+  testMode: boolean
 }
 
 type Props = {
@@ -66,6 +67,7 @@ function StoreFormBody({ store, onDone }: { store?: Store; onDone: () => void })
       address: store?.address ?? '',
       nip: store?.nip ?? '',
       active: store?.active ?? true,
+      testMode: store?.testMode ?? false,
     },
   })
 
@@ -159,6 +161,19 @@ function StoreFormBody({ store, onDone }: { store?: Store; onDone: () => void })
           )}
         />
       )}
+
+      <Controller
+        control={control}
+        name="testMode"
+        render={({ field }) => (
+          <SwitchField
+            label="Tryb testowy"
+            description="Automatyzacje w budowie działają tylko w tym sklepie, np. Przyjęcie dostaw z telefonu."
+            checked={field.value}
+            onCheckedChange={field.onChange}
+          />
+        )}
+      />
 
       <FormActions>
         <Button type="button" variant="outline" size="lg" onClick={onDone}>

@@ -55,13 +55,13 @@ import com.intermanage.backend.store.service.StoreProtoSettingsService;
  *
  * <p>Kilku agentów w sklepie (agent na każdym komputerze): pliki z kolejki zapisuje każdy, a pilnowanie folderów
  * i aktualizację danych z Mercalys tylko główny agent. Główny ma dzierżawę na serwerze ({@code store_agent_leaders},
- * {@link #LEADER_LEASE}), przedłużaną każdym jego żądaniem (czekanie na pliki co {@link #LONG_POLL_SECONDS} s);
+ * {@link #LEADER_LEASE}), przedłużaną każdym jego żądaniem i pingiem jego strumienia ({@link AgentStreamService}, co 20 s);
  * po wygaśnięciu przejmuje ją pierwszy zgłaszający się agent, a agent preferowany odbiera ją niepreferowanemu od razu.
  */
 @Service
 public class StoreAgentService {
 
-    /** Agent jest online, gdy kontakt był w tym czasie (utrzymuje go otwarte czekanie na pliki). */
+    /** Agent jest online, gdy kontakt był w tym czasie (utrzymuje go ping strumienia, a agent sprzed 1.18.0 czekanie na pliki). */
     public static final Duration ONLINE_WINDOW = Duration.ofSeconds(60);
     public static final int LONG_POLL_SECONDS = 25;
     /** Dzierżawa głównego agenta: tyle bez żadnego żądania i rolę przejmuje inny agent sklepu. */
@@ -245,6 +245,20 @@ public class StoreAgentService {
         boolean leader = !agents.claimLeader(store.getId(), agent.getId(), (int) LEADER_LEASE.toSeconds()).isEmpty();
         return new AgentContext(agent.getId(), store.getId(), store.getNumber(), store.getName(), agent.getName(),
                 agent.isPreferred(), leader);
+    }
+
+    /**
+     * Ping strumienia agenta ({@link AgentStreamService}): to samo co żądanie agenta, czyli kontakt i dzierżawa
+     * głównego agenta. Zwraca, czy agent jest głównym; {@code null}, gdy klucz usunięto (strumień się zamyka).
+     */
+    @Transactional
+    public Boolean keepAlive(UUID agentId, UUID storeId) {
+        StoreAgent agent = agents.findById(agentId).filter(found -> found.getDeletedAt() == null).orElse(null);
+        if (agent == null) {
+            return null;
+        }
+        agents.touch(agentId);
+        return !agents.claimLeader(storeId, agentId, (int) LEADER_LEASE.toSeconds()).isEmpty();
     }
 
     @Transactional

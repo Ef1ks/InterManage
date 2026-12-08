@@ -83,12 +83,24 @@ const GROUPS: { title: string; items: Item[] }[] = [
         key: 'PENDING_LABELS_MACRO',
         title: 'Oczekujące etykiety i ceny na kasy',
         description:
-          'Od 6:00 do 15:00 co godzinę komputer sam drukuje oczekujące etykiety, format po formacie, a potem wysyła ceny na kasy. Odliczanie i „Wywołaj teraz” są na górze powiadomień. Błąd przychodzi od razu w powiadomieniu (AutoJob 1.01 albo nowszy).',
+          'Od 6:00 do 15:00 co godzinę komputer sam drukuje oczekujące etykiety, format po formacie, a potem wysyła ceny na kasy. Odliczanie i „Wywołaj teraz” są na górze powiadomień. Błąd przychodzi od razu w powiadomieniu (RetiloDo 1.01 albo nowszy).',
+      },
+      {
+        key: 'CORRECTION_MACRO',
+        title: 'Korekty z KSeF',
+        description:
+          'Co 10 minut komputer sam wprowadza i kończy korekty pobrane po włączeniu, w których wszystko się zgadza: bon faktury korygowanej jest w raportach, każda zmieniona pozycja jest na bonie z ilością jak na fakturze przed korektą i makro niczego nie pomija. Resztę wprowadzasz jak dotąd z Wprowadzania danych. Nie wprowadzaj korekt w Mercalys z pominięciem Wprowadzania danych, bo automat wpisze je drugi raz. Błąd przychodzi od razu w powiadomieniu.',
+      },
+      {
+        key: 'CORRECTION_MACRO_PRINT',
+        title: 'Drukuj korekty z automatu',
+        description: 'Po zakończeniu korekty jej PDF idzie do drukarki domyślnej komputera. Wyłączone: PDF się zamyka.',
       },
       {
         key: 'REMOTE_MACROS',
         title: 'Makra zlecane z przeglądarki',
-        description: 'Uzupełnij ITM8, kody MEA, dostawa z bazy i ITM8 z cadencier na wolnym komputerze.',
+        description:
+          'Uzupełnij ITM8, kody MEA, dostawa z bazy, ITM8 z cadencier, zamknięcie faktur i korekty na wolnym komputerze.',
       },
     ],
   },

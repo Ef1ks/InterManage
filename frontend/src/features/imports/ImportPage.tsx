@@ -23,9 +23,19 @@ import { TableSkeletonRows } from '@/components/TableSkeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { type DataUpdateMode, requestDataUpdate } from '@/features/agent-macros/api'
+import { type DataUpdateMode, requestDataUpdate, useAgentComputers } from '@/features/agent-macros/api'
 import { useCan, useMe } from '@/features/auth/api'
 import {
   copyReportMacro,
@@ -358,10 +368,13 @@ function StoreImports({ store }: { store: StoreSummary }) {
   // Aktualizacja na komputerze sklepu (agent): to samo co przy starcie komputera, zlecone stąd.
   const [updating, setUpdating] = useState(false)
   const [chooseReports, setChooseReports] = useState(false)
+  // Komputer dla aktualizacji: pusty = wybiera serwer (komputer z ustawień agenta, inaczej najpierw preferowany).
+  const [updateAgent, setUpdateAgent] = useState('')
+  const { data: computers = [] } = useAgentComputers(store.id, agentKinds.length > 0)
   const updateOnComputer = async (mode: DataUpdateMode, kinds?: MacroReport[]) => {
     setUpdating(true)
     try {
-      const job = await requestDataUpdate(store.id, mode, kinds)
+      const job = await requestDataUpdate(store.id, mode, kinds, updateAgent || undefined)
       toast.success(job.title, {
         description:
           job.status === 'QUEUED'
@@ -481,6 +494,27 @@ function StoreImports({ store }: { store: StoreSummary }) {
                         <span className="text-xs text-muted-foreground">Zaznaczasz w oknie, które raporty zrobić</span>
                       </span>
                     </DropdownMenuItem>
+                    {computers.length > 1 && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuGroup>
+                          <DropdownMenuLabel>Na komputerze</DropdownMenuLabel>
+                          <DropdownMenuRadioGroup value={updateAgent} onValueChange={(next) => setUpdateAgent(next)}>
+                            <DropdownMenuRadioItem value="">Automatycznie</DropdownMenuRadioItem>
+                            {computers.map((computer) => (
+                              <DropdownMenuRadioItem key={computer.id} value={computer.id}>
+                                <span className="grid gap-0.5">
+                                  <span>{computer.name}</span>
+                                  <span className="text-xs text-muted-foreground">
+                                    {computer.reason ?? (computer.free ? 'wolny' : 'ktoś na nim pracuje')}
+                                  </span>
+                                </span>
+                              </DropdownMenuRadioItem>
+                            ))}
+                          </DropdownMenuRadioGroup>
+                        </DropdownMenuGroup>
+                      </>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}

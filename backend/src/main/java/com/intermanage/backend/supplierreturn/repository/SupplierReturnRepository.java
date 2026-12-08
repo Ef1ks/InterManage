@@ -73,17 +73,25 @@ public interface SupplierReturnRepository extends JpaRepository<SupplierReturn, 
     List<DocumentCandidate> findDocumentCandidates(UUID storeId, Collection<String> types, LocalDateTime since,
             String supplierCode, Collection<String> itm8s, Collection<String> eans);
 
-    /** Pozycja dokumentu z artykułem zwrotu (po ITM8 albo EAN-ie bez zer wiodących), do pokazania, co się zgadza. */
+    /**
+     * Pozycja dokumentu z artykułem zwrotu (po ITM8 albo EAN-ie bez zer wiodących), do pokazania, co się zgadza: z
+     * ilością (ze znakiem, korekta na minus) i ceną zakupu.
+     */
     interface DocumentArticle {
         UUID getDocumentId();
 
         String getItm8();
 
         String getEan();
+
+        java.math.BigDecimal getQuantity();
+
+        java.math.BigDecimal getPurchasePrice();
     }
 
     @Query(value = """
-            select distinct l.document_id as documentId, l.itm8 as itm8, ltrim(l.ean, '0') as ean
+            select l.document_id as documentId, l.itm8 as itm8, ltrim(l.ean, '0') as ean, l.quantity as quantity,
+                   l.purchase_price as purchasePrice
             from document_lines l
             where l.document_id in (:documentIds) and (l.itm8 in (:itm8s) or ltrim(l.ean, '0') in (:eans))
             """, nativeQuery = true)

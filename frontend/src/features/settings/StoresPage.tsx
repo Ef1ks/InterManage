@@ -104,6 +104,11 @@ export function StoresPage() {
                         ) : (
                           <Badge variant="secondary">Wyłączony</Badge>
                         )}
+                        {store.testMode && (
+                          <Badge variant="outline" className="ml-1.5">
+                            Tryb testowy
+                          </Badge>
+                        )}
                       </TableCell>
                       <TableCell className="pr-4 text-right">
                         <Button

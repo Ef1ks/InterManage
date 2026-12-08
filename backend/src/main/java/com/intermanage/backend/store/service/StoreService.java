@@ -65,6 +65,7 @@ public class StoreService {
         Store store = new Store(number, request.name().trim(), blankToNull(request.address()));
         store.setNip(nip(request.nip()));
         store.setActive(request.active());
+        store.setTestMode(Boolean.TRUE.equals(request.testMode()));
         Store saved = stores.saveAndFlush(store);
         storeRoles.ensureDefaults(saved, null);
         return storeMapper.toResponse(saved, 0);
@@ -90,6 +91,9 @@ public class StoreService {
         changeStaffCompany(store, nip);
         store.setNip(nip);
         store.setActive(request.active());
+        if (request.testMode() != null) {
+            store.setTestMode(request.testMode());
+        }
         return storeMapper.toResponse(store, userCounts().getOrDefault(id, 0L));
     }
 

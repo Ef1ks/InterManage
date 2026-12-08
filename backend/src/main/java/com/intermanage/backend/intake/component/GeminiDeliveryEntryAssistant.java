@@ -1,0 +1,123 @@
+package com.intermanage.backend.intake.component;
+
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import com.intermanage.backend.ai.component.GeminiJsonClient;
+import com.intermanage.backend.ai.entity.AiFeature;
+
+import tools.jackson.databind.JsonNode;
+
+/** {@link DeliveryEntryAssistant} małym modelem ({@code app.ai.gemini.model}), odpowiedź w JSON-ie ze schematem. */
+@Component
+public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
+
+    static final String PACK_INSTRUCTION = """
+            Sklep spożywczy Intermarché wprowadza fakturę. Pozycje są w jednostce innej niż sztuka i kilogram
+            (opakowanie zbiorcze, display, karton, zgrzewka). Dla każdej podaj packSize: ile sztuk sprzedawanych
+            klientowi jest w tej jednostce. Wskazówki: liczba w nazwie (np. "12x", "x24", "a'6"), cena faktury
+            podzielona przez ostatnią cenę zakupu sztuki z kartoteki (catalogPurchase), nazwa z kartoteki.
+            Gdy jednostka to już sztuka, podaj 1. Gdy nie jesteś pewny, pomiń pozycję. Nie zgaduj.""";
+    static final String LINK_INSTRUCTION = """
+            Sklep spożywczy Intermarché wprowadza fakturę. Pozycje nie mają kodu EAN. Dla każdej wybierz z listy
+            candidates artykuł z kartoteki sklepu, który jest DOKŁADNIE tym towarem (ta sama marka, rodzaj, smak,
+            gramatura). Pomocą jest też cena zakupu podobna do unitNet. Gdy żaden kandydat nie jest na pewno tym
+            towarem, pomiń pozycję. Pomyłka kosztuje więcej niż brak odpowiedzi.""";
+
+    private static final Map<String, Object> INTEGER = Map.of("type", "INTEGER");
+    private static final Map<String, Object> STRING = Map.of("type", "STRING");
+
+    private final GeminiJsonClient gemini;
+    private final String model;
+
+    public GeminiDeliveryEntryAssistant(GeminiJsonClient gemini, @Value("${app.ai.gemini.model}") String model) {
+        this.gemini = gemini;
+        this.model = model;
+    }
+
+    @Override
+    public boolean available() {
+        return gemini.configured();
+    }
+
+    @Override
+    public Map<Integer, Integer> packSizes(List<PackQuestion> questions) {
+        if (questions.isEmpty()) {
+            return Map.of();
+        }
+        StringBuilder text = new StringBuilder();
+        for (PackQuestion q : questions) {
+            text.append("no=").append(q.no()).append("; invoiceName=").append(q.invoiceName())
+                    .append("; invoiceUnit=").append(q.invoiceUnit()).append("; unitNet=").append(plain(q.unitNet()))
+                    .append("; catalogName=").append(q.catalogName() == null ? "" : q.catalogName())
+                    .append("; catalogPurchase=").append(plain(q.catalogPurchase())).append('\n');
+        }
+        JsonNode node = gemini.generate(model, AiFeature.DELIVERY_ENTRY, body(PACK_INSTRUCTION, text.toString(),
+                Map.of("no", INTEGER, "packSize", INTEGER)));
+        Set<Integer> asked = new HashSet<>(questions.stream().map(PackQuestion::no).toList());
+        Map<Integer, Integer> result = new HashMap<>();
+        for (JsonNode item : node.path("items")) {
+            int no = item.path("no").asInt(-1);
+            int pack = item.path("packSize").asInt(0);
+            if (asked.contains(no) && pack >= 1 && pack <= 1000) {
+                result.put(no, pack);
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public Map<Integer, String> pickProducts(List<LinkQuestion> questions) {
+        if (questions.isEmpty()) {
+            return Map.of();
+        }
+        StringBuilder text = new StringBuilder();
+        for (LinkQuestion q : questions) {
+            text.append("no=").append(q.no()).append("; invoiceName=").append(q.invoiceName())
+                    .append("; code=").append(q.code() == null ? "" : q.code())
+                    .append("; unitNet=").append(plain(q.unitNet())).append("\n  candidates:\n");
+            for (Candidate c : q.candidates()) {
+                text.append("  - itm8=").append(c.itm8()).append("; name=").append(c.name())
+                        .append("; brand=").append(c.brand() == null ? "" : c.brand())
+                        .append("; purchasePrice=").append(plain(c.purchasePrice())).append('\n');
+            }
+        }
+        JsonNode node = gemini.generate(model, AiFeature.DELIVERY_ENTRY, body(LINK_INSTRUCTION, text.toString(),
+                Map.of("no", INTEGER, "itm8", STRING)));
+        Map<Integer, Set<String>> allowed = new HashMap<>();
+        questions.forEach(q -> allowed.put(q.no(),
+                new HashSet<>(q.candidates().stream().map(Candidate::itm8).toList())));
+        Map<Integer, String> result = new HashMap<>();
+        for (JsonNode item : node.path("items")) {
+            int no = item.path("no").asInt(-1);
+            String itm8 = item.path("itm8").isString() ? item.path("itm8").asString().strip() : "";
+            if (allowed.getOrDefault(no, Set.of()).contains(itm8)) {
+                result.put(no, itm8);
+            }
+        }
+        return result;
+    }
+
+    private static Map<String, Object> body(String instruction, String text, Map<String, Object> itemProperties) {
+        Map<String, Object> schema = Map.of("type", "OBJECT", "properties", Map.of("items", Map.of(
+                "type", "ARRAY", "items", Map.of("type", "OBJECT", "properties", itemProperties))));
+        return Map.of(
+                "systemInstruction", Map.of("parts", List.of(Map.of("text", instruction))),
+                "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", text)))),
+                "generationConfig", Map.of(
+                        "responseMimeType", "application/json",
+                        "responseSchema", schema,
+                        "thinkingConfig", Map.of("thinkingLevel", "low")));
+    }
+
+    private static String plain(BigDecimal value) {
+        return value == null ? "" : value.stripTrailingZeros().toPlainString();
+    }
+}

@@ -1,0 +1,371 @@
+package com.intermanage.backend.intake.service;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.intermanage.backend.auth.entity.AppUser;
+import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.common.component.StoreTime;
+import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.intake.dto.InvoiceCandidate;
+import com.intermanage.backend.intake.entity.Delivery;
+import com.intermanage.backend.intake.entity.EntryState;
+import com.intermanage.backend.intake.entity.IntakeStoreSettings;
+import com.intermanage.backend.intake.mapper.DeliveryMapper;
+import com.intermanage.backend.intake.repository.DeliveryRepository;
+import com.intermanage.backend.intake.repository.IntakeStoreSettingsRepository;
+import com.intermanage.backend.ksef.entity.KsefConnection;
+import com.intermanage.backend.ksef.entity.KsefInvoice;
+import com.intermanage.backend.ksef.repository.KsefConnectionRepository;
+import com.intermanage.backend.ksef.repository.KsefInvoiceRepository;
+import com.intermanage.backend.ksef.repository.KsefInvoiceSearch;
+import com.intermanage.backend.ksef.service.KsefInvoiceService;
+import com.intermanage.backend.push.service.PushService;
+import com.intermanage.backend.store.entity.Store;
+import com.intermanage.backend.store.repository.StoreRepository;
+
+/**
+ * Krok 2 przyjęcia dostaw: potwierdzona dostawa dostaje fakturę KSeF sprzedawcy (po NIP-ie dostawcy, numerze
+ * dokumentu i dacie), dostawa z rozbieżnością „korekta” jeszcze korektę tej faktury. Faktura należy do jednej
+ * dostawy; już wprowadzona w sklepie (przyjęcie PZ) blokuje drugie wprowadzenie. Niewprowadzona dostawa po
+ * {@code sla_hours} daje powiadomienie osobom z {@code DELIVERY_INTAKE:EDIT} w sklepie.
+ */
+@Service
+public class DeliveryInvoiceService {
+
+    private static final Logger log = LoggerFactory.getLogger(DeliveryInvoiceService.class);
+    /** Jak daleko wstecz automat szuka faktur dla dostaw i pilnuje SLA. */
+    static final Duration LOOKBACK = Duration.ofDays(21);
+    /** Faktura bywa wystawiona kilka dni przed dostawą albo po niej. */
+    private static final int DAYS_BEFORE = 10;
+    private static final int DAYS_AFTER = 5;
+    /** Bez numeru dokumentu: jedyna faktura sprzedawcy w tylu dniach od dostawy. */
+    private static final int DAYS_CLOSE = 2;
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d.MM HH:mm");
+
+    private final DeliveryRepository deliveries;
+    private final KsefInvoiceRepository invoices;
+    private final KsefConnectionRepository connections;
+    private final KsefInvoiceService ksefInvoices;
+    private final DeliveryProgressService progress;
+    private final IntakeStoreSettingsRepository storeSettings;
+    private final StoreRepository stores;
+    private final AppUserRepository users;
+    private final PushService push;
+    private final DeliveryMapper mapper;
+    private final TransactionTemplate transaction;
+
+    public DeliveryInvoiceService(DeliveryRepository deliveries, KsefInvoiceRepository invoices,
+            KsefConnectionRepository connections, KsefInvoiceService ksefInvoices, DeliveryProgressService progress,
+            IntakeStoreSettingsRepository storeSettings, StoreRepository stores, AppUserRepository users,
+            PushService push, DeliveryMapper mapper, TransactionTemplate transaction) {
+        this.deliveries = deliveries;
+        this.invoices = invoices;
+        this.connections = connections;
+        this.ksefInvoices = ksefInvoices;
+        this.progress = progress;
+        this.storeSettings = storeSettings;
+        this.stores = stores;
+        this.users = users;
+        this.push = push;
+        this.mapper = mapper;
+        this.transaction = transaction;
+    }
+
+    /** Po potwierdzeniu od razu szukamy faktury (zwykle jest już w KSeF), poza transakcją potwierdzenia. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void afterConfirmed(DeliveryIntakeService.DeliveryConfirmed event) {
+        Thread.ofVirtual().name("delivery-invoice-" + event.deliveryId()).start(() -> {
+            try {
+                transaction.executeWithoutResult(status -> deliveries.findById(event.deliveryId())
+                        .ifPresent(this::match));
+            } catch (RuntimeException e) {
+                log.warn("Dopasowanie faktury do dostawy {}", event.deliveryId(), e);
+            }
+        });
+    }
+
+    /** Wszystkie potwierdzone dostawy bez faktury i bez korekty; zwraca liczbę dopasowanych. */
+    @Transactional
+    public int matchAll() {
+        Instant from = Instant.now().minus(LOOKBACK);
+        int matched = 0;
+        for (Delivery delivery : deliveries.findWithoutInvoice(from)) {
+            if (match(delivery)) {
+                matched++;
+            }
+        }
+        for (Delivery delivery : deliveries.findWaitingForCorrection(from)) {
+            if (matchCorrection(delivery)) {
+                matched++;
+            }
+        }
+        return matched;
+    }
+
+    /**
+     * Faktura dostawy: najpierw ta z numerem dokumentu z telefonu (numer faktury albo WZ na fakturze), a bez niego
+     * jedyna wolna faktura sprzedawcy w {@value #DAYS_CLOSE} dniach od dostawy. Inaczej czeka na ręczne przypięcie.
+     */
+    boolean match(Delivery delivery) {
+        if (delivery.getKsefInvoiceId() != null || delivery.isCancelled()) {
+            return false;
+        }
+        String companyNip = companyNip(delivery.getStoreId());
+        String sellerNip = sellerNip(delivery);
+        if (companyNip == null || sellerNip == null) {
+            return false;
+        }
+        LocalDate day = day(delivery);
+        List<KsefInvoice> found = invoices.findOfSeller(companyNip, sellerNip, day.minusDays(DAYS_BEFORE),
+                day.plusDays(DAYS_AFTER)).stream().filter(invoice -> !invoice.isCorrection()).toList();
+        Set<UUID> taken = taken(found);
+        List<KsefInvoice> free = found.stream().filter(invoice -> !taken.contains(invoice.getId())).toList();
+        KsefInvoice chosen = free.stream().filter(invoice -> numberMatches(invoice, delivery.getDocumentNumber()))
+                .findFirst().orElse(null);
+        if (chosen == null) {
+            List<KsefInvoice> close = free.stream()
+                    .filter(invoice -> Math.abs(invoice.getIssueDate().toEpochDay() - day.toEpochDay()) <= DAYS_CLOSE)
+                    .toList();
+            if (close.size() == 1) {
+                chosen = close.getFirst();
+            }
+        }
+        if (chosen == null) {
+            return false;
+        }
+        delivery.invoice(chosen.getId(), null);
+        if (DeliveryProgressService.needsCorrection(delivery)) {
+            matchCorrection(delivery);
+        }
+        return true;
+    }
+
+    /** Korekta faktury dostawy (pierwsza wolna, najstarsza). */
+    boolean matchCorrection(Delivery delivery) {
+        if (delivery.getKsefInvoiceId() == null || delivery.getCorrectionInvoiceId() != null) {
+            return false;
+        }
+        KsefInvoice invoice = invoices.findById(delivery.getKsefInvoiceId()).orElse(null);
+        if (invoice == null) {
+            return false;
+        }
+        List<KsefInvoice> corrections = invoices.findCorrectionsOf(invoice.getNip(), List.of(invoice.getKsefNumber()),
+                List.of(invoice.getInvoiceNumber().toUpperCase(Locale.ROOT)));
+        Set<UUID> taken = taken(corrections);
+        KsefInvoice chosen = corrections.stream().filter(correction -> !taken.contains(correction.getId()))
+                .min(Comparator.comparing(KsefInvoice::getIssueDate)).orElse(null);
+        if (chosen == null) {
+            return false;
+        }
+        delivery.correction(chosen.getId());
+        return true;
+    }
+
+    /**
+     * Faktury do ręcznego przypięcia: z {@code query} wyszukiwarka faktur sklepu (numer, sprzedawca, NIP), bez niego
+     * faktury sprzedawcy dostawy z miesiąca wokół dostawy.
+     */
+    @Transactional(readOnly = true)
+    public List<InvoiceCandidate> candidates(UUID storeId, UUID deliveryId, String query) {
+        Delivery delivery = load(storeId, deliveryId);
+        List<KsefInvoice> found;
+        LocalDate day = day(delivery);
+        if (query != null && !query.isBlank()) {
+            List<UUID> ids = ksefInvoices.ids(storeId, new KsefInvoiceSearch.Filter(query.strip(),
+                    day.minusDays(60), day.plusDays(30), KsefInvoiceSearch.Entered.ALL, KsefInvoiceSearch.Kind.ALL,
+                    null, true), null, 30);
+            Map<UUID, KsefInvoice> byId = invoices.findAllById(ids).stream()
+                    .collect(Collectors.toMap(KsefInvoice::getId, invoice -> invoice));
+            found = ids.stream().map(byId::get).filter(invoice -> invoice != null).toList();
+        } else {
+            String companyNip = companyNip(storeId);
+            String sellerNip = sellerNip(delivery);
+            found = companyNip == null || sellerNip == null ? List.of()
+                    : invoices.findOfSeller(companyNip, sellerNip, day.minusDays(30), day.plusDays(15));
+        }
+        Map<UUID, LocalDate> takenBy = new HashMap<>();
+        if (!found.isEmpty()) {
+            deliveries.findByInvoices(found.stream().map(KsefInvoice::getId).toList()).stream()
+                    .filter(other -> !other.getId().equals(deliveryId))
+                    .forEach(other -> {
+                        LocalDate date = other.getCreatedAt().atZone(StoreTime.ZONE).toLocalDate();
+                        if (other.getKsefInvoiceId() != null) {
+                            takenBy.put(other.getKsefInvoiceId(), date);
+                        }
+                        if (other.getCorrectionInvoiceId() != null) {
+                            takenBy.put(other.getCorrectionInvoiceId(), date);
+                        }
+                    });
+        }
+        Set<UUID> entered = progress.entered(storeId, found.stream().map(KsefInvoice::getId).toList());
+        return found.stream()
+                .map(invoice -> mapper.toCandidate(invoice, numberMatches(invoice, delivery.getDocumentNumber()),
+                        takenBy.get(invoice.getId()), entered.contains(invoice.getId())))
+                .sorted(Comparator.comparing(InvoiceCandidate::numberMatches).reversed()
+                        .thenComparing(candidate -> Math.abs(candidate.issueDate().toEpochDay() - day.toEpochDay())))
+                .toList();
+    }
+
+    /**
+     * Ręczne przypięcie faktury albo korekty ({@code invoiceId} korekty idzie do pola korekty); pusty odpina fakturę.
+     * Faktura innej dostawy daje 409. Zmiana faktury kasuje podgląd zmian, a dostawy w trakcie zapisu nie da się zmienić.
+     */
+    @Transactional
+    public void link(UUID storeId, UUID deliveryId, UUID invoiceId, AppUserPrincipal principal) {
+        Delivery delivery = load(storeId, deliveryId);
+        EntryState state = delivery.getEntryState();
+        if (state == EntryState.SAVING || state == EntryState.CLOSING || state == EntryState.ENTERED) {
+            throw ApiException.conflict("Dostawa jest już wprowadzana. Faktury nie da się zmienić");
+        }
+        if (invoiceId == null) {
+            delivery.invoice(null, principal.getId());
+            delivery.resetEntry();
+            return;
+        }
+        ksefInvoices.summary(storeId, invoiceId);
+        KsefInvoice invoice = invoices.findById(invoiceId)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono faktury"));
+        deliveries.findByInvoices(List.of(invoiceId)).stream()
+                .filter(other -> !other.getId().equals(deliveryId)).findFirst()
+                .ifPresent(other -> {
+                    throw ApiException.conflict("Ta faktura jest już przypięta do dostawy z "
+                            + other.getCreatedAt().atZone(StoreTime.ZONE).format(TIME));
+                });
+        if (invoice.isCorrection()) {
+            if (delivery.getKsefInvoiceId() == null) {
+                throw ApiException.badRequest("Najpierw przypnij fakturę, potem jej korektę");
+            }
+            delivery.correction(invoiceId);
+        } else {
+            delivery.invoice(invoiceId, principal.getId());
+            if (DeliveryProgressService.needsCorrection(delivery)) {
+                matchCorrection(delivery);
+            }
+        }
+        delivery.resetEntry();
+    }
+
+    /**
+     * SLA: dostawy niewprowadzone po {@code sla_hours} od zgłoszenia, każda raz. Powiadomienie dostają konta z
+     * {@code DELIVERY_INTAKE:EDIT} w sklepie (kilka dostaw sklepu w jednym powiadomieniu).
+     */
+    @Transactional
+    public int notifyOverdue() {
+        Instant now = Instant.now();
+        List<Delivery> overdue = deliveries.findOverdue(now.minus(LOOKBACK), now.minus(Duration.ofHours(1)));
+        Map<UUID, List<Delivery>> byStore = overdue.stream()
+                .collect(Collectors.groupingBy(Delivery::getStoreId, LinkedHashMap::new, Collectors.toList()));
+        int sent = 0;
+        for (Map.Entry<UUID, List<Delivery>> entry : byStore.entrySet()) {
+            int hours = storeSettings.findById(entry.getKey()).map(IntakeStoreSettings::getSlaHours)
+                    .orElse(IntakeStoreSettings.DEFAULT_SLA_HOURS);
+            Instant limit = now.minus(Duration.ofHours(hours));
+            List<Delivery> late = entry.getValue().stream().filter(d -> d.getCreatedAt().isBefore(limit)).toList();
+            if (late.isEmpty()) {
+                continue;
+            }
+            List<UUID> recipients = editors(entry.getKey());
+            Store store = stores.findById(entry.getKey()).orElseThrow();
+            List<String> lines = new ArrayList<>();
+            for (Delivery delivery : late) {
+                delivery.slaNotified();
+                lines.add(name(delivery) + " (" + delivery.getCreatedAt().atZone(StoreTime.ZONE).format(TIME) + ")");
+            }
+            if (!recipients.isEmpty()) {
+                push.notify(recipients, "Dostawy czekają ponad " + hours + " h · sklep " + store.getNumber(),
+                        "Niewprowadzone: " + String.join(", ", lines.subList(0, Math.min(lines.size(), 5)))
+                                + (lines.size() > 5 ? " i " + (lines.size() - 5) + " więcej" : ""),
+                        Map.of("url", "/delivery-intake"));
+                sent++;
+            }
+        }
+        return sent;
+    }
+
+    /** Konta z {@code DELIVERY_INTAKE:EDIT} w sklepie (ranga w sklepie, właściciele). */
+    public List<UUID> editors(UUID storeId) {
+        List<UUID> result = new ArrayList<>();
+        for (AppUser user : users.findActiveWithStoreAccess(storeId)) {
+            if (AppUserPrincipal.from(user).forStore(storeId).has("DELIVERY_INTAKE:EDIT")) {
+                result.add(user.getId());
+            }
+        }
+        return result;
+    }
+
+    static String name(Delivery delivery) {
+        if (delivery.getSupplier() != null) {
+            return delivery.getSupplier().getName();
+        }
+        return delivery.getSupplierName() != null ? delivery.getSupplierName() : "dostawa bez dostawcy";
+    }
+
+    /** Faktury z listy, które ma już inna (nieanulowana) dostawa. */
+    private Set<UUID> taken(List<KsefInvoice> found) {
+        if (found.isEmpty()) {
+            return Set.of();
+        }
+        Set<UUID> ids = found.stream().map(KsefInvoice::getId).collect(Collectors.toSet());
+        return deliveries.findByInvoices(ids).stream()
+                .flatMap(d -> java.util.stream.Stream.of(d.getKsefInvoiceId(), d.getCorrectionInvoiceId()))
+                .filter(ids::contains).collect(Collectors.toSet());
+    }
+
+    /** Numer dokumentu z telefonu to numer faktury albo WZ podany na fakturze (bez spacji i znaków). */
+    static boolean numberMatches(KsefInvoice invoice, String documentNumber) {
+        String number = plain(documentNumber);
+        if (number.length() < 3) {
+            return false;
+        }
+        if (number.equals(plain(invoice.getInvoiceNumber()))) {
+            return true;
+        }
+        return invoice.getDeliveryNotes().stream().anyMatch(note -> number.equals(plain(note)));
+    }
+
+    static String plain(String value) {
+        return value == null ? "" : value.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+    }
+
+    private String companyNip(UUID storeId) {
+        return connections.findById(storeId).map(KsefConnection::getNip).orElse(null);
+    }
+
+    private static String sellerNip(Delivery delivery) {
+        String nip = delivery.getSupplier() != null && delivery.getSupplier().getNip() != null
+                ? delivery.getSupplier().getNip() : delivery.getSupplierNip();
+        String digits = nip == null ? "" : nip.replaceAll("\\D", "");
+        return digits.length() == 10 ? digits : null;
+    }
+
+    private static LocalDate day(Delivery delivery) {
+        return delivery.getDocumentDate() != null ? delivery.getDocumentDate()
+                : delivery.getCreatedAt().atZone(StoreTime.ZONE).toLocalDate();
+    }
+
+    private Delivery load(UUID storeId, UUID id) {
+        return deliveries.findInStore(storeId, id).orElseThrow(() -> ApiException.notFound("Nie znaleziono dostawy"));
+    }
+}

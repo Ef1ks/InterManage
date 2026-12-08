@@ -4,6 +4,14 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useCan } from '@/features/auth/api'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
@@ -15,6 +23,7 @@ import {
   cancelMacro,
   isActive,
   markLoadedByHand,
+  moveMacro,
   onComputer,
   type RecentMacro,
   requestDataUpdate,
@@ -23,7 +32,9 @@ import {
   resumeMacro,
   retryMacro,
   useAgentActivity,
+  useAgentComputers,
 } from './api'
+import { RemoteMacroButton } from './RemoteMacro'
 
 const time = (value: string) => new Date(value).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
 
@@ -151,6 +162,10 @@ function JobRow({
   newest: boolean
 }) {
   const [busy, setBusy] = useState(false)
+  const waiting = job.status === 'OFFERED' || job.status === 'QUEUED'
+  // Aktualizacja danych po błędzie rusza od miejsca, w którym stanęła: tylko raporty, których sklep dziś nie wgrał.
+  const canResumeUpdate = newest && failed(job) && job.kind === 'DATA_UPDATE'
+  const { data: computers = [] } = useAgentComputers(storeId, canEdit && (waiting || canResumeUpdate))
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true)
     try {
@@ -166,8 +181,6 @@ function JobRow({
     newest &&
     failed(job) &&
     (job.kind === 'PRODUCT_FILES' || job.kind === 'PRICE_CONTROL' || job.kind === 'PROMO_ENTRY')
-  // Aktualizacja danych po błędzie rusza od miejsca, w którym stanęła: tylko raporty, których sklep dziś nie wgrał.
-  const canResumeUpdate = newest && failed(job) && job.kind === 'DATA_UPDATE'
   // Makro z krokami (kody MEA, ITM8, karty, pliki nowych artykułów): od kroku, na którym stanęło, zamiast od początku.
   const canResume = failed(job) && job.resumable
   return (
@@ -230,6 +243,45 @@ function JobRow({
               Anuluj
             </Button>
           )}
+          {canEdit && waiting && computers.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button size="sm" variant="outline" disabled={busy} />}>
+                Przenieś na inny komputer
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-80">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Uruchom na komputerze</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      act(async () => {
+                        await moveMacro(storeId, job.id, null)
+                        toast.success('Komputer wybierze serwer', { description: job.title })
+                      })
+                    }
+                  >
+                    Automatycznie (najpierw preferowany)
+                  </DropdownMenuItem>
+                  {computers.map((computer) => (
+                    <DropdownMenuItem
+                      key={computer.id}
+                      onClick={() =>
+                        act(async () => {
+                          await moveMacro(storeId, job.id, computer.id)
+                          toast.success(`Makro przeniesione na ${computer.name}`, { description: job.title })
+                        })
+                      }
+                      className="flex-col items-start gap-0"
+                    >
+                      <span className="font-medium">{computer.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {computer.reason ?? (computer.free ? 'wolny' : 'ktoś na nim pracuje')}
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {canResume && canEdit && (
             <Button
               size="sm"
@@ -250,20 +302,21 @@ function JobRow({
             </Button>
           )}
           {canResumeUpdate && canEdit && (
-            <Button
+            <RemoteMacroButton
               size="sm"
-              loading={busy}
-              onClick={() =>
+              plain
+              computers={computers}
+              label="Dokończ brakujące raporty"
+              busy={busy}
+              onRun={(agentId) =>
                 act(async () => {
-                  await requestDataUpdate(storeId, 'MISSING')
+                  await requestDataUpdate(storeId, 'MISSING', undefined, agentId)
                   toast.success('Aktualizacja danych wznowiona', {
                     description: 'Tylko raporty, których dziś brakuje.',
                   })
                 })
               }
-            >
-              Dokończ brakujące raporty
-            </Button>
+            />
           )}
           {canRetry && job.kind === 'PRODUCT_FILES' && (
             <Button

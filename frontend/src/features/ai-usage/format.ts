@@ -7,6 +7,8 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
   DATA_ENTRY_NAMES: 'Wprowadzanie danych: skracanie nazw',
   MEAT_SCAN: 'Zakup mięsa: odczyt WZ',
   PLU_LABEL_SCAN: 'Karta PLU: odczyt etykiety',
+  DELIVERY_DOCUMENT_SCAN: 'Przyjęcie dostaw: odczyt dokumentu',
+  DELIVERY_ENTRY: 'Przyjęcie dostaw: wprowadzanie',
 }
 
 /** Krótki opis zużycia do komunikatu: „Model gemini-…: 12 345 tokenów (2 zapytania)”. */

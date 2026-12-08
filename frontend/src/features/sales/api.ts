@@ -38,6 +38,7 @@ import type {
   DeliveryLineHints,
   LowMarginReport,
   ArticleMarginReport,
+  ShelfPriceReport,
   OverpaymentReport,
   PriceCheckCategory,
   PriceCheckReport,
@@ -1285,6 +1286,16 @@ export function useCurrentPromotions(storeId: string) {
   })
 }
 
+/** Ceny na półce poza regułą: gazetka, cadencier, marża wymagana (`minGap` = dopuszczalne odchylenie w pkt). */
+export function useShelfPrices(storeId: string, minGap: number) {
+  return useQuery({
+    queryKey: [...reportsKey(storeId), 'shelf-prices', minGap],
+    staleTime: REPORT_STALE_TIME,
+    queryFn: () => api<ShelfPriceReport>(`${reportsPath(storeId)}/shelf-prices?minGap=${minGap}`),
+    placeholderData: keepPreviousData,
+  })
+}
+
 /** Ocena artykułów przyjęcia PZ do kolorów na bonie (marża wobec wymaganej, promocje, cadencier). */
 export function useDeliveryLineHints(storeId: string, documentId: string, enabled: boolean) {
   return useQuery({
@@ -1306,7 +1317,7 @@ export function useSetLowMarginGaps(storeId: string) {
 }
 
 /** Raporty weryfikujące zakupy z własnymi listami pomijanych nomenklatur i dostawców. */
-export type ExclusionReport = ReviewedReport | 'ARTICLE_MARGIN'
+export type ExclusionReport = ReviewedReport | 'ARTICLE_MARGIN' | 'SHELF_PRICE'
 
 const exclusionsKey = (storeId: string, report: ExclusionReport) => [...reportsKey(storeId), 'exclusions', report]
 const exclusionsPath = (storeId: string, report: ExclusionReport) => `${reportsPath(storeId)}/exclusions/${report}`

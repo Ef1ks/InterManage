@@ -147,4 +147,8 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
     List<Recent> findPending(UUID storeId);
 
     Optional<AgentMacroJob> findByIdAndStoreId(UUID id, UUID storeId);
+
+    /** Zlecenia danego rodzaju o tych odnośnikach (np. korekty po id faktury), żeby automat nie zlecił ich drugi raz. */
+    List<AgentMacroJob> findByStoreIdAndKindAndReferenceIn(UUID storeId, AgentMacroKind kind,
+            Collection<String> references);
 }

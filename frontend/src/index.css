@@ -5,16 +5,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Menu zwinięte do ikon: od md na szerokich stronach (data-wide-page) i głębiej niż strona z menu bocznego
-   (data-deep-page na .app-layout), gdy menu nie jest wysunięte (data-rail). */
+/* Menu zwinięte do pływającego paska z ikonami: od md zawsze, gdy menu nie jest rozwinięte (data-rail na <aside>). */
 @custom-variant rail {
   @media (width >= 48rem) {
-    &:where(
-      .app-layout:has([data-wide-page]) [data-rail],
-      .app-layout:has([data-wide-page]) [data-rail] *,
-      .app-layout[data-deep-page] [data-rail],
-      .app-layout[data-deep-page] [data-rail] *
-    ) {
+    /* [data-collapsing] *: przy zwijaniu treść menu od razu przechodzi na ikony i zwęża się razem z panelem (sam panel
+       zachowuje animację szerokości); inaczej na końcu animacji pola przeskakiwały z przyciętych na wąskie. */
+    &:where([data-rail], [data-rail] *, [data-collapsing] *) {
       @slot;
     }
   }
@@ -63,89 +59,110 @@
   --radius-4xl: calc(var(--radius) * 2.6);
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-brand-hover: var(--brand-hover);
+  --color-primary-hover: var(--primary-hover);
+  --color-faint-foreground: var(--faint-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
   /* Mocny ease-out dla interakcji (wejścia, pływające etykiety, nacisk przycisku). */
   --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 :root {
   color-scheme: light;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* Paleta retilo (kolory z logo). Tło widoku najniżej, karty, okna i menu na białej powierzchni. */
+  --background: #f8f9fa;
+  --foreground: #0b0c0e;
+  --card: #ffffff;
+  --card-foreground: #0b0c0e;
+  --popover: #ffffff;
+  --popover-foreground: #0b0c0e;
+  --primary: #0b0c0e;
+  --primary-hover: #23262b;
+  --primary-foreground: #fafafa;
+  --secondary: #f1f3f5;
+  --secondary-foreground: #0b0c0e;
+  --muted: #f1f3f5;
+  /* Tekst pomocniczy (opisy, kolumny drugorzędne); wyciszony (placeholdery, metadane) to --faint-foreground. */
+  --muted-foreground: #505257;
+  --faint-foreground: #868a91;
+  --accent: #f1f3f5;
+  --accent-foreground: #0b0c0e;
+  --destructive: #dc2626;
+  --success: #15803d;
+  --warning: #b45309;
+  --info: #1d4ed8;
+  --border: #e2e5e9;
+  --input: #e2e5e9;
+  --ring: #868a91;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  /* Czerwień marki: tylko znak firmowy i wskaźnik aktywnej sekcji, nigdy przyciski (czerwony = usuwanie/błąd). */
-  --brand: oklch(0.56 0.215 27);
-  --brand-foreground: oklch(0.985 0 0);
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0b0c0e;
+  --sidebar-primary: #0b0c0e;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #f1f3f5;
+  --sidebar-accent-foreground: #0b0c0e;
+  --sidebar-border: #e2e5e9;
+  --sidebar-ring: #868a91;
+  /* Czerwień marki: kropka w logo, aktywne wskaźniki, licznik powiadomień; nigdy przyciski (czerwony = usuwanie/błąd). */
+  --brand: #c71e2e;
+  --brand-hover: #a81826;
+  --brand-foreground: #ffffff;
 }
 
 /*
- * Ciemny motyw: to samo co jasny, tylko warstwy idą od ciemnej podstawy w górę. Menu i nagłówek leżą najniżej,
- * karty wyżej, a okna i listy jeszcze wyżej, bo w ciemnym głębię daje jaśniejsza powierzchnia, nie cień.
- * Neutralne szarości jak w jasnym, czerwień marki rozjaśniona, żeby nie gasła na ciemnym tle.
+ * Ciemny motyw (paleta retilo): warstwy idą od ciemnej podstawy w górę. Tło widoku leży najniżej, menu, nagłówek
+ * i karty wyżej, a okna i listy jeszcze wyżej, bo w ciemnym głębię daje jaśniejsza powierzchnia, nie cień.
+ * Czerwień marki rozjaśniona, żeby nie gasła na ciemnym tle.
  */
 .dark {
   color-scheme: dark;
-  --background: oklch(0.155 0 0);
-  --foreground: oklch(0.965 0 0);
-  --card: oklch(0.2 0 0);
-  --card-foreground: oklch(0.965 0 0);
-  --popover: oklch(0.225 0 0);
-  --popover-foreground: oklch(0.965 0 0);
-  --primary: oklch(0.93 0 0);
-  --primary-foreground: oklch(0.2 0 0);
-  --secondary: oklch(0.27 0 0);
-  --secondary-foreground: oklch(0.965 0 0);
-  --muted: oklch(0.255 0 0);
-  --muted-foreground: oklch(0.72 0 0);
-  --accent: oklch(0.29 0 0);
-  --accent-foreground: oklch(0.965 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 11%);
-  --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.6 0 0);
+  --background: #111315;
+  --foreground: #f4f5f6;
+  --card: #1a1d20;
+  --card-foreground: #f4f5f6;
+  /* Okna i listy o krok jaśniejsze od kart (w ciemnym głębię daje jaśniejsza warstwa). */
+  --popover: #1f2226;
+  --popover-foreground: #f4f5f6;
+  --primary: #fafafa;
+  --primary-hover: #e4e6e9;
+  --primary-foreground: #0b0c0e;
+  --secondary: #23272b;
+  --secondary-foreground: #f4f5f6;
+  --muted: #23272b;
+  --muted-foreground: #b0b4b6;
+  --faint-foreground: #6e737b;
+  --accent: #23272b;
+  --accent-foreground: #f4f5f6;
+  --destructive: #ef4444;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --info: #3b82f6;
+  --border: #2c3137;
+  --input: #2c3137;
+  --ring: #6e737b;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.155 0 0);
-  --sidebar-foreground: oklch(0.965 0 0);
-  --sidebar-primary: oklch(0.93 0 0);
-  --sidebar-primary-foreground: oklch(0.2 0 0);
-  --sidebar-accent: oklch(0.255 0 0);
-  --sidebar-accent-foreground: oklch(0.965 0 0);
-  --sidebar-border: oklch(1 0 0 / 11%);
-  --sidebar-ring: oklch(0.6 0 0);
-  --brand: oklch(0.67 0.19 25);
-  --brand-foreground: oklch(0.985 0 0);
+  --sidebar: #1a1d20;
+  --sidebar-foreground: #f4f5f6;
+  --sidebar-primary: #fafafa;
+  --sidebar-primary-foreground: #0b0c0e;
+  --sidebar-accent: #23272b;
+  --sidebar-accent-foreground: #f4f5f6;
+  --sidebar-border: #2c3137;
+  --sidebar-ring: #6e737b;
+  --brand: #d62839;
+  --brand-hover: #e03a4a;
+  --brand-foreground: #ffffff;
 }
 
 /* Zmiana motywu przenika (useThemeChoice w lib/theme.ts) zamiast skakać jasnością całego ekranu. */
@@ -225,25 +242,104 @@
     text-wrap: balance;
   }
 }
-/* Animacja logo przy pierwszym wejściu (components/SplashScreen). Kawałki czekają niewidoczne, aż wczytają się wszystkie. */
-.splash-piece {
+/*
+ * Nagłówek i karty okien bez pasa: unoszą się na tle widoku, a dopiero gdy strona przewinie się pod nie, za nimi
+ * pojawia się rozmycie wygaszane ku dołowi (scroll edge effect zamiast linii). Bez scroll-driven animations od razu.
+ */
+.chrome-edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -1.5rem;
+  z-index: -1;
+  pointer-events: none;
+  /* Głównie rozmycie, a kolor tła tylko lekko, żeby pod nagłówkiem widać było rozmytą treść, a nie biały pas. */
+  background: linear-gradient(to bottom, color-mix(in oklch, var(--background) 40%, transparent), transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
   opacity: 0;
+  animation: chrome-edge linear both;
+  animation-timeline: scroll(root);
+  animation-range: 0 3rem;
+}
+/* Od md nagłówek stoi w kolumnie obok menu: rozmycie sięga pod panel menu do krawędzi okna, bez pionowej granicy. */
+@media (width >= 48rem) {
+  .chrome-edge::before {
+    left: -4.75rem;
+  }
+}
+@supports not (animation-timeline: scroll()) {
+  .chrome-edge::before {
+    opacity: 1;
+  }
+}
+@keyframes chrome-edge {
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .chrome-edge::before {
+    background: var(--background);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* Przyciski z ikoną w nagłówku (AppLayout): okrągłe, na białej powierzchni z obwódką, jak wyszukiwarka obok. */
+.header-actions [data-slot='button'][data-size='icon'] {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 9999px;
+  border-color: var(--border);
+  background-color: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+.header-actions [data-slot='button'][data-size='icon']:hover {
+  background-color: var(--muted);
+}
+/* Po zalogowaniu (components/LoginIntro): warstwa znika ćwiartką koła z lewego górnego rogu. */
+@property --login-reveal {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --login-glow {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+.login-intro {
+  /* Jasna poświata tuż za łukiem i ciemne tło marki z delikatnym światłem od środka. */
+  background:
+    radial-gradient(
+      circle at 0 0,
+      transparent var(--login-reveal),
+      rgb(255 255 255 / calc(0.16 * var(--login-glow))) var(--login-reveal),
+      transparent calc(var(--login-reveal) + 7rem)
+    ),
+    radial-gradient(ellipse at 60% 55%, #23272b, #111315 70%);
+  mask-image: radial-gradient(circle at 0 0, transparent var(--login-reveal), #000 calc(var(--login-reveal) + 1.5px));
+}
+/* Animacja logo przy pierwszym wejściu (components/SplashScreen): litery logo retilo.app jako osobne ścieżki SVG. */
+.splash [data-motion] {
+  transform-box: fill-box;
   will-change: transform, opacity;
 }
 /* Litery wjeżdżają z boku, pochylone w stronę jazdy, i prostują się przy hamowaniu. */
-.splash:not([data-phase='loading']) [data-motion='left'] {
+.splash [data-motion='left'] {
   animation: splash-from-left 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--splash-delay) both;
 }
-.splash:not([data-phase='loading']) [data-motion='right'] {
+.splash [data-motion='right'] {
   animation: splash-from-right 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--splash-delay) both;
 }
 .splash [data-motion='bar'] {
   transform-origin: left center;
-}
-.splash:not([data-phase='loading']) [data-motion='bar'] {
   animation: splash-bar 620ms cubic-bezier(0.16, 1, 0.3, 1) var(--splash-delay) both;
 }
-.splash:not([data-phase='loading']) [data-motion='accent'] {
+.splash [data-motion='rise'] {
+  animation: splash-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) var(--splash-delay) both;
+}
+.splash [data-motion='accent'] {
   animation: splash-accent 420ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--splash-delay) both;
 }
 .splash[data-phase='exit'] {
@@ -284,6 +380,16 @@
   0% {
     opacity: 1;
     transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes splash-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(45%);
   }
   100% {
     opacity: 1;
@@ -547,64 +653,148 @@
 }
 
 /*
- * Zdjęcie w tle (Moje konto → Tło aplikacji): pod treścią strony leży półprzezroczysta warstwa w kolorze tła motywu,
- * więc każdy tekst stojący poza kartami (nagłówki, opisy, link wstecz, podsumowania) jest czytelny, a zdjęcie widać
- * obok treści i przez nią. Sam kolor, bez backdrop-filter: filtr robiłby z <main> blok zawierający dla `fixed`
- * i psuł przyklejone paski.
- */
-.app-layout:has(> .app-photo) main {
-  position: relative;
-  isolation: isolate;
-}
-/*
- * Matowe szkło pod treścią: rozmycie leży na pseudo-elemencie, nie na samym <main>, więc <main> nie staje się
- * blokiem zawierającym dla `fixed` (pseudo-element nie ma potomków). Zdjęcie prześwituje rozmyte, tekst poza
- * kartami zostaje czytelny.
- */
-.app-layout:has(> .app-photo) main::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-color: color-mix(in oklch, var(--background) 52%, transparent);
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
-  backdrop-filter: blur(28px) saturate(170%);
-  box-shadow:
-    inset 1px 0 0 var(--glass-rim),
-    inset -1px 0 0 var(--glass-rim);
-}
-/*
- * Karty na matowym szkle: tylko lekko przezroczyste, bez własnego rozmycia (pod nimi jest już rozmyte tło, a szkło
- * na szkle psuje czytelność i wydajność). Jasna krawędź u góry jak w materiale.
+ * Zdjęcie w tle (Moje konto → Tło aplikacji): treść leży wprost na zdjęciu (przesłonięcie zdjęcia ustawia konto,
+ * `veilPercent`), bez wspólnej tafli pod stroną, bo jej krawędź gryzła się z nagłówkiem bez pasa. Kafelki i karty są
+ * szkłem: lekko przezroczyste z własnym rozmyciem i jasną krawędzią u góry. Tekst poza kartami (nagłówki, opisy)
+ * jest biały na ciemnym scrimie nad zdjęciem (niżej `.photo-scrim`).
  */
 :root {
   --card-surface: var(--card);
 }
-.app-layout:has(> .app-photo) main {
-  --card-surface: color-mix(in oklch, var(--card) 72%, transparent);
-}
-/*
- * Karta z tabelą to praca na liczbach (grafik, raporty, dokumenty): zawsze pełna, bo zdjęcie prześwitujące
- * między wierszami utrudnia czytanie. Przezroczyste zostają karty z samym tekstem i formularzami.
- */
-.app-layout:has(> .app-photo) main [data-slot='card']:has(table) {
-  --card-surface: var(--card);
-}
 .app-layout:has(> .app-photo) main [data-slot='card'] {
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
   box-shadow:
     inset 0 1px 0 0 var(--glass-rim),
     inset 0 0 0 1px var(--glass-edge),
-    0 12px 32px -18px oklch(0 0 0 / 22%);
+    0 12px 32px -18px oklch(0 0 0 / 30%);
+}
+/*
+ * Karta z tabelą to praca na liczbach (grafik, raporty, dokumenty): zawsze pełna i bez rozmycia (rozmycie robiłoby
+ * z karty blok zawierający dla przyklejonych nagłówków i kosztowało przy przewijaniu długich tabel).
+ */
+.app-layout:has(> .app-photo) main [data-slot='card']:has(table) {
+  --card-surface: var(--card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/*
+ * Scrim nad zdjęciem i zasłoną (AppBackground): ciemna warstwa ok. 35–45%, mocniejsza u góry i z lewej, gdzie stoją
+ * tytuł i nagłówki sekcji. W jasnym motywie zasłona jest biała, więc scrim rośnie z nią (`--photo-veil`, 0–0,95),
+ * żeby białe napisy nie stały na jasnoszarym; w ciemnym zasłona sama przyciemnia, więc scrim słabnie.
+ */
+.photo-scrim {
+  --scrim: calc(0.34 + var(--photo-veil, 0) * 0.4);
+  background:
+    linear-gradient(to bottom, rgb(0 0 0 / 0.1), transparent 22rem),
+    linear-gradient(to right, rgb(0 0 0 / 0.06), transparent 60%), rgb(0 0 0 / var(--scrim));
+}
+.dark .photo-scrim {
+  --scrim: calc(0.34 * (1 - var(--photo-veil, 0) * 0.6));
+}
+/*
+ * Szkło kart nad przyciemnionym zdjęciem: trochę mniej przezroczyste niż 70%, żeby kafelki zostały jasne jak bez
+ * scrimu, a ciemny tekst w nich miał ten sam kontrast.
+ */
+.app-layout:has(> .app-photo) main {
+  --card-surface: color-mix(in oklch, var(--card) 80%, transparent);
+}
+/*
+ * Napisy prosto na zdjęciu (tytuł, opisy, etykiety pól, link „Wstecz”, legendy): białe na scrimie, w obu motywach.
+ * Cała treść dostaje jasne kolory tekstu (zmienne, więc działa też `text-muted-foreground` i `text-faint-foreground`
+ * na dowolnym znaczniku), a każda powierzchnia (karta, element z własnym tłem `bg-…`, np. ramka z `bg-muted`, pigułka,
+ * przycisk z obwódką) wraca do kolorów motywu zapamiętanych na :root. Kolory stanu (błąd, ostrzeżenie…) zostają swoje.
+ * Cień tylko jako zabezpieczenie na bardzo jasnym fragmencie zdjęcia.
+ */
+:root {
+  --theme-foreground: var(--foreground);
+  --theme-muted-foreground: var(--muted-foreground);
+  --theme-faint-foreground: var(--faint-foreground);
+}
+/* W warstwie base, żeby jawne klasy tekstu (np. `text-background` na aktywnej zakładce) wygrywały z tym kolorem. */
+@layer base {
+  .app-layout:has(> .app-photo) main {
+    --foreground: #fff;
+    --muted-foreground: rgb(255 255 255 / 0.82);
+    --faint-foreground: rgb(255 255 255 / 0.66);
+    color: var(--foreground);
+    text-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  }
+  .app-layout:has(> .app-photo)
+    main
+    :is([data-slot='card'], [class^='bg-'], [class*=' bg-']):not(
+      [class~='bg-transparent'],
+      [data-variant='ghost'],
+      [data-variant='link']
+    ) {
+    --foreground: var(--theme-foreground);
+    --muted-foreground: var(--theme-muted-foreground);
+    --faint-foreground: var(--theme-faint-foreground);
+    text-shadow: none;
+  }
+  /* Kolor tylko na zewnętrznej powierzchni: kropla z licznikiem w aktywnej zakładce dziedziczy `text-background`.
+     „Zewnętrzna” liczy się tylko w `main`: sam `.app-layout` ma `bg-background`, więc bez tego żadna powierzchnia
+     nie dostawała koloru i tekst bez własnej klasy (np. nazwy w czacie) dziedziczył biel ze zdjęcia. */
+  .app-layout:has(> .app-photo)
+    main
+    :is([data-slot='card'], [class^='bg-'], [class*=' bg-']):not(
+      [class~='bg-transparent'],
+      [data-variant='ghost'],
+      [data-variant='link']
+    ):not(
+      main
+        :is([data-slot='card'], [class^='bg-'], [class*=' bg-']):not(
+          [class~='bg-transparent'],
+          [data-variant='ghost'],
+          [data-variant='link']
+        )
+        *
+    ) {
+    color: var(--foreground);
+  }
+}
+/* Link i przycisk bez tła wprost na zdjęciu: biały tekst, hover jako jasna mgiełka zamiast jasnoszarego `bg-muted`. */
+.app-layout:has(> .app-photo)
+  main
+  [data-variant='link']:not(:is([data-slot='card'], [class^='bg-'], [class*=' bg-']) *) {
+  color: var(--foreground);
+}
+.app-layout:has(> .app-photo)
+  main
+  [data-variant='ghost']:not(:is([data-slot='card'], [class^='bg-'], [class*=' bg-']) *):is(
+    :hover,
+    [aria-expanded='true']
+  ) {
+  background-color: rgb(255 255 255 / 0.16);
+  color: var(--foreground);
+}
+/* Rząd ulubionych leży prosto na zdjęciu (nad `main`): białe napisy jak reszta tekstu na zdjęciu, hover i bieżąca
+   jako jasna mgiełka zamiast jasnoszarego `bg-muted`. */
+.app-layout:has(> .app-photo) [data-favorites-bar] {
+  --foreground: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+}
+.app-layout:has(> .app-photo) [data-favorites-bar] button:is(:hover, [aria-current='page']) {
+  background-color: rgb(255 255 255 / 0.18);
+}
+/* „Oznacz jako błąd” i inne czerwone przyciski: czerwień na 10% przezroczystości ginęła na ciemnym zdjęciu. */
+.app-layout:has(> .app-photo)
+  main
+  [data-variant='destructive']:not(:is([data-slot='card'], [class^='bg-'], [class*=' bg-']) *) {
+  background-color: color-mix(in oklch, var(--card) 90%, var(--destructive));
+}
+.app-layout:has(> .app-photo)
+  main
+  [data-variant='destructive']:not(:is([data-slot='card'], [class^='bg-'], [class*=' bg-']) *):hover {
+  background-color: color-mix(in oklch, var(--card) 80%, var(--destructive));
 }
 @media (prefers-reduced-transparency: reduce) {
-  .app-layout:has(> .app-photo) main::before {
-    background-color: var(--background);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
   .app-layout:has(> .app-photo) main {
     --card-surface: var(--card);
+  }
+  .app-layout:has(> .app-photo) main [data-slot='card'] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 

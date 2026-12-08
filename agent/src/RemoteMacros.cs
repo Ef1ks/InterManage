@@ -12,8 +12,8 @@ namespace Intermanage.Agent;
 
 /// <summary>
 /// Makra zlecone z przeglądarki na wolnym komputerze sklepu (od 1.7.0). Agent zgłasza stan komputera (bezczynność,
-/// blokada ekranu, odtwarzacz, trwające makro) i czeka na makro jednym długim żądaniem (od 1.9.0; wcześniej pytał co
-/// 3 s): serwer odpowiada od razu, gdy wybierze ten komputer, a zmianę stanu agent zgłasza nowym żądaniem. Serwer
+/// blokada ekranu, odtwarzacz, trwające makro) krótkim żądaniem tylko przy zmianie, a makro dostaje strumieniem, gdy
+/// serwer wybierze ten komputer (od 1.18.0; 1.9.0-1.17.x długim żądaniem, wcześniej pytał co 3 s). Serwer
 /// proponuje makro najdłużej nieużywanemu. Wtedy okno odlicza; „Anuluj” oddaje zlecenie kolejnemu komputerowi. Ruch myszy nie anuluje: drgająca mysz albo sięganie
 /// po przycisk zamykały okno od razu (07 w 10023, 24.11.2026). Czas odliczania podaje serwer
 /// (2 s dla każdego makra), bez względu na to, czy ktoś przy komputerze pracuje (od 1.10.1). Wyjątek: zmiany
@@ -25,13 +25,8 @@ namespace Intermanage.Agent;
 /// </summary>
 internal sealed class RemoteMacros : IDisposable
 {
-    /// <summary>Tyle trwa czekanie na makro; komputer, który go teraz nie wykona (blokada, brak AutoJob), czeka dłużej.</summary>
-    private const int WaitSeconds = 25;
-    private const int UnavailableWaitSeconds = 55;
     /// <summary>Zmiany stanu sprawdzamy na komputerze, bez pytania serwera.</summary>
     private static readonly TimeSpan StateCheckEvery = TimeSpan.FromSeconds(2);
-    /// <summary>Odpowiedź bez makra szybciej niż w tyle: serwer nie czekał, więc następne żądanie idzie z przerwą.</summary>
-    private static readonly TimeSpan ShortestWait = TimeSpan.FromSeconds(3);
     private static TimeSpan WaitAfterError => Limits.Seconds("serverRetrySeconds", 20, 5, 600);
     private static readonly TimeSpan PlayerCheckEvery = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan PlayerSearchEvery = TimeSpan.FromSeconds(30);
@@ -50,7 +45,16 @@ internal sealed class RemoteMacros : IDisposable
     private string? remoteHelpHandled;
     private DateTime playerCheckedAt = DateTime.MinValue;
     private string? current;
+    /// <summary>
+    /// Makro, które ten komputer właśnie skończył: spóźniona wiadomość z nim nie otwiera okna drugi raz. Tylko przez
+    /// chwilę, bo zlecenie oddane („Anuluj”) może po kolejce wrócić do tego komputera z tym samym id.
+    /// </summary>
+    private string? lastOffer;
+    private DateTime lastOfferUntil;
+    private readonly object offerGate = new();
     private bool problemLogged;
+    /// <summary>Strumień połączył się od nowa: serwer (np. po restarcie) musi znowu poznać stan komputera.</summary>
+    private volatile bool reportNow = true;
 
     public RemoteMacros(AgentHost host, Control ui, Func<AgentSettings> settings)
     {
@@ -61,8 +65,21 @@ internal sealed class RemoteMacros : IDisposable
 
     public void Start(CancellationToken cancel)
     {
+        this.cancel = cancel;
         SystemEvents.SessionSwitch += OnSessionSwitch;
+        host.StreamConnected += OnStreamConnected;
+        host.MacroPushed += OnMacroPushed;
         Task.Run(() => LoopAsync(cancel));
+    }
+
+    private CancellationToken cancel;
+
+    private void OnStreamConnected() => reportNow = true;
+
+    private void OnMacroPushed(MacroPoll answer)
+    {
+        var api = host.Api;
+        if (api != null) Handle(api, answer, cancel);
     }
 
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -85,33 +102,45 @@ internal sealed class RemoteMacros : IDisposable
 
     private bool Locked => sessionLocked;
 
+    /// <summary>
+    /// Stan komputera sprawdzamy u siebie co 2 s, a serwerowi zgłaszamy go tylko przy zmianie i po każdym połączeniu
+    /// strumienia (od 1.18.0; wcześniej każde zgłoszenie było długim czekaniem na makro). Makra przychodzą strumieniem
+    /// (<see cref="OnMacroPushed"/>) albo w odpowiedzi na zgłoszenie.
+    /// </summary>
     private async Task LoopAsync(CancellationToken cancel)
     {
+        MachineState? reported = null;
+        var reportedAt = DateTime.UtcNow;
         while (!cancel.IsCancellationRequested)
         {
-            var wait = ShortestWait;
+            var wait = StateCheckEvery;
             try
             {
                 var api = host.Api;
-                if (api != null && host.Config != null)
+                if (api != null && host.Config != null && host.Streaming)
                 {
-                    var asked = DateTime.UtcNow;
                     var state = ReadState();
-                    var (answer, changed) = await WaitAsync(api, state, cancel).ConfigureAwait(false);
-                    problemLogged = false;
-                    var offer = answer?.Offer;
-                    // Odpowiedź z makrem nie niesie stanu danych; stan zgłasza dopiero odpowiedź bez makra.
-                    if (answer != null && offer == null) host.ReportDataUpdate(answer.DataUpdate);
-                    if (HandleRemoteHelp(answer?.RemoteHelp)) changed = true;
-                    if (offer != null && Interlocked.CompareExchange(ref current, offer.Id, null) == null)
+                    var force = reportNow;
+                    if (force || reported == null
+                        || state.DiffersFrom(reported, (int)(DateTime.UtcNow - reportedAt).TotalSeconds))
                     {
-                        _ = Task.Run(() => HandleAsync(api, offer, cancel));
-                        // Bramkę zajmuje dopiero odliczanie: bez przerwy kolejne żądanie zgłosiłoby jeszcze wolny komputer.
-                        wait = TimeSpan.FromMilliseconds(500);
-                    }
-                    else if (changed || DateTime.UtcNow - asked >= ShortestWait)
-                    {
-                        wait = TimeSpan.Zero;
+                        reportNow = false;
+                        MacroPoll answer;
+                        try
+                        {
+                            answer = await api.MachineStateAsync(state.IdleSeconds, state.Locked, state.PlayerReady,
+                                state.PlayerVersion, state.Busy, state.AnydeskId, state.AnydeskReady,
+                                remoteHelpHandled, cancel).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            reportNow = true;
+                            throw;
+                        }
+                        reported = state;
+                        reportedAt = DateTime.UtcNow;
+                        problemLogged = false;
+                        Handle(api, answer, cancel);
                     }
                 }
             }
@@ -121,7 +150,7 @@ internal sealed class RemoteMacros : IDisposable
             }
             catch (Exception error)
             {
-                // Stan połączenia pokazuje pętla /hello; tu tylko jeden wpis na przerwę (albo serwer bez makr).
+                // Stan połączenia pokazuje strumień; tu tylko jeden wpis na przerwę (albo serwer bez makr).
                 if (!problemLogged) Log.Warn("Makra z przeglądarki: " + error.Message);
                 problemLogged = true;
                 wait = WaitAfterError;
@@ -129,6 +158,22 @@ internal sealed class RemoteMacros : IDisposable
             try { await Task.Delay(wait, cancel).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
         }
+    }
+
+    /// <summary>Makro albo prośba o AnyDeska (ze strumienia albo z odpowiedzi na zgłoszenie stanu).</summary>
+    private void Handle(ApiClient api, MacroPoll answer, CancellationToken cancel)
+    {
+        // Wykonana prośba o AnyDeska: serwer zdejmie ją przy kolejnym zgłoszeniu stanu.
+        if (HandleRemoteHelp(answer.RemoteHelp)) reportNow = true;
+        var offer = answer.Offer;
+        if (offer == null) return;
+        lock (offerGate)
+        {
+            // To samo makro przychodzi strumieniem i w odpowiedzi na zgłoszenie stanu: bierzemy je raz.
+            if (offer.Id == lastOffer && DateTime.UtcNow < lastOfferUntil) return;
+            if (Interlocked.CompareExchange(ref current, offer.Id, null) != null) return;
+        }
+        _ = Task.Run(() => HandleAsync(api, offer, cancel));
     }
 
     private sealed class MachineState
@@ -176,51 +221,20 @@ internal sealed class RemoteMacros : IDisposable
     /// </summary>
     private bool HandleRemoteHelp(string? token)
     {
-        if (string.IsNullOrEmpty(token) || token == remoteHelpHandled) return false;
+        lock (offerGate)
+        {
+            if (string.IsNullOrEmpty(token) || token == remoteHelpHandled) return false;
+            remoteHelpHandled = token;
+        }
         try
         {
             AnyDesk.RequestStart(token!);
         }
         catch (Exception error)
         {
-            Log.Warn("Pomoc zdalna: nie udało się przekazać prośby do AutoJob: " + error.Message);
+            Log.Warn("Pomoc zdalna: nie udało się przekazać prośby do RetiloDo: " + error.Message);
         }
-        remoteHelpHandled = token;
         return true;
-    }
-
-    /// <summary>Czeka na makro albo na zmianę stanu komputera (wtedy przerywa żądanie, a kolejne zgłosi nowy stan).</summary>
-    private async Task<(MacroPoll? Answer, bool Changed)> WaitAsync(ApiClient api, MachineState state,
-        CancellationToken cancel)
-    {
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        var request = api.MacroWaitAsync(state.IdleSeconds, state.Locked, state.PlayerReady, state.PlayerVersion,
-            state.Busy, Volatile.Read(ref current), state.CanRun ? WaitSeconds : UnavailableWaitSeconds,
-            state.AnydeskId, state.AnydeskReady, remoteHelpHandled, stop.Token);
-        var started = DateTime.UtcNow;
-        try
-        {
-            while (!request.IsCompleted)
-            {
-                await Task.WhenAny(request, Task.Delay(StateCheckEvery, cancel)).ConfigureAwait(false);
-                if (request.IsCompleted || cancel.IsCancellationRequested) break;
-                if (!ReadState().DiffersFrom(state, (int)(DateTime.UtcNow - started).TotalSeconds)) continue;
-                stop.Cancel();
-                try
-                {
-                    return (await request.ConfigureAwait(false), true); // odpowiedź zdążyła przyjść
-                }
-                catch (Exception) when (!cancel.IsCancellationRequested)
-                {
-                    return (null, true); // przerwane przez nas, to nie błąd połączenia
-                }
-            }
-            return (await request.ConfigureAwait(false), false);
-        }
-        finally
-        {
-            stop.Cancel();
-        }
     }
 
     private void CheckPlayer()
@@ -301,7 +315,12 @@ internal sealed class RemoteMacros : IDisposable
         finally
         {
             if (gate) MacroRunner.Gate.Release();
-            Interlocked.Exchange(ref current, null);
+            lock (offerGate)
+            {
+                lastOffer = offer.Id;
+                lastOfferUntil = DateTime.UtcNow.AddSeconds(30);
+                Interlocked.Exchange(ref current, null);
+            }
         }
     }
 
@@ -391,7 +410,7 @@ internal sealed class RemoteMacros : IDisposable
             settings().MercalysPassword, cancel).ConfigureAwait(false);
         if (playback == null)
         {
-            return new Result(false, "Odtwarzacz makr (AutoJob) nie podjął makra. Na komputerze może być otwarte okno "
+            return new Result(false, "Odtwarzacz makr (RetiloDo) nie podjął makra. Na komputerze może być otwarte okno "
                 + "poprzedniego makra.");
         }
         var until = DateTime.UtcNow.AddMinutes(Math.Max(1, start.TimeoutMinutes - 1));
@@ -507,5 +526,10 @@ internal sealed class RemoteMacros : IDisposable
 
     private T OnUi<T>(Func<T> action) => (T)ui.Invoke(action);
 
-    public void Dispose() => SystemEvents.SessionSwitch -= OnSessionSwitch;
+    public void Dispose()
+    {
+        SystemEvents.SessionSwitch -= OnSessionSwitch;
+        host.StreamConnected -= OnStreamConnected;
+        host.MacroPushed -= OnMacroPushed;
+    }
 }

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import { setAgentStatus } from '@/lib/store-agent'
-import type { AgentFeature, AgentFeatureKey, AgentStatus, StoreAgents } from '@/lib/types'
+import type { AgentFeature, AgentFeatureKey, AgentMacroComputerChoice, AgentStatus, StoreAgents } from '@/lib/types'
 
 export const agentsKey = (storeId: string) => ['stores', storeId, 'agents'] as const
 const statusKey = (storeId: string) => [...agentsKey(storeId), 'status'] as const
@@ -67,6 +67,29 @@ export function useSetAgentFeature(storeId: string) {
   })
 }
 
+const macroComputersKey = (storeId: string) => [...agentsKey(storeId), 'macro-computers'] as const
+
+/** Komputer wybrany dla każdego rodzaju makra. */
+export function useAgentMacroComputers(storeId: string) {
+  return useQuery({
+    queryKey: macroComputersKey(storeId),
+    queryFn: () => api<AgentMacroComputerChoice[]>(`/stores/${storeId}/agents/macro-computers`),
+  })
+}
+
+export function useSetAgentMacroComputer(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ kind, agentId }: AgentMacroComputerChoice) =>
+      api<AgentMacroComputerChoice[]>(`/stores/${storeId}/agents/macro-computers/${kind}`, {
+        method: 'PUT',
+        json: { agentId },
+      }),
+    onSuccess: (data) => queryClient.setQueryData(macroComputersKey(storeId), data),
+    meta: { invalidates: false },
+  })
+}
+
 export function useAddAgent(storeId: string) {
   return useAgentMutation(storeId, (name: string) =>
     api<StoreAgents>(`/stores/${storeId}/agents`, { method: 'POST', json: { name } }),
@@ -95,7 +118,7 @@ export function useAgentPreferred(storeId: string) {
 export const formatAnydeskId = (id: string) => id.replace(/(\d{3})(?=\d)/g, '$1 ')
 
 /**
- * „Połącz zdalnie”: komputer sklepu uruchamia IntermanageDesk (przez AutoJob). Odpowiedź ma ID AnyDeska albo `null`,
+ * „Połącz zdalnie”: komputer sklepu uruchamia RetiloDesk (przez RetiloDo). Odpowiedź ma ID AnyDeska albo `null`,
  * gdy komputer pozna je dopiero po uruchomieniu (wtedy pojawi się w liście agentów).
  */
 export function useRemoteHelp(storeId: string) {

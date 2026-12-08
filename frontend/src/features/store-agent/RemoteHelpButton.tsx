@@ -12,7 +12,7 @@ import { formatAnydeskId, useRemoteHelp } from './api'
 const START_DELAY_MS = 6_000
 
 /**
- * „Połącz zdalnie”: komputer sklepu uruchamia IntermanageDesk (AutoJob), a po chwili ta przeglądarka otwiera AnyDeska
+ * „Połącz zdalnie”: komputer sklepu uruchamia RetiloDesk (RetiloDo), a po chwili ta przeglądarka otwiera AnyDeska
  * na tym komputerze z ID komputera sklepu (adres `anydesk:<id>`). Bez hasła dostępu bez nadzoru ktoś w sklepie musi
  * połączenie przyjąć.
  */
@@ -32,7 +32,7 @@ export function RemoteHelpButton({
     help.mutate(agent.id, {
       onSuccess: (result) => {
         setStarting(true)
-        const toastId = toast.loading(`Uruchamiam IntermanageDesk na komputerze ${agent.name}…`)
+        const toastId = toast.loading(`Uruchamiam RetiloDesk na komputerze ${agent.name}…`)
         window.setTimeout(async () => {
           let id = result.anydeskId
           if (!id) {
@@ -43,7 +43,7 @@ export function RemoteHelpButton({
           if (!id) {
             toast.error(`Komputer ${agent.name} nie podał ID AnyDeska`, {
               id: toastId,
-              description: 'Sprawdź, czy komputer ma w Dokumentach IntermanageDesk (Do pobrania), i spróbuj ponownie.',
+              description: 'Sprawdź, czy komputer ma w Dokumentach RetiloDesk (Do pobrania), i spróbuj ponownie.',
             })
             return
           }
@@ -67,8 +67,8 @@ export function RemoteHelpButton({
       disabled={!agent.remoteHelp}
       title={
         agent.remoteHelp
-          ? 'Uruchamia IntermanageDesk na tym komputerze i łączy się z nim'
-          : 'Wymaga agenta 1.16.0 i AutoJob 0.91 na tym komputerze'
+          ? 'Uruchamia RetiloDesk na tym komputerze i łączy się z nim'
+          : 'Wymaga agenta 1.16.0 i RetiloDo 0.91 na tym komputerze'
       }
       onClick={connect}
     >

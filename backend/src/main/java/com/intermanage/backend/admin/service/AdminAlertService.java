@@ -149,7 +149,7 @@ public class AdminAlertService {
         List<AppUser> owners = users.findActiveOwnersWithEmail();
         for (AppUser owner : owners) {
             mail.queue(MailKind.ADMIN_ALERT, owner.getEmail(), owner.getDisplayName(),
-                    "Intermanage: " + alert.getTitle(), content);
+                    "retilo: " + alert.getTitle(), content);
         }
         return owners.size();
     }

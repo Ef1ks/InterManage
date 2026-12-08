@@ -25,7 +25,8 @@ export function StoreSwitcher() {
     return (
       <div
         title={storeLabel(current)}
-        className="flex items-center gap-2.5 rounded-xl bg-muted/60 py-2.5 pr-2.5 pl-2 rail:pr-0"
+        // Stała wysokość i ikona w tej samej kolumnie co ikony menu: zwinięcie i rozwinięcie menu nic nie przesuwa.
+        className="flex h-15 items-center gap-2.5 rounded-xl bg-muted/60 pr-2.5 pl-3 rail:pr-0"
       >
         <StoreIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <CurrentStore store={current} />
@@ -40,7 +41,7 @@ export function StoreSwitcher() {
       <SelectTrigger
         aria-label={`Sklep: ${storeLabel(current)}. Zmień sklep`}
         title={storeLabel(current)}
-        className="w-full gap-2.5 rounded-xl border-transparent bg-muted/60 py-2.5 pr-2.5 pl-2 hover:bg-muted data-popup-open:bg-muted data-[size=default]:h-auto rail:justify-start rail:pr-0 rail:[&>svg:last-child]:hidden"
+        className="w-full gap-2.5 rounded-xl border-transparent bg-muted/60 pr-2.5 pl-[calc(0.75rem-1px)] hover:bg-muted data-popup-open:bg-muted data-[size=default]:h-15 rail:justify-start rail:pr-0 rail:[&>svg:last-child]:hidden"
       >
         <StoreIcon aria-hidden className="size-4 text-muted-foreground" />
         <CurrentStore store={current} />

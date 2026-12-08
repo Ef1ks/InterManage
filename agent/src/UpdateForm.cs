@@ -76,7 +76,7 @@ internal sealed class UpdateForm : Form
 
     public UpdateForm(List<MacroFile> files, List<SkippedReport> skipped)
     {
-        Text = "Intermanage – aktualizacja danych";
+        Text = "ARetilo – aktualizacja danych";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ControlBox = false;
         TopMost = true;

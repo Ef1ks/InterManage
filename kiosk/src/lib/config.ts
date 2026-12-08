@@ -8,7 +8,7 @@ const READER_KEY = 'kiosk.readerKey'
 const USB_FORMAT_KEY = 'kiosk.usbFormat'
 
 export const DEFAULT_SERVER: string =
-  (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ?? 'https://intermanage.pl'
+  (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ?? 'https://retilo.app'
 
 /** Ustawienia urządzenia: serwer, klucz czytnika z Ustawień Czasu pracy i format czytnika USB. */
 export type KioskConfig = {
@@ -27,8 +27,11 @@ export async function loadConfig() {
     readStored(READER_KEY),
     readStored(USB_FORMAT_KEY),
   ])
+  // Produkcja przeszła z intermanage.pl na retilo.app (ten sam backend, klucz czytnika zostaje ważny).
+  const migrated = server === 'https://intermanage.pl' ? 'https://retilo.app' : server
+  if (migrated && migrated !== server) void writeStored(SERVER_KEY, migrated)
   current = {
-    server: server || DEFAULT_SERVER,
+    server: migrated || DEFAULT_SERVER,
     readerKey: readerKey || null,
     usbFormat: (usbFormat as UsbFormat | null) ?? 'AUTO',
   }

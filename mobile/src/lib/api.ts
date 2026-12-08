@@ -8,7 +8,10 @@ const SERVER_KEY = 'intermanage.server'
 /** `EXPO_PUBLIC_API_URL=http://192.168.1.10:8080 npx expo start` podmienia domyślny serwer bez zmiany app.json. */
 export const DEFAULT_SERVER: string =
   process.env.EXPO_PUBLIC_API_URL ||
-  ((Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ?? 'https://intermanage.pl')
+  ((Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ?? 'https://retilo.app')
+
+const DEFAULT_PRODUCTION = 'https://retilo.app'
+const OLD_PRODUCTION = 'https://intermanage.pl'
 
 export type ServerPreset = { label: string; url: string }
 
@@ -18,7 +21,7 @@ export type ServerPreset = { label: string; url: string }
  */
 export function serverPresets(): ServerPreset[] {
   const presets: ServerPreset[] = [
-    { label: 'Produkcja', url: 'https://intermanage.pl' },
+    { label: 'Produkcja', url: DEFAULT_PRODUCTION },
     { label: 'Beta', url: 'https://beta.intermanage.pl' },
   ]
   if (__DEV__) {
@@ -83,6 +86,8 @@ export async function restoreSession() {
   const [savedToken, savedServer] = await Promise.all([readStored(TOKEN_KEY), readStored(SERVER_KEY)])
   token = savedToken
   server = savedServer || DEFAULT_SERVER
+  // Produkcja przeszła z intermanage.pl na retilo.app; token zostaje ważny, bo to ten sam backend.
+  if (server === OLD_PRODUCTION) setServer(DEFAULT_PRODUCTION)
   return token
 }
 

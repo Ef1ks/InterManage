@@ -223,7 +223,7 @@ public class BackupRunner {
             run.fail(error);
             MailContent content = new MailContent()
                     .heading("Kopia zapasowa się nie udała")
-                    .paragraph("Kopia bazy Intermanage na Dysk Google nie powiodła się. "
+                    .paragraph("Kopia bazy retilo na Dysk Google nie powiodła się. "
                             + (run.isManual() ? "" : "Automatyczna kopia spróbuje ponownie za godzinę, najwyżej "
                                     + BackupService.DAILY_ATTEMPTS + " razy dziennie."))
                     .details(new Detail("Początek", MAIL_TIME.format(run.getStartedAt())),

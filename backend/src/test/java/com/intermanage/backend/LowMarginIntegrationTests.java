@@ -68,6 +68,8 @@ class LowMarginIntegrationTests {
     private String documentImport;
     private String productImport;
     private int nextNumber = 100000;
+    private String leafletId;
+    private int leafletLines;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -791,6 +793,81 @@ class LowMarginIntegrationTests {
                 .andExpect(jsonPath("$.items", hasSize(0)));
     }
 
+    @Test
+    void shelfPricesCheckLeafletCadencierAndRequiredMargin() throws Exception {
+        requiredMargin("57", "30");
+        // Gazetka 11 zł i promocja z kasy 11 zł: zgodna, nie ma jej w raporcie.
+        catalogArticle(LEAFLET, "5900000000601", "15.00", "57 01 01", null, null);
+        jdbc.update("update products set promo_price = 11.00, promo_from = ?::date, promo_to = ?::date where itm8 = ?",
+                today.minusDays(2), today.plusDays(5), LEAFLET);
+        delivery(LEAFLET, 5, "10", "100.00", "15.00", "570101");
+        leaflet(LEAFLET, "11.00");
+        // Gazetka 11 zł, a na kasie promocja 12 zł: drożej niż w gazetce.
+        catalogArticle(LISTED, "5900000000602", "15.00", "57 01 01", null, null);
+        jdbc.update("update products set promo_price = 12.00, promo_from = ?::date, promo_to = ?::date where itm8 = ?",
+                today.minusDays(2), today.plusDays(5), LISTED);
+        delivery(LISTED, 5, "10", "100.00", "15.00", "570101");
+        leaflet(LISTED, "11.00");
+        // Gazetka -20% od ceny zwykłej 10 zł, a na kasie dalej 10 zł: powinno być 8 zł.
+        catalogArticle(SMALL_DROP, "5900000000603", "10.00", "57 01 01", null, null);
+        delivery(SMALL_DROP, 5, "10", "50.00", "10.00", "570101");
+        leaflet(SMALL_DROP, "-0.2");
+        // Cadencier 12,99 zł (CENA_CAD, bez pliku TOP), na kasie 12,30 zł: za tanio; drugi po cenie cadencier w normie.
+        catalogArticle(OTHER_REGION, "5900000000604", "12.30", "57 02 01", (short) 1, "12.00");
+        sold(OTHER_REGION);
+        catalogArticle(CORRECTED, "5900000000605", "12.30", "57 02 01", (short) 1, "12.00");
+        sold(CORRECTED);
+        jdbc.update("update products set cadencier_price = 12.99 where store_id = ?::uuid and itm8 = ?", store,
+                OTHER_REGION);
+        jdbc.update("update products set cadencier_price = 12.30 where store_id = ?::uuid and itm8 = ?", store,
+                CORRECTED);
+        String cadencier = jdbc.queryForObject("""
+                insert into cadencier_imports (store_id, file_name, total_rows)
+                values (?::uuid, 'obecne w cad.xlsx', 2) returning id""", String.class, store);
+        for (String itm8 : List.of(OTHER_REGION, CORRECTED)) {
+            jdbc.update("insert into cadencier_items (store_id, itm8, ean, import_id) values (?::uuid, ?, null, ?::uuid)",
+                    store, itm8, cadencier);
+        }
+        // Zakup 10 zł bez VAT-u: 14,20 zł daje 29,58% przy wymaganych 30% (cena dla wymaganej 14,29 zł), 14,29 zł w normie.
+        catalogArticle(ON_THRESHOLD, "5900000000606", "14.20", "57 01 01", null, null);
+        delivery(ON_THRESHOLD, 5, "10", "100.00", "14.20", "570101");
+        catalogArticle(ABOVE_THRESHOLD, "5900000000607", "14.29", "57 01 01", null, null);
+        delivery(ABOVE_THRESHOLD, 5, "10", "100.00", "14.29", "570101");
+        // Własna promocja sklepu 10,50 zł przy zakupie 10 zł: marża na półce 4,76%.
+        catalogArticle(NO_MARGIN, "5900000000608", "15.00", "57 01 01", null, null);
+        jdbc.update("update products set promo_price = 10.50, promo_from = ?::date, promo_to = ?::date where itm8 = ?",
+                today.minusDays(2), today.plusDays(5), NO_MARGIN);
+        delivery(NO_MARGIN, 5, "10", "100.00", "15.00", "570101");
+
+        String shelf = "/api/stores/" + store + "/reports/shelf-prices";
+        mvc.perform(get(shelf).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.leafletMatching").value(1))
+                .andExpect(jsonPath("$.items[*].itm8",
+                        containsInAnyOrder(LISTED, SMALL_DROP, OTHER_REGION, ON_THRESHOLD, NO_MARGIN)))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + LISTED + "')].rule").value("LEAFLET"))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + LISTED + "')].shelfPrice").value(12.0))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + LISTED + "')].minimumPrice").value(11.0))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + LISTED + "')].difference").value(-1.0))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + LISTED + "')].leafletNumber").value("44/2026"))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + SMALL_DROP + "')].minimumPrice").value(8.0))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + OTHER_REGION + "')].rule").value("CADENCIER"))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + OTHER_REGION + "')].minimumPrice").value(12.99))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + OTHER_REGION + "')].cadencierSource").value("CATALOG"))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + OTHER_REGION + "')].lostValue").value(2.76))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + ON_THRESHOLD + "')].rule").value("MARGIN"))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + ON_THRESHOLD + "')].shelfMargin").value(29.58))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + ON_THRESHOLD + "')].minimumPrice").value(14.29))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + NO_MARGIN + "')].shelfPrice").value(10.5))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + NO_MARGIN + "')].promoSource").value("TILL"))
+                .andExpect(jsonPath("$.items[?(@.itm8 == '" + NO_MARGIN + "')].shelfMargin").value(4.76));
+        // Odchylenie 1 punkt: 29,58% przy wymaganych 30% już w normie.
+        mvc.perform(get(shelf + "?minGap=1").cookie(owner))
+                .andExpect(jsonPath("$.items[*].itm8",
+                        containsInAnyOrder(LISTED, SMALL_DROP, OTHER_REGION, NO_MARGIN)));
+        mvc.perform(get(shelf + "?minGap=-1").cookie(owner)).andExpect(status().isBadRequest());
+    }
+
     /** Sprzedaż artykułu w bieżącym miesiącu (sumy miesięczne). */
     private void sold(String itm8) {
         jdbc.update("""
@@ -862,13 +939,20 @@ class LowMarginIntegrationTests {
     }
 
     private void leaflet(String itm8) {
-        String leaflet = jdbc.queryForObject("""
-                insert into promo_leaflets (store_id, year, week, file_name, line_count)
-                values (?::uuid, 2026, 44, 'gazetka.xlsx', 1) returning id""", String.class, store);
+        leaflet(itm8, null);
+    }
+
+    /** Pozycja gazetki 44/2026 z ceną (kwota albo od -1 do 0 rabat od ceny zwykłej). */
+    private void leaflet(String itm8, String price) {
+        if (leafletId == null) {
+            leafletId = jdbc.queryForObject("""
+                    insert into promo_leaflets (store_id, year, week, file_name, line_count)
+                    values (?::uuid, 2026, 44, 'gazetka.xlsx', 1) returning id""", String.class, store);
+        }
         jdbc.update("""
-                insert into promo_leaflet_lines (leaflet_id, line_no, date_from, date_to, itm8, ean, name)
-                values (?::uuid, 1, ?::date, ?::date, ?, '5900000000000', 'Gazetka')""",
-                leaflet, today.minusDays(10), today.plusDays(10), itm8);
+                insert into promo_leaflet_lines (leaflet_id, line_no, date_from, date_to, itm8, ean, name, price)
+                values (?::uuid, ?, ?::date, ?::date, ?, '5900000000000', 'Gazetka', ?::numeric)""",
+                leafletId, ++leafletLines, today.minusDays(10), today.plusDays(10), itm8, price);
     }
 
     /** Kartoteka to jeden raport: wszystkie artykuły testu są w tym samym, najnowszym imporcie. */

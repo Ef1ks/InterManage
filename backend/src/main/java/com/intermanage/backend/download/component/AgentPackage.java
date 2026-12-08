@@ -10,12 +10,14 @@ import com.intermanage.backend.common.exception.ApiException;
 
 /**
  * Paczka agenta sklepu do automatycznej aktualizacji: ZIP ze zbudowanym folderem agenta ({@code bin\Release\net48}),
- * z {@code IntermanageAgent.exe} w głównym folderze archiwum albo w jednym folderze (spakowany cały folder). Wersja
+ * z {@code ARetilo.exe} (do 1.17.x {@code IntermanageAgent.exe}) w głównym folderze archiwum albo w jednym folderze (spakowany cały folder). Wersja
  * jak w {@code Intermanage.Agent.csproj} (np. 1.5.0, może być z „v”), bo agent porównuje ją ze swoją.
  */
 public final class AgentPackage {
 
-    public static final String EXE = "IntermanageAgent.exe";
+    public static final String EXE = "ARetilo.exe";
+    /** Nazwa pliku agenta do 1.17.x: taka paczka też przechodzi. */
+    public static final String LEGACY_EXE = "IntermanageAgent.exe";
 
     private static final Pattern VERSION = Pattern.compile("v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?");
 
@@ -48,7 +50,8 @@ public final class AgentPackage {
                     throw ApiException.badRequest("Paczka agenta ma niedozwoloną ścieżkę: " + name);
                 }
                 String[] parts = name.split("/");
-                if (!entry.isDirectory() && parts[parts.length - 1].equalsIgnoreCase(EXE) && parts.length <= 2) {
+                if (!entry.isDirectory() && (parts[parts.length - 1].equalsIgnoreCase(EXE)
+                        || parts[parts.length - 1].equalsIgnoreCase(LEGACY_EXE)) && parts.length <= 2) {
                     found = true;
                 }
             }

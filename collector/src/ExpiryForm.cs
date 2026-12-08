@@ -237,8 +237,8 @@ namespace Intermanage.Collector
             labels.Add("0 Wróć");
             int waiting = Expiry.WaitingActions;
             string text = rounds.Count == 0
-                ? "Brak obchodów. Wybierz alejki w Intermanage (Mapa sklepu › Obchody) i postaw kolektor na podstawce."
-                : "Obchody z Intermanage. Kod z półki otwiera ją od razu.";
+                ? "Brak obchodów. Wybierz alejki w retilo (Mapa sklepu › Obchody) i postaw kolektor na podstawce."
+                : "Obchody z retilo. Kod z półki otwiera ją od razu.";
             if (waiting > 0)
             {
                 text += "\nDo wysłania: " + waiting + " (na podstawce).";

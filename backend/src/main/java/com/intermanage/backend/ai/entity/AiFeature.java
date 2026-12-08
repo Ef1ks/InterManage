@@ -9,5 +9,9 @@ public enum AiFeature {
     /** Odczyt skanu WZ w zakupie mięsa. */
     MEAT_SCAN,
     /** Odczyt zdjęcia etykiety na Kartę PLU (skład, producent, przechowywanie, artykuł wagowy). */
-    PLU_LABEL_SCAN
+    PLU_LABEL_SCAN,
+    /** Odczyt dostawcy i numeru ze zdjęcia dokumentu dostawy (telefon magazyniera). */
+    DELIVERY_DOCUMENT_SCAN,
+    /** Wprowadzanie dostawy przez serwer: wielkość opakowania i artykuł dla pozycji bez EAN-u. */
+    DELIVERY_ENTRY
 }

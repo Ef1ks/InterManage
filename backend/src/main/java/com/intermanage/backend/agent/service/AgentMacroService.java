@@ -147,12 +147,14 @@ public class AgentMacroService {
     private final LiveEvents live;
     private final ApplicationEventPublisher events;
     private final StoreAgentFeatureService features;
+    private final StoreAgentMacroComputerService macroComputers;
 
     public AgentMacroService(AgentMacroJobRepository jobs, StoreAgentRepository agents, AgentMachineStates states,
             StoreRepository stores, AppUserRepository users, BaseDeliveryService deliveries, MeaCodeService meaCodes,
             BaseReceivingService receiving, LiveEvents live, ApplicationEventPublisher events,
-            StoreAgentFeatureService features) {
+            StoreAgentFeatureService features, StoreAgentMacroComputerService macroComputers) {
         this.features = features;
+        this.macroComputers = macroComputers;
         this.events = events;
         this.receiving = receiving;
         this.jobs = jobs;
@@ -278,9 +280,9 @@ public class AgentMacroService {
      * komputerze; {@code userId} = „Wywołaj teraz” (harmonogramu nie przesuwa).
      */
     @Transactional
-    public AgentMacroApi.Job pendingLabels(UUID storeId, UUID userId) {
+    public AgentMacroApi.Job pendingLabels(UUID storeId, UUID agentId, UUID userId) {
         return create(storeId, AgentMacroKind.PENDING_LABELS, PendingLabelsMacro.TITLE, PendingLabelsMacro.build(),
-                null, 0, null, userId);
+                null, 0, agentId, userId);
     }
 
     /** Karta PLU ze zdjęcia etykiety ({@code PluCardService}), zlecona z telefonu; {@code reference} = EAN. */
@@ -309,11 +311,24 @@ public class AgentMacroService {
                 itemCount, agentId, userId);
     }
 
+    /**
+     * Korekta bonu ({@code CorrectionMacroService}): z okna makra korekty (zatwierdzona na stronie) albo z automatu
+     * korekt ({@code userId} pusty). Zakończenia nie da się cofnąć, a odtwarzacz w makrze z agenta o nie nie pyta.
+     * {@code reference}: id faktury korygującej z KSeF (przy korekcie bonu bez faktury pusty).
+     */
+    @Transactional
+    public AgentMacroApi.Job correction(UUID storeId, String title, String macro, String reference, int itemCount,
+            UUID agentId, UUID userId) {
+        return create(storeId, AgentMacroKind.CORRECTION, title, macro, reference, itemCount, agentId, userId);
+    }
+
     /** Czy któryś komputer sklepu może teraz dostać makro serwera (trwające makro sklepu odrzuci samo zlecenie). */
     @Transactional(readOnly = true)
     public boolean canRun(UUID storeId, AgentMacroKind kind) {
         Instant now = Instant.now();
-        return eligible(storeId, true).stream()
+        UUID chosen = macroComputers.chosen(storeId, kind).orElse(null);
+        return eligible(storeId, chosen == null).stream()
+                .filter(agent -> chosen == null || chosen.equals(agent.getId()))
                 .anyMatch(agent -> unavailable(states.get(agent.getId()).orElse(null), now, kind) == null);
     }
 
@@ -395,6 +410,41 @@ public class AgentMacroService {
         return response(job);
     }
 
+    /**
+     * „Przenieś na komputer”: makro, które czeka w kolejce albo odlicza, idzie na wybrany komputer ({@code agentId}
+     * pusty: wybiera serwer). Zlecenie z przeglądarki wraca do kolejki na swoje miejsce i czeka na ten komputer;
+     * makro serwera przechodzi tylko na komputer, który może je teraz wykonać.
+     */
+    @Transactional
+    public AgentMacroApi.Job move(UUID storeId, UUID id, UUID agentId) {
+        Instant now = Instant.now();
+        sweep(storeId, now);
+        AgentMacroJob job = job(storeId, id);
+        if (job.getStatus() != AgentMacroStatus.OFFERED && job.getStatus() != AgentMacroStatus.QUEUED) {
+            throw ApiException.conflict("To makro nie czeka już na start");
+        }
+        StoreAgent target = agentId == null ? null : agents.findById(agentId)
+                .filter(agent -> agent.getDeletedAt() == null && agent.getStore().getId().equals(storeId))
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono komputera sklepu"));
+        if (!queueable(job) && target != null) {
+            String reason = unavailable(states.get(target.getId()).orElse(null), now, job.getKind());
+            if (reason != null) {
+                throw ApiException.conflict(label(target) + ": " + reason + ".");
+            }
+        }
+        job.retarget(agentId);
+        if (queueable(job)) {
+            job.queue(null, null);
+            jobs.flush();
+            dispatch(storeId, now);
+        } else {
+            offerNext(job, now, false);
+        }
+        jobs.flush();
+        announce(job);
+        return response(job);
+    }
+
     /** „Przywróć” po anulowaniu: zlecenie wraca do kolejki na swoje miejsce (tylko takie, które nie ruszyło). */
     @Transactional
     public AgentMacroApi.Job restore(UUID storeId, UUID id) {
@@ -413,6 +463,10 @@ public class AgentMacroService {
             String reference, int itemCount, UUID targetAgentId, UUID userId) {
         Instant now = Instant.now();
         sweep(storeId, now);
+        if (targetAgentId == null) {
+            // Komputer wybrany w Ustawieniach sklepu dla tego rodzaju makra (bez wyboru: wybiera serwer).
+            targetAgentId = macroComputers.chosen(storeId, kind).orElse(null);
+        }
         // Makra po zapisie pliku i po aktualizacji danych mają własne przełączniki.
         boolean automatic = kind == AgentMacroKind.PRODUCT_FILES || kind == AgentMacroKind.PRICE_CONTROL
                 || userId == null && kind != AgentMacroKind.PROMO_ENTRY;
@@ -719,7 +773,8 @@ public class AgentMacroService {
                 .map(AgentMacroJob::getAgentId).collect(Collectors.toSet());
         Map<StoreAgent, AgentMachineStates.State> candidates = new LinkedHashMap<>();
         List<String> reasons = new ArrayList<>();
-        for (StoreAgent agent : eligible(storeId, preferredOnly(job))) {
+        // Komputer wybrany przy zleceniu albo w ustawieniach ma pierwszeństwo przed preferowanym.
+        for (StoreAgent agent : eligible(storeId, preferredOnly(job) && job.getTargetAgentId() == null)) {
             if (job.getDeclinedAgentIds().contains(agent.getId())
                     || (job.getTargetAgentId() != null && !job.getTargetAgentId().equals(agent.getId()))) {
                 continue;
@@ -733,10 +788,12 @@ public class AgentMacroService {
                 reasons.add(label(agent) + ": " + reason);
             }
         }
+        // Preferowany komputer (wybrany w Ustawieniach sklepu) dostaje makro zawsze, gdy może je wykonać; dopiero bez
+        // niego wolny (2 min bez ruchu), potem najdłużej nieużywany.
         StoreAgent best = candidates.keySet().stream()
-                .min(Comparator.<StoreAgent, Boolean>comparing(agent -> !free(candidates.get(agent), now))
-                        .thenComparing(agent -> -candidates.get(agent).idleAt(now))
-                        .thenComparing(agent -> !agent.isPreferred()))
+                .min(Comparator.<StoreAgent, Boolean>comparing(agent -> !agent.isPreferred())
+                        .thenComparing(agent -> !free(candidates.get(agent), now))
+                        .thenComparing(agent -> -candidates.get(agent).idleAt(now)))
                 .orElse(null);
         if (best != null) {
             job.offer(best.getId(), now);
@@ -781,20 +838,20 @@ public class AgentMacroService {
             return "agent nie odpowiada (wyłączony komputer albo stara wersja agenta)";
         }
         if (!state.playerRunning()) {
-            return "nie działa odtwarzacz makr AutoJob w wersji 0.64 albo nowszej (albo makra są wyłączone w agencie)";
+            return "nie działa odtwarzacz makr RetiloDo w wersji 0.64 albo nowszej (albo makra są wyłączone w agencie)";
         }
         if (kind != null && BASE_KINDS.contains(kind) && !state.playerAtLeast(BASE_PLAYER_MINOR)) {
-            return "potrzebny agent 1.8.0 i odtwarzacz makr AutoJob 0.67 albo nowsze";
+            return "potrzebny agent 1.8.0 i odtwarzacz makr RetiloDo 0.67 albo nowsze";
         }
         if (kind == AgentMacroKind.INVOICE_CLOSE && !state.playerAtLeast(InvoiceCloseMacro.PLAYER_MINOR)) {
-            return "potrzebny odtwarzacz makr AutoJob 0." + InvoiceCloseMacro.PLAYER_MINOR + " albo nowszy";
+            return "potrzebny odtwarzacz makr RetiloDo 0." + InvoiceCloseMacro.PLAYER_MINOR + " albo nowszy";
         }
         if (kind == AgentMacroKind.PRODUCT_FILES && !state.playerAtLeast(ProductFileMacro.PLAYER_MINOR)) {
-            return "potrzebny odtwarzacz makr AutoJob 0." + ProductFileMacro.PLAYER_MINOR + " albo nowszy";
+            return "potrzebny odtwarzacz makr RetiloDo 0." + ProductFileMacro.PLAYER_MINOR + " albo nowszy";
         }
         if (kind == AgentMacroKind.PENDING_LABELS
                 && !state.playerAtLeast(PendingLabelsMacro.PLAYER_MAJOR, PendingLabelsMacro.PLAYER_MINOR)) {
-            return "potrzebny odtwarzacz makr AutoJob " + PendingLabelsMacro.PLAYER_VERSION + " albo nowszy";
+            return "potrzebny odtwarzacz makr RetiloDo " + PendingLabelsMacro.PLAYER_VERSION + " albo nowszy";
         }
         if (state.locked()) {
             return "ekran zablokowany";
@@ -911,7 +968,7 @@ public class AgentMacroService {
         String title = RESUMED_TITLE.matcher(previous.getTitle()).replaceFirst("") + " · wznowione, krok "
                 + (done + 1) + " z " + total;
         return create(storeId, previous.getKind(), title, rebuild.apply(previous.getMacro(), done),
-                previous.getReference(), total - done, null, userId);
+                previous.getReference(), total - done, previous.getTargetAgentId(), userId);
     }
 
     private Integer position(UUID storeId, UUID id, AgentMacroStatus status) {

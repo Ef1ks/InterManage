@@ -4,6 +4,7 @@ import { FullPageMessage } from '@/components/FullPageMessage'
 import { PageHeader } from '@/components/PageHeader'
 import { ArticleListReport } from '@/features/sales/ArticleListReport'
 import { ArticleMarginsReport, CurrentPromotionsReport } from '@/features/sales/ArticleMarginReports'
+import { ShelfPriceReport } from '@/features/sales/ShelfPriceReport'
 import { CounterReport } from '@/features/sales/CounterReport'
 import { GratisReport } from '@/features/sales/GratisReport'
 import { LowMarginReport } from '@/features/sales/LowMarginReport'
@@ -61,6 +62,7 @@ function StoreReports({ store }: { store: StoreSummary }) {
         <Route path="za-niskie-marze" element={<LowMarginReport storeId={store.id} />} />
         <Route path="marze-artykulow" element={<ArticleMarginsReport storeId={store.id} />} />
         <Route path="aktualne-promocje" element={<CurrentPromotionsReport storeId={store.id} />} />
+        <Route path="ceny-na-polce" element={<ShelfPriceReport storeId={store.id} />} />
         <Route path="gratisy" element={<GratisReport storeId={store.id} />} />
         <Route path="protokoly" element={<ProtocolReport storeId={store.id} />} />
         <Route path="obroty-dostawcow" element={<SupplierTurnoverReport storeId={store.id} />} />

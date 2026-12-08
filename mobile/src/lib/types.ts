@@ -7,6 +7,8 @@ export type StoreSummary = {
   number: string
   name: string
   active: boolean
+  /** Tryb testowy sklepu: automatyzacje w budowie (np. przyjęcie dostaw) działają tylko tu. */
+  testMode: boolean
 }
 
 export type Me = {
@@ -724,4 +726,42 @@ export type PluCard = {
   createdAt: string
   sentAt: string | null
   cancelledAt: string | null
+}
+
+/** Przyjęcie dostaw (DeliveryResponse z backendu). */
+export type DeliveryKind = 'DOCUMENT' | 'COURIER'
+export type DeliveryPhotoKind = 'DOCUMENT' | 'PALLET' | 'PARCEL'
+export type DiscrepancyResolution = 'CORRECTION' | 'REDUCED_INVOICE'
+
+export type DeliverySupplier = { id: string; code: string | null; name: string; nip: string | null }
+
+export type IntakeDelivery = {
+  id: string
+  kind: DeliveryKind
+  status: 'NEW' | 'CONFIRMED' | 'CANCELLED'
+  supplier: DeliverySupplier | null
+  supplierName: string | null
+  supplierNip: string | null
+  documentNumber: string | null
+  description: string | null
+  quantitiesMatch: boolean
+  discrepancyResolution: DiscrepancyResolution | null
+  chilledTemperature: number | null
+  frozenTemperature: number | null
+  temperatureAlert: boolean
+  photos: { id: string; kind: DeliveryPhotoKind; path: string | null }[]
+  createdBy: string
+  createdAt: string
+  confirmedBy: string | null
+}
+
+/** Odczyt zdjęcia dokumentu przez AI; `supplier` = dostawca z listy sklepu po NIP-ie. */
+export type DeliveryScan = {
+  photoId: string
+  nip: string | null
+  name: string | null
+  documentNumber: string | null
+  documentDate: string | null
+  supplier: DeliverySupplier | null
+  readFailed: boolean
 }
