@@ -105,6 +105,8 @@ public final class InvoiceCloseMacro {
                 "WEBCLICK|" + WINDOW + "|" + INTEGRATION_RESULT,
                 "LABEL|bez-integracji",
                 "SLEEP|" + AFTER_RESULT_BACK_MS,
+                // Po integracji strona potrafi się wczytywać dłużej niż 10 s klików w menu („Nie ma przycisku”).
+                "WEBWAIT|" + WINDOW + "|" + PURCHASES_TAB + "||" + PAGE_TIMEOUT_MS,
                 "WEBOPEN|" + WINDOW + "|" + DIRECT_DELIVERIES + "|" + BL_SCREEN + "|" + BL_CREATE_CODE,
                 "WEBWAIT|" + WINDOW + "|" + BL_CREATE_CODE + "||" + PAGE_TIMEOUT_MS,
                 "WEBROWS|" + WINDOW + "|" + GRID + "|" + BL_ORDER_COLUMN + "|" + BL_CREATE_CODE + "|" + BL_NEXT_PAGE

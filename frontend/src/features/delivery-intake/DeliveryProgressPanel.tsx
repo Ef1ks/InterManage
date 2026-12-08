@@ -41,7 +41,12 @@ const STAGES: Record<Exclude<DeliveryStage, 'NEW' | 'CANCELLED'>, { label: strin
   SAVING: {
     label: 'Zapis na komputerze sklepu',
     tone: 'busy',
-    hint: 'Agent zapisuje plik faktury, zmianę cen i nowe artykuły; potem makro zamknie dostawę z wydrukiem.',
+    hint: 'Agent zapisuje plik faktury, zmianę cen i nowe artykuły; potem dostawa trafi do kolejki zamknięć.',
+  },
+  CLOSE_QUEUED: {
+    label: 'Czeka na zamknięcie',
+    tone: 'busy',
+    hint: 'Faktura jest w programie sklepu. Makro zamyka dostawy z kolejki razem, o pełnej godzinie, z wydrukiem.',
   },
   CLOSING: { label: 'Zamykanie dostawy', tone: 'busy', hint: 'Makro zamyka dostawę w programie sklepu z wydrukiem.' },
   ENTERED: { label: 'Wprowadzona', tone: 'done', hint: 'Dostawa zamknięta.' },
@@ -58,7 +63,7 @@ const TONES: Record<Tone, string> = {
   neutral: 'bg-muted text-foreground',
 }
 
-const LOCKED: DeliveryStage[] = ['SAVING', 'CLOSING', 'ENTERED']
+const LOCKED: DeliveryStage[] = ['SAVING', 'CLOSE_QUEUED', 'CLOSING', 'ENTERED']
 
 /** Droga potwierdzonej dostawy do wprowadzenia: faktura KSeF, podgląd, zapis, zamknięcie. */
 export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; delivery: IntakeDelivery }) {
@@ -132,7 +137,7 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
               Podgląd zmian
             </Button>
           )}
-          {stage === 'FAILED' && (
+          {(stage === 'FAILED' || stage === 'CLOSE_QUEUED') && (
             <Button
               size="sm"
               variant="outline"
@@ -140,7 +145,7 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
               disabled={entry.isPending}
               onClick={() => run('close')}
             >
-              Zamknij dostawę
+              {stage === 'CLOSE_QUEUED' ? 'Zamknij teraz' : 'Zamknij dostawę'}
             </Button>
           )}
           {stage === 'MANUAL' && (

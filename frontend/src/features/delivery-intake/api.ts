@@ -5,6 +5,7 @@ import { api, downloadFile, printFile } from '@/lib/api'
 import type {
   DeliveryInvoiceCandidate,
   EntryLineEdit,
+  EntryLinePrice,
   EntryProposal,
   FreshPrice,
   IntakeDelivery,
@@ -88,6 +89,20 @@ export function useEntryProposal(storeId: string, deliveryId: string | null) {
     queryFn: () => api<EntryProposal>(`${path(storeId)}/${deliveryId}/entry`),
     enabled: deliveryId !== null,
   })
+}
+
+/** Cena pozycji podglądu przeliczona dla podrodziny i ceny zakupu sztuki (bez zapisu). */
+export function fetchEntryLinePrice(
+  storeId: string,
+  deliveryId: string,
+  no: number,
+  subfamily: string | null,
+  unitNet: number | null,
+) {
+  const params = new URLSearchParams()
+  if (subfamily) params.set('subfamily', subfamily)
+  if (unitNet !== null) params.set('unitNet', String(unitNet))
+  return api<EntryLinePrice>(`${path(storeId)}/${deliveryId}/entry/lines/${no}/price?${params}`)
 }
 
 /** „Wprowadź” (podgląd z AI trwa kilkanaście sekund), reset i ręczne zamknięcie. */

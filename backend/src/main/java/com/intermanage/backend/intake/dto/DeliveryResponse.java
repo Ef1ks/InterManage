@@ -46,7 +46,8 @@ public record DeliveryResponse(
     /**
      * Droga do wprowadzenia. {@code stage}: NEW (do potwierdzenia), WAITING_INVOICE, WAITING_CORRECTION,
      * ALREADY_ENTERED (faktura wprowadzona w sklepie bez automatu), READY (gotowa do wprowadzenia) albo stan
-     * wprowadzania ({@code EntryState}: PREVIEW, SAVING, CLOSING, ENTERED, FAILED, MANUAL), przy anulowanej CANCELLED.
+     * wprowadzania ({@code EntryState}: PREVIEW, SAVING, CLOSING, ENTERED, FAILED, MANUAL; CLOSE_QUEUED: zapisana, czeka
+     * na godzinne makro zamknięć), przy anulowanej CANCELLED.
      * {@code fresh}: dostawca warzyw i mięsa; {@code autoEntry}: dostawca z automatem bez akceptacji.
      */
     public record Progress(String stage, InvoiceRef invoice, InvoiceRef correction, boolean invoiceLinkedManually,

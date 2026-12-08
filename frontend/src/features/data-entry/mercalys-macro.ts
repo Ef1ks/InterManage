@@ -103,6 +103,8 @@ export function buildDeliveryMacro(documents: MacroDocument[], print = false) {
       `WEBCLICK|${WINDOW}|${INTEGRATION_SCREEN.result}`,
       `LABEL|bez-integracji`,
       `SLEEP|${AFTER_RESULT_BACK_MS}`,
+      // Po integracji strona potrafi się wczytywać dłużej niż 10 s klików w menu („Nie ma przycisku”).
+      `WEBWAIT|${WINDOW}|${MENU.purchasesTab}||${PAGE_TIMEOUT_MS}`,
       `WEBOPEN|${WINDOW}|${MENU.directDeliveries}|${MENU.blScreen}|${bl.createCodeButton}`,
       `WEBWAIT|${WINDOW}|${bl.createCodeButton}||${PAGE_TIMEOUT_MS}`,
       `WEBROWS|${WINDOW}|${GRID}|${bl.orderColumn}|${bl.createCodeButton}|${bl.nextPageButton}|${documents.length}|${DIALOG}|${bl.confirmText}|${bl.confirmButton}`,
@@ -184,8 +186,11 @@ export function buildMissingItm8Macro(bonNumber: string, supplierCodes: string[]
   // na liniach poprzedniego bonu.
   const waitForFiles = `WEBWAIT|${WINDOW}|${screen.selectionButton}|${screen.filesHeading}|${PAGE_TIMEOUT_MS}`
   const openFiles = [
+    // Poprzednia strona potrafi się wczytywać dłużej niż domyślne 10 s klików: najpierw wczytane menu, a klik w Obsługę
+    // BL ponawiany, aż pokaże się lista plików.
+    `WEBWAIT|${WINDOW}|${MENU.purchasesTab}||${PAGE_TIMEOUT_MS}`,
     `WEBENSURE|${WINDOW}|${MENU.deliveries}|${MENU.purchasesTab}`,
-    `WEBOPEN|${WINDOW}|${MENU.deliveries}|${screen.menuItem}`,
+    `WEBOPEN|${WINDOW}|${MENU.deliveries}|${screen.menuItem}|${screen.selectionButton}`,
     // Klik w menu przeładowuje stronę, a stara lista ma ten sam nagłówek: bez przerwy czekanie przeszłoby od razu.
     `SLEEP|${BASE_BL_REOPEN_MS}`,
     waitForFiles,
@@ -197,12 +202,12 @@ export function buildMissingItm8Macro(bonNumber: string, supplierCodes: string[]
       // Pierwszy plik otwiera listę z menu, kolejne zaczynają na liście, na którą wróciło makro po poprzednim pliku.
       ...(index === 0 ? openFiles : [waitForFiles]),
       `WEBPICKRE|${WINDOW}|${screen.filesGrid}|(?<!\\d)0*${digits}\\D+0*${supplier}(?!\\d)|${PAGE_TIMEOUT_MS}|${label}`,
-      `WEBCLICK|${WINDOW}|${screen.selectionButton}`,
+      `WEBCLICK|${WINDOW}|${screen.selectionButton}|${PAGE_TIMEOUT_MS}`,
       `WEBWAIT|${WINDOW}|${screen.detailScreen}||${BASE_BL_TIMEOUT_MS}`,
       `WEBCOLLECT|${WINDOW}|${screen.linesGrid}|${screen.missingItm8Text}|${screen.itm8Column}|${screen.nextPageButton}|${screen.pageList}|${screen.stopOnEmptyPage}|${screen.bonColumn}|${bonNumber}`,
       // Po liniach bonu Powrót, a potem jeszcze raz wejście w Obsługę BL bazy: sam Powrót zostawia listę, na której
       // Mercalys przy kolejnym Wybór zgłasza błędy.
-      `WEBCLICK|${WINDOW}|${screen.backButton}`,
+      `WEBCLICK|${WINDOW}|${screen.backButton}|${PAGE_TIMEOUT_MS}`,
       waitForFiles,
       ...openFiles,
       `LABEL|${label}`,
@@ -1246,7 +1251,7 @@ const KG_UNIT = '2'
 
 /**
  * Makro kodów PLU dla nowych kodów 24…: dla każdego EAN-u po kolei karta artykułu (jednostka miary inna niż kg: kg
- * i Zatwierdź; z kaucją zawsze kg, kod kaucji i Zatwierdź), „Kod EAN13”, podwójny klik w wiersz z tym EAN-em, jednostka sprzedaży kg, typ PLU, sekcja wagi, numer
+ * i Zatwierdź; z kaucją zawsze kg, kod kaucji i Zatwierdź), „Kod EAN13”, podwójny klik w wiersz z tym EAN-em, jednostka sprzedaży kg, sekcja wagi, typ PLU, numer
  * klawisza wagi przepisany do kodu PLU, Zatwierdź, Tak. Z terminem spożycia jeszcze raz wiersz, „Karta PLU”, liczba dni,
  * Zatwierdź, Tak, Powrót. Dalej Powrót, „Tekst dowolny” z komentarzem „KOD: <PLU>”, Zatwierdź, Tak, Powrót, format
  * etykiety sekcji, Zatwierdź i ZER. Artykuł, który ma już kod PLU, nie dostaje nowego (jednostka i typ są zapisywane),
@@ -1285,6 +1290,7 @@ export function buildPluMacro({
   ]
   eans.forEach((ean, index) => {
     const hasPlu = `plu-ma-${index + 1}`
+    const typeSet = `plu-typ-${index + 1}`
     const unitKg = `jednostka-kg-${index + 1}`
     const deposit = deposits[ean]
     // Kod 12-cyfrowy Mercalys może pokazać jako EAN-13 z zerem z przodu.
@@ -1338,14 +1344,20 @@ export function buildPluMacro({
       `WEBREAD|${WINDOW}|${screen.pluField}|${PLU_VARIABLE}|^(\\d{1,4})?$|${PAGE_TIMEOUT_MS}`,
       `WEBKEY|${WINDOW}|${screen.eanUnitField}|^a${KG_UNIT}{Tab}`,
       `WEBVALUE|${WINDOW}|${screen.eanUnitField}|^0*${KG_UNIT}$`,
-      `WEBKEY|${WINDOW}|${screen.pluTypeField}|^a${pluType}{Tab}`,
-      `WEBVALUE|${WINDOW}|${screen.pluTypeField}|^${pluType}$`,
       `WEBIFVALUE|${WINDOW}|${screen.pluField}|^0?$|${hasPlu}|500`,
+      // Nowy kod: sekcja wagi (nadaje numer klawisza), kod PLU, dopiero potem typ PLU (typ bez kodu PLU
+      // Mercalys odrzuca komunikatem „uzupełnij kod PLU”).
       `WEBKEY|${WINDOW}|${screen.sectionField}|^a${section}{Tab}`,
       `WEBREAD|${WINDOW}|${screen.scaleKeyField}|${PLU_VARIABLE}|${PLU_PATTERN}|${c.scaleKeyTimeout}`,
       `WEBKEY|${WINDOW}|${screen.pluField}|^a${plu}{Tab}`,
       `WEBVALUE|${WINDOW}|${screen.pluField}|^${plu}$`,
+      `WEBKEY|${WINDOW}|${screen.pluTypeField}|^a${pluType}{Tab}`,
+      `WEBVALUE|${WINDOW}|${screen.pluTypeField}|^${pluType}$`,
+      `WEBGOTO|${typeSet}`,
       `LABEL|${hasPlu}`,
+      `WEBKEY|${WINDOW}|${screen.pluTypeField}|^a${pluType}{Tab}`,
+      `WEBVALUE|${WINDOW}|${screen.pluTypeField}|^${pluType}$`,
+      `LABEL|${typeSet}`,
       // Sekcja wagi odświeża stronę: jednostka i typ sprawdzone jeszcze raz tuż przed zapisem.
       `WEBVALUE|${WINDOW}|${screen.eanUnitField}|^0*${KG_UNIT}$`,
       `WEBVALUE|${WINDOW}|${screen.pluTypeField}|^${pluType}$`,

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { AlertTriangleIcon, SparklesIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { SubfamilyTreePicker } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,12 +16,13 @@ import {
 import { useDepositKinds } from '@/features/data-entry/api'
 import { DepositSelect } from '@/features/data-entry/DepositSelect'
 import { parseNumber } from '@/features/data-entry/grid-values'
-import { useAcceptEntry, useEntryAction, useEntryProposal } from '@/features/delivery-intake/api'
+import { fetchEntryLinePrice, useAcceptEntry, useEntryAction, useEntryProposal } from '@/features/delivery-intake/api'
 import { formatPrice, formatQuantity } from '@/features/documents/format'
+import { useSalesNomenclatures } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError } from '@/lib/api'
 import { marginOf } from '@/lib/margin'
-import type { EntryLineEdit, EntryProposalLine, IntakeDelivery } from '@/lib/types'
+import type { EntryLineEdit, EntryLinePrice, EntryProposalLine, IntakeDelivery } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 type Draft = {
@@ -31,6 +33,8 @@ type Draft = {
   brand?: string
   /** 0 = bez kaucji. */
   depositCode?: number
+  /** Cena przeliczona po zmianie podrodziny albo opakowania (zastępuje sugerowaną z podglądu). */
+  price?: EntryLinePrice
 }
 
 /** Najdłuższa nazwa artykułu w programie sklepu. */
@@ -58,6 +62,7 @@ export function EntryDialog({
 }) {
   const proposal = useEntryProposal(storeId, delivery.id)
   const accept = useAcceptEntry(storeId)
+  const nomenclatures = useSalesNomenclatures(storeId)
   const reset = useEntryAction(storeId)
   const depositKinds = useDepositKinds(storeId, true)
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
@@ -78,6 +83,33 @@ export function EntryDialog({
 
   const edit = (no: number, change: Draft) =>
     setDrafts((current) => ({ ...current, [no]: { ...current[no], ...change } }))
+
+  const [pricing, setPricing] = useState<number | null>(null)
+
+  /**
+   * Przelicza cenę pozycji dla podrodziny i ceny zakupu sztuki. {@code apply}: wpisuje cenę do pola; bez niego tylko
+   * wtedy, gdy pole jest puste i nikt w nim nie pisał.
+   */
+  const recalcPrice = (line: ReturnType<typeof withDraft>, subfamily: string | null, apply: boolean) => {
+    setPricing(line.no)
+    fetchEntryLinePrice(storeId, delivery.id, line.no, subfamily, line.unitNet)
+      .then((price) => {
+        setDrafts((current) => {
+          const draft = current[line.no] ?? {}
+          const fill = price.salePrice !== null && (apply || (draft.salePrice === undefined && line.salePrice === null))
+          return {
+            ...current,
+            [line.no]: { ...draft, price, ...(fill ? { salePrice: formatPrice(price.salePrice) } : {}) },
+          }
+        })
+        if (apply && price.salePrice === null)
+          toast.warning('Brak ceny sugerowanej', {
+            description: 'Dostawca ani podrodzina nie mają ustawionej marży. Wpisz cenę ręcznie.',
+          })
+      })
+      .catch((error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się policzyć ceny'))
+      .finally(() => setPricing((current) => (current === line.no ? null : current)))
+  }
 
   const submit = () => {
     const edits: EntryLineEdit[] = []
@@ -273,23 +305,19 @@ export function EntryDialog({
                           {!line.known && !line.manual && (
                             <span className="mt-1 flex items-center gap-1 text-xs">
                               Podrodzina
-                              <input
-                                list={`subfamilies-${line.no}`}
-                                value={draft.subfamilyCode ?? line.subfamilyCode ?? ''}
-                                maxLength={6}
+                              <SubfamilyTreePicker
+                                options={nomenclatures.data}
+                                loading={nomenclatures.isPending}
+                                value={(draft.subfamilyCode ?? line.subfamilyCode ?? '') || null}
+                                onChange={(code) => {
+                                  edit(line.no, { subfamilyCode: code })
+                                  recalcPrice(line, code, false)
+                                }}
+                                proposals={line.subfamilyProposals}
+                                invalid={!line.subfamilyCode}
                                 aria-label={`Podrodzina ${line.name ?? line.no}`}
-                                onChange={(event) => edit(line.no, { subfamilyCode: event.target.value })}
-                                className={cn(
-                                  inputClass,
-                                  'w-24 text-left',
-                                  !line.subfamilyCode && 'border-destructive',
-                                )}
+                                className="w-72"
                               />
-                              <datalist id={`subfamilies-${line.no}`}>
-                                {line.subfamilyProposals.map((code) => (
-                                  <option key={code} value={code} />
-                                ))}
-                              </datalist>
                             </span>
                           )}
                         </td>
@@ -341,12 +369,26 @@ export function EntryDialog({
                           )}
                           <span className="block text-xs text-muted-foreground tabular-nums">
                             {line.currentSalePrice !== null && `było ${formatPrice(line.currentSalePrice)}`}
-                            {line.suggestedPrice !== null && ` · sugerowana ${formatPrice(line.suggestedPrice)}`}
+                            {line.suggestedPrice !== null &&
+                              `${line.currentSalePrice !== null ? ' · ' : ''}sugerowana ${formatPrice(line.suggestedPrice)}`}
                           </span>
                           {line.priceSource && (
                             <span className="block max-w-48 text-xs whitespace-normal text-muted-foreground">
                               {line.priceSource}
                             </span>
+                          )}
+                          {!(data.fresh && line.known) && !line.manual && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              className="mt-0.5"
+                              loading={pricing === line.no}
+                              disabled={pricing === line.no}
+                              onClick={() => recalcPrice(line, line.subfamilyCode, true)}
+                            >
+                              Ustaw sugerowaną
+                            </Button>
                           )}
                         </td>
                         <td
@@ -416,6 +458,8 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     else invalid = true
   }
   if (draft?.subfamilyCode !== undefined) subfamilyCode = draft.subfamilyCode.trim() || null
+  const suggestedPrice = draft?.price ? draft.price.suggestedPrice : line.suggestedPrice
+  const priceSource = draft?.price ? draft.price.source : line.priceSource
   const name = draft?.name !== undefined ? draft.name.trim() : line.name
   const nameInvalid = !line.known && !line.manual && (!name || name.length > NAME_LIMIT)
   if (nameInvalid) invalid = true
@@ -423,5 +467,17 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     salePrice !== null && unitNet !== null && line.vatPercent !== null
       ? marginOf(salePrice, line.vatPercent, unitNet)
       : line.margin
-  return { ...line, quantity, unitNet, salePrice, packSize, subfamilyCode, liveMargin, invalid, nameInvalid }
+  return {
+    ...line,
+    quantity,
+    unitNet,
+    salePrice,
+    packSize,
+    subfamilyCode,
+    suggestedPrice,
+    priceSource,
+    liveMargin,
+    invalid,
+    nameInvalid,
+  }
 }

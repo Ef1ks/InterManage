@@ -363,7 +363,8 @@ function ConfirmForm({
     const timer = setTimeout(() => setSearch(text), text ? SEARCH_DELAY_MS : 0)
     return () => clearTimeout(timer)
   }, [searchText, search])
-  const found = useScaleArticles(storeId, search)
+  // Producent z pola (z etykiety albo wpisany): artykuły tej marki są na górze wyników.
+  const found = useScaleArticles(storeId, search, producer.trim())
 
   const choices: PluCardArticle[] = []
   for (const item of [card.article, ...card.candidates, picked]) {

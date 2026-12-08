@@ -259,6 +259,28 @@ class PluCardIntegrationTests {
         return "/api/stores/" + storeId + "/plu-cards";
     }
 
+    @Test
+    void producerBrandGoesFirstInProposalsAndSearch() throws Exception {
+        // Po nazwie Sokołów jest pierwszy (1 = KIELBASA A, 2 = KIELBASA B), etykieta jest Pekpolu.
+        String sokolow = product("0000099045870", "2405800000000", "KIELBASA A", true);
+        String pekpol = product("0000099045871", "2405810000000", "KIELBASA B", true);
+        jdbc.update("update products set brand = 'SOKOLOW' where id = ?::uuid", sokolow);
+        jdbc.update("update products set brand = 'PEKPOL' where id = ?::uuid", pekpol);
+        when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
+                "Kiełbasa", null, "Pekpol Ostrołęka S.A., ul. Kołobrzeska 1", null, PluProductType.COLD_CUT, 1,
+                new BigDecimal("0.6"), List.of(2), List.of()));
+        scan().andExpect(status().isOk())
+                .andExpect(jsonPath("$.candidates[0].id").value(pekpol))
+                .andExpect(jsonPath("$.candidates[1].id").value(sokolow));
+
+        mvc.perform(get(url("/articles")).param("query", "kielbasa").cookie(owner))
+                .andExpect(jsonPath("$[0].id").value(sokolow));
+        mvc.perform(get(url("/articles")).param("query", "kielbasa").param("producer", "PEKPOL Ostrołęka")
+                        .cookie(owner))
+                .andExpect(jsonPath("$[0].id").value(pekpol))
+                .andExpect(jsonPath("$[1].id").value(sokolow));
+    }
+
     private String url(String path) {
         return url() + path;
     }

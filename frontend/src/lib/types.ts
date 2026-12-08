@@ -6651,6 +6651,7 @@ export type DeliveryStage =
   | 'READY'
   | 'PREVIEW'
   | 'SAVING'
+  | 'CLOSE_QUEUED'
   | 'CLOSING'
   | 'ENTERED'
   | 'FAILED'
@@ -6692,6 +6693,9 @@ export type DeliveryInvoiceCandidate = {
   takenBy: string | null
   entered: boolean
 }
+
+/** Cena pozycji podglądu po zmianie podrodziny albo opakowania: sugerowana i do ustawienia (wyższa obecna zostaje). */
+export type EntryLinePrice = { suggestedPrice: number | null; salePrice: number | null; source: string | null }
 
 export type EntryProposalLine = {
   no: number

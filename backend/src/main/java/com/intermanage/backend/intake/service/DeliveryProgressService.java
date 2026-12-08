@@ -19,6 +19,7 @@ import com.intermanage.backend.intake.dto.DeliveryResponse;
 import com.intermanage.backend.intake.entity.Delivery;
 import com.intermanage.backend.intake.entity.DeliveryStatus;
 import com.intermanage.backend.intake.entity.DiscrepancyResolution;
+import com.intermanage.backend.intake.entity.EntryState;
 import com.intermanage.backend.intake.entity.IntakeSupplierSettings;
 import com.intermanage.backend.intake.mapper.DeliveryMapper;
 import com.intermanage.backend.intake.repository.IntakeSupplierSettingsRepository;
@@ -32,6 +33,8 @@ import com.intermanage.backend.ksef.repository.KsefInvoiceRepository;
 public class DeliveryProgressService {
 
     public static final String READY = "READY";
+    /** Zapisana w programie sklepu, czeka na godzinne makro zamknięć. */
+    public static final String CLOSE_QUEUED = "CLOSE_QUEUED";
 
     private final KsefInvoiceRepository invoices;
     private final KsefInvoiceEntryRepository entries;
@@ -83,6 +86,9 @@ public class DeliveryProgressService {
         }
         if (delivery.getStatus() == DeliveryStatus.NEW) {
             return "NEW";
+        }
+        if (delivery.getEntryState() == EntryState.SAVING && delivery.getCloseQueuedAt() != null) {
+            return CLOSE_QUEUED;
         }
         if (delivery.getEntryState() != null) {
             return delivery.getEntryState().name();

@@ -65,7 +65,14 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID> {
 
     Optional<Delivery> findByXmlQueueItemId(UUID xmlQueueItemId);
 
-    Optional<Delivery> findByCloseJobId(UUID closeJobId);
+    List<Delivery> findByCloseJobId(UUID closeJobId);
+
+    /** Dostawy w kolejce zamknięć (wszystkie sklepy), od najdawniej czekającej. */
+    @Query("""
+            select d from Delivery d where d.closeQueuedAt is not null
+            and d.entryState = com.intermanage.backend.intake.entity.EntryState.SAVING
+            order by d.closeQueuedAt""")
+    List<Delivery> findQueuedForClose();
 
     Optional<Delivery> findByDepositJobId(UUID depositJobId);
 

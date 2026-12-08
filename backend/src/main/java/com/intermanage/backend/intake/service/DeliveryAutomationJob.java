@@ -43,4 +43,20 @@ public class DeliveryAutomationJob {
             log.warn("Automat przyjęć", e);
         }
     }
+
+    /** O pełnej godzinie: dostawy z kolejki zamknięć każdego sklepu idą razem jednym makrem zamknięcia. */
+    @Scheduled(cron = "${app.intake.close.cron:0 0 * * * *}", zone = "Europe/Warsaw")
+    public void closeQueued() {
+        if (!enabled) {
+            return;
+        }
+        try {
+            int closing = entries.closeQueued();
+            if (closing > 0) {
+                log.info("Kolejka zamknięć dostaw: zlecono {}", closing);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Kolejka zamknięć dostaw", e);
+        }
+    }
 }
