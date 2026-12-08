@@ -102,6 +102,7 @@ Zdjęcia z czatu (wysłane, wklejone Ctrl+V, przeciągnięte) idą do osobnego b
    - **Public access**: zostaw wyłączone. Nie włączaj „R2.dev subdomain” i nie podpinaj Custom Domain. To bucket prywatny, inaczej niż `cdn.intermanage.pl`.
    - **CORS policy**: nie dodawaj. Przeglądarka nie pobiera zdjęć skryptem, tylko w `<img>` i zwykłym linkiem, a do tego CORS nie jest potrzebny.
    - **Object lifecycle rules** → Add rule: nazwa „Zdjęcia czatu po 8 dniach”, prefiks `chat/`, akcja **Delete uploaded objects after 8 days**. W tej samej regule (albo w osobnej) **Abort incomplete multipart uploads after 1 day**.
+   - Druga reguła: nazwa „Zdjęcia dostaw po 60 dniach”, prefiks `dostawy/`, akcja **Delete uploaded objects after 60 days** (zdjęcia z Przyjęcia dostaw, `docs/moduly/przyjecie-dostaw.md`). Bez niej zdjęcia dostaw zostają w buckecie na zawsze, choć aplikacja po 60 dniach już ich nie pokazuje.
 3. R2 → **Manage API tokens** → **Create Account API token**:
    - nazwa `intermanage-chat`,
    - uprawnienia **Object Read & Write**,

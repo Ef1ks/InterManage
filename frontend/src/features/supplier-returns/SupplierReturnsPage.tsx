@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   CheckIcon,
@@ -32,6 +32,7 @@ import type {
   SupplierReturnCandidates,
   SupplierReturnDetails,
   SupplierReturnDocument,
+  SupplierReturnRowAmount,
   SupplierReturnStatus,
   SupplierReturnSummary,
 } from '@/lib/types'
@@ -54,6 +55,7 @@ const HINT = 'supplier-returns'
 const dateTime = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'short', timeStyle: 'short' })
 const date = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'short' })
 const money = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const price = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 const quantity = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 3 })
 
 const errorMessage = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback)
@@ -550,6 +552,7 @@ function Attachments({ storeId, details }: { storeId: string; details: SupplierR
               {picking === 'invoice'
                 ? ' Zaznacz wszystkie korekty, którymi dostawca rozliczył zwrot.'
                 : ' Zaznacz wszystkie bony, na których są artykuły zwrotu.'}
+              {' Na zielono ilość zgodna ze zwrotem.'}
             </DialogDescription>
           </DialogHeader>
           {candidates.isPending ? (
@@ -624,6 +627,7 @@ function CandidateList({
           ],
           common: item.common,
           matched: item.rows,
+          amounts: item.amounts,
           attached: item.attached,
         }))
       : (part === 'delivery' ? candidates.deliveries : candidates.corrections).map((item) => ({
@@ -636,6 +640,7 @@ function CandidateList({
           ],
           common: item.common as number | null,
           matched: item.rows,
+          amounts: item.amounts,
           attached: item.attached,
         }))
   if (rows.length === 0) {
@@ -690,11 +695,12 @@ function CandidateList({
                   <span className="text-xs text-muted-foreground tabular-nums">
                     {row.meta.filter(Boolean).join(' · ')}
                   </span>
-                  {row.common != null && row.matched.length > 0 && (
-                    <span className="text-xs text-emerald-800 dark:text-emerald-300">
-                      <CheckIcon aria-hidden className="mr-1 inline size-3.5 align-[-0.15em]" />
-                      {namesOf(row.matched, names).join(', ')}
-                    </span>
+                  {row.common != null && row.amounts.length > 0 && (
+                    <CandidateAmounts
+                      amounts={row.amounts}
+                      lines={candidates.lines}
+                      label={part === 'delivery' ? 'Na bonie' : part === 'correction' ? 'Na korekcie' : 'Na fakturze'}
+                    />
                   )}
                   {row.common != null && row.matched.length > 0 && missing.length > 0 && (
                     <span className="text-xs text-muted-foreground">
@@ -726,6 +732,56 @@ function CandidateList({
         })}
       </ul>
     </div>
+  )
+}
+
+/**
+ * Artykuły zwrotu na kandydacie: ile oddajemy, a ile i po jakiej cenie jest na dokumencie. Ilość zgodna ze zwrotem
+ * (bez znaku: korekta jest na minus) na zielono, bo po niej widać, której dostawy albo korekty dotyczy zwrot.
+ */
+function CandidateAmounts({
+  amounts,
+  lines,
+  label,
+}: {
+  amounts: SupplierReturnRowAmount[]
+  lines: SupplierReturnCandidates['lines']
+  label: string
+}) {
+  return (
+    <span className="mt-1 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-0.5 text-xs tabular-nums">
+      <span className="text-faint-foreground">Artykuł</span>
+      <span className="text-right text-faint-foreground">Zwrot</span>
+      <span className="text-right text-faint-foreground">{label}</span>
+      {amounts.map((amount) => {
+        const line = lines.find((item) => item.row === amount.row)
+        const same = line != null && amount.quantity != null && Math.abs(amount.quantity) === Math.abs(line.quantity)
+        return (
+          <Fragment key={amount.row}>
+            <span className="truncate" title={line?.name}>
+              {line?.name}
+            </span>
+            <span className="text-right">{line && quantity.format(line.quantity)}</span>
+            <span className="text-right whitespace-nowrap">
+              {amount.quantity == null ? (
+                <span className="text-muted-foreground">jest</span>
+              ) : (
+                <span
+                  className={cn(
+                    'font-medium',
+                    same && 'rounded bg-emerald-200 px-1 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
+                  )}
+                >
+                  {amount.quantity < 0 ? '−' : ''}
+                  {quantity.format(Math.abs(amount.quantity))}
+                </span>
+              )}
+              {amount.price != null && ` × ${price.format(amount.price)} zł`}
+            </span>
+          </Fragment>
+        )
+      })}
+    </span>
   )
 }
 

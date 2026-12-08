@@ -159,6 +159,18 @@ internal sealed class MacroFile
     public string Key => Kind + "/" + FileName.ToLowerInvariant();
 }
 
+/// <summary>Ping strumienia (co 20 s): czy ten agent jest głównym agentem sklepu.</summary>
+internal sealed class StreamPing
+{
+    public bool Leader { get; set; }
+}
+
+/// <summary>Stan dzisiejszych danych sklepu ze strumienia (po połączeniu i co minutę).</summary>
+internal sealed class StreamData
+{
+    public DataFreshness? DataUpdate { get; set; }
+}
+
 /// <summary>Odpowiedź na zgłoszenie stanu komputera: makro zaproponowane temu komputerowi albo nic.</summary>
 internal sealed class MacroPoll
 {
@@ -245,6 +257,10 @@ internal sealed class ApiClient : IDisposable
     static ApiClient()
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Tls13;
+        // Mało nowych połączeń w logach sieci sklepu (zapora, SentinelOne): domyślnie .NET zamyka bezczynne połączenie
+        // po 100 s, więc prawie każde krótkie żądanie (np. /hello co 5 min) otwierało nową sesję TLS i pytało DNS.
+        // Przy 10 min /hello podtrzymuje jedno połączenie na krótkie żądania, obok stałego strumienia.
+        ServicePointManager.MaxServicePointIdleTime = (int)TimeSpan.FromMinutes(10).TotalMilliseconds;
     }
 
     public ApiClient(string server, string key)
@@ -257,7 +273,7 @@ internal sealed class ApiClient : IDisposable
             DefaultProxyCredentials = CredentialCache.DefaultCredentials,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             AllowAutoRedirect = false,
-            // Domyślne 2 połączenia zajmuje czekanie na pliki i wysyłka raportu, a czekają jeszcze makra.
+            // Domyślne 2 połączenia zajmuje strumień i wysyłka raportu, a pliki i makra też coś wysyłają.
             MaxConnectionsPerServer = 8,
         };
         http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
@@ -273,9 +289,86 @@ internal sealed class ApiClient : IDisposable
             user = Environment.UserName,
         }, TimeSpan.FromSeconds(30), cancel);
 
-    public Task<QueueFiles> WaitForFilesAsync(int seconds, CancellationToken cancel) =>
-        SendJsonAsync<QueueFiles>(HttpMethod.Get, "/api/store-agent/file-queue/wait?timeout=" + seconds, null,
-            TimeSpan.FromSeconds(seconds + 20), cancel);
+    /// <summary>Pliki z kolejki przydzielone temu agentowi od razu (po sygnale <c>files</c> ze strumienia).</summary>
+    public Task<QueueFiles> ClaimFilesAsync(CancellationToken cancel) =>
+        SendJsonAsync<QueueFiles>(HttpMethod.Post, "/api/store-agent/file-queue/claim", null,
+            TimeSpan.FromSeconds(30), cancel);
+
+    /// <summary>
+    /// Jedno stałe połączenie z serwerem (Server-Sent Events, od 1.18.0): serwer co 20 s wysyła <c>ping</c>, a gdy coś
+    /// jest dla agenta, <c>files</c>, <c>macro</c> albo <c>data</c>. Kończy się, gdy serwer zamknie połączenie, zerwie
+    /// się łącze albo przez <paramref name="silence"/> nie przyjdzie nic (zawieszone połączenie, np. w Cloudflare).
+    /// <paramref name="connected"/> wywołuje po nagłówkach odpowiedzi, <paramref name="received"/> przy każdej wiadomości
+    /// (nazwa, dane JSON).
+    /// </summary>
+    public async Task StreamAsync(Action connected, Action<string, string> received, TimeSpan silence,
+        CancellationToken cancel)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, server + "/api/store-agent/stream");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        using var response = await SendAsync(request, TimeSpan.FromSeconds(30), cancel,
+            HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+        using var body = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        using var reader = new StreamReader(body, Encoding.UTF8);
+        // .NET Framework nie przerywa ReadLineAsync tokenem: przerywa go zamknięcie odpowiedzi.
+        using var abort = cancel.Register(() => response.Dispose());
+        connected();
+        string name = "message";
+        var data = new StringBuilder();
+        while (true)
+        {
+            var read = reader.ReadLineAsync();
+            if (await Task.WhenAny(read, Task.Delay(silence, cancel)).ConfigureAwait(false) != read)
+            {
+                response.Dispose();
+                cancel.ThrowIfCancellationRequested();
+                throw new ServerUnavailableException("Serwer milczy od " + (int)silence.TotalSeconds + " s");
+            }
+            string? line;
+            try
+            {
+                line = await read.ConfigureAwait(false);
+            }
+            catch (Exception error) when (!(error is OperationCanceledException))
+            {
+                cancel.ThrowIfCancellationRequested();
+                throw new ServerUnavailableException("Połączenie z serwerem przerwane: " + Inner(error), error);
+            }
+            if (line == null)
+            {
+                cancel.ThrowIfCancellationRequested();
+                throw new ServerUnavailableException("Serwer zamknął połączenie");
+            }
+            if (line.Length == 0)
+            {
+                if (data.Length > 0) received(name, data.ToString());
+                name = "message";
+                data.Clear();
+            }
+            else if (line.StartsWith("event:", StringComparison.Ordinal))
+            {
+                name = line.Substring(6).Trim();
+            }
+            else if (line.StartsWith("data:", StringComparison.Ordinal))
+            {
+                if (data.Length > 0) data.Append('\n');
+                data.Append(line.Substring(5).TrimStart(' '));
+            }
+            // Komentarze (":") i "retry:" pomijamy.
+        }
+    }
+
+    public static T? Parse<T>(string json) where T : class
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     public async Task<byte[]> DownloadAsync(string id, CancellationToken cancel)
     {
@@ -408,20 +501,15 @@ internal sealed class ApiClient : IDisposable
     }
 
     /// <summary>
-    /// Stan komputera i czekanie na makro zlecone z przeglądarki (long polling): serwer odpowiada, gdy ten komputer
-    /// dostanie makro, albo po <paramref name="timeout"/> sekundach. <paramref name="handled"/> = makro już odliczane
-    /// albo wykonywane, serwer nie przyśle go drugi raz.
+    /// Stan komputera, tylko przy zmianie i po każdym połączeniu strumienia (od 1.18.0): serwer trzyma go, dopóki
+    /// strumień działa. W odpowiedzi makro zaproponowane temu komputerowi i prośba o AnyDeska, jak w wiadomości
+    /// <c>macro</c>. <paramref name="remoteHelpHandled"/> = ostatnia wykonana prośba o AnyDeska.
     /// </summary>
-    public Task<MacroPoll> MacroWaitAsync(int idleSeconds, bool locked, bool playerRunning, string? playerVersion,
-        bool busy, string? handled, int timeout, string? anydeskId, bool anydeskReady, string? remoteHelpHandled,
-        CancellationToken cancel) =>
-        SendJsonAsync<MacroPoll>(HttpMethod.Post, "/api/store-agent/macro-jobs/wait",
-            new
-            {
-                idleSeconds, locked, playerRunning, busy, playerVersion, handled, timeout, anydeskId, anydeskReady,
-                remoteHelpHandled,
-            },
-            TimeSpan.FromSeconds(timeout + 20), cancel);
+    public Task<MacroPoll> MachineStateAsync(int idleSeconds, bool locked, bool playerRunning, string? playerVersion,
+        bool busy, string? anydeskId, bool anydeskReady, string? remoteHelpHandled, CancellationToken cancel) =>
+        SendJsonAsync<MacroPoll>(HttpMethod.Post, "/api/store-agent/machine-state",
+            new { idleSeconds, locked, playerRunning, busy, playerVersion, anydeskId, anydeskReady, remoteHelpHandled },
+            TimeSpan.FromSeconds(30), cancel);
 
     /// <summary>Plik zapisany przez makro, spakowany gzipem.</summary>
     public async Task MacroFileAsync(string id, string key, string name, byte[] content, CancellationToken cancel)
@@ -487,14 +575,14 @@ internal sealed class ApiClient : IDisposable
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, TimeSpan timeout,
-        CancellationToken cancel)
+        CancellationToken cancel, HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(timeout);
         HttpResponseMessage response;
         try
         {
-            response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, limit.Token)
+            response = await http.SendAsync(request, completion, limit.Token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)

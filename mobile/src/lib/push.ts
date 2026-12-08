@@ -31,7 +31,7 @@ Notifications.setNotificationHandler({
 })
 
 /** Ekrany, które może otworzyć dotknięcie powiadomienia (`data.url` z serwera). */
-const OPENABLE: Href[] = ['/requests', '/']
+const OPENABLE: Href[] = ['/requests', '/delivery-intake', '/']
 const CHAT_URL = /^\/chat\/[0-9a-f-]{36}$/
 
 function target(url: unknown): Href | null {

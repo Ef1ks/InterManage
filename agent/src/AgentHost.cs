@@ -17,8 +17,9 @@ internal enum AgentState
 }
 
 /// <summary>
-/// Serce agenta: konfiguracja z serwera (<c>/hello</c> przy starcie i co 5 minut), zapis plików z kolejki
-/// (<see cref="FileSaver"/>), pilnowanie folderów (<see cref="FolderWatcher"/>) i stan pokazywany przy ikonie.
+/// Serce agenta: konfiguracja z serwera (<c>/hello</c> przy starcie i co 5 minut), jedno stałe połączenie z serwerem
+/// (strumień SSE, od 1.18.0, <see cref="StreamLoopAsync"/>), zapis plików z kolejki (<see cref="FileSaver"/>),
+/// pilnowanie folderów (<see cref="FolderWatcher"/>) i stan pokazywany przy ikonie.
 ///
 /// Agent może działać na każdym komputerze sklepu: pliki z kolejki zapisuje każdy, a folderów pilnuje i dane
 /// z Mercalys aktualizuje tylko główny agent (<see cref="IsLeader"/>, dzierżawa na serwerze). Gdy główny przestaje
@@ -49,6 +50,29 @@ internal sealed class AgentHost : IDisposable
     {
         DataUpdated?.Invoke(freshness != null && freshness.Date.Length > 0 ? freshness : null);
     }
+
+    /// <summary>Strumień połączył się (pierwszy raz albo od nowa): makra zgłaszają stan komputera od nowa.</summary>
+    public event Action? StreamConnected;
+
+    /// <summary>Makro albo prośba o AnyDeska ze strumienia.</summary>
+    public event Action<MacroPoll>? MacroPushed;
+
+    /// <summary>Strumień działa: sygnały plików i makr przychodzą same.</summary>
+    public bool Streaming { get; private set; }
+
+    /// <summary>Sygnał <c>files</c> ze strumienia: w kolejce sklepu czekają pliki.</summary>
+    private readonly SemaphoreSlim filesSignal = new(0, 1);
+
+    public void SignalFiles()
+    {
+        lock (filesSignal)
+        {
+            if (filesSignal.CurrentCount == 0) filesSignal.Release();
+        }
+    }
+
+    /// <summary>Czeka na sygnał plików najwyżej <paramref name="limit"/>; true = sygnał przyszedł.</summary>
+    public Task<bool> WaitForFilesAsync(TimeSpan limit, CancellationToken cancel) => filesSignal.WaitAsync(limit, cancel);
 
     /// <summary>Ten agent został albo przestał być głównym agentem sklepu.</summary>
     public event Action? LeadershipChanged;
@@ -93,6 +117,7 @@ internal sealed class AgentHost : IDisposable
         var cancel = cts.Token;
         Set(AgentState.Degraded, "Łączenie z " + settings.ServerUrl + "…");
         Task.Run(() => HelloLoopAsync(cancel));
+        Task.Run(() => StreamLoopAsync(cancel));
         Task.Run(() => new FileSaver(this).RunAsync(cancel));
         Task.Run(() => folders.RunAsync(cancel));
         Task.Run(() => reports.RunAsync(cancel));
@@ -104,6 +129,7 @@ internal sealed class AgentHost : IDisposable
         {
             running?.Cancel();
             running = null;
+            Streaming = false;
             watcher?.Dispose();
             watcher = null;
             Api?.Dispose();
@@ -216,6 +242,95 @@ internal sealed class AgentHost : IDisposable
                 await SafeDelay(delay, cancel);
                 delay = TimeSpan.FromSeconds(Math.Min(60, delay.TotalSeconds * 2));
             }
+        }
+    }
+
+    private static readonly Random Random = new();
+
+    private static int Jitter(int min, int max)
+    {
+        lock (Random) return Random.Next(min, max);
+    }
+
+    /// <summary>Serwer pinguje strumień co 20 s; tyle ciszy znaczy zawieszone połączenie.</summary>
+    private static TimeSpan StreamSilence => Limits.Seconds("streamSilenceSeconds", 65, 30, 600);
+
+    /// <summary>
+    /// Jedno stałe połączenie z serwerem: ping co 20 s (rola głównego agenta), sygnał plików, makra i stan danych.
+    /// Zerwane łączy od nowa, z przerwą narastającą do minuty.
+    /// </summary>
+    private async Task StreamLoopAsync(CancellationToken cancel)
+    {
+        var delay = TimeSpan.FromSeconds(1);
+        while (!cancel.IsCancellationRequested)
+        {
+            var api = Api;
+            if (api == null) return;
+            if (Config == null)
+            {
+                // Najpierw konfiguracja z /hello (foldery, limity), potem strumień.
+                await SafeDelay(TimeSpan.FromMilliseconds(500), cancel);
+                continue;
+            }
+            try
+            {
+                await api.StreamAsync(() =>
+                {
+                    Streaming = true;
+                    delay = TimeSpan.FromSeconds(1);
+                    ServerOk();
+                    StreamConnected?.Invoke();
+                }, OnStreamEvent, StreamSilence, cancel).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (InvalidKeyException error)
+            {
+                Streaming = false;
+                KeyRejected(error.Message);
+                await SafeDelay(TimeSpan.FromMinutes(5), cancel);
+                continue;
+            }
+            catch (Exception error)
+            {
+                if (Streaming) Log.Info("Połączenie z serwerem przerwane: " + error.Message + ", łączę od nowa");
+                else ServerProblem(error.Message);
+            }
+            Streaming = false;
+            // Losowy dodatek: po restarcie serwera (wdrożenie) komputery sklepu nie łączą się w tej samej chwili.
+            await SafeDelay(delay + TimeSpan.FromMilliseconds(Jitter(1500, 6000)), cancel);
+            delay = TimeSpan.FromSeconds(Math.Min(60, delay.TotalSeconds * 2));
+        }
+    }
+
+    private void OnStreamEvent(string name, string data)
+    {
+        try
+        {
+            switch (name)
+            {
+                case "ping":
+                    var ping = ApiClient.Parse<StreamPing>(data);
+                    if (ping != null) SetLeader(ping.Leader);
+                    break;
+                case "files":
+                    SignalFiles();
+                    break;
+                case "macro":
+                    var macro = ApiClient.Parse<MacroPoll>(data);
+                    if (macro != null) MacroPushed?.Invoke(macro);
+                    break;
+                case "data":
+                    var fresh = ApiClient.Parse<StreamData>(data);
+                    if (fresh != null) ReportDataUpdate(fresh.DataUpdate);
+                    break;
+            }
+        }
+        catch (Exception error)
+        {
+            Log.Warn("Wiadomość " + name + " z serwera: " + error.Message);
         }
     }
 

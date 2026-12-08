@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
+using System.Reflection;
 using System.Windows.Forms;
 
 namespace Intermanage.Collector
@@ -757,6 +759,44 @@ namespace Intermanage.Collector
         private Color ink = Color.White;
         private int percent = -1;
         private Icon icon = Icon.None;
+        private bool logo;
+
+        /// <summary>Logo retilo (res\logo.bmp, biały napis na kolorze paska), wczytane raz; null = brak, wtedy sam tekst.</summary>
+        private static Bitmap logoImage;
+        private static bool logoLoaded;
+
+        private static Bitmap LogoImage
+        {
+            get
+            {
+                if (!logoLoaded)
+                {
+                    logoLoaded = true;
+                    try
+                    {
+                        using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.bmp"))
+                        {
+                            logoImage = stream == null ? null : new Bitmap(stream);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        logoImage = null;
+                    }
+                }
+                return logoImage;
+            }
+        }
+
+        /// <summary>Logo przed tekstem po lewej (ekran główny i parowanie).</summary>
+        public void ShowLogo(bool on)
+        {
+            if (logo != on)
+            {
+                logo = on;
+                Invalidate();
+            }
+        }
 
         public void Show(Icon newIcon, string leftText, string rightText, Color background, Color foreground, int progress)
         {
@@ -848,6 +888,18 @@ namespace Intermanage.Collector
             {
                 DrawIcon(g, height);
                 start = IconLeft + IconWidth + 3;
+            }
+            // Logo ma tło w kolorze zwykłego paska; na czerwonym (słaba bateria) zostaje sam napis.
+            Bitmap image = logo ? LogoImage : null;
+            if (image != null && back == Theme.Ink)
+            {
+                g.DrawImage(image, start + 1, (height - image.Height) / 2);
+                start += image.Width + 8;
+            }
+            else if (logo)
+            {
+                Write(g, "retilo", Theme.Bold, ink, start, y);
+                start += TextWidth(g, "retilo ", Theme.Bold);
             }
             int rightWidth = TextWidth(g, right, Theme.Bold);
             Write(g, Cut(g, left, Theme.Bold, width - rightWidth - start - 11), Theme.Bold, ink, start, y);

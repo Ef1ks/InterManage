@@ -72,6 +72,7 @@ import { StoreLogPage } from '@/features/store-log/StoreLogPage'
 import { StoreUsersPage } from '@/features/store-users/StoreUsersPage'
 import { StoreResultsPage } from '@/features/store-results/StoreResultsPage'
 import { ShelfMapPage } from '@/features/shelf-map/ShelfMapPage'
+import { DeliveryIntakePage } from '@/features/delivery-intake/DeliveryIntakePage'
 
 /** Gotowe moduły; reszta kategorii pokazuje stronę "w przygotowaniu". */
 const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
@@ -96,6 +97,7 @@ const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
   ACCOUNTS: <StoreUsersPage />,
   STORE_RESULTS: <StoreResultsPage />,
   SHELF_MAP: <ShelfMapPage />,
+  DELIVERY_INTAKE: <DeliveryIntakePage />,
 }
 
 const toolRoutes = (Object.keys(TOOL_ROUTES) as ToolCategory[]).map((category) => ({

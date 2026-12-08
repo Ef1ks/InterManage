@@ -26,6 +26,10 @@ public enum AgentFeature {
     CAD_PRIORITY_MACRO,
     /** Oczekujące etykiety co godzinę; domyślnie wyłączone, dopóki sklep go nie włączy. */
     PENDING_LABELS_MACRO,
+    /** Korekty z KSeF, w których wszystko się zgadza, wprowadza sam komputer; domyślnie wyłączone. */
+    CORRECTION_MACRO,
+    /** Wydruk PDF-u korekty wprowadzonej przez automat korekt; domyślnie bez wydruku. */
+    CORRECTION_MACRO_PRINT,
     /** Makra zlecane z przeglądarki na komputer sklepu. */
     REMOTE_MACROS
 }

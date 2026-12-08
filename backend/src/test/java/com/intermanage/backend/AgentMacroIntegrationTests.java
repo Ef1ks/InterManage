@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -315,7 +316,7 @@ class AgentMacroIntegrationTests {
         // Agent bez wersji odtwarzacza (sprzed 1.8.0) i starszy odtwarzacz nie wezmą tego makra.
         poll(kasa, 900, false, true);
         String waiting = JsonPath.read(base("base-receive", deliveryId).andExpect(jsonPath("$.status").value("QUEUED"))
-                .andExpect(jsonPath("$.waitReason").value(org.hamcrest.Matchers.containsString("AutoJob 0.67")))
+                .andExpect(jsonPath("$.waitReason").value(org.hamcrest.Matchers.containsString("RetiloDo 0.67")))
                 .andReturn().getResponse().getContentAsString(), "$.id");
         poll(kasa, "0.66");
         mvc.perform(get(base() + "/" + waiting).cookie(owner)).andExpect(jsonPath("$.status").value("QUEUED"));
@@ -764,7 +765,7 @@ class AgentMacroIntegrationTests {
         String features = "/api/stores/" + storeId + "/agents/features";
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}"))).andExpect(status().isForbidden());
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"EDIT\"}"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(13));
+                .andExpect(jsonPath("$.length()").value(15));
 
         automatic("PRICE_FILES", false);
         automatic("PRICE_CONTROL_FILES", false);
@@ -943,7 +944,8 @@ class AgentMacroIntegrationTests {
                 .andExpect(status().isOk());
         String biuro = addAgent("Biuro");
         UUID store = UUID.fromString(storeId);
-        Instant now = Instant.now();
+        // Baza trzyma mikrosekundy i zaokrągla (także w górę), a test sprawdza granice co do chwili.
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
 
         // Funkcja wyłączona: zmiana cen nic nie zleca.
         mvc.perform(post(base() + "/pending-labels/price-change").cookie(owner).with(csrf()))
@@ -1276,6 +1278,53 @@ class AgentMacroIntegrationTests {
         mvc.perform(post(base() + "/itm8-collect").cookie(viewer).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"deliveryId\":\"" + deliveryId + "\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void preferredFirstThenComputerChosenForKindAndMoveBeforeStart() throws Exception {
+        String deliveryId = uploadDelivery();
+        String kasa = addAgent("Kasa");
+        String biuro = addAgent("Biuro");
+        String kasaId = agentId("Kasa");
+        String biuroId = agentId("Biuro");
+        // Kasa wolna od 15 min, biuro używane przed chwilą, ale preferowane: makro idzie na biuro.
+        poll(kasa, 900, false, true);
+        poll(biuro, 5, false, true);
+        mvc.perform(put("/api/stores/" + storeId + "/agents/" + biuroId + "/preferred").cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"preferred\":true}")).andExpect(status().isOk());
+        String first = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.computer").value("Biuro"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        cancel(first);
+
+        // Komputer wybrany w ustawieniach dla rodzaju makra ma pierwszeństwo przed preferowanym.
+        mvc.perform(put("/api/stores/" + storeId + "/agents/macro-computers/ITM8_COLLECT").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"agentId\":\"" + kasaId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.kind == 'ITM8_COLLECT')].agentId").value(kasaId))
+                .andExpect(jsonPath("$[?(@.kind == 'MEA_CODES')].agentId").value(org.hamcrest.Matchers.contains(
+                        org.hamcrest.Matchers.nullValue())));
+        String second = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.computer").value("Kasa"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        cancel(second);
+
+        // Komputer wybrany przy zleceniu wygrywa z ustawieniem, a przed startem makro da się przenieść.
+        String third = JsonPath.read(mvc.perform(post(base() + "/itm8-collect").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"deliveryId\":\"" + deliveryId + "\",\"agentId\":\"" + biuroId + "\"}"))
+                .andExpect(jsonPath("$.computer").value("Biuro"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(post(base() + "/" + third + "/move").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"agentId\":\"" + kasaId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OFFERED"))
+                .andExpect(jsonPath("$.computer").value("Kasa"));
+        agentPost(biuro, "/macro-jobs/" + third + "/start", "").andExpect(status().isConflict());
+        poll(kasa, 900, false, true).andExpect(jsonPath("$.offer.id").value(third));
+    }
+
+    private String agentId(String name) {
+        return jdbc.queryForObject("select id from store_agents where store_id = ?::uuid and name = ?", String.class,
+                storeId, name);
     }
 
     @Test

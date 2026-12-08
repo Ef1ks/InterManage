@@ -64,7 +64,7 @@ import { NewFeedbackBadge } from '@/features/feedback/FeedbackPage'
 import { ChatUnreadBadge } from '@/features/chat/ChatPage'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { TOOL_ROUTES, usePermissionCategories } from '@/features/tools/categories'
-import type { Me, PermissionCategoryInfo, ToolCategory } from '@/lib/types'
+import type { Me, PermissionCategoryInfo, StoreSummary, ToolCategory } from '@/lib/types'
 
 /** Narzędzie w grupie: w zakładkach nad stroną i na kafelkach strony grupy. */
 export type NavItem = {
@@ -98,6 +98,8 @@ type ItemSpec =
       description?: string
       badge?: (me: Me) => ReactNode
       section?: string
+      /** Tylko w sklepie w trybie testowym (automatyzacje w budowie). */
+      testOnly?: boolean
     }
   | (Omit<NavItem, 'badge'> & { visible: (me: Me) => boolean; badge?: (me: Me) => ReactNode })
 
@@ -166,6 +168,7 @@ const GROUPS: GroupSpec[] = [
     description: 'Przyjęcie towaru z faktur i z bazy, faktury KSeF, weryfikacja zakupów i dostawcy.',
     icon: PackageIcon,
     items: [
+      { category: 'DELIVERY_INTAKE', section: RECEIVING, testOnly: true },
       { category: 'DATA_ENTRY', section: RECEIVING, badge: () => <PriceControlPendingBadge /> },
       {
         key: 'base-delivery',
@@ -513,7 +516,7 @@ const GROUPS: GroupSpec[] = [
         section: COMPANY_SCOPE,
         path: downloadsPath,
         label: 'Do pobrania',
-        description: 'Programy do zainstalowania na komputerze, np. AutoJob.',
+        description: 'Programy do zainstalowania na komputerze, np. RetiloDo.',
         icon: DownloadIcon,
         // Pobiera każdy zalogowany, więc Ustawienia widzi każdy (z samym tym kafelkiem bez innych uprawnień).
         visible: () => true,
@@ -562,10 +565,16 @@ export const NAV_GROUP_PATHS = GROUPS.filter((group) =>
   group.items.every((item) => ('category' in item ? TOOL_ROUTES[item.category].path : item.path) !== group.path),
 ).map((group) => group.path)
 
-function resolveItem(spec: ItemSpec, me: Me, categories: PermissionCategoryInfo[]): NavItem | null {
+function resolveItem(
+  spec: ItemSpec,
+  me: Me,
+  categories: PermissionCategoryInfo[],
+  store: StoreSummary | null,
+): NavItem | null {
   if ('category' in spec) {
     const info = categories.find((category) => category.code === spec.category)
     if (!info || !hasPermission(me, spec.category)) return null
+    if (spec.testOnly && !store?.testMode) return null
     const { path, icon } = TOOL_ROUTES[spec.category]
     return {
       key: spec.category,
@@ -589,7 +598,7 @@ export function useNavGroups(me: Me): NavGroup[] {
   return orderByKeys(GROUPS, store ? me.sidebarOrders[store.id] : undefined)
     .map((group) => ({
       ...group,
-      items: group.items.map((spec) => resolveItem(spec, me, categories)).filter((item) => item !== null),
+      items: group.items.map((spec) => resolveItem(spec, me, categories, store)).filter((item) => item !== null),
     }))
     .filter((group) => group.items.length > 0)
 }

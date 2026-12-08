@@ -30,7 +30,11 @@ public final class AgentLimits {
             // Ceny z kasy: wielkość jednej wysyłki (wolne łącze) i pełny przegląd folderów.
             Map.entry("priceFilesPerUpload", 10),
             Map.entry("priceKilobytesPerUpload", 2048),
-            Map.entry("folderScanSeconds", 300)));
+            Map.entry("folderScanSeconds", 300),
+            // Strumień agenta (1.18.0): tyle bez pingu (serwer pinguje co 20 s) i agent łączy się od nowa; bez sygnału
+            // agent i tak pyta o pliki tak często (przydział innego agenta wygasły po 2 min nie ma sygnału).
+            Map.entry("streamSilenceSeconds", 65),
+            Map.entry("fileClaimSeconds", 600)));
 
     private AgentLimits() {
     }

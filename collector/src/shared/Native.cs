@@ -58,7 +58,10 @@ namespace Intermanage.Collector
         private static extern bool TouchCalibrate();
 
         /// <summary>Tytuł okna programu: po nim znajdują je program startowy i instalator.</summary>
-        public const string ProgramTitle = "Intermanage kolektor";
+        public const string ProgramTitle = "retilo kolektor";
+
+        /// <summary>Tytuł okna do 1.13.x: instalator zamyka też program sprzed zmiany nazwy.</summary>
+        private const string OldProgramTitle = "Intermanage kolektor";
 
         private const string MutexName = "Intermanage.Collector";
         private const int AlreadyExists = 183;
@@ -290,7 +293,7 @@ namespace Intermanage.Collector
 
         public static void ShowWindowOf(string title)
         {
-            IntPtr window = OnDevice ? FindWindow(null, title) : IntPtr.Zero;
+            IntPtr window = FindProgramWindow(title);
             if (window != IntPtr.Zero)
             {
                 SetForegroundWindow(window);
@@ -299,11 +302,26 @@ namespace Intermanage.Collector
 
         public static void CloseWindowOf(string title)
         {
-            IntPtr window = OnDevice ? FindWindow(null, title) : IntPtr.Zero;
+            IntPtr window = FindProgramWindow(title);
             if (window != IntPtr.Zero)
             {
                 PostMessage(window, CloseMessage, IntPtr.Zero, IntPtr.Zero);
             }
+        }
+
+        /// <summary>Okno o tym tytule, a dla programu kolektora także okno wersji sprzed zmiany nazwy.</summary>
+        private static IntPtr FindProgramWindow(string title)
+        {
+            if (!OnDevice)
+            {
+                return IntPtr.Zero;
+            }
+            IntPtr window = FindWindow(null, title);
+            if (window == IntPtr.Zero && title == ProgramTitle)
+            {
+                window = FindWindow(null, OldProgramTitle);
+            }
+            return window;
         }
     }
 }

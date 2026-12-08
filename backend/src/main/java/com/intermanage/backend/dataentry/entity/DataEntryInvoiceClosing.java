@@ -149,6 +149,10 @@ public class DataEntryInvoiceClosing {
         return newArticlesExport;
     }
 
+    public UUID getExportId() {
+        return exportId;
+    }
+
     public UUID getId() {
         return id;
     }

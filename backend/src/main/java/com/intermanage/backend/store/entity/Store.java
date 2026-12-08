@@ -37,6 +37,10 @@ public class Store {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** Tryb testowy (przełącznik właściciela): sklep dostaje automatyzacje w budowie, np. przyjęcie dostaw. */
+    @Column(name = "test_mode", nullable = false)
+    private boolean testMode;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -117,6 +121,14 @@ public class Store {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public boolean isTestMode() {
+        return testMode;
+    }
+
+    public void setTestMode(boolean testMode) {
+        this.testMode = testMode;
     }
 
     public Instant getCreatedAt() {

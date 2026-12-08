@@ -8,7 +8,8 @@ using System.Text.RegularExpressions;
 namespace Intermanage.Agent;
 
 /// <summary>
-/// Pomoc zdalna przez AnyDeska (od 1.16.0): IntermanageDesk.exe w Dokumentach, AnyDesk pod naszą nazwą z „Do pobrania”.
+/// Pomoc zdalna przez AnyDeska (od 1.16.0): RetiloDesk.exe (dawniej IntermanageDesk.exe) w Dokumentach, AnyDesk pod naszą
+/// nazwą z „Do pobrania”. Nazwa pliku nie ma znaczenia: ID czytamy z folderu ustawień AnyDeska.
 /// Działa tylko po uruchomieniu, a agent sam programów nie uruchamia (SentinelOne wyłączał agenta za takie zachowania),
 /// więc prośbę z serwera przekazuje AutoJob plikiem <c>makra\anydesk.start</c>, jak makra. Agent tylko czyta ID AnyDeska z jego pliku ustawień
 /// (<c>ad.anynet.id=</c> w <c>system.conf</c>) i nic w AnyDesku nie zmienia.
@@ -85,6 +86,6 @@ internal static class AnyDesk
         var path = StartFile;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, token, new UTF8Encoding(false));
-        Log.Info("Pomoc zdalna: prośba o uruchomienie AnyDeska przekazana do AutoJob");
+        Log.Info("Pomoc zdalna: prośba o uruchomienie AnyDeska przekazana do RetiloDo");
     }
 }

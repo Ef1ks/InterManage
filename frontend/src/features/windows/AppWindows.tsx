@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import {
   AppWindowIcon,
@@ -197,7 +198,7 @@ const MENU_ITEM =
   'flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm outline-hidden select-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0'
 
 /**
- * Karty aplikacji pod nagłówkiem, jak w przeglądarce: lewy klik (menu, link, kafelek) zostaje w bieżącej karcie,
+ * Karty aplikacji w nagłówku (tor jak przełącznik segmentowy), jak w przeglądarce: lewy klik (menu, link, kafelek) zostaje w bieżącej karcie,
  * środkowy przycisk na linku otwiera go w nowej karcie w tle (obok bieżącej, kolejne za nią), a prawy daje menu
  * „Otwórz w nowej karcie” / ulubione. Karta pamięta swój ostatni adres (filtry, otwarty dokument); karty i ulubione
  * przestawia się przeciąganiem. Najwyżej 10 kart: nowa zajmuje miejsce najdawniej oglądanej, a karta nieotwierana
@@ -205,7 +206,7 @@ const MENU_ITEM =
  * (to kosztowałoby pamięć i zapytania), ale dane z serwera czekają w pamięci zapytań, a przewinięcie przywraca
  * `ScrollRestoration`. Karty są zapamiętane w przeglądarce, osobno dla każdego konta.
  */
-export function AppWindowsBar() {
+export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | null }) {
   const me = useCurrentUser()
   const groups = useNavGroups(me)
   const location = useLocation()
@@ -416,104 +417,116 @@ export function AppWindowsBar() {
 
   const activeWindow = windows.find((item) => item.id === activeId) ?? windows[windows.length - 1]
 
+  // Aktywna karta zawsze w widoku, gdyby pasek mimo zwężania kart się nie zmieścił.
+  const tabsRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    tabsRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [activeWindow?.id, windows.length])
+
   return (
     <>
-      {favorites.length > 0 && (
-        <nav
-          data-favorites-bar=""
-          aria-label="Ulubione"
-          className="hidden h-8 items-center gap-1 overflow-x-auto border-b glass-chrome px-2 [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden"
-        >
-          <StarIcon aria-hidden className="mr-1 size-3.5 shrink-0 fill-amber-400 text-amber-500" />
-          {favorites.map((item) => {
-            const { icon: Icon } = describe(item.url)
-            const current = item.url === url
-            if (renamingId === item.id) {
+      {/* Ulubione to osobny rząd pod nagłówkiem (miejsce daje AppLayout), karty siedzą w samym nagłówku. */}
+      {favorites.length > 0 &&
+        favoritesSlot &&
+        createPortal(
+          <nav
+            data-favorites-bar=""
+            aria-label="Ulubione"
+            className="hidden h-8 items-center gap-1 overflow-x-auto px-4 [scrollbar-width:none] md:flex md:px-5 [&::-webkit-scrollbar]:hidden"
+          >
+            <StarIcon aria-hidden className="mr-1 size-3.5 shrink-0 fill-amber-400 text-amber-500" />
+            {favorites.map((item) => {
+              const { icon: Icon } = describe(item.url)
+              const current = item.url === url
+              if (renamingId === item.id) {
+                return (
+                  <Input
+                    key={item.id}
+                    autoFocus
+                    defaultValue={item.label}
+                    maxLength={40}
+                    aria-label="Nazwa ulubionej"
+                    onFocus={(event) => event.target.select()}
+                    onBlur={(event) => renameFavorite(item, event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') renameFavorite(item, event.currentTarget.value)
+                      if (event.key === 'Escape') setRenamingId(null)
+                    }}
+                    className="h-6 w-44 shrink-0 px-2 text-xs"
+                  />
+                )
+              }
               return (
-                <Input
-                  key={item.id}
-                  autoFocus
-                  defaultValue={item.label}
-                  maxLength={40}
-                  aria-label="Nazwa ulubionej"
-                  onFocus={(event) => event.target.select()}
-                  onBlur={(event) => renameFavorite(item, event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') renameFavorite(item, event.currentTarget.value)
-                    if (event.key === 'Escape') setRenamingId(null)
-                  }}
-                  className="h-6 w-44 shrink-0 px-2 text-xs"
-                />
-              )
-            }
-            return (
-              <ContextMenu key={item.id}>
-                <ContextMenuTrigger
-                  render={
-                    <button
-                      type="button"
-                      title={`${item.label} (środkowy przycisk: nowa karta, prawy: więcej, przeciągnij, żeby przestawić)`}
-                      aria-current={current ? 'page' : undefined}
-                      draggable
-                      onDragStart={(event) => {
-                        event.dataTransfer.effectAllowed = 'move'
-                        event.dataTransfer.setData('text/plain', item.url)
-                        setDragFavoriteId(item.id)
-                      }}
-                      onDragOver={(event) => {
-                        if (!dragFavoriteId) return
-                        event.preventDefault()
-                        if (dragFavoriteId !== item.id) setFavorites((list) => moved(list, dragFavoriteId, item.id))
-                      }}
-                      onDrop={(event) => event.preventDefault()}
-                      onDragEnd={() => setDragFavoriteId(null)}
-                      onClick={() => {
-                        if (!current) navigate(item.url)
-                      }}
-                      // Środkowy przycisk otwiera ulubioną w nowej karcie, jak zakładka w przeglądarce.
-                      onMouseDown={(event) => {
-                        if (event.button === 1) event.preventDefault()
-                      }}
-                      onAuxClick={(event) => {
-                        if (event.button === 1) {
+                <ContextMenu key={item.id}>
+                  <ContextMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        title={`${item.label} (środkowy przycisk: nowa karta, prawy: więcej, przeciągnij, żeby przestawić)`}
+                        aria-current={current ? 'page' : undefined}
+                        draggable
+                        onDragStart={(event) => {
+                          event.dataTransfer.effectAllowed = 'move'
+                          event.dataTransfer.setData('text/plain', item.url)
+                          setDragFavoriteId(item.id)
+                        }}
+                        onDragOver={(event) => {
+                          if (!dragFavoriteId) return
                           event.preventDefault()
-                          openInBackground(item.url)
-                        }
-                      }}
-                      className={cn(
-                        'flex h-6 max-w-48 min-w-0 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-foreground/80 transition-colors duration-150 hover:bg-muted hover:text-foreground',
-                        current && 'bg-muted font-medium text-foreground',
-                        dragFavoriteId === item.id && 'opacity-50',
-                      )}
-                    />
-                  }
-                >
-                  <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{item.label}</span>
-                </ContextMenuTrigger>
-                <ContextMenuContent className="w-56">
-                  <DropdownMenuItem onClick={() => openInBackground(item.url)}>
-                    <ExternalLinkIcon />
-                    Otwórz w nowej karcie
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => setRenamingId(item.id)}>
-                    <PencilIcon />
-                    Zmień nazwę
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => removeFavorite(item)}>
-                    <StarOffIcon />
-                    Usuń z ulubionych
-                  </DropdownMenuItem>
-                </ContextMenuContent>
-              </ContextMenu>
-            )
-          })}
-        </nav>
-      )}
+                          if (dragFavoriteId !== item.id) setFavorites((list) => moved(list, dragFavoriteId, item.id))
+                        }}
+                        onDrop={(event) => event.preventDefault()}
+                        onDragEnd={() => setDragFavoriteId(null)}
+                        onClick={() => {
+                          if (!current) navigate(item.url)
+                        }}
+                        // Środkowy przycisk otwiera ulubioną w nowej karcie, jak zakładka w przeglądarce.
+                        onMouseDown={(event) => {
+                          if (event.button === 1) event.preventDefault()
+                        }}
+                        onAuxClick={(event) => {
+                          if (event.button === 1) {
+                            event.preventDefault()
+                            openInBackground(item.url)
+                          }
+                        }}
+                        className={cn(
+                          'flex h-6 max-w-48 min-w-0 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-foreground/80 transition-colors duration-150 hover:bg-muted hover:text-foreground',
+                          current && 'bg-muted font-medium text-foreground',
+                          dragFavoriteId === item.id && 'opacity-50',
+                        )}
+                      />
+                    }
+                  >
+                    <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{item.label}</span>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent className="w-56">
+                    <DropdownMenuItem onClick={() => openInBackground(item.url)}>
+                      <ExternalLinkIcon />
+                      Otwórz w nowej karcie
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => setRenamingId(item.id)}>
+                      <PencilIcon />
+                      Zmień nazwę
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => removeFavorite(item)}>
+                      <StarOffIcon />
+                      Usuń z ulubionych
+                    </DropdownMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
+              )
+            })}
+          </nav>,
+          favoritesSlot,
+        )}
+      {/* Tor kart jak przełącznik segmentowy: szare tło, aktywna karta uniesiona na białym polu. */}
       <nav
+        ref={tabsRef}
         aria-label="Karty"
-        className="hidden h-9 items-end gap-1 overflow-x-auto border-b glass-chrome px-2 pt-1 [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden"
+        className="hidden h-10 w-fit max-w-full min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-muted p-1 ring-1 ring-border/70 [scrollbar-width:none] md:flex [&::-webkit-scrollbar]:hidden"
       >
         {windows.map((item) => {
           const active = item.id === activeWindow?.id
@@ -538,11 +551,13 @@ export function AppWindowsBar() {
                     onDrop={(event) => event.preventDefault()}
                     onDragEnd={() => setDragWindowId(null)}
                     className={cn(
-                      // Wszystkie karty tej samej szerokości (jak w przeglądarce); długa nazwa się skraca.
-                      'group/window relative flex h-8 w-48 shrink-0 items-center rounded-t-lg border border-b-0 text-sm transition-colors duration-150',
+                      // Wszystkie karty tej samej szerokości; przy wielu kartach zwężają się jak w Chrome: długa
+                      // nazwa się skraca, a wąska karta (kontener `window`) pokazuje samą ikonę.
+                      '@container/window group/window relative flex h-8 w-44 shrink items-center rounded-full text-sm transition-[background-color,color,box-shadow] duration-150',
+                      active ? 'min-w-16' : 'min-w-10',
                       active
-                        ? '-mb-px border-border bg-card font-medium text-foreground'
-                        : 'border-transparent bg-muted/70 text-foreground/80 hover:bg-muted hover:text-foreground',
+                        ? 'bg-card font-medium text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08),0_2px_8px_-2px_rgb(0_0_0/0.10)] dark:bg-[color-mix(in_oklch,var(--muted),white_10%)]'
+                        : 'text-muted-foreground hover:bg-card/60 hover:text-foreground dark:hover:bg-card/50',
                       dragWindowId === item.id && 'opacity-60',
                     )}
                   />
@@ -565,12 +580,15 @@ export function AppWindowsBar() {
                       close(item)
                     }
                   }}
-                  className="flex h-full min-w-0 flex-1 items-center gap-1.5 py-1 pr-1 pl-2.5"
+                  className="flex h-full min-w-0 flex-1 items-center gap-1.5 py-1 pr-1 pl-3 @max-[5.5rem]/window:justify-center @max-[5.5rem]/window:px-0"
                 >
                   <Icon className={cn('size-4 shrink-0', active && 'text-brand')} />
-                  <span className="truncate">{label}</span>
+                  <span className="truncate @max-[5.5rem]/window:hidden">{label}</span>
                   {favorite && (
-                    <StarIcon aria-label="w ulubionych" className="size-3 shrink-0 fill-amber-400 text-amber-500" />
+                    <StarIcon
+                      aria-label="w ulubionych"
+                      className="size-3 shrink-0 fill-amber-400 text-amber-500 @max-[5.5rem]/window:hidden"
+                    />
                   )}
                 </button>
                 {windows.length > 1 && (
@@ -580,8 +598,9 @@ export function AppWindowsBar() {
                     title="Zamknij kartę"
                     onClick={() => close(item)}
                     className={cn(
-                      'mr-1 grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted-foreground/15 hover:text-foreground',
-                      !active && 'opacity-0 group-hover/window:opacity-100 focus-visible:opacity-100',
+                      'mr-1.5 grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted-foreground/15 hover:text-foreground',
+                      !active &&
+                        'opacity-0 group-hover/window:opacity-100 focus-visible:opacity-100 @max-[5.5rem]/window:hidden',
                     )}
                   >
                     <XIcon className="size-3.5" />
@@ -624,7 +643,7 @@ export function AppWindowsBar() {
           aria-label="Nowa karta"
           title="Nowa karta (Pulpit)"
           onClick={() => openInNew('/', windows[windows.length - 1]?.id ?? null)}
-          className="mb-1 grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-card/60 hover:text-foreground"
         >
           <PlusIcon className="size-4" />
         </button>
@@ -636,7 +655,7 @@ export function AppWindowsBar() {
                   type="button"
                   aria-label="Zamknij kilka kart"
                   title="Zamknij kilka kart"
-                  className="mb-1 ml-auto grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-card/60 hover:text-foreground"
                 />
               }
             >

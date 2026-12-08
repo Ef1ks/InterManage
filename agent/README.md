@@ -1,10 +1,10 @@
-# Intermanage – agent sklepu
+# ARetilo – agent sklepu retilo (do 1.17.x Intermanage Agent)
 
 Mały program na komputer w sklepie (Windows 10/11, .NET Framework 4.8). Intermanage stoi poza sklepem i nie widzi
 dysku sieciowego (`N:\…`), więc agent przejmuje styk z folderami sklepu:
 
 - **zapisuje pliki dla programu sklepu** (protokoły, zmiany cen, CADBEZP, etykiety, zamówienia, .PRO, .lst, XML faktur)
-  w 1-2 s po kliknięciu „Zapisz” w Intermanage: czeka na nie stałym połączeniem (long polling), plik zapisuje
+  w 1-2 s po kliknięciu „Zapisz” w Intermanage: dostaje sygnał jednym stałym połączeniem z serwerem (SSE, od 1.18.0), plik zapisuje
   atomowo i potwierdza zapis, a ekran w przeglądarce pokazuje potwierdzenie z godziną;
 - **pilnuje folderów** i od razu zgłasza zmiany: pliki cen z kasy TRACEART (z podfolderem BACKUP), wczytanie zmiany cen
   przez program sklepu (`.traite0` → `.Traite1`) i dziennik ATHOS (`Histo.Log`);
@@ -38,7 +38,7 @@ agenta**. Bez tego (albo gdy agent jest offline) wszystko działa jak dotąd, w 
 1. W Intermanage: Ustawienia sklepu → Agent sklepu → wpisz nazwę (np. „Komputer biuro”) → **Dodaj agenta**. Skopiuj
    klucz (pokazuje się tylko raz).
 2. Rozpakuj paczkę agenta raz na sklep do `P:\Production\INTERMANAGE\AGENT` (exe razem z plikami .dll i .config)
-   i uruchom stamtąd `IntermanageAgent.exe`. Bez instalatora i bez uprawnień administratora.
+   i uruchom stamtąd `ARetilo.exe`. Bez instalatora i bez uprawnień administratora.
 3. W oknie ustawień zostaw adres `https://intermanage.pl`, wklej klucz i kliknij **Sprawdź i zapisz**.
 4. Przy zegarze pojawi się ikona „Intermanage – agent sklepu”: zielona = działa, bursztynowa = dysk albo serwer
    niedostępny (agent ponawia sam), czerwona = serwer odrzucił klucz (wklej nowy), szara = brak klucza.
@@ -120,7 +120,7 @@ Nie robi:
 
 Pozycja w Intermanage → Do pobrania z włączonym przełącznikiem **Paczka agenta sklepu** to obowiązująca wersja agenta
 (najwyżej jedna taka pozycja). Plik to ZIP z zawartością `bin\Release\net48` (może być w jednym folderze), a wersja jak
-w `Intermanage.Agent.csproj` (np. `1.14.0`); serwer odrzuca paczkę bez `IntermanageAgent.exe` albo bez wersji.
+w `Intermanage.Agent.csproj` (np. `1.14.0`); serwer odrzuca paczkę bez `ARetilo.exe` (albo starego `IntermanageAgent.exe`) albo bez wersji.
 
 Serwer podaje tę wersję w każdej odpowiedzi `/hello` (co 5 min). Agent ze starszą wersją **tylko o niej mówi**: w menu
 ikony „Nowa wersja … w „Do pobrania”” i „Otwórz „Do pobrania””. Od 1.14.0 agent paczki nie pobiera (wcześniej pobierał
@@ -134,8 +134,20 @@ uruchamia się z Windows stamtąd (autostart włącza się raz w menu ikony albo
 człowiek raz na sklep, także przy działających agentach (sprawdzone na P: w 10023, 25.11.2026: nazwę działającego
 pliku da się zmienić):
 
-1. `IntermanageAgent.exe` → zmień nazwę na `IntermanageAgent-stary.exe` (zeszły stary plik najpierw usuń).
-2. Z paczki pobranej z „Do pobrania” skopiuj do folderu nowy `IntermanageAgent.exe`. Biblioteki DLL zmieniają się
+**Przejście na ARetilo (1.18.0):** od tej wersji plik nazywa się `ARetilo.exe` (wcześniej `IntermanageAgent.exe`),
+a start z Windows na komputerach wskazuje jeszcze stary plik. Raz na każdym komputerze:
+
+1. Skopiuj `ARetilo.exe` do `P:\Production\INTERMANAGE\AGENT` obok `IntermanageAgent.exe` (starego nie ruszaj).
+2. Zamknij działającego agenta (prawy przycisk na ikonie → Zakończ) i uruchom `ARetilo.exe` dwuklikiem.
+3. Na pytanie „Agent startuje z Windows z innego miejsca… Uruchamiać go odtąd stąd?” odpowiedz „Tak”.
+4. Gdy wszystkie komputery sklepu mają ARetilo, `IntermanageAgent.exe` można usunąć. Klucz, ustawienia i hasło
+   Mercalys zostają (ten sam folder ustawień). Odtwarzacz makr tak samo: `RetiloDo.exe` obok `AutoJob.exe`, zamknąć
+   AutoJob, uruchomić RetiloDo i zgodzić się na start z Windows.
+
+Kolejne wersje ARetilo wgrywa się jak dotąd, tylko pod nową nazwą:
+
+1. `ARetilo.exe` → zmień nazwę na `ARetilo-stary.exe` (zeszły stary plik najpierw usuń).
+2. Z paczki pobranej z „Do pobrania” skopiuj do folderu nowy `ARetilo.exe`. Biblioteki DLL zmieniają się
    rzadko; gdy opis wersji o tym mówi, podmień wszystkie pliki przy wyłączonych komputerach.
 3. Działające komputery pracują dalej na starym pliku, nową biorą przy następnym włączeniu. W Intermanage widać, które
    jeszcze czekają. Nowa wersja uruchomiona dwuklikiem przy działającej nie startuje, tylko o tym mówi: od 1.14.0 agent
@@ -145,7 +157,7 @@ pliku da się zmienić):
 Tak samo AutoJob, w tym samym folderze: `P:\Production\INTERMANAGE\AGENT\AutoJob.exe` (od 0.71 pyta raz, czy startować z Windows z tego
 miejsca, i nie zapisuje wpisu sam).
 
-Powrót: przywróć nazwę `IntermanageAgent-stary.exe` i uruchom ponownie komputery.
+Powrót: przywróć nazwę `ARetilo-stary.exe` i uruchom ponownie komputery.
 
 Agent celowo nie pobiera, nie rozpakowuje ani nie uruchamia żadnego programu: program ochronny komputerów sklepu
 (SentinelOne) traktuje „rozpakuj exe i uruchom go” jak atak i zablokował tak agenta 1.5.0 razem z jego odtwarzaczem makr
@@ -169,7 +181,7 @@ Wymaga .NET SDK (8 albo nowszego); biblioteki .NET Framework 4.8 przychodzą z p
 ```powershell
 cd agent
 dotnet build -c Release
-# wynik: agent\bin\Release\net48\ (IntermanageAgent.exe, IntermanageAgent.exe.config, biblioteki System.Text.Json)
+# wynik: agent\bin\Release\net48\ (ARetilo.exe, ARetilo.exe.config, biblioteki System.Text.Json)
 ```
 
 Do „Do pobrania” trafia spakowany folder `bin\Release\net48`.
@@ -182,8 +194,8 @@ bo trafia do jego środka), potem po zbudowaniu agenta jego exe:
 ```powershell
 signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f C:\certyfikaty\intermanage-code.pfx /p <hasło> player.exe
 signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f C:\certyfikaty\intermanage-code.pfx /p <hasło> `
-  agent\bin\Release\net48\IntermanageAgent.exe
-signtool verify /pa agent\bin\Release\net48\IntermanageAgent.exe
+  agent\bin\Release\net48\ARetilo.exe
+signtool verify /pa agent\bin\Release\net48\ARetilo.exe
 ```
 
 (albo `/sha1 <odcisk>` dla certyfikatu z magazynu Windows / tokenu USB zamiast `/f` i `/p`). Wersję pliku zmienia się
@@ -194,11 +206,15 @@ w `Intermanage.Agent.csproj` (`Version`, `FileVersion`, `AssemblyVersion`); serw
 `/api/store-agent/**`, klucz w `Authorization: Bearer`:
 
 - `POST /hello` przy starcie i co 5 min: foldery zapisu (klucz folderu → ścieżka) i foldery do pilnowania;
-- `GET /file-queue/wait?timeout=25` w pętli: pliki przydzielone temu agentowi (przydział ważny 2 min), potem
+- `GET /stream` (od 1.18.0): jedno stałe połączenie (Server-Sent Events). Serwer co 20 s wysyła `ping` z rolą
+  głównego agenta (to podtrzymuje połączenie i kontakt agenta), a gdy coś jest dla agenta: `files` (pliki w kolejce),
+  `macro` (makro zlecone temu komputerowi albo prośba o AnyDeska) i `data` (stan dzisiejszych danych). Bez żadnej
+  wiadomości przez 65 s albo po zerwaniu agent łączy się od nowa;
+- po `files`: `POST /file-queue/claim` (pliki przydzielone temu agentowi, przydział ważny 2 min), potem
   `GET /file-queue/{id}/file`, zapis i `POST /file-queue/{id}/saved` albo `/failed`;
-- `POST /macro-jobs/wait` w pętli (od 1.9.0): stan komputera i czekanie na makro do 25 s (do 55 s, gdy ekran jest
-  zablokowany, nie ma AutoJob albo trwa makro); zmianę stanu agent sprawdza u siebie co 2 s i zgłasza nowym żądaniem,
-  które zastępuje poprzednie. Starszy agent pyta `POST /macro-jobs/poll` co 3 s;
+- `POST /machine-state`: stan komputera (bezczynność, blokada, AutoJob, trwające makro, AnyDesk), tylko przy zmianie
+  (sprawdzanej u siebie co 2 s) i po każdym połączeniu strumienia. Agent 1.9.0-1.17.x czekał długimi żądaniami
+  `GET /file-queue/wait` i `POST /macro-jobs/wait`, starszy pyta `POST /macro-jobs/poll` co 3 s;
 - `POST /events` z paczką zdarzeń (najpóźniej sekundę po wykryciu, co 5 min pełny przegląd), w odpowiedzi pliki,
   o które serwer prosi: TRACEART → `POST /price-files`, `Histo.Log` → `POST /athos-history`.
 

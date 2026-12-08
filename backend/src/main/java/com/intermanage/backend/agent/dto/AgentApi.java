@@ -72,6 +72,14 @@ public final class AgentApi {
     public record QueueFiles(List<QueueFile> files) {
     }
 
+    /** Ping strumienia agenta (co 20 s): czy ten agent jest głównym agentem sklepu. */
+    public record StreamPing(boolean leader) {
+    }
+
+    /** Stan dzisiejszych danych sklepu w strumieniu agenta ({@code null} = jeszcze niekompletne). */
+    public record StreamData(DataUpdate dataUpdate) {
+    }
+
     public record Failed(@Size(max = 2000) String error) {
     }
 

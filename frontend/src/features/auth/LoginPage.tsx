@@ -6,6 +6,7 @@ import { Form, SwitchField, TextField } from '@/components/form'
 import { AuthLayout } from '@/components/layout/AuthLayout'
 import { Button } from '@/components/ui/button'
 import { AccountSwitcher } from '@/features/auth/AccountSwitcher'
+import { playLoginIntro } from '@/lib/login-intro'
 import { useLogin, useMe, useSwitchAccounts } from '@/features/auth/api'
 import { requestPriceFolderAccess } from '@/features/data-entry/price-files'
 import { ApiError } from '@/lib/api'
@@ -41,11 +42,17 @@ export function LoginPage() {
     return <Navigate to={me.passwordChangeRequired ? '/ustaw-haslo' : from} replace />
   }
 
+  // Wejście do aplikacji zaczyna się animacją logo (components/LoginIntro).
+  const enter = (user: { passwordChangeRequired: boolean }) => {
+    playLoginIntro()
+    navigate(user.passwordChangeRequired ? '/ustaw-haslo' : from, { replace: true })
+  }
+
   const onSubmit = handleSubmit((values) => {
     // Kliknięcie „Zaloguj” to gest, więc od razu zgoda na folder z plikami cen z kasy (na komputerze, gdzie go wybrano).
     requestPriceFolderAccess()
     login.mutate(values, {
-      onSuccess: (user) => navigate(user.passwordChangeRequired ? '/ustaw-haslo' : from, { replace: true }),
+      onSuccess: enter,
     })
   })
 
@@ -58,11 +65,7 @@ export function LoginPage() {
       description="Panel zarządzania sklepem."
       footer="Nie pamiętasz hasła? Poproś właściciela sklepu o hasło tymczasowe."
     >
-      <BackgroundAccounts
-        selectedId={selectedId}
-        onSelectedIdChange={setChosenId}
-        onSwitched={(user) => navigate(user.passwordChangeRequired ? '/ustaw-haslo' : from, { replace: true })}
-      />
+      <BackgroundAccounts selectedId={selectedId} onSelectedIdChange={setChosenId} onSwitched={enter} />
       {/* Przy PIN-ie konta z listy formularz hasła się chowa („Inne konto” wraca do listy i do niego). */}
       {!selectedId && (
         <Form onSubmit={onSubmit} error={errorMessage}>

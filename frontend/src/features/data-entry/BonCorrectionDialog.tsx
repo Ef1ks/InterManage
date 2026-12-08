@@ -29,6 +29,7 @@ import {
   savePrint,
 } from './correction-macro'
 import { parseNumber } from './grid-values'
+import { RemoteCorrectionButton, RemoteCorrectionStatus, useRemoteCorrection } from './RemoteCorrection'
 import type { CorrectionProtocolType } from './mercalys-macro'
 
 const PROTOCOLS: { value: CorrectionProtocolType; label: string }[] = [
@@ -101,10 +102,24 @@ export function BonCorrectionDialog({
       return next
     })
 
-  const copy = async () => {
-    if (!bon || selected.length === 0 || invalid) return
+  const remote = useRemoteCorrection(storeId, invoiceId, open)
+
+  const pickedItems = () => {
+    if (!bon || selected.length === 0 || invalid) return null
     const quantities = new Map(selected.map((row) => [row.id, row.value ?? 0]))
-    const items = bonCorrectionItems(bon.number, merged, quantities)
+    return bonCorrectionItems(bon.number, merged, quantities)
+  }
+
+  const runRemotely = async (agentId?: string) => {
+    const items = pickedItems()
+    if (!items) return
+    const job = await remote.run(items, type, print, agentId)
+    if (job?.status === 'DONE') toast.success(`Korekta wprowadzona: ${items.length} poz.`)
+  }
+
+  const copy = async () => {
+    const items = pickedItems()
+    if (!items) return
     try {
       await navigator.clipboard.writeText(buildCorrectionMacro(items, todayIso(), type, print))
     } catch {
@@ -126,7 +141,8 @@ export function BonCorrectionDialog({
           <DialogTitle>Korekta bonu{invoiceNumber ? ` faktury ${invoiceNumber}` : ''}</DialogTitle>
           <DialogDescription>
             Zaznacz pozycje, których dotyczy korekta, i wpisz poprawne ilości (domyślnie są z przyjęcia). Makro założy w
-            Mercalys protokół wybranego typu, wpisze zaznaczone pozycje z ceną z bonu i zapyta przed zakończeniem.
+            Mercalys protokół wybranego typu, wpisze zaznaczone pozycje z ceną z bonu i zapyta przed zakończeniem; na
+            komputerze sklepu zakończy korektę bez pytania.
           </DialogDescription>
         </DialogHeader>
 
@@ -248,6 +264,8 @@ export function BonCorrectionDialog({
           <p className="text-sm text-destructive">Popraw ilości zaznaczonych pozycji (liczba, najmniej 0).</p>
         )}
 
+        <RemoteCorrectionStatus remote={remote} />
+
         <DialogFooter className="items-center">
           <label className="mr-auto flex cursor-pointer items-center gap-2 text-xs">
             <input
@@ -264,10 +282,19 @@ export function BonCorrectionDialog({
           <Button variant="outline" onClick={() => changeOpen(false)}>
             Anuluj
           </Button>
-          <Button disabled={!bon || selected.length === 0 || invalid} onClick={() => void copy()}>
+          <Button
+            variant={remote.ready ? 'outline' : 'default'}
+            disabled={!bon || selected.length === 0 || invalid}
+            onClick={() => void copy()}
+          >
             <ClipboardCopyIcon />
             {selected.length > 0 ? `Generuj makro (${selected.length} poz.)` : 'Generuj makro'}
           </Button>
+          <RemoteCorrectionButton
+            remote={remote}
+            disabled={!bon || selected.length === 0 || invalid}
+            onRun={(agentId) => void runRemotely(agentId)}
+          />
         </DialogFooter>
       </DialogContent>
     </Dialog>

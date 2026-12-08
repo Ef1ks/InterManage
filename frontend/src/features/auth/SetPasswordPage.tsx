@@ -44,7 +44,7 @@ export function SetPasswordPage() {
     setFormError(null)
     setUpPassword.mutate(newPassword, {
       onSuccess: () => {
-        toast.success('Hasło ustawione. Witaj w Intermanage!')
+        toast.success('Hasło ustawione. Witaj w retilo!')
         navigate('/', { replace: true })
       },
       onError: (error) => setFormError(applyServerErrors(error, setError, ['newPassword'])),

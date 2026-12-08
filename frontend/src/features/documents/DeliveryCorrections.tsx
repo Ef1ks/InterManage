@@ -10,10 +10,18 @@ import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCan } from '@/features/auth/api'
 import { useCorrectionCandidates, useDeliveryCorrections } from '@/features/documents/api'
-import { bonNumber, documentPaths, formatDocumentDate, formatMoney } from '@/features/documents/format'
+import {
+  bonNumber,
+  documentPaths,
+  formatDocumentDate,
+  formatMoney,
+  formatPrice,
+  formatQuantity,
+} from '@/features/documents/format'
+import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { storeLabel } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
-import type { CorrectionCandidate, Document, DocumentSummary } from '@/lib/types'
+import type { CorrectionCandidate, CorrectionCommonArticle, Document, DocumentSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -297,8 +305,8 @@ function CorrectionPicker({
               ? 'Ruchy międzymagazynowe na plus z 60 dni po dokumencie, najpierw te z największą liczbą wspólnych artykułów.'
               : 'Ruchy międzymagazynowe z 60 dni przed poprawą, najpierw te z największą liczbą wspólnych artykułów.'
             : forDelivery
-              ? 'Korekty tego dostawcy z roku po przyjęciu, najpierw te z największą liczbą wspólnych artykułów.'
-              : 'Przyjęcia tego dostawcy ze 120 dni przed korektą, najpierw te z największą liczbą wspólnych artykułów.'}
+              ? 'Korekty tego dostawcy z roku po przyjęciu, najpierw te z największą liczbą wspólnych artykułów. Na zielono ilość i cena zgodne z bonem.'
+              : 'Przyjęcia tego dostawcy ze 120 dni przed korektą, najpierw te z największą liczbą wspólnych artykułów. Na zielono ilość i cena zgodne z korektą.'}
         </DialogDescription>
       </DialogHeader>
 
@@ -316,7 +324,7 @@ function CorrectionPicker({
 
       <div
         className={cn(
-          'max-h-[50svh] min-h-32 overflow-y-auto rounded-xl border transition-opacity duration-150',
+          'max-h-[60svh] min-h-32 overflow-y-auto rounded-xl border transition-opacity duration-150',
           isPlaceholderData && 'opacity-60',
         )}
       >
@@ -335,20 +343,15 @@ function CorrectionPicker({
         ) : (
           <ul className="divide-y">
             {candidates.map((candidate) => (
-              <li key={candidate.id}>
-                <button
-                  type="button"
-                  disabled={linking}
-                  onClick={() => onPick(candidate)}
-                  className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left tabular-nums transition-colors duration-150 outline-none hover:bg-muted focus-visible:bg-muted disabled:cursor-default disabled:opacity-50"
-                >
+              <li key={candidate.id} className="px-4 py-3">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                       {candidate.type === 'PZ'
                         ? `Bon ${bonNumber(candidate.number)}`
                         : `${candidate.typeSingular} ${candidate.number}`}
                       {candidate.commonItems > 0 && (
-                        <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[0.7rem] font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+                        <span className="rounded-md bg-emerald-200 px-1.5 py-0.5 text-[0.7rem] font-medium text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-100">
                           {commonItemsLabel(candidate.commonItems)}
                         </span>
                       )}
@@ -364,12 +367,120 @@ function CorrectionPicker({
                     </span>
                   </span>
                   <span className="text-right text-sm font-medium">{signedMoney(candidate.purchaseValue)} zł</span>
-                </button>
+                  <Button variant="outline" size="sm" disabled={linking} onClick={() => onPick(candidate)}>
+                    <LinkIcon />
+                    Przypnij
+                  </Button>
+                </div>
+                {candidate.commonArticles.length > 0 && (
+                  <CommonArticles
+                    articles={candidate.commonArticles}
+                    candidateLabel={transfer ? (forDelivery ? 'Poprawa' : 'Ruch') : forDelivery ? 'Korekta' : 'Bon'}
+                    documentLabel={transfer ? (forDelivery ? 'Ruch' : 'Poprawa') : forDelivery ? 'Bon' : 'Korekta'}
+                  />
+                )}
               </li>
             ))}
           </ul>
         )}
       </div>
+    </>
+  )
+}
+
+/**
+ * Wspólne artykuły kandydata: ilość i cena zakupu po obu stronach, a zgodna ilość (bez znaku, korekta jest zwykle
+ * na minus) i cena na zielono, bo po nich widać, której dostawy dotyczy korekta.
+ */
+function CommonArticles({
+  articles,
+  candidateLabel,
+  documentLabel,
+}: {
+  articles: CorrectionCommonArticle[]
+  candidateLabel: string
+  documentLabel: string
+}) {
+  return (
+    <table className="mt-2 w-full text-xs tabular-nums">
+      <thead className="text-faint-foreground">
+        <tr>
+          <th className="py-1 pr-2 text-left font-normal">Artykuł</th>
+          <th className="px-2 py-1 text-right font-normal">{candidateLabel}</th>
+          <th className="py-1 pl-2 text-right font-normal">{documentLabel}</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border/60">
+        {articles.map((article) => {
+          const sameQuantity = Math.abs(article.candidateQuantity) === Math.abs(article.documentQuantity)
+          const samePrice =
+            article.candidatePrice != null &&
+            article.documentPrice != null &&
+            Math.abs(article.candidatePrice - article.documentPrice) < 0.005
+          return (
+            <tr key={article.itm8}>
+              <td className="max-w-0 py-1.5 pr-2">
+                <span className="flex min-w-0 items-center gap-1">
+                  <span className="truncate" title={article.name ?? undefined}>
+                    {article.name ?? article.itm8}
+                  </span>
+                  <ArticleStatsButton article={{ itm8: article.itm8, name: article.name }} className="shrink-0" />
+                </span>
+                <span className="block text-faint-foreground">{article.itm8}</span>
+              </td>
+              <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                <QuantityPrice
+                  quantity={article.candidateQuantity}
+                  price={article.candidatePrice}
+                  unit={article.unit}
+                  sameQuantity={sameQuantity}
+                  samePrice={samePrice}
+                />
+              </td>
+              <td className="py-1.5 pl-2 text-right whitespace-nowrap">
+                <QuantityPrice
+                  quantity={article.documentQuantity}
+                  price={article.documentPrice}
+                  unit={article.unit}
+                  sameQuantity={sameQuantity}
+                  samePrice={samePrice}
+                />
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+const MATCH = 'rounded bg-emerald-200 px-1 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100'
+
+function QuantityPrice({
+  quantity,
+  price,
+  unit,
+  sameQuantity,
+  samePrice,
+}: {
+  quantity: number
+  price: number | null
+  unit: string | null
+  sameQuantity: boolean
+  samePrice: boolean
+}) {
+  return (
+    <>
+      <span className={cn('font-medium', sameQuantity && MATCH)}>
+        {quantity > 0 ? '' : quantity < 0 ? '−' : ''}
+        {formatQuantity(Math.abs(quantity))} {unit ?? 'szt.'}
+      </span>
+      {price != null && (
+        <>
+          {' × '}
+          <span className={cn(samePrice && MATCH)}>{formatPrice(price)} zł</span>
+        </>
+      )}
     </>
   )
 }

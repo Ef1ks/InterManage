@@ -30,7 +30,9 @@ import com.intermanage.backend.download.entity.Download;
 import com.intermanage.backend.download.entity.DownloadChangeKind;
 import com.intermanage.backend.download.entity.DownloadFile;
 import com.intermanage.backend.download.entity.DownloadFileChange;
+import com.intermanage.backend.download.entity.DownloadIcon;
 import com.intermanage.backend.download.mapper.DownloadMapper;
+import com.intermanage.backend.download.repository.DownloadIconRepository;
 import com.intermanage.backend.download.repository.DownloadFileChangeRepository;
 import com.intermanage.backend.download.repository.DownloadFileRepository;
 import com.intermanage.backend.download.repository.DownloadFileSeenRepository;
@@ -47,6 +49,7 @@ public class DownloadService {
 
     /** Tyle przyjmuje też multipart (`IMPORT_MAX_FILE_SIZE`) i nginx. */
     public static final long MAX_FILE_BYTES = 50L * 1024 * 1024;
+    public static final long MAX_ICON_BYTES = 1024L * 1024;
 
     static final int MAX_CHANGES = 50;
     static final int MAX_CHANGE_LENGTH = 500;
@@ -58,9 +61,12 @@ public class DownloadService {
     private final AppUserRepository users;
     private final DownloadMapper mapper;
 
+    private final DownloadIconRepository icons;
+
     public DownloadService(DownloadRepository downloads, DownloadFileRepository files,
             DownloadFileChangeRepository changes, DownloadFileSeenRepository seen, AppUserRepository users,
-            DownloadMapper mapper) {
+            DownloadMapper mapper, DownloadIconRepository icons) {
+        this.icons = icons;
         this.downloads = downloads;
         this.files = files;
         this.changes = changes;
@@ -76,12 +82,16 @@ public class DownloadService {
                 .collect(Collectors.toMap(DownloadFileRepository.Summary::getDownloadId, Function.identity()));
         Map<UUID, DownloadResponse.FileInfo> infos = fileInfos(current.values());
         Set<UUID> known = userId != null ? seen.findFileIdsSeenBy(userId) : Set.of();
+        Map<UUID, UUID> iconIds = icons.findVisible().stream()
+                .collect(Collectors.toMap(DownloadIconRepository.Current::getDownloadId,
+                        DownloadIconRepository.Current::getId));
         return downloads.findByRemovedAtIsNullOrderByCreatedAt().stream()
                 .filter(download -> owner || current.containsKey(download.getId()))
                 .map(download -> {
                     DownloadFileRepository.Summary file = current.get(download.getId());
                     boolean newVersion = file != null && file.getAnnounce() && !known.contains(file.getId());
-                    return mapper.toResponse(download, file != null ? infos.get(file.getId()) : null, newVersion);
+                    return mapper.toResponse(download, file != null ? infos.get(file.getId()) : null, newVersion,
+                            iconIds.get(download.getId()));
                 })
                 .toList();
     }
@@ -96,7 +106,7 @@ public class DownloadService {
 
     @Transactional
     public void create(DownloadRequest request, MultipartFile upload, String version,
-            DownloadChangesRequest changeList, boolean announce, UUID userId) {
+            DownloadChangesRequest changeList, boolean announce, MultipartFile icon, UUID userId) {
         AppUser user = user(userId);
         Download download = downloads.save(new Download(request.title().strip(), blankToNull(request.description()),
                 user));
@@ -106,6 +116,81 @@ public class DownloadService {
         if (upload != null && !upload.isEmpty()) {
             saveFile(download, upload, version, changeList, announce, user, userId);
         }
+        if (icon != null && !icon.isEmpty()) {
+            saveIcon(download, icon, user);
+        }
+    }
+
+    // --- Ikona pozycji ---
+
+    /** Nowa ikona; poprzednia dostaje znacznik zastąpienia i zostaje w bazie. */
+    @Transactional
+    public void setIcon(UUID id, MultipartFile icon, UUID userId) {
+        if (icon == null || icon.isEmpty()) {
+            throw ApiException.badRequest("Wybierz obrazek ikony");
+        }
+        saveIcon(active(id), icon, user(userId));
+    }
+
+    /** Usuwa ikonę (znacznik); „Przywróć” to {@link #restoreIcon}. */
+    @Transactional
+    public void removeIcon(UUID id, UUID userId) {
+        icons.findCurrent(active(id).getId()).filter(icon -> icon.getRemovedAt() == null)
+                .ifPresent(icon -> icon.markRemoved(user(userId)));
+    }
+
+    @Transactional
+    public void restoreIcon(UUID id) {
+        icons.findCurrent(active(id).getId()).ifPresent(DownloadIcon::restore);
+    }
+
+    /** Ikona po id (adres zmienia się z każdą nową ikoną, więc przeglądarka może ją trzymać długo). */
+    @Transactional(readOnly = true)
+    public DownloadIcon icon(UUID iconId) {
+        return icons.findById(iconId).orElseThrow(() -> ApiException.notFound("Nie znaleziono ikony"));
+    }
+
+    private void saveIcon(Download download, MultipartFile upload, AppUser user) {
+        if (upload.getSize() > MAX_ICON_BYTES) {
+            throw ApiException.badRequest("Ikona jest za duża (najwyżej 1 MB)");
+        }
+        byte[] content;
+        try {
+            content = upload.getBytes();
+        } catch (IOException e) {
+            throw ApiException.badRequest("Nie udało się odczytać ikony");
+        }
+        String type = imageType(content);
+        if (type == null) {
+            throw ApiException.badRequest("Ikona musi być obrazkiem PNG, JPEG, WebP albo ICO");
+        }
+        icons.findCurrent(download.getId()).ifPresent(previous -> {
+            previous.markReplaced();
+            // Najpierw znacznik, potem nowa: w bazie pozycja ma najwyżej jedną obowiązującą ikonę.
+            icons.flush();
+        });
+        icons.save(new DownloadIcon(download, type, content, user));
+    }
+
+    /** Typ obrazka po pierwszych bajtach (nie po nazwie ani nagłówku przeglądarki); SVG nie, bo może mieć skrypt. */
+    static String imageType(byte[] content) {
+        if (content.length < 12) {
+            return null;
+        }
+        if ((content[0] & 0xFF) == 0x89 && content[1] == 'P' && content[2] == 'N' && content[3] == 'G') {
+            return "image/png";
+        }
+        if ((content[0] & 0xFF) == 0xFF && (content[1] & 0xFF) == 0xD8 && (content[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        if (content[0] == 'R' && content[1] == 'I' && content[2] == 'F' && content[3] == 'F' && content[8] == 'W'
+                && content[9] == 'E' && content[10] == 'B' && content[11] == 'P') {
+            return "image/webp";
+        }
+        if (content[0] == 0 && content[1] == 0 && content[2] == 1 && content[3] == 0) {
+            return "image/x-icon";
+        }
+        return null;
     }
 
     @Transactional

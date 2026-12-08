@@ -33,7 +33,8 @@ public class StoreAgentFeatureService {
     }
 
     /** Funkcje, które bez zapisanego wyboru są wyłączone (nowe makra, zanim sklep je sprawdzi). */
-    private static final Set<AgentFeature> OFF_BY_DEFAULT = EnumSet.of(AgentFeature.PENDING_LABELS_MACRO);
+    private static final Set<AgentFeature> OFF_BY_DEFAULT = EnumSet.of(AgentFeature.PENDING_LABELS_MACRO,
+            AgentFeature.CORRECTION_MACRO, AgentFeature.CORRECTION_MACRO_PRINT);
 
     private final StoreAgentFeatureRepository features;
     private final CadPrioritySettingsRepository cadPriorities;

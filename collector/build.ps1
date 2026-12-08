@@ -23,7 +23,7 @@ $dist = Join-Path $root 'dist'
 $work = Join-Path $root 'obj'
 
 # Wersja programu: wyzsza niz na kolektorach = kolektory pobiora ja po wdrozeniu. Zmiana w src = nowa wersja.
-$version = '1.13.1'
+$version = '1.14.0'
 
 if ($TestVersion) {
     $version = $TestVersion
@@ -111,8 +111,8 @@ $builtAt = (Get-Date).ToUniversalTime()
 using System;
 using System.Reflection;
 
-[assembly: AssemblyTitle("Intermanage - kolektor")]
-[assembly: AssemblyProduct("Intermanage")]
+[assembly: AssemblyTitle("retilo - kolektor")]
+[assembly: AssemblyProduct("retilo")]
 [assembly: AssemblyVersion("$version.0")]
 
 namespace Intermanage.Collector
@@ -133,15 +133,19 @@ function Get-Sources([string]$folder) {
 
 $src = Join-Path $root 'src'
 $common = @(Get-Sources (Join-Path $src 'shared')) + "`"$(Join-Path $work 'BuildInfo.cs')`""
-$options = '-nostdlib', '-langversion:3', '-optimize+', '-target:winexe', '-warn:4', '-filealign:512'
+# Ikona retilo (16, 32 i 48 px, BMP w ICO, bo Windows CE nie czyta ikon PNG): pulpit pokazuje ja przy skrocie.
+$options = '-nostdlib', '-langversion:3', '-optimize+', '-target:winexe', '-warn:4', '-filealign:512',
+    "-win32icon:`"$(Join-Path $root 'res\retilo.ico')`""
 $program = Join-Path $dist 'Kolektor.exe'
 $launcher = Join-Path $dist 'Intermanage.exe'
 $setup = Join-Path $dist 'IntermanageSetup.exe'
 
-Invoke-Csc ($options + "-resource:`"$(Join-Path $root 'korzenie.pem')`",korzenie.pem" + "-resource:`"$(Join-Path $root 'res\IMCENA.TTF')`",IMCENA.TTF" +
-    "-resource:`"$(Join-Path $root 'res\IMP000.TTF')`",IMP000.TTF" + "-out:`"$program`"" +
-    "-r:`"$bcDll`"" + $references + $common + (Get-Sources $src)) 'Kolektor'
+# Program startowy najpierw: program ma go w zasobach i sam podmienia stary na kolektorze (LauncherUpdate).
 Invoke-Csc ($options + "-out:`"$launcher`"" + $references + $common + (Get-Sources (Join-Path $src 'launcher'))) 'Intermanage'
+Invoke-Csc ($options + "-resource:`"$(Join-Path $root 'korzenie.pem')`",korzenie.pem" + "-resource:`"$(Join-Path $root 'res\IMCENA.TTF')`",IMCENA.TTF" +
+    "-resource:`"$(Join-Path $root 'res\IMP000.TTF')`",IMP000.TTF" + "-resource:`"$(Join-Path $root 'res\logo.bmp')`",logo.bmp" +
+    "-resource:`"$launcher`",Intermanage.exe" + "-out:`"$program`"" +
+    "-r:`"$bcDll`"" + $references + $common + (Get-Sources $src)) 'Kolektor'
 Invoke-Csc ($options + "-out:`"$setup`"" + "-resource:`"$program`",Kolektor.exe" + "-resource:`"$launcher`",Intermanage.exe" +
     "-resource:`"$bcDll`",BouncyCastle.dll" + $references + $common + (Get-Sources (Join-Path $src 'setup'))) 'IntermanageSetup'
 Copy-Item $bcDll $dist -Force

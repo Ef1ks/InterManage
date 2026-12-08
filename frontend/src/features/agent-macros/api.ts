@@ -48,6 +48,16 @@ export type MacroRequest =
   | { macro: 'base-receive' | 'base-close'; deliveryId: string; agentId?: string }
   /** Zamknięcia zatwierdzone na stronie: odtwarzacz na komputerze sklepu już o nie nie pyta. */
   | { macro: 'invoice-close'; ids: string[]; print: boolean; confirmed: true; agentId?: string }
+  /** Korekta bonu bez pytania przed „Zakończ”: zatwierdzona na stronie, wydruk wybrany przed zleceniem. */
+  | {
+      macro: 'correction'
+      invoiceId: string | null
+      protocolType: '7' | '8' | '9'
+      print: boolean
+      confirmed: true
+      items: { bonNumber: string; code: string; quantity: number; price: number; waitForPrice: boolean }[]
+      agentId?: string
+    }
 
 /** Jeszcze się nie skończyło: czeka w kolejce, odlicza albo działa na komputerze. */
 export const isActive = (job: AgentMacroJob) =>
@@ -151,6 +161,10 @@ export const productFileExpected = (storeId: string, fileName: string) =>
 export const cancelMacro = (storeId: string, id: string) =>
   api<AgentMacroJob>(`${path(storeId)}/${id}/cancel`, { method: 'POST' })
 
+/** Makro czekające na start na wybrany komputer (`agentId` pusty: wybiera serwer). */
+export const moveMacro = (storeId: string, id: string, agentId: string | null) =>
+  api<AgentMacroJob>(`${path(storeId)}/${id}/move`, { method: 'POST', json: { agentId } })
+
 /** Anulowane przed startem wraca do kolejki na swoje miejsce. */
 export const restoreMacro = (storeId: string, id: string) =>
   api<AgentMacroJob>(`${path(storeId)}/${id}/restore`, { method: 'POST' })
@@ -181,6 +195,7 @@ export function useNotifyPriceChange(storeId: string | undefined) {
 /** „Wywołaj teraz”: makro od razu, harmonogram automatu zostaje bez zmian. */
 export function useRunPendingLabels(storeId: string | undefined) {
   return useMutation({
-    mutationFn: () => api<AgentMacroJob>(`${path(storeId ?? '')}/pending-labels`, { method: 'POST' }),
+    mutationFn: (agentId?: string) =>
+      api<AgentMacroJob>(`${path(storeId ?? '')}/pending-labels`, { method: 'POST', json: { agentId } }),
   })
 }

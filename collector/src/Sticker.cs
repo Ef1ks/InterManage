@@ -244,7 +244,7 @@ namespace Intermanage.Collector
             else
             {
                 sticker.Name = code.Name.Length > 0 ? code.Name : article.Name;
-                sticker.OldPrice = decimal.Round(articlePrice * code.Multiplier, 2);
+                sticker.OldPrice = code.PriceAt(articlePrice);
                 sticker.Code = match.Code;
                 sticker.contentShare = (decimal)match.Numerator / match.Denominator;
             }
@@ -254,7 +254,7 @@ namespace Intermanage.Collector
             {
                 foreach (LabelCode markdown in article.MarkdownCodes())
                 {
-                    decimal codePrice = decimal.Round(articlePrice * markdown.Multiplier, 2);
+                    decimal codePrice = markdown.PriceAt(articlePrice);
                     if (codePrice > 0 && codePrice < articlePrice)
                     {
                         StickerCode option = new StickerCode(WithCheckDigit(markdown.Ean.PadLeft(13, '0')), codePrice,

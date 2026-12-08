@@ -29,6 +29,8 @@ export type Download = {
   newVersion: boolean
   /** Paczka agenta sklepu: jej obowiązująca wersja aktualizuje agenty w sklepach. */
   agentPackage: boolean
+  /** Ikona pozycji (`downloadIconUrl`); brak = ikona domyślna. */
+  iconId: string | null
 }
 
 /** Lista zmian w formularzu: wpis w linii. */
@@ -43,12 +45,19 @@ export type DownloadForm = DownloadChangesForm & {
   file: File | null
   /** Bez nowego pliku: czy poprawiono listę zmian obowiązującej wersji. */
   changesEdited: boolean
+  /** Nowa ikona (PNG, JPEG, WebP albo ICO, do 1 MB). */
+  icon: File | null
+  /** Usunąć obecną ikonę (znacznik, „Przywróć” w toaście). */
+  removeIcon: boolean
 }
 
 const downloadsKey = ['downloads'] as const
 
 /** Adres pliku do zwykłego linku: przeglądarka pokazuje postęp pobierania, ciasteczko sesji idzie samo. */
 export const downloadFileUrl = (id: string) => `/api/downloads/${id}/file`
+
+/** Ikona po id: nowa ikona ma nowy adres, więc przeglądarka trzyma starą w pamięci podręcznej bez szkody. */
+export const downloadIconUrl = (iconId: string) => `/api/downloads/icons/${iconId}`
 
 export function useDownloads() {
   // Baner „Nowa wersja” stoi na każdej stronie, więc lista odświeża się też bez wchodzenia do „Do pobrania”.
@@ -111,6 +120,7 @@ export function useCreateDownload() {
       data.append('title', form.title.trim())
       if (form.description.trim()) data.append('description', form.description.trim())
       data.append('agentPackage', String(form.agentPackage))
+      if (form.icon) data.append('icon', form.icon)
       return api<Download[]>('/settings/downloads', { method: 'POST', formData: data })
     },
     onSuccess: setDownloads,
@@ -141,6 +151,13 @@ export function useUpdateDownload() {
           json: { added: form.added, changed: form.changed, fixed: form.fixed },
         })
       }
+      if (form.icon) {
+        const data = new FormData()
+        data.append('icon', form.icon)
+        list = await api<Download[]>(`/settings/downloads/${id}/icon`, { method: 'PUT', formData: data })
+      } else if (form.removeIcon) {
+        list = await api<Download[]>(`/settings/downloads/${id}/icon`, { method: 'DELETE' })
+      }
       return list
     },
     onSuccess: setDownloads,
@@ -159,6 +176,14 @@ export function useRestoreDownload() {
   const setDownloads = useSetDownloads()
   return useMutation({
     mutationFn: (id: string) => api<Download[]>(`/settings/downloads/${id}/restore`, { method: 'POST' }),
+    onSuccess: setDownloads,
+  })
+}
+
+export function useRestoreDownloadIcon() {
+  const setDownloads = useSetDownloads()
+  return useMutation({
+    mutationFn: (id: string) => api<Download[]>(`/settings/downloads/${id}/icon/restore`, { method: 'POST' }),
     onSuccess: setDownloads,
   })
 }

@@ -1,0 +1,171 @@
+package com.intermanage.backend.intake.controller;
+
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.intake.dto.DeliveryResponse;
+import com.intermanage.backend.intake.dto.EntryAcceptRequest;
+import com.intermanage.backend.intake.dto.EntryProposal;
+import com.intermanage.backend.intake.dto.FreshPriceDecisionRequest;
+import com.intermanage.backend.intake.dto.FreshPriceResponse;
+import com.intermanage.backend.intake.dto.IntakeSettingsRequest;
+import com.intermanage.backend.intake.dto.IntakeSettingsResponse;
+import com.intermanage.backend.intake.dto.InvoiceCandidate;
+import com.intermanage.backend.intake.dto.InvoiceLinkRequest;
+import com.intermanage.backend.intake.dto.SupplierSettingRequest;
+import com.intermanage.backend.intake.service.DeliveryEntryService;
+import com.intermanage.backend.intake.service.DeliveryIntakeService;
+import com.intermanage.backend.intake.service.DeliveryInvoiceService;
+import com.intermanage.backend.intake.service.IntakeSettingsService;
+
+import jakarta.validation.Valid;
+
+/**
+ * Przyjęcie dostaw, kroki 2-5: faktura dostawy, „Wprowadź” (podgląd i akceptacja), ustawienia automatu i
+ * „Przyjęcia warzyw i mięsa”. VIEW widzi, EDIT przypina faktury, wprowadza i zmienia ustawienia; ceny warzyw i mięsa
+ * ustala przypisany pracownik działu (VIEW) albo EDIT.
+ */
+@RestController
+@RequestMapping("/api/stores/{storeId}/deliveries")
+public class DeliveryAutomationController {
+
+    private static final String STORE = " and @storeAccess.canAccess(authentication, #storeId)";
+    private static final String VIEW = "hasAuthority('DELIVERY_INTAKE:VIEW')" + STORE;
+    private static final String EDIT = "hasAuthority('DELIVERY_INTAKE:EDIT')" + STORE;
+
+    private final DeliveryIntakeService intake;
+    private final DeliveryInvoiceService invoices;
+    private final DeliveryEntryService entries;
+    private final IntakeSettingsService settings;
+
+    public DeliveryAutomationController(DeliveryIntakeService intake, DeliveryInvoiceService invoices,
+            DeliveryEntryService entries, IntakeSettingsService settings) {
+        this.intake = intake;
+        this.invoices = invoices;
+        this.entries = entries;
+        this.settings = settings;
+    }
+
+    /** Faktury do przypięcia: z {@code q} wyszukiwarka faktur sklepu, bez niego faktury sprzedawcy dostawy. */
+    @GetMapping("/{id}/invoice-candidates")
+    @PreAuthorize(VIEW)
+    public List<InvoiceCandidate> candidates(@PathVariable UUID storeId, @PathVariable UUID id,
+            @RequestParam(required = false) String q) {
+        intake.testStore(storeId);
+        return invoices.candidates(storeId, id, q);
+    }
+
+    @PutMapping("/{id}/invoice")
+    @PreAuthorize(EDIT)
+    public DeliveryResponse link(@PathVariable UUID storeId, @PathVariable UUID id,
+            @RequestBody InvoiceLinkRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        invoices.link(storeId, id, request.invoiceId(), principal);
+        return intake.response(storeId, id, principal);
+    }
+
+    /** „Wprowadź”: podgląd zmian (AI, ceny sugerowane, uwagi). */
+    @PostMapping("/{id}/entry/preview")
+    @PreAuthorize(EDIT)
+    public DeliveryResponse preview(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        entries.propose(storeId, id, principal.getId());
+        return intake.response(storeId, id, principal);
+    }
+
+    @GetMapping("/{id}/entry")
+    @PreAuthorize(VIEW)
+    public EntryProposal proposal(@PathVariable UUID storeId, @PathVariable UUID id) {
+        intake.testStore(storeId);
+        return entries.proposal(storeId, id);
+    }
+
+    @PostMapping("/{id}/entry/accept")
+    @PreAuthorize(EDIT)
+    public DeliveryResponse accept(@PathVariable UUID storeId, @PathVariable UUID id,
+            @Valid @RequestBody EntryAcceptRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        entries.accept(storeId, id, request, principal.getId(), false);
+        return intake.response(storeId, id, principal);
+    }
+
+    @PostMapping("/{id}/entry/reset")
+    @PreAuthorize(EDIT)
+    public DeliveryResponse reset(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        entries.reset(storeId, id);
+        return intake.response(storeId, id, principal);
+    }
+
+    /** Zamknięcie dostawy makrem, gdy nie ruszyło samo (np. nowe artykuły wprowadzone ręcznie). */
+    @PostMapping("/{id}/entry/close")
+    @PreAuthorize(EDIT)
+    public DeliveryResponse close(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        entries.closeNow(storeId, id);
+        return intake.response(storeId, id, principal);
+    }
+
+    @GetMapping("/settings")
+    @PreAuthorize(VIEW)
+    public IntakeSettingsResponse settings(@PathVariable UUID storeId) {
+        intake.testStore(storeId);
+        return settings.settings(storeId);
+    }
+
+    @PutMapping("/settings")
+    @PreAuthorize(EDIT)
+    public IntakeSettingsResponse saveSettings(@PathVariable UUID storeId,
+            @Valid @RequestBody IntakeSettingsRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        return settings.saveStore(storeId, request, principal.getId());
+    }
+
+    @PutMapping("/settings/suppliers/{supplierId}")
+    @PreAuthorize(EDIT)
+    public IntakeSettingsResponse saveSupplier(@PathVariable UUID storeId, @PathVariable UUID supplierId,
+            @Valid @RequestBody SupplierSettingRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        return settings.saveSupplier(storeId, supplierId, request, principal.getId());
+    }
+
+    @GetMapping("/fresh-prices")
+    @PreAuthorize(VIEW)
+    public List<FreshPriceResponse> freshPrices(@PathVariable UUID storeId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        return settings.freshPrices(storeId, principal);
+    }
+
+    @PostMapping("/fresh-prices/decide")
+    @PreAuthorize(VIEW)
+    public List<FreshPriceResponse> decide(@PathVariable UUID storeId,
+            @Valid @RequestBody FreshPriceDecisionRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        return settings.decide(storeId, request, principal);
+    }
+
+    @PostMapping("/fresh-prices/{priceId}/reopen")
+    @PreAuthorize(VIEW)
+    public List<FreshPriceResponse> reopen(@PathVariable UUID storeId, @PathVariable UUID priceId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        return settings.reopen(storeId, priceId, principal);
+    }
+}

@@ -29,14 +29,14 @@ public class EmailAccountMailer implements AccountMailer {
     public void sendActivationLink(String email, String displayName, String username, String activationLink,
             Instant expiresAt) {
         MailContent content = new MailContent()
-                .heading("Zaproszenie do Intermanage")
+                .heading("Zaproszenie do retilo")
                 .paragraph("Dzień dobry, " + displayName + ".")
-                .paragraph("Masz nowe konto w Intermanage, aplikacji do pracy w sklepie. Aktywuj je i ustaw "
+                .paragraph("Masz nowe konto w retilo, aplikacji do pracy w sklepie. Aktywuj je i ustaw "
                         + "własne hasło.")
                 .button("Aktywuj konto", activationLink)
                 .details(new Detail("Login", username), new Detail("Link ważny do", DATE_TIME.format(expiresAt)))
                 .note("Link działa tylko raz. Gdy wygaśnie, poproś właściciela o nowy. Jeśli nie spodziewasz się "
                         + "tego zaproszenia, zignoruj tę wiadomość.");
-        mail.queue(MailKind.ACCOUNT_ACTIVATION, email, displayName, "Zaproszenie do Intermanage", content);
+        mail.queue(MailKind.ACCOUNT_ACTIVATION, email, displayName, "Zaproszenie do retilo", content);
     }
 }

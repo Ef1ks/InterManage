@@ -55,17 +55,28 @@ public final class SupplierReturnDtos {
 
     /**
      * Kandydat do podpięcia z artykułami wspólnymi ze zwrotem: {@code common} ich liczba, {@code rows} numery wierszy
-     * zwrotu od zera, {@code attached} już podpięty do tego zwrotu.
+     * zwrotu od zera, {@code amounts} ilość i cena tych artykułów na dokumencie, {@code attached} już podpięty do tego
+     * zwrotu.
      */
-    public record DocumentCandidate(DocumentRef document, long common, List<Integer> rows, boolean attached) {
+    public record DocumentCandidate(DocumentRef document, long common, List<Integer> rows, List<RowAmount> amounts,
+            boolean attached) {
     }
 
     /** {@code common} puste: XML faktury nie jest jeszcze pobrany, więc nie wiadomo, co koryguje. */
-    public record InvoiceCandidate(InvoiceRef invoice, Long common, List<Integer> rows, boolean attached) {
+    public record InvoiceCandidate(InvoiceRef invoice, Long common, List<Integer> rows, List<RowAmount> amounts,
+            boolean attached) {
     }
 
-    /** Artykuł zwrotu (wiersz od zera), do pokazania przy kandydatach, co się zgadza, a czego brakuje. */
-    public record CandidateLine(int row, String itm8, String ean, String name) {
+    /**
+     * Artykuł zwrotu (wiersz {@code row}) na dokumencie: suma ilości jego pozycji ze znakiem (bon korekty i korekta z
+     * KSeF zwykle na minus; w korekcie z KSeF wiersz „przed korektą” odejmuje się od „po korekcie”) i cena zakupu
+     * netto z pierwszej pozycji; puste, gdy dokument ich nie podaje.
+     */
+    public record RowAmount(int row, BigDecimal quantity, BigDecimal price) {
+    }
+
+    /** Artykuł zwrotu (wiersz od zera) z ilością, do pokazania przy kandydatach, co się zgadza, a czego brakuje. */
+    public record CandidateLine(int row, String itm8, String ean, String name, BigDecimal quantity) {
     }
 
     public record Candidates(int lineCount, List<CandidateLine> lines, List<DocumentCandidate> deliveries,

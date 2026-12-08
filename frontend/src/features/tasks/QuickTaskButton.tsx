@@ -48,7 +48,7 @@ export function QuickTaskButton() {
 
   return (
     <>
-      <div data-quick-task className="fixed bottom-3 left-2 z-50 flex flex-col gap-2">
+      <div data-quick-task className="fixed bottom-3 left-2 z-50 flex flex-col gap-2 transition-opacity duration-150 md:left-[5.25rem] md:group-has-[aside:not([data-rail])]/layout:pointer-events-none md:group-has-[aside:not([data-rail])]/layout:opacity-0">
         <button
           type="button"
           onClick={() => setDraft({ source: { ...page, kind: 'PAGE' } })}

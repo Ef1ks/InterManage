@@ -63,6 +63,51 @@ class DownloadIntegrationTests {
         jdbc.update("update downloads set removed_at = now() where removed_at is null");
     }
 
+    /** Ikona: przy zakładaniu albo później, tylko obrazek po bajtach, nowa zastępuje, usunięcie da się cofnąć. */
+    @Test
+    void itemHasIconThatCanBeReplacedRemovedAndRestored() throws Exception {
+        Cookie employee = employee();
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+        String created = mvc.perform(multipart(SETTINGS).file(new MockMultipartFile("icon", "ikona.png", "image/png", png))
+                        .param("title", "RetiloDo").cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$[0].id");
+        String iconId = JsonPath.read(created, "$[0].iconId");
+        upload(id, "RetiloDo.exe", new byte[] {1, 2, 3}, "1.03");
+        mvc.perform(get("/api/downloads/icons/" + iconId).cookie(employee))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "image/png"))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("immutable")));
+
+        // Tekst udający obrazek (np. SVG ze skryptem) nie przechodzi, także z typem image/png.
+        mvc.perform(multipart(HttpMethod.PUT, SETTINGS + "/" + id + "/icon")
+                        .file(new MockMultipartFile("icon", "x.png", "image/png",
+                                "<svg onload=alert(1)></svg>".getBytes()))
+                        .cookie(owner).with(csrf()))
+                .andExpect(status().isBadRequest());
+        // Pracownik ikony nie zmienia.
+        mvc.perform(multipart(HttpMethod.PUT, SETTINGS + "/" + id + "/icon")
+                        .file(new MockMultipartFile("icon", "i.png", "image/png", png)).cookie(employee).with(csrf()))
+                .andExpect(status().isForbidden());
+
+        byte[] ico = {0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0};
+        String replaced = mvc.perform(multipart(HttpMethod.PUT, SETTINGS + "/" + id + "/icon")
+                        .file(new MockMultipartFile("icon", "retilo.ico", "application/octet-stream", ico))
+                        .cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String newIconId = JsonPath.read(replaced, "$[0].iconId");
+        assertThat(newIconId).isNotEqualTo(iconId);
+        mvc.perform(get("/api/downloads/icons/" + newIconId).cookie(employee))
+                .andExpect(header().string("Content-Type", "image/x-icon"));
+
+        mvc.perform(delete(SETTINGS + "/" + id + "/icon").cookie(owner).with(csrf())).andExpect(status().isOk());
+        assertThat(JsonPath.<Object>read(list(employee).get(0), "$.iconId")).isNull();
+        mvc.perform(post(SETTINGS + "/" + id + "/icon/restore").cookie(owner).with(csrf())).andExpect(status().isOk());
+        assertThat(JsonPath.<String>read(list(employee).get(0), "$.iconId")).isEqualTo(newIconId);
+        assertThat(jdbc.queryForObject("select count(*) from download_icons where download_id = ?::uuid",
+                Integer.class, id)).isEqualTo(2);
+    }
+
     @Test
     void ownerPublishesAndEveryoneDownloads() throws Exception {
         Cookie employee = employee();

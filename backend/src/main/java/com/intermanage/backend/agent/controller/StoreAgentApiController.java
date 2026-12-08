@@ -24,6 +24,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.context.request.async.DeferredResult;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import com.intermanage.backend.agent.dto.AgentApi;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
@@ -34,6 +35,7 @@ import com.intermanage.backend.agent.service.AgentFileQueueService;
 import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.AgentMacroWaitService;
 import com.intermanage.backend.agent.service.AgentReportService;
+import com.intermanage.backend.agent.service.AgentStreamService;
 import com.intermanage.backend.agent.entity.AgentFeature;
 import com.intermanage.backend.agent.service.StoreAgentFeatureService;
 import com.intermanage.backend.agent.service.StoreAgentService;
@@ -58,7 +60,11 @@ import jakarta.validation.Valid;
  *
  * <pre>
  * POST /api/store-agent/hello              {version, machineName, user} → foldery, pilnowane foldery
- * GET  /api/store-agent/file-queue/wait?timeout=25   long polling: pliki przydzielone agentowi albo pusta lista
+ * GET  /api/store-agent/stream             SSE (agent od 1.18.0): ping {leader} co 20 s, files, macro, data
+ *                                          ({@link AgentStreamService}); jedno stałe połączenie zamiast long pollingu
+ * POST /api/store-agent/file-queue/claim   pliki przydzielone agentowi od razu (po sygnale files ze strumienia)
+ * POST /api/store-agent/machine-state      stan komputera przy zmianie (jak macro-jobs/wait bez czekania) → {offer, remoteHelp}
+ * GET  /api/store-agent/file-queue/wait?timeout=25   long polling (agent przed 1.18.0): pliki albo pusta lista
  * GET  /api/store-agent/file-queue/{id}/file
  * POST /api/store-agent/file-queue/{id}/saved | /failed {error}
  * POST /api/store-agent/events             {events:[…]} → pliki, o które prosi serwer
@@ -76,6 +82,7 @@ import jakarta.validation.Valid;
  * POST /api/store-agent/macro-jobs/poll    {idleSeconds, locked, playerRunning, busy, playerVersion} co kilka sekund → {offer}
  *                                          (makro zlecone z przeglądarki, zaproponowane temu komputerowi; agent przed 1.9.0)
  * POST /api/store-agent/macro-jobs/wait    to samo + {handled, timeout}: long polling, odpowiedź, gdy komputer dostanie makro
+ *                                          (agent 1.9.0-1.17.x)
  * POST /api/store-agent/macro-jobs/{id}/decline   pracownik anulował odliczanie: zlecenie idzie do kolejnego komputera
  * POST /api/store-agent/macro-jobs/{id}/start     koniec odliczania → treść makra (409: anulowane albo przekazane)
  * POST /api/store-agent/macro-jobs/{id}/files     multipart key, file (także .gz): plik zapisany przez makro, z listy
@@ -101,11 +108,13 @@ public class StoreAgentApiController {
     private final AgentMacroWaitService macroWait;
     private final StoreAgentFeatureService features;
     private final AgentDataUpdateService dataUpdates;
+    private final AgentStreamService stream;
 
     public StoreAgentApiController(StoreAgentService agents, AgentFileQueueService waiting, AgentEventService events,
             StoreFileQueueService queue, AgentReportService reports, ReportMacroService macros,
             DownloadService downloads, AgentMacroService macroJobs, AgentMacroWaitService macroWait,
-            StoreAgentFeatureService features, AgentDataUpdateService dataUpdates) {
+            StoreAgentFeatureService features, AgentDataUpdateService dataUpdates, AgentStreamService stream) {
+        this.stream = stream;
         this.dataUpdates = dataUpdates;
         this.features = features;
         this.macroWait = macroWait;
@@ -123,6 +132,24 @@ public class StoreAgentApiController {
     public AgentApi.HelloResponse hello(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false)
     String authorization, @Valid @RequestBody AgentApi.Hello request) {
         return agents.hello(agent(authorization), request);
+    }
+
+    @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false)
+    String authorization) {
+        return stream.subscribe(agent(authorization));
+    }
+
+    @PostMapping("/file-queue/claim")
+    public AgentApi.QueueFiles claimFiles(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false)
+    String authorization) {
+        return waiting.claim(agent(authorization));
+    }
+
+    @PostMapping("/machine-state")
+    public AgentMacroApi.PollResponse machineState(@RequestHeader(value = HttpHeaders.AUTHORIZATION,
+            required = false) String authorization, @Valid @RequestBody AgentMacroApi.MachineState request) {
+        return stream.reportState(agent(authorization), request);
     }
 
     @GetMapping("/file-queue/wait")

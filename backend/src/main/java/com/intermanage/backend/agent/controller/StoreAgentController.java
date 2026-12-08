@@ -16,12 +16,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.agent.dto.AgentFeatureResponse;
+import com.intermanage.backend.agent.dto.AgentMacroComputerResponse;
 import com.intermanage.backend.agent.dto.AgentStatusResponse;
 import com.intermanage.backend.agent.dto.RemoteHelpResponse;
 import com.intermanage.backend.agent.dto.StoreAgentsResponse;
 import com.intermanage.backend.agent.entity.AgentFeature;
+import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.service.AgentRemoteHelpService;
 import com.intermanage.backend.agent.service.StoreAgentFeatureService;
+import com.intermanage.backend.agent.service.StoreAgentMacroComputerService;
 import com.intermanage.backend.agent.service.StoreAgentService;
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
@@ -41,12 +44,14 @@ public class StoreAgentController {
 
     private final StoreAgentService service;
     private final StoreAgentFeatureService features;
+    private final StoreAgentMacroComputerService macroComputers;
 
     private final AgentRemoteHelpService remoteHelp;
 
     public StoreAgentController(StoreAgentService service, StoreAgentFeatureService features,
-            AgentRemoteHelpService remoteHelp) {
+            StoreAgentMacroComputerService macroComputers, AgentRemoteHelpService remoteHelp) {
         this.service = service;
+        this.macroComputers = macroComputers;
         this.features = features;
         this.remoteHelp = remoteHelp;
     }
@@ -117,6 +122,21 @@ public class StoreAgentController {
     public List<AgentFeatureResponse> feature(@PathVariable UUID storeId, @PathVariable AgentFeature feature,
             @RequestBody Map<String, Boolean> body, @AuthenticationPrincipal AppUserPrincipal principal) {
         return features.set(storeId, feature, Boolean.TRUE.equals(body.get("enabled")), principal.getId());
+    }
+
+    /** Komputer wybrany dla każdego rodzaju makra (wybiera go każdy, kto wybiera preferowanego). */
+    @GetMapping("/macro-computers")
+    @PreAuthorize(VIEW)
+    public List<AgentMacroComputerResponse> macroComputers(@PathVariable UUID storeId) {
+        return macroComputers.list(storeId);
+    }
+
+    /** {@code agentId} pusty: komputer wybiera serwer (najpierw preferowany). */
+    @PutMapping("/macro-computers/{kind}")
+    @PreAuthorize(VIEW)
+    public List<AgentMacroComputerResponse> macroComputer(@PathVariable UUID storeId, @PathVariable AgentMacroKind kind,
+            @RequestBody Map<String, UUID> body, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macroComputers.set(storeId, kind, body.get("agentId"), principal.getId());
     }
 
     @GetMapping("/status")

@@ -320,7 +320,7 @@ namespace Intermanage.Collector
                 case 10050:
                     return "Bluetooth kolektora nie działa. Włącz go w ustawieniach albo uruchom kolektor ponownie.";
                 case 10013:
-                    return "Drukarka odrzuciła połączenie: sprawdź PIN w Intermanage albo ustawienia bezpieczeństwa drukarki.";
+                    return "Drukarka odrzuciła połączenie: sprawdź PIN w retilo albo ustawienia bezpieczeństwa drukarki.";
                 case 10060:
                 case 10064:
                 case 10065:

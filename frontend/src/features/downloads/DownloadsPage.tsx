@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useCurrentUser } from '@/features/auth/api'
 import {
+  downloadIconUrl,
   useDownloads,
   useMarkDownloadSeen,
   useRemoveDownload,
@@ -16,6 +17,7 @@ import {
 } from '@/features/downloads/api'
 import { ChangeList, DownloadButton, VersionHistoryDialog } from '@/features/downloads/changes'
 import { DownloadFormDialog } from '@/features/downloads/DownloadFormDialog'
+import { DownloadIcon } from '@/features/downloads/DownloadIcon'
 import { formatSize } from '@/features/downloads/format'
 import { MercalysLoginSection } from '@/features/downloads/MercalysLoginSection'
 import { ShortcutsSection } from '@/features/downloads/ShortcutsSection'
@@ -73,7 +75,7 @@ export function DownloadsPage() {
           <p className="font-medium">Nie ma jeszcze nic do pobrania</p>
           <p className="max-w-sm text-sm text-muted-foreground">
             {me.owner
-              ? 'Dodaj program, np. AutoJob, a każdy pracownik pobierze go stąd na swój komputer.'
+              ? 'Dodaj program, np. RetiloDo, a każdy pracownik pobierze go stąd na swój komputer.'
               : 'Gdy pojawią się tu programy do zainstalowania, pobierzesz je z tej strony.'}
           </p>
         </Card>
@@ -122,6 +124,7 @@ function DownloadCard({
   return (
     <Card className={cn('gap-4 p-5', download.newVersion && 'ring-2 ring-sky-400 dark:ring-sky-500')}>
       <div className="flex items-start gap-3">
+        <DownloadIcon src={download.iconId ? downloadIconUrl(download.iconId) : null} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">{download.title}</h2>

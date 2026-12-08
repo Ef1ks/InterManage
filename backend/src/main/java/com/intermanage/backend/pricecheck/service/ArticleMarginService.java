@@ -209,7 +209,11 @@ public class ArticleMarginService {
                 context.withoutMargin(), List.of(), 0, List.of(), 0, List.of(), items);
     }
 
-    private record Context(LocalDate today, Map<String, BigDecimal> required,
+    /**
+     * Wspólne dane raportów: dziś, marże wymagane po kodzie nomenklatury, dostawcy bez marży wymaganej, wszyscy
+     * pomijani dostawcy (z Kolporterem) i artykuły z cenami.
+     */
+    record Context(LocalDate today, Map<String, BigDecimal> required,
             List<ReportSupplier> withoutMargin, Set<String> excluded, List<ArticleMargin> rows) {
     }
 
@@ -225,7 +229,7 @@ public class ArticleMarginService {
         }
     }
 
-    private Context context(UUID storeId, Period delivered, Period sold) {
+    Context context(UUID storeId, Period delivered, Period sold) {
         sales.tuneForReport();
         LocalDate today = LocalDate.now(StoreTime.ZONE);
         LocalDate deliveredTo = delivered.to() != null ? delivered.to() : today;

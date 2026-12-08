@@ -400,7 +400,7 @@ namespace Intermanage.Collector
             if (!Settings.Paired)
             {
                 mode = Mode.Pair;
-                pairInfo.Text = "Postaw kolektor na podstawce i wpisz kod z Intermanage:\r\n"
+                pairInfo.Text = "Postaw kolektor na podstawce i wpisz kod z retilo:\r\n"
                     + "Kolektory › Urządzenia › Dodaj kolektor.\r\n\r\nKod jest ważny 15 minut.";
                 ShowView(null);
                 return;
@@ -525,7 +525,7 @@ namespace Intermanage.Collector
                 return;
             }
             message.Show("Lista " + Protocols.Number + " jest pusta", "Zeskanuj artykuł, wpisz ilość i naciśnij Enter. "
-                + "Na podstawce kolektor zapyta, czy wysłać listy do Intermanage.", false);
+                + "Na podstawce kolektor zapyta, czy wysłać listy do retilo.", false);
             ShowView(message);
         }
 
@@ -629,7 +629,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Nowa lista: " + error);
-                Dialog.Info("Nie udało się założyć listy: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się założyć listy: " + error.Message, "retilo");
                 return false;
             }
             OpenName(true);
@@ -675,7 +675,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Nazwa listy: " + error);
-                Dialog.Info("Nie udało się zapisać nazwy: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się zapisać nazwy: " + error.Message, "retilo");
             }
             LeaveName();
         }
@@ -845,7 +845,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Protokół: " + error);
-                Dialog.Info("Nie udało się zapisać pozycji: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się zapisać pozycji: " + error.Message, "retilo");
             }
             EndQuantity();
         }
@@ -1045,7 +1045,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Protokół: " + error);
-                Dialog.Info("Nie udało się zapisać pozycji: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się zapisać pozycji: " + error.Message, "retilo");
                 return false;
             }
             EndQuantity();
@@ -1067,7 +1067,7 @@ namespace Intermanage.Collector
         {
             if (Protocols.Count > 0)
             {
-                string unsent = Protocols.Unsent ? " Lista nie poszła jeszcze do Intermanage." : "";
+                string unsent = Protocols.Unsent ? " Lista nie poszła jeszcze do retilo." : "";
                 if (Ask("Usunąć listę „" + Protocols.Title + "” (" + Protocols.Count + " poz.)?" + unsent))
                 {
                     Protocols.Reset();
@@ -1439,7 +1439,9 @@ namespace Intermanage.Collector
             string right = (battery < 0 ? "" : (lowBattery ? "! " : "") + battery + "%  ") + "Menu";
             bool inside = mode == Mode.Scan || mode == Mode.Protocol || mode == Mode.Promo || mode == Mode.Printer
                 || mode == Mode.QuickPrint;
-            string title = Settings.StoreNumber.Length > 0 ? "Intermanage " + Settings.StoreNumber : "Intermanage";
+            // Ekran główny i parowanie: logo retilo w pasku, za nim numer sklepu.
+            const string Brand = "\u0001";
+            string title = Brand;
             if (view == list)
             {
                 title = list.Count >= Catalog.ResultLimit ? "Pierwsze " + Catalog.ResultLimit : "Wyniki: " + list.Count;
@@ -1481,6 +1483,12 @@ namespace Intermanage.Collector
             else if (mode == Mode.Promo)
             {
                 title = "Promocje: " + promos.Count + " art." + Sent(promos);
+            }
+            bool brand = title == Brand;
+            header.ShowLogo(brand);
+            if (brand)
+            {
+                title = Settings.StoreNumber;
             }
             header.Show(inside ? Bar.Icon.Back : Bar.Icon.None, title, right, lowBattery ? Theme.Bad : Theme.Ink,
                 Color.White, -1);
@@ -1775,7 +1783,7 @@ namespace Intermanage.Collector
                 string text = Log.ReadAll();
                 Http.Text("POST", "/api/collector/log", "log=" + Http.Encode(text));
                 logFailed = false;
-                logResult = "Dziennik jest w Intermanage: Kolektory, Urządzenia, przy tym kolektorze.";
+                logResult = "Dziennik jest w retilo: Kolektory, Urządzenia, przy tym kolektorze.";
             }
             catch (Exception error)
             {
@@ -1828,7 +1836,7 @@ namespace Intermanage.Collector
             catch (Exception error)
             {
                 Log.Write("Nowa wersja: " + error);
-                Dialog.Info("Nie udało się uruchomić nowej wersji: " + error.Message, "Intermanage");
+                Dialog.Info("Nie udało się uruchomić nowej wersji: " + error.Message, "retilo");
             }
         }
 
@@ -2048,7 +2056,7 @@ namespace Intermanage.Collector
         private void OnUnpaired(object sender, EventArgs e)
         {
             GoHome();
-            pairInfo.Text = "Kolektor został odłączony w Intermanage. Wpisz nowy kod.";
+            pairInfo.Text = "Kolektor został odłączony w retilo. Wpisz nowy kod.";
         }
 
         /// <summary>Próg ostrzeżenia o baterii; drugi raz przy połowie progu.</summary>

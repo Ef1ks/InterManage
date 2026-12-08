@@ -1,4 +1,4 @@
-# Produkcja (https://intermanage.pl). Na serwerze w /opt/intermanage obok pliku .env (wzór: .env.example).
+# Produkcja (https://retilo.app, dawniej intermanage.pl: zostaje w tunelu dla /api starszych urządzeń i /k). Na serwerze w /opt/intermanage obok pliku .env (wzór: .env.example).
 # Workflow .github/workflows/deploy.yml kopiuje ten plik przy każdym wdrożeniu i podaje IMAGE_TAG = sha commita.
 name: intermanage
 
@@ -27,8 +27,8 @@ services:
       MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-noreply@intermanage.pl}
-      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Intermanage}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-noreply@retilo.app}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-retilo}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       # Propozycje AI we Wprowadzaniu danych; pusty klucz = propozycje tylko z kartoteki sklepu.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -61,7 +61,7 @@ services:
       # Włączać dopiero po konfiguracji EAS (projekt, klucz FCM dla Androida, APNs dla iOS), patrz mobile/README.md.
       PUSH_ENABLED: ${PUSH_ENABLED:-false}
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
-      FRONTEND_URL: https://intermanage.pl
+      FRONTEND_URL: https://retilo.app
       AUTH_COOKIE_SECURE: "true"
       # nginx podaje X-Forwarded-Proto, więc Spring wie, że żądanie przyszło po HTTPS.
       SERVER_FORWARD_HEADERS_STRATEGY: native
@@ -69,7 +69,7 @@ services:
       # Wersja na stronie Serwer w panelu administratora.
       APP_VERSION: ${IMAGE_TAG:-latest}
       # Panel administratora: adres w mailach z alertami.
-      ADMIN_URL: https://admin.intermanage.pl
+      ADMIN_URL: https://admin.retilo.app
       # Dziennik sklepu: zdarzenia, których baza nie przyjęła (utrata połączenia), czekają tu na odtworzenie.
       STORE_EVENTS_SPOOL_DIR: /app/store-events
     volumes:
@@ -82,7 +82,7 @@ services:
       - backend
 
   # Cloudflare Tunnel: wychodzące połączenie do Cloudflare, bez otwierania portów na routerze.
-  # W panelu Cloudflare (Zero Trust → Networks → Tunnels) hostname intermanage.pl → http://web:80.
+  # W panelu Cloudflare (Zero Trust → Networks → Tunnels) hostnames retilo.app, admin.retilo.app, intermanage.pl, admin.intermanage.pl → http://web:80.
   cloudflared:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped

@@ -382,8 +382,9 @@ public class SupplierReturnService {
                 target.add(ref(link.getDocument()));
             }
         }
-        Map<UUID, List<Integer>> rows = matchedRows(found, Stream.concat(deliveries.stream(), corrections.stream())
-                .map(SupplierReturnDtos.DocumentRef::id).toList());
+        Map<UUID, List<SupplierReturnDtos.RowAmount>> rows = matchedAmounts(found,
+                Stream.concat(deliveries.stream(), corrections.stream()).map(SupplierReturnDtos.DocumentRef::id)
+                        .toList());
         Set<UUID> invoiceIds = links.invoices().stream().map(link -> link.getInvoice().getId())
                 .collect(Collectors.toSet());
         Set<UUID> takenInvoices = new HashSet<>(attachedInvoices.findTaken(storeId, id));
@@ -406,7 +407,8 @@ public class SupplierReturnService {
         List<SupplierReturnDtos.CandidateLine> lineList = new ArrayList<>();
         for (int index = 0; index < found.size(); index++) {
             SupplierReturnLine line = found.get(index);
-            lineList.add(new SupplierReturnDtos.CandidateLine(index, line.getItm8(), line.getEan(), line.getName()));
+            lineList.add(new SupplierReturnDtos.CandidateLine(index, line.getItm8(), line.getEan(), line.getName(),
+                    line.getQuantity()));
         }
         return new SupplierReturnDtos.Candidates(found.size(), lineList, candidates(deliveries, rows, linkedIds),
                 candidates(corrections, rows, linkedIds), invoiceList);
@@ -414,18 +416,21 @@ public class SupplierReturnService {
 
     private SupplierReturnDtos.InvoiceCandidate invoiceCandidate(UUID id, String number, LocalDate issueDate,
             BigDecimal netAmount, byte[] xml, List<SupplierReturnLine> found, Set<UUID> attachedIds) {
-        List<Integer> matched = invoiceRows(xml, found);
+        List<SupplierReturnDtos.RowAmount> matched = invoiceAmounts(xml, found);
         return new SupplierReturnDtos.InvoiceCandidate(new SupplierReturnDtos.InvoiceRef(id, number, issueDate,
-                netAmount), matched == null ? null : (long) matched.size(), matched == null ? List.of() : matched,
-                attachedIds.contains(id));
+                netAmount), matched == null ? null : (long) matched.size(),
+                matched == null ? List.of() : matched.stream().map(SupplierReturnDtos.RowAmount::row).toList(),
+                matched == null ? List.of() : matched, attachedIds.contains(id));
     }
 
     /** Najpierw z największą liczbą artykułów zwrotu, potem najnowsze. */
     private static List<SupplierReturnDtos.DocumentCandidate> candidates(List<SupplierReturnDtos.DocumentRef> refs,
-            Map<UUID, List<Integer>> rows, Set<UUID> linkedIds) {
+            Map<UUID, List<SupplierReturnDtos.RowAmount>> rows, Set<UUID> linkedIds) {
         return refs.stream().map(ref -> {
-            List<Integer> matched = rows.getOrDefault(ref.id(), List.of());
-            return new SupplierReturnDtos.DocumentCandidate(ref, matched.size(), matched, linkedIds.contains(ref.id()));
+            List<SupplierReturnDtos.RowAmount> matched = rows.getOrDefault(ref.id(), List.of());
+            return new SupplierReturnDtos.DocumentCandidate(ref, matched.size(),
+                    matched.stream().map(SupplierReturnDtos.RowAmount::row).toList(), matched,
+                    linkedIds.contains(ref.id()));
         }).sorted(Comparator.comparingLong(SupplierReturnDtos.DocumentCandidate::common).reversed()
                 .thenComparing(candidate -> candidate.document().documentDate(),
                         Comparator.nullsLast(Comparator.reverseOrder())))
@@ -434,31 +439,46 @@ public class SupplierReturnService {
 
     /** Wiersze zwrotu (od zera), których artykuł jest na dokumencie: ten sam ITM8 albo EAN bez zer wiodących. */
     private Map<UUID, List<Integer>> matchedRows(List<SupplierReturnLine> found, Collection<UUID> documentIds) {
+        Map<UUID, List<Integer>> result = new HashMap<>();
+        matchedAmounts(found, documentIds).forEach((id, amounts) -> result.put(id,
+                amounts.stream().map(SupplierReturnDtos.RowAmount::row).toList()));
+        return result;
+    }
+
+    /**
+     * Artykuły zwrotu na dokumentach (ten sam ITM8 albo EAN bez zer wiodących) z sumą ilości pozycji i ceną zakupu
+     * pierwszej z nich, w kolejności wierszy zwrotu.
+     */
+    private Map<UUID, List<SupplierReturnDtos.RowAmount>> matchedAmounts(List<SupplierReturnLine> found,
+            Collection<UUID> documentIds) {
         if (found.isEmpty() || documentIds.isEmpty()) {
             return Map.of();
         }
         Codes codes = codes(found);
-        Map<UUID, Set<String>> itm8s = new HashMap<>();
-        Map<UUID, Set<String>> eans = new HashMap<>();
-        for (SupplierReturnRepository.DocumentArticle article : returns.findDocumentArticles(documentIds,
-                codes.itm8s(), codes.eans())) {
-            if (article.getItm8() != null) {
-                itm8s.computeIfAbsent(article.getDocumentId(), key -> new HashSet<>()).add(article.getItm8());
-            }
-            if (article.getEan() != null && !article.getEan().isBlank()) {
-                eans.computeIfAbsent(article.getDocumentId(), key -> new HashSet<>()).add(article.getEan());
-            }
-        }
-        Map<UUID, List<Integer>> result = new HashMap<>();
+        Map<UUID, List<SupplierReturnRepository.DocumentArticle>> byDocument = returns.findDocumentArticles(
+                documentIds, codes.itm8s(), codes.eans()).stream()
+                .collect(Collectors.groupingBy(SupplierReturnRepository.DocumentArticle::getDocumentId));
+        Map<UUID, List<SupplierReturnDtos.RowAmount>> result = new HashMap<>();
         for (UUID documentId : documentIds) {
-            Set<String> onItm8 = itm8s.getOrDefault(documentId, Set.of());
-            Set<String> onEan = eans.getOrDefault(documentId, Set.of());
-            List<Integer> rows = new ArrayList<>();
+            List<SupplierReturnRepository.DocumentArticle> articles = byDocument.getOrDefault(documentId, List.of());
+            List<SupplierReturnDtos.RowAmount> rows = new ArrayList<>();
             for (int index = 0; index < found.size(); index++) {
                 SupplierReturnLine line = found.get(index);
                 String ean = strippedEan(line.getEan());
-                if ((line.getItm8() != null && onItm8.contains(line.getItm8())) || (ean != null && onEan.contains(ean))) {
-                    rows.add(index);
+                BigDecimal quantity = null;
+                BigDecimal price = null;
+                boolean matched = false;
+                for (SupplierReturnRepository.DocumentArticle article : articles) {
+                    boolean same = (line.getItm8() != null && line.getItm8().equals(article.getItm8()))
+                            || (ean != null && ean.equals(article.getEan()));
+                    if (same) {
+                        matched = true;
+                        quantity = add(quantity, article.getQuantity());
+                        price = price != null ? price : article.getPurchasePrice();
+                    }
+                }
+                if (matched) {
+                    rows.add(new SupplierReturnDtos.RowAmount(index, quantity, price));
                 }
             }
             result.put(documentId, rows);
@@ -468,18 +488,61 @@ public class SupplierReturnService {
 
     /** Wiersze zwrotu, których EAN jest na korekcie z KSeF; {@code null}, gdy XML-a nie ma albo się nie czyta. */
     private List<Integer> invoiceRows(byte[] xml, List<SupplierReturnLine> found) {
-        Set<String> onInvoice = invoiceCodes(xml);
-        if (onInvoice == null) {
+        List<SupplierReturnDtos.RowAmount> amounts = invoiceAmounts(xml, found);
+        return amounts == null ? null : amounts.stream().map(SupplierReturnDtos.RowAmount::row).toList();
+    }
+
+    /**
+     * Artykuły zwrotu na korekcie z KSeF (GTIN albo indeks pozycji = EAN bez zer wiodących): ilość to suma pozycji
+     * „po korekcie” minus „przed korektą”, cena netto z pozycji po korekcie; {@code null}, gdy XML-a nie ma albo się
+     * nie czyta.
+     */
+    private List<SupplierReturnDtos.RowAmount> invoiceAmounts(byte[] xml, List<SupplierReturnLine> found) {
+        if (xml == null) {
             return null;
         }
-        List<Integer> rows = new ArrayList<>();
+        List<KsefInvoiceReader.LineCodes> lines;
+        try {
+            lines = reader.lineCodes(xml);
+        } catch (RuntimeException exception) {
+            return null;
+        }
+        List<SupplierReturnDtos.RowAmount> rows = new ArrayList<>();
         for (int index = 0; index < found.size(); index++) {
             String ean = strippedEan(found.get(index).getEan());
-            if (ean != null && onInvoice.contains(ean)) {
-                rows.add(index);
+            if (ean == null) {
+                continue;
+            }
+            BigDecimal quantity = null;
+            BigDecimal price = null;
+            BigDecimal priceBefore = null;
+            boolean matched = false;
+            for (KsefInvoiceReader.LineCodes line : lines) {
+                if (ean.equals(code(line.gtin())) || ean.equals(code(line.index()))) {
+                    matched = true;
+                    BigDecimal value = line.quantity();
+                    quantity = add(quantity, value != null && line.beforeCorrection() ? value.negate() : value);
+                    if (line.beforeCorrection()) {
+                        priceBefore = priceBefore != null ? priceBefore : line.unitNet();
+                    } else {
+                        price = price != null ? price : line.unitNet();
+                    }
+                }
+            }
+            if (matched) {
+                rows.add(new SupplierReturnDtos.RowAmount(index, quantity, price != null ? price : priceBefore));
             }
         }
         return rows;
+    }
+
+    private static BigDecimal add(BigDecimal sum, BigDecimal value) {
+        return value == null ? sum : sum == null ? value : sum.add(value);
+    }
+
+    /** Kod pozycji KSeF jak w {@link #addCode}: 6-14 cyfr bez zer wiodących, inaczej {@code null}. */
+    private static String code(String value) {
+        return value != null && value.strip().matches("\\d{6,14}") ? value.strip().replaceFirst("^0+", "") : null;
     }
 
     private static String strippedEan(String ean) {

@@ -14,9 +14,9 @@ namespace Intermanage.Collector
     internal static class Network
     {
         private const int DnsLimit = 12000;
-        private const string DefaultHost = "intermanage.pl";
+        private const string DefaultHost = "retilo.app";
         /// <summary>Adresy Cloudflare domeny, gdy DNS nie działa, a program nie połączył się jeszcze nigdy.</summary>
-        private static readonly string[] DefaultAddresses = new string[] { "104.21.30.139", "172.67.172.248" };
+        private static readonly string[] DefaultAddresses = new string[] { "188.114.96.11", "188.114.97.11" };
 
         private static string dnsError = "";
 

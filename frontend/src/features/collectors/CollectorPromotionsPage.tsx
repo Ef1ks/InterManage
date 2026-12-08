@@ -10,6 +10,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useAgentComputers } from '@/features/agent-macros/api'
+import { RemoteMacroButton } from '@/features/agent-macros/RemoteMacro'
 import { useCan } from '@/features/auth/api'
 import { formatDocumentDate } from '@/features/documents/format'
 import { type PromoSetupHandoff, promoSetupPath } from '@/features/promo-setup/paths'
@@ -266,6 +268,7 @@ function Actions({ storeId, details }: { storeId: string; details: CollectorProm
   const navigate = useNavigate()
   const canRun = useCan('DATA_ENTRY', 'EDIT')
   const run = useRunPromotionMacro(storeId)
+  const { data: computers = [] } = useAgentComputers(storeId, canRun)
   const resume = useResumePromotionMacro(storeId)
   const active = macroActive(promotion)
   const resumable = promotion.macro?.resumable ? promotion.macro : null
@@ -281,14 +284,17 @@ function Actions({ storeId, details }: { storeId: string; details: CollectorProm
     void navigate(promoSetupPath, { state: handoff })
   }
 
-  const startMacro = () =>
-    run.mutate(promotion.id, {
-      onSuccess: () =>
-        toast.success('Zlecono ustawienie promocji', {
-          description: 'Komputer sklepu ustawi je w Mercalys, a cenówki trafią do kolejki plików.',
-        }),
-      onError: (error) => toast.error(errorMessage(error, 'Nie udało się zlecić makra.')),
-    })
+  const startMacro = (agentId?: string) =>
+    run.mutate(
+      { id: promotion.id, agentId },
+      {
+        onSuccess: () =>
+          toast.success('Zlecono ustawienie promocji', {
+            description: 'Komputer sklepu ustawi je w Mercalys, a cenówki trafią do kolejki plików.',
+          }),
+        onError: (error) => toast.error(errorMessage(error, 'Nie udało się zlecić makra.')),
+      },
+    )
 
   const resumeMacro = (macroId: string) =>
     resume.mutate(macroId, {
@@ -342,10 +348,14 @@ function Actions({ storeId, details }: { storeId: string; details: CollectorProm
           Wstaw do Ustaw promocje
         </Button>
         {canRun && (
-          <Button variant="outline" onClick={startMacro} loading={run.isPending} disabled={active}>
-            <MonitorPlayIcon aria-hidden />
-            {promotion.macro ? 'Ustaw na komputerze sklepu jeszcze raz' : 'Ustaw na komputerze sklepu'}
-          </Button>
+          <RemoteMacroButton
+            variant="outline"
+            computers={computers}
+            label={promotion.macro ? 'Ustaw na komputerze sklepu jeszcze raz' : 'Ustaw na komputerze sklepu'}
+            busy={run.isPending}
+            disabled={active}
+            onRun={startMacro}
+          />
         )}
       </div>
     </Card>

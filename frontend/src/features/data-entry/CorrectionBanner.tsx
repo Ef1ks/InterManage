@@ -22,6 +22,7 @@ import type { DraftCorrection, DraftDelivery, DraftInvoice } from '@/store/dataE
 
 import { useCorrectionBons, useCorrectionDeliveries } from './api'
 import { buildCorrectionMacro, isBaseProtocol, planCorrectionMacro, readPrint, savePrint } from './correction-macro'
+import { RemoteCorrectionButton, RemoteCorrectionStatus, useRemoteCorrection } from './RemoteCorrection'
 import { type DataEntryRow, serviceKind } from './rows'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -68,6 +69,10 @@ export function CorrectionBanner({
   const [pickerOpen, setPickerOpen] = useState(false)
   const toZero = Boolean(correction.toZero)
   const [print, setPrint] = useState(readPrint)
+  const changePrint = (value: boolean) => {
+    setPrint(value)
+    savePrint(value)
+  }
   const { delivery, corrected, reason } = correction
   const extra = useMemo(() => correction.extraDeliveries ?? [], [correction.extraDeliveries])
   const undecided = delivery === undefined
@@ -182,10 +187,7 @@ export function CorrectionBanner({
           <input
             type="checkbox"
             checked={print}
-            onChange={(event) => {
-              setPrint(event.target.checked)
-              savePrint(event.target.checked)
-            }}
+            onChange={(event) => changePrint(event.target.checked)}
             className="size-4 accent-blue-600"
           />
           Drukuj po zakończeniu
@@ -221,6 +223,7 @@ export function CorrectionBanner({
           toZero={toZero}
           baseProtocol={isBaseProtocol(delivery.supplierCode, invoice.sellerNip)}
           print={print}
+          onPrintChange={changePrint}
           rows={rows}
           open={macroOpen}
           onOpenChange={onMacroOpenChange}
@@ -363,7 +366,8 @@ function DeliveryPicker({
 
 /**
  * Podgląd makra: co wpisze dla każdego artykułu. Pozycje, których nie da się wpisać, są wypisane z powodem, a przy
- * braku na bonie można je od razu przypisać do artykułu. Makro trafia do schowka jak „Uzupełnij ITM8”.
+ * braku na bonie można je od razu przypisać do artykułu. Makro trafia do schowka jak „Uzupełnij ITM8” (odtwarzacz
+ * pyta przed zakończeniem) albo na komputer sklepu: tam kończy korektę bez pytania, a wydruk wybiera się tutaj.
  */
 function MacroDialog({
   storeId,
@@ -373,6 +377,7 @@ function MacroDialog({
   toZero,
   baseProtocol,
   print,
+  onPrintChange,
   rows,
   open,
   onOpenChange,
@@ -387,6 +392,7 @@ function MacroDialog({
   baseProtocol: boolean
   /** Po zakończeniu PDF korekty idzie do drukarki domyślnej. */
   print: boolean
+  onPrintChange: (print: boolean) => void
   rows: DataEntryRow[]
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -403,6 +409,13 @@ function MacroDialog({
     () => (waiting ? null : planCorrectionMacro(articles, hasBeforeRows, lines.bons)),
     [waiting, articles, hasBeforeRows, lines.bons],
   )
+  const remote = useRemoteCorrection(storeId, invoiceId, open)
+
+  const runRemotely = async (agentId?: string) => {
+    if (!plan || plan.items.length === 0) return
+    const job = await remote.run(plan.items, baseProtocol ? '9' : '8', print, agentId)
+    if (job?.status === 'DONE') toast.success(`Korekta wprowadzona: ${plan.items.length} poz.`)
+  }
 
   const copy = async () => {
     if (!plan) return
@@ -434,7 +447,8 @@ function MacroDialog({
                 ? 'Korekta podaje stan po zmianie: ilości i ceny są z faktury.'
                 : 'Korekta podaje różnice: ilość to stan bonu po doliczeniu różnicy, cena jest z bonu.'}{' '}
             Makro samo założy protokół w Mercalys (typ {baseProtocol ? '9, korekta dostawy z bazy' : '8, błąd dostawcy'}
-            ), wpisze pozycje i zapyta przed zakończeniem. Każde uruchomienie to nowy protokół.
+            ), wpisze pozycje i zapyta przed zakończeniem; na komputerze sklepu zakończy korektę bez pytania. Każde
+            uruchomienie to nowy protokół.
           </DialogDescription>
         </DialogHeader>
 
@@ -542,14 +556,37 @@ function MacroDialog({
           </div>
         )}
 
-        <DialogFooter>
+        <RemoteCorrectionStatus remote={remote} />
+
+        <DialogFooter className="items-center">
+          <label
+            className="mr-auto flex cursor-pointer items-center gap-2 text-xs"
+            title="Po zakończeniu korekty jej PDF pójdzie w Adobe Acrobat do drukarki domyślnej komputera, który wykonuje makro, potem się zamknie."
+          >
+            <input
+              type="checkbox"
+              checked={print}
+              onChange={(event) => onPrintChange(event.target.checked)}
+              className="size-4 accent-blue-600"
+            />
+            Drukuj po zakończeniu
+          </label>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Anuluj
           </Button>
-          <Button disabled={!plan || plan.items.length === 0} onClick={() => void copy()}>
+          <Button
+            variant={remote.ready ? 'outline' : 'default'}
+            disabled={!plan || plan.items.length === 0}
+            onClick={() => void copy()}
+          >
             <ClipboardCopyIcon />
             Generuj i kopiuj makro
           </Button>
+          <RemoteCorrectionButton
+            remote={remote}
+            disabled={!plan || plan.items.length === 0}
+            onRun={(agentId) => void runRemotely(agentId)}
+          />
         </DialogFooter>
       </DialogContent>
     </Dialog>

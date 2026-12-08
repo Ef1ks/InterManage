@@ -9,8 +9,9 @@ using System.Threading.Tasks;
 namespace Intermanage.Agent;
 
 /// <summary>
-/// Zapis plików z kolejki sklepu: pętla long polling (<c>GET /file-queue/wait</c>) jedna za drugą, bez przerwy, póki
-/// serwer odpowiada. Plik przychodzi już przydzielony temu agentowi; zapis jest atomowy (plik tymczasowy w tym samym
+/// Zapis plików z kolejki sklepu: po sygnale <c>files</c> ze strumienia (<see cref="AgentHost"/>, od 1.18.0; wcześniej
+/// long polling) agent bierze pliki krótkim żądaniem (<c>POST /file-queue/claim</c>). Plik przychodzi już przydzielony
+/// temu agentowi; zapis jest atomowy (plik tymczasowy w tym samym
 /// folderze, potem zmiana nazwy albo podmiana), plik o tej samej nazwie jest nadpisywany jak w przeglądarce, a każda operacja na dysku
 /// ma limit 60 s, bo dysk sieciowy potrafi zawisnąć.
 /// </summary>
@@ -26,10 +27,14 @@ internal sealed class FileSaver
 
     public FileSaver(AgentHost host) => this.host = host;
 
+    /// <summary>Bez sygnału ze strumienia (np. przydział innego agenta wygasł) pytamy o pliki tak często.</summary>
+    private static TimeSpan ClaimEvery => Limits.Seconds("fileClaimSeconds", 600, 30, 3600);
+
     public async Task RunAsync(CancellationToken cancel)
     {
         var serverDelay = TimeSpan.FromSeconds(1);
         var diskDelay = TimeSpan.FromSeconds(5);
+        var claimNow = true;
         while (!cancel.IsCancellationRequested)
         {
             var api = host.Api;
@@ -37,33 +42,43 @@ internal sealed class FileSaver
             if (api == null || config == null || !host.SaveFiles)
             {
                 await Delay(TimeSpan.FromSeconds(2), cancel);
+                claimNow = true;
                 continue;
             }
             try
             {
-                var batch = await api.WaitForFilesAsync(config.LongPollSeconds, cancel);
-                host.ServerOk();
-                serverDelay = TimeSpan.FromSeconds(1);
-                var diskProblem = false;
-                // Agent zamyka się dla nowej wersji: przydział plików wygaśnie sam i weźmie je nowa wersja.
+                if (!claimNow)
+                {
+                    // Sygnał files ze strumienia; bez strumienia częściej, bo sygnały wtedy nie przychodzą.
+                    await host.WaitForFilesAsync(host.Streaming ? ClaimEvery : TimeSpan.FromSeconds(30), cancel)
+                        .ConfigureAwait(false);
+                }
+                // Agent zamyka się dla nowej wersji: pliki weźmie nowa wersja.
                 using var work = host.BeginWork();
                 if (work == null)
                 {
                     await Delay(TimeSpan.FromSeconds(2), cancel);
                     continue;
                 }
+                var batch = await api.ClaimFilesAsync(cancel);
+                host.ServerOk();
+                serverDelay = TimeSpan.FromSeconds(1);
+                var diskProblem = false;
                 foreach (var file in batch.Files)
                 {
                     if (cancel.IsCancellationRequested) break;
                     if (!await SaveAsync(api, config, file, cancel)) diskProblem = true;
                 }
                 work.Dispose();
+                // Pełna paczka: może czekać więcej, pytamy od razu.
+                claimNow = batch.Files.Count > 0 && !diskProblem;
                 if (diskProblem)
                 {
-                    // Dysk niedostępny: przerwa narasta do 5 minut (agent przestaje wtedy czekać na pliki, więc po
-                    // minucie jest offline i zapisuje przeglądarka).
+                    // Dysk niedostępny: przerwa narasta do 5 minut (pliki w tym czasie zapisuje inny komputer albo
+                    // przeglądarka, bo przydział wygasa po 2 minutach).
                     await Delay(diskDelay, cancel);
                     diskDelay = TimeSpan.FromSeconds(Math.Min(300, diskDelay.TotalSeconds * 2));
+                    claimNow = true;
                 }
                 else
                 {
@@ -79,12 +94,14 @@ internal sealed class FileSaver
             {
                 host.KeyRejected(error.Message);
                 await Delay(TimeSpan.FromMinutes(5), cancel);
+                claimNow = true;
             }
             catch (Exception error)
             {
                 host.ServerProblem(error.Message);
                 await Delay(serverDelay, cancel);
                 serverDelay = TimeSpan.FromSeconds(Math.Min(60, serverDelay.TotalSeconds * 2));
+                claimNow = true;
             }
         }
     }
@@ -189,7 +206,7 @@ internal sealed class FileSaver
         target = null;
         if (!config.Folders.TryGetValue(file.FolderKey, out var path) || string.IsNullOrWhiteSpace(path))
         {
-            return "Agent nie zna folderu " + file.FolderKey + " (ustaw ścieżkę folderu w Intermanage)";
+            return "Agent nie zna folderu " + file.FolderKey + " (ustaw ścieżkę folderu w retilo)";
         }
         var name = file.FileName ?? "";
         if (!SafeName(name)) return "Nieprawidłowa nazwa pliku " + name;

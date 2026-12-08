@@ -24,6 +24,7 @@ import {
   useRestoreAgent,
   useStoreAgents,
 } from './api'
+import { MacroComputers } from './MacroComputers'
 import { RemoteHelpButton } from './RemoteHelpButton'
 import { setSystemNotificationsEnabled, systemNotificationsEnabled } from './use-live-events'
 
@@ -164,7 +165,9 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
             <p className="text-sm text-muted-foreground">
               Pliki zapisuje każdy włączony komputer. Folderów pilnuje i dane z Mercalys aktualizuje tylko główny agent.
               Gdy zostanie wyłączony, przejmuje to inny komputer, a preferowany odbiera tę rolę od razu, gdy tylko jest
-              online. Preferowany może być jeden: wybierz komputer w biurze, nie kasę.
+              online. Makra też idą na preferowany, a na inny komputer tylko wtedy, gdy preferowany jest wyłączony,
+              zablokowany albo zajęty (inny komputer dla wybranych makr ustawisz niżej). Preferowany może być jeden:
+              wybierz komputer w biurze, nie kasę.
             </p>
           )}
         </div>
@@ -286,6 +289,8 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
           </div>
         )}
       </Card>
+
+      {active.length > 1 && <MacroComputers storeId={storeId} agents={active} />}
     </div>
   )
 }
@@ -407,7 +412,7 @@ function MercalysLanes({ storeId, canEdit }: { storeId: string; canEdit: boolean
           Na ilu Mercalys naraz komputer zapisuje raporty. Mercalys długo przygotowuje raport, więc kilka okien skraca
           aktualizację. Wybór tutaj obowiązuje wszystkie komputery sklepu: przy starcie, z menu ikony agenta i zleconą
           ze strony. „Jak na komputerze” zostawia wybór w ustawieniach agenta na każdym komputerze (ze strony wtedy 1).
-          Kilka Mercalys naraz wymaga AutoJob od 0.73; starszy robi raporty po kolei.
+          Kilka Mercalys naraz wymaga RetiloDo od 0.73; starszy robi raporty po kolei.
         </p>
       </div>
       <SegmentedField

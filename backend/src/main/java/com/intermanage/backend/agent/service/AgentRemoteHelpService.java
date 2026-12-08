@@ -47,12 +47,12 @@ public class AgentRemoteHelpService {
         }
         AgentRemoteHelp.Info info = remoteHelp.get(agentId).orElse(null);
         if (info == null || !info.ready()) {
-            throw ApiException.conflict("Na komputerze „" + agent.getName() + "” nie działa AutoJob 0.91 (albo agent "
-                    + "jest starszy niż 1.16.0), więc nie uruchomi IntermanageDesk");
+            throw ApiException.conflict("Na komputerze „" + agent.getName() + "” nie działa RetiloDo 0.91 (albo agent "
+                    + "jest starszy niż 1.16.0), więc nie uruchomi RetiloDesk");
         }
         remoteHelp.request(agentId, now);
         events.publishEvent(new AgentMacroWaitService.RemoteHelpRequested(agentId));
-        log.info("Pomoc zdalna: {} prosi komputer {} ({}) o uruchomienie IntermanageDesk", requestedBy, agent.getName(),
+        log.info("Pomoc zdalna: {} prosi komputer {} ({}) o uruchomienie RetiloDesk", requestedBy, agent.getName(),
                 agent.getMachineName());
         return new RemoteHelpResponse(info.anydeskId());
     }

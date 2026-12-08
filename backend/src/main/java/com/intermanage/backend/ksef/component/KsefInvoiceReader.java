@@ -326,7 +326,7 @@ public class KsefInvoiceReader {
      * {@code cn} to kod Nomenklatury Scalonej pozycji (do pliku CADBEZP).
      */
     public record LineCodes(String number, boolean beforeCorrection, String gtin, String index, String name,
-            Map<String, String> extras, String cn) {
+            Map<String, String> extras, String cn, BigDecimal quantity, BigDecimal unitNet) {
     }
 
     /**
@@ -388,7 +388,7 @@ public class KsefInvoiceReader {
             String number = row.text("NrWierszaFa");
             return new LineCodes(number, "1".equals(row.text("StanPrzed")), row.text("GTIN"), row.text("Indeks"),
                     row.text("P_7"), number != null ? extras.getOrDefault(number.strip(), Map.of()) : Map.of(),
-                    row.text("CN"));
+                    row.text("CN"), row.decimal("P_8B"), row.decimal("P_9A"));
         }).toList();
     }
 

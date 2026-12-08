@@ -137,6 +137,11 @@ public class DataEntryInvoiceService {
         };
     }
 
+    /** Faktury, które w sklepie czekają na wczytanie (jak lista „Do wczytania” bez pokazywania pomijanych). */
+    public Specification<KsefInvoice> waiting(UUID storeId) {
+        return extra(storeId, ListStatus.NEW, false);
+    }
+
     /** Numer korekty bazy SCA PR, którą okno pomija samo (widać ją tylko z {@code showSkipped}). */
     static final String SKIPPED_BASE_CORRECTION_PREFIX = "KG";
 

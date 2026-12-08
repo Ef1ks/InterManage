@@ -173,6 +173,10 @@ class CollectorIntegrationTests {
         pack(codes, HAM, "2436010000000", "1");
         pack(codes, HAM, "2436010000109", "0.100");
         jdbc.update("update product_codes set sale_unit = 'kg' where store_id = ?::uuid and itm8 = ?", storeId, HAM);
+        // Cena kodu z raportu multikodów: kolektor bierze ją zamiast iloczynu, gdy różni się o grosz (kasa 5,99 przy
+        // 23,99 × 0,25 = 5,9975).
+        jdbc.update("update product_codes set sale_price = 1.49 where store_id = ?::uuid and ean = ?", storeId,
+                "5903538900765");
         // Cenówka: puszka ma własną nazwę i kaucję, kod sześciu sztuk współczynnik ceny, chleb kaucję 0 zł.
         String deposits = jdbc.queryForObject("""
                 insert into deposit_kind_imports (store_id, file_name, total_rows) values (?::uuid, 'kaucje.pdf', 2)
@@ -241,11 +245,11 @@ class CollectorIntegrationTests {
         assertThat(file.article("MASŁO EXTRA 200G")).containsEntry("deposit", "0.5;KAUCJA PUSZKA METALOWA");
         assertThat(file.article("CHLEB ŻYTNI 500G")).containsEntry("deposit", "");
         assertThat(file.article("CHLEB ŻYTNI 500G").get("codes").split("\\|")).contains(
-                "5903538900765;0.25;0.5;KAUCJA PUSZKA METALOWA;PIWO 0.5L PUSZ;szt",
-                "5903538900772;0.166996;;;;",
-                "5903538900789;6;;;;");
+                "5903538900765;0.25;0.5;KAUCJA PUSZKA METALOWA;PIWO 0.5L PUSZ;szt;1.49",
+                "5903538900772;0.166996;;;;;",
+                "5903538900789;6;;;;;");
         // Jednostka sprzedaży z multikodów do „zł/kg” i „zł/szt” na cenówce: kodu i głównego EAN-u.
-        assertThat(file.article("SZYNKA KRUCHA").get("codes")).startsWith("2436010000109;").endsWith(";kg");
+        assertThat(file.article("SZYNKA KRUCHA").get("codes")).startsWith("2436010000109;").endsWith(";kg;");
         assertThat(file.article("SZYNKA KRUCHA")).containsEntry("saleUnit", "kg");
         assertThat(file.article("CHLEB ŻYTNI 500G")).containsEntry("saleUnit", "");
 

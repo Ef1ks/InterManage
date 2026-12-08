@@ -31,7 +31,13 @@ public final class MailContent {
     public record Detail(String label, String value) {
     }
 
-    private static final String FOOTER = "Wiadomość wysłana automatycznie z aplikacji Intermanage.";
+    private static final String FOOTER = "Wiadomość wysłana automatycznie z aplikacji retilo.";
+
+    /**
+     * Logo nad treścią: PNG z publicznego adresu (frontend/public/mail-logo.png), bo Gmail i Outlook nie pokazują SVG.
+     * Stały adres produkcji, żeby mail z bety albo testu też miał logo.
+     */
+    private static final String LOGO_URL = "https://retilo.app/mail-logo.png";
 
     private final List<Block> blocks = new ArrayList<>();
 
@@ -119,13 +125,13 @@ public final class MailContent {
                 <body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif">
                 <table role="presentation" width="100%%" cellpadding="0" cellspacing="0" style="background:#f4f4f5"><tr><td align="center" style="padding:32px 16px">
                 <table role="presentation" width="100%%" cellpadding="0" cellspacing="0" style="max-width:560px">
-                <tr><td style="padding:0 0 16px;font-size:16px;font-weight:700;color:#e2001a">Intermanage</td></tr>
+                <tr><td style="padding:0 0 16px"><img src="%s" width="120" height="49" alt="retilo" style="display:block;border:0;outline:none;font-size:20px;font-weight:700;color:#18181b"></td></tr>
                 <tr><td style="background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px">
                 %s</td></tr>
                 <tr><td style="padding:16px 4px 0;font-size:12px;line-height:18px;color:#a1a1aa">%s</td></tr>
                 </table></td></tr></table>
                 </body></html>
-                """.formatted(escape(subject), body, escape(FOOTER));
+                """.formatted(escape(subject), LOGO_URL, body, escape(FOOTER));
     }
 
     private static String escape(String value) {

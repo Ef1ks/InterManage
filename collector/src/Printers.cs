@@ -571,7 +571,7 @@ namespace Intermanage.Collector
 
         public static string FontName(PriceFont font)
         {
-            return font == PriceFont.Emea ? "Impact z eMEA" : font == PriceFont.Own ? "Intermanage" : "czcionka drukarki";
+            return font == PriceFont.Emea ? "Impact z eMEA" : font == PriceFont.Own ? "retilo" : "czcionka drukarki";
         }
 
         /// <summary>Domyślne położenie cenówki w mm: ustawione na QLn w sklepie (3 mm w lewo i 3 mm w górę).</summary>

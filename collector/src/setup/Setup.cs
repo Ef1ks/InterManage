@@ -31,9 +31,9 @@ namespace Intermanage.Collector
 
         private Setup()
         {
-            Text = "Intermanage - instalator";
+            Text = "retilo - instalator";
             BackColor = Color.White;
-            title.Text = "Intermanage " + BuildInfo.Version;
+            title.Text = "retilo " + BuildInfo.Version;
             title.Font = new Font("Tahoma", 14F, FontStyle.Bold);
             title.ForeColor = Color.FromArgb(17, 17, 17);
             status.Text = "Magazyn artykułów na kolektor.\r\nFolder: " + Target;
@@ -133,7 +133,7 @@ namespace Intermanage.Collector
             {
                 if (Environment.TickCount - from > WaitForClose)
                 {
-                    throw new IOException("zamknij program Intermanage i spróbuj ponownie");
+                    throw new IOException("zamknij program retilo i spróbuj ponownie");
                 }
                 Thread.Sleep(250);
             }

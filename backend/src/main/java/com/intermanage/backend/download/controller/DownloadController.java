@@ -1,9 +1,11 @@
 package com.intermanage.backend.download.controller;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.download.dto.DownloadResponse;
 import com.intermanage.backend.download.entity.DownloadFile;
+import com.intermanage.backend.download.entity.DownloadIcon;
 import com.intermanage.backend.download.service.DownloadService;
 
 /** „Do pobrania” dla każdego zalogowanego; zmiany są pod {@code /api/settings/downloads} (właściciel). */
@@ -60,6 +63,17 @@ public class DownloadController {
                 .header("X-Content-Type-Options", "nosniff")
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .body(file.getContent());
+    }
+
+    /** Ikona pozycji: adres zawiera id ikony, a nowa ikona ma nowe id, więc przeglądarka trzyma ją długo. */
+    @GetMapping("/icons/{iconId}")
+    public ResponseEntity<byte[]> icon(@PathVariable UUID iconId) {
+        DownloadIcon icon = downloads.icon(iconId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable())
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(MediaType.parseMediaType(icon.getContentType()))
+                .body(icon.getContent());
     }
 
     private static boolean isOwner(AppUserPrincipal principal) {

@@ -134,6 +134,12 @@ class SupplierReturnIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         int butterRow = JsonPath.<java.util.List<Integer>>read(candidates, "$.deliveries[1].rows").getFirst();
         assertThat(JsonPath.<String>read(candidates, "$.lines[" + butterRow + "].itm8")).isEqualTo(BUTTER);
+        // Przy każdym wspólnym artykule ilość na dokumencie (korekta ze znakiem minus).
+        assertThat(JsonPath.<Integer>read(candidates, "$.deliveries[1].amounts[0].row")).isEqualTo(butterRow);
+        assertThat(JsonPath.<Number>read(candidates, "$.deliveries[1].amounts[0].quantity").doubleValue())
+                .isEqualTo(4.0);
+        assertThat(JsonPath.<Number>read(candidates, "$.corrections[0].amounts[0].quantity").doubleValue())
+                .isEqualTo(-3.0);
         mvc.perform(post(base + "/" + id + "/documents").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + delivery + "\"}"))
                 .andExpect(jsonPath("$.summary.deliveries[0].bonNumber").value("9993"));

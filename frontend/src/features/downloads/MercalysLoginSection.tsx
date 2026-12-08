@@ -43,7 +43,7 @@ export function MercalysLoginSection() {
       <div>
         <h2 className="text-lg font-semibold">Logowanie do Mercalys</h2>
         <p className="text-sm text-muted-foreground">
-          Gdy Mercalys jest wyłączony, makro samo go uruchomi i zaloguje się tym hasłem (Intermanage Makra od wersji{' '}
+          Gdy Mercalys jest wyłączony, makro samo go uruchomi i zaloguje się tym hasłem (RetiloDo od wersji{' '}
           {MERCALYS_LOGIN_PLAYER_VERSION}). Bez hasła uruchomi program i poczeka, aż zalogujesz się sam. Hasło zostaje
           tylko w tej przeglądarce.
         </p>

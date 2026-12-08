@@ -287,7 +287,7 @@ public class PluCardService {
         }
         UUID labelsJob;
         try {
-            labelsJob = transaction.execute(status -> pendingLabels.runNow(event.storeId(), userId).id());
+            labelsJob = transaction.execute(status -> pendingLabels.runNow(event.storeId(), null, userId).id());
         } catch (ApiException e) {
             // Etykiety już trwają (automat albo inna karta): karta czeka na ich koniec.
             log.info("Etykiety po karcie PLU (makro {}): {}", event.jobId(), e.getMessage());

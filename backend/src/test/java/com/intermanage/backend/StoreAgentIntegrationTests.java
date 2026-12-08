@@ -19,6 +19,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.junit.jupiter.api.AfterEach;
@@ -37,6 +38,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import com.intermanage.backend.agent.component.AgentPresenceJob;
 import com.intermanage.backend.agent.service.AgentEventService;
+import com.intermanage.backend.agent.service.AgentStreamService;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.StoreTime;
 import com.jayway.jsonpath.JsonPath;
@@ -69,6 +71,9 @@ class StoreAgentIntegrationTests {
 
     @Autowired
     AgentEventService agentEvents;
+
+    @Autowired
+    AgentStreamService streams;
 
     @AfterEach
     void systemClock() {
@@ -156,6 +161,69 @@ class StoreAgentIntegrationTests {
         timeOut(empty);
         mvc.perform(asyncDispatch(empty)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.files.length()").value(0));
+    }
+
+    /**
+     * Agent od 1.18.0: jedno stałe połączenie SSE. Od razu ping z rolą i sygnał plików, sygnał przy nowym pliku
+     * (plik bierze {@code /file-queue/claim}), ping co 20 s odświeża kontakt, a stan komputera idzie przy zmianie.
+     */
+    @Test
+    void streamSignalsFilesAndPingKeepsAgentOnline() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        String key = addAgent(owner, storeId, "Biuro");
+        enable(owner, storeId);
+        hello(key).andExpect(status().isOk());
+
+        MvcResult stream = mvc.perform(get("/api/store-agent/stream")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + key))
+                .andExpect(request().asyncStarted()).andReturn();
+        awaitContent(stream, "event:ping");
+        awaitContent(stream, "event:data");
+        assertThat(stream.getResponse().getContentAsString()).contains("\"leader\":true").contains("event:files");
+        assertThat(stream.getResponse().getHeader("X-Agent-Leader")).isEqualTo("true");
+
+        int signals = stream.getResponse().getContentAsString().split("event:files", -1).length;
+        String fileId = enqueue(owner, storeId, "PROTO5_20261120_101900_10023_jan.Traite0");
+        Instant deadline = Instant.now().plusSeconds(10);
+        while (stream.getResponse().getContentAsString().split("event:files", -1).length == signals
+                && Instant.now().isBefore(deadline)) {
+            Thread.sleep(50);
+        }
+        assertThat(stream.getResponse().getContentAsString().split("event:files", -1)).hasSize(signals + 1);
+        mvc.perform(post("/api/store-agent/file-queue/claim").header(HttpHeaders.AUTHORIZATION, "Bearer " + key))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.files[0].id").value(fileId));
+        // Przydzielony już nie wraca.
+        mvc.perform(post("/api/store-agent/file-queue/claim").header(HttpHeaders.AUTHORIZATION, "Bearer " + key))
+                .andExpect(jsonPath("$.files.length()").value(0));
+
+        mvc.perform(post("/api/store-agent/machine-state").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"idleSeconds":300,"locked":false,"playerRunning":true,"busy":false,
+                                 "playerVersion":"1.01","anydeskReady":false}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offer").doesNotExist());
+
+        // Ping odświeża kontakt agenta bez żadnego żądania z jego strony.
+        jdbc.update("update store_agents set last_seen_at = now() - interval '5 minutes' where store_id = ?::uuid",
+                storeId);
+        int pings = stream.getResponse().getContentAsString().split("event:ping", -1).length;
+        streams.ping();
+        deadline = Instant.now().plusSeconds(10);
+        while (stream.getResponse().getContentAsString().split("event:ping", -1).length == pings
+                && Instant.now().isBefore(deadline)) {
+            Thread.sleep(50);
+        }
+        mvc.perform(get("/api/stores/" + storeId + "/agents").cookie(owner))
+                .andExpect(jsonPath("$.agents[0].online").value(true));
+        assertThat(streams.connected(UUID.fromString(JsonPath.read(mvc.perform(get("/api/stores/" + storeId
+                + "/agents").cookie(owner)).andReturn().getResponse().getContentAsString(), "$.agents[0].id"))))
+                .isTrue();
+
+        // Usunięty klucz: bez strumienia.
+        mvc.perform(get("/api/store-agent/stream").header(HttpHeaders.AUTHORIZATION, "Bearer ima_zly-klucz"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -309,6 +377,8 @@ class StoreAgentIntegrationTests {
                         .param("title", "Agent sklepu").param("version", "nowa").param("agentPackage", "true"))
                 .andExpect(status().isBadRequest());
 
+        // Agent od 1.18.0 to ARetilo.exe, starsza nazwa dalej przechodzi.
+        com.intermanage.backend.download.component.AgentPackage.check(agentZip("net48/ARetilo.exe"), "1.18.0");
         byte[] zip = agentZip("net48/IntermanageAgent.exe");
         mvc.perform(multipart("/api/settings/downloads").cookie(owner).with(csrf())
                         .file(new MockMultipartFile("file", "agent.zip", "application/zip", zip))

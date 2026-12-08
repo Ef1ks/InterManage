@@ -16,6 +16,7 @@ import { Loading } from '@/components/ui'
 import { AuthProvider, useAuth } from '@/lib/auth'
 import { usePresenceHeartbeat } from '@/lib/chat'
 import { flushOutbox, startOutbox } from '@/lib/chat-outbox'
+import { flushDeliveryOutbox, startDeliveryOutbox } from '@/lib/deliveries'
 import { useLiveStream } from '@/lib/live'
 import { usePushNotifications } from '@/lib/push'
 import { useTheme } from '@/lib/theme'
@@ -55,9 +56,14 @@ function Navigator() {
   const meId = me?.id ?? null
   useEffect(() => {
     startOutbox(queryClient, meId)
+    // Kolejka dostaw zgłoszonych w magazynie (słaby zasięg): tak samo jak czat.
+    startDeliveryOutbox(queryClient, meId)
     if (!meId) return
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void flushOutbox()
+      if (state === 'active') {
+        void flushOutbox()
+        void flushDeliveryOutbox()
+      }
     })
     return () => subscription.remove()
   }, [queryClient, meId])
@@ -65,6 +71,7 @@ function Navigator() {
   const onLiveConnected = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['chat'] })
     void flushOutbox()
+    void flushDeliveryOutbox()
   }, [queryClient])
   useLiveStream(me ? store?.id : undefined, queryClient, onLiveConnected)
 
@@ -100,7 +107,7 @@ function Navigator() {
               name="index"
               options={{
                 title: 'Intermanage',
-                headerTitle: () => <Logo width={130} />,
+                headerTitle: () => <Logo width={80} />,
                 headerRight: () => (
                   <View
                     style={{
@@ -136,6 +143,7 @@ function Navigator() {
             <Stack.Screen name="store-results" options={{ title: 'Wyniki sklepów' }} />
             <Stack.Screen name="ending-promotions" options={{ title: 'Kończące się promocje' }} />
             <Stack.Screen name="plu-card" options={{ title: 'Karta PLU ze zdjęcia' }} />
+            <Stack.Screen name="delivery-intake" options={{ title: 'Przyjęcie dostawy' }} />
             <Stack.Screen name="reports/index" options={{ title: 'Raporty' }} />
             <Stack.Screen name="reports/comparison" options={{ title: 'Porównanie' }} />
             <Stack.Screen name="reports/summary" options={{ title: 'Podsumowanie' }} />

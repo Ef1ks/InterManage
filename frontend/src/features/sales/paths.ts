@@ -16,6 +16,7 @@ export const salesPaths = {
   lowMargins: `${base}/za-niskie-marze`,
   articleMargins: `${base}/marze-artykulow`,
   currentPromotions: `${base}/aktualne-promocje`,
+  shelfPrices: `${base}/ceny-na-polce`,
   topSales: `${base}/topy`,
   gratis: `${base}/gratisy`,
   protocols: `${base}/protokoly`,

@@ -774,7 +774,7 @@ sealed partial class Player
             result += "BEZ KODU ITM8 (sprawdź ręcznie): " + withoutCode + "\n";
         result += codes.Count == 0 ? "Nie ma kodów w tym pliku.\n" : "Kody z tego pliku: " + codes.Count + "\n" + shownCodes;
         result += collected.Codes.Count == 0 ? "\nSchowek jest pusty.\n"
-            : "\nKody w Schowku razem: " + collected.Codes.Count + ". Wklej je w Intermanage (Uzupełnij ITM8).\n";
+            : "\nKody w Schowku razem: " + collected.Codes.Count + ". Wklej je w retilo (Uzupełnij ITM8).\n";
         return result;
     }
 

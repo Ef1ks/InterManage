@@ -1,6 +1,7 @@
 package com.intermanage.backend.download.mapper;
 
 import java.util.List;
+import java.util.UUID;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -21,7 +22,8 @@ public interface DownloadMapper {
     @Mapping(target = "file", source = "file")
     @Mapping(target = "newVersion", source = "newVersion")
     @Mapping(target = "agentPackage", source = "download.agentPackage")
-    DownloadResponse toResponse(Download download, DownloadResponse.FileInfo file, boolean newVersion);
+    @Mapping(target = "iconId", source = "iconId")
+    DownloadResponse toResponse(Download download, DownloadResponse.FileInfo file, boolean newVersion, UUID iconId);
 
     @Mapping(target = "changes", source = "changes")
     DownloadResponse.FileInfo toFileInfo(DownloadFileRepository.Summary file, List<DownloadFileChange> changes);

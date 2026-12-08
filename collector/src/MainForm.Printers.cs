@@ -71,7 +71,7 @@ namespace Intermanage.Collector
             }
             if (shownPrinters.Count == 0)
             {
-                message.Show("Brak drukarek", "Dodaj drukarki w Intermanage: Kolektory, Urządzenia, Drukarki Bluetooth. "
+                message.Show("Brak drukarek", "Dodaj drukarki w retilo: Kolektory, Urządzenia, Drukarki Bluetooth. "
                     + "Kolektor dostanie listę na podstawce.\n\nMożesz też zeskanować kod z adresem z wydruku "
                     + "konfiguracji drukarki.", false);
                 ShowView(message);
@@ -199,7 +199,7 @@ namespace Intermanage.Collector
             {
                 Settings.ChooseStickerPrinter(printer.Mac, printer.Name);
                 message.Show("Drukarka naklejek: " + printer.Name, printerResult
-                    + (printer.Unlisted ? "\n\nDrukarki nie ma na liście sklepu: dodaj ją w Intermanage." : "")
+                    + (printer.Unlisted ? "\n\nDrukarki nie ma na liście sklepu: dodaj ją w retilo." : "")
                     + "\n\nNaklejki z przeceną: karta artykułu w Skanowaniu, „Naklejka” w stopce."
                     + "\nEnter: naklejka testowa, Esc: lista drukarek.", false);
             }
@@ -207,7 +207,7 @@ namespace Intermanage.Collector
             {
                 Settings.ChoosePrinter(printer.Mac, printer.Name);
                 message.Show("Wybrana drukarka: " + printer.Name, printerResult
-                    + (printer.Unlisted ? "\n\nDrukarki nie ma na liście sklepu: dodaj ją w Intermanage." : "")
+                    + (printer.Unlisted ? "\n\nDrukarki nie ma na liście sklepu: dodaj ją w retilo." : "")
                     + PrinterHelp(), false);
             }
             bool chosenOk = !printerFailed && printer.Mac == (choosingSticker ? Settings.StickerPrinterMac : Settings.PrinterMac);

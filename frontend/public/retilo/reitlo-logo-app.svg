@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-label="Retilo app icon">
+  
+  <rect width="512" height="512" rx="112" fill="#111315" />
+
+  
+  <path d="M 136 370 L 178 158 H 246 L 237 204 C 254 174 282 154 322 154 H 346 L 331 224 H 302 C 260 224 238 242 229 286 L 212 370 H 136 Z" fill="#FFFFFF" />
+
+  
+  <circle cx="338" cy="336" r="34" fill="#D62839" />
+
+  
+  <path d="M 136 416 L 374 398 C 380 397.5 384 402 383 407.5 L 381 412 C 380 414.8 377.5 416 374.5 416 Z" fill="#FFFFFF" opacity="0.92" />
+</svg>

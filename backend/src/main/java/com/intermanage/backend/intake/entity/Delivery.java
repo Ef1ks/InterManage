@@ -1,0 +1,450 @@
+package com.intermanage.backend.intake.entity;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+
+import com.intermanage.backend.auth.entity.AppUser;
+import com.intermanage.backend.supplier.entity.Supplier;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+
+/**
+ * Dostawa zgłoszona telefonem przez magazyniera: dostawca, dokument, rozbieżności ilości i temperatura. Id nadaje
+ * telefon, więc ponowiona wysyłka z kolejki nie tworzy drugiej dostawy. Anulowanie to znacznik.
+ */
+@Entity
+@Table(name = "deliveries")
+public class Delivery {
+
+    @Id
+    private UUID id;
+
+    @Column(name = "store_id", nullable = false, updatable = false)
+    private UUID storeId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private DeliveryKind kind;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "supplier_id")
+    private Supplier supplier;
+
+    @Column(name = "supplier_name", length = 200)
+    private String supplierName;
+
+    @Column(name = "supplier_nip", length = 10)
+    private String supplierNip;
+
+    @Column(name = "supplier_recognized", nullable = false)
+    private boolean supplierRecognized;
+
+    @Column(name = "document_number", length = 100)
+    private String documentNumber;
+
+    @Column(name = "document_date")
+    private LocalDate documentDate;
+
+    @Column(length = 2000)
+    private String description;
+
+    @Column(name = "quantities_match", nullable = false)
+    private boolean quantitiesMatch = true;
+
+    @Column(name = "discrepancy_note", length = 2000)
+    private String discrepancyNote;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "discrepancy_resolution", length = 20)
+    private DiscrepancyResolution discrepancyResolution;
+
+    @Column(name = "chilled_temperature", precision = 4, scale = 1)
+    private BigDecimal chilledTemperature;
+
+    @Column(name = "frozen_temperature", precision = 4, scale = 1)
+    private BigDecimal frozenTemperature;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private DeliveryStatus status = DeliveryStatus.NEW;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "confirmed_by")
+    private AppUser confirmedBy;
+
+    @Column(name = "confirmed_at")
+    private Instant confirmedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cancelled_by")
+    private AppUser cancelledBy;
+
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "created_by", nullable = false, updatable = false)
+    private AppUser createdBy;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "ksef_invoice_id")
+    private UUID ksefInvoiceId;
+
+    @Column(name = "invoice_linked_by")
+    private UUID invoiceLinkedBy;
+
+    @Column(name = "invoice_linked_at")
+    private Instant invoiceLinkedAt;
+
+    @Column(name = "correction_invoice_id")
+    private UUID correctionInvoiceId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "entry_state", length = 20)
+    private EntryState entryState;
+
+    @Column(name = "entry_error", length = 1000)
+    private String entryError;
+
+    @Column(name = "entry_proposal")
+    private String entryProposal;
+
+    @Column(name = "entry_started_by")
+    private UUID entryStartedBy;
+
+    @Column(name = "entry_started_at")
+    private Instant entryStartedAt;
+
+    @Column(name = "entered_at")
+    private Instant enteredAt;
+
+    @Column(name = "entry_edits")
+    private Integer entryEdits;
+
+    @Column(name = "entry_auto", nullable = false)
+    private boolean entryAuto;
+
+    @Column(name = "xml_queue_item_id")
+    private UUID xmlQueueItemId;
+
+    @Column(name = "xml_saved_at")
+    private Instant xmlSavedAt;
+
+    @Column(name = "product_file_item_id")
+    private UUID productFileItemId;
+
+    @Column(name = "price_file_id")
+    private UUID priceFileId;
+
+    @Column(name = "close_job_id")
+    private UUID closeJobId;
+
+    @Column(name = "sla_notified_at")
+    private Instant slaNotifiedAt;
+
+    protected Delivery() {
+    }
+
+    public Delivery(UUID id, UUID storeId, DeliveryKind kind, AppUser createdBy) {
+        this.id = id;
+        this.storeId = storeId;
+        this.kind = kind;
+        this.createdBy = createdBy;
+    }
+
+    @PrePersist
+    void onCreate() {
+        createdAt = Instant.now();
+    }
+
+    /** Dostawca z listy ({@code supplier}) albo wpisany ręcznie (nazwa i NIP). */
+    public void supplier(Supplier supplier, String name, String nip, boolean recognized) {
+        this.supplier = supplier;
+        this.supplierName = name;
+        this.supplierNip = nip;
+        this.supplierRecognized = recognized;
+    }
+
+    public void document(String number, LocalDate date) {
+        this.documentNumber = number;
+        this.documentDate = date;
+    }
+
+    public void describe(String description) {
+        this.description = description;
+    }
+
+    public void quantities(boolean match, String note, DiscrepancyResolution resolution) {
+        this.quantitiesMatch = match;
+        this.discrepancyNote = match ? null : note;
+        this.discrepancyResolution = match ? null : resolution;
+    }
+
+    public void temperatures(BigDecimal chilled, BigDecimal frozen) {
+        this.chilledTemperature = chilled;
+        this.frozenTemperature = frozen;
+    }
+
+    public void confirm(AppUser by, Instant at) {
+        this.status = DeliveryStatus.CONFIRMED;
+        this.confirmedBy = by;
+        this.confirmedAt = at;
+    }
+
+    public void cancel(AppUser by, Instant at) {
+        this.cancelledBy = by;
+        this.cancelledAt = at;
+    }
+
+    public void restore() {
+        this.cancelledBy = null;
+        this.cancelledAt = null;
+    }
+
+    public boolean isCancelled() {
+        return cancelledAt != null;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public UUID getStoreId() {
+        return storeId;
+    }
+
+    public DeliveryKind getKind() {
+        return kind;
+    }
+
+    public Supplier getSupplier() {
+        return supplier;
+    }
+
+    public String getSupplierName() {
+        return supplierName;
+    }
+
+    public String getSupplierNip() {
+        return supplierNip;
+    }
+
+    public boolean isSupplierRecognized() {
+        return supplierRecognized;
+    }
+
+    public String getDocumentNumber() {
+        return documentNumber;
+    }
+
+    public LocalDate getDocumentDate() {
+        return documentDate;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public boolean isQuantitiesMatch() {
+        return quantitiesMatch;
+    }
+
+    public String getDiscrepancyNote() {
+        return discrepancyNote;
+    }
+
+    public DiscrepancyResolution getDiscrepancyResolution() {
+        return discrepancyResolution;
+    }
+
+    public BigDecimal getChilledTemperature() {
+        return chilledTemperature;
+    }
+
+    public BigDecimal getFrozenTemperature() {
+        return frozenTemperature;
+    }
+
+    public DeliveryStatus getStatus() {
+        return status;
+    }
+
+    public AppUser getConfirmedBy() {
+        return confirmedBy;
+    }
+
+    public Instant getConfirmedAt() {
+        return confirmedAt;
+    }
+
+    public AppUser getCancelledBy() {
+        return cancelledBy;
+    }
+
+    public Instant getCancelledAt() {
+        return cancelledAt;
+    }
+
+    public AppUser getCreatedBy() {
+        return createdBy;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    /** Faktura KSeF dostawy; {@code by} pusty = dopasowana sama. {@code null} odpina fakturę. */
+    public void invoice(UUID invoiceId, UUID by) {
+        this.ksefInvoiceId = invoiceId;
+        this.invoiceLinkedBy = invoiceId == null ? null : by;
+        this.invoiceLinkedAt = invoiceId == null ? null : Instant.now();
+        this.correctionInvoiceId = null;
+    }
+
+    public void correction(UUID invoiceId) {
+        this.correctionInvoiceId = invoiceId;
+    }
+
+    /** Nowy podgląd zmian (JSON) albo stan bez podglądu ({@code MANUAL}, błąd). */
+    public void proposal(EntryState state, String proposal, String error, UUID by) {
+        this.entryState = state;
+        this.entryProposal = proposal;
+        this.entryError = error;
+        this.entryStartedBy = by;
+        this.entryStartedAt = Instant.now();
+    }
+
+    /** Podgląd zaakceptowany: plik XML w kolejce agenta. */
+    public void saving(String proposal, int edits, boolean auto, UUID xmlQueueItemId, UUID priceFileId) {
+        this.entryState = EntryState.SAVING;
+        this.entryProposal = proposal;
+        this.entryEdits = edits;
+        this.entryAuto = auto;
+        this.xmlQueueItemId = xmlQueueItemId;
+        this.priceFileId = priceFileId;
+        this.entryError = null;
+    }
+
+    /** Agent zapisał plik XML; {@code productFileItemId}: plik nowych artykułów w kolejce (pusty = bez nowych). */
+    public void xmlSaved(UUID productFileItemId) {
+        this.xmlSavedAt = Instant.now();
+        this.productFileItemId = productFileItemId;
+    }
+
+    public void closing(UUID jobId) {
+        this.entryState = EntryState.CLOSING;
+        this.closeJobId = jobId;
+    }
+
+    public void entered() {
+        this.entryState = EntryState.ENTERED;
+        this.enteredAt = Instant.now();
+        this.entryError = null;
+    }
+
+    public void failed(String error) {
+        this.entryState = EntryState.FAILED;
+        this.entryError = error == null ? null : error.substring(0, Math.min(error.length(), 1000));
+    }
+
+    /** Cofnięcie wprowadzania (podgląd odrzucony, ponowne podejście). */
+    public void resetEntry() {
+        this.entryState = null;
+        this.entryProposal = null;
+        this.entryError = null;
+        this.xmlQueueItemId = null;
+        this.xmlSavedAt = null;
+        this.productFileItemId = null;
+        this.priceFileId = null;
+        this.closeJobId = null;
+    }
+
+    public void slaNotified() {
+        this.slaNotifiedAt = Instant.now();
+    }
+
+    public UUID getKsefInvoiceId() {
+        return ksefInvoiceId;
+    }
+
+    public UUID getInvoiceLinkedBy() {
+        return invoiceLinkedBy;
+    }
+
+    public Instant getInvoiceLinkedAt() {
+        return invoiceLinkedAt;
+    }
+
+    public UUID getCorrectionInvoiceId() {
+        return correctionInvoiceId;
+    }
+
+    public EntryState getEntryState() {
+        return entryState;
+    }
+
+    public String getEntryError() {
+        return entryError;
+    }
+
+    public String getEntryProposal() {
+        return entryProposal;
+    }
+
+    public UUID getEntryStartedBy() {
+        return entryStartedBy;
+    }
+
+    public Instant getEntryStartedAt() {
+        return entryStartedAt;
+    }
+
+    public Instant getEnteredAt() {
+        return enteredAt;
+    }
+
+    public Integer getEntryEdits() {
+        return entryEdits;
+    }
+
+    public boolean isEntryAuto() {
+        return entryAuto;
+    }
+
+    public UUID getXmlQueueItemId() {
+        return xmlQueueItemId;
+    }
+
+    public Instant getXmlSavedAt() {
+        return xmlSavedAt;
+    }
+
+    public UUID getProductFileItemId() {
+        return productFileItemId;
+    }
+
+    public UUID getPriceFileId() {
+        return priceFileId;
+    }
+
+    public UUID getCloseJobId() {
+        return closeJobId;
+    }
+
+    public Instant getSlaNotifiedAt() {
+        return slaNotifiedAt;
+    }
+}

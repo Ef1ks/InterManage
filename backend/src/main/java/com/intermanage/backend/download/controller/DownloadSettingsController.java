@@ -39,6 +39,7 @@ public class DownloadSettingsController {
      * Nowa pozycja: multipart {@code title}, {@code description}, opcjonalnie {@code file} z {@code version}, listą
      * zmian ({@code added}, {@code changed}, {@code fixed}: wpis w linii) i {@code announce} (baner u pracowników).
      * {@code agentPackage}: paczka agenta sklepu (ZIP z folderem agenta i wersją), z której agenty same się aktualizują.
+     * {@code icon}: ikona pozycji (PNG, JPEG, WebP albo ICO, do 1 MB).
      */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public List<DownloadResponse> create(@RequestParam String title,
@@ -47,9 +48,10 @@ public class DownloadSettingsController {
             @RequestParam(required = false) String added, @RequestParam(required = false) String changed,
             @RequestParam(required = false) String fixed, @RequestParam(defaultValue = "true") boolean announce,
             @RequestParam(defaultValue = "false") boolean agentPackage,
+            @RequestParam(required = false) MultipartFile icon,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         downloads.create(valid(title, description, agentPackage), file, version, new DownloadChangesRequest(added, changed, fixed),
-                announce, principal.getId());
+                announce, icon, principal.getId());
         return downloads.list(true, principal.getId());
     }
 
@@ -81,6 +83,29 @@ public class DownloadSettingsController {
     public List<DownloadResponse> updateChanges(@PathVariable UUID id, @RequestBody DownloadChangesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         downloads.updateChanges(id, request, principal.getId());
+        return downloads.list(true, principal.getId());
+    }
+
+    /** Ikona pozycji (multipart {@code icon}: PNG, JPEG, WebP albo ICO, do 1 MB); poprzednia zostaje w bazie. */
+    @PutMapping(path = "/{id}/icon", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public List<DownloadResponse> setIcon(@PathVariable UUID id, @RequestParam("icon") MultipartFile icon,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        downloads.setIcon(id, icon, principal.getId());
+        return downloads.list(true, principal.getId());
+    }
+
+    /** Usuwa ikonę (znacznik); „Przywróć” to {@code POST …/{id}/icon/restore}. */
+    @DeleteMapping("/{id}/icon")
+    public List<DownloadResponse> removeIcon(@PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        downloads.removeIcon(id, principal.getId());
+        return downloads.list(true, principal.getId());
+    }
+
+    @PostMapping("/{id}/icon/restore")
+    public List<DownloadResponse> restoreIcon(@PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        downloads.restoreIcon(id);
         return downloads.list(true, principal.getId());
     }
 

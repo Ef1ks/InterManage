@@ -22,7 +22,8 @@ import com.intermanage.backend.store.service.StoreFileQueueService;
  * Pliki z kolejki sklepu dla agenta: long polling. {@link #await} od razu oddaje czekające pliki przydzielone temu
  * agentowi, a bez nich trzyma połączenie (bez blokowania wątku, {@link DeferredResult}) do {@code timeout} sekund
  * i odpowiada, gdy tylko plik się pojawi ({@link #onFileQueued}). Backend jest jeden, więc czekający są w pamięci.
- * Czas czekania (25 s) jest poniżej limitu bezczynności Cloudflare (100 s).
+ * Czas czekania (25 s) jest poniżej limitu bezczynności Cloudflare (100 s). Agent od 1.18.0 nie czeka: dostaje sygnał
+ * w strumieniu ({@link AgentStreamService}) i bierze pliki od razu ({@link #claim}).
  */
 @Service
 public class AgentFileQueueService {
@@ -79,19 +80,21 @@ public class AgentFileQueueService {
         return set == null ? 0 : set.size();
     }
 
+    /**
+     * Pliki przydzielone agentowi od razu, bez czekania (agent od 1.18.0 pyta po sygnale {@code files} ze strumienia,
+     * {@link AgentStreamService}).
+     */
+    public AgentApi.QueueFiles claim(StoreAgentService.AgentContext agent) {
+        return files(claimItems(agent));
+    }
+
     private void deliver(Waiter waiter) {
         if (waiter.result().isSetOrExpired()) {
             return;
         }
         List<StoreFileQueueItem> items;
         try {
-            // Sklep pracuje z folderami przez przeglądarkę: agent tylko utrzymuje kontakt, plików nie bierze.
-            if (!agents.enabled(waiter.agent().storeId())
-                    || !features.isOn(waiter.agent().storeId(), AgentFeature.FILE_SAVING)) {
-                return;
-            }
-            List<String> folderKeys = List.copyOf(agents.folders(waiter.agent().storeId()).keySet());
-            items = queue.claimForAgent(waiter.agent().storeId(), waiter.agent().agentId(), folderKeys, BATCH);
+            items = claimItems(waiter.agent());
         } catch (RuntimeException e) {
             log.warn("Nie udało się przydzielić plików agentowi sklepu {}", waiter.agent().storeNumber(), e);
             return;
@@ -99,13 +102,25 @@ public class AgentFileQueueService {
         if (items.isEmpty()) {
             return;
         }
-        AgentApi.QueueFiles files = new AgentApi.QueueFiles(items.stream()
-                .map(item -> new AgentApi.QueueFile(item.getId(), item.getFolderKey(), item.getFileName(),
-                        item.getContent().length, item.getCreatedAt()))
-                .toList());
-        if (!waiter.result().setResult(files)) {
+        if (!waiter.result().setResult(files(items))) {
             // Odpowiedź już poszła (czas minął): przydział wraca, żeby plik nie czekał 2 minuty.
             queue.releaseForAgent(waiter.agent().agentId(), items.stream().map(StoreFileQueueItem::getId).toList());
         }
+    }
+
+    private List<StoreFileQueueItem> claimItems(StoreAgentService.AgentContext agent) {
+        // Sklep pracuje z folderami przez przeglądarkę: agent tylko utrzymuje kontakt, plików nie bierze.
+        if (!agents.enabled(agent.storeId()) || !features.isOn(agent.storeId(), AgentFeature.FILE_SAVING)) {
+            return List.of();
+        }
+        List<String> folderKeys = List.copyOf(agents.folders(agent.storeId()).keySet());
+        return queue.claimForAgent(agent.storeId(), agent.agentId(), folderKeys, BATCH);
+    }
+
+    private static AgentApi.QueueFiles files(List<StoreFileQueueItem> items) {
+        return new AgentApi.QueueFiles(items.stream()
+                .map(item -> new AgentApi.QueueFile(item.getId(), item.getFolderKey(), item.getFileName(),
+                        item.getContent().length, item.getCreatedAt()))
+                .toList());
     }
 }

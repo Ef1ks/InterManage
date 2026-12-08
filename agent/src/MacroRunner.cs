@@ -83,7 +83,7 @@ internal static class MacroRunner
         if (!Mutex.TryOpenExisting(PresenceName, out var presence)) return null;
         presence.Dispose();
         Version? version = null;
-        var name = "AutoJob";
+        var name = "RetiloDo";
         try
         {
             var lines = File.ReadAllLines(AnnounceFile);

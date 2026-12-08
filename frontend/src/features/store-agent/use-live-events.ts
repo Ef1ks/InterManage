@@ -266,8 +266,8 @@ function notifyAgent(storeId: string, message: LiveMessage) {
       break
     case 'player-stopped':
       announce(
-        `AutoJob nie działa: ${computer}`,
-        'Makra nie ruszą na tym komputerze, dopóki ktoś nie uruchomi AutoJob (albo makra wyłączono w ustawieniach agenta).',
+        `RetiloDo nie działa: ${computer}`,
+        'Makra nie ruszą na tym komputerze, dopóki ktoś nie uruchomi RetiloDo (albo makra wyłączono w ustawieniach agenta).',
         `agent-player:${String(message.agentId)}`,
         'warning',
       )

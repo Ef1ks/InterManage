@@ -69,6 +69,28 @@ function StoreInventory({ store }: { store: StoreSummary }) {
     if (focusSearch) searchInput.current?.focus({ preventScroll: true })
   }, [focusSearch, location.key])
 
+  // Pisanie albo skan czytnikiem, gdy kursor nie stoi w żadnym polu (np. po kliknięciu artykułu na liście): znaki trafiają
+  // do widocznego pola szukania (od lg lista, niżej pole kodu nad kartą) i zastępują poprzednie zapytanie, bez klikania.
+  const jumpInput = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return
+      // Spacja na przycisku (artykuł na liście, filtr) zostaje kliknięciem.
+      if (event.key === ' ' && target?.closest('button, [role="button"], a')) return
+      // Otwarte okno albo lista ma pierwszeństwo.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
+      const field = [searchInput.current, jumpInput.current].find((input) => input && input.offsetParent !== null)
+      if (!field) return
+      // Fokus w trakcie keydown: ten sam znak wpisuje się już w pole, a zaznaczenie sprawia, że zastępuje stare zapytanie.
+      field.focus({ preventScroll: true })
+      field.select()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   // Po przejściu z pola kodu nowa karta zaczyna się od góry. W efekcie, bo ScrollRestoration przywraca pozycję
   // po każdej zmianie adresu na tej samej ścieżce.
   useEffect(() => {
@@ -135,6 +157,7 @@ function StoreInventory({ store }: { store: StoreSummary }) {
                 </Button>
                 <ArticleJump
                   storeId={store.id}
+                  inputRef={jumpInput}
                   onFound={(itm8) => {
                     jumped.current = true
                     setParam('artykul', itm8)
@@ -198,16 +221,17 @@ function pickScanned(page: ProductListPage, wanted: string): ProductListItem | u
  */
 function ArticleJump({
   storeId,
+  inputRef: input,
   onFound,
   onSeveral,
 }: {
   storeId: string
+  inputRef: RefObject<HTMLInputElement | null>
   onFound: (itm8: string) => void
   onSeveral: (code: string) => void
 }) {
   const [code, setCode] = useState('')
   const [message, setMessage] = useState<string | null>(null)
-  const input = useRef<HTMLInputElement>(null)
   const lastSearch = useRef(0)
 
   const search = async (text: string) => {

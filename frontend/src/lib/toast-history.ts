@@ -39,6 +39,9 @@ let state: State = { entries: [], seenAt: 0 }
 let lastHistory: unknown = null
 let timer: ReturnType<typeof setInterval> | null = null
 const actions = new Map<string, ToastAction>()
+// Toasty z tego wczytania strony już przerobione (klucz → treść). Sonner trzyma w `getHistory()` wszystkie toasty od
+// wczytania, więc bez tego każdy nowy toast przywracał wpisy wyczyszczone „Odczytane” jako nowe.
+const processed = new Map<string, string>()
 const listeners = new Set<() => void>()
 
 function emit() {
@@ -104,6 +107,9 @@ function poll() {
     const description = textOf(item.description).trim() || undefined
     const key = `${PAGE_LOAD}:${String(item.id)}`
     const tone = toneOf(item.type)
+    const signature = `${tone}|${title}|${description ?? ''}`
+    if (processed.get(key) === signature) continue
+    processed.set(key, signature)
     const action = item.action as { label?: unknown; onClick?: unknown } | undefined
     if (action && typeof action.onClick === 'function' && textOf(action.label)) {
       actions.set(key, { label: textOf(action.label), onClick: action.onClick as () => void })
