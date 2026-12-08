@@ -30,10 +30,12 @@ import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.basedelivery.component.BaseDeliveryParser;
 import com.intermanage.backend.basedelivery.component.BaseNoteFile;
+import com.intermanage.backend.basedelivery.component.PriceDifferencesPdf;
 import com.intermanage.backend.basedelivery.component.ShortDatesPdf;
 import com.intermanage.backend.basedelivery.component.TemporaryNoteParser;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryLineResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
+import com.intermanage.backend.basedelivery.dto.BasePriceDifferencesRequest;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryRow;
 import com.intermanage.backend.basedelivery.dto.BaseDeliverySummary;
 import com.intermanage.backend.basedelivery.dto.TemporaryNoteResponse;
@@ -89,6 +91,7 @@ public class BaseDeliveryService {
     private final TextSheetReader textSheetReader;
     private final TemporaryNoteParser temporaryNoteParser;
     private final ShortDatesPdf shortDatesPdf;
+    private final PriceDifferencesPdf priceDifferencesPdf;
     private final BaseDeliveryMapper mapper;
     private final ApplicationEventPublisher events;
     private final LiveEvents live;
@@ -101,7 +104,8 @@ public class BaseDeliveryService {
             ProductRepository products, ProductEanRepository productEans, ProductCodeRepository productCodes,
             DataEntryService dataEntry, BaseDeliveryParser parser, XlsReader xlsReader,
             XlsxReader xlsxReader, TextSheetReader textSheetReader, TemporaryNoteParser temporaryNoteParser,
-            ShortDatesPdf shortDatesPdf, BaseDeliveryMapper mapper, ApplicationEventPublisher events,
+            ShortDatesPdf shortDatesPdf, PriceDifferencesPdf priceDifferencesPdf, BaseDeliveryMapper mapper,
+            ApplicationEventPublisher events,
             LiveEvents live) {
         this.events = events;
         this.live = live;
@@ -118,6 +122,7 @@ public class BaseDeliveryService {
         this.textSheetReader = textSheetReader;
         this.temporaryNoteParser = temporaryNoteParser;
         this.shortDatesPdf = shortDatesPdf;
+        this.priceDifferencesPdf = priceDifferencesPdf;
         this.mapper = mapper;
     }
 
@@ -249,6 +254,24 @@ public class BaseDeliveryService {
                 delivery.getNumber(), delivery.getDeliveryDate(), standardDlv, lines));
         return new DocumentService.ExportFile("krotkie-terminy-" + delivery.getNumber() + ".pdf", "application/pdf",
                 content);
+    }
+
+    /**
+     * Wydruk różnic cen weryfikacji (warzywa, mięso pakowane z bonu we wprowadzaniu danych): wiersze przychodzą z
+     * tabeli, bo ceny sprzedaży i zakupu mogą tam być poprawione; serwer liczy marże i składa PDF.
+     */
+    @Transactional(readOnly = true)
+    public DocumentService.ExportFile priceDifferencesPdf(UUID storeId, BasePriceDifferencesRequest request) {
+        Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
+        List<PriceDifferencesPdf.Line> lines = request.lines().stream()
+                .map(line -> new PriceDifferencesPdf.Line(line.itm8(), line.ean(), line.name(), line.brand(),
+                        line.purchasePrice(), line.vatRate(), line.salePrice(), line.suggestedPrice()))
+                .toList();
+        byte[] content = priceDifferencesPdf.pdf(new PriceDifferencesPdf.Report(
+                store.getNumber() + " " + store.getName(), request.title(), request.number(), request.date(), lines));
+        String number = request.number() == null ? "" : request.number().replaceAll("[^0-9A-Za-z_-]", "");
+        return new DocumentService.ExportFile("roznice-cen" + (number.isEmpty() ? "" : "-" + number) + ".pdf",
+                "application/pdf", content);
     }
 
     /**

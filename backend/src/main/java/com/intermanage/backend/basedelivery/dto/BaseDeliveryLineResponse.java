@@ -38,6 +38,7 @@ public record BaseDeliveryLineResponse(
         BigDecimal retailPrice,
         BigDecimal vatRate,
         BigDecimal netValue,
+        BigDecimal grossValue,
         String regionCode,
         String familyCode,
         String subfamilyCode,

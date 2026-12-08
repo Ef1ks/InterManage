@@ -264,6 +264,15 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
   const queryClient = useQueryClient()
   const deliveryQuery = useBaseDelivery(store.id, draft.delivery?.id ?? null)
   const delivery = deliveryQuery.data ?? null
+  // Wartość całego bonu z dokumentu bazy (suma Kwota_HT i Kwota_TTC linii), jak na fakturze bazy.
+  const totals = useMemo(
+    () =>
+      delivery?.lines.reduce(
+        (total, line) => ({ net: total.net + line.netValue, gross: total.gross + line.grossValue }),
+        { net: 0, gross: 0 },
+      ) ?? null,
+    [delivery],
+  )
   // Tabela ma wiersze z chwili wczytania (też z localStorage), a artykuły po „Dodaj nowe artykuły” i raporcie kartoteki
   // przestają być nowe dopiero w świeżym dokumencie.
   useEffect(() => {
@@ -886,6 +895,19 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
               {formatDocumentDate(draft.delivery.deliveryDate)}
               <CopyButton value={formatDocumentDate(draft.delivery.deliveryDate)} label="Kopiuj datę dostawy" />
             </span>
+            {totals && (
+              <span
+                className="text-xs leading-tight text-muted-foreground tabular-nums"
+                title="Wartość całego dokumentu z bazy, wszystkie nośniki"
+              >
+                <span className="block">
+                  netto <span className="font-medium text-foreground">{formatMoney(totals.net)} zł</span>
+                </span>
+                <span className="block">
+                  brutto <span className="font-medium text-foreground">{formatMoney(totals.gross)} zł</span>
+                </span>
+              </span>
+            )}
           </div>
         )}
         <div className="flex shrink-0 gap-1.5" role="group" aria-label="Pliki">

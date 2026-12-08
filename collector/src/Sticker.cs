@@ -41,7 +41,7 @@ namespace Intermanage.Collector
                 preset.Percent = (int)decimal.Round((sticker.OldPrice - sticker.NewPrice) / sticker.OldPrice * 100m, 0);
                 preset.Percent = Math.Max(1, Math.Min(99, preset.Percent));
             }
-            if (!sticker.WithoutMarkdown && sticker.Chosen != null)
+            if (!sticker.WithoutMarkdown && sticker.FixedPrice)
             {
                 preset.CodePrefix = sticker.Chosen.Prefix;
             }
@@ -67,9 +67,9 @@ namespace Intermanage.Collector
             }
             if (CodePrefix.Length > 0)
             {
-                foreach (StickerCode code in sticker.MarkdownCodes)
+                foreach (StickerCode code in sticker.Codes)
                 {
-                    if (code.Prefix == CodePrefix)
+                    if (code.Markdown && code.Prefix == CodePrefix)
                     {
                         sticker.Choose(code);
                         return "";
@@ -199,15 +199,32 @@ namespace Intermanage.Collector
         public string PurchaseNote = "";
 
         /// <summary>
-        /// Multikody przeceny głównego EAN-u (Article.MarkdownCodes) z ceną na kasie; pusta lista, gdy ich nie ma albo
-        /// naklejka jest kodu z multikodów (puszka z czteropaka).
+        /// Wszystkie inne kody artykułu do wyboru w oknie naklejki (od 1.14.1): najpierw multikody przeceny głównego
+        /// EAN-u (Article.MarkdownCodes) z ceną na kasie, potem pozostałe multikody (puszka z czteropaka, drugi EAN)
+        /// i pozostałe EAN-y z kartoteki. Pusta, gdy artykuł ma tylko główny EAN.
         /// </summary>
-        public readonly List<StickerCode> MarkdownCodes = new List<StickerCode>();
+        public readonly List<StickerCode> Codes = new List<StickerCode>();
 
-        /// <summary>Wybrany multikod przeceny; null = główny EAN i cena wpisana ręcznie.</summary>
+        /// <summary>Główny EAN artykułu (z poprawioną cyfrą kontrolną kodów wagi).</summary>
+        public string MainCode
+        {
+            get { return mainCode; }
+        }
+
+        /// <summary>Wybrany kod z Codes; null = główny EAN.</summary>
         public StickerCode Chosen;
 
+        /// <summary>Wybrany multikod przeceny: cena po przecenie jest z kasy, nie wpisuje się jej.</summary>
+        public bool FixedPrice
+        {
+            get { return Chosen != null && Chosen.Markdown; }
+        }
+
         private string mainCode = "";
+        private string mainName = "";
+        private decimal mainPrice;
+        private decimal purchaseBase;
+        private string purchaseTail = "";
 
         private string unit = "";
         private string netContent = "";
@@ -226,76 +243,113 @@ namespace Intermanage.Collector
             }
             Sticker sticker = new Sticker();
             sticker.Brand = article.Brand;
-            LabelCode code = match == null || match.ScaleCode.Length > 0 ? null : article.CodeFor(match.Code);
             decimal articlePrice = PriceLabel.Parse(price);
-            // Zeskanowany multikod przeceny (np. z poprzedniej naklejki) to ten sam towar: naklejka głównego EAN-u
-            // z tym multikodem już wybranym.
-            LabelCode scannedMarkdown = article.IsMarkdownCode(code) ? code : null;
-            if (scannedMarkdown != null)
-            {
-                code = null;
-            }
-            if (code == null)
-            {
-                sticker.Name = article.Name;
-                sticker.OldPrice = articlePrice;
-                sticker.Code = article.Ean;
-            }
-            else
-            {
-                sticker.Name = code.Name.Length > 0 ? code.Name : article.Name;
-                sticker.OldPrice = code.PriceAt(articlePrice);
-                sticker.Code = match.Code;
-                sticker.contentShare = (decimal)match.Numerator / match.Denominator;
-            }
-            sticker.Code = WithCheckDigit(sticker.Code);
-            sticker.mainCode = sticker.Code;
-            if (code == null)
-            {
-                foreach (LabelCode markdown in article.MarkdownCodes())
-                {
-                    decimal codePrice = markdown.PriceAt(articlePrice);
-                    if (codePrice > 0 && codePrice < articlePrice)
-                    {
-                        StickerCode option = new StickerCode(WithCheckDigit(markdown.Ean.PadLeft(13, '0')), codePrice,
-                            markdown.Multiplier);
-                        sticker.MarkdownCodes.Add(option);
-                        if (scannedMarkdown != null && scannedMarkdown.Ean == markdown.Ean)
-                        {
-                            sticker.Choose(option);
-                        }
-                    }
-                }
-            }
+            sticker.mainName = article.Name;
+            sticker.mainPrice = articlePrice;
+            sticker.mainCode = WithCheckDigit(article.Ean);
             PurchaseInfo purchase = article.LastPurchase;
             if (purchase != null)
             {
-                // Zakup jest za sztukę artykułu; kod z multikodów (puszka z czteropaka) dostaje swoją część.
-                sticker.PurchasePrice = decimal.Round(PriceLabel.Parse(purchase.Price) * sticker.contentShare, 2);
-                sticker.PurchaseNote = "Zakup: " + Money(sticker.PurchasePrice) + " netto, "
-                    + purchase.Day.ToString("dd.MM.yy", CultureInfo.InvariantCulture)
+                sticker.purchaseBase = PriceLabel.Parse(purchase.Price);
+                sticker.purchaseTail = " netto, " + purchase.Day.ToString("dd.MM.yy", CultureInfo.InvariantCulture)
                     + (purchase.Supplier.Length > 0 ? ", " + purchase.Supplier : "");
             }
             else if (article.Supplier.Length > 0)
             {
                 sticker.PurchaseNote = "Ostatni dostawca: " + article.Supplier + " (bez ceny zakupu)";
             }
+
+            // Multikody przeceny (od najmniejszej przeceny), potem reszta multikodów i pozostałe EAN-y z kartoteki.
+            List<string> seen = new List<string>();
+            seen.Add(article.Ean.TrimStart('0'));
+            foreach (LabelCode markdown in article.MarkdownCodes())
+            {
+                decimal codePrice = markdown.PriceAt(articlePrice);
+                if (codePrice > 0 && codePrice < articlePrice)
+                {
+                    sticker.Codes.Add(StickerCode.ForMarkdown(WithCheckDigit(Full(markdown.Ean)), codePrice,
+                        markdown.Multiplier, markdown.Ean));
+                    seen.Add(markdown.Ean.TrimStart('0'));
+                }
+            }
+            foreach (LabelCode other in article.Codes())
+            {
+                if (seen.Contains(other.Ean.TrimStart('0')))
+                {
+                    continue;
+                }
+                seen.Add(other.Ean.TrimStart('0'));
+                sticker.Codes.Add(StickerCode.ForOther(WithCheckDigit(Full(other.Ean)), other.Ean,
+                    other.Name.Length > 0 ? other.Name : article.Name, other.PriceAt(articlePrice),
+                    other.Multiplier > 0 ? other.Multiplier : 1));
+            }
+            foreach (string other in article.OtherEans.Split(' '))
+            {
+                string digits = other.Trim().TrimStart('0');
+                if (digits.Length == 0 || seen.Contains(digits))
+                {
+                    continue;
+                }
+                seen.Add(digits);
+                sticker.Codes.Add(StickerCode.ForOther(WithCheckDigit(Full(other.Trim())), other.Trim(), article.Name,
+                    articlePrice, 1));
+            }
+
+            // Zeskanowany kod artykułu (multikod przeceny z poprzedniej naklejki, puszka z czteropaka) jest od razu
+            // wybrany; kod wagi i główny EAN to główny EAN.
+            StickerCode scanned = null;
+            if (match != null && match.ScaleCode.Length == 0 && match.Code != null)
+            {
+                string digits = match.Code.TrimStart('0');
+                foreach (StickerCode option in sticker.Codes)
+                {
+                    if (option.Source.TrimStart('0') == digits)
+                    {
+                        scanned = option;
+                        if (!option.Markdown)
+                        {
+                            option.Code = WithCheckDigit(match.Code);
+                            option.Share = (decimal)match.Numerator / match.Denominator;
+                        }
+                        break;
+                    }
+                }
+            }
+            sticker.Choose(scanned);
             sticker.unit = article.Unit;
             sticker.netContent = article.NetContent;
             return sticker;
         }
 
         /// <summary>
-        /// Wybiera multikod przeceny (null = główny EAN): kod na naklejce i cena po przecenie to kod i cena z kasy.
+        /// Wybiera kod (null = główny EAN). Multikod przeceny: kod na naklejce i cena po przecenie to kod i cena z kasy.
+        /// Inny kod (puszka z czteropaka, drugi EAN): jego nazwa i cena na kasie, cenę po przecenie wpisuje się ręcznie.
         /// </summary>
         public void Choose(StickerCode code)
         {
             Chosen = code;
+            bool own = code != null && !code.Markdown;
             Code = code == null ? mainCode : code.Code;
-            if (code != null)
+            Name = own ? code.Name : mainName;
+            OldPrice = own ? code.OldPrice : mainPrice;
+            contentShare = own ? code.Share : 1;
+            if (code != null && code.Markdown)
             {
                 NewPrice = code.Price;
             }
+            if (purchaseBase > 0)
+            {
+                // Zakup jest za sztukę artykułu; kod z multikodów (puszka z czteropaka) dostaje swoją część.
+                PurchasePrice = decimal.Round(purchaseBase * contentShare, 2);
+                PurchaseNote = "Zakup: " + Money(PurchasePrice) + purchaseTail;
+            }
+        }
+
+        /// <summary>Kod z pliku bez zer wiodących (liczba na serwerze) z powrotem do 13 cyfr; EAN-8 zostaje.</summary>
+        private static string Full(string code)
+        {
+            string text = code == null ? "" : code.Trim();
+            return text.Length > 8 && text.Length < 13 ? text.PadLeft(13, '0') : text;
         }
 
         /// <summary>Naklejka testowa z polskimi literami (Menu, Drukarka naklejek, Enter).</summary>
@@ -365,18 +419,50 @@ namespace Intermanage.Collector
         }
     }
 
-    /// <summary>Multikod przeceny na naklejce: kod (z cyfrą kontrolną), cena na kasie i przecena w procentach.</summary>
+    /// <summary>
+    /// Kod do wyboru na naklejce: multikod przeceny (kod z cyfrą kontrolną, cena na kasie i przecena w procentach) albo
+    /// inny kod artykułu (własna nazwa, cena na kasie i część artykułu, cenę po przecenie wpisuje się ręcznie).
+    /// </summary>
     internal sealed class StickerCode
     {
-        public readonly string Code;
-        public readonly decimal Price;
-        public readonly int Percent;
+        public string Code;
+        /// <summary>Kod jak w pliku kartoteki, do porównania ze skanem.</summary>
+        public string Source = "";
+        public bool Markdown;
+        /// <summary>Multikod przeceny: cena po przecenie z kasy.</summary>
+        public decimal Price;
+        public int Percent;
+        /// <summary>Inny kod: nazwa, cena na kasie i część artykułu (puszka z czteropaka 0,25).</summary>
+        public string Name = "";
+        public decimal OldPrice;
+        public decimal Share = 1;
 
-        public StickerCode(string code, decimal price, decimal multiplier)
+        public static StickerCode ForMarkdown(string code, decimal price, decimal multiplier, string source)
         {
-            Code = code;
-            Price = price;
-            Percent = (int)decimal.Round((1 - multiplier) * 100m, 0);
+            StickerCode result = new StickerCode();
+            result.Code = code;
+            result.Source = source;
+            result.Markdown = true;
+            result.Price = price;
+            result.Percent = (int)decimal.Round((1 - multiplier) * 100m, 0);
+            return result;
+        }
+
+        public static StickerCode ForOther(string code, string source, string name, decimal oldPrice, decimal share)
+        {
+            StickerCode result = new StickerCode();
+            result.Code = code;
+            result.Source = source;
+            result.Name = name;
+            result.OldPrice = oldPrice;
+            result.Share = share;
+            return result;
+        }
+
+        /// <summary>Wiersz listy kodów: „5012345678901  2,99zł −50%” albo „5901234123457  4,99zł”.</summary>
+        public string Describe()
+        {
+            return Code + "  " + Sticker.Money(Markdown ? Price : OldPrice) + (Markdown ? " (-" + Percent + "%)" : "");
         }
 
         /// <summary>Dwie pierwsze cyfry kodu, po nich sklep rozpoznaje przecenę (np. „50”).</summary>

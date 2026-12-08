@@ -38,6 +38,8 @@ public interface BaseDeliveryMapper {
     @Mapping(target = "name", source = "line.name")
     @Mapping(target = "brand", source = "line.brand")
     @Mapping(target = "purchasePrice", source = "line.purchasePrice")
+    @Mapping(target = "netValue", source = "line.netValue")
+    @Mapping(target = "grossValue", source = "line.grossValue")
     @Mapping(target = "subfamilyCode", source = "line.subfamilyCode")
     @Mapping(target = "product", source = "product")
     @Mapping(target = "catalogDeposit", source = "catalogDeposit")

@@ -126,7 +126,7 @@ export function ToastHistoryButton() {
                 {entries.length === 0 ? 'Nie było jeszcze żadnych powiadomień.' : 'Brak błędów i ostrzeżeń.'}
               </p>
             ) : (
-              <ul className="-mx-1 grid gap-0.5 overflow-y-auto px-1">
+              <ul className="-mx-1 grid grid-cols-1 gap-0.5 overflow-x-hidden overflow-y-auto px-1">
                 {shown.map((entry) => (
                   <EntryRow key={entry.key} entry={entry} fresh={entry.updatedAt > seenAt} onOpen={navigate} />
                 ))}
@@ -155,14 +155,14 @@ function EntryRow({ entry, fresh, onOpen }: { entry: ToastEntry; fresh: boolean;
       <Icon className={cn('mt-0.5 size-4 shrink-0', className)} />
       <div className="grid min-w-0 flex-1 gap-0.5">
         <div className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 font-medium break-words">{entry.title}</span>
+          <span className="min-w-0 flex-1 font-medium wrap-anywhere">{entry.title}</span>
           <time className="shrink-0 text-xs text-muted-foreground tabular-nums">{when(entry.at)}</time>
         </div>
         {entry.description && (
-          <p className="text-xs whitespace-pre-line break-words text-muted-foreground">{entry.description}</p>
+          <p className="text-xs whitespace-pre-line wrap-anywhere text-muted-foreground">{entry.description}</p>
         )}
         {(action || (entry.path && entry.path !== location.pathname)) && (
-          <div className="flex gap-1 pt-0.5">
+          <div className="flex flex-wrap gap-1 pt-0.5">
             {action && (
               <Button size="xs" variant="outline" onClick={action.onClick}>
                 {action.label}

@@ -290,7 +290,9 @@ public class CollectorCatalogService {
     /**
      * Inne kody artykułu z multikodów do cenówki: nazwa kodu, mnożnik ceny i kaucja kodu. Mnożnik = opakowanie kodu
      * przez opakowanie głównego EAN-u razy współczynnik ceny (puszka z czteropaka: 0,25; z sześciopaku 0,166 × 1,006).
-     * Na końcu cena kodu z raportu multikodów, bo kasa nie zawsze zaokrągla iloczyn (23,99 × 0,25 = 5,9975, kasa 5,99).
+     * Potem cena kodu z raportu multikodów, bo kasa nie zawsze zaokrągla iloczyn (23,99 × 0,25 = 5,9975, kasa 5,99),
+     * a na końcu sam współczynnik ceny (kolektor 1.14.1): poniżej 1 to multikod przeceny (sklep 10023: 13…, 15…, 17…
+     * = ×0,7, ×0,5, ×0,3 z inną resztą kodu niż główny EAN), a puszka z czteropaka ma 1 i mnożnik z samego opakowania.
      */
     private static String labelCodes(CollectorCatalogRepository.Article row, List<CollectorCatalogRepository.Code> rows,
             Map<Short, DepositKind> deposits) {
@@ -314,7 +316,8 @@ public class CollectorCatalogService {
             BigDecimal multiplier = pack.multiply(factor).divide(mainPack, 6, java.math.RoundingMode.HALF_UP);
             String deposit = deposit(deposits, code.getDepositCode());
             entries.add(ean + ";" + number(multiplier) + ";" + (deposit.isEmpty() ? ";" : deposit) + ";"
-                    + part(code.getName()) + ";" + saleUnit(code.getUnit()) + ";" + number(code.getPrice()));
+                    + part(code.getName()) + ";" + saleUnit(code.getUnit()) + ";" + number(code.getPrice()) + ";"
+                    + number(code.getFactor()));
         }
         return String.join("|", entries);
     }

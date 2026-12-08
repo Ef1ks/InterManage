@@ -32,6 +32,7 @@ import {
   ScaleIcon,
   ShoppingCartIcon,
   PlusIcon,
+  PrinterIcon,
   ReceiptTextIcon,
   SearchIcon,
   SparklesIcon,
@@ -85,6 +86,7 @@ import { type SalesChartTarget, useSalesReportsOverview } from '@/features/sales
 import { invoiceDraftKey, meatPaths, useMeatEntryDraft } from '@/features/meat/api'
 import { promoSetupPath, type PromoSetupHandoff } from '@/features/promo-setup/paths'
 import { documentPrice } from '@/features/base-delivery/base-rows'
+import { priceDifferenceLines, printPriceDifferences } from '@/features/base-delivery/price-differences'
 import { useCanSeeArticleStats } from '@/features/sales/ArticleStatsButton'
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import { usePriceRoundingRules, useSupplierMargins, useSupplierSalePrices } from '@/features/store-settings/api'
@@ -1442,6 +1444,25 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       },
     )
 
+  // Weryfikacja z dostawy z bazy (wiersze z bonem): wydruk różnic aktualnej ceny sprzedaży i Ceny BL z marżami.
+  const hasBaseRows = rows.some((row) => row.base)
+  const priceDifferences = hasBaseRows
+    ? priceDifferenceLines(chosenArticles.length > 0 ? chosenArticles : rows.filter(isArticle))
+    : []
+  const printDifferences = async () => {
+    const printing = toast.loading('Przygotowuję wydruk różnic cen…')
+    try {
+      await printPriceDifferences(
+        store.id,
+        { number: invoice?.number ?? null, date: invoice?.issueDate ?? null },
+        priceDifferences,
+      )
+      toast.dismiss(printing)
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : 'Nie udało się przygotować wydruku', { id: printing })
+    }
+  }
+
   // Etykiety cenowe: zaznaczone artykuły, a bez zaznaczenia wszystkie; tylko z prawdziwym EAN-em.
   const labelSource = chosenArticles.length > 0 ? chosenArticles : rows.filter(isArticle)
   const labelLines: LabelLine[] = labelSource
@@ -2237,6 +2258,22 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                     }
                     onClick={() => void savePriceChanges()}
                   />
+                  {hasBaseRows && (
+                    <ActionItem
+                      icon={<PrinterIcon />}
+                      label="Różnice cen z Ceną BL"
+                      count={priceDifferences.length}
+                      disabled={priceDifferences.length === 0}
+                      hint={
+                        priceDifferences.length === 0
+                          ? 'Wszystkie artykuły z kartoteki mają cenę sprzedaży równą Cenie BL'
+                          : chosenArticles.length > 0
+                            ? 'Wydruk: zaznaczone artykuły z ceną sprzedaży inną niż Cena BL, z marżami i różnicą'
+                            : 'Wydruk: artykuły z ceną sprzedaży inną niż Cena BL, z marżami i różnicą'
+                      }
+                      onClick={() => void printDifferences()}
+                    />
+                  )}
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>

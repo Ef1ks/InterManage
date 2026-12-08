@@ -27,6 +27,7 @@ import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliverySummary;
 import com.intermanage.backend.basedelivery.dto.BasePortalDocument;
+import com.intermanage.backend.basedelivery.dto.BasePriceDifferencesRequest;
 import com.intermanage.backend.basedelivery.dto.BaseReceivingOrderRequest;
 import com.intermanage.backend.basedelivery.dto.BaseReceivingResponse;
 import com.intermanage.backend.basedelivery.dto.MeaConfirmRequest;
@@ -144,6 +145,19 @@ public class BaseDeliveryController {
     @PreAuthorize(ACCESS)
     public ResponseEntity<byte[]> shortDatesPdf(@PathVariable UUID storeId, @PathVariable UUID id) {
         DocumentService.ExportFile file = deliveries.shortDatesPdf(storeId, id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
+                        .filename(file.fileName(), StandardCharsets.UTF_8).build().toString())
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(file.content());
+    }
+
+    /** Wydruk różnic cen weryfikacji z bonu bazy: wiersze z tabeli wprowadzania danych (tylko odczyt, PDF). */
+    @PostMapping("/base-deliveries/price-differences/pdf")
+    @PreAuthorize(ACCESS)
+    public ResponseEntity<byte[]> priceDifferencesPdf(@PathVariable UUID storeId,
+            @Valid @RequestBody BasePriceDifferencesRequest request) {
+        DocumentService.ExportFile file = deliveries.priceDifferencesPdf(storeId, request);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
                         .filename(file.fileName(), StandardCharsets.UTF_8).build().toString())

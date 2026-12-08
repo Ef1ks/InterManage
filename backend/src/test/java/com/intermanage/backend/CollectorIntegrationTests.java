@@ -245,11 +245,11 @@ class CollectorIntegrationTests {
         assertThat(file.article("MASŁO EXTRA 200G")).containsEntry("deposit", "0.5;KAUCJA PUSZKA METALOWA");
         assertThat(file.article("CHLEB ŻYTNI 500G")).containsEntry("deposit", "");
         assertThat(file.article("CHLEB ŻYTNI 500G").get("codes").split("\\|")).contains(
-                "5903538900765;0.25;0.5;KAUCJA PUSZKA METALOWA;PIWO 0.5L PUSZ;szt;1.49",
-                "5903538900772;0.166996;;;;;",
-                "5903538900789;6;;;;;");
+                "5903538900765;0.25;0.5;KAUCJA PUSZKA METALOWA;PIWO 0.5L PUSZ;szt;1.49;",
+                "5903538900772;0.166996;;;;;;1.006",
+                "5903538900789;6;;;;;;");
         // Jednostka sprzedaży z multikodów do „zł/kg” i „zł/szt” na cenówce: kodu i głównego EAN-u.
-        assertThat(file.article("SZYNKA KRUCHA").get("codes")).startsWith("2436010000109;").endsWith(";kg;");
+        assertThat(file.article("SZYNKA KRUCHA").get("codes")).startsWith("2436010000109;").endsWith(";kg;;");
         assertThat(file.article("SZYNKA KRUCHA")).containsEntry("saleUnit", "kg");
         assertThat(file.article("CHLEB ŻYTNI 500G")).containsEntry("saleUnit", "");
 
