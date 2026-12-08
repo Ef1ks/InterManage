@@ -95,7 +95,7 @@ class PluCardIntegrationTests {
         when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
                 "Szynka ze szpinakiem i fetą", "wieprzowina 80%,\nszpinak, ser feta (mleko) | sól",
                 "Zakład Mięsny Łąka, ul. Polna 1", "Przechowywać w temp. 0-6°C", PluProductType.COLD_CUT, 2,
-                new BigDecimal("0.95"), List.of(1)));
+                new BigDecimal("0.95"), List.of(1), List.of()));
         String agent = addAgent("Biuro");
         poll(agent);
 
@@ -156,7 +156,7 @@ class PluCardIntegrationTests {
     void uncertainReadingWaitsForChoiceAndCanBeCancelled() throws Exception {
         when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
                 "Sałatka", "śledź, majonez", null, null, PluProductType.OTHER, 1, new BigDecimal("0.6"),
-                List.of(2, 7, 1)));
+                List.of(2, 7, 1), List.of()));
         String id = JsonPath.read(scan().andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("TO_CONFIRM"))
                 .andExpect(jsonPath("$.certain").value(false))
@@ -195,6 +195,53 @@ class PluCardIntegrationTests {
                 .andExpect(jsonPath("$.status").value("WAITING"));
     }
 
+    @Test
+    void labelBarcodeFindsArticleBeforeAiProposals() throws Exception {
+        // AI wskazało sałatkę, ale kod wagowy z etykiety (2405770 + waga + cyfra kontrolna) to szynka; kod ze złą
+        // cyfrą kontrolną i za krótki odpadają.
+        when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
+                "Szynka", null, null, null, PluProductType.COLD_CUT, 1, new BigDecimal("0.5"), List.of(),
+                List.of("2 405770 012341", "2405770012342", "12")));
+        scan().andExpect(status().isOk())
+                .andExpect(jsonPath("$.barcodeMatch").value(true))
+                .andExpect(jsonPath("$.barcodes.length()").value(1))
+                .andExpect(jsonPath("$.barcodes[0]").value("2405770012341"))
+                .andExpect(jsonPath("$.article.id").value(ham))
+                .andExpect(jsonPath("$.candidates.length()").value(1))
+                .andExpect(jsonPath("$.confidence").value(1));
+
+        // Kod producenta z multikodów prowadzi przez ITM8 do artykułu wagowego (aktywność w kartotece bez znaczenia).
+        String pate = product("0000061665465", "2421880000000", "*PASZTET ZAPI Z  3XOK 1,2KG", false);
+        String codeImport = jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, total_rows)
+                values (?::uuid, 'multikody.xlsx', 1) returning id::text""", String.class, storeId);
+        jdbc.update("""
+                insert into product_codes (store_id, itm8, ean, prio, first_import_id, last_import_id)
+                values (?::uuid, '0000061665465', '5901234123457', false, ?::uuid, ?::uuid)""",
+                storeId, codeImport, codeImport);
+        when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
+                "Pasztet", null, null, null, PluProductType.COLD_CUT, 0, new BigDecimal("0.2"), List.of(),
+                List.of("5901234123457")));
+        scan().andExpect(status().isOk())
+                .andExpect(jsonPath("$.barcodeMatch").value(true))
+                .andExpect(jsonPath("$.article.id").value(pate));
+
+        // Wyszukiwarka: pełny kod z etykiety, kod producenta, początek EAN-u, nazwa (także nieaktywnego).
+        mvc.perform(get(url("/articles")).param("query", "pasztet zapi").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(pate));
+        mvc.perform(get(url("/articles")).param("query", "2421880045673").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(pate));
+        mvc.perform(get(url("/articles")).param("query", "5901234123457").cookie(owner))
+                .andExpect(jsonPath("$[0].id").value(pate));
+        mvc.perform(get(url("/articles")).param("query", "242188").cookie(owner))
+                .andExpect(jsonPath("$[0].id").value(pate));
+        mvc.perform(get(url("/articles")).param("query", "s").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].id").value(pate));
+    }
+
     private ResultActions scan() throws Exception {
         return mvc.perform(multipart(url("/scan"))
                 .file(new MockMultipartFile("file", "etykieta.jpg", "image/jpeg", PHOTO))
@@ -217,10 +264,20 @@ class PluCardIntegrationTests {
     }
 
     private String product(String productImport, String itm8, String ean, String name) {
+        return product(productImport, itm8, ean, name, true);
+    }
+
+    private String product(String itm8, String ean, String name, boolean active) {
+        String productImport = jdbc.queryForObject(
+                "select id::text from product_imports where store_id = ?::uuid", String.class, storeId);
+        return product(productImport, itm8, ean, name, active);
+    }
+
+    private String product(String productImport, String itm8, String ean, String name, boolean active) {
         return jdbc.queryForObject("""
                 insert into products (store_id, itm8, ean, name, active, first_seen_import_id, last_seen_import_id)
-                values (?::uuid, ?, ?, ?, true, ?::uuid, ?::uuid) returning id::text""",
-                String.class, storeId, itm8, ean, name, productImport, productImport);
+                values (?::uuid, ?, ?, ?, ?, ?::uuid, ?::uuid) returning id::text""",
+                String.class, storeId, itm8, ean, name, active, productImport, productImport);
     }
 
     private String addAgent(String name) throws Exception {

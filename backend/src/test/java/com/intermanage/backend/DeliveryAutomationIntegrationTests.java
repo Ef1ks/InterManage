@@ -1,6 +1,7 @@
 package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -99,6 +100,17 @@ class DeliveryAutomationIntegrationTests {
                 values (?::uuid, 'test.xlsx', 2, 2, 0, 0, 0) returning id""", String.class, storeId);
         product(productImport, "11111111", BREAD_EAN, "CHLEB KRAKOWSKI 350G", "3.0000", "2.50");
         product(productImport, "22222222", ROLL_EAN, "BULKA KAJZERKA", "1.0000", "9.99");
+        // Bułka w opakowaniu z kaucją 0,50 zł: 5 sztuk na fakturze = 2,50 zł kaucji.
+        jdbc.update("update products set deposit_code = 80 where store_id = ?::uuid and itm8 = '22222222'", storeId);
+        String kinds = jdbc.queryForObject("""
+                insert into deposit_kind_imports (store_id, file_name, total_rows) values (?::uuid, 'kaucje.pdf', 3)
+                returning id::text""", String.class, storeId);
+        jdbc.update("""
+                insert into deposit_kinds (store_id, code, name, value, first_import_id, last_import_id) values
+                    (?::uuid, 70, 'KAUCJA PUSZKA METALOWA', 0.50, ?::uuid, ?::uuid),
+                    (?::uuid, 80, 'KAUCJA BUTELKA PET', 0.50, ?::uuid, ?::uuid),
+                    (?::uuid, 92, 'KAUCJA BUTELKA SZKLANA', 1.00, ?::uuid, ?::uuid)""",
+                storeId, kinds, kinds, storeId, kinds, kinds, storeId, kinds, kinds);
         mvc.perform(put("/api/stores/" + storeId + "/supplier-sale-prices/" + supplierId).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"salePrice\":3.49}"))
                 .andExpect(status().isOk());
@@ -133,6 +145,8 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.skippedDeposits").value(1))
                 .andExpect(jsonPath("$.flags.length()").value(0))
+                .andExpect(jsonPath("$.invoiceDeposit").value(2.5))
+                .andExpect(jsonPath("$.expectedDeposit").value(2.5))
                 .andExpect(jsonPath("$.lines.length()").value(2))
                 .andExpect(jsonPath("$.lines[0].known").value(true))
                 .andExpect(jsonPath("$.lines[0].suggestedPrice").value(3.49))
@@ -217,6 +231,52 @@ class DeliveryAutomationIntegrationTests {
                 Integer.class, storeId)).isEqualTo(1);
     }
 
+    @Test
+    void newCanArticleGetsDepositAndInvoiceNameWithoutModel() throws Exception {
+        String can = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>PIWO JASNE PUSZKA 0,5L</P_7><GTIN>5901234123457"
+                + "</GTIN><P_8A>SZT</P_8A><P_8B>24</P_8B><P_9A>2.00</P_9A><P_11>48.00</P_11><P_12>23</P_12></FaWiersz>"
+                + "<FaWiersz><NrWierszaFa>5</NrWierszaFa><P_7>KAUCJA PUSZKA</P_7><P_8A>SZT</P_8A><P_8B>24</P_8B>"
+                + "<P_9A>0.50</P_9A><P_11>12.00</P_11><P_12>zw</P_12></FaWiersz>";
+        String id = enteredPreview(NUMBER, can, "87.50");
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.invoiceDeposit").value(14.5))
+                .andExpect(jsonPath("$.expectedDeposit").value(14.5))
+                .andExpect(jsonPath("$.lines.length()").value(3))
+                .andExpect(jsonPath("$.lines[2].known").value(false))
+                .andExpect(jsonPath("$.lines[2].name").value(startsWith("PIWO JASNE PUSZKA")))
+                .andExpect(jsonPath("$.lines[2].depositCode").value(70))
+                .andReturn().getResponse().getContentAsString();
+        List<String> flags = JsonPath.read(proposal, "$.flags");
+        assertThat(flags).noneMatch(flag -> flag.startsWith("Kaucja"));
+        List<String> notes = JsonPath.read(proposal, "$.lines[2].notes");
+        assertThat(notes).anyMatch(note -> note.contains("Nazwa z faktury"));
+    }
+
+    @Test
+    void depositDifferentFromCatalogGoesToVerification() throws Exception {
+        String extra = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>KAUCJA BUTELKA</P_7><P_8A>SZT</P_8A>"
+                + "<P_8B>4</P_8B><P_9A>0.50</P_9A><P_11>2.00</P_11><P_12>zw</P_12></FaWiersz>";
+        String id = enteredPreview(NUMBER, extra, "29.50");
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.invoiceDeposit").value(4.5))
+                .andExpect(jsonPath("$.expectedDeposit").value(2.5))
+                .andReturn().getResponse().getContentAsString();
+        List<String> flags = JsonPath.read(proposal, "$.flags");
+        assertThat(flags).anyMatch(flag -> flag.contains("Kaucja z faktury 4,50 zł"));
+    }
+
+    /** Dostawa z fakturą z dodatkowymi pozycjami ({@code extraLines}) i jej podgląd. */
+    private String enteredPreview(String number, String extraLines, String net) throws Exception {
+        String invoiceId = invoice(number, extraLines, net);
+        String id = confirmedDelivery(number);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        return id;
+    }
+
     private String confirmedDelivery(String documentNumber) throws Exception {
         String photo = JsonPath.read(mvc.perform(multipart(path("/photos")).file(new MockMultipartFile("file",
                         "paleta.jpg", "image/jpeg", PHOTO)).param("kind", "PALLET").cookie(owner).with(csrf()))
@@ -255,20 +315,24 @@ class DeliveryAutomationIntegrationTests {
     }
 
     private String invoice(String number) {
+        return invoice(number, "", "27.50");
+    }
+
+    private String invoice(String number, String extraLines, String net) {
         String id = jdbc.queryForObject("""
                 insert into ksef_invoices (id, ksef_number, invoice_number, issue_date, invoicing_date,
                     permanent_storage_date, seller_nip, seller_name, net_amount, gross_amount, vat_amount, currency,
                     invoice_type, has_attachment, created_at, updated_at, nip)
-                values (gen_random_uuid(), ?, ?, ?::date, now(), now(), ?, 'PIEKARNIA SIKORA', 26.00, 27.53, 1.53,
-                    'PLN', 'VAT', false, now(), now(), ?) returning id::text""", String.class,
+                values (gen_random_uuid(), ?, ?, ?::date, now(), now(), ?, 'PIEKARNIA SIKORA', ?::numeric, 27.53,
+                    1.53, 'PLN', 'VAT', false, now(), now(), ?) returning id::text""", String.class,
                 SELLER_NIP + "-" + UUID.randomUUID().toString().substring(0, 20).toUpperCase(), number,
-                day.toString(), SELLER_NIP, nip);
+                day.toString(), SELLER_NIP, net, nip);
         jdbc.update("insert into ksef_invoice_xml (invoice_id, content, downloaded_at) values (?::uuid, ?, now())",
-                UUID.fromString(id), xml(number).getBytes(StandardCharsets.UTF_8));
+                UUID.fromString(id), xml(number, extraLines).getBytes(StandardCharsets.UTF_8));
         return id;
     }
 
-    private String xml(String number) {
+    private String xml(String number, String extraLines) {
         return """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">
@@ -285,9 +349,10 @@ class DeliveryAutomationIntegrationTests {
                     <FaWiersz><NrWierszaFa>2</NrWierszaFa><P_7>BULKA</P_7><GTIN>%s</GTIN>
                       <P_8A>SZT</P_8A><P_8B>5</P_8B><P_9A>1.00</P_9A><P_11>5.00</P_11><P_12>5</P_12></FaWiersz>
                     <FaWiersz><NrWierszaFa>3</NrWierszaFa><P_7>KAUCJA BUTELKA</P_7>
-                      <P_8A>SZT</P_8A><P_8B>2</P_8B><P_9A>0.50</P_9A><P_11>1.00</P_11><P_12>23</P_12></FaWiersz>
+                      <P_8A>SZT</P_8A><P_8B>5</P_8B><P_9A>0.50</P_9A><P_11>2.50</P_11><P_12>zw</P_12></FaWiersz>
+                    %s
                   </Fa>
-                </Faktura>""".formatted(SELLER_NIP, nip, day, number, BREAD_EAN, ROLL_EAN);
+                </Faktura>""".formatted(SELLER_NIP, nip, day, number, BREAD_EAN, ROLL_EAN, extraLines);
     }
 
     private String path(String rest) {

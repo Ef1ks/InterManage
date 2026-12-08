@@ -23,6 +23,8 @@ export type InvoiceTotals = {
   /** Ilość razem i wartość w cenach sprzedaży brutto: same artykuły, bez kaucji i dostawy. */
   quantity: number
   saleValue: number
+  /** Marża % całej tabeli od sprzedaży brutto (artykuły z ilością, ceną netto, VAT i ceną sprzedaży). */
+  margin: number | null
   invoiceNet: number | null
   invoiceVat: number | null
   netDiff: number | null
@@ -34,12 +36,21 @@ export function invoiceTotals(rows: DataEntryRow[], invoice: DraftInvoice | null
   let net = 0
   let quantity = 0
   let saleValue = 0
+  // Marża tabeli: sprzedaż netto − zakup, w procentach sprzedaży brutto (jak marża wiersza).
+  let marginSaleGross = 0
+  let marginSaleNet = 0
+  let marginPurchase = 0
   // VAT liczony od sumy netto w każdej stawce, jak w podsumowaniu faktury.
   const byRate = new Map<number, number>()
   for (const row of rows) {
     if (serviceKind(row) === null && row.quantity !== null) {
       quantity += row.quantity
       if (row.salePrice !== null) saleValue += row.quantity * row.salePrice
+      if (row.salePrice !== null && row.salePrice > 0 && row.unitNet !== null && row.vatPercent !== null) {
+        marginSaleGross += row.quantity * row.salePrice
+        marginSaleNet += (row.quantity * row.salePrice) / (1 + row.vatPercent / 100)
+        marginPurchase += row.quantity * row.unitNet
+      }
     }
     const value = netValue(row)
     if (value === null) continue
@@ -61,6 +72,7 @@ export function invoiceTotals(rows: DataEntryRow[], invoice: DraftInvoice | null
     grossDiff: invoiceGross === null ? null : round2(gross - invoiceGross),
     quantity: Math.round(quantity * 1000) / 1000,
     saleValue: round2(saleValue),
+    margin: marginSaleGross > 0 ? ((marginSaleNet - marginPurchase) / marginSaleGross) * 100 : null,
     invoiceNet,
     invoiceVat,
     netDiff,

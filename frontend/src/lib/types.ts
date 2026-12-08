@@ -3733,6 +3733,9 @@ export type DataEntryCodeSource = { key: string; label: string; filled: number; 
 /** Pozycja nomenklatury do wprowadzania danych; {@code requiredMargin} = marża wymagana, która na niej obowiązuje. */
 export type NomenclatureItem = { code: string; name: string; requiredMargin: number | null }
 
+/** Mediana ceny zakupu netto jednostki (kg, L, szt.) w podrodzinie kartoteki i liczba artykułów, z których jest. */
+export type PriceBenchmark = { subfamilyCode: string; unit: SaleUnit; median: number; articles: number }
+
 export type SuggestionStatus = 'CERTAIN' | 'AGREED' | 'TO_CHECK'
 export type SuggestionSource = 'MODEL' | 'NAMES' | 'PRODUCER'
 
@@ -6310,6 +6313,7 @@ export type AgentMacroJob = {
     | 'PENDING_LABELS'
     | 'PLU_CARD'
     | 'CORRECTION'
+    | 'DEPOSIT'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'
@@ -6725,6 +6729,14 @@ export type EntryProposalLine = {
   cn: string | null
   flags: string[]
   manual: boolean
+  /** Kod kaucji z kartoteki. */
+  catalogDepositCode: number | null
+  /** Kod kaucji, który makro ustawi na karcie artykułu (pusty = bez zmiany). */
+  depositCode: number | null
+  /** EAN z faktury, który AI uznało za nowy kod artykułu z kartoteki (do dopisania w Mercalys). */
+  extraEan: string | null
+  /** Co automat poprawił sam (nie zatrzymują automatu); w podglądach sprzed tej zmiany puste. */
+  notes: string[] | null
 }
 
 export type EntryProposal = {
@@ -6743,6 +6755,10 @@ export type EntryProposal = {
   skippedDeposits: number
   exportId: string | null
   createdAt: string
+  /** Kaucja z faktury (pozycje kaucji i Rozliczenie). */
+  invoiceDeposit: number | null
+  /** Kaucja z kart artykułów po ustawieniu kodów z pozycji. */
+  expectedDeposit: number | null
 }
 
 export type EntryLineEdit = {
@@ -6750,6 +6766,11 @@ export type EntryLineEdit = {
   salePrice?: number | null
   subfamilyCode?: string | null
   packSize?: number | null
+  /** Nazwa i marka tylko nowego artykułu. */
+  name?: string | null
+  brand?: string | null
+  /** 0 = bez kaucji. */
+  depositCode?: number | null
 }
 
 export type IntakeSupplierSetting = {

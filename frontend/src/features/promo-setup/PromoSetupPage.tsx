@@ -302,8 +302,8 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
   /**
    * Tryb makra: makro wprowadzania promocji do schowka (odtwarzacz, Alt+E). Kod operacji jak kod taryfy w .PRO, ale
    * przy każdym kopiowaniu z nowymi cyframi, żeby makro nie trafiło w operację z poprzedniego razu. Nazwa jak nazwa
-   * pliku .PRO: dzień początku operacji (bez wybranego dziś) i najpóźniejszego końca. Początek po dziś makro wpisuje,
-   * dzisiejszy zostawia z podpowiedzi Mercalys.
+   * pliku .PRO: dzień początku operacji (bez wybranego dziś) i najpóźniejszego końca. Początek makro wpisuje zawsze
+   * (wcześniejszy niż dziś = dziś), żeby móc sprawdzić, czy po przeładowaniu strony daty trafiły w swoje pola.
    */
   const copyMacro = async (tile: PromoTile) => {
     const items = macroItems(tile)
@@ -315,7 +315,7 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
     const name = proFileName(start, end).replace(/\.PRO$/, '')
     try {
       await navigator.clipboard.writeText(
-        buildPromoEntryMacro({ code, name, start: start > today ? start : undefined, items }),
+        buildPromoEntryMacro({ code, name, start: start > today ? start : today, items }),
       )
     } catch {
       toast.error('Nie udało się skopiować makra do schowka')

@@ -62,6 +62,11 @@ public class PluCardRequest {
     @Column(name = "candidate_ids", nullable = false, columnDefinition = "uuid[]")
     private List<UUID> candidateIds = new ArrayList<>();
 
+    private String barcodes;
+
+    @Column(name = "barcode_match", nullable = false)
+    private boolean barcodeMatch;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "product_id")
     private Product product;
@@ -118,6 +123,12 @@ public class PluCardRequest {
     public void propose(List<UUID> candidateIds, BigDecimal confidence) {
         this.candidateIds = new ArrayList<>(candidateIds);
         this.confidence = confidence;
+    }
+
+    /** Kody z etykiety i czy artykuł znalazł się po nich (bez zgadywania przez AI). */
+    public void readBarcodes(List<String> codes, boolean matched) {
+        this.barcodes = codes.isEmpty() ? null : String.join(" ", codes);
+        this.barcodeMatch = matched;
     }
 
     public void choose(Product product) {
@@ -190,6 +201,14 @@ public class PluCardRequest {
 
     public List<UUID> getCandidateIds() {
         return candidateIds;
+    }
+
+    public List<String> getBarcodes() {
+        return barcodes == null ? List.of() : List.of(barcodes.split(" "));
+    }
+
+    public boolean isBarcodeMatch() {
+        return barcodeMatch;
     }
 
     public Product getProduct() {

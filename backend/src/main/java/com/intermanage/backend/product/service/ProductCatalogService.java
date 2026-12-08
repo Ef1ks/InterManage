@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -48,6 +49,9 @@ import com.intermanage.backend.promotion.repository.PromotionImportRepository;
 public class ProductCatalogService {
 
     static final int PAGE_SIZE = 100;
+
+    /** Najwięcej artykułów z kodu szukanego po indeksach ({@link ProductSearch#codeKey}), więcej = zwykłe szukanie. */
+    private static final int MAX_CODE_MATCHES = 1000;
     /** Ile zmian cen pokazujemy z każdego źródła. */
     static final int HISTORY_LIMIT = 200;
     /** Artykuł ma kilka EAN-ów, także z etykiet obniżek, a historia każdego idzie od początku 2026. */
@@ -91,7 +95,20 @@ public class ProductCatalogService {
     @Transactional(readOnly = true)
     public ProductListPage list(UUID storeId, ProductListRequest request) {
         LocalDate today = LocalDate.now(STORE_ZONE);
-        Specification<Product> spec = ProductSearch.inStoreMatching(storeId, ProductSearch.words(request.query()))
+        List<String> words = ProductSearch.words(request.query());
+        // Kody (zeskanowany EAN, ITM8) najpierw po indeksach, potem lista tylko z tych artykułów. Krótki początek kodu
+        // z tysiącami trafień (590263 to 2,5 tys. EAN-ów w 09575) zostaje przy zwykłym szukaniu, żeby nie słać tysięcy
+        // parametrów dwa razy (strona i liczba).
+        Map<String, List<String>> codeMatches = new HashMap<>();
+        for (String word : words) {
+            ProductSearch.codeKey(word).ifPresent(key -> {
+                List<String> itm8s = products.findItm8sByCodePrefix(storeId, key, ProductSearch.codeRangeEnd(key));
+                if (itm8s.size() <= MAX_CODE_MATCHES) {
+                    codeMatches.put(word, itm8s);
+                }
+            });
+        }
+        Specification<Product> spec = ProductSearch.inStoreMatching(storeId, words, codeMatches)
                 .and(ProductSearch.withStock(request.stock(), request.stockFrom(), request.stockTo()))
                 .and(ProductSearch.withRotation(request.rotationFrom(), request.rotationTo()));
         List<String> codes = request.nomenclatures() == null ? List.of() : request.nomenclatures().stream()

@@ -1,5 +1,6 @@
 package com.intermanage.backend.dataentry.component;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +23,8 @@ public final class ArticleName {
     private static final Pattern WORD = Pattern.compile("[^A-Z]+");
     /** Krótszych słów nie poprawiamy, bo za łatwo o przypadkowe dopasowanie. */
     private static final int MIN_FIXED_WORD = 3;
+    /** Do tylu liter (i kropki) skraca się długie słowo w {@link #fit}. */
+    private static final int SHORT_WORD = 4;
 
     private ArticleName() {
     }
@@ -77,6 +80,51 @@ public final class ArticleName {
         }
         matcher.appendTail(result);
         return result.toString();
+    }
+
+    /**
+     * Nazwa skrócona do {@code limit} znaków bez modelu (model jej nie skrócił albo nie odpowiedział): miara z końca
+     * zostaje, najdłuższe słowa z samych liter skracają się po kolei do {@value #SHORT_WORD} liter z kropką, a gdy to nie
+     * wystarczy, odpadają ostatnie słowa opisu. Krótsza nazwa wraca bez zmian.
+     */
+    public static String fit(String name, Measure measure, int limit) {
+        if (name == null) {
+            return null;
+        }
+        String text = name.strip().replaceAll("\\s+", " ");
+        if (text.length() <= limit) {
+            return text;
+        }
+        String label = measure != null ? measure.label() : "";
+        boolean withLabel = !label.isEmpty() && text.endsWith(" " + label);
+        String body = withLabel ? text.substring(0, text.length() - label.length()).strip() : text;
+        int room = withLabel ? limit - label.length() - 1 : limit;
+        if (room < SHORT_WORD + 1) {
+            return text.substring(0, limit).strip();
+        }
+        List<String> words = new ArrayList<>(Arrays.asList(body.split(" ")));
+        while (words.size() > 1 && String.join(" ", words).length() > room) {
+            int longest = -1;
+            for (int i = 0; i < words.size(); i++) {
+                String word = words.get(i);
+                if (word.length() > SHORT_WORD + 1 && LETTERS.matcher(word).matches()
+                        && (longest < 0 || word.length() > words.get(longest).length())) {
+                    longest = i;
+                }
+            }
+            if (longest < 0) {
+                break;
+            }
+            words.set(longest, words.get(longest).substring(0, SHORT_WORD) + ".");
+        }
+        while (String.join(" ", words).length() > room && words.size() > 1) {
+            words.removeLast();
+        }
+        String fitted = String.join(" ", words);
+        if (fitted.length() > room) {
+            fitted = fitted.substring(0, room).strip();
+        }
+        return withLabel ? fitted + " " + label : fitted;
     }
 
     /** Słowo z zamianami, które model robi zamiast zdjęcia ogonka, sprowadzonymi do jednej postaci. */

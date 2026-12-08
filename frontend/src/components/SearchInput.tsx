@@ -12,13 +12,27 @@ type Props = {
   inputRef?: Ref<HTMLInputElement>
   autoFocus?: boolean
   onEnter?: () => void
+  /** Własna obsługa klawiszy (np. strzałki po liście); `preventDefault()` pomija Esc i Enter pola. */
+  onKeyDown?: (event: React.KeyboardEvent<HTMLInputElement>) => void
 }
 
 /** Filtr listy na żywo, z przyciskiem czyszczenia. */
-export function SearchInput({ value, onChange, placeholder, className, inputRef, autoFocus, onEnter }: Props) {
+export function SearchInput({
+  value,
+  onChange,
+  placeholder,
+  className,
+  inputRef,
+  autoFocus,
+  onEnter,
+  onKeyDown,
+}: Props) {
   return (
     <div className={cn('relative', className)}>
-      <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+      <SearchIcon
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+      />
       <input
         ref={inputRef}
         type="search"
@@ -26,6 +40,8 @@ export function SearchInput({ value, onChange, placeholder, className, inputRef,
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
+          onKeyDown?.(event)
+          if (event.defaultPrevented) return
           if (event.key === 'Escape') onChange('')
           if (event.key === 'Enter') onEnter?.()
         }}

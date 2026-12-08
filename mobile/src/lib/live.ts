@@ -144,7 +144,7 @@ export function useLiveStream(storeId: string | undefined, queryClient: QueryCli
 }
 
 /**
- * Czat odświeża tylko to, co się zmieniło (jak w przeglądarce): odczyt samą rozmowę, nowa albo cofnięta wiadomość
+ * Czat odświeża tylko to, co się zmieniło (jak w przeglądarce): odczyt i reakcja samą rozmowę, nowa albo cofnięta wiadomość
  * rozmowę, listę i licznik, zmiana grupy cały czat. „Pisze…” zbiera sama rozmowa z `onLiveMessage`.
  */
 function invalidateChat(queryClient: QueryClient, message: LiveMessage) {
@@ -153,6 +153,7 @@ function invalidateChat(queryClient: QueryClient, message: LiveMessage) {
     case 'typing':
       return
     case 'read':
+    case 'reaction':
       void queryClient.invalidateQueries({ queryKey: thread })
       return
     case 'conversation':

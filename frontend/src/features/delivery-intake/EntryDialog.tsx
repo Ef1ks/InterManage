@@ -12,6 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useDepositKinds } from '@/features/data-entry/api'
+import { DepositSelect } from '@/features/data-entry/DepositSelect'
 import { parseNumber } from '@/features/data-entry/grid-values'
 import { useAcceptEntry, useEntryAction, useEntryProposal } from '@/features/delivery-intake/api'
 import { formatPrice, formatQuantity } from '@/features/documents/format'
@@ -21,7 +23,18 @@ import { marginOf } from '@/lib/margin'
 import type { EntryLineEdit, EntryProposalLine, IntakeDelivery } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-type Draft = { salePrice?: string; packSize?: string; subfamilyCode?: string }
+type Draft = {
+  salePrice?: string
+  packSize?: string
+  subfamilyCode?: string
+  name?: string
+  brand?: string
+  /** 0 = bez kaucji. */
+  depositCode?: number
+}
+
+/** Najdłuższa nazwa artykułu w programie sklepu. */
+const NAME_LIMIT = 30
 
 const inputClass =
   'h-8 rounded-md border border-input bg-background px-2 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/40 dark:bg-input/30'
@@ -31,7 +44,8 @@ const percent = (value: number | null) =>
 
 /**
  * Podgląd zmian „Wprowadź”: pozycje faktury z artykułami, cenami zakupu po podziale opakowań, cenami sprzedaży
- * (sugerowana tylko w górę) i uwagami. Zmiany wpisane tu liczą się do trafności automatu dla dostawcy.
+ * (sugerowana tylko w górę), kaucjami do ustawienia na kartach artykułów i uwagami. Nowy artykuł ma nazwę i markę do
+ * poprawienia. Zmiany wpisane tu liczą się do trafności automatu dla dostawcy.
  */
 export function EntryDialog({
   storeId,
@@ -45,6 +59,7 @@ export function EntryDialog({
   const proposal = useEntryProposal(storeId, delivery.id)
   const accept = useAcceptEntry(storeId)
   const reset = useEntryAction(storeId)
+  const depositKinds = useDepositKinds(storeId, true)
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
   const [onlyFlagged, setOnlyFlagged] = useState(false)
   const data = proposal.data
@@ -75,6 +90,9 @@ export function EntryDialog({
       if (typeof price === 'number') item.salePrice = price
       if (typeof pack === 'number') item.packSize = Math.round(pack)
       if (draft.subfamilyCode?.trim()) item.subfamilyCode = draft.subfamilyCode.trim()
+      if (!line.known && draft.name !== undefined) item.name = draft.name.trim()
+      if (!line.known && draft.brand !== undefined) item.brand = draft.brand.trim()
+      if (draft.depositCode !== undefined) item.depositCode = draft.depositCode
       if (Object.keys(item).length > 1) edits.push(item)
     }
     accept.mutate(
@@ -82,7 +100,8 @@ export function EntryDialog({
       {
         onSuccess: () => {
           toast.success('Dostawa zatwierdzona', {
-            description: 'Agent zapisze plik faktury i zmianę cen, potem makro zamknie dostawę z wydrukiem.',
+            description:
+              'Agent zapisze plik faktury i zmianę cen, makra wczytają nowe artykuły i ustawią kaucje, potem zamkną dostawę z wydrukiem.',
           })
           onClose()
         },
@@ -130,7 +149,10 @@ export function EntryDialog({
                   </li>
                 ))}
                 {data.skippedDeposits > 0 && (
-                  <li className="pl-6">Kaucje ({data.skippedDeposits}) pominięte: program sklepu dolicza je sam.</li>
+                  <li className="pl-6">
+                    Pozycje kaucji ({data.skippedDeposits}) pominięte: program sklepu dolicza kaucję sam z kart
+                    artykułów.
+                  </li>
                 )}
               </ul>
             )}
@@ -139,6 +161,12 @@ export function EntryDialog({
               <span>Z uwagami: {flagged}</span>
               {!data.fresh && <span>Zmiany cen: {priceChanges}</span>}
               {data.invoiceNet !== null && <span>Netto faktury: {formatPrice(data.invoiceNet)} zł</span>}
+              {data.invoiceDeposit !== null && (data.invoiceDeposit !== 0 || data.expectedDeposit !== 0) && (
+                <span>
+                  Kaucja: faktura {formatPrice(data.invoiceDeposit)} zł · karty artykułów{' '}
+                  {formatPrice(data.expectedDeposit)} zł
+                </span>
+              )}
               <label className="ml-auto flex items-center gap-2 text-foreground">
                 <input
                   type="checkbox"
@@ -191,9 +219,57 @@ export function EntryDialog({
                               {line.name !== line.invoiceName && (
                                 <span className="block text-xs text-muted-foreground">Faktura: {line.invoiceName}</span>
                               )}
+                              {line.extraEan && (
+                                <span className="block text-xs text-muted-foreground">
+                                  <SparklesIcon className="inline size-3" aria-hidden /> nowy kod tego artykułu: EAN{' '}
+                                  {line.extraEan}
+                                </span>
+                              )}
                             </span>
                             {line.itm8 && <ArticleStatsButton article={{ itm8: line.itm8, name: line.name ?? '' }} />}
                           </span>
+                          {!line.known && !line.manual && (
+                            <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                              <input
+                                value={draft.name ?? line.name ?? ''}
+                                maxLength={NAME_LIMIT}
+                                aria-label={`Nazwa nowego artykułu ${line.no}`}
+                                aria-invalid={line.nameInvalid || undefined}
+                                onChange={(event) => edit(line.no, { name: event.target.value.toUpperCase() })}
+                                className={cn(
+                                  inputClass,
+                                  'w-60 text-left',
+                                  line.nameInvalid && 'border-destructive ring-3 ring-destructive/20',
+                                )}
+                              />
+                              <input
+                                value={draft.brand ?? line.brand ?? ''}
+                                maxLength={100}
+                                placeholder="Marka"
+                                aria-label={`Marka nowego artykułu ${line.no}`}
+                                onChange={(event) => edit(line.no, { brand: event.target.value.toUpperCase() })}
+                                className={cn(inputClass, 'w-32 text-left')}
+                              />
+                            </span>
+                          )}
+                          {!line.manual && (!line.known || line.depositCode !== null) && depositKinds.data && (
+                            <span className="mt-1 flex items-center gap-1 text-xs">
+                              Kaucja
+                              <DepositSelect
+                                kinds={depositKinds.data}
+                                value={draft.depositCode !== undefined ? draft.depositCode || null : line.depositCode}
+                                onChange={(code) => edit(line.no, { depositCode: code ?? 0 })}
+                                noneLabel="Bez kaucji"
+                                className="w-56"
+                                aria-label={`Kaucja ${line.name ?? line.no}`}
+                              />
+                            </span>
+                          )}
+                          {line.known && line.depositCode === null && line.catalogDepositCode !== null && (
+                            <span className="mt-1 block text-xs text-muted-foreground">
+                              Kaucja {line.catalogDepositCode} z kartoteki
+                            </span>
+                          )}
                           {!line.known && !line.manual && (
                             <span className="mt-1 flex items-center gap-1 text-xs">
                               Podrodzina
@@ -286,6 +362,12 @@ export function EntryDialog({
                           {line.flags.map((flag) => (
                             <p key={flag}>{flag}</p>
                           ))}
+                          {(line.notes ?? []).map((note) => (
+                            <p key={note} className="flex gap-1 text-muted-foreground">
+                              <SparklesIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+                              {note}
+                            </p>
+                          ))}
                         </td>
                       </tr>
                     )
@@ -334,9 +416,12 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     else invalid = true
   }
   if (draft?.subfamilyCode !== undefined) subfamilyCode = draft.subfamilyCode.trim() || null
+  const name = draft?.name !== undefined ? draft.name.trim() : line.name
+  const nameInvalid = !line.known && !line.manual && (!name || name.length > NAME_LIMIT)
+  if (nameInvalid) invalid = true
   const liveMargin =
     salePrice !== null && unitNet !== null && line.vatPercent !== null
       ? marginOf(salePrice, line.vatPercent, unitNet)
       : line.margin
-  return { ...line, quantity, unitNet, salePrice, packSize, subfamilyCode, liveMargin, invalid }
+  return { ...line, quantity, unitNet, salePrice, packSize, subfamilyCode, liveMargin, invalid, nameInvalid }
 }

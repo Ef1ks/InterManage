@@ -9,7 +9,9 @@ import java.util.UUID;
 /**
  * Podgląd zmian dostawy wprowadzanej przez serwer (zapisany w {@code deliveries.entry_proposal}, ten sam zatwierdza
  * człowiek). {@code flags}: uwagi do całej faktury (suma, korekta, kaucje). {@code exportId}: wpis pliku XML po
- * akceptacji. Pozycje bez artykułu ({@code manual}) dają stan „wymaga wprowadzenia ręcznego”.
+ * akceptacji. Pozycje bez artykułu ({@code manual}) dają stan „wymaga wprowadzenia ręcznego”. {@code invoiceDeposit}:
+ * kaucja z faktury (pozycje kaucji i Rozliczenie), {@code expectedDeposit}: kaucja z kart artykułów po ustawieniu
+ * kodów z pozycji (w podglądach sprzed sprawdzania kaucji puste).
  */
 public record EntryProposal(
         UUID invoiceId,
@@ -26,13 +28,19 @@ public record EntryProposal(
         List<Line> lines,
         int skippedDeposits,
         UUID exportId,
-        Instant createdAt) {
+        Instant createdAt,
+        BigDecimal invoiceDeposit,
+        BigDecimal expectedDeposit) {
 
     /**
      * Pozycja. {@code known}: artykuł z kartoteki; inaczej nowy z propozycją AI ({@code suggestionId},
      * {@code subfamilyProposals} przy niepewnej podrodzinie). {@code packSize}: sztuk w jednostce z faktury
      * ({@code quantity} i {@code unitNet} już po podzieleniu). {@code linkCode}: kod dostawcy przypięty przez AI do
-     * artykułu (zapis przypięcia po akceptacji). {@code priceSource}: skąd cena sprzedaży.
+     * artykułu (zapis przypięcia po akceptacji). {@code priceSource}: skąd cena sprzedaży. {@code flags}: uwagi do
+     * sprawdzenia (automat ich nie przepuszcza), {@code notes}: co automat poprawił sam (nazwa skrócona, EAN z innego
+     * pola). {@code catalogDepositCode}: kod kaucji z kartoteki, {@code depositCode}: kod kaucji, który makro ustawi na
+     * karcie (pusty = bez zmiany). {@code extraEan}: EAN z faktury, który AI uznało za nowy kod artykułu z kartoteki
+     * (pozycja idzie na ten artykuł, a kod trzeba dopisać w programie sklepu).
      */
     public record Line(
             int no,
@@ -69,6 +77,10 @@ public record EntryProposal(
             String supplierCode,
             String cn,
             List<String> flags,
-            boolean manual) {
+            boolean manual,
+            Short catalogDepositCode,
+            Short depositCode,
+            String extraEan,
+            List<String> notes) {
     }
 }

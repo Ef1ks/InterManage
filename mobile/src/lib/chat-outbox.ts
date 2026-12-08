@@ -4,7 +4,7 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 
 import { api, ApiError, filePart } from './api'
 import type { PickedImage } from './chat-images'
-import type { ChatMessage, ChatThread } from './types'
+import type { ChatMessage, ChatReply, ChatThread } from './types'
 
 /*
  * Wysyłka bez sieci (jak w WhatsAppie). Wiadomość trafia najpierw do kolejki w telefonie i od razu stoi w rozmowie,
@@ -23,6 +23,8 @@ export type OutboxEntry = {
   body: string
   mentions: string[]
   images: PickedImage[]
+  /** Odpowiedź na wiadomość (podgląd w dymku, zanim wiadomość dojdzie). Starsze wpisy kolejki jej nie mają. */
+  replyTo?: ChatReply | null
   author: { id: string; name: string; avatarUrl: string | null }
   createdAt: string
   state: OutboxState
@@ -207,12 +209,13 @@ function send(entry: OutboxEntry) {
   if (entry.images.length === 0) {
     return api<ChatMessage>(path, {
       method: 'POST',
-      json: { body: entry.body, mentions: entry.mentions, clientId: entry.clientId },
+      json: { body: entry.body, mentions: entry.mentions, replyToId: entry.replyTo?.id, clientId: entry.clientId },
     })
   }
   const form = new FormData()
   if (entry.body) form.append('body', entry.body)
   form.append('clientId', entry.clientId)
+  if (entry.replyTo) form.append('replyToId', entry.replyTo.id)
   entry.mentions.forEach((token) => form.append('mentions', token))
   // Plik jako część dla expo/fetch (filePart w api.ts), nie stara część {uri} z React Native.
   entry.images.forEach((image) => form.append('files', filePart(image.uri, image.name, image.type)))

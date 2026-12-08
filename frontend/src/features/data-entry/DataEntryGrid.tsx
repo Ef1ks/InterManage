@@ -43,12 +43,21 @@ import {
   withUnit,
 } from './grid-values'
 import { NomenclaturePicker, UnitPicker } from './GridPickers'
+
+/**
+ * Kolumny, od których zależy cena sugerowana: po ich zmianie nowy artykuł z nomenklaturą dostaje nową cenę sugerowaną
+ * jako cenę sprzedaży (pustą albo równą poprzedniej sugerowanej; cenę wpisaną ręcznie zostawia, `withAutoSalePrice`).
+ */
+const PRICE_INPUTS = new Set<ColumnKey>(['quantity', 'unitNet', 'value', 'vat', 'region', 'family', 'subfamily'])
 import { NOMENCLATURE_TINTS, ROW_TINTS } from './row-tints'
 import { Button } from '@/components/ui/button'
 
 import {
   activePromoPrice,
   belowRequiredMargin,
+  blMargin,
+  blMarginDiff,
+  blPriceDiff,
   vatMismatch,
   cadencierPrice,
   canSellSmaller,
@@ -75,6 +84,7 @@ import {
   SMALLER_QUANTITIES_MARGIN,
   suggestedPrice,
   supplierPriceOf,
+  cheapPurchase,
   withAutoSalePrice,
 } from './rows'
 
@@ -486,7 +496,10 @@ export const DataEntryGrid = memo(function DataEntryGrid({
       setEditing({ ...state, error: result.error })
       return false
     }
-    if (result.row !== row) updateRow(state.r, () => result.row)
+    if (result.row !== row) {
+      const next = PRICE_INPUTS.has(columns[state.c].key) ? withAutoSalePrice(row, result.row, pricing) : result.row
+      updateRow(state.r, () => next)
+    }
     if (result.eanChanged) onEansChanged([row.id])
     setEditing(null)
     return true
@@ -562,7 +575,11 @@ export const DataEntryGrid = memo(function DataEntryGrid({
     const changedEans: string[] = []
     let invalid = 0
     for (let i = 0; i < height; i++) {
-      let row = next[top + i]
+      const before = next[top + i]
+      let row = before
+      // Wklejona cena sprzedaży albo marża zostaje; inaczej cena idzie za wklejoną nomenklaturą i ceną zakupu.
+      let priceInput = false
+      let pricePasted = false
       for (let j = 0; j < width && left + j <= last; j++) {
         const value = cells[i % blockHeight]?.[j % blockWidth]
         // Kolumny tylko do odczytu (np. nazwa i rejon w tabeli protokołów) wklejanie pomija.
@@ -575,9 +592,12 @@ export const DataEntryGrid = memo(function DataEntryGrid({
           continue
         }
         if (result.eanChanged) changedEans.push(row.id)
+        const key = columns[left + j].key
+        if (PRICE_INPUTS.has(key)) priceInput = true
+        if (key === 'salePrice' || key === 'margin') pricePasted = true
         row = result.row
       }
-      next[top + i] = row
+      next[top + i] = priceInput && !pricePasted ? withAutoSalePrice(before, row, pricing) : row
     }
     setRows(() => next)
     if (changedEans.length > 0) onEansChanged(changedEans)
@@ -1448,7 +1468,7 @@ function GridFooterRow({ footer, columns }: { footer: GridFooter; columns: Colum
   )
   const extra = [...missing, ...(footer.extra ?? [])]
   const extraKey = columns.some((column) => column.key === 'name') ? 'name' : columns[0].key
-  const cellClass = cn('sticky bottom-0 z-20 h-9 truncate border-t border-t-foreground/20 bg-muted px-2', CELL_RULES)
+  const cellClass = cn('sticky bottom-0 z-20 h-9 truncate border-t border-t-foreground/20 bg-muted px-1', CELL_RULES)
   return (
     <tfoot>
       <tr>
@@ -1686,6 +1706,27 @@ const quantityFormat = new Intl.NumberFormat('pl-PL', {
 const percentFormat = new Intl.NumberFormat('pl-PL', {
   maximumFractionDigits: 1,
 })
+
+/**
+ * Różnica z Ceną BL ze znakiem: czerwona, gdy tabela jest poniżej BL (sprzedajemy taniej, niż sugeruje baza),
+ * zielona, gdy powyżej; zero bez koloru.
+ */
+function DiffValue({ value, text }: { value: number; text: string }) {
+  if (value === 0) return <span className="text-muted-foreground">0</span>
+  return (
+    <span
+      className={cn(
+        'rounded px-1 font-medium',
+        value < 0
+          ? 'bg-red-200 text-red-950 dark:bg-red-900/70 dark:text-red-100'
+          : 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/60 dark:text-emerald-100',
+      )}
+    >
+      {value < 0 ? '−' : '+'}
+      {text}
+    </span>
+  )
+}
 const weightFormat = new Intl.NumberFormat('pl-PL', {
   minimumFractionDigits: 3,
   maximumFractionDigits: 3,
@@ -1796,8 +1837,22 @@ function CellContent({
       ) : (
         quantityFormat.format(row.quantity)
       )
-    case 'unitNet':
-      return formatPrice(row.unitNet)
+    case 'unitNet': {
+      const cheap = cheapPurchase(row, pricing)
+      if (!cheap) return formatPrice(row.unitNet)
+      const per = cheap.unit
+      return (
+        <span
+          className="flex min-w-0 items-center justify-end"
+          title={`Tańszy od podobnych: ${formatPrice(cheap.perUnit)} zł/${per}, typowo w podrodzinie ${formatPrice(cheap.median)} zł/${per} (mediana z ${cheap.articles} art., ${Math.round(cheap.share * 100)}%). Zwykle towar z krótkim terminem na własną promocję.`}
+        >
+          <Tag className="mr-1.5 ml-0 bg-teal-300 text-teal-950 dark:bg-teal-700 dark:text-teal-50">
+            −{Math.round((1 - cheap.share) * 100)}%
+          </Tag>
+          <span className="truncate">{formatPrice(row.unitNet)}</span>
+        </span>
+      )
+    }
     case 'name': {
       const tooLong = row.name.length > NAME_LIMIT
       // Plakietki zostają widoczne na końcu komórki, a długa nazwa skraca się wielokropkiem (pełna w podpowiedzi).
@@ -2045,6 +2100,26 @@ function CellContent({
         )
       }
       return label
+    }
+    case 'blMargin': {
+      if (service) return null
+      const margin = blMargin(row)
+      if (margin === null) return null
+      return <span className={cn(margin < 0 && 'font-medium text-destructive')}>{percentFormat.format(margin)}%</span>
+    }
+    case 'blPriceDiff': {
+      if (service) return null
+      const diff = blPriceDiff(row)
+      if (diff === null) return null
+      return <DiffValue value={diff} text={formatMoney(Math.abs(diff))} />
+    }
+    case 'blMarginDiff': {
+      if (service) return null
+      const diff = blMarginDiff(row)
+      if (diff === null) return null
+      // Ta sama cena co BL: różnica marży to zero, bez koloru.
+      const rounded = Math.round(diff * 10) / 10
+      return <DiffValue value={rounded} text={`${percentFormat.format(Math.abs(rounded))} pp`} />
     }
     case 'stock':
       if (row.stock == null) return null

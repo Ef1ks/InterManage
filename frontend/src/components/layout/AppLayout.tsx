@@ -356,6 +356,8 @@ function BackButton() {
       size="icon"
       aria-label="Wróć do poprzedniego ekranu"
       title="Wróć"
+      // Wyłączona strzałka na ciemnym tle znikała przy połowie krycia.
+      className="disabled:opacity-70"
       disabled={disabled}
       onClick={() => (hasHistory ? navigate(-1) : navigate('/'))}
     >

@@ -309,6 +309,19 @@ class PromotionAndProductCodeImportIntegrationTests {
         mvc.perform(get("/api/stores/" + storeId + "/deli-order/products").param("query", "1304894").cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1));
+        // Magazyn: zeskanowany kod (cały albo początek od 6 cyfr) idzie po indeksach kodów, też z multikodów.
+        for (String query : List.of("1304894000009", "01304894000009", "130489", "5900983014894", "590098301")) {
+            String found = mvc.perform(get("/api/stores/" + storeId + "/products").param("query", query).cookie(owner))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(JsonPath.<List<String>>read(found, "$.items[*].itm8")).as(query).containsExactly("0000000000453");
+        }
+        mvc.perform(get("/api/stores/" + storeId + "/products").param("query", "1304894000009 sernik").cookie(owner))
+                .andExpect(jsonPath("$.total").value(1));
+        mvc.perform(get("/api/stores/" + storeId + "/products").param("query", "1304894000009 mleko").cookie(owner))
+                .andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get("/api/stores/" + storeId + "/products").param("query", "9999999999994").cookie(owner))
+                .andExpect(jsonPath("$.total").value(0));
 
         // Kod, którego zabrakło w nowszych multikodach, przestaje prowadzić do artykułu.
         uploadCodes(owner, storeId, productCodes(storeNumber, "03/11/2026 - 06:38", 1,
@@ -320,6 +333,8 @@ class PromotionAndProductCodeImportIntegrationTests {
                 .andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get("/api/stores/" + storeId + "/deli-order/products").param("query", "1304894").cookie(owner))
                 .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/stores/" + storeId + "/products").param("query", "1304894000009").cookie(owner))
+                .andExpect(jsonPath("$.total").value(0));
     }
 
     private static String[] promotion(String end, String itm8, String ean, String name, String start,

@@ -30,6 +30,13 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             candidates artykuł z kartoteki sklepu, który jest DOKŁADNIE tym towarem (ta sama marka, rodzaj, smak,
             gramatura). Pomocą jest też cena zakupu podobna do unitNet. Gdy żaden kandydat nie jest na pewno tym
             towarem, pomiń pozycję. Pomyłka kosztuje więcej niż brak odpowiedzi.""";
+    static final String SAME_INSTRUCTION = """
+            Sklep spożywczy Intermarché wprowadza fakturę. Pozycje mają kod EAN (code), którego nie ma w kartotece
+            sklepu. Zwykle to nowy towar, ale bywa, że producent zmienił kod albo opakowanie ma inny kod, a towar jest już
+            w kartotece. Dla każdej pozycji wybierz z listy candidates artykuł, który jest DOKŁADNIE tym samym towarem
+            (ta sama marka, rodzaj, smak, wariant i gramatura; podobna cena zakupu purchasePrice do unitNet). Inny smak,
+            inna gramatura, inny wariant albo wielopak zamiast sztuki to NIE jest ten sam towar. Gdy nie masz pewności,
+            pomiń pozycję: wtedy powstanie nowy artykuł. Pomyłka kosztuje więcej niż brak odpowiedzi.""";
 
     private static final Map<String, Object> INTEGER = Map.of("type", "INTEGER");
     private static final Map<String, Object> STRING = Map.of("type", "STRING");
@@ -75,6 +82,10 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
 
     @Override
     public Map<Integer, String> pickProducts(List<LinkQuestion> questions) {
+        return choose(LINK_INSTRUCTION, questions);
+    }
+
+    private Map<Integer, String> choose(String instruction, List<LinkQuestion> questions) {
         if (questions.isEmpty()) {
             return Map.of();
         }
@@ -89,7 +100,7 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
                         .append("; purchasePrice=").append(plain(c.purchasePrice())).append('\n');
             }
         }
-        JsonNode node = gemini.generate(model, AiFeature.DELIVERY_ENTRY, body(LINK_INSTRUCTION, text.toString(),
+        JsonNode node = gemini.generate(model, AiFeature.DELIVERY_ENTRY, body(instruction, text.toString(),
                 Map.of("no", INTEGER, "itm8", STRING)));
         Map<Integer, Set<String>> allowed = new HashMap<>();
         questions.forEach(q -> allowed.put(q.no(),
@@ -103,6 +114,11 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             }
         }
         return result;
+    }
+
+    @Override
+    public Map<Integer, String> sameProducts(List<LinkQuestion> questions) {
+        return choose(SAME_INSTRUCTION, questions);
     }
 
     private static Map<String, Object> body(String instruction, String text, Map<String, Object> itemProperties) {

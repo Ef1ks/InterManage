@@ -390,6 +390,39 @@ public interface DataEntryCatalogRepository extends Repository<Product, UUID> {
     List<CatalogListItem> findLinkCandidates(UUID storeId, String text, String[] prefixes, String candidatePattern,
             int needed, String nip, int limit);
 
+    interface PriceBenchmarkRow {
+        String getSubfamilyCode();
+
+        String getUnit();
+
+        double getMedian();
+
+        long getArticles();
+    }
+
+    /**
+     * Mediana ceny zakupu jednostki (kg, L albo sztuki) aktywnych artykułów kartoteki w każdej podrodzinie, osobno dla
+     * rodzaju sprzedaży (jak {@code Measure.normalizeUnit}); cena zakupu z kartoteki dotyczy sprzedawanej sztuki, więc
+     * przy kg i L dzielimy ją przez wagę. Tylko grupy z co najmniej {@code minArticles} artykułami.
+     */
+    @Query(value = """
+            with a as (
+                select p.subfamily_code as code, p.purchase_price as price, p.net_content as content,
+                    case lower(btrim(p.unit)) when 'kg' then 'kg' when 'a.wa' then 'kg' when 'g' then 'kg'
+                        when 'l' then 'L' when 'ml' then 'L' else 'szt.' end as unit
+                from products p
+                where p.store_id = :storeId and p.active is distinct from false and p.purchase_price > 0
+                    and p.subfamily_code is not null and btrim(coalesce(p.unit, '')) <> ''
+            )
+            select a.code as subfamilyCode, a.unit as unit, count(*) as articles,
+                percentile_cont(0.5) within group (
+                    order by case when a.unit = 'szt.' then a.price else a.price / a.content end) as median
+            from a
+            where a.unit = 'szt.' or a.content > 0
+            group by a.code, a.unit
+            having count(*) >= :minArticles""", nativeQuery = true)
+    List<PriceBenchmarkRow> findPriceBenchmarks(UUID storeId, int minArticles);
+
     /**
      * JIT wyłączony do końca transakcji: przy wielu EAN-ach szacowany koszt {@link #findByEans} przekracza
      * {@code jit_above_cost}, a kompilacja (ok. 0,9 s) trwa dłużej niż samo zapytanie.

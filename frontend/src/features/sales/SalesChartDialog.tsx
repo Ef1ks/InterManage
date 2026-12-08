@@ -6,6 +6,8 @@ import {
   ChevronRight,
   EyeOffIcon,
   Loader2Icon,
+  SquareDashedMousePointerIcon,
+  XIcon,
   ZoomOut,
 } from 'lucide-react'
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
@@ -305,6 +307,10 @@ function ChartBody({
   // go puszczono) i bieżące przeciąganie (dodatnie = wstecz). Pobieranie idzie po pełnych krokach słupka (`shift`).
   const [position, setPosition] = useState(0)
   const [drag, setDrag] = useState(0)
+  // Zaznaczone dni (indeksy dni odpowiedzi): kafelki liczą wtedy tylko je, np. sprzedaż z 10 dni zamiast miesiąca.
+  // Każda zmiana widocznego okresu je czyści, bo indeksy odnoszą się do pobranej odpowiedzi.
+  const [selection, setSelection] = useState<DayWindow | null>(null)
+  const [selecting, setSelecting] = useState(false)
   const { days: rangeDays, step: rangeStep } = RANGES[rangeKey]
   const shift = Math.max(0, Math.round(position / rangeStep) * rangeStep)
   const range: DateRange = {
@@ -374,21 +380,35 @@ function ChartBody({
   const zoomed = zoomIndex >= 0 ? allBars[zoomIndex] : null
   const step = zoomed ? 1 : RANGES[rangeKey].step
   const bars = response && zoomed ? toBars(response.days.slice(zoomed.start, zoomed.end), 1, zoomed.start) : allBars
-  const days = zoomed ? zoomed.end - zoomed.start : (data?.days.length ?? 0)
-  const viewTotal = zoomed ? zoomed.figures : data?.total
-  const viewLoss = zoomed ? zoomed.lossValue : (data?.lossValue ?? 0)
+  const selectedDays =
+    response && selection ? response.days.slice(Math.max(0, selection.start), Math.max(0, selection.end)) : null
+  const picked =
+    selectedDays && selectedDays.length > 0
+      ? {
+          from: selectedDays[0].date,
+          to: selectedDays.at(-1)!.date,
+          figures: sumFigures(selectedDays.map((day) => day.figures)),
+          lossValue: selectedDays.reduce((sum, day) => sum + day.lossValue, 0),
+        }
+      : null
+  const days = picked ? selectedDays!.length : zoomed ? zoomed.end - zoomed.start : (data?.days.length ?? 0)
+  const viewTotal = picked ? picked.figures : zoomed ? zoomed.figures : data?.total
+  const viewLoss = picked ? picked.lossValue : zoomed ? zoomed.lossValue : (data?.lossValue ?? 0)
   const total = viewTotal ? (bar.value(viewTotal) ?? 0) : 0
   const lineTotal = viewTotal && line ? line.value(viewTotal) : null
   const zoomTo = (index: number) => {
     const target = allBars[index]
+    setSelection(null)
     if (target) setZoom({ start: target.start, end: target.end })
   }
   const moveBy = (daysBack: number) => {
     setZoom(null)
+    setSelection(null)
     setPosition((current) => Math.max(0, current + daysBack))
   }
   const pan = (daysBack: number, done: boolean) => {
     if (!done) {
+      setSelection(null)
       setDrag(daysBack)
       return
     }
@@ -478,6 +498,7 @@ function ChartBody({
               value={rangeKey}
               onChange={(value) => {
                 setZoom(null)
+                setSelection(null)
                 setRangeKey(value)
                 // Ten sam koniec okresu zostaje (pozycja jest w dniach).
               }}
@@ -486,68 +507,105 @@ function ChartBody({
 
           <div className="grid min-w-0 gap-4">
             <div className="grid gap-2">
-              {zoomed ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setZoom(null)}>
-                    <ZoomOut />
-                    {RANGES[rangeKey].label}
-                  </Button>
-                  <div className="flex items-center gap-0.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {zoomed ? (
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Poprzednie 7 dni"
-                      disabled={zoomIndex === 0}
-                      onClick={() => zoomTo(zoomIndex - 1)}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setZoom(null)
+                        setSelection(null)
+                      }}
                     >
-                      <ChevronLeft />
+                      <ZoomOut />
+                      {RANGES[rangeKey].label}
                     </Button>
-                    <p className="min-w-44 text-center text-sm font-medium tabular-nums">
-                      {formatRange({ from: zoomed.from, to: zoomed.to })}
-                    </p>
+                    <div className="flex items-center gap-0.5">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Poprzednie 7 dni"
+                        disabled={zoomIndex === 0}
+                        onClick={() => zoomTo(zoomIndex - 1)}
+                      >
+                        <ChevronLeft />
+                      </Button>
+                      <p className="min-w-44 text-center text-sm font-medium tabular-nums">
+                        {formatRange({ from: zoomed.from, to: zoomed.to })}
+                      </p>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Następne 7 dni"
+                        disabled={zoomIndex === allBars.length - 1}
+                        onClick={() => zoomTo(zoomIndex + 1)}
+                      >
+                        <ChevronRight />
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">z okresu {formatRange(shownRange)}</p>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-0.5">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Wcześniej o ${RANGES[rangeKey].label.toLowerCase()}`}
+                        title="Wcześniej (możesz też przeciągnąć wykres w prawo)"
+                        onClick={() => moveBy(rangeDays - (rangeDays % rangeStep))}
+                      >
+                        <ChevronLeft />
+                      </Button>
+                      <p className="min-w-44 text-center text-sm font-medium tabular-nums">{formatRange(shownRange)}</p>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Później o ${RANGES[rangeKey].label.toLowerCase()}`}
+                        title="Później (możesz też przeciągnąć wykres w lewo)"
+                        disabled={position === 0}
+                        onClick={() => moveBy(-Math.min(position, rangeDays - (rangeDays % rangeStep)))}
+                      >
+                        <ChevronRight />
+                      </Button>
+                    </div>
+                    {position > 0 && (
+                      <Button variant="ghost" size="sm" onClick={() => moveBy(-position)}>
+                        Do ostatniego dnia
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {response && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {picked && (
+                      <p className="flex items-center gap-1 rounded-md bg-sky-200 py-0.5 pr-0.5 pl-2.5 text-sm font-medium text-sky-950 tabular-nums dark:bg-sky-900 dark:text-sky-100">
+                        Zaznaczone: {formatRange(picked)} · {dayCountLabel(days)}
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          className="hover:bg-sky-300 dark:hover:bg-sky-800"
+                          aria-label="Wyczyść zaznaczenie dni"
+                          onClick={() => setSelection(null)}
+                        >
+                          <XIcon />
+                        </Button>
+                      </p>
+                    )}
                     <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Następne 7 dni"
-                      disabled={zoomIndex === allBars.length - 1}
-                      onClick={() => zoomTo(zoomIndex + 1)}
+                      variant={selecting ? 'secondary' : 'ghost'}
+                      size="sm"
+                      aria-pressed={selecting}
+                      title="Przeciągnij po wykresie, żeby zobaczyć sumy wybranych dni (bez przycisku: Shift + przeciągnięcie)"
+                      onClick={() => setSelecting((on) => !on)}
                     >
-                      <ChevronRight />
+                      <SquareDashedMousePointerIcon />
+                      Zaznacz dni
                     </Button>
                   </div>
-                  <p className="text-xs text-muted-foreground">z okresu {formatRange(shownRange)}</p>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-0.5">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Wcześniej o ${RANGES[rangeKey].label.toLowerCase()}`}
-                      title="Wcześniej (możesz też przeciągnąć wykres w prawo)"
-                      onClick={() => moveBy(rangeDays - (rangeDays % rangeStep))}
-                    >
-                      <ChevronLeft />
-                    </Button>
-                    <p className="min-w-44 text-center text-sm font-medium tabular-nums">{formatRange(shownRange)}</p>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Później o ${RANGES[rangeKey].label.toLowerCase()}`}
-                      title="Później (możesz też przeciągnąć wykres w lewo)"
-                      disabled={position === 0}
-                      onClick={() => moveBy(-Math.min(position, rangeDays - (rangeDays % rangeStep)))}
-                    >
-                      <ChevronRight />
-                    </Button>
-                  </div>
-                  {position > 0 && (
-                    <Button variant="ghost" size="sm" onClick={() => moveBy(-position)}>
-                      Do ostatniego dnia
-                    </Button>
-                  )}
-                </div>
-              )}
+                )}
+              </div>
               {data && viewTotal && (
                 <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none">
                   <Stat label={`${bar.label} razem`}>{bar.format(total)}</Stat>
@@ -594,6 +652,9 @@ function ChartBody({
                 showMargin={showMargin}
                 step={step}
                 onZoom={zoomed ? undefined : (index) => zoomTo(index)}
+                selection={selection}
+                selecting={selecting}
+                onSelect={setSelection}
               />
             )}
           </div>
@@ -1457,6 +1518,9 @@ function toBars(list: SalesHistory['days'], step: 1 | 7, offset = 0): Bar[] {
   return bars
 }
 
+/** "1 dzień", "8 dni". */
+const dayCountLabel = (count: number) => (count === 1 ? '1 dzień' : `${count} dni`)
+
 /** Dni od {@code from} do {@code to} (ujemne, gdy {@code to} jest wcześniej). */
 function daysBetween(from: string, to: string) {
   return Math.round((parseIsoDate(to).getTime() - parseIsoDate(from).getTime()) / 86_400_000)
@@ -1550,6 +1614,9 @@ function BarChart({
   panning = false,
   onPan,
   loading = false,
+  selection = null,
+  selecting = false,
+  onSelect,
 }: {
   scope: string
   window: DayWindow
@@ -1570,6 +1637,11 @@ function BarChart({
   onPan?: (daysBack: number, done: boolean) => void
   /** Dociągają się dni (nowy okres po przeciągnięciu albo strzałce): refleks w miejscu brakujących dni. */
   loading?: boolean
+  /** Zaznaczone dni (indeksy dni odpowiedzi, koniec bez niego): podświetlone, reszta przygaszona. */
+  selection?: DayWindow | null
+  /** Tryb zaznaczania: przeciągnięcie zaznacza słupki zamiast przesuwać wykres (bez niego Shift + przeciągnięcie). */
+  selecting?: boolean
+  onSelect?: (selection: DayWindow | null) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const clipId = useId()
@@ -1584,6 +1656,8 @@ function BarChart({
   // Chwyt przy przeciąganiu: położenie myszy, szerokość okna w dniach i czy już ruszyło (wtedy klik nie zbliża).
   const grab = useRef<{ x: number; span: number; moved: boolean } | null>(null)
   const justPanned = useRef(false)
+  // Zaznaczanie przeciągnięciem: słupek, od którego zaczęto.
+  const anchor = useRef<number | null>(null)
 
   useEffect(() => {
     const element = ref.current
@@ -1698,11 +1772,45 @@ function BarChart({
   const zoomable = (bar: Bar) => onZoom != null && bar.end - bar.start > 1
   const weeks = step === 1 ? weekTotals(bars, values) : []
 
+  // Słupek pod kursorem, a poza wykresem najbliższy widoczny (zaznaczenie można przeciągnąć za krawędź).
+  const barAt = (clientX: number) => {
+    const shownIndexes = bars.flatMap((bar, index) => (inView(bar) ? [index] : []))
+    if (shownIndexes.length === 0 || plotWidth <= 0) return null
+    const x = clientX - (ref.current?.getBoundingClientRect().left ?? 0)
+    const day = frame.w0 + ((x - PADDING.left) / plotWidth) * (frame.w1 - frame.w0)
+    const first = shownIndexes[0]
+    const last = shownIndexes.at(-1)!
+    if (day < bars[first].start) return first
+    if (day >= bars[last].end) return last
+    return shownIndexes.find((index) => day >= bars[index].start && day < bars[index].end) ?? null
+  }
+  const selectBars = (from: number, to: number) => {
+    const low = Math.min(from, to)
+    const high = Math.max(from, to)
+    onSelect?.({ start: bars[low].start, end: bars[high].end })
+  }
+
   const startPan = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!onPan || event.button !== 0) return
+    if (event.button !== 0) return
+    justPanned.current = false
+    if (onSelect && (selecting || event.shiftKey)) {
+      const index = barAt(event.clientX)
+      if (index == null) return
+      anchor.current = index
+      event.currentTarget.setPointerCapture(event.pointerId)
+      setHover(null)
+      selectBars(index, index)
+      return
+    }
+    if (!onPan) return
     grab.current = { x: event.clientX, span: shownDays.end - shownDays.start, moved: false }
   }
   const movePan = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (anchor.current != null) {
+      const index = barAt(event.clientX)
+      if (index != null) selectBars(anchor.current, index)
+      return
+    }
     const current = grab.current
     if (!current || !onPan || plotWidth <= 0) return
     const dx = event.clientX - current.x
@@ -1715,6 +1823,12 @@ function BarChart({
     onPan((dx / plotWidth) * current.span, false)
   }
   const endPan = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (anchor.current != null) {
+      anchor.current = null
+      // Puszczenie po zaznaczaniu to nie kliknięcie w tydzień (zbliżenie).
+      justPanned.current = true
+      return
+    }
     const current = grab.current
     grab.current = null
     if (!current?.moved || !onPan) return
@@ -1740,6 +1854,7 @@ function BarChart({
                 'transition-opacity duration-100',
                 value < 0 ? 'fill-rose-500 dark:fill-rose-400' : 'fill-sky-600 dark:fill-sky-400',
                 settled && hovered != null && hovered !== index && 'opacity-55',
+                selection && (bar.end <= selection.start || bar.start >= selection.end) && 'opacity-30',
               )}
             />
           )}
@@ -1772,7 +1887,7 @@ function BarChart({
         ref={ref}
         className={cn(
           'relative min-w-0 overflow-hidden select-none',
-          onPan && (panning ? 'cursor-grabbing' : 'cursor-grab'),
+          selecting ? 'cursor-crosshair' : onPan && (panning ? 'cursor-grabbing' : 'cursor-grab'),
         )}
         // Przewijanie strony w pionie zostaje dotykowi, poziomy ruch przesuwa wykres.
         style={onPan ? { touchAction: 'pan-y' } : undefined}
@@ -1893,6 +2008,20 @@ function BarChart({
               />
             )}
 
+            {selection && (
+              <g clipPath={`url(#${clipId}plot)`} className="pointer-events-none">
+                <rect
+                  x={dayX(selection.start)}
+                  y={padTop - 4}
+                  width={Math.max(2, dayX(selection.end) - dayX(selection.start))}
+                  height={plotHeight + 4}
+                  rx={4}
+                  className="fill-sky-500/15 stroke-sky-600 dark:fill-sky-400/20 dark:stroke-sky-400"
+                  strokeWidth={1.5}
+                />
+              </g>
+            )}
+
             <g clipPath={`url(#${clipId}plot)`}>
               {outgoing && drawBars(outgoing.bars, outgoing.values, outgoingOpacity, 'out')}
               {drawBars(bars, values, incomingOpacity, 'in')}
@@ -1988,7 +2117,7 @@ function BarChart({
                     fill="transparent"
                     className={cn(zoomable(bar) && 'cursor-zoom-in')}
                     onMouseEnter={() => {
-                      if (grab.current?.moved) return
+                      if (grab.current?.moved || anchor.current != null) return
                       setOrigin(ref.current?.getBoundingClientRect() ?? null)
                       setHover({ key, index })
                     }}
@@ -2049,6 +2178,10 @@ function BarChart({
         {step === 1
           ? `Słupek = dzień, grube linie oddzielają tygodnie (od poniedziałku), nad tygodniem jego suma i zmiana wobec poprzedniego, kreska na osi = dzień bez sprzedaży${onPan ? ' · przeciągnij wykres w bok, żeby oglądać wcześniejsze dni' : ''}`
           : `Słupek = 7 dni${onZoom ? ' · kliknij słupek, żeby rozbić go na dni' : ''}${onPan ? ' · przeciągnij wykres w bok, żeby oglądać wcześniejsze tygodnie' : ''}`}
+        {onSelect &&
+          (selecting
+            ? ' · przeciągnij po słupkach, żeby zsumować wybrane dni'
+            : ' · Shift + przeciągnięcie albo „Zaznacz dni” sumuje wybrane dni')}
       </p>
     </div>
   )

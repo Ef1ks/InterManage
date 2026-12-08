@@ -322,6 +322,16 @@ public class AgentMacroService {
         return create(storeId, AgentMacroKind.CORRECTION, title, macro, reference, itemCount, agentId, userId);
     }
 
+    /**
+     * Kaucje artykułów dostawy ({@code DeliveryEntryService}) przed jej zamknięciem; zleca je serwer w imieniu osoby,
+     * która zaczęła wprowadzanie. {@code reference}: id dostawy.
+     */
+    @Transactional
+    public AgentMacroApi.Job deposits(UUID storeId, String title, String macro, String reference, int itemCount,
+            UUID userId) {
+        return create(storeId, AgentMacroKind.DEPOSIT, title, macro, reference, itemCount, null, userId);
+    }
+
     /** Czy któryś komputer sklepu może teraz dostać makro serwera (trwające makro sklepu odrzuci samo zlecenie). */
     @Transactional(readOnly = true)
     public boolean canRun(UUID storeId, AgentMacroKind kind) {

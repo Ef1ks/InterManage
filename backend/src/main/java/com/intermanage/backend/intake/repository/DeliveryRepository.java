@@ -67,11 +67,13 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID> {
 
     Optional<Delivery> findByCloseJobId(UUID closeJobId);
 
+    Optional<Delivery> findByDepositJobId(UUID depositJobId);
+
     /** Dostawy sklepu z zapisanym plikiem nowych artykułów, które czekają na makro CADBEZP przed zamknięciem. */
     @Query("""
             select d from Delivery d where d.storeId = :storeId
             and d.entryState = com.intermanage.backend.intake.entity.EntryState.SAVING
-            and d.xmlSavedAt is not null and d.productFileItemId is not null""")
+            and d.xmlSavedAt is not null and d.productFileItemId is not null and d.depositJobId is null""")
     List<Delivery> findWaitingForProductFile(UUID storeId);
 
     /** Potwierdzone dostawy z fakturą, gotowe do automatu (dostawca z automatem sprawdza serwis). */

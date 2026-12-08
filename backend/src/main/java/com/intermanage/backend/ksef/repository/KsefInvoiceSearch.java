@@ -404,11 +404,11 @@ public final class KsefInvoiceSearch {
         InvoiceCondition assigned = (invoice, q) -> assignedDirect(invoice, q, cb, scope);
         Predicate correctedMine = cb.or(
                 cb.exists(correctedMatching(root, query, cb, scope.nip(), mine)),
-                cb.exists(correctedDelivery(root, query, cb, scope.storeId(), null)));
+                cb.exists(correctedDelivery(root, query, cb, scope.nip(), scope.storeId(), null)));
         Predicate unknown = cb.and(
                 cb.not(assignedDirect(root, query, cb, scope)),
                 cb.not(cb.exists(correctedMatching(root, query, cb, scope.nip(), assigned))),
-                cb.not(cb.exists(correctedDelivery(root, query, cb, null, scope.nip()))));
+                cb.not(cb.exists(correctedDelivery(root, query, cb, scope.nip(), null, scope.nip()))));
         return cb.or(mineDirect(root, query, cb, scope), correctedMine, unknown);
     }
 
@@ -421,7 +421,7 @@ public final class KsefInvoiceSearch {
         InvoiceCondition delivered = (invoice, q) -> documentInStore(invoice, q, cb, scope.storeId());
         return cb.or(
                 documentInStore(root, query, cb, scope.storeId()),
-                cb.exists(correctedDelivery(root, query, cb, scope.storeId(), null)),
+                cb.exists(correctedDelivery(root, query, cb, scope.nip(), scope.storeId(), null)),
                 cb.exists(correctedMatching(root, query, cb, scope.nip(), delivered)));
     }
 
@@ -532,7 +532,9 @@ public final class KsefInvoiceSearch {
                 cb.equal(same.get("sellerNip"), correction.get("sellerNip")),
                 cb.equal(cb.upper(same.get("invoiceNumber")), cb.upper(ref.get("invoiceNumber"))),
                 condition.on(same, byNumber));
-        subquery.select(cb.literal(1)).where(cb.equal(correction, root),
+        // NIP firmy także na korekcie: baza liczy to podzapytanie raz dla wszystkich korekt (lista id), więc bez niego
+        // przechodziła korekty obu firm (95 tys. odwołań razy 39 tys. faktur).
+        subquery.select(cb.literal(1)).where(cb.equal(correction, root), cb.equal(correction.get("nip"), nip),
                 cb.or(cb.exists(byKsefNumber), cb.exists(byNumber)));
         return subquery;
     }
@@ -542,7 +544,7 @@ public final class KsefInvoiceSearch {
      * {@code storeId} albo (gdy null) w sklepie firmy {@code nip}. Działa też dla faktur sprzed KSeF.
      */
     private static Subquery<Integer> correctedDelivery(Root<KsefInvoice> root, CriteriaQuery<?> query,
-            CriteriaBuilder cb, UUID storeId, String nip) {
+            CriteriaBuilder cb, String companyNip, UUID storeId, String nip) {
         Subquery<Integer> subquery = query.subquery(Integer.class);
         Root<KsefInvoice> correction = subquery.from(KsefInvoice.class);
         Join<KsefInvoice, KsefInvoice.CorrectedRef> ref = correction.join("correctedInvoices");
@@ -554,7 +556,9 @@ public final class KsefInvoiceSearch {
                 cb.isNull(document.get("errorMarkedAt")),
                 cb.equal(cb.upper(document.get("supplierDocumentNumber")), cb.upper(ref.get("invoiceNumber"))),
                 DeliveryInvoiceMatch.sameSupplier(delivery, cb, document, correction.get("sellerNip")));
-        subquery.select(cb.literal(1)).where(cb.equal(correction, root), cb.exists(delivery));
+        // NIP firmy na korekcie: jak w correctedMatching, tylko korekty tej firmy.
+        subquery.select(cb.literal(1)).where(cb.equal(correction, root), cb.equal(correction.get("nip"), companyNip),
+                cb.exists(delivery));
         return subquery;
     }
 

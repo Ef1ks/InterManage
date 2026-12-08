@@ -38,10 +38,21 @@ export const TYPE_OPTIONS: { value: PluProductType; label: string }[] = [
 ]
 
 /** Ostatnie karty sklepu (20); odświeża się, póki któraś jest w drodze. */
+/**
+ * Serwer sprzed dodania pól (np. produkcja przed wdrożeniem) ich nie wysyła; bez uzupełnienia
+ * `card.barcodes.length` wywracał ekran karty zaraz po odczycie zdjęcia.
+ */
+const normalize = (card: PluCard): PluCard => ({
+  ...card,
+  barcodes: card.barcodes ?? [],
+  barcodeMatch: card.barcodeMatch ?? false,
+  candidates: card.candidates ?? [],
+})
+
 export function usePluCards(storeId: string | undefined) {
   return useQuery({
     queryKey: key(storeId ?? ''),
-    queryFn: () => api<PluCard[]>(path(storeId!)),
+    queryFn: async () => (await api<PluCard[]>(path(storeId!))).map(normalize),
     enabled: storeId !== undefined,
     refetchInterval: (query) => (query.state.data?.some((card) => ACTIVE.has(card.status)) ? 4000 : false),
   })
@@ -50,18 +61,22 @@ export function usePluCards(storeId: string | undefined) {
 export function usePluCard(storeId: string | undefined, id: string | null) {
   return useQuery({
     queryKey: [...key(storeId ?? ''), id],
-    queryFn: () => api<PluCard>(`${path(storeId!)}/${id}`),
+    queryFn: async () => normalize(await api<PluCard>(`${path(storeId!)}/${id}`)),
     enabled: storeId !== undefined && id !== null,
     refetchInterval: (query) => (query.state.data && ACTIVE.has(query.state.data.status) ? 3000 : false),
   })
 }
 
-/** Artykuły wagowe z kartoteki po nazwie, marce, EAN-ie albo ITM8 (gdy propozycje AI nie pasują). */
+/**
+ * Artykuły wagowe z kartoteki po nazwie, marce, EAN-ie albo ITM8; pełny kod z etykiety (z wagą)
+ * też trafia. Poprzednie wyniki zostają na ekranie, póki pisanie trwa.
+ */
 export function useScaleArticles(storeId: string, query: string) {
   return useQuery({
     queryKey: [...key(storeId), 'articles', query],
     queryFn: () => api<PluCardArticle[]>(`${path(storeId)}/articles?${new URLSearchParams({ query })}`),
     enabled: query.trim().length > 0,
+    placeholderData: (previous) => (query.trim() ? previous : undefined),
     staleTime: 60_000,
   })
 }
@@ -77,7 +92,7 @@ export type PluCardUpdate = {
 export function usePluCardActions(storeId: string) {
   const queryClient = useQueryClient()
   const store = (card: PluCard) => {
-    queryClient.setQueryData([...key(storeId), card.id], card)
+    queryClient.setQueryData([...key(storeId), card.id], normalize(card))
     void queryClient.invalidateQueries({ queryKey: key(storeId), exact: true })
   }
   return {
