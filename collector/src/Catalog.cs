@@ -114,6 +114,8 @@ namespace Intermanage.Collector
                     found.SaleUnit = parts.Length >= 6 ? parts[5] : "";
                     found.Price = parts.Length >= 7 && parts[6].Length > 0
                         ? decimal.Parse(parts[6], CultureInfo.InvariantCulture) : 0;
+                    found.Factor = parts.Length >= 8 && parts[7].Length > 0
+                        ? decimal.Parse(parts[7], CultureInfo.InvariantCulture) : 0;
                     result.Add(found);
                 }
             }
@@ -142,9 +144,10 @@ namespace Intermanage.Collector
         }
 
         /// <summary>
-        /// Multikody przeceny (od 1.13.0): sklep zakłada artykułowi multikod z innymi dwiema pierwszymi cyframi i tą samą
-        /// resztą głównego EAN-u (np. „50” + reszta) ze współczynnikiem ceny poniżej 1, więc kasa po zeskanowaniu go
-        /// od razu bierze cenę po przecenie (0,5 = połowa). Od najmniejszej przeceny.
+        /// Multikody przeceny (od 1.13.0): sklep zakłada artykułowi multikod ze współczynnikiem ceny poniżej 1, więc kasa
+        /// po zeskanowaniu go od razu bierze cenę po przecenie (0,5 = połowa). Bez współczynnika z serwera (przed 1.14.1)
+        /// tylko kod z innymi dwiema pierwszymi cyframi i tą samą resztą głównego EAN-u (np. „50” + reszta).
+        /// Od najmniejszej przeceny.
         /// </summary>
         public List<LabelCode> MarkdownCodes()
         {
@@ -169,6 +172,12 @@ namespace Intermanage.Collector
             if (code == null || code.Multiplier <= 0 || code.Multiplier >= 1)
             {
                 return false;
+            }
+            // Od 1.14.1 serwer podaje sam współczynnik ceny: poniżej 1 to przecena, bez względu na początek kodu
+            // (sklep 10023 ma przeceny 13…, 15…, 17… z inną resztą niż główny EAN). Puszka z czteropaka ma 1.
+            if (code.Factor > 0)
+            {
+                return code.Factor < 1;
             }
             string main = Ean.PadLeft(13, '0');
             string other = code.Ean.PadLeft(13, '0');
@@ -292,6 +301,9 @@ namespace Intermanage.Collector
 
         /// <summary>Cena kodu z raportu multikodów, czyli z kasy (od 1.13.2); 0 = nieznana.</summary>
         public decimal Price;
+
+        /// <summary>Sam współczynnik ceny z multikodów (od 1.14.1, bez opakowania); 0 = nieznany (starszy serwer).</summary>
+        public decimal Factor;
 
         /// <summary>
         /// Cena kodu przy danej cenie artykułu: cena z multikodów, gdy różni się od iloczynu o mniej niż grosz (kasa

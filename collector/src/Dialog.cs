@@ -23,6 +23,11 @@ namespace Intermanage.Collector
         private readonly Label title = new Label();
         private readonly Label text = new Label();
         private readonly Button[] buttons;
+        /// <summary>Strony długiej listy (od 1.14.1): przyciski, które nie mieszczą się na ekranie, są na kolejnych.</summary>
+        private readonly Button previous = new Button();
+        private readonly Button next = new Button();
+        private int perPage;
+        private int page;
         private readonly int shownAt = Environment.TickCount;
         private int selected;
         private int chosen = -1;
@@ -57,6 +62,16 @@ namespace Intermanage.Collector
                 buttons[i] = button;
                 Controls.Add(button);
             }
+            previous.Font = Theme.Bold;
+            previous.Text = "< Wcześniejsze";
+            previous.Click += new EventHandler(OnPage);
+            next.Font = Theme.Bold;
+            next.Text = "Dalsze >";
+            next.Click += new EventHandler(OnPage);
+            previous.Visible = false;
+            next.Visible = false;
+            Controls.Add(previous);
+            Controls.Add(next);
             selected = Math.Max(0, Math.Min(defaultOption, options.Length - 1));
             Highlight();
         }
@@ -126,6 +141,8 @@ namespace Intermanage.Collector
                 ClientSize = new Size(320, 320);
             }
             Arrange();
+            // Zaznaczony przycisk z dalszej strony listy: od razu ta strona.
+            Highlight();
             Focus();
         }
 
@@ -147,17 +164,67 @@ namespace Intermanage.Collector
             int buttonHeight = Theme.S(ButtonHeight);
             int titleHeight = Theme.S(40);
             title.Bounds = new Rectangle(Pad, Pad, width - 2 * Pad, titleHeight);
-            int buttonsTop = height - Pad - buttons.Length * (buttonHeight + Pad) + Pad;
+            int textTop = Pad + titleHeight + Pad;
+            // Lista dłuższa niż ekran (np. wszystkie kody artykułu przy naklejce) dostaje strony: w 1.13.0 przyciski
+            // wychodziły ponad górną krawędź i połowy listy nie było widać.
+            int rows = Math.Max(1, (height - textTop - Theme.S(30) - Pad + Pad) / (buttonHeight + Pad));
+            bool paged = buttons.Length > rows;
+            perPage = paged ? Math.Max(1, rows - 1) : buttons.Length;
+            page = Math.Min(page, (buttons.Length - 1) / perPage);
+            int shown = paged ? rows : buttons.Length;
+            int buttonsTop = height - Pad - shown * (buttonHeight + Pad) + Pad;
             for (int i = 0; i < buttons.Length; i++)
             {
-                buttons[i].Bounds = new Rectangle(Pad, buttonsTop + i * (buttonHeight + Pad), width - 2 * Pad, buttonHeight);
+                int slot = i - page * perPage;
+                buttons[i].Visible = slot >= 0 && slot < perPage;
+                buttons[i].Bounds = new Rectangle(Pad, buttonsTop + Math.Max(0, slot) * (buttonHeight + Pad),
+                    width - 2 * Pad, buttonHeight);
             }
-            int textTop = Pad + titleHeight + Pad;
+            previous.Visible = paged;
+            next.Visible = paged;
+            if (paged)
+            {
+                int navTop = buttonsTop + perPage * (buttonHeight + Pad);
+                int half = (width - 3 * Pad) / 2;
+                previous.Bounds = new Rectangle(Pad, navTop, half, buttonHeight);
+                next.Bounds = new Rectangle(2 * Pad + half, navTop, half, buttonHeight);
+                int pages = (buttons.Length + perPage - 1) / perPage;
+                previous.Enabled = page > 0;
+                next.Enabled = page < pages - 1;
+                title.Text = Text + "  (" + (page + 1) + "/" + pages + ")";
+            }
             text.Bounds = new Rectangle(Pad, textTop, width - 2 * Pad, Math.Max(0, buttonsTop - Pad - textTop));
+        }
+
+        private void OnPage(object sender, EventArgs e)
+        {
+            ShowPage(page + (sender == next ? 1 : -1));
+            selected = page * perPage;
+            Highlight();
+        }
+
+        /// <summary>Strona z danym numerem (w granicach listy); bez stron nic nie robi.</summary>
+        private void ShowPage(int number)
+        {
+            if (perPage <= 0 || perPage >= buttons.Length)
+            {
+                return;
+            }
+            int last = (buttons.Length - 1) / perPage;
+            int wanted = Math.Max(0, Math.Min(last, number));
+            if (wanted != page)
+            {
+                page = wanted;
+                Arrange();
+            }
         }
 
         private void Highlight()
         {
+            if (perPage > 0)
+            {
+                ShowPage(selected / perPage);
+            }
             for (int i = 0; i < buttons.Length; i++)
             {
                 buttons[i].BackColor = i == selected ? Theme.Selected : Theme.Panel;

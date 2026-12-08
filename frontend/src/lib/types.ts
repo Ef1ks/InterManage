@@ -4387,7 +4387,9 @@ export type BaseDeliveryLine = {
   purchasePrice: number
   retailPrice: number | null
   vatRate: number
+  /** Wartość linii z dokumentu bazy: netto (Kwota_HT) i brutto (Kwota_TTC). */
   netValue: number
+  grossValue: number
   regionCode: string | null
   familyCode: string | null
   subfamilyCode: string | null
