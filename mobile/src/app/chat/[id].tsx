@@ -24,6 +24,14 @@ import { KeyboardScreen } from '@/components/KeyboardScreen'
 import { Avatar } from '@/components/Avatar'
 import { MentionList, mentionOptions, mentionParts, useMentions, type MentionOption } from '@/components/chat-mentions'
 import { ImageViewer } from '@/components/ChatImageViewer'
+import {
+  MessageMenu,
+  ReactionChips,
+  ReplyBar,
+  ReplyQuote,
+  replyOf,
+  SwipeToReply,
+} from '@/components/chat-message-actions'
 import { GifPicker } from '@/components/GifPicker'
 import { ConversationIcon } from '@/components/ConversationIcon'
 import { CheckIcon, FileIcon, SendIcon } from '@/components/icons'
@@ -46,7 +54,7 @@ import { conversationTitle, dayLabel, fileSize, isSameDay, lastSeen, messageTime
 import { chatThemeColors, takeJump } from '@/lib/chat-themes'
 import { setOpenChat } from '@/lib/push'
 import { useTheme, type Theme } from '@/lib/theme'
-import type { ChatAttachment, ChatMessage } from '@/lib/types'
+import type { ChatAttachment, ChatMessage, ChatReply } from '@/lib/types'
 
 const RUN_GAP_MS = 5 * 60_000
 /** Najwięcej porcji (po 50 wiadomości) doczytywanych przy szukaniu wiadomości. */
@@ -105,7 +113,9 @@ function queuedMessage(entry: OutboxEntry): ChatMessage {
     mentionsMe: false,
     canRetract: false,
     canRestore: false,
+    replyTo: entry.replyTo ?? null,
     clientId: entry.clientId,
+    reactions: [],
   }
 }
 
@@ -129,7 +139,8 @@ function seenLabel(seenBy: string[], total: number) {
 
 /**
  * Rozmowa w telefonie. Lista jest odwrócona (najnowsze na dole, przy polu pisania), a rozmowa odpytuje serwer co kilka
- * sekund. Przytrzymanie własnej wiadomości cofa ją dla wszystkich. Zdjęcia widać w dymku (dotknięcie powiększa), „+”
+ * sekund. Przesunięcie dymka w prawo zaczyna odpowiedź, przytrzymanie otwiera menu z reakcjami, „Odpowiedz” i cofnięciem
+ * (gdy wolno); plakietki reakcji pod dymkiem dodają albo zdejmują moją. Zdjęcia widać w dymku (dotknięcie powiększa), „+”
  * dołącza zdjęcia z galerii albo aparatu, „@” oznacza osobę, dział albo wszystkich. Inne pliki pobiera się w przeglądarce.
  */
 export default function ChatThreadScreen() {
@@ -139,7 +150,7 @@ export default function ChatThreadScreen() {
   const { me } = useAuth()
   const meId = me?.id ?? ''
   const thread = useThread(id)
-  const { read, retract, restore } = useChatActions()
+  const { read, retract, restore, react } = useChatActions()
   const [viewing, setViewing] = useState<ChatAttachment | null>(null)
   const { store } = useAuth()
   const info = useChatInfo(id, store?.id)
@@ -280,27 +291,40 @@ export default function ChatThreadScreen() {
     return result.reverse()
   }, [messages, queued, first?.reads, first?.members, meId, othersCount])
 
-  const onLongPress = useCallback(
-    (message: ChatMessage) => {
-      const fail = (error: Error) => Alert.alert('Nie udało się', error instanceof ApiError ? error.message : undefined)
-      if (message.canRetract) {
-        Alert.alert('Cofnąć wiadomość?', 'Zniknie u wszystkich, zostanie napis „Wiadomość cofnięta”.', [
-          { text: 'Anuluj', style: 'cancel' },
-          {
-            text: 'Cofnij dla wszystkich',
-            style: 'destructive',
-            onPress: () => retract.mutate(message.id, { onError: fail }),
-          },
-        ])
-      } else if (message.canRestore) {
-        Alert.alert('Przywrócić wiadomość?', undefined, [
-          { text: 'Anuluj', style: 'cancel' },
-          { text: 'Przywróć', onPress: () => restore.mutate(message.id, { onError: fail }) },
-        ])
-      }
-    },
-    [retract, restore],
+  // Przytrzymanie otwiera menu wiadomości; przesunięcie w prawo od razu zaczyna odpowiedź.
+  const [menuFor, setMenuFor] = useState<ChatMessage | null>(null)
+  const [replying, setReplying] = useState<ChatReply | null>(null)
+  const closeMenu = useCallback(() => setMenuFor(null), [])
+  const fail = useCallback(
+    (error: Error) => Alert.alert('Nie udało się', error instanceof ApiError ? error.message : undefined),
+    [],
   )
+  const onReply = useCallback((message: ChatMessage) => setReplying(replyOf(message)), [])
+  const reactMutate = react.mutate
+  const onReact = useCallback(
+    (message: ChatMessage, emoji: string) => reactMutate({ messageId: message.id, emoji }, { onError: fail }),
+    [reactMutate, fail],
+  )
+  const retractMutate = retract.mutate
+  const onRetract = useCallback(
+    (message: ChatMessage) =>
+      Alert.alert('Cofnąć wiadomość?', 'Zniknie u wszystkich, zostanie napis „Wiadomość cofnięta”.', [
+        { text: 'Anuluj', style: 'cancel' },
+        {
+          text: 'Cofnij dla wszystkich',
+          style: 'destructive',
+          onPress: () => retractMutate(message.id, { onError: fail }),
+        },
+      ]),
+    [retractMutate, fail],
+  )
+  const restoreMutate = restore.mutate
+  const onRestore = useCallback(
+    (message: ChatMessage) => restoreMutate(message.id, { onError: fail }),
+    [restoreMutate, fail],
+  )
+  // Cytat w dymku: przewinięcie do wiadomości (starsze doczytuje to samo szukanie co wynik z ekranu informacji).
+  const onJump = useCallback((messageId: string) => setTarget(messageId), [])
 
   // Wiadomość z kolejki: niewysłana (odrzucona) do ponowienia albo usunięcia, czekająca do usunięcia.
   const onOutboxPress = useCallback((entry: OutboxEntry) => {
@@ -343,13 +367,16 @@ Ostatnia próba: ${entry.error}`
         row={item}
         theme={t}
         showAuthor={showAuthors}
-        onLongPress={onLongPress}
+        onLongPress={setMenuFor}
+        onReply={onReply}
+        onReact={onReact}
+        onJump={onJump}
         onOpenImage={setViewing}
         onFailedPress={onOutboxPress}
         highlighted={item.message.id === highlight}
       />
     ),
-    [t, showAuthors, onLongPress, onOutboxPress, highlight],
+    [t, showAuthors, onReply, onReact, onJump, onOutboxPress, highlight],
   )
   const options = useMemo(
     () => (first ? mentionOptions(first.members, first.departments, first.canMentionAll, meId) : []),
@@ -459,8 +486,24 @@ Ostatnia próba: ${entry.error}`
           </Text>
         </View>
       ) : null}
-      <Composer conversationId={id} theme={t} bottom={insets.bottom} options={options} />
+      <Composer
+        conversationId={id}
+        theme={t}
+        bottom={insets.bottom}
+        options={options}
+        reply={replying}
+        onReplyChange={setReplying}
+      />
       <ImageViewer attachment={viewing} onClose={() => setViewing(null)} />
+      <MessageMenu
+        message={menuFor}
+        theme={t}
+        onClose={closeMenu}
+        onReact={onReact}
+        onReply={onReply}
+        onRetract={onRetract}
+        onRestore={onRestore}
+      />
     </KeyboardScreen>
   )
 }
@@ -470,6 +513,9 @@ const MessageRow = memo(function MessageRow({
   theme: t,
   showAuthor,
   onLongPress,
+  onReply,
+  onReact,
+  onJump,
   onOpenImage,
   onFailedPress,
   highlighted,
@@ -478,6 +524,9 @@ const MessageRow = memo(function MessageRow({
   theme: Theme
   showAuthor: boolean
   onLongPress: (message: ChatMessage) => void
+  onReply: (message: ChatMessage) => void
+  onReact: (message: ChatMessage, emoji: string) => void
+  onJump: (messageId: string) => void
   onOpenImage: (attachment: ChatAttachment) => void
   onFailedPress: (entry: OutboxEntry) => void
   highlighted: boolean
@@ -491,6 +540,9 @@ const MessageRow = memo(function MessageRow({
   const bubbleColor = hidden ? 'transparent' : mine && !message.retracted ? t.primary : t.muted
   const textColor = mine && !message.retracted ? t.primaryText : message.retracted ? t.mutedText : t.text
   const withImages = images.length > 0
+  const reactions = message.retracted ? [] : (message.reactions ?? [])
+  // Cofnięta (bez treści) i jeszcze niewysłana nie mają odpowiedzi ani reakcji; przywrócenie dalej z przytrzymania.
+  const interactive = !pending && !message.retracted
   return (
     <View>
       {newDay ? (
@@ -510,88 +562,103 @@ const MessageRow = memo(function MessageRow({
           {showAuthor && !mine && startsRun ? (
             <Text style={[styles.author, { color: t.mutedText }]}>{message.authorName}</Text>
           ) : null}
-          <Pressable
-            onPress={outbox && outbox.state !== 'sending' ? () => onFailedPress(outbox) : undefined}
-            onLongPress={
-              outbox
-                ? () => onFailedPress(outbox)
-                : message.canRetract || message.canRestore
-                  ? () => onLongPress(message)
-                  : undefined
-            }
-            delayLongPress={350}
-            style={[
-              styles.bubble,
-              { backgroundColor: bubbleColor },
-              hidden ? { borderWidth: 1, borderStyle: 'dashed', borderColor: t.border } : null,
-              // Oznaczenie mnie: bursztynowa obwódka jak w przeglądarce.
-              message.mentionsMe && !hidden ? { borderWidth: 2, borderColor: t.chartYearAgo } : null,
-              withImages ? { paddingHorizontal: 4, paddingTop: 4 } : null,
-              // Wiadomość z wyniku szukania: obwódka na chwilę.
-              highlighted ? { borderWidth: 2, borderColor: t.chartNow } : null,
-              pending && !failed ? { opacity: 0.75 } : null,
-              failed ? { borderWidth: 2, borderColor: t.danger } : null,
-            ]}
-          >
-            {hidden ? (
-              <Text style={[styles.body, { color: t.mutedText, fontStyle: 'italic' }]}>Wiadomość cofnięta</Text>
-            ) : (
-              <>
-                {withImages ? <MessageImages images={images} theme={t} onOpen={onOpenImage} /> : null}
-                {outbox && outbox.images.length > 0 ? <LocalImages images={outbox.images} /> : null}
-                {message.body ? (
-                  <Text
-                    style={[
-                      styles.body,
-                      { color: textColor },
-                      withImages ? { paddingHorizontal: 8, paddingTop: 4 } : null,
-                      message.retracted ? { textDecorationLine: 'line-through' } : null,
-                    ]}
-                  >
-                    {mentionParts(message.body, message.mentions, (part, key) => (
-                      <Text
-                        key={key}
-                        style={{
-                          fontWeight: '700',
-                          color: mine && !message.retracted ? t.primaryText : t.infoText,
-                          backgroundColor: mine && !message.retracted ? 'rgba(255,255,255,0.18)' : t.infoBg,
-                        }}
-                      >
-                        {part}
-                      </Text>
-                    ))}
-                  </Text>
-                ) : null}
-                {files.map((file) => (
-                  <View
-                    key={file.id}
-                    style={[styles.file, { backgroundColor: mine ? 'rgba(255,255,255,0.15)' : t.card }]}
-                  >
-                    <FileIcon color={textColor} size={16} />
-                    <Text numberOfLines={1} style={[styles.fileName, { color: textColor }]}>
-                      {file.fileName}
-                    </Text>
-                    <Text style={[styles.meta, { color: textColor, opacity: 0.75 }]}>{fileSize(file.sizeBytes)}</Text>
-                  </View>
-                ))}
-              </>
-            )}
-            <View style={[styles.metaRow, withImages ? { paddingHorizontal: 8, paddingBottom: 4 } : null]}>
-              <Text style={[styles.meta, { color: textColor, opacity: 0.7 }]}>
-                {outbox ? OUTBOX_LABELS[outbox.state] : messageTime(message.createdAt)}
-              </Text>
-              {mine && !message.retracted && !pending ? (
-                <View style={{ flexDirection: 'row' }}>
-                  <CheckIcon color={read ? '#38bdf8' : textColor} size={13} />
-                  {read ? (
-                    <View style={{ marginLeft: -8 }}>
-                      <CheckIcon color="#38bdf8" size={13} />
+          <SwipeToReply enabled={interactive} onReply={() => onReply(message)} theme={t}>
+            <Pressable
+              onPress={outbox && outbox.state !== 'sending' ? () => onFailedPress(outbox) : undefined}
+              onLongPress={
+                outbox
+                  ? () => onFailedPress(outbox)
+                  : interactive || message.canRestore
+                    ? () => onLongPress(message)
+                    : undefined
+              }
+              delayLongPress={350}
+              style={[
+                styles.bubble,
+                { backgroundColor: bubbleColor },
+                hidden ? { borderWidth: 1, borderStyle: 'dashed', borderColor: t.border } : null,
+                // Oznaczenie mnie: bursztynowa obwódka jak w przeglądarce.
+                message.mentionsMe && !hidden ? { borderWidth: 2, borderColor: t.chartYearAgo } : null,
+                withImages ? { paddingHorizontal: 4, paddingTop: 4 } : null,
+                // Wiadomość z wyniku szukania: obwódka na chwilę.
+                highlighted ? { borderWidth: 2, borderColor: t.chartNow } : null,
+                pending && !failed ? { opacity: 0.75 } : null,
+                failed ? { borderWidth: 2, borderColor: t.danger } : null,
+              ]}
+            >
+              {hidden ? (
+                <Text style={[styles.body, { color: t.mutedText, fontStyle: 'italic' }]}>Wiadomość cofnięta</Text>
+              ) : (
+                <>
+                  {message.replyTo ? (
+                    <View style={withImages ? { paddingHorizontal: 4 } : null}>
+                      <ReplyQuote
+                        reply={message.replyTo}
+                        mine={mine && !message.retracted}
+                        theme={t}
+                        onPress={() => message.replyTo && onJump(message.replyTo.id)}
+                      />
                     </View>
                   ) : null}
-                </View>
-              ) : null}
-            </View>
-          </Pressable>
+                  {withImages ? <MessageImages images={images} theme={t} onOpen={onOpenImage} /> : null}
+                  {outbox && outbox.images.length > 0 ? <LocalImages images={outbox.images} /> : null}
+                  {message.body ? (
+                    <Text
+                      style={[
+                        styles.body,
+                        { color: textColor },
+                        withImages ? { paddingHorizontal: 8, paddingTop: 4 } : null,
+                        message.retracted ? { textDecorationLine: 'line-through' } : null,
+                      ]}
+                    >
+                      {mentionParts(message.body, message.mentions, (part, key) => (
+                        <Text
+                          key={key}
+                          style={{
+                            fontWeight: '700',
+                            color: mine && !message.retracted ? t.primaryText : t.infoText,
+                            backgroundColor: mine && !message.retracted ? 'rgba(255,255,255,0.18)' : t.infoBg,
+                          }}
+                        >
+                          {part}
+                        </Text>
+                      ))}
+                    </Text>
+                  ) : null}
+                  {files.map((file) => (
+                    <View
+                      key={file.id}
+                      style={[styles.file, { backgroundColor: mine ? 'rgba(255,255,255,0.15)' : t.card }]}
+                    >
+                      <FileIcon color={textColor} size={16} />
+                      <Text numberOfLines={1} style={[styles.fileName, { color: textColor }]}>
+                        {file.fileName}
+                      </Text>
+                      <Text style={[styles.meta, { color: textColor, opacity: 0.75 }]}>{fileSize(file.sizeBytes)}</Text>
+                    </View>
+                  ))}
+                </>
+              )}
+              <View style={[styles.metaRow, withImages ? { paddingHorizontal: 8, paddingBottom: 4 } : null]}>
+                <Text style={[styles.meta, { color: textColor, opacity: 0.7 }]}>
+                  {outbox ? OUTBOX_LABELS[outbox.state] : messageTime(message.createdAt)}
+                </Text>
+                {mine && !message.retracted && !pending ? (
+                  <View style={{ flexDirection: 'row' }}>
+                    <CheckIcon color={read ? '#38bdf8' : textColor} size={13} />
+                    {read ? (
+                      <View style={{ marginLeft: -8 }}>
+                        <CheckIcon color="#38bdf8" size={13} />
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            </Pressable>
+          </SwipeToReply>
+          {reactions.length > 0 ? (
+            <ReactionChips reactions={reactions} mine={mine} theme={t} onToggle={(emoji) => onReact(message, emoji)} />
+          ) : null}
           {message.retracted && !hidden ? (
             <Text style={[styles.author, { color: t.mutedText }]}>
               Cofnięta{message.retractedByName ? ` przez ${message.retractedByName}` : ''}
@@ -740,10 +807,7 @@ function MessageImages({
             onPress={() => onOpen(image)}
             accessibilityRole="imagebutton"
             accessibilityLabel="Zdjęcie, otwórz na cały ekran"
-            style={({ pressed }) => [
-              styles.imageBox,
-              { ...size, backgroundColor: t.card, opacity: pressed ? 0.8 : 1 },
-            ]}
+            style={({ pressed }) => [styles.imageBox, { ...size, backgroundColor: t.card, opacity: pressed ? 0.8 : 1 }]}
           >
             <Image
               source={local ? { uri: local } : imageSource(chatImagePath(image.id))}
@@ -764,11 +828,15 @@ function Composer({
   theme: t,
   bottom,
   options,
+  reply,
+  onReplyChange,
 }: {
   conversationId: string
   theme: Theme
   bottom: number
   options: MentionOption[]
+  reply: ChatReply | null
+  onReplyChange: (reply: ChatReply | null) => void
 }) {
   const mention = useMentions(options)
   const [images, setImages] = useState<PickedImage[]>([])
@@ -789,11 +857,13 @@ function Composer({
       body,
       mentions: mention.tokens(body),
       images,
+      replyTo: reply,
       author: { id: me.id, name: me.displayName, avatarUrl: me.avatar?.url ?? null },
     }
     // Pole czyści się od razu, a wiadomość trafia do kolejki: stoi w rozmowie i wyjdzie, gdy będzie sieć.
     mention.reset()
     setImages([])
+    onReplyChange(null)
     setSelection(undefined)
     lastTyping.current = 0
     // Kopiowanie zdjęć do kolejki trwa chwilę; w tym czasie przycisk czeka.
@@ -802,6 +872,7 @@ function Composer({
       .catch(() => {
         mention.change(body)
         setImages(input.images)
+        onReplyChange(input.replyTo)
         Alert.alert('Nie udało się dodać wiadomości do wysłania')
       })
       .finally(() => setUploading(false))
@@ -842,10 +913,12 @@ function Composer({
         body: '',
         mentions: [],
         images: [gif],
+        replyTo: reply,
         author: { id: me.id, name: me.displayName, avatarUrl: me.avatar?.url ?? null },
       }).catch(() => Alert.alert('Nie udało się dodać GIF-a do wysłania'))
+      onReplyChange(null)
     },
-    [conversationId, me],
+    [conversationId, me, reply, onReplyChange],
   )
 
   const chooseSource = () =>
@@ -866,6 +939,7 @@ function Composer({
         }}
       />
       <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border, backgroundColor: t.background }}>
+        {reply ? <ReplyBar reply={reply} theme={t} onCancel={() => onReplyChange(null)} /> : null}
         {images.length > 0 ? (
           <ScrollView
             horizontal

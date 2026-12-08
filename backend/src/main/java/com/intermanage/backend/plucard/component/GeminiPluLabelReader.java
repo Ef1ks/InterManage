@@ -36,13 +36,19 @@ public class GeminiPluLabelReader implements PluLabelReader {
             kiełbas, szynek, boczków, pasztetów i mięs pieczonych w plastrach, OTHER dla reszty (sałatki, ryby, \
             garmaż).
 
+            barcodes: cyfry każdego kodu kreskowego EAN widocznego na etykiecie (zwykle są dwa, np. kod wagowy             zaczynający się od 2 z wagą albo ceną i kod producenta), przepisane z cyfr pod kreskami, bez spacji.             Przepisuj tylko cyfry, które dobrze widać; nieczytelnego kodu nie podawaj.
+
             Artykuł z kartoteki:
             - articleNo: numer z listy artykułów wagowych sklepu, który jest tym samym produktem. Nazwy w \
             kartotece są skrócone, bez polskich liter i często niepełne (np. "SZYNKA Z SER" na etykiecie "Szynka \
             ze szpinakiem i fetą"), więc porównuj gatunek, główny składnik, dodatki i markę.
+            - Marka: w liście jest marka artykułu (zwykle producent albo marka handlowa, np. PEKPOL, \
+            MIELCZAREK, "NASZ WYROB" = wyrób własny sklepu). Porównaj ją z producentem, logo i nazwą marki na \
+            etykiecie: artykuł tej samej marki ma pierwszeństwo przed podobną nazwą innej marki. Gdy marka na \
+            etykiecie jest inna niż w artykule, pewność najwyżej 0.6. Pusta marka w kartotece niczego nie wyklucza.
             - confidence: pewność 0..1. Powyżej 0.9 tylko, gdy żaden inny artykuł z listy nie pasuje podobnie.
             - alternatives: do 3 innych numerów z listy, które też mogą być tym produktem, najbardziej podobne \
-            najpierw.
+            najpierw, z tą samą marką przed innymi markami.
             - Gdy żaden nie pasuje, articleNo = 0.""";
 
     private final GeminiJsonClient gemini;
@@ -86,9 +92,16 @@ public class GeminiPluLabelReader implements PluLabelReader {
                 alternatives.add(number.asInt());
             }
         }
+        List<String> barcodes = new ArrayList<>();
+        for (JsonNode code : node.path("barcodes")) {
+            if (code.isString() && !code.asString().isBlank()) {
+                barcodes.add(code.asString().strip());
+            }
+        }
         BigDecimal confidence = node.path("confidence").isNumber() ? node.path("confidence").decimalValue() : null;
         return new Reading(text(node, "labelName"), text(node, "composition"), text(node, "producer"),
-                text(node, "storage"), type, node.path("articleNo").asInt(0), confidence, alternatives);
+                text(node, "storage"), type, node.path("articleNo").asInt(0), confidence, alternatives,
+                barcodes);
     }
 
     private static String text(JsonNode node, String field) {
@@ -108,6 +121,7 @@ public class GeminiPluLabelReader implements PluLabelReader {
                     "productType", Map.of("type", "STRING", "enum", List.of("CHEESE", "COLD_CUT", "OTHER")),
                     "articleNo", Map.of("type", "INTEGER"),
                     "confidence", Map.of("type", "NUMBER"),
-                    "alternatives", Map.of("type", "ARRAY", "items", Map.of("type", "INTEGER"))),
+                    "alternatives", Map.of("type", "ARRAY", "items", Map.of("type", "INTEGER")),
+                    "barcodes", Map.of("type", "ARRAY", "items", STRING)),
             "required", List.of("labelName", "productType", "articleNo", "confidence"));
 }

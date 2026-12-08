@@ -3,8 +3,11 @@ package com.intermanage.backend.product.repository;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -38,6 +41,9 @@ public final class ProductSearch {
     /** Słowo z samych cyfr (i gwiazdek) szukamy też wśród wszystkich EAN-ów artykułu z multikodów. */
     private static final Pattern DIGITS = Pattern.compile("[\\d*?]*\\d[\\d*?]*");
 
+    /** Najkrótszy kod (bez zer wiodących) szukany po indeksach: krótszy to raczej liczba z nazwy ("500"). */
+    private static final int MIN_CODE_LENGTH = 6;
+
     private ProductSearch() {
     }
 
@@ -66,11 +72,58 @@ public final class ProductSearch {
                 cb.isTrue(root.get("active")));
     }
 
+    /**
+     * Kod ze słowa zapytania: same cyfry (bez {@code *} i {@code ?}), bez zer wiodących, od {@link #MIN_CODE_LENGTH}
+     * cyfr, czyli zeskanowany albo wpisywany EAN lub ITM8. Taki kod szukamy po indeksach
+     * ({@link ProductRepository#findItm8sByCodePrefix}), a nie w nazwie i marce.
+     */
+    public static Optional<String> codeKey(String word) {
+        if (word.isEmpty() || !word.chars().allMatch(ch -> ch >= '0' && ch <= '9')) {
+            return Optional.empty();
+        }
+        String key = word.replaceFirst("^0+", "");
+        return key.length() >= MIN_CODE_LENGTH ? Optional.of(key) : Optional.empty();
+    }
+
+    /**
+     * Górna granica (bez niej) kodów zaczynających się od {@code key}: ta sama długość, liczba o jeden większa
+     * ("1304894000009" → "1304894000010"), bo ciągi cyfr sortują się tak samo w każdej kolacji (znak po '9', np. ':',
+     * już nie: w kolacji z locale stoi przed cyframi). Same dziewiątki: "A", bo każdy kod nie mniejszy od nich się
+     * od nich zaczyna, a litery stoją za cyframi.
+     */
+    public static String codeRangeEnd(String key) {
+        char[] digits = key.toCharArray();
+        for (int i = digits.length - 1; i >= 0; i--) {
+            if (digits[i] < '9') {
+                digits[i]++;
+                return new String(digits);
+            }
+            digits[i] = '0';
+        }
+        return "A";
+    }
+
     public static Specification<Product> inStoreMatching(UUID storeId, List<String> words) {
+        return inStoreMatching(storeId, words, Map.of());
+    }
+
+    /**
+     * Jak {@link #inStoreMatching(UUID, List)}, ale słowa z {@code codes} (kod → ITM8 artykułów, których EAN, multikod
+     * albo ITM8 bez zer zaczyna się od niego, znalezione wcześniej po indeksach) pasują tylko do tych artykułów. Bez
+     * tego słowo z cyframi sprawdzało każdy artykuł sklepu i jego multikody (sklep 09575: 174 tys. artykułów, 0,55 s
+     * na zapytanie, a lista robi dwa: strona i liczba).
+     */
+    public static Specification<Product> inStoreMatching(UUID storeId, List<String> words,
+            Map<String, ? extends Collection<String>> codes) {
         return (root, query, cb) -> {
             List<Predicate> all = new ArrayList<>();
             all.add(cb.equal(root.get("store").get("id"), storeId));
             for (String word : words) {
+                Collection<String> itm8s = codes.get(word);
+                if (itm8s != null) {
+                    all.add(itm8s.isEmpty() ? cb.disjunction() : root.get("itm8").in(itm8s));
+                    continue;
+                }
                 String pattern = word.replace('*', '%').replace('?', '_');
                 boolean wildcard = !pattern.equals(word);
                 String contains = "%" + pattern + "%";

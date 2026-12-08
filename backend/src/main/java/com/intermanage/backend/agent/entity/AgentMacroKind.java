@@ -35,5 +35,10 @@ public enum AgentMacroKind {
      * Korekta bonu z faktury korygującej (protokół korekty dostawy do zakończenia): zleca ją osoba z okna makra korekty
      * albo automat korekt, gdy wszystko się zgadza ({@code reference} = id faktury z KSeF, przy korekcie bonu pusty).
      */
-    CORRECTION
+    CORRECTION,
+    /**
+     * Kaucje na kartach artykułów dostawy wprowadzanej przez serwer (Przyjęcie dostaw): nowe artykuły z kaucją po
+     * wczytaniu pliku CADBEZP i artykuły z kartoteki bez kodu kaucji ({@code reference} = id dostawy).
+     */
+    DEPOSIT
 }

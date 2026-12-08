@@ -21,6 +21,7 @@ const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   INVOICE_CLOSE: 'Zamknięcie faktur',
   PROMO_ENTRY: 'Promocje z kolektora',
   PLU_CARD: 'Karta PLU ze zdjęcia',
+  DEPOSIT: 'Kaucje artykułów przyjętej dostawy',
   BASE_RECEIVE: 'Wprowadzenie dostawy z bazy',
   BASE_CLOSE: 'Zakończenie dostawy z bazy',
   ITM8_COLLECT: 'Zbieranie brakujących ITM8',

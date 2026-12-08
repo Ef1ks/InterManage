@@ -123,6 +123,12 @@ export function useChatActions() {
       mutationFn: (messageId: string) => api<ChatMessage>(`/chat/messages/${messageId}/restore`, { method: 'POST' }),
       onSuccess,
     }),
+    // Przełącza moją reakcję (druga taka sama ją zdejmuje); zmienia tylko rozmowę.
+    react: useMutation({
+      mutationFn: ({ messageId, emoji }: { messageId: string; emoji: string }) =>
+        api<ChatMessage>(`/chat/messages/${messageId}/reactions`, { method: 'POST', json: { emoji } }),
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: [...KEY, 'thread'] }),
+    }),
     direct: useMutation({
       mutationFn: ({ userId, storeId }: { userId: string; storeId: string | undefined }) =>
         api<ChatConversation>(`/chat/direct${storeId ? `?storeId=${storeId}` : ''}`, {

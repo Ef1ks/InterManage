@@ -2,6 +2,7 @@ import { Popover } from '@base-ui/react/popover'
 import { CheckIcon, XIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { SearchInput } from '@/components/SearchInput'
 import { cn } from '@/lib/utils'
 import type { NomenclatureItem, SaleUnit, SuggestionSource } from '@/lib/types'
 
@@ -35,7 +36,14 @@ function PickerPopover({
   return (
     <Popover.Root open onOpenChange={(open) => !open && onClose()}>
       <Popover.Portal>
-        <Popover.Positioner anchor={anchor} side="bottom" align="start" sideOffset={2} collisionPadding={12} className="z-50">
+        <Popover.Positioner
+          anchor={anchor}
+          side="bottom"
+          align="start"
+          sideOffset={2}
+          collisionPadding={12}
+          className="z-50"
+        >
           <Popover.Popup
             initialFocus={initialFocus}
             finalFocus={false}
@@ -196,11 +204,11 @@ export function NomenclaturePicker({
       className={cn(wide ? 'w-[34rem]' : 'w-[24rem]', 'max-w-[calc(100vw-2rem)]')}
     >
       <div className="mb-1.5 flex items-center gap-1">
-        <input
-          ref={inputRef}
+        <SearchInput
+          inputRef={inputRef}
           value={query}
-          onChange={(event) => {
-            setQuery(event.target.value)
+          onChange={(value) => {
+            setQuery(value)
             setHighlight(0)
           }}
           onKeyDown={(event) => {
@@ -216,8 +224,7 @@ export function NomenclaturePicker({
             }
           }}
           placeholder={text.placeholder}
-          aria-label={text.placeholder}
-          className="h-9 min-w-0 flex-1 rounded-lg bg-muted px-3 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="min-w-0 flex-1"
         />
         <PickerClose onClose={onClose} />
       </div>
@@ -246,7 +253,8 @@ export function NomenclaturePicker({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">
-                    <span className="text-muted-foreground tabular-nums">{option.code}</span> {names.get(option.code) ?? ''}
+                    <span className="text-muted-foreground tabular-nums">{option.code}</span>{' '}
+                    {names.get(option.code) ?? ''}
                   </span>
                   {showPath && (
                     <span className="block truncate text-xs text-muted-foreground">

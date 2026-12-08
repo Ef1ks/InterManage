@@ -15,9 +15,10 @@ public interface PluLabelReader {
 
     /**
      * Odczyt: nazwa z etykiety, teksty jak na etykiecie (czyści je dopiero serwis), rodzaj towaru, numer artykułu
-     * z listy (0 = żaden) z pewnością 0..1 i do 3 kolejnych podobnych.
+     * z listy (0 = żaden) z pewnością 0..1, do 3 kolejnych podobnych i cyfry kodów kreskowych z etykiety (serwis
+     * szuka najpierw po nich, propozycje AI są dopiero wtedy, gdy kod nic nie znajdzie).
      */
     record Reading(String labelName, String composition, String producer, String storage, PluProductType productType,
-            int articleNo, BigDecimal confidence, List<Integer> alternatives) {
+            int articleNo, BigDecimal confidence, List<Integer> alternatives, List<String> barcodes) {
     }
 }

@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { useDockInset } from '@/components/FloatingDock'
@@ -35,6 +35,9 @@ const TONE: Record<PluCardStatus, BadgeTone> = {
   LABELS_FAILED: 'danger',
   CANCELLED: 'neutral',
 }
+
+/** Przerwa w pisaniu, po której wyszukiwarka kartoteki pyta serwer. */
+const SEARCH_DELAY_MS = 350
 
 const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback)
 
@@ -266,9 +269,13 @@ function StatusCard({ card }: { card: PluCard }) {
   const macro = card.macro
   let hint: string | null = null
   if (card.status === 'TO_CONFIRM') {
-    hint = card.candidates.length
-      ? 'Sprawdź artykuł i teksty, potem wyślij do Mercalys.'
-      : 'AI nie znalazło tego produktu w kartotece. Wyszukaj artykuł niżej albo zrób zdjęcie jeszcze raz.'
+    hint = card.barcodeMatch
+      ? card.candidates.length > 1
+        ? 'Kod z etykiety pasuje do kilku artykułów. Wybierz właściwy i wyślij do Mercalys.'
+        : 'Artykuł znaleziony po kodzie z etykiety. Sprawdź teksty, potem wyślij do Mercalys.'
+      : card.candidates.length
+        ? 'Kod z etykiety nic nie znalazł, to propozycje AI. Sprawdź artykuł i teksty, potem wyślij do Mercalys.'
+        : 'Nie znalazłem tego produktu w kartotece. Wyszukaj artykuł niżej albo zrób zdjęcie jeszcze raz.'
   } else if (card.status === 'WAITING') {
     hint =
       macro?.waitReason ?? (macro?.queuePosition ? `W kolejce: ${macro.queuePosition}.` : 'Czeka na wolny komputer.')
@@ -292,6 +299,11 @@ function StatusCard({ card }: { card: PluCard }) {
       </View>
       {card.labelName ? <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{card.labelName}</Text> : null}
       {hint ? <Muted style={{ lineHeight: 19 }}>{hint}</Muted> : null}
+      {card.barcodes.length ? (
+        <Muted>
+          {card.barcodes.length > 1 ? 'Kody z etykiety' : 'Kod z etykiety'}: {card.barcodes.join(', ')}
+        </Muted>
+      ) : null}
     </Card>
   )
 }
@@ -341,9 +353,16 @@ function ConfirmForm({
   const [producer, setProducer] = useState(card.producer ?? '')
   const [storage, setStorage] = useState(card.storage ?? '')
   // Żadna propozycja AI nie pasuje: artykuł z wyszukiwarki dochodzi do listy wyboru.
+  // Wyniki pojawiają się w trakcie pisania (po krótkiej przerwie), Enter szuka od razu.
   const [searchText, setSearchText] = useState('')
   const [search, setSearch] = useState('')
   const [picked, setPicked] = useState<PluCardArticle | null>(null)
+  useEffect(() => {
+    const text = searchText.trim().length >= 2 ? searchText.trim() : ''
+    if (text === search) return
+    const timer = setTimeout(() => setSearch(text), text ? SEARCH_DELAY_MS : 0)
+    return () => clearTimeout(timer)
+  }, [searchText, search])
   const found = useScaleArticles(storeId, search)
 
   const choices: PluCardArticle[] = []
@@ -397,11 +416,13 @@ function ConfirmForm({
           returnKeyType="search"
           autoCapitalize="characters"
           autoCorrect={false}
-          placeholder="Nazwa, EAN albo ITM8"
+          placeholder="Nazwa, kod z etykiety albo ITM8"
         />
         {found.isFetching ? <ActivityIndicator color={t.mutedText} /> : null}
         {found.isError ? <ErrorText>Nie udało się wyszukać.</ErrorText> : null}
-        {search && found.data?.length === 0 ? <Muted>Brak artykułu wagowego (kod 24) dla „{search}”.</Muted> : null}
+        {search && !found.isFetching && found.data?.length === 0 ? (
+          <Muted>Brak artykułu wagowego (kod 24) dla „{search}”.</Muted>
+        ) : null}
         {found.data?.map((item) => (
           <Pressable
             key={item.id}

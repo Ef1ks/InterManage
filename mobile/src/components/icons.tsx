@@ -194,6 +194,28 @@ export function MessageIcon(props: IconProps) {
   )
 }
 
+export function ReplyIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <Polyline points="9 17 4 12 9 7" />
+      <Path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+    </Icon>
+  )
+}
+
+export function SmilePlusIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <Path d="M22 11v1a10 10 0 1 1-9-10" />
+      <Path d="M8 14s1.5 2 4 2 4-2 4-2" />
+      <Path d="M9 9h.01" />
+      <Path d="M15 9h.01" />
+      <Path d="M16 5h6" />
+      <Path d="M19 2v6" />
+    </Icon>
+  )
+}
+
 export function SendIcon(props: IconProps) {
   return (
     <Icon {...props}>

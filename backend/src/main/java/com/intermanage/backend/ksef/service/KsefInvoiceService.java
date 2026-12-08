@@ -10,6 +10,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -19,6 +25,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
@@ -68,6 +76,19 @@ public class KsefInvoiceService {
 
     public static final int PAGE_SIZE = 100;
 
+    /**
+     * Sumy listy (liczba, netto, brutto) liczą się w osobnym wątku i osobnej transakcji, równolegle ze stroną faktur:
+     * oba zapytania przechodzą wszystkie faktury firmy z filtrami, więc lista czekała na nie po kolei (z „Moje” albo
+     * wyszukiwaniem 2 × ok. 0,5 s). Najwyżej 4 naraz, żeby nie zająć puli połączeń; gdy wszystkie są zajęte, sumy liczy
+     * wątek żądania jak dawniej (CallerRunsPolicy, w transakcji żądania).
+     */
+    private static final ExecutorService TOTALS = new ThreadPoolExecutor(0, 4, 60, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), runnable -> {
+                Thread thread = new Thread(runnable, "ksef-list-totals");
+                thread.setDaemon(true);
+                return thread;
+            }, new ThreadPoolExecutor.CallerRunsPolicy());
+
     private final KsefInvoiceRepository invoices;
     private final KsefConnectionRepository connections;
     private final KsefInternalIdRepository internalIds;
@@ -89,6 +110,7 @@ public class KsefInvoiceService {
     private final KsefCorrectedInvoiceService xmlReading;
     private final KsefBaseSupplierCodeRepository baseSupplierCodes;
     private final DeliveryInvoiceMatch numberMatch;
+    private final TransactionTemplate transaction;
 
     public KsefInvoiceService(KsefInvoiceRepository invoices, KsefConnectionRepository connections,
             KsefInternalIdRepository internalIds, KsefSkippedSupplierRepository skippedSuppliers,
@@ -97,7 +119,10 @@ public class KsefInvoiceService {
             KsefRateLimiter limiter, KsefSyncService syncService, KsefSyncStateRepository syncStates,
             KsefInvoiceEntryRepository entries, DocumentKsefInvoiceRepository documentLinks, StoreRepository stores,
             KsefInvoiceReader reader, KsefCorrectedInvoiceService xmlReading,
-            KsefBaseSupplierCodeRepository baseSupplierCodes, DeliveryInvoiceMatch numberMatch) {
+            KsefBaseSupplierCodeRepository baseSupplierCodes, DeliveryInvoiceMatch numberMatch,
+            PlatformTransactionManager transactionManager) {
+        this.transaction = new TransactionTemplate(transactionManager);
+        this.transaction.setReadOnly(true);
         this.reader = reader;
         this.numberMatch = numberMatch;
         this.baseSupplierCodes = baseSupplierCodes;
@@ -165,15 +190,42 @@ public class KsefInvoiceService {
         }
         invoices.disableJit();
         // Slice zamiast Page: strona bez osobnego count (liczbę i tak podają sumy), a sumy tylko przy pierwszej
-        // stronie, bo lista bierze je z niej. Każde z tych zapytań przechodzi wszystkie faktury firmy z filtrami.
+        // stronie, bo lista bierze je z niej. Każde z tych zapytań przechodzi wszystkie faktury firmy z filtrami,
+        // dlatego sumy idą równolegle ze stroną (TOTALS).
         // Sortowanie w PageRequest, nie w sortBy: slice(pageable) bierze tylko sortowanie z pageable i sortBy pomija.
         PageRequest request = PageRequest.of(Math.max(page, 0), PAGE_SIZE, KsefInvoiceSearch.sort(sort, direction));
+        Specification<KsefInvoice> filtered = matching;
+        CompletableFuture<KsefInvoiceRepository.Totals> totals = request.getPageNumber() == 0
+                ? CompletableFuture.supplyAsync(() -> totals(filtered), TOTALS)
+                : CompletableFuture.completedFuture(
+                        new KsefInvoiceRepository.Totals(0, BigDecimal.ZERO, BigDecimal.ZERO));
         Slice<KsefInvoice> found = invoices.findBy(matching, query -> query.slice(request));
-        KsefInvoiceRepository.Totals totals = request.getPageNumber() == 0
-                ? invoices.totals(matching)
-                : new KsefInvoiceRepository.Totals(0, BigDecimal.ZERO, BigDecimal.ZERO);
-        return new KsefInvoicePage(summaries(storeId, found.getContent()), found.getNumber(), found.hasNext(),
-                totals.count(), totals.netAmount(), totals.grossAmount());
+        List<KsefInvoiceSummary> items = summaries(storeId, found.getContent());
+        KsefInvoiceRepository.Totals sums = join(totals);
+        return new KsefInvoicePage(items, found.getNumber(), found.hasNext(), sums.count(), sums.netAmount(),
+                sums.grossAmount());
+    }
+
+    /**
+     * Sumy listy we własnej transakcji tylko do odczytu (w wątku {@link #TOTALS}; gdy policzy je wątek żądania, ta
+     * transakcja dołącza do jego).
+     */
+    private KsefInvoiceRepository.Totals totals(Specification<KsefInvoice> matching) {
+        return transaction.execute(status -> {
+            invoices.disableJit();
+            return invoices.totals(matching);
+        });
+    }
+
+    private static <T> T join(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException cause) {
+                throw cause;
+            }
+            throw e;
+        }
     }
 
     /** Id faktur pasujących do filtrów i warunku innego modułu (najnowsze najpierw, najwyżej {@code limit}). */

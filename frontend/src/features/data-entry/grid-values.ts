@@ -3,6 +3,9 @@ import type { NomenclatureItem, PriceRoundingRule, SaleUnit } from '@/lib/types'
 import {
   type DataEntryRow,
   type Pricing,
+  blMargin,
+  blMarginDiff,
+  blPriceDiff,
   depositLabel,
   marginPercent,
   netValue,
@@ -37,6 +40,9 @@ export type ColumnKey =
   | 'rotation'
   | 'itm8'
   | 'deposit'
+  | 'blMargin'
+  | 'blPriceDiff'
+  | 'blMarginDiff'
 
 /** text/number: edycja w komórce; nomenclature/unit: lista do wyboru; computed: tylko do odczytu. */
 export type ColumnKind = 'text' | 'number' | 'nomenclature' | 'unit' | 'computed'
@@ -63,17 +69,17 @@ export const COLUMNS: Column[] = [
     key: 'value',
     header: 'Wartość',
     title: 'Wartość netto: wpisana zmienia cenę netto (wartość / ilość)',
-    width: 6,
+    width: 7,
     align: 'right',
     kind: 'number',
   },
-  { key: 'vat', header: 'VAT', width: 6.5, align: 'right', kind: 'number' },
-  { key: 'salePrice', header: 'Cena sprz.', title: 'Cena sprzedaży brutto', width: 6, align: 'right', kind: 'number' },
+  { key: 'vat', header: 'VAT', width: 7, align: 'right', kind: 'number' },
+  { key: 'salePrice', header: 'Cena sprz.', title: 'Cena sprzedaży brutto', width: 7, align: 'right', kind: 'number' },
   {
     key: 'margin',
     header: 'Marża',
     title: 'Marża % od sprzedaży brutto: wpisana ustawia cenę sprzedaży (z zaokrągleniem cen z ustawień)',
-    width: 6.5,
+    width: 7,
     align: 'right',
     kind: 'number',
   },
@@ -120,6 +126,41 @@ export const BASE_COLUMNS: Column[] = COLUMNS.flatMap((column) => {
   if (column.key === 'vat')
     return [column, { key: 'deposit', header: 'Kaucja', title: 'Kaucja z dokumentu bazy', width: 5, kind: 'computed' }]
   return [column]
+})
+
+/**
+ * Kolumny wprowadzania danych z wierszami z bonu bazy (weryfikacja warzyw i mięsa pakowanego): cena sugerowana to
+ * Cena BL (cena dla klienta z bonu), a za nią marża przy Cenie BL i różnice ceny oraz marży (tabela − BL).
+ */
+export const VERIFY_COLUMNS: Column[] = COLUMNS.flatMap((column) => {
+  if (column.key !== 'suggestedPrice') return [column]
+  return [
+    { ...column, header: 'Cena BL', title: 'Cena BL: cena dla klienta z dokumentu bazy (sugerowana)' },
+    {
+      key: 'blMargin',
+      header: 'Marża BL',
+      title: 'Marża % przy Cenie BL (od sprzedaży brutto)',
+      width: 6.5,
+      align: 'right',
+      kind: 'computed',
+    },
+    {
+      key: 'blPriceDiff',
+      header: 'Różn. ceny',
+      title: 'Cena sprzedaży − Cena BL: czerwona, gdy sprzedajemy taniej, niż sugeruje baza',
+      width: 6.5,
+      align: 'right',
+      kind: 'computed',
+    },
+    {
+      key: 'blMarginDiff',
+      header: 'Różn. marży',
+      title: 'Marża − marża przy Cenie BL, w punktach procentowych',
+      width: 6.5,
+      align: 'right',
+      kind: 'computed',
+    },
+  ]
 })
 
 /**
@@ -235,6 +276,16 @@ export function cellText(row: DataEntryRow, key: ColumnKey, pricing: Pricing): s
       return row.base?.itm8 ?? row.itm8 ?? ''
     case 'deposit':
       return depositLabel(row.base?.deposit) ?? ''
+    case 'blMargin': {
+      const margin = blMargin(row)
+      return plainNumber(margin === null ? null : Math.round(margin * 10) / 10, 1)
+    }
+    case 'blPriceDiff':
+      return plainNumber(blPriceDiff(row), 2)
+    case 'blMarginDiff': {
+      const diff = blMarginDiff(row)
+      return plainNumber(diff === null ? null : Math.round(diff * 10) / 10, 1)
+    }
     case 'region':
     case 'family':
     case 'subfamily': {
@@ -372,6 +423,9 @@ export function applyText(
     case 'rotation':
     case 'itm8':
     case 'deposit':
+    case 'blMargin':
+    case 'blPriceDiff':
+    case 'blMarginDiff':
       return { row }
   }
 }

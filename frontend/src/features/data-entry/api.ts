@@ -36,6 +36,7 @@ import type {
   KsefInvoicePage,
   SupplierRuleMode,
   NomenclatureItem,
+  PriceBenchmark,
   PriceControlFiles,
   SuggestionResponse,
   SuggestionStatus,
@@ -98,6 +99,16 @@ export function useDataEntryNomenclature(storeId: string, enabled = true) {
     queryFn: () => api<NomenclatureItem[]>(`${path(storeId)}/nomenclatures`),
     enabled,
     refetchOnWindowFocus: 'always',
+  })
+}
+
+/** Mediany ceny zakupu w podrodzinach kartoteki: oznaczenie nowych artykułów dużo tańszych od podobnych. */
+export function usePriceBenchmarks(storeId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'data-entry', 'price-benchmarks'],
+    queryFn: () => api<PriceBenchmark[]>(`${path(storeId)}/price-benchmarks`),
+    enabled,
+    staleTime: 60 * 60_000,
   })
 }
 

@@ -51,6 +51,7 @@ import com.intermanage.backend.dataentry.dto.CorrectionDelivery;
 import com.intermanage.backend.dataentry.dto.CorrectionDeliveryLine;
 import com.intermanage.backend.dataentry.dto.ExportRequest;
 import com.intermanage.backend.dataentry.dto.NomenclatureItem;
+import com.intermanage.backend.dataentry.dto.PriceBenchmark;
 import com.intermanage.backend.dataentry.dto.ProductLink;
 import com.intermanage.backend.dataentry.dto.ProductLinkRequest;
 import com.intermanage.backend.dataentry.component.LabelFile;
@@ -377,6 +378,12 @@ public class DataEntryController {
     @PreAuthorize(VIEW)
     public List<NomenclatureItem> nomenclatures(@PathVariable UUID storeId) {
         return service.nomenclature(storeId);
+    }
+
+    @GetMapping("/price-benchmarks")
+    @PreAuthorize(VIEW)
+    public List<PriceBenchmark> priceBenchmarks(@PathVariable UUID storeId) {
+        return service.priceBenchmarks(storeId);
     }
 
     @PostMapping("/suggestions")

@@ -106,7 +106,7 @@ function Navigator() {
             <Stack.Screen
               name="index"
               options={{
-                title: 'Intermanage',
+                title: 'retilo',
                 headerTitle: () => <Logo width={80} />,
                 headerRight: () => (
                   <View

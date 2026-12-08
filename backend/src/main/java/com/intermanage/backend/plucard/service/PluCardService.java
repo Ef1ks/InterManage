@@ -35,6 +35,7 @@ import com.intermanage.backend.ai.dto.AiUsageSummary;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.ScanFiles;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.plucard.component.LabelBarcodes;
 import com.intermanage.backend.plucard.component.PluCardMacro;
 import com.intermanage.backend.plucard.component.PluLabelReader;
 import com.intermanage.backend.plucard.component.PluText;
@@ -121,9 +122,17 @@ public class PluCardService {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
-        List<UUID> candidates = candidates(reading, articles);
-        boolean certain = reading.articleNo() >= 1 && reading.articleNo() <= articles.size()
-                && reading.confidence() != null && reading.confidence().compareTo(CERTAIN) >= 0;
+        // Najpierw kody EAN z etykiety: artykuł z kodem nie wymaga zgadywania. Propozycje AI dopiero bez trafienia.
+        List<String> barcodes = LabelBarcodes.valid(reading.barcodes());
+        List<Product> byCode = transaction.execute(status -> byCodes(storeId, LabelBarcodes.keys(barcodes), articles));
+        boolean barcodeMatch = !byCode.isEmpty();
+        List<UUID> candidates = barcodeMatch
+                ? byCode.stream().limit(CANDIDATES).map(Product::getId).toList()
+                : candidates(reading, articles);
+        boolean certain = barcodeMatch ? byCode.size() == 1
+                : reading.articleNo() >= 1 && reading.articleNo() <= articles.size()
+                        && reading.confidence() != null && reading.confidence().compareTo(CERTAIN) >= 0;
+        BigDecimal confidence = barcodeMatch ? (byCode.size() == 1 ? BigDecimal.ONE : null) : reading.confidence();
         UUID id = transaction.execute(status -> {
             PluCardRequest request = new PluCardRequest(storeId, contentType, content,
                     users.getReferenceById(userId));
@@ -131,7 +140,8 @@ public class PluCardService {
                     PluText.clean(reading.composition(), PluText.COMPOSITION_LENGTH),
                     PluText.clean(reading.producer(), PluText.PRODUCER_LENGTH),
                     PluText.clean(reading.storage(), PluText.STORAGE_LENGTH), reading.productType());
-            request.propose(candidates, reading.confidence());
+            request.propose(candidates, confidence);
+            request.readBarcodes(barcodes, barcodeMatch);
             if (!candidates.isEmpty()) {
                 request.choose(articles.stream().filter(product -> product.getId().equals(candidates.getFirst()))
                         .findFirst().orElseThrow());
@@ -175,8 +185,10 @@ public class PluCardService {
     }
 
     /**
-     * Wyszukiwarka artykułów wagowych, gdy żadna propozycja AI nie pasuje: każde słowo (bez polskich liter, bez
-     * wielkości liter) musi być w nazwie, marce, EAN-ie albo ITM8.
+     * Wyszukiwarka artykułów wagowych, gdy żadna propozycja AI nie pasuje.
+     * Sam kod (8+ cyfr, np. z etykiety) szuka jak kod kreskowy: wagowy po pierwszych 7 cyfrach, inny po EAN-ie
+     * i multikodach. Poza tym każde słowo (bez polskich liter, bez wielkości liter) musi być w nazwie, marce, EAN-ie
+     * albo ITM8.
      */
     @Transactional(readOnly = true)
     public List<PluCardResponse.PluCardArticle> search(UUID storeId, String query) {
@@ -184,7 +196,14 @@ public class PluCardService {
         if (words.isEmpty()) {
             return List.of();
         }
-        return catalog.findScaleArticles(storeId).stream()
+        List<Product> all = catalog.findScaleArticles(storeId);
+        if (words.stream().allMatch(word -> word.matches("[0-9]{8,14}"))) {
+            List<Product> byCode = byCodes(storeId, LabelBarcodes.keys(words), all);
+            if (!byCode.isEmpty()) {
+                return byCode.stream().limit(SEARCH_LIMIT).map(mapper::toArticle).toList();
+            }
+        }
+        return all.stream()
                 .filter(product -> {
                     String text = normalized(String.join(" ", product.getName() == null ? "" : product.getName(),
                             product.getBrand() == null ? "" : product.getBrand(), product.getEan(),
@@ -192,6 +211,25 @@ public class PluCardService {
                     return words.stream().allMatch(text::contains);
                 })
                 .limit(SEARCH_LIMIT).map(mapper::toArticle).toList();
+    }
+
+    /**
+     * Artykuły wagowe z tym kodem: wprost (EAN 24 artykułu) albo przez ITM8 artykułu, który ma ten kod jako EAN
+     * główny lub w multikodach (np. kod producenta z etykiety). Kolejność jak {@code all} (po nazwie).
+     */
+    private List<Product> byCodes(UUID storeId, LabelBarcodes.Keys keys, List<Product> all) {
+        if (keys.isEmpty()) {
+            return List.of();
+        }
+        // Puste "in ()" nie przejdzie w każdej bazie, więc pusty zbiór dostaje wartość, której nie ma w kartotece.
+        Set<String> eans = keys.eans().isEmpty() ? Set.of("-") : keys.eans();
+        Set<String> prefixes = keys.prefixes().isEmpty() ? Set.of("-") : keys.prefixes();
+        Set<String> itm8s = new java.util.HashSet<>(catalog.findItm8ByEan(storeId, eans, prefixes));
+        itm8s.addAll(catalog.findItm8ByCode(storeId, eans, prefixes));
+        return all.stream()
+                .filter(product -> keys.matches(product.getEan())
+                        || product.getItm8() != null && itm8s.contains(product.getItm8()))
+                .toList();
     }
 
     private static String normalized(String text) {

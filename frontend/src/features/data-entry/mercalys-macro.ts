@@ -571,6 +571,10 @@ export const PROMO_MACRO_CONFIG = {
   questionAfterSave: 1000,
   /** Tyle makro czeka po kodzie, czy Mercalys wypełni panel istniejącej operacji (nazwa w polu). */
   existingCheck: 3000,
+  /** Po typie operacji Mercalys przeładowuje stronę (podpowiada daty), dopiero potem makro wpisuje daty. */
+  afterType: 2500,
+  /** Tyle makro czeka, aż wpisane daty będą w polach, zanim wpisze je drugi raz. */
+  dateCheck: 2000,
   /** Po przeładowaniu strony artykułów, przed Powrót. */
   beforeBack: 500,
   /** Tyle makro czeka po EAN-ie na okno o stawce VAT niezgodnej z kodem CN. */
@@ -587,7 +591,8 @@ export type PromoMacroItem = { ean: string; price: number; dateTo: string; vatCo
  * koniec artykułów, Zatwierdź, Tak, Wpisz; potem dla każdego artykułu EAN, koniec sprzedaży, cena promocji z Enterem,
  * Tak przy sprzedaży ze stratą (gdy Mercalys zapyta) i Tak przy „Utworzyć zapis ?”. Na końcu Powrót i Mercalys na
  * pasek zadań. Początek operacji makro wpisuje, gdy jest podany ({@code start}); bez niego zostaje dzisiejszy
- * podpowiedziany przez Mercalys. Kod istniejącej operacji wypełnia
+ * podpowiedziany przez Mercalys. Daty idą po przeładowaniu strony po typie i są sprawdzane (drugie podejście, gdy się
+ * nie zgadzają). Kod istniejącej operacji wypełnia
  * panel: makro ją usuwa (Usuń, Tak) i wpisuje kod od nowa. Gdy po EAN-ie Mercalys zgłosi stawkę VAT niezgodną z kodem
  * CN (pole VAT z 0), makro zamyka okno i wpisuje kod stawki artykułu. Wymaga odtwarzacza od wersji 50 (WEBDIALOG po
  * tekście przycisku).
@@ -635,6 +640,11 @@ function promoHeaderLines({
 }) {
   const screen = PROMO_SCREEN
   const c = PROMO_MACRO_CONFIG
+  const dateLines = () => [
+    `WEBWAIT|${WINDOW}|${screen.startField}||${PAGE_TIMEOUT_MS}`,
+    ...(start ? [`WEBKEY|${WINDOW}|${screen.startField}|^a${mercalysDate(start)}{Tab}`] : []),
+    `WEBKEY|${WINDOW}|${screen.endField}|^a${mercalysDate(end)}{Tab}`,
+  ]
   return [
     `WEBENSURE|${WINDOW}|${screen.menuItem}|${screen.tariffTab}`,
     `WEBCLICK|${WINDOW}|${screen.menuItem}`,
@@ -652,8 +662,19 @@ function promoHeaderLines({
     `LABEL|${label}`,
     `WEBKEY|${WINDOW}|${screen.nameField}|^a${name}{Tab}`,
     `WEBKEY|${WINDOW}|${screen.typeField}|^a${screen.type}{Tab}`,
-    ...(start ? [`WEBKEY|${WINDOW}|${screen.startField}|^a${mercalysDate(start)}{Tab}`] : []),
-    `WEBKEY|${WINDOW}|${screen.endField}|^a${mercalysDate(end)}{Tab}`,
+    // Po typie Mercalys przeładowuje stronę i podpowiada daty: klawisze wpisane w trakcie przepadały, a po przeładowaniu
+    // kursor stawał w polu początku, więc koniec trafiał w początek. Czekanie na nową stronę, a gdy daty i tak się nie
+    // zgadzają (strona ładowała się dłużej), drugie podejście po kolejnej przerwie.
+    `SLEEP|${c.afterType}`,
+    ...dateLines(),
+    ...(start ? [`WEBIFVALUE|${WINDOW}|${screen.startField}|${datePattern(start)}|${label}_DATES|${c.dateCheck}`] : []),
+    `WEBIFVALUE|${WINDOW}|${screen.endField}|${datePattern(end)}|${label}_DATES|${c.dateCheck}`,
+    // Skok bez warunku: WEBIFVALUE na polu, którego nie ma.
+    `WEBIFVALUE|${WINDOW}|brak-pola|^$|${label}_DATES_OK|0`,
+    `LABEL|${label}_DATES`,
+    `SLEEP|${c.afterType}`,
+    ...dateLines(),
+    `LABEL|${label}_DATES_OK`,
     `WEBVALUE|${WINDOW}|${screen.codeField}|^${code}$`,
     `WEBVALUE|${WINDOW}|${screen.typeField}|^${screen.type}$`,
     ...(start ? [`WEBVALUE|${WINDOW}|${screen.startField}|${datePattern(start)}`] : []),

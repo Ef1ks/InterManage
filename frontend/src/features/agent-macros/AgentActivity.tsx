@@ -82,7 +82,7 @@ export function AgentActivity() {
             ? 'bg-sky-200 text-sky-950 dark:bg-sky-950 dark:text-sky-100'
             : problem
               ? 'bg-red-200 text-red-950 dark:bg-red-950 dark:text-red-100'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              : 'text-foreground hover:bg-muted',
         )}
       >
         {text ? (

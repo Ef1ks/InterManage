@@ -3,6 +3,7 @@ import { marginOf, salePriceFor } from '@/lib/margin'
 import type {
   DataEntryCatalogProduct,
   DataEntryLine,
+  PriceBenchmark,
   PriceRoundingRule,
   SaleUnit,
   Suggestion,
@@ -701,6 +702,34 @@ export function marginPercent(row: DataEntryRow) {
   return marginOf(row.salePrice, row.vatPercent, purchase)
 }
 
+/** Cena BL: cena dla klienta z dokumentu bazy (C_Publi), tylko w wierszach z bonu. */
+export function blPrice(row: DataEntryRow) {
+  const price = row.base?.retailPrice
+  return price != null && price > 0 ? price : null
+}
+
+/** Marża % przy Cenie BL (od sprzedaży brutto, jak cała tabela). */
+export function blMargin(row: DataEntryRow) {
+  const price = blPrice(row)
+  const purchase = purchasePerPiece(row)
+  if (price === null || purchase === null || row.vatPercent === null) return null
+  return marginOf(price, row.vatPercent, purchase)
+}
+
+/** Cena sprzedaży z tabeli minus Cena BL: ujemna = sprzedajemy taniej, niż sugeruje baza. */
+export function blPriceDiff(row: DataEntryRow) {
+  const price = blPrice(row)
+  if (price === null || row.salePrice === null || row.salePrice <= 0) return null
+  return Math.round((row.salePrice - price) * 100) / 100
+}
+
+/** Marża z tabeli minus marża przy Cenie BL, w punktach procentowych. */
+export function blMarginDiff(row: DataEntryRow) {
+  const margin = marginPercent(row)
+  const base = blMargin(row)
+  return margin === null || base === null ? null : margin - base
+}
+
 // ---------- marża wymagana i zaokrąglanie cen (Ustawienia sklepu)
 
 /**
@@ -718,6 +747,35 @@ export type Pricing = {
   supplierMargin?: SupplierMarginRules | null
   /** Cena sugerowana wprost z dokumentu (np. cena dla klienta z pliku bazy przy warzywach); ma pierwszeństwo. */
   rowPrice?: (row: DataEntryRow) => number | null
+  /** Mediany ceny zakupu jednostki w podrodzinach kartoteki, klucz {@link benchmarkKey}. */
+  benchmarks?: Map<string, PriceBenchmark>
+}
+
+export const benchmarkKey = (subfamilyCode: string, unit: SaleUnit) => `${subfamilyCode}|${unit}`
+
+/**
+ * Nowy artykuł jest „tańszy od podobnych”, gdy cena zakupu jednostki (kg, L, sztuki) jest poniżej tej części mediany
+ * jego podrodziny w kartotece: zwykle towar z krótkim terminem kupiony na własną promocję.
+ */
+export const CHEAP_SHARE = 0.5
+
+/**
+ * Cena zakupu nowego artykułu dużo niższa od typowej w podrodzinie: cena jednostki, mediana i ich stosunek; null, gdy
+ * nie jest tani, nie ma podrodziny, ceny, wagi albo mediany (podrodzina z mniej niż 5 artykułami).
+ */
+export function cheapPurchase(row: DataEntryRow, pricing: Pricing) {
+  if (row.known || serviceKind(row) !== null || row.subfamilyCode === null) return null
+  const purchase = purchasePerPiece(row)
+  if (purchase === null || purchase <= 0) return null
+  const content = row.unit === 'szt.' ? 1 : row.netContent
+  if (!(content > 0)) return null
+  const benchmark = pricing.benchmarks?.get(benchmarkKey(row.subfamilyCode, row.unit))
+  if (!benchmark || !(benchmark.median > 0)) return null
+  const perUnit = purchase / content
+  const share = perUnit / benchmark.median
+  return share < CHEAP_SHARE
+    ? { perUnit, median: benchmark.median, share, unit: row.unit, articles: benchmark.articles }
+    : null
 }
 
 /** Stała cena dostawcy dokumentu dla artykułu (nowego i z kartoteki; bez kaucji i dostawy). */

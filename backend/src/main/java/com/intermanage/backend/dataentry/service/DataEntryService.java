@@ -38,6 +38,7 @@ import com.intermanage.backend.dataentry.component.Measure;
 import com.intermanage.backend.dataentry.component.ProductCodeSources;
 import com.intermanage.backend.dataentry.component.ProductFile;
 import com.intermanage.backend.dataentry.dto.CatalogListItem;
+import com.intermanage.backend.dataentry.dto.PriceBenchmark;
 import com.intermanage.backend.dataentry.dto.CatalogListPage;
 import com.intermanage.backend.dataentry.dto.CatalogListRequest;
 import com.intermanage.backend.dataentry.dto.CatalogProduct;
@@ -158,7 +159,42 @@ public class DataEntryService {
         return result;
     }
 
-    private record LoadedInvoice(DataEntryInvoice invoice, List<KsefInvoiceReader.Line> lines) {
+    private record LoadedInvoice(DataEntryInvoice invoice, List<KsefInvoiceReader.Line> lines,
+            List<KsefInvoiceReader.LineCodes> codes, KsefInvoiceReader.Settlement settlement) {
+    }
+
+    /**
+     * Faktura do wprowadzenia przez serwer (Przyjęcie dostaw): pozycje jak {@link #invoiceLines}, a do tego
+     * {@code otherEans} każdej pozycji (EAN-y z poprawną cyfrą kontrolną z innych pól niż wybrany kod, do poprawienia
+     * EAN-u z literówką) i {@code depositCharges}: obciążenia z kaucją z sekcji Rozliczenie (poza pozycjami).
+     */
+    public record EntryInvoice(List<InvoiceLine> lines, List<List<String>> otherEans, BigDecimal depositCharges) {
+    }
+
+    @Transactional
+    public EntryInvoice entryInvoice(UUID storeId, UUID invoiceId) {
+        LoadedInvoice loaded = load(storeId, invoiceId, ProductCodeSources.AUTO, true);
+        List<String> keys = ProductCodeSources.keys(loaded.codes());
+        List<InvoiceLine> lines = new ArrayList<>();
+        List<List<String>> others = new ArrayList<>();
+        for (int i = 0; i < loaded.lines().size(); i++) {
+            DataEntryLine row = loaded.invoice().lines().get(i);
+            lines.add(new InvoiceLine(row, loaded.lines().get(i)));
+            KsefInvoiceReader.LineCodes codes = loaded.codes().get(i);
+            String own = key(row.ean());
+            others.add(keys.stream().flatMap(source -> ProductCodeSources.candidates(codes, source).stream())
+                    .filter(ProductCodeSources::validGtin).map(DataEntryService::ean).filter(Objects::nonNull)
+                    .filter(code -> !key(code).equals(own)).distinct().toList());
+        }
+        BigDecimal charges = BigDecimal.ZERO;
+        if (loaded.settlement() != null) {
+            for (KsefInvoiceReader.SettlementItem item : loaded.settlement().charges()) {
+                if (item.deposit() && item.amount() != null) {
+                    charges = charges.add(item.amount());
+                }
+            }
+        }
+        return new EntryInvoice(lines, others, charges);
     }
 
     private LoadedInvoice load(UUID storeId, UUID invoiceId, String source, boolean withBeforeCorrection) {
@@ -326,7 +362,8 @@ public class DataEntryService {
         return new LoadedInvoice(new DataEntryInvoice(summary.id(), summary.invoiceNumber(), summary.sellerName(),
                 summary.sellerNip(), summary.issueDate(), chosen, List.copyOf(sources), rows,
                 total(invoice, counted, KsefInvoiceReader.TaxRow::net, KsefInvoiceReader.Line::net),
-                total(invoice, counted, KsefInvoiceReader.TaxRow::vat, KsefInvoiceReader.Line::vat), correction), lines);
+                total(invoice, counted, KsefInvoiceReader.TaxRow::vat, KsefInvoiceReader.Line::vat), correction), lines,
+                lineCodes, invoice.settlement());
     }
 
     private static DataEntryInvoice.Correction correction(KsefInvoiceReader.Invoice invoice,
@@ -481,6 +518,19 @@ public class DataEntryService {
         Map<String, BigDecimal> required = margins.effectiveByCode(storeId);
         return nomenclatures.findAllByStore(storeId).stream()
                 .map(item -> new NomenclatureItem(item.getCode(), item.getName(), required.get(item.getCode())))
+                .toList();
+    }
+
+    /** Najmniej artykułów w podrodzinie (z tym rodzajem sprzedaży), żeby mediana coś mówiła. */
+    static final int BENCHMARK_MIN_ARTICLES = 5;
+
+    /** Mediany ceny zakupu jednostki w podrodzinach kartoteki ({@link PriceBenchmark}). */
+    @Transactional(readOnly = true)
+    public List<PriceBenchmark> priceBenchmarks(UUID storeId) {
+        return catalog.findPriceBenchmarks(storeId, BENCHMARK_MIN_ARTICLES).stream()
+                .map(row -> new PriceBenchmark(row.getSubfamilyCode(), row.getUnit(),
+                        BigDecimal.valueOf(row.getMedian()).setScale(4, RoundingMode.HALF_UP),
+                        Math.toIntExact(row.getArticles())))
                 .toList();
     }
 

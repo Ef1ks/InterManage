@@ -32,6 +32,24 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
 
     List<Product> findByStoreIdAndItm8In(UUID storeId, Collection<String> itm8s);
 
+    /**
+     * ITM8 artykułów, których kod bez zer wiodących zaczyna się od {@code from} ({@code to} = {@code from} jako liczba
+     * o jeden większa, {@link ProductSearch#codeRangeEnd}): główny EAN, obowiązujący EAN z multikodów albo ITM8.
+     * Przedział zamiast {@code like 'kod%'}, bo przy kolacji C.UTF-8 Postgres nie używa do LIKE zwykłego indeksu;
+     * każda gałąź idzie po swoim indeksie (V51, V61, V243), więc to ułamek milisekundy zamiast przeglądania kartoteki.
+     */
+    @Query(value = """
+            select p.itm8 from products p
+            where p.store_id = :storeId and ltrim(p.ean, '0') >= :from and ltrim(p.ean, '0') < :to
+            union
+            select c.itm8 from product_codes c
+            where c.store_id = :storeId and c.current and ltrim(c.ean, '0') >= :from and ltrim(c.ean, '0') < :to
+            union
+            select p.itm8 from products p
+            where p.store_id = :storeId and ltrim(p.itm8, '0') >= :from and ltrim(p.itm8, '0') < :to
+            """, nativeQuery = true)
+    List<String> findItm8sByCodePrefix(UUID storeId, String from, String to);
+
     /** Artykuł z ceną sprzedaży narzuconą przez centralę (CENA_CAD). */
     interface CadencierPrice {
         String getItm8();

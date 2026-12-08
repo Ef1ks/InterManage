@@ -152,6 +152,9 @@ public class Delivery {
     @Column(name = "close_job_id")
     private UUID closeJobId;
 
+    @Column(name = "deposit_job_id")
+    private UUID depositJobId;
+
     @Column(name = "sla_notified_at")
     private Instant slaNotifiedAt;
 
@@ -344,6 +347,11 @@ public class Delivery {
         this.productFileItemId = productFileItemId;
     }
 
+    /** Makro kaucji ruszyło; zamknięcie po jego końcu. */
+    public void depositing(UUID jobId) {
+        this.depositJobId = jobId;
+    }
+
     public void closing(UUID jobId) {
         this.entryState = EntryState.CLOSING;
         this.closeJobId = jobId;
@@ -370,6 +378,7 @@ public class Delivery {
         this.productFileItemId = null;
         this.priceFileId = null;
         this.closeJobId = null;
+        this.depositJobId = null;
     }
 
     public void slaNotified() {
@@ -430,6 +439,10 @@ public class Delivery {
 
     public Instant getXmlSavedAt() {
         return xmlSavedAt;
+    }
+
+    public UUID getDepositJobId() {
+        return depositJobId;
     }
 
     public UUID getProductFileItemId() {

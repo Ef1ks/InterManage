@@ -31,4 +31,10 @@ public interface DeliveryEntryAssistant {
 
     /** Pozycja → ITM8 wybranego kandydata; brak klucza = żaden nie pasuje na pewno. */
     Map<Integer, String> pickProducts(List<LinkQuestion> questions);
+
+    /**
+     * Pozycja z EAN-em spoza kartoteki ({@code code} = ten EAN): czy to towar, który jest już w kartotece pod innym
+     * kodem (producent zmienił kod, inny kod opakowania). Pozycja → ITM8 tego artykułu; brak klucza = nowy towar.
+     */
+    Map<Integer, String> sameProducts(List<LinkQuestion> questions);
 }

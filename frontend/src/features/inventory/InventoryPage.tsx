@@ -91,6 +91,44 @@ function StoreInventory({ store }: { store: StoreSummary }) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  // Kursor stoi w wyszukiwarce przez cały czas na stronie (wejście, powrót do okna, wybór artykułu z listy, klik
+  // w puste miejsce), żeby kolejny skan od razu trafiał w pole. Nie zabiera go innemu polu, przyciskowi karty ani
+  // oknu, a zaznaczonego tekstu (kopiowanie z karty) nie gubi. Na telefonie bez tego, bo wysuwałaby się klawiatura.
+  const focusField = (selectAll: boolean) => {
+    if (window.matchMedia('(pointer: coarse)').matches) return
+    if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
+    const field = [searchInput.current, jumpInput.current].find((input) => input && input.offsetParent !== null)
+    if (!field) return
+    const active = document.activeElement
+    const free = !active || active === document.body || active === field || active.closest('[data-itm8]') != null
+    if (!free) return
+    if (active !== field) field.focus({ preventScroll: true })
+    // Cały kod w polu i otwarty artykuł: następny skan zastępuje kod zamiast dopisywać się obok.
+    if (selectAll && isCode(field.value)) field.select()
+  }
+  const focusFieldRef = useRef(focusField)
+  useEffect(() => {
+    focusFieldRef.current = focusField
+  })
+  useEffect(() => {
+    const refocus = () => focusFieldRef.current(false)
+    const afterClick = () => {
+      // Po kliknięciu fokus już się ustalił; zaznaczanie tekstu myszą zostaje.
+      if (!window.getSelection()?.isCollapsed) return
+      setTimeout(refocus)
+    }
+    refocus()
+    window.addEventListener('focus', refocus)
+    document.addEventListener('pointerup', afterClick)
+    return () => {
+      window.removeEventListener('focus', refocus)
+      document.removeEventListener('pointerup', afterClick)
+    }
+  }, [])
+  useEffect(() => {
+    if (selected) focusFieldRef.current(true)
+  }, [selected])
+
   // Po przejściu z pola kodu nowa karta zaczyna się od góry. W efekcie, bo ScrollRestoration przywraca pozycję
   // po każdej zmianie adresu na tej samej ścieżce.
   useEffect(() => {
@@ -200,6 +238,9 @@ function StoreInventory({ store }: { store: StoreSummary }) {
 }
 
 const withoutLeadingZeros = (code: string | null) => code?.replace(/^0+/, '') ?? ''
+
+/** Cały kod w polu (EAN-8 do EAN-14 albo ITM8), a nie fragment nazwy. */
+const isCode = (text: string) => /^\d{8,14}$/.test(text.trim())
 
 /**
  * Artykuł dla zeskanowanego kodu: główny EAN ma pierwszeństwo, bo krótki kod bywa też początkiem dłuższych. Artykuł,
@@ -334,18 +375,43 @@ function ProductList({
     scroller.current?.scrollTo({ top: 0 })
   }, [debouncedQuery, debouncedFilters])
 
-  // Wyszukiwanie z jednym wynikiem (np. zeskanowany EAN) od razu otwiera artykuł. Raz na wyszukiwanie, więc powrót
-  // do listy na telefonie („Lista artykułów”) nie otwiera go ponownie; wynik poprzedniego zapytania się nie liczy.
+  // Wyszukiwanie z jednym artykułem (np. zeskanowany EAN) od razu otwiera artykuł, a przy kodzie, który ma kilka
+  // artykułów, ten z głównym EAN-em (`pickScanned`, jak pole kodu nad kartą). Raz na wyszukiwanie, więc powrót do listy
+  // na telefonie („Lista artykułów”) nie otwiera go ponownie; wynik poprzedniego zapytania się nie liczy.
   const autoOpened = useRef<string | null>(null)
-  const single = !list.isPlaceholderData && total === 1 && items.length === 1 ? items[0].itm8 : null
+  const firstPage = list.isPlaceholderData ? undefined : list.data?.pages[0]
+  const single = firstPage && debouncedQuery.trim() ? (pickScanned(firstPage, debouncedQuery)?.itm8 ?? null) : null
   useEffect(() => {
     if (!debouncedQuery.trim() || !single) return
     const key = `${debouncedQuery}|${debouncedFilters}`
     if (autoOpened.current === key) return
     autoOpened.current = key
     if (single !== selected) onSelect(single)
-  }, [debouncedQuery, debouncedFilters, single, selected, onSelect])
+    // Ten sam artykuł zeskanowany drugi raz: kod i tak gotowy do zastąpienia następnym skanem.
+    else if (isCode(debouncedQuery) && document.activeElement === inputRef.current) inputRef.current?.select()
+  }, [debouncedQuery, debouncedFilters, single, selected, onSelect, inputRef])
 
+  // Enter (czytniki kodów kończą nim skan) szuka od razu, bez czekania na opóźnienie wyszukiwania.
+  const lastEnter = useRef(0)
+  const searchNow = async () => {
+    const wanted = query.trim()
+    if (!wanted) return
+    const current = ++lastEnter.current
+    try {
+      const page = await findProducts(storeId, wanted)
+      if (current !== lastEnter.current) return
+      const match = pickScanned(page, wanted)
+      if (!match) return
+      // Wynik tego samego zapytania z listy nie otworzy go drugi raz.
+      autoOpened.current = `${wanted}|${filterParams(filters).toString()}`
+      onSelect(match.itm8)
+      if (match.itm8 === selected && isCode(wanted)) inputRef.current?.select()
+    } catch {
+      // Lista pokaże błąd sama.
+    }
+  }
+
+  // Strzałki góra / dół zmieniają artykuł, także gdy kursor stoi w wyszukiwarce (wtedy tam zostaje).
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()
@@ -353,7 +419,9 @@ function ProductList({
     const next = items[Math.min(Math.max(index + (event.key === 'ArrowDown' ? 1 : -1), 0), items.length - 1)]
     if (!next) return
     onSelect(next.itm8)
-    scroller.current?.querySelector<HTMLButtonElement>(`[data-itm8="${next.itm8}"]`)?.focus({ preventScroll: false })
+    const row = scroller.current?.querySelector<HTMLButtonElement>(`[data-itm8="${next.itm8}"]`)
+    if (event.target === inputRef.current) row?.scrollIntoView({ block: 'nearest' })
+    else row?.focus({ preventScroll: false })
   }
 
   return (
@@ -366,13 +434,15 @@ function ProductList({
     >
       <div className="grid gap-2 border-b p-3">
         <div className="flex gap-2">
-          <SearchInput
-            className="min-w-0 flex-1"
-            value={query}
-            onChange={onQueryChange}
-            inputRef={inputRef}
-            placeholder="Szukaj: nazwa, marka, EAN, ITM8"
-          />
+          <div className="min-w-0 flex-1" onKeyDown={move}>
+            <SearchInput
+              value={query}
+              onChange={onQueryChange}
+              onEnter={() => void searchNow()}
+              inputRef={inputRef}
+              placeholder="Szukaj: nazwa, marka, EAN, ITM8"
+            />
+          </div>
           <Button
             variant={filtersOpen ? 'secondary' : 'outline'}
             className="h-10 shrink-0"

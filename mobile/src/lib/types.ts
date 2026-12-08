@@ -541,8 +541,25 @@ export type ChatMessage = {
   mentionsMe: boolean
   canRetract: boolean
   canRestore: boolean
+  /** Wiadomość, na którą ta odpowiada (podgląd nad treścią). */
+  replyTo: ChatReply | null
   /** Identyfikator nadany przez nadawcę przed wysłaniem (kolejka bez sieci łączy po nim swoją wiadomość). */
   clientId?: string | null
+  /** Reakcje emotkami, w kolejności pierwszej reakcji. */
+  reactions: ChatReaction[]
+}
+
+/** Reakcja emotką: ile osób, czy jestem wśród nich i kto. */
+export type ChatReaction = { emoji: string; count: number; mine: boolean; names: string[] }
+
+export type ChatReply = {
+  id: string
+  authorId: string | null
+  authorName: string | null
+  /** Przy cofniętej `null`. */
+  preview: string | null
+  attachmentCount: number
+  retracted: boolean
 }
 
 export type ChatThread = {
@@ -718,6 +735,10 @@ export type PluCard = {
   confidence: number | null
   /** Odczyt pewny: makro ruszyło od razu, bez potwierdzenia. */
   certain: boolean
+  /** Kody EAN odczytane z etykiety. */
+  barcodes: string[]
+  /** Artykuł znaleziony po kodzie z etykiety (propozycje AI tylko bez trafienia). */
+  barcodeMatch: boolean
   article: PluCardArticle | null
   candidates: PluCardArticle[]
   macro: PluMacroState | null

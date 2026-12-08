@@ -42,6 +42,7 @@ import {
   TagIcon,
   TagsIcon,
   Trash2Icon,
+  TicketPercentIcon,
   TrendingDownIcon,
   Undo2Icon,
   WandSparklesIcon,
@@ -129,6 +130,7 @@ import {
   fetchDataEntryDelivery,
   lookupProducts,
   useDataEntryNomenclature,
+  usePriceBenchmarks,
   useLinkProduct,
   useCorrectionBons,
   useLoadedKsefInvoice,
@@ -156,7 +158,15 @@ import {
   ColumnFillDialog,
   type ColumnFillTarget,
 } from './column-fill'
-import { applyText, COLUMNS, type Column, type ColumnKey, nomenclatureNames, pricingOf } from './grid-values'
+import {
+  applyText,
+  COLUMNS,
+  type Column,
+  type ColumnKey,
+  nomenclatureNames,
+  pricingOf,
+  VERIFY_COLUMNS,
+} from './grid-values'
 import { ColumnFilter } from './ColumnFilter'
 import {
   type ColumnFilters,
@@ -215,6 +225,9 @@ import {
   emptyRow,
   mergeVisible,
   belowRequiredMargin,
+  benchmarkKey,
+  CHEAP_SHARE,
+  cheapPurchase,
   missingDeposit,
   needsAi,
   needsProductFile,
@@ -358,6 +371,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const canUseAi = useCan('DATA_ENTRY', 'EDIT')
   const { data: nomenclature = [] } = useDataEntryNomenclature(store.id)
   const names = useMemo(() => nomenclatureNames(nomenclature), [nomenclature])
+  const { data: priceBenchmarks } = usePriceBenchmarks(store.id)
   const { data: rounding } = usePriceRoundingRules(store.id)
   const gridRef = useRef<GridHandle>(null)
   // Pusta tabela: fokus od razu w EAN-ie pierwszego wiersza, więc skan trafia do tabeli bez klikania.
@@ -502,8 +516,11 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
           }
         : null,
       rowPrice: documentPrice,
+      benchmarks: new Map(
+        (priceBenchmarks ?? []).map((item) => [benchmarkKey(item.subfamilyCode, item.unit), item] as const),
+      ),
     }),
-    [nomenclature, rounding, supplierPriceFor, supplier, supplierMargin],
+    [nomenclature, rounding, supplierPriceFor, supplier, supplierMargin, priceBenchmarks],
   )
   // Wysokość przyklejonego paska nad tabelą: pod nim przykleja się nagłówek kolumn.
   const [toolbarHeight, setToolbarHeight] = useState(0)
@@ -513,13 +530,15 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const [draftToolbar, setDraftToolbar] = useState<ToolbarLayout | null>(null)
   const editingLayout = draftToolbar !== null
   const toolbarLayout = draftToolbar ?? savedLayout.toolbar
+  // Wiersze z bonu bazy (po „Weryfikuj” w Dostawie z bazy): kolumny z Ceną BL, marżą przy niej i różnicami.
+  const verifying = rows.some((row) => row.base)
   const gridColumns = useMemo(
     () =>
-      COLUMNS.map((column) => {
+      (verifying ? VERIFY_COLUMNS : COLUMNS).map((column) => {
         const width = savedLayout.columns[column.key]
         return width ? { ...column, width } : column
       }),
-    [savedLayout.columns],
+    [savedLayout.columns, verifying],
   )
   const saveLayout = useUserLayoutSaver(userLayout)
   const finishLayoutEdit = () => {
@@ -1071,7 +1090,9 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
         setRows((current) =>
           current.map((row) => {
             const suggestion = byKey.get(row.id)
-            return suggestion ? withSuggestion(row, suggestion) : row
+            // Podrodzina od AI (pewna albo zgodna z kartoteką) od razu daje cenę sugerowaną; „do sprawdzenia” nie
+            // wpisuje podrodziny, więc cena przychodzi dopiero z wyborem z listy.
+            return suggestion ? withAutoSalePrice(row, withSuggestion(row, suggestion), pricing) : row
           }),
         )
         const toCheck = response.items.filter((item) => item.status === 'TO_CHECK').length
@@ -1113,6 +1134,8 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const depositCount = filled.filter(missingDeposit).length
   const lowMargin = (row: DataEntryRow) => serviceKind(row) === null && belowRequiredMargin(row, pricing)
   const lowMarginCount = filled.filter(lowMargin).length
+  const cheap = (row: DataEntryRow) => cheapPurchase(row, pricing) !== null
+  const cheapCount = filled.filter(cheap).length
   const totals = useMemo(() => invoiceTotals(rows, invoice), [rows, invoice])
   // Sumy w wierszu „Razem” pod tabelą, każda pod swoją kolumną (wcześniej w rzędzie nad tabelą).
   const footer: GridFooter = {
@@ -1129,6 +1152,14 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
         value: formatMoney(totals.saleValue),
         title: 'Wartość w cenach sprzedaży brutto (ilość × cena sprzedaży)',
       },
+      margin:
+        totals.margin === null
+          ? undefined
+          : {
+              label: 'Marża',
+              value: `${totals.margin.toLocaleString('pl-PL', { maximumFractionDigits: 1 })}%`,
+              title: 'Marża całej tabeli od sprzedaży brutto (wiersze z ilością, ceną netto i ceną sprzedaży)',
+            },
     },
     extra: [
       {
@@ -1195,7 +1226,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       return
     }
     const all = currentDraft().rows
-    const quick = kind === 'deposit' ? missingDeposit : kind === 'margin' ? lowMargin : null
+    const quick = kind === 'deposit' ? missingDeposit : kind === 'margin' ? lowMargin : kind === 'cheap' ? cheap : null
     setRowFilter({
       kind,
       columns,
@@ -1213,7 +1244,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
 
   const [sort, setSort] = useState<ColumnSort | null>(null)
   const sortRows = (key: ColumnKey, direction: SortDirection) => {
-    const column = COLUMNS.find((item) => item.key === key)
+    const column = gridColumns.find((item) => item.key === key)
     setSort({ key, direction })
     setRows((current) => sortedRows(current, key, direction, column ? isNumericColumn(column) : false, pricing))
   }
@@ -1445,8 +1476,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
     )
 
   // Weryfikacja z dostawy z bazy (wiersze z bonem): wydruk różnic aktualnej ceny sprzedaży i Ceny BL z marżami.
-  const hasBaseRows = rows.some((row) => row.base)
-  const priceDifferences = hasBaseRows
+  const priceDifferences = verifying
     ? priceDifferenceLines(chosenArticles.length > 0 ? chosenArticles : rows.filter(isArticle))
     : []
   const printDifferences = async () => {
@@ -2258,7 +2288,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                     }
                     onClick={() => void savePriceChanges()}
                   />
-                  {hasBaseRows && (
+                  {verifying && (
                     <ActionItem
                       icon={<PrinterIcon />}
                       label="Różnice cen z Ceną BL"
@@ -2641,6 +2671,19 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                 >
                   <TrendingDownIcon />
                   <span className="min-w-0 truncate">Za mała marża ({lowMarginCount})</span>
+                </Button>
+              ) : null,
+            cheap:
+              rows.length > 0 && (cheapCount > 0 || rowFilter?.kind === 'cheap') ? (
+                <Button
+                  variant="outline"
+                  className={cn(rowFilter?.kind === 'cheap' && ACTION_TONES.warn)}
+                  aria-pressed={rowFilter?.kind === 'cheap'}
+                  onClick={() => toggleRowFilter('cheap')}
+                  title={`Nowe artykuły z ceną zakupu kg, litra albo sztuki poniżej ${Math.round(CHEAP_SHARE * 100)}% typowej (mediany) w ich podrodzinie: zwykle towar z krótkim terminem na własną promocję`}
+                >
+                  <TicketPercentIcon />
+                  <span className="min-w-0 truncate">Tańsze od podobnych ({cheapCount})</span>
                 </Button>
               ) : null,
             deposit:
@@ -3047,7 +3090,7 @@ const ROW_ACTION = 'h-full min-w-0 flex-1 rounded-md px-0 @max-[1.1rem]:[&_svg]:
  * te, które przeszły filtr.
  */
 type RowFilter = {
-  kind: 'deposit' | 'margin' | null
+  kind: 'deposit' | 'margin' | 'cheap' | null
   columns: ColumnFilters
   known: Set<string>
   pass: Set<string>
