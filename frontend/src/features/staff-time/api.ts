@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api, downloadFile, printFile } from '@/lib/api'
+import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import type {
   ScheduleDepartment,
   TimeAttention,
@@ -71,7 +72,10 @@ export function useTimeAttention(storeId: string, enabled: boolean) {
     queryKey: ['staff-time', storeId, 'attention'],
     queryFn: () => api<TimeAttention>(path(storeId, '/attention')),
     enabled,
-    refetchInterval: 5 * 60_000,
+    // Odbicie z kiosku przychodzi wiadomością `staff-time`.
+    refetchInterval: livePoll(5 * 60_000),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
 }
 

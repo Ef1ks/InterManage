@@ -158,6 +158,46 @@ class PluPriorityIntegrationTests {
                 .andExpect(jsonPath("$.items[?(@.itm8 == '" + CHEESE + "')].run.source").value("MACRO"));
     }
 
+    /** Kody PLU, kaucje i ceny z plików .PRO zlecone z przeglądarki; to, co idzie do linii makra, jest sprawdzane. */
+    @Test
+    void dataEntryMacrosRunOnStoreComputer() throws Exception {
+        String agent = addAgent("Biuro");
+        poll(agent);
+        String macros = "/api/stores/" + storeId + "/agent-macros";
+        String plu = JsonPath.read(mvc.perform(post(macros + "/plu-codes").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"items":[{"ean":"2400001000005","deposit":null},{"ean":"2400002000004","deposit":70}],
+                                 "section":"1","labelFormat":"83","pluType":"2","shelfLifeDays":10}"""))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        String deposits = JsonPath.read(mvc.perform(post(macros + "/deposits").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\":[{\"ean\":\"5900000000001\",\"deposit\":80}]}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        String pro = JsonPath.read(mvc.perform(post(macros + "/pro-import").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"files":[{"code":"482101","name":"3-12","dateFrom":"2026-12-03",
+                                 "dateTo":"2026-12-12","path":"N:\\\\ALOA\\\\PRO\\\\IMPORT\\\\3-12.PRO"}]}"""))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(jdbc.queryForList("select kind || ':' || steps_total from agent_macro_jobs where id in "
+                + "(?::uuid, ?::uuid, ?::uuid) order by kind", String.class, plu, deposits, pro))
+                .containsExactly("DEPOSIT:0", "PLU_CODES:2", "PRO_IMPORT:1");
+        assertThat(jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class, pro))
+                .contains("FILEOPEN|N:\\ALOA\\PRO\\IMPORT\\3-12.PRO|30000");
+
+        mvc.perform(post(macros + "/pro-import").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"files":[{"code":"482101","name":"3-12","dateFrom":"2026-12-03",
+                                 "dateTo":"2026-12-12","path":"N:\\\\x.PRO|WINCLOSE"}]}"""))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(macros + "/plu-codes").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"items":[{"ean":"24000010|0005"}],"section":"1","labelFormat":"83","pluType":"2"}"""))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(macros + "/deposits").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\":[{\"ean\":\"5900000000001\",\"deposit\":null}]}"))
+                .andExpect(status().isBadRequest());
+    }
+
     private String url(String path) {
         return "/api/stores/" + storeId + "/plu-priorities" + path;
     }

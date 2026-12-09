@@ -327,6 +327,12 @@ class ShelfMapIntegrationTests {
 
         String data = collectorGet(key, "/api/collector/shelf/data");
         assertThat(data).contains("O\t" + round + "\tAlejka 1 – lodówki").contains("B\t" + batch + "\t" + DAIRY);
+        // Kolektor od 1.16.0 pobiera dane tylko po zmianie wersji z /status (shelfv = nagłówek X-Shelf-Version).
+        String shelfVersion = mvc.perform(get("/api/collector/shelf/data")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + key))
+                .andReturn().getResponse().getHeader("X-Shelf-Version");
+        assertThat(shelfVersion).isNotBlank();
+        assertThat(collectorGet(key, "/api/collector/status")).contains("shelf=1").contains("shelfv=" + shelfVersion);
         String lines = collectorGet(key, "/api/collector/shelf/rounds/" + round);
         assertThat(lines.lines()).hasSize(1);
         assertThat(lines).startsWith("L\t1\t" + batch + "\t" + DAIRY).contains("Alejka 1 · Regał B · półka 2");
@@ -344,6 +350,7 @@ class ShelfMapIntegrationTests {
         mvc.perform(post("/api/collector/shelf/rounds/" + round + "/finished")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + key)).andExpect(status().isOk());
         assertThat(collectorGet(key, "/api/collector/shelf/data")).doesNotContain("O\t" + round);
+        assertThat(collectorGet(key, "/api/collector/status")).doesNotContain("shelfv=" + shelfVersion);
 
         mvc.perform(put(path("/feature")).with(csrf()).cookie(owner).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"enabled\":false}"));

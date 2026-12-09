@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { resumeMacro } from '@/features/agent-macros/api'
 import { api } from '@/lib/api'
+import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import type { CollectorPromotion, CollectorPromotionDetails } from '@/lib/types'
 
 import { collectorListsKey } from './lists-api'
@@ -30,7 +31,9 @@ export function useWaitingCollectorPromotions(storeId: string, enabled: boolean)
     queryKey: [...promotionsKey(storeId), 'count'],
     queryFn: () => api<{ waiting: number }>(`${basePath(storeId)}/count`),
     enabled,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: livePoll(5 * 60_000),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
 }
 

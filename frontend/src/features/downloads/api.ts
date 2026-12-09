@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
+import { minutes } from '@/lib/poll'
 
 export type DownloadChangeKind = 'ADDED' | 'CHANGED' | 'FIXED'
 
@@ -64,7 +65,8 @@ export function useDownloads() {
   return useQuery({
     queryKey: downloadsKey,
     queryFn: () => api<Download[]>('/downloads'),
-    refetchInterval: 10 * 60_000,
+    // Nowa wersja programu nie jest pilna co do minuty.
+    refetchInterval: minutes(30),
   })
 }
 

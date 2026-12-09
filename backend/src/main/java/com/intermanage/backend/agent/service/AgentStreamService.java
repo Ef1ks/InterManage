@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -124,9 +125,13 @@ public class AgentStreamService {
     private final AgentMachineStates states;
     private final AgentRemoteHelp remoteHelp;
     private final AgentDataFreshnessService freshness;
+    private final StoreFileQueueService fileQueue;
+    /** Koniec okna ostatniego sprawdzenia wygasłych przydziałów ({@link #signalExpiredClaims}). */
+    private volatile Instant claimsCheckedUntil = Instant.now();
 
     public AgentStreamService(StoreAgentService agents, AgentMacroService macros, AgentMachineStates states,
-            AgentRemoteHelp remoteHelp, AgentDataFreshnessService freshness) {
+            AgentRemoteHelp remoteHelp, AgentDataFreshnessService freshness, StoreFileQueueService fileQueue) {
+        this.fileQueue = fileQueue;
         this.agents = agents;
         this.macros = macros;
         this.states = states;
@@ -224,6 +229,31 @@ public class AgentStreamService {
     public void onFileQueued(StoreFileQueueService.FileQueued event) {
         connections.values().stream().filter(connection -> connection.agent.storeId().equals(event.storeId()))
                 .forEach(connection -> connection.send("files", Map.of()));
+    }
+
+    /**
+     * Przydział pliku wygasł bez zapisu (agent albo przeglądarka nie zdążyli): plik znowu czeka, więc agenci sklepu
+     * dostają sygnał {@code files}, jak po dodaniu pliku. Dzięki temu zapasowe pytanie agenta o pliki
+     * ({@code fileClaimSeconds}) może być rzadkie: przydział wygasły wraca do agenta po minucie, a nie po kilku.
+     */
+    @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
+    public void signalExpiredClaims() {
+        Instant from = claimsCheckedUntil;
+        Instant to = Instant.now();
+        claimsCheckedUntil = to;
+        if (connections.isEmpty()) {
+            return;
+        }
+        try {
+            Set<UUID> stores = Set.copyOf(fileQueue.storesWithClaimsExpired(from, to));
+            if (stores.isEmpty()) {
+                return;
+            }
+            connections.values().stream().filter(connection -> stores.contains(connection.agent.storeId()))
+                    .forEach(connection -> connection.send("files", Map.of()));
+        } catch (RuntimeException e) {
+            log.warn("Nie udało się sprawdzić wygasłych przydziałów plików", e);
+        }
     }
 
     /** Po zatwierdzeniu: makro zaproponowane komputerowi idzie do niego od razu. */

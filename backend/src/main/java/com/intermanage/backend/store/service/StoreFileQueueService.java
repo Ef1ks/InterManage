@@ -201,6 +201,12 @@ public class StoreFileQueueService {
         return items;
     }
 
+    /** Sklepy, w których przydział pliku wygasł w {@code [from, to)} bez zapisu (plik znowu czeka na agenta). */
+    @Transactional(readOnly = true)
+    public List<UUID> storesWithClaimsExpired(Instant from, Instant to) {
+        return queue.storesWithClaimsExpired(from, to);
+    }
+
     /** Agent oddaje przydział bez błędu (np. odpowiedź do niego nie doszła). */
     @Transactional
     public void releaseForAgent(UUID agentId, List<UUID> ids) {

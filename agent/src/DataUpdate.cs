@@ -28,7 +28,8 @@ namespace Intermanage.Agent;
 internal sealed class DataUpdate
 {
     private const string ImportPrefix = "IMPORT_";
-    private static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(10);
+    /// <summary>Stan wgrań raportów w trakcie aktualizacji danych (okno z postępem); od 1.19.0 limit z serwera.</summary>
+    private static TimeSpan PollEvery => Limits.Seconds("updatePollSeconds", 20, 5, 120);
     /// <summary>Tyle makr najwyżej: pierwsze i ponowienia brakujących raportów.</summary>
     private static int MaxRounds => Limits.Count("updateRounds", 3, 1, 10);
     /// <summary>Odtwarzacz, który sam ponawia plik; po nim agent drukuje niezapisane raporty już tylko raz.</summary>

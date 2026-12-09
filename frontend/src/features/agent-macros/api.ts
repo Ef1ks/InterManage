@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, ApiError } from '@/lib/api'
+import { isLiveConnected } from '@/lib/live-events'
+import { BACKGROUND, BACKGROUND_STALE, minutes } from '@/lib/poll'
 import type { AgentActivity, AgentComputer, AgentMacroJob, PendingLabelsStatus } from '@/lib/types'
 
 /*
@@ -46,6 +48,22 @@ export type MacroRequest =
   | { macro: 'mea-codes'; codes: string[]; agentId?: string }
   | { macro: 'cad-priorities'; items: { itm8: string; topItm8: string }[]; agentId?: string }
   | { macro: 'plu-priorities'; itm8s: string[]; agentId?: string }
+  | {
+      macro: 'plu-codes'
+      items: { ean: string; deposit: number | null }[]
+      section: '1' | '2'
+      labelFormat: string
+      pluType: '1' | '2'
+      shelfLifeDays: number | null
+      agentId?: string
+    }
+  | { macro: 'deposits'; items: { ean: string; deposit: number }[]; agentId?: string }
+  /** Pliki .PRO już zapisane w folderze sklepu: makro wczytuje je w Mercalys z podanych ścieżek. */
+  | {
+      macro: 'pro-import'
+      files: { code: string; name: string; dateFrom: string; dateTo: string; path: string }[]
+      agentId?: string
+    }
   | { macro: 'base-receive' | 'base-close'; deliveryId: string; agentId?: string }
   /** Zamknięcia zatwierdzone na stronie: odtwarzacz na komputerze sklepu już o nie nie pyta. */
   | { macro: 'invoice-close'; ids: string[]; print: boolean; confirmed: true; agentId?: string }
@@ -90,13 +108,17 @@ export function useAgentActivity(storeId: string | undefined, enabled = true) {
       }
     },
     enabled: enabled && !!storeId,
-    // Zmiany przychodzą na żywo; odpytywanie łapie zgubioną wiadomość i aktualizację danych.
-    refetchInterval: (query) =>
-      query.state.data?.update || query.state.data?.jobs.some((job) => onComputer(job))
-        ? 5_000
-        : query.state.data?.waitingFiles || query.state.data?.jobs.some((job) => isActive(job))
-          ? 15_000
-          : 60_000,
+    // Zmiany przychodzą na żywo (`agent-macro`, koniec aktualizacji danych); odpytywanie łapie zgubioną wiadomość
+    // i kroki aktualizacji danych. Przy działającym strumieniu rzadziej.
+    refetchInterval: (query) => {
+      const live = isLiveConnected()
+      const data = query.state.data
+      if (data?.update || data?.jobs.some((job) => onComputer(job))) return live ? 15_000 : 5_000
+      if (data?.waitingFiles || data?.jobs.some((job) => isActive(job))) return live ? 60_000 : 15_000
+      return live ? minutes(15) : 60_000
+    },
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
 }
 

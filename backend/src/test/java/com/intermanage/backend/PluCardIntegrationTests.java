@@ -94,6 +94,7 @@ class PluCardIntegrationTests {
     void certainReadingStartsMacroAndLabelsFollow() throws Exception {
         when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
                 "Szynka ze szpinakiem i fetą", "wieprzowina 80%,\nszpinak, ser feta (mleko) | sól",
+                "Wartość odżywcza w 100 g:\nenergia 1046 kJ/250 kcal,\ntłuszcz 18 g",
                 "Zakład Mięsny Łąka, ul. Polna 1", "Przechowywać w temp. 0-6°C", PluProductType.COLD_CUT, 2,
                 new BigDecimal("0.95"), List.of(1), List.of()));
         String agent = addAgent("Biuro");
@@ -106,7 +107,8 @@ class PluCardIntegrationTests {
                 .andExpect(jsonPath("$.candidates[0].id").value(ham))
                 .andExpect(jsonPath("$.candidates[1].id").value(salad))
                 .andExpect(jsonPath("$.candidates.length()").value(2))
-                .andExpect(jsonPath("$.composition").value("wieprzowina 80%, szpinak, ser feta (mleko) sol"))
+                .andExpect(jsonPath("$.composition").value("wieprzowina 80%, szpinak, ser feta (mleko) sol. "
+                        + "Wartosc odzywcza w 100 g: energia 1046 kJ/250 kcal, tluszcz 18 g"))
                 .andExpect(jsonPath("$.producer").value("Zaklad Miesny Laka, ul. Polna 1"))
                 .andExpect(jsonPath("$.storage").value("Przechowywac w temp. 0-6 st. C"))
                 .andExpect(jsonPath("$.shelfLifeDays").value(4))
@@ -158,7 +160,7 @@ class PluCardIntegrationTests {
     @Test
     void uncertainReadingWaitsForChoiceAndCanBeCancelled() throws Exception {
         when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
-                "Sałatka", "śledź, majonez", null, null, PluProductType.OTHER, 1, new BigDecimal("0.6"),
+                "Sałatka", "śledź, majonez", null, null, null, PluProductType.OTHER, 1, new BigDecimal("0.6"),
                 List.of(2, 7, 1), List.of()));
         String id = JsonPath.read(scan().andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("TO_CONFIRM"))
@@ -203,7 +205,7 @@ class PluCardIntegrationTests {
         // AI wskazało sałatkę, ale kod wagowy z etykiety (2405770 + waga + cyfra kontrolna) to szynka; kod ze złą
         // cyfrą kontrolną i za krótki odpadają.
         when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
-                "Szynka", null, null, null, PluProductType.COLD_CUT, 1, new BigDecimal("0.5"), List.of(),
+                "Szynka", null, null, null, null, PluProductType.COLD_CUT, 1, new BigDecimal("0.5"), List.of(),
                 List.of("2 405770 012341", "2405770012342", "12")));
         scan().andExpect(status().isOk())
                 .andExpect(jsonPath("$.barcodeMatch").value(true))
@@ -223,7 +225,7 @@ class PluCardIntegrationTests {
                 values (?::uuid, '0000061665465', '5901234123457', false, ?::uuid, ?::uuid)""",
                 storeId, codeImport, codeImport);
         when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
-                "Pasztet", null, null, null, PluProductType.COLD_CUT, 0, new BigDecimal("0.2"), List.of(),
+                "Pasztet", null, null, null, null, PluProductType.COLD_CUT, 0, new BigDecimal("0.2"), List.of(),
                 List.of("5901234123457")));
         scan().andExpect(status().isOk())
                 .andExpect(jsonPath("$.barcodeMatch").value(true))
@@ -270,7 +272,7 @@ class PluCardIntegrationTests {
         jdbc.update("update products set brand = 'SOKOLOW' where id = ?::uuid", sokolow);
         jdbc.update("update products set brand = 'PEKPOL' where id = ?::uuid", pekpol);
         when(reader.read(any(), anyString(), anyList())).thenReturn(new PluLabelReader.Reading(
-                "Kiełbasa", null, "Pekpol Ostrołęka S.A., ul. Kołobrzeska 1", null, PluProductType.COLD_CUT, 1,
+                "Kiełbasa", null, null, "Pekpol Ostrołęka S.A., ul. Kołobrzeska 1", null, PluProductType.COLD_CUT, 1,
                 new BigDecimal("0.6"), List.of(2), List.of()));
         scan().andExpect(status().isOk())
                 .andExpect(jsonPath("$.candidates[0].id").value(pekpol))

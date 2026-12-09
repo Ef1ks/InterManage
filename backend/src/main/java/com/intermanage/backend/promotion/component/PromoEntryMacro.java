@@ -63,6 +63,14 @@ public final class PromoEntryMacro {
     private static final String CN_CLOSE_BUTTON = "Fermer";
     private static final String VAT_FIELD = "lstZ22_TVA_TxtBox";
 
+    private static final String DATES_AGAIN_LABEL = "DATY_PONOWNIE";
+    private static final String DATES_OK_LABEL = "DATY_OK";
+    /** Po typie operacji Mercalys przeładowuje stronę (podpowiada daty), dopiero potem makro wpisuje daty. */
+    private static final int AFTER_TYPE = 2500;
+    /** Tyle makro czeka, aż wpisane daty będą w polach, zanim wpisze je drugi raz. */
+    private static final int DATE_CHECK = 2000;
+    /** Między datą początku a końca. */
+    private static final int BEFORE_END_DATE = 1000;
     private static final int AFTER_EAN = 800;
     private static final int AFTER_SAVE = 1500;
     private static final int EXISTING_CHECK = 3000;
@@ -118,7 +126,7 @@ public final class PromoEntryMacro {
         List<String> out = new ArrayList<>();
         out.add("# Wprowadzanie promocji " + code + ": " + items.size() + " art." + (start != null ? ", od " + start : ""));
         out.add(ReportSaveMacro.OPEN_LINE);
-        header(out, code, name, start, end);
+        header(out, code, name, start, end, "");
         for (int index = 0; index < items.size(); index++) {
             article(out, items.get(index), index, items.size());
         }
@@ -133,13 +141,14 @@ public final class PromoEntryMacro {
         return String.join("\r\n", out) + "\r\n";
     }
 
-    private static void header(List<String> out, String code, String name, LocalDate start, LocalDate end) {
+    /** Nagłówek operacji do Wpisz (ar-e074); wspólny z {@link ProImportMacro}. */
+    static void header(List<String> out, String code, String name, LocalDate start, LocalDate end, String suffix) {
         out.add("WEBENSURE|" + WINDOW + "|" + MENU_ITEM + "|" + TARIFF_TAB);
         out.add("WEBCLICK|" + WINDOW + "|" + MENU_ITEM);
         out.add("WEBWAIT|" + WINDOW + "|" + CODE_FIELD + "||" + PAGE_TIMEOUT_MS);
         out.add("WEBKEY|" + WINDOW + "|" + CODE_FIELD + "|^a" + code + "{Tab}");
         // Operacja z tym kodem już jest: Usuń, Tak, kod od nowa.
-        out.add("WEBIFVALUE|" + WINDOW + "|" + NAME_FIELD + "|\\S|" + FREE_CODE_LABEL + "|" + EXISTING_CHECK);
+        out.add("WEBIFVALUE|" + WINDOW + "|" + NAME_FIELD + "|\\S|" + FREE_CODE_LABEL + suffix + "|" + EXISTING_CHECK);
         out.add("WEBCLICK|" + WINDOW + "|" + DELETE_BUTTON);
         out.add("WEBWAIT|" + DIALOG + "|Oui|" + DELETE_TEXT + "|" + PAGE_TIMEOUT_MS);
         out.add("WEBCLICK|" + DIALOG + "|Oui");
@@ -147,13 +156,24 @@ public final class PromoEntryMacro {
         out.add("WEBWAIT|" + WINDOW + "|" + CODE_FIELD + "||" + PAGE_TIMEOUT_MS);
         out.add("WEBKEY|" + WINDOW + "|" + CODE_FIELD + "|^a" + code + "{Tab}");
         out.add("WEBVALUE|" + WINDOW + "|" + NAME_FIELD + "|^$|" + EXISTING_CHECK);
-        out.add("LABEL|" + FREE_CODE_LABEL);
+        out.add("LABEL|" + FREE_CODE_LABEL + suffix);
         out.add("WEBKEY|" + WINDOW + "|" + NAME_FIELD + "|^a" + name + "{Tab}");
         out.add("WEBKEY|" + WINDOW + "|" + TYPE_FIELD + "|^a" + TYPE + "{Tab}");
+        // Po typie Mercalys przeładowuje stronę i podpowiada daty: klawisze wpisane w trakcie przepadają. Czekanie na
+        // nową stronę, a gdy daty i tak się nie zgadzają, drugie podejście po kolejnej przerwie (jak w mercalys-macro.ts).
+        out.add("SLEEP|" + AFTER_TYPE);
+        dates(out, start, end);
         if (start != null) {
-            out.add("WEBKEY|" + WINDOW + "|" + START_FIELD + "|^a" + mercalysDate(start) + "{Tab}");
+            out.add("WEBIFVALUE|" + WINDOW + "|" + START_FIELD + "|" + datePattern(start) + "|" + DATES_AGAIN_LABEL
+                    + suffix + "|" + DATE_CHECK);
         }
-        out.add("WEBKEY|" + WINDOW + "|" + END_FIELD + "|^a" + mercalysDate(end) + "{Tab}");
+        out.add("WEBIFVALUE|" + WINDOW + "|" + END_FIELD + "|" + datePattern(end) + "|" + DATES_AGAIN_LABEL + suffix + "|"
+                + DATE_CHECK);
+        out.add(jump(DATES_OK_LABEL + suffix));
+        out.add("LABEL|" + DATES_AGAIN_LABEL + suffix);
+        out.add("SLEEP|" + AFTER_TYPE);
+        dates(out, start, end);
+        out.add("LABEL|" + DATES_OK_LABEL + suffix);
         out.add("WEBVALUE|" + WINDOW + "|" + CODE_FIELD + "|^" + code + "$");
         out.add("WEBVALUE|" + WINDOW + "|" + TYPE_FIELD + "|^" + TYPE + "$");
         if (start != null) {
@@ -170,6 +190,17 @@ public final class PromoEntryMacro {
         out.add("SLEEP|" + AFTER_QUESTION);
         out.add("WEBWAIT|" + WINDOW + "|" + ENTER_BUTTON + "||" + PAGE_TIMEOUT_MS);
         out.add("WEBCLICK|" + WINDOW + "|" + ENTER_BUTTON);
+    }
+
+    private static void dates(List<String> out, LocalDate start, LocalDate end) {
+        out.add("WEBWAIT|" + WINDOW + "|" + START_FIELD + "||" + PAGE_TIMEOUT_MS);
+        if (start != null) {
+            out.add("WEBKEY|" + WINDOW + "|" + START_FIELD + "|^a" + mercalysDate(start) + "{Tab}");
+            // Po wyjściu z pola początku Mercalys jeszcze go przelicza: pierwsza cyfra końca przepadała
+            // (sklep 10023, 9.12.2026: 21226 zamiast 121226).
+            out.add("SLEEP|" + BEFORE_END_DATE);
+        }
+        out.add("WEBKEY|" + WINDOW + "|" + END_FIELD + "|^a" + mercalysDate(end) + "{Tab}");
     }
 
     private static void article(List<String> out, Item item, int index, int count) {
@@ -249,7 +280,7 @@ public final class PromoEntryMacro {
     }
 
     /** Skok bez warunku: pola nie ma, więc WEBIFVALUE od razu przeskakuje (działa w każdym odtwarzaczu z LABEL). */
-    private static String jump(String label) {
+    static String jump(String label) {
         return "WEBIFVALUE|" + WINDOW + "|brak-pola|^$|" + label + "|0";
     }
 

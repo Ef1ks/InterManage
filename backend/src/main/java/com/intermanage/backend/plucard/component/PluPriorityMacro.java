@@ -270,7 +270,7 @@ public final class PluPriorityMacro {
         out.add(web("WEBWAIT", FREE_TEXT, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBCLICK", FREE_TEXT));
         out.add(web("WEBWAIT", COMMENT, "", PAGE_TIMEOUT_MS));
-        out.add(web("WEBKEY", COMMENT, "^aKOD: %" + PLU + "%"));
+        out.add(web("WEBSET", COMMENT, "KOD: %" + PLU + "%", PAGE_TIMEOUT_MS));
         out.add(web("WEBVALUE", COMMENT, "^KOD: %" + PLU + "%$"));
         out.add(web("WEBCLICK", FREE_TEXT_APPROVE));
         out.add(dialog("WEBWAIT", "Oui", KEEP_TEXT, PAGE_TIMEOUT_MS));

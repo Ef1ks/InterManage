@@ -45,6 +45,11 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/itm8-collect      {deliveryId, agentId?} zbierz brakujące ITM8 bonu
  * POST /api/stores/{storeId}/agent-macros/itm8-apply        {deliveryId, codes, agentId?} uzupełnij ITM8
  * POST /api/stores/{storeId}/agent-macros/mea-codes         {codes, agentId?} wpisz kody MEA (z listy do wpisania)
+ * POST /api/stores/{storeId}/agent-macros/plu-codes        {items: [{ean, deposit?}], section, labelFormat, pluType,
+ *                                                       shelfLifeDays?, agentId?} kody PLU dla nowych kodów 24
+ * POST /api/stores/{storeId}/agent-macros/deposits        {items: [{ean, deposit}], agentId?} same kaucje
+ * POST /api/stores/{storeId}/agent-macros/pro-import        {files: [{code, name, dateFrom, dateTo, path}], agentId?}
+ *                                                       ceny promocji z plików .PRO zapisanych w folderze sklepu
  * POST /api/stores/{storeId}/agent-macros/base-receive      {deliveryId, agentId?} wprowadź dostawę z bazy do Mercalys
  * POST /api/stores/{storeId}/agent-macros/base-close        {deliveryId, agentId?} Nr BL i zakończenie dostaw bonu
  * POST /api/stores/{storeId}/agent-macros/cad-priorities    {items, agentId?} ITM8 z cadencier: priorytet i aktywność
@@ -143,6 +148,30 @@ public class AgentMacroController {
             @Valid @RequestBody AgentMacroApi.MeaCodesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return macros.meaCodes(storeId, request, principal.getId());
+    }
+
+    @PostMapping("/plu-codes")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job pluCodes(@PathVariable UUID storeId,
+            @Valid @RequestBody AgentMacroApi.PluCodesRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macros.pluCodes(storeId, request, principal.getId());
+    }
+
+    @PostMapping("/deposits")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job deposits(@PathVariable UUID storeId,
+            @Valid @RequestBody AgentMacroApi.DepositsRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macros.deposits(storeId, request, principal.getId());
+    }
+
+    @PostMapping("/pro-import")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job proImport(@PathVariable UUID storeId,
+            @Valid @RequestBody AgentMacroApi.ProImportRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macros.proImport(storeId, request, principal.getId());
     }
 
     @PostMapping("/base-receive")

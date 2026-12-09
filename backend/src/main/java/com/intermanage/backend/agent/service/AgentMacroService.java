@@ -51,6 +51,9 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.InvoiceCloseMacro;
 import com.intermanage.backend.dataentry.component.PriceControlMacro;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
+import com.intermanage.backend.intake.component.DepositMacro;
+import com.intermanage.backend.plucard.component.PluCodesMacro;
+import com.intermanage.backend.promotion.component.ProImportMacro;
 import com.intermanage.backend.store.repository.StoreRepository;
 
 /**
@@ -123,7 +126,8 @@ public class AgentMacroService {
      */
     private static final Set<AgentMacroKind> RESUMABLE_KINDS = Set.of(AgentMacroKind.MEA_CODES,
             AgentMacroKind.ITM8_APPLY, AgentMacroKind.CAD_PRIORITY, AgentMacroKind.PRODUCT_FILES,
-            AgentMacroKind.PROMO_ENTRY, AgentMacroKind.PLU_PRIORITY);
+            AgentMacroKind.PROMO_ENTRY, AgentMacroKind.PLU_PRIORITY, AgentMacroKind.PRO_IMPORT,
+            AgentMacroKind.PLU_CODES);
     private static final Pattern RESUMED_TITLE = Pattern.compile(" · wznowione, krok \\d+ z \\d+$");
     private static final Pattern ORDER_CODE = Pattern.compile("(\\d{1,10})=(\\d{1,20})");
     private static final Pattern CLOSED_CODE = Pattern.compile("zamkniete=(\\d{1,20})");
@@ -218,6 +222,42 @@ public class AgentMacroService {
         }
         return create(storeId, AgentMacroKind.MEA_CODES, "Wpisz kody MEA (" + codes.size() + ")",
                 MeaCodeMacro.build(codes), null, codes.size(), request.agentId(), userId);
+    }
+
+    /**
+     * Ceny promocji z plików .PRO zapisanych w folderze sklepu ({@link ProImportMacro}): ścieżki podaje strona, bo pliki
+     * zapisuje przeglądarka. Początek przed dziś = dziś.
+     */
+    @Transactional
+    public AgentMacroApi.Job proImport(UUID storeId, AgentMacroApi.ProImportRequest request, UUID userId) {
+        List<ProImportMacro.File> files = request.files().stream()
+                .map(file -> new ProImportMacro.File(file.code().strip(), file.name().strip(), file.dateFrom(),
+                        file.dateTo(), file.path().strip()))
+                .toList();
+        String title = "Ceny promocji z plików (" + files.size() + ") · "
+                + String.join(", ", files.stream().map(ProImportMacro.File::code).toList());
+        return create(storeId, AgentMacroKind.PRO_IMPORT, title, ProImportMacro.build(files, LocalDate.now(StoreTime.ZONE)),
+                null, files.size(), request.agentId(), userId);
+    }
+
+    /** Kody PLU dla nowych kodów 24 z Wprowadzania danych ({@link PluCodesMacro}). */
+    @Transactional
+    public AgentMacroApi.Job pluCodes(UUID storeId, AgentMacroApi.PluCodesRequest request, UUID userId) {
+        List<PluCodesMacro.Item> items = request.items().stream()
+                .map(item -> new PluCodesMacro.Item(item.ean().strip(), item.deposit())).toList();
+        String macro = PluCodesMacro.build(items, new PluCodesMacro.Settings(request.section(),
+                request.labelFormat(), request.pluType(), request.shelfLifeDays()));
+        return create(storeId, AgentMacroKind.PLU_CODES, "Kody PLU (" + items.size() + ")", macro, null,
+                items.size(), request.agentId(), userId);
+    }
+
+    /** Same kaucje z Wprowadzania danych ({@link DepositMacro}, jak kaucje przyjęcia dostawy, bez dostawy). */
+    @Transactional
+    public AgentMacroApi.Job deposits(UUID storeId, AgentMacroApi.DepositsRequest request, UUID userId) {
+        List<DepositMacro.Item> items = request.items().stream()
+                .map(item -> new DepositMacro.Item(item.ean().strip(), item.deposit())).toList();
+        return create(storeId, AgentMacroKind.DEPOSIT, "Kaucje (" + items.size() + ")", DepositMacro.build(items),
+                null, items.size(), request.agentId(), userId);
     }
 
     /** Aktualizacja danych z Mercalys ({@link AgentDataUpdateService}). */

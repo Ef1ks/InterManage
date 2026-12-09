@@ -120,6 +120,8 @@ export function useLiveEvents() {
             break
           case 'collector-lists':
             invalidate('collector-lists')
+            // Inwentaryzacja i zamówienie z kolektora robią plik dla programu sklepu (licznik w menu).
+            invalidate('collector-files')
             if (message.action === 'received' && hearsCollectors) {
               announce(
                 `Dane z kolektora: ${text(message.name) ?? text(message.collector) ?? ''}`,

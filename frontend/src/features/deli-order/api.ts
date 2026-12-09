@@ -53,7 +53,8 @@ export function useDeliOverview(storeId: string, enabled = true) {
       }
       return overview
     },
-    refetchInterval: 60_000,
+    // Zamówienie od innego działu nie jest pilne co do minuty (licznik w menu, Pulpit).
+    refetchInterval: 5 * 60_000,
     enabled,
   })
 }

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
+import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import type { FileQueueItem } from '@/lib/types'
 
 export const fileQueueKey = (storeId: string) => ['stores', storeId, 'file-queue'] as const
@@ -14,15 +15,16 @@ export function useFileQueue(storeId: string, enabled = true) {
   })
 }
 
-/** Liczba plików w kolejce (pasek pod nagłówkiem aplikacji), odświeżana co 5 minut. */
+/** Liczba plików w kolejce (pasek pod nagłówkiem aplikacji); od razu po wiadomości `file-queue`. */
 export function useFileQueueCount(storeId: string | undefined) {
   return useQuery({
     queryKey: [...fileQueueKey(storeId ?? ''), 'count'],
     queryFn: () => api<{ count: number }>(`/stores/${storeId}/file-queue/count`),
     enabled: !!storeId,
     select: (data) => data.count,
-    refetchInterval: 5 * 60_000,
-    staleTime: 60_000,
+    refetchInterval: livePoll(5 * 60_000),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
 }
 

@@ -118,8 +118,11 @@ class CollectorIntegrationTests {
         assertThat(paired.get("time")).matches("\\d{14}");
         pair(next).andExpect(status().isForbidden());
 
-        assertThat(lines(statusOf(key).andExpect(status().isOk()).andReturn().getResponse()).get("catalog"))
-                .matches("[0-9a-f]{32}");
+        Map<String, String> collectorStatus = lines(statusOf(key).andExpect(status().isOk()).andReturn().getResponse());
+        assertThat(collectorStatus.get("catalog")).matches("[0-9a-f]{32}");
+        // Kolektor od 1.16.0: daty ważności i odstęp sprawdzania w /status, bez osobnego /shelf/status.
+        assertThat(collectorStatus.get("shelf")).isIn("0", "1");
+        assertThat(collectorStatus.get("check")).isEqualTo("15");
         statusOf("imk_zly").andExpect(status().isForbidden());
         mvc.perform(get("/api/collector/status")).andExpect(status().isForbidden());
         mvc.perform(get(url("")).cookie(owner))

@@ -28,6 +28,11 @@ internal enum AgentState
 internal sealed class AgentHost : IDisposable
 {
     private static readonly TimeSpan HelloEvery = TimeSpan.FromMinutes(5);
+    /// <summary>
+    /// Przy działającym strumieniu /hello rzadziej (od 1.19.0): rolę głównego agenta, stan danych, pliki i makra niesie
+    /// strumień, a /hello daje tylko konfigurację (foldery, limity, nowa wersja), która zmienia się rzadko.
+    /// </summary>
+    private static TimeSpan HelloWhileStreaming => Limits.Seconds("helloSeconds", 540, 300, 3600);
 
     private readonly object gate = new();
     private CancellationTokenSource? running;
@@ -225,7 +230,7 @@ internal sealed class AgentHost : IDisposable
                 UpdateOffered?.Invoke(config.Update);
                 ReportDataUpdate(config.DataUpdate);
                 delay = TimeSpan.FromSeconds(2);
-                await Task.Delay(HelloEvery, cancel);
+                await WaitForNextHelloAsync(cancel);
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested)
             {
@@ -242,6 +247,21 @@ internal sealed class AgentHost : IDisposable
                 await SafeDelay(delay, cancel);
                 delay = TimeSpan.FromSeconds(Math.Min(60, delay.TotalSeconds * 2));
             }
+        }
+    }
+
+    /// <summary>
+    /// Do następnego /hello: 5 minut bez strumienia, z działającym strumieniem <see cref="HelloWhileStreaming"/>.
+    /// Strumień zerwany w trakcie czekania skraca je z powrotem do 5 minut.
+    /// </summary>
+    private async Task WaitForNextHelloAsync(CancellationToken cancel)
+    {
+        var started = DateTime.UtcNow;
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(15), cancel);
+            var waited = DateTime.UtcNow - started;
+            if (waited >= HelloWhileStreaming || (waited >= HelloEvery && !Streaming)) return;
         }
     }
 

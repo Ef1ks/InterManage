@@ -35,7 +35,7 @@ class PluPriorityMacroTests {
         assertThat(copy).isGreaterThan(newCode);
         // Bez starego PLU nowe idzie bez tekstów Karty PLU (jedno WEBSET składu, w gałęzi przeniesienia).
         assertThat(lines.stream().filter(line -> line.startsWith("WEBSET|Mercalys|txtZ15_"))).hasSize(1);
-        assertThat(lines).contains("WEBKEY|Mercalys|txtZ1_Commentaire1_TxtBox|^aKOD: %PLU%",
+        assertThat(lines).contains("WEBSET|Mercalys|txtZ1_Commentaire1_TxtBox|KOD: %PLU%|30000",
                 "WEBKEY|Mercalys|lstZ37_FormatEtiq_TxtBox|^a83{Tab}", "LABEL|koniec-7101500", "#ENDSTEPS");
         // Każde LABEL jest tylko raz, a każdy przeskok ma swoje LABEL.
         List<String> labels = lines.stream().filter(line -> line.startsWith("LABEL|")).toList();

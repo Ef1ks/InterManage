@@ -198,6 +198,19 @@ class StoreAgentIntegrationTests {
         mvc.perform(post("/api/store-agent/file-queue/claim").header(HttpHeaders.AUTHORIZATION, "Bearer " + key))
                 .andExpect(jsonPath("$.files.length()").value(0));
 
+        // Przydział wygasł bez zapisu: sygnał files, bez czekania na zapasowe pytanie agenta.
+        jdbc.update("update store_file_queue set claim_expires_at = now() where id = ?::uuid", fileId);
+        signals = stream.getResponse().getContentAsString().split("event:files", -1).length;
+        deadline = Instant.now().plusSeconds(10);
+        while (stream.getResponse().getContentAsString().split("event:files", -1).length == signals
+                && Instant.now().isBefore(deadline)) {
+            streams.signalExpiredClaims();
+            Thread.sleep(50);
+        }
+        assertThat(stream.getResponse().getContentAsString().split("event:files", -1)).hasSize(signals + 1);
+        mvc.perform(post("/api/store-agent/file-queue/claim").header(HttpHeaders.AUTHORIZATION, "Bearer " + key))
+                .andExpect(jsonPath("$.files[0].id").value(fileId));
+
         mvc.perform(post("/api/store-agent/machine-state").header(HttpHeaders.AUTHORIZATION, "Bearer " + key)
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"idleSeconds":300,"locked":false,"playerRunning":true,"busy":false,

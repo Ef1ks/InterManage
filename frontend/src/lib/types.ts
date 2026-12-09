@@ -6437,6 +6437,8 @@ export type AgentMacroJob = {
     | 'CORRECTION'
     | 'DEPOSIT'
     | 'PLU_PRIORITY'
+    | 'PRO_IMPORT'
+    | 'PLU_CODES'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'

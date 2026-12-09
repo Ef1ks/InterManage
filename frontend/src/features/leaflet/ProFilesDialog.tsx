@@ -6,6 +6,9 @@ import { CopyButton } from '@/components/CopyButton'
 import { SavedFolder } from '@/components/SavedFolder'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useAgentComputers } from '@/features/agent-macros/api'
+import { RemoteMacroButton, RemoteMacroStatus, useRemoteMacro } from '@/features/agent-macros/RemoteMacro'
+import { useCan } from '@/features/auth/api'
 import { buildProImportMacro } from '@/features/data-entry/mercalys-macro'
 import { formatDocumentDate } from '@/features/documents/format'
 import { useCurrentStore } from '@/features/stores/current-store'
@@ -53,17 +56,27 @@ export function ProFilesDialog({ files, open, onOpenChange, copy = LEAFLET_COPY,
     .trim()
     .replace(/\\+$/, '')
 
+  const canRunRemotely = useCan('DATA_ENTRY', 'EDIT')
+  const { data: computers = [] } = useAgentComputers(store?.id ?? '', canRunRemotely && !!store && open)
+  const remote = useRemoteMacro(store?.id ?? '', { matches: (job) => job.kind === 'PRO_IMPORT' })
+  const importFiles = () =>
+    ready.map((file) => ({
+      code: file.tariff,
+      name: file.fileName.replace(/\.PRO$/i, ''),
+      dateFrom: file.dateFrom,
+      dateTo: file.dateTo,
+      path: `${folderPath}\\${file.fileName}`,
+    }))
+
+  /** Na komputerze sklepu: pliki muszą już być w folderze sklepu, makro wczytuje je z tej samej ścieżki. */
+  const runRemotely = async (agentId?: string) => {
+    const result = await remote.run({ macro: 'pro-import', files: importFiles(), agentId })
+    if (result?.status === 'DONE') toast.success('Ceny promocji są w Mercalys')
+    else if (result?.status === 'FAILED') toast.error('Makro nie wczytało wszystkich cen promocji')
+  }
+
   const copyMacro = async () => {
-    const macro = buildProImportMacro(
-      ready.map((file) => ({
-        code: file.tariff,
-        name: file.fileName.replace(/\.PRO$/i, ''),
-        dateFrom: file.dateFrom,
-        dateTo: file.dateTo,
-        path: `${folderPath}\\${file.fileName}`,
-      })),
-      todayIso(),
-    )
+    const macro = buildProImportMacro(importFiles(), todayIso())
     try {
       await navigator.clipboard.writeText(macro)
       toast.success('Skopiowano makro', {
@@ -169,6 +182,15 @@ export function ProFilesDialog({ files, open, onOpenChange, copy = LEAFLET_COPY,
           </div>
         )}
 
+        {remote.job && (
+          <RemoteMacroStatus
+            job={remote.job}
+            onCancel={remote.cancel}
+            onClose={remote.close}
+            onResume={remote.resume}
+          />
+        )}
+
         <div className="flex flex-wrap items-center gap-3">
           <Button size="xl" loading={saving} disabled={ready.length === 0} onClick={save}>
             <FileOutputIcon />
@@ -184,6 +206,17 @@ export function ProFilesDialog({ files, open, onOpenChange, copy = LEAFLET_COPY,
             <ClipboardCopyIcon />
             Ustaw w Mercalys
           </Button>
+          {canRunRemotely && computers.length > 0 && (
+            <RemoteMacroButton
+              size="xl"
+              variant="outline"
+              computers={computers}
+              label="Ustaw na wolnym komputerze"
+              busy={remote.busy}
+              disabled={ready.length === 0 || !folderPath || remote.busy}
+              onRun={(agentId) => void runRemotely(agentId)}
+            />
+          )}
           <SavedFolder folder={PRO_FOLDER} />
           {labels && <SavedFolder folder={labels.folder} />}
         </div>

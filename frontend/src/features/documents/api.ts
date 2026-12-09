@@ -3,6 +3,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 
 import { ksefKey } from '@/features/ksef/api'
 import { api, downloadFile } from '@/lib/api'
+import { BACKGROUND, BACKGROUND_STALE, minutes } from '@/lib/poll'
 import type { SortState } from '@/lib/table-sort'
 import type {
   AutoInvoiceMatch,
@@ -632,13 +633,18 @@ export function useIncomingTransfers(storeId: string) {
   })
 }
 
-/** Licznik w menu; odświeża się co minutę, bo dokument wystawia inny sklep. */
+/**
+ * Licznik w menu i na Pulpicie; odświeża się sam, bo dokument wystawia inny sklep. MM-ki przychodzą z importu
+ * raportu dokumentów, nie na bieżąco, więc co 10 minut wystarczy.
+ */
 export function useIncomingTransfersCount(storeId: string, enabled: boolean) {
   return useQuery({
     queryKey: [...incomingKey(storeId), 'count'],
     queryFn: () => api<number>(`${incomingPath(storeId)}/count`),
     enabled,
-    refetchInterval: 60_000,
+    refetchInterval: minutes(10),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
 }
 

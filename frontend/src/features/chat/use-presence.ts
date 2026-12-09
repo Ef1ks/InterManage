@@ -4,12 +4,13 @@ import { useMe } from '@/features/auth/api'
 import { api } from '@/lib/api'
 import { lastActivity } from '@/lib/last-activity'
 
-const EVERY_MS = 60_000
+/** Serwer uznaje konto za „online” 3 minuty po zgłoszeniu (ChatService.ONLINE), więc co 2 minuty wystarczy. */
+const EVERY_MS = 2 * 60_000
 /** Ruch w którejkolwiek karcie w tym czasie = ktoś korzysta z aplikacji. */
-const ACTIVE_WITHIN_MS = 2 * 60_000
+const ACTIVE_WITHIN_MS = 3 * 60_000
 
 /**
- * Obecność do czatu („online”, „ostatnio 5 min temu”): co minutę, gdy karta jest widoczna i ktoś niedawno ruszał
+ * Obecność do czatu („online”, „ostatnio 5 min temu”): co 2 minuty, gdy karta jest widoczna i ktoś niedawno ruszał
  * myszą albo klawiaturą. Samo odświeżanie danych w tle obecności nie daje.
  */
 export function usePresenceHeartbeat() {

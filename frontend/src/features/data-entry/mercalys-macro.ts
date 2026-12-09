@@ -580,6 +580,8 @@ export const PROMO_MACRO_CONFIG = {
   afterType: 2500,
   /** Tyle makro czeka, aż wpisane daty będą w polach, zanim wpisze je drugi raz. */
   dateCheck: 2000,
+  /** Między datą początku a końca: Mercalys przelicza początek po wyjściu z pola i gubił pierwszy klawisz końca. */
+  beforeEndDate: 1000,
   /** Po przeładowaniu strony artykułów, przed Powrót. */
   beforeBack: 500,
   /** Tyle makro czeka po EAN-ie na okno o stawce VAT niezgodnej z kodem CN. */
@@ -647,7 +649,14 @@ function promoHeaderLines({
   const c = PROMO_MACRO_CONFIG
   const dateLines = () => [
     `WEBWAIT|${WINDOW}|${screen.startField}||${PAGE_TIMEOUT_MS}`,
-    ...(start ? [`WEBKEY|${WINDOW}|${screen.startField}|^a${mercalysDate(start)}{Tab}`] : []),
+    ...(start
+      ? [
+          `WEBKEY|${WINDOW}|${screen.startField}|^a${mercalysDate(start)}{Tab}`,
+          // Po wyjściu z pola początku Mercalys jeszcze przez chwilę go przelicza: pierwsza cyfra końca przepadała
+          // (sklep 10023, 9.12.2026: 21226 zamiast 121226).
+          `SLEEP|${c.beforeEndDate}`,
+        ]
+      : []),
     `WEBKEY|${WINDOW}|${screen.endField}|^a${mercalysDate(end)}{Tab}`,
   ]
   return [
@@ -1388,7 +1397,8 @@ export function buildPluMacro({
       `WEBWAIT|${WINDOW}|${screen.freeTextButton}||${PAGE_TIMEOUT_MS}`,
       `WEBCLICK|${WINDOW}|${screen.freeTextButton}`,
       `WEBWAIT|${WINDOW}|${screen.commentField}||${PAGE_TIMEOUT_MS}`,
-      `WEBKEY|${WINDOW}|${screen.commentField}|^aKOD: ${plu}`,
+      // Wstawiony wprost: wpisany klawiszami zostawił w polu samo „1671” (9.12.2026).
+      `WEBSET|${WINDOW}|${screen.commentField}|KOD: ${plu}|${PAGE_TIMEOUT_MS}`,
       `WEBVALUE|${WINDOW}|${screen.commentField}|^KOD: ${plu}$`,
       `WEBCLICK|${WINDOW}|${screen.freeTextApproveButton}`,
       `WEBWAIT|${DIALOG}|Oui|${screen.keepText}|${PAGE_TIMEOUT_MS}`,

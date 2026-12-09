@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { api, fetchNamedFile } from '@/lib/api'
 import { useLiveConnected } from '@/lib/live-events'
+import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import type {
   ChatConversation,
   ChatInfo,
@@ -55,7 +56,10 @@ export function useChatUnread() {
   return useQuery({
     queryKey: [...chatKey, 'unread'],
     queryFn: () => api<{ total: number }>('/chat/unread'),
-    refetchInterval: 2 * 60_000,
+    // Nowa wiadomość przychodzi na żywo (`chat`).
+    refetchInterval: livePoll(2 * 60_000),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
 }
 
