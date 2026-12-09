@@ -3,6 +3,7 @@ package com.intermanage.backend;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -617,6 +618,40 @@ class CollectorIntegrationTests {
         byte[] setup = mvc.perform(get("/api/collector/setup")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(setup, 0, 2, StandardCharsets.US_ASCII)).isEqualTo("MZ");
+    }
+
+    @Test
+    void nightSyncIsSetADayAheadAndReachesCollectors() throws Exception {
+        String key = newCollector();
+        assertThat(lines(statusOf(key).andReturn().getResponse())).containsEntry("night", "");
+        mvc.perform(get(url("/night")).cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstNight").doesNotExist());
+
+        // Dziś za późno: w nocy kolektor nie zapyta serwera.
+        mvc.perform(put(url("/night")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"firstNight\":\"" + today + "\",\"nights\":1}")).andExpect(status().isBadRequest());
+        mvc.perform(put(url("/night")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"firstNight\":\"" + today.plusDays(1) + "\",\"nights\":15}"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(put(url("/night")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"firstNight\":\"" + today.plusDays(1) + "\",\"nights\":3}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstNight").value(today.plusDays(1).toString()))
+                .andExpect(jsonPath("$.lastNight").value(today.plusDays(3).toString()));
+        assertThat(lines(statusOf(key).andReturn().getResponse()))
+                .containsEntry("night", compact(today.plusDays(1)) + "-" + compact(today.plusDays(3)));
+
+        // Noc z wczoraj trwa do 5:00, starsze ustawienie już nie idzie do kolektora.
+        jdbc.update("update collector_night_sync set first_night = ?, last_night = ? where store_id = ?::uuid",
+                today.minusDays(3), today.minusDays(1), storeId);
+        assertThat(lines(statusOf(key).andReturn().getResponse()).get("night")).isNotEmpty();
+        jdbc.update("update collector_night_sync set last_night = ? where store_id = ?::uuid", today.minusDays(2),
+                storeId);
+        assertThat(lines(statusOf(key).andReturn().getResponse())).containsEntry("night", "");
+
+        mvc.perform(delete(url("/night")).cookie(owner).with(csrf())).andExpect(status().isOk());
+        mvc.perform(get(url("/night")).cookie(owner)).andExpect(jsonPath("$.lastNight").doesNotExist());
     }
 
     @Test

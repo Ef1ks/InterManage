@@ -34,7 +34,7 @@ import type { PermissionCategory, PermissionCategoryInfo, ToolCategory } from '@
  * (PermissionCategory.java) - nowa kategoria wymaga wpisu w obu miejscach.
  */
 export const TOOL_ROUTES: Record<ToolCategory, { path: string; icon: LucideIcon }> = {
-  SALES: { path: '/sprzedaz', icon: ChartColumnIcon },
+  SALES: { path: '/raporty', icon: ChartColumnIcon },
   INVENTORY: { path: '/magazyn', icon: BoxesIcon },
   ORDERS: { path: '/zamowienia', icon: ShoppingCartIcon },
   STAFF: { path: '/pracownicy', icon: UsersIcon },

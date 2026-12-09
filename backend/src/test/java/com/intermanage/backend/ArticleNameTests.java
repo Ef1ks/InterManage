@@ -78,4 +78,18 @@ class ArticleNameTests {
         assertThat(ArticleName.clean("Mleko 3.2% 500 ml", null, HALF_LITRE)).isEqualTo("MLEKO 3,2% 500ML");
         assertThat(ArticleName.clean("Mleko 500 ml", " - ", HALF_LITRE)).isEqualTo("MLEKO 500ML");
     }
+
+    @Test
+    void brandGoesInFrontWhenItFits() {
+        assertThat(ArticleName.withBrand("NAPOJ ZERO 500ML", "Coca-Cola", 30)).isEqualTo("COCA-COLA NAPOJ ZERO 500ML");
+        assertThat(ArticleName.withBrand("PIWO JASNE PELNE 500ML", "Żywiec", 30))
+                .isEqualTo("ZYWIEC PIWO JASNE PELNE 500ML");
+        // Nie mieści się: nazwa bez marki.
+        assertThat(ArticleName.withBrand("NAPOJ JEZYNA-LIMONKA 330ML", "HORTEX", 30))
+                .isEqualTo("NAPOJ JEZYNA-LIMONKA 330ML");
+        // Marka już jest w nazwie albo jej nie ma.
+        assertThat(ArticleName.withBrand("COCA COLA ZERO 500ML", "COCA-COLA", 30)).isEqualTo("COCA COLA ZERO 500ML");
+        assertThat(ArticleName.withBrand("WODA NIEGAZOWANA 1,5L", null, 30)).isEqualTo("WODA NIEGAZOWANA 1,5L");
+        assertThat(ArticleName.withBrand("WODA NIEGAZOWANA 1,5L", " - ", 30)).isEqualTo("WODA NIEGAZOWANA 1,5L");
+    }
 }

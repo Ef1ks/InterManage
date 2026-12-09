@@ -1,6 +1,7 @@
 package com.intermanage.backend.collector.controller;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.collector.dto.CollectorLogResponse;
+import com.intermanage.backend.collector.dto.CollectorNightSyncResponse;
 import com.intermanage.backend.collector.dto.StoreCollectorResponse;
 import com.intermanage.backend.collector.entity.CollectorLog;
 import com.intermanage.backend.collector.service.CollectorLogService;
+import com.intermanage.backend.collector.service.CollectorNightSyncService;
 import com.intermanage.backend.collector.service.StoreCollectorService;
 import com.intermanage.backend.common.component.StoreTime;
 
@@ -39,10 +43,33 @@ public class StoreCollectorController {
 
     private final StoreCollectorService service;
     private final CollectorLogService logs;
+    private final CollectorNightSyncService nights;
 
-    public StoreCollectorController(StoreCollectorService service, CollectorLogService logs) {
+    public StoreCollectorController(StoreCollectorService service, CollectorLogService logs,
+            CollectorNightSyncService nights) {
         this.service = service;
         this.logs = logs;
+        this.nights = nights;
+    }
+
+    /** Pierwsza noc (data wieczoru) i liczba nocy, w które kolektory łączą się także od 22:00 do 5:00. */
+    public record NightSyncRequest(LocalDate firstNight, Integer nights) {
+    }
+
+    @GetMapping("/night")
+    public CollectorNightSyncResponse night(@PathVariable UUID storeId) {
+        return nights.get(storeId);
+    }
+
+    @PutMapping("/night")
+    public CollectorNightSyncResponse enableNight(@PathVariable UUID storeId, @RequestBody NightSyncRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return nights.enable(storeId, request.firstNight(), request.nights(), principal.getId());
+    }
+
+    @DeleteMapping("/night")
+    public CollectorNightSyncResponse disableNight(@PathVariable UUID storeId) {
+        return nights.disable(storeId);
     }
 
     @GetMapping

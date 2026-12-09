@@ -23,7 +23,7 @@ export default function LoginScreen() {
 
   const submit = async () => {
     if (!username.trim() || !password) {
-      setError('Podaj login i hasło.')
+      setError('Podaj login lub e-mail i hasło.')
       return
     }
     setBusy(true)
@@ -49,7 +49,7 @@ export default function LoginScreen() {
 
           <View style={{ gap: 16 }}>
             <Field
-              label="Login"
+              label="Login lub e-mail"
               value={username}
               onChangeText={setUsername}
               autoCapitalize="none"

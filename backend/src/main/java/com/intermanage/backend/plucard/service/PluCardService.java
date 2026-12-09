@@ -352,8 +352,23 @@ public class PluCardService {
                         .collect(Collectors.toMap(Product::getId, Function.identity()));
         List<PluCardResponse.PluCardArticle> candidates = request.getCandidateIds().stream()
                 .map(found::get).filter(product -> product != null).map(mapper::toArticle).toList();
-        return mapper.toResponse(request, status(request, macro, labels), certain, candidates, state(macro),
-                state(labels), usage);
+        return mapper.toResponse(request, status(request, macro, labels), certain, pluCode(request, macro), candidates,
+                state(macro), state(labels), usage);
+    }
+
+    /**
+     * Kod PLU: ostatni odczyt skończonego makra (przy nowym kodzie to nadany numer klawisza wagi); bez odczytu (makro
+     * jeszcze nie przeszło, RetiloDo sprzed 1.05) kod z kartoteki.
+     */
+    static String pluCode(PluCardRequest request, AgentMacroApi.Job macro) {
+        if (macro != null && AgentMacroStatus.DONE.name().equals(macro.status()) && macro.codes() != null
+                && !macro.codes().isEmpty()) {
+            return macro.codes().getLast();
+        }
+        Product product = request.getProduct();
+        String plu = product == null || product.getPlu() == null ? ""
+                : product.getPlu().strip().replaceFirst("^0+", "");
+        return plu.isEmpty() ? null : plu;
     }
 
     static String status(PluCardRequest request, AgentMacroApi.Job macro, AgentMacroApi.Job labels) {

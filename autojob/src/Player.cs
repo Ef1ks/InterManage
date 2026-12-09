@@ -924,7 +924,8 @@ sealed partial class Player
                     break;
                 case "WEBREAD":
                 {
-                    // WEBREAD|okno|pole|nazwa|wyrażenie|limit w ms: wartość pola trafia do kolejnych linii jako %nazwa%
+                    // WEBREAD|okno|pole|nazwa|wyrażenie|limit w ms|1: wartość pola trafia do kolejnych linii jako %nazwa%;
+                    // z „1” na końcu niepusta wartość idzie też do wyniku makra na serwer (np. kod PLU, od 1.05)
                     if (parts.Count < 5)
                     {
                         MacroBox(report + StopAt("Linia WEBREAD wymaga okna, pola, nazwy i wyrażenia."), "Błąd makra", MessageBoxIcon.Warning);
@@ -937,6 +938,9 @@ sealed partial class Player
                         return "";
                     }
                     vars[parts.P(4)] = value;
+                    if (parts.Count >= 7 && parts.P(7) == "1" && value.Trim() != "")
+                        lock (MacroCollected)
+                            MacroCollected.Codes.Add(value.Trim());
                     break;
                 }
                 case "WEBDBLROW":

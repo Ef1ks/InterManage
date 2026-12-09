@@ -1,10 +1,11 @@
-import { type FormEvent, Fragment, useMemo, useState } from 'react'
-import { TriangleAlertIcon } from 'lucide-react'
+import { type FormEvent, Fragment, type ReactNode, useMemo, useState } from 'react'
+import { ChevronDownIcon, SheetIcon, TriangleAlertIcon } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { FormNote, SegmentedField, SwitchField, TextField } from '@/components/form'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
   bonNumber,
@@ -16,12 +17,13 @@ import {
   formatQuantity,
 } from '@/features/documents/format'
 import { useCan } from '@/features/auth/api'
-import { InsertIntoDataEntry } from '@/features/data-entry/InsertIntoDataEntry'
+import { useInsertIntoDataEntry } from '@/features/data-entry/InsertIntoDataEntry'
+import { dataEntryDeliveryPath, OpenDeliveryInDataEntry } from '@/features/data-entry/OpenDeliveryInDataEntry'
 import { InvoicePrintButton } from '@/features/ksef/InvoicePrintButton'
 import { emptyRow, withScannedProduct } from '@/features/data-entry/rows'
 import { useLowMarginBon, useLowMargins, useSetLowMarginGaps } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
-import { CadencierDifference, MoneyPill } from '@/features/sales/price-review'
+import { MoneyPill } from '@/features/sales/price-review'
 import { ReportExclusions } from '@/features/sales/ReportExclusions'
 import { ReviewedReportPage } from '@/features/sales/ReviewedReportPage'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
@@ -63,6 +65,8 @@ const ANOMALIES: {
   short: string
   param: string
   style: string
+  /** Kropka rodzaju w nagłówku przyjęcia (ten sam kolor co plakietka). */
+  dot: string
   count: (delivery: LowMarginDelivery) => number
 }[] = [
   {
@@ -71,6 +75,7 @@ const ANOMALIES: {
     short: 'za niska marża',
     param: 'niska-marza',
     style: 'bg-red-200 text-red-950 dark:bg-red-900/70 dark:text-red-100',
+    dot: 'bg-red-500',
     count: (delivery) => delivery.lowMarginCount,
   },
   {
@@ -79,6 +84,7 @@ const ANOMALIES: {
     short: 'drożej niż wcześniej',
     param: 'drozej',
     style: 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100',
+    dot: 'bg-amber-500',
     count: (delivery) => delivery.overpaidCount,
   },
   {
@@ -87,6 +93,7 @@ const ANOMALIES: {
     short: 'poza bazą',
     param: 'poza-baza',
     style: 'bg-violet-200 text-violet-950 dark:bg-violet-900/70 dark:text-violet-100',
+    dot: 'bg-violet-500',
     count: (delivery) => delivery.outsideBaseCount,
   },
   {
@@ -95,6 +102,7 @@ const ANOMALIES: {
     short: 'za wysoka marża',
     param: 'wysoka-marza',
     style: 'bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100',
+    dot: 'bg-sky-500',
     count: (delivery) => delivery.highMarginCount,
   },
 ]
@@ -112,13 +120,6 @@ const DEVIATION_STYLES: Record<LowMarginDeviation, string> = {
 }
 
 const pill = 'inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap'
-
-const anomaliesWord = (count: number) => {
-  if (count === 1) return '1 anomalia'
-  const lastTwo = count % 100
-  const last = count % 10
-  return `${count} ${last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? 'anomalie' : 'anomalii'}`
-}
 
 /**
  * Weryfikacja przyjęć: przyjęcia z wybranego okresu z anomaliami, każde z całym bonem. Anomalie liczą się tą samą
@@ -207,32 +208,43 @@ export function LowMarginReport({ storeId }: { storeId: string }) {
       countsExcess={(line) => line.anomalies.length > 0}
       lineExcess={(line) => line.lossValue}
       renderPills={(delivery) => <DeliveryPills delivery={delivery} />}
+      renderDataEntry={(delivery) => <DataEntryMenu storeId={storeId} delivery={delivery} />}
     />
   )
 }
 
-/** Nagłówek przyjęcia: liczba anomalii, ich rodzaje, zakup bonu i możliwa strata. */
+/**
+ * Nagłówek przyjęcia: rodzaje anomalii w jednej spokojnej grupie (kolorowa kropka, liczba, nazwa), bo przy kilku
+ * rodzajach osobne kolorowe plakietki i suma przed nimi tworzyły pstrokaty ciąg. Artykuł z dwiema anomaliami liczy
+ * się w obu rodzajach; ile artykułów ma anomalię, mówi przełącznik „Tylko anomalie” po rozwinięciu.
+ */
 function DeliveryPills({ delivery }: { delivery: LowMarginDelivery }) {
+  const kinds = ANOMALIES.filter((anomaly) => anomaly.count(delivery) > 0)
+  // Dwie kolumny obok siebie: po lewej lista anomalii (rodzaj pod rodzajem), po prawej bon i możliwa strata.
   return (
-    <>
-      <span className="font-semibold tabular-nums">{anomaliesWord(delivery.anomalyCount)}</span>
-      {ANOMALIES.map((anomaly) => {
-        const count = anomaly.count(delivery)
-        return count > 0 ? (
-          <span key={anomaly.kind} className={cn(pill, anomaly.style, 'tabular-nums')}>
-            {count} {anomaly.short}
-          </span>
-        ) : null
-      })}
-      <MoneyPill
-        label="bon"
-        value={`${delivery.lineCount} art. · ${formatMoney(delivery.linesPurchaseValue)} zł`}
-        tone="neutral"
-      />
-      {delivery.excessValue > 0 && (
-        <MoneyPill label="możliwa strata" value={`${formatMoney(delivery.excessValue)} zł`} tone="loss" />
+    <span className="flex w-full flex-wrap items-start gap-x-6 gap-y-2 md:justify-end">
+      {kinds.length > 0 && (
+        <span className="grid gap-0.5 text-left">
+          {kinds.map((anomaly) => (
+            <span key={anomaly.kind} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span aria-hidden className={cn('size-2 rounded-full', anomaly.dot)} />
+              <span className="min-w-4 text-right font-semibold">{anomaly.count(delivery)}</span>
+              {anomaly.short}
+            </span>
+          ))}
+        </span>
       )}
-    </>
+      <span className="grid justify-items-start gap-1 md:justify-items-end md:border-l md:pl-6">
+        <MoneyPill
+          label="bon"
+          value={`${delivery.lineCount} art. · ${formatMoney(delivery.linesPurchaseValue)} zł`}
+          tone="neutral"
+        />
+        {delivery.excessValue > 0 && (
+          <MoneyPill label="możliwa strata" value={`${formatMoney(delivery.excessValue)} zł`} tone="loss" />
+        )}
+      </span>
+    </span>
   )
 }
 
@@ -301,36 +313,111 @@ function GapSettings({ storeId, lowGap, highGap }: { storeId: string; lowGap: nu
   )
 }
 
+/** Piętro promocji w komórkach ceny sprzedaży i marży: ten sam odstęp i wyrównanie, więc obie plakietki stoją w linii. */
+const PROMO_ROW = 'mt-1 ml-auto flex w-fit'
+
+/** Dopisek pod wartością; gdy nie ma treści, a sąsiednia komórka ma, zajmuje tę samą wysokość. */
+function SubLine({ show, children }: { show: boolean; children: ReactNode }) {
+  if (!show) return null
+  return <span className="block min-h-4 text-xs leading-4 text-muted-foreground">{children}</span>
+}
+
+/**
+ * Cena zakupu wobec cadencier, pod ceną zakupu: zielono, gdy dostawca sprzedał taniej niż baza, czerwono, gdy drożej
+ * (wtedy sklep traci na zakupie poza bazą). Procent w podpowiedzi, żeby napis nie zawijał się w wąskiej kolumnie.
+ */
+function CadencierComparison({ purchasePrice, cadencierPrice }: { purchasePrice: number; cadencierPrice: number }) {
+  const difference = purchasePrice - cadencierPrice
+  if (Math.abs(difference) < 0.005) {
+    return <span className="mt-1 block text-xs text-muted-foreground">jak w cadencier</span>
+  }
+  const percent = cadencierPrice > 0 ? Math.abs(Math.round((difference / cadencierPrice) * 1000) / 10) : null
+  return (
+    <span
+      className={cn(
+        pill,
+        'mt-1 ml-auto flex w-fit',
+        difference > 0
+          ? 'bg-red-200 text-red-950 dark:bg-red-900/70 dark:text-red-100'
+          : 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
+      )}
+      title={`Cadencier: ${formatPrice(cadencierPrice)} zł${percent != null ? `, różnica ${formatPercent(percent)}` : ''}`}
+    >
+      o {formatPrice(Math.abs(difference))} zł {difference > 0 ? 'drożej' : 'taniej'} niż cadencier
+    </span>
+  )
+}
+
 /** Dzień RRRR-MM-DD jako DD.MM. */
 const formatDay = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}`
 
 /**
- * Artykuły z anomalią do tabeli wprowadzania danych, żeby poprawić cenę sprzedaży („Zmień ceny”) albo artykuł: dane
- * z kartoteki jak po wpisaniu EAN-u, ilość i cena zakupu z przyjęcia po korektach.
+ * Jeden przycisk „Do wprowadzania danych” z wyborem: cały bon (otwiera przyjęcie z fakturą KSeF, jak w innych
+ * raportach) albo same artykuły z anomalią (dane z kartoteki jak po wpisaniu EAN-u, ilość i cena zakupu z przyjęcia
+ * po korektach), żeby poprawić ceny przez „Zmień ceny”. Wcześniej były to dwa przyciski o prawie tej samej nazwie.
  */
-function InsertLinesIntoDataEntry({ storeId, delivery }: { storeId: string; delivery: LowMarginDelivery }) {
+function DataEntryMenu({ storeId, delivery }: { storeId: string; delivery: LowMarginDelivery }) {
+  const canEnterData = useCan('DATA_ENTRY')
   const lines = delivery.lines.filter((line) => line.ean && line.anomalies.length > 0)
-  if (lines.length === 0) return null
+  const insert = useInsertIntoDataEntry({
+    storeId,
+    eans: lines.map((line) => line.ean!),
+    buildRows: (byEan) =>
+      lines.map((line) => ({
+        ...withScannedProduct({ ...emptyRow(), ean: line.ean! }, byEan.get(line.ean!.replace(/^0+/, '')) ?? null),
+        quantity: line.quantity,
+        unitNet: line.purchasePrice,
+      })),
+    successTitle: `Bon ${bonNumber(delivery.number)} w tabeli`,
+    successDescription: (count) =>
+      `Artykuły: ${count}. Popraw ceny sprzedaży, wskaż dostawcę i kliknij „Zmień ceny”, żeby wystawić plik.`,
+    askDescription: 'Zastąpić je artykułami z tego przyjęcia czy dopisać je na końcu?',
+  })
+  if (!canEnterData) return null
+  if (!insert.available) return <OpenDeliveryInDataEntry documentId={delivery.id} size="default" />
   return (
-    <InsertIntoDataEntry
-      storeId={storeId}
-      eans={lines.map((line) => line.ean!)}
-      buildRows={(byEan) =>
-        lines.map((line) => ({
-          ...withScannedProduct({ ...emptyRow(), ean: line.ean! }, byEan.get(line.ean!.replace(/^0+/, '')) ?? null),
-          quantity: line.quantity,
-          unitNet: line.purchasePrice,
-        }))
-      }
-      label={`Anomalie do wprowadzania danych (${lines.length})`}
-      title="Artykuły z anomalią trafią do tabeli wprowadzania danych, gdzie poprawisz ceny"
-      successTitle={`Bon ${bonNumber(delivery.number)} w tabeli`}
-      successDescription={(count) =>
-        `Artykuły: ${count}. Popraw ceny sprzedaży, wskaż dostawcę i kliknij „Zmień ceny”, żeby wystawić plik.`
-      }
-      askDescription="Zastąpić je artykułami z tego przyjęcia czy dopisać je na końcu?"
-      size="sm"
-    />
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="outline" loading={insert.inserting} />}>
+          <SheetIcon />
+          Do wprowadzania danych
+          <ChevronDownIcon className="text-muted-foreground" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-80">
+          <DropdownMenuItem
+            render={<Link to={dataEntryDeliveryPath(delivery.id)} />}
+            className="flex-col items-start gap-0"
+          >
+            <span className="font-medium">Cały bon</span>
+            <span className="text-xs text-muted-foreground">
+              Faktura do zmiany cen i korekty, a bez faktury wszystkie artykuły bonu
+            </span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={insert.start} className="flex-col items-start gap-0">
+            <span className="font-medium">Artykuły z anomalią ({lines.length})</span>
+            <span className="text-xs text-muted-foreground">Tylko te do poprawienia ceny, z ilością i ceną zakupu</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {insert.dialog}
+    </>
+  )
+}
+
+/** Kolumny tabeli z kolumną straty i bez niej (gdy żaden artykuł bonu nie ma straty ani nadwyżki). */
+const columnCount = (showLoss: boolean) => (showLoss ? 8 : 7)
+
+/** Nagłówek kolumny: krótka nazwa, a co dokładnie pokazuje, w podpowiedzi. */
+function Head({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+  return (
+    <TableHead className={cn('text-right', className)}>
+      <span
+        title={title}
+        className="cursor-help underline decoration-muted-foreground/40 decoration-dotted underline-offset-4"
+      >
+        {children}
+      </span>
+    </TableHead>
   )
 }
 
@@ -345,6 +432,9 @@ function LinesTable({ storeId, delivery }: { storeId: string; delivery: LowMargi
     .filter((line) => !flaggedItm8s.has(line.itm8))
     .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'pl'))
   const normalCount = Math.max(0, delivery.lineCount - flagged.length)
+  // Artykuły w normie nie mają straty, więc o kolumnie decydują same anomalie.
+  const showLoss = flagged.some((line) => line.lossValue > 0 || (line.deviation === 'HIGH' && line.excessValue != null))
+  const columns = columnCount(showLoss)
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -364,7 +454,6 @@ function LinesTable({ storeId, delivery }: { storeId: string; delivery: LowMargi
               label={`${invoice.correction ? 'Korekta' : 'Faktura'} ${invoice.invoiceNumber}`}
             />
           ))}
-        <InsertLinesIntoDataEntry storeId={storeId} delivery={delivery} />
       </div>
       <div className="overflow-x-auto rounded-lg border bg-background shadow-xs">
         <Table className="tabular-nums">
@@ -372,43 +461,43 @@ function LinesTable({ storeId, delivery }: { storeId: string; delivery: LowMargi
             <TableRow className="hover:bg-transparent">
               <TableHead className="pl-4">Artykuł</TableHead>
               <TableHead className="text-right">Ilość</TableHead>
-              <TableHead className="text-right">
-                Cena zakupu<span className="block text-xs font-normal text-muted-foreground">netto, po korektach</span>
-              </TableHead>
-              <TableHead className="text-right">
-                Cena sprzedaży
-                <span className="block text-xs font-normal text-muted-foreground">aktualna na kasie, brutto</span>
-              </TableHead>
-              <TableHead className="text-right">
-                Marża<span className="block text-xs font-normal text-muted-foreground">wobec wymaganej</span>
-              </TableHead>
-              <TableHead className="text-right">
-                Poprzednie dostawy
-                <span className="block text-xs font-normal text-muted-foreground">najniższa cena</span>
-              </TableHead>
-              <TableHead className="text-right">
+              <Head title="Cena zakupu netto z przyjęcia, po korektach">Zakup netto</Head>
+              <Head title="Aktualna cena sprzedaży brutto na kasie">Sprzedaż brutto</Head>
+              <Head title="Marża z aktualnej ceny na kasie, liczona od sprzedaży brutto, obok wymagana">Marża</Head>
+              <Head title="Najniższa cena zakupu netto w poprzednich dostawach">Wcześniej</Head>
+              <Head
+                title="Aktualna cena zakupu netto z cadencier (artykuł kupiony poza bazą)"
+                className={cn(!showLoss && 'pr-4')}
+              >
                 Cadencier
-                <span className="block text-xs font-normal text-muted-foreground">aktualna cena zakupu netto</span>
-              </TableHead>
-              <TableHead className="pr-4 text-right">
-                Możliwa strata<span className="block text-xs font-normal text-muted-foreground">zł</span>
-              </TableHead>
+              </Head>
+              {showLoss && (
+                <Head
+                  title="Możliwa strata: brakująca marża, nadpłata albo różnica wobec bazy; na niebiesko marża ponad wymaganą"
+                  className="pr-4"
+                >
+                  Możliwa strata
+                </Head>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
             {flagged.map((line) => (
-              <LineRow key={line.itm8} line={line} />
+              <LineRow key={line.itm8} line={line} showLoss={showLoss} />
             ))}
             {!onlyAnomalies && normalCount > 0 && (
               <Fragment>
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={8} className="bg-muted/40 py-1.5 pl-4 text-xs font-medium text-muted-foreground">
+                  <TableCell
+                    colSpan={columns}
+                    className="bg-muted/40 py-1.5 pl-4 text-xs font-medium text-muted-foreground"
+                  >
                     W normie · {normalCount}
                   </TableCell>
                 </TableRow>
                 {bon.isError ? (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={8} className="py-3 pl-4 text-sm text-muted-foreground">
+                    <TableCell colSpan={columns} className="py-3 pl-4 text-sm text-muted-foreground">
                       Nie udało się pobrać reszty bonu.{' '}
                       <Button variant="link" size="sm" className="h-auto p-0" onClick={() => bon.refetch()}>
                         Spróbuj ponownie
@@ -418,13 +507,13 @@ function LinesTable({ storeId, delivery }: { storeId: string; delivery: LowMargi
                 ) : !bon.data ? (
                   Array.from({ length: Math.min(normalCount, 3) }, (_, index) => (
                     <TableRow key={index} aria-hidden className="hover:bg-transparent">
-                      <TableCell colSpan={8} className="py-3 pl-4">
+                      <TableCell colSpan={columns} className="py-3 pl-4">
                         <div className="h-4 w-1/3 loading-shimmer rounded" />
                       </TableCell>
                     </TableRow>
                   ))
                 ) : (
-                  normal.map((line) => <LineRow key={line.itm8} line={line} />)
+                  normal.map((line) => <LineRow key={line.itm8} line={line} showLoss={showLoss} />)
                 )}
               </Fragment>
             )}
@@ -435,10 +524,14 @@ function LinesTable({ storeId, delivery }: { storeId: string; delivery: LowMargi
   )
 }
 
-function LineRow({ line }: { line: DeliveryReviewLine }) {
+function LineRow({ line, showLoss }: { line: DeliveryReviewLine; showLoss: boolean }) {
   const flagged = line.anomalies.length > 0
   const overpaid = line.overpaid
   const base = line.outsideBase
+  const pzPriceDiffers = line.documentSalePrice != null && line.documentSalePrice !== line.salePrice
+  // Cena sprzedaży i marża mają te same piętra (wartość, dopisek, promocja), żeby „teraz w promocji” stało w jednym
+  // wierszu z marżą w promocji: dopisek pod jedną z nich dostaje pusty odpowiednik pod drugą.
+  const subLine = line.promotion != null || pzPriceDiffers || line.requiredMargin != null
   return (
     <TableRow className={cn(!flagged && 'text-muted-foreground')}>
       <TableCell className="max-w-96 min-w-72 pl-4 whitespace-normal">
@@ -454,50 +547,58 @@ function LineRow({ line }: { line: DeliveryReviewLine }) {
         <p className="text-xs text-muted-foreground">
           {[line.brand, line.ean && `EAN ${line.ean}`, `ITM8 ${line.itm8}`].filter(Boolean).join(' · ')}
         </p>
-        {flagged && (
-          <p className="mt-1 flex flex-wrap gap-1">
-            {line.anomalies.map((kind) => (
-              <span key={kind} className={cn(pill, ANOMALY_BY_KIND[kind].style)}>
-                {ANOMALY_BY_KIND[kind].short}
-              </span>
-            ))}
+        {/* Marżę i „drożej niż wcześniej” widać w ich kolumnach (kolor, plakietka przy cenie zakupu); sama cena
+            w kolumnie Cadencier nie mówi, że to zakup poza bazą, więc ten rodzaj zostaje przy nazwie. */}
+        {line.anomalies.includes('OUTSIDE_BASE') && (
+          <p className="mt-1">
+            <span className={cn(pill, ANOMALY_BY_KIND.OUTSIDE_BASE.style)}>{ANOMALY_BY_KIND.OUTSIDE_BASE.short}</span>
           </p>
         )}
       </TableCell>
       <TableCell className="text-right">{formatQuantity(line.quantity)}</TableCell>
-      <TableCell className={cn('text-right', flagged && 'font-medium')}>{formatPrice(line.purchasePrice)}</TableCell>
+      <TableCell className="text-right whitespace-normal">
+        <span className={cn(flagged && 'font-medium')}>{formatPrice(line.purchasePrice)}</span>
+        {/* Porównania stoją przy cenie zakupu, bo to ona jest „drożej” albo „taniej”; pod ceną z cadencier albo
+            z poprzednich dostaw ten sam napis czytał się jak opis tamtej ceny. */}
+        {overpaid && (
+          <span
+            className={cn(pill, 'mt-1 ml-auto flex w-fit', ANOMALY_BY_KIND.OVERPAID.style)}
+            title={`Najniższa cena w poprzednich dostawach: ${formatPrice(overpaid.referencePrice)} zł`}
+          >
+            o {formatPercent(overpaid.overpaidPercent)} drożej niż wcześniej
+          </span>
+        )}
+        {base?.cadencierPurchasePrice != null && (
+          <CadencierComparison purchasePrice={line.purchasePrice} cadencierPrice={base.cadencierPurchasePrice} />
+        )}
+      </TableCell>
       <TableCell className="text-right whitespace-normal">
         {line.salePrice == null ? '–' : formatPrice(line.salePrice)}
+        <SubLine show={subLine}>
+          {line.promotion ? (
+            <span
+              className="text-orange-700 dark:text-orange-300"
+              title={`Na przyjęciu cena promocyjna (promocja ${PROMOTION_LABELS[line.promotion]})`}
+            >
+              na PZ w promocji {formatPrice(line.documentSalePrice)}
+            </span>
+          ) : (
+            pzPriceDiffers && (
+              <span title="Cena sprzedaży z przyjęcia PZ">na PZ {formatPrice(line.documentSalePrice)}</span>
+            )
+          )}
+        </SubLine>
         {line.currentPromoPrice != null && (
           <span
-            className={cn(
-              pill,
-              'mt-0.5 ml-auto flex w-fit',
-              'bg-orange-200 text-orange-950 dark:bg-orange-900/70 dark:text-orange-100',
-            )}
+            className={cn(pill, PROMO_ROW, 'bg-orange-200 text-orange-950 dark:bg-orange-900/70 dark:text-orange-100')}
             title="Artykuł jest teraz w promocji; ocena marży liczy się z ceny zwykłej"
           >
             teraz w promocji {formatPrice(line.currentPromoPrice)}
             {line.currentPromoTo && ` do ${formatDay(line.currentPromoTo)}`}
           </span>
         )}
-        {line.promotion ? (
-          <span
-            className="block text-xs text-orange-700 dark:text-orange-300"
-            title={`Na przyjęciu cena promocyjna (promocja ${PROMOTION_LABELS[line.promotion]})`}
-          >
-            na PZ w promocji {formatPrice(line.documentSalePrice)}
-          </span>
-        ) : (
-          line.documentSalePrice != null &&
-          line.documentSalePrice !== line.salePrice && (
-            <span className="block text-xs text-muted-foreground" title="Cena sprzedaży z przyjęcia PZ">
-              na PZ {formatPrice(line.documentSalePrice)}
-            </span>
-          )
-        )}
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className="text-right whitespace-normal">
         {line.marginPercent == null ? (
           '–'
         ) : (
@@ -513,19 +614,21 @@ function LineRow({ line }: { line: DeliveryReviewLine }) {
             {formatPercent(line.marginPercent)}
           </span>
         )}
-        {line.requiredMargin != null && (
-          <span className="block text-xs text-muted-foreground">
-            wym. {formatPercent(line.requiredMargin)}
-            {line.deviation === 'LOW' && line.targetPurchasePrice != null && (
-              <> · zakup do {formatPrice(line.targetPurchasePrice)}</>
-            )}
-          </span>
-        )}
-        {line.currentPromoMargin != null && (
+        <SubLine show={subLine}>
+          {line.requiredMargin != null && (
+            <>
+              wym. {formatPercent(line.requiredMargin)}
+              {line.deviation === 'LOW' && line.targetPurchasePrice != null && (
+                <> · zakup do {formatPrice(line.targetPurchasePrice)}</>
+              )}
+            </>
+          )}
+        </SubLine>
+        {line.currentPromoMargin != null ? (
           <span
             className={cn(
               pill,
-              'mt-1 ml-auto flex w-fit',
+              PROMO_ROW,
               line.requiredMargin != null && line.currentPromoMargin < line.requiredMargin
                 ? 'bg-red-200 text-red-950 dark:bg-red-900/70 dark:text-red-100'
                 : 'bg-orange-200 text-orange-950 dark:bg-orange-900/70 dark:text-orange-100',
@@ -534,15 +637,18 @@ function LineRow({ line }: { line: DeliveryReviewLine }) {
           >
             w promocji {formatPercent(line.currentPromoMargin)}
           </span>
+        ) : (
+          line.currentPromoPrice != null && (
+            <span aria-hidden className={cn(pill, PROMO_ROW, 'invisible')}>
+              –
+            </span>
+          )
         )}
       </TableCell>
       <TableCell className="text-right whitespace-normal">
         {overpaid ? (
           <>
             <span className="font-medium">{formatPrice(overpaid.referencePrice)}</span>
-            <span className="block text-xs text-amber-800 dark:text-amber-300">
-              drożej o {formatPercent(overpaid.overpaidPercent)}
-            </span>
             {overpaid.references.length > 0 && (
               <span
                 className="block text-xs text-muted-foreground"
@@ -567,14 +673,11 @@ function LineRow({ line }: { line: DeliveryReviewLine }) {
           '–'
         )}
       </TableCell>
-      <TableCell className="text-right whitespace-normal">
+      <TableCell className={cn('text-right whitespace-normal', !showLoss && 'pr-4')}>
         {base ? (
           <>
             {base.cadencierPurchasePrice != null ? (
-              <>
-                <span className="block font-medium">{formatPrice(base.cadencierPurchasePrice)}</span>
-                <CadencierDifference purchasePrice={line.purchasePrice} cadencierPrice={base.cadencierPurchasePrice} />
-              </>
+              <span className="block font-medium">{formatPrice(base.cadencierPurchasePrice)}</span>
             ) : (
               <span className="text-xs text-muted-foreground">brak ceny</span>
             )}
@@ -591,17 +694,19 @@ function LineRow({ line }: { line: DeliveryReviewLine }) {
           '–'
         )}
       </TableCell>
-      <TableCell className="pr-4 text-right">
-        {line.lossValue > 0 ? (
-          <span className="font-semibold text-red-700 dark:text-red-300">−{formatMoney(line.lossValue)}</span>
-        ) : line.deviation === 'HIGH' && line.excessValue != null ? (
-          <span className="text-sky-700 dark:text-sky-300" title="Marża ponad wymaganą">
-            +{formatMoney(line.excessValue)}
-          </span>
-        ) : (
-          '–'
-        )}
-      </TableCell>
+      {showLoss && (
+        <TableCell className="pr-4 text-right whitespace-nowrap">
+          {line.lossValue > 0 ? (
+            <span className="font-semibold text-red-700 dark:text-red-300">−{formatMoney(line.lossValue)} zł</span>
+          ) : line.deviation === 'HIGH' && line.excessValue != null ? (
+            <span className="text-sky-700 dark:text-sky-300" title="Marża ponad wymaganą">
+              +{formatMoney(line.excessValue)} zł
+            </span>
+          ) : (
+            '–'
+          )}
+        </TableCell>
+      )}
     </TableRow>
   )
 }

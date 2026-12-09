@@ -11,7 +11,9 @@ namespace Intermanage.Collector
     /// <summary>
     /// Pobieranie danych w tle: kolektor ma sieć tylko na podstawce, więc program sprawdza serwer po postawieniu na niej
     /// i co kilka minut, a plik pobiera tylko w nowej wersji. Nowy plik zastępuje poprzedni dopiero po sprawdzeniu
-    /// skrótu, więc zdjęcie z podstawki w trakcie niczego nie psuje.
+    /// skrótu, więc zdjęcie z podstawki w trakcie niczego nie psuje. Od 22:00 do 5:00 sam się nie łączy (od 1.15.0):
+    /// działa tylko to, co zleci człowiek (Pobierz dane teraz, wysłanie listy), chyba że sklep włączył w Urządzeniach
+    /// łączenie na tę noc (<see cref="Settings.NightSync"/>).
     /// </summary>
     internal class Sync
     {
@@ -25,6 +27,8 @@ namespace Intermanage.Collector
         private const int Step = 2000;
         /// <summary>Tyle na podstawce bez połączenia i wersja na próbie wraca do poprzedniej.</summary>
         private const int TrialLimit = 15 * 60 * 1000;
+        private const int NightFrom = 22;
+        private const int NightTo = 5;
 
         /// <summary>Zmienił się stan (Status, Percent); wołane z wątku w tle.</summary>
         public event EventHandler Changed;
@@ -172,11 +176,15 @@ namespace Intermanage.Collector
             while (!stopping && me == worker)
             {
                 bool onCradle = Native.OnCradle;
-                if (!onCradle || !wasOnCradle)
+                bool quiet = Quiet(DateTime.Now);
+                // W ciszy nocnej czas na podstawce się nie liczy: wersja na próbie nie wraca do poprzedniej, a o 5:00
+                // kolektor łączy się jak świeżo postawiony.
+                if (!onCradle || !wasOnCradle || quiet)
                 {
                     cradleSince = Environment.TickCount;
                 }
-                bool due = onCradle && (!wasOnCradle || Environment.TickCount - nextAt >= 0);
+                bool due = !quiet && onCradle && (!wasOnCradle || Environment.TickCount - nextAt >= 0);
+                // Niewysłana lista to praca człowieka, więc ponawia się także w nocy.
                 due = due || (onCradle && Environment.TickCount - checkedAt > RetryEvery && Outgoing);
                 wasOnCradle = onCradle;
                 if (Settings.Paired && (requested || due))
@@ -221,6 +229,7 @@ namespace Intermanage.Collector
                 Contacted();
                 SendLists();
                 SyncExpiry();
+                Settings.NightSync = Pairs.Get(answer, "night");
                 string printers = Pairs.Get(answer, "printers");
                 if (printers.Length > 0 && printers != Printers.Version)
                 {
@@ -396,6 +405,24 @@ namespace Intermanage.Collector
                 onTrial = false;
                 Versions.Read(Settings.Folder).Confirm();
             }
+        }
+
+        /// <summary>Od 22:00 do 5:00 bez nocy włączonej w Urządzeniach: kolektor sam się nie łączy.</summary>
+        private static bool Quiet(DateTime now)
+        {
+            if (now.Hour >= NightTo && now.Hour < NightFrom)
+            {
+                return false;
+            }
+            DateTime night = now.Hour >= NightFrom ? now.Date : now.Date.AddDays(-1);
+            string allowed = Settings.NightSync;
+            if (allowed.Length != 17 || allowed[8] != '-')
+            {
+                return true;
+            }
+            string day = night.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            return string.CompareOrdinal(day, allowed.Substring(0, 8)) < 0
+                || string.CompareOrdinal(day, allowed.Substring(9)) > 0;
         }
 
         private static void SetClock(Dictionary<string, string> answer)

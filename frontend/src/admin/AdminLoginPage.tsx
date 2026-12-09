@@ -37,13 +37,13 @@ function PasswordStep({ onDone }: { onDone: (step: AdminLoginStep) => void }) {
     >
       <Form onSubmit={onSubmit} error={errorText(login.error)}>
         <TextField
-          label="Login"
+          label="Login lub e-mail"
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
           autoFocus
           error={errors.username?.message}
-          {...register('username', { required: 'Podaj login' })}
+          {...register('username', { required: 'Podaj login lub e-mail' })}
         />
         <TextField
           label="Hasło"

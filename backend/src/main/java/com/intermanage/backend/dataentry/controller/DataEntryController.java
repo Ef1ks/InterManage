@@ -141,6 +141,13 @@ public class DataEntryController {
      */
     private static final String INVOICES = "hasAnyAuthority('DATA_ENTRY:VIEW', 'MEAT_PURCHASES:VIEW')"
             + " and @storeAccess.canAccess(authentication, #storeId)";
+    /** Wydruk faktury: też Przyjęcie dostaw (faktura dostawy w „Nowe dostawy”). */
+    private static final String INVOICE_PDF =
+            "hasAnyAuthority('DATA_ENTRY:VIEW', 'MEAT_PURCHASES:VIEW', 'DELIVERY_INTAKE:VIEW')"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
+    /** Lista towarów i propozycje przypięcia: też Przyjęcie dostaw (wybór artykułu pozycji bez EAN-u w podglądzie). */
+    private static final String LOOKUP = "hasAnyAuthority('DATA_ENTRY:VIEW', 'DELIVERY_INTAKE:VIEW')"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
 
     /**
      * Okno wczytywania: faktury ({@code kind=INVOICES}) albo korekty ({@code CORRECTIONS}) sklepu, strony po 100;
@@ -201,7 +208,7 @@ public class DataEntryController {
 
     /** PDF faktury: {@code variant=BASIC} (domyślnie, do wprowadzania) albo FULL; zapisuje informację "pobrana". */
     @GetMapping("/invoices/{invoiceId}/pdf")
-    @PreAuthorize(INVOICES)
+    @PreAuthorize(INVOICE_PDF)
     public ResponseEntity<byte[]> invoicePdf(@PathVariable UUID storeId, @PathVariable UUID invoiceId,
             @RequestParam(defaultValue = "BASIC") KsefInvoicePdf.Variant variant,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -344,14 +351,14 @@ public class DataEntryController {
      * przedziałami cen i sortowaniem po stanie; strony po 100 od {@code page} = 0.
      */
     @GetMapping("/catalog")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(LOOKUP)
     public CatalogListPage catalog(@PathVariable UUID storeId, @ModelAttribute CatalogListRequest request) {
         return service.catalogList(storeId, request);
     }
 
     /** Propozycje artykułów do przypięcia pozycji bez EAN-u: podobne nazwy, najpierw towar dostawcy o tym NIP-ie. */
     @GetMapping("/link-suggestions")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(LOOKUP)
     public List<CatalogListItem> linkSuggestions(@PathVariable UUID storeId, @RequestParam String text,
             @RequestParam(required = false) String sellerNip) {
         return linkService.suggestions(storeId, text, sellerNip);

@@ -5,6 +5,7 @@ import { canInStore, useCurrentUser } from '@/features/auth/api'
 import { useOpenInStore } from '@/features/store-results/store-jump'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useProfitTargetProgress, useSalesReportsOverview } from '@/features/sales/api'
+import { salesPaths } from '@/features/sales/paths'
 import { formatLongDate, formatShortDate, parseIsoDate } from '@/lib/dates'
 import { specialDay, specialDayLabel, type SpecialDay } from '@/lib/holidays'
 import type { DashboardChartMetric, SalesHistory } from '@/lib/types'
@@ -45,8 +46,8 @@ const formatChange = (change: number) => `${change >= 0 ? '+' : '−'}${percentF
 const shortDay = (iso: string) => dayMonth.format(parseIsoDate(iso))
 
 /** Porównanie sprzedaży za dzień albo okres z tym samym okresem rok temu (domyślne „Porównaj z” raportu). */
-const dayComparison = (date: string) => `/sprzedaz/porownanie?okres=dzien&data=${date}`
-const rangeComparison = (from: string, to: string) => `/sprzedaz/porownanie?okres=wlasny&od=${from}&do=${to}`
+const dayComparison = (date: string) => `${salesPaths.comparison}?okres=dzien&data=${date}`
+const rangeComparison = (from: string, to: string) => `${salesPaths.comparison}?okres=wlasny&od=${from}&do=${to}`
 
 /** Święto albo dzień przed świętem w dniu wykresu i w jego odpowiedniku rok temu. */
 type DayNote = { now: SpecialDay | null; before: SpecialDay | null }

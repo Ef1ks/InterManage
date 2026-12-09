@@ -248,7 +248,7 @@ function AddAccountForm({ onBack, onAdded }: { onBack: () => void; onAdded: (me:
   return (
     <Form onSubmit={submit} error={errorText(addAccount.error)}>
       <TextField
-        label="Login"
+        label="Login lub e-mail"
         autoComplete="off"
         data-1p-ignore="true"
         data-lpignore="true"
@@ -258,7 +258,7 @@ function AddAccountForm({ onBack, onAdded }: { onBack: () => void; onAdded: (me:
         spellCheck={false}
         autoFocus
         error={errors.username?.message}
-        {...register('username', { required: 'Podaj login' })}
+        {...register('username', { required: 'Podaj login lub e-mail' })}
       />
       <TextField
         label="Hasło"

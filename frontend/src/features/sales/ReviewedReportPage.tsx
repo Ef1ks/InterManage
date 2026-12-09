@@ -93,6 +93,7 @@ export function ReviewedReportPage<D extends Delivery>({
   renderLines,
   renderBadges,
   renderPills,
+  renderDataEntry,
   countsExcess = () => true,
   lineExcess = (line) => line.excessValue ?? 0,
 }: {
@@ -126,6 +127,8 @@ export function ReviewedReportPage<D extends Delivery>({
   renderBadges?: (delivery: D) => ReactNode
   /** Plakietki wiersza przyjęcia zamiast domyślnych (liczba artykułów, zakup, kwota). */
   renderPills?: (delivery: D) => ReactNode
+  /** Własna akcja wprowadzania danych w rozwiniętym przyjęciu (bez niej zwykły „Bon do wprowadzania danych”). */
+  renderDataEntry?: (delivery: D) => ReactNode
   /** Czy kwota artykułu wchodzi do kwoty przyjęcia (przy przeliczeniu w zakładce kategorii). */
   countsExcess?: (line: D['lines'][number]) => boolean
   /** Kwota artykułu do kwoty przyjęcia (domyślnie `excessValue`). */
@@ -359,6 +362,7 @@ export function ReviewedReportPage<D extends Delivery>({
                           emptyText={emptyDeliveryText}
                           open={expanded.has(delivery.id)}
                           onToggle={() => toggle(delivery.id)}
+                          dataEntry={renderDataEntry?.(delivery)}
                           pills={
                             renderPills ? (
                               renderPills(delivery)

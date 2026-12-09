@@ -32,6 +32,8 @@ class PluCardMacroTests {
                 .contains("WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a2405760000000{Enter}\r\n")
                 .contains("WEBIFVALUE|Mercalys|lstZ28_Unite_TxtBox|^(?!\\s*0*2\\s*$)|jednostka-kg|500\r\n")
                 .contains("WEBDBLROW|Mercalys|dgDetail|2405760000000|30000\r\n")
+                .contains("WEBREAD|Mercalys|txtZ12_CodePLU_TxtBox|PLU|^(\\d{1,4})?$|30000|1\r\n")
+                .contains("WEBREAD|Mercalys|txeZ14_ToucheBalance_TxtBox|PLU|^[1-9]\\d{0,3}$|15000|1\r\n")
                 .contains("WEBIFVALUE|Mercalys|txtZ12_CodePLU_TxtBox|^0?$|ma-plu|500\r\n")
                 .contains("WEBKEY|Mercalys|lstZ11_SectionPLUCode_TxtBox|^a1{Tab}\r\n")
                 .contains("WEBKEY|Mercalys|lstZ16_TypePLU_TxtBox|^a2{Tab}\r\n")

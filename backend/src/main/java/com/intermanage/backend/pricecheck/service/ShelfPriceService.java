@@ -221,6 +221,10 @@ public class ShelfPriceService {
         }
         BigDecimal minimum = Margin.salePrice(purchase, BigDecimal.valueOf(article.getVatRate()), requiredMargin, 2,
                 RoundingMode.CEILING);
+        if (minimum == null) {
+            // Wymaganej marży nie da się osiągnąć przy tym VAT (np. 90% przy 23%): brak ceny minimalnej, jak przy 100%.
+            return null;
+        }
         return item(article, Rule.MARGIN, shelf, required, minimum, PriceRoundingService.round(roundingRules, minimum),
                 null, null, null);
     }

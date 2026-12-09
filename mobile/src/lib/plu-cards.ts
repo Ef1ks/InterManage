@@ -46,6 +46,7 @@ const normalize = (card: PluCard): PluCard => ({
   ...card,
   barcodes: card.barcodes ?? [],
   barcodeMatch: card.barcodeMatch ?? false,
+  pluCode: card.pluCode ?? null,
   candidates: card.candidates ?? [],
 })
 

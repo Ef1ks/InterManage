@@ -113,6 +113,17 @@ export function useEntryAction(storeId: string) {
   })
 }
 
+/**
+ * Artykuł z kartoteki dla pozycji bez EAN-u wybrany w podglądzie; przypięcie kodu dostawcy zapisze się po
+ * zatwierdzeniu. Gdy każda pozycja ma artykuł, dostawa przechodzi do podglądu.
+ */
+export function usePickEntryArticle(storeId: string) {
+  return useMutation({
+    mutationFn: ({ id, no, itm8 }: { id: string; no: number; itm8: string }) =>
+      api<IntakeDelivery>(`${path(storeId)}/${id}/entry/lines/${no}/article`, { method: 'PUT', json: { itm8 } }),
+  })
+}
+
 export function useAcceptEntry(storeId: string) {
   return useMutation({
     mutationFn: ({ id, lines }: { id: string; lines: EntryLineEdit[] }) =>

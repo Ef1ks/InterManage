@@ -132,6 +132,24 @@ class AuthAndRolesIntegrationTests {
     }
 
     @Test
+    void userCanLogInWithEmailInsteadOfLogin() throws Exception {
+        Cookie owner = login(OWNER, OWNER_PASSWORD);
+        String roleId = createRole(owner, "{}");
+        String username = createUser(owner, roleId);
+        mvc.perform(put("/api/settings/users/" + userId(owner, username)).cookie(admin(owner)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"Jan\",\"email\":\"" + emailOf(username) + "\",\"owner\":false,"
+                                + "\"enabled\":true,\"newPassword\":\"haslo-z-maila-1\"}"))
+                .andExpect(status().isOk());
+
+        Cookie byEmail = login(" " + emailOf(username).toUpperCase() + " ", "haslo-z-maila-1");
+        mvc.perform(get("/api/auth/me").cookie(byEmail))
+                .andExpect(jsonPath("$.username").value(username));
+        mvc.perform(loginRequest(emailOf(username), "zle-haslo")).andExpect(status().isUnauthorized());
+        mvc.perform(loginRequest("nikt-" + emailOf(username), "haslo-z-maila-1")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void duplicateEmailIsRejected() throws Exception {
         Cookie owner = login(OWNER, OWNER_PASSWORD);
         String roleId = createRole(owner, "{}");

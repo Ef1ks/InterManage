@@ -9,9 +9,10 @@ import java.util.UUID;
 /**
  * Podgląd zmian dostawy wprowadzanej przez serwer (zapisany w {@code deliveries.entry_proposal}, ten sam zatwierdza
  * człowiek). {@code flags}: uwagi do całej faktury (suma, korekta, kaucje). {@code exportId}: wpis pliku XML po
- * akceptacji. Pozycje bez artykułu ({@code manual}) dają stan „wymaga wprowadzenia ręcznego”. {@code invoiceDeposit}:
- * kaucja z faktury (pozycje kaucji i Rozliczenie), {@code expectedDeposit}: kaucja z kart artykułów po ustawieniu
- * kodów z pozycji (w podglądach sprzed sprawdzania kaucji puste).
+ * akceptacji. Pozycje bez artykułu ({@code manual}) dają stan „wymaga wprowadzenia ręcznego”, dopóki człowiek nie
+ * przypisze im artykułów w podglądzie. {@code invoiceDeposit}: kaucja z faktury (pozycje kaucji i Rozliczenie),
+ * {@code expectedDeposit}: kaucja z kart artykułów po ustawieniu kodów z pozycji (w podglądach sprzed sprawdzania
+ * kaucji puste).
  */
 public record EntryProposal(
         UUID invoiceId,
@@ -40,7 +41,9 @@ public record EntryProposal(
      * sprawdzenia (automat ich nie przepuszcza), {@code notes}: co automat poprawił sam (nazwa skrócona, EAN z innego
      * pola). {@code catalogDepositCode}: kod kaucji z kartoteki, {@code depositCode}: kod kaucji, który makro ustawi na
      * karcie (pusty = bez zmiany). {@code extraEan}: EAN z faktury, który AI uznało za nowy kod artykułu z kartoteki
-     * (pozycja idzie na ten artykuł, a kod trzeba dopisać w programie sklepu).
+     * (pozycja idzie na ten artykuł, a kod trzeba dopisać w programie sklepu). {@code picked}: artykuł pozycji bez
+     * EAN-u wybrał człowiek w podglądzie (bez niego, z {@code linkCode}, wybrało go AI); pozycja bez artykułu
+     * ({@code manual}) ma w {@code linkCode} kod do przypięcia.
      */
     public record Line(
             int no,
@@ -81,6 +84,7 @@ public record EntryProposal(
             Short catalogDepositCode,
             Short depositCode,
             String extraEan,
-            List<String> notes) {
+            List<String> notes,
+            boolean picked) {
     }
 }

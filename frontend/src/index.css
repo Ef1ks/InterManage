@@ -464,18 +464,14 @@
   }
 }
 /*
- * Kręciołek przy ograniczonym ruchu (np. wyłączone animacje w Windows): zatrzymany wyglądał na zawieszony, więc
- * zamiast obrotu spokojnie pulsuje przezroczystością.
+ * Kręciołek przy ograniczonym ruchu (np. wyłączone animacje w Windows, częste na komputerach w sklepie): zatrzymany
+ * albo tylko pulsujący wyglądał na zawieszony, więc dalej się obraca, wolniej. Obrót w miejscu niczego nie przesuwa
+ * (jak systemowy wskaźnik aktywności), wyłączamy tylko ruch przez ekran (refleks).
  */
-@keyframes busy-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
   .loading-spinner {
-    animation: busy-pulse 1.6s ease-in-out infinite;
+    animation: loading-spin 1.2s linear infinite;
   }
   .loading-shimmer::after {
     animation: none;

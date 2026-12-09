@@ -81,6 +81,11 @@ public class DataEntrySuggestionService {
     static final int PROPOSALS = 5;
     /** Rodzina papierosów i wyrobów tytoniowych: po marce klient je rozpoznaje, więc zostaje ona w nazwie. */
     static final String TOBACCO_FAMILY = "3901";
+    /**
+     * Rejony napojów i alkoholu (66 NAPOJE … 73 ALKOHOLE MOCNE): nazwa zaczyna się od marki, gdy jest na nią miejsce, bo
+     * tak kartoteka nazywa te towary (COCA-COLA LEMON 330ML) i po marce klient je rozróżnia.
+     */
+    static final Set<String> BRANDED_REGIONS = Set.of("66", "67", "68", "69", "70", "71", "72", "73");
     /** Najdłuższa nazwa w kartotece sklepu (dłuższą tabela pokazuje jako błąd). */
     static final int NAME_LIMIT = 30;
 
@@ -481,6 +486,13 @@ public class DataEntrySuggestionService {
         boolean unitMismatch = parsed != null && fromModel != null && (!parsed.unit().equals(fromModel.unit())
                 || parsed.netContent().compareTo(fromModel.netContent()) != 0);
         String brand = answer != null ? brands.canonical(answer.brand(), layer.producer()) : null;
+        String article = Stream.of(subfamily, modelSubfamily, layer.top(), producerTop).filter(Objects::nonNull)
+                .findFirst().orElse(null);
+        if (answer != null && article != null && article.length() >= 2
+                && BRANDED_REGIONS.contains(article.substring(0, 2))) {
+            // Pełna marka od modelu: w kartotece bywa ucięta do 10 znaków (TRZECH KUM).
+            name = ArticleName.withBrand(name, answer.brand(), NAME_LIMIT);
+        }
         boolean deposit = ArticleName.mentionsDeposit(item.invoiceName())
                 || (answer != null && Boolean.TRUE.equals(answer.deposit()));
 

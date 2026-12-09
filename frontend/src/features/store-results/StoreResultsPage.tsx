@@ -7,6 +7,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { canInStore, useCurrentUser } from '@/features/auth/api'
 import { StoreResultsPanel } from '@/features/dashboard/StoreResultsPanel'
 import { useSalesComparison, useSalesPromotionShare, useSalesReportsOverview } from '@/features/sales/api'
+import { salesPaths } from '@/features/sales/paths'
 import { YEAR_AGO_DAYS, type Periods } from '@/features/sales/periods'
 import { ComparisonTotalTiles } from '@/features/sales/SalesComparisonReport'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
@@ -21,7 +22,7 @@ import { useResultStores } from './stores'
 
 const NO_FILTER: string[] = []
 
-const dayComparison = (date: string) => `/sprzedaz/porownanie?okres=dzien&data=${date}`
+const dayComparison = (date: string) => `${salesPaths.comparison}?okres=dzien&data=${date}`
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 

@@ -390,6 +390,45 @@ public interface DataEntryCatalogRepository extends Repository<Product, UUID> {
     List<CatalogListItem> findLinkCandidates(UUID storeId, String text, String[] prefixes, String candidatePattern,
             int needed, String nip, int limit);
 
+    /**
+     * Asortyment dostawcy do przypięcia pozycji bez EAN-u, najbardziej podobne do {@code text} najpierw: artykuły
+     * z dostawcą o tym NIP-ie w kartotece, artykuły z przypiętymi już kodami tego NIP-u i artykuły z przyjęć PZ od
+     * dostawcy o kodzie {@code supplierCode} z ostatniego roku. Mały dostawca ma kilkadziesiąt artykułów, więc pozycja
+     * „ŻUREK DOMOWY 500ML” trafia tu na „ZUREK DOM. 0,5L”, choć wyszukiwarka po nazwie go nie widzi. Tylko artykuły
+     * z EAN-em.
+     */
+    @Query(value = """
+            with q as (select cast(:text as text) as t),
+            own as (
+                select p.id from products p
+                where p.store_id = :storeId and p.ean <> '' and p.supplier in (
+                    select s.name from suppliers s
+                    where s.store_id = :storeId and regexp_replace(coalesce(s.nip, ''), '\\D', '', 'g') = :nip)
+                union
+                select l.product_id from data_entry_product_links l
+                where l.store_id = :storeId and l.seller_nip = :nip and l.deleted_at is null
+                union
+                select p.id from documents d
+                join document_lines dl on dl.document_id = d.id
+                join products p on p.store_id = d.store_id and p.itm8 = dl.itm8
+                where d.store_id = :storeId and d.type = 'PZ' and d.error_marked_at is null
+                    and d.document_date >= current_date - 365
+                    and dl.supplier_code = cast(:supplierCode as text) and p.ean <> ''
+            )
+            select p.itm8 as itm8, p.ean as ean, p.name as name, p.brand as brand, p.supplier as supplier,
+                p.subfamily_code as subfamilyCode, n.name as subfamilyName,
+                p.purchase_price as purchasePrice, p.sale_price as salePrice, p.stock as stock,
+                p.rotation as rotation
+            from own o
+            join products p on p.id = o.id
+            cross join q
+            left join nomenclatures n on n.store_id = p.store_id and n.code = p.subfamily_code
+            where p.ean <> ''
+            order by greatest(word_similarity(p.name, q.t), word_similarity(q.t, p.name)) desc, p.name
+            limit :limit""", nativeQuery = true)
+    List<CatalogListItem> findSupplierCandidates(UUID storeId, String text, String nip, String supplierCode,
+            int limit);
+
     interface PriceBenchmarkRow {
         String getSubfamilyCode();
 

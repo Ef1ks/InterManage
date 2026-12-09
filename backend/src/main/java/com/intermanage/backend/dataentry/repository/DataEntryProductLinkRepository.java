@@ -32,4 +32,12 @@ public interface DataEntryProductLinkRepository extends JpaRepository<DataEntryP
             where l.store.id = :storeId and l.sellerNip = :sellerNip and l.deletedAt is null
                 and l.invoiceCode in :codes""")
     List<ActiveLink> findActive(UUID storeId, String sellerNip, Collection<String> codes);
+
+    /** EAN-y artykułów, do których ten kod dostawcy jest przypięty w innych sklepach (najnowsze przypięcie najpierw). */
+    @Query("""
+            select p.ean from DataEntryProductLink l join l.product p
+            where l.store.id in :storeIds and l.store.id <> :storeId and l.sellerNip = :sellerNip
+                and l.invoiceCode = :code and l.deletedAt is null and p.ean <> ''
+            order by l.createdAt desc""")
+    List<String> findEansElsewhere(UUID storeId, Collection<UUID> storeIds, String sellerNip, String code);
 }

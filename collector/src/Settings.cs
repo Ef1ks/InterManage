@@ -149,6 +149,25 @@ namespace Intermanage.Collector
             Save();
         }
 
+        /// <summary>
+        /// Noce, w które kolektor łączy się z serwerem także od 22:00 do 5:00 (od 1.15.0): „RRRRMMDD-RRRRMMDD” z
+        /// /status, noc z datą D zaczyna się D o 22:00; pusty tekst = w nocy tylko to, co zleci człowiek.
+        /// </summary>
+        public static string NightSync
+        {
+            get { return Value("nightSync", ""); }
+            set
+            {
+                string next = value == null ? "" : value;
+                if (Value("nightSync", "") == next)
+                {
+                    return;
+                }
+                values["nightSync"] = next;
+                Save();
+            }
+        }
+
         /// <summary>Wielkość tekstu (od 1.11.0): 0 zwykła, 1 duża, 2 największa; działa po ponownym uruchomieniu.</summary>
         public static int TextSize
         {

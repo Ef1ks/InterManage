@@ -740,6 +740,8 @@ export type PluCard = {
   /** Artykuł znaleziony po kodzie z etykiety (propozycje AI tylko bez trafienia). */
   barcodeMatch: boolean
   article: PluCardArticle | null
+  /** Kod PLU artykułu: odczytany przez makro w Mercalys (także nowo nadany), bez odczytu z kartoteki. */
+  pluCode: string | null
   candidates: PluCardArticle[]
   macro: PluMacroState | null
   labels: PluMacroState | null

@@ -150,8 +150,24 @@ export function NomenclaturePicker({
     const sourcesOf = (code: string) => proposals.find((proposal) => proposal.code === code)?.sources ?? []
     const words = plain(query).split(/\s+/).filter(Boolean)
     if (words.length > 0) {
-      return searchable
-        .filter((item) => words.every((word) => item.text.includes(word)))
+      const digits = words.length === 1 && /^\d+$/.test(words[0]) ? words[0] : null
+      const matches = searchable.filter(
+        (item) => words.every((word) => item.text.includes(word)) || (digits !== null && item.code.startsWith(digits)),
+      )
+      // Cyfry to najpierw własny kod poziomu w wybranym rejonie / rodzinie (50 w rodzinie rejonu 50 = 5050, nie 5005),
+      // potem pełny kod od początku, na końcu reszta trafień.
+      const rank = (code: string) => {
+        if (digits === null) return 0
+        const own = code.slice(-2)
+        if (own === digits) return 0
+        if (own.startsWith(digits)) return 1
+        if (code.startsWith(digits)) return 2
+        return 3
+      }
+      return matches
+        .map((item, index) => ({ item, index, rank: rank(item.code) }))
+        .sort((a, b) => a.rank - b.rank || a.index - b.index)
+        .map(({ item }) => item)
         .slice(0, OPTION_LIMIT)
         .map((item) => ({ code: item.code, sources: sourcesOf(item.code) }))
     }

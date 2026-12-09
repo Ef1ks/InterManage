@@ -22,7 +22,7 @@ export default function ManagerLogin() {
   const submit = async () => {
     if (!reader) return
     if (!username.trim() || !password) {
-      setError('Podaj login i hasło.')
+      setError('Podaj login lub e-mail i hasło.')
       return
     }
     setBusy(true)
@@ -51,7 +51,7 @@ export default function ManagerLogin() {
             po 3 minutach bez dotyku.
           </Muted>
           <Field
-            label="Login"
+            label="Login lub e-mail"
             value={username}
             onChangeText={setUsername}
             autoCapitalize="none"

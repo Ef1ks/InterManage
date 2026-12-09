@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.intake.dto.DeliveryResponse;
 import com.intermanage.backend.intake.dto.EntryAcceptRequest;
+import com.intermanage.backend.intake.dto.EntryArticleRequest;
 import com.intermanage.backend.intake.dto.EntryPriceResponse;
 import com.intermanage.backend.intake.dto.EntryProposal;
 import com.intermanage.backend.intake.dto.FreshPriceDecisionRequest;
@@ -102,6 +103,16 @@ public class DeliveryAutomationController {
             @RequestParam(required = false) String subfamily, @RequestParam(required = false) BigDecimal unitNet) {
         intake.testStore(storeId);
         return entries.linePrice(storeId, id, no, subfamily, unitNet);
+    }
+
+    /** Artykuł z kartoteki dla pozycji bez EAN-u, której AI nie przypięło (albo przypięło źle). */
+    @PutMapping("/{id}/entry/lines/{no}/article")
+    @PreAuthorize(EDIT)
+    public DeliveryResponse pickArticle(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable int no,
+            @Valid @RequestBody EntryArticleRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        entries.pickArticle(storeId, id, no, request.itm8());
+        return intake.response(storeId, id, principal);
     }
 
     @PostMapping("/{id}/entry/accept")

@@ -29,13 +29,13 @@ import { salesPaths } from '@/features/sales/paths'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import type { StoreSummary } from '@/lib/types'
 
-/** Sprzedaż i raporty: kafelek na każdy raport, żeby nie zaśmiecać ekranu; raport otwiera się na osobnej podstronie. */
+/** Raporty: kafelek na każdy raport, żeby nie zaśmiecać ekranu; raport otwiera się na osobnej podstronie. */
 export function SalesPage() {
   const store = useCurrentStore()
   if (!store) {
     return (
       <>
-        <PageHeader title="Sprzedaż i raporty" />
+        <PageHeader title="Raporty" />
         <FullPageMessage title="Brak sklepu" description="Raporty liczą się ze sprzedaży konkretnego sklepu." inline />
       </>
     )
@@ -46,7 +46,7 @@ export function SalesPage() {
 function StoreReports({ store }: { store: StoreSummary }) {
   return (
     <>
-      <PageHeader title="Sprzedaż i raporty" description={storeLabel(store)} />
+      <PageHeader title="Raporty" description={storeLabel(store)} />
       <Routes>
         <Route index element={<ReportsGrid storeId={store.id} />} />
         <Route path="porownanie" element={<SalesComparisonReport storeId={store.id} />} />
