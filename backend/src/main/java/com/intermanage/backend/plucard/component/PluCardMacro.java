@@ -116,7 +116,7 @@ public final class PluCardMacro {
                 web("WEBWAIT", FREE_TEXT, "", PAGE_TIMEOUT_MS),
                 web("WEBCLICK", FREE_TEXT),
                 web("WEBWAIT", COMMENT, "", PAGE_TIMEOUT_MS),
-                web("WEBKEY", COMMENT, "^aKOD: " + PLU),
+                web("WEBSET", COMMENT, "KOD: " + PLU, PAGE_TIMEOUT_MS),
                 web("WEBVALUE", COMMENT, "^KOD: " + PLU + "$"),
                 web("WEBCLICK", FREE_TEXT_APPROVE),
                 web("WEBWAIT", DIALOG, "Oui", KEEP_TEXT, PAGE_TIMEOUT_MS),

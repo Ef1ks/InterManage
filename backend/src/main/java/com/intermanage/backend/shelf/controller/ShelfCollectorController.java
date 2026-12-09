@@ -23,7 +23,8 @@ import com.intermanage.backend.shelf.service.ShelfCollectorService;
  *
  * <pre>
  * GET  /api/collector/shelf/status  → enabled=1|0, rounds=N
- * GET  /api/collector/shelf/data    → reguły, otwarte partie i obchody (wiersze z tabulatorami)
+ * GET  /api/collector/shelf/data    → reguły, otwarte partie i obchody (wiersze z tabulatorami); nagłówek
+ *                                     X-Shelf-Version = wersja danych (jak shelfv w /api/collector/status)
  * GET  /api/collector/shelf/rounds/{id} → lista obchodu po trasie
  * POST /api/collector/shelf/rounds/{id}/finished
  * POST /api/collector/shelf/actions lines (formularz) → accepted=N, skipped=M
@@ -58,7 +59,9 @@ public class ShelfCollectorController {
     public ResponseEntity<String> data(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestHeader(value = VERSION_HEADER, required = false) String version) {
-        return text(service.data(collector(authorization, version)));
+        String data = service.data(collector(authorization, version));
+        return ResponseEntity.ok().contentType(TEXT).header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header("X-Shelf-Version", ShelfCollectorService.version(data)).body(data);
     }
 
     @GetMapping("/rounds/{id}")

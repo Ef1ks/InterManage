@@ -14,11 +14,17 @@ namespace Intermanage.Agent;
 /// cen CTRLPRIX (.traite0 → .TraiteN po wczytaniu przez program sklepu), dziennik ATHOS i foldery raportów Importu
 /// danych (IMPORT_…: pliki, o które poprosi serwer, wysyła <see cref="ReportUploader"/>, a wgrane usuwa następnego dnia). Zmiany widzi od razu
 /// (<see cref="FileSystemWatcher"/>), zbiera je z odbiciem 500 ms (Windows zgłasza jedną zmianę kilka razy) i wysyła
-/// paczką najpóźniej sekundę po wykryciu; pliki, o które poprosi serwer, wysyła od razu po odpowiedzi.
+/// paczką: od 1.19.0 zbiera zmiany do <see cref="BatchWindow"/> (30 s), a raporty Importu danych (ktoś czeka na
+/// aktualizację danych) i „Sprawdź teraz” wysyła od razu; pliki, o które poprosi serwer, wysyła od razu po odpowiedzi.
 ///
 /// Na dysku sieciowym watcher potrafi przestać działać bez słowa albo zgłosić błąd (przepełniony bufor, zerwane
 /// połączenie SMB), więc po błędzie jest odtwarzany z pełnym przeglądem folderu, a niezależnie od tego co 5 minut
-/// idzie pełny przegląd (nazwy, daty, rozmiary) jako uzgodnienie stanu z serwerem.
+/// idzie przegląd (nazwy, daty, rozmiary) jako uzgodnienie stanu z serwerem. Od 1.19.0 przegląd wysyła tylko pliki
+/// nowe albo zmienione od ostatniej udanej wysyłki (folder PROTO ma tysiące plików CTRLPRIX, które się nie zmieniają:
+/// dawniej co 5 minut trzy żądania po ~190 KB), a w całości idzie raz na <see cref="FullSendEvery"/> (godzinę), po
+/// starcie, zmianie folderów, przejęciu roli głównego agenta, błędzie watchera i „Sprawdź teraz”. Raporty Importu
+/// danych, dziennik ATHOS i nierozstrzygnięte pliki TRACEART idą w każdym przeglądzie, bo decyzja serwera zależy od
+/// czasu (ponowienie po przerwie, usuwanie następnego dnia, nocna przerwa ATHOS), a nie tylko od zmiany pliku.
 ///
 /// Folderów pilnuje tylko główny agent sklepu (<see cref="AgentHost.IsLeader"/>): pozostałe komputery wyłączają
 /// watchery, a po przejęciu roli watchery wracają z pełnym przeglądem (serwer nie przyjmie drugi raz tego, co ma).
@@ -27,8 +33,13 @@ internal sealed class FolderWatcher : IDisposable
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(500);
     private static TimeSpan FullScanEvery => Limits.Seconds("folderScanSeconds", 300, 60, 3600);
+    /// <summary>Przegląd w całości (bez pomijania niezmienionych plików) najrzadziej tak często.</summary>
+    private static TimeSpan FullSendEvery => Limits.Seconds("folderFullSendSeconds", 3600, 300, 86_400);
+    /// <summary>Zmiany czekają na wysyłkę najwyżej tyle, żeby kilka zmian poszło jednym żądaniem.</summary>
+    private static TimeSpan BatchWindow => Limits.Seconds("eventBatchSeconds", 30, 0, 600);
     private const int MaxBuffered = 5000;
-    private const int EventsPerRequest = 1000;
+    /// <summary>~200 B na zdarzenie: paczka do ~400 KB (serwer przyjmuje najwyżej 5000 zdarzeń w żądaniu).</summary>
+    private const int EventsPerRequest = 2000;
     private const int MaxSubfolderDepth = 3;
     /// <summary>
     /// Paczka cen z kasy: najwyżej 10 plików i 2 MB po spakowaniu, żeby przy wolnym łączu sklepu (200 kB/s) jedna
@@ -59,9 +70,20 @@ internal sealed class FolderWatcher : IDisposable
     private readonly SemaphoreSlim fullScanRequested = new(0, 1);
     /// <summary>Długość dziennika ATHOS przy ostatniej udanej wysyłce (ścieżka → bajty); kolejna wysyła tylko końcówkę.</summary>
     private readonly Dictionary<string, long> athosSent = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Co serwer już dostał (rodzaj|nazwa → rozmiar i data zmiany): przegląd pomija pliki bez zmian. Zmieniane tylko
+    /// w pętli <see cref="RunAsync"/>.
+    /// </summary>
+    private readonly Dictionary<string, (long? Size, DateTimeOffset? Modified)> acknowledged =
+        new(StringComparer.OrdinalIgnoreCase);
     private List<Root> roots = new();
     private string configSignature = "";
     private DateTime nextFullScan = DateTime.MinValue;
+    private DateTime nextFullSend = DateTime.MinValue;
+    /// <summary>Kiedy w pustej paczce pojawiło się pierwsze zdarzenie (od tego liczy się <see cref="BatchWindow"/>).</summary>
+    private DateTime? firstQueuedAt;
+    /// <summary>„Sprawdź teraz” albo zdarzenie, na które ktoś czeka: paczka idzie bez czekania.</summary>
+    private volatile bool sendNow;
 
     public FolderWatcher(AgentHost host, ReportUploader reports)
     {
@@ -73,6 +95,8 @@ internal sealed class FolderWatcher : IDisposable
     public void ScanNow()
     {
         nextFullScan = DateTime.MinValue;
+        nextFullSend = DateTime.MinValue;
+        sendNow = true;
         if (fullScanRequested.CurrentCount == 0)
         {
             try { fullScanRequested.Release(); } catch (SemaphoreFullException) { }
@@ -113,7 +137,7 @@ internal sealed class FolderWatcher : IDisposable
                         }
                     }
                     CollectChanged();
-                    if (await FlushAsync(api, cancel)) sendDelay = TimeSpan.FromSeconds(1);
+                    if (ReadyToSend() && await FlushAsync(api, cancel)) sendDelay = TimeSpan.FromSeconds(1);
                 }
                 catch (OperationCanceledException) when (cancel.IsCancellationRequested)
                 {
@@ -148,7 +172,14 @@ internal sealed class FolderWatcher : IDisposable
         roots = new List<Root>();
         configSignature = "";
         changed.Clear();
-        lock (outboxGate) outbox.Clear();
+        lock (outboxGate)
+        {
+            outbox.Clear();
+            firstQueuedAt = null;
+        }
+        // Po odzyskaniu roli przegląd idzie w całości: w międzyczasie foldery pilnował inny komputer.
+        acknowledged.Clear();
+        nextFullSend = DateTime.MinValue;
         Log.Info("Pilnowanie folderów wyłączone: robi to główny agent sklepu");
     }
 
@@ -172,6 +203,7 @@ internal sealed class FolderWatcher : IDisposable
             .ToList();
         foreach (var root in roots) StartWatcher(root);
         nextFullScan = DateTime.MinValue;
+        nextFullSend = DateTime.MinValue;
         Log.Info("Pilnowane foldery: " + string.Join(", ", roots.Select(r => r.Path)));
     }
 
@@ -269,10 +301,18 @@ internal sealed class FolderWatcher : IDisposable
         foreach (var root in roots.Where(r => r.Watcher == null)) StartWatcher(root);
     }
 
-    /// <summary>Pełny przegląd: wszystkie pasujące pliki jako PRESENT (TRACEART bez tych, których serwer już nie chce).</summary>
+    /// <summary>
+    /// Przegląd: pasujące pliki jako PRESENT (TRACEART bez tych, których serwer już nie chce). Poza przeglądem
+    /// w całości (<see cref="nextFullSend"/>) pomija pliki, które serwer już dostał z tym rozmiarem i datą zmiany.
+    /// </summary>
     private async Task<bool> FullScanAsync(CancellationToken cancel)
     {
         var ok = true;
+        var full = DateTime.UtcNow >= nextFullSend;
+        // Makro albo aktualizacja danych w toku: raporty Importu idą w każdym przeglądzie (serwer ponawia nieudane
+        // wgranie po przerwie, a ktoś czeka na dane).
+        var busy = MacroRunner.Gate.CurrentCount == 0;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots)
         {
             List<FileInfo> files;
@@ -299,21 +339,61 @@ internal sealed class FolderWatcher : IDisposable
                             if (doneTraceart.Contains(info.Name)) continue;
                         }
                     }
+                    var key = Key(watch.Kind, info.Name);
+                    var modified = new DateTimeOffset(info.LastWriteTimeUtc);
+                    seen.Add(key);
+                    var always = watch.Kind == "TRACEART" || (busy && IsReport(watch.Kind));
+                    if (!full && !always && acknowledged.TryGetValue(key, out var sent)
+                        && sent.Size == info.Length && sent.Modified == modified) continue;
                     Enqueue(new FolderEvent
                     {
                         Kind = "PRESENT",
                         FolderKey = watch.Kind,
                         FileName = info.Name,
                         Size = info.Length,
-                        Modified = new DateTimeOffset(info.LastWriteTimeUtc),
+                        Modified = modified,
                         At = DateTimeOffset.UtcNow,
                     });
                 }
             }
         }
-        if (ok) host.DiskOk();
+        if (ok)
+        {
+            // Plików, których już nie ma, serwer nie musi pamiętać: gdy wrócą, pójdą jak nowe.
+            foreach (var gone in acknowledged.Keys.Where(k => !seen.Contains(k)).ToList()) acknowledged.Remove(gone);
+            if (full)
+            {
+                nextFullSend = DateTime.UtcNow + FullSendEvery;
+                Log.Info("Przegląd folderów w całości: " + seen.Count + " plików");
+            }
+            host.DiskOk();
+        }
         host.Scanned();
         return ok;
+    }
+
+    private static string Key(string folderKey, string fileName) => folderKey + "|" + fileName;
+
+    private static bool IsReport(string folderKey) =>
+        folderKey.StartsWith("IMPORT_", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Czy wysłać paczkę teraz: „Sprawdź teraz”, raport Importu danych (czeka na niego aktualizacja danych) albo
+    /// najstarsze zdarzenie czeka już <see cref="BatchWindow"/>.
+    /// </summary>
+    private bool ReadyToSend()
+    {
+        lock (outboxGate)
+        {
+            if (outbox.Count == 0)
+            {
+                sendNow = false;
+                firstQueuedAt = null;
+                return false;
+            }
+            if (sendNow || outbox.Any(e => IsReport(e.FolderKey))) return true;
+            return firstQueuedAt == null || DateTime.UtcNow - firstQueuedAt.Value >= BatchWindow;
+        }
     }
 
     /// <summary>
@@ -377,9 +457,14 @@ internal sealed class FolderWatcher : IDisposable
             // Ta sama zmiana dwa razy w paczce: zostaje nowsza.
             outbox.RemoveAll(e => e.FolderKey == folderEvent.FolderKey
                 && string.Equals(e.FileName, folderEvent.FileName, StringComparison.OrdinalIgnoreCase));
+            if (outbox.Count == 0) firstQueuedAt = DateTime.UtcNow;
             outbox.Add(folderEvent);
             // Bez połączenia trzymamy najwyżej 5000 zdarzeń; resztę i tak uzgodni pełny przegląd.
-            if (outbox.Count > MaxBuffered) outbox.RemoveRange(0, outbox.Count - MaxBuffered);
+            if (outbox.Count > MaxBuffered)
+            {
+                outbox.RemoveRange(0, outbox.Count - MaxBuffered);
+                nextFullSend = DateTime.MinValue;
+            }
         }
     }
 
@@ -396,7 +481,24 @@ internal sealed class FolderWatcher : IDisposable
             }
             var response = await api.EventsAsync(batch, cancel);
             host.ServerOk();
-            lock (outboxGate) outbox.RemoveAll(batch.Contains);
+            lock (outboxGate)
+            {
+                outbox.RemoveAll(batch.Contains);
+                if (outbox.Count == 0)
+                {
+                    firstQueuedAt = null;
+                    sendNow = false;
+                }
+            }
+            foreach (var e in batch)
+            {
+                var key = Key(e.FolderKey, e.FileName);
+                if (e.Kind == "DELETED") acknowledged.Remove(key);
+                else acknowledged[key] = (e.Size, e.Modified);
+            }
+            // Plik, o który serwer poprosił, idzie w następnym przeglądzie jeszcze raz: gdy wysyłka niżej się nie uda,
+            // serwer poprosi o niego znowu (po udanej odpowie, że już go ma).
+            foreach (var request in response.Requests) acknowledged.Remove(Key(request.FolderKey, request.FileName));
             // TRACEART, o które serwer nie poprosił, już ma (albo ich nie chce): przegląd ich nie powtarza.
             var requested = new HashSet<string>(response.Requests.Select(r => r.FileName), StringComparer.OrdinalIgnoreCase);
             lock (doneTraceart)

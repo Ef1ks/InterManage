@@ -21,6 +21,11 @@ public final class Nip {
         return digits;
     }
 
+    /** 10 cyfr z poprawną cyfrą kontrolną (bez zastępczych NIP-ów z listy dostawców, np. {@code 0000005380}). */
+    public static boolean isValid(String digits) {
+        return digits != null && digits.matches("\\d{10}") && checksumMatches(digits);
+    }
+
     private static boolean checksumMatches(String digits) {
         int sum = 0;
         for (int i = 0; i < WEIGHTS.length; i++) {

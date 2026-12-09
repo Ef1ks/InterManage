@@ -1222,10 +1222,23 @@ sealed partial class Player
                 return problem;
             if (found == null)
                 return "";
+            var alert = "";
             Html.DoubleClickRow(found.Doc, found.Row);
-            var card = OpenedCard(step, 30000, out problem);
+            var card = OpenedCard(step, 30000, ref alert, out problem);
+            // Po zamkniętym komunikacie Mercalys bywa, że zostaje na liście: drugi dwuklik na tym samym wierszu.
+            if (card == null && alert != "")
+            {
+                problem = FindAnomaly(step, out found);
+                if (problem != "")
+                    return problem;
+                if (found == null)
+                    return "";
+                Html.DoubleClickRow(found.Doc, found.Row);
+                card = OpenedCard(step, 30000, ref alert, out problem);
+            }
             if (card == null)
-                return "Artykuł z błędem (" + found.Text + ") się nie otworzył. " + problem;
+                return "Artykuł z błędem (" + found!.Text + ") się nie otworzył. " + problem
+                    + (alert != "" ? " Ostatni komunikat Mercalys: \"" + alert + "\"." : "");
             problem = WebValue(card.Title, card.Ean, @"^\s*\d+\s*$", 10000, out var ean);
             if (problem != "")
                 return "Artykuł z błędem (" + found.Text + ") nie ma EAN-u. " + problem;
@@ -1243,13 +1256,19 @@ sealed partial class Player
         return "Za dużo artykułów z błędem.";
     }
 
-    /// <summary>Karta otwarta dwuklikiem z listy (jedna z step.Cards): kopia kroku z jej polami albo null z opisem błędu.</summary>
-    Step? OpenedCard(Step step, int timeoutMs, out string problem)
+    /// <summary>
+    /// Karta otwarta dwuklikiem z listy (jedna z step.Cards): kopia kroku z jej polami albo null z opisem błędu.
+    /// Komunikat z Fermer, który wyskakuje w trakcie otwierania (kod CN z pliku nieznany, np. „1905”: „Wprowadzony kod
+    /// CN nie jest znany lub nie kwalifikuje się do wpisu”, sklep 10023, 9.12.2026), jest zamykany, a jego treść idzie
+    /// do alert; do 1.05 makro czekało na kartę przy otwartym komunikacie i stawało po 30 s.
+    /// </summary>
+    Step? OpenedCard(Step step, int timeoutMs, ref string alert, out string problem)
     {
         problem = "";
         var deadline = Tick + timeoutMs;
         while (true)
         {
+            CloseCardAlert(0, ref alert);
             for (var i = 0; i < step.Cards.Count; i++)
             {
                 var variant = step.Cards[i];
@@ -1276,25 +1295,34 @@ sealed partial class Player
     /// <summary>
     /// Kod CN z Enterem (Mercalys sprawdza go i potrafi przeładować kartę), potem stawka; zatwierdza dopiero przy obu
     /// wartościach. Każdy komunikat Mercalys z przyciskiem Fermer na karcie jest zamykany, a kod CN i stawka idą od nowa.
-    /// Po 3 podejściach makro staje z treścią ostatniego komunikatu.
+    /// Kod CN, który nie został w polu (Mercalys po „kod CN nie jest znany” wraca do kodu z pliku), też idzie od nowa.
+    /// Po 4 podejściach makro staje z treścią ostatniego komunikatu.
     /// </summary>
     string FillCnCard(Step step, string vatCode)
     {
         var cnCode = step.CnCode;
         var alert = "";
-        // Komunikat bywa już przy otwarciu karty (np. kod CN z pliku nieznany): zamknięty, zanim makro zacznie pisać.
-        CloseCardAlert(1000, ref alert);
+        // Komunikat bywa już przy otwarciu karty (kod CN z pliku nieznany, np. „1905”: „Wprowadzony kod CN nie jest
+        // znany lub nie kwalifikuje się do wpisu”, sklep 10023, 9.12.2026), czasem po paru sekundach i kilka po kolei:
+        // wszystkie zamknięte, zanim makro zacznie pisać.
+        CloseCardAlerts(3000, ref alert);
         var saved = false;
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 4; i++)
         {
-            var problem = WebKey(step.Title, step.Cn, "^a" + cnCode + "{Enter}", 10000);
+            var problem = WebPage(step.Title, step.Card, step.Cn, 30000);
+            if (problem != "")
+                return problem;
+            problem = WebKey(step.Title, step.Cn, "^a" + cnCode + "{Enter}", 10000);
             if (problem != "")
                 return problem;
             Pause(1500);
-            CloseCardAlert(500, ref alert);
+            CloseCardAlerts(1000, ref alert);
             problem = WebPage(step.Title, step.Card, step.Vat, 30000);
             if (problem != "")
                 return problem;
+            // Po komunikacie o nieznanym kodzie Mercalys potrafi wrócić do starego kodu z pliku: kod CN od nowa.
+            if (WebValue(step.Title, step.Cn, @"^\s*" + cnCode + @"\s*$", 3000, out _) != "")
+                continue;
             problem = WebKey(step.Title, step.Vat, "^a" + vatCode + "{Tab}", 10000);
             if (problem != "")
                 return problem;
@@ -1313,7 +1341,7 @@ sealed partial class Player
             break;
         }
         if (!saved)
-            return "Karta nie zapisała się po 3 próbach z kodem CN " + cnCode + " i stawką " + vatCode + "."
+            return "Karta nie zapisała się po 4 próbach z kodem CN " + cnCode + " i stawką " + vatCode + "."
                 + (alert != "" ? " Ostatni komunikat Mercalys: \"" + alert + "\"." : " Pola nie przyjęły wartości.")
                 + (Ahk.Has(alert, "GTU") ? " " + GtuFields(step) : "");
         Pause(1000);
@@ -1327,6 +1355,16 @@ sealed partial class Player
                 return problem;
         }
         return WebPage(step.Title, step.List, step.ListElement, 30000);
+    }
+
+    /// <summary>
+    /// Zamyka komunikaty strony z Fermer, aż przez timeoutMs (po pierwszym: 1 s) nie pojawi się następny, najwyżej 5;
+    /// treść ostatniego idzie do text.
+    /// </summary>
+    void CloseCardAlerts(int timeoutMs, ref string text)
+    {
+        for (var i = 0; i < 5 && CloseCardAlert(i == 0 ? timeoutMs : 1000, ref text); i++)
+            Pause(300);
     }
 
     /// <summary>Zamyka komunikat strony z przyciskiem Fermer (dowolna treść); true = był, jego treść idzie do text.</summary>

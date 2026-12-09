@@ -15,6 +15,7 @@ import { useCan } from '@/features/auth/api'
 import { AddSupplierForm } from '@/features/documents/SupplierPicker'
 import { storeLabel } from '@/features/stores/current-store'
 import { useSuppliers } from '@/features/suppliers/api'
+import { NipChangeSuggestions } from '@/features/suppliers/NipChangeSuggestions'
 import { phoneHref, supplierPaths, websiteLabel } from '@/features/suppliers/format'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { matchesSearch } from '@/lib/search'
@@ -124,6 +125,7 @@ export function SuppliersList({ store }: { store: StoreSummary }) {
         </Card>
       ) : (
         <>
+          <NipChangeSuggestions storeId={store.id} />
           <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
             <SearchInput
               className="w-full sm:w-96"

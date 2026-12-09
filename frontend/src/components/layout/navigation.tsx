@@ -12,6 +12,7 @@ import {
   CalendarClockIcon,
   MapIcon,
   RouteIcon,
+  ScaleIcon,
   CookingPotIcon,
   CroissantIcon,
   DatabaseBackupIcon,
@@ -40,6 +41,7 @@ import { bakeryPath } from '@/features/bakery-check/paths'
 import { recipesPath } from '@/features/deli-recipes/api'
 import { basePath, meaPath } from '@/features/base-delivery/paths'
 import { cadPriorityPath } from '@/features/cad-priority/paths'
+import { pluPriorityPath } from '@/features/plu-priority/paths'
 import { meaOnlinePath } from '@/features/mea/paths'
 import { leafletLabelsPath, leafletPath } from '@/features/leaflet/paths'
 import { CollectorFilesBadge } from '@/features/collectors/CollectorFilesBadge'
@@ -198,6 +200,16 @@ const GROUPS: GroupSpec[] = [
         label: 'ITM8 z cadencier',
         description: 'Artykuły z cadencier, których ITM8 nie jest priorytetowy w kartotece sklepu.',
         icon: ListChecksIcon,
+        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+      },
+      {
+        key: 'plu-priority',
+        section: PURCHASE_CHECKS,
+        path: pluPriorityPath,
+        label: 'PLU na kodach priorytetowych',
+        description:
+          'Artykuły z rejonów 32 i 33 bez kodu PLU na kodzie priorytetowym: makro przenosi albo zakłada PLU.',
+        icon: ScaleIcon,
         visible: (me) => hasPermission(me, 'DATA_ENTRY'),
       },
       {

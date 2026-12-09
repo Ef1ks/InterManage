@@ -24,6 +24,40 @@ public final class PluText {
     private PluText() {
     }
 
+    /**
+     * Zestaw z etykiety: skład, a za nim wartości odżywcze, w jednej linii do {@link #COMPOSITION_LENGTH}. Skład ma
+     * pierwszeństwo (alergeny); wartości odżywcze dostają resztę miejsca i są ucinane po całej pozycji (na przecinku
+     * albo średniku), a gdy nie zmieści się żadna, odpadają.
+     */
+    public static String composition(String composition, String nutrition) {
+        String ingredients = clean(composition, COMPOSITION_LENGTH);
+        String values = clean(nutrition, Integer.MAX_VALUE);
+        if (values == null) {
+            return ingredients;
+        }
+        if (ingredients == null) {
+            return wholeEntries(values, COMPOSITION_LENGTH);
+        }
+        if (!ingredients.endsWith(".")) {
+            ingredients += ".";
+        }
+        String rest = wholeEntries(values, COMPOSITION_LENGTH - ingredients.length() - 1);
+        return rest == null ? ingredients : ingredients + " " + rest;
+    }
+
+    private static String wholeEntries(String text, int maxLength) {
+        if (text.length() <= maxLength) {
+            return text;
+        }
+        if (maxLength <= 0) {
+            return null;
+        }
+        int cut = Math.max(text.lastIndexOf(',', maxLength), text.lastIndexOf(';', maxLength));
+        // Sam nagłówek („Wartosc odzywcza w 100 g:”) bez żadnej pozycji nic nie mówi.
+        int header = text.indexOf(':');
+        return cut > header + 1 ? text.substring(0, cut).strip() : null;
+    }
+
     /** Tekst gotowy do wpisania albo {@code null}, gdy nic nie zostało. */
     public static String clean(String text, int maxLength) {
         if (text == null) {

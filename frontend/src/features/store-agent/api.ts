@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
+import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import { setAgentStatus } from '@/lib/store-agent'
 import type { AgentFeature, AgentFeatureKey, AgentMacroComputerChoice, AgentStatus, StoreAgents } from '@/lib/types'
 
@@ -17,8 +18,10 @@ export function useAgentStatus(storeId: string | undefined) {
     queryKey: statusKey(storeId ?? ''),
     queryFn: () => api<AgentStatus>(`/stores/${storeId}/agents/status`),
     enabled: !!storeId,
-    refetchInterval: 60_000,
-    staleTime: 30_000,
+    // Wiadomość `agent` (online, offline, zmiana roli) odświeża od razu.
+    refetchInterval: livePoll(60_000),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
   useEffect(() => {
     setAgentStatus(storeId ?? null, query.data ?? null)

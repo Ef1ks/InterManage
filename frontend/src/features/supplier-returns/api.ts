@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
+import { BACKGROUND, BACKGROUND_STALE, minutes } from '@/lib/poll'
 import type {
   SupplierReturnCandidates,
   SupplierReturnDetails,
@@ -53,7 +54,10 @@ export function useOpenSupplierReturns(storeId: string, enabled: boolean) {
     queryKey: [...supplierReturnsKey(storeId), 'count'],
     queryFn: () => api<{ open: number }>(`${basePath(storeId)}/count`),
     enabled,
-    refetchInterval: 5 * 60_000,
+    // Otwarte zwroty zmienia głównie ten, kto je prowadzi (po jego zmianie licznik odświeża się sam).
+    refetchInterval: minutes(15),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
 }
 

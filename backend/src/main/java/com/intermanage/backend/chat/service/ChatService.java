@@ -102,8 +102,8 @@ public class ChatService {
      * 100 s, po których Cloudflare zrywa żądanie.
      */
     public static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
-    /** Konto jest „online”, gdy zgłosiło się w tym czasie (przeglądarka i telefon co minutę). */
-    public static final Duration ONLINE = Duration.ofMinutes(2);
+    /** Konto jest „online”, gdy zgłosiło się w tym czasie (przeglądarka co 2 minuty, telefon co minutę). */
+    public static final Duration ONLINE = Duration.ofMinutes(3);
     /**
      * Zdjęcia z czatu są do obejrzenia tydzień (potem „Zdjęcie wygasło”); plik w R2 usuwa reguła cyklu życia bucketu
      * po 8 dniach, z dniem zapasu.

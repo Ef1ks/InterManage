@@ -40,5 +40,14 @@ public enum AgentMacroKind {
      * Kaucje na kartach artykułów dostawy wprowadzanej przez serwer (Przyjęcie dostaw): nowe artykuły z kaucją po
      * wczytaniu pliku CADBEZP i artykuły z kartoteki bez kodu kaucji ({@code reference} = id dostawy).
      */
-    DEPOSIT
+    DEPOSIT,
+    /**
+     * Kod PLU na EAN-ie priorytetowym w rejonach 32 i 33 (stare PLU z innego kodu usunięte, nowe założone); zleca je
+     * osoba albo serwer po aktualizacji danych.
+     */
+    PLU_PRIORITY,
+    /** Ceny promocji z plików .PRO (Opracowanie gazetki, Ustaw promocje); zleca je osoba z przeglądarki. */
+    PRO_IMPORT,
+    /** Kody PLU dla nowych kodów 24 z Wprowadzania danych (z kaucją i terminem spożycia); zleca je osoba. */
+    PLU_CODES
 }

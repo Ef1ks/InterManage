@@ -5,6 +5,9 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { useAgentComputers } from '@/features/agent-macros/api'
+import { RemoteMacroButton, RemoteMacroStatus, useRemoteMacro } from '@/features/agent-macros/RemoteMacro'
+import { useCan } from '@/features/auth/api'
 import { cn } from '@/lib/utils'
 
 import { useDepositKinds } from './api'
@@ -75,6 +78,9 @@ export function PluMacroDialog({ storeId, open, onOpenChange, items }: Props) {
   const [pluType, setPluType] = useState<PluType>('2')
   const [shelfLife, setShelfLife] = useState('')
   const [wasOpen, setWasOpen] = useState(false)
+  const canRunRemotely = useCan('DATA_ENTRY', 'EDIT')
+  const { data: computers = [] } = useAgentComputers(storeId, canRunRemotely && open)
+  const remote = useRemoteMacro(storeId, { matches: (job) => job.kind === 'PLU_CODES' })
 
   // Każde otwarcie: wszystkie zaznaczone, na wagę, bez terminu spożycia (zależą od towaru, nie od stanowiska).
   if (open !== wasOpen) {
@@ -109,6 +115,21 @@ export function PluMacroDialog({ storeId, open, onOpenChange, items }: Props) {
       else next.add(ean)
       return next
     })
+
+  /** Na komputerze sklepu: ten sam przebieg składa serwer; wynik zostaje w oknie. */
+  const runRemotely = async (agentId?: string) => {
+    const result = await remote.run({
+      macro: 'plu-codes',
+      items: chosen.map((item) => ({ ean: item.ean, deposit: deposits[item.ean] ?? null })),
+      section: settings.section,
+      labelFormat: format,
+      pluType,
+      shelfLifeDays,
+      agentId,
+    })
+    if (result?.status === 'DONE') toast.success(`Kody PLU są w Mercalys: ${chosen.length}`)
+    else if (result?.status === 'FAILED') toast.error('Makro nie nadało wszystkich kodów PLU')
+  }
 
   const copy = async () => {
     try {
@@ -281,8 +302,27 @@ export function PluMacroDialog({ storeId, open, onOpenChange, items }: Props) {
           </div>
         )}
 
+        {remote.job && (
+          <RemoteMacroStatus
+            job={remote.job}
+            onCancel={remote.cancel}
+            onClose={remote.close}
+            onResume={remote.resume}
+          />
+        )}
+
         <div className="flex flex-wrap items-center justify-end gap-3">
           {formatError && <p className="mr-auto text-sm text-destructive">{formatError}</p>}
+          {canRunRemotely && computers.length > 0 && (
+            <RemoteMacroButton
+              variant="outline"
+              computers={computers}
+              label="Na wolnym komputerze"
+              busy={remote.busy}
+              disabled={chosen.length === 0 || formatError !== null || remote.busy}
+              onRun={(agentId) => void runRemotely(agentId)}
+            />
+          )}
           <Button onClick={() => void copy()} disabled={chosen.length === 0 || formatError !== null}>
             <ClipboardCopyIcon />
             Skopiuj makro{chosen.length > 0 && ` (${chosen.length})`}

@@ -411,7 +411,7 @@ function MeaTable({ storeId, data }: { storeId: string; data: MeaList }) {
               </SortableHead>
               <TableHead>Zamówienie E-MEA</TableHead>
               <TableHead>Wysłano z ATHOS</TableHead>
-              <TableHead className="text-right">Pliki</TableHead>
+              <TableHead className="text-right">Pozycje</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -550,7 +550,7 @@ function MeaRow({ item, today, hit }: { item: MeaListItem; today: string; hit?: 
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell className="text-right text-muted-foreground tabular-nums">{item.files.length}</TableCell>
+      <TableCell className="text-right text-muted-foreground tabular-nums">{item.positions ?? '—'}</TableCell>
     </TableRow>
   )
 }

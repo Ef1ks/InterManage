@@ -2,37 +2,37 @@ package com.intermanage.backend.mea.component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.text.Normalizer;
-import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import tools.jackson.databind.JsonNode;
+
 /**
- * Formularz MEA z portalu Grupy Muszkieterów (pierwszy arkusz pliku {@code data/mea/xls/<3 cyfry>/<nr>.xls}, np.
- * „MEA81534”), jak {@code AnalizujXLSMEA} w eMEA: wiersz z numerem MEA i nagłówkiem „Data rozpoczęcia promocji”,
- * pod nim tytuł, okres promocji i rezerwacji (daty jako numery dni Excela), dalej nagłówek pozycji od „Data rozrzutu
- * 1” (kolumny po nazwie: Kod Itm8, Kod Itm8 równoległy, EAN, Itm8 Opis, Itm8 Marka, Ilość opakowań na palecie, Ilość
- * sztuk w opakowaniu, Stawka VAT (ułamek), ceny i marże MEA i „Itm8 równoległy” (CAD), Gwarantowana ilość dni terminu,
- * Uwagi). Daty rozrzutów są przy każdej pozycji: każdy rozrzut z pierwszej pozycji, która ma jego datę (eMEA brało
- * tylko pierwszą pozycję, a w MEA 71348 nie było przez to R1). Pozycje po kodzie MEA, Lp. od 1.
+ * Formularz MEA z nowego API portalu ({@code /api/mea2/mea/}), jak {@code AnalizujJsonMea} w eMEA 1.0.26.1129:
+ * nagłówek z {@code mea} (numer, opis, okres promocji i rezerwacji), pozycje z {@code produkty} w kolejności {@code lp}
+ * z portalu (towary standu idą zaraz za standem). Pozycja: {@code itm} = ITM8 promocyjny, {@code rownolegly.itm} =
+ * ITM8 równoległy (CAD) z jego cenami, {@code ces} cena zakupu netto, {@code pub} cena półkowa, {@code marza},
+ * {@code trwalosc_dni}; standy wprost ({@code stand}, {@code stand_itm} = stand towaru). Daty rozrzutów są przy każdej
+ * pozycji ({@code rozrzuty: [{r, data}]}, do 8): każdy rozrzut z pierwszej pozycji, która ma jego datę (eMEA bierze tylko
+ * pierwszą pozycję), najwyżej 4, bo tyle ma rekord zamówienia do ATHOS.
  */
 @Component
 public class MeaFormParser {
 
-    /** Rozrzutów jest w pliku do 8, ale zamówienie do ATHOS (rekord 45 znaków) ma miejsce tylko na 4. */
+    private static final Logger log = LoggerFactory.getLogger(MeaFormParser.class);
+
+    /** Rozrzutów jest w formularzu do 8, ale zamówienie do ATHOS (rekord 45 znaków) ma miejsce tylko na 4. */
     public static final int MAX_DISPATCHES = 4;
-    private static final LocalDate EXCEL_EPOCH = LocalDate.of(1899, 12, 30);
-    /** Data wpisana w komórce tekstem zamiast liczby dni Excela: 12.03.2026, 12/03/2026, 12-03-26. */
-    private static final Pattern TYPED_DATE = Pattern.compile("(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4}|\\d{2})(\\D.*)?");
 
     /** Nieczytelny formularz; komunikat idzie do użytkownika. */
     public static class InvalidForm extends RuntimeException {
@@ -45,78 +45,78 @@ public class MeaFormParser {
             LocalDate reservationFrom, LocalDate reservationTo, List<LocalDate> dispatches, List<Line> lines) {
     }
 
+    /**
+     * Pozycja formularza. {@code stand}: pozycja jest standem (cena 0,01 zł, jego towary mają {@code standItm8} = jej
+     * ITM8). {@code note}: oznaczenia pozycji z formularza (np. „Megapromocja, Aplikacja mobilna”).
+     */
     public record Line(int lp, String meaItm8, String parallelItm8, String ean, String name, String brand,
             Integer packsPerPallet, Integer unitsPerPack, Integer vatPercent, BigDecimal purchasePrice,
             BigDecimal parallelPurchasePrice, BigDecimal shelfPrice, BigDecimal parallelShelfPrice, BigDecimal margin,
-            BigDecimal parallelMargin, Integer guaranteedDays, String note) {
+            BigDecimal parallelMargin, Integer guaranteedDays, String note, boolean stand, String standItm8) {
     }
 
-    public Form parse(List<List<String>> rows) {
-        int headerAt = -1;
-        for (int r = 0; r < Math.min(rows.size(), 15); r++) {
-            if (!blank(cell(rows.get(r), 0)) && "data rozpoczecia promocji".equals(key(cell(rows.get(r), 1)))) {
-                headerAt = r;
-                break;
+    public Form parse(JsonNode body) {
+        JsonNode mea = body.path("mea");
+        String number = text(mea.path("numer"));
+        if (number == null) {
+            throw new InvalidForm("To nie jest formularz MEA (brak numeru)");
+        }
+        Map<String, String> marks = new HashMap<>();
+        for (JsonNode mark : body.path("oznaczenia")) {
+            String label = text(mark.path("etykieta"));
+            if (label != null) {
+                marks.put(mark.path("id").asString(""), label);
             }
-        }
-        if (headerAt < 0 || headerAt + 1 >= rows.size()) {
-            throw new InvalidForm("To nie jest formularz MEA (brak nagłówka „Data rozpoczęcia promocji”)");
-        }
-        String number = cell(rows.get(headerAt), 0).trim();
-        List<String> period = rows.get(headerAt + 1);
-
-        int columnsAt = -1;
-        for (int r = headerAt + 2; r < rows.size(); r++) {
-            if ("data rozrzutu 1".equals(key(cell(rows.get(r), 1)))) {
-                columnsAt = r;
-                break;
-            }
-        }
-        if (columnsAt < 0) {
-            throw new InvalidForm("Formularz MEA " + number + " nie ma tabeli pozycji");
-        }
-        Map<String, Integer> columns = new HashMap<>();
-        List<String> header = rows.get(columnsAt);
-        for (int c = 0; c < header.size(); c++) {
-            String name = key(header.get(c));
-            if (!name.isEmpty()) {
-                columns.putIfAbsent(name, c);
-            }
-        }
-        Integer itm8Column = columns.get("kod itm8");
-        if (itm8Column == null) {
-            throw new InvalidForm("Formularz MEA " + number + " nie ma kolumny „Kod Itm8”");
         }
 
         LocalDate[] dispatchDates = new LocalDate[MAX_DISPATCHES];
+        Set<Integer> laterDispatches = new LinkedHashSet<>();
         List<Line> lines = new ArrayList<>();
-        for (int r = columnsAt + 1; r < rows.size(); r++) {
-            List<String> row = rows.get(r);
-            String meaItm8 = digits(cell(row, itm8Column));
+        int position = 0;
+        for (JsonNode product : body.path("produkty")) {
+            position++;
+            String meaItm8 = itm8(product.path("itm"));
             if (meaItm8 == null) {
                 continue;
             }
-            for (int d = 0; d < MAX_DISPATCHES; d++) {
-                if (dispatchDates[d] == null) {
-                    dispatchDates[d] = date(text(row, columns, "data rozrzutu " + (d + 1)));
+            for (JsonNode dispatch : product.path("rozrzuty")) {
+                int r = dispatch.path("r").asInt(0);
+                LocalDate date = date(dispatch.path("data"));
+                if (date == null || r < 1) {
+                    continue;
+                }
+                if (r <= MAX_DISPATCHES) {
+                    if (dispatchDates[r - 1] == null) {
+                        dispatchDates[r - 1] = date;
+                    }
+                } else {
+                    laterDispatches.add(r);
                 }
             }
-            lines.add(new Line(0, meaItm8,
-                    digits(text(row, columns, "kod itm8 rownolegly")),
-                    trimToNull(text(row, columns, "ean")),
-                    trimToNull(text(row, columns, "itm8 opis")),
-                    trimToNull(text(row, columns, "itm8 marka")),
-                    integer(text(row, columns, "ilosc opakowan na palecie")),
-                    integer(text(row, columns, "ilosc sztuk w opakowaniu")),
-                    vat(text(row, columns, "stawka vat")),
-                    money(text(row, columns, "cena zakupu netto")),
-                    money(text(row, columns, "cena zakupu netto - itm8 rownolegly")),
-                    money(text(row, columns, "cena polkowa")),
-                    money(text(row, columns, "cena polkowa - itm8 rownolegly")),
-                    money(text(row, columns, "marza sklepu")),
-                    money(text(row, columns, "marza sklepu - itm8 rownolegly")),
-                    integer(text(row, columns, "gwarantowana ilosc dni terminu")),
-                    trimToNull(text(row, columns, "uwagi"))));
+            JsonNode parallel = product.path("rownolegly");
+            Integer lp = integer(product.path("lp"));
+            lines.add(new Line(lp == null ? position : lp, meaItm8,
+                    parallel.isObject() ? itm8(parallel.path("itm")) : null,
+                    text(product.path("ean")),
+                    text(product.path("nazwa")),
+                    text(product.path("marka")),
+                    integer(product.path("opakowan_na_palecie")),
+                    integer(product.path("szt_w_opakowaniu")),
+                    integer(product.path("vat")),
+                    money(product.path("ces")),
+                    parallel.isObject() ? money(parallel.path("ces")) : null,
+                    money(product.path("pub")),
+                    parallel.isObject() ? money(parallel.path("pub")) : null,
+                    money(product.path("marza")),
+                    parallel.isObject() ? money(parallel.path("marza")) : null,
+                    integer(product.path("trwalosc_dni")),
+                    note(product.path("oznaczenia"), marks),
+                    "true".equalsIgnoreCase(text(product.path("stand"))),
+                    itm8(product.path("stand_itm"))));
+        }
+        if (!laterDispatches.isEmpty()) {
+            log.warn("MEA {}: rozrzuty {} poza R1-R{} pominięte (zamówienie do ATHOS ich nie przyjmie)", number,
+                    laterDispatches, MAX_DISPATCHES);
         }
         // Rozrzuty po kolei, do pierwszego bez daty w żadnej pozycji.
         List<LocalDate> dispatches = new ArrayList<>();
@@ -126,115 +126,79 @@ public class MeaFormParser {
             }
             dispatches.add(date);
         }
-        // eMEA układa pozycje po kodzie MEA (tekstowo, jak string.CompareTo) i numeruje je od nowa.
-        lines.sort(Comparator.comparing(Line::meaItm8));
-        List<Line> numbered = new ArrayList<>(lines.size());
-        for (int i = 0; i < lines.size(); i++) {
-            Line line = lines.get(i);
-            numbered.add(new Line(i + 1, line.meaItm8(), line.parallelItm8(), line.ean(), line.name(), line.brand(),
-                    line.packsPerPallet(), line.unitsPerPack(), line.vatPercent(), line.purchasePrice(),
-                    line.parallelPurchasePrice(), line.shelfPrice(), line.parallelShelfPrice(), line.margin(),
-                    line.parallelMargin(), line.guaranteedDays(), line.note()));
+        lines.sort(java.util.Comparator.comparingInt(Line::lp));
+        return new Form(number, text(mea.path("opis")), date(mea.path("promocja_od")), date(mea.path("promocja_do")),
+                date(mea.path("rezerwacja_od")), date(mea.path("rezerwacja_do")), dispatches, lines);
+    }
+
+    /** Etykiety oznaczeń pozycji (id z listy {@code oznaczenia} formularza), po przecinku; bez oznaczeń null. */
+    private static String note(JsonNode ids, Map<String, String> marks) {
+        List<String> labels = new ArrayList<>();
+        for (JsonNode id : ids) {
+            String label = marks.get(id.asString(""));
+            if (label != null && !labels.contains(label)) {
+                labels.add(label);
+            }
         }
-        return new Form(number, trimToNull(cell(period, 0)), date(cell(period, 1)), date(cell(period, 2)),
-                date(cell(period, 3)), date(cell(period, 4)), dispatches, numbered);
+        return labels.isEmpty() ? null : String.join(", ", labels);
     }
 
-    private static String text(List<String> row, Map<String, Integer> columns, String name) {
-        Integer column = columns.get(name);
-        return column == null ? null : cell(row, column);
-    }
-
-    private static String cell(List<String> row, int column) {
-        return column < row.size() ? row.get(column) : null;
-    }
-
-    /** Nagłówek bez polskich znaków, małymi literami, z pojedynczymi spacjami (plik ma je w windows-1250). */
-    private static String key(String value) {
-        if (value == null) {
-            return "";
-        }
-        String plain = Normalizer.normalize(value.replace('ł', 'l').replace('Ł', 'L'), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}", "");
-        return plain.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
-    }
-
-    private static boolean blank(String value) {
-        return value == null || value.isBlank();
-    }
-
-    private static String trimToNull(String value) {
-        return blank(value) ? null : value.trim();
-    }
-
-    /** Kod z samych cyfr; kod zapisany w Excelu jako liczba może przyjść z „.0” na końcu. */
-    private static String digits(String value) {
-        if (blank(value)) {
+    /** Tekst pola; portal oddaje braki jako null, pusty tekst albo „None”. */
+    private static String text(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
             return null;
         }
-        String plain = value.replace(" ", "").trim();
-        if (plain.endsWith(".0")) {
-            plain = plain.substring(0, plain.length() - 2);
-        }
-        return plain.matches("\\d+") ? plain : null;
+        String value = node.asString("").trim();
+        return value.isEmpty() || "None".equals(value) || "null".equals(value) ? null : value;
     }
 
-    private static BigDecimal decimal(String value) {
-        if (blank(value)) {
+    /** ITM8 bez zer wiodących, jak w kartotece po {@code ltrim} (portal podaje równoległy jako „06890566”). */
+    private static String itm8(JsonNode node) {
+        String value = text(node);
+        if (value == null) {
+            return null;
+        }
+        String digits = value.replace(" ", "");
+        if (!digits.matches("\\d+")) {
+            return null;
+        }
+        String plain = digits.replaceFirst("^0+", "");
+        return plain.isEmpty() ? null : plain;
+    }
+
+    private static BigDecimal decimal(JsonNode node) {
+        String value = text(node);
+        if (value == null) {
             return null;
         }
         try {
-            return new BigDecimal(value.trim().replace(',', '.'));
+            return new BigDecimal(value.replace(',', '.'));
         } catch (NumberFormatException exception) {
             return null;
         }
     }
 
-    /** Ceny i marże są w pliku jako float (6.03000020980835), więc zaokrąglamy do grosza. */
-    private static BigDecimal money(String value) {
-        BigDecimal number = decimal(value);
+    /** Ceny i marże przychodzą z ułamkami (6.7999), więc zaokrąglamy do grosza. */
+    private static BigDecimal money(JsonNode node) {
+        BigDecimal number = decimal(node);
         return number == null ? null : number.setScale(2, RoundingMode.HALF_UP);
     }
 
-    private static Integer integer(String value) {
-        BigDecimal number = decimal(value);
+    private static Integer integer(JsonNode node) {
+        BigDecimal number = decimal(node);
         return number == null ? null : number.setScale(0, RoundingMode.HALF_UP).intValue();
     }
 
-    /** Stawka jako ułamek (0.05) albo już w procentach. */
-    private static Integer vat(String value) {
-        BigDecimal number = decimal(value);
-        if (number == null) {
+    /** Data RRRR-MM-DD (z godziną albo bez). */
+    private static LocalDate date(JsonNode node) {
+        String value = text(node);
+        if (value == null || value.length() < 10) {
             return null;
         }
-        BigDecimal percent = number.compareTo(BigDecimal.ONE) < 0 ? number.movePointRight(2) : number;
-        return percent.setScale(0, RoundingMode.HALF_UP).intValue();
-    }
-
-    /** Data jako numer dnia Excela albo tekst RRRR-MM-DD. */
-    private static LocalDate date(String value) {
-        if (blank(value)) {
+        try {
+            return LocalDate.parse(value.substring(0, 10));
+        } catch (DateTimeParseException exception) {
             return null;
         }
-        String text = value.trim();
-        if (text.matches("\\d{4}-\\d{2}-\\d{2}.*")) {
-            return LocalDate.parse(text.substring(0, 10));
-        }
-        // Data wpisana tekstem: 12.03.2026, 12/03/2026, 12-03-26.
-        Matcher typed = TYPED_DATE.matcher(text);
-        if (typed.matches()) {
-            int year = Integer.parseInt(typed.group(3));
-            try {
-                return LocalDate.of(year < 100 ? 2000 + year : year, Integer.parseInt(typed.group(2)),
-                        Integer.parseInt(typed.group(1)));
-            } catch (DateTimeException exception) {
-                return null;
-            }
-        }
-        BigDecimal serial = decimal(text);
-        if (serial == null || serial.signum() <= 0) {
-            return null;
-        }
-        return EXCEL_EPOCH.plusDays(serial.longValue());
     }
 }

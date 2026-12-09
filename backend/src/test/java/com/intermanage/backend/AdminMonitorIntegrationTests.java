@@ -164,9 +164,9 @@ class AdminMonitorIntegrationTests {
 
         mvc.perform(get("/api/admin/server").cookie(admin))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.database.sizeBytes").value(greaterThan(0)))
+                .andExpect(jsonPath("$.database.sizeBytes").value(greaterThan(0L), Long.class))
                 .andExpect(jsonPath("$.database.tables.length()").value(greaterThan(0)))
-                .andExpect(jsonPath("$.jvm.heapUsed").value(greaterThan(0)))
+                .andExpect(jsonPath("$.jvm.heapUsed").value(greaterThan(0L), Long.class))
                 .andExpect(jsonPath("$.app.version").value("dev"));
     }
 

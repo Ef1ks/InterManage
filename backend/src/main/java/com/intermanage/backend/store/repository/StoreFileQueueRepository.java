@@ -119,6 +119,16 @@ public interface StoreFileQueueRepository extends JpaRepository<StoreFileQueueIt
             returning q.id""")
     List<UUID> claimForAgent(UUID storeId, UUID agentId, List<String> folderKeys, int limit);
 
+    /**
+     * Sklepy z plikiem, którego przydział (agenta albo osoby) wygasł w {@code [from, to)} bez zapisu: plik znowu czeka,
+     * a nikt nie dostał o tym sygnału.
+     */
+    @Query(nativeQuery = true, value = """
+            select distinct q.store_id from store_file_queue q
+            where q.saved_at is null and q.removed_at is null and q.failed_at is null
+              and q.claim_expires_at >= :from and q.claim_expires_at < :to""")
+    List<UUID> storesWithClaimsExpired(Instant from, Instant to);
+
     /** Przydział jednego pliku osobie (zapis z przeglądarki); 0, gdy plik ma ważny przydział kogoś innego. */
     @Modifying
     @Query(nativeQuery = true, value = """

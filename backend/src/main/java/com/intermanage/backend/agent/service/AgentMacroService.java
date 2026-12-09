@@ -51,6 +51,9 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.InvoiceCloseMacro;
 import com.intermanage.backend.dataentry.component.PriceControlMacro;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
+import com.intermanage.backend.intake.component.DepositMacro;
+import com.intermanage.backend.plucard.component.PluCodesMacro;
+import com.intermanage.backend.promotion.component.ProImportMacro;
 import com.intermanage.backend.store.repository.StoreRepository;
 
 /**
@@ -123,7 +126,8 @@ public class AgentMacroService {
      */
     private static final Set<AgentMacroKind> RESUMABLE_KINDS = Set.of(AgentMacroKind.MEA_CODES,
             AgentMacroKind.ITM8_APPLY, AgentMacroKind.CAD_PRIORITY, AgentMacroKind.PRODUCT_FILES,
-            AgentMacroKind.PROMO_ENTRY);
+            AgentMacroKind.PROMO_ENTRY, AgentMacroKind.PLU_PRIORITY, AgentMacroKind.PRO_IMPORT,
+            AgentMacroKind.PLU_CODES);
     private static final Pattern RESUMED_TITLE = Pattern.compile(" · wznowione, krok \\d+ z \\d+$");
     private static final Pattern ORDER_CODE = Pattern.compile("(\\d{1,10})=(\\d{1,20})");
     private static final Pattern CLOSED_CODE = Pattern.compile("zamkniete=(\\d{1,20})");
@@ -220,6 +224,42 @@ public class AgentMacroService {
                 MeaCodeMacro.build(codes), null, codes.size(), request.agentId(), userId);
     }
 
+    /**
+     * Ceny promocji z plików .PRO zapisanych w folderze sklepu ({@link ProImportMacro}): ścieżki podaje strona, bo pliki
+     * zapisuje przeglądarka. Początek przed dziś = dziś.
+     */
+    @Transactional
+    public AgentMacroApi.Job proImport(UUID storeId, AgentMacroApi.ProImportRequest request, UUID userId) {
+        List<ProImportMacro.File> files = request.files().stream()
+                .map(file -> new ProImportMacro.File(file.code().strip(), file.name().strip(), file.dateFrom(),
+                        file.dateTo(), file.path().strip()))
+                .toList();
+        String title = "Ceny promocji z plików (" + files.size() + ") · "
+                + String.join(", ", files.stream().map(ProImportMacro.File::code).toList());
+        return create(storeId, AgentMacroKind.PRO_IMPORT, title, ProImportMacro.build(files, LocalDate.now(StoreTime.ZONE)),
+                null, files.size(), request.agentId(), userId);
+    }
+
+    /** Kody PLU dla nowych kodów 24 z Wprowadzania danych ({@link PluCodesMacro}). */
+    @Transactional
+    public AgentMacroApi.Job pluCodes(UUID storeId, AgentMacroApi.PluCodesRequest request, UUID userId) {
+        List<PluCodesMacro.Item> items = request.items().stream()
+                .map(item -> new PluCodesMacro.Item(item.ean().strip(), item.deposit())).toList();
+        String macro = PluCodesMacro.build(items, new PluCodesMacro.Settings(request.section(),
+                request.labelFormat(), request.pluType(), request.shelfLifeDays()));
+        return create(storeId, AgentMacroKind.PLU_CODES, "Kody PLU (" + items.size() + ")", macro, null,
+                items.size(), request.agentId(), userId);
+    }
+
+    /** Same kaucje z Wprowadzania danych ({@link DepositMacro}, jak kaucje przyjęcia dostawy, bez dostawy). */
+    @Transactional
+    public AgentMacroApi.Job deposits(UUID storeId, AgentMacroApi.DepositsRequest request, UUID userId) {
+        List<DepositMacro.Item> items = request.items().stream()
+                .map(item -> new DepositMacro.Item(item.ean().strip(), item.deposit())).toList();
+        return create(storeId, AgentMacroKind.DEPOSIT, "Kaucje (" + items.size() + ")", DepositMacro.build(items),
+                null, items.size(), request.agentId(), userId);
+    }
+
     /** Aktualizacja danych z Mercalys ({@link AgentDataUpdateService}). */
     @Transactional
     public AgentMacroApi.Job dataUpdate(UUID storeId, String title, String macro, int reports, UUID agentId,
@@ -273,6 +313,13 @@ public class AgentMacroService {
             UUID userId) {
         return create(storeId, AgentMacroKind.CAD_PRIORITY, "ITM8 z cadencier (" + items.size() + ")",
                 CadPriorityMacro.build(items), null, items.size(), agentId, userId);
+    }
+
+    /** PLU na kodzie priorytetowym ({@link PluPriorityMacroService}); {@code userId} puste = samo, po aktualizacji. */
+    @Transactional
+    public AgentMacroApi.Job pluPriorities(UUID storeId, String macro, int itemCount, UUID agentId, UUID userId) {
+        return create(storeId, AgentMacroKind.PLU_PRIORITY, "PLU na kodzie priorytetowym (" + itemCount + ")", macro,
+                null, itemCount, agentId, userId);
     }
 
     /**
@@ -348,7 +395,8 @@ public class AgentMacroService {
      */
     private static boolean preferredOnly(AgentMacroJob job) {
         return job.getKind() == AgentMacroKind.PRICE_CONTROL || job.getKind() == AgentMacroKind.PENDING_LABELS
-                || job.getKind() == AgentMacroKind.CAD_PRIORITY && job.getCreatedBy() == null;
+                || (job.getKind() == AgentMacroKind.CAD_PRIORITY || job.getKind() == AgentMacroKind.PLU_PRIORITY)
+                        && job.getCreatedBy() == null;
     }
 
     /** Komputery, na które może iść makro: tylko preferowane, o ile sklep jakieś ma, albo wszystkie. */
@@ -690,7 +738,7 @@ public class AgentMacroService {
 
     private static Duration runTimeout(AgentMacroJob job) {
         return job.getKind() == AgentMacroKind.MEA_CODES || job.getKind() == AgentMacroKind.CAD_PRIORITY
-                || job.getKind() == AgentMacroKind.DATA_UPDATE || job.getKind() == AgentMacroKind.PENDING_LABELS
+                || job.getKind() == AgentMacroKind.PLU_PRIORITY || job.getKind() == AgentMacroKind.DATA_UPDATE || job.getKind() == AgentMacroKind.PENDING_LABELS
                 ? LONG_RUN_TIMEOUT : RUN_TIMEOUT;
     }
 
@@ -948,7 +996,8 @@ public class AgentMacroService {
     private static boolean resumable(AgentMacroKind kind, AgentMacroStatus status, boolean byPerson, int total,
             Integer done, Instant resumedAt) {
         return RESUMABLE_KINDS.contains(kind) && status == AgentMacroStatus.FAILED && done != null && done < total
-                && resumedAt == null && (byPerson || kind != AgentMacroKind.CAD_PRIORITY);
+                && resumedAt == null
+                && (byPerson || kind != AgentMacroKind.CAD_PRIORITY && kind != AgentMacroKind.PLU_PRIORITY);
     }
 
     /**

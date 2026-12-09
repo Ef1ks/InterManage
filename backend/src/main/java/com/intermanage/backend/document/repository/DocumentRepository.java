@@ -31,6 +31,24 @@ public interface DocumentRepository extends JpaRepository<Document, UUID>, JpaSp
         LocalDateTime getLastDocumentDate();
     }
 
+    /** Pierwsze i ostatnie przyjęcie PZ dostawcy (kod z nagłówka). */
+    interface SupplierDeliveryRange {
+        String getSupplierCode();
+
+        LocalDateTime getFirstDelivery();
+
+        LocalDateTime getLastDelivery();
+    }
+
+    /** Daty przyjęć PZ każdego dostawcy sklepu, bez oznaczonych jako błąd (propozycje zmiany NIP-u dostawcy). */
+    @Query("""
+            select d.supplierCode as supplierCode, min(d.documentDate) as firstDelivery,
+                   max(d.documentDate) as lastDelivery
+            from Document d where d.store.id = :storeId and d.errorMarkedAt is null and d.supplierCode is not null
+            and d.type = com.intermanage.backend.document.entity.DocumentType.PZ
+            group by d.supplierCode""")
+    List<SupplierDeliveryRange> findSupplierDeliveryRanges(UUID storeId);
+
     /** Bez przyjęć za 0 zł, których lista nie pokazuje ({@link DocumentSearch#withoutZeroDeliveries}), i bez błędnych. */
     @Query("""
             select d.type as type, count(d) as documentCount, max(d.documentDate) as lastDocumentDate

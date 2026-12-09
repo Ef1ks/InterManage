@@ -102,6 +102,7 @@ namespace Intermanage.Collector
         private static readonly Dictionary<string, List<ShelfProduct>> onShelf = new Dictionary<string, List<ShelfProduct>>();
 
         private static string DataFile { get { return Path.Combine(Settings.Folder, "daty.txt"); } }
+        private static string VersionFile { get { return Path.Combine(Settings.Folder, "daty_wersja.txt"); } }
         private static string ActionsFile { get { return Path.Combine(Settings.Folder, "akcje.txt"); } }
         private static string FinishedFile { get { return Path.Combine(Settings.Folder, "obchody_koniec.txt"); } }
 
@@ -135,11 +136,24 @@ namespace Intermanage.Collector
 
         // ---- na podstawce ----
 
-        /// <summary>Wołane z wątku pobierania po połączeniu z serwerem; zwraca true, gdy coś się zmieniło.</summary>
-        public static bool SyncWithServer()
+        /// <summary>
+        /// Wołane z wątku pobierania po połączeniu z serwerem; zwraca true, gdy coś się zmieniło. <paramref name="shelf"/>:
+        /// „1” albo „0” z /status (serwer od 1.16.0), wtedy bez osobnego pytania; pusty (starszy serwer) = pyta
+        /// /shelf/status jak dawniej. <paramref name="version"/>: wersja danych z /status (shelfv); gdy taka sama jak
+        /// pobranych, a kolektor nic nie wysłał, danych nie pobiera (dawniej pobierał je przy każdym sprawdzeniu).
+        /// </summary>
+        public static bool SyncWithServer(string shelf, string version)
         {
-            Dictionary<string, string> status = Http.Text("GET", "/api/collector/shelf/status", null);
-            bool now = Pairs.Get(status, "enabled") == "1";
+            bool now;
+            if (shelf == "1" || shelf == "0")
+            {
+                now = shelf == "1";
+            }
+            else
+            {
+                Dictionary<string, string> status = Http.Text("GET", "/api/collector/shelf/status", null);
+                now = Pairs.Get(status, "enabled") == "1";
+            }
             bool changed = now != Enabled;
             if (!now)
             {
@@ -149,6 +163,7 @@ namespace Intermanage.Collector
                     {
                         enabled = false;
                         WriteAll(DataFile, new List<string>(new string[] { "E\t0" }));
+                        WriteAll(VersionFile, new List<string>());
                     }
                 }
                 return changed;
@@ -193,10 +208,25 @@ namespace Intermanage.Collector
                     }
                 }
                 File.Delete(RoundFile(finished));
+                changed = true;
             }
             WriteAll(FinishedFile, new List<string>());
 
-            string data = GetText("/api/collector/shelf/data");
+            // Te same dane co ostatnio: bez pobierania. Po wysłaniu akcji albo końca obchodu dane na serwerze już się
+            // zmieniły (wersja z /status jest sprzed wysyłki), więc pobieramy.
+            if (!changed && version.Length > 0 && version == StoredVersion())
+            {
+                return false;
+            }
+            Http connection;
+            HttpResponse response = Http.Send("GET", "/api/collector/shelf/data", null, out connection);
+            string data;
+            string received;
+            using (connection)
+            {
+                received = response.Header("x-shelf-version");
+                data = response.ReadText();
+            }
             List<string> lines = new List<string>();
             lines.Add("E\t1");
             foreach (string line in data.Split('\n'))
@@ -232,10 +262,18 @@ namespace Intermanage.Collector
             lock (Lock)
             {
                 WriteAll(DataFile, lines);
+                WriteAll(VersionFile, new List<string>(new string[] { received }));
                 loaded = false;
             }
             Load();
             return true;
+        }
+
+        /// <summary>Wersja pobranych danych (nagłówek X-Shelf-Version) albo pusto.</summary>
+        private static string StoredVersion()
+        {
+            List<string> lines = ReadLines(VersionFile);
+            return lines.Count > 0 ? lines[0].Trim() : "";
         }
 
         private static string GetText(string path)

@@ -61,6 +61,10 @@ public record MeaDocumentResponse(
             BigDecimal parallelMargin,
             Integer guaranteedDays,
             String note,
+            /** Pozycja jest standem (z formularza nowego API); starsze formularze mają false. */
+            boolean stand,
+            /** ITM8 standu, do którego należy towar; null poza standem albo w starszym formularzu. */
+            String standItm8,
             CatalogProduct product,
             Leaflet leaflet) {
     }

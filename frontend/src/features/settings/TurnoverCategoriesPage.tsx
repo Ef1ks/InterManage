@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
-import { FileUpIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { FileUpIcon, ListChecksIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Form, FormActions, FormNote, MultiComboboxField, TextField, type ComboboxOption } from '@/components/form'
@@ -9,11 +9,17 @@ import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { useSalesNomenclatures, useTurnoverCategories, useTurnoverCategoryActions } from '@/features/sales/api'
+import {
+  useSalesNomenclatures,
+  useTurnoverCategories,
+  useTurnoverCategoryActions,
+  useTurnoverRules,
+  useTurnoverRuleSettingsActions,
+} from '@/features/sales/api'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import { applyServerErrors } from '@/lib/form-errors'
-import type { TurnoverCategory } from '@/lib/types'
+import type { TurnoverCategory, TurnoverRule } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 type FormValues = { name: string; nomenclatureCodes: string[] }
@@ -34,6 +40,8 @@ export function TurnoverCategoriesPage() {
   const { save, remove, restore, fromTemplate } = useTurnoverCategoryActions()
   const [editing, setEditing] = useState<TurnoverCategory | 'new' | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const rules = useTurnoverRules()
+  const [showRules, setShowRules] = useState(false)
 
   const names = new Map((nomenclatures.data ?? []).map((option) => [option.code, option.name]))
   const options: ComboboxOption[] = (nomenclatures.data ?? []).map((option) => ({
@@ -94,6 +102,12 @@ export function TurnoverCategoriesPage() {
               <FileUpIcon />
               Wczytaj kolumny z szablonu
             </Button>
+            {(rules.data?.length ?? 0) > 0 && (
+              <Button variant="outline" onClick={() => setShowRules(true)}>
+                <ListChecksIcon />
+                Zapamiętane odpowiedzi ({rules.data?.length})
+              </Button>
+            )}
             <Button onClick={() => setEditing('new')}>
               <PlusIcon />
               Dodaj kategorię
@@ -106,8 +120,9 @@ export function TurnoverCategoriesPage() {
         <p className="max-w-3xl text-sm text-muted-foreground">
           Kolumna pliku należy do kategorii o tej samej nazwie (wielkość liter się nie liczy). Linia dokumentu trafia do
           kategorii z najdłuższym pasującym kodem: rejon 40 w jednej, a jego rodzina 4012 w drugiej. Ten sam kod może
-          być w kilku kategoriach: przy uzupełnianiu pliku wybierzesz, do której kolumny wpisać zakup dostawcy. Kolumny
-          bez nomenklatury zostają w pliku puste.
+          być w kilku kategoriach. Portal liczy jednak dostawcę w jego kolumnie, więc przy uzupełnianiu pliku pytamy o
+          nomenklaturę spoza zwykłej kolumny dostawcy (np. garmaż dostawcy mięsa: Garmażerka albo nie liczyć), a
+          odpowiedź zapamiętujemy. Kolumny bez nomenklatury i bez odpowiedzi zostają w pliku puste.
         </p>
         {categories.isError ? (
           <p className="text-sm text-destructive">Nie udało się wczytać kategorii.</p>
@@ -176,6 +191,14 @@ export function TurnoverCategoriesPage() {
         )}
       </Card>
 
+      <TurnoverRulesDialog
+        open={showRules}
+        onOpenChange={setShowRules}
+        rules={rules.data ?? []}
+        categories={categories.data ?? []}
+        names={names}
+      />
+
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="gap-5 p-6 sm:max-w-xl">
           {editing && (
@@ -195,6 +218,87 @@ export function TurnoverCategoriesPage() {
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/**
+ * Zapamiętane odpowiedzi pliku obrotów po dostawcach: nomenklatura → kolumna albo „nie liczyć”. Usunięcie (znacznik,
+ * z „Przywróć”) sprawia, że przy następnym pliku program zapyta o tę nomenklaturę ponownie.
+ */
+function TurnoverRulesDialog({
+  open,
+  onOpenChange,
+  rules,
+  categories,
+  names,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  rules: TurnoverRule[]
+  categories: TurnoverCategory[]
+  names: Map<string, string>
+}) {
+  const { remove, restore } = useTurnoverRuleSettingsActions()
+  const categoryName = new Map(categories.map((category) => [category.id, category.name]))
+  const bySupplier = new Map<string, TurnoverRule[]>()
+  for (const rule of rules) bySupplier.set(rule.nip, [...(bySupplier.get(rule.nip) ?? []), rule])
+  const onError = (error: unknown) => toast.error(errorMessage(error, 'Nie udało się zapisać zmiany'))
+
+  const removeRule = (rule: TurnoverRule) =>
+    remove.mutate(rule.id, {
+      onSuccess: () =>
+        toast.success(`Usunięto odpowiedź: ${rule.supplierName}, ${rule.code || 'bez nomenklatury'}`, {
+          action: { label: 'Przywróć', onClick: () => restore.mutate(rule.id, { onError }) },
+        }),
+      onError,
+    })
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="gap-4 p-6 sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Zapamiętane odpowiedzi</DialogTitle>
+          <DialogDescription>
+            Gdzie liczymy zakup dostawcy w danej nomenklaturze. Dotyczy wszystkich sklepów. Po usunięciu odpowiedzi
+            program zapyta o nią przy następnym pliku.
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="grid max-h-[60vh] gap-2 overflow-y-auto">
+          {[...bySupplier.values()].map((items) => (
+            <li key={items[0].nip} className="rounded-lg border">
+              <p className="border-b px-3 py-2 text-sm">
+                <span className="font-medium">{items[0].supplierName}</span>{' '}
+                <span className="text-xs text-muted-foreground tabular-nums">NIP {items[0].nip}</span>
+              </p>
+              <ul className="divide-y">
+                {items.map((rule) => (
+                  <li key={rule.id} className="flex items-center gap-3 px-3 py-1.5 text-sm">
+                    <span className="min-w-0 flex-1 truncate">
+                      <span className="tabular-nums">{rule.code || '—'}</span>{' '}
+                      <span className="text-muted-foreground">
+                        {rule.code ? (names.get(rule.code) ?? '') : 'bez nomenklatury'}
+                      </span>
+                    </span>
+                    <span className={cn('text-right', !rule.categoryId && 'text-muted-foreground')}>
+                      {rule.categoryId ? (categoryName.get(rule.categoryId) ?? 'usunięta kolumna') : 'nie liczyć'}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Usuń odpowiedź ${rule.supplierName}, ${rule.code || 'bez nomenklatury'}`}
+                      disabled={remove.isPending}
+                      onClick={() => removeRule(rule)}
+                    >
+                      <Trash2Icon />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      </DialogContent>
+    </Dialog>
   )
 }
 

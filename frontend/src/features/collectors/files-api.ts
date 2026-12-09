@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, fetchNamedFile, saveBlob } from '@/lib/api'
+import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import type { CollectorFile, CollectorListDetails } from '@/lib/types'
 
@@ -26,7 +27,10 @@ export function useWaitingCollectorFiles(storeId: string, kind: CollectorFile['k
     queryKey: [...collectorFilesKey(storeId), 'count', kind],
     queryFn: () => api<{ waiting: number }>(`${basePath(storeId)}/count?kind=${kind}`),
     enabled,
-    refetchInterval: 5 * 60_000,
+    // Plik z kolektora przychodzi z wiadomością `collector-lists` (use-live-events odświeża też `collector-files`).
+    refetchInterval: livePoll(5 * 60_000),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
 }
 

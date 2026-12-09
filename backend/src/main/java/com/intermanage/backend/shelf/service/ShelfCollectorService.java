@@ -1,12 +1,16 @@
 package com.intermanage.backend.shelf.service;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -121,6 +125,25 @@ public class ShelfCollectorService {
             text.append("O\t").append(round.getId()).append('\t').append(clean(round.getName())).append('\n');
         }
         return text.toString();
+    }
+
+    /**
+     * Wersja danych kolektora: skrót treści {@link #data}. Kolektor od 1.16.0 dostaje ją w {@code /api/collector/status}
+     * ({@code shelfv}) i w nagłówku {@code X-Shelf-Version} odpowiedzi z danymi, a dane pobiera tylko po jej zmianie
+     * (dawniej przy każdym sprawdzeniu na podstawce).
+     */
+    public static String version(String data) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(data.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash, 0, 12);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Wersja danych kolektora albo pusto, gdy daty ważności są wyłączone. */
+    public String dataVersion(CollectorContext collector) {
+        return enabled(collector) ? version(data(collector)) : "";
     }
 
     private static void rule(StringBuilder text, String kind, String key, ExpiryScoring.Rule rule) {

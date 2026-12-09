@@ -31,10 +31,21 @@ public final class AgentLimits {
             Map.entry("priceFilesPerUpload", 10),
             Map.entry("priceKilobytesPerUpload", 2048),
             Map.entry("folderScanSeconds", 300),
+            // Agent 1.19.0: przegląd w całości (inaczej tylko pliki nowe i zmienione) i ile zmiany czekają na paczkę
+            // (raporty Importu danych idą od razu). W całości co 3 h: zmiany watcher widzi sam, a przegląd co 5 min i tak
+            // wysyła pliki nowe i zmienione; całość tylko uzgadnia stan po zgubionych zdarzeniach dysku sieciowego.
+            Map.entry("folderFullSendSeconds", 10_800),
+            Map.entry("eventBatchSeconds", 30),
+            // Agent 1.19.0: /hello przy działającym strumieniu (bez strumienia co 5 min) i stan wgrań w oknie
+            // aktualizacji danych. /hello poniżej 10 min: agent trzyma bezczynne połączenie 10 min, a rzadsze /hello
+            // otwierałoby za każdym razem nową sesję TLS (wpis w logach zapory sklepu).
+            Map.entry("helloSeconds", 540),
+            Map.entry("updatePollSeconds", 20),
             // Strumień agenta (1.18.0): tyle bez pingu (serwer pinguje co 20 s) i agent łączy się od nowa; bez sygnału
-            // agent i tak pyta o pliki tak często (przydział innego agenta wygasły po 2 min nie ma sygnału).
+            // agent i tak pyta o pliki raz na godzinę (najwięcej, ile przyjmuje agent). Sygnał files idzie po dodaniu
+            // pliku, po połączeniu strumienia i po wygaśnięciu przydziału (AgentStreamService.signalExpiredClaims).
             Map.entry("streamSilenceSeconds", 65),
-            Map.entry("fileClaimSeconds", 600)));
+            Map.entry("fileClaimSeconds", 3600)));
 
     private AgentLimits() {
     }

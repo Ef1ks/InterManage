@@ -139,7 +139,7 @@ public class PluCardService {
             PluCardRequest request = new PluCardRequest(storeId, contentType, content,
                     users.getReferenceById(userId));
             request.describe(PluText.clean(reading.labelName(), 200),
-                    PluText.clean(reading.composition(), PluText.COMPOSITION_LENGTH),
+                    PluText.composition(reading.composition(), reading.nutrition()),
                     PluText.clean(reading.producer(), PluText.PRODUCER_LENGTH),
                     PluText.clean(reading.storage(), PluText.STORAGE_LENGTH), reading.productType());
             request.propose(candidates, confidence);

@@ -35,6 +35,7 @@ const SHOWN_RESULTS: AgentMacroJob['kind'][] = [
   'BASE_RECEIVE',
   'BASE_CLOSE',
   'CAD_PRIORITY',
+  'PLU_PRIORITY',
   'INVOICE_CLOSE',
   'CORRECTION',
 ]

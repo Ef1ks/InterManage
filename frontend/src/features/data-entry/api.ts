@@ -11,6 +11,7 @@ import {
 } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
+import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import type { SortState } from '@/lib/table-sort'
 import type {
   DataEntryCatalogArticle,
@@ -709,13 +710,15 @@ export function usePriceControlFiles(storeId: string, enabled: boolean) {
 export const fetchPriceControlFiles = (storeId: string) =>
   api<PriceControlFiles>(`${path(storeId)}/price-control-files`)
 
-/** Liczba niewgranych zmian cen (licznik w menu i baner), odświeżana co 5 minut. */
+/** Liczba niewgranych zmian cen (licznik w menu i baner); od razu po wiadomości `price-control`. */
 export function usePriceControlPendingCount(storeId: string, enabled: boolean) {
   return useQuery({
     queryKey: priceControlCountKey(storeId),
     queryFn: () => api<{ count: number }>(`${path(storeId)}/price-control-files/pending-count`),
     enabled,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: livePoll(5 * 60_000),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
     select: (data) => data.count,
   })
 }

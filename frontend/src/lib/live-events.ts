@@ -47,6 +47,9 @@ function setConnected(value: boolean) {
   statusListeners.forEach((listener) => listener())
 }
 
+/** To samo co {@link useLiveConnected} poza Reactem (np. `refetchInterval` w lib/poll). */
+export const isLiveConnected = () => connected
+
 export function useLiveConnected() {
   return useSyncExternalStore(
     (listener) => {

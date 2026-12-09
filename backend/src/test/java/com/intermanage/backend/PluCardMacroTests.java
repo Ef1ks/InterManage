@@ -24,6 +24,25 @@ class PluCardMacroTests {
     }
 
     @Test
+    void compositionHasNutritionInOneLineAfterIngredients() {
+        String nutrition = "Wartość odżywcza w 100 g:\nenergia 1046 kJ/250 kcal\ntłuszcz 18 g, białko 21 g, sól 2,2 g";
+        assertThat(PluText.composition("wieprzowina 80%,\nsól", nutrition)).isEqualTo(
+                "wieprzowina 80%, sol. Wartosc odzywcza w 100 g: energia 1046 kJ/250 kcal tluszcz 18 g, bialko 21 g,"
+                        + " sol 2,2 g");
+        assertThat(PluText.composition("mleko", null)).isEqualTo("mleko");
+        assertThat(PluText.composition(null, "białko 21 g")).isEqualTo("bialko 21 g");
+        assertThat(PluText.composition(null, null)).isNull();
+        // Skład ma pierwszeństwo, wartości odżywcze ucinane po całej pozycji, sam nagłówek odpada.
+        String ingredients = "mleko, " + "kultury bakterii, ".repeat(25) + "sol";
+        String cut = PluText.composition(ingredients, "Wartosc odzywcza w 100 g: tluszcz 18 g, bialko 21 g, sol 2 g");
+        assertThat(cut).hasSizeLessThanOrEqualTo(PluText.COMPOSITION_LENGTH)
+                .startsWith(ingredients + ". Wartosc odzywcza w 100 g: tluszcz 18 g").doesNotEndWith(",")
+                .doesNotContain("bialko");
+        assertThat(PluText.composition("x ".repeat(240) + "y", "Wartosc odzywcza w 100 g: tluszcz 18 g, bialko 21 g"))
+                .doesNotContain("Wartosc");
+    }
+
+    @Test
     void macroFillsPluCardAndCreatesMissingPlu() {
         String macro = PluCardMacro.build(new PluCardMacro.Card("2405760000000", "SALATKA SLEDZIOWA BIALA",
                 "sledz 45%, majonez", "Zaklad | Testowy", null, 10, "1", "83"));
@@ -42,7 +61,7 @@ class PluCardMacroTests {
                 .contains("WEBSET|Mercalys|txtZ16_Fabricant_TxtBox|Zaklad   Testowy|30000\r\n")
                 .doesNotContain("txtZ17_MsgConservation_TxtBox")
                 .contains("WEBKEY|Mercalys|txtZ10_DateLimiteConso_TxtBox|^a10\r\n")
-                .contains("WEBKEY|Mercalys|txtZ1_Commentaire1_TxtBox|^aKOD: %PLU%\r\n")
+                .contains("WEBSET|Mercalys|txtZ1_Commentaire1_TxtBox|KOD: %PLU%|30000\r\n")
                 .contains("WEBKEY|Mercalys|lstZ37_FormatEtiq_TxtBox|^a83{Tab}\r\n")
                 .contains("WEBWAIT|Les Mousquetaires|Oui|zachowa|30000\r\n")
                 .endsWith("WEBCLICK|Mercalys|btnB2_RAZ_LnkBouton\r\nWEBVALUE|Mercalys|txtZ4_CodeEAN_TxtBox|^$|30000\r\n"
@@ -54,6 +73,6 @@ class PluCardMacroTests {
 
         String other = PluCardMacro.build(new PluCardMacro.Card("2400001000005", "SALATKA", null, null, null, null,
                 "1", "83"));
-        assertThat(other).doesNotContain("WEBSET").doesNotContain("txtZ10_DateLimiteConso_TxtBox");
+        assertThat(other).doesNotContain("WEBSET|Mercalys|txtZ15").doesNotContain("WEBSET|Mercalys|txtZ16").doesNotContain("txtZ10_DateLimiteConso_TxtBox");
     }
 }

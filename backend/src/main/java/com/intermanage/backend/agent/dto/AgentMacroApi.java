@@ -2,11 +2,16 @@ package com.intermanage.backend.agent.dto;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import com.intermanage.backend.importguide.entity.ImportReportKind;
@@ -106,6 +111,54 @@ public final class AgentMacroApi {
 
     public record Itm8ApplyRequest(@NotNull UUID deliveryId, @NotNull @Size(min = 1, max = 2000) List<String> codes,
             UUID agentId) {
+    }
+
+    /** Kody PLU dla nowych kodów 24: sekcja wagi, format etykiety, typ PLU, termin spożycia w dniach (opcjonalny). */
+    public record PluCodesRequest(
+            @NotNull @Size(min = 1, max = 200, message = "Zaznacz od 1 do 200 artykułów") @Valid
+            List<@NotNull EanDeposit> items,
+            @NotNull @Pattern(regexp = "[12]", message = "Sekcja wagi to 1 albo 2") String section,
+            @NotNull @Pattern(regexp = "\\d{1,2}", message = "Format etykiety to 1-2 cyfry") String labelFormat,
+            @NotNull @Pattern(regexp = "[12]", message = "Typ PLU to 1 albo 2") String pluType,
+            @Min(value = 1, message = "Termin spożycia: co najmniej 1 dzień") @Max(999) Integer shelfLifeDays,
+            UUID agentId) {
+    }
+
+    /** Same kaucje: każdy artykuł z kodem z listy opakowań zwrotnych. */
+    public record DepositsRequest(
+            @NotNull @Size(min = 1, max = 500, message = "Zaznacz od 1 do 500 artykułów") @Valid
+            List<@NotNull EanDeposit> items, UUID agentId) {
+
+        @AssertTrue(message = "Wybierz kaucję dla zaznaczonych artykułów")
+        public boolean isEachDepositSet() {
+            return items == null || items.stream().allMatch(item -> item == null || item.deposit() != null);
+        }
+    }
+
+    /** EAN (tylko cyfry: idzie do linii makra) i kod kaucji ({@code null} = bez kaucji). */
+    public record EanDeposit(
+            @NotNull @Pattern(regexp = "\\d{8,14}", message = "Nieprawidłowy EAN") String ean,
+            @Min(1) @Max(999) Short deposit) {
+    }
+
+    /** Ceny promocji z plików .PRO, które strona zapisała w folderze sklepu. */
+    public record ProImportRequest(@NotNull @Size(min = 1, max = 20, message = "Wybierz od 1 do 20 plików") @Valid
+    List<@NotNull ProImportFile> files, UUID agentId) {
+    }
+
+    /**
+     * Plik cen promocji. Nazwa i ścieżka idą do linii makra, więc bez {@code |} i końców linii (dołożyłyby polecenia).
+     */
+    public record ProImportFile(
+            @NotNull @Pattern(regexp = "\\d{1,10}", message = "Kod taryfy to od 1 do 10 cyfr") String code,
+            @NotNull @Pattern(regexp = "[^|\r\n]{1,60}", message = "Nieprawidłowa nazwa pliku") String name,
+            @NotNull LocalDate dateFrom, @NotNull LocalDate dateTo,
+            @NotNull @Pattern(regexp = "[^|\r\n]{1,260}", message = "Nieprawidłowa ścieżka pliku") String path) {
+
+        @AssertTrue(message = "Koniec promocji przed początkiem")
+        public boolean isPeriodValid() {
+            return dateFrom == null || dateTo == null || !dateTo.isBefore(dateFrom);
+        }
     }
 
     /** Kody MEA z listy „Do wpisania” sklepu. */

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
+import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import type { CollectorList, CollectorListDetails, ProtocolKind } from '@/lib/types'
 
 /** Unieważnia ją wiadomość na żywo `collector-lists` (kolektor wysłał listę). */
@@ -24,7 +25,9 @@ export function useWaitingCollectorLists(storeId: string, enabled: boolean) {
     queryKey: [...collectorListsKey(storeId), 'count'],
     queryFn: () => api<{ waiting: number }>(`${basePath(storeId)}/count`),
     enabled,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: livePoll(5 * 60_000),
+    staleTime: BACKGROUND_STALE,
+    meta: BACKGROUND,
   })
 }
 

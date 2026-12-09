@@ -58,7 +58,8 @@ public class MeaDocument {
     @Column(name = "dispatch_4")
     private LocalDate dispatch4;
 
-    @Column(name = "file_path", nullable = false)
+    /** Ścieżka pliku formularza ze starego API; formularze z nowego API (po numerze) jej nie mają. */
+    @Column(name = "file_path")
     private String filePath;
 
     @Column(name = "line_count", nullable = false)
@@ -86,15 +87,14 @@ public class MeaDocument {
     protected MeaDocument() {
     }
 
-    public MeaDocument(String number, String filePath) {
+    public MeaDocument(String number) {
         this.number = number;
-        this.filePath = filePath;
         this.createdAt = Instant.now();
     }
 
     /** Dane z listy MEA; formularz pobrany wcześniej ma pierwszeństwo, więc go nie nadpisujemy. */
     public void describe(String title, LocalDate promoFrom, LocalDate promoTo, LocalDate reservationFrom,
-            LocalDate reservationTo, String filePath) {
+            LocalDate reservationTo) {
         if (fetchedAt != null) {
             return;
         }
@@ -103,9 +103,6 @@ public class MeaDocument {
         this.promoTo = promoTo;
         this.reservationFrom = reservationFrom;
         this.reservationTo = reservationTo;
-        if (filePath != null) {
-            this.filePath = filePath;
-        }
     }
 
     /** Pobrany formularz: nagłówek z pliku i pozycje (raz). */
@@ -194,10 +191,6 @@ public class MeaDocument {
     /** R1 to data początku promocji, bo formularz nie ma dat rozrzutów. */
     public boolean isDispatchFromPromo() {
         return getFormDispatches().isEmpty() && promoFrom != null;
-    }
-
-    public String getFilePath() {
-        return filePath;
     }
 
     public boolean isFetched() {

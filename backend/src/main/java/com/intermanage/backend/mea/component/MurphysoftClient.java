@@ -37,10 +37,25 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class MurphysoftClient {
 
-    /** Usługa niedostępna: brak/odrzucony klucz, błąd sieci albo serwera portalu. Komunikat idzie do użytkownika. */
+    /**
+     * Usługa niedostępna: brak/odrzucony klucz, błąd sieci albo serwera portalu. Komunikat idzie do użytkownika.
+     * {@code status}: kod HTTP odpowiedzi portalu, 0 bez odpowiedzi (sieć).
+     */
     public static class Unavailable extends RuntimeException {
+        private final int status;
+
         public Unavailable(String message) {
+            this(message, 0);
+        }
+
+        public Unavailable(String message, int status) {
             super(message);
+            this.status = status;
+        }
+
+        /** Portal odpowiedział i odrzucił zapytanie (4xx), np. formularza MEA nie ma; ponawianie od razu nic nie da. */
+        public boolean rejected() {
+            return status >= 400 && status < 500;
         }
     }
 
@@ -85,13 +100,48 @@ public class MurphysoftClient {
         return new Token(token, parseStop(body.path("stop").asString("")));
     }
 
-    /** Lista MEA sklepu tym tokenem; {@code day} to ile dni wstecz obejmuje. Zwraca surowy JSON. */
+    /**
+     * Lista MEA sklepu z nowego API ({@code /mea2/}, od 30.11.2026, jak eMEA 1.0.26.1119+): {@code status=wszystkie}
+     * daje bieżące ({@code aktywne}, {@code do-rezerwacji}) i archiwum z ostatnich {@code day} dni:
+     * {@code {"info":"ok","aktualizacja_od":…,"mea":[{numer, opis, status, rezerwacja_od/do, promocja_od/do, produkty,
+     * rezerwacja_suma, pliki}]}}. Archiwum sięga tylko promocji z nowego systemu (od 17.10.2026).
+     */
     public JsonNode meaList(int shopId, String token, int day) {
+        JsonNode body = post("mea2/", Map.of(
+                "appKEY", appKey,
+                "shopID", Integer.toString(shopId),
+                "token", token,
+                "status", "wszystkie",
+                "day", Integer.toString(day)));
+        requireOk(body, "Portal nie oddał listy MEA");
+        return body;
+    }
+
+    /**
+     * Stara lista MEA ({@code /mea/}): od 2-3.12.2026 nie dostaje nowych MEA, ale ma archiwum z dwóch lat, którego
+     * nowe API nie podaje. Obiekt id → {numer, tekst, promocja_od/do, rezerwacja_od/do, zamowienie}.
+     */
+    public JsonNode legacyMeaList(int shopId, String token, int day) {
         return post("mea/", Map.of(
                 "appKEY", appKey,
                 "shopID", Integer.toString(shopId),
                 "token", token,
                 "day", Integer.toString(day)));
+    }
+
+    /**
+     * Formularz MEA z nowego API ({@code /mea2/mea/}, jak {@code GetMeaFileNoweApiJson} w eMEA): {@code mea}
+     * (nagłówek), {@code oznaczenia} (id → kod i etykieta) i {@code produkty} (lp, itm, ean, ceny, rozrzuty R1-R8 z
+     * datami, standy). Odpowiada też dla formularzy sprzed zmiany API.
+     */
+    public JsonNode meaForm(int shopId, String token, String number) {
+        JsonNode body = post("mea2/mea/", Map.of(
+                "appKEY", appKey,
+                "shopID", Integer.toString(shopId),
+                "token", token,
+                "mea", number));
+        requireOk(body, "Portal nie oddał formularza MEA " + number);
+        return body;
     }
 
     /**
@@ -128,23 +178,6 @@ public class MurphysoftClient {
         if (!"ok".equalsIgnoreCase(info)) {
             throw new Unavailable(message + (info.isBlank() ? "" : " (" + info + ")"));
         }
-    }
-
-    /**
-     * Plik MEA z portalu ({@code /mea/download/}); {@code file} to ścieżka z listy MEA (np.
-     * {@code ../../data/mea/xls/815/81534.xls}), wysyłana w Base64 jak w eMEA. Pusta odpowiedź = pliku jeszcze nie ma
-     * (portal wgrywa gazetki).
-     */
-    public byte[] meaFile(int shopId, String token, String file) {
-        byte[] body = send("mea/download/", Map.of(
-                "appKEY", appKey,
-                "shopID", Integer.toString(shopId),
-                "token", token,
-                "file", Base64.getEncoder().encodeToString(file.getBytes(StandardCharsets.US_ASCII))));
-        if (body.length == 0) {
-            throw new Unavailable("Portal nie oddał pliku MEA. Trwa pewnie wgrywanie gazetek, spróbuj za chwilę");
-        }
-        return body;
     }
 
     /**
@@ -200,10 +233,22 @@ public class MurphysoftClient {
             throw new Unavailable("Przerwano zapytanie do portalu Grupy Muszkieterów");
         }
         if (response.statusCode() != 200) {
-            log.warn("Portal {}: HTTP {}", path, response.statusCode());
-            throw new Unavailable("Portal Grupy Muszkieterów odpowiedział błędem (HTTP " + response.statusCode() + ")");
+            // Nowe API opisuje błąd w JSON-ie ({"info":"Brak lub nieprawidłowy numer MEA (pole mea)"}).
+            String info = info(response.body());
+            log.warn("Portal {}: HTTP {}{}", path, response.statusCode(), info == null ? "" : " (" + info + ")");
+            throw new Unavailable("Portal Grupy Muszkieterów odpowiedział błędem (HTTP " + response.statusCode()
+                    + (info == null ? "" : ": " + info) + ")", response.statusCode());
         }
         return response.body();
+    }
+
+    private String info(byte[] body) {
+        try {
+            String info = json.readTree(new String(body, StandardCharsets.UTF_8)).path("info").asString("");
+            return info.isBlank() ? null : info;
+        } catch (RuntimeException exception) {
+            return null;
+        }
     }
 
     private static Instant parseStop(String stop) {

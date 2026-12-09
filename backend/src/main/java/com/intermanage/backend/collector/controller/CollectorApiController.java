@@ -36,6 +36,7 @@ import com.intermanage.backend.collector.service.StoreCollectorService.Collector
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.store.entity.ProtocolKind;
+import com.intermanage.backend.shelf.service.ShelfCollectorService;
 
 /**
  * API kolektora (Windows CE, {@code collector/}): bez logowania i CSRF (wyjątek w {@code SecurityConfig}), kolektor
@@ -45,7 +46,11 @@ import com.intermanage.backend.store.entity.ProtocolKind;
  * <pre>
  * POST /api/collector/pair     code, device, version (formularz) → key, store, storeName, name, time
  * GET  /api/collector/status   → time, catalog (wersja danych), printers (wersja listy drukarek), night (noce z łączeniem
- *                                od 22:00 do 5:00, RRRRMMDD-RRRRMMDD albo pusto), store, storeName, name
+ *                                od 22:00 do 5:00, RRRRMMDD-RRRRMMDD albo pusto), store, storeName, name, shelf (daty
+ *                                ważności włączone: 1|0, kolektor od 1.16.0 nie pyta już /shelf/status), shelfv (wersja
+ *                                danych dat ważności, pusto gdy wyłączone: kolektor od 1.16.0 pobiera /shelf/data tylko
+ *                                po jej zmianie), check (co ile
+ *                                minut kolektor na podstawce sprawdza serwer, od 1.16.0)
  * GET  /api/collector/printers → printers (wersja), count, printer.N.mac|name|model|pin (drukarki Bluetooth sklepu)
  * GET  /api/collector/catalog  → plik kartoteki spakowany zlib; nagłówki X-Catalog-Version, X-Catalog-Size, X-Catalog-Sha256
  * POST /api/collector/synced   version (formularz): kolektor zapisał dane tej wersji
@@ -68,6 +73,12 @@ public class CollectorApiController {
     /** Czas sklepu: po wyczyszczeniu kolektor ma zły zegar i ustawia go z tej odpowiedzi. */
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final MediaType TEXT = new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8);
+    /**
+     * Co ile minut kolektor na podstawce sprawdza serwer (kolektor od 1.16.0; starszy co 5 minut). Kartoteka zmienia się
+     * po imporcie raportu, a listy z kolektora idą od razu po zapisie, więc nie trzeba częściej: każde pytanie to wpis
+     * w logach sieci sklepu.
+     */
+    static final int CHECK_MINUTES = 15;
 
     private final StoreCollectorService collectors;
     private final CollectorCatalogService catalog;
@@ -78,12 +89,14 @@ public class CollectorApiController {
     private final CollectorLogService logs;
     private final CollectorFileService files;
     private final CollectorNightSyncService nights;
+    private final ShelfCollectorService shelf;
 
     public CollectorApiController(StoreCollectorService collectors, CollectorCatalogService catalog,
             CollectorProgram program, CollectorListService lists, CollectorPromotionService promotions,
             StorePrinterService printers, CollectorLogService logs, CollectorFileService files,
-            CollectorNightSyncService nights) {
+            CollectorNightSyncService nights, ShelfCollectorService shelf) {
         this.nights = nights;
+        this.shelf = shelf;
         this.logs = logs;
         this.files = files;
         this.printers = printers;
@@ -112,6 +125,10 @@ public class CollectorApiController {
         values.put("catalog", catalog.version(collector.storeId()));
         values.put("printers", printers.version(collector.storeId()));
         values.put("night", nights.forCollector(collector.storeId()));
+        String shelfVersion = shelf.dataVersion(collector);
+        values.put("shelf", shelfVersion.isEmpty() ? "0" : "1");
+        values.put("shelfv", shelfVersion);
+        values.put("check", String.valueOf(CHECK_MINUTES));
         program.version().ifPresent(latest -> values.put("program", latest));
         return text(values);
     }

@@ -26,7 +26,11 @@ public class GeminiPluLabelReader implements PluLabelReader {
             Teksty:
             - labelName: nazwa produktu z etykiety.
             - composition: skład (lista składników) dokładnie jak na etykiecie, z procentami i alergenami; bez \
-            słowa "Skład:" na początku. Bez wartości odżywczych.
+            słowa "Skład:" na początku. Bez wartości odżywczych (idą do nutrition).
+            - nutrition: wartości odżywcze z etykiety w jednej linii, bez enterów, pozycje po przecinku, np. \
+            "Wartość odżywcza w 100 g: wartość energetyczna 1046 kJ/250 kcal, tłuszcz 18 g, w tym kwasy \
+            tłuszczowe nasycone 7 g, węglowodany 1 g, w tym cukry 0,5 g, białko 21 g, sól 2,2 g". Z tabeli \
+            bierz tylko kolumnę na 100 g (bez porcji i % RWS). Gdy ich na etykiecie nie ma, zostaw puste.
             - producer: nazwa i adres producenta (albo "Wyprodukowano dla"), krótko.
             - storage: warunki przechowywania, np. "Przechowywać w temperaturze od 0 do 6 st. C". Bez daty \
             ważności i bez "Najlepiej spożyć przed".
@@ -99,7 +103,8 @@ public class GeminiPluLabelReader implements PluLabelReader {
             }
         }
         BigDecimal confidence = node.path("confidence").isNumber() ? node.path("confidence").decimalValue() : null;
-        return new Reading(text(node, "labelName"), text(node, "composition"), text(node, "producer"),
+        return new Reading(text(node, "labelName"), text(node, "composition"), text(node, "nutrition"),
+                text(node, "producer"),
                 text(node, "storage"), type, node.path("articleNo").asInt(0), confidence, alternatives,
                 barcodes);
     }
@@ -116,6 +121,7 @@ public class GeminiPluLabelReader implements PluLabelReader {
             "properties", Map.of(
                     "labelName", STRING,
                     "composition", STRING,
+                    "nutrition", STRING,
                     "producer", STRING,
                     "storage", STRING,
                     "productType", Map.of("type", "STRING", "enum", List.of("CHEESE", "COLD_CUT", "OTHER")),

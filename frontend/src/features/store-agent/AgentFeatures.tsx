@@ -80,6 +80,12 @@ const GROUPS: { title: string; items: Item[] }[] = [
         description: 'Po aktualizacji danych komputer sam ustawia ITM8 priorytetowy i aktywny.',
       },
       {
+        key: 'PLU_PRIORITY_MACRO',
+        title: 'PLU na kodach priorytetowych',
+        description:
+          'Po aktualizacji danych komputer sam zakłada kod PLU na kodzie priorytetowym w rejonach 32 i 33 (stare PLU z innego kodu przenosi).',
+      },
+      {
         key: 'PENDING_LABELS_MACRO',
         title: 'Oczekujące etykiety i ceny na kasy',
         description:

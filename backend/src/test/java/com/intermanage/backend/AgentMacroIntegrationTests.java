@@ -765,7 +765,7 @@ class AgentMacroIntegrationTests {
         String features = "/api/stores/" + storeId + "/agents/features";
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}"))).andExpect(status().isForbidden());
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"EDIT\"}"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(15));
+                .andExpect(jsonPath("$.length()").value(16));
 
         automatic("PRICE_FILES", false);
         automatic("PRICE_CONTROL_FILES", false);

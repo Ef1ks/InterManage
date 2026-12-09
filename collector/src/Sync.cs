@@ -17,7 +17,12 @@ namespace Intermanage.Collector
     /// </summary>
     internal class Sync
     {
-        private const int CheckEvery = 5 * 60 * 1000;
+        /// <summary>
+        /// Na podstawce co tyle sprawdza serwer; od 1.16.0 podaje to serwer w /status (check, minuty), żeby kolektory
+        /// rzadziej pytały bez nowej wersji programu. Bez tej wartości (starszy serwer) co 5 minut.
+        /// </summary>
+        private const int DefaultCheckEvery = 5 * 60 * 1000;
+        private volatile int checkEvery = DefaultCheckEvery;
         private const int RetryEvery = 30 * 1000;
         /// <summary>Zaraz po postawieniu na podstawce sieć dopiero wstaje, więc ponawia częściej.</summary>
         private const int FirstRetryEvery = 8 * 1000;
@@ -204,7 +209,7 @@ namespace Intermanage.Collector
                     // Niewysłana lista ponawia się częściej.
                     bool lists = Outgoing;
                     nextAt = Environment.TickCount
-                        + (done && !lists ? CheckEvery : early || done ? FirstRetryEvery : RetryEvery);
+                        + (done && !lists ? checkEvery : early || done ? FirstRetryEvery : RetryEvery);
                 }
                 if (onTrial && onCradle && Environment.TickCount - cradleSince > TrialLimit && Updater.GiveUp())
                 {
@@ -227,8 +232,10 @@ namespace Intermanage.Collector
                 Dictionary<string, string> answer = Http.Text("GET", "/api/collector/status", null);
                 SetClock(answer);
                 Contacted();
+                UseCheckEvery(Pairs.Get(answer, "check"));
                 SendLists();
-                SyncExpiry();
+                // Serwer od 1.16.0 podaje w /status, czy daty ważności są włączone (shelf=1|0): bez osobnego pytania.
+                SyncExpiry(Pairs.Get(answer, "shelf"), Pairs.Get(answer, "shelfv"));
                 Settings.NightSync = Pairs.Get(answer, "night");
                 string printers = Pairs.Get(answer, "printers");
                 if (printers.Length > 0 && printers != Printers.Version)
@@ -371,12 +378,36 @@ namespace Intermanage.Collector
             }
         }
 
+        /// <summary>Co ile minut sprawdzać serwer na podstawce (1-60); pusta albo zła wartość zostawia 5 minut.</summary>
+        private void UseCheckEvery(string minutes)
+        {
+            int value = DefaultCheckEvery;
+            if (minutes.Length > 0)
+            {
+                try
+                {
+                    int parsed = int.Parse(minutes, CultureInfo.InvariantCulture);
+                    if (parsed >= 1 && parsed <= 60)
+                    {
+                        value = parsed * 60 * 1000;
+                    }
+                }
+                catch (FormatException)
+                {
+                }
+                catch (OverflowException)
+                {
+                }
+            }
+            checkEvery = value;
+        }
+
         /// <summary>Daty ważności: wysyłka akcji z sali i pobranie partii oraz obchodów. Błąd nie zatrzymuje reszty.</summary>
-        private void SyncExpiry()
+        private void SyncExpiry(string shelf, string version)
         {
             try
             {
-                if (Expiry.SyncWithServer())
+                if (Expiry.SyncWithServer(shelf, version))
                 {
                     Raise(ListsChanged);
                 }

@@ -1,0 +1,3170 @@
+{
+ "info": "ok",
+ "mea": {
+  "numer": "81534",
+  "opis": "MEA FRANCJA T51 KANWA-FRAIS-",
+  "status": "aktywne",
+  "rezerwacja_od": "2026-11-13",
+  "rezerwacja_do": "2026-11-17",
+  "promocja_od": "2026-12-17",
+  "promocja_do": "2026-12-23",
+  "uwagi_tekst": "Zamówienia tylko informatycznie od 2026-11-20 do 2026-11-23",
+  "dane_z_dnia": "2026-12-09",
+  "aktualizacja": "2026-12-09 06:21:18"
+ },
+ "oznaczenia": [],
+ "ile_produktow": 43,
+ "produkty": [
+  {
+   "lp": 1,
+   "itm": "61665965",
+   "nazwa": "SER CAMEMBERT 23.5%TL.240G",
+   "marka": "TOP BUDGET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3410280146584",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 30,
+   "opakowan_na_palecie": 72,
+   "vat": 5,
+   "trwalosc_dni": 11,
+   "ces": 6.03,
+   "pub": 8.99,
+   "marza": 28.15,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 1,
+   "sprzedaz": null
+  },
+  {
+   "lp": 2,
+   "itm": "61665966",
+   "nazwa": "CIASTO DO TARTY SWIEZ.230G",
+   "marka": "TOP BUDGET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3410280033723",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 28,
+   "opakowan_na_palecie": 104,
+   "vat": 5,
+   "trwalosc_dni": 9,
+   "ces": 2.49,
+   "pub": 3.49,
+   "marza": 23.88,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 1,
+   "sprzedaz": null
+  },
+  {
+   "lp": 3,
+   "itm": "61665967",
+   "nazwa": "CIASTO FRANCUSKIE SWIEZ.230G",
+   "marka": "TOP BUDGET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3410280026282",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 28,
+   "opakowan_na_palecie": 80,
+   "vat": 5,
+   "trwalosc_dni": 9,
+   "ces": 2.49,
+   "pub": 3.49,
+   "marza": 23.88,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 1,
+   "sprzedaz": null
+  },
+  {
+   "lp": 4,
+   "itm": "61665968",
+   "nazwa": "CIASTO DO TARTY OKRAGLE 230G",
+   "marka": "RANOU",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390017158",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 20,
+   "opakowan_na_palecie": 80,
+   "vat": 5,
+   "trwalosc_dni": 10,
+   "ces": 2.7,
+   "pub": 5.99,
+   "marza": 50.15,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 5,
+   "itm": "61665969",
+   "nazwa": "CIASTO NA PIZZE OKRAGLE 260G",
+   "marka": "RANOU",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390492276",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 80,
+   "vat": 5,
+   "trwalosc_dni": 9,
+   "ces": 3.5699,
+   "pub": 5.99,
+   "marza": 35.63,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 1,
+   "sprzedaz": null
+  },
+  {
+   "lp": 6,
+   "itm": "61665970",
+   "nazwa": "GNOCCHIS 400G",
+   "marka": "FIORINI",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390300984",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 72,
+   "vat": 5,
+   "trwalosc_dni": 13,
+   "ces": 3.3399,
+   "pub": 5.99,
+   "marza": 39.47,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 7,
+   "itm": "61665971",
+   "nazwa": "GNOCCHIS NA PATELNIE 500G",
+   "marka": "FIORINI",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250392782382",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 72,
+   "vat": 5,
+   "trwalosc_dni": 35,
+   "ces": 4.61,
+   "pub": 7.99,
+   "marza": 37.54,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 8,
+   "itm": "61665972",
+   "nazwa": "SER PETIT CAMEMBERT 145G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250392290276",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 160,
+   "vat": 5,
+   "trwalosc_dni": 12,
+   "ces": 4.6399,
+   "pub": 7.49,
+   "marza": 33.29,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 1,
+   "sprzedaz": null
+  },
+  {
+   "lp": 9,
+   "itm": "61665973",
+   "nazwa": "SER FLEUR D ANGE 200G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390011231",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 160,
+   "vat": 5,
+   "trwalosc_dni": 12,
+   "ces": 6.2,
+   "pub": 9.99,
+   "marza": 33.18,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 10,
+   "itm": "61665974",
+   "nazwa": "SER KOZI CROTTIN 2X60G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390757603",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 169,
+   "vat": 5,
+   "trwalosc_dni": 16,
+   "ces": 6.99,
+   "pub": 11.99,
+   "marza": 36.93,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 11,
+   "itm": "61665975",
+   "nazwa": "PARMIGIANO REGGIANO TARTY 60G",
+   "marka": "IDS",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250392334352",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 30,
+   "opakowan_na_palecie": 120,
+   "vat": 5,
+   "trwalosc_dni": 20,
+   "ces": 3.5299,
+   "pub": 6.99,
+   "marza": 44.74,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 12,
+   "itm": "61665976",
+   "nazwa": "SER GORGONZOLA AOP 150G",
+   "marka": "IDS",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250391370375",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 8,
+   "opakowan_na_palecie": 90,
+   "vat": 5,
+   "trwalosc_dni": 11,
+   "ces": 6.96,
+   "pub": 11.49,
+   "marza": 34.65,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 13,
+   "itm": "61665977",
+   "nazwa": "SER ROQUEFORT PORCJE 4X25G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390012740",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 150,
+   "vat": 5,
+   "trwalosc_dni": 23,
+   "ces": 6.78,
+   "pub": 10.99,
+   "marza": 33.54,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 1,
+   "sprzedaz": null
+  },
+  {
+   "lp": 14,
+   "itm": "61665978",
+   "nazwa": "MARGARYNA OMEGA3 500G",
+   "marka": "BOUTON DOR",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250391243341",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 8,
+   "opakowan_na_palecie": 160,
+   "vat": 5,
+   "trwalosc_dni": 20,
+   "ces": 5.4599,
+   "pub": 8.99,
+   "marza": 34.5,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 15,
+   "itm": "61665979",
+   "nazwa": "TIRAMISU MALINOWE 2X100G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250391773602",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 4,
+   "opakowan_na_palecie": 348,
+   "vat": 5,
+   "trwalosc_dni": 8,
+   "ces": 6.16,
+   "pub": 9.99,
+   "marza": 33.58,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 16,
+   "itm": "61665980",
+   "nazwa": "DESER TIRAMISU 4X80G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250392471712",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 4,
+   "opakowan_na_palecie": 168,
+   "vat": 5,
+   "trwalosc_dni": 9,
+   "ces": 8.41,
+   "pub": 13.99,
+   "marza": 35.11,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 17,
+   "itm": "61665981",
+   "nazwa": "DESER MLECZ CZEKOLADOWY 4X100G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250393447303",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 162,
+   "vat": 5,
+   "trwalosc_dni": 8,
+   "ces": 4.0599,
+   "pub": 6.99,
+   "marza": 37.15,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 18,
+   "itm": "61665982",
+   "nazwa": "DESER SOJOWY CZEKOLADOW 4X100G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250391290529",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 6,
+   "opakowan_na_palecie": 180,
+   "vat": 8,
+   "trwalosc_dni": 9,
+   "ces": 4.32,
+   "pub": 7.99,
+   "marza": 38.52,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 19,
+   "itm": "61665986",
+   "nazwa": "DESER SOJOWY WANILIOWY 4X100G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250391593712",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 6,
+   "opakowan_na_palecie": 180,
+   "vat": 8,
+   "trwalosc_dni": 9,
+   "ces": 4.33,
+   "pub": 7.99,
+   "marza": 38.4,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 20,
+   "itm": "61665987",
+   "nazwa": "DESER SOJOWY KARMELOWY 4X100G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250392360726",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 6,
+   "opakowan_na_palecie": 207,
+   "vat": 8,
+   "trwalosc_dni": 8,
+   "ces": 4.58,
+   "pub": 7.99,
+   "marza": 35.27,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 21,
+   "itm": "61665988",
+   "nazwa": "*SER FOURME D AMBERT 2XOK2KG",
+   "marka": "ROCABRET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390232094",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 114,
+   "vat": 5,
+   "trwalosc_dni": 10,
+   "ces": 34.67,
+   "pub": 64.9899,
+   "marza": 41.88,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 22,
+   "itm": "61665989",
+   "nazwa": "*SER BLUE D AUVERGNE 2X 2.5KG",
+   "marka": "ROCABRET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250393479052",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 100,
+   "vat": 5,
+   "trwalosc_dni": 20,
+   "ces": 29.6999,
+   "pub": 59.99,
+   "marza": 45.72,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 23,
+   "itm": "61665990",
+   "nazwa": "*SER RACLETTE 1XOK 6KG",
+   "marka": "TERRIE",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3410280039220",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 1152,
+   "vat": 5,
+   "trwalosc_dni": 11,
+   "ces": 30.3599,
+   "pub": 59.99,
+   "marza": 44.63,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 24,
+   "itm": "61665991",
+   "nazwa": "*SER TOMME PYRENEES 2XOK 3.7KG",
+   "marka": "ROCABRET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390466383",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 66,
+   "vat": 5,
+   "trwalosc_dni": 14,
+   "ces": 34.7899,
+   "pub": 64.9899,
+   "marza": 41.7,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 25,
+   "itm": "61665992",
+   "nazwa": "*SER ROQUEFORT 2XOK 1.3KG",
+   "marka": "ROCABRET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "2733676000002",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 96,
+   "vat": 5,
+   "trwalosc_dni": 17,
+   "ces": 54.81,
+   "pub": 99.9899,
+   "marza": 40.41,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 26,
+   "itm": "61665993",
+   "nazwa": "SER KOZI PLES.ROLADA 200G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390012450",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 16,
+   "opakowan_na_palecie": 150,
+   "vat": 5,
+   "trwalosc_dni": 12,
+   "ces": 8.2599,
+   "pub": 12.99,
+   "marza": 31.64,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 27,
+   "itm": "61665994",
+   "nazwa": "SER PLESN.MUNSTER 200G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250392444976",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 150,
+   "vat": 5,
+   "trwalosc_dni": 11,
+   "ces": 6.49,
+   "pub": 9.99,
+   "marza": 30.27,
+   "rownolegly": {
+    "itm": "61612489",
+    "baza": "095",
+    "ces": 6.49,
+    "pub": 9.99,
+    "marza": 30.27
+   },
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 28,
+   "itm": "61665995",
+   "nazwa": "SER PLESN.CARRE 200G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250393442728",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 16,
+   "opakowan_na_palecie": 175,
+   "vat": 5,
+   "trwalosc_dni": 12,
+   "ces": 5.0999,
+   "pub": 7.99,
+   "marza": 31.4,
+   "rownolegly": {
+    "itm": "61612490",
+    "baza": "095",
+    "ces": 5.1,
+    "pub": 7.99,
+    "marza": 31.41
+   },
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 29,
+   "itm": "61665996",
+   "nazwa": "SER GRUYERE PORCJA IGP 250G",
+   "marka": "IDS",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250392269753",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 8,
+   "opakowan_na_palecie": 144,
+   "vat": 5,
+   "trwalosc_dni": 18,
+   "ces": 10.63,
+   "pub": 16.4899,
+   "marza": 30.77,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 30,
+   "itm": "61665997",
+   "nazwa": "SER PARMI.REGG.AOP PLATKI 80G",
+   "marka": "IDS",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250392349486",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 10,
+   "opakowan_na_palecie": 150,
+   "vat": 5,
+   "trwalosc_dni": 23,
+   "ces": 5.2,
+   "pub": 7.99,
+   "marza": 30.15,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 31,
+   "itm": "61665998",
+   "nazwa": "SER MORBIER AOP 250G",
+   "marka": "IDS",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250391160785",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 8,
+   "opakowan_na_palecie": 60,
+   "vat": 5,
+   "trwalosc_dni": 12,
+   "ces": 12.3599,
+   "pub": 19.9899,
+   "marza": 33.4,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 32,
+   "itm": "61665999",
+   "nazwa": "SER TOMME DES PYRENEES 200G",
+   "marka": "IDS",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250391594146",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 160,
+   "vat": 5,
+   "trwalosc_dni": 12,
+   "ces": 8.47,
+   "pub": 13.99,
+   "marza": 34.68,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 1,
+   "sprzedaz": null
+  },
+  {
+   "lp": 33,
+   "itm": "61666000",
+   "nazwa": "CAMEMBERT 21% 250G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390010586",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 30,
+   "opakowan_na_palecie": 78,
+   "vat": 5,
+   "trwalosc_dni": 11,
+   "ces": 5.86,
+   "pub": 10.99,
+   "marza": 41.91,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 34,
+   "itm": "61666001",
+   "nazwa": "POINTE BRIE 31% 200G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390011620",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 16,
+   "opakowan_na_palecie": 220,
+   "vat": 5,
+   "trwalosc_dni": 11,
+   "ces": 5.24,
+   "pub": 8.99,
+   "marza": 36.95,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 35,
+   "itm": "61666002",
+   "nazwa": "BLEU 250G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390835868",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 96,
+   "vat": 5,
+   "trwalosc_dni": 10,
+   "ces": 8.65,
+   "pub": 12.99,
+   "marza": 28.64,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 36,
+   "itm": "61666003",
+   "nazwa": "SER COULOMMIERS 350G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390010227",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 14,
+   "opakowan_na_palecie": 90,
+   "vat": 5,
+   "trwalosc_dni": 13,
+   "ces": 7.83,
+   "pub": 13.99,
+   "marza": 39.27,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 37,
+   "itm": "61666004",
+   "nazwa": "SER KOZI PORCJE MINI 10X20G",
+   "marka": "PATURAGES",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250390012344",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 6,
+   "opakowan_na_palecie": 132,
+   "vat": 5,
+   "trwalosc_dni": 15,
+   "ces": 8.0999,
+   "pub": 12.99,
+   "marza": 32.88,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 38,
+   "itm": "61666005",
+   "nazwa": "SER KOZI 25% TL.180G",
+   "marka": "TOP BUDGET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3410280106182",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 15,
+   "opakowan_na_palecie": 161,
+   "vat": 5,
+   "trwalosc_dni": 12,
+   "ces": 6.5,
+   "pub": 10.99,
+   "marza": 36.09,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 39,
+   "itm": "61666006",
+   "nazwa": "MAKARON TAGLIAT.SWIEZ.JAJ.500G",
+   "marka": "TOP BUDGET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3250393421112",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 10,
+   "opakowan_na_palecie": 64,
+   "vat": 5,
+   "trwalosc_dni": 9,
+   "ces": 5.7,
+   "pub": 8.99,
+   "marza": 31.82,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 40,
+   "itm": "61666007",
+   "nazwa": "PALUSZKI SURIMI 20 SZT/400G",
+   "marka": "TOP BUDGET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3410280021508",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 24,
+   "opakowan_na_palecie": 64,
+   "vat": 5,
+   "trwalosc_dni": 16,
+   "ces": 6,
+   "pub": 8.99,
+   "marza": 28.5,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 41,
+   "itm": "61666008",
+   "nazwa": "BULECZKI MLECZNE 10 SZT/350G",
+   "marka": "TOP BUDGET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3410280026176",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 11,
+   "opakowan_na_palecie": 64,
+   "vat": 5,
+   "trwalosc_dni": 8,
+   "ces": 4.4199,
+   "pub": 6.99,
+   "marza": 32,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 42,
+   "itm": "61666009",
+   "nazwa": "CHORIZO WIEPRZ.PIKANTNE 225G",
+   "marka": "TOP BUDGET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3410280021959",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 20,
+   "opakowan_na_palecie": 96,
+   "vat": 5,
+   "trwalosc_dni": 24,
+   "ces": 6.5,
+   "pub": 9.99,
+   "marza": 30.17,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  },
+  {
+   "lp": 43,
+   "itm": "61666010",
+   "nazwa": "SALAMI DUN.WEDZ.20 PLASTR/200G",
+   "marka": "TOP BUDGET",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "3410280021935",
+   "dostawca": {
+    "kod": "08962",
+    "nazwa": "ITM ALIMENTAIRE INTERNATIONAL"
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 96,
+   "vat": 5,
+   "trwalosc_dni": 19,
+   "ces": 4.5999,
+   "pub": 6.99,
+   "marza": 29.43,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2026-12-14",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 0,
+   "sprzedaz": null
+  }
+ ]
+}
