@@ -9,11 +9,13 @@ import com.intermanage.backend.supplier.dto.MercalysSupplierCreationResponse;
 import com.intermanage.backend.supplier.dto.SupplierContactResponse;
 import com.intermanage.backend.supplier.dto.SupplierDetails;
 import com.intermanage.backend.supplier.dto.SupplierImportResponse;
+import com.intermanage.backend.supplier.dto.SupplierNipLinkResponse;
 import com.intermanage.backend.supplier.dto.SupplierResponse;
 import com.intermanage.backend.supplier.entity.MercalysSupplierCreation;
 import com.intermanage.backend.supplier.entity.Supplier;
 import com.intermanage.backend.supplier.entity.SupplierContact;
 import com.intermanage.backend.supplier.entity.SupplierImport;
+import com.intermanage.backend.supplier.entity.SupplierNipLink;
 import com.intermanage.backend.supplier.entity.SupplierProfile;
 
 @Mapper
@@ -50,4 +52,9 @@ public interface SupplierMapper {
     /** {@code importedBy} jest pusty, gdy konto osoby importującej zostało usunięte. */
     @Mapping(target = "importedBy", source = "importedBy.displayName")
     SupplierImportResponse toResponse(SupplierImport supplierImport);
+
+    /** Nazwy z listy dostawców bieżącego sklepu. */
+    @Mapping(target = "id", source = "link.id")
+    @Mapping(target = "createdBy", source = "link.createdBy.displayName")
+    SupplierNipLinkResponse toResponse(SupplierNipLink link, String oldName, String newName);
 }

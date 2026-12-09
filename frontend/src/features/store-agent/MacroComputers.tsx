@@ -17,6 +17,7 @@ const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   PRODUCT_FILES: 'Wczytanie nowych artykułów (samo)',
   CORRECTION: 'Korekty bonów',
   CAD_PRIORITY: 'ITM8 z cadencier',
+  PLU_PRIORITY: 'PLU na kodach priorytetowych',
   DATA_UPDATE: 'Aktualizacja danych zlecona ze strony',
   INVOICE_CLOSE: 'Zamknięcie faktur',
   PROMO_ENTRY: 'Promocje z kolektora',

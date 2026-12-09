@@ -27,6 +27,8 @@ import { MeaCodesPage } from '@/features/base-delivery/MeaCodesPage'
 import { basePath, meaPath } from '@/features/base-delivery/paths'
 import { CadPriorityPage } from '@/features/cad-priority/CadPriorityPage'
 import { cadPriorityPath } from '@/features/cad-priority/paths'
+import { pluPriorityPath } from '@/features/plu-priority/paths'
+import { PluPriorityPage } from '@/features/plu-priority/PluPriorityPage'
 import { MeaDocumentPage } from '@/features/mea/MeaDocumentPage'
 import { MeaPage } from '@/features/mea/MeaPage'
 import { meaOnlinePath } from '@/features/mea/paths'
@@ -177,6 +179,15 @@ const routes: RouteObject[] = [
         element: (
           <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
             <CadPriorityPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        // PLU na kodach priorytetowych (rejony 32 i 33), uprawnienie jak wprowadzanie danych.
+        path: pluPriorityPath,
+        element: (
+          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+            <PluPriorityPage />
           </RequireAuth>
         ),
       },

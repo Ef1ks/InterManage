@@ -45,6 +45,7 @@ export type MacroRequest =
   | { macro: 'itm8-apply'; deliveryId: string; codes: string[]; agentId?: string }
   | { macro: 'mea-codes'; codes: string[]; agentId?: string }
   | { macro: 'cad-priorities'; items: { itm8: string; topItm8: string }[]; agentId?: string }
+  | { macro: 'plu-priorities'; itm8s: string[]; agentId?: string }
   | { macro: 'base-receive' | 'base-close'; deliveryId: string; agentId?: string }
   /** Zamknięcia zatwierdzone na stronie: odtwarzacz na komputerze sklepu już o nie nie pyta. */
   | { macro: 'invoice-close'; ids: string[]; print: boolean; confirmed: true; agentId?: string }

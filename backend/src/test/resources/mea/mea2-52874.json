@@ -1,0 +1,2110 @@
+{
+ "info": "ok",
+ "mea": {
+  "numer": "52874",
+  "opis": "IM-OMNI BAGAZ 2027 MG CZ2",
+  "status": "aktywne",
+  "rezerwacja_od": "2026-10-15",
+  "rezerwacja_do": "2026-10-21",
+  "promocja_od": "2027-04-30",
+  "promocja_do": "2027-07-21",
+  "uwagi_tekst": "Zamówienia tylko informatycznie od 2026-11-20 do 2026-11-23",
+  "dane_z_dnia": "2026-12-09",
+  "aktualizacja": "2026-12-09 05:32:28"
+ },
+ "oznaczenia": [
+  {
+   "id": 10,
+   "kod": "G.",
+   "etykieta": "Megapromocja"
+  },
+  {
+   "id": 21,
+   "kod": "X.",
+   "etykieta": "Bomba Cenowa"
+  },
+  {
+   "id": 43,
+   "kod": "ST.",
+   "etykieta": "Produkt MG ze standu"
+  },
+  {
+   "id": 32,
+   "kod": "O.",
+   "etykieta": "Opportunité (okazja)"
+  }
+ ],
+ "ile_produktow": 27,
+ "produkty": [
+  {
+   "lp": 1,
+   "itm": "61655918",
+   "nazwa": "G.X.WALIZKA 16 SOW",
+   "marka": "22 GAZ",
+   "oznaczenia": [
+    10,
+    21
+   ],
+   "baza": "095",
+   "ean": "5900733660241",
+   "dostawca": {
+    "kod": "07355",
+    "nazwa": "\"F.H.MIDEX\"SP.Z O.O."
+   },
+   "szt_w_opakowaniu": 2,
+   "opakowan_na_palecie": 16,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 59,
+   "pub": 109,
+   "marza": 27.17,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 2
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 2,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 2,
+   "itm": "61655919",
+   "nazwa": "G.X.WALIZKA 16 PIL",
+   "marka": "22 GAZ",
+   "oznaczenia": [
+    10,
+    21
+   ],
+   "baza": "095",
+   "ean": "5900733660258",
+   "dostawca": {
+    "kod": "07355",
+    "nazwa": "\"F.H.MIDEX\"SP.Z O.O."
+   },
+   "szt_w_opakowaniu": 2,
+   "opakowan_na_palecie": 16,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 59,
+   "pub": 109,
+   "marza": 27.17,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 2
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 2,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 3,
+   "itm": "61655920",
+   "nazwa": "G.X.PLECAK MILITARNY XL",
+   "marka": "22 GAZ",
+   "oznaczenia": [
+    10,
+    21
+   ],
+   "baza": "095",
+   "ean": "5903563304910",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 10,
+   "opakowan_na_palecie": 160,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 74,
+   "pub": 139,
+   "marza": 28.05,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 4,
+   "itm": "61655921",
+   "nazwa": "TORBA POD SKLAD TPO_01",
+   "marka": "23 GAZ",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "5905351936457",
+   "dostawca": {
+    "kod": "11603",
+    "nazwa": "NEXONE SP. Z O.O."
+   },
+   "szt_w_opakowaniu": 16,
+   "opakowan_na_palecie": 80,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 9.5,
+   "pub": 16.9899,
+   "marza": 25.38,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 5,
+   "itm": "61655922",
+   "nazwa": "TORBA POD SKLAD TPO_02",
+   "marka": "23 GAZ",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "5905351936464",
+   "dostawca": {
+    "kod": "11603",
+    "nazwa": "NEXONE SP. Z O.O."
+   },
+   "szt_w_opakowaniu": 16,
+   "opakowan_na_palecie": 80,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 9.5,
+   "pub": 16.9899,
+   "marza": 25.38,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 6,
+   "itm": "61655923",
+   "nazwa": "TORBA POD SKLAD TPO_06",
+   "marka": "23 GAZ",
+   "oznaczenia": [],
+   "baza": "095",
+   "ean": "5905351936471",
+   "dostawca": {
+    "kod": "11603",
+    "nazwa": "NEXONE SP. Z O.O."
+   },
+   "szt_w_opakowaniu": 12,
+   "opakowan_na_palecie": 80,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 17,
+   "pub": 29.9899,
+   "marza": 24.62,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 1
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 1,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 7,
+   "itm": "61655924",
+   "nazwa": "ST.G.X.STEND WALI ABS LYONS GR",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "0000000000000",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 10,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 0.01,
+   "pub": 0.02,
+   "marza": 31.29,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": true,
+   "stand_skladowe": [
+    "61655925",
+    "61655926",
+    "61655927"
+   ],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 8,
+   "itm": "61655925",
+   "nazwa": "ST.G.X.WALI ABS 20/LYONS/GR",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563502019",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 68,
+   "pub": 129,
+   "marza": 28.59,
+   "rownolegly": null,
+   "stand_itm": "61655924",
+   "itm8_stand": "61655924",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 9,
+   "itm": "61655926",
+   "nazwa": "ST.G.X.WALI ABS 24/LYONS/GR",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563502026",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 84,
+   "pub": 149,
+   "marza": 24.92,
+   "rownolegly": null,
+   "stand_itm": "61655924",
+   "itm8_stand": "61655924",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 10,
+   "itm": "61655927",
+   "nazwa": "ST.G.X.WALI ABS 28/LYONS/GR",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563502033",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 96,
+   "pub": 179,
+   "marza": 27.67,
+   "rownolegly": null,
+   "stand_itm": "61655924",
+   "itm8_stand": "61655924",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 11,
+   "itm": "61655928",
+   "nazwa": "ST.G.X.STEND WALI ABS LYONS CZ",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "0000000000000",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 10,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 0.01,
+   "pub": 0.02,
+   "marza": 31.29,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": true,
+   "stand_skladowe": [
+    "61655929",
+    "61655930",
+    "61655931"
+   ],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 12,
+   "itm": "61655929",
+   "nazwa": "ST.G.X.WALI ABS 20/LYONS/CZ",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563502118",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 68,
+   "pub": 129,
+   "marza": 28.59,
+   "rownolegly": null,
+   "stand_itm": "61655928",
+   "itm8_stand": "61655928",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 13,
+   "itm": "61655930",
+   "nazwa": "ST.G.X.WALI ABS 24/LYONS/CZ",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563502125",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 84,
+   "pub": 149,
+   "marza": 24.92,
+   "rownolegly": null,
+   "stand_itm": "61655928",
+   "itm8_stand": "61655928",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 14,
+   "itm": "61655931",
+   "nazwa": "ST.G.X.WALI ABS 28/LYONS/CZ",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563502132",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 96,
+   "pub": 179,
+   "marza": 27.67,
+   "rownolegly": null,
+   "stand_itm": "61655928",
+   "itm8_stand": "61655928",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 15,
+   "itm": "61655932",
+   "nazwa": "ST.G.X.STEND WALI ABS LYONS Z",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "0000000000000",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 10,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 0.01,
+   "pub": 0.02,
+   "marza": 31.29,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": true,
+   "stand_skladowe": [
+    "61655933",
+    "61655934",
+    "61655935"
+   ],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 16,
+   "itm": "61655933",
+   "nazwa": "ST.G.X.WALI ABS 20/LYONS/Z",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563502217",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 68,
+   "pub": 129,
+   "marza": 28.59,
+   "rownolegly": null,
+   "stand_itm": "61655932",
+   "itm8_stand": "61655932",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 17,
+   "itm": "61655934",
+   "nazwa": "ST.G.X.WALI ABS 24/LYONS/Z",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563502224",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 84,
+   "pub": 149,
+   "marza": 24.92,
+   "rownolegly": null,
+   "stand_itm": "61655932",
+   "itm8_stand": "61655932",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 18,
+   "itm": "61655935",
+   "nazwa": "ST.G.X.WALI ABS 28/LYONS/Z",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563502231",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 96,
+   "pub": 179,
+   "marza": 27.67,
+   "rownolegly": null,
+   "stand_itm": "61655932",
+   "itm8_stand": "61655932",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 19,
+   "itm": "61655936",
+   "nazwa": "ST.G.X.STEND WALI ABS LYO CZA",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "0000000000000",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 10,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 0.01,
+   "pub": 0.02,
+   "marza": 31.29,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": true,
+   "stand_skladowe": [
+    "61655937",
+    "61655938",
+    "61655939"
+   ],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 20,
+   "itm": "61655937",
+   "nazwa": "ST.G.X.WALI ABS 20/LYONS/CZAR",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563501913",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 68,
+   "pub": 129,
+   "marza": 28.59,
+   "rownolegly": null,
+   "stand_itm": "61655936",
+   "itm8_stand": "61655936",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 21,
+   "itm": "61655938",
+   "nazwa": "ST.G.X.WALI ABS 24/LYONS/CZAR",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563501920",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 84,
+   "pub": 149,
+   "marza": 24.92,
+   "rownolegly": null,
+   "stand_itm": "61655936",
+   "itm8_stand": "61655936",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 22,
+   "itm": "61655939",
+   "nazwa": "ST.G.X.WALI ABS 28/LYONS/CZAR",
+   "marka": "28 GAZ",
+   "oznaczenia": [
+    10,
+    21,
+    43
+   ],
+   "baza": "095",
+   "ean": "5903563501937",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 1,
+   "opakowan_na_palecie": 999,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 96,
+   "pub": 179,
+   "marza": 27.67,
+   "rownolegly": null,
+   "stand_itm": "61655936",
+   "itm8_stand": "61655936",
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 3
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": 0
+    }
+   ],
+   "rezerwacja_suma": 3,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 23,
+   "itm": "61655940",
+   "nazwa": "O.MASKA NA OCZY",
+   "marka": "KOMPLEME",
+   "oznaczenia": [
+    32
+   ],
+   "baza": "095",
+   "ean": "5901087225285",
+   "dostawca": {
+    "kod": "10003",
+    "nazwa": "BESTSERVICE SP. Z O.O."
+   },
+   "szt_w_opakowaniu": 48,
+   "opakowan_na_palecie": 100,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 4,
+   "pub": 6.99,
+   "marza": 24.07,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 24,
+   "itm": "61655941",
+   "nazwa": "O.MASKA NA OCZY PREMIUM",
+   "marka": "KOMPLEME",
+   "oznaczenia": [
+    32
+   ],
+   "baza": "095",
+   "ean": "5901087225292",
+   "dostawca": {
+    "kod": "10003",
+    "nazwa": "BESTSERVICE SP. Z O.O."
+   },
+   "szt_w_opakowaniu": 24,
+   "opakowan_na_palecie": 100,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 15.5,
+   "pub": 26.9899,
+   "marza": 23.87,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 25,
+   "itm": "61655942",
+   "nazwa": "O.PLECAK SAMOLOT GRAFIT",
+   "marka": "KOMPLEME",
+   "oznaczenia": [
+    32
+   ],
+   "baza": "095",
+   "ean": "0000000",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 10,
+   "opakowan_na_palecie": 160,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 50,
+   "pub": 89.9899,
+   "marza": 25.73,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  },
+  {
+   "lp": 26,
+   "itm": "61655943",
+   "nazwa": "O.PLECAK MILITARNY",
+   "marka": "KOMPLEME",
+   "oznaczenia": [
+    32
+   ],
+   "baza": "095",
+   "ean": "5903563305214",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 10,
+   "opakowan_na_palecie": 160,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 50,
+   "pub": 89.9899,
+   "marza": 25.73,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": 1,
+   "sprzedaz": null
+  },
+  {
+   "lp": 27,
+   "itm": "61655944",
+   "nazwa": "O.PLEACK EWAK/WYPO",
+   "marka": "KOMPLEME",
+   "oznaczenia": [
+    32
+   ],
+   "baza": "095",
+   "ean": "5903563305313",
+   "dostawca": {
+    "kod": "11057",
+    "nazwa": "SEMI LINE S.A."
+   },
+   "szt_w_opakowaniu": 5,
+   "opakowan_na_palecie": 75,
+   "vat": 23,
+   "trwalosc_dni": 0,
+   "ces": 98.01,
+   "pub": 169,
+   "marza": 23.3,
+   "rownolegly": null,
+   "stand_itm": null,
+   "itm8_stand": null,
+   "stand": false,
+   "stand_skladowe": [],
+   "rozrzuty": [
+    {
+     "r": 1,
+     "data": "2027-05-26",
+     "ilosc": 0
+    },
+    {
+     "r": 2,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 3,
+     "data": null,
+     "ilosc": 0
+    },
+    {
+     "r": 4,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 5,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 6,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 7,
+     "data": null,
+     "ilosc": null
+    },
+    {
+     "r": 8,
+     "data": null,
+     "ilosc": null
+    }
+   ],
+   "rezerwacja_suma": 0,
+   "stock": null,
+   "stock_z_dnia": null,
+   "cad_dedykowany": false,
+   "propozycja_opakowan": null,
+   "sprzedaz": null
+  }
+ ]
+}

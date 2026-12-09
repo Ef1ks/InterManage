@@ -24,6 +24,8 @@ public enum AgentFeature {
     PRICE_CONTROL_MACRO,
     /** ITM8 z cadencier po aktualizacji danych; przełącznik jest też na swojej stronie, domyślnie wyłączony. */
     CAD_PRIORITY_MACRO,
+    /** PLU na kodzie priorytetowym (rejony 32 i 33) po aktualizacji danych; domyślnie wyłączone. */
+    PLU_PRIORITY_MACRO,
     /** Oczekujące etykiety co godzinę; domyślnie wyłączone, dopóki sklep go nie włączy. */
     PENDING_LABELS_MACRO,
     /** Korekty z KSeF, w których wszystko się zgadza, wprowadza sam komputer; domyślnie wyłączone. */

@@ -45,6 +45,8 @@ import tools.jackson.databind.JsonNode;
 @Service
 public class MeaService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MeaService.class);
+
     /** Token odświeżamy, gdy zostało mu mniej niż tyle do wygaśnięcia. */
     private static final Duration TOKEN_MARGIN = Duration.ofMinutes(5);
 
@@ -151,20 +153,43 @@ public class MeaService {
             }
         }
         return new MeaItem(item.number(), item.name(), item.promoFrom(), item.promoTo(), item.reservationFrom(),
-                item.reservationTo(), item.ordered(), tab, item.files(),
+                item.reservationTo(), item.ordered(), tab, item.positions(),
                 send == null ? null : send.getSentAt(), send == null ? null : send.getPositions(),
                 send == null ? null : send.getColis(),
                 order == null ? null : order.getSavedAt(), order == null ? null : order.getColis());
     }
 
-    /** Cała lista MEA sklepu z {@code listDays} dni (do pobierania formularzy w tle); bez klucza pusta. */
+    /**
+     * Cała lista MEA sklepu z {@code listDays} dni (do pobierania formularzy w tle); bez klucza pusta. Z nowego API
+     * ({@code /mea2/}), a starsze archiwum, którego nowe API nie ma (promocje sprzed 17.10.2026), ze starej listy,
+     * dopóki portal ją wystawia; jej błąd nie psuje listy.
+     */
     @Transactional(readOnly = true)
     public MeaListResponse fullList(UUID storeId) {
         if (credentials.findByStoreId(storeId).isEmpty()) {
             return MeaListResponse.notConfigured();
         }
         Session session = session(storeId);
-        return parse(client.meaList(session.shopId(), session.token(), listDays));
+        MeaListResponse list = parse(client.meaList(session.shopId(), session.token(), listDays));
+        List<MeaItem> archive;
+        try {
+            archive = parseLegacy(client.legacyMeaList(session.shopId(), session.token(), listDays));
+        } catch (RuntimeException exception) {
+            log.debug("MEA: stara lista niedostępna: {}", exception.getMessage());
+            return list;
+        }
+        java.util.Set<String> known = list.items().stream().map(MeaItem::number)
+                .collect(Collectors.toCollection(java.util.HashSet::new));
+        List<MeaItem> items = new ArrayList<>(list.items());
+        archive.stream().filter(item -> item.tab() == MeaTab.ARCHIVE && known.add(item.number())).forEach(items::add);
+        items.sort(ORDER);
+        return new MeaListResponse(true, archive.isEmpty() ? list.dateFrom() : listDateFrom(list, archive), items);
+    }
+
+    /** Najwcześniejsza data dokumentów z obu list (stara sięga dalej wstecz). */
+    private static LocalDate listDateFrom(MeaListResponse list, List<MeaItem> archive) {
+        return archive.stream().map(MeaItem::promoFrom).filter(java.util.Objects::nonNull).min(Comparator.naturalOrder())
+                .filter(date -> list.dateFrom() == null || date.isBefore(list.dateFrom())).orElse(list.dateFrom());
     }
 
     /** Sklepy z zapisanym kluczem API (do pobierania formularzy w tle). */
@@ -195,58 +220,60 @@ public class MeaService {
         return new MeaListResponse(list.configured(), list.dateFrom(), list.items().subList(0, limit));
     }
 
+    /**
+     * Limit (jak eMEA) trzyma najnowsze MEA, ale po dacie końca promocji malejąco, a nie po numerze: kilka trwających
+     * promocji to stare MEA i obcięcie po numerze gubiłoby je. Przy tej samej dacie wyższy numer wyżej.
+     */
+    private static final Comparator<MeaItem> ORDER = Comparator
+            .comparing((MeaItem item) -> item.promoTo() == null ? LocalDate.MIN : item.promoTo())
+            .thenComparingLong(item -> parseNumber(item.number()))
+            .reversed();
+
+    /**
+     * Lista z nowego API ({@code /mea2/}, jak {@code ParsePricentis} w eMEA): {@code opis} = nazwa, zamówienie złożone =
+     * {@code rezerwacja_suma} różna od 0, {@code produkty} = liczba pozycji formularza.
+     */
     private static MeaListResponse parse(JsonNode response) {
-        LocalDate dateFrom = date(response.path("date_document_from").asString(null));
+        LocalDate dateFrom = date(response.path("aktualizacja_od").asString(null));
         LocalDate today = LocalDate.now(StoreTime.ZONE);
-        JsonNode mea = response.path("mea");
-        // Limit (jak eMEA) trzyma najnowsze MEA, ale po dacie końca promocji malejąco, a nie po wewnętrznym id:
-        // kilka trwających promocji to stare MEA z niskim id i obcięcie po id gubiłoby je. Tie-break po id.
-        List<Map.Entry<String, JsonNode>> entries = new ArrayList<>();
-        for (Map.Entry<String, JsonNode> entry : mea.properties()) {
-            entries.add(entry);
-        }
-        entries.sort(Comparator
-                .comparing((Map.Entry<String, JsonNode> entry) -> endKey(entry.getValue()))
-                .thenComparingLong(entry -> parseId(entry.getKey()))
-                .reversed());
         List<MeaItem> items = new ArrayList<>();
-        for (Map.Entry<String, JsonNode> entry : entries) {
-            JsonNode node = entry.getValue();
+        for (JsonNode node : response.path("mea")) {
             LocalDate promoFrom = date(node.path("promocja_od").asString(null));
             LocalDate promoTo = date(node.path("promocja_do").asString(null));
-            boolean ordered = "1".equals(node.path("zamowienie").asString(""));
-            List<String> files = new ArrayList<>();
-            for (JsonNode file : node.path("file")) {
-                files.add(file.asString(""));
-            }
-            items.add(new MeaItem(
-                    node.path("numer").asString(""),
-                    node.path("tekst").asString("").trim(),
-                    promoFrom,
-                    promoTo,
-                    date(node.path("rezerwacja_od").asString(null)),
-                    date(node.path("rezerwacja_do").asString(null)),
-                    ordered,
-                    tab(promoFrom, promoTo, ordered, today),
-                    files,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null));
+            String reserved = node.path("rezerwacja_suma").asString("0").trim();
+            boolean ordered = !reserved.isEmpty() && !reserved.matches("0+(\\.0+)?");
+            int positions = node.path("produkty").asInt(0);
+            items.add(item(node.path("numer").asString(""), node.path("opis").asString(""), promoFrom, promoTo,
+                    date(node.path("rezerwacja_od").asString(null)), date(node.path("rezerwacja_do").asString(null)),
+                    ordered, positions > 0 ? positions : null, today));
         }
+        items.sort(ORDER);
         return new MeaListResponse(true, dateFrom, items);
     }
 
-    /** Data końca promocji jako klucz sortowania (ISO, więc porównywalny tekstowo); brak = najniższy. */
-    private static String endKey(JsonNode node) {
-        String value = node.path("promocja_do").asString("");
-        return value == null || value.isBlank() ? "0000-00-00" : value;
+    /** Stara lista ({@code /mea/}: obiekt id → {numer, tekst, …, zamowienie}), tylko jako archiwum. */
+    private static List<MeaItem> parseLegacy(JsonNode response) {
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        List<MeaItem> items = new ArrayList<>();
+        for (Map.Entry<String, JsonNode> entry : response.path("mea").properties()) {
+            JsonNode node = entry.getValue();
+            items.add(item(node.path("numer").asString(""), node.path("tekst").asString(""),
+                    date(node.path("promocja_od").asString(null)), date(node.path("promocja_do").asString(null)),
+                    date(node.path("rezerwacja_od").asString(null)), date(node.path("rezerwacja_do").asString(null)),
+                    "1".equals(node.path("zamowienie").asString("")), null, today));
+        }
+        return items;
     }
 
-    private static long parseId(String key) {
+    private static MeaItem item(String number, String name, LocalDate promoFrom, LocalDate promoTo,
+            LocalDate reservationFrom, LocalDate reservationTo, boolean ordered, Integer positions, LocalDate today) {
+        return new MeaItem(number.trim(), name.trim(), promoFrom, promoTo, reservationFrom, reservationTo, ordered,
+                tab(promoFrom, promoTo, ordered, today), positions, null, null, null, null, null);
+    }
+
+    private static long parseNumber(String number) {
         try {
-            return Long.parseLong(key.trim());
+            return Long.parseLong(number.trim());
         } catch (NumberFormatException exception) {
             return 0;
         }

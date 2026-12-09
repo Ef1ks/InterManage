@@ -142,6 +142,12 @@ public final class TurnoverCsv {
         return YearMonth.of(year < 100 ? 2000 + year : year, month);
     }
 
+    /** Komórka pliku (pusta, gdy wiersz jest krótszy). */
+    public String cell(int row, int column) {
+        List<String> cells = rows.get(row);
+        return column < cells.size() ? cells.get(column) : "";
+    }
+
     /** Wpisuje kwotę (dwa miejsca, przecinek dziesiętny) w komórkę; {@code null} czyści komórkę. */
     public void set(int row, int column, BigDecimal value) {
         List<String> cells = rows.get(row);

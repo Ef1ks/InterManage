@@ -18,9 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.intermanage.backend.common.component.XlsReader;
 import com.intermanage.backend.common.exception.ApiException;
-import com.intermanage.backend.common.exception.InvalidWorkbookException;
 import com.intermanage.backend.dataentry.dto.CatalogProduct;
 import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.mea.component.MeaFormParser;
@@ -56,7 +54,6 @@ public class MeaDocumentService {
     private final MeaService mea;
     private final MurphysoftClient client;
     private final MeaFormParser parser;
-    private final XlsReader xlsReader;
     private final ProductRepository products;
     private final DataEntryService dataEntry;
     private final MeaAthosService athos;
@@ -67,7 +64,7 @@ public class MeaDocumentService {
     private final TransactionTemplate transaction;
 
     public MeaDocumentService(MeaDocumentRepository documents, MeaService mea, MurphysoftClient client,
-            MeaFormParser parser, XlsReader xlsReader, ProductRepository products, DataEntryService dataEntry,
+            MeaFormParser parser, ProductRepository products, DataEntryService dataEntry,
             MeaAthosService athos, MeaOrderRepository orders, MeaLeafletService leaflets,
             PlatformTransactionManager transactionManager) {
         this.leaflets = leaflets;
@@ -75,7 +72,6 @@ public class MeaDocumentService {
         this.mea = mea;
         this.client = client;
         this.parser = parser;
-        this.xlsReader = xlsReader;
         this.products = products;
         this.dataEntry = dataEntry;
         this.athos = athos;
@@ -83,11 +79,11 @@ public class MeaDocumentService {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    /** Wpisy dla MEA z listy, których jeszcze nie ma (z plikiem .xls); niepobranym odświeża dane z listy. */
+    /** Wpisy dla MEA z listy, których jeszcze nie ma; niepobranym odświeża dane z listy. */
     public void register(List<MeaItem> items) {
         Map<String, MeaItem> byNumber = new HashMap<>();
         for (MeaItem item : items) {
-            if (item.number().matches("\\d{4,6}") && xlsPath(item) != null) {
+            if (item.number().matches("\\d{4,6}")) {
                 byNumber.putIfAbsent(item.number(), item);
             }
         }
@@ -100,10 +96,10 @@ public class MeaDocumentService {
             byNumber.forEach((number, item) -> {
                 MeaDocument document = existing.get(number);
                 if (document == null) {
-                    document = documents.save(new MeaDocument(number, xlsPath(item)));
+                    document = documents.save(new MeaDocument(number));
                 }
                 document.describe(item.name(), item.promoFrom(), item.promoTo(), item.reservationFrom(),
-                        item.reservationTo(), xlsPath(item));
+                        item.reservationTo());
             });
         });
     }
@@ -116,28 +112,34 @@ public class MeaDocumentService {
     }
 
     /**
-     * Pobiera formularz z portalu sesją sklepu i zapisuje pozycje. Nieudana próba zostaje w {@code last_error};
-     * portal niedostępny ({@link MurphysoftClient.Unavailable}) leci dalej, bo kolejne pobrania też by padły.
+     * Pobiera formularz z nowego API portalu ({@code /mea2/mea/}) sesją sklepu i zapisuje pozycje. Formularz, który
+     * portal odrzucił albo którego nie da się odczytać, zostaje w {@code last_error} (ponawiany z przerwą); portal
+     * niedostępny (sieć, błąd serwera) leci dalej bez liczenia próby, bo kolejne pobrania też by padły.
      */
     public void fetch(UUID storeId, String number) {
-        String path = transaction.execute(status -> documents.findByNumber(number)
-                .map(MeaDocument::getFilePath).orElse(defaultPath(number)));
         MeaService.Session session = mea.session(storeId);
-        byte[] file = client.meaFile(session.shopId(), session.token(), path);
         MeaFormParser.Form form;
         try {
-            form = parser.parse(xlsReader.readFirstSheet(file));
+            form = parser.parse(client.meaForm(session.shopId(), session.token(), number));
             if (!number.equals(form.number())) {
                 throw new MeaFormParser.InvalidForm("Portal oddał formularz MEA " + form.number() + " zamiast " + number);
             }
-        } catch (InvalidWorkbookException | MeaFormParser.InvalidForm exception) {
-            // Portal oddaje JSON z błędem zamiast pliku (np. formularz jeszcze się wgrywa albo go usunięto).
-            String error = exception instanceof InvalidWorkbookException ? errorText(file) : exception.getMessage();
-            transaction.executeWithoutResult(status -> document(number, path).failed(error));
+            if (form.lines().isEmpty()) {
+                // Portal wgrywa jeszcze gazetkę: pusty formularz zapisany raz zostałby pusty na zawsze.
+                throw new MeaFormParser.InvalidForm("Formularz MEA " + number + " nie ma jeszcze pozycji");
+            }
+        } catch (MeaFormParser.InvalidForm | MurphysoftClient.Unavailable exception) {
+            boolean counted = exception instanceof MeaFormParser.InvalidForm
+                    || ((MurphysoftClient.Unavailable) exception).rejected();
+            if (!counted) {
+                throw exception;
+            }
+            String error = exception.getMessage();
+            transaction.executeWithoutResult(status -> document(number).failed(error));
             throw new MurphysoftClient.Unavailable("Nie udało się wczytać formularza MEA " + number + ": " + error);
         }
         transaction.executeWithoutResult(status -> {
-            MeaDocument document = document(number, path);
+            MeaDocument document = document(number);
             if (document.isFetched()) {
                 // Pobrany wcześniej bez dat rozrzutów (stary odczyt brał je tylko z pierwszej pozycji): same daty.
                 if (document.getFormDispatches().isEmpty() && !form.dispatches().isEmpty()) {
@@ -173,7 +175,8 @@ public class MeaDocumentService {
                         line.getPacksPerPallet(), line.getUnitsPerPack(), line.getVatPercent(),
                         line.getPurchasePrice(), line.getParallelPurchasePrice(), line.getShelfPrice(),
                         line.getParallelShelfPrice(), line.getMargin(), line.getParallelMargin(),
-                        line.getGuaranteedDays(), line.getNote(), catalog.get(line.getMeaItm8()),
+                        line.getGuaranteedDays(), line.getNote(), line.isStand(), line.getStandItm8(),
+                        catalog.get(line.getMeaItm8()),
                         descriptions.get(line.getMeaItm8()))).toList(),
                 descriptions.values().stream()
                         .sorted(java.util.Comparator.comparingInt(MeaDocumentResponse.Leaflet::year)
@@ -218,15 +221,15 @@ public class MeaDocumentService {
         return document;
     }
 
-    private MeaDocument document(String number, String path) {
-        return documents.findByNumber(number).orElseGet(() -> documents.save(new MeaDocument(number, path)));
+    private MeaDocument document(String number) {
+        return documents.findByNumber(number).orElseGet(() -> documents.save(new MeaDocument(number)));
     }
 
     private static MeaDocumentLine line(MeaFormParser.Line line) {
         return new MeaDocumentLine(line.lp(), line.meaItm8(), line.parallelItm8(), line.ean(), line.name(),
                 line.brand(), line.packsPerPallet(), line.unitsPerPack(), line.vatPercent(), line.purchasePrice(),
                 line.parallelPurchasePrice(), line.shelfPrice(), line.parallelShelfPrice(), line.margin(),
-                line.parallelMargin(), line.guaranteedDays(), line.note());
+                line.parallelMargin(), line.guaranteedDays(), line.note(), line.stand(), line.standItm8());
     }
 
     /** Artykuł z kartoteki dla każdej pozycji (klucz: ITM8 MEA). */
@@ -265,21 +268,6 @@ public class MeaDocumentService {
             }
         });
         return result;
-    }
-
-    /** Ścieżka formularza .xls z listy plików MEA. */
-    private static String xlsPath(MeaItem item) {
-        return item.files().stream().filter(file -> file.toLowerCase().endsWith(".xls")).findFirst().orElse(null);
-    }
-
-    /** Ścieżka formularza, gdy MEA nie było na liście: {@code data/mea/xls/<3 pierwsze cyfry>/<nr>.xls}. */
-    private static String defaultPath(String number) {
-        return "../../data/mea/xls/" + number.substring(0, 3) + "/" + number + ".xls";
-    }
-
-    private static String errorText(byte[] file) {
-        String text = new String(file, 0, Math.min(file.length, 300), java.nio.charset.StandardCharsets.UTF_8).strip();
-        return text.isEmpty() ? "pusty plik" : "portal nie oddał pliku (" + text + ")";
     }
 
     private static String catalogItm8(String itm8) {

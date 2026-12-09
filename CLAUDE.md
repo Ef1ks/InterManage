@@ -114,7 +114,7 @@ Szczegóły modułów są w `docs/moduly/`, żeby nie ładować ich do każdej s
 - MEA i cadencier (Moduł MEA (portal Grupy Muszkieterów), Plan cadencier i pliki TOP): `docs/moduly/mea.md`
 - Gazetka i promocje (Opracowanie gazetki, Ustawianie promocji): `docs/moduly/promocje.md`
 - Pliki PROTO i pliki dla programu sklepu: `docs/moduly/pliki-proto.md`
-- Karta PLU ze zdjęcia etykiety: `docs/moduly/karta-plu.md`
+- Karta PLU ze zdjęcia etykiety (i PLU na kodach priorytetowych): `docs/moduly/karta-plu.md`
 - Czat: `docs/moduly/czat.md`
 - Zgłoszenia poprawek: `docs/moduly/zgloszenia.md`
 - Zużycie AI: `docs/moduly/zuzycie-ai.md`

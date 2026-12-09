@@ -1126,6 +1126,40 @@ export type Supplier = {
   representative: SupplierContact | null
 }
 
+/** Dostawca w propozycji zmiany NIP-u (SupplierNipSide.java): daty pierwszego i ostatniego przyjęcia. */
+export type SupplierNipSide = {
+  supplierId: string
+  code: string
+  name: string
+  nip: string
+  firstDelivery: string
+  lastDelivery: string
+}
+
+/** Podobna nazwa na dwóch kodach z różnymi NIP-ami: stary nie dostarcza od 60 dni, nowy dostarcza. */
+export type SupplierNipSuggestion = {
+  oldSupplier: SupplierNipSide
+  newSupplier: SupplierNipSide
+  commonWords: string[]
+}
+
+/** Decyzja firmy o parze NIP-ów; nazwy z bieżącego sklepu. */
+export type SupplierNipLink = {
+  id: string
+  oldNip: string
+  oldName: string | null
+  newNip: string
+  newName: string | null
+  sameSupplier: boolean
+  createdBy: string | null
+  createdAt: string
+}
+
+export type SupplierNipChanges = {
+  suggestions: SupplierNipSuggestion[]
+  decisions: SupplierNipLink[]
+}
+
 /** Kto to jest u dostawcy (SupplierContactKind.java). */
 export type SupplierContactKind = 'REPRESENTATIVE' | 'ORDERS' | 'ACCOUNTING' | 'COMPLAINTS' | 'OTHER'
 
@@ -1808,6 +1842,46 @@ export type CadPriorityReport = {
 }
 
 export type CadPriorityRunResult = { macro: string | null; runIds: string[]; report: CadPriorityReport }
+
+/** Artykuł rejonów 32/33 bez PLU na EAN-ie priorytetowym (PluPriorityReport.Item). */
+export type PluPriorityItem = {
+  itm8: string
+  /** EAN priorytetowy z kartoteki. */
+  ean: string
+  name: string | null
+  brand: string | null
+  nomenclature: string | null
+  subfamilyCode: string | null
+  active: boolean
+  stock: number | null
+  salePrice: number | null
+  /** Inne kody wagi artykułu (multikody): tam bywa stare PLU. */
+  otherEans: string[]
+  /** Powód, dla którego makro tego nie zrobi; `null` = do makra. */
+  manual: string | null
+  status: 'TODO' | 'WAITING' | 'FAILED'
+  run: {
+    id: string
+    source: 'MACRO' | 'MANUAL' | 'AGENT'
+    createdAt: string
+    createdBy: string | null
+    failure: string | null
+  } | null
+}
+
+export type PluPriorityReport = {
+  regions: string[]
+  catalogGeneratedAt: string | null
+  total: number
+  withPlu: number
+  /** Bez wartości PLU, bo raport kartoteki był bez tej kolumny. */
+  unknown: number
+  /** Po aktualizacji danych PLU zakłada komputer sklepu. */
+  automatic: boolean
+  items: PluPriorityItem[]
+}
+
+export type PluPriorityRunResult = { macro: string | null; runIds: string[]; report: PluPriorityReport }
 
 /** Artykuł z kartoteki: ceny, stan i rotacja z ostatniego raportu kartoteki, w którym był. */
 export type SalesArticle = {
@@ -4445,7 +4519,8 @@ export type MeaListItem = {
   reservationTo: string | null
   ordered: boolean
   tab: MeaTab
-  files: string[]
+  /** Liczba pozycji formularza z portalu; `null` w starszym archiwum. */
+  positions: number | null
   /** Najnowsza wysyłka zamówienia z ATHOS (dziennik Histo.Log); `null` bez wysyłki albo bez odczytanego dziennika. */
   athosSentAt: string | null
   athosPositions: number | null
@@ -4534,6 +4609,10 @@ export type MeaDocumentLine = {
   /** Gwarantowana ilość dni terminu (DLV w eMEA). */
   guaranteedDays: number | null
   note: string | null
+  /** Pozycja jest standem (formularz z nowego API portalu); starsze formularze mają `false`. */
+  stand: boolean
+  /** ITM8 standu, do którego należy towar; `null` poza standem albo w starszym formularzu. */
+  standItm8: string | null
   product: DataEntryCatalogProduct | null
   /** Pozycja z opisu gazetki z centrali (po ITM 8 PROMO), `null`, gdy opisu tej gazetki nie wgrano. */
   leaflet: MeaLeafletInfo | null
@@ -5411,7 +5490,48 @@ export type TurnoverCategory = {
   nomenclatureCodes: string[]
 }
 
-/** Uzupełniony plik obrotów (`content` w Base64) i podsumowanie. */
+/**
+ * Zapamiętana odpowiedź pliku obrotów (TurnoverRuleResponse.java): zakup dostawcy w nomenklaturze `code` (kod kategorii
+ * z Ustawień albo rejon linii bez kategorii, '' = bez nomenklatury) idzie do kolumny `categoryId`, a `null` = nie liczyć.
+ */
+export type TurnoverRule = {
+  id: string
+  nip: string
+  supplierName: string
+  code: string
+  categoryId: string | null
+  source: 'ANSWER' | 'PORTAL_FILE'
+  /** RRRR-MM-DD, pierwszy dzień miesiąca pliku. */
+  sourceMonth: string | null
+}
+
+/** Odpowiedzi z poprawnego pliku z portalu; `unmatched`: dostawcy, których kwot nie złożył zakup sklepu. */
+export type TurnoverRuleImport = {
+  suppliers: number
+  rules: number
+  unmatched: string[]
+  unknownColumns: string[]
+}
+
+/** Odpowiedź z okna: id kategorii albo `skip` (nie liczyć). */
+export type TurnoverAnswer = string
+
+/** Zakup dostawcy w nomenklaturze do rozstrzygnięcia (TurnoverFileResult.Question). */
+export type TurnoverQuestion = {
+  /** NIP|kod, odsyłany z odpowiedzią. */
+  key: string
+  nip: string
+  supplier: string
+  code: string
+  codeName: string | null
+  amount: number
+  /** Kolumny, w których dostawca zwykle kupuje. */
+  usual: string[]
+  /** Podpowiedź: id kategorii, `skip` albo `null` (kod w kilku kolumnach). */
+  suggestion: TurnoverAnswer | null
+  answer: TurnoverAnswer | null
+}
+
 export type TurnoverFileResult = {
   fileName: string
   content: string
@@ -5428,19 +5548,11 @@ export type TurnoverFileResult = {
   total: number
   /** Zakup dostawców z pliku w nomenklaturze spoza kolumn pliku. */
   uncategorized: number
-  /**
-   * Zakup dostawcy przy nomenklaturze, która jest w kilku kategoriach z kolumną w pliku: użytkownik decyduje, do
-   * której kolumny trafi (`chosen`, kilka = do każdej). `key` (NIP|kod) odsyłamy z wyborem.
-   */
-  repeated: {
-    key: string
-    supplier: string
-    code: string
-    amount: number
-    categories: { id: string; name: string }[]
-    chosen: string[]
-  }[]
-  /** Któraś powtórzona nomenklatura czeka na decyzję: pliku jeszcze nie pobieramy. */
+  /** Kolumny pliku z kategoriami, do wyboru w pytaniach. */
+  columns: { id: string; name: string }[]
+  /** Nomenklatura dostawców spoza ich zwykłej kolumny albo w kilku kolumnach: gdzie liczyć. */
+  questions: TurnoverQuestion[]
+  /** Któreś pytanie czeka na odpowiedź: pliku jeszcze nie pobieramy. */
   needsChoice: boolean
 }
 
@@ -5886,6 +5998,7 @@ export type AgentFeatureKey =
   | 'PRODUCT_FILE_MACRO'
   | 'PRICE_CONTROL_MACRO'
   | 'CAD_PRIORITY_MACRO'
+  | 'PLU_PRIORITY_MACRO'
   | 'PENDING_LABELS_MACRO'
   | 'CORRECTION_MACRO'
   | 'CORRECTION_MACRO_PRINT'
@@ -6323,6 +6436,7 @@ export type AgentMacroJob = {
     | 'PLU_CARD'
     | 'CORRECTION'
     | 'DEPOSIT'
+    | 'PLU_PRIORITY'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'

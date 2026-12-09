@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { FileUpIcon, SettingsIcon, XIcon } from 'lucide-react'
+import { FileCheck2Icon, FileUpIcon, SettingsIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { FileDropZone } from '@/components/FileDropZone'
@@ -14,12 +14,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useMe } from '@/features/auth/api'
+import { useCan, useMe } from '@/features/auth/api'
 import { formatMoney } from '@/features/documents/format'
-import { useFillTurnoverFile, useTurnoverCategoryActions } from '@/features/sales/api'
+import { useFillTurnoverFile, useTurnoverCategoryActions, useTurnoverRuleActions } from '@/features/sales/api'
 import { ApiError, saveBlob } from '@/lib/api'
 import { todayIso } from '@/lib/dates'
-import type { TurnoverFileResult } from '@/lib/types'
+import type { TurnoverAnswer, TurnoverFileResult, TurnoverQuestion } from '@/lib/types'
 
 export const turnoverSettingsPath = '/ustawienia/obroty-z-dostawcami'
 
@@ -73,11 +73,16 @@ export function TurnoverFileDialog({ storeId }: { storeId: string }) {
   const [file, setFile] = useState<File | null>(null)
   const [month, setMonth] = useState(() => monthBack(1))
   const [result, setResult] = useState<TurnoverFileResult | null>(null)
-  // Decyzje przy nomenklaturze z kilku kolumn (NIP|kod → kategorie); zostają przy zmianie miesiąca i pliku.
-  const [choices, setChoices] = useState<Record<string, string[]>>({})
-  const undecided = result?.repeated.some((item) => (choices[item.key] ?? []).length === 0) ?? false
+  // Odpowiedzi na pytania (NIP|kod → id kolumny albo `skip`), wstępnie z podpowiedzi; zostają przy zmianie pliku.
+  const [answers, setAnswers] = useState<Record<string, TurnoverAnswer>>({})
+  const questions = result?.questions ?? []
+  const unanswered = questions.some((question) => !answers[question.key])
   const fill = useFillTurnoverFile(storeId)
   const { fromTemplate } = useTurnoverCategoryActions()
+  const rules = useTurnoverRuleActions(storeId)
+  // Odpowiedzi są wspólne dla sklepów, więc zapamiętuje je tylko SALES:EDIT; inni wybierają dla tego pliku.
+  const canRemember = useCan('SALES', 'EDIT')
+  const portalInput = useRef<HTMLInputElement>(null)
   const { data: me } = useMe()
   const navigate = useNavigate()
 
@@ -111,12 +116,40 @@ export function TurnoverFileDialog({ storeId }: { storeId: string }) {
         )
       }
     }
+    // Odpowiedzi z okna: zapamiętane (wtedy przy następnym pliku nie ma pytań) albo tylko dla tego pliku.
+    const asked = questions.filter((question) => answers[question.key])
+    if (canRemember && asked.length > 0) {
+      const saved = await rules.save
+        .mutateAsync({
+          month,
+          answers: asked.map((question) => ({
+            nip: question.nip,
+            supplierName: question.supplier.replace(/ \(NIP \d+\)$/, ''),
+            code: question.code,
+            categoryId: answers[question.key] === 'skip' ? null : answers[question.key],
+          })),
+        })
+        .then(() => true)
+        .catch((error: unknown) => {
+          toast.error(error instanceof ApiError ? error.message : 'Nie udało się zapisać odpowiedzi')
+          return false
+        })
+      if (!saved) return
+    }
     fill.mutate(
-      { file, month, choices },
+      { file, month, answers: Object.fromEntries(asked.map((question) => [question.key, answers[question.key]])) },
       {
         onSuccess: (filled) => {
           setResult(filled)
-          // Ta sama nomenklatura w kilku kolumnach: najpierw decyzja użytkownika, plik dopiero potem.
+          setAnswers((current) => {
+            const next = { ...current }
+            for (const question of filled.questions) {
+              const preset = question.answer ?? question.suggestion
+              if (!next[question.key] && preset) next[question.key] = preset
+            }
+            return next
+          })
+          // Nomenklatura spoza zwykłej kolumny dostawcy: najpierw odpowiedź, plik dopiero potem.
           if (filled.needsChoice) return
           saveBlob(new Blob([decodeBase64(filled.content)], { type: 'text/csv' }), filled.fileName)
         },
@@ -133,8 +166,36 @@ export function TurnoverFileDialog({ storeId }: { storeId: string }) {
     if (!next) {
       setFile(null)
       setResult(null)
-      setChoices({})
+      setAnswers({})
     }
+  }
+
+  // Plik już uzupełniony w portalu: odpowiedzi dla wszystkich jego dostawców naraz (z zakupu tego sklepu).
+  const learn = (picked: File | undefined) => {
+    if (!picked) return
+    void monthOfFile(picked)
+      .catch(() => null)
+      .then((fromFile) =>
+        rules.fromFile.mutate(
+          { file: picked, month: fromFile },
+          {
+            onSuccess: (learned) => {
+              setResult(null)
+              toast.success(`Zapamiętano, gdzie liczyć ${learned.suppliers} dostawców`, {
+                description:
+                  learned.unmatched.length > 0
+                    ? `Bez zgodności z zakupem (zapytamy przy uzupełnianiu): ${learned.unmatched.join('; ')}`
+                    : undefined,
+                duration: learned.unmatched.length > 0 ? 20_000 : 6_000,
+              })
+            },
+            onError: (error) =>
+              toast.error(error instanceof ApiError ? error.message : 'Nie udało się odczytać pliku', {
+                duration: 10_000,
+              }),
+          },
+        ),
+      )
   }
 
   return (
@@ -193,31 +254,63 @@ export function TurnoverFileDialog({ storeId }: { storeId: string }) {
             className="sm:max-w-xs"
           />
 
-          {result && result.repeated.length > 0 && (
-            <RepeatedChoices
-              items={result.repeated}
-              choices={choices}
-              onChange={(key, ids) => setChoices((current) => ({ ...current, [key]: ids }))}
+          {result && questions.length > 0 && (
+            <TurnoverQuestions
+              questions={questions}
+              columns={result.columns}
+              answers={answers}
+              remember={canRemember}
+              onChange={(key, answer) => setAnswers((current) => ({ ...current, [key]: answer }))}
             />
           )}
           {result && !result.needsChoice && <TurnoverFileSummary result={result} owner={me?.owner ?? false} />}
 
           <DialogFooter>
-            {me?.owner && (
-              <Button variant="ghost" render={<Link to={turnoverSettingsPath} />} className="sm:mr-auto">
-                <SettingsIcon />
-                Kategorie i nomenklatura
-              </Button>
-            )}
+            <div className="flex flex-wrap gap-1 sm:mr-auto">
+              {me?.owner && (
+                <Button variant="ghost" render={<Link to={turnoverSettingsPath} />}>
+                  <SettingsIcon />
+                  Kategorie i nomenklatura
+                </Button>
+              )}
+              {canRemember && (
+                <>
+                  <input
+                    ref={portalInput}
+                    type="file"
+                    accept=".csv"
+                    className="sr-only"
+                    onChange={(event) => {
+                      learn(event.target.files?.[0])
+                      event.target.value = ''
+                    }}
+                  />
+                  <Button
+                    variant="ghost"
+                    loading={rules.fromFile.isPending}
+                    onClick={() => portalInput.current?.click()}
+                  >
+                    <FileCheck2Icon />
+                    Naucz z pliku z portalu
+                  </Button>
+                </>
+              )}
+            </div>
             <Button variant="outline" onClick={() => close(false)}>
               Zamknij
             </Button>
             <Button
-              disabled={!file || undecided}
-              loading={fill.isPending || fromTemplate.isPending}
+              disabled={!file || (result?.needsChoice === true && unanswered)}
+              loading={fill.isPending || fromTemplate.isPending || rules.save.isPending}
               onClick={() => void submit()}
             >
-              {result && !result.needsChoice ? 'Pobierz ponownie' : 'Uzupełnij i pobierz'}
+              {result?.needsChoice
+                ? canRemember
+                  ? 'Zapamiętaj i pobierz'
+                  : 'Pobierz z tymi odpowiedziami'
+                : result
+                  ? 'Pobierz ponownie'
+                  : 'Uzupełnij i pobierz'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -259,61 +352,67 @@ function TurnoverFileSummary({ result, owner }: { result: TurnoverFileResult; ow
 }
 
 /**
- * Nomenklatura dostawcy jest w kilku kategoriach z kolumną w pliku (np. dostawca raportowany w dwóch kolumnach
- * portalu): użytkownik zaznacza, do której kolumny ma trafić kwota; zaznaczone obie = kwota w obu.
+ * Zakup dostawcy w nomenklaturze spoza jego zwykłej kolumny (albo w kilku kolumnach): gdzie go wpisać. Portal liczy
+ * dostawcę w jego kolumnie, więc np. garmaż dostawcy mięsa bywa „nie liczyć”. Pytania grupujemy po dostawcy.
  */
-function RepeatedChoices({
-  items,
-  choices,
+function TurnoverQuestions({
+  questions,
+  columns,
+  answers,
+  remember,
   onChange,
 }: {
-  items: TurnoverFileResult['repeated']
-  choices: Record<string, string[]>
-  onChange: (key: string, ids: string[]) => void
+  questions: TurnoverQuestion[]
+  columns: TurnoverFileResult['columns']
+  answers: Record<string, TurnoverAnswer>
+  remember: boolean
+  onChange: (key: string, answer: TurnoverAnswer) => void
 }) {
+  const options = [
+    ...columns.map((column) => ({ value: column.id, label: column.name })),
+    { value: 'skip', label: 'Nie liczyć' },
+  ]
+  const bySupplier = new Map<string, TurnoverQuestion[]>()
+  for (const question of questions) {
+    bySupplier.set(question.supplier, [...(bySupplier.get(question.supplier) ?? []), question])
+  }
   return (
     <section className="grid gap-3 rounded-xl border border-amber-300 bg-amber-100 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100">
       <div>
-        <h3 className="font-semibold">Ta sama nomenklatura jest w kilku kolumnach</h3>
-        <p>Zaznacz, do której kolumny wpisać zakup. Zaznaczone obie = kwota w obu.</p>
+        <h3 className="font-semibold">Gdzie liczyć zakup tych dostawców?</h3>
+        <p>
+          Portal liczy dostawcę w jego kolumnie, nie po nomenklaturze. Sprawdź podpowiedzi przy nomenklaturze spoza
+          zwykłej kolumny dostawcy.
+          {remember && ' Odpowiedzi zapamiętamy: następnym razem zapytamy tylko o nową nomenklaturę.'}
+        </p>
       </div>
-      <ul className="grid gap-2">
-        {items.map((item) => {
-          const selected = choices[item.key] ?? []
-          return (
-            <li key={item.key} className="grid gap-1.5 rounded-lg bg-background/70 px-3 py-2 text-foreground">
-              <p className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <span className="font-medium">{item.supplier}</span>
-                <span className="tabular-nums">
-                  nomenklatura {item.code}: <strong>{formatMoney(item.amount)}</strong>
+      <ul className="grid max-h-[50vh] gap-2 overflow-y-auto">
+        {[...bySupplier.entries()].map(([supplier, items]) => (
+          <li key={supplier} className="grid gap-2 rounded-lg bg-background/70 px-3 py-2.5 text-foreground">
+            <div>
+              <p className="font-medium">{supplier}</p>
+              {items[0].usual.length > 0 && (
+                <p className="text-xs text-muted-foreground">Zwykle: {items[0].usual.join(', ')}</p>
+              )}
+            </div>
+            {items.map((question) => (
+              <div key={question.key} className="grid items-center gap-2 sm:grid-cols-[1fr_auto_16rem]">
+                <span className="min-w-0 truncate">
+                  <span className="tabular-nums">{question.code || '—'}</span>{' '}
+                  {question.codeName ?? (question.code ? '' : 'bez nomenklatury')}
                 </span>
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {item.categories.map((category) => (
-                  <label
-                    key={category.id}
-                    className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 hover:bg-accent has-checked:border-blue-600 has-checked:bg-blue-100 dark:has-checked:bg-blue-950/60"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(category.id)}
-                      onChange={() =>
-                        onChange(
-                          item.key,
-                          selected.includes(category.id)
-                            ? selected.filter((id) => id !== category.id)
-                            : [...selected, category.id],
-                        )
-                      }
-                      className="size-4 accent-blue-600"
-                    />
-                    {category.name}
-                  </label>
-                ))}
+                <span className="font-medium tabular-nums sm:text-right">{formatMoney(question.amount)}</span>
+                <SelectField
+                  label="Kolumna"
+                  options={options}
+                  value={answers[question.key] ?? ''}
+                  onChange={(value) => onChange(question.key, value)}
+                  error={answers[question.key] ? undefined : 'Wybierz kolumnę'}
+                />
               </div>
-            </li>
-          )
-        })}
+            ))}
+          </li>
+        ))}
       </ul>
     </section>
   )

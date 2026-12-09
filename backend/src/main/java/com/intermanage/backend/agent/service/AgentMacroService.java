@@ -123,7 +123,7 @@ public class AgentMacroService {
      */
     private static final Set<AgentMacroKind> RESUMABLE_KINDS = Set.of(AgentMacroKind.MEA_CODES,
             AgentMacroKind.ITM8_APPLY, AgentMacroKind.CAD_PRIORITY, AgentMacroKind.PRODUCT_FILES,
-            AgentMacroKind.PROMO_ENTRY);
+            AgentMacroKind.PROMO_ENTRY, AgentMacroKind.PLU_PRIORITY);
     private static final Pattern RESUMED_TITLE = Pattern.compile(" · wznowione, krok \\d+ z \\d+$");
     private static final Pattern ORDER_CODE = Pattern.compile("(\\d{1,10})=(\\d{1,20})");
     private static final Pattern CLOSED_CODE = Pattern.compile("zamkniete=(\\d{1,20})");
@@ -275,6 +275,13 @@ public class AgentMacroService {
                 CadPriorityMacro.build(items), null, items.size(), agentId, userId);
     }
 
+    /** PLU na kodzie priorytetowym ({@link PluPriorityMacroService}); {@code userId} puste = samo, po aktualizacji. */
+    @Transactional
+    public AgentMacroApi.Job pluPriorities(UUID storeId, String macro, int itemCount, UUID agentId, UUID userId) {
+        return create(storeId, AgentMacroKind.PLU_PRIORITY, "PLU na kodzie priorytetowym (" + itemCount + ")", macro,
+                null, itemCount, agentId, userId);
+    }
+
     /**
      * Oczekujące etykiety i wysłanie cen na kasy ({@link PendingLabelsMacroService}), co godzinę na preferowanym
      * komputerze; {@code userId} = „Wywołaj teraz” (harmonogramu nie przesuwa).
@@ -348,7 +355,8 @@ public class AgentMacroService {
      */
     private static boolean preferredOnly(AgentMacroJob job) {
         return job.getKind() == AgentMacroKind.PRICE_CONTROL || job.getKind() == AgentMacroKind.PENDING_LABELS
-                || job.getKind() == AgentMacroKind.CAD_PRIORITY && job.getCreatedBy() == null;
+                || (job.getKind() == AgentMacroKind.CAD_PRIORITY || job.getKind() == AgentMacroKind.PLU_PRIORITY)
+                        && job.getCreatedBy() == null;
     }
 
     /** Komputery, na które może iść makro: tylko preferowane, o ile sklep jakieś ma, albo wszystkie. */
@@ -690,7 +698,7 @@ public class AgentMacroService {
 
     private static Duration runTimeout(AgentMacroJob job) {
         return job.getKind() == AgentMacroKind.MEA_CODES || job.getKind() == AgentMacroKind.CAD_PRIORITY
-                || job.getKind() == AgentMacroKind.DATA_UPDATE || job.getKind() == AgentMacroKind.PENDING_LABELS
+                || job.getKind() == AgentMacroKind.PLU_PRIORITY || job.getKind() == AgentMacroKind.DATA_UPDATE || job.getKind() == AgentMacroKind.PENDING_LABELS
                 ? LONG_RUN_TIMEOUT : RUN_TIMEOUT;
     }
 
@@ -948,7 +956,8 @@ public class AgentMacroService {
     private static boolean resumable(AgentMacroKind kind, AgentMacroStatus status, boolean byPerson, int total,
             Integer done, Instant resumedAt) {
         return RESUMABLE_KINDS.contains(kind) && status == AgentMacroStatus.FAILED && done != null && done < total
-                && resumedAt == null && (byPerson || kind != AgentMacroKind.CAD_PRIORITY);
+                && resumedAt == null
+                && (byPerson || kind != AgentMacroKind.CAD_PRIORITY && kind != AgentMacroKind.PLU_PRIORITY);
     }
 
     /**

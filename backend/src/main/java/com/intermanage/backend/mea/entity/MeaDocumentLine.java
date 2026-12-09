@@ -74,13 +74,24 @@ public class MeaDocumentLine {
 
     private String note;
 
+    /** Pozycja jest standem (z nowego API; formularze pobrane z pliku mają false i rozpoznaje się je po nazwie). */
+    @Column(nullable = false)
+    private boolean stand;
+
+    /** ITM8 standu, do którego należy ten towar (bez standu null). */
+    @Column(name = "stand_itm8")
+    private String standItm8;
+
     protected MeaDocumentLine() {
     }
 
     public MeaDocumentLine(int lp, String meaItm8, String parallelItm8, String ean, String name, String brand,
             Integer packsPerPallet, Integer unitsPerPack, Integer vatPercent, BigDecimal purchasePrice,
             BigDecimal parallelPurchasePrice, BigDecimal shelfPrice, BigDecimal parallelShelfPrice,
-            BigDecimal margin, BigDecimal parallelMargin, Integer guaranteedDays, String note) {
+            BigDecimal margin, BigDecimal parallelMargin, Integer guaranteedDays, String note, boolean stand,
+            String standItm8) {
+        this.stand = stand;
+        this.standItm8 = standItm8;
         this.lp = lp;
         this.meaItm8 = meaItm8;
         this.parallelItm8 = parallelItm8;
@@ -174,5 +185,13 @@ public class MeaDocumentLine {
 
     public String getNote() {
         return note;
+    }
+
+    public boolean isStand() {
+        return stand;
+    }
+
+    public String getStandItm8() {
+        return standItm8;
     }
 }

@@ -50,7 +50,10 @@ import type {
   ProtocolReport,
   SupplierTurnoverReport,
   TurnoverCategory,
+  TurnoverAnswer,
   TurnoverFileResult,
+  TurnoverRule,
+  TurnoverRuleImport,
   TurnoverSupplier,
   ProtocolReportGrouping,
   ProtocolReportsOverview,
@@ -1556,23 +1559,54 @@ export function useFillTurnoverFile(storeId: string) {
     mutationFn: ({
       file,
       month,
-      choices = {},
+      answers = {},
     }: {
       file: File
       month: string | null
-      /** Decyzje przy powtórzonej nomenklaturze: klucz NIP|kod → id kategorii, do których trafia kwota. */
-      choices?: Record<string, string[]>
+      /** Niezapisane odpowiedzi: NIP|kod → id kategorii albo `skip`. */
+      answers?: Record<string, TurnoverAnswer>
     }) => {
       const formData = new FormData()
       formData.append('file', file)
       if (month) formData.append('month', month)
-      for (const [key, ids] of Object.entries(choices)) {
-        if (ids.length > 0) formData.append('choice', `${key}=${ids.join(',')}`)
-      }
+      for (const [key, answer] of Object.entries(answers)) formData.append('answer', `${key}=${answer}`)
       return api<TurnoverFileResult>(`${reportsPath(storeId)}/supplier-turnover/file`, { method: 'POST', formData })
     },
     meta: { invalidates: false },
   })
+}
+
+/**
+ * Odpowiedzi pliku obrotów zapisywane w sklepie (`SALES:EDIT`, wspólne dla sklepów): z okna i z poprawnego pliku z
+ * portalu.
+ */
+export function useTurnoverRuleActions(storeId: string) {
+  return {
+    save: useMutation({
+      mutationFn: ({
+        month,
+        answers,
+      }: {
+        month: string
+        answers: { nip: string; supplierName: string; code: string; categoryId: string | null }[]
+      }) =>
+        api<TurnoverRule[]>(`${reportsPath(storeId)}/supplier-turnover/rules?${new URLSearchParams({ month })}`, {
+          method: 'POST',
+          json: { answers },
+        }),
+    }),
+    fromFile: useMutation({
+      mutationFn: ({ file, month }: { file: File; month: string | null }) => {
+        const formData = new FormData()
+        formData.append('file', file)
+        if (month) formData.append('month', month)
+        return api<TurnoverRuleImport>(`${reportsPath(storeId)}/supplier-turnover/rules/from-file`, {
+          method: 'POST',
+          formData,
+        })
+      },
+    }),
+  }
 }
 
 const turnoverCategoriesPath = '/settings/supplier-turnover/categories'
@@ -1608,6 +1642,28 @@ export function useTurnoverCategoryActions() {
         formData.append('file', file)
         return api<TurnoverCategory[]>(`${turnoverCategoriesPath}/from-template`, { method: 'POST', formData })
       },
+    }),
+  }
+}
+
+const turnoverRulesPath = '/settings/supplier-turnover/rules'
+
+/** Zapamiętane odpowiedzi pliku obrotów (lista w Ustawieniach, tylko właściciel). */
+export function useTurnoverRules(enabled = true) {
+  return useQuery({
+    queryKey: ['settings', 'supplier-turnover', 'rules'],
+    queryFn: () => api<TurnoverRule[]>(turnoverRulesPath),
+    enabled,
+  })
+}
+
+export function useTurnoverRuleSettingsActions() {
+  return {
+    remove: useMutation({
+      mutationFn: (id: string) => api<void>(`${turnoverRulesPath}/${id}`, { method: 'DELETE' }),
+    }),
+    restore: useMutation({
+      mutationFn: (id: string) => api<TurnoverRule>(`${turnoverRulesPath}/${id}/restore`, { method: 'POST' }),
     }),
   }
 }

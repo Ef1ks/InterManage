@@ -213,6 +213,9 @@ export function useLiveEvents() {
           case 'cad-priority':
             invalidate('cadencier-priorities')
             break
+          case 'plu-priority':
+            invalidate('plu-priorities')
+            break
           case 'athos':
             invalidate('mea')
             break
