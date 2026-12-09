@@ -1100,6 +1100,42 @@ class DataEntryIntegrationTests {
     }
 
     @Test
+    void drinksGetBrandInFrontOfNameWhenItFits() throws Exception {
+        String nomenclatureImport = jdbc.queryForObject(
+                "select last_import_id::text from nomenclatures where store_id = ?::uuid and code = '01'", String.class,
+                storeId);
+        for (String[] item : new String[][] {{"66", "REGION", "66_NAPOJE"}, {"6601", "FAMILY", "NAPOJE GAZOWANE"},
+                {"660101", "SUBFAMILY", "COLA"}}) {
+            jdbc.update("""
+                    insert into nomenclatures (store_id, code, level, name, last_import_id, parent_id)
+                    values (?::uuid, ?, ?, ?, ?::uuid, (select n.id from nomenclatures n
+                        where n.store_id = ?::uuid and n.code = left(?, length(?) - 2)))""",
+                    storeId, item[0], item[1], item[2], nomenclatureImport, storeId, item[0], item[0]);
+        }
+        when(model.available()).thenReturn(true);
+        when(model.name()).thenReturn("test-model");
+        when(model.suggest(anyString(), anyString())).thenReturn(List.of(
+                new SuggestionModel.Answer(0, "Napój Coca-Cola Zero 500ml", "Coca-Cola", "660101", List.of(), 0.6,
+                        "L", new BigDecimal("0.5"), true),
+                // Z marką byłoby 33 znaki.
+                new SuggestionModel.Answer(1, "Napój gazowany limonka 330ml", "Hortex", "660101", List.of(), 0.6, "L",
+                        new BigDecimal("0.33"), true),
+                // Poza napojami marka zostaje tylko w swojej kolumnie.
+                new SuggestionModel.Answer(2, "Chipsy paprykowe 150g", "Lay's", "010105", List.of(), 0.6, "kg",
+                        new BigDecimal("0.15"), false)));
+
+        suggest(owner, """
+                {"items":[
+                  {"key":"a","ean":null,"invoiceName":"Coca-Cola Zero 0,5l PET","invoiceUnit":"szt."},
+                  {"key":"b","ean":null,"invoiceName":"Hortex napój gazowany limonka 0,33l","invoiceUnit":"szt."},
+                  {"key":"c","ean":null,"invoiceName":"Lay's chipsy paprykowe 150g","invoiceUnit":"szt."}
+                ]}""").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].name").value("COCA-COLA NAPOJ ZERO 500ML"))
+                .andExpect(jsonPath("$.items[1].name").value("NAPOJ GAZOWANY LIMONKA 330ML"))
+                .andExpect(jsonPath("$.items[2].name").value("CHIPSY PAPRYKOWE 150G"));
+    }
+
+    @Test
     void recordsTokenUsageOfModelForStore() throws Exception {
         when(model.available()).thenReturn(true);
         when(model.name()).thenReturn("test-model");

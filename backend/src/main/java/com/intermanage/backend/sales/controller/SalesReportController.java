@@ -34,7 +34,7 @@ import com.intermanage.backend.sales.dto.SalesReportsOverview;
 import com.intermanage.backend.sales.service.DeliCostReportService;
 import com.intermanage.backend.sales.service.SalesReportService;
 
-/** Raporty sprzedaży sklepu (kafelki w narzędziu Sprzedaż i raporty). */
+/** Raporty sprzedaży sklepu (kafelki w narzędziu Raporty). */
 @RestController
 @RequestMapping("/api/stores/{storeId}/reports")
 public class SalesReportController {

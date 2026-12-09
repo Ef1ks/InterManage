@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { createBrowserRouter, Navigate, type RouteObject, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, type RouteObject, RouterProvider, useLocation } from 'react-router'
 
 import { AppLayout } from '@/components/layout/AppLayout'
 import { MOVED_GROUP_PATHS, NAV_GROUP_PATHS } from '@/components/layout/navigation'
@@ -100,6 +100,12 @@ const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
   DELIVERY_INTAKE: <DeliveryIntakePage />,
 }
 
+/** Raporty były pod /sprzedaz: stare linki (zadania, zakładki) prowadzą do tej samej podstrony z tymi samymi filtrami. */
+function MovedSalesRedirect() {
+  const { pathname, search, hash } = useLocation()
+  return <Navigate to={pathname.replace(/^\/sprzedaz/, TOOL_ROUTES.SALES.path) + search + hash} replace />
+}
+
 const toolRoutes = (Object.keys(TOOL_ROUTES) as ToolCategory[]).map((category) => ({
   // Gwiazdka: moduły mają własne podstrony (np. /zamowienie-garmazu/przychodzace).
   path: `${TOOL_ROUTES[category].path}/*`,
@@ -136,6 +142,7 @@ const routes: RouteObject[] = [
       // Główne kategorie z menu: kafelki narzędzi grupy (uprawnienia sprawdza każde narzędzie osobno).
       ...NAV_GROUP_PATHS.map((path) => ({ path, element: <NavGroupPage /> })),
       ...Object.entries(MOVED_GROUP_PATHS).map(([path, to]) => ({ path, element: <Navigate to={to} replace /> })),
+      { path: '/sprzedaz/*', element: <MovedSalesRedirect /> },
       ...toolRoutes,
       {
         // Receptury wędlin: gotowe wyroby rzeźni ze składem, z nich liczy się karta HACCP.

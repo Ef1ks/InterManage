@@ -5662,6 +5662,15 @@ export type StoreCollector = {
   deletedAt: string | null
 }
 
+/**
+ * Noce, w które kolektory sklepu łączą się z serwerem także od 22:00 do 5:00 (CollectorNightSyncResponse): daty
+ * wieczorów RRRR-MM-DD, noc z datą D trwa od D 22:00 do 5:00 następnego dnia. Obie puste = zwykła przerwa nocna.
+ */
+export type CollectorNightSync = {
+  firstNight: string | null
+  lastNight: string | null
+}
+
 /** Dziennik wysłany z kolektora (CollectorLogResponse), bez treści. */
 export type CollectorLog = {
   id: string
@@ -6741,6 +6750,11 @@ export type EntryProposalLine = {
   extraEan: string | null
   /** Co automat poprawił sam (nie zatrzymują automatu); w podglądach sprzed tej zmiany puste. */
   notes: string[] | null
+  /**
+   * Artykuł pozycji bez EAN-u wybrał człowiek w podglądzie (bez tego `linkCode` znaczy: połączył AI). Pozycja bez
+   * artykułu (`manual`) ma w `linkCode` kod, pod którym zapisze się przypięcie.
+   */
+  picked?: boolean
 }
 
 export type EntryProposal = {

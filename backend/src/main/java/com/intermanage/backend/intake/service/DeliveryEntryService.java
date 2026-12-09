@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -50,6 +51,7 @@ import com.intermanage.backend.dataentry.entity.DataEntryPriceControlFile;
 import com.intermanage.backend.dataentry.entity.PriceRoundingRule;
 import com.intermanage.backend.dataentry.entity.SuggestionStatus;
 import com.intermanage.backend.dataentry.repository.DataEntryInvoiceClosingRepository;
+import com.intermanage.backend.dataentry.service.DataEntryInvoiceService;
 import com.intermanage.backend.dataentry.service.DataEntryLinkService;
 import com.intermanage.backend.dataentry.service.DataEntryPriceControlService;
 import com.intermanage.backend.dataentry.service.DataEntryProductFileService;
@@ -113,6 +115,8 @@ public class DeliveryEntryService {
     private static final BigDecimal LINE_TOLERANCE = new BigDecimal("0.05");
     private static final BigDecimal HUNDRED = new BigDecimal("100");
     private static final int LINK_CANDIDATES = 8;
+    /** Artykuły z asortymentu dostawcy wśród kandydatów dla pozycji bez EAN-u. */
+    private static final int SUPPLIER_CANDIDATES = 12;
     /** Najdłuższa nazwa artykułu w programie sklepu (jak w tabeli wprowadzania danych). */
     static final int NAME_LIMIT = 30;
     private static final Set<String> PIECE_OR_KG = Set.of("", "szt", "sztuka", "sztuki", "sztuk", "h87", "c62",
@@ -149,11 +153,13 @@ public class DeliveryEntryService {
     private final NomenclatureRepository nomenclatures;
     private final JsonMapper json;
     private final TransactionTemplate transaction;
+    private final DataEntryInvoiceService invoiceMarks;
 
     public DeliveryEntryService(DeliveryRepository deliveries, IntakeStoreSettingsRepository storeSettings,
             IntakeSupplierSettingsRepository supplierSettings, IntakeFreshPriceRepository freshPrices,
             DataEntryService dataEntry, DataEntryXmlService xml, DataEntryLinkService links,
             DataEntrySuggestionService suggestions, DataEntryPriceControlService priceControl,
+            DataEntryInvoiceService invoiceMarks,
             DataEntryProductFileService productFiles, DataEntryInvoiceClosingRepository closings,
             SupplierMarginService supplierMargins, SupplierSalePriceService supplierPrices,
             NomenclatureMarginService nomenclatureMargins, PriceRoundingService rounding,
@@ -171,6 +177,7 @@ public class DeliveryEntryService {
         this.xml = xml;
         this.links = links;
         this.suggestions = suggestions;
+        this.invoiceMarks = invoiceMarks;
         this.priceControl = priceControl;
         this.productFiles = productFiles;
         this.closings = closings;
@@ -234,12 +241,7 @@ public class DeliveryEntryService {
         String manual = null;
         try {
             proposal = build(storeId, start, userId);
-            List<String> missing = proposal.lines().stream().filter(EntryProposal.Line::manual)
-                    .map(line -> line.no() + ". " + line.invoiceName()).toList();
-            if (!missing.isEmpty()) {
-                manual = "Wymaga wprowadzenia ręcznego: pozycje bez artykułu w kartotece: "
-                        + String.join("; ", missing);
-            }
+            manual = manualError(proposal.lines());
         } catch (ApiException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -343,7 +345,7 @@ public class DeliveryEntryService {
         }
 
         fixEans(storeId, drafts);
-        linkWithoutEan(storeId, invoice, drafts);
+        linkWithoutEan(storeId, start, invoice, drafts);
         drafts.stream().filter(Draft::isNew).forEach(draft -> draft.candidates = links.suggestions(storeId,
                 draft.row.invoiceName(), invoice.sellerNip()).stream().limit(LINK_CANDIDATES).toList());
         packs(drafts);
@@ -397,21 +399,7 @@ public class DeliveryEntryService {
                             + " zł)");
                 }
             }
-            if (previous != null && previous.signum() > 0 && unitNet != null) {
-                BigDecimal change = unitNet.subtract(previous).multiply(HUNDRED).divide(previous, 1,
-                        RoundingMode.HALF_UP);
-                if (change.negate().compareTo(drop) >= 0) {
-                    lineFlags.add("Cena zakupu niższa o " + change.negate().toPlainString() + "% od poprzedniej ("
-                            + money(previous) + " zł): sprawdź");
-                } else if (change.compareTo(PRICE_RISE_PERCENT) >= 0) {
-                    lineFlags.add("Cena zakupu wyższa o " + change.toPlainString() + "% od poprzedniej ("
-                            + money(previous) + " zł)");
-                }
-            }
-            if (vat != null && catalogVat != null && vat.compareTo(catalogVat) != 0) {
-                lineFlags.add("Stawka VAT " + vat.stripTrailingZeros().toPlainString() + "% inna niż w kartotece ("
-                        + catalogVat.stripTrailingZeros().toPlainString() + "%)");
-            }
+            catalogFlags(previous, unitNet, vat, catalogVat, drop, lineFlags);
 
             String subfamily = known ? product.subfamilyCode() : suggestion == null ? null : suggestion.subfamilyCode();
             List<String> proposals = suggestion == null ? List.of()
@@ -473,7 +461,7 @@ public class DeliveryEntryService {
                     price.source(), margin, subfamily, proposals, unit, netContent,
                     suggestion == null || suggestion.status() == null ? null : suggestion.status().name(),
                     suggestion == null ? null : suggestion.id(), row.supplierCode(), row.cn(), lineFlags, manual,
-                    catalogDeposit, null, draft.extraEan, notes));
+                    catalogDeposit, null, draft.extraEan, notes, false));
         }
 
         DepositCheck.Result deposit = DepositCheck.check(depositItems, kinds, invoiceDeposit);
@@ -545,9 +533,21 @@ public class DeliveryEntryService {
         }
     }
 
-    /** Pozycje bez EAN-u (też z błędnym EAN-em bez zamiennika): kandydaci z kartoteki i wybór modelu. */
-    private void linkWithoutEan(UUID storeId, KsefInvoiceSummary invoice, List<Draft> drafts) {
+    /** Kod pozycji bez EAN-u, pod którym zapisuje się przypięcie: błędny EAN, inny kod z faktury albo nazwa. */
+    private static String linkCode(Draft draft) {
+        return DataEntryLinkService.code(draft.badEan != null ? draft.badEan
+                : draft.row.fallbackCode() != null ? draft.row.fallbackCode() : draft.row.invoiceName());
+    }
+
+    /**
+     * Pozycje bez EAN-u (też z błędnym EAN-em bez zamiennika), zanim trafią do człowieka: najpierw ten sam kod tego
+     * dostawcy przypięty w innym sklepie firmy (bez modelu), potem model wybiera z kandydatów: podobnych nazw
+     * z kartoteki i asortymentu dostawcy (kartoteka, jego przypięte kody, przyjęcia PZ z roku). Wybór modelu przechodzi
+     * tylko przy podobnej cenie zakupu. Bez trafienia pozycja czeka w podglądzie na wybór artykułu przez człowieka.
+     */
+    private void linkWithoutEan(UUID storeId, Start start, KsefInvoiceSummary invoice, List<Draft> drafts) {
         Map<Integer, Map<String, CatalogListItem>> candidatesOf = new HashMap<>();
+        Map<Integer, Map<String, String>> sourcesOf = new HashMap<>();
         List<DeliveryEntryAssistant.LinkQuestion> questions = new ArrayList<>();
         Map<Integer, Draft> byNo = new HashMap<>();
         for (Draft draft : drafts) {
@@ -555,37 +555,98 @@ public class DeliveryEntryService {
             if (draft.product != null || draft.ean != null) {
                 continue;
             }
-            List<CatalogListItem> found = links.suggestions(storeId, draft.row.invoiceName(), invoice.sellerNip())
-                    .stream().limit(LINK_CANDIDATES).toList();
-            if (!found.isEmpty()) {
-                candidatesOf.put(draft.no, found.stream()
-                        .collect(Collectors.toMap(CatalogListItem::itm8, Function.identity(), (a, b) -> a)));
-                questions.add(new DeliveryEntryAssistant.LinkQuestion(draft.no, draft.row.invoiceName(),
-                        draft.badEan != null ? draft.badEan : draft.row.fallbackCode(), draft.row.unitNet(),
-                        candidates(found)));
+            String code = linkCode(draft);
+            if (linkedElsewhere(storeId, invoice.sellerNip(), code, draft)) {
+                continue;
             }
+            Map<String, CatalogListItem> pool = new LinkedHashMap<>();
+            Map<String, String> sources = new HashMap<>();
+            try {
+                links.supplierArticles(storeId, draft.row.invoiceName(), invoice.sellerNip(), start.supplierCode(),
+                        SUPPLIER_CANDIDATES).forEach(item -> {
+                            pool.putIfAbsent(item.itm8(), item);
+                            sources.put(item.itm8(), "supplier");
+                        });
+            } catch (RuntimeException e) {
+                log.warn("Asortyment dostawcy dla pozycji bez EAN-u", e);
+            }
+            links.suggestions(storeId, draft.row.invoiceName(), invoice.sellerNip()).stream().limit(LINK_CANDIDATES)
+                    .forEach(item -> {
+                        pool.putIfAbsent(item.itm8(), item);
+                        sources.putIfAbsent(item.itm8(), "name");
+                    });
+            if (pool.isEmpty()) {
+                continue;
+            }
+            candidatesOf.put(draft.no, pool);
+            sourcesOf.put(draft.no, sources);
+            questions.add(new DeliveryEntryAssistant.LinkQuestion(draft.no, draft.row.invoiceName(),
+                    draft.badEan != null ? draft.badEan : draft.row.fallbackCode(), draft.pieceNet(),
+                    pool.values().stream().map(item -> new DeliveryEntryAssistant.Candidate(item.itm8(), item.name(),
+                            item.brand(), item.purchasePrice(), sources.get(item.itm8()))).toList()));
         }
         if (!questions.isEmpty() && assistant.available()) {
             try {
                 assistant.pickProducts(questions).forEach((no, itm8) -> {
-                    CatalogListItem item = candidatesOf.get(no).get(itm8);
                     Draft draft = byNo.get(no);
-                    String code = DataEntryLinkService.code(draft.badEan != null ? draft.badEan
-                            : draft.row.fallbackCode() != null ? draft.row.fallbackCode() : draft.row.invoiceName());
-                    if (item != null && !blank(item.ean()) && !code.isEmpty()) {
-                        dataEntry.lookup(storeId, List.of(item.ean())).stream().findFirst().ifPresent(product -> {
-                            draft.product = product;
-                            draft.linkCode = code;
-                        });
+                    CatalogListItem item = candidatesOf.getOrDefault(no, Map.of()).get(itm8);
+                    String code = linkCode(draft);
+                    if (draft == null || item == null || blank(item.ean()) || code.isEmpty()) {
+                        return;
                     }
+                    // Cena zakupu daleka od kartoteki (inna gramatura, wielopak) to raczej pomyłka modelu.
+                    if (pieceOrKg(draft.row.invoiceUnit()) && item.purchasePrice() != null
+                            && item.purchasePrice().signum() > 0 && draft.pieceNet() != null
+                            && !withinRatio(draft.pieceNet(), item.purchasePrice(), new BigDecimal("2"))) {
+                        return;
+                    }
+                    dataEntry.lookup(storeId, List.of(item.ean())).stream()
+                            .filter(product -> itm8.equals(product.itm8())).findFirst().ifPresent(product -> {
+                                draft.product = product;
+                                draft.linkCode = code;
+                                draft.notes.add("Bez EAN-u: AI wybrało artykuł "
+                                        + ("supplier".equals(sourcesOf.get(no).get(itm8))
+                                                ? "z asortymentu dostawcy" : "o podobnej nazwie")
+                                        + "; przypięcie kodu zapisze się po zatwierdzeniu");
+                            });
                 });
             } catch (RuntimeException e) {
                 log.warn("AI: artykuły dla pozycji bez EAN-u", e);
             }
         }
-        drafts.stream().filter(draft -> draft.badEan != null && draft.product == null).forEach(draft -> draft.flags
-                .add("EAN z faktury " + draft.badEan + " jest błędny (zła cyfra kontrolna), a AI nie znalazło "
-                        + "artykułu w kartotece"));
+        for (Draft draft : drafts) {
+            if (draft.product != null || draft.ean != null) {
+                continue;
+            }
+            // Kod do przypięcia, gdy artykuł wybierze człowiek w podglądzie.
+            draft.linkCode = linkCode(draft).isEmpty() ? null : linkCode(draft);
+            draft.flags.add(draft.badEan != null
+                    ? "EAN z faktury " + draft.badEan + " jest błędny (zła cyfra kontrolna), a AI nie znalazło "
+                            + "artykułu w kartotece: przypisz go"
+                    : "AI nie znalazło artykułu w kartotece: przypisz go");
+        }
+    }
+
+    /** Ten sam kod tego dostawcy przypięty w innym sklepie firmy: artykuł z tym EAN-em w tym sklepie. */
+    private boolean linkedElsewhere(UUID storeId, String sellerNip, String code, Draft draft) {
+        if (code.isEmpty()) {
+            return false;
+        }
+        try {
+            List<String> eans = links.eansLinkedElsewhere(storeId, sellerNip, code);
+            for (String ean : eans) {
+                CatalogProduct found = dataEntry.lookup(storeId, List.of(ean)).stream().findFirst().orElse(null);
+                if (found != null) {
+                    draft.product = found;
+                    draft.linkCode = code;
+                    draft.notes.add("Bez EAN-u: ten kod dostawcy jest przypięty do tego artykułu w innym sklepie firmy");
+                    return true;
+                }
+            }
+        } catch (RuntimeException e) {
+            log.warn("Przypięcia w innych sklepach", e);
+        }
+        return false;
     }
 
     /**
@@ -749,6 +810,33 @@ public class DeliveryEntryService {
                 item.purchasePrice())).toList();
     }
 
+    /** Uwagi pozycji z artykułem z kartoteki: duża zmiana ceny zakupu i inna stawka VAT. */
+    private static void catalogFlags(BigDecimal previous, BigDecimal unitNet, BigDecimal vat, BigDecimal catalogVat,
+            BigDecimal drop, List<String> flags) {
+        if (previous != null && previous.signum() > 0 && unitNet != null) {
+            BigDecimal change = unitNet.subtract(previous).multiply(HUNDRED).divide(previous, 1, RoundingMode.HALF_UP);
+            if (change.negate().compareTo(drop) >= 0) {
+                flags.add("Cena zakupu niższa o " + change.negate().toPlainString() + "% od poprzedniej ("
+                        + money(previous) + " zł): sprawdź");
+            } else if (change.compareTo(PRICE_RISE_PERCENT) >= 0) {
+                flags.add("Cena zakupu wyższa o " + change.toPlainString() + "% od poprzedniej (" + money(previous)
+                        + " zł)");
+            }
+        }
+        if (vat != null && catalogVat != null && vat.compareTo(catalogVat) != 0) {
+            flags.add("Stawka VAT " + vat.stripTrailingZeros().toPlainString() + "% inna niż w kartotece ("
+                    + catalogVat.stripTrailingZeros().toPlainString() + "%)");
+        }
+    }
+
+    /** Opis stanu „ręcznie” z listą pozycji bez artykułu; pusty, gdy każda pozycja ma artykuł. */
+    private static String manualError(List<EntryProposal.Line> lines) {
+        List<String> missing = lines.stream().filter(EntryProposal.Line::manual)
+                .map(line -> line.no() + ". " + line.invoiceName()).toList();
+        return missing.isEmpty() ? null : "AI nie znalazło w kartotece artykułów dla pozycji: "
+                + String.join("; ", missing) + ". Przypisz je w podglądzie";
+    }
+
     private static EntryProposal.Line withDeposit(EntryProposal.Line line, Short code) {
         return new EntryProposal.Line(line.no(), line.invoiceName(), line.invoiceUnit(), line.ean(), line.itm8(),
                 line.name(), line.brand(), line.known(), line.linkCode(), line.invoiceQuantity(),
@@ -757,7 +845,8 @@ public class DeliveryEntryService {
                 line.currentSalePrice(), line.cadencierPrice(), line.suggestedPrice(), line.salePrice(),
                 line.priceSource(), line.margin(), line.subfamilyCode(), line.subfamilyProposals(), line.unit(),
                 line.netContent(), line.suggestionStatus(), line.suggestionId(), line.supplierCode(), line.cn(),
-                line.flags(), line.manual(), line.catalogDepositCode(), code, line.extraEan(), line.notes());
+                line.flags(), line.manual(), line.catalogDepositCode(), code, line.extraEan(), line.notes(),
+                line.picked());
     }
 
     private static BigDecimal median(List<BigDecimal> values) {
@@ -938,6 +1027,8 @@ public class DeliveryEntryService {
                     proposal.flags(), lines, proposal.skippedDeposits(), file.id(), proposal.createdAt(),
                     proposal.invoiceDeposit(), proposal.expectedDeposit());
             delivery.saving(json.writeValueAsString(accepted), changed, auto, xmlItem, priceFile);
+            // Status „wczytana” w oknie wczytywania faktur, jak po „Wczytaj do tabeli” we Wprowadzaniu danych.
+            invoiceMarks.markLoaded(storeId, proposal.invoiceId(), userId);
             if (proposal.fresh()) {
                 freshPrices(storeId, delivery, accepted);
             }
@@ -969,7 +1060,7 @@ public class DeliveryEntryService {
                 line.currentSalePrice(), line.cadencierPrice(), line.suggestedPrice(), salePrice, source, margin,
                 subfamily, line.subfamilyProposals(), line.unit(), line.netContent(), line.suggestionStatus(),
                 line.suggestionId(), line.supplierCode(), line.cn(), line.flags(), line.manual(),
-                line.catalogDepositCode(), deposit, line.extraEan(), line.notes());
+                line.catalogDepositCode(), deposit, line.extraEan(), line.notes(), line.picked());
     }
 
     private static boolean same(EntryProposal.Line a, EntryProposal.Line b) {
@@ -1365,6 +1456,123 @@ public class DeliveryEntryService {
         Price price = price(line.known(), line.cadencierPrice(), net, line.vatPercent(), code,
                 line.currentSalePrice(), pricing(storeId, proposal.supplierId()));
         return new EntryPriceResponse(price.suggested(), price.salePrice(), price.source());
+    }
+
+    /**
+     * Artykuł pozycji wybrany przez człowieka w podglądzie: pozycja bez artykułu (AI nic nie znalazło) albo pozycja
+     * bez EAN-u połączona przez AI. Pozycja liczy się od nowa jak artykuł z kartoteki (opakowanie z ceny zakupu,
+     * uwagi, cena sugerowana, kaucja), a przypięcie kodu dostawcy zapisuje się dopiero po zatwierdzeniu. Gdy każda
+     * pozycja ma artykuł, dostawa przechodzi ze stanu „ręcznie” do podglądu.
+     */
+    public void pickArticle(UUID storeId, UUID deliveryId, int lineNo, String itm8) {
+        transaction.executeWithoutResult(status -> {
+            Delivery delivery = load(storeId, deliveryId);
+            if (delivery.getEntryState() != EntryState.PREVIEW && delivery.getEntryState() != EntryState.MANUAL) {
+                throw ApiException.conflict("Podgląd jest nieaktualny. Odśwież stronę");
+            }
+            EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
+            EntryProposal.Line line = proposal.lines().stream().filter(item -> item.no() == lineNo).findFirst()
+                    .orElseThrow(() -> ApiException.notFound("Nie ma takiej pozycji w podglądzie"));
+            if (!line.manual() && (line.linkCode() == null || line.extraEan() != null)) {
+                throw ApiException.conflict("Artykuł zmienia się tylko w pozycji bez EAN-u");
+            }
+            Product product = products.findByStoreIdAndItm8(storeId, itm8.strip())
+                    .orElseThrow(() -> ApiException.notFound("Nie znaleziono artykułu w kartotece"));
+            if (blank(product.getEan())) {
+                throw ApiException.badRequest("Artykuł nie ma EAN-u, więc nie trafi do pliku faktury");
+            }
+            CatalogProduct catalog = dataEntry.lookup(storeId, List.of(product.getEan())).stream()
+                    .filter(found -> product.getItm8().equals(found.itm8())).findFirst()
+                    .orElseThrow(() -> ApiException.conflict("Pod EAN-em artykułu w kartotece jest inny artykuł"));
+            String code = line.linkCode() != null ? line.linkCode()
+                    : DataEntryLinkService.code(line.supplierCode() != null ? line.supplierCode() : line.invoiceName());
+            if (code.isEmpty() || blank(proposal.sellerNip())) {
+                throw ApiException.conflict("Pozycja nie ma kodu albo faktura NIP-u dostawcy, więc nie da się jej "
+                        + "przypiąć. Wprowadź fakturę we Wprowadzaniu danych");
+            }
+            BigDecimal drop = storeSettings.findById(storeId).map(IntakeStoreSettings::getPriceDropPercent)
+                    .orElse(IntakeStoreSettings.DEFAULT_PRICE_DROP);
+
+            List<String> flags = new ArrayList<>(line.flags().stream()
+                    .filter(flag -> !flag.contains("artykułu w kartotece") && !flag.startsWith("Nowy artykuł")
+                            && !flag.startsWith("Cena zakupu") && !flag.startsWith("Stawka VAT")
+                            && !flag.startsWith("Brak ceny") && !flag.startsWith("Cena sprzedaży poniżej"))
+                    .toList());
+            Integer pack = pieceOrKg(line.invoiceUnit()) ? Integer.valueOf(1) : null;
+            String packSource = null;
+            if (pack == null) {
+                Integer fromCatalog = packFromCatalog(line.invoiceUnitNet(), catalog.purchasePrice());
+                if (fromCatalog != null) {
+                    pack = fromCatalog;
+                    packSource = "Z ceny zakupu w kartotece";
+                    flags.removeIf(flag -> flag.startsWith("Sztuk w opakowaniu") || flag.startsWith("Jednostka"));
+                } else {
+                    pack = line.packSize();
+                    packSource = line.packSource();
+                }
+            }
+            int divisor = pack == null ? 1 : pack;
+            BigDecimal quantity = line.invoiceQuantity() == null ? null
+                    : line.invoiceQuantity().multiply(BigDecimal.valueOf(divisor));
+            BigDecimal unitNet = line.invoiceUnitNet() == null ? null
+                    : line.invoiceUnitNet().divide(BigDecimal.valueOf(divisor), 4, RoundingMode.HALF_UP);
+            BigDecimal vat = line.vatPercent() != null ? line.vatPercent() : catalog.catalogVat();
+            catalogFlags(catalog.purchasePrice(), unitNet, vat, catalog.catalogVat(), drop, flags);
+            Price price = proposal.fresh()
+                    ? new Price(null, catalog.salePrice(), "Bez zmiany: ceny warzyw i mięsa ustala pracownik działu")
+                    : price(true, catalog.cadencierPrice(), unitNet, vat, catalog.subfamilyCode(),
+                            catalog.salePrice(), pricing(storeId, proposal.supplierId()));
+            if (price.salePrice() == null && !proposal.fresh()) {
+                flags.add("Brak ceny sprzedaży: wpisz ją");
+            }
+            BigDecimal margin = price.salePrice() != null && unitNet != null && vat != null
+                    ? Margin.percent(price.salePrice(), vat, unitNet, 2) : null;
+            if (margin != null && margin.signum() < 0 && !proposal.fresh()) {
+                flags.add("Cena sprzedaży poniżej ceny zakupu");
+            }
+            List<String> notes = new ArrayList<>(line.notes() == null ? List.of() : line.notes().stream()
+                    .filter(note -> !note.startsWith("Bez EAN-u") && !note.startsWith("Nazwa")).toList());
+            notes.add("Artykuł wybrany ręcznie; przypięcie kodu zapisze się po zatwierdzeniu");
+            EntryProposal.Line picked = new EntryProposal.Line(line.no(), line.invoiceName(), line.invoiceUnit(),
+                    blank(catalog.ean()) ? product.getEan() : catalog.ean(), catalog.itm8(), catalog.name(),
+                    catalog.brand(), true, code, line.invoiceQuantity(), line.invoiceUnitNet(), pack,
+                    pack == null || divisor == 1 ? null : packSource, quantity, unitNet, line.lineNet(), vat,
+                    catalog.catalogVat(), catalog.purchasePrice(), catalog.salePrice(), catalog.cadencierPrice(),
+                    price.suggested(), price.salePrice(), price.source(), margin, catalog.subfamilyCode(), List.of(),
+                    catalog.unit(), catalog.netContent(), null, null, line.supplierCode(), line.cn(), flags, false,
+                    product.getDepositCode(), null, null, notes, true);
+
+            List<EntryProposal.Line> lines = proposal.lines().stream()
+                    .map(item -> item.no() == lineNo ? picked : item).toList();
+            List<String> invoiceFlags = new ArrayList<>(proposal.flags());
+            BigDecimal invoiceDeposit = proposal.invoiceDeposit();
+            BigDecimal expectedDeposit = proposal.expectedDeposit();
+            if (invoiceDeposit != null) {
+                List<DepositCheck.Kind> kinds = depositKinds.findAllByStore(storeId).stream()
+                        .map(kind -> new DepositCheck.Kind(kind.getCode(), kind.getName(), kind.getValue())).toList();
+                DepositCheck.Result deposit = DepositCheck.check(lines.stream().filter(item -> !item.manual())
+                        .map(item -> new DepositCheck.Item(item.no(), item.known(), item.catalogDepositCode(),
+                                item.quantity(), item.invoiceName() + " " + (item.name() == null ? "" : item.name()),
+                                !item.known() && (item.depositCode() != null
+                                        || ArticleName.mentionsDeposit(item.invoiceName()))))
+                        .toList(), kinds, invoiceDeposit);
+                invoiceFlags.removeIf(flag -> flag.startsWith("Kaucja"));
+                if (deposit.problem() != null) {
+                    invoiceFlags.add(deposit.problem());
+                }
+                lines = lines.stream().map(item -> withDeposit(item, deposit.toSet().get(item.no()))).toList();
+                invoiceDeposit = deposit.invoiceDeposit();
+                expectedDeposit = deposit.expected();
+            }
+            EntryProposal next = new EntryProposal(proposal.invoiceId(), proposal.invoiceNumber(),
+                    proposal.issueDate(), proposal.sellerName(), proposal.sellerNip(), proposal.supplierId(),
+                    proposal.supplierCode(), proposal.fresh(), proposal.invoiceNet(), proposal.linesNet(),
+                    invoiceFlags, lines, proposal.skippedDeposits(), null, proposal.createdAt(), invoiceDeposit,
+                    expectedDeposit);
+            String error = manualError(lines);
+            delivery.updateProposal(error == null ? EntryState.PREVIEW : EntryState.MANUAL,
+                    json.writeValueAsString(next), error);
+        });
     }
 
     /** Podgląd dostawy do strony (zapisany JSON). */

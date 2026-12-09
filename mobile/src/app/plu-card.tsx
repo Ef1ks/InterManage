@@ -152,6 +152,9 @@ export default function PluCardScreen() {
               </Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Badge tone={TONE[card.status]}>{STATUS_LABEL[card.status]}</Badge>
+                {card.pluCode ? (
+                  <Text style={{ color: t.text, fontSize: 13, fontWeight: '700' }}>PLU {card.pluCode}</Text>
+                ) : null}
                 <Muted>{dateTime(card.createdAt)}</Muted>
               </View>
             </View>
@@ -298,6 +301,14 @@ function StatusCard({ card }: { card: PluCard }) {
         {card.status === 'DONE' ? <CheckIcon color={t.okText} size={18} /> : null}
       </View>
       {card.labelName ? <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{card.labelName}</Text> : null}
+      {card.pluCode ? (
+        <View style={[styles.plu, { backgroundColor: t.background, borderColor: t.border }]}>
+          <Muted>Kod PLU</Muted>
+          <Text selectable style={[styles.pluCode, { color: t.text }]}>
+            {card.pluCode}
+          </Text>
+        </View>
+      ) : null}
       {hint ? <Muted style={{ lineHeight: 19 }}>{hint}</Muted> : null}
       {card.barcodes.length ? (
         <Muted>
@@ -510,4 +521,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   photo: { width: '100%', height: 200, borderRadius: 14 },
+  plu: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  pluCode: { fontSize: 28, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: 0.5 },
 })

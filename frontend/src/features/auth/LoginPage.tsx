@@ -70,13 +70,13 @@ export function LoginPage() {
       {!selectedId && (
         <Form onSubmit={onSubmit} error={errorMessage}>
           <TextField
-            label="Login"
+            label="Login lub e-mail"
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
             autoFocus
             error={errors.username?.message}
-            {...register('username', { required: 'Podaj login' })}
+            {...register('username', { required: 'Podaj login lub e-mail' })}
           />
           <TextField
             label="Hasło"

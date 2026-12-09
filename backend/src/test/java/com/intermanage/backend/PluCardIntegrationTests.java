@@ -122,12 +122,14 @@ class PluCardIntegrationTests {
         assertThat(macro).contains("WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a2405770000000{Enter}")
                 .contains("WEBSET|Mercalys|txtZ16_Fabricant_TxtBox|Zaklad Miesny Laka, ul. Polna 1|30000")
                 .contains("WEBKEY|Mercalys|txtZ10_DateLimiteConso_TxtBox|^a4");
-        mvc.perform(get(url("/" + id)).cookie(owner)).andExpect(jsonPath("$.status").value("RUNNING"));
+        mvc.perform(get(url("/" + id)).cookie(owner)).andExpect(jsonPath("$.status").value("RUNNING"))
+                .andExpect(jsonPath("$.pluCode").doesNotExist());
 
         // Druga zmiana w trakcie: karta jest już wysłana.
         confirm(id, salad, "OTHER").andExpect(status().isConflict());
 
-        agentPost(agent, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"\"}")
+        // RetiloDo oddaje odczytany kod PLU (pusty z pierwszego odczytu, potem nadany numer klawisza wagi).
+        agentPost(agent, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"\",\"codes\":[\"0\",\"137\"]}")
                 .andExpect(status().isNoContent());
         String labels = null;
         for (int i = 0; i < 50 && labels == null; i++) {
@@ -140,6 +142,7 @@ class PluCardIntegrationTests {
                 .isEqualTo("PENDING_LABELS");
         mvc.perform(get(url("/" + id)).cookie(owner))
                 .andExpect(jsonPath("$.status").value("LABELS"))
+                .andExpect(jsonPath("$.pluCode").value("137"))
                 .andExpect(jsonPath("$.labels.id").value(labels));
         jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", labels);
         mvc.perform(get(url()).cookie(owner))

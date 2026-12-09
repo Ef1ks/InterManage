@@ -603,7 +603,7 @@ export function useNavGroups(me: Me): NavGroup[] {
     .filter((group) => group.items.length > 0)
 }
 
-/** Grupa i narzędzie, w których jest ścieżka: najdłuższa pasująca ścieżka narzędzia (koszty garmażu leżą pod /sprzedaz). */
+/** Grupa i narzędzie, w których jest ścieżka: najdłuższa pasująca ścieżka narzędzia (koszty garmażu leżą pod /raporty). */
 export function locate(groups: NavGroup[], pathname: string): { group: NavGroup; item: NavItem | null } | null {
   let found: { group: NavGroup; item: NavItem | null } | null = null
   let length = -1

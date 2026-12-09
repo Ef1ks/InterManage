@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FileSearchIcon, LinkIcon, SparklesIcon } from 'lucide-react'
+import { FileSearchIcon, Link2Icon, LinkIcon, SparklesIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
@@ -8,6 +8,7 @@ import { TableSkeletonRows } from '@/components/TableSkeleton'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCan } from '@/features/auth/api'
+import { InvoiceFileActions } from '@/features/data-entry/InvoiceFileActions'
 import { useEntryAction, useInvoiceCandidates, useLinkInvoice } from '@/features/delivery-intake/api'
 import { EntryDialog } from '@/features/delivery-intake/EntryDialog'
 import { formatPrice } from '@/features/documents/format'
@@ -83,8 +84,9 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
       {
         onSuccess: (updated) => {
           if (action === 'preview') {
-            if (updated.progress.stage === 'PREVIEW') setReviewing(true)
-            else toast.warning('Ta dostawa wymaga wprowadzenia ręcznego', { description: updated.progress.entryError })
+            // Pozycje, których AI nie przypięło, przypisuje się w podglądzie (okno otwiera się na pierwszej).
+            if (updated.progress.stage === 'PREVIEW' || updated.progress.stage === 'MANUAL') setReviewing(true)
+            else toast.warning('Nie udało się przygotować podglądu', { description: updated.progress.entryError })
           }
           if (action === 'close') toast.success('Zlecono zamknięcie dostawy')
         },
@@ -123,21 +125,34 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
         </p>
       )}
 
-      {canEdit && (
+      {(canEdit || progress.invoice) && (
         <div className="flex flex-wrap gap-2 pt-1">
-          {(stage === 'READY' || stage === 'FAILED' || stage === 'MANUAL') && (
-            <Button size="sm" loading={running === 'preview'} disabled={entry.isPending} onClick={() => run('preview')}>
-              <SparklesIcon />
-              Wprowadź
+          {canEdit && stage === 'MANUAL' && (
+            <Button size="sm" onClick={() => setReviewing(true)}>
+              <Link2Icon />
+              Przypisz artykuły
             </Button>
           )}
-          {stage === 'PREVIEW' && (
+          {canEdit && (stage === 'READY' || stage === 'FAILED' || stage === 'MANUAL') && (
+            <Button
+              size="sm"
+              variant={stage === 'MANUAL' ? 'outline' : 'default'}
+              loading={running === 'preview'}
+              disabled={entry.isPending}
+              onClick={() => run('preview')}
+              title={stage === 'MANUAL' ? 'Nowy podgląd: AI jeszcze raz szuka artykułów' : undefined}
+            >
+              <SparklesIcon />
+              {stage === 'MANUAL' ? 'Wprowadź od nowa' : 'Wprowadź'}
+            </Button>
+          )}
+          {canEdit && stage === 'PREVIEW' && (
             <Button size="sm" onClick={() => setReviewing(true)}>
               <FileSearchIcon />
               Podgląd zmian
             </Button>
           )}
-          {(stage === 'FAILED' || stage === 'CLOSE_QUEUED') && (
+          {canEdit && (stage === 'FAILED' || stage === 'CLOSE_QUEUED') && (
             <Button
               size="sm"
               variant="outline"
@@ -148,17 +163,18 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
               {stage === 'CLOSE_QUEUED' ? 'Zamknij teraz' : 'Zamknij dostawę'}
             </Button>
           )}
-          {stage === 'MANUAL' && (
+          {canEdit && stage === 'MANUAL' && (
             <Button size="sm" variant="outline" nativeButton={false} render={<Link to={TOOL_ROUTES.DATA_ENTRY.path} />}>
               Wprowadzanie danych
             </Button>
           )}
-          {!LOCKED.includes(stage) && (
+          {canEdit && !LOCKED.includes(stage) && (
             <Button size="sm" variant="outline" onClick={() => setLinking(true)}>
               <LinkIcon />
               {progress.invoice ? 'Zmień fakturę' : 'Przypnij fakturę'}
             </Button>
           )}
+          {progress.invoice && <InvoiceFileActions storeId={storeId} invoiceId={progress.invoice.id} />}
         </div>
       )}
 

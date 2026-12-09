@@ -28,6 +28,7 @@ import com.intermanage.backend.collector.entity.CollectorFile;
 import com.intermanage.backend.collector.entity.CollectorPromotion;
 import com.intermanage.backend.collector.service.CollectorListService;
 import com.intermanage.backend.collector.service.CollectorLogService;
+import com.intermanage.backend.collector.service.CollectorNightSyncService;
 import com.intermanage.backend.collector.service.CollectorPromotionService;
 import com.intermanage.backend.collector.service.StoreCollectorService;
 import com.intermanage.backend.collector.service.StorePrinterService;
@@ -43,7 +44,8 @@ import com.intermanage.backend.store.entity.ProtocolKind;
  *
  * <pre>
  * POST /api/collector/pair     code, device, version (formularz) → key, store, storeName, name, time
- * GET  /api/collector/status   → time, catalog (wersja danych), printers (wersja listy drukarek), store, storeName, name
+ * GET  /api/collector/status   → time, catalog (wersja danych), printers (wersja listy drukarek), night (noce z łączeniem
+ *                                od 22:00 do 5:00, RRRRMMDD-RRRRMMDD albo pusto), store, storeName, name
  * GET  /api/collector/printers → printers (wersja), count, printer.N.mac|name|model|pin (drukarki Bluetooth sklepu)
  * GET  /api/collector/catalog  → plik kartoteki spakowany zlib; nagłówki X-Catalog-Version, X-Catalog-Size, X-Catalog-Sha256
  * POST /api/collector/synced   version (formularz): kolektor zapisał dane tej wersji
@@ -75,10 +77,13 @@ public class CollectorApiController {
     private final StorePrinterService printers;
     private final CollectorLogService logs;
     private final CollectorFileService files;
+    private final CollectorNightSyncService nights;
 
     public CollectorApiController(StoreCollectorService collectors, CollectorCatalogService catalog,
             CollectorProgram program, CollectorListService lists, CollectorPromotionService promotions,
-            StorePrinterService printers, CollectorLogService logs, CollectorFileService files) {
+            StorePrinterService printers, CollectorLogService logs, CollectorFileService files,
+            CollectorNightSyncService nights) {
+        this.nights = nights;
         this.logs = logs;
         this.files = files;
         this.printers = printers;
@@ -106,6 +111,7 @@ public class CollectorApiController {
         Map<String, String> values = describe(collector);
         values.put("catalog", catalog.version(collector.storeId()));
         values.put("printers", printers.version(collector.storeId()));
+        values.put("night", nights.forCollector(collector.storeId()));
         program.version().ifPresent(latest -> values.put("program", latest));
         return text(values);
     }

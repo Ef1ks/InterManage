@@ -22,6 +22,7 @@ import com.intermanage.backend.dataentry.repository.DataEntryCatalogRepository;
 import com.intermanage.backend.dataentry.repository.DataEntryProductLinkRepository;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.repository.StoreRepository;
 
 /**
@@ -71,6 +72,40 @@ public class DataEntryLinkService {
                         row.getSupplier(), row.getSubfamilyCode(), row.getSubfamilyName(), row.getPurchasePrice(),
                         row.getSalePrice(), row.getStock(), row.getRotation(), null, false))
                 .toList();
+    }
+
+    /**
+     * Asortyment dostawcy (kartoteka, przypięte kody tego NIP-u, przyjęcia PZ od dostawcy o kodzie
+     * {@code supplierCode} z roku), najbardziej podobne do tekstu z faktury najpierw.
+     */
+    @Transactional(readOnly = true)
+    public List<CatalogListItem> supplierArticles(UUID storeId, String text, String sellerNip, String supplierCode,
+            int limit) {
+        String nip = digits(sellerNip);
+        if (nip.isEmpty() && (supplierCode == null || supplierCode.isBlank())) {
+            return List.of();
+        }
+        return catalog.findSupplierCandidates(storeId, searchText(text), nip, supplierCode, limit).stream()
+                .map(row -> new CatalogListItem(row.getItm8(), row.getEan(), row.getName(), row.getBrand(),
+                        row.getSupplier(), row.getSubfamilyCode(), row.getSubfamilyName(), row.getPurchasePrice(),
+                        row.getSalePrice(), row.getStock(), row.getRotation(), null, false))
+                .toList();
+    }
+
+    /**
+     * EAN-y artykułów, do których ten sam kod tego dostawcy jest przypięty w innych sklepach firmy (sklepy z tym samym
+     * NIP-em); najnowsze przypięcie najpierw.
+     */
+    @Transactional(readOnly = true)
+    public List<String> eansLinkedElsewhere(UUID storeId, String sellerNip, String rawCode) {
+        String nip = digits(sellerNip);
+        String code = code(rawCode);
+        Store store = stores.findById(storeId).orElse(null);
+        if (nip.isEmpty() || code.isEmpty() || store == null || store.getNip() == null) {
+            return List.of();
+        }
+        List<UUID> company = stores.findActiveByNip(store.getNip()).stream().map(Store::getId).toList();
+        return company.size() < 2 ? List.of() : links.findEansElsewhere(storeId, company, nip, code);
     }
 
     /**

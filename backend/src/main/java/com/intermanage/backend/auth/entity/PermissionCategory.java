@@ -6,7 +6,7 @@ package com.intermanage.backend.auth.entity;
  */
 public enum PermissionCategory {
 
-    SALES("Sprzedaż i raporty", "Sprzedaż, marża i straty, weryfikacja zakupów, promocje, braki i zerówki"),
+    SALES("Raporty", "Sprzedaż, marża i straty, weryfikacja zakupów, promocje, braki i zerówki"),
     INVENTORY("Magazyn i produkty", "Kartoteka towarów: stany, rotacja, ceny, sprzedaż i dostawy artykułu, przeceny i cenówki"),
     ORDERS("Zamówienia i dostawy", "Zamówienia do dostawców, przyjęcia towaru"),
     STAFF("Pracownicy", "Pracownicy, działy i stanowiska, godziny pracy"),

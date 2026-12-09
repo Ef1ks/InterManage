@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangleIcon, SparklesIcon } from 'lucide-react'
+import { AlertTriangleIcon, Link2Icon, SparklesIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { SubfamilyTreePicker } from '@/components/form'
@@ -16,7 +16,14 @@ import {
 import { useDepositKinds } from '@/features/data-entry/api'
 import { DepositSelect } from '@/features/data-entry/DepositSelect'
 import { parseNumber } from '@/features/data-entry/grid-values'
-import { fetchEntryLinePrice, useAcceptEntry, useEntryAction, useEntryProposal } from '@/features/delivery-intake/api'
+import { LinkArticleDialog, type LinkChoice, type LinkRow } from '@/features/data-entry/LinkArticleDialog'
+import {
+  fetchEntryLinePrice,
+  useAcceptEntry,
+  useEntryAction,
+  useEntryProposal,
+  usePickEntryArticle,
+} from '@/features/delivery-intake/api'
 import { formatPrice, formatQuantity } from '@/features/documents/format'
 import { useSalesNomenclatures } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
@@ -36,6 +43,26 @@ type Draft = {
   /** Cena przeliczona po zmianie podrodziny albo opakowania (zastępuje sugerowaną z podglądu). */
   price?: EntryLinePrice
 }
+
+/** Pozycja podglądu w oknie przypisania artykułu (to samo okno co we Wprowadzaniu danych). */
+type PickRow = LinkRow & { no: number }
+
+const pickRow = (line: EntryProposalLine): PickRow => ({
+  no: line.no,
+  id: String(line.no),
+  link: null,
+  ean: line.linkCode ?? line.invoiceName ?? '',
+  invoiceName: line.invoiceName,
+  name: line.name ?? line.invoiceName ?? '',
+  unitNet: line.invoiceUnitNet,
+  invoiceUnit: line.invoiceUnit,
+  known: line.known,
+  itm8: line.itm8,
+  before: null,
+})
+
+/** Pozycja bez EAN-u, której artykuł wybrało AI albo człowiek: da się go zmienić (nie dotyczy nowego kodu EAN). */
+const repickable = (line: EntryProposalLine) => line.known && line.linkCode !== null && line.extraEan === null
 
 /** Najdłuższa nazwa artykułu w programie sklepu. */
 const NAME_LIMIT = 30
@@ -68,6 +95,15 @@ export function EntryDialog({
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
   const [onlyFlagged, setOnlyFlagged] = useState(false)
   const data = proposal.data
+  const pickArticle = usePickEntryArticle(storeId)
+  const [picking, setPicking] = useState<number | null>(null)
+  // Pozycje bez artykułu: okno przypisania otwiera się samo na pierwszej, jak we Wprowadzaniu danych.
+  const [autoPicked, setAutoPicked] = useState(false)
+  if (data && !autoPicked) {
+    setAutoPicked(true)
+    const first = data.lines.find((line) => line.manual)
+    if (first) setPicking(first.no)
+  }
 
   const lines = useMemo(() => {
     if (!data) return []
@@ -77,6 +113,10 @@ export function EntryDialog({
   const flagged = lines.filter((line) => line.flags.length > 0 || line.manual).length
   const shown = onlyFlagged ? lines.filter((line) => line.flags.length > 0 || line.manual) : lines
   const invalid = lines.some((line) => line.invalid)
+  const tableEans = useMemo(
+    () => new Set(lines.map((line) => line.ean?.replace(/^0+/, '') ?? '').filter(Boolean)),
+    [lines],
+  )
   const priceChanges = lines.filter(
     (line) => line.known && line.salePrice !== null && line.salePrice !== line.currentSalePrice,
   ).length
@@ -140,6 +180,22 @@ export function EntryDialog({
         onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zatwierdzić'),
       },
     )
+  }
+
+  const pickLine = data?.lines.find((line) => line.no === picking) ?? null
+  const choice: LinkChoice<PickRow> = {
+    description: `Przypięcie kodu zapisze się po zatwierdzeniu dostawy, a kolejne faktury ${data?.sellerName ?? 'tego dostawcy'} wczytają ten artykuł od razu.`,
+    choose: async (row, item) => {
+      await pickArticle.mutateAsync({ id: delivery.id, no: row.no, itm8: item.itm8 })
+      setDrafts((current) => {
+        const next = { ...current }
+        delete next[row.no]
+        return next
+      })
+      // Następna pozycja bez artykułu, a po ostatniej koniec.
+      const rest = lines.filter((line) => line.manual && line.no !== row.no)
+      setPicking((rest.find((line) => line.no > row.no) ?? rest[0])?.no ?? null)
+    },
   }
 
   const discard = () =>
@@ -240,7 +296,8 @@ export function EntryDialog({
                               <span className="block font-medium">{line.name ?? line.invoiceName}</span>
                               <span className="block text-xs text-muted-foreground">
                                 {line.known ? 'z kartoteki' : line.manual ? 'bez artykułu' : 'nowy artykuł'}
-                                {line.linkCode && (
+                                {line.known && line.linkCode && line.picked && ' · wybrany ręcznie'}
+                                {line.known && line.linkCode && !line.picked && (
                                   <>
                                     {' · '}
                                     <SparklesIcon className="inline size-3" aria-hidden /> połączony przez AI
@@ -260,6 +317,23 @@ export function EntryDialog({
                             </span>
                             {line.itm8 && <ArticleStatsButton article={{ itm8: line.itm8, name: line.name ?? '' }} />}
                           </span>
+                          {line.manual && (
+                            <Button size="sm" className="mt-1.5" onClick={() => setPicking(line.no)}>
+                              <Link2Icon />
+                              Przypisz artykuł
+                            </Button>
+                          )}
+                          {repickable(line) && (
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              className="mt-0.5 -ml-2"
+                              onClick={() => setPicking(line.no)}
+                            >
+                              <Link2Icon />
+                              Zmień artykuł
+                            </Button>
+                          )}
                           {!line.known && !line.manual && (
                             <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
                               <input
@@ -420,7 +494,12 @@ export function EntryDialog({
           </div>
         )}
 
-        <DialogFooter>
+        <DialogFooter className="items-center">
+          {lines.some((line) => line.manual) && (
+            <p className="mr-auto text-sm text-muted-foreground">
+              Przypisz artykuły pozycjom bez artykułu ({lines.filter((line) => line.manual).length}), żeby zatwierdzić.
+            </p>
+          )}
           <Button variant="outline" loading={reset.isPending} disabled={accept.isPending} onClick={discard}>
             Odrzuć podgląd
           </Button>
@@ -433,6 +512,21 @@ export function EntryDialog({
             Zatwierdź i wprowadź
           </Button>
         </DialogFooter>
+
+        <LinkArticleDialog<PickRow>
+          storeId={storeId}
+          target={
+            pickLine
+              ? { row: pickRow(pickLine), sellerNip: data?.sellerNip ?? null, sellerName: data?.sellerName ?? null }
+              : null
+          }
+          onClose={() => setPicking(null)}
+          onLinked={() => setPicking(null)}
+          onUnlinked={() => setPicking(null)}
+          inTable={tableEans}
+          lastSaleDate={null}
+          choice={choice}
+        />
       </DialogContent>
     </Dialog>
   )

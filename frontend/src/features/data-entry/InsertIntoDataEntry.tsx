@@ -46,26 +46,38 @@ type Props = {
  * Przycisk, który wstawia artykuły do tabeli wprowadzania danych i przechodzi do niej. Przy pełnej tabeli pyta
  * Zastąp / Dopisz, a toast „Przywróć” oddaje poprzednią tabelę. Bez `DATA_ENTRY` przycisku nie ma.
  */
-export function InsertIntoDataEntry({
+export function InsertIntoDataEntry({ label, title, variant = 'outline', size, ...options }: Props) {
+  const insert = useInsertIntoDataEntry(options)
+  if (!insert.available) return null
+  return (
+    <>
+      <Button variant={variant} size={size} loading={insert.inserting} onClick={insert.start} title={title}>
+        <SheetIcon />
+        {label}
+      </Button>
+      {insert.dialog}
+    </>
+  )
+}
+
+/**
+ * Logika przycisku {@link InsertIntoDataEntry} dla innego wyzwalacza (np. pozycji menu): `start` wstawia albo pyta
+ * Zastąp / Dopisz, `dialog` trzeba wyrenderować obok wyzwalacza.
+ */
+export function useInsertIntoDataEntry({
   storeId,
   eans,
   buildRows,
-  label,
-  title,
   successTitle,
   successDescription,
   askDescription,
-  variant = 'outline',
-  size,
-}: Props) {
+}: Pick<Props, 'storeId' | 'eans' | 'buildRows' | 'successTitle' | 'successDescription' | 'askDescription'>) {
   const canEnterData = useCan('DATA_ENTRY')
   const dispatch = useAppDispatch()
   const reduxStore = useStore<RootState>()
   const navigate = useNavigate()
   const [asking, setAsking] = useState(false)
   const [inserting, setInserting] = useState(false)
-
-  if (!canEnterData || eans.length === 0) return null
 
   const insert = async (mode: 'replace' | 'append') => {
     setAsking(false)
@@ -114,27 +126,23 @@ export function InsertIntoDataEntry({
     else void insert('replace')
   }
 
-  return (
-    <>
-      <Button variant={variant} size={size} loading={inserting} onClick={start} title={title}>
-        <SheetIcon />
-        {label}
-      </Button>
-      <AlertDialog open={asking} onOpenChange={setAsking}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>W tabeli są już wiersze</AlertDialogTitle>
-            <AlertDialogDescription>{askDescription}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Anuluj</AlertDialogCancel>
-            <AlertDialogAction variant="outline" onClick={() => void insert('append')}>
-              Dopisz
-            </AlertDialogAction>
-            <AlertDialogAction onClick={() => void insert('replace')}>Zastąp</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+  const dialog = (
+    <AlertDialog open={asking} onOpenChange={setAsking}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>W tabeli są już wiersze</AlertDialogTitle>
+          <AlertDialogDescription>{askDescription}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Anuluj</AlertDialogCancel>
+          <AlertDialogAction variant="outline" onClick={() => void insert('append')}>
+            Dopisz
+          </AlertDialogAction>
+          <AlertDialogAction onClick={() => void insert('replace')}>Zastąp</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
+
+  return { available: canEnterData && eans.length > 0, inserting, start, dialog }
 }

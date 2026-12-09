@@ -40,15 +40,33 @@ function searchFilter(text: string) {
     .join(' ')
 }
 
-export type LinkTarget = { row: DataEntryRow; sellerNip: string | null; sellerName: string | null }
+/** Pola wiersza, których potrzebuje okno: wiersz tabeli wprowadzania albo pozycja podglądu dostawy. */
+export type LinkRow = Pick<
+  DataEntryRow,
+  'id' | 'link' | 'ean' | 'invoiceName' | 'name' | 'unitNet' | 'invoiceUnit' | 'known' | 'itm8' | 'before'
+>
+
+export type LinkTarget<R extends LinkRow = DataEntryRow> = {
+  row: R
+  sellerNip: string | null
+  sellerName: string | null
+}
+
+/** Wybór oddany wywołującemu zamiast zapisu przypięcia od razu (podgląd dostawy zapisuje je po zatwierdzeniu). */
+export type LinkChoice<R extends LinkRow> = {
+  choose: (row: R, item: Pick<DataEntryCatalogArticle, 'itm8' | 'ean'>) => Promise<void>
+  /** Opis pod tytułem okna. */
+  description: string
+}
 
 /**
  * Przypisanie pozycji bez EAN-u (np. „JABŁKO” z faktury) albo spoza kartoteki do artykułu z kartoteki: propozycje
  * podobnych nazw, a gdy żadna nie pasuje, wyszukiwanie w liście towarów. Z fakturą przypięcie jest zapamiętane dla
  * dostawcy (NIP) i kodu z kolumny EAN, więc kolejne faktury wczytują ten artykuł od razu; bez faktury dotyczy tylko
  * tabeli. Przy korekcie z wybranym bonem na górze są jego pozycje (`bonLines`): mięso ma na fakturze inny kod i nazwę.
+ * Z `choice` okno nie zapisuje przypięcia, tylko oddaje wybrany artykuł.
  */
-export function LinkArticleDialog({
+export function LinkArticleDialog<R extends LinkRow = DataEntryRow>({
   storeId,
   target,
   onClose,
@@ -57,15 +75,17 @@ export function LinkArticleDialog({
   inTable,
   lastSaleDate,
   bonLines,
+  choice,
 }: {
   storeId: string
-  target: LinkTarget | null
+  target: LinkTarget<R> | null
   onClose: () => void
-  onLinked: (row: DataEntryRow, product: DataEntryCatalogProduct, link: RowLink | null) => void
-  onUnlinked: (row: DataEntryRow) => void
+  onLinked: (row: R, product: DataEntryCatalogProduct, link: RowLink | null) => void
+  onUnlinked: (row: R) => void
   inTable: Set<string>
   lastSaleDate: string | null
   bonLines?: CorrectionDeliveryLine[]
+  choice?: LinkChoice<R>
 }) {
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
@@ -80,6 +100,7 @@ export function LinkArticleDialog({
             inTable={inTable}
             lastSaleDate={lastSaleDate}
             bonLines={bonLines}
+            choice={choice}
           />
         )}
       </DialogContent>
@@ -87,7 +108,7 @@ export function LinkArticleDialog({
   )
 }
 
-function LinkContent({
+function LinkContent<R extends LinkRow>({
   storeId,
   target,
   onLinked,
@@ -95,14 +116,16 @@ function LinkContent({
   inTable,
   lastSaleDate,
   bonLines,
+  choice,
 }: {
   storeId: string
-  target: LinkTarget
-  onLinked: (row: DataEntryRow, product: DataEntryCatalogProduct, link: RowLink | null) => void
-  onUnlinked: (row: DataEntryRow) => void
+  target: LinkTarget<R>
+  onLinked: (row: R, product: DataEntryCatalogProduct, link: RowLink | null) => void
+  onUnlinked: (row: R) => void
   inTable: Set<string>
   lastSaleDate: string | null
   bonLines?: CorrectionDeliveryLine[]
+  choice?: LinkChoice<R>
 }) {
   const { row, sellerNip, sellerName } = target
   // Przypięty wiersz ma już EAN artykułu; szukamy po nazwie z faktury albo przypiętym kodzie.
@@ -119,7 +142,9 @@ function LinkContent({
     setPending(item.itm8)
     setError(null)
     try {
-      if (sellerNip) {
+      if (choice) {
+        await choice.choose(row, item)
+      } else if (sellerNip) {
         const saved = await link.mutateAsync({ sellerNip, code, itm8: item.itm8 })
         onLinked(row, saved.product, { id: saved.id, code: saved.code })
       } else {
@@ -153,9 +178,11 @@ function LinkContent({
       <DialogHeader>
         <DialogTitle className="text-lg">Przypisz do artykułu</DialogTitle>
         <DialogDescription>
-          {sellerNip
-            ? `Przypięcie zostanie zapamiętane: kolejne faktury ${sellerName ?? 'tego dostawcy'} wczytają ten artykuł od razu.`
-            : 'Bez faktury z KSeF przypisanie dotyczy tylko tej tabeli (nie zostanie zapamiętane).'}
+          {choice
+            ? choice.description
+            : sellerNip
+              ? `Przypięcie zostanie zapamiętane: kolejne faktury ${sellerName ?? 'tego dostawcy'} wczytają ten artykuł od razu.`
+              : 'Bez faktury z KSeF przypisanie dotyczy tylko tej tabeli (nie zostanie zapamiętane).'}
         </DialogDescription>
       </DialogHeader>
 

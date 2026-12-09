@@ -128,6 +128,29 @@ class OverpaymentIntegrationTests {
     }
 
     @Test
+    void implausiblyCheapReferencesAreSkipped() throws Exception {
+        // Mleko po 0,69 zł wobec 4,30 zł (+523%): inna jednostka albo gratis, nie podwyżka. Jedyne odniesienie odpada.
+        delivery(OVERPAID, 40, "10", "6.90");
+        delivery(OVERPAID, 5, "10", "43.00");
+
+        // Jedna absurdalnie tania dostawa odpada, ale zwykłe dalej się liczą: 12 zł wobec 10 zł to przepłacenie.
+        regularDeliveries(LOWEST_NOT_LAST);
+        delivery(LOWEST_NOT_LAST, 30, "10", "20.00");
+        delivery(LOWEST_NOT_LAST, 5, "10", "120.00");
+
+        // Dokładnie dwa razy drożej (+100%) to jeszcze możliwa podwyżka.
+        delivery(CHEAPER, 40, "10", "50.00");
+        delivery(CHEAPER, 5, "10", "100.00");
+
+        mvc.perform(get(url()).cookie(owner))
+                .andExpect(jsonPath("$.deliveries[*].lines[*].itm8", containsInAnyOrder(LOWEST_NOT_LAST, CHEAPER)))
+                .andExpect(jsonPath("$.deliveries[*].lines[?(@.itm8 == '" + LOWEST_NOT_LAST + "')].referencePrice")
+                        .value(10.0))
+                .andExpect(jsonPath("$.deliveries[*].lines[?(@.itm8 == '" + LOWEST_NOT_LAST + "')].overpaidPercent")
+                        .value(20.0));
+    }
+
+    @Test
     void statusStaysWithReportAndKeepsOlderDelivery() throws Exception {
         regularDeliveries(OVERPAID);
         String old = delivery(OVERPAID, 35, "10", "120.00");
@@ -252,12 +275,12 @@ class OverpaymentIntegrationTests {
         delivery(OVERPAID, 5, "10", "120.00");
 
         // Świeższa dostawa zostaje, a przepłacenie liczy się już tylko od niej.
-        delivery(LOWEST_NOT_LAST, 150, "10", "50.00");
+        delivery(LOWEST_NOT_LAST, 150, "10", "60.00");
         delivery(LOWEST_NOT_LAST, 30, "10", "100.00");
         delivery(LOWEST_NOT_LAST, 5, "10", "120.00");
 
         // Stara cena była najniższa, ale nowsza jest bliska sprawdzanej.
-        delivery(WITHIN_THRESHOLD, 150, "10", "50.00");
+        delivery(WITHIN_THRESHOLD, 150, "10", "60.00");
         delivery(WITHIN_THRESHOLD, 30, "10", "100.00");
         delivery(WITHIN_THRESHOLD, 5, "10", "104.00");
 

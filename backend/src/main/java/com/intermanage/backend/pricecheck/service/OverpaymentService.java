@@ -61,7 +61,8 @@ import com.intermanage.backend.sales.repository.SaleRepository;
  * też dostawców z {@link ExcludedSuppliers} i wybranych przez sklep ({@link ReportExcludedSupplierService}): ich
  * dostawy nie są sprawdzane ani nie są cenami odniesienia. Ceną odniesienia jest tylko dostawa z ostatnich
  * {@code maxReferenceDays} dni przed przyjęciem: po dawnej dostawie wzrost ceny jest czymś zwykłym, a artykuł bez
- * takiej dostawy nie ma z czym się porównać i nie trafia do raportu.
+ * takiej dostawy nie ma z czym się porównać i nie trafia do raportu. Dostawa ponad {@link #MAX_PLAUSIBLE_FACTOR} razy
+ * tańsza od sprawdzanej też nie jest ceną odniesienia (inna jednostka, gratis, błąd na bonie).
  */
 @Service
 public class OverpaymentService {
@@ -74,6 +75,12 @@ public class OverpaymentService {
     public static final int HISTORY_DAYS = 180;
     /** Z mniejszej liczby dostaw nie widać, jaka ilość jest zwykła. */
     private static final int MIN_DELIVERIES_FOR_MEDIAN = 3;
+    /**
+     * Cena odniesienia ponad tyle razy niższa od sprawdzanej nie jest porównywalna: przepłacenie o ponad 100% to
+     * prawie zawsze inna jednostka (sztuka kontra zgrzewka), gratis albo cena po rabacie na bonie, a nie podwyżka
+     * (np. mleko 0,69 zł wobec 4,30 zł). Taka dostawa nie jest ceną odniesienia, pozostałe dalej się liczą.
+     */
+    static final BigDecimal MAX_PLAUSIBLE_FACTOR = BigDecimal.TWO;
     /** Cena do 5 gr to cena symboliczna (towar za 0,01 zł), a nie cena zakupu. */
     private static final BigDecimal SYMBOLIC_PRICE = new BigDecimal("0.05");
     /** Początki kodów: mięso samoobsługa, mięso baza, garmażerka, drób samoobsługa, owoce i warzywa, papierosy. */
@@ -256,6 +263,10 @@ public class OverpaymentService {
             return null;
         }
         BigDecimal price = value.divide(quantity, 4, RoundingMode.HALF_UP);
+        recent.removeIf(reference -> price(reference).multiply(MAX_PLAUSIBLE_FACTOR).compareTo(price) < 0);
+        if (recent.isEmpty()) {
+            return null;
+        }
         BigDecimal lowest = recent.stream().map(OverpaymentService::price).min(Comparator.naturalOrder())
                 .orElseThrow();
         if (price.compareTo(lowest.multiply(THRESHOLD_FACTOR)) <= 0) {

@@ -26,10 +26,15 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             podzielona przez ostatnią cenę zakupu sztuki z kartoteki (catalogPurchase), nazwa z kartoteki.
             Gdy jednostka to już sztuka, podaj 1. Gdy nie jesteś pewny, pomiń pozycję. Nie zgaduj.""";
     static final String LINK_INSTRUCTION = """
-            Sklep spożywczy Intermarché wprowadza fakturę. Pozycje nie mają kodu EAN. Dla każdej wybierz z listy
-            candidates artykuł z kartoteki sklepu, który jest DOKŁADNIE tym towarem (ta sama marka, rodzaj, smak,
-            gramatura). Pomocą jest też cena zakupu podobna do unitNet. Gdy żaden kandydat nie jest na pewno tym
-            towarem, pomiń pozycję. Pomyłka kosztuje więcej niż brak odpowiedzi.""";
+            Sklep spożywczy Intermarché wprowadza fakturę. Pozycje nie mają kodu EAN (code to kod dostawcy albo
+            nazwa). Dla każdej wybierz z listy candidates artykuł z kartoteki sklepu, który jest DOKŁADNIE tym towarem
+            (ten sam rodzaj, smak, wariant i gramatura; marka, gdy faktura ją podaje). Kartoteka skraca nazwy
+            ("ZUREK DOM. 0,5L" to "Żurek Domowy 500 ml"), a 500 ml = 0,5 L. Pole source mówi, skąd kandydat:
+            "elsewhere" = ten sam kod tego dostawcy jest przypięty do tego artykułu w innym sklepie firmy (mocna
+            wskazówka), "supplier" = artykuł z asortymentu tego dostawcy (kupowany od niego albo z nim w kartotece),
+            "name" = tylko podobna nazwa. Pomocą jest też cena zakupu purchasePrice podobna do unitNet. Gdy żaden
+            kandydat nie jest na pewno tym towarem, pomiń pozycję: wtedy wybierze człowiek. Pomyłka kosztuje więcej
+            niż brak odpowiedzi.""";
     static final String SAME_INSTRUCTION = """
             Sklep spożywczy Intermarché wprowadza fakturę. Pozycje mają kod EAN (code), którego nie ma w kartotece
             sklepu. Zwykle to nowy towar, ale bywa, że producent zmienił kod albo opakowanie ma inny kod, a towar jest już
@@ -97,7 +102,11 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             for (Candidate c : q.candidates()) {
                 text.append("  - itm8=").append(c.itm8()).append("; name=").append(c.name())
                         .append("; brand=").append(c.brand() == null ? "" : c.brand())
-                        .append("; purchasePrice=").append(plain(c.purchasePrice())).append('\n');
+                        .append("; purchasePrice=").append(plain(c.purchasePrice()));
+                if (c.source() != null) {
+                    text.append("; source=").append(c.source());
+                }
+                text.append('\n');
             }
         }
         JsonNode node = gemini.generate(model, AiFeature.DELIVERY_ENTRY, body(instruction, text.toString(),

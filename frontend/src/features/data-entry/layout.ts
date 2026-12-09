@@ -77,7 +77,8 @@ export const TOOLBAR_MIN: Record<ToolbarItemId, { rows: number; width: number; t
   split: { rows: 1, width: 8.5 },
   quantity: { rows: 1, width: 6.75 },
   duplicates: { rows: 1, width: 10.5 },
-  lowMargin: { rows: 1, width: 10.5 },
+  // Klucz „lowMargin” został z czasu przycisku „Za mała marża” (układy zapisane na kontach), dziś to „Filtry”.
+  lowMargin: { rows: 1, width: 6.5 },
   deposit: { rows: 1, width: 11.5 },
   cheap: { rows: 1, width: 13 },
   showAll: { rows: 1, width: 11.5 },
@@ -104,7 +105,7 @@ export const TOOLBAR_LABELS: Record<ToolbarItemId, string> = {
   split: 'Podziel ilość',
   quantity: 'Ilość: 0 / 1',
   duplicates: 'Ten sam EAN',
-  lowMargin: 'Za mała marża',
+  lowMargin: 'Filtry',
   deposit: 'Brakująca kaucja',
   cheap: 'Tańsze od podobnych',
   showAll: 'Pokaż wszystkie',

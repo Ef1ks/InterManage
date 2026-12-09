@@ -334,6 +334,13 @@ public class Delivery {
         this.entryStartedAt = Instant.now();
     }
 
+    /** Zmiana podglądu w trakcie przeglądania (np. artykuł wybrany ręcznie); kto i kiedy zaczął, zostaje. */
+    public void updateProposal(EntryState state, String proposal, String error) {
+        this.entryState = state;
+        this.entryProposal = proposal;
+        this.entryError = error;
+    }
+
     /** Podgląd zaakceptowany: plik XML w kolejce agenta. */
     public void saving(String proposal, int edits, boolean auto, UUID xmlQueueItemId, UUID priceFileId) {
         this.entryState = EntryState.SAVING;

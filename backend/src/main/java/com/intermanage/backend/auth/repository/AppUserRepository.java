@@ -20,6 +20,11 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
     @Query("select u from AppUser u where u.username = :username")
     Optional<AppUser> findWithRoleByUsername(String username);
 
+    /** Konta (nieusunięte) z tym adresem e-mail, do logowania mailem zamiast loginu. */
+    @EntityGraph(attributePaths = {"role", "role.permissions"})
+    @Query("select u from AppUser u where u.email = :email and u.deletedAt is null")
+    List<AppUser> findWithRoleByEmail(String email);
+
     @EntityGraph(attributePaths = {"role", "stores"})
     @Query("select u from AppUser u order by lower(u.displayName)")
     List<AppUser> findAllWithRole();

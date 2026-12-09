@@ -29,6 +29,8 @@ public final class PluCardMacro {
     /** Typ PLU na wagę (2); na sztuki (1) wybiera się tylko w makrze z przeglądarki. */
     private static final String WEIGHED_PLU_TYPE = "2";
     private static final String PLU = "%PLU%";
+    /** Ostatni argument WEBREAD: odczytana wartość wraca z wynikiem makra (kod PLU; ostatni odczyt = kod artykułu). */
+    private static final int REPORT = 1;
 
     private static final String ARTICLE_TAB = "mnTp_ARTICLE";
     private static final String ARTICLE_MENU = "mnTv_ARTICLE_ar-e001_FicheArticle";
@@ -93,8 +95,9 @@ public final class PluCardMacro {
                 web("WEBWAIT", EAN_CODES, "", PAGE_TIMEOUT_MS),
                 web("WEBCLICK", EAN_CODES)));
         out.addAll(openRow(ean, eanValue));
-        // Kod PLU zapamiętany od razu: po zapisie Mercalys czyści szczegóły wiersza.
-        out.add(web("WEBREAD", PLU_FIELD, "PLU", "^(\\d{1,4})?$", PAGE_TIMEOUT_MS));
+        // Kod PLU zapamiętany od razu: po zapisie Mercalys czyści szczegóły wiersza. REPORT = odczyt wraca w wyniku
+        // makra na serwer (telefon pokazuje kod PLU; RetiloDo sprzed 1.05 ignoruje ten argument).
+        out.add(web("WEBREAD", PLU_FIELD, "PLU", "^(\\d{1,4})?$", PAGE_TIMEOUT_MS, REPORT));
         out.add(web("WEBIFVALUE", PLU_FIELD, "^0?$", "ma-plu", 500));
 
         // Bez kodu PLU: nowy z sekcji wagi. Sekcja (nadaje numer klawisza wagi), kod PLU, dopiero potem typ PLU
@@ -102,7 +105,7 @@ public final class PluCardMacro {
         out.add("# Nowy kod PLU, sekcja wagi " + card.section());
         out.addAll(unit());
         out.add(web("WEBKEY", SECTION, "^a" + card.section() + "{Tab}"));
-        out.add(web("WEBREAD", SCALE_KEY, "PLU", "^[1-9]\\d{0,3}$", SCALE_KEY_TIMEOUT_MS));
+        out.add(web("WEBREAD", SCALE_KEY, "PLU", "^[1-9]\\d{0,3}$", SCALE_KEY_TIMEOUT_MS, REPORT));
         out.add(web("WEBKEY", PLU_FIELD, "^a" + PLU + "{Tab}"));
         out.add(web("WEBVALUE", PLU_FIELD, "^" + PLU + "$"));
         out.addAll(type());

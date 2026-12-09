@@ -43,7 +43,6 @@ import {
   TagsIcon,
   Trash2Icon,
   TicketPercentIcon,
-  TrendingDownIcon,
   Undo2Icon,
   WandSparklesIcon,
   Loader2Icon,
@@ -168,6 +167,8 @@ import {
   VERIFY_COLUMNS,
 } from './grid-values'
 import { ColumnFilter } from './ColumnFilter'
+import { activeFlagCount, matchesFlags, rowFlagTests, type RowFlags } from './row-flags'
+import { RowFlagsFilter } from './RowFlagsFilter'
 import {
   type ColumnFilters,
   type ColumnSort,
@@ -224,7 +225,6 @@ import {
   type RowLink,
   emptyRow,
   mergeVisible,
-  belowRequiredMargin,
   benchmarkKey,
   CHEAP_SHARE,
   cheapPurchase,
@@ -1132,8 +1132,13 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const changedCount = filled.filter((row) => catalogChanges(row).length > 0).length
   const toCheck = rows.filter((row) => nomenclatureState(row) === 'TO_CHECK').length
   const depositCount = filled.filter(missingDeposit).length
-  const lowMargin = (row: DataEntryRow) => serviceKind(row) === null && belowRequiredMargin(row, pricing)
-  const lowMarginCount = filled.filter(lowMargin).length
+  const flagTests = rowFlagTests(pricing)
+  const flagCounts = {
+    margin: filled.filter(flagTests.margin).length,
+    cadencier: filled.filter(flagTests.cadencier).length,
+    promo: filled.filter(flagTests.promo).length,
+    negativeStock: filled.filter(flagTests.negativeStock).length,
+  }
   const cheap = (row: DataEntryRow) => cheapPurchase(row, pricing) !== null
   const cheapCount = filled.filter(cheap).length
   const totals = useMemo(() => invoiceTotals(rows, invoice), [rows, invoice])
@@ -1220,24 +1225,35 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
     .filter(Boolean)
     .join(' · ')
 
-  const applyRowFilter = (kind: RowFilter['kind'], columns: ColumnFilters) => {
-    if (kind === null && Object.keys(columns).length === 0) {
+  const applyRowFilter = (
+    kind: RowFilter['kind'],
+    columns: ColumnFilters,
+    flags: RowFlags = rowFilter?.flags ?? {},
+  ) => {
+    if (kind === null && Object.keys(columns).length === 0 && activeFlagCount(flags) === 0) {
       setRowFilter(null)
       return
     }
     const all = currentDraft().rows
-    const quick = kind === 'deposit' ? missingDeposit : kind === 'margin' ? lowMargin : kind === 'cheap' ? cheap : null
+    const quick = kind === 'deposit' ? missingDeposit : kind === 'cheap' ? cheap : null
     setRowFilter({
       kind,
       columns,
+      flags,
       known: new Set(all.map((row) => row.id)),
       pass: new Set(
-        all.filter((row) => (!quick || quick(row)) && matchesColumns(row, columns, pricing)).map((row) => row.id),
+        all
+          .filter(
+            (row) =>
+              (!quick || quick(row)) && matchesColumns(row, columns, pricing) && matchesFlags(row, flags, flagTests),
+          )
+          .map((row) => row.id),
       ),
     })
   }
   const toggleRowFilter = (kind: NonNullable<RowFilter['kind']>) =>
     applyRowFilter(rowFilter?.kind === kind ? null : kind, rowFilter?.columns ?? {})
+  const setRowFlags = (flags: RowFlags) => applyRowFilter(rowFilter?.kind ?? null, rowFilter?.columns ?? {}, flags)
 
   // ---------- sortowanie z filtra w nagłówku kolumny (jak w Excelu; Ctrl+Z cofa), puste zawsze na końcu.
   // Sam klik w nagłówek dalej zaznacza kolumnę.
@@ -2661,17 +2677,8 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                 </ActionMenu>
               ) : null,
             lowMargin:
-              rows.length > 0 && (lowMarginCount > 0 || rowFilter?.kind === 'margin') ? (
-                <Button
-                  variant="outline"
-                  className={cn(rowFilter?.kind === 'margin' && ACTION_TONES.warn)}
-                  aria-pressed={rowFilter?.kind === 'margin'}
-                  onClick={() => toggleRowFilter('margin')}
-                  title="Artykuły z marżą poniżej wymaganej na ich nomenklaturze (Ustawienia sklepu → Marża wymagana)"
-                >
-                  <TrendingDownIcon />
-                  <span className="min-w-0 truncate">Za mała marża ({lowMarginCount})</span>
-                </Button>
+              rows.length > 0 ? (
+                <RowFlagsFilter flags={rowFilter?.flags ?? {}} counts={flagCounts} onChange={setRowFlags} />
               ) : null,
             cheap:
               rows.length > 0 && (cheapCount > 0 || rowFilter?.kind === 'cheap') ? (
@@ -3090,8 +3097,9 @@ const ROW_ACTION = 'h-full min-w-0 flex-1 rounded-md px-0 @max-[1.1rem]:[&_svg]:
  * te, które przeszły filtr.
  */
 type RowFilter = {
-  kind: 'deposit' | 'margin' | 'cheap' | null
+  kind: 'deposit' | 'cheap' | null
   columns: ColumnFilters
+  flags: RowFlags
   known: Set<string>
   pass: Set<string>
 }

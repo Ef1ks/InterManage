@@ -23,7 +23,15 @@ public interface DeliveryEntryAssistant {
     /** Pozycja → sztuk w opakowaniu (1 = cena już za sztukę); brak klucza = model nie wie. */
     Map<Integer, Integer> packSizes(List<PackQuestion> questions);
 
-    record Candidate(String itm8, String name, String brand, BigDecimal purchasePrice) {
+    /**
+     * Artykuł z kartoteki do wyboru. {@code source}: skąd się wziął (podobna nazwa, asortyment tego dostawcy, ten kod
+     * przypięty w innym sklepie firmy), pusty, gdy nieznany.
+     */
+    record Candidate(String itm8, String name, String brand, BigDecimal purchasePrice, String source) {
+
+        public Candidate(String itm8, String name, String brand, BigDecimal purchasePrice) {
+            this(itm8, name, brand, purchasePrice, null);
+        }
     }
 
     record LinkQuestion(int no, String invoiceName, String code, BigDecimal unitNet, List<Candidate> candidates) {

@@ -10,7 +10,8 @@ import java.util.regex.Pattern;
 
 /**
  * Nazwa nowego artykułu od modelu: bez napisu o kaucji i bez marki, bo kaucja to osobna informacja przy pozycji, a marka
- * ma swoją kolumnę. Model mimo zasad potrafi je zostawić, więc sprawdzamy to tutaj.
+ * ma swoją kolumnę. Model mimo zasad potrafi je zostawić, więc sprawdzamy to tutaj. Napoje i alkohol dostają potem markę
+ * z przodu, gdy jest na nią miejsce ({@link #withBrand}).
  */
 public final class ArticleName {
 
@@ -125,6 +126,22 @@ public final class ArticleName {
             fitted = fitted.substring(0, room).strip();
         }
         return withLabel ? fitted + " " + label : fitted;
+    }
+
+    /**
+     * Nazwa z marką na początku ({@code COCA COLA ZERO 500ML}), gdy razem mieszczą się w {@code limit} znakach; inaczej
+     * nazwa bez zmian. Nazwy, która już ma markę (całe słowa), nie zmienia.
+     */
+    public static String withBrand(String name, String brand, int limit) {
+        if (name == null || name.isBlank() || brand == null) {
+            return name;
+        }
+        String label = Measure.plain(brand).replaceAll("[^A-Z0-9&'-]+", " ").replaceAll("\\s+", " ").strip();
+        if (label.isEmpty() || label.equals("-") || !withoutBrand(name, brand).equals(name)) {
+            return name;
+        }
+        String branded = label + " " + name.strip();
+        return branded.length() <= limit ? branded : name;
     }
 
     /** Słowo z zamianami, które model robi zamiast zdjęcia ogonka, sprowadzonymi do jednej postaci. */

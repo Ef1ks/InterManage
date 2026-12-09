@@ -2,6 +2,8 @@ package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -13,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -55,6 +58,10 @@ class DeliveryAutomationIntegrationTests {
     private static final String BREAD_EAN = "5900000000017";
     private static final String ROLL_EAN = "5900000000024";
     private static final String NUMBER = "2039/10/2026/FA";
+    private static final String SOUP_EAN = "5900000000031";
+    /** Pozycja bez EAN-u: w kartotece ten towar ma skróconą nazwę, której wyszukiwarka po nazwie nie widzi. */
+    private static final String SOUP_LINE = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>ZUREK DOMOWY 500 ML</P_7>"
+            + "<P_8A>SZT</P_8A><P_8B>6</P_8B><P_9A>3.00</P_9A><P_11>18.00</P_11><P_12>5</P_12></FaWiersz>";
 
     @Autowired
     MockMvc mvc;
@@ -170,6 +177,10 @@ class DeliveryAutomationIntegrationTests {
         assertThat(jdbc.queryForObject("""
                 select count(*) from store_file_queue where store_id = ?::uuid and folder_key = 'data-entry-xml'""",
                 Integer.class, storeId)).isEqualTo(1);
+        // Faktura wprowadzona z dostawy ma status „wczytana” w oknie wczytywania faktur.
+        assertThat(jdbc.queryForObject("""
+                select count(*) from data_entry_invoice_marks where store_id = ?::uuid and invoice_id = ?::uuid
+                and kind = 'LOADED' and deleted_at is null""", Integer.class, storeId, invoiceId)).isEqualTo(1);
         assertThat(jdbc.queryForList("""
                 select content from data_entry_price_control_files where store_id = ?::uuid""", byte[].class,
                 storeId)).singleElement().satisfies(content -> assertThat(new String(content,
@@ -265,6 +276,74 @@ class DeliveryAutomationIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         List<String> flags = JsonPath.read(proposal, "$.flags");
         assertThat(flags).anyMatch(flag -> flag.contains("Kaucja z faktury 4,50 zł"));
+    }
+
+    @Test
+    void lineWithoutEanGetsArticleFromSupplierAssortmentByModel() throws Exception {
+        soupOfSupplier();
+        when(assistant.available()).thenReturn(true);
+        when(assistant.pickProducts(any())).thenAnswer(call -> {
+            List<DeliveryEntryAssistant.LinkQuestion> questions = call.getArgument(0);
+            assertThat(questions).singleElement().satisfies(question -> assertThat(question.candidates())
+                    .anyMatch(c -> "33333333".equals(c.itm8()) && "supplier".equals(c.source())));
+            return Map.of(questions.getFirst().no(), "33333333");
+        });
+        String id = enteredPreview(NUMBER, SOUP_LINE, "45.50");
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("PREVIEW"));
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[2].known").value(true))
+                .andExpect(jsonPath("$.lines[2].itm8").value("33333333"))
+                .andExpect(jsonPath("$.lines[2].picked").value(false))
+                .andExpect(jsonPath("$.lines[2].linkCode").value("ZUREK DOMOWY 500 ML"))
+                .andReturn().getResponse().getContentAsString();
+        List<String> notes = JsonPath.read(proposal, "$.lines[2].notes");
+        assertThat(notes).anyMatch(note -> note.contains("asortymentu dostawcy"));
+    }
+
+    @Test
+    void lineWithoutArticleWaitsForPickInPreviewAndLinksOnAccept() throws Exception {
+        soupOfSupplier();
+        String id = enteredPreview(NUMBER, SOUP_LINE, "45.50");
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("MANUAL"))
+                .andExpect(jsonPath("$.progress.entryError").value(startsWith("AI nie znalazło")));
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].manual").value(true))
+                .andExpect(jsonPath("$.lines[2].linkCode").value("ZUREK DOMOWY 500 ML"));
+
+        mvc.perform(put(path("/" + id + "/entry/lines/3/article")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"itm8\":\"33333333\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("PREVIEW"));
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(true))
+                .andExpect(jsonPath("$.lines[2].manual").value(false))
+                .andExpect(jsonPath("$.lines[2].picked").value(true))
+                .andExpect(jsonPath("$.lines[2].ean").value(SOUP_EAN))
+                .andExpect(jsonPath("$.lines[2].quantity").value(6))
+                .andExpect(jsonPath("$.lines[2].salePrice").value(5.99));
+
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("SAVING"));
+        assertThat(jdbc.queryForObject("""
+                select count(*) from data_entry_product_links l join products p on p.id = l.product_id
+                where l.store_id = ?::uuid and l.invoice_code = 'ZUREK DOMOWY 500 ML' and p.itm8 = '33333333'
+                    and l.deleted_at is null""", Integer.class, storeId)).isEqualTo(1);
+    }
+
+    /** Żurek w kartotece z dostawcą z listy dostawców (asortyment dostawcy faktury). */
+    private void soupOfSupplier() {
+        String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        product(productImport, "33333333", SOUP_EAN, "ZUREK DOM. 0,5L", "3.0000", "5.99");
+        jdbc.update("update products set supplier = 'Piekarnia Sikora' where store_id = ?::uuid and itm8 = '33333333'",
+                storeId);
     }
 
     /** Dostawa z fakturą z dodatkowymi pozycjami ({@code extraLines}) i jej podgląd. */

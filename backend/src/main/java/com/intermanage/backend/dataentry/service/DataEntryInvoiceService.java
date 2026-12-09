@@ -207,6 +207,15 @@ public class DataEntryInvoiceService {
         return items(storeId, List.of(invoice)).getFirst();
     }
 
+    /**
+     * Faktura wprowadzona poza oknem wczytywania („Wprowadź” w Nowych dostawach, też automat): znacznik „wczytana”
+     * jak po „Wczytaj do tabeli”, żeby nie czekała na liście do wczytania.
+     */
+    @Transactional
+    public void markLoaded(UUID storeId, UUID invoiceId, UUID userId) {
+        addMark(storeId, invoiceId, InvoiceMarkKind.LOADED, userId);
+    }
+
     private void addMark(UUID storeId, UUID invoiceId, InvoiceMarkKind kind, UUID userId) {
         if (marks.findByStoreIdAndInvoiceIdAndKindAndDeletedAtIsNull(storeId, invoiceId, kind).isEmpty()) {
             marks.saveAndFlush(new DataEntryInvoiceMark(storeId, invoiceId, kind, user(userId)));

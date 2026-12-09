@@ -135,17 +135,24 @@ sealed partial class Player
     {
         var deadline = Tick + (started ? 120000 : 20000);
         var waited = false;
+        var dismissed = false;
         while (true)
         {
             var state = MercalysState(title);
             if (state == "MENU")
             {
+                // Po „Powrót” menu pojawia się po 5-10 s i jeszcze się wczytuje.
                 if (started || waited)
-                    Pause(5000);
+                    Pause(dismissed ? 10000 : 5000);
                 return "";
             }
             if (state == "LOGIN")
                 break;
+            if (state == "NOTICE")
+            {
+                dismissed = true;
+                deadline = Math.Max(deadline, Tick + 60000);
+            }
             if (Tick >= deadline)
                 return started ? "Mercalys nie pokazał ani logowania, ani menu głównego w ciągu 2 minut." : "";
             waited = true;
@@ -180,10 +187,21 @@ sealed partial class Player
     string WaitForMercalysMenu(string title, int timeoutMs)
     {
         var deadline = Tick + timeoutMs;
+        var dismissed = false;
         while (true)
         {
-            if (MercalysState(title) == "MENU")
+            var state = MercalysState(title);
+            if (state == "MENU")
+            {
+                if (dismissed)
+                    Pause(5000); // menu po „Powrót” jeszcze się wczytuje (dalsze 5 s dokłada logowanie)
                 return "";
+            }
+            if (state == "NOTICE")
+            {
+                dismissed = true;
+                deadline = Math.Max(deadline, Tick + 60000);
+            }
             if (Tick >= deadline)
                 return "Nie pojawił się element \"" + MercalysMenu + "\".";
             Pause(300);
@@ -191,28 +209,48 @@ sealed partial class Player
     }
 
     /// <summary>
-    /// "MENU", "LOGIN" albo "" (jeszcze nic). Komunikat na głównej stronie z przyciskiem „Powrót” (bywa przy pierwszym
-    /// wejściu w sklepie w danym dniu) klika i odpowiada "": szukamy go tylko, gdy nie ma menu ani logowania, więc
-    /// zalogowany Mercalys nic na tym nie traci.
+    /// "MENU", "LOGIN", "NOTICE" (zamknięty komunikat z „Powrót”, menu przyjdzie za 5-10 s) albo "" (jeszcze nic).
+    /// Komunikat z „Powrót” (bywa przy pierwszym wejściu w sklepie w danym dniu) szukamy poza stroną końca okresu
+    /// tylko wtedy, gdy nie ma menu ani logowania, więc zalogowany Mercalys nic na tym nie traci.
     /// </summary>
     string MercalysState(string title)
     {
+        // Koniec okresu (FinDePeriode/FP-E007, raz dziennie przy pierwszym wejściu) potrafi stać obok menu, więc
+        // sprawdzamy go przed menu, ale tylko na tej stronie: „Powrót” na innych ekranach zostaje nietknięty.
+        if (DismissMercalysNotice(title, true))
+            return "NOTICE";
         if (WebWait(title, MercalysMenu, "", 0) == "")
             return "MENU";
         if (WebWait(title, MercalysPasswordField, "", 0) == "")
             return "LOGIN";
+        return DismissMercalysNotice(title, false) ? "NOTICE" : "";
+    }
+
+    /// <summary>
+    /// Klika „Powrót” na komunikacie Mercalys. Przycisk ma id btnB1_Retour_LnkBouton albo (koniec okresu, FP-E007)
+    /// btnB1_Abandon_LnkBouton i bywa bez tekstu (sam obrazek). periodEndOnly: tylko na stronie FinDePeriode.
+    /// </summary>
+    bool DismissMercalysNotice(string title, bool periodEndOnly)
+    {
         foreach (var hwnd in Win.List(title))
         {
             foreach (var doc in Html.Documents(hwnd))
             {
                 if (!Html.PageLoaded(doc))
                     continue;
-                var button = Html.ById(doc, "btnB1_Retour_LnkBouton");
+                if (periodEndOnly)
+                {
+                    var address = "";
+                    try { address = Html.Url(doc); } catch { }
+                    if (!Ahk.Match(address, @"i)/FinDePeriode/FP-E\d+\.aspx"))
+                        continue;
+                }
+                var button = Html.ById(doc, "btnB1_Retour_LnkBouton") ?? Html.ById(doc, "btnB1_Abandon_LnkBouton");
                 if (button == null)
                 {
                     foreach (var element in Html.AllElements(doc))
                     {
-                        if (Ahk.Match(Com.Str(element, "id"), @"i)^btnB\d+_Retour_LnkBouton$") || Html.IsButton(element, "Powrót"))
+                        if (Ahk.Match(Com.Str(element, "id"), @"i)^btnB\d+_(Retour|Abandon)_LnkBouton$") || Html.IsButton(element, "Powrót"))
                         {
                             button = element;
                             break;
@@ -225,10 +263,10 @@ sealed partial class Player
                 try { Html.ClickWithoutWaiting(doc, button); }
                 catch { continue; }
                 Pause(1000); // strona po Powrót dopiero się przeładowuje
-                return "";
+                return true;
             }
         }
-        return "";
+        return false;
     }
 
     /// <summary>

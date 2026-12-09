@@ -24,9 +24,9 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
 
     <!-- Wersja 0.NN jak w player.ahk (backend porównuje ją z wymaganą przez makro); podbijamy przy każdej zmianie, też w App.Version. -->
-    <Version>1.4.0</Version>
-    <FileVersion>1.4.0.0</FileVersion>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <Version>1.5.0</Version>
+    <FileVersion>1.5.0.0</FileVersion>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
     <Company>retilo</Company>
     <Product>RetiloDo</Product>
     <AssemblyTitle>RetiloDo - odtwarzacz makr</AssemblyTitle>

@@ -283,6 +283,7 @@ export function ReviewedDeliveryRow({
   report,
   delivery,
   pills,
+  dataEntry,
   emptyText,
   open,
   onToggle,
@@ -292,6 +293,8 @@ export function ReviewedDeliveryRow({
   report: ReviewedReport
   delivery: ReviewedDelivery
   pills: ReactNode
+  /** Akcja wprowadzania danych w miejsce zwykłego „Bon do wprowadzania danych” (np. menu z wyborem artykułów). */
+  dataEntry?: ReactNode
   emptyText: string
   open: boolean
   onToggle: () => void
@@ -365,9 +368,9 @@ export function ReviewedDeliveryRow({
             <Link
               to={documentPaths.document('PZ', delivery.id)}
               className="inline-flex items-center gap-1 text-sm font-medium underline-offset-4 hover:underline"
-              title={`Numer wewnętrzny ${delivery.number}`}
+              title={`Bon ${bonNumber(delivery.number)} w Dokumentach (numer wewnętrzny ${delivery.number})`}
             >
-              Otwórz bon {bonNumber(delivery.number)}
+              Otwórz w Dokumentach
               <ArrowUpRightIcon aria-hidden className="size-3.5" />
             </Link>
             <CopyButton
@@ -375,7 +378,7 @@ export function ReviewedDeliveryRow({
               label={`Kopiuj numer bonu ${bonNumber(delivery.number)}`}
               className="-ml-2 mr-auto"
             />
-            <OpenDeliveryInDataEntry documentId={delivery.id} size="default" />
+            {dataEntry ?? <OpenDeliveryInDataEntry documentId={delivery.id} size="default" />}
             {canEdit && (
               <div className="flex flex-wrap gap-2">
                 {status !== 'REPORTED' && status !== 'RESOLVED' && (
@@ -482,7 +485,8 @@ export function CadencierDifference({
           : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300',
       )}
     >
-      {difference > 0 ? 'drożej o ' : 'taniej o '}
+      {/* „zakup”: napis stoi pod ceną z cadencier, a mówi o cenie od dostawcy. */}
+      {difference > 0 ? 'zakup drożej o ' : 'zakup taniej o '}
       {formatPrice(Math.abs(difference))} zł
       {percent != null && ` (${formatPercent(Math.abs(Math.round(percent * 10) / 10))})`}
     </span>
