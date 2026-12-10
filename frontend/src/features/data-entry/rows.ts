@@ -501,13 +501,13 @@ const DEPOSIT_PRICE = 0.5
 const near = (value: number, target: number) => Math.abs(value - target) < 0.005
 
 /**
- * Kaucja (nazwa z „kaucja”, 50 gr za sztukę netto albo brutto) i dostawa (nazwa z „dostawa” / „transport”, dowolna
+ * Kaucja (nazwa z „kaucja” albo DRS, 50 gr za sztukę netto albo brutto) i dostawa (nazwa z „dostawa” / „transport”, dowolna
  * kwota) idą na dół tabeli i nie trafiają do Excela. Artykuł z kartoteki nigdy nią nie jest.
  */
 export function serviceKind(row: DataEntryRow): ServiceKind | null {
   if (row.known) return null
   const name = plain(row.invoiceName ?? row.name)
-  if (/KAUCJ/.test(name) && row.unitNet !== null) {
+  if ((/KAUCJ/.test(name) || /(?<![A-Z0-9])DRS(?![A-Z0-9])/.test(name)) && row.unitNet !== null) {
     const gross = row.vatPercent === null ? null : row.unitNet * (1 + row.vatPercent / 100)
     if (near(row.unitNet, DEPOSIT_PRICE) || (gross !== null && near(gross, DEPOSIT_PRICE))) return 'deposit'
   }

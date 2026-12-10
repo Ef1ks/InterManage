@@ -138,8 +138,16 @@ public class DeliveryInvoiceService {
                 day.plusDays(DAYS_AFTER)).stream().filter(invoice -> !invoice.isCorrection()).toList();
         Set<UUID> taken = taken(found);
         List<KsefInvoice> free = found.stream().filter(invoice -> !taken.contains(invoice.getId())).toList();
-        KsefInvoice chosen = free.stream().filter(invoice -> numberMatches(invoice, delivery.getDocumentNumber()))
+        String number = delivery.getDocumentNumber();
+        KsefInvoice chosen = free.stream().filter(invoice -> exactNumberMatches(invoice, number))
                 .findFirst().orElse(null);
+        if (chosen == null) {
+            // Skrócony numer („31042” zamiast „IFSYH2600031042”) tylko wtedy, gdy pasuje do jednej faktury.
+            List<KsefInvoice> shortened = free.stream().filter(invoice -> shortNumberMatches(invoice, number)).toList();
+            if (shortened.size() == 1) {
+                chosen = shortened.getFirst();
+            }
+        }
         if (chosen == null && byDateAllowed(delivery, sellerNip, found, day)) {
             boolean withNumber = hasNumber(delivery.getDocumentNumber());
             List<KsefInvoice> close = free.stream()
@@ -357,6 +365,10 @@ public class DeliveryInvoiceService {
      * dokładnej zgodności (bez spacji i znaków) liczy się ten sam ciąg liczb w tej samej kolejności.
      */
     static boolean numberMatches(KsefInvoice invoice, String documentNumber) {
+        return exactNumberMatches(invoice, documentNumber) || shortNumberMatches(invoice, documentNumber);
+    }
+
+    private static boolean exactNumberMatches(KsefInvoice invoice, String documentNumber) {
         if (!hasNumber(documentNumber)) {
             return false;
         }
@@ -365,6 +377,36 @@ public class DeliveryInvoiceService {
             return true;
         }
         return invoice.getDeliveryNotes().stream().anyMatch(note -> sameNumber(note, documentNumber));
+    }
+
+    /** Numer z telefonu to sam numer kolejny z numeru faktury albo WZ na fakturze (patrz {@link #shortNumber}). */
+    private static boolean shortNumberMatches(KsefInvoice invoice, String documentNumber) {
+        return shortNumber(invoice.getInvoiceNumber(), documentNumber)
+                || invoice.getDeliveryNotes().stream().anyMatch(note -> shortNumber(note, documentNumber));
+    }
+
+    /**
+     * Telefon (i człowiek) czyta z dokumentu sam numer kolejny: „31042” zamiast „IFSYH2600031042” (Mlekovita: rok,
+     * zera, numer) albo „WZ/31042/12/2026”. Liczy się, gdy numer z telefonu to same cyfry (co najmniej 4 bez zer
+     * wiodących), a pełny numer ma dokładnie jedną taką liczbę: równą albo z rokiem (2 lub 4 cyfry) i co najmniej
+     * jednym zerem przed nią, a pozostałe liczby wyglądają na datę (do 2 cyfr albo rok 20xx).
+     */
+    public static boolean shortNumber(String full, String documentNumber) {
+        String digits = plain(documentNumber).replaceFirst("^0+(?=\\d)", "");
+        if (digits.length() < 4 || !digits.chars().allMatch(Character::isDigit)) {
+            return false;
+        }
+        // Rok bez zer za nim („1231042”) to inna liczba, nie „31042”.
+        Pattern sequence = Pattern.compile("(?:(?:\\d{2}|20\\d{2})0+)?" + digits);
+        int found = 0;
+        for (String group : numberGroups(withoutDate(full))) {
+            if (sequence.matcher(group).matches()) {
+                found++;
+            } else if (group.length() > 2 && !(group.length() == 4 && group.startsWith("20"))) {
+                return false;
+            }
+        }
+        return found == 1;
     }
 
     static boolean sameNumber(String a, String b) {

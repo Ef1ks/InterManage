@@ -15,9 +15,12 @@ import java.util.regex.Pattern;
  */
 public final class ArticleName {
 
-    /** KAUCJA, +KAUCJA, Z KAUCJA, KAUC, SYSTEM KAUCYJNY; KAUCZUK to nie kaucja. Grupa 1: BEZ KAUCJI. */
+    /**
+     * KAUCJA, +KAUCJA, Z KAUCJA, KAUC, SYSTEM KAUCYJNY, DRS (system kaucyjny, „PUSZKA_DRS”); KAUCZUK to nie kaucja.
+     * Grupa 1: BEZ KAUCJI.
+     */
     private static final Pattern DEPOSIT = Pattern.compile(
-            "(?:\\+\\s*)?(?<![A-Z0-9])(?:(BEZ)\\s+|(?:Z|SYSTEM)\\s+)?KAUC(?!Z)[A-Z]*(?![A-Z0-9])");
+            "(?:\\+\\s*)?(?<![A-Z0-9])(?:(BEZ)\\s+|(?:Z|SYSTEM)\\s+)?(?:KAUC(?!Z)[A-Z]*|DRS)(?![A-Z0-9])");
 
     /** Słowo z samych liter (po {@link Measure#plain}). */
     private static final Pattern LETTERS = Pattern.compile("[A-Z]+");

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -95,11 +96,11 @@ public class KsefInvoiceReader {
         private static final BigDecimal DEPOSIT_TOLERANCE = new BigDecimal("0.005");
 
         /**
-         * Kaucja za opakowanie (jak we wprowadzaniu danych): nazwa z "kaucj" i 50 gr za sztukę netto albo brutto.
+         * Kaucja za opakowanie (jak we wprowadzaniu danych): nazwa z "kaucj" albo DRS i 50 gr za sztukę netto albo brutto.
          * Przyjęcie PZ nigdy jej nie ma, więc porównania z fakturą ją pomijają.
          */
         public boolean deposit() {
-            if (name == null || !name.toUpperCase(Locale.ROOT).contains("KAUCJ")) {
+            if (!depositName(name)) {
                 return false;
             }
             return Stream.of(unitNet, unitGross, perPiece(net), perPiece(gross)).filter(Objects::nonNull)
@@ -118,11 +119,22 @@ public class KsefInvoiceReader {
         }
     }
 
+    private static final Pattern DRS = Pattern.compile("(?<![A-Z0-9])DRS(?![A-Z0-9])");
+
+    /** Nazwa mówi o kaucji: „kaucj…” albo DRS (system kaucyjny, np. „Opłata DRS”, „PUSZKA_DRS”). */
+    public static boolean depositName(String name) {
+        if (name == null) {
+            return false;
+        }
+        String upper = name.toUpperCase(Locale.ROOT);
+        return upper.contains("KAUCJ") || DRS.matcher(upper).find();
+    }
+
     /** Obciążenie albo odliczenie z sekcji Rozliczenie (np. „Zwrot z tytułu kaucji”). */
     public record SettlementItem(String reason, BigDecimal amount) {
 
         public boolean deposit() {
-            return reason != null && reason.toUpperCase(Locale.ROOT).contains("KAUCJ");
+            return depositName(reason);
         }
     }
 

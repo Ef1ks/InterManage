@@ -13,6 +13,7 @@ import com.intermanage.backend.dataentry.component.Measure;
 import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.intake.component.PackCount;
+import com.intermanage.backend.intake.service.DeliveryEntryService;
 
 /**
  * Automaty przyjęcia dostaw bez bazy: liczba sztuk z nazwy pozycji, skracanie nazwy nowego artykułu, kaucja z faktury
@@ -35,6 +36,42 @@ class DeliveryEntryAutomationTests {
         assertThat(PackCount.fromName("MLEKO UHT 1L")).isNull();
         assertThat(PackCount.fromName("SOK 6X1L 12SZT")).isNull();
         assertThat(PackCount.fromName("PAPIER X1")).isNull();
+    }
+
+    @Test
+    void cartonInInvoiceNameWinsOverStaleCatalogPurchasePrice() {
+        // Faktura (S)FS-325544/26/01SP: karton papierosów /10/, w kartotece cena paczki sprzed podwyżki albo cena kartonu.
+        DeliveryEntryService.Pack stale = DeliveryEntryService.knownPack(new BigDecimal("185.24"),
+                new BigDecimal("14.81"), "P.L&M First Cut Blue 100 /10/ (23.99) TTT PM B26");
+        assertThat(stale.size()).isEqualTo(10);
+        assertThat(stale.flag()).contains("podaje 10").contains("wskazuje 13");
+        DeliveryEntryService.Pack cartonPrice = DeliveryEntryService.knownPack(new BigDecimal("204.60"),
+                new BigDecimal("204.60"), "P.Ld Blue Super Line /10/ (26.50) TTT JTI B26");
+        assertThat(cartonPrice.size()).isEqualTo(10);
+        assertThat(cartonPrice.flag()).isNotNull();
+        DeliveryEntryService.Pack same = DeliveryEntryService.knownPack(new BigDecimal("180.97"),
+                new BigDecimal("18.10"), "P.L&M Blue Loft Ks Slim /10/ (23.50) TTT PM B26");
+        assertThat(same.size()).isEqualTo(10);
+        assertThat(same.flag()).isNull();
+        // Wielopak w nazwie zostaje za kartoteką: zgrzewka 4 jogurtów jest w kartotece jedną sztuką.
+        DeliveryEntryService.Pack multipack = DeliveryEntryService.knownPack(new BigDecimal("30.00"),
+                new BigDecimal("5.00"), "JOGURT 4X125G");
+        assertThat(multipack.size()).isEqualTo(6);
+        assertThat(PackCount.cartonFromName("JOGURT 12X150G")).isNull();
+        assertThat(DeliveryEntryService.knownPack(new BigDecimal("30.00"), null, "JOGURT 12X150G").size())
+                .isEqualTo(12);
+    }
+
+    @Test
+    void cigarettePriceComesFromTheBanderoleInInvoiceName() {
+        BigDecimal vat = new BigDecimal("23");
+        String name = "P.L&M Blue Loft Ks Slim /10/ (23.50) TTT PM B26";
+        assertThat(DeliveryEntryService.banderolePrice(name, new BigDecimal("18.097"), vat))
+                .isEqualByComparingTo("23.50");
+        // Karton liczony jako jedna sztuka: cena zakupu wyższa niż z banderoli, więc to nie cena tej sztuki.
+        assertThat(DeliveryEntryService.banderolePrice(name, new BigDecimal("180.97"), vat)).isNull();
+        assertThat(DeliveryEntryService.banderolePrice("MLEKO 3,2% /12/", new BigDecimal("2.50"), vat)).isNull();
+        assertThat(DeliveryEntryService.banderolePrice("SER (1.99) (2.99)", new BigDecimal("1.00"), vat)).isNull();
     }
 
     @Test

@@ -26,6 +26,12 @@ public record Measure(String unit, BigDecimal netContent, int packCount) {
     private static final String UNIT = "(KG|GR|G|ML|LTR|CL|L)(?![A-Z])";
     /** 5X14G, 6 x 1,5 L; liczba sztuk całkowita. */
     private static final Pattern PACK = Pattern.compile("(?<![\\d,])(\\d{1,3})\\s*[X×*]\\s*" + NUMBER + "\\s*" + UNIT);
+    /**
+     * Karton z wielopakami: „6x4x0,5 L” = 6 opakowań po 4 puszki 0,5 l. Sprzedawana sztuka zależy od ilości na
+     * fakturze (patrz {@link #fromInvoice(String, String, BigDecimal)}), bez niej to pojedyncza puszka.
+     */
+    private static final Pattern NESTED = Pattern.compile(
+            "(?<![\\d,])(\\d{1,3})\\s*[X×*]\\s*(\\d{1,3})\\s*[X×*]\\s*" + NUMBER + "\\s*" + UNIT);
     /** Liczba po "+" to dodatek z promocji ("100+50gr." = 50 sztuk gratis), nie miara. */
     private static final Pattern SIZE = Pattern.compile("(?<![\\d,+])" + NUMBER + "\\s*" + UNIT);
     private static final Set<String> KG_INVOICE_UNITS = Set.of("kg", "kg.", "kilogram");
@@ -53,6 +59,10 @@ public record Measure(String unit, BigDecimal netContent, int packCount) {
             return null;
         }
         String text = plain(name);
+        Matcher nested = NESTED.matcher(text);
+        if (nested.find()) {
+            return parsed(nested.group(3), nested.group(4));
+        }
         Measure found = null;
         Matcher pack = PACK.matcher(text);
         while (pack.find()) {
@@ -80,12 +90,34 @@ public record Measure(String unit, BigDecimal netContent, int packCount) {
      * ser w kręgu) sprzedaje się na wagę - kg i waga 1; inaczej miara z nazwy ({@code null}, gdy jej nie ma).
      */
     public static Measure fromInvoice(String name, String invoiceUnit) {
+        return fromInvoice(name, invoiceUnit, null);
+    }
+
+    /**
+     * Jak {@link #fromInvoice(String, String)}, a karton z wielopakami („6x4x0,5 L”) rozstrzyga ilość z faktury:
+     * wielokrotność wszystkich sztuk w kartonie (24) to pojedyncze puszki (500ML), inna wielokrotność liczby opakowań
+     * (6, 12) to wielopak (4X500ML). Bez ilości pojedyncza sztuka.
+     */
+    public static Measure fromInvoice(String name, String invoiceUnit, BigDecimal quantity) {
         Measure parsed = parse(name);
+        Matcher nested = name == null ? null : NESTED.matcher(plain(name));
+        if (parsed != null && quantity != null && quantity.signum() > 0 && nested.find()) {
+            int packs = Integer.parseInt(nested.group(1));
+            int perPack = Integer.parseInt(nested.group(2));
+            if (perPack > 1 && !multiple(quantity, packs * perPack) && multiple(quantity, packs)) {
+                return new Measure(parsed.unit, parsed.netContent.multiply(BigDecimal.valueOf(perPack)), perPack);
+            }
+        }
         boolean perKg = invoiceUnit != null && KG_INVOICE_UNITS.contains(invoiceUnit.strip().toLowerCase(Locale.ROOT));
         if (perKg && (parsed == null || (KG.equals(parsed.unit) && parsed.netContent.compareTo(BigDecimal.ONE) >= 0))) {
             return new Measure(KG, BigDecimal.ONE, 1);
         }
         return parsed;
+    }
+
+    private static boolean multiple(BigDecimal quantity, int of) {
+        return of > 0 && quantity.stripTrailingZeros().scale() <= 0
+                && quantity.remainder(BigDecimal.valueOf(of)).signum() == 0;
     }
 
     /** Miara z rodzaju sprzedaży i wagi (z kartoteki albo od modelu); {@code null} przy nieznanym rodzaju. */
@@ -128,8 +160,9 @@ public record Measure(String unit, BigDecimal netContent, int packCount) {
      */
     public static String normalizeName(String name, Measure measure) {
         String text = plain(name == null ? "" : name);
-        text = text.replaceAll("(\\d)\\.(\\d)", "$1,$2").replace('.', ' ');
+        text = text.replaceAll("(\\d)\\.(\\d)", "$1,$2").replace('.', ' ').replace('_', ' ');
         text = CARTON.matcher(text).replaceAll(" ");
+        text = NESTED.matcher(text).replaceAll(" ");
         text = PACK.matcher(text).replaceAll(" ");
         text = SIZE.matcher(text).replaceAll(" ");
         text = text.replaceAll("\\s+", " ").strip().replaceAll("^[\\s,/\\-]+|[\\s,/\\-]+$", "");

@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 
 import com.intermanage.backend.dataentry.dto.CorrectionDeliveryLine;
 import com.intermanage.backend.dataentry.dto.DataEntryLine;
+import com.intermanage.backend.ksef.component.KsefInvoiceReader;
 
 /**
  * Plan makra korekty po stronie serwera, dla automatu korekt: ta sama logika co {@code planCorrectionMacro}
@@ -92,7 +93,7 @@ public final class CorrectionPlan {
     /** Kaucja (50 gr za sztukę netto albo brutto) albo dostawa i transport: makro ich nie wpisuje. */
     private static boolean service(DataEntryLine line) {
         String name = plain(line.invoiceName() != null ? line.invoiceName() : "");
-        if (name.contains("KAUCJ") && line.unitNet() != null) {
+        if (KsefInvoiceReader.depositName(name) && line.unitNet() != null) {
             BigDecimal gross = line.vatPercent() == null ? null
                     : line.unitNet().multiply(BigDecimal.ONE.add(line.vatPercent().movePointLeft(2)));
             if (near(line.unitNet(), DEPOSIT_PRICE) || gross != null && near(gross, DEPOSIT_PRICE)) {

@@ -393,11 +393,29 @@ public class DataEntrySuggestionService {
         return tobacco ? null : answer.brand();
     }
 
-    /** Miara nowego artykułu: z faktury, bez niej od modelu, bez obu sztuki. */
+    /**
+     * Miara nowego artykułu: z faktury, bez niej od modelu, bez obu sztuki. Wyjątek: z nazwy wychodzi wielopak
+     * („12x444 ml”), a model, który zna ilość i cenę pozycji, podał jedną sztukę z niego (444 ml): faktura liczy wtedy
+     * pojedyncze butelki z kartonu, więc wygrywa model.
+     */
     private static Measure measure(SuggestionRequest.Item item, SuggestionModel.Answer answer) {
-        Measure parsed = Measure.fromInvoice(item.invoiceName(), item.invoiceUnit());
+        Measure parsed = Measure.fromInvoice(item.invoiceName(), item.invoiceUnit(), item.quantity());
         Measure fromModel = answer != null ? Measure.of(answer.unit(), answer.netContent()) : null;
+        if (singleFromPack(parsed, fromModel)) {
+            return fromModel;
+        }
         return parsed != null ? parsed : fromModel != null ? fromModel : Measure.piece();
+    }
+
+    /** Model podał jedną sztukę z wielopaku z nazwy (ta sama jednostka, waga podzielona przez liczbę sztuk). */
+    private static boolean singleFromPack(Measure parsed, Measure fromModel) {
+        if (parsed == null || fromModel == null || parsed.packCount() <= 1
+                || !parsed.unit().equals(fromModel.unit())) {
+            return false;
+        }
+        BigDecimal single = parsed.netContent().divide(BigDecimal.valueOf(parsed.packCount()), 3,
+                RoundingMode.HALF_UP);
+        return single.compareTo(fromModel.netContent()) == 0;
     }
 
     private static SuggestionPrompt.Item promptItem(SuggestionRequest.Item item, Context context, int index) {
@@ -414,8 +432,8 @@ public class DataEntrySuggestionService {
         List<SuggestionPrompt.Similar> similar = context.similar().get(index).stream().limit(SIMILAR_IN_PROMPT)
                 .map(row -> new SuggestionPrompt.Similar(row.getName(), row.getBrand(), row.getSubfamilyCode()))
                 .toList();
-        return new SuggestionPrompt.Item(item.invoiceName().strip(), item.ean(), item.invoiceUnit(), producer,
-                layer.producer() != null ? layer.producer().count() : 0, similar);
+        return new SuggestionPrompt.Item(item.invoiceName().strip(), item.ean(), item.invoiceUnit(), item.quantity(),
+                item.unitNet(), producer, layer.producer() != null ? layer.producer().count() : 0, similar);
     }
 
     private SuggestionResponse.Suggestion suggestion(Store store, AppUser user, SuggestionRequest request,
@@ -480,11 +498,11 @@ public class DataEntrySuggestionService {
                     return new SuggestionResponse.Proposal(code, sources);
                 }).toList();
 
-        Measure parsed = Measure.fromInvoice(item.invoiceName(), item.invoiceUnit());
+        Measure parsed = Measure.fromInvoice(item.invoiceName(), item.invoiceUnit(), item.quantity());
         Measure fromModel = answer != null ? Measure.of(answer.unit(), answer.netContent()) : null;
         Measure measure = measure(item, answer);
-        boolean unitMismatch = parsed != null && fromModel != null && (!parsed.unit().equals(fromModel.unit())
-                || parsed.netContent().compareTo(fromModel.netContent()) != 0);
+        boolean unitMismatch = parsed != null && fromModel != null && !singleFromPack(parsed, fromModel)
+                && (!parsed.unit().equals(fromModel.unit()) || parsed.netContent().compareTo(fromModel.netContent()) != 0);
         String brand = answer != null ? brands.canonical(answer.brand(), layer.producer()) : null;
         String article = Stream.of(subfamily, modelSubfamily, layer.top(), producerTop).filter(Objects::nonNull)
                 .findFirst().orElse(null);

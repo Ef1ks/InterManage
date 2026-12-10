@@ -280,7 +280,8 @@ export function EntryDialog({
                 <tbody>
                   {shown.map((line) => {
                     const draft = drafts[line.no] ?? {}
-                    const packEditable = line.invoiceUnit !== null && line.packSize !== 1
+                    // Według jednostki z faktury, nie bieżącej liczby: wpisane „1” (np. w trakcie poprawiania 13 na 10) nie chowa pola.
+                    const packEditable = line.invoiceUnit !== null && !isPieceOrKg(line.invoiceUnit)
                     return (
                       <tr
                         key={line.no}
@@ -533,6 +534,27 @@ export function EntryDialog({
 }
 
 /** Pozycja po zmianach z podglądu: ilość i cena po nowym opakowaniu, marża wpisanej ceny. */
+/** Jednostki, w których faktura podaje sztuki (jak `DeliveryEntryService.pieceOrKg`): bez pola sztuk w opakowaniu. */
+const PIECE_OR_KG = new Set([
+  '',
+  'szt',
+  'sztuka',
+  'sztuki',
+  'sztuk',
+  'h87',
+  'c62',
+  'pcs',
+  'pc',
+  'st',
+  'kg',
+  'kgm',
+  'kilogram',
+])
+
+function isPieceOrKg(unit: string) {
+  return PIECE_OR_KG.has(unit.trim().toLowerCase().replace(/\.$/, ''))
+}
+
 function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
   let { quantity, unitNet, salePrice, packSize, subfamilyCode } = line
   let invalid = false

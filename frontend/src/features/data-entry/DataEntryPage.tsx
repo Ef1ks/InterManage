@@ -1083,6 +1083,8 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
           ean: row.eanFallback ? null : row.ean || null,
           invoiceName: row.invoiceName ?? row.name,
           invoiceUnit: row.invoiceUnit,
+          quantity: row.quantity,
+          unitNet: row.unitNet,
         })),
       })
       .then((response) => {

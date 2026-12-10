@@ -1,5 +1,6 @@
 package com.intermanage.backend.dataentry.dto;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,7 +26,9 @@ public record SuggestionRequest(
             @NotBlank String key,
             @Size(max = 14) String ean,
             @NotBlank(message = "Pozycja bez nazwy") @Size(max = 500) String invoiceName,
-            @Size(max = 20) String invoiceUnit) {
+            @Size(max = 20) String invoiceUnit,
+            BigDecimal quantity,
+            BigDecimal unitNet) {
     }
 
     public record Example(@NotBlank @Size(max = 500) String invoiceName, @NotBlank @Size(max = 200) String catalogName,

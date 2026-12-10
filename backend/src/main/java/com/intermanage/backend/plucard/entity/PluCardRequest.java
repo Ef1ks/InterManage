@@ -55,6 +55,10 @@ public class PluCardRequest {
     @Column(name = "product_type", nullable = false)
     private PluProductType productType;
 
+    /** Termin wpisany ręcznie przy rodzaju „Inne”; wędliny i sery mają stały termin z rodzaju. */
+    @Column(name = "shelf_life_days")
+    private Integer otherShelfLifeDays;
+
     @Column(precision = 4, scale = 3)
     private BigDecimal confidence;
 
@@ -192,7 +196,12 @@ public class PluCardRequest {
     }
 
     public Integer getShelfLifeDays() {
-        return productType.shelfLifeDays();
+        return productType == PluProductType.OTHER ? otherShelfLifeDays : productType.shelfLifeDays();
+    }
+
+    /** Termin z telefonu przy rodzaju „Inne” (null = bez zmian w Mercalys); przy innym rodzaju się nie liczy. */
+    public void setOtherShelfLifeDays(Integer days) {
+        this.otherShelfLifeDays = productType == PluProductType.OTHER ? days : null;
     }
 
     public BigDecimal getConfidence() {

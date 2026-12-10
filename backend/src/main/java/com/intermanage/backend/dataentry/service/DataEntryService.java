@@ -329,7 +329,7 @@ public class DataEntryService {
                 link = null;
             }
             Measure measure = product != null ? Measure.of(product.unit(), product.netContent())
-                    : Measure.fromInvoice(line.name(), line.unit());
+                    : Measure.fromInvoice(line.name(), line.unit(), line.quantity());
             if (measure == null) {
                 measure = Measure.piece();
             }
