@@ -24,6 +24,7 @@ import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.Margin;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.dataentry.service.SupplierMarginService;
 import com.intermanage.backend.document.entity.DeliveryCorrection;
 import com.intermanage.backend.document.entity.Document;
 import com.intermanage.backend.document.entity.DocumentType;
@@ -69,7 +70,8 @@ import com.intermanage.backend.store.repository.StoreRepository;
  * <p>
  * Marże poza normą. Każde przyjęcie PZ z wybranego okresu (domyślnie {@value #PERIOD_DAYS} dni, najwyżej
  * {@value #MAX_PERIOD_DAYS}): artykuł trafia do raportu, gdy jego marża (% od sprzedaży brutto, zakup po korektach) jest
- * o co najmniej próg niższa albo wyższa niż marża wymagana na jego nomenklaturze ({@link NomenclatureMarginService}).
+ * o co najmniej próg niższa albo wyższa niż marża wymagana ({@link RequiredMargins}): stała marża dostawcy z bonu, a bez
+ * niej marża na nomenklaturze artykułu ({@link NomenclatureMarginService}).
  * Progi w punktach procentowych sklep ustawia sam ({@link LowMarginSettings}), domyślnie 5 w dół i 10 w górę.
  * <p>
  * Marżę liczymy z aktualnej ceny zwykłej na kasie (kartoteka po plikach TRACEART, bez trwającej promocji), a nie z ceny
@@ -113,6 +115,7 @@ public class LowMarginService {
     private final ReportExclusionService exclusions;
     private final OverpaymentService overpayments;
     private final PriceCheckService priceChecks;
+    private final SupplierMarginService supplierMargins;
 
     public LowMarginService(DocumentRepository documents, DocumentLineRepository documentLines,
             DocumentImportRepository documentImports, DeliveryCorrectionService corrections,
@@ -120,7 +123,8 @@ public class LowMarginService {
             SaleRepository sales, ExcludedSuppliers excludedSuppliers, ReportExcludedSupplierService reportSuppliers,
             CadencierImportRepository cadencierImports, LowMarginSettingsRepository settings, StoreRepository stores,
             AppUserRepository users, DocumentKsefLinkService ksefLinks, ReportExclusionService exclusions,
-            OverpaymentService overpayments, PriceCheckService priceChecks) {
+            OverpaymentService overpayments, PriceCheckService priceChecks, SupplierMarginService supplierMargins) {
+        this.supplierMargins = supplierMargins;
         this.exclusions = exclusions;
         this.overpayments = overpayments;
         this.priceChecks = priceChecks;
@@ -248,7 +252,7 @@ public class LowMarginService {
      * Reguły oceny bonu: progi i marża wymagana, listy pomijanych tego raportu ({@code own*}: pomijają artykuł we
      * wszystkich rodzajach anomalii), a {@code marginExcluded} (z Kolporterem) i cadencier pomijają tylko marżę.
      */
-    private record Rules(BigDecimal lowGap, BigDecimal highGap, Map<String, BigDecimal> required,
+    private record Rules(BigDecimal lowGap, BigDecimal highGap, RequiredMargins required,
             Set<String> ownSuppliers, List<String> ownNomenclatures, Set<String> marginExcluded,
             Cadencier cadencier) {
     }
@@ -260,7 +264,7 @@ public class LowMarginService {
         Set<String> marginExcluded = new HashSet<>(excludedSuppliers.codes(storeId));
         marginExcluded.addAll(ownSuppliers);
         return new Rules(saved.map(LowMarginSettings::getLowGap).orElse(LOW_GAP),
-                saved.map(LowMarginSettings::getHighGap).orElse(HIGH_GAP), margins.effectiveByCode(storeId),
+                saved.map(LowMarginSettings::getHighGap).orElse(HIGH_GAP), required(storeId),
                 ownSuppliers, exclusions.codes(storeId, ReviewedReport.LOW_MARGIN), marginExcluded,
                 Cadencier.of(cadencierImports.findCurrentItm8s(storeId), cadencierImports.findCurrentEans(storeId)));
     }
@@ -285,7 +289,7 @@ public class LowMarginService {
         List<Line> lines = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (DeliveryMargin article : articles) {
-            Line line = evaluate(article, requiredMargin(article.getNomenclatureCode(), rules.required()),
+            Line line = evaluate(article, rules.required().of(article.getSupplierCode(), article.getNomenclatureCode()),
                     rules.lowGap(), rules.highGap());
             if (line == null) {
                 continue;
@@ -371,7 +375,7 @@ public class LowMarginService {
         Optional<LowMarginSettings> saved = settings.findByStoreId(storeId);
         BigDecimal lowGap = saved.map(LowMarginSettings::getLowGap).orElse(LOW_GAP);
         BigDecimal highGap = saved.map(LowMarginSettings::getHighGap).orElse(HIGH_GAP);
-        Map<String, BigDecimal> required = margins.effectiveByCode(storeId);
+        RequiredMargins required = required(storeId);
         Set<String> excluded = new HashSet<>(excludedSuppliers.codes(storeId));
         reportSuppliers.active(storeId, ReviewedReport.LOW_MARGIN).forEach(supplier -> excluded.add(supplier.code()));
         Cadencier cadencier = Cadencier.of(cadencierImports.findCurrentItm8s(storeId),
@@ -381,13 +385,19 @@ public class LowMarginService {
                 new String[] {documentId.toString()}, day.isBefore(to) ? day : to, to,
                 day.withDayOfMonth(1).minusMonths(PromotionReportService.REFERENCE_MONTHS),
                 PromotionReportService.MIN_REFERENCE_DAYS)) {
-            Line line = evaluate(article, requiredMargin(article.getNomenclatureCode(), required), lowGap, highGap);
+            Line line = evaluate(article, required.of(article.getSupplierCode(), article.getNomenclatureCode()), lowGap,
+                    highGap);
             if (line != null && line.marginPercent() != null) {
                 hints.add(new DeliveryLineHint(line, cadencier.itm8Of(article.getItm8(), article.getEan()) != null,
                         excluded.contains(article.getSupplierCode())));
             }
         }
         return new DeliveryLineHints(lowGap, highGap, !required.isEmpty(), hints);
+    }
+
+    /** Marże wymagane sklepu: stałe marże dostawców, a bez nich marże na nomenklaturze. */
+    RequiredMargins required(UUID storeId) {
+        return new RequiredMargins(supplierMargins.byCode(storeId), margins.effectiveByCode(storeId));
     }
 
     /** Zapisuje progi marży sklepu; zwraca raport po zmianie. */

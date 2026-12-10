@@ -385,6 +385,11 @@ const LOSS_DIALOG_TIMEOUT_MS = 3000
 const AFTER_CONFIRM_SLEEP_MS = 1500
 /** Zaznaczenie promocji może przeładować stronę; to, co zniknie, wyłapie sprawdzenie przed Zatwierdź. */
 const AFTER_PROMO_SLEEP_MS = 500
+/**
+ * Po dacie początku Mercalys wczytuje taryfę z tego dnia, a z nią zaznaczone już Promo. WEBCHECK klika tylko
+ * niezaznaczone pole, ale sprawdzony przed wczytaniem widział stare, puste i odznaczał istniejącą promocję.
+ */
+const AFTER_DATE_FROM_SLEEP_MS = 1000
 
 export type MarkdownMacro = {
   ean: string
@@ -447,6 +452,8 @@ function salesTariffLines({
     `WEBKEY|${WINDOW}|${screen.dateFromField}|^a${mercalysDate(from)}{Tab}`,
     ...(to
       ? [
+          `SLEEP|${AFTER_DATE_FROM_SLEEP_MS}`,
+          `WEBWAIT|${WINDOW}|${screen.promoCheckbox}||${PAGE_TIMEOUT_MS}`,
           `WEBCHECK|${WINDOW}|${screen.promoCheckbox}`,
           `SLEEP|${AFTER_PROMO_SLEEP_MS}`,
           `WEBKEY|${WINDOW}|${screen.dateToField}|^a${mercalysDate(to)}{Tab}`,

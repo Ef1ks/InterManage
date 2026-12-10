@@ -1076,7 +1076,8 @@ class AgentMacroIntegrationTests {
                 + "WINOPEN|Mercalys ahk_exe Mercalys.exe\r\n")
                 .contains("WEBROWS|Mercalys|dgDetail|10|btnB4_CreationCommande_LnkBouton|pgrDetail_ibtSuivant|2|")
                 .contains("WEBCLOSE|Mercalys|dgDetail|1|12|btnB3_Cloturer_LnkBouton|")
-                .endsWith("PDFPRINTALL|ahk_class AcrobatSDIWindow|20000\r\nWINMIN|Mercalys ahk_exe Mercalys.exe\r\n");
+                .endsWith("PDFPRINTALL|ahk_class AcrobatSDIWindow|20000\r\nWEBCLICK|Mercalys|mnTp_ARTICLE\r\n"
+                        + "WINMIN|Mercalys ahk_exe Mercalys.exe\r\n");
         mvc.perform(get("/api/stores/" + storeId + "/data-entry/invoice-closings").cookie(owner))
                 .andExpect(jsonPath("$[0].generatedAt").exists())
                 .andExpect(jsonPath("$[1].generatedAt").exists());

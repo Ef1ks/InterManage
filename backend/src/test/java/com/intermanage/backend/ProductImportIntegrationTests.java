@@ -369,18 +369,18 @@ class ProductImportIntegrationTests {
                 .andExpect(status().isOk());
         assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, a)).isEqualTo("12");
         assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, b)).isEqualTo("12");
-        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, c)).isNull();
+        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, c)).isEmpty();
 
         // Raport bez kolumny PLU nie czyści zapisanych numerów.
         upload(owner, report(nextReportDate(), product(a, "8.99", "1", "A"), product(b, "3.49", "1", "B")))
                 .andExpect(status().isOk());
         assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, a)).isEqualTo("12");
 
-        // Pusta komórka w raporcie z kolumną czyści, nowa wartość zastępuje.
+        // Pusta komórka w raporcie z kolumną czyści (pusty tekst, nie null jak raport bez kolumny), nowa zastępuje.
         upload(owner, pluReport(nextReportDate(), withPlu(product(a, "8.99", "1", "A"), ""),
                 withPlu(product(b, "3.49", "1", "B"), "345")))
                 .andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, a)).isNull();
+        assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, a)).isEmpty();
         assertThat(jdbc.queryForObject("select plu from products where itm8 = ?", String.class, b)).isEqualTo("345");
     }
 

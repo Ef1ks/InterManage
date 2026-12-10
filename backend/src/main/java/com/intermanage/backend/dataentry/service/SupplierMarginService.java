@@ -69,6 +69,54 @@ public class SupplierMarginService {
     }
 
     /**
+     * Stała marża jednego dostawcy: domyślna ({@code null}, gdy jej nie ma) i wyjątki po kodzie nomenklatury.
+     */
+    public record Margins(BigDecimal defaultPercent, Map<String, BigDecimal> rules) {
+
+        static Margins of(List<SupplierMargin> entries) {
+            BigDecimal defaultPercent = null;
+            Map<String, BigDecimal> rules = new HashMap<>();
+            for (SupplierMargin entry : entries) {
+                if (entry.getNomenclatureCode() == null) {
+                    defaultPercent = entry.getMarginPercent();
+                } else {
+                    rules.put(entry.getNomenclatureCode(), entry.getMarginPercent());
+                }
+            }
+            return new Margins(defaultPercent, Map.copyOf(rules));
+        }
+
+        /**
+         * Marża dla kodu nomenklatury artykułu ("570101" albo "57 01 01"): wyjątek na podrodzinie, rodzinie albo
+         * rejonie (najdłuższy pasujący kod), potem domyślna dostawcy; {@code null}, gdy dostawca nie ma żadnej.
+         */
+        public BigDecimal forCode(String nomenclatureCode) {
+            if (nomenclatureCode != null && !rules.isEmpty()) {
+                String digits = nomenclatureCode.replaceAll("\\D", "");
+                BigDecimal rule = rules.entrySet().stream().filter(entry -> digits.startsWith(entry.getKey()))
+                        .max(Comparator.comparingInt(entry -> entry.getKey().length()))
+                        .map(Map.Entry::getValue).orElse(null);
+                if (rule != null) {
+                    return rule;
+                }
+            }
+            return defaultPercent;
+        }
+    }
+
+    /**
+     * Stałe marże dostawców sklepu po kodzie dostawcy z systemu sklepu (tym samym co w liniach dokumentów), do
+     * raportów marży; dostawca dodany ręcznie, bez kodu, nie ma wpisu.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Margins> byCode(UUID storeId) {
+        return margins.findByStoreIdAndDeletedAtIsNull(storeId).stream()
+                .filter(margin -> margin.getSupplier().getCode() != null)
+                .collect(Collectors.groupingBy(margin -> margin.getSupplier().getCode(),
+                        Collectors.collectingAndThen(Collectors.toList(), Margins::of)));
+    }
+
+    /**
      * Zastępuje stałą marżę dostawcy. Kod spoza nomenklatury sklepu i ten sam kod dwa razy dają 400; bez domyślnej
      * i bez wyjątków marża dostawcy znika.
      */
