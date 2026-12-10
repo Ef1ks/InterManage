@@ -20,10 +20,12 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.collector.component.CollectorListPdf;
 import com.intermanage.backend.supplierreturn.dto.SupplierReturnDtos;
 import com.intermanage.backend.supplierreturn.service.SupplierReturnService;
 
@@ -138,8 +140,9 @@ public class SupplierReturnController {
 
     @GetMapping("/{id}/pdf")
     public ResponseEntity<byte[]> pdf(@PathVariable UUID storeId, @PathVariable UUID id,
+            @RequestParam(required = false) List<CollectorListPdf.Column> columns,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return file(service.pdf(storeId, id, principal.getUsername()), "Zwrot do dostawcy.pdf",
+        return file(service.pdf(storeId, id, principal.getUsername(), columns), "Zwrot do dostawcy.pdf",
                 MediaType.APPLICATION_PDF, true);
     }
 

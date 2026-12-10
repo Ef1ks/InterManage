@@ -1,5 +1,6 @@
 package com.intermanage.backend.dataentry.component;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -60,11 +61,18 @@ public final class SuggestionPrompt {
               gramatura -> unit "kg" i net_content w kg (150 g -> 0.15), pojemność -> "L" (330 ml -> 0.33),
               wielopak -> suma (5x14 g -> 0.07), towar na wagę -> "kg" i 1, bez gramatury i pojemności -> "szt." i 1.
               Opis kartonu ("8/360 g" = karton 8 sztuk po 360 g) nie zmienia sztuki: 0.36 kg.
+              Karton napojów i piwa ("12x444 ml", "6x4x0,5 L" = 6 czteropaków puszek 0,5 l): sztukę wskazuje
+              ilość i cena z faktury. Ilość równa liczbie wszystkich butelek lub puszek w kartonach (albo jej
+              wielokrotność) i cena jednej butelki lub puszki = pojedyncza sztuka, bez wielopaku w nazwie:
+              "Piwo Crew Republic Trooper 6x4x0,5 L PUSZKA_DRS", ilość 24, cena 5,44 -> "PIWO TROOPER 500ML",
+              unit "L", net_content 0.5; "RC COLA CLASSIC 12x444 ml PET DRS", ilość 12, cena 3,18 ->
+              "NAPÓJ COLA CLASSIC 444ML", net_content 0.444. Wielopak w nazwie (4X500ML, net_content 2) tylko wtedy,
+              gdy ilość liczy całe opakowania zbiorcze, a cena jest za całe opakowanie.
               Produkt w zalewie (ogórki, grzyby, oliwki, kukurydza, fasola, owoce w syropie, tuńczyk w oleju):
               gdy pozycja podaje kilka mas (masa netto i masa po odsączeniu), bierz NAJMNIEJSZĄ, czyli masę
               po odsączeniu, do net_content i do miary w nazwie, nigdy pojemności słoika ani masy z zalewą:
               "Ogórki konserwowe 900ml/450g" -> "OGÓRKI KONSERWOWE 450G", net_content 0.45.
-            - deposit: true, gdy artykuł ma kaucję: pozycja mówi o kaucji ("KAUCJA", "+KAUCJA", "KAUC"), to butelka
+            - deposit: true, gdy artykuł ma kaucję: pozycja mówi o kaucji ("KAUCJA", "+KAUCJA", "KAUC", "DRS" = system kaucyjny), to butelka
               zwrotna ("BUT ZW") albo napój w systemie kaucyjnym: butelka plastikowa do 3 l, puszka do 1 l.
               false dla reszty, także butelki bezzwrotnej ("BZ", "BEZZW"), "BEZ KAUCJI" i mleka.
             Zwróć wynik dla każdej pozycji, z jej id.
@@ -115,8 +123,9 @@ public final class SuggestionPrompt {
     }
 
     /** Pozycja z wskazówkami z kartoteki; {@code producer} puste, gdy EAN nie wskazuje producenta. */
-    public record Item(String invoiceName, String ean, String invoiceUnit, List<ProducerGroup> producer,
-            int producerProducts, List<Similar> similar) {
+    /** {@code quantity} i {@code unitNet}: ilość i cena netto za jednostkę z faktury, puste, gdy nieznane. */
+    public record Item(String invoiceName, String ean, String invoiceUnit, BigDecimal quantity, BigDecimal unitNet,
+            List<ProducerGroup> producer, int producerProducts, List<Similar> similar) {
     }
 
     public record ProducerGroup(String subfamily, int count, List<String> examples) {
@@ -144,7 +153,10 @@ public final class SuggestionPrompt {
             text.append("\n### Pozycja id=").append(id).append('\n')
                     .append("faktura: ").append(item.invoiceName())
                     .append(" (EAN ").append(orDash(item.ean()))
-                    .append(", jedn. ").append(orDash(item.invoiceUnit())).append(")\n");
+                    .append(", jedn. ").append(orDash(item.invoiceUnit()))
+                    .append(item.quantity() != null ? ", ilość " + plainNumber(item.quantity()) : "")
+                    .append(item.unitNet() != null ? ", cena netto " + plainNumber(item.unitNet()) + " zł" : "")
+                    .append(")\n");
             if (!item.producer().isEmpty()) {
                 text.append("ten sam producent (prefiks EAN, ").append(item.producerProducts())
                         .append(" produktów w kartotece):\n");
@@ -160,6 +172,10 @@ public final class SuggestionPrompt {
             }
         }
         return text.toString();
+    }
+
+    private static String plainNumber(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString().replace('.', ',');
     }
 
     private static String orDash(String value) {

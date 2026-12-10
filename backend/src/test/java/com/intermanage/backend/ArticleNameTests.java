@@ -20,11 +20,21 @@ class ArticleNameTests {
         assertThat(ArticleName.mentionsDeposit("3 CYTRYNY 330ML PUSZKA KAUC")).isTrue();
         assertThat(ArticleName.mentionsDeposit("Napój z kaucją 1l")).isTrue();
         assertThat(ArticleName.mentionsDeposit("Sok system kaucyjny 1l")).isTrue();
+        assertThat(ArticleName.mentionsDeposit("Piwo Crew Republic Trooper 6x4x0,5 L PUSZKA_DRS")).isTrue();
+        assertThat(ArticleName.mentionsDeposit("Woda 1,5L PET DRS")).isTrue();
+        assertThat(ArticleName.mentionsDeposit("Szampon HYDRS 200ml")).isFalse();
 
         assertThat(ArticleName.mentionsDeposit("Sok jabłkowy bez kaucji 1l")).isFalse();
         assertThat(ArticleName.mentionsDeposit("Rękawice kauczukowe")).isFalse();
         assertThat(ArticleName.mentionsDeposit("Ser Liliput 350 g")).isFalse();
         assertThat(ArticleName.mentionsDeposit(null)).isFalse();
+    }
+
+    @Test
+    void removesDrsFromName() {
+        String trooper = "Piwo Crew Republic Trooper 6x4x0,5 L PUSZKA_DRS";
+        assertThat(ArticleName.clean(trooper, "CREW REPUBLIC", Measure.parse(trooper)))
+                .isEqualTo("PIWO TROOPER PUSZKA 500ML");
     }
 
     @Test

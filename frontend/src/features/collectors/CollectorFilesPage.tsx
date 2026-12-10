@@ -19,8 +19,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { usePdfColumnsDialog } from '@/features/collectors/PdfColumnsDialog'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
-import { ApiError, downloadFile, printFile } from '@/lib/api'
+import { ApiError, downloadFile } from '@/lib/api'
 import { useProtoFolder } from '@/lib/proto-files'
 import type { CollectorFile } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -147,6 +148,7 @@ function FileRow({ storeId, file }: { storeId: string; file: CollectorFile }) {
   const queryClient = useQueryClient()
   const { remove, restore } = useRemoveCollectorFile(storeId)
   const [writing, setWriting] = useState(false)
+  const pdf = usePdfColumnsDialog(`collector-file-${file.kind}`)
   const Icon = file.kind === 'INVENTORY' ? ClipboardCheckIcon : ShoppingCartIcon
   const refresh = () => void queryClient.invalidateQueries({ queryKey: collectorFilesKey(storeId) })
 
@@ -246,9 +248,7 @@ function FileRow({ storeId, file }: { storeId: string; file: CollectorFile }) {
             variant="ghost"
             aria-label="PDF"
             title="PDF"
-            onClick={() =>
-              void downloadFile(collectorFilePath(storeId, file.id, 'pdf')).catch(fail('Nie udało się pobrać PDF-a'))
-            }
+            onClick={() => pdf.open(collectorFilePath(storeId, file.id, 'pdf'), 'download')}
           >
             <FileTextIcon />
           </Button>
@@ -257,12 +257,11 @@ function FileRow({ storeId, file }: { storeId: string; file: CollectorFile }) {
             variant="ghost"
             aria-label="Drukuj"
             title="Drukuj"
-            onClick={() =>
-              void printFile(collectorFilePath(storeId, file.id, 'pdf')).catch(fail('Nie udało się wydrukować'))
-            }
+            onClick={() => pdf.open(collectorFilePath(storeId, file.id, 'pdf'), 'print')}
           >
             <PrinterIcon />
           </Button>
+          {pdf.dialog}
           <Button
             size="icon-sm"
             variant="ghost"

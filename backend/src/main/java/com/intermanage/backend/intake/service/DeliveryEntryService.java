@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -82,6 +84,7 @@ import com.intermanage.backend.ksef.service.KsefInvoiceService;
 import com.intermanage.backend.nomenclature.entity.Nomenclature;
 import com.intermanage.backend.nomenclature.entity.NomenclatureLevel;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
+import com.intermanage.backend.ksef.component.KsefInvoiceReader;
 import com.intermanage.backend.nomenclature.service.NomenclatureMarginService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.DepositKindRepository;
@@ -433,7 +436,8 @@ public class DeliveryEntryService {
             BigDecimal cadencier = known ? product.cadencierPrice() : null;
             Price price = start.fresh() && known
                     ? new Price(null, current, "Bez zmiany: ceny warzyw i mięsa ustala pracownik działu")
-                    : price(known, cadencier, unitNet, vat, subfamily, current, pricing);
+                    : banderole(price(known, cadencier, unitNet, vat, subfamily, current, pricing),
+                            row.invoiceName(), unitNet, vat);
             if (price.salePrice() == null && !manual) {
                 lineFlags.add("Brak ceny sprzedaży: wpisz ją");
             }
@@ -489,7 +493,7 @@ public class DeliveryEntryService {
         }
         DataEntryLine row = line.row();
         String name = row.invoiceName() == null ? "" : Measure.plain(row.invoiceName());
-        if (row.product() != null || !blank(row.ean()) || !name.contains("KAUCJ") || row.unitNet() == null) {
+        if (row.product() != null || !blank(row.ean()) || !KsefInvoiceReader.depositName(name) || row.unitNet() == null) {
             return false;
         }
         return kinds.stream().anyMatch(kind -> kind.value() != null && kind.value().signum() > 0
@@ -650,7 +654,8 @@ public class DeliveryEntryService {
     }
 
     /**
-     * Sztuk w opakowaniu zbiorczym: z ceny zakupu w kartotece, potem z nazwy pozycji, a dopiero bez obu od modelu.
+     * Sztuk w opakowaniu zbiorczym: z opisu kartonu w nazwie („/10/”), potem z ceny zakupu w kartotece, potem z reszty
+     * nazwy (wielopak), a dopiero bez nich od modelu.
      * Liczba od modelu dla nowego artykułu jest pewna tylko, gdy cena sztuki wychodzi podobna do cen zakupu podobnych
      * artykułów z kartoteki; inaczej pozycja jest do sprawdzenia.
      */
@@ -663,15 +668,14 @@ public class DeliveryEntryService {
             if (pieceOrKg(row.invoiceUnit()) || row.unitNet() == null) {
                 continue;
             }
-            Integer fromCatalog = packFromCatalog(row.unitNet(),
-                    draft.product == null ? null : draft.product.purchasePrice());
-            Integer fromName = PackCount.fromName(row.invoiceName());
-            if (fromCatalog != null) {
-                draft.pack = fromCatalog;
-                draft.packSource = "Z ceny zakupu w kartotece";
-            } else if (fromName != null) {
-                draft.pack = fromName;
-                draft.packSource = "Z nazwy pozycji";
+            Pack known = knownPack(row.unitNet(), draft.product == null ? null : draft.product.purchasePrice(),
+                    row.invoiceName());
+            if (known != null) {
+                draft.pack = known.size();
+                draft.packSource = known.source();
+                if (known.flag() != null) {
+                    draft.flags.add(known.flag());
+                }
             } else {
                 questions.add(new DeliveryEntryAssistant.PackQuestion(draft.no, row.invoiceName(),
                         row.invoiceUnit(), row.unitNet(), draft.product == null ? null : draft.product.name(),
@@ -747,11 +751,14 @@ public class DeliveryEntryService {
             draft.ean = blank(product.catalogEan()) ? product.ean() : product.catalogEan();
             draft.linkCode = DataEntryLinkService.code(newEan);
             if ("AI".equals(draft.packSource) || draft.pack == null) {
-                Integer fromCatalog = packFromCatalog(draft.row.unitNet(), product.purchasePrice());
-                if (fromCatalog != null) {
-                    draft.pack = fromCatalog;
-                    draft.packSource = "Z ceny zakupu w kartotece";
+                Pack known = knownPack(draft.row.unitNet(), product.purchasePrice(), draft.row.invoiceName());
+                if (known != null) {
+                    draft.pack = known.size();
+                    draft.packSource = known.source();
                     draft.flags.removeIf(flag -> flag.startsWith("Sztuk w opakowaniu"));
+                    if (known.flag() != null) {
+                        draft.flags.add(known.flag());
+                    }
                 }
             }
             draft.flags.add("Nowy EAN " + newEan + " to według AI artykuł " + product.name() + " (ITM8 "
@@ -772,7 +779,7 @@ public class DeliveryEntryService {
             DataEntryLine row = draft.row;
             if (draft.isNew() && !blank(row.invoiceName())) {
                 items.add(new SuggestionRequest.Item(String.valueOf(draft.no), cut(draft.ean, 14),
-                        cut(row.invoiceName(), 500), cut(row.invoiceUnit(), 20)));
+                        cut(row.invoiceName(), 500), cut(row.invoiceUnit(), 20), row.quantity(), row.unitNet()));
             } else if (row.product() != null && examples.size() < 20 && !blank(row.invoiceName())
                     && !blank(row.product().name())) {
                 examples.add(new SuggestionRequest.Example(cut(row.invoiceName(), 500),
@@ -913,6 +920,35 @@ public class DeliveryEntryService {
             return new Price(suggested, current, "Bez zmiany: obecna cena nie niższa niż sugerowana");
         }
         return new Price(suggested, suggested, source);
+    }
+
+    /**
+     * Cena z banderoli z nazwy pozycji („P.L&M Blue Loft Ks Slim /10/ (23.50)”): papierosy sprzedaje się dokładnie po
+     * niej, więc zastępuje cenę sugerowaną i obecną. Tylko gdy cena sztuki brutto z zakupu jest niższa od niej, ale nie
+     * o więcej niż połowę (inaczej liczba w nawiasie to nie cena tej sztuki albo sztuk w opakowaniu jest źle).
+     */
+    private static Price banderole(Price price, String invoiceName, BigDecimal unitNet, BigDecimal vat) {
+        BigDecimal printed = banderolePrice(invoiceName, unitNet, vat);
+        return printed == null ? price : new Price(printed, printed, "Cena z banderoli (z nazwy pozycji)");
+    }
+
+    private static final Pattern BANDEROLE = Pattern.compile("\\((\\d{1,3}[.,]\\d{2})\\)");
+
+    public static BigDecimal banderolePrice(String invoiceName, BigDecimal unitNet, BigDecimal vat) {
+        if (invoiceName == null || unitNet == null || vat == null || unitNet.signum() <= 0) {
+            return null;
+        }
+        Matcher matcher = BANDEROLE.matcher(invoiceName);
+        if (!matcher.find()) {
+            return null;
+        }
+        BigDecimal printed = new BigDecimal(matcher.group(1).replace(',', '.'));
+        if (matcher.find()) {
+            return null;
+        }
+        BigDecimal gross = unitNet.multiply(BigDecimal.ONE.add(vat.movePointLeft(2)));
+        return gross.compareTo(printed) < 0 && gross.multiply(new BigDecimal("2")).compareTo(printed) >= 0 ? printed
+                : null;
     }
 
     private Pricing pricing(UUID storeId, UUID supplierId) {
@@ -1453,8 +1489,9 @@ public class DeliveryEntryService {
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiej pozycji w podglądzie"));
         String code = blank(subfamily) ? line.subfamilyCode() : subfamily.strip();
         BigDecimal net = unitNet != null && unitNet.signum() > 0 ? unitNet : line.unitNet();
-        Price price = price(line.known(), line.cadencierPrice(), net, line.vatPercent(), code,
-                line.currentSalePrice(), pricing(storeId, proposal.supplierId()));
+        Price price = banderole(price(line.known(), line.cadencierPrice(), net, line.vatPercent(), code,
+                line.currentSalePrice(), pricing(storeId, proposal.supplierId())), line.invoiceName(), net,
+                line.vatPercent());
         return new EntryPriceResponse(price.suggested(), price.salePrice(), price.source());
     }
 
@@ -1501,11 +1538,14 @@ public class DeliveryEntryService {
             Integer pack = pieceOrKg(line.invoiceUnit()) ? Integer.valueOf(1) : null;
             String packSource = null;
             if (pack == null) {
-                Integer fromCatalog = packFromCatalog(line.invoiceUnitNet(), catalog.purchasePrice());
-                if (fromCatalog != null) {
-                    pack = fromCatalog;
-                    packSource = "Z ceny zakupu w kartotece";
+                Pack known = knownPack(line.invoiceUnitNet(), catalog.purchasePrice(), line.invoiceName());
+                if (known != null) {
+                    pack = known.size();
+                    packSource = known.source();
                     flags.removeIf(flag -> flag.startsWith("Sztuk w opakowaniu") || flag.startsWith("Jednostka"));
+                    if (known.flag() != null) {
+                        flags.add(known.flag());
+                    }
                 } else {
                     pack = line.packSize();
                     packSource = line.packSource();
@@ -1520,8 +1560,9 @@ public class DeliveryEntryService {
             catalogFlags(catalog.purchasePrice(), unitNet, vat, catalog.catalogVat(), drop, flags);
             Price price = proposal.fresh()
                     ? new Price(null, catalog.salePrice(), "Bez zmiany: ceny warzyw i mięsa ustala pracownik działu")
-                    : price(true, catalog.cadencierPrice(), unitNet, vat, catalog.subfamilyCode(),
-                            catalog.salePrice(), pricing(storeId, proposal.supplierId()));
+                    : banderole(price(true, catalog.cadencierPrice(), unitNet, vat, catalog.subfamilyCode(),
+                            catalog.salePrice(), pricing(storeId, proposal.supplierId())), line.invoiceName(),
+                            unitNet, vat);
             if (price.salePrice() == null && !proposal.fresh()) {
                 flags.add("Brak ceny sprzedaży: wpisz ją");
             }
@@ -1591,6 +1632,32 @@ public class DeliveryEntryService {
     static boolean pieceOrKg(String unit) {
         String plain = unit == null ? "" : unit.strip().toLowerCase(Locale.ROOT).replaceAll("\\.$", "");
         return PIECE_OR_KG.contains(plain);
+    }
+
+    /** Sztuk w opakowaniu bez modelu, skąd ta liczba i uwaga, gdy nazwa i kartoteka podają różne. */
+    public record Pack(int size, String source, String flag) {
+    }
+
+    /**
+     * Sztuk w opakowaniu bez modelu: opis kartonu z nazwy („/10/”, „12SZT”) przed ceną zakupu w kartotece, bo ta bywa
+     * nieaktualna albo wpisana za karton (papierosy po podwyżce: 185,24 zł za karton /10/ i 14,81 zł w kartotece dawały
+     * 13 paczek). Gdy obie liczby są i się różnią, pozycja jest do sprawdzenia. Wielopak z nazwy („12X150G”) dopiero po
+     * kartotece, bo w kartotece bywa jedną sztuką. {@code null}: model.
+     */
+    public static Pack knownPack(BigDecimal unitNet, BigDecimal catalogPurchase, String invoiceName) {
+        Integer fromCatalog = packFromCatalog(unitNet, catalogPurchase);
+        Integer carton = PackCount.cartonFromName(invoiceName);
+        if (carton != null) {
+            String flag = fromCatalog == null || fromCatalog.equals(carton) ? null
+                    : "Sztuk w opakowaniu: nazwa pozycji podaje " + carton + ", a cena zakupu z kartoteki ("
+                            + money(catalogPurchase) + " zł) wskazuje " + fromCatalog + ": sprawdź";
+            return new Pack(carton, "Z nazwy pozycji", flag);
+        }
+        if (fromCatalog != null) {
+            return new Pack(fromCatalog, "Z ceny zakupu w kartotece", null);
+        }
+        Integer fromName = PackCount.fromName(invoiceName);
+        return fromName == null ? null : new Pack(fromName, "Z nazwy pozycji", null);
     }
 
     /** Cena opakowania to prawie dokładnie wielokrotność ceny sztuki z kartoteki (±5%): to tyle sztuk. */

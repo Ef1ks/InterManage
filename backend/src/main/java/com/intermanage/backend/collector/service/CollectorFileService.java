@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.collector.component.CollectorListPdf;
 import com.intermanage.backend.collector.dto.CollectorFileDtos;
 import com.intermanage.backend.collector.dto.CollectorListDetails;
 import com.intermanage.backend.collector.entity.CollectorFile;
@@ -235,13 +237,13 @@ public class CollectorFileService {
     }
 
     @Transactional(readOnly = true)
-    public byte[] pdf(UUID storeId, UUID id, String printedBy) {
+    public byte[] pdf(UUID storeId, UUID id, String printedBy, Collection<CollectorListPdf.Column> columns) {
         CollectorFile file = find(storeId, id);
         List<String> signatures = file.getKind() == CollectorFile.Kind.INVENTORY
                 ? List.of("Liczył", "Sprawdził") : List.of("Sporządził", "Zatwierdził");
         return lists.pdfOf(storeId, title(file), "sporządzono " + made(file),
                 status(file) + (file.getNote() == null ? "" : " · " + file.getNote()), details(storeId, id), printedBy,
-                signatures);
+                signatures, columns);
     }
 
     /** „27.11.2026 09:41 z kolektora” albo „… z tabeli”, gdy pozycja nie powstała z list kolektora. */

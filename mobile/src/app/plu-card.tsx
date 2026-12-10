@@ -15,6 +15,7 @@ import { dateTime } from '@/lib/format'
 import {
   ACTIVE,
   PLU_LIMITS,
+  type PluCardUpdate,
   STATUS_LABEL,
   TYPE_OPTIONS,
   usePluCard,
@@ -333,6 +334,7 @@ function Summary({ card }: { card: PluCard }) {
     <Card>
       {line('Artykuł', card.article ? `${card.article.name} · ${card.article.ean}` : null)}
       {line('Rodzaj', type)}
+      {card.productType === 'OTHER' && card.shelfLifeDays ? line('Termin spożycia', `${card.shelfLifeDays} dni`) : null}
       {line('Zestaw (skład)', card.composition)}
       {line('Producent', card.producer)}
       {line('Przechowywanie', card.storage)}
@@ -349,17 +351,17 @@ function ConfirmForm({
   storeId: string
   card: PluCard
   busy: boolean
-  onSubmit: (update: {
-    productId: string
-    composition: string
-    producer: string
-    storage: string
-    productType: PluProductType
-  }) => void
+  onSubmit: (update: PluCardUpdate) => void
 }) {
   const t = useTheme()
   const [productId, setProductId] = useState(card.article?.id ?? card.candidates[0]?.id ?? null)
   const [productType, setProductType] = useState<PluProductType>(card.productType)
+  // Przy „Inne” termin wpisuje się ręcznie; pusty zostawia termin w Mercalys bez zmian.
+  const [otherDays, setOtherDays] = useState(
+    card.productType === 'OTHER' && card.shelfLifeDays ? String(card.shelfLifeDays) : '',
+  )
+  const days = otherDays ? Number(otherDays) : null
+  const daysInvalid = productType === 'OTHER' && days !== null && (days < 1 || days > 999)
   const [composition, setComposition] = useState(card.composition ?? '')
   const [producer, setProducer] = useState(card.producer ?? '')
   const [storage, setStorage] = useState(card.storage ?? '')
@@ -464,6 +466,19 @@ function ConfirmForm({
       <View style={{ gap: 8 }}>
         <Text style={{ color: t.mutedText, fontSize: 13, fontWeight: '600' }}>Rodzaj (termin spożycia)</Text>
         <Segmented options={TYPE_OPTIONS} value={productType} onChange={setProductType} />
+        {productType === 'OTHER' ? (
+          <>
+            <Field
+              label="Termin spożycia (dni)"
+              value={otherDays}
+              onChangeText={(text) => setOtherDays(text.replace(/\D/g, '').slice(0, 3))}
+              keyboardType="number-pad"
+              placeholder="Puste = bez zmian w Mercalys"
+              maxLength={3}
+            />
+            {daysInvalid ? <ErrorText>Termin to od 1 do 999 dni.</ErrorText> : null}
+          </>
+        ) : null}
       </View>
 
       <View style={{ gap: 4 }}>
@@ -486,7 +501,7 @@ function ConfirmForm({
       <Button
         title="Wpisz w Mercalys"
         loading={busy}
-        disabled={productId === null}
+        disabled={productId === null || daysInvalid}
         onPress={() =>
           productId
             ? onSubmit({
@@ -495,6 +510,7 @@ function ConfirmForm({
                 producer,
                 storage,
                 productType,
+                shelfLifeDays: productType === 'OTHER' ? days : null,
               })
             : undefined
         }

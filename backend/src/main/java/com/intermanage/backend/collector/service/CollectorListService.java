@@ -302,9 +302,10 @@ public class CollectorListService {
     /** Wydruk podglądu z własnym tytułem i miejscami na podpis. */
     @Transactional(readOnly = true)
     public byte[] pdfOf(UUID storeId, String title, String subtitle, String note, CollectorListDetails details,
-            String printedBy, List<String> signatures) {
+            String printedBy, List<String> signatures, Collection<CollectorListPdf.Column> columns) {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
-        return pdf.pdf(title, subtitle, note, store.getNumber(), details, printedBy, signatures);
+        return pdf.pdf(title, subtitle, note, store.getNumber(), details, printedBy, signatures,
+                CollectorListPdf.columns(columns));
     }
 
     /** Plik protokołu; zapisanie go na dysku potwierdza {@link #markSaved}. */
@@ -364,9 +365,10 @@ public class CollectorListService {
     }
 
     @Transactional(readOnly = true)
-    public byte[] pdf(UUID storeId, Collection<UUID> ids, String printedBy) {
+    public byte[] pdf(UUID storeId, Collection<UUID> ids, String printedBy,
+            Collection<CollectorListPdf.Column> columns) {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
-        return pdf.pdf(store.getNumber(), details(storeId, ids), printedBy);
+        return pdf.pdf(store.getNumber(), details(storeId, ids), printedBy, CollectorListPdf.columns(columns));
     }
 
     @Transactional(readOnly = true)

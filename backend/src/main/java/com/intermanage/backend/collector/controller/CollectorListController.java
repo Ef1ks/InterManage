@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.collector.component.CollectorListPdf;
 import com.intermanage.backend.collector.dto.CollectorListDetails;
 import com.intermanage.backend.collector.dto.CollectorListResponse;
 import com.intermanage.backend.collector.dto.CollectorProtocolRequest;
@@ -105,8 +106,9 @@ public class CollectorListController {
 
     @GetMapping("/export/pdf")
     public ResponseEntity<byte[]> pdf(@PathVariable UUID storeId, @RequestParam List<UUID> ids,
+            @RequestParam(required = false) List<CollectorListPdf.Column> columns,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return file(service.pdf(storeId, ids, principal.getUsername()), "Lista z kolektora.pdf",
+        return file(service.pdf(storeId, ids, principal.getUsername(), columns), "Lista z kolektora.pdf",
                 MediaType.APPLICATION_PDF, true);
     }
 

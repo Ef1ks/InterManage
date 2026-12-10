@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.collector.component.CollectorListPdf;
 import com.intermanage.backend.collector.dto.CollectorListDetails;
 import com.intermanage.backend.collector.entity.CollectorListOutput;
 import com.intermanage.backend.collector.service.CollectorListService;
@@ -832,7 +833,7 @@ public class SupplierReturnService {
 
     /** Wydruk zwrotu i Excel: ten sam podgląd co listy z kolektora. */
     @Transactional(readOnly = true)
-    public byte[] pdf(UUID storeId, UUID id, String printedBy) {
+    public byte[] pdf(UUID storeId, UUID id, String printedBy, Collection<CollectorListPdf.Column> columns) {
         SupplierReturn item = find(storeId, id);
         Links links = linksOf(item);
         List<SupplierReturnDocument> linked = links.documents();
@@ -847,7 +848,7 @@ public class SupplierReturnService {
                 supplier + " · sporządzono " + made(item),
                 (delivery == null ? "" : delivery + " · ") + "Stan: " + item.getStatus().label()
                         + (item.getNote() == null ? "" : " · " + item.getNote()),
-                details.items(), printedBy, List.of("Wydał ze sklepu", "Odebrał za dostawcę"));
+                details.items(), printedBy, List.of("Wydał ze sklepu", "Odebrał za dostawcę"), columns);
     }
 
     @Transactional(readOnly = true)

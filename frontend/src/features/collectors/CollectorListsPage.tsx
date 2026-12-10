@@ -36,8 +36,9 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
+import { usePdfColumnsDialog } from '@/features/collectors/PdfColumnsDialog'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
-import { ApiError, downloadFile, downloadPostedFile, fetchPostedFile, printFile } from '@/lib/api'
+import { ApiError, downloadFile, downloadPostedFile, fetchPostedFile } from '@/lib/api'
 import { PROTOCOLS, useProtoFolder, useProtoSettings } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import { ZeroStockOrderDialog } from '@/features/sales/ZeroStockOrderDialog'
@@ -313,6 +314,7 @@ function Actions({
   const [pending, setPending] = useState<ProtocolKind | null>(null)
   const [repeating, setRepeating] = useState<CollectorListOutput | null>(null)
   const [ordering, setOrdering] = useState(false)
+  const pdf = usePdfColumnsDialog('collector-list')
   // Do zamówienia tylko artykuły z ilością na plusie (lista bywa różnicą ilości), ilość listy jako liczba kartonów.
   const orderItems = rows
     .filter((row) => row.quantity > 0)
@@ -408,22 +410,15 @@ function Actions({
             <FileSpreadsheetIcon aria-hidden />
             Excel
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void file(downloadFile(`${base}/export/pdf?${query}`), 'Nie udało się pobrać PDF-a.')}
-          >
+          <Button variant="outline" size="sm" onClick={() => pdf.open(`${base}/export/pdf?${query}`, 'download')}>
             <FileTextIcon aria-hidden />
             PDF
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void file(printFile(`${base}/export/pdf?${query}`), 'Nie udało się wydrukować listy.')}
-          >
+          <Button variant="outline" size="sm" onClick={() => pdf.open(`${base}/export/pdf?${query}`, 'print')}>
             <PrinterIcon aria-hidden />
             Drukuj
           </Button>
+          {pdf.dialog}
         </div>
       </div>
 

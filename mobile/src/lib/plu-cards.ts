@@ -88,6 +88,8 @@ export type PluCardUpdate = {
   producer: string
   storage: string
   productType: PluProductType
+  /** Tylko przy „Inne”: termin w dniach; null zostawia termin w Mercalys bez zmian. */
+  shelfLifeDays: number | null
 }
 
 export function usePluCardActions(storeId: string) {

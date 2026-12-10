@@ -26,6 +26,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SupplierPicker } from '@/features/documents/SupplierPicker'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
+import { usePdfColumnsDialog } from '@/features/collectors/PdfColumnsDialog'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { ApiError, downloadFile, printFile } from '@/lib/api'
 import type {
@@ -221,6 +222,7 @@ function ReturnDetails({ storeId, id, onRemoved }: { storeId: string; id: string
   const details = useSupplierReturn(storeId, id)
   const actions = useSupplierReturnActions(storeId)
   const [supplierOpen, setSupplierOpen] = useState(false)
+  const pdf = usePdfColumnsDialog('supplier-return')
 
   if (details.isPending) return <LoadingPanel className="h-96 rounded-xl" />
   if (details.isError) {
@@ -285,9 +287,7 @@ function ReturnDetails({ storeId, id, onRemoved }: { storeId: string; id: string
             <Button
               variant="outline"
               size="sm"
-              onClick={() =>
-                void file(downloadFile(supplierReturnFile(storeId, id, 'pdf')), 'Nie udało się pobrać PDF-a')
-              }
+              onClick={() => pdf.open(supplierReturnFile(storeId, id, 'pdf'), 'download')}
             >
               <FileTextIcon aria-hidden />
               PDF
@@ -295,11 +295,12 @@ function ReturnDetails({ storeId, id, onRemoved }: { storeId: string; id: string
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void file(printFile(supplierReturnFile(storeId, id, 'pdf')), 'Nie udało się wydrukować')}
+              onClick={() => pdf.open(supplierReturnFile(storeId, id, 'pdf'), 'print')}
             >
               <PrinterIcon aria-hidden />
               Drukuj
             </Button>
+            {pdf.dialog}
             <Button variant="ghost" size="icon-sm" aria-label="Usuń zwrot" title="Usuń zwrot" onClick={remove}>
               <Trash2Icon aria-hidden />
             </Button>

@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.collector.component.CollectorListPdf;
 import com.intermanage.backend.collector.dto.CollectorFileDtos;
 import com.intermanage.backend.collector.dto.CollectorListDetails;
 import com.intermanage.backend.collector.entity.CollectorFile;
@@ -92,8 +93,9 @@ public class CollectorFileController {
 
     @GetMapping("/{id}/pdf")
     public ResponseEntity<byte[]> pdf(@PathVariable UUID storeId, @PathVariable UUID id,
+            @RequestParam(required = false) List<CollectorListPdf.Column> columns,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return file(service.pdf(storeId, id, principal.getUsername()), "Z kolektora.pdf", MediaType.APPLICATION_PDF,
+        return file(service.pdf(storeId, id, principal.getUsername(), columns), "Z kolektora.pdf", MediaType.APPLICATION_PDF,
                 true);
     }
 

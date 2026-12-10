@@ -60,6 +60,18 @@ class MeasureTests {
         assertThat(Measure.fromInvoice("Transport", "szt")).isNull();
     }
 
+    @Test
+    void cartonOfMultipacksDependsOnInvoiceQuantity() {
+        String trooper = "Piwo Crew Republic Trooper 6x4x0,5 L PUSZKA_DRS";
+        assertMeasure(trooper, "L", "0.500", "500ML");
+        assertThat(Measure.fromInvoice(trooper, "szt", new BigDecimal("24")).label()).isEqualTo("500ML");
+        assertThat(Measure.fromInvoice(trooper, "szt", new BigDecimal("48")).label()).isEqualTo("500ML");
+        assertThat(Measure.fromInvoice(trooper, "szt", new BigDecimal("6")).label()).isEqualTo("4X500ML");
+        assertThat(Measure.fromInvoice(trooper, "szt", null).label()).isEqualTo("500ML");
+        assertThat(Measure.normalizeName(trooper, Measure.parse(trooper)))
+                .isEqualTo("PIWO CREW REPUBLIC TROOPER PUSZKA DRS 500ML");
+    }
+
     private static void assertMeasure(String name, String unit, String netContent, String label) {
         Measure measure = Measure.parse(name);
         assertThat(measure).as(name).isNotNull();

@@ -181,6 +181,7 @@ public class PluCardService {
         request.describe(request.getLabelName(), PluText.clean(update.composition(), PluText.COMPOSITION_LENGTH),
                 PluText.clean(update.producer(), PluText.PRODUCER_LENGTH),
                 PluText.clean(update.storage(), PluText.STORAGE_LENGTH), update.productType());
+        request.setOtherShelfLifeDays(update.shelfLifeDays());
         request.choose(product);
         send(request, userId);
         return response(request, false, null);

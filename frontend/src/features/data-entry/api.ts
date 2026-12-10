@@ -642,7 +642,15 @@ export type SuggestionPayload = {
   sellerNip: string | null
   sellerName: string | null
   examples: { invoiceName: string; catalogName: string; brand: string | null }[]
-  items: { key: string; ean: string | null; invoiceName: string; invoiceUnit: string | null }[]
+  items: {
+    key: string
+    ean: string | null
+    invoiceName: string
+    invoiceUnit: string | null
+    /** Ilość i cena z faktury: AI rozpoznaje po nich, czy sztuka to puszka, czy wielopak. */
+    quantity: number | null
+    unitNet: number | null
+  }[]
 }
 
 /** "Uzupełnij z AI": nazwa, marka, nomenklatura, rodzaj sprzedaży i waga nowych artykułów. */
