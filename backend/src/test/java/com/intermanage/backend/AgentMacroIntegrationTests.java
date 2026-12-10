@@ -342,7 +342,8 @@ class AgentMacroIntegrationTests {
                 .contains("WEBPICKRE|Mercalys|dgDetail|(?<!\\d)0*88110(?!\\d)|5000|zatwierdz-dostawce-88110\r\n"
                         + "LABEL|zatwierdz-dostawce-88110\r\nWEBCLICK|Mercalys|btnB2_Valider_LnkBouton\r\n")
                 .contains("WEBERRORS|Mercalys|btnB2_Supprimer_LnkBouton|niezgodne jednost;nieistniej;art.ju;doręczone|30000")
-                .contains("|Les Mousquetaires|Te linie nie;integracj|Oui|pytanie-88110|")
+                .contains("|Les Mousquetaires|Te linie nie;integracj;anomalie|Oui|pytanie-88110|")
+                .contains("|Les Mousquetaires|Te linie nie;integracj;anomalie|Oui|pytanie-3-88110|")
                 .contains("EXCELSAVE|P:\\Production\\INTERMANAGE\\EXCEL\\BON_9516050082_88110.xlsx|180000")
                 .doesNotContain("WEBORDERKNOWN")
                 .endsWith("WINMIN|Mercalys ahk_exe Mercalys.exe\r\n");
