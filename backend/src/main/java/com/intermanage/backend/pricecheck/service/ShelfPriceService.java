@@ -207,9 +207,9 @@ public class ShelfPriceService {
     }
 
     /** Artykuł z marżą na cenie z półki poniżej wymaganej o więcej niż {@code gap}; {@code null}, gdy w normie. */
-    private static Item marginItem(ArticleMargin article, BigDecimal shelf, Map<String, BigDecimal> required,
+    private static Item marginItem(ArticleMargin article, BigDecimal shelf, RequiredMargins required,
             BigDecimal gap, List<PriceRoundingRule> roundingRules) {
-        BigDecimal requiredMargin = LowMarginService.requiredMargin(article.getNomenclatureCode(), required);
+        BigDecimal requiredMargin = required.of(article.getSupplierCode(), article.getNomenclatureCode());
         BigDecimal purchase = purchase(article);
         if (requiredMargin == null || requiredMargin.compareTo(HUNDRED) >= 0 || purchase == null
                 || article.getVatRate() == null) {
@@ -229,7 +229,7 @@ public class ShelfPriceService {
                 null, null, null);
     }
 
-    private static Item item(ArticleMargin article, Rule rule, BigDecimal shelf, Map<String, BigDecimal> required,
+    private static Item item(ArticleMargin article, Rule rule, BigDecimal shelf, RequiredMargins required,
             BigDecimal minimum, BigDecimal suggested, CadencierSource cadencierSource, String cadencierNumber,
             LeafletPrice leaflet) {
         BigDecimal purchase = purchase(article);
@@ -251,7 +251,7 @@ public class ShelfPriceService {
                         : null,
                 purchase, purchase == null ? null : fromDelivery ? PurchaseSource.DELIVERY : PurchaseSource.CATALOG,
                 purchase != null && fromDelivery ? article.getLastPurchaseDate() : null, margin,
-                LowMarginService.requiredMargin(article.getNomenclatureCode(), required), minimum,
+                required.of(article.getSupplierCode(), article.getNomenclatureCode()), minimum,
                 suggested != null ? suggested : minimum, difference, cadencierSource, cadencierNumber,
                 leaflet != null ? leaflet.number() : null, leaflet != null ? leaflet.from() : null,
                 leaflet != null ? leaflet.to() : null, sold, lost);

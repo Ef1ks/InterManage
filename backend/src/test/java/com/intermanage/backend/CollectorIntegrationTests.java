@@ -122,7 +122,7 @@ class CollectorIntegrationTests {
         assertThat(collectorStatus.get("catalog")).matches("[0-9a-f]{32}");
         // Kolektor od 1.16.0: daty ważności i odstęp sprawdzania w /status, bez osobnego /shelf/status.
         assertThat(collectorStatus.get("shelf")).isIn("0", "1");
-        assertThat(collectorStatus.get("check")).isEqualTo("15");
+        assertThat(collectorStatus.get("check")).isEqualTo("30");
         statusOf("imk_zly").andExpect(status().isForbidden());
         mvc.perform(get("/api/collector/status")).andExpect(status().isForbidden());
         mvc.perform(get(url("")).cookie(owner))

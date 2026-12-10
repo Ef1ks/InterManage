@@ -29,6 +29,10 @@ sealed partial class Player
     const string LabelsApprove = "btnB2_Valider_LnkBouton";
     const string LabelsDateFrom = "txdZ01_DateDebut_TxtBox";
     const string LabelsFormat = "lstZ05_Format_TxtBox";
+    /** Nazwa formatu, którą Mercalys wpisuje, gdy znajdzie kod z pola Format (np. „28E PI”). */
+    const string LabelsFormatName = "lstZ05_Format_Lib";
+    /** Szukanie formatu po kodzie i Enterze potrafi trwać kilkanaście sekund. */
+    const int LabelsFormatMs = 60000;
     const string LabelsEnter = "btnB2_Saisir_LnkBouton";
     const string LabelsPrint = "btnB5_Imprimer_LnkBouton";
     const string LabelsBack = "btnB1_Retour_LnkBouton";
@@ -695,7 +699,8 @@ sealed partial class Player
 
     /// <summary>
     /// Format jak Kryterium w Zakupie: kod i Enter. Gdy Enter sam otwiera listę etykiet, Wpisz już nie trzeba;
-    /// inaczej pole musi pokazać kod i dopiero wtedy Wpisz.
+    /// inaczej pole musi pokazać kod, Mercalys musi go znaleźć (nazwa formatu w lstZ05_Format_Lib) i dopiero wtedy Wpisz.
+    /// Sklep 10023 (10.12): sam kod w polu to za mało, Mercalys jeszcze szukał formatu, a Wpisz poszło za wcześnie.
     /// </summary>
     string ChooseLabelFormat(LabelsRun run, int format)
     {
@@ -706,6 +711,67 @@ sealed partial class Player
         if (WebWait(run.Title, LabelsPrint, "", 3000) == "")
             return "";
         problem = WebValue(run.Title, LabelsFormat, "^0*" + code + "$", 10000, out _);
+        if (problem != "")
+            return problem;
+        problem = WaitLabelFormatName(run.Title, LabelsFormatMs);
+        if (problem != "")
+            return problem;
+        // Wczytywanie mogło się skończyć samo listą etykiet.
+        if (WebWait(run.Title, LabelsPrint, "", 0) == "")
+            return "";
+        // Mercalys po znalezieniu formatu jeszcze dopisuje stronę: chwila spokoju przed Wpisz.
+        Pause(700);
+        problem = WebValue(run.Title, LabelsFormat, "^0*" + code + "$", 5000, out _);
         return problem != "" ? problem : WebClick(run.Title, LabelsEnter, 10000);
+    }
+
+    /// <summary>
+    /// Czeka, aż Mercalys znajdzie wpisany format: pole z nazwą (lstZ05_Format_Lib, np. „28E PI”) ma tekst, a strona jest
+    /// wczytana. Pola z nazwą na stronie może nie być (inna wersja ekranu): wtedy wystarcza wczytana strona przez 1 s.
+    /// </summary>
+    string WaitLabelFormatName(string title, int timeoutMs)
+    {
+        var deadline = Tick + timeoutMs;
+        var nameField = false;
+        long calmSince = 0;
+        while (true)
+        {
+            var loaded = true;
+            var named = false;
+            foreach (var hwnd in Win.List(title))
+            {
+                foreach (var doc in Html.Documents(hwnd))
+                {
+                    if (Html.ById(doc, LabelsFormat) == null)
+                        continue;
+                    if (!Html.PageLoaded(doc))
+                        loaded = false;
+                    var lib = Html.ById(doc, LabelsFormatName);
+                    if (lib == null)
+                        continue;
+                    nameField = true;
+                    var text = Com.Str(lib, "value").Trim();
+                    if (text == "")
+                        text = Com.Str(lib, "innerText").Trim();
+                    if (text != "")
+                        named = true;
+                }
+            }
+            if (loaded && named)
+                return "";
+            if (loaded && !nameField)
+            {
+                if (calmSince == 0)
+                    calmSince = Tick;
+                else if (Tick - calmSince >= 1000)
+                    return "";
+            }
+            else
+                calmSince = 0;
+            if (Tick >= deadline)
+                return "Mercalys nie znalazł formatu w " + timeoutMs / 1000 + " s (pole \"" + LabelsFormatName + "\" puste"
+                    + (loaded ? "" : ", strona dalej się wczytuje") + ").";
+            Pause(200);
+        }
     }
 }

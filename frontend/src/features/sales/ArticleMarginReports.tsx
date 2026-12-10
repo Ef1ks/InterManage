@@ -110,7 +110,7 @@ const SORT_ACCESSORS: SortAccessors<ArticleMarginItem, SortKey> = {
 
 /**
  * Artykuły z za niską marżą, nie tylko z przyjęć: marża z aktualnej ceny zwykłej na kasie i ostatniej ceny zakupu
- * niższa od wymaganej na nomenklaturze co najmniej o wybrany próg (5, 10, 15… punktów). Artykuły aktywne
+ * niższa od wymaganej (stała marża dostawcy ostatniego przyjęcia, bez niej nomenklatura) co najmniej o wybrany próg (5, 10, 15… punktów). Artykuły aktywne
  * w cadencier z CENA_CAD są w osobnej zakładce, bo marżę ustala im centrala.
  */
 export function ArticleMarginsReport({ storeId }: { storeId: string }) {

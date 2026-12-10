@@ -128,8 +128,8 @@ function Body({ storeId, supplier, canEdit, onOpenChange }: Props) {
         <DialogDescription>
           {supplier.code ? `${supplier.code} · ` : ''}
           {supplier.name}. Przy dokumentach tego dostawcy cena sugerowana liczy się z tej marży (z zaokrągleniem cen z
-          ustawień) zamiast z marży wymaganej na nomenklaturze. Wyjątek na podrodzinie ma pierwszeństwo przed rodziną, a
-          rodzina przed rejonem.
+          ustawień) zamiast z marży wymaganej na nomenklaturze, a raporty za małej i za dużej marży porównują z nią
+          artykuły tego dostawcy. Wyjątek na podrodzinie ma pierwszeństwo przed rodziną, a rodzina przed rejonem.
         </DialogDescription>
       </DialogHeader>
 

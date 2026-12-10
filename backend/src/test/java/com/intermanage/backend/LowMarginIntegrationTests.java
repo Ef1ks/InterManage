@@ -601,6 +601,52 @@ class LowMarginIntegrationTests {
                 Integer.class));
     }
 
+    /**
+     * Stała marża dostawcy z bonu ma pierwszeństwo przed marżą rejonu: domyślna 25% dostawcy 100 i wyjątek 45% na
+     * rodzinie 5702, a rejon 57 wymaga 30%. Bez marży dostawcy wynik byłby odwrotny.
+     */
+    @Test
+    void supplierMarginGoesBeforeRegionMargin() throws Exception {
+        requiredMargin("57", "30");
+        // Marża 20%: wobec 30% rejonu za mała (próg 10), wobec domyślnej 25% dostawcy w normie.
+        delivery(ON_THRESHOLD, 5, "10", "100.00", "12.50", "570101");
+        // Marża 30,02%: wobec rejonu w normie, wobec wyjątku 45% na rodzinie 5702 za mała.
+        delivery(OTHER_REGION, 5, "10", "100.00", "14.29", "570201");
+        // Marża 40,01%: wobec 30% rejonu za duża, wobec 25% dostawcy jeszcze bardziej.
+        delivery(LISTED, 5, "10", "100.00", "16.67", "570101");
+        String supplier = jdbc.queryForObject(
+                "insert into suppliers (store_id, code, name) values (?::uuid, '100', 'Dostawca 100') returning id",
+                String.class, store);
+        jdbc.update("""
+                insert into supplier_margins (store_id, supplier_id, nomenclature_code, margin_percent)
+                values (?::uuid, ?::uuid, null, 25), (?::uuid, ?::uuid, '5702', 45)""",
+                store, supplier, store, supplier);
+
+        mvc.perform(get(url()).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deliveries[*].lines[*].itm8", containsInAnyOrder(OTHER_REGION, LISTED)))
+                .andExpect(jsonPath("$.deliveries[*].lines[?(@.itm8 == '" + OTHER_REGION + "')].requiredMargin")
+                        .value(45.0))
+                .andExpect(jsonPath("$.deliveries[*].lines[?(@.itm8 == '" + OTHER_REGION + "')].deviation")
+                        .value("LOW"))
+                .andExpect(jsonPath("$.deliveries[*].lines[?(@.itm8 == '" + LISTED + "')].requiredMargin")
+                        .value(25.0))
+                .andExpect(jsonPath("$.deliveries[*].lines[?(@.itm8 == '" + LISTED + "')].deviation")
+                        .value("HIGH"));
+
+        // Raport marż artykułów: dostawca ostatniego przyjęcia. Zakup 10 zł i cena 11 zł to 9,09%: wobec 30% rejonu
+        // za mało, wobec 10% domyślnej dostawcy w normie (próg 5).
+        catalogArticle(ON_THRESHOLD, "5900000000701", "11.00", "57 01 01", null, null);
+        String articles = "/api/stores/" + store + "/reports/article-margins";
+        mvc.perform(get(articles).cookie(owner))
+                .andExpect(jsonPath("$.items[*].itm8", org.hamcrest.Matchers.hasItem(ON_THRESHOLD)));
+        jdbc.update("update supplier_margins set margin_percent = 10 where supplier_id = ?::uuid "
+                + "and nomenclature_code is null", supplier);
+        mvc.perform(get(articles).cookie(owner))
+                .andExpect(jsonPath("$.items[*].itm8", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(
+                        ON_THRESHOLD))));
+    }
+
     @Test
     void articleMarginsSkipOwnSupplierList() throws Exception {
         requiredMargin("57", "30");

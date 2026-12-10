@@ -22,7 +22,6 @@ import com.intermanage.backend.common.component.Margin;
 import com.intermanage.backend.common.component.ReportPeriod;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
-import com.intermanage.backend.nomenclature.service.NomenclatureMarginService;
 import com.intermanage.backend.pricecheck.component.ExcludedSuppliers;
 import com.intermanage.backend.pricecheck.dto.ArticleMarginReport;
 import com.intermanage.backend.pricecheck.dto.ArticleMarginReport.Item;
@@ -42,8 +41,8 @@ import com.intermanage.backend.sales.repository.SaleRepository;
 
 /**
  * Marże artykułów, które żyją (sprzedaż albo przyjęcie PZ w ostatnich {@value #SOLD_MONTHS} miesiącach;
- * aktywność i stan z kartoteki nic nie mówią), z aktualnych cen, a nie z przyjęć: artykuły z marżą niższą od wymaganej na
- * nomenklaturze co najmniej o wybrany próg (np. 5 punktów: wymagane 30%, jest 25% albo mniej) i aktualne promocje z marżą
+ * aktywność i stan z kartoteki nic nie mówią), z aktualnych cen, a nie z przyjęć: artykuły z marżą niższą od wymaganej
+ * ({@link RequiredMargins}: stała marża dostawcy ostatniego przyjęcia, bez niej marża na nomenklaturze) co najmniej o wybrany próg (np. 5 punktów: wymagane 30%, jest 25% albo mniej) i aktualne promocje z marżą
  * na cenie promocyjnej. Cena zakupu z ostatniego
  * przyjęcia PZ z ostatniego roku ({@value #PURCHASE_LOOKBACK_DAYS} dni), bez niego z kartoteki. Dostawców z
  * {@link ExcludedSuppliers} i tych bez marży wymaganej (lista z raportu marż poza normą) raporty pomijają (po dostawcy
@@ -61,7 +60,7 @@ public class ArticleMarginService {
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     private final ArticleMarginRepository articles;
-    private final NomenclatureMarginService margins;
+    private final LowMarginService lowMargins;
     private final ExcludedSuppliers excludedSuppliers;
     private final ReportExcludedSupplierService reportSuppliers;
     private final SaleRepository sales;
@@ -71,7 +70,7 @@ public class ArticleMarginService {
     private final AppUserRepository users;
     private final ReportExclusionService exclusions;
 
-    public ArticleMarginService(ArticleMarginRepository articles, NomenclatureMarginService margins,
+    public ArticleMarginService(ArticleMarginRepository articles, LowMarginService lowMargins,
             ExcludedSuppliers excludedSuppliers,
             ReportExcludedSupplierService reportSuppliers, SaleRepository sales,
             ArticleMarginVerificationRepository verifications, PriceCheckMapper mapper, StoreRepository stores,
@@ -82,14 +81,14 @@ public class ArticleMarginService {
         this.stores = stores;
         this.users = users;
         this.articles = articles;
-        this.margins = margins;
+        this.lowMargins = lowMargins;
         this.excludedSuppliers = excludedSuppliers;
         this.reportSuppliers = reportSuppliers;
         this.sales = sales;
     }
 
     /**
-     * Artykuły z marżą niższą od wymaganej na nomenklaturze co najmniej o {@code minGap} punktów procentowych (bez niego
+     * Artykuły z marżą niższą od wymaganej ({@link RequiredMargins}) co najmniej o {@code minGap} punktów procentowych (bez niego
      * {@value #DEFAULT_MIN_GAP}), od największego odchylenia. Artykuł bez marży wymaganej nie jest oceniany.
      */
     @Transactional(readOnly = true)
@@ -210,10 +209,10 @@ public class ArticleMarginService {
     }
 
     /**
-     * Wspólne dane raportów: dziś, marże wymagane po kodzie nomenklatury, dostawcy bez marży wymaganej, wszyscy
+     * Wspólne dane raportów: dziś, marże wymagane (dostawcy i nomenklatury), dostawcy bez marży wymaganej, wszyscy
      * pomijani dostawcy (z Kolporterem) i artykuły z cenami.
      */
-    record Context(LocalDate today, Map<String, BigDecimal> required,
+    record Context(LocalDate today, RequiredMargins required,
             List<ReportSupplier> withoutMargin, Set<String> excluded, List<ArticleMargin> rows) {
     }
 
@@ -261,11 +260,11 @@ public class ArticleMarginService {
         List<ArticleMargin> rows = articles.findArticleMargins(storeId, purchaseSince.atStartOfDay(),
                 deliveredFrom.atStartOfDay(), deliveredTo.plusDays(1).atStartOfDay(), delivered.active(),
                 soldFrom, soldTo, monthFrom, monthTo, sold.active(), today, today, today);
-        return new Context(today, margins.effectiveByCode(storeId), withoutMargin, excluded, rows);
+        return new Context(today, lowMargins.required(storeId), withoutMargin, excluded, rows);
     }
 
     /** Artykuł z marżami; {@code null}, gdy brakuje ceny zakupu albo stawki VAT. */
-    private static Item item(ArticleMargin article, Map<String, BigDecimal> required) {
+    private static Item item(ArticleMargin article, RequiredMargins required) {
         BigDecimal delivered = article.getLastPurchasePrice();
         boolean fromDelivery = delivered != null && delivered.signum() > 0;
         BigDecimal purchase = fromDelivery ? delivered : article.getCatalogPurchasePrice();
@@ -277,7 +276,7 @@ public class ArticleMarginService {
         purchase = purchase.setScale(4, RoundingMode.HALF_UP);
         Short vat = article.getVatRate();
         BigDecimal margin = LowMarginService.marginOf(regular, vat, purchase);
-        BigDecimal requiredMargin = LowMarginService.requiredMargin(article.getNomenclatureCode(), required);
+        BigDecimal requiredMargin = required.of(article.getSupplierCode(), article.getNomenclatureCode());
         BigDecimal targetPurchase = null;
         BigDecimal targetSale = null;
         if (requiredMargin != null && requiredMargin.compareTo(HUNDRED) < 0) {

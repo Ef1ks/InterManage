@@ -13,5 +13,7 @@ public enum AiFeature {
     /** Odczyt dostawcy i numeru ze zdjęcia dokumentu dostawy (telefon magazyniera). */
     DELIVERY_DOCUMENT_SCAN,
     /** Wprowadzanie dostawy przez serwer: wielkość opakowania i artykuł dla pozycji bez EAN-u. */
-    DELIVERY_ENTRY
+    DELIVERY_ENTRY,
+    /** Wybór faktury dostawy ze zdjęcia WZ, gdy dostawca ma kilka faktur z tych samych dni. */
+    DELIVERY_INVOICE_PICK
 }

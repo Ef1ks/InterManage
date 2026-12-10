@@ -47,7 +47,8 @@ import com.intermanage.backend.store.entity.Store;
  * strony (start dnia i odstęp), żeby setka sklepów nie ruszała w tej samej minucie. Nie rusza w trakcie aktualizacji
  * danych ani gdy komputer jest zajęty; makro, którego nikt nie podjął (brak komputera, „Anuluj”), ponawia po
  * {@link #RETRY_AFTER}. Błąd od razu idzie powiadomieniem push do właścicieli aplikacji i osób z edycją agenta w sklepie
- * (toast w przeglądarce jest jak przy każdym makrze); po {@link #MAX_FAILURES} błędach w dniu automat czeka do jutra.
+ * (toast w przeglądarce jest jak przy każdym makrze); po {@link #MAX_FAILURES} błędach w dniu automat czeka do jutra,
+ * a udane „Wywołaj teraz” zeruje ten licznik.
  *
  * <p>Po zmianie cen (makro promocji, zmiana cen z folderu, makro promocji skopiowane do Schowka) automat rusza
  * wcześniej i także poza godzinami: po {@link #PRICE_QUIET} bez kolejnej zmiany, najpóźniej {@link #PRICE_LIMIT} od
@@ -287,9 +288,16 @@ public class PendingLabelsMacroService {
                 AgentMacroKind.PENDING_LABELS).orElse(null);
     }
 
+    /** Błędy automatu liczą się od początku dnia albo od ostatniego udanego „Wywołaj teraz”, jeśli było później. */
     private boolean pausedToday(UUID storeId, Instant now) {
+        Instant since = startOfDay(now);
+        Instant manualDone = jobs.findFirstByStoreIdAndKindAndStatusAndCreatedByIsNotNullOrderByCreatedAtDesc(storeId,
+                AgentMacroKind.PENDING_LABELS, AgentMacroStatus.DONE).map(AgentMacroJob::getCreatedAt).orElse(null);
+        if (manualDone != null && manualDone.isAfter(since)) {
+            since = manualDone;
+        }
         return jobs.countByStoreIdAndKindAndStatusAndCreatedByIsNullAndCreatedAtAfter(storeId,
-                AgentMacroKind.PENDING_LABELS, AgentMacroStatus.FAILED, startOfDay(now)) >= MAX_FAILURES;
+                AgentMacroKind.PENDING_LABELS, AgentMacroStatus.FAILED, since) >= MAX_FAILURES;
     }
 
     private static boolean active(AgentMacroJob job) {

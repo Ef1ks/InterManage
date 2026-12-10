@@ -46,6 +46,7 @@ public final class BaseReceiveMacro {
     private static final int EXCEL_TIMEOUT_MS = 180000;
 
     private static final String PURCHASES_TAB = "mnTp_ACHAT";
+    private static final String ARTICLE_TAB = "mnTp_ARTICLE";
     private static final String DELIVERIES = "mnTv_ACHAT_Livraison";
     private static final String ORDERS = "mnTv_ACHAT_Commande";
     private static final String ORDER_ENTRY = "mnTv_ACHAT_ac-e011_SaisieCommandeCompleteCmd";
@@ -61,8 +62,13 @@ public final class BaseReceiveMacro {
     private static final String NEXT_PAGE = "pgrDetail_ibtSuivant";
     private static final String FIRST_PAGE = "pgrDetail_ibtPremier";
     private static final String PAGE_LIST = "pgrDetail_ddlGoTo";
-    /** „Wystąpiły błędy… Te linie nie zostaną pobrane…” albo, bez błędów, „Chcesz uruchomic integracje art. z PZ”. */
-    private static final String INTEGRATION_TEXT = "Te linie nie;integracj";
+    /**
+     * „Wystąpiły błędy… Te linie nie zostaną pobrane…” albo, bez błędów, „Chcesz uruchomic integracje art. z PZ”, a po
+     * pierwszym czasem „Czy chcesz wyczyscic anomalie Zamowienia nie przetworzonego?” (10023, 10.12.2026): na każde Tak.
+     */
+    private static final String INTEGRATION_TEXT = "Te linie nie;integracj;anomalie";
+    /** Najwięcej pytań po Integracji, zanim przyjdzie panel zamówień. */
+    private static final int INTEGRATION_QUESTIONS = 3;
 
     // Przesył dostaw: zamówienia oczekujące i wybrane.
     private static final String ARROW_IMAGE = "ibtB1_Ajouter_ImageButton1";
@@ -162,8 +168,6 @@ public final class BaseReceiveMacro {
             String approve = "zatwierdz-dostawce-" + code;
             String read = "numer-" + code;
             String errors = "bledy-" + code;
-            String question = "pytanie-" + code;
-            String secondQuestion = "drugie-pytanie-" + code;
             String imported = "komunikat-" + code;
             String noPanel = "bez-panelu-" + code;
             String unloaded = "pobrane-" + code;
@@ -176,17 +180,16 @@ public final class BaseReceiveMacro {
             out.add("WEBCOLLECT|" + WINDOW + "|" + BL_LINES_GRID + "|" + BL_LINE_ERROR_TEXT + "|0|" + NEXT_PAGE + "|"
                     + PAGE_LIST + "|1|" + BL_BON_COLUMN + "|" + bonNumber);
             out.add("WEBCLICK|" + WINDOW + "|" + BL_INTEGRATION + "|" + PAGE_TIMEOUT_MS);
-            // Pytanie o błędne linie albo o uruchomienie integracji (czasem jedno po drugim): Tak i dalej. Zamiast panelu może
-            // też przyjść komunikat „0 artykuł(y) zaimportowany(e) - 450 błąd(błędy)”: Zamknij.
+            // Pytanie o błędne linie, o wyczyszczenie anomalii albo o uruchomienie integracji (czasem kilka po kolei): Tak i
+            // dalej. Zamiast panelu może też przyjść komunikat „0 artykuł(y) zaimportowany(e) - 450 błąd(błędy)”: Zamknij.
             String importedAlert = "|" + ALERT_WINDOW + "|" + ANY_ALERT + "|Fermer|" + imported;
-            out.add("WEBPAGE|" + WINDOW + "|" + ANY_PAGE + "|" + CREATE_CODE + "|" + IMPORT_TIMEOUT_MS + "|" + DIALOG
-                    + "|" + INTEGRATION_TEXT + "|Oui|" + question + importedAlert);
-            out.add("WEBGOTO|" + panel);
-            out.add("LABEL|" + question);
-            out.add("WEBPAGE|" + WINDOW + "|" + ANY_PAGE + "|" + CREATE_CODE + "|" + IMPORT_TIMEOUT_MS + "|" + DIALOG
-                    + "|" + INTEGRATION_TEXT + "|Oui|" + secondQuestion + importedAlert);
-            out.add("WEBGOTO|" + panel);
-            out.add("LABEL|" + secondQuestion);
+            for (int number = 1; number <= INTEGRATION_QUESTIONS; number++) {
+                String question = number == 1 ? "pytanie-" + code : "pytanie-" + number + "-" + code;
+                out.add("WEBPAGE|" + WINDOW + "|" + ANY_PAGE + "|" + CREATE_CODE + "|" + IMPORT_TIMEOUT_MS + "|" + DIALOG
+                        + "|" + INTEGRATION_TEXT + "|Oui|" + question + importedAlert);
+                out.add("WEBGOTO|" + panel);
+                out.add("LABEL|" + question);
+            }
             out.add("WEBPAGE|" + WINDOW + "|" + ANY_PAGE + "|" + CREATE_CODE + "|" + IMPORT_TIMEOUT_MS + importedAlert);
             out.add("WEBGOTO|" + panel);
             out.add("LABEL|" + imported);
@@ -297,6 +300,8 @@ public final class BaseReceiveMacro {
                 + "|" + DIALOG + "|" + CLOSE_TEXT + "|Oui|" + CLOSE_PRINT + "|" + CLOSE_APPROVE + "|" + FIRST_PAGE + "|"
                 + NEXT_PAGE);
         out.add("WINCLOSEALL|" + PDF_WINDOW + "|20000");
+        // Wyjście z Wprowadzania zamówień, jak po zamknięciu faktur.
+        out.add("WEBCLICK|" + WINDOW + "|" + ARTICLE_TAB);
         out.add("WINMIN|" + PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

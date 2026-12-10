@@ -9,6 +9,7 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
   PLU_LABEL_SCAN: 'Karta PLU: odczyt etykiety',
   DELIVERY_DOCUMENT_SCAN: 'Przyjęcie dostaw: odczyt dokumentu',
   DELIVERY_ENTRY: 'Przyjęcie dostaw: wprowadzanie',
+  DELIVERY_INVOICE_PICK: 'Przyjęcie dostaw: wybór faktury ze zdjęcia',
 }
 
 /** Krótki opis zużycia do komunikatu: „Model gemini-…: 12 345 tokenów (2 zapytania)”. */

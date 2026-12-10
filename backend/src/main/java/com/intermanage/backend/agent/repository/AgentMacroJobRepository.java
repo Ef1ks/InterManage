@@ -70,6 +70,10 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
     Optional<AgentMacroJob> findFirstByStoreIdAndKindAndCreatedByIsNullOrderByCreatedAtDesc(UUID storeId,
             AgentMacroKind kind);
 
+    /** Ostatnie makro z „Wywołaj teraz” (z osobą) w danym stanie, np. udane: zeruje dzienny licznik błędów automatu. */
+    Optional<AgentMacroJob> findFirstByStoreIdAndKindAndStatusAndCreatedByIsNotNullOrderByCreatedAtDesc(UUID storeId,
+            AgentMacroKind kind, AgentMacroStatus status);
+
     long countByStoreIdAndKindAndStatusAndCreatedByIsNullAndCreatedAtAfter(UUID storeId, AgentMacroKind kind,
             AgentMacroStatus status, Instant after);
 

@@ -40,4 +40,19 @@ class ProImportMacroTests {
         assertThat(labels).doesNotHaveDuplicates();
         assertThat(lines.getLast()).isEqualTo("WINMIN|Mercalys ahk_exe Mercalys.exe");
     }
+
+    @Test
+    void sameStartDateErrorIsFixedBeforeNegativeMargin() {
+        String macro = ProImportMacro.build(List.of(new ProImportMacro.File("482101", "3-12", LocalDate.of(2026, 12, 10),
+                LocalDate.of(2026, 12, 12), "N:\\ALOA\\PRO\\IMPORT\\3-12.PRO")), TODAY);
+        List<String> lines = macro.lines().toList();
+
+        int sameStart = lines.indexOf("WEBIFDBLROW|Mercalys|*|identyczn|PRO_MARGIN_1_1|3000");
+        int margin = lines.indexOf("WEBIFDBLROW|Mercalys|*|ujemn|PRO_FIXED_1|3000");
+        assertThat(sameStart).isPositive().isLessThan(margin);
+        assertThat(lines.subList(sameStart, margin)).contains(
+                "WEBTEXTCLICK|Mercalys|Zastosować nową promo dla wszystkich artykułów będących już w innej promo z tą samą datą początku|30000",
+                "WEBIFSEEN|Les Mousquetaires|Oui|PRO_SAME_OK_1_1|5000", "LABEL|PRO_MARGIN_1_1");
+        assertThat(lines.stream().filter(line -> line.startsWith("LABEL|")).toList()).doesNotHaveDuplicates();
+    }
 }

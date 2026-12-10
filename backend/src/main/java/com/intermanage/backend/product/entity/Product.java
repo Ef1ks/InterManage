@@ -120,7 +120,10 @@ public class Product {
     @Column(name = "cadencier_price", precision = 12, scale = 2)
     private BigDecimal cadencierPrice;
 
-    /** PLU z raportu kartoteki (kolumna od 12.2026); tekst, bo nie zawsze jest liczbą. */
+    /**
+     * PLU z raportu kartoteki (kolumna od 12.2026); tekst, bo nie zawsze jest liczbą. Pusty = brak PLU, {@code null}
+     * = raport bez tej kolumny (nic nie wiadomo).
+     */
     @Column(length = 40)
     private String plu;
 
@@ -241,12 +244,7 @@ public class Product {
                 && Objects.equals(saleUnitCode, row.saleUnitCode())
                 && Objects.equals(cnCode, row.cnCode())
                 && sameNumber(cadencierPrice, row.cadencierPrice())
-                && (row.plu() == null || Objects.equals(plu, pluOf(row)));
-    }
-
-    /** PLU z wiersza raportu: pusta komórka = brak PLU. */
-    private static String pluOf(ProductReportRow row) {
-        return row.plu() == null || row.plu().isEmpty() ? null : row.plu();
+                && (row.plu() == null || Objects.equals(plu, row.plu()));
     }
 
     /** Cena z pliku TRACEART nowszego niż raport zostaje, inaczej cena z raportu. */
@@ -320,9 +318,10 @@ public class Product {
         saleUnitCode = row.saleUnitCode();
         cnCode = row.cnCode();
         cadencierPrice = row.cadencierPrice();
-        // Raport bez kolumny PLU (starszy) nie czyści zapisanego PLU.
+        // Raport bez kolumny PLU (starszy) nie czyści zapisanego PLU. Pusta komórka zostaje pustym tekstem
+        // (artykuł bez PLU), bo null znaczy „raport bez kolumny, nic nie wiadomo” (lista PLU na kodach priorytetowych).
         if (row.plu() != null) {
-            plu = pluOf(row);
+            plu = row.plu();
         }
     }
 

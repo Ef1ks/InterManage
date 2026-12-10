@@ -3,6 +3,10 @@ package com.intermanage.backend;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -34,6 +38,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.intake.component.DeliveryDocumentReader;
 import com.intermanage.backend.intake.component.DeliveryEntryAssistant;
+import com.intermanage.backend.intake.component.DeliveryInvoicePicker;
+import com.intermanage.backend.intake.service.DeliveryInvoiceAiService;
+import com.intermanage.backend.intake.service.DeliveryInvoiceService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -69,11 +76,20 @@ class DeliveryAutomationIntegrationTests {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    DeliveryInvoiceService invoiceMatching;
+
+    @Autowired
+    DeliveryInvoiceAiService invoicesByAi;
+
     @MockitoBean
     DeliveryDocumentReader reader;
 
     @MockitoBean
     DeliveryEntryAssistant assistant;
+
+    @MockitoBean
+    DeliveryInvoicePicker picker;
 
     private Cookie owner;
     private String storeId;
@@ -187,6 +203,75 @@ class DeliveryAutomationIntegrationTests {
                         StandardCharsets.ISO_8859_1)).contains(BREAD_EAN).contains(ROLL_EAN));
         mvc.perform(post(path("/" + id + "/entry/reset")).cookie(owner).with(csrf()))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void matchesWzWrittenBySupplierAndSkipsInvoiceOfOtherWz() throws Exception {
+        String first = invoice("100/12/2026/FA");
+        jdbc.update("insert into ksef_invoice_delivery_notes (invoice_id, number) values (?::uuid, ?)", first,
+                "DD nr 14803/12/2026/DD (" + day + ")");
+        String second = invoice("101/12/2026/FA");
+        jdbc.update("insert into ksef_invoice_delivery_notes (invoice_id, number) values (?::uuid, ?)", second,
+                "DD nr 14900/12/2026/DD (" + day + ")");
+
+        String matched = confirmedDelivery("WZ 14803/12/2026");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", matched, first);
+        // Faktura drugiej wolnej WZ nie pasuje do dostawy z innym numerem, choć jest jedyna wolna z tego dnia.
+        String other = confirmedDelivery("15000/12/2026");
+        invoiceMatching.matchAll();
+        assertThat(jdbc.queryForObject("select ksef_invoice_id from deliveries where id = ?::uuid", String.class,
+                other)).isNull();
+    }
+
+    @Test
+    void twoOpenDeliveriesOfSellerDoNotTakeInvoiceByDate() throws Exception {
+        String morning = confirmedDelivery(null);
+        String afternoon = confirmedDelivery(null);
+        invoice("102/12/2026/FA");
+        invoiceMatching.matchAll();
+        assertThat(jdbc.queryForObject("select count(*) from deliveries where id in (?::uuid, ?::uuid)"
+                + " and ksef_invoice_id is not null", Integer.class, morning, afternoon)).isZero();
+    }
+
+    @Test
+    void aiPicksInvoiceFromDocumentPhotoWhenSellerHasSeveral() throws Exception {
+        invoice("103/12/2026/FA");
+        String right = invoice("104/12/2026/FA");
+        when(picker.available()).thenReturn(true);
+        when(picker.pick(any(), anyString(), anyList())).thenAnswer(call -> {
+            List<DeliveryInvoicePicker.Candidate> candidates = call.getArgument(2);
+            assertThat(candidates).hasSize(2).allSatisfy(candidate -> assertThat(candidate.lines()).hasSize(3));
+            int no = candidates.stream().filter(c -> c.invoiceNumber().equals("104/12/2026/FA")).findFirst()
+                    .orElseThrow().no();
+            return new DeliveryInvoicePicker.Pick(no, true, "Ilości chleba i bułek zgodne");
+        });
+
+        String id = confirmedDelivery(null, "DOCUMENT");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid"
+                + " and invoice_picked_by_ai", id, right);
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.invoicePickedByAi").value(true))
+                .andExpect(jsonPath("$.progress.invoiceLinkedManually").value(false))
+                .andExpect(jsonPath("$.progress.invoiceAiReason").value("Ilości chleba i bułek zgodne"));
+    }
+
+    @Test
+    void uncertainAiPickLeavesDeliveryWaitingAndIsNotAskedAgain() throws Exception {
+        invoice("105/12/2026/FA");
+        invoice("106/12/2026/FA");
+        when(picker.available()).thenReturn(true);
+        when(picker.pick(any(), anyString(), anyList()))
+                .thenReturn(new DeliveryInvoicePicker.Pick(1, false, "dwie faktury mają te same ilości"));
+
+        String id = confirmedDelivery(null, "DOCUMENT");
+        waitFor("select count(*) from deliveries where id = ?::uuid and invoice_ai_key is not null", id);
+        invoicesByAi.pickAll();
+        verify(picker, times(1)).pick(any(), anyString(), anyList());
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.invoice").doesNotExist())
+                .andExpect(jsonPath("$.progress.invoiceAiReason").value("Niepewne: dwie faktury mają te same ilości"));
     }
 
     @Test
@@ -357,8 +442,12 @@ class DeliveryAutomationIntegrationTests {
     }
 
     private String confirmedDelivery(String documentNumber) throws Exception {
+        return confirmedDelivery(documentNumber, "PALLET");
+    }
+
+    private String confirmedDelivery(String documentNumber, String photoKind) throws Exception {
         String photo = JsonPath.read(mvc.perform(multipart(path("/photos")).file(new MockMultipartFile("file",
-                        "paleta.jpg", "image/jpeg", PHOTO)).param("kind", "PALLET").cookie(owner).with(csrf()))
+                        "zdjecie.jpg", "image/jpeg", PHOTO)).param("kind", photoKind).cookie(owner).with(csrf()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.photoId");
         String id = UUID.randomUUID().toString();
         mvc.perform(post(path("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)

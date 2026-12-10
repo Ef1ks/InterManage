@@ -294,7 +294,7 @@ function MarginCard({ storeId, supplier }: { storeId: string; supplier: Supplier
         </dl>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Brak. Ceny sugerowane artykułów od tego dostawcy liczą się z marży wymaganej na nomenklaturze.
+          Brak. Ceny sugerowane i raporty marży liczą artykuły tego dostawcy z marży wymaganej na nomenklaturze.
         </p>
       )}
       <SupplierMarginDialog

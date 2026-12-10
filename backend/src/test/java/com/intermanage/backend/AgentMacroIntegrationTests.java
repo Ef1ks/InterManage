@@ -342,7 +342,8 @@ class AgentMacroIntegrationTests {
                 .contains("WEBPICKRE|Mercalys|dgDetail|(?<!\\d)0*88110(?!\\d)|5000|zatwierdz-dostawce-88110\r\n"
                         + "LABEL|zatwierdz-dostawce-88110\r\nWEBCLICK|Mercalys|btnB2_Valider_LnkBouton\r\n")
                 .contains("WEBERRORS|Mercalys|btnB2_Supprimer_LnkBouton|niezgodne jednost;nieistniej;art.ju;doręczone|30000")
-                .contains("|Les Mousquetaires|Te linie nie;integracj|Oui|pytanie-88110|")
+                .contains("|Les Mousquetaires|Te linie nie;integracj;anomalie|Oui|pytanie-88110|")
+                .contains("|Les Mousquetaires|Te linie nie;integracj;anomalie|Oui|pytanie-3-88110|")
                 .contains("EXCELSAVE|P:\\Production\\INTERMANAGE\\EXCEL\\BON_9516050082_88110.xlsx|180000")
                 .doesNotContain("WEBORDERKNOWN")
                 .endsWith("WINMIN|Mercalys ahk_exe Mercalys.exe\r\n");
@@ -932,6 +933,54 @@ class AgentMacroIntegrationTests {
         assertThat(labelJobs()).hasSize(5);
     }
 
+    /** Dwa błędy automatu wstrzymują go do jutra, a udane „Wywołaj teraz” zeruje ten licznik. */
+    @Test
+    void successfulManualPendingLabelsResetsFailureCount() throws Exception {
+        Instant now = Instant.now();
+        Instant later = now.plus(Duration.ofMinutes(75));
+        org.junit.jupiter.api.Assumptions.assumeTrue(now.atZone(com.intermanage.backend.common.component.StoreTime.ZONE)
+                .toLocalDate().equals(later.atZone(com.intermanage.backend.common.component.StoreTime.ZONE)
+                        .toLocalDate()), "test przez północ");
+        mvc.perform(put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String biuro = addAgent("Biuro");
+        automatic("PENDING_LABELS_MACRO", true);
+        UUID store = UUID.fromString(storeId);
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, now);
+        jdbc.update("update agent_macro_jobs set status = 'FAILED', finished_at = now() where id = ?::uuid",
+                labelJobs().getLast());
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, later);
+        assertThat(labelJobs()).hasSize(2);
+        jdbc.update("update agent_macro_jobs set status = 'FAILED', finished_at = now() where id = ?::uuid",
+                labelJobs().getLast());
+
+        // Dwa błędy dziś: automat czeka do jutra.
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, later.plus(Duration.ofMinutes(1)));
+        assertThat(labelJobs()).hasSize(2);
+        mvc.perform(get(base() + "/pending-labels").cookie(owner)).andExpect(jsonPath("$.pausedToday").value(true));
+
+        // Nieudane „Wywołaj teraz” licznika nie zeruje.
+        String failedManual = JsonPath.read(mvc.perform(post(base() + "/pending-labels").cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        jdbc.update("update agent_macro_jobs set status = 'FAILED', finished_at = now() where id = ?::uuid",
+                failedManual);
+        mvc.perform(get(base() + "/pending-labels").cookie(owner)).andExpect(jsonPath("$.pausedToday").value(true));
+
+        // Udane „Wywołaj teraz”: automat znów działa (następny godzinę po swoim ostatnim makrze).
+        poll(biuro, "1.01");
+        String manual = JsonPath.read(mvc.perform(post(base() + "/pending-labels").cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", manual);
+        mvc.perform(get(base() + "/pending-labels").cookie(owner)).andExpect(jsonPath("$.pausedToday").value(false));
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, later.plus(Duration.ofMinutes(1)));
+        assertThat(labelJobs()).hasSize(5);
+    }
+
     /**
      * Po zmianie cen (makro promocji ze Schowka, makro promocji, zmiana cen) etykiety i kasy ruszają po 10 min spokoju,
      * najpóźniej 30 min od pierwszej zmiany, także poza godzinami automatu.
@@ -1027,7 +1076,8 @@ class AgentMacroIntegrationTests {
                 + "WINOPEN|Mercalys ahk_exe Mercalys.exe\r\n")
                 .contains("WEBROWS|Mercalys|dgDetail|10|btnB4_CreationCommande_LnkBouton|pgrDetail_ibtSuivant|2|")
                 .contains("WEBCLOSE|Mercalys|dgDetail|1|12|btnB3_Cloturer_LnkBouton|")
-                .endsWith("PDFPRINTALL|ahk_class AcrobatSDIWindow|20000\r\nWINMIN|Mercalys ahk_exe Mercalys.exe\r\n");
+                .endsWith("PDFPRINTALL|ahk_class AcrobatSDIWindow|20000\r\nWEBCLICK|Mercalys|mnTp_ARTICLE\r\n"
+                        + "WINMIN|Mercalys ahk_exe Mercalys.exe\r\n");
         mvc.perform(get("/api/stores/" + storeId + "/data-entry/invoice-closings").cookie(owner))
                 .andExpect(jsonPath("$[0].generatedAt").exists())
                 .andExpect(jsonPath("$[1].generatedAt").exists());
