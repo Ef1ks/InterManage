@@ -32,8 +32,8 @@ export const STATUS_LABEL: Record<PluCardStatus, string> = {
 }
 
 export const TYPE_OPTIONS: { value: PluProductType; label: string }[] = [
-  { value: 'COLD_CUT', label: 'Wędlina · 4 dni' },
-  { value: 'CHEESE', label: 'Ser · 10 dni' },
+  { value: 'COLD_CUT', label: 'Wędlina · 10 dni' },
+  { value: 'CHEESE', label: 'Ser · 4 dni' },
   { value: 'OTHER', label: 'Inne' },
 ]
 

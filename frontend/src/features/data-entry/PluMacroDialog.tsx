@@ -23,8 +23,8 @@ const PLU_TYPES: { value: PluType; label: string }[] = [
 /** Szybki wybór terminu spożycia; pusty = makro go nie wpisuje. */
 const SHELF_LIFE_PRESETS: { days: string; label: string }[] = [
   { days: '', label: 'Brak' },
-  { days: '10', label: 'Sery · 10 dni' },
-  { days: '4', label: 'Wędliny · 4 dni' },
+  { days: '10', label: 'Wędliny · 10 dni' },
+  { days: '4', label: 'Sery · 4 dni' },
 ]
 
 /** Wybrana sekcja wagi i format etykiety każdej sekcji: ustawienie stanowiska, zapamiętane w przeglądarce. */

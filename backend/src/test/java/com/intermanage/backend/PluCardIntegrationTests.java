@@ -111,7 +111,7 @@ class PluCardIntegrationTests {
                         + "Wartosc odzywcza w 100 g: energia 1046 kJ/250 kcal, tluszcz 18 g"))
                 .andExpect(jsonPath("$.producer").value("Zaklad Miesny Laka, ul. Polna 1"))
                 .andExpect(jsonPath("$.storage").value("Przechowywac w temp. 0-6 st. C"))
-                .andExpect(jsonPath("$.shelfLifeDays").value(4))
+                .andExpect(jsonPath("$.shelfLifeDays").value(10))
                 .andExpect(jsonPath("$.macro.status").value("OFFERED"))
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(body, "$.id");
@@ -123,7 +123,7 @@ class PluCardIntegrationTests {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.macro");
         assertThat(macro).contains("WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a2405770000000{Enter}")
                 .contains("WEBSET|Mercalys|txtZ16_Fabricant_TxtBox|Zaklad Miesny Laka, ul. Polna 1|30000")
-                .contains("WEBKEY|Mercalys|txtZ10_DateLimiteConso_TxtBox|^a4");
+                .contains("WEBKEY|Mercalys|txtZ10_DateLimiteConso_TxtBox|^a10");
         mvc.perform(get(url("/" + id)).cookie(owner)).andExpect(jsonPath("$.status").value("RUNNING"))
                 .andExpect(jsonPath("$.pluCode").doesNotExist());
 
@@ -179,18 +179,18 @@ class PluCardIntegrationTests {
         mvc.perform(get(url("/articles")).param("query", "szynka").cookie(owner))
                 .andExpect(jsonPath("$.length()").value(1));
 
-        // Artykuł bez kodu wagi 24 nie przejdzie; ser dostaje 10 dni.
+        // Artykuł bez kodu wagi 24 nie przejdzie; ser dostaje 4 dni.
         String other = jdbc.queryForObject("select id::text from products where store_id = ?::uuid and ean = ?",
                 String.class, storeId, "5900000000001");
         confirm(id, other, "CHEESE").andExpect(status().isBadRequest());
         String job = JsonPath.read(confirm(id, salad, "CHEESE").andExpect(status().isOk())
                 .andExpect(jsonPath("$.article.id").value(salad))
-                .andExpect(jsonPath("$.shelfLifeDays").value(10))
+                .andExpect(jsonPath("$.shelfLifeDays").value(4))
                 .andExpect(jsonPath("$.composition").value("sledz, majonez z jajami"))
                 .andExpect(jsonPath("$.status").value("WAITING"))
                 .andReturn().getResponse().getContentAsString(), "$.macro.id");
         assertThat(jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class, job))
-                .contains("WEBKEY|Mercalys|txtZ10_DateLimiteConso_TxtBox|^a10");
+                .contains("WEBKEY|Mercalys|txtZ10_DateLimiteConso_TxtBox|^a4");
 
         mvc.perform(post(url("/" + id + "/cancel")).cookie(owner).with(csrf())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
