@@ -112,6 +112,15 @@ public class Delivery {
     @Column(name = "correction_invoice_id")
     private UUID correctionInvoiceId;
 
+    @Column(name = "invoice_ai_key", length = 64)
+    private String invoiceAiKey;
+
+    @Column(name = "invoice_ai_reason", length = 500)
+    private String invoiceAiReason;
+
+    @Column(name = "invoice_picked_by_ai", nullable = false)
+    private boolean invoicePickedByAi;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "entry_state", length = 20)
     private EntryState entryState;
@@ -319,6 +328,39 @@ public class Delivery {
         this.invoiceLinkedBy = invoiceId == null ? null : by;
         this.invoiceLinkedAt = invoiceId == null ? null : Instant.now();
         this.correctionInvoiceId = null;
+        this.invoicePickedByAi = false;
+    }
+
+    /** Faktura wybrana przez AI ze zdjęcia WZ (dopasowana sama, z uzasadnieniem modelu). */
+    public void invoiceByAi(UUID invoiceId, String reason) {
+        invoice(invoiceId, null);
+        this.invoicePickedByAi = true;
+        this.invoiceAiReason = cut(reason);
+    }
+
+    /** O te faktury i zdjęcie model już pytano ({@code reason}: jego odpowiedź, gdy żadnej nie wybrał). */
+    public void invoiceAiChecked(String key, String reason) {
+        this.invoiceAiKey = key;
+        if (!invoicePickedByAi) {
+            this.invoiceAiReason = cut(reason);
+        }
+    }
+
+    private static String cut(String value) {
+        return value == null || value.isBlank() ? null : value.strip().length() > 500
+                ? value.strip().substring(0, 500) : value.strip();
+    }
+
+    public String getInvoiceAiKey() {
+        return invoiceAiKey;
+    }
+
+    public String getInvoiceAiReason() {
+        return invoiceAiReason;
+    }
+
+    public boolean isInvoicePickedByAi() {
+        return invoicePickedByAi;
     }
 
     public void correction(UUID invoiceId) {

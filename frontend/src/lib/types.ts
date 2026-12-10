@@ -3850,6 +3850,7 @@ export type AiFeature =
   | 'PLU_LABEL_SCAN'
   | 'DELIVERY_DOCUMENT_SCAN'
   | 'DELIVERY_ENTRY'
+  | 'DELIVERY_INVOICE_PICK'
 
 export type AiUsageFigures = {
   requests: number
@@ -6795,6 +6796,10 @@ export type DeliveryProgress = {
   invoice: DeliveryInvoiceRef | null
   correction: DeliveryInvoiceRef | null
   invoiceLinkedManually: boolean
+  /** Faktura wybrana przez AI ze zdjęcia dokumentu (kilka faktur dostawcy z tych samych dni). */
+  invoicePickedByAi: boolean
+  /** Uzasadnienie AI: przy wybranej fakturze albo powód, dla którego żadnej nie wybrało. */
+  invoiceAiReason: string | null
   entryError: string | null
   entryAuto: boolean
   entryEdits: number | null

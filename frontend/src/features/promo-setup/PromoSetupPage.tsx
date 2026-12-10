@@ -478,22 +478,17 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
         }
       />
 
-      <div className="sticky top-(--chrome-top) z-15 mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted p-1.5 shadow-xs">
-        <span className="px-2 text-sm text-muted-foreground tabular-nums">
-          {macro ? `Artykuły: ${articleCount}` : `Promocje: ${draft.tiles.length} · artykuły: ${articleCount}`}
-        </span>
-        {/* Przy liczniku, który zeruje: blisko tego, co czyści, i daleko od głównej akcji. */}
-        <span aria-hidden className="h-5 w-px bg-border" />
-        <Button
-          variant="ghost"
-          className="text-muted-foreground hover:text-destructive"
-          disabled={articleCount === 0}
-          onClick={clear}
-        >
-          <EraserIcon />
-          Wyczyść
-        </Button>
-        {!macro && (
+      {/* W trybie makra licznik i Wyczyść są w nagłówku kafelka, tuż przy artykułach. */}
+      {!macro && (
+        <div className="sticky top-(--chrome-top) z-15 mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted p-1.5 shadow-xs">
+          <span className="px-2 text-sm text-muted-foreground tabular-nums">
+            Promocje: {draft.tiles.length} · artykuły: {articleCount}
+          </span>
+          {/* Przy liczniku, który zeruje: blisko tego, co czyści, i daleko od głównej akcji. */}
+          <Button variant="destructive" disabled={articleCount === 0} onClick={clear}>
+            <EraserIcon />
+            Wyczyść wszystko
+          </Button>
           <Button
             className="ml-auto"
             disabled={files.size === 0}
@@ -503,8 +498,8 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
             <FileOutputIcon />
             Wygeneruj wszystkie pliki promo
           </Button>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="grid min-w-0 gap-4">
@@ -537,6 +532,7 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
                 createBlocked={macroBlocked({ ...tile, dateFrom: macroStartOf(tile, todayIso()) })}
                 onCreate={() => void copyMacro(tile)}
                 onResume={(from) => void copyResumeMacro(tile, from)}
+                onClear={clear}
               />
             ) : (
               <PromoTileCard

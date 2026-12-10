@@ -118,6 +118,8 @@ export function buildDeliveryMacro(documents: MacroDocument[], print = false) {
       `#PDFBATCH|${print ? 'PDFPRINTALL' : 'WINCLOSEALL'}|${PDF_WINDOW}|${PDF_BATCH}`,
       `WEBCLOSE|${WINDOW}|${GRID}|${order.numberColumn}|${order.identificationColumn}|${order.closeButton}|${DIALOG}|${order.closeText}|Oui|${order.printCheckbox}|${order.approveCloseButton}|${order.firstPageButton}|${order.nextPageButton}`,
       `${print ? 'PDFPRINTALL' : 'WINCLOSEALL'}|${PDF_WINDOW}|${PDF_TIMEOUT_MS}`,
+      // Na koniec zakładka Artykuł: Mercalys nie zostaje na ekranie Wprowadzania zamówień.
+      `WEBCLICK|${WINDOW}|mnTp_ARTICLE`,
       `WINMIN|${PROGRAM_WINDOW}`,
     ].join('\r\n') + '\r\n'
   )

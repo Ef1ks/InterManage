@@ -2,6 +2,7 @@ import { Popover } from '@base-ui/react/popover'
 import {
   BadgePercentIcon,
   CalendarDaysIcon,
+  EraserIcon,
   FileOutputIcon,
   ListPlusIcon,
   RotateCcwIcon,
@@ -64,6 +65,8 @@ type Props = {
   onCreate?: () => void
   /** Tryb makra: makro od artykułu o tym numerze (od 0), gdy poprzednie stanęło na błędzie. */
   onResume?: (from: number) => void
+  /** Tryb makra: wyczyszczenie wszystkich artykułów (z „Przywróć” w toaście). */
+  onClear?: () => void
 }
 
 /**
@@ -87,9 +90,21 @@ export function PromoTileCard(props: Props) {
   return (
     <Card className="gap-3 px-4 py-4">
       {macro ? (
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h2 className="font-semibold">Promocje do ustawienia</h2>
           <span className="text-sm text-muted-foreground tabular-nums">artykuły: {articleRows.length}</span>
+          {props.onClear && (
+            <Button
+              variant="destructive"
+              size="sm"
+              className="ml-auto"
+              disabled={tile.rows.length === 0}
+              onClick={props.onClear}
+            >
+              <EraserIcon />
+              Wyczyść wszystko
+            </Button>
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

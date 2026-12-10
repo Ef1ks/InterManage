@@ -46,6 +46,7 @@ public final class BaseReceiveMacro {
     private static final int EXCEL_TIMEOUT_MS = 180000;
 
     private static final String PURCHASES_TAB = "mnTp_ACHAT";
+    private static final String ARTICLE_TAB = "mnTp_ARTICLE";
     private static final String DELIVERIES = "mnTv_ACHAT_Livraison";
     private static final String ORDERS = "mnTv_ACHAT_Commande";
     private static final String ORDER_ENTRY = "mnTv_ACHAT_ac-e011_SaisieCommandeCompleteCmd";
@@ -299,6 +300,8 @@ public final class BaseReceiveMacro {
                 + "|" + DIALOG + "|" + CLOSE_TEXT + "|Oui|" + CLOSE_PRINT + "|" + CLOSE_APPROVE + "|" + FIRST_PAGE + "|"
                 + NEXT_PAGE);
         out.add("WINCLOSEALL|" + PDF_WINDOW + "|20000");
+        // Wyjście z Wprowadzania zamówień, jak po zamknięciu faktur.
+        out.add("WEBCLICK|" + WINDOW + "|" + ARTICLE_TAB);
         out.add("WINMIN|" + PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

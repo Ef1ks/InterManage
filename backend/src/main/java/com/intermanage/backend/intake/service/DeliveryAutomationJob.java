@@ -16,12 +16,14 @@ public class DeliveryAutomationJob {
     private static final Logger log = LoggerFactory.getLogger(DeliveryAutomationJob.class);
 
     private final DeliveryInvoiceService invoices;
+    private final DeliveryInvoiceAiService invoicesByAi;
     private final DeliveryEntryService entries;
     private final boolean enabled;
 
-    public DeliveryAutomationJob(DeliveryInvoiceService invoices, DeliveryEntryService entries,
-            @Value("${app.intake.automation.enabled:true}") boolean enabled) {
+    public DeliveryAutomationJob(DeliveryInvoiceService invoices, DeliveryInvoiceAiService invoicesByAi,
+            DeliveryEntryService entries, @Value("${app.intake.automation.enabled:true}") boolean enabled) {
         this.invoices = invoices;
+        this.invoicesByAi = invoicesByAi;
         this.entries = entries;
         this.enabled = enabled;
     }
@@ -32,7 +34,7 @@ public class DeliveryAutomationJob {
             return;
         }
         try {
-            int matched = invoices.matchAll();
+            int matched = invoices.matchAll() + invoicesByAi.pickAll();
             int entered = entries.autoEnter();
             int notified = invoices.notifyOverdue();
             if (matched + entered + notified > 0) {

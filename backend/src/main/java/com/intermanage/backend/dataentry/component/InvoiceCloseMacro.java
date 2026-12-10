@@ -30,6 +30,8 @@ public final class InvoiceCloseMacro {
     private static final int AFTER_RESULT_BACK_MS = 1500;
 
     private static final String PURCHASES_TAB = "mnTp_ACHAT";
+    /** Zakładka Artykuł na górnym pasku: po zamknięciu makro przechodzi na nią. */
+    private static final String ARTICLE_TAB = "mnTp_ARTICLE";
     private static final String DIRECT_DELIVERIES = "mnTv_ACHAT_BlFournisseursDirects";
     private static final String INTEGRATION = "mnTv_ACHAT_na-e014_IntegrationFichiersBl";
     private static final String BL_SCREEN = "mnTv_ACHAT_ac-e082_GestionDesBl";
@@ -125,6 +127,8 @@ public final class InvoiceCloseMacro {
                         + "|" + ORDER_CLOSE + "|" + DIALOG + "|" + ORDER_CLOSE_TEXT + "|Oui|" + ORDER_PRINT_CHECKBOX
                         + "|" + ORDER_APPROVE_CLOSE + "|" + ORDER_FIRST_PAGE + "|" + ORDER_NEXT_PAGE,
                 (print ? "PDFPRINTALL" : "WINCLOSEALL") + "|" + PDF_WINDOW + "|" + PDF_TIMEOUT_MS,
+                // Na koniec zakładka Artykuł: Mercalys nie zostaje na ekranie Wprowadzania zamówień.
+                "WEBCLICK|" + WINDOW + "|" + ARTICLE_TAB,
                 "WINMIN|" + PROGRAM_WINDOW));
         return String.join("\r\n", out) + "\r\n";
     }

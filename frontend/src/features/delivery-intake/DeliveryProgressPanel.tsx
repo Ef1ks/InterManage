@@ -110,13 +110,26 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
         <p className="text-sm">
           Faktura <span className="font-medium">{progress.invoice.invoiceNumber}</span> z{' '}
           {shortDate.format(new Date(progress.invoice.issueDate))}, netto {formatPrice(progress.invoice.netAmount)} zł
-          {progress.invoiceLinkedManually ? ' · przypięta ręcznie' : ' · dopasowana sama'}
+          {progress.invoiceLinkedManually
+            ? ' · przypięta ręcznie'
+            : progress.invoicePickedByAi
+              ? ' · wybrana przez AI ze zdjęcia dokumentu'
+              : ' · dopasowana sama'}
           {progress.correction && (
             <>
               {' '}
               · korekta <span className="font-medium">{progress.correction.invoiceNumber}</span>
             </>
           )}
+        </p>
+      )}
+      {progress.invoiceAiReason && (
+        <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+          <SparklesIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>
+            {progress.invoice ? 'AI: ' : 'AI nie wybrało faktury: '}
+            {progress.invoiceAiReason}
+          </span>
         </p>
       )}
       {(progress.entryError || info.hint) && (

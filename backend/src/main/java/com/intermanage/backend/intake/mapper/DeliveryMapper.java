@@ -41,6 +41,9 @@ public interface DeliveryMapper {
     @Mapping(target = "invoice", source = "invoice")
     @Mapping(target = "correction", source = "correction")
     @Mapping(target = "invoiceLinkedManually", expression = "java(delivery.getInvoiceLinkedBy() != null)")
+    @Mapping(target = "invoicePickedByAi", source = "delivery.invoicePickedByAi")
+    @Mapping(target = "invoiceAiReason", expression = "java(delivery.isInvoicePickedByAi()"
+            + " || delivery.getKsefInvoiceId() == null ? delivery.getInvoiceAiReason() : null)")
     @Mapping(target = "fresh", source = "fresh")
     @Mapping(target = "autoEntry", source = "autoEntry")
     DeliveryResponse.Progress toProgress(Delivery delivery, String stage, DeliveryResponse.InvoiceRef invoice,

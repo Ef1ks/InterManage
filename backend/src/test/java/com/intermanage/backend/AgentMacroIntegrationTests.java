@@ -933,6 +933,54 @@ class AgentMacroIntegrationTests {
         assertThat(labelJobs()).hasSize(5);
     }
 
+    /** Dwa błędy automatu wstrzymują go do jutra, a udane „Wywołaj teraz” zeruje ten licznik. */
+    @Test
+    void successfulManualPendingLabelsResetsFailureCount() throws Exception {
+        Instant now = Instant.now();
+        Instant later = now.plus(Duration.ofMinutes(75));
+        org.junit.jupiter.api.Assumptions.assumeTrue(now.atZone(com.intermanage.backend.common.component.StoreTime.ZONE)
+                .toLocalDate().equals(later.atZone(com.intermanage.backend.common.component.StoreTime.ZONE)
+                        .toLocalDate()), "test przez północ");
+        mvc.perform(put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String biuro = addAgent("Biuro");
+        automatic("PENDING_LABELS_MACRO", true);
+        UUID store = UUID.fromString(storeId);
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, now);
+        jdbc.update("update agent_macro_jobs set status = 'FAILED', finished_at = now() where id = ?::uuid",
+                labelJobs().getLast());
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, later);
+        assertThat(labelJobs()).hasSize(2);
+        jdbc.update("update agent_macro_jobs set status = 'FAILED', finished_at = now() where id = ?::uuid",
+                labelJobs().getLast());
+
+        // Dwa błędy dziś: automat czeka do jutra.
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, later.plus(Duration.ofMinutes(1)));
+        assertThat(labelJobs()).hasSize(2);
+        mvc.perform(get(base() + "/pending-labels").cookie(owner)).andExpect(jsonPath("$.pausedToday").value(true));
+
+        // Nieudane „Wywołaj teraz” licznika nie zeruje.
+        String failedManual = JsonPath.read(mvc.perform(post(base() + "/pending-labels").cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        jdbc.update("update agent_macro_jobs set status = 'FAILED', finished_at = now() where id = ?::uuid",
+                failedManual);
+        mvc.perform(get(base() + "/pending-labels").cookie(owner)).andExpect(jsonPath("$.pausedToday").value(true));
+
+        // Udane „Wywołaj teraz”: automat znów działa (następny godzinę po swoim ostatnim makrze).
+        poll(biuro, "1.01");
+        String manual = JsonPath.read(mvc.perform(post(base() + "/pending-labels").cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?::uuid", manual);
+        mvc.perform(get(base() + "/pending-labels").cookie(owner)).andExpect(jsonPath("$.pausedToday").value(false));
+        poll(biuro, "1.01");
+        pendingLabels.dispatch(store, later.plus(Duration.ofMinutes(1)));
+        assertThat(labelJobs()).hasSize(5);
+    }
+
     /**
      * Po zmianie cen (makro promocji ze Schowka, makro promocji, zmiana cen) etykiety i kasy ruszają po 10 min spokoju,
      * najpóźniej 30 min od pierwszej zmiany, także poza godzinami automatu.

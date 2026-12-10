@@ -65,8 +65,11 @@ public class ProductImportJobs {
         }
         Job job = new Job(UUID.randomUUID(), storeId, fileName);
         jobs.put(job.id, job);
+        // Stan przed startem wątku: plik bez wymaganych kolumn odpada od razu i odpowiedź miałaby już FAILED bez treści
+        // błędu (padało w CI). Błąd przeglądarka dostaje przy pytaniu o stan.
+        ProductImportJobResponse started = job.response();
         Thread.ofVirtual().name("product-import-" + storeId).start(() -> run(job, cleanup, work));
-        return job.response();
+        return started;
     }
 
     /** Stan zadania; nieudane rzuca błąd importu, tak jak zrobiłoby to zwykłe wgranie. */

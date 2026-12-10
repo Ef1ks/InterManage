@@ -13,14 +13,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.intermanage.backend.auth.entity.AppUser;
@@ -54,7 +52,6 @@ import com.intermanage.backend.store.repository.StoreRepository;
 @Service
 public class DeliveryInvoiceService {
 
-    private static final Logger log = LoggerFactory.getLogger(DeliveryInvoiceService.class);
     /** Jak daleko wstecz automat szuka faktur dla dostaw i pilnuje SLA. */
     static final Duration LOOKBACK = Duration.ofDays(21);
     /** Faktura bywa wystawiona kilka dni przed dostawą albo po niej. */
@@ -63,6 +60,9 @@ public class DeliveryInvoiceService {
     /** Bez numeru dokumentu: jedyna faktura sprzedawcy w tylu dniach od dostawy. */
     private static final int DAYS_CLOSE = 2;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d.MM HH:mm");
+    private static final Pattern DIGITS = Pattern.compile("\\d+");
+    private static final Pattern DATE_SUFFIX =
+            Pattern.compile("\\s*\\(\\d{4}-\\d{2}-\\d{2}\\)\\s*$");
 
     private final DeliveryRepository deliveries;
     private final KsefInvoiceRepository invoices;
@@ -93,17 +93,12 @@ public class DeliveryInvoiceService {
         this.transaction = transaction;
     }
 
-    /** Po potwierdzeniu od razu szukamy faktury (zwykle jest już w KSeF), poza transakcją potwierdzenia. */
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void afterConfirmed(DeliveryIntakeService.DeliveryConfirmed event) {
-        Thread.ofVirtual().name("delivery-invoice-" + event.deliveryId()).start(() -> {
-            try {
-                transaction.executeWithoutResult(status -> deliveries.findById(event.deliveryId())
-                        .ifPresent(this::match));
-            } catch (RuntimeException e) {
-                log.warn("Dopasowanie faktury do dostawy {}", event.deliveryId(), e);
-            }
-        });
+    /**
+     * Dopasowanie numerem i datą jednej dostawy we własnej transakcji (po potwierdzeniu, zanim zapyta AI, patrz
+     * {@link DeliveryInvoiceAiService#afterConfirmed}).
+     */
+    public void matchOne(UUID deliveryId) {
+        transaction.executeWithoutResult(status -> deliveries.findById(deliveryId).ifPresent(this::match));
     }
 
     /** Wszystkie potwierdzone dostawy bez faktury i bez korekty; zwraca liczbę dopasowanych. */
@@ -126,7 +121,8 @@ public class DeliveryInvoiceService {
 
     /**
      * Faktura dostawy: najpierw ta z numerem dokumentu z telefonu (numer faktury albo WZ na fakturze), a bez niego
-     * jedyna wolna faktura sprzedawcy w {@value #DAYS_CLOSE} dniach od dostawy. Inaczej czeka na ręczne przypięcie.
+     * jedyna wolna faktura sprzedawcy w {@value #DAYS_CLOSE} dniach od dostawy, tylko gdy dostawa jest jedyną otwartą
+     * od tego sprzedawcy (patrz {@link #byDateAllowed}). Inaczej czeka na ręczne przypięcie.
      */
     boolean match(Delivery delivery) {
         if (delivery.getKsefInvoiceId() != null || delivery.isCancelled()) {
@@ -144,9 +140,12 @@ public class DeliveryInvoiceService {
         List<KsefInvoice> free = found.stream().filter(invoice -> !taken.contains(invoice.getId())).toList();
         KsefInvoice chosen = free.stream().filter(invoice -> numberMatches(invoice, delivery.getDocumentNumber()))
                 .findFirst().orElse(null);
-        if (chosen == null) {
+        if (chosen == null && byDateAllowed(delivery, sellerNip, found, day)) {
+            boolean withNumber = hasNumber(delivery.getDocumentNumber());
             List<KsefInvoice> close = free.stream()
                     .filter(invoice -> Math.abs(invoice.getIssueDate().toEpochDay() - day.toEpochDay()) <= DAYS_CLOSE)
+                    // Faktura z innymi numerami WZ jest za inną dostawę.
+                    .filter(invoice -> !withNumber || invoice.getDeliveryNotes().isEmpty())
                     .toList();
             if (close.size() == 1) {
                 chosen = close.getFirst();
@@ -323,7 +322,7 @@ public class DeliveryInvoiceService {
     }
 
     /** Faktury z listy, które ma już inna (nieanulowana) dostawa. */
-    private Set<UUID> taken(List<KsefInvoice> found) {
+    Set<UUID> taken(List<KsefInvoice> found) {
         if (found.isEmpty()) {
             return Set.of();
         }
@@ -333,34 +332,90 @@ public class DeliveryInvoiceService {
                 .filter(ids::contains).collect(Collectors.toSet());
     }
 
-    /** Numer dokumentu z telefonu to numer faktury albo WZ podany na fakturze (bez spacji i znaków). */
-    static boolean numberMatches(KsefInvoice invoice, String documentNumber) {
-        String number = plain(documentNumber);
-        if (number.length() < 3) {
+    /**
+     * Dopasowanie po samej dacie tylko wtedy, gdy nie ma czego pomylić. Nie, gdy od tego sprzedawcy jest w sklepie inna
+     * otwarta dostawa (bez faktury) z tych samych dni: piekarnia przywozi kilka razy dziennie, a jedyna wolna faktura
+     * to wtedy często faktura tej drugiej. Nie też, gdy dostawa ma numer WZ, a sprzedawca podaje numery WZ na fakturach:
+     * faktura z tym numerem jeszcze nie przyszła.
+     */
+    private boolean byDateAllowed(Delivery delivery, String sellerNip, List<KsefInvoice> sellerInvoices,
+            LocalDate day) {
+        if (hasNumber(delivery.getDocumentNumber())
+                && sellerInvoices.stream().anyMatch(invoice -> !invoice.getDeliveryNotes().isEmpty())) {
             return false;
         }
-        if (number.equals(plain(invoice.getInvoiceNumber()))) {
+        return deliveries.findSince(delivery.getStoreId(), Instant.now().minus(LOOKBACK)).stream()
+                .filter(other -> !other.getId().equals(delivery.getId()))
+                .filter(other -> !other.isCancelled() && other.getKsefInvoiceId() == null)
+                .filter(other -> sellerNip.equals(sellerNip(other)))
+                .noneMatch(other -> Math.abs(day(other).toEpochDay() - day.toEpochDay()) <= 2L * DAYS_CLOSE);
+    }
+
+    /**
+     * Numer dokumentu z telefonu to numer faktury albo WZ podany na fakturze. Dostawcy piszą WZ po swojemu
+     * („DD nr 14803/10/2026/DD (2026-10-21)”, „WZ/0345/12/2026”), a telefon czyta numer z samej WZ, więc oprócz
+     * dokładnej zgodności (bez spacji i znaków) liczy się ten sam ciąg liczb w tej samej kolejności.
+     */
+    static boolean numberMatches(KsefInvoice invoice, String documentNumber) {
+        if (!hasNumber(documentNumber)) {
+            return false;
+        }
+        // Numer faktury tylko dokładnie: „2039/10/2026/FA” i WZ „2039/10/2026/WZ” to różne dokumenty.
+        if (plain(documentNumber).equals(plain(invoice.getInvoiceNumber()))) {
             return true;
         }
-        return invoice.getDeliveryNotes().stream().anyMatch(note -> number.equals(plain(note)));
+        return invoice.getDeliveryNotes().stream().anyMatch(note -> sameNumber(note, documentNumber));
+    }
+
+    static boolean sameNumber(String a, String b) {
+        String plainA = plain(withoutDate(a));
+        String plainB = plain(withoutDate(b));
+        if (plainA.length() < 3 || plainB.length() < 3) {
+            return false;
+        }
+        if (plainA.equals(plainB)) {
+            return true;
+        }
+        List<String> groupsA = numberGroups(withoutDate(a));
+        return groupsA.stream().mapToInt(String::length).sum() >= 4 && groupsA.equals(numberGroups(withoutDate(b)));
+    }
+
+    /** Liczby z numeru bez zer wiodących: „WZ/0345/12/2026” → [345, 12, 2026]. */
+    private static List<String> numberGroups(String value) {
+        List<String> groups = new ArrayList<>();
+        Matcher matcher = DIGITS.matcher(value == null ? "" : value);
+        while (matcher.find()) {
+            String group = matcher.group().replaceFirst("^0+(?=\\d)", "");
+            groups.add(group);
+        }
+        return groups;
+    }
+
+    /** Data w nawiasie po numerze WZ („… (2026-10-21)”) nie jest częścią numeru. */
+    private static String withoutDate(String value) {
+        return value == null ? null : DATE_SUFFIX.matcher(value).replaceFirst("");
+    }
+
+    private static boolean hasNumber(String documentNumber) {
+        return plain(documentNumber).length() >= 3;
     }
 
     static String plain(String value) {
         return value == null ? "" : value.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
     }
 
-    private String companyNip(UUID storeId) {
+    String companyNip(UUID storeId) {
         return connections.findById(storeId).map(KsefConnection::getNip).orElse(null);
     }
 
-    private static String sellerNip(Delivery delivery) {
+    static String sellerNip(Delivery delivery) {
         String nip = delivery.getSupplier() != null && delivery.getSupplier().getNip() != null
                 ? delivery.getSupplier().getNip() : delivery.getSupplierNip();
         String digits = nip == null ? "" : nip.replaceAll("\\D", "");
         return digits.length() == 10 ? digits : null;
     }
 
-    private static LocalDate day(Delivery delivery) {
+    static LocalDate day(Delivery delivery) {
         return delivery.getDocumentDate() != null ? delivery.getDocumentDate()
                 : delivery.getCreatedAt().atZone(StoreTime.ZONE).toLocalDate();
     }
