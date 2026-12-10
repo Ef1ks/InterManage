@@ -71,6 +71,7 @@ import {
   useOutbox,
   type OutboxEntry,
 } from './outbox'
+import { composerDraft, saveComposerDraft } from './composer-drafts'
 import { clearJump, MAX_JUMP_PAGES, pendingJumpOf, requestJump, subscribeJump } from './jump'
 import { chatThemeStyle } from './themes'
 import {
@@ -1147,8 +1148,9 @@ function Composer({
   /** Skąd Ctrl+V ze zdjęciem trafia do wiadomości: cała strona (strona czatu) albo tylko okienko czatu w rogu. */
   pasteScope: 'page' | 'thread'
 }) {
-  const [text, setText] = useState('')
-  const [files, setFiles] = useState<File[]>([])
+  // Pole startuje ze szkicu tej rozmowy: zwinięcie okienka albo przejście do innej rozmowy nic nie gubi.
+  const [text, setText] = useState(() => composerDraft(conversationId).text)
+  const [files, setFiles] = useState<File[]>(() => composerDraft(conversationId).files)
   const [preparing, setPreparing] = useState(false)
   const [dragging, setDragging] = useState(false)
   // Pliki z chwili kliknięcia: zdjęcia przygotowują się asynchronicznie, a w tym czasie lista może się zmienić.
@@ -1188,6 +1190,8 @@ function Composer({
   useLayoutEffect(() => {
     filesRef.current = files
   }, [files])
+
+  useEffect(() => saveComposerDraft(conversationId, { text, files }), [conversationId, text, files])
 
   // Zdjęcia zmniejszają się przed dołączeniem, więc limit 10 MB liczy się już z mniejszych plików.
   const addFiles = useCallback(async (list: FileList | File[]) => {

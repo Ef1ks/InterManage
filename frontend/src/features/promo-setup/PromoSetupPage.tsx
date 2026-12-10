@@ -482,12 +482,20 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
         <span className="px-2 text-sm text-muted-foreground tabular-nums">
           {macro ? `Artykuły: ${articleCount}` : `Promocje: ${draft.tiles.length} · artykuły: ${articleCount}`}
         </span>
-        <Button variant="ghost" className="ml-auto" disabled={articleCount === 0} onClick={clear}>
+        {/* Przy liczniku, który zeruje: blisko tego, co czyści, i daleko od głównej akcji. */}
+        <span aria-hidden className="h-5 w-px bg-border" />
+        <Button
+          variant="ghost"
+          className="text-muted-foreground hover:text-destructive"
+          disabled={articleCount === 0}
+          onClick={clear}
+        >
           <EraserIcon />
           Wyczyść
         </Button>
         {!macro && (
           <Button
+            className="ml-auto"
             disabled={files.size === 0}
             title={files.size === 0 ? 'Dodaj artykuły i ustaw okres promocji' : undefined}
             onClick={() => setGenerated([...files.values()])}

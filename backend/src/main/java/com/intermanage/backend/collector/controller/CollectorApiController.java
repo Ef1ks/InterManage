@@ -78,7 +78,7 @@ public class CollectorApiController {
      * po imporcie raportu, a listy z kolektora idą od razu po zapisie, więc nie trzeba częściej: każde pytanie to wpis
      * w logach sieci sklepu.
      */
-    static final int CHECK_MINUTES = 15;
+    static final int CHECK_MINUTES = 30;
 
     private final StoreCollectorService collectors;
     private final CollectorCatalogService catalog;

@@ -726,6 +726,10 @@ const PRO_IMPORT_SCREEN = {
   fixApprove: 'btnB2_Valider_LnkBouton',
   /** „Poprawić błąd ?” */
   fixText: 'Poprawi',
+  /** Rodzaj błędu „Już w promocji z identyczną datą początku”. */
+  sameStartText: 'identyczn',
+  /** Wiersz panelu ar-e077: zastosuj nową promocję do wszystkich artykułów z inną promocją o tej samej dacie początku. */
+  applyAllText: 'Zastosować nową promo dla wszystkich artykułów będących już w innej promo z tą samą datą początku',
 } as const
 
 /** Czasy makra importu cen promocji w ms, poprawiamy je tylko tutaj. */
@@ -736,12 +740,14 @@ export const PRO_IMPORT_MACRO_CONFIG = {
   pdf: 180000,
   /** Komunikat o artykułach z błędem pojawia się chwilę po PDF-ie. */
   errorsAlert: 3000,
-  /** Tyle makro szuka na liście kolejnego błędu „marża ujemna”, zanim uzna, że go nie ma. */
+  /** Tyle makro szuka na liście kolejnego błędu (data początku, marża ujemna), zanim uzna, że go nie ma. */
   errorRow: 3000,
-  /** Ile razy makro wraca do listy błędów; jedna poprawa obejmuje wszystkie ujemne marże, reszta to zapas. */
+  /** Ile razy makro wraca do listy błędów; jedna poprawa obejmuje wszystkie artykuły z tym błędem, reszta to zapas. */
   fixRounds: 3,
   /** Po zaznaczeniu wiersza, zanim Zatwierdź. */
   afterPick: 500,
+  /** Na pytanie „Tak / Nie” po zatwierdzeniu błędu daty początku, jeśli Mercalys o nie zapyta. */
+  sameStartQuestion: 5000,
   /** Przed Powrót na świeżo przeładowanej stronie. */
   beforeBack: 500,
 } as const
@@ -752,8 +758,10 @@ export type ProImportFile = { code: string; name: string; dateFrom: string; date
 /**
  * Ceny promocji z plików do Mercalys: dla każdego pliku nagłówek operacji jak przy wprowadzaniu promocji (kod taryfy,
  * nazwa, typ 1, początek i koniec z okresu pliku; początek przed dziś = dziś), Wpisz, Import i wybór pliku w oknie Windows,
- * zamknięcie raportu PDF. Gdy Mercalys zgłosi artykuły z błędem: Zamknij, Błąd, podwójny klik w błąd „marża ujemna”,
- * na panelu poprawy wiersz „wszystkie ujemne marże”, Zatwierdź, Tak; z pustą listą Powrót do artykułów. Na końcu
+ * zamknięcie raportu PDF. Gdy Mercalys zgłosi artykuły z błędem: Zamknij, Błąd, podwójny klik w błąd „już w promocji
+ * z identyczną datą początku”, na panelu ar-e077 „zastosuj nową promocję do wszystkich artykułów w innej promocji z tą
+ * samą datą”, Zatwierdź (i Tak, jeśli zapyta); potem podwójny klik w błąd „marża ujemna”, na panelu ar-e078 wiersz
+ * „wszystkie ujemne marże”, Zatwierdź, Tak; z pustą listą Powrót do artykułów. Na końcu
  * Powrót do nagłówka i kolejny plik, a po ostatnim Mercalys na pasek zadań. Inne rodzaje błędów zostają na liście
  * błędów operacji. Wymaga odtwarzacza od wersji 0.52 (FILEOPEN, PDFCLOSE, IFDIALOG, WEBIFDBLROW, WEBTEXTCLICK).
  */
@@ -787,7 +795,21 @@ export function buildProImportMacro(files: ProImportFile[], today: string) {
       `WEBWAIT|${WINDOW}|${pro.errorsScreen}||${PAGE_TIMEOUT_MS}`,
     )
     for (let round = 1; round <= c.fixRounds; round += 1) {
+      const marginLabel = `PRO_MARGIN_${n}_${round}`
+      const noQuestionLabel = `PRO_SAME_OK_${n}_${round}`
       out.push(
+        `# Błąd „już w promocji z identyczną datą początku”, podejście ${round}`,
+        `WEBIFDBLROW|${WINDOW}|*|${pro.sameStartText}|${marginLabel}|${c.errorRow}`,
+        `WEBWAIT|${WINDOW}|${pro.fixApprove}||${PAGE_TIMEOUT_MS}`,
+        `WEBTEXTCLICK|${WINDOW}|${pro.applyAllText}|${PAGE_TIMEOUT_MS}`,
+        `SLEEP|${c.afterPick}`,
+        `WEBCLICK|${WINDOW}|${pro.fixApprove}`,
+        `WEBIFSEEN|${DIALOG}|Oui|${noQuestionLabel}|${c.sameStartQuestion}`,
+        `WEBCLICK|${DIALOG}|Oui`,
+        `LABEL|${noQuestionLabel}`,
+        `SLEEP|${AFTER_CONFIRM_SLEEP_MS}`,
+        `WEBWAIT|${WINDOW}|${pro.errorsScreen}||${PAGE_TIMEOUT_MS}`,
+        `LABEL|${marginLabel}`,
         `# Błąd „marża ujemna”, podejście ${round}`,
         `WEBIFDBLROW|${WINDOW}|*|${pro.negativeMarginText}|${fixedLabel}|${c.errorRow}`,
         `WEBWAIT|${WINDOW}|${pro.fixScreen}||${PAGE_TIMEOUT_MS}`,

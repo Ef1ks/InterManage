@@ -14,8 +14,10 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  *
  * <p>Dla każdego pliku nagłówek operacji jak przy wprowadzaniu promocji (kod taryfy, nazwa, typ 1, początek i koniec z
  * okresu pliku; początek przed dziś = dziś), Wpisz, Import i wybór pliku w oknie Windows, zamknięcie raportu PDF. Gdy
- * Mercalys zgłosi artykuły z błędem: Zamknij, Błąd, podwójny klik w błąd „marża ujemna”, na panelu poprawy wiersz
- * „wszystkie ujemne marże”, Zatwierdź, Tak; z pustą listą Powrót do artykułów. Na końcu Powrót do nagłówka i kolejny
+ * Mercalys zgłosi artykuły z błędem: Zamknij, Błąd, podwójny klik w błąd „już w promocji z identyczną datą początku”,
+ * na panelu ar-e077 „zastosuj nową promocję do wszystkich artykułów w innej promocji z tą samą datą”, Zatwierdź (i Tak,
+ * jeśli zapyta); potem podwójny klik w błąd „marża ujemna”, na panelu ar-e078 wiersz „wszystkie ujemne marże”,
+ * Zatwierdź, Tak; z pustą listą Powrót do artykułów. Na końcu Powrót do nagłówka i kolejny
  * plik, a po ostatnim Mercalys na pasek zadań. Każdy plik to krok ({@code #STEP}), więc nieudane makro wznawia się od
  * pliku, na którym stanęło (operacja z tym kodem zakłada się od nowa).
  */
@@ -39,6 +41,11 @@ public final class ProImportMacro {
     private static final String INTEGRATE_ALL_TEXT = "wszystkie ujemne";
     private static final String FIX_APPROVE = "btnB2_Valider_LnkBouton";
     private static final String FIX_TEXT = "Poprawi";
+    /** Błąd „Już w promocji z identyczną datą początku”. */
+    private static final String SAME_START_TEXT = "identyczn";
+    /** Wiersz panelu ar-e077: zastosuj nową promocję do wszystkich artykułów z inną promocją o tej samej dacie początku. */
+    private static final String APPLY_ALL_TEXT =
+            "Zastosować nową promo dla wszystkich artykułów będących już w innej promo z tą samą datą początku";
     private static final String BACK_BUTTON = "btnB1_Retour_LnkBouton";
     private static final String CODE_FIELD = "lstZ1_CodeOp_TxtBox";
 
@@ -48,6 +55,8 @@ public final class ProImportMacro {
     private static final int ERROR_ROW = 3000;
     private static final int FIX_ROUNDS = 3;
     private static final int AFTER_PICK = 500;
+    /** Na pytanie „Tak / Nie” po zatwierdzeniu błędu daty początku, jeśli Mercalys o nie zapyta. */
+    private static final int SAME_START_QUESTION = 5000;
     private static final int BEFORE_BACK = 500;
     private static final int NAME_LIMIT = 30;
 
@@ -90,6 +99,20 @@ public final class ProImportMacro {
         out.add("WEBCLICK|" + WINDOW + "|" + ERRORS_BUTTON);
         out.add("WEBWAIT|" + WINDOW + "|" + ERRORS_SCREEN + "||" + PAGE_TIMEOUT_MS);
         for (int round = 1; round <= FIX_ROUNDS; round++) {
+            String margin = "PRO_MARGIN_" + n + "_" + round;
+            String noQuestion = "PRO_SAME_OK_" + n + "_" + round;
+            out.add("# Błąd „już w promocji z identyczną datą początku”, podejście " + round);
+            out.add("WEBIFDBLROW|" + WINDOW + "|*|" + SAME_START_TEXT + "|" + margin + "|" + ERROR_ROW);
+            out.add("WEBWAIT|" + WINDOW + "|" + FIX_APPROVE + "||" + PAGE_TIMEOUT_MS);
+            out.add("WEBTEXTCLICK|" + WINDOW + "|" + APPLY_ALL_TEXT + "|" + PAGE_TIMEOUT_MS);
+            out.add("SLEEP|" + AFTER_PICK);
+            out.add("WEBCLICK|" + WINDOW + "|" + FIX_APPROVE);
+            out.add("WEBIFSEEN|" + DIALOG + "|Oui|" + noQuestion + "|" + SAME_START_QUESTION);
+            out.add("WEBCLICK|" + DIALOG + "|Oui");
+            out.add("LABEL|" + noQuestion);
+            out.add("SLEEP|" + AFTER_CONFIRM);
+            out.add("WEBWAIT|" + WINDOW + "|" + ERRORS_SCREEN + "||" + PAGE_TIMEOUT_MS);
+            out.add("LABEL|" + margin);
             out.add("# Błąd „marża ujemna”, podejście " + round);
             out.add("WEBIFDBLROW|" + WINDOW + "|*|" + NEGATIVE_MARGIN_TEXT + "|" + fixed + "|" + ERROR_ROW);
             out.add("WEBWAIT|" + WINDOW + "|" + FIX_SCREEN + "||" + PAGE_TIMEOUT_MS);
