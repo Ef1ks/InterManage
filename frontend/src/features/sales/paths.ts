@@ -21,6 +21,7 @@ export const salesPaths = {
   gratis: `${base}/gratisy`,
   protocols: `${base}/protokoly`,
   supplierTurnover: `${base}/obroty-dostawcow`,
+  loyalty: `${base}/wiernosc`,
   promotions: `${base}/promocje`,
   zeroStock: `${base}/zerowki`,
   slowMoving: `${base}/niesprzedajace-sie`,

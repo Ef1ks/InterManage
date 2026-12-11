@@ -1,21 +1,23 @@
-import { useState } from 'react'
 import { SparklesIcon } from 'lucide-react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { useCurrentUser } from '@/features/auth/api'
+import { changelogPath } from '@/features/changelog/paths'
 import { useDownloads, useMarkDownloadSeen, type Download } from '@/features/downloads/api'
-import { DownloadButton, WhatsNewDialog } from '@/features/downloads/changes'
+import { DownloadButton } from '@/features/downloads/DownloadButton'
 import { versionName } from '@/features/downloads/format'
 import { downloadsPath } from '@/features/downloads/paths'
 
 /**
  * Pasek pod nagłówkiem aplikacji, na każdej stronie: nowa wersja programu z „Do pobrania”, której to konto jeszcze
  * nie pobrało. Znika po pobraniu albo „Mam już tę wersję” (zapisane na serwerze, więc też na innych komputerach).
+ * Tylko dla kont z włączonymi powiadomieniami (Moje konto, domyślnie wyłączone).
  */
 export function DownloadUpdatesBanner() {
   const { pathname } = useLocation()
-  const { data: downloads } = useDownloads()
-  const pending = downloads?.filter((download) => download.newVersion && download.file) ?? []
+  const me = useCurrentUser()
+  const pending = usePendingDownloads(me.downloadNotifications === true)
   // Na stronie „Do pobrania” nowe wersje są wyróżnione na kartach.
   if (pending.length === 0 || pathname === downloadsPath) return null
   return (
@@ -27,10 +29,15 @@ export function DownloadUpdatesBanner() {
   )
 }
 
+/** Nowe wersje, których konto nie pobrało; puste, gdy powiadomienia są wyłączone. */
+function usePendingDownloads(enabled: boolean) {
+  const { data: downloads } = useDownloads()
+  if (!enabled) return []
+  return downloads?.filter((download) => download.newVersion && download.file) ?? []
+}
+
 function BannerRow({ download }: { download: Download }) {
-  const [whatsNew, setWhatsNew] = useState(false)
   const seen = useMarkDownloadSeen()
-  const changes = download.file?.changes.length ?? 0
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 not-last:border-b not-last:border-sky-200 md:px-6 dark:not-last:border-sky-900">
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -43,25 +50,27 @@ function BannerRow({ download }: { download: Download }) {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {changes > 0 && (
-          <Button variant="outline" className="bg-background/70" onClick={() => setWhatsNew(true)}>
-            Co nowego ({changes})
-          </Button>
-        )}
+        <Button
+          variant="outline"
+          className="bg-background/70"
+          nativeButton={false}
+          render={<Link to={changelogPath} />}
+        >
+          Co nowego
+        </Button>
         <Button variant="ghost" onClick={() => seen.mutate(download.id)}>
           Mam już tę wersję
         </Button>
         <DownloadButton download={download} label="Pobierz" size="default" />
       </div>
-      <WhatsNewDialog download={download} open={whatsNew} onOpenChange={setWhatsNew} />
     </div>
   )
 }
 
 /** Licznik w menu przy „Do pobrania”: nowe wersje, których to konto nie pobrało. */
 export function NewDownloadsBadge() {
-  const { data: downloads } = useDownloads()
-  const count = downloads?.filter((download) => download.newVersion && download.file).length ?? 0
+  const me = useCurrentUser()
+  const count = usePendingDownloads(me.downloadNotifications === true).length
   if (count === 0) return null
   return (
     <span

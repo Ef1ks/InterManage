@@ -9,7 +9,9 @@ import com.intermanage.backend.dataentry.dto.CatalogProduct;
 /**
  * Pozycja gazetki z artykułem z kartoteki ({@code product}; {@code null} = nie znaleziono). {@code linkId}: artykuł
  * wybrany ręcznie dla tego EAN-u z gazetki (zapamiętany w sklepie), bez niego znaleziony po EAN-ie.
- * {@code regularPrice} to cena sprzedaży brutto z kartoteki bez trwającej promocji z kasy.
+ * {@code regularPrice} to cena sprzedaży brutto z kartoteki bez trwającej promocji z kasy. {@code nameMatches}: czy
+ * AI uznało artykuł znaleziony po EAN-ie za towar z gazetki ({@code null} = nie sprawdzono: bez artykułu, wybrany
+ * ręcznie albo model nie odpowiedział); {@code nameCheckReason}: czym się różnią.
  */
 public record LeafletLineResponse(
         UUID id,
@@ -30,5 +32,7 @@ public record LeafletLineResponse(
         String shelfLabel,
         CatalogProduct product,
         BigDecimal regularPrice,
-        UUID linkId) {
+        UUID linkId,
+        Boolean nameMatches,
+        String nameCheckReason) {
 }

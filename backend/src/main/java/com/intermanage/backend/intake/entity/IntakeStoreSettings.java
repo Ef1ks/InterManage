@@ -28,6 +28,7 @@ public class IntakeStoreSettings {
     @Column(name = "price_drop_percent", nullable = false, precision = 5, scale = 2)
     private BigDecimal priceDropPercent = DEFAULT_PRICE_DROP;
 
+    /** Dawny próg marży zakładki „Warzywa i mięso”; kolumna zostaje, nic jej nie czyta. */
     @Column(name = "fresh_margin_alert", nullable = false, precision = 5, scale = 2)
     private BigDecimal freshMarginAlert = DEFAULT_FRESH_MARGIN;
 
@@ -45,10 +46,9 @@ public class IntakeStoreSettings {
         this.updatedAt = Instant.now();
     }
 
-    public void update(int slaHours, BigDecimal priceDropPercent, BigDecimal freshMarginAlert, UUID by) {
+    public void update(int slaHours, BigDecimal priceDropPercent, UUID by) {
         this.slaHours = slaHours;
         this.priceDropPercent = priceDropPercent;
-        this.freshMarginAlert = freshMarginAlert;
         this.updatedBy = by;
         this.updatedAt = Instant.now();
     }
@@ -63,9 +63,5 @@ public class IntakeStoreSettings {
 
     public BigDecimal getPriceDropPercent() {
         return priceDropPercent;
-    }
-
-    public BigDecimal getFreshMarginAlert() {
-        return freshMarginAlert;
     }
 }

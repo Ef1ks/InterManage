@@ -50,6 +50,13 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
             """, nativeQuery = true)
     List<String> findItm8sByCodePrefix(UUID storeId, String from, String to);
 
+    /** Artykuły sklepu z podrodziną w przedziale ({@code from} włącznie, {@code to} bez), np. rejon 14 = „14”–„15”. */
+    @Query("""
+            select p from Product p
+            where p.store.id = :storeId and p.subfamilyCode >= :from and p.subfamilyCode < :to
+            order by p.name""")
+    List<Product> findBySubfamilyRange(UUID storeId, String from, String to);
+
     /** Artykuł z ceną sprzedaży narzuconą przez centralę (CENA_CAD). */
     interface CadencierPrice {
         String getItm8();

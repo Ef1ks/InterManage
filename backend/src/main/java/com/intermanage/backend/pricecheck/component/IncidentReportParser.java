@@ -24,7 +24,7 @@ import com.intermanage.backend.product.component.ProductReportParser;
 /**
  * Czyta plik incydentów zamówień do bazy ("10023_261028_261028_W_NS_INCYDENTY.xlsx"): wiersz nagłówka (Baza, Sklep,
  * Nazwa Sklepu, Przyczyna, Komentarz, ITM8, Marka, Nazwa, EAN, Pakow, Zamówiono, Dostarczono, ITM8 Odpowiednika,
- * Kod Incydentu, Czy Zamawiał) i po jednym artykule w wierszu. ITM8 ma w pliku 8 cyfr, dopełniamy go zerami do 13
+ * Kod Incydentu, Czy Zamawiać) i po jednym artykule w wierszu. ITM8 ma w pliku 8 cyfr, dopełniamy go zerami do 13
  * jak w raportach sklepu. Ten sam ITM8 drugi raz jest pomijany. Jeden błędny wiersz odrzuca cały plik.
  */
 @Component
@@ -62,6 +62,10 @@ public class IncidentReportParser {
         private static final String ORDERED = "zamowiono";
         private static final String DELIVERED = "dostarczono";
         private static final String CODE = "kod incydentu";
+        private static final String BASE = "baza";
+        private static final String PACKAGING = "pakow";
+        private static final String EQUIVALENT = "itm8 odpowiednika";
+        private static final String SHOULD_ORDER = "czy zamawia";
 
         private Map<String, Integer> columns;
         private final Set<String> storeNumbers = new HashSet<>();
@@ -88,7 +92,9 @@ public class IncidentReportParser {
                     items.add(new Item(itm8, ean(cell(cells, EAN)), text(cell(cells, NAME)),
                             text(cell(cells, BRAND)), cell(cells, REASON), cell(cells, COMMENT),
                             text(cell(cells, CODE)), quantity(cell(cells, ORDERED)),
-                            quantity(cell(cells, DELIVERED))));
+                            quantity(cell(cells, DELIVERED)), code(cell(cells, BASE)),
+                            quantity(cell(cells, PACKAGING)), equivalent(cell(cells, EQUIVALENT)),
+                            yesNo(cell(cells, SHOULD_ORDER))));
                 }
             } catch (IllegalArgumentException e) {
                 errorCount++;
@@ -107,6 +113,9 @@ public class IncidentReportParser {
                 }
             }
             if (header.containsKey(ITM8) && header.containsKey(REASON)) {
+                // „Czy Zamawiać” w plikach z portalu (bywa też „Czy Zamawiał”): po początku nazwy.
+                header.keySet().stream().filter(key -> key.startsWith(SHOULD_ORDER)).findFirst()
+                        .ifPresent(key -> header.putIfAbsent(SHOULD_ORDER, header.get(key)));
                 columns = header;
             }
         }
@@ -135,6 +144,27 @@ public class IncidentReportParser {
                 throw new IllegalArgumentException("ITM8 \"" + value + "\" musi mieć najwyżej " + ITM8_LENGTH + " cyfr");
             }
             return "0".repeat(ITM8_LENGTH - value.length()) + value;
+        }
+
+        /** ITM8 odpowiednika: puste albo zera = brak; inaczej jak ITM8. */
+        private static String equivalent(String value) {
+            if (value == null || value.chars().allMatch(c -> c == '0')) {
+                return null;
+            }
+            return itm8(value);
+        }
+
+        private static String code(String value) {
+            return value == null || value.length() <= 10 ? value : value.substring(0, 10);
+        }
+
+        /** „Czy Zamawiał”: TAK / NIE, inne (puste) = nieznane. */
+        private static Boolean yesNo(String value) {
+            if (value == null) {
+                return null;
+            }
+            String normalized = ReportText.normalize(value);
+            return normalized.equals("tak") ? Boolean.TRUE : normalized.equals("nie") ? Boolean.FALSE : null;
         }
 
         private static String ean(String value) {

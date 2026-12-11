@@ -184,6 +184,13 @@ public final class AgentMacroApi {
             List<@NotNull @Valid CorrectionItem> items, UUID agentId) {
     }
 
+    /**
+     * Protokół z pliku PROTO zapisanego przed chwilą w folderze protokołów: {@code copies} = liczba kopii wydruku
+     * (0 = bez wydruku).
+     */
+    public record ProtocolRequest(@NotNull @Size(max = 120) String fileName, int copies, UUID agentId) {
+    }
+
     /** Pozycja korekty: bon, kod artykułu (ITM8 z bonu albo EAN), ilość i cena po korekcie. */
     public record CorrectionItem(@NotNull String bonNumber, @NotNull String code, @NotNull BigDecimal quantity,
             @NotNull BigDecimal price, boolean waitForPrice) {

@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { useCurrentUser } from '@/features/auth/api'
+import { STORE_PARAM, storeLabel, useCurrentStore, useSelectStore } from '@/features/stores/current-store'
 import { cn } from '@/lib/utils'
 
 const MAX_WINDOWS = 10
@@ -38,8 +39,11 @@ const MAX_FAVORITES = 20
 /** Karty działają od md, tam gdzie widać ich pasek. */
 const WIDE_SCREEN = '(min-width: 48rem)'
 
-/** Karta = jedna strona aplikacji (`page` z `pageKey`) z ostatnim adresem, na którym była (filtry, podstrona). */
-type AppWindow = { id: string; page: string; url: string; seenAt: number }
+/**
+ * Karta = jedna strona aplikacji (`page` z `pageKey`) z ostatnim adresem, na którym była (filtry, podstrona), i ze
+ * swoim sklepem (`storeId`, `null` = jeszcze nieprzypisany, dostanie bieżący).
+ */
+type AppWindow = { id: string; page: string; url: string; seenAt: number; storeId: string | null }
 
 /** Zakładka w pasku ulubionych: adres z filtrami i nazwa (na start nazwa strony, do zmiany). */
 type Favorite = { id: string; url: string; label: string }
@@ -98,12 +102,19 @@ function withNewWindow(
   return { windows: next, activeId: activate ? created.id : state.activeId }
 }
 
-const newWindow = (url: string, now: number): AppWindow => ({
+const newWindow = (url: string, now: number, storeId: string | null = null): AppWindow => ({
   id: crypto.randomUUID(),
   page: pageKey(pathOf(url)),
   url,
   seenAt: now,
+  storeId,
 })
+
+/** Sklep wskazany w adresie (`?w_sklepie=`), np. odnośnik zadania otwarty w nowej karcie. */
+function storeInUrl(url: string): string | null {
+  const query = url.split('#')[0].split('?')[1]
+  return query ? new URLSearchParams(query).get(STORE_PARAM) : null
+}
 
 /**
  * Karty po przejściu na adres, jak w przeglądarce:
@@ -144,16 +155,23 @@ function load(key: string): AppWindow[] {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown
     if (!Array.isArray(saved)) return []
-    return (saved as AppWindow[])
-      .filter(
-        (item) =>
-          typeof item?.id === 'string' &&
-          typeof item.url === 'string' &&
-          item.url.startsWith('/') &&
-          typeof item.seenAt === 'number',
-      )
-      .map((item) => ({ ...item, page: pageKey(pathOf(item.url)) }))
-      .slice(0, MAX_WINDOWS)
+    return (
+      (saved as AppWindow[])
+        .filter(
+          (item) =>
+            typeof item?.id === 'string' &&
+            typeof item.url === 'string' &&
+            item.url.startsWith('/') &&
+            typeof item.seenAt === 'number',
+        )
+        // Karty zapisane przed sklepem w karcie nie mają `storeId`: dostaną bieżący sklep przy otwarciu.
+        .map((item) => ({
+          ...item,
+          page: pageKey(pathOf(item.url)),
+          storeId: typeof item.storeId === 'string' ? item.storeId : null,
+        }))
+        .slice(0, MAX_WINDOWS)
+    )
   } catch {
     return []
   }
@@ -204,7 +222,8 @@ const MENU_ITEM =
  * przestawia się przeciąganiem. Najwyżej 10 kart: nowa zajmuje miejsce najdawniej oglądanej, a karta nieotwierana
  * od 2 godzin zamyka się sama. Przełączenie to zwykłe przejście na adres karty: strona nie zostaje zamontowana w tle
  * (to kosztowałoby pamięć i zapytania), ale dane z serwera czekają w pamięci zapytań, a przewinięcie przywraca
- * `ScrollRestoration`. Karty są zapamiętane w przeglądarce, osobno dla każdego konta.
+ * `ScrollRestoration`. Karty są zapamiętane w przeglądarce, osobno dla każdego konta. Każda karta ma swój sklep:
+ * otwarcie karty przełącza na niego, a zmiana sklepu zapisuje się w bieżącej karcie.
  */
 export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | null }) {
   const me = useCurrentUser()
@@ -231,7 +250,23 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
   const [dragWindowId, setDragWindowId] = useState<string | null>(null)
   const [dragFavoriteId, setDragFavoriteId] = useState<string | null>(null)
 
-  /** Przejście na kartę: jej adres, a efekt niżej wie, która to karta. */
+  const currentStoreId = useCurrentStore()?.id ?? null
+  const selectStore = useSelectStore()
+  const storeById = (storeId: string | null) => me.stores.find((store) => store.id === storeId)
+  /** Sklep nowej karty z linku: wskazany w adresie, a bez niego bieżący. */
+  const linkStore = (target: string) => {
+    const pointed = storeInUrl(target)
+    return pointed && storeById(pointed) ? pointed : currentStoreId
+  }
+
+  // Karta, która była otwarta przy wpisie historii (klucz z react-router): „Wstecz” / „Dalej” wracają do tej karty
+  // i jej sklepu, nawet gdy ten sam adres jest otwarty w kilku kartach różnych sklepów. Tylko w pamięci strony.
+  const historyWindows = useRef(new Map<string, string>())
+
+  /**
+   * Przejście na kartę: jej adres, a efekt niżej wie, która to karta. Sklep karty przełącza się dopiero, gdy adres
+   * się zmieni (efekt „sklep karty”), więc strona, która zatrzyma wyjście (niezapisane zmiany), zostaje w swoim sklepie.
+   */
   const openWindow = (target: AppWindow) => {
     targetRef.current = target.id
     if (target.url === currentUrl())
@@ -241,7 +276,7 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
 
   /** Nowa karta w tle za bieżącą (środkowy przycisk, „Otwórz w nowej karcie”). */
   const openInBackground = (target: string) => {
-    const created = newWindow(target, Date.now())
+    const created = newWindow(target, Date.now(), linkStore(target))
     setState((current) => {
       const chain = openedFrom.current
       const afterId =
@@ -253,20 +288,58 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
     })
   }
 
-  /** Nowa karta od razu otwarta („+”, „Duplikuj kartę”). */
-  const openInNew = (target: string, afterId: string | null = null) => {
-    const created = newWindow(target, Date.now())
+  /** Nowa karta od razu otwarta („+”, „Duplikuj kartę”) w podanym sklepie (`null` = bieżący). */
+  const openInNew = (target: string, afterId: string | null, storeId: string | null) => {
+    const created = newWindow(target, Date.now(), storeId ?? currentStoreId)
     setState((current) => withNewWindow(current, created, { afterId, activate: true }))
     targetRef.current = created.id
     if (target !== currentUrl()) navigate(target)
   }
 
-  // Każde przejście w aplikacji: patrz `visit`.
+  // Każde przejście w aplikacji: patrz `visit`. „Wstecz” / „Dalej” najpierw szukają karty zapamiętanej przy tym wpisie.
   useEffect(() => {
-    const targetId = targetRef.current
+    const pop = navigationType === 'POP'
+    const clicked = targetRef.current
     targetRef.current = null
-    setState((current) => visit(current, url, Date.now(), { targetId, pop: navigationType === 'POP' }))
-  }, [url, navigationType])
+    setState((current) => {
+      // Kliknięta karta liczy się tylko, gdy to przejście prowadzi na jej adres. Strona z niezapisanymi zmianami mogła
+      // zatrzymać przejście na kartę, a wtedy następny zwykły link nie może trafić do tamtej karty i jej sklepu.
+      const target = clicked ? current.windows.find((item) => item.id === clicked && item.url === url) : undefined
+      const targetId = target?.id ?? (pop ? (historyWindows.current.get(location.key) ?? null) : null)
+      return visit(current, url, Date.now(), { targetId, pop })
+    })
+  }, [url, navigationType, location.key])
+
+  const activeWindow = windows.find((item) => item.id === activeId) ?? windows[windows.length - 1]
+
+  // Wpis historii należy do karty, która go pokazuje (tylko gdy adres karty to już bieżący adres, nie w trakcie
+  // przechodzenia na inną kartę).
+  useEffect(() => {
+    if (activeWindow && activeWindow.url === url) historyWindows.current.set(location.key, activeWindow.id)
+  }, [activeWindow, url, location.key])
+
+  // Sklep karty. Otwarcie innej karty przełącza aplikację na jej sklep; zmiana sklepu (przełącznik, odnośnik z
+  // `?w_sklepie=`) w otwartej karcie zapisuje się w tej karcie. Działa dopiero, gdy adres karty jest już bieżącym
+  // adresem, więc zatrzymane wyjście ze strony (niezapisane zmiany) niczego nie przełącza. Bez paska kart (telefon)
+  // sklep jest jeden dla wszystkich kart: karta przejmuje bieżący sklep.
+  const storeSync = useRef<{ windowId: string | null }>({ windowId: null })
+  useEffect(() => {
+    if (!activeWindow || !currentStoreId || activeWindow.url !== url) return
+    const activated = storeSync.current.windowId !== activeWindow.id
+    storeSync.current = { windowId: activeWindow.id }
+    if (activeWindow.storeId === currentStoreId) return
+    const own = activeWindow.storeId
+    if (activated && own && wideScreen() && me.stores.some((store) => store.id === own)) {
+      selectStore(own)
+      return
+    }
+    setState((current) => ({
+      ...current,
+      windows: current.windows.map((item) =>
+        item.id === activeWindow.id ? { ...item, storeId: currentStoreId } : item,
+      ),
+    }))
+  }, [activeWindow, currentStoreId, url, me.stores, selectStore])
 
   useEffect(() => {
     const timer = window.setInterval(() => setState((current) => withoutExpired(current, Date.now())), CHECK_MS)
@@ -415,8 +488,6 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
     setFavorites((current) => current.map((item) => (item.id === target.id ? { ...item, label } : item)))
   }
 
-  const activeWindow = windows.find((item) => item.id === activeId) ?? windows[windows.length - 1]
-
   // Aktywna karta zawsze w widoku, gdyby pasek mimo zwężania kart się nie zmieścił.
   const tabsRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -532,6 +603,8 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
           const active = item.id === activeWindow?.id
           const { label, icon: Icon } = describe(item.url)
           const favorite = favoriteOf(item.url)
+          // Numer sklepu karty tylko przy kilku sklepach: inaczej dwie karty tej samej strony w różnych sklepach wyglądałyby tak samo.
+          const windowStore = me.stores.length > 1 ? storeById(item.storeId ?? currentStoreId) : undefined
           return (
             <ContextMenu key={item.id}>
               <ContextMenuTrigger
@@ -566,7 +639,7 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
                 <button
                   type="button"
                   aria-current={active ? 'page' : undefined}
-                  title={`${label} (prawy przycisk: więcej, przeciągnij, żeby przestawić)`}
+                  title={`${label}${windowStore ? ` · ${storeLabel(windowStore)}` : ''} (prawy przycisk: więcej, przeciągnij, żeby przestawić)`}
                   onClick={() => {
                     if (!active) openWindow(item)
                   }}
@@ -584,6 +657,14 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
                 >
                   <Icon className={cn('size-4 shrink-0', active && 'text-brand')} />
                   <span className="truncate @max-[5.5rem]/window:hidden">{label}</span>
+                  {windowStore && (
+                    <span
+                      aria-label={`sklep ${windowStore.number}`}
+                      className="shrink-0 rounded-full bg-muted-foreground/12 px-1.5 text-[0.6875rem] leading-4 font-medium text-muted-foreground tabular-nums @max-[8rem]/window:hidden"
+                    >
+                      {windowStore.number}
+                    </span>
+                  )}
                   {favorite && (
                     <StarIcon
                       aria-label="w ulubionych"
@@ -608,11 +689,11 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
                 )}
               </ContextMenuTrigger>
               <ContextMenuContent className="w-64">
-                <DropdownMenuItem onClick={() => openInNew('/', item.id)}>
+                <DropdownMenuItem onClick={() => openInNew('/', item.id, item.storeId)}>
                   <PlusIcon />
                   Nowa karta po prawej
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => openInNew(item.url, item.id)}>
+                <DropdownMenuItem onClick={() => openInNew(item.url, item.id, item.storeId)}>
                   <CopyIcon />
                   Duplikuj kartę
                 </DropdownMenuItem>
@@ -642,7 +723,7 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
           type="button"
           aria-label="Nowa karta"
           title="Nowa karta (Pulpit)"
-          onClick={() => openInNew('/', windows[windows.length - 1]?.id ?? null)}
+          onClick={() => openInNew('/', windows[windows.length - 1]?.id ?? null, null)}
           className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-card/60 hover:text-foreground"
         >
           <PlusIcon className="size-4" />

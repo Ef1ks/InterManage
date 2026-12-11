@@ -175,4 +175,34 @@ public class MeatDeliveryController {
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return reports.report(principal.getId(), stores, from, to, mode);
     }
+
+    @GetMapping("/report/pdf")
+    @PreAuthorize(VIEW)
+    public ResponseEntity<byte[]> reportPdf(@PathVariable UUID storeId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "SPLIT") MeatReportService.Mode mode,
+            @RequestParam(required = false) List<UUID> stores,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return attachment(reports.pdf(principal.getId(), stores, from, to, mode));
+    }
+
+    @GetMapping("/report/xlsx")
+    @PreAuthorize(VIEW)
+    public ResponseEntity<byte[]> reportXlsx(@PathVariable UUID storeId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "SPLIT") MeatReportService.Mode mode,
+            @RequestParam(required = false) List<UUID> stores,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return attachment(reports.xlsx(principal.getId(), stores, from, to, mode));
+    }
+
+    private static ResponseEntity<byte[]> attachment(DocumentService.ExportFile file) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(file.fileName(), StandardCharsets.UTF_8).build().toString())
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .body(file.content());
+    }
 }

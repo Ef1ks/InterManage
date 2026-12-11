@@ -3,6 +3,10 @@ package com.intermanage.backend;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -30,10 +34,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.XlsxWriter;
+import com.intermanage.backend.leaflet.component.LeafletNameMatcher;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -65,6 +71,9 @@ class LeafletIntegrationTests {
 
     @Autowired
     XlsxWriter xlsxWriter;
+
+    @MockitoBean
+    LeafletNameMatcher nameMatcher;
 
     private Cookie owner;
     private String storeId;
@@ -156,6 +165,44 @@ class LeafletIntegrationTests {
         assertThat(jdbc.queryForObject("select count(*) from promo_leaflets where store_id = ?::uuid "
                 + "and replaced_at is not null", Integer.class, storeId)).isEqualTo(1);
         mvc.perform(get(path() + "/" + id).cookie(owner)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aiFlagsArticleWithOtherNameOnceAndManualPickClearsIt() throws Exception {
+        when(nameMatcher.available()).thenReturn(true);
+        // Do modelu idzie tylko trwająca pozycja z artykułem po EAN-ie: kawa (ciasto i wędzonka już się skończyły).
+        when(nameMatcher.compare(List.of(new LeafletNameMatcher.Pair("JACOBS FM.X.KAWA VELVET 200G INST.",
+                "JACOBS KAWA VELVET 200G"))))
+                .thenReturn(List.of(new LeafletNameMatcher.Verdict(false, "inna gramatura")));
+
+        String json = mvc.perform(multipart(path()).file(file()).cookie(owner).with(csrf()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nameCheckError").doesNotExist())
+                .andExpect(jsonPath("$.lines[0].nameMatches").value(false))
+                .andExpect(jsonPath("$.lines[0].nameCheckReason").value("inna gramatura"))
+                .andExpect(jsonPath("$.lines[1].nameMatches").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(json, "$.id");
+
+        // Wynik zapamiętany: ponowne otwarcie nie pyta modelu.
+        mvc.perform(get(path() + "/" + id).cookie(owner))
+                .andExpect(jsonPath("$.lines[0].nameMatches").value(false));
+        verify(nameMatcher, times(1)).compare(anyList());
+
+        // „Dobrze”: ręczny wybór tego samego artykułu, pozycja nie jest już do poprawy.
+        String linked = mvc.perform(put(path() + "/links").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ean\":\"8711000517826\",\"itm8\":\"0000000667810\"}"))
+                .andExpect(jsonPath("$.nameMatches").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get(path() + "/" + id).cookie(owner))
+                .andExpect(jsonPath("$.lines[0].nameMatches").doesNotExist());
+
+        // Cofnięcie wyboru: znowu artykuł po EAN-ie z zapamiętanym wynikiem.
+        mvc.perform(delete(path() + "/links/" + JsonPath.read(linked, "$.linkId")).cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.nameMatches").value(false))
+                .andExpect(jsonPath("$.nameCheckReason").value("inna gramatura"));
+        verify(nameMatcher, times(1)).compare(anyList());
     }
 
     @Test

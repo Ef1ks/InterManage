@@ -21,6 +21,8 @@ import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.service.DataEntryLinkService;
+import com.intermanage.backend.document.service.DocumentService;
+import com.intermanage.backend.meat.component.MeatReportFiles;
 import com.intermanage.backend.meat.dto.MeatReport;
 import com.intermanage.backend.meat.repository.MeatDeliveryRepository;
 import com.intermanage.backend.product.dto.ArticleLinks;
@@ -43,13 +45,15 @@ public class MeatReportService {
     private final StoreService storeService;
     private final AppUserRepository users;
     private final ArticleStoreLinkService articleLinks;
+    private final MeatReportFiles files;
 
     public MeatReportService(MeatDeliveryRepository deliveries, StoreService storeService, AppUserRepository users,
-            ArticleStoreLinkService articleLinks) {
+            ArticleStoreLinkService articleLinks, MeatReportFiles files) {
         this.deliveries = deliveries;
         this.storeService = storeService;
         this.users = users;
         this.articleLinks = articleLinks;
+        this.files = files;
     }
 
     public enum Mode {
@@ -57,6 +61,23 @@ public class MeatReportService {
         SPLIT,
         /** Jeden wiersz na artykuł, średnia z okresu. */
         AVERAGE
+    }
+
+    /** Wydruk porównania (PDF, A4 poziomo) z tymi samymi parametrami co {@link #report}. */
+    @Transactional(readOnly = true)
+    public DocumentService.ExportFile pdf(UUID userId, List<UUID> storeIds, LocalDate from, LocalDate to, Mode mode) {
+        MeatReport report = report(userId, storeIds, from, to, mode);
+        String printedBy = users.findById(userId).map(AppUser::getDisplayName).orElse(null);
+        return new DocumentService.ExportFile(files.fileName(report, "pdf"), "application/pdf",
+                files.pdf(report, printedBy));
+    }
+
+    /** Porównanie w Excelu: trzy tabele (zakup, sprzedaż, marża) jedna pod drugą. */
+    @Transactional(readOnly = true)
+    public DocumentService.ExportFile xlsx(UUID userId, List<UUID> storeIds, LocalDate from, LocalDate to, Mode mode) {
+        MeatReport report = report(userId, storeIds, from, to, mode);
+        return new DocumentService.ExportFile(files.fileName(report, "xlsx"),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", files.xlsx(report));
     }
 
     /** {@code storeIds} puste = wszystkie dostępne sklepy; sklep bez dostępu daje 403. */

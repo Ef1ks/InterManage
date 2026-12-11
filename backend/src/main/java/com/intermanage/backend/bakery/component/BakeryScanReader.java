@@ -5,9 +5,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Odczyt skanu albo zdjęcia WZ piekarni przez model. Nie jest jeszcze podłączony ({@link NoBakeryScanReader}):
- * podłączenie to implementacja z {@code @Primary} (wzór: {@code GeminiMeatScanReader}), reszta drogi jest gotowa
- * i sprawdzona testem z podmienionym czytnikiem. Model dostaje ponumerowaną listę artykułów i wskazuje numery z niej.
+ * Odczyt skanu albo zdjęcia WZ piekarni przez model ({@link GeminiBakeryScanReader}): drukowana ilość i zwrot dopisany
+ * długopisem. Model dostaje ponumerowaną listę artykułów i wskazuje numery z niej.
  */
 public interface BakeryScanReader {
 
@@ -19,8 +18,11 @@ public interface BakeryScanReader {
     record Reading(String documentNumber, LocalDate deliveryDate, List<Line> lines) {
     }
 
-    /** {@code articleNo}: numer z listy artykułów (od 1, 0 = brak pasującego). */
-    record Line(String name, BigDecimal quantity, String note, int articleNo) {
+    /**
+     * {@code articleNo}: numer z listy artykułów (od 1, 0 = brak pasującego). {@code returnQuantity}: zwrot dopisany
+     * długopisem ({@code null}, gdy go nie ma).
+     */
+    record Line(String name, BigDecimal quantity, BigDecimal returnQuantity, String note, int articleNo) {
     }
 
     /** Model niedostępny (brak klucza, limit, przeciążenie, nieczytelna odpowiedź). */

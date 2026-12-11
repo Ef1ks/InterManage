@@ -9,15 +9,18 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { UserAvatar } from '@/components/UserAvatar'
 import {
+  isTwoFactorChallenge,
   useAddAccount,
+  useAddAccountTwoFactor,
   useCurrentUser,
   useLogoutAll,
   useRemoveAccount,
   useSwitchAccount,
   useSwitchAccounts,
 } from '@/features/auth/api'
+import { TwoFactorCodeForm } from '@/features/auth/TwoFactorCodeForm'
 import { ApiError } from '@/lib/api'
-import type { Me, SwitchAccount, SwitchUnlock } from '@/lib/types'
+import type { Me, SwitchAccount, SwitchUnlock, TwoFactorChallenge } from '@/lib/types'
 
 /** Najmniejszy odstęp między samoczynnymi próbami PIN-u, żeby szybkie poprawki nie zasypywały API. */
 const AUTO_SUBMIT_GAP_MS = 1500
@@ -236,6 +239,8 @@ type AddAccountForm = { username: string; password: string; rememberMe: boolean 
 
 function AddAccountForm({ onBack, onAdded }: { onBack: () => void; onAdded: (me: Me) => void }) {
   const addAccount = useAddAccount()
+  const addAccountTwoFactor = useAddAccountTwoFactor()
+  const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null)
   const {
     register,
     handleSubmit,
@@ -243,7 +248,32 @@ function AddAccountForm({ onBack, onAdded }: { onBack: () => void; onAdded: (me:
     formState: { errors },
   } = useForm<AddAccountForm>({ defaultValues: { username: '', password: '', rememberMe: false } })
 
-  const submit = handleSubmit((values) => addAccount.mutate(values, { onSuccess: onAdded }))
+  const submit = handleSubmit((values) =>
+    addAccount.mutate(values, {
+      onSuccess: (result) => (isTwoFactorChallenge(result) ? setChallenge(result) : onAdded(result)),
+    }),
+  )
+
+  // Konto z weryfikacją dwuetapową: kod z aplikacji albo z maila, dopiero potem przełączenie.
+  if (challenge) {
+    return (
+      <TwoFactorCodeForm
+        challenge={challenge}
+        submitLabel="Zaloguj i przełącz"
+        pending={addAccountTwoFactor.isPending}
+        error={addAccountTwoFactor.error}
+        onSubmit={(code) =>
+          addAccountTwoFactor.mutate({ challenge: challenge.challenge, code }, { onSuccess: onAdded })
+        }
+        onChallengeChange={setChallenge}
+        onBack={() => {
+          addAccountTwoFactor.reset()
+          addAccount.reset()
+          setChallenge(null)
+        }}
+      />
+    )
+  }
 
   return (
     <Form onSubmit={submit} error={errorText(addAccount.error)}>

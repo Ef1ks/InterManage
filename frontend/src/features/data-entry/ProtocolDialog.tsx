@@ -1,11 +1,14 @@
 import { useState } from 'react'
-import { FileOutputIcon, SettingsIcon, TriangleAlertIcon } from 'lucide-react'
+import { CircleCheckIcon, FileOutputIcon, SettingsIcon, TriangleAlertIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
+import { SegmentedField } from '@/components/form/segmented-field'
 import { SavedFolder } from '@/components/SavedFolder'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useAgentComputers } from '@/features/agent-macros/api'
+import { RemoteMacroButton, RemoteMacroStatus, useRemoteMacro } from '@/features/agent-macros/RemoteMacro'
 import { useCan } from '@/features/auth/api'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
 import { ApiError, downloadPostedFile, fetchPostedFile } from '@/lib/api'
@@ -51,6 +54,21 @@ function rememberSaved(storeId: string, entry: SavedProtocol) {
   }
 }
 
+/** Wydruk protokołu z Mercalys: liczba kopii, `0` = bez wydruku; zapamiętany w przeglądarce. */
+type Copies = '0' | '1' | '2' | '3'
+const COPIES_KEY = 'intermanage.protocolCopies'
+const COPIES_OPTIONS: { value: Copies; label: string }[] = [
+  { value: '0', label: 'Bez wydruku' },
+  { value: '1', label: '1 kopia' },
+  { value: '2', label: '2 kopie' },
+  { value: '3', label: '3 kopie' },
+]
+
+function readCopies(): Copies {
+  const value = localStorage.getItem(COPIES_KEY)
+  return COPIES_OPTIONS.some((option) => option.value === value) ? (value as Copies) : '1'
+}
+
 const savedWhen = (savedAt: number) =>
   new Date(savedAt).toLocaleString('pl-PL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
 
@@ -77,6 +95,15 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
   const [repeat, setRepeat] = useState<{ kind: ProtocolKind; number: number; label: string; savedAt: number } | null>(
     null,
   )
+  // Po zapisie w folderze: pytanie, czy wprowadzić protokół w Mercalys na komputerze sklepu i ile kopii wydrukować.
+  const [saved, setSaved] = useState<{ fileName: string; label: string } | null>(null)
+  const [copies, setCopies] = useState<Copies>(readCopies)
+  const canRunMacro = useCan('DATA_ENTRY', 'VIEW')
+  const { data: computers = [] } = useAgentComputers(storeId, open && canRunMacro)
+  const remote = useRemoteMacro(storeId, {
+    matches: (job) => job.kind === 'PROTOCOL' && saved !== null && job.reference === saved.fileName,
+  })
+  const macroReady = canRunMacro && computers.length > 0
   const visible = PROTOCOLS.filter((protocol) => !settings?.hiddenProtocols.includes(protocol.kind))
 
   const choose = (kind: ProtocolKind, number: number, label: string) => {
@@ -86,10 +113,24 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
       setRepeat({ kind, number, label, savedAt: earlier.savedAt })
       return
     }
-    void generate(kind, number)
+    void generate(kind, number, label)
   }
 
-  const generate = async (kind: ProtocolKind, number: number) => {
+  const runMacro = (agentId?: string) => {
+    if (!saved) return
+    localStorage.setItem(COPIES_KEY, copies)
+    void remote.run({ macro: 'protocol', fileName: saved.fileName, copies: Number(copies), agentId })
+  }
+
+  const close = (next: boolean) => {
+    if (!next) {
+      setRepeat(null)
+      setSaved(null)
+    }
+    onOpenChange(next)
+  }
+
+  const generate = async (kind: ProtocolKind, number: number, label: string) => {
     setRepeat(null)
     setPending(kind)
     try {
@@ -106,6 +147,14 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
         const { fileName, blob } = await fetchPostedFile(path, { lines }, fallbackName)
         await saveToFolder(folder.key, fileName, blob)
         toast.success('Zapisano protokół')
+        rememberSaved(storeId, { kind, signature: signatureOf(lines), savedAt: Date.now() })
+        // Plik w folderze: makro na komputerze sklepu może go wczytać do Mercalys (tylko plik ze znacznikiem).
+        if (macroReady && /^PROTO[1-6]_\d{8}_\d{6}_IM[A-Z0-9]{6}_/.test(fileName)) {
+          setSaved({ fileName, label })
+          return
+        }
+        onOpenChange(false)
+        return
       }
       rememberSaved(storeId, { kind, signature: signatureOf(lines), savedAt: Date.now() })
       onOpenChange(false)
@@ -117,79 +166,118 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) setRepeat(null)
-        onOpenChange(next)
-      }}
-    >
+    <Dialog open={open} onOpenChange={close}>
       <DialogContent className="gap-5 p-6 sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Wygeneruj protokół</DialogTitle>
-          <DialogDescription>
-            {lines.length} {lines.length === 1 ? 'artykuł' : 'artykułów'} z ilością (ujemne ze znakiem minus).
-            {skipped > 0 && ` Bez EAN-u albo ilości: ${skipped}, nie trafią do pliku.`}
-          </DialogDescription>
-        </DialogHeader>
-
-        {repeat && (
-          <div
-            role="alert"
-            className="space-y-3 rounded-lg border border-amber-300 bg-amber-100 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100"
-          >
-            <p className="flex gap-2">
-              <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span>
-                Ten protokół ({repeat.label}) z tymi samymi artykułami i ilościami zapisano już{' '}
-                {savedWhen(repeat.savedAt)}. Ponowny zapis wprowadzi te ilości do programu sklepu drugi raz. Zapisać
-                ponownie?
-              </span>
+        {saved ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Wprowadzić protokół w Mercalys?</DialogTitle>
+              <DialogDescription>
+                Protokół „{saved.label}” jest zapisany w folderze. Komputer sklepu może go teraz utworzyć w Protokół -
+                obsługa, wczytać plik, zakończyć i wydrukować.
+              </DialogDescription>
+            </DialogHeader>
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <CircleCheckIcon aria-hidden className="size-4 shrink-0 text-success" />
+              <span className="truncate">{saved.fileName}</span>
             </p>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setRepeat(null)}>
-                Nie zapisuj
+            {remote.job ? (
+              <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Wydruk po zakończeniu</p>
+                <SegmentedField
+                  label="Wydruk po zakończeniu"
+                  options={COPIES_OPTIONS}
+                  value={copies}
+                  onChange={setCopies}
+                />
+              </div>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" onClick={() => close(false)}>
+                {remote.job ? 'Zamknij' : 'Nie teraz'}
               </Button>
-              <Button size="sm" onClick={() => void generate(repeat.kind, repeat.number)}>
-                Zapisz ponownie
-              </Button>
+              {!remote.job && (
+                <RemoteMacroButton
+                  computers={computers}
+                  label="Wprowadź w Mercalys"
+                  busy={remote.busy}
+                  disabled={remote.busy}
+                  onRun={runMacro}
+                />
+              )}
             </div>
-          </div>
-        )}
-
-        {visible.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Wszystkie protokoły są ukryte w ustawieniach sklepu.</p>
+          </>
         ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {visible.map((protocol) => (
-              <Button
-                key={protocol.kind}
-                variant="outline"
-                size="xl"
-                className="h-auto justify-start gap-3 py-3"
-                loading={pending === protocol.kind}
-                disabled={pending !== null || lines.length === 0}
-                onClick={() => choose(protocol.kind, protocol.number, protocol.label)}
+          <>
+            <DialogHeader>
+              <DialogTitle>Wygeneruj protokół</DialogTitle>
+              <DialogDescription>
+                {lines.length} {lines.length === 1 ? 'artykuł' : 'artykułów'} z ilością (ujemne ze znakiem minus).
+                {skipped > 0 && ` Bez EAN-u albo ilości: ${skipped}, nie trafią do pliku.`}
+              </DialogDescription>
+            </DialogHeader>
+
+            {repeat && (
+              <div
+                role="alert"
+                className="space-y-3 rounded-lg border border-amber-300 bg-amber-100 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100"
               >
-                <span className="flex items-center gap-2">
-                  <FileOutputIcon aria-hidden />
-                  {protocol.label}
-                </span>
-              </Button>
-            ))}
-          </div>
-        )}
+                <p className="flex gap-2">
+                  <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    Ten protokół ({repeat.label}) z tymi samymi artykułami i ilościami zapisano już{' '}
+                    {savedWhen(repeat.savedAt)}. Ponowny zapis wprowadzi te ilości do programu sklepu drugi raz. Zapisać
+                    ponownie?
+                  </span>
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setRepeat(null)}>
+                    Nie zapisuj
+                  </Button>
+                  <Button size="sm" onClick={() => void generate(repeat.kind, repeat.number, repeat.label)}>
+                    Zapisz ponownie
+                  </Button>
+                </div>
+              </div>
+            )}
 
-        <SavedFolder folder={folder} />
+            {visible.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Wszystkie protokoły są ukryte w ustawieniach sklepu.</p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {visible.map((protocol) => (
+                  <Button
+                    key={protocol.kind}
+                    variant="outline"
+                    size="xl"
+                    className="h-auto justify-start gap-3 py-3"
+                    loading={pending === protocol.kind}
+                    disabled={pending !== null || lines.length === 0}
+                    onClick={() => choose(protocol.kind, protocol.number, protocol.label)}
+                  >
+                    <span className="flex items-center gap-2">
+                      <FileOutputIcon aria-hidden />
+                      {protocol.label}
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            )}
 
-        {canEditSettings && (
-          <Link
-            to={storeSettingsPaths.protoFiles}
-            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          >
-            <SettingsIcon aria-hidden className="size-4" />
-            Folder i widoczne protokoły w ustawieniach sklepu
-          </Link>
+            <SavedFolder folder={folder} />
+
+            {canEditSettings && (
+              <Link
+                to={storeSettingsPaths.protoFiles}
+                className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                <SettingsIcon aria-hidden className="size-4" />
+                Folder i widoczne protokoły w ustawieniach sklepu
+              </Link>
+            )}
+          </>
         )}
       </DialogContent>
     </Dialog>

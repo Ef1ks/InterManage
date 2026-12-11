@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type {
   BaseDelivery,
+  BaseDeliveryRun,
   BaseDeliverySummary,
   BasePortalDocument,
   BaseReceiving,
@@ -118,6 +119,24 @@ export function useEnterBaseOrder(storeId: string, id: string) {
       api<BaseReceiving>(`${path(storeId)}/${id}/receiving/order`, { method: 'PUT', json: order }),
     onSuccess: (data) => queryClient.setQueryData([...listKey(storeId), id, 'receiving'], data),
     meta: { invalidates: false },
+  })
+}
+
+/** Przebieg „Wprowadź całą dostawę”; odświeżany co 3 s, dopóki makro pracuje. Brak przebiegu = {@code null}. */
+export function useBaseDeliveryRun(storeId: string, id: string | null) {
+  return useQuery({
+    queryKey: [...listKey(storeId), id, 'run'],
+    queryFn: async () => (await api<BaseDeliveryRun | undefined>(`${path(storeId)}/${id}/run`)) ?? null,
+    enabled: id !== null,
+    refetchInterval: (query) => (query.state.data?.status === 'RUNNING' ? 3_000 : false),
+  })
+}
+
+export function useStartBaseDeliveryRun(storeId: string, id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<BaseDeliveryRun>(`${path(storeId)}/${id}/run`, { method: 'POST' }),
+    onSuccess: (data) => queryClient.setQueryData([...listKey(storeId), id, 'run'], data),
   })
 }
 

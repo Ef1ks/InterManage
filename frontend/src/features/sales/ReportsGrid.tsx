@@ -10,6 +10,7 @@ import {
   ClipboardListIcon,
   FileStackIcon,
   GiftIcon,
+  HandshakeIcon,
   ListTreeIcon,
   type LucideIcon,
   PackageOpenIcon,
@@ -155,6 +156,14 @@ const REPORT_GROUPS: { title: string; reports: Report[] }[] = [
           'Za ile netto kupiliśmy od dostawcy w każdym miesiącu, po nomenklaturze, z korektami. Suma zaznaczonych pozycji.',
         icon: TruckIcon,
         fromDocuments: 'Z przyjęć PZ i ich korekt',
+      },
+      {
+        path: salesPaths.loyalty,
+        title: 'Wierność',
+        description:
+          'Wierność na bieżąco, jak w raporcie z portalu: zakup z bazy i od dostawców DDD wobec obrotu FIFO, po rejonach i departamentach.',
+        icon: HandshakeIcon,
+        fromDocuments: 'Z przyjęć PZ i sprzedaży',
       },
       {
         path: salesPaths.missingAssortment,

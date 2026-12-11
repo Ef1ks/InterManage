@@ -12,6 +12,9 @@ import type {
   PermissionLevel,
   PinSettings,
   SwitchAccount,
+  TotpSetup,
+  TwoFactorChallenge,
+  TwoFactorStatus,
 } from '@/lib/types'
 
 export const meQueryKey = ['me'] as const
@@ -86,14 +89,70 @@ export function useCan(category: PermissionCategory, level: PermissionLevel = 'V
   return hasPermission(useCurrentUser(), category, level)
 }
 
+/** Odpowiedź na hasło: zalogowane konto albo krok z kodem weryfikacji dwuetapowej. */
+export type LoginResult = Me | TwoFactorChallenge
+
+export function isTwoFactorChallenge(result: LoginResult): result is TwoFactorChallenge {
+  return 'twoFactorRequired' in result && result.twoFactorRequired === true
+}
+
 export function useLogin() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (credentials: { username: string; password: string; rememberMe: boolean }) =>
-      api<Me>('/auth/login', { method: 'POST', json: credentials }),
+      api<LoginResult>('/auth/login', { method: 'POST', json: credentials }),
+    onSuccess: (result) => {
+      if (!isTwoFactorChallenge(result)) queryClient.setQueryData(meQueryKey, result)
+    },
+  })
+}
+
+/** Drugi krok logowania: kod z aplikacji albo z maila. */
+export function useLoginTwoFactor() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: { challenge: string; code: string }) =>
+      api<Me>('/auth/login/two-factor', { method: 'POST', json: request }),
     onSuccess: (me) => {
       queryClient.setQueryData(meQueryKey, me)
     },
+  })
+}
+
+/** „Wyślij kod ponownie” przy kodach na e-mail. */
+export function useResendTwoFactorCode() {
+  return useMutation({
+    mutationFn: (challenge: string) =>
+      api<TwoFactorChallenge>('/auth/login/two-factor/resend', { method: 'POST', json: { challenge } }),
+    meta: { invalidates: false },
+  })
+}
+
+/** „Nie pamiętasz hasła?”: link na adres konta (odpowiedź zawsze ta sama). */
+export function useRequestPasswordReset() {
+  return useMutation({
+    mutationFn: (login: string) => api('/auth/password/reset-request', { method: 'POST', json: { login } }),
+    meta: { invalidates: false },
+  })
+}
+
+/** Konto, któremu link z maila ustawi hasło (błąd = link nie działa). */
+export function usePasswordResetCheck(token: string) {
+  return useQuery({
+    queryKey: ['password-reset', token],
+    queryFn: () =>
+      api<{ username: string; displayName: string }>(`/auth/password/reset?token=${encodeURIComponent(token)}`),
+    enabled: token.length > 0,
+    retry: false,
+    staleTime: Infinity,
+  })
+}
+
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: (request: { token: string; newPassword: string }) =>
+      api('/auth/password/reset', { method: 'POST', json: request }),
+    meta: { invalidates: false },
   })
 }
 
@@ -139,10 +198,27 @@ function useBecomeAccount<T>(mutationFn: (value: T) => Promise<Me>) {
   })
 }
 
-/** Loguje kolejne konto hasłem; dotychczasowe zostaje zalogowane w tle. */
+/**
+ * Loguje kolejne konto hasłem; dotychczasowe zostaje zalogowane w tle. Konto z weryfikacją dwuetapową zwraca krok
+ * z kodem, a przełącza dopiero `useAddAccountTwoFactor`.
+ */
 export function useAddAccount() {
-  return useBecomeAccount((credentials: { username: string; password: string; rememberMe: boolean }) =>
-    api<Me>('/auth/accounts', { method: 'POST', json: credentials }),
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (credentials: { username: string; password: string; rememberMe: boolean }) =>
+      api<LoginResult>('/auth/accounts', { method: 'POST', json: credentials }),
+    meta: { invalidates: false },
+    onSuccess: (result) => {
+      if (isTwoFactorChallenge(result)) return
+      queryClient.clear()
+      queryClient.setQueryData(meQueryKey, result)
+    },
+  })
+}
+
+export function useAddAccountTwoFactor() {
+  return useBecomeAccount((request: { challenge: string; code: string }) =>
+    api<Me>('/auth/accounts/two-factor', { method: 'POST', json: request }),
   )
 }
 
@@ -312,4 +388,65 @@ export function useRemoveAvatar() {
 
 export function useRestoreAvatar() {
   return useAvatarMutation((id: string) => api<AvatarChange>(`/auth/avatar/${id}/restore`, { method: 'POST' }))
+}
+
+export const twoFactorQueryKey = ['two-factor'] as const
+
+export function useTwoFactorStatus() {
+  return useQuery({ queryKey: twoFactorQueryKey, queryFn: () => api<TwoFactorStatus>('/auth/two-factor') })
+}
+
+function useTwoFactorMutation<T>(mutationFn: (value: T) => Promise<TwoFactorStatus>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    meta: { invalidates: false },
+    onSuccess: (status) => queryClient.setQueryData(twoFactorQueryKey, status),
+  })
+}
+
+/** Nowy kod QR do aplikacji uwierzytelniającej (obowiązuje po potwierdzeniu kodem). */
+export function useStartTotp() {
+  return useMutation({
+    mutationFn: (currentPassword: string) =>
+      api<TotpSetup>('/auth/two-factor/totp', { method: 'POST', json: { currentPassword } }),
+    meta: { invalidates: false },
+  })
+}
+
+export function useConfirmTotp() {
+  return useTwoFactorMutation((code: string) =>
+    api<TwoFactorStatus>('/auth/two-factor/totp/confirm', { method: 'POST', json: { code } }),
+  )
+}
+
+/** Kod na adres konta (kody na e-mail obowiązują po jego wpisaniu). */
+export function useStartEmailTwoFactor() {
+  return useMutation({
+    mutationFn: (currentPassword: string) =>
+      api('/auth/two-factor/email', { method: 'POST', json: { currentPassword } }),
+    meta: { invalidates: false },
+  })
+}
+
+export function useConfirmEmailTwoFactor() {
+  return useTwoFactorMutation((code: string) =>
+    api<TwoFactorStatus>('/auth/two-factor/email/confirm', { method: 'POST', json: { code } }),
+  )
+}
+
+export function useDisableTwoFactor() {
+  return useTwoFactorMutation((currentPassword: string) =>
+    api<TwoFactorStatus>('/auth/two-factor/disable', { method: 'POST', json: { currentPassword } }),
+  )
+}
+
+/** Pasek i licznik nowych wersji programów z „Do pobrania” (zapis od razu). */
+export function useSetDownloadNotifications() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (enabled: boolean) => api<Me>('/auth/download-notifications', { method: 'PUT', json: { enabled } }),
+    meta: { invalidates: false },
+    onSuccess: (me) => queryClient.setQueryData(meQueryKey, me),
+  })
 }

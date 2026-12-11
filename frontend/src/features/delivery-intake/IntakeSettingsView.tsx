@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import { FormActions, SearchableSelectField, SelectField, TextField } from '@/components/form'
+import { FormActions, SearchableSelectField, TextField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -33,19 +33,17 @@ function StoreSettings({ storeId, settings }: { storeId: string; settings: Intak
   const save = useSaveIntakeSettings(storeId)
   const [sla, setSla] = useState(String(settings.slaHours))
   const [drop, setDrop] = useState(String(settings.priceDropPercent))
-  const [margin, setMargin] = useState(String(settings.freshMarginAlert))
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const submit = () => {
     const slaHours = parseNumber(sla)
     const priceDropPercent = parseNumber(drop)
-    const freshMarginAlert = parseNumber(margin)
-    if (typeof slaHours !== 'number' || typeof priceDropPercent !== 'number' || typeof freshMarginAlert !== 'number') {
+    if (typeof slaHours !== 'number' || typeof priceDropPercent !== 'number') {
       toast.error('Wpisz liczby')
       return
     }
     save.mutate(
-      { slaHours: Math.round(slaHours), priceDropPercent, freshMarginAlert },
+      { slaHours: Math.round(slaHours), priceDropPercent },
       {
         onSuccess: () => {
           setErrors({})
@@ -62,7 +60,7 @@ function StoreSettings({ storeId, settings }: { storeId: string; settings: Intak
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5">
       <h2 className="text-base font-semibold">Sklep</h2>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <TextField
           label="Powiadomienie po (godziny)"
           inputMode="numeric"
@@ -79,15 +77,6 @@ function StoreSettings({ storeId, settings }: { storeId: string; settings: Intak
           disabled={!canEdit}
           error={errors.priceDropPercent}
           onChange={(event) => setDrop(event.target.value)}
-        />
-        <TextField
-          label="Próg marży warzyw i mięsa (%)"
-          inputMode="decimal"
-          value={margin}
-          disabled={!canEdit}
-          error={errors.freshMarginAlert}
-          hint="Dostawca może mieć własny próg."
-          onChange={(event) => setMargin(event.target.value)}
         />
       </div>
       {canEdit && (
@@ -111,18 +100,12 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
   const options = (suppliers ?? [])
     .filter((supplier) => !rows.some((row) => row.supplierId === supplier.id))
     .map((supplier) => ({ value: supplier.id, label: `${supplier.name}${supplier.code ? ` (${supplier.code})` : ''}` }))
-  const people = [{ value: '', label: 'Brak (osoby z edycją przyjęć)' }].concat(
-    settings.assignees.map((person) => ({ value: person.id, label: person.name })),
-  )
 
   const update = (row: IntakeSupplierSetting, change: Partial<IntakeSupplierSetting>) => {
     const next = { ...row, ...change }
     save.mutate(
       {
         supplierId: next.supplierId,
-        fresh: next.fresh,
-        assigneeId: next.assigneeId,
-        marginAlert: next.marginAlert,
         autoEntry: next.autoEntry,
       },
       {
@@ -141,10 +124,6 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
         supplierId: supplier.id,
         supplierCode: supplier.code,
         supplierName: supplier.name,
-        fresh: false,
-        assigneeId: null,
-        assigneeName: null,
-        marginAlert: null,
         autoEntry: false,
         entered: 0,
         withoutEdits: 0,
@@ -181,9 +160,6 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
               <tr>
                 <th className="px-3 py-2 font-medium">Dostawca</th>
                 <th className="px-3 py-2 font-medium">Trafność</th>
-                <th className="px-3 py-2 font-medium">Warzywa i mięso</th>
-                <th className="px-3 py-2 font-medium">Pracownik działu</th>
-                <th className="px-3 py-2 font-medium">Próg marży</th>
                 <th className="px-3 py-2 font-medium">Automat</th>
               </tr>
             </thead>
@@ -201,31 +177,6 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
                   </td>
                   <td className="px-3 py-2">
                     <Switch
-                      checked={row.fresh}
-                      disabled={!canEdit || save.isPending}
-                      aria-label={`Warzywa i mięso: ${row.supplierName}`}
-                      onCheckedChange={(checked) => update(row, { fresh: checked })}
-                    />
-                  </td>
-                  <td className="min-w-56 px-3 py-2">
-                    <SelectField
-                      label="Pracownik"
-                      options={people}
-                      value={row.assigneeId ?? ''}
-                      disabled={!canEdit || !row.fresh}
-                      onChange={(value) => update(row, { assigneeId: value || null })}
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <MarginInput
-                      value={row.marginAlert}
-                      disabled={!canEdit || !row.fresh}
-                      label={`Próg marży: ${row.supplierName}`}
-                      onSave={(value) => update(row, { marginAlert: value })}
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <Switch
                       checked={row.autoEntry}
                       disabled={!canEdit || save.isPending}
                       aria-label={`Automat bez akceptacji: ${row.supplierName}`}
@@ -239,36 +190,5 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
         </div>
       )}
     </section>
-  )
-}
-
-/** Próg marży dostawcy zapisywany po wyjściu z pola; pusty = próg sklepu. */
-function MarginInput({
-  value,
-  disabled,
-  label,
-  onSave,
-}: {
-  value: number | null
-  disabled: boolean
-  label: string
-  onSave: (value: number | null) => void
-}) {
-  const [text, setText] = useState(value === null ? '' : String(value))
-  return (
-    <input
-      inputMode="decimal"
-      value={text}
-      disabled={disabled}
-      placeholder="sklepu"
-      aria-label={label}
-      onChange={(event) => setText(event.target.value)}
-      onBlur={() => {
-        const parsed = parseNumber(text)
-        if (parsed === undefined) return
-        if (parsed !== value) onSave(parsed)
-      }}
-      className="h-8 w-20 rounded-md border border-input bg-background px-2 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/40 disabled:opacity-50 dark:bg-input/30"
-    />
   )
 }

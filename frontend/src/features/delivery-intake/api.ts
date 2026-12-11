@@ -7,7 +7,6 @@ import type {
   EntryLineEdit,
   EntryLinePrice,
   EntryProposal,
-  FreshPrice,
   IntakeDelivery,
   IntakeSettings,
 } from '@/lib/types'
@@ -17,7 +16,6 @@ const base = TOOL_ROUTES.DELIVERY_INTAKE.path
 export const intakePaths = {
   deliveries: base,
   temperatures: `${base}/temperatury`,
-  fresh: `${base}/warzywa-i-mieso`,
   settings: `${base}/ustawienia`,
 }
 
@@ -140,43 +138,14 @@ export function useIntakeSettings(storeId: string) {
 
 export function useSaveIntakeSettings(storeId: string) {
   return useMutation({
-    mutationFn: (body: { slaHours: number; priceDropPercent: number; freshMarginAlert: number }) =>
+    mutationFn: (body: { slaHours: number; priceDropPercent: number }) =>
       api<IntakeSettings>(`${path(storeId)}/settings`, { method: 'PUT', json: body }),
   })
 }
 
 export function useSaveSupplierSetting(storeId: string) {
   return useMutation({
-    mutationFn: ({
-      supplierId,
-      ...body
-    }: {
-      supplierId: string
-      fresh: boolean
-      assigneeId: string | null
-      marginAlert: number | null
-      autoEntry: boolean
-    }) => api<IntakeSettings>(`${path(storeId)}/settings/suppliers/${supplierId}`, { method: 'PUT', json: body }),
-  })
-}
-
-export function useFreshPrices(storeId: string) {
-  return useQuery({
-    queryKey: [...intakeKey(storeId), 'fresh'],
-    queryFn: () => api<FreshPrice[]>(`${path(storeId)}/fresh-prices`),
-    refetchInterval: 60_000,
-  })
-}
-
-export function useDecideFreshPrices(storeId: string) {
-  return useMutation({
-    mutationFn: (items: { id: string; salePrice: number | null }[]) =>
-      api<FreshPrice[]>(`${path(storeId)}/fresh-prices/decide`, { method: 'POST', json: { items } }),
-  })
-}
-
-export function useReopenFreshPrice(storeId: string) {
-  return useMutation({
-    mutationFn: (id: string) => api<FreshPrice[]>(`${path(storeId)}/fresh-prices/${id}/reopen`, { method: 'POST' }),
+    mutationFn: ({ supplierId, ...body }: { supplierId: string; autoEntry: boolean }) =>
+      api<IntakeSettings>(`${path(storeId)}/settings/suppliers/${supplierId}`, { method: 'PUT', json: body }),
   })
 }

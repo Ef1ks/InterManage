@@ -19,6 +19,7 @@ import com.intermanage.backend.auth.dto.CreateUserRequest;
 import com.intermanage.backend.auth.dto.UpdateUserRequest;
 import com.intermanage.backend.auth.dto.UserResponse;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.auth.service.TwoFactorService;
 import com.intermanage.backend.auth.service.UserService;
 
 import jakarta.validation.Valid;
@@ -29,9 +30,18 @@ import jakarta.validation.Valid;
 public class UserController {
 
     private final UserService userService;
+    private final TwoFactorService twoFactor;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, TwoFactorService twoFactor) {
         this.userService = userService;
+        this.twoFactor = twoFactor;
+    }
+
+    /** Zgubiony telefon albo adres: wyłącza weryfikację dwuetapową konta (pracownik włączy ją znowu w Moim koncie). */
+    @PostMapping("/{id}/two-factor/disable")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void disableTwoFactor(@PathVariable UUID id, @AuthenticationPrincipal AppUserPrincipal principal) {
+        twoFactor.disableByAdmin(id, principal.getId());
     }
 
     @GetMapping

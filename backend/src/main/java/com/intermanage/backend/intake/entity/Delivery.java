@@ -367,13 +367,24 @@ public class Delivery {
         this.correctionInvoiceId = invoiceId;
     }
 
-    /** Nowy podgląd zmian (JSON) albo stan bez podglądu ({@code MANUAL}, błąd). */
+    /**
+     * Nowy podgląd zmian (JSON) albo stan bez podglądu ({@code MANUAL}, błąd). Ślady poprzedniego podejścia (plik XML
+     * zapisany przez agenta, pliki, makra) znikają: z nimi ponowne „Wprowadź” po błędzie czekało w zapisie bez końca, bo
+     * zapis nowego pliku XML brał tylko dostawę bez zapisanego.
+     */
     public void proposal(EntryState state, String proposal, String error, UUID by) {
         this.entryState = state;
         this.entryProposal = proposal;
         this.entryError = error;
         this.entryStartedBy = by;
         this.entryStartedAt = Instant.now();
+        this.xmlQueueItemId = null;
+        this.xmlSavedAt = null;
+        this.productFileItemId = null;
+        this.priceFileId = null;
+        this.closeJobId = null;
+        this.depositJobId = null;
+        this.closeQueuedAt = null;
     }
 
     /** Zmiana podglądu w trakcie przeglądania (np. artykuł wybrany ręcznie); kto i kiedy zaczął, zostaje. */

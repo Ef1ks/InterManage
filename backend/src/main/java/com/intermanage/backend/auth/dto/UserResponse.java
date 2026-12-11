@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.intermanage.backend.auth.entity.TwoFactorMethod;
+
 public record UserResponse(
         UUID id,
         String username,
@@ -24,5 +26,7 @@ public record UserResponse(
         String positionName,
         /** Właściciel włączył temu kontu zlecanie zadań (właściciel zleca zawsze). */
         boolean canAssignTasks,
+        /** Weryfikacja dwuetapowa konta ({@code null} = wyłączona); zgubiony telefon wyłącza administrator. */
+        TwoFactorMethod twoFactorMethod,
         Instant createdAt) {
 }

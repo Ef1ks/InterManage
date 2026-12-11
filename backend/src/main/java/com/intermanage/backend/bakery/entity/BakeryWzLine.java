@@ -15,7 +15,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
-/** Ilość artykułu na WZ (opis w V85__bakery_checks.sql). */
+/** Ilość artykułu na WZ i zwrot dopisany na nim długopisem (opis w V85__bakery_checks.sql i V256). */
 @Entity
 @Table(name = "bakery_wz_lines")
 public class BakeryWzLine {
@@ -38,6 +38,12 @@ public class BakeryWzLine {
     @Column(name = "scanned_quantity", precision = 12, scale = 3)
     private BigDecimal scannedQuantity;
 
+    @Column(name = "return_quantity", precision = 12, scale = 3)
+    private BigDecimal returnQuantity;
+
+    @Column(name = "scanned_return_quantity", precision = 12, scale = 3)
+    private BigDecimal scannedReturnQuantity;
+
     @Column(nullable = false)
     private boolean manual;
 
@@ -49,9 +55,12 @@ public class BakeryWzLine {
         this.product = product;
     }
 
-    public void set(BigDecimal quantity, BigDecimal scannedQuantity, boolean manual) {
+    public void set(BigDecimal quantity, BigDecimal scannedQuantity, BigDecimal returnQuantity,
+            BigDecimal scannedReturnQuantity, boolean manual) {
         this.quantity = quantity;
         this.scannedQuantity = scannedQuantity;
+        this.returnQuantity = returnQuantity;
+        this.scannedReturnQuantity = scannedReturnQuantity;
         this.manual = manual;
     }
 
@@ -69,6 +78,14 @@ public class BakeryWzLine {
 
     public BigDecimal getScannedQuantity() {
         return scannedQuantity;
+    }
+
+    public BigDecimal getReturnQuantity() {
+        return returnQuantity;
+    }
+
+    public BigDecimal getScannedReturnQuantity() {
+        return scannedReturnQuantity;
     }
 
     public boolean isManual() {

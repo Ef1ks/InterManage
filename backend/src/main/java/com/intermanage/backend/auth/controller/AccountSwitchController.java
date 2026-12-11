@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,9 +25,12 @@ import com.intermanage.backend.auth.dto.PinSettingsResponse;
 import com.intermanage.backend.auth.dto.SetPinRequest;
 import com.intermanage.backend.auth.dto.SwitchAccountRequest;
 import com.intermanage.backend.auth.dto.SwitchAccountResponse;
+import com.intermanage.backend.auth.dto.TwoFactorLoginRequest;
+import com.intermanage.backend.auth.entity.TwoFactorPurpose;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.auth.security.PasswordLogin;
 import com.intermanage.backend.auth.service.AccountSwitchService;
+import com.intermanage.backend.auth.service.TwoFactorService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -42,10 +46,13 @@ public class AccountSwitchController {
 
     private final AccountSwitchService accountSwitch;
     private final PasswordLogin passwordLogin;
+    private final TwoFactorService twoFactor;
 
-    public AccountSwitchController(AccountSwitchService accountSwitch, PasswordLogin passwordLogin) {
+    public AccountSwitchController(AccountSwitchService accountSwitch, PasswordLogin passwordLogin,
+            TwoFactorService twoFactor) {
         this.accountSwitch = accountSwitch;
         this.passwordLogin = passwordLogin;
+        this.twoFactor = twoFactor;
     }
 
     @GetMapping("/accounts")
@@ -54,11 +61,24 @@ public class AccountSwitchController {
         return accountSwitch.list(request, response, principal);
     }
 
+    /** Kolejne konto hasłem; konto z weryfikacją dwuetapową dostaje {@code 202} z krokiem kodu. */
     @PostMapping("/accounts")
-    public MeResponse add(@AuthenticationPrincipal AppUserPrincipal principal, @Valid @RequestBody LoginRequest body,
-            HttpServletRequest request, HttpServletResponse response) {
-        return accountSwitch.add(request, response, principal,
-                passwordLogin.authenticate(body.username(), body.password()), Boolean.TRUE.equals(body.rememberMe()));
+    public ResponseEntity<Object> add(@AuthenticationPrincipal AppUserPrincipal principal,
+            @Valid @RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
+        AppUserPrincipal added = passwordLogin.authenticate(body.username(), body.password());
+        boolean rememberMe = Boolean.TRUE.equals(body.rememberMe());
+        return twoFactor.challengeFor(added, TwoFactorPurpose.ADD_ACCOUNT, rememberMe)
+                .<ResponseEntity<Object>>map(challenge -> ResponseEntity.accepted().body(challenge))
+                .orElseGet(() -> ResponseEntity.ok(accountSwitch.add(request, response, principal, added, rememberMe)));
+    }
+
+    /** Drugi krok dodania konta: kod z aplikacji albo z maila. */
+    @PostMapping("/accounts/two-factor")
+    public MeResponse addTwoFactor(@AuthenticationPrincipal AppUserPrincipal principal,
+            @Valid @RequestBody TwoFactorLoginRequest body, HttpServletRequest request, HttpServletResponse response) {
+        TwoFactorService.Completed completed = twoFactor.verify(body.challenge(), body.code(),
+                TwoFactorPurpose.ADD_ACCOUNT);
+        return accountSwitch.add(request, response, principal, completed.principal(), completed.rememberMe());
     }
 
     @PostMapping("/accounts/{userId}/switch")

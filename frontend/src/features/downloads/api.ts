@@ -3,10 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { minutes } from '@/lib/poll'
 
-export type DownloadChangeKind = 'ADDED' | 'CHANGED' | 'FIXED'
-
-export type DownloadChange = { kind: DownloadChangeKind; text: string }
-
 export type DownloadFileInfo = {
   id: string
   fileName: string
@@ -15,9 +11,8 @@ export type DownloadFileInfo = {
   sha256: string
   uploadedAt: string
   uploadedBy: string | null
-  /** Wersja pokazuje pracownikom baner „Nowa wersja”. */
+  /** Wersja pokazuje pracownikom baner „Nowa wersja” (kto ma włączone powiadomienia w Moim koncie). */
   announce: boolean
-  changes: DownloadChange[]
 }
 
 export type Download = {
@@ -34,18 +29,14 @@ export type Download = {
   iconId: string | null
 }
 
-/** Lista zmian w formularzu: wpis w linii. */
-export type DownloadChangesForm = { added: string; changed: string; fixed: string }
-
-export type DownloadForm = DownloadChangesForm & {
+/** Zmiany wersji programów opisuje lista zmian całej aplikacji (Ustawienia → Lista zmian), nie formularz pliku. */
+export type DownloadForm = {
   title: string
   description: string
   version: string
   announce: boolean
   agentPackage: boolean
   file: File | null
-  /** Bez nowego pliku: czy poprawiono listę zmian obowiązującej wersji. */
-  changesEdited: boolean
   /** Nowa ikona (PNG, JPEG, WebP albo ICO, do 1 MB). */
   icon: File | null
   /** Usunąć obecną ikonę (znacznik, „Przywróć” w toaście). */
@@ -70,15 +61,6 @@ export function useDownloads() {
   })
 }
 
-/** Wszystkie wersje pozycji z listami zmian, od najnowszej. */
-export function useDownloadVersions(id: string, enabled: boolean) {
-  return useQuery({
-    queryKey: [...downloadsKey, id, 'versions'],
-    queryFn: () => api<DownloadFileInfo[]>(`/downloads/${id}/versions`),
-    enabled,
-  })
-}
-
 function useSetDownloads() {
   const queryClient = useQueryClient()
   return (list: Download[]) => queryClient.setQueryData(downloadsKey, list)
@@ -99,17 +81,10 @@ export function useMarkDownloadSeen() {
   })
 }
 
-function changesFields(data: FormData, form: DownloadChangesForm) {
-  for (const key of ['added', 'changed', 'fixed'] as const) {
-    if (form[key].trim()) data.append(key, form[key].trim())
-  }
-}
-
 function fileForm(form: DownloadForm) {
   const data = new FormData()
   if (form.file) data.append('file', form.file)
   if (form.version.trim()) data.append('version', form.version.trim())
-  changesFields(data, form)
   data.append('announce', String(form.announce))
   return data
 }
@@ -129,7 +104,7 @@ export function useCreateDownload() {
   })
 }
 
-/** Nazwa i opis, a gdy wybrano plik, też nowa wersja z listą zmian; bez pliku ewentualna poprawka listy zmian. */
+/** Nazwa i opis, a gdy wybrano plik, też nowa wersja. */
 export function useUpdateDownload() {
   const setDownloads = useSetDownloads()
   return useMutation({
@@ -147,11 +122,6 @@ export function useUpdateDownload() {
         const data = fileForm(form)
         data.append('agentPackage', String(form.agentPackage))
         list = await api<Download[]>(`/settings/downloads/${id}/file`, { method: 'PUT', formData: data })
-      } else if (form.changesEdited) {
-        list = await api<Download[]>(`/settings/downloads/${id}/changes`, {
-          method: 'PUT',
-          json: { added: form.added, changed: form.changed, fixed: form.fixed },
-        })
       }
       if (form.icon) {
         const data = new FormData()

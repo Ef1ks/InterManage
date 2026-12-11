@@ -16,6 +16,10 @@ public record ParsedIncidentReport(Set<String> storeNumbers, List<Item> items) {
             String comment,
             String incidentCode,
             BigDecimal orderedQuantity,
-            BigDecimal deliveredQuantity) {
+            BigDecimal deliveredQuantity,
+            String baseCode,
+            BigDecimal packaging,
+            String equivalentItm8,
+            Boolean shouldOrder) {
     }
 }

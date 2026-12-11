@@ -41,9 +41,24 @@ function parseQuantity(text: string): number | null | undefined {
 
 const errorText = (failure: unknown, fallback: string) => (failure instanceof ApiError ? failure.message : fallback)
 
+/** Pola z liczbami z serwera jako tekst do pól. */
+const textValues = (lines: BakeryWz['lines'], pick: (line: BakeryWz['lines'][number]) => number | null) =>
+  Object.fromEntries(
+    lines.filter((line) => pick(line) !== null).map((line) => [line.article.productId, String(pick(line))]),
+  )
+
+const numberValues = (lines: BakeryWz['lines'], pick: (line: BakeryWz['lines'][number]) => number | null) =>
+  Object.fromEntries(
+    lines.filter((line) => pick(line) !== null).map((line) => [line.article.productId, pick(line) as number]),
+  )
+
+const sumOf = (values: Record<string, string>) =>
+  Object.values(values).reduce((sum, value) => sum + (parseQuantity(value) ?? 0), 0)
+
 /**
  * Kafelek jednego WZ. Ilości są tu, a nie w danych z serwera: zapisują się same chwilę po wpisaniu, a odświeżenie
- * weryfikacji nie może przerwać pisania. Układ jak kartka: artykuły alfabetycznie w dwóch kolumnach, Enter idzie w dół.
+ * weryfikacji nie może przerwać pisania. Układ jak kartka: artykuły alfabetycznie w dwóch kolumnach, przy każdym ilość
+ * i zwrot dopisany długopisem; Enter idzie w dół tej samej kolumny pól.
  */
 export function WzCard({
   storeId,
@@ -65,16 +80,16 @@ export function WzCard({
   const [date, setDate] = useState(wz.deliveryDate ?? '')
   const [estimated, setEstimated] = useState(wz.dateEstimated)
   const [quantities, setQuantities] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      wz.lines.filter((line) => line.quantity !== null).map((line) => [line.article.productId, String(line.quantity)]),
-    ),
+    textValues(wz.lines, (line) => line.quantity),
   )
   const [scanned, setScanned] = useState<Record<string, number>>(() =>
-    Object.fromEntries(
-      wz.lines
-        .filter((line) => line.scannedQuantity !== null)
-        .map((line) => [line.article.productId, line.scannedQuantity as number]),
-    ),
+    numberValues(wz.lines, (line) => line.scannedQuantity),
+  )
+  const [returns, setReturns] = useState<Record<string, string>>(() =>
+    textValues(wz.lines, (line) => line.returnQuantity),
+  )
+  const [scannedReturns, setScannedReturns] = useState<Record<string, number>>(() =>
+    numberValues(wz.lines, (line) => line.scannedReturnQuantity),
   )
   const [manual, setManual] = useState<BakeryArticle[]>(() =>
     wz.lines.filter((line) => line.manual).map((line) => line.article),
@@ -103,22 +118,27 @@ export function WzCard({
     return [...known.values()].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'pl'))
   }, [articles, wz.lines, manual])
 
-  const invalid = Object.values(quantities).some((value) => parseQuantity(value) === undefined)
+  const invalid = [...Object.values(quantities), ...Object.values(returns)].some(
+    (value) => parseQuantity(value) === undefined,
+  )
   const filled = Object.entries(quantities).filter(([, value]) => {
     const quantity = parseQuantity(value)
     return quantity !== null && quantity !== undefined && quantity !== 0
   })
-  const total = filled.reduce((sum, [, value]) => sum + (parseQuantity(value) ?? 0), 0)
+  const total = sumOf(quantities)
+  const returned = sumOf(returns)
 
   const payload = (): WzPayload => ({
     number: number.trim() || null,
     deliveryDate: date || null,
     lines: rows
-      .filter((row) => manualIds.has(row.productId) || quantities[row.productId])
+      .filter((row) => manualIds.has(row.productId) || quantities[row.productId] || returns[row.productId])
       .map((row) => ({
         productId: row.productId,
         quantity: parseQuantity(quantities[row.productId] ?? '') ?? null,
         scannedQuantity: scanned[row.productId] ?? null,
+        returnQuantity: parseQuantity(returns[row.productId] ?? '') ?? null,
+        scannedReturnQuantity: scannedReturns[row.productId] ?? null,
         manual: manualIds.has(row.productId),
       })),
   })
@@ -151,7 +171,7 @@ export function WzCard({
     }, SAVE_DELAY)
     // payload() składa się z tych wartości.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [number, date, quantities, scanned, manual, invalid])
+  }, [number, date, quantities, scanned, returns, scannedReturns, manual, invalid])
 
   useEffect(
     () => () => {
@@ -164,10 +184,13 @@ export function WzCard({
 
   const visible = rows.filter(
     (row) =>
-      matchesSearch([row.name, row.brand, row.ean, row.itm8], filter) && (!onlyFilled || quantities[row.productId]),
+      matchesSearch([row.name, row.brand, row.ean, row.itm8], filter) &&
+      (!onlyFilled || quantities[row.productId] || returns[row.productId]),
   )
 
-  const inputs = () => [...(list.current?.querySelectorAll<HTMLInputElement>('input[data-quantity]') ?? [])]
+  const inputs = (column = 'data-quantity') => [
+    ...(list.current?.querySelectorAll<HTMLInputElement>(`input[${column}]`) ?? []),
+  ]
   const moveFocus = (event: KeyboardEvent<HTMLInputElement>) => {
     const step =
       event.key === 'ArrowUp' || (event.key === 'Enter' && event.shiftKey)
@@ -177,7 +200,7 @@ export function WzCard({
           : 0
     if (step === 0) return
     event.preventDefault()
-    const all = inputs()
+    const all = inputs(event.currentTarget.hasAttribute('data-return') ? 'data-return' : 'data-quantity')
     const next = all[all.indexOf(event.currentTarget) + step]
     next?.focus()
     next?.select()
@@ -204,6 +227,7 @@ export function WzCard({
   const removeArticle = (productId: string) => {
     setManual((current) => current.filter((article) => article.productId !== productId))
     setQuantities(({ [productId]: _removed, ...rest }) => rest)
+    setReturns(({ [productId]: _removed, ...rest }) => rest)
   }
 
   const deleteWz = () => {
@@ -244,19 +268,33 @@ export function WzCard({
   const applyReading = () => {
     readScan.mutate(undefined, {
       onSuccess: (reading) => {
-        const matched = reading.lines.filter((line) => line.productId !== null && line.quantity !== null)
+        const matched = reading.lines.filter(
+          (line) => line.productId !== null && (line.quantity !== null || line.returnQuantity !== null),
+        )
+        const withQuantity = matched.filter((line) => line.quantity !== null)
+        const withReturn = matched.filter((line) => line.returnQuantity !== null)
         setQuantities((current) => ({
           ...current,
-          ...Object.fromEntries(matched.map((line) => [line.productId as string, String(line.quantity)])),
+          ...Object.fromEntries(withQuantity.map((line) => [line.productId as string, String(line.quantity)])),
         }))
         setScanned((current) => ({
           ...current,
-          ...Object.fromEntries(matched.map((line) => [line.productId as string, line.quantity as number])),
+          ...Object.fromEntries(withQuantity.map((line) => [line.productId as string, line.quantity as number])),
+        }))
+        setReturns((current) => ({
+          ...current,
+          ...Object.fromEntries(withReturn.map((line) => [line.productId as string, String(line.returnQuantity)])),
+        }))
+        setScannedReturns((current) => ({
+          ...current,
+          ...Object.fromEntries(withReturn.map((line) => [line.productId as string, line.returnQuantity as number])),
         }))
         setUnmatched(reading.lines.filter((line) => line.productId === null))
         if (!number && reading.number) setNumber(reading.number)
         if (!date && reading.deliveryDate) setDate(reading.deliveryDate)
-        toast.success(`Odczytano pozycji: ${matched.length}. Sprawdź je przed podsumowaniem.`)
+        toast.success(
+          `Odczytano pozycji: ${matched.length}, ze zwrotem: ${withReturn.length}. Sprawdź je przed podsumowaniem.`,
+        )
       },
       onError: (failure) => toast.error(errorText(failure, 'Nie udało się odczytać skanu')),
     })
@@ -284,7 +322,10 @@ export function WzCard({
               {[
                 date ? `${estimated ? 'ok. ' : ''}${formatShortDate(date)}` : 'bez daty',
                 filled.length > 0 ? `pozycji ${filled.length} · razem ${formatQuantity(total)}` : 'bez ilości',
-              ].join(' · ')}
+                returned > 0 && `zwrot ${formatQuantity(returned)}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
           </span>
         </button>
@@ -390,7 +431,13 @@ export function WzCard({
         {unmatched.length > 0 && (
           <div className="mt-3 rounded-lg bg-amber-200 px-3 py-2 text-sm text-amber-950 dark:bg-amber-900 dark:text-amber-50">
             Bez dopasowanego artykułu:{' '}
-            {unmatched.map((line) => `${line.name ?? '?'} (${line.quantity ?? '?'})`).join(', ')}. Dodaj je ręcznie.
+            {unmatched
+              .map(
+                (line) =>
+                  `${line.name ?? '?'} (${line.quantity ?? '?'}${line.returnQuantity !== null ? `, zwrot ${line.returnQuantity}` : ''})`,
+              )
+              .join(', ')}
+            . Dodaj je ręcznie.
           </div>
         )}
 
@@ -404,7 +451,11 @@ export function WzCard({
           <div ref={list} className="mt-3 gap-x-8 lg:columns-2">
             {visible.map((row) => {
               const value = quantities[row.productId] ?? ''
+              const returnValue = returns[row.productId] ?? ''
               const fromScan = scanned[row.productId] !== undefined && parseQuantity(value) === scanned[row.productId]
+              const returnFromScan =
+                scannedReturns[row.productId] !== undefined &&
+                parseQuantity(returnValue) === scannedReturns[row.productId]
               return (
                 <div key={row.productId} className="flex break-inside-avoid items-center gap-2 border-b py-1">
                   <span className="min-w-0 flex-1">
@@ -412,7 +463,7 @@ export function WzCard({
                       {row.name ?? row.ean}
                     </span>
                     <span className="block truncate text-xs text-muted-foreground tabular-nums">
-                      {[row.ean, manualIds.has(row.productId) && 'dopisany', fromScan && 'ze skanu']
+                      {[row.ean, manualIds.has(row.productId) && 'dopisany', (fromScan || returnFromScan) && 'ze skanu']
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
@@ -433,6 +484,7 @@ export function WzCard({
                     data-quantity={row.productId}
                     inputMode="decimal"
                     aria-label={`Ilość: ${row.name}`}
+                    placeholder="ilość"
                     aria-invalid={parseQuantity(value) === undefined ? true : undefined}
                     className={cn(
                       quantityInput,
@@ -442,6 +494,26 @@ export function WzCard({
                     onChange={(event) =>
                       setQuantities((current) => ({ ...current, [row.productId]: event.target.value }))
                     }
+                    onKeyDown={moveFocus}
+                    onFocus={(event) => event.target.select()}
+                  />
+                  <input
+                    data-return={row.productId}
+                    inputMode="decimal"
+                    aria-label={`Zwrot: ${row.name}`}
+                    placeholder="zwrot"
+                    title="Zwrot dopisany długopisem na WZ"
+                    aria-invalid={parseQuantity(returnValue) === undefined ? true : undefined}
+                    className={cn(
+                      quantityInput,
+                      'w-16 placeholder:text-faint-foreground',
+                      returnValue &&
+                        !returnFromScan &&
+                        'border-amber-400 bg-amber-200 text-amber-950 dark:border-amber-700 dark:bg-amber-900 dark:text-amber-50',
+                      returnFromScan && 'bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-50',
+                    )}
+                    value={returnValue}
+                    onChange={(event) => setReturns((current) => ({ ...current, [row.productId]: event.target.value }))}
                     onKeyDown={moveFocus}
                     onFocus={(event) => event.target.select()}
                   />

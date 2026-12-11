@@ -780,15 +780,21 @@ namespace Intermanage.Collector
 
         /// <summary>
         /// Wysyłka zmian z nazwą listy z tej chwili. {@code output} (ListOutputs: 1-6 protokół, zamówienie,
-        /// inwentaryzacja) = serwer od razu robi z niej plik na komputer sklepu; pusty = sama lista.
+        /// inwentaryzacja) = serwer od razu robi z niej plik na komputer sklepu; pusty = sama lista. {@code print}
+        /// (od 1.17.0, tylko z protokołem): liczba kopii wydruku, 0 = bez; protokół od razu wprowadza w Mercalys komputer
+        /// sklepu; pusty = sam plik.
         /// </summary>
-        public void PrepareSend(string output)
+        public void PrepareSend(string output, string print)
         {
             Dictionary<string, string> extra = new Dictionary<string, string>();
             extra["name"] = Title;
             if (output.Length > 0)
             {
                 extra["output"] = output;
+            }
+            if (print.Length > 0)
+            {
+                extra["print"] = print;
             }
             PrepareSend(extra);
         }
@@ -922,14 +928,23 @@ namespace Intermanage.Collector
             out string note)
         {
             string output = Pairs.Get(header, "output");
+            string print = Pairs.Get(header, "print");
             Dictionary<string, string> answer = Http.Text("POST", "/api/collector/lists", "id=" + id + "&started="
                 + startedAt + "&name=" + Http.Encode(Pairs.Get(header, "name"))
-                + (output.Length > 0 ? "&output=" + output : "") + "&lines=" + Http.Encode(body));
+                + (output.Length > 0 ? "&output=" + output : "")
+                + (print.Length > 0 ? "&print=" + print : "") + "&lines=" + Http.Encode(body));
             string outcome = Pairs.Get(answer, "output");
+            string macro = Pairs.Get(answer, "macro");
             note = output.Length == 0 ? ""
                 : outcome == "ok" ? ListOutputs.Label(output) + ": plik poszedł na komputer sklepu."
                 : ListOutputs.Label(output) + ": pliku nie zrobiono, " + outcome
                     + " Zrób go w retilo: Kolektory, Dane z kolektorów.";
+            if (outcome == "ok" && macro.Length > 0)
+            {
+                note += macro == "ok"
+                    ? " Komputer sklepu wprowadzi go w Mercalys" + (print == "0" ? "." : " i wydrukuje.")
+                    : " Nie wprowadzi go w Mercalys: " + macro;
+            }
         }
 
         private ProtocolLine Find(ProtocolLine wanted)

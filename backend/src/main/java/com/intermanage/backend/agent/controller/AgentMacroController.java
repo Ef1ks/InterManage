@@ -27,6 +27,7 @@ import com.intermanage.backend.agent.service.CorrectionMacroService;
 import com.intermanage.backend.agent.service.InvoiceCloseMacroService;
 import com.intermanage.backend.agent.service.PendingLabelsMacroService;
 import com.intermanage.backend.agent.service.PriceControlMacroService;
+import com.intermanage.backend.agent.service.ProtocolMacroService;
 import com.intermanage.backend.agent.service.ProductFileMacroService;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.cadtop.dto.CadPriorityRequest;
@@ -60,6 +61,8 @@ import jakarta.validation.Valid;
  *                                                       jako makro na komputerze sklepu (IMPORTS:EDIT albo DATA_ENTRY:EDIT)
  * GET  /api/stores/{storeId}/agent-macros/pending-labels    oczekujące etykiety i ceny na kasy: następny start automatu
  *                                                       (STORE_AGENT:VIEW albo DATA_ENTRY:VIEW)
+ * POST /api/stores/{storeId}/agent-macros/protocol          protokół z zapisanego pliku PROTO: utworzenie, wczytanie
+ *                                                       z historii przenośnego, Zakończ i wydruk (DATA_ENTRY:VIEW)
  * POST /api/stores/{storeId}/agent-macros/pending-labels    wywołaj teraz, bez zmiany harmonogramu
  *                                                       (STORE_AGENT:EDIT albo DATA_ENTRY:EDIT)
  * POST /api/stores/{storeId}/agent-macros/pending-labels/price-change   makro promocji skopiowane do Schowka: odliczanie
@@ -103,11 +106,15 @@ public class AgentMacroController {
 
     private final PluPriorityMacroService pluPriorities;
 
+    private final ProtocolMacroService protocols;
+
     public AgentMacroController(AgentMacroService macros, ProductFileMacroService productFiles,
             PriceControlMacroService priceControl, CadPriorityMacroService cadPriorities,
             InvoiceCloseMacroService invoiceClose, AgentDataUpdateService dataUpdates,
             CollectorPromotionService collectorPromotions, PendingLabelsMacroService pendingLabels,
-            CorrectionMacroService corrections, PluPriorityMacroService pluPriorities) {
+            CorrectionMacroService corrections, PluPriorityMacroService pluPriorities,
+            ProtocolMacroService protocols) {
+        this.protocols = protocols;
         this.pluPriorities = pluPriorities;
         this.corrections = corrections;
         this.pendingLabels = pendingLabels;
@@ -220,6 +227,18 @@ public class AgentMacroController {
             @Valid @RequestBody AgentMacroApi.CorrectionRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return corrections.run(storeId, request, principal.getId());
+    }
+
+    /**
+     * Protokół z pliku zapisanego przed chwilą w oknie protokołu: VIEW, bo protokół zapisuje pracownik działu
+     * z {@code DATA_ENTRY:VIEW}, a makro wprowadza tylko ten plik.
+     */
+    @PostMapping("/protocol")
+    @PreAuthorize(VIEW)
+    public AgentMacroApi.Job protocol(@PathVariable UUID storeId,
+            @Valid @RequestBody AgentMacroApi.ProtocolRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return protocols.run(storeId, request, principal.getId());
     }
 
     /** Aktualizacja danych z Mercalys ze strony (dotąd tylko przy starcie komputera i z menu ikony agenta). */

@@ -545,6 +545,7 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
             """, nativeQuery = true)
     List<RegionSales> sumByRegion(UUID storeId, LocalDate from, LocalDate to);
 
+
     /** Sprzedaż artykułu w okresie z danymi z kartoteki (podrodzina pusta = spoza kartoteki albo bez nomenklatury). */
     interface ArticleSales {
         String getItm8();

@@ -10,7 +10,9 @@ import { useChangePassword, useCurrentUser } from '@/features/auth/api'
 import { AutoLogoutSettings } from '@/features/auth/AutoLogoutSettings'
 import { AvatarSettings } from '@/features/auth/AvatarSettings'
 import { BackgroundSettings } from '@/features/auth/BackgroundSettings'
+import { DownloadNotificationSettings } from '@/features/auth/DownloadNotificationSettings'
 import { PinSettings } from '@/features/auth/PinSettings'
+import { TwoFactorSettings } from '@/features/auth/TwoFactorSettings'
 import { applyServerErrors } from '@/lib/form-errors'
 
 type PasswordForm = {
@@ -110,9 +112,11 @@ export function AccountPage() {
           </CardContent>
         </Card>
 
+        <TwoFactorSettings />
         <BackgroundSettings />
         <PinSettings />
         <AutoLogoutSettings />
+        <DownloadNotificationSettings />
       </div>
     </>
   )

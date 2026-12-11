@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MailIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { MailIcon, PencilIcon, PlusIcon, ShieldOffIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { FullPageMessage } from '@/components/FullPageMessage'
@@ -10,7 +10,14 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCurrentUser } from '@/features/auth/api'
-import { useDeleteUser, useResendActivationLink, useRestoreUser, useStores, useUsers } from '@/features/settings/api'
+import {
+  useDeleteUser,
+  useDisableUserTwoFactor,
+  useResendActivationLink,
+  useRestoreUser,
+  useStores,
+  useUsers,
+} from '@/features/settings/api'
 import { UserFormDialog } from '@/features/settings/UserFormDialog'
 import { ApiError } from '@/lib/api'
 import type { Store, User } from '@/lib/types'
@@ -22,6 +29,7 @@ export function UsersPage() {
   const resend = useResendActivationLink()
   const removeUser = useDeleteUser()
   const restoreUser = useRestoreUser()
+  const disableTwoFactor = useDisableUserTwoFactor()
   const [editor, setEditor] = useState<{ open: boolean; user?: User }>({ open: false })
 
   const resendLink = (user: User) =>
@@ -49,6 +57,15 @@ export function UsersPage() {
           },
         }),
       onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się usunąć konta'),
+    })
+
+  const turnOffTwoFactor = (user: User) =>
+    disableTwoFactor.mutate(user.id, {
+      onSuccess: () =>
+        toast.success('Wyłączono weryfikację dwuetapową', {
+          description: `${user.displayName} zaloguje się samym hasłem i może ją włączyć znowu w Moim koncie.`,
+        }),
+      onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się wyłączyć weryfikacji'),
     })
 
   return (
@@ -80,7 +97,7 @@ export function UsersPage() {
                 <TableHead>Rola</TableHead>
                 <TableHead>Sklepy</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="w-24 pr-4">
+                <TableHead className="w-32 pr-4">
                   <span className="sr-only">Akcje</span>
                 </TableHead>
               </TableRow>
@@ -126,6 +143,18 @@ export function UsersPage() {
                             onClick={() => resendLink(user)}
                           >
                             <MailIcon />
+                          </Button>
+                        )}
+                        {user.twoFactorMethod && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Wyłącz weryfikację dwuetapową konta ${user.displayName}`}
+                            title={`Weryfikacja dwuetapowa (${user.twoFactorMethod === 'TOTP' ? 'aplikacja' : 'kod na e-mail'}): wyłącz, gdy pracownik zgubił telefon albo dostęp do poczty`}
+                            disabled={disableTwoFactor.isPending && disableTwoFactor.variables === user.id}
+                            onClick={() => turnOffTwoFactor(user)}
+                          >
+                            <ShieldOffIcon />
                           </Button>
                         )}
                         <Button

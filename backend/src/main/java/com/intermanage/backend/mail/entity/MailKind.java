@@ -4,6 +4,10 @@ package com.intermanage.backend.mail.entity;
 public enum MailKind {
 
     ACCOUNT_ACTIVATION(true),
+    /** Link do ustawienia nowego hasła („Nie pamiętasz hasła?” na ekranie logowania). */
+    PASSWORD_RESET(true),
+    /** Kod weryfikacji dwuetapowej (logowanie albo włączenie kodów na e-mail). */
+    TWO_FACTOR_CODE(true),
     BACKUP_FAILED(false),
     /** Poważny alert z wykrywania nieprawidłowości w panelu administratora. */
     ADMIN_ALERT(false);

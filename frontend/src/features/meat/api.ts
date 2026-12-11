@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { TOOL_ROUTES } from '@/features/tools/categories'
-import { api } from '@/lib/api'
+import { api, downloadFile, printFile } from '@/lib/api'
 import type {
   MeatArticle,
   MeatDelivery,
@@ -98,6 +98,19 @@ export function useMeatReport(storeId: string, { from, to, mode, stores }: MeatR
     queryFn: () => api<MeatReport>(`${path(storeId)}/report?${query}`),
     enabled: stores.length > 0,
   })
+}
+
+/** Wydruk (od razu okno drukowania), PDF albo Excel porównania z tymi samymi parametrami co ekran. */
+export function exportMeatReport(
+  storeId: string,
+  { from, to, mode, stores }: MeatReportParams,
+  kind: 'print' | 'pdf' | 'xlsx',
+) {
+  const query = new URLSearchParams({ from, to, mode })
+  stores.forEach((store) => query.append('stores', store))
+  const base = `${path(storeId)}/report`
+  if (kind === 'print') return printFile(`${base}/pdf?${query}`)
+  return downloadFile(`${base}/${kind}?${query}`, `zakup-miesa.${kind}`)
 }
 
 /** Odczyt skanu przez AI: zapisuje sam skan, więc nie unieważnia danych na ekranie. */

@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -63,6 +64,7 @@ import com.intermanage.backend.dataentry.service.DataEntryXmlService;
 import com.intermanage.backend.dataentry.service.PriceRoundingService;
 import com.intermanage.backend.dataentry.service.SupplierMarginService;
 import com.intermanage.backend.dataentry.service.SupplierSalePriceService;
+import com.intermanage.backend.document.service.DocumentService;
 import com.intermanage.backend.intake.component.DeliveryEntryAssistant;
 import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
@@ -72,13 +74,12 @@ import com.intermanage.backend.intake.dto.EntryPriceResponse;
 import com.intermanage.backend.intake.dto.EntryProposal;
 import com.intermanage.backend.intake.entity.Delivery;
 import com.intermanage.backend.intake.entity.EntryState;
-import com.intermanage.backend.intake.entity.IntakeFreshPrice;
 import com.intermanage.backend.intake.entity.IntakeStoreSettings;
 import com.intermanage.backend.intake.entity.IntakeSupplierSettings;
 import com.intermanage.backend.intake.repository.DeliveryRepository;
-import com.intermanage.backend.intake.repository.IntakeFreshPriceRepository;
 import com.intermanage.backend.intake.repository.IntakeStoreSettingsRepository;
 import com.intermanage.backend.intake.repository.IntakeSupplierSettingsRepository;
+import com.intermanage.backend.produce.service.ProduceService;
 import com.intermanage.backend.ksef.dto.KsefInvoiceSummary;
 import com.intermanage.backend.ksef.service.KsefInvoiceService;
 import com.intermanage.backend.nomenclature.entity.Nomenclature;
@@ -112,6 +113,8 @@ public class DeliveryEntryService {
     static final String XML_FOLDER = "data-entry-xml";
     private static final String XML_LABEL = "Plik XML faktury";
     private static final String PROTO_LABEL = "Protokoły, zmiany cen, etykiety i zamówienia";
+    /** Warzywa (rejon 14) zostają w starej cenie: ustala ją pracownik w Zakupach warzyw po wprowadzeniu. */
+    private static final String VEGETABLE_SOURCE = "Bez zmiany: cenę warzyw ustalisz w Zakupach warzyw";
     private static final String PRODUCT_FILE_LABEL = "Nowe i zmienione artykuły";
     /** Cena zakupu wyższa o tyle procent od poprzedniej też jest do sprawdzenia. */
     private static final BigDecimal PRICE_RISE_PERCENT = new BigDecimal("50");
@@ -128,7 +131,6 @@ public class DeliveryEntryService {
     private final DeliveryRepository deliveries;
     private final IntakeStoreSettingsRepository storeSettings;
     private final IntakeSupplierSettingsRepository supplierSettings;
-    private final IntakeFreshPriceRepository freshPrices;
     private final DataEntryService dataEntry;
     private final DataEntryXmlService xml;
     private final DataEntryLinkService links;
@@ -159,7 +161,7 @@ public class DeliveryEntryService {
     private final DataEntryInvoiceService invoiceMarks;
 
     public DeliveryEntryService(DeliveryRepository deliveries, IntakeStoreSettingsRepository storeSettings,
-            IntakeSupplierSettingsRepository supplierSettings, IntakeFreshPriceRepository freshPrices,
+            IntakeSupplierSettingsRepository supplierSettings,
             DataEntryService dataEntry, DataEntryXmlService xml, DataEntryLinkService links,
             DataEntrySuggestionService suggestions, DataEntryPriceControlService priceControl,
             DataEntryInvoiceService invoiceMarks,
@@ -175,7 +177,6 @@ public class DeliveryEntryService {
         this.deliveries = deliveries;
         this.storeSettings = storeSettings;
         this.supplierSettings = supplierSettings;
-        this.freshPrices = freshPrices;
         this.dataEntry = dataEntry;
         this.xml = xml;
         this.links = links;
@@ -209,8 +210,8 @@ public class DeliveryEntryService {
     // ---------- podgląd
 
     /** Dane dostawy potrzebne do podglądu, zebrane w krótkiej transakcji (AI idzie poza nią). */
-    private record Start(UUID invoiceId, UUID supplierId, String supplierCode, boolean fresh,
-            BigDecimal priceDropPercent, String correctionNumber) {
+    private record Start(UUID invoiceId, UUID supplierId, String supplierCode, BigDecimal priceDropPercent,
+            String correctionNumber) {
     }
 
     /** Podgląd zmian; zwraca stan po nim (PREVIEW albo MANUAL). Ponowny podgląd zastępuje poprzedni. */
@@ -229,16 +230,13 @@ public class DeliveryEntryService {
                         "Ta faktura jest już wprowadzona w sklepie. Drugi raz jej nie wprowadzamy");
                 default -> throw ApiException.conflict("Dostawa jest już wprowadzana");
             }
-            IntakeSupplierSettings setting = delivery.getSupplier() == null ? null
-                    : supplierSettings.findOfSupplier(storeId, delivery.getSupplier().getId()).orElse(null);
             BigDecimal drop = storeSettings.findById(storeId).map(IntakeStoreSettings::getPriceDropPercent)
                     .orElse(IntakeStoreSettings.DEFAULT_PRICE_DROP);
             String correction = delivery.getCorrectionInvoiceId() == null ? null
                     : ksefInvoices.summary(storeId, delivery.getCorrectionInvoiceId()).invoiceNumber();
             return new Start(delivery.getKsefInvoiceId(),
                     delivery.getSupplier() == null ? null : delivery.getSupplier().getId(),
-                    delivery.getSupplier() == null ? null : delivery.getSupplier().getCode(),
-                    setting != null && setting.isFresh(), drop, correction);
+                    delivery.getSupplier() == null ? null : delivery.getSupplier().getCode(), drop, correction);
         });
         EntryProposal proposal;
         String manual = null;
@@ -434,16 +432,16 @@ public class DeliveryEntryService {
             }
 
             BigDecimal cadencier = known ? product.cadencierPrice() : null;
-            Price price = start.fresh() && known
-                    ? new Price(null, current, "Bez zmiany: ceny warzyw i mięsa ustala pracownik działu")
+            boolean vegetable = known && vegetable(subfamily);
+            Price price = vegetable ? new Price(null, current, VEGETABLE_SOURCE)
                     : banderole(price(known, cadencier, unitNet, vat, subfamily, current, pricing),
                             row.invoiceName(), unitNet, vat);
-            if (price.salePrice() == null && !manual) {
+            if (price.salePrice() == null && !manual && !vegetable) {
                 lineFlags.add("Brak ceny sprzedaży: wpisz ją");
             }
             BigDecimal margin = price.salePrice() != null && unitNet != null && vat != null
                     ? Margin.percent(price.salePrice(), vat, unitNet, 2) : null;
-            if (margin != null && margin.signum() < 0 && !start.fresh()) {
+            if (margin != null && margin.signum() < 0 && !vegetable) {
                 lineFlags.add("Cena sprzedaży poniżej ceny zakupu");
             }
 
@@ -475,7 +473,7 @@ public class DeliveryEntryService {
         List<EntryProposal.Line> lines = result.stream().map(line -> deposit.toSet().containsKey(line.no())
                 ? withDeposit(line, deposit.toSet().get(line.no())) : line).toList();
         return new EntryProposal(start.invoiceId(), invoice.invoiceNumber(), invoice.issueDate(),
-                invoice.sellerName(), invoice.sellerNip(), start.supplierId(), start.supplierCode(), start.fresh(),
+                invoice.sellerName(), invoice.sellerNip(), start.supplierId(), start.supplierCode(), false,
                 invoice.netAmount(), linesNet, flags, lines, deposits, null, Instant.now(), deposit.invoiceDeposit(),
                 deposit.expected());
     }
@@ -951,6 +949,19 @@ public class DeliveryEntryService {
                 : null;
     }
 
+    static boolean vegetable(String subfamily) {
+        return subfamily != null && subfamily.startsWith(ProduceService.REGION);
+    }
+
+    /**
+     * Cena sugerowana z marży, jak w podglądzie (stała cena dostawcy, CENA_CAD, marża dostawcy, marża nomenklatury,
+     * zaokrąglenie), bez porównania z obecną ceną: Zakupy warzyw dla faktur. Brak = {@code null}.
+     */
+    public BigDecimal suggestedPrice(UUID storeId, UUID supplierId, String subfamily, BigDecimal cadencier,
+            BigDecimal unitNet, BigDecimal vat) {
+        return price(true, cadencier, unitNet, vat, subfamily, null, pricing(storeId, supplierId)).suggested();
+    }
+
     private Pricing pricing(UUID storeId, UUID supplierId) {
         BigDecimal fixed = null;
         BigDecimal supplierDefault = null;
@@ -1021,7 +1032,7 @@ public class DeliveryEntryService {
                     errors.add(line.no() + ". nazwa nowego artykułu musi mieć 1-" + NAME_LIMIT + " znaków");
                 } else if (!line.known() && !validNewEan(line.ean())) {
                     errors.add(line.no() + ". błędny EAN nowego artykułu");
-                } else if (line.salePrice() == null && !(proposal.fresh() && line.known())) {
+                } else if (line.salePrice() == null && !(line.known() && vegetable(line.subfamilyCode()))) {
                     errors.add(line.no() + ". bez ceny sprzedaży");
                 }
             }
@@ -1042,20 +1053,18 @@ public class DeliveryEntryService {
             UUID xmlItem = fileQueue.add(storeId, XML_FOLDER, XML_LABEL, group, groupLabel, file.fileName(),
                     file.content(), userId).id();
             UUID priceFile = null;
-            if (!proposal.fresh()) {
-                List<PriceControlRequest.Row> priceRows = lines.stream()
-                        .filter(line -> line.known() && line.salePrice() != null && line.ean() != null
-                                && (line.currentSalePrice() == null
-                                        || line.salePrice().compareTo(line.currentSalePrice()) != 0))
-                        .map(line -> new PriceControlRequest.Row(line.ean(), line.salePrice())).toList();
-                if (!priceRows.isEmpty()) {
-                    DataEntryPriceControlFile prices = priceControl.generate(storeId, new PriceControlRequest(
-                            proposal.supplierId(), proposal.sellerNip(), proposal.invoiceNumber(), priceRows), userId,
-                            user.getUsername());
-                    fileQueue.add(storeId, DefaultFolders.PROTO, PROTO_LABEL, group, groupLabel, prices.getFileName(),
-                            prices.getContent(), userId);
-                    priceFile = prices.getId();
-                }
+            List<PriceControlRequest.Row> priceRows = lines.stream()
+                    .filter(line -> line.known() && line.salePrice() != null && line.ean() != null
+                            && (line.currentSalePrice() == null
+                                    || line.salePrice().compareTo(line.currentSalePrice()) != 0))
+                    .map(line -> new PriceControlRequest.Row(line.ean(), line.salePrice())).toList();
+            if (!priceRows.isEmpty()) {
+                DataEntryPriceControlFile prices = priceControl.generate(storeId, new PriceControlRequest(
+                        proposal.supplierId(), proposal.sellerNip(), proposal.invoiceNumber(), priceRows), userId,
+                        user.getUsername());
+                fileQueue.add(storeId, DefaultFolders.PROTO, PROTO_LABEL, group, groupLabel, prices.getFileName(),
+                        prices.getContent(), userId);
+                priceFile = prices.getId();
             }
             EntryProposal accepted = new EntryProposal(proposal.invoiceId(), proposal.invoiceNumber(),
                     proposal.issueDate(), proposal.sellerName(), proposal.sellerNip(), proposal.supplierId(),
@@ -1065,9 +1074,6 @@ public class DeliveryEntryService {
             delivery.saving(json.writeValueAsString(accepted), changed, auto, xmlItem, priceFile);
             // Status „wczytana” w oknie wczytywania faktur, jak po „Wczytaj do tabeli” we Wprowadzaniu danych.
             invoiceMarks.markLoaded(storeId, proposal.invoiceId(), userId);
-            if (proposal.fresh()) {
-                freshPrices(storeId, delivery, accepted);
-            }
         });
     }
 
@@ -1123,60 +1129,28 @@ public class DeliveryEntryService {
                 proposal.sellerNip(), proposal.issueDate(), proposal.supplierId(), rows);
     }
 
-    /** Warzywa i mięso: ceny ustala pracownik działu; marża poniżej progu daje mu powiadomienie. */
-    private void freshPrices(UUID storeId, Delivery delivery, EntryProposal proposal) {
-        IntakeSupplierSettings setting = proposal.supplierId() == null ? null
-                : supplierSettings.findOfSupplier(storeId, proposal.supplierId()).orElse(null);
-        BigDecimal threshold = setting != null && setting.getMarginAlert() != null ? setting.getMarginAlert()
-                : storeSettings.findById(storeId).map(IntakeStoreSettings::getFreshMarginAlert)
-                        .orElse(IntakeStoreSettings.DEFAULT_FRESH_MARGIN);
-        List<String> low = new ArrayList<>();
-        List<IntakeFreshPrice> created = new ArrayList<>();
-        for (EntryProposal.Line line : proposal.lines()) {
-            if (!line.known() || line.itm8() == null || line.unitNet() == null) {
-                continue;
-            }
-            Product product = products.findByStoreIdAndItm8(storeId, line.itm8()).orElse(null);
-            if (product == null) {
-                continue;
-            }
-            BigDecimal margin = line.currentSalePrice() != null && line.vatPercent() != null
-                    ? Margin.percent(line.currentSalePrice(), line.vatPercent(), line.unitNet(), 2) : null;
-            IntakeFreshPrice price = new IntakeFreshPrice(storeId, delivery, product, line.unitNet(),
-                    line.vatPercent(), line.currentSalePrice(), margin);
-            if (margin == null || margin.compareTo(threshold) < 0) {
-                price.alerted();
-                low.add(line.name() + (margin == null ? "" : " " + margin.stripTrailingZeros().toPlainString() + "%"));
-            }
-            created.add(price);
-        }
-        freshPrices.saveAll(created);
-        if (low.isEmpty()) {
-            return;
-        }
-        List<UUID> recipients = setting != null && setting.getAssignee() != null
-                ? List.of(setting.getAssignee().getId()) : invoiceService.editors(storeId);
-        push.notify(recipients, "Marża poniżej " + threshold.stripTrailingZeros().toPlainString() + "% · "
-                        + (proposal.sellerName() == null ? "dostawa" : proposal.sellerName()),
-                "Ustaw ceny: " + String.join(", ", low.subList(0, Math.min(low.size(), 6)))
-                        + (low.size() > 6 ? " i " + (low.size() - 6) + " więcej" : ""),
-                Map.of());
-    }
-
-    /** Cofnięcie podglądu, błędu albo stanu „ręcznie” (np. po poprawce kartoteki); zapisanej dostawy nie cofa. */
-    public void reset(UUID storeId, UUID deliveryId) {
-        transaction.executeWithoutResult(status -> {
+    /**
+     * Reset całego wprowadzania (podgląd, zapis, zamykanie, błąd, stan „ręcznie”): dostawa wraca do „gotowa do
+     * wprowadzenia”. Wprowadzonej nie cofa. Plik XML, którego agent jeszcze nie zapisał, wypada z kolejki; końce makr
+     * zleconych wcześniej już jej nie ruszają (znaczniki zadań są skasowane).
+     */
+    public void reset(UUID storeId, UUID deliveryId, UUID userId) {
+        UUID pendingXml = transaction.execute(status -> {
             Delivery delivery = load(storeId, deliveryId);
-            EntryState state = delivery.getEntryState();
-            if (state == EntryState.SAVING && delivery.getXmlSavedAt() == null) {
-                throw ApiException.conflict("Plik XML czeka na zapis na komputerze sklepu");
+            if (delivery.getEntryState() == EntryState.ENTERED) {
+                throw ApiException.conflict("Dostawa jest już wprowadzona");
             }
-            if (state == EntryState.CLOSING || state == EntryState.ENTERED
-                    || (state == EntryState.SAVING && delivery.getXmlSavedAt() != null)) {
-                throw ApiException.conflict("Plik XML jest już zapisany. Dokończ dostawę w programie sklepu");
-            }
+            UUID xmlItem = delivery.getXmlSavedAt() == null ? delivery.getXmlQueueItemId() : null;
             delivery.resetEntry();
+            return xmlItem;
         });
+        if (pendingXml != null) {
+            try {
+                fileQueue.remove(storeId, pendingXml, userId);
+            } catch (RuntimeException e) {
+                log.info("Plik XML zresetowanej dostawy {}: {}", pendingXml, e.getMessage());
+            }
+        }
     }
 
     /** Ręczne zamknięcie, gdy makro nowych artykułów nie ruszyło (wyłączone albo zakończone ręcznie). */
@@ -1369,8 +1343,71 @@ public class DeliveryEntryService {
         return started;
     }
 
+    /**
+     * Dostawy w zapisie, zamykaniu albo z błędem, których faktura weszła już do sklepu inaczej (zamknięta ręcznie, PZ
+     * w raporcie dokumentów, oznaczona jako wprowadzona): stan „wprowadzona”, bez zamykania jej drugi raz. Plik XML,
+     * którego agent jeszcze nie zapisał, wypada z kolejki. Zwraca liczbę takich dostaw.
+     */
+    public int syncEntered() {
+        return syncEntered(null);
+    }
+
+    /** Po imporcie raportu dokumentów: PZ zamkniętej w sklepie faktury od razu kończy jej dostawę. */
+    @EventListener
+    public void afterDocumentsImported(DocumentService.DocumentsImported event) {
+        try {
+            int count = syncEntered(event.storeId());
+            if (count > 0) {
+                log.info("Raport dokumentów sklepu {}: wprowadzone dostawy {}", event.storeId(), count);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Dostawy po imporcie dokumentów sklepu {}", event.storeId(), e);
+        }
+    }
+
+    /** {@code storeId}: tylko dostawy tego sklepu, {@code null}: wszystkie. */
+    private int syncEntered(UUID storeId) {
+        record Pending(UUID storeId, UUID xmlItemId, UUID userId) {
+        }
+        List<Pending> dropped = new ArrayList<>();
+        Integer count = transaction.execute(status -> {
+            int found = 0;
+            Map<UUID, List<Delivery>> byStore = deliveries.findUnfinishedEntries().stream()
+                    .filter(delivery -> storeId == null || storeId.equals(delivery.getStoreId()))
+                    .collect(Collectors.groupingBy(Delivery::getStoreId));
+            for (Map.Entry<UUID, List<Delivery>> store : byStore.entrySet()) {
+                Set<UUID> entered = progress.entered(store.getKey(),
+                        store.getValue().stream().map(Delivery::getKsefInvoiceId).toList());
+                for (Delivery delivery : store.getValue()) {
+                    if (!entered.contains(delivery.getKsefInvoiceId())) {
+                        continue;
+                    }
+                    if (delivery.getEntryState() == EntryState.SAVING && delivery.getXmlSavedAt() == null
+                            && delivery.getXmlQueueItemId() != null) {
+                        dropped.add(new Pending(delivery.getStoreId(), delivery.getXmlQueueItemId(),
+                                delivery.getEntryStartedBy()));
+                    }
+                    delivery.entered();
+                    found++;
+                }
+            }
+            return found;
+        });
+        for (Pending item : dropped) {
+            try {
+                fileQueue.remove(item.storeId(), item.xmlItemId(), item.userId());
+            } catch (RuntimeException e) {
+                log.info("Plik XML wprowadzonej dostawy {}: {}", item.xmlItemId(), e.getMessage());
+            }
+        }
+        return count == null ? 0 : count;
+    }
+
     private void closed(AgentMacroService.MacroEnded event) {
         transaction.executeWithoutResult(status -> deliveries.findByCloseJobId(event.jobId()).forEach(delivery -> {
+            if (delivery.getEntryState() == EntryState.ENTERED) {
+                return;
+            }
             if (event.status() == AgentMacroStatus.DONE) {
                 delivery.entered();
                 ksefInvoices.setEntered(delivery.getStoreId(), delivery.getKsefInvoiceId(), true,
@@ -1558,17 +1595,17 @@ public class DeliveryEntryService {
                     : line.invoiceUnitNet().divide(BigDecimal.valueOf(divisor), 4, RoundingMode.HALF_UP);
             BigDecimal vat = line.vatPercent() != null ? line.vatPercent() : catalog.catalogVat();
             catalogFlags(catalog.purchasePrice(), unitNet, vat, catalog.catalogVat(), drop, flags);
-            Price price = proposal.fresh()
-                    ? new Price(null, catalog.salePrice(), "Bez zmiany: ceny warzyw i mięsa ustala pracownik działu")
+            boolean vegetable = vegetable(catalog.subfamilyCode());
+            Price price = vegetable ? new Price(null, catalog.salePrice(), VEGETABLE_SOURCE)
                     : banderole(price(true, catalog.cadencierPrice(), unitNet, vat, catalog.subfamilyCode(),
                             catalog.salePrice(), pricing(storeId, proposal.supplierId())), line.invoiceName(),
                             unitNet, vat);
-            if (price.salePrice() == null && !proposal.fresh()) {
+            if (price.salePrice() == null && !vegetable) {
                 flags.add("Brak ceny sprzedaży: wpisz ją");
             }
             BigDecimal margin = price.salePrice() != null && unitNet != null && vat != null
                     ? Margin.percent(price.salePrice(), vat, unitNet, 2) : null;
-            if (margin != null && margin.signum() < 0 && !proposal.fresh()) {
+            if (margin != null && margin.signum() < 0 && !vegetable) {
                 flags.add("Cena sprzedaży poniżej ceny zakupu");
             }
             List<String> notes = new ArrayList<>(line.notes() == null ? List.of() : line.notes().stream()

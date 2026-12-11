@@ -12,7 +12,16 @@ namespace Intermanage.Collector
     internal partial class MainForm
     {
         private enum CalendarFor { Start, DefaultEnd, LineEnd }
-        private enum AskFor { None, SendProtocol, OutputKind, ProtocolKind, SendPromo, DeleteProtocol, DeletePromo }
+        private enum AskFor { None, SendProtocol, OutputKind, ProtocolKind, ProtocolPrint, SendPromo, DeleteProtocol, DeletePromo }
+
+        /// <summary>Protokół wybrany przed pytaniem o wydruk (numer pliku PROTO, 1-6).</summary>
+        private string askedProtocol = "";
+
+        /// <summary>
+        /// Odpowiedzi na pytanie o wydruk: liczba kopii dla serwera (0 = bez wydruku), pusta = sam plik, bez
+        /// wprowadzania w Mercalys (jak przed 1.17.0).
+        /// </summary>
+        private static readonly string[] PrintCopies = { "1", "2", "0", "" };
 
         private readonly PromoStore promos = new PromoStore();
         private readonly PromoView promoList = new PromoView();
@@ -625,7 +634,15 @@ namespace Intermanage.Collector
                     case AskFor.ProtocolKind:
                         if (!last)
                         {
-                            Send(lists, (option + 1).ToString(CultureInfo.InvariantCulture));
+                            AskProtocolPrint(lists, (option + 1).ToString(CultureInfo.InvariantCulture));
+                            return;
+                        }
+                        break;
+                    case AskFor.ProtocolPrint:
+                        // Ostatnia „Wróć”: nic nie idzie, pytanie o wysyłkę wróci za chwilę.
+                        if (!last)
+                        {
+                            Send(lists, askedProtocol, PrintCopies[option]);
                         }
                         break;
                     case AskFor.SendPromo:
@@ -697,11 +714,31 @@ namespace Intermanage.Collector
             beforeAsk = returnTo;
         }
 
+        /// <summary>
+        /// Protokół od razu w Mercalys: komputer sklepu tworzy go, wczytuje plik, kończy i drukuje w tylu kopiach.
+        /// </summary>
+        private void AskProtocolPrint(List<ProtocolStore> lists, string protocol)
+        {
+            Control returnTo = beforeAsk;
+            askedLists = lists;
+            askedProtocol = protocol;
+            ShowAsk(AskFor.ProtocolPrint, "Wydrukować protokół?",
+                "Komputer sklepu wprowadzi protokół w Mercalys i go zakończy.",
+                new string[] { "Drukuj 1 kopię", "Drukuj 2 kopie", "Bez wydruku", "Tylko plik", "Wróć" },
+                new string[] { "", "", "wprowadzi bez drukowania", "bez wprowadzania w Mercalys", "" });
+            beforeAsk = returnTo;
+        }
+
         private void Send(List<ProtocolStore> lists, string output)
+        {
+            Send(lists, output, "");
+        }
+
+        private void Send(List<ProtocolStore> lists, string output, string print)
         {
             foreach (ProtocolStore list in lists)
             {
-                list.PrepareSend(output);
+                list.PrepareSend(output, print);
             }
             sync.Request();
         }

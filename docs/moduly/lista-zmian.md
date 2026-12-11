@@ -1,0 +1,5 @@
+# Lista zmian
+
+- Strona `/ustawienia/lista-zmian` (Ustawienia, sekcja Firma, kafelek „Lista zmian”, widzi każdy zalogowany), front `features/changelog`: `entries.ts` (dane), `ChangelogPage.tsx` (wydania od najnowszego, filtr: Aplikacja, Aplikacja mobilna, Panel administratora, RetiloDo, ARetilo, Kolektor). Bez backendu i bazy: lista jest w kodzie i wchodzi z wdrożeniem.
+- Obejmuje całe retilo: aplikację w przeglądarce, aplikację mobilną, panel administratora i programy w sklepie. Zastąpiła listy „Dodano / Zmieniono / Naprawiono” wpisywane przy wgrywaniu programu w „Do pobrania” (tam „Lista zmian” i „Co nowego” prowadzą tutaj).
+- **Uzupełniamy ją przy każdej zmianie widocznej dla pracowników, w tym samym commicie co zmiana:** wydanie z datą wdrożenia na górze (`date` RRRR-MM-DD, opcjonalny `title`), wpis `kind` (`added`, `changed`, `fixed`, `removed`), `area`, opcjonalny `topic` (moduł) i `text` po polsku, językiem pracownika, bez nazw plików i endpointów (jak w „Teksty w UI”). Zmiana cofnięta albo poprawiona przed wdrożeniem: wpis usuwamy albo poprawiamy. Zmiany czysto techniczne (refaktor, testy) nie trafiają na listę.

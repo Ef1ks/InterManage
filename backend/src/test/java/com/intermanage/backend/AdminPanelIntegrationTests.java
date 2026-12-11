@@ -19,7 +19,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-import com.intermanage.backend.admin.component.Totp;
+import com.intermanage.backend.common.component.Totp;
 import com.intermanage.backend.auth.security.AdminSession;
 import com.intermanage.backend.auth.security.JwtService;
 import com.jayway.jsonpath.JsonPath;

@@ -25,6 +25,7 @@ import com.intermanage.backend.leaflet.dto.LeafletMatch;
 import com.intermanage.backend.leaflet.dto.LeafletResponse;
 import com.intermanage.backend.leaflet.dto.LeafletSummary;
 import com.intermanage.backend.leaflet.service.LeafletLabelCheckService;
+import com.intermanage.backend.leaflet.service.LeafletNameCheckService;
 import com.intermanage.backend.leaflet.service.LeafletService;
 
 import jakarta.validation.Valid;
@@ -44,10 +45,13 @@ public class LeafletController {
 
     private final LeafletService leaflets;
     private final LeafletLabelCheckService labelCheck;
+    private final LeafletNameCheckService nameChecks;
 
-    public LeafletController(LeafletService leaflets, LeafletLabelCheckService labelCheck) {
+    public LeafletController(LeafletService leaflets, LeafletLabelCheckService labelCheck,
+            LeafletNameCheckService nameChecks) {
         this.leaflets = leaflets;
         this.labelCheck = labelCheck;
+        this.nameChecks = nameChecks;
     }
 
     @GetMapping
@@ -61,7 +65,10 @@ public class LeafletController {
     @PreAuthorize(ACCESS)
     public LeafletResponse upload(@PathVariable UUID storeId, @RequestParam("file") MultipartFile file,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return leaflets.upload(storeId, file, principal.getId());
+        // Porównanie nazw przez AI po zapisie gazetki, poza jej transakcją: tabela przychodzi już ze sprawdzeniem.
+        LeafletResponse uploaded = leaflets.upload(storeId, file, principal.getId());
+        return nameChecks.complete(storeId, principal.getId(), uploaded,
+                () -> leaflets.get(storeId, uploaded.id()));
     }
 
     @GetMapping("/label-check")
@@ -72,8 +79,10 @@ public class LeafletController {
 
     @GetMapping("/{id}")
     @PreAuthorize(ACCESS)
-    public LeafletResponse get(@PathVariable UUID storeId, @PathVariable UUID id) {
-        return leaflets.get(storeId, id);
+    public LeafletResponse get(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return nameChecks.complete(storeId, principal.getId(), leaflets.get(storeId, id),
+                () -> leaflets.get(storeId, id));
     }
 
     @PutMapping("/links")

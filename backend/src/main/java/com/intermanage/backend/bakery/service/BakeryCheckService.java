@@ -1,5 +1,6 @@
 package com.intermanage.backend.bakery.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -34,6 +35,7 @@ import com.intermanage.backend.bakery.dto.BakeryCheckResponse;
 import com.intermanage.backend.bakery.dto.BakeryCheckSummary;
 import com.intermanage.backend.bakery.dto.BakeryInvoice;
 import com.intermanage.backend.bakery.dto.BakeryInvoiceCandidate;
+import com.intermanage.backend.bakery.dto.BakeryRecentSupplier;
 import com.intermanage.backend.bakery.dto.BakeryScanReading;
 import com.intermanage.backend.bakery.dto.BakeryWzRequest;
 import com.intermanage.backend.bakery.dto.BakeryWzResponse;
@@ -59,6 +61,7 @@ import com.intermanage.backend.document.dto.CorrectionTotals;
 import com.intermanage.backend.document.dto.LinkedKsefInvoice;
 import com.intermanage.backend.document.entity.DeliveryCorrection;
 import com.intermanage.backend.document.entity.Document;
+import com.intermanage.backend.document.entity.DocumentLine;
 import com.intermanage.backend.document.entity.DocumentType;
 import com.intermanage.backend.document.repository.DocumentRepository;
 import com.intermanage.backend.document.service.DeliveryCorrectionService;
@@ -78,7 +81,8 @@ import com.intermanage.backend.supplier.repository.SupplierRepository;
 
 /**
  * Weryfikacja piekarni: faktura zbiorcza obejmuje kilka WZ, więc pracownik wpisuje ilości z każdego papierowego WZ,
- * a {@link BakeryComparisonService} porównuje ich sumę z fakturą z korektami i przyjęciem po korektach. Punktem wyjścia
+ * i zwroty dopisane na nich długopisem, a {@link BakeryComparisonService} porównuje sumę WZ z bonem (fakturą
+ * wprowadzoną do systemu sklepu, bez korekt), a zwroty z korektami faktury od dostawcy. Punktem wyjścia
  * jest bon: jego faktura ma w polach WZ numery dokumentów, z których powstają kafelki. Bez bonu (jeszcze nie ma go
  * w raporcie) przypina się samą fakturę, a kafelki da się też dodawać ręcznie.
  */
@@ -88,6 +92,7 @@ public class BakeryCheckService {
     /** Bonów i faktur do wyboru szukamy tyle dni wstecz. */
     static final int LOOKBACK_DAYS = 120;
     private static final int LIST_SIZE = 50;
+    private static final int RECENT_SUPPLIERS = 8;
 
     private final BakeryCheckRepository checks;
     private final BakeryCheckDocumentRepository checkDocuments;
@@ -175,6 +180,12 @@ public class BakeryCheckService {
         }).toList();
     }
 
+    /** Dostawcy, których ostatnio sprawdzano w tym sklepie: start bez pustej strony. */
+    @Transactional(readOnly = true)
+    public List<BakeryRecentSupplier> recentSuppliers(UUID storeId) {
+        return checks.findRecentSuppliers(storeId, Limit.of(RECENT_SUPPLIERS));
+    }
+
     /** Ostatnie weryfikacje dostawcy, od najnowszej. */
     @Transactional(readOnly = true)
     public List<BakeryCheckSummary> list(UUID storeId, UUID supplierId) {
@@ -203,7 +214,7 @@ public class BakeryCheckService {
     }
 
     private static boolean filled(BakeryWz wz) {
-        return wz.getLines().stream().anyMatch(line -> line.getQuantity() != null);
+        return wz.getLines().stream().anyMatch(line -> line.getQuantity() != null || line.getReturnQuantity() != null);
     }
 
     @Transactional(readOnly = true)
@@ -390,7 +401,7 @@ public class BakeryCheckService {
         }
         wz.describe(blankToNull(request.number()), request.deliveryDate());
         List<BakeryWzRequest.Line> kept = request.lines().stream()
-                .filter(line -> line.manual() || (line.quantity() != null && line.quantity().signum() != 0))
+                .filter(line -> line.manual() || nonZero(line.quantity()) || nonZero(line.returnQuantity()))
                 .toList();
         Set<UUID> productIds = kept.stream().map(BakeryWzRequest.Line::productId).collect(Collectors.toSet());
         if (productIds.size() != kept.size()) {
@@ -411,7 +422,8 @@ public class BakeryCheckService {
                 target = new BakeryWzLine(wz, found.get(line.productId()));
                 wz.getLines().add(target);
             }
-            target.set(line.quantity(), line.scannedQuantity(), line.manual());
+            target.set(line.quantity(), line.scannedQuantity(), line.returnQuantity(), line.scannedReturnQuantity(),
+                    line.manual());
         }
         return mapper.toResponse(wzs.saveAndFlush(wz));
     }
@@ -492,7 +504,8 @@ public class BakeryCheckService {
         List<BakeryScanReading.Line> lines = reading.lines().stream().map(line -> {
             int no = line.articleNo();
             UUID productId = no >= 1 && no <= input.articles().size() ? input.articles().get(no - 1).productId() : null;
-            return new BakeryScanReading.Line(line.name(), line.quantity(), line.note(), productId);
+            return new BakeryScanReading.Line(line.name(), line.quantity(), line.returnQuantity(), line.note(),
+                    productId);
         }).toList();
         return new BakeryScanReading(reading.documentNumber(), reading.deliveryDate(), lines);
     }
@@ -545,6 +558,12 @@ public class BakeryCheckService {
                 .map(mapper::toArticle).toList();
     }
 
+    /** Linie przyjęcia tak, jak je wprowadzono, bez korekt ({@code delivery} może być bez wczytanych linii). */
+    public List<DocumentLine> enteredLines(UUID storeId, Document delivery) {
+        return documents.findWithLines(storeId, DocumentType.PZ, delivery.getId())
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono przyjęcia")).getLines();
+    }
+
     /** Przyjęcie po korektach ({@code delivery} może być bez wczytanych linii). */
     public CorrectedDelivery corrected(UUID storeId, Document delivery) {
         Document withLines = documents.findWithLines(storeId, DocumentType.PZ, delivery.getId())
@@ -580,6 +599,10 @@ public class BakeryCheckService {
     private BakeryWz wz(UUID storeId, UUID id, UUID wzId) {
         check(storeId, id);
         return wzs.findInCheck(id, wzId).orElseThrow(() -> ApiException.notFound("Nie znaleziono dokumentu WZ"));
+    }
+
+    private static boolean nonZero(BigDecimal value) {
+        return value != null && value.signum() != 0;
     }
 
     private static String blankToNull(String value) {

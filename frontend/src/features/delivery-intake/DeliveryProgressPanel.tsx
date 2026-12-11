@@ -1,10 +1,20 @@
 import { useState } from 'react'
-import { FileSearchIcon, Link2Icon, LinkIcon, SparklesIcon } from 'lucide-react'
+import { FileSearchIcon, Link2Icon, LinkIcon, RotateCcwIcon, SparklesIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import { SearchInput } from '@/components/SearchInput'
 import { TableSkeletonRows } from '@/components/TableSkeleton'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCan } from '@/features/auth/api'
@@ -65,6 +75,10 @@ const TONES: Record<Tone, string> = {
 }
 
 const LOCKED: DeliveryStage[] = ['SAVING', 'CLOSE_QUEUED', 'CLOSING', 'ENTERED']
+/** Etapy wprowadzania, które da się zresetować w całości (wszystko przed „Wprowadzona”). */
+const RESETTABLE: DeliveryStage[] = ['PREVIEW', 'SAVING', 'CLOSE_QUEUED', 'CLOSING', 'FAILED', 'MANUAL']
+/** Plik faktury mógł już trafić do programu sklepu. */
+const AFTER_SAVE: DeliveryStage[] = ['SAVING', 'CLOSE_QUEUED', 'CLOSING', 'FAILED']
 
 /** Droga potwierdzonej dostawy do wprowadzenia: faktura KSeF, podgląd, zapis, zamknięcie. */
 export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; delivery: IntakeDelivery }) {
@@ -72,6 +86,7 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
   const entry = useEntryAction(storeId)
   const [linking, setLinking] = useState(false)
   const [reviewing, setReviewing] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const { progress } = delivery
   const stage = progress.stage
   if (stage === 'NEW' || stage === 'CANCELLED') return null
@@ -89,6 +104,7 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
             else toast.warning('Nie udało się przygotować podglądu', { description: updated.progress.entryError })
           }
           if (action === 'close') toast.success('Zlecono zamknięcie dostawy')
+          if (action === 'reset') toast.success('Wprowadzanie dostawy zresetowane')
         },
         onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się'),
       },
@@ -104,7 +120,6 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
             automat bez akceptacji
           </span>
         )}
-        {progress.fresh && <span className="text-xs text-muted-foreground">warzywa i mięso: ceny ustala dział</span>}
       </div>
       {progress.invoice && (
         <p className="text-sm">
@@ -187,9 +202,46 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
               {progress.invoice ? 'Zmień fakturę' : 'Przypnij fakturę'}
             </Button>
           )}
+          {canEdit && RESETTABLE.includes(stage) && (
+            <Button
+              size="sm"
+              variant="outline"
+              loading={running === 'reset'}
+              disabled={entry.isPending}
+              onClick={() => setResetting(true)}
+            >
+              <RotateCcwIcon />
+              Resetuj wprowadzanie
+            </Button>
+          )}
           {progress.invoice && <InvoiceFileActions storeId={storeId} invoiceId={progress.invoice.id} />}
         </div>
       )}
+
+      <AlertDialog open={resetting} onOpenChange={setResetting}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Zresetować wprowadzanie dostawy?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Dostawa wróci do stanu „Gotowa do wprowadzenia”: podgląd, zapis i zamykanie zostaną skasowane, a plik
+              faktury, którego komputer sklepu jeszcze nie zapisał, wypadnie z kolejki.
+              {AFTER_SAVE.includes(stage) &&
+                ' Plik faktury mógł już trafić do programu sklepu. Sprawdź tam dokument, zanim wprowadzisz dostawę jeszcze raz, żeby faktura nie weszła podwójnie.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Nie resetuj</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setResetting(false)
+                run('reset')
+              }}
+            >
+              Resetuj
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <InvoiceLinkDialog storeId={storeId} delivery={delivery} open={linking} onClose={() => setLinking(false)} />
       {reviewing && <EntryDialog storeId={storeId} delivery={delivery} onClose={() => setReviewing(false)} />}

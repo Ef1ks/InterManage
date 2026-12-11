@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 
 import { Form, SwitchField, TextField } from '@/components/form'
 import { AuthLayout } from '@/components/layout/AuthLayout'
 import { Button } from '@/components/ui/button'
 import { AccountSwitcher } from '@/features/auth/AccountSwitcher'
 import { playLoginIntro } from '@/lib/login-intro'
-import { useLogin, useMe, useSwitchAccounts } from '@/features/auth/api'
+import { TwoFactorCodeForm } from '@/features/auth/TwoFactorCodeForm'
+import { isTwoFactorChallenge, useLogin, useLoginTwoFactor, useMe, useSwitchAccounts } from '@/features/auth/api'
 import { requestPriceFolderAccess } from '@/features/data-entry/price-files'
 import { ApiError } from '@/lib/api'
-import type { Me, SwitchAccount } from '@/lib/types'
+import type { Me, SwitchAccount, TwoFactorChallenge } from '@/lib/types'
 
 type LoginForm = {
   username: string
@@ -21,6 +22,9 @@ type LoginForm = {
 export function LoginPage() {
   const { data: me } = useMe()
   const login = useLogin()
+  const loginTwoFactor = useLoginTwoFactor()
+  // Hasło się zgadza, konto ma weryfikację dwuetapową: drugi krok z kodem zamiast formularza hasła.
+  const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null)
   const navigate = useNavigate()
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from ?? '/'
@@ -52,9 +56,33 @@ export function LoginPage() {
     // Kliknięcie „Zaloguj” to gest, więc od razu zgoda na folder z plikami cen z kasy (na komputerze, gdzie go wybrano).
     requestPriceFolderAccess()
     login.mutate(values, {
-      onSuccess: enter,
+      onSuccess: (result) => (isTwoFactorChallenge(result) ? setChallenge(result) : enter(result)),
     })
   })
+
+  if (challenge) {
+    return (
+      <AuthLayout
+        title="Potwierdź logowanie"
+        description={
+          challenge.method === 'EMAIL' ? 'Konto ma kod logowania na e-mail.' : 'Konto ma kod z aplikacji na telefonie.'
+        }
+      >
+        <TwoFactorCodeForm
+          challenge={challenge}
+          pending={loginTwoFactor.isPending}
+          error={loginTwoFactor.error}
+          onSubmit={(code) => loginTwoFactor.mutate({ challenge: challenge.challenge, code }, { onSuccess: enter })}
+          onChallengeChange={setChallenge}
+          onBack={() => {
+            loginTwoFactor.reset()
+            login.reset()
+            setChallenge(null)
+          }}
+        />
+      </AuthLayout>
+    )
+  }
 
   const errorMessage =
     login.error instanceof ApiError ? login.error.message : login.error ? 'Nie udało się połączyć z serwerem.' : null
@@ -63,7 +91,11 @@ export function LoginPage() {
     <AuthLayout
       title="Zaloguj się"
       description="Panel zarządzania sklepem."
-      footer="Nie pamiętasz hasła? Poproś właściciela sklepu o hasło tymczasowe."
+      footer={
+        <Link to="/nie-pamietam-hasla" className="font-medium text-foreground underline-offset-4 hover:underline">
+          Nie pamiętasz hasła?
+        </Link>
+      }
     >
       <BackgroundAccounts selectedId={selectedId} onSelectedIdChange={setChosenId} onSwitched={enter} />
       {/* Przy PIN-ie konta z listy formularz hasła się chowa („Inne konto” wraca do listy i do niego). */}

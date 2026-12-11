@@ -12,11 +12,10 @@ import {
   useRestoreDownloadIcon,
   useUpdateDownload,
   type Download,
-  type DownloadChangesForm,
   type DownloadForm,
 } from '@/features/downloads/api'
 import { DownloadIcon } from '@/features/downloads/DownloadIcon'
-import { CHANGE_KINDS, changesText, formatSize } from '@/features/downloads/format'
+import { formatSize } from '@/features/downloads/format'
 import { applyServerErrors } from '@/lib/form-errors'
 
 /** Tyle przyjmuje serwer (`DownloadService.MAX_FILE_BYTES`). */
@@ -25,12 +24,6 @@ const MAX_FILE_MB = 50
 const MAX_ICON_MB = 1
 const ICON_TYPES = 'image/png,image/jpeg,image/webp,image/x-icon,.ico'
 
-const CHANGE_HINTS: Record<keyof DownloadChangesForm, string> = {
-  added: 'Np. Makro korekty z faktury.',
-  changed: 'Np. Szybsze wpisywanie EAN-ów.',
-  fixed: 'Np. Esc zatrzymuje makro zamiast zamykać program.',
-}
-
 type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -38,7 +31,7 @@ type Props = {
   download?: Download
 }
 
-type Values = Omit<DownloadForm, 'file' | 'announce' | 'changesEdited' | 'agentPackage' | 'icon' | 'removeIcon'>
+type Values = Omit<DownloadForm, 'file' | 'announce' | 'agentPackage' | 'icon' | 'removeIcon'>
 
 export function DownloadFormDialog({ open, onOpenChange, download }: Props) {
   return (
@@ -63,31 +56,23 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
   const input = useRef<HTMLInputElement>(null)
   const isNew = download === undefined
   const current = download?.file ?? null
-  const currentChanges = (kind: (typeof CHANGE_KINDS)[number]['kind']) =>
-    current ? changesText(current.changes, kind) : ''
 
   const {
     register,
     handleSubmit,
     setError,
-    reset,
-    getValues,
-    formState: { errors, dirtyFields },
+    formState: { errors },
   } = useForm<Values>({
     defaultValues: {
       title: download?.title ?? '',
       description: download?.description ?? '',
       version: '',
-      added: currentChanges('ADDED'),
-      changed: currentChanges('CHANGED'),
-      fixed: currentChanges('FIXED'),
     },
   })
 
   const onSubmit = handleSubmit((values) => {
     setFormError(null)
-    const changesEdited = CHANGE_KINDS.some(({ field }) => dirtyFields[field])
-    const form: DownloadForm = { ...values, file, announce, changesEdited, agentPackage, icon, removeIcon }
+    const form: DownloadForm = { ...values, file, announce, agentPackage, icon, removeIcon }
     const done = {
       onSuccess: () => {
         if (download && removeIcon && !icon) {
@@ -100,7 +85,7 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
             ? `Dodano „${values.title.trim()}”`
             : file
               ? announce
-                ? 'Wgrano nową wersję. Pracownicy zobaczą powiadomienie.'
+                ? 'Wgrano nową wersję. Pracownicy z włączonymi powiadomieniami zobaczą pasek.'
                 : 'Wgrano nową wersję bez powiadomienia'
               : 'Zapisano zmiany',
         )
@@ -118,10 +103,6 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
       toast.error(`Plik jest za duży (najwyżej ${MAX_FILE_MB} MB)`)
       return
     }
-    // Nowa wersja ma własną listę zmian: pola startują puste (lista obecnej wersji zostaje przy niej).
-    if (!file && current) {
-      reset({ ...getValues(), added: '', changed: '', fixed: '' }, { keepDirty: false })
-    }
     setFile(picked)
   }
 
@@ -135,14 +116,13 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
     setRemoveIcon(false)
   }
 
-  const showsChanges = file !== null || current !== null
-
   return (
     <Form onSubmit={onSubmit} error={formError}>
       <DialogHeader>
         <DialogTitle className="text-lg">{isNew ? 'Nowy plik do pobrania' : download.title}</DialogTitle>
         <DialogDescription>
-          Pobrać go może każdy zalogowany pracownik. Nowa wersja zastępuje poprzednią, a stara zostaje w historii zmian.
+          Pobrać go może każdy zalogowany pracownik. Nowa wersja zastępuje poprzednią (stara zostaje w bazie). Co się
+          zmieniło, opisuje Lista zmian w Ustawieniach.
         </DialogDescription>
       </DialogHeader>
 
@@ -243,7 +223,7 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
               label="Powiadom pracowników"
               description={
                 announce
-                  ? 'Każdy zobaczy u góry aplikacji „Nowa wersja”, dopóki jej nie pobierze albo nie potwierdzi, że ją ma.'
+                  ? 'Kto ma włączone powiadomienia w Moim koncie, zobaczy u góry aplikacji „Nowa wersja”, dopóki jej nie pobierze albo nie potwierdzi, że ją ma.'
                   : 'Wersja podmieni się po cichu, np. przy drobnej poprawce.'
               }
               checked={announce}
@@ -252,26 +232,6 @@ function Body({ download, onDone }: { download?: Download; onDone: () => void })
           </>
         )}
       </div>
-
-      {showsChanges && (
-        <fieldset className="flex flex-col gap-3">
-          <legend className="mb-1 text-sm font-medium">
-            {file ? 'Co nowego w tej wersji' : 'Lista zmian obecnej wersji'}
-            <span className="block text-xs font-normal text-muted-foreground">
-              Każda linia to osobny punkt. Pracownicy zobaczą to w „Co nowego” i w historii zmian.
-            </span>
-          </legend>
-          {CHANGE_KINDS.map(({ field, label }) => (
-            <TextareaField
-              key={field}
-              label={`${label} (opcjonalnie)`}
-              rows={2}
-              hint={CHANGE_HINTS[field]}
-              {...register(field)}
-            />
-          ))}
-        </fieldset>
-      )}
 
       <FormActions>
         <Button type="button" variant="ghost" size="lg" onClick={onDone}>

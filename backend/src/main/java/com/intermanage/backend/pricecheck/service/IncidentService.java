@@ -151,7 +151,9 @@ public class IncidentService {
                 column(items, Item::ean), column(items, Item::name), column(items, Item::brand),
                 column(items, Item::reason), column(items, Item::comment), column(items, Item::incidentCode),
                 column(items, item -> plain(item.orderedQuantity())),
-                column(items, item -> plain(item.deliveredQuantity())));
+                column(items, item -> plain(item.deliveredQuantity())), column(items, Item::baseCode),
+                column(items, item -> plain(item.packaging())), column(items, Item::equivalentItm8),
+                column(items, item -> item.shouldOrder() == null ? null : item.shouldOrder().toString()));
         saved.recordResult((int) added);
         return mapper.toResponse(saved);
     }

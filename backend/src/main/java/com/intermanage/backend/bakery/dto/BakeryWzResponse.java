@@ -12,6 +12,7 @@ import java.util.UUID;
 public record BakeryWzResponse(UUID id, String number, LocalDate deliveryDate, boolean dateEstimated,
         String sourceInvoice, UUID scanId, String scanFileName, String scanContentType, List<Line> lines) {
 
-    public record Line(BakeryArticle article, BigDecimal quantity, BigDecimal scannedQuantity, boolean manual) {
+    public record Line(BakeryArticle article, BigDecimal quantity, BigDecimal scannedQuantity,
+            BigDecimal returnQuantity, BigDecimal scannedReturnQuantity, boolean manual) {
     }
 }

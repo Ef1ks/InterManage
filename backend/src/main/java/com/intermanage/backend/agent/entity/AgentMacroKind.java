@@ -49,5 +49,16 @@ public enum AgentMacroKind {
     /** Ceny promocji z plików .PRO (Opracowanie gazetki, Ustaw promocje); zleca je osoba z przeglądarki. */
     PRO_IMPORT,
     /** Kody PLU dla nowych kodów 24 z Wprowadzania danych (z kaucją i terminem spożycia); zleca je osoba. */
-    PLU_CODES
+    PLU_CODES,
+    /**
+     * Cena zwykła artykułów w trwającej promocji (taryfa od dziś bez Promo i bez daty końca), bo plik zmiany cen ich
+     * nie obejmuje: Zakupy warzyw i mięso z dostawy z bazy; zleca je osoba albo „Wprowadź całą dostawę”.
+     */
+    REGULAR_PRICE,
+    /**
+     * Protokół (likwidacje, potrzeby sklepu, reklama, darowizna, reprezentacja, MM) z zapisanego pliku PROTO: utworzenie
+     * w Protokół - obsługa, wczytanie pliku z historii przenośnego, Zakończ i wydruk; zleca je osoba po zapisie
+     * protokołu albo kolektor ({@code reference} = nazwa pliku).
+     */
+    PROTOCOL
 }

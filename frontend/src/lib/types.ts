@@ -71,6 +71,38 @@ export type Me = {
   taskAssignStores: string[]
   /** Sklepy z włączoną mapą sklepu i datami ważności (włącza właściciel). */
   shelfMapStores?: string[]
+  /** Pasek i licznik nowych wersji programów z „Do pobrania” (Moje konto, domyślnie wyłączone). */
+  downloadNotifications?: boolean
+}
+
+/** Drugi krok logowania: aplikacja uwierzytelniająca albo kod na e-mail. */
+export type TwoFactorMethod = 'TOTP' | 'EMAIL'
+
+/** Hasło się zgadza, ale konto ma weryfikację dwuetapową: trzeba jeszcze podać kod. */
+export type TwoFactorChallenge = {
+  twoFactorRequired: true
+  /** Token kroku, wraca z kodem. */
+  challenge: string
+  method: TwoFactorMethod
+  /** Zakryty adres, na który poszedł kod (przy `EMAIL`). */
+  destination: string | null
+  expiresAt: string
+}
+
+/** Weryfikacja dwuetapowa własnego konta (Moje konto). */
+export type TwoFactorStatus = {
+  /** `null` = wyłączona. */
+  method: TwoFactorMethod | null
+  enabledAt: string | null
+  email: string | null
+}
+
+/** Połączenie aplikacji uwierzytelniającej: kod QR albo klucz do przepisania. */
+export type TotpSetup = {
+  secret: string
+  uri: string
+  qrSvg: string
+  account: string
 }
 
 export type UserBackground = {
@@ -232,6 +264,8 @@ export type User = {
   positionName: string | null
   /** Właściciel włączył temu kontu zlecanie zadań (właściciel zleca zawsze). */
   canAssignTasks: boolean
+  /** Weryfikacja dwuetapowa konta, `null` = wyłączona. */
+  twoFactorMethod?: TwoFactorMethod | null
   createdAt: string
 }
 
@@ -3847,10 +3881,12 @@ export type AiFeature =
   | 'DATA_ENTRY_SUGGESTIONS'
   | 'DATA_ENTRY_NAMES'
   | 'MEAT_SCAN'
+  | 'BAKERY_SCAN'
   | 'PLU_LABEL_SCAN'
   | 'DELIVERY_DOCUMENT_SCAN'
   | 'DELIVERY_ENTRY'
   | 'DELIVERY_INVOICE_PICK'
+  | 'LEAFLET_NAME_CHECK'
 
 export type AiUsageFigures = {
   requests: number
@@ -4434,6 +4470,39 @@ export type BaseReceivingSupplier = {
 
 export type BaseReceiving = { bonNumber: string; suppliers: BaseReceivingSupplier[] }
 
+/** Różnica z serwera (to samo porównanie co „Znajdź różnice”, liczone na pozycjach dokumentu). */
+export type BaseRunDifference = {
+  kind: 'missing' | 'extra' | 'quantity' | 'price'
+  itm8: string | null
+  ean: string | null
+  name: string
+  carriers: string[]
+  sheetQuantity: number
+  programQuantity: number | null
+  sheetPrice: number | null
+  programPrice: number | null
+}
+
+/**
+ * „Wprowadź całą dostawę”: etap (zbieranie ITM8, uzupełnianie ITM8, integracja bonów, zakończenie), stan i co zrobił
+ * start z mięsem (ceny z BL) i warzywami (pozycje w Zakupach warzyw).
+ */
+export type BaseDeliveryRun = {
+  id: string
+  stage: 'COLLECT' | 'APPLY' | 'RECEIVE' | 'CLOSE' | 'DONE'
+  status: 'RUNNING' | 'STOPPED' | 'FAILED' | 'DONE'
+  jobId: string | null
+  message: string | null
+  differences: BaseRunDifference[]
+  meatPrices: number
+  meatPromo: number
+  vegetables: number
+  startedBy: string | null
+  startedAt: string
+  updatedAt: string
+  finishedAt: string | null
+}
+
 /** Rodzaj opakowania z kaucją w pliku z bazy: NIE, PLA (PET), PUS (puszka), SZK (szkło). */
 export type BaseDeposit = 'NIE' | 'PLA' | 'PUS' | 'SZK'
 
@@ -4798,12 +4867,24 @@ export type LeafletLine = {
   product: DataEntryCatalogProduct | null
   regularPrice: number | null
   linkId: string | null
+} & LeafletNameCheck
+
+/**
+ * Porównanie nazwy z gazetki z nazwą artykułu z kartoteki przez AI: {@code false} = inny towar niż w gazetce
+ * (do poprawy), {@code null} = nie sprawdzono (bez artykułu, wybrany ręcznie, promocja zakończona albo model nie
+ * odpowiedział). {@code nameCheckReason}: czym się różnią.
+ */
+export type LeafletNameCheck = {
+  nameMatches: boolean | null
+  nameCheckReason: string | null
 }
 
 export type Leaflet = Omit<LeafletSummary, 'lineCount'> & {
   lines: LeafletLine[]
   /** Kody MEA z gazetki, których jeszcze nie potwierdzono jako wpisane w Mercalys. */
   pendingMeaCodes: string[]
+  /** Dlaczego części pozycji nie sprawdzono przez AI; {@code null} = sprawdzone. */
+  nameCheckError: string | null
 }
 
 /** CURRENT: promocja trwa dziś, UPCOMING: dopiero się zacznie, NONE: artykułu nie było w gazetkach. */
@@ -4842,7 +4923,7 @@ export type LeafletMatch = {
   linkId: string | null
   product: DataEntryCatalogProduct | null
   regularPrice: number | null
-}
+} & LeafletNameCheck
 
 /** Artykuł z kartoteki w tabeli WZ (weryfikacja piekarni). */
 export type BakeryArticle = {
@@ -4895,6 +4976,9 @@ export type BakeryWzLine = {
   article: BakeryArticle
   quantity: number | null
   scannedQuantity: number | null
+  /** Zwrot dopisany długopisem na WZ. */
+  returnQuantity: number | null
+  scannedReturnQuantity: number | null
   manual: boolean
 }
 
@@ -4935,23 +5019,36 @@ export type BakeryCheckSummary = {
   to: string | null
 }
 
-export type BakeryRowStatus = 'OK' | 'WZ' | 'BON' | 'NO_ARTICLE'
+/** Dostawca z ostatnich weryfikacji sklepu (start bez pustej strony). */
+export type BakeryRecentSupplier = {
+  id: string
+  name: string
+  lastCheckAt: string
+  checkCount: number
+}
 
+export type BakeryRowStatus = 'OK' | 'WZ' | 'RETURN' | 'BON' | 'NO_ARTICLE'
+
+/** Wiersz podsumowania: zakup z WZ, bon i faktura bez korekt, zwrot z WZ i korekta od dostawcy osobno. */
 export type BakeryComparisonRow = {
   key: string
   itm8: string | null
   ean: string | null
   name: string | null
   wzQuantity: number
-  invoiceQuantity: number | null
-  correctionQuantity: number | null
-  finalQuantity: number | null
-  price: number | null
-  invoiceValue: number | null
+  returnQuantity: number
   bonQuantity: number | null
   bonValue: number | null
+  invoiceQuantity: number | null
+  invoiceValue: number | null
+  correctionQuantity: number | null
+  price: number | null
+  /** WZ − bon (bez bonu: faktura). */
   difference: number | null
   differenceValue: number | null
+  /** Zwrot z WZ + korekta: ile zwrotu korekta nie objęła. */
+  returnDifference: number | null
+  returnDifferenceValue: number | null
   status: BakeryRowStatus
   linkCode: string | null
   invoiceUnit: string | null
@@ -4961,11 +5058,12 @@ export type BakeryComparison = {
   rows: BakeryComparisonRow[]
   totals: {
     wzValue: number
+    returnValue: number
+    bonValue: number
     invoiceValue: number
     correctionValue: number
-    finalValue: number
-    bonValue: number
     differenceValue: number
+    returnDifferenceValue: number
     differences: number
   }
   unavailable: { invoiceNumber: string; reason: string }[]
@@ -4979,7 +5077,13 @@ export type BakeryComparison = {
 export type BakeryScanReading = {
   number: string | null
   deliveryDate: string | null
-  lines: { name: string | null; quantity: number | null; note: string | null; productId: string | null }[]
+  lines: {
+    name: string | null
+    quantity: number | null
+    returnQuantity: number | null
+    note: string | null
+    productId: string | null
+  }[]
 }
 
 export type StocktakeBucket = 'RECOUNT' | 'SYSTEM_STOCK' | 'PRODUCTION' | 'REST'
@@ -6440,6 +6544,8 @@ export type AgentMacroJob = {
     | 'PLU_PRIORITY'
     | 'PRO_IMPORT'
     | 'PLU_CODES'
+    | 'REGULAR_PRICE'
+    | 'PROTOCOL'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'
@@ -6804,8 +6910,6 @@ export type DeliveryProgress = {
   entryAuto: boolean
   entryEdits: number | null
   enteredAt: string | null
-  /** Dostawca warzyw i mięsa: ceny ustala pracownik działu. */
-  fresh: boolean
   autoEntry: boolean
 }
 
@@ -6916,10 +7020,6 @@ export type IntakeSupplierSetting = {
   supplierId: string
   supplierCode: string | null
   supplierName: string
-  fresh: boolean
-  assigneeId: string | null
-  assigneeName: string | null
-  marginAlert: number | null
   autoEntry: boolean
   entered: number
   withoutEdits: number
@@ -6928,30 +7028,156 @@ export type IntakeSupplierSetting = {
 export type IntakeSettings = {
   slaHours: number
   priceDropPercent: number
-  freshMarginAlert: number
   suppliers: IntakeSupplierSetting[]
-  assignees: { id: string; name: string }[]
 }
 
-export type FreshPrice = {
+/** Zakupy warzyw: sklep do porównania cen (zaprzyjaźniony albo inny sklep konta). */
+export type ProduceStore = { id: string; number: string; name: string }
+
+/** Cena artykułu w innym sklepie: ten sam ITM8 albo artykuł połączony (`linkId`). */
+export type ProduceStorePrice = {
+  storeId: string
+  itm8: string
+  name: string | null
+  salePrice: number | null
+  linkId: string | null
+}
+
+export type ProduceLine = {
   id: string
-  deliveryId: string
-  supplierName: string | null
-  documentNumber: string | null
-  deliveredAt: string
+  lineNo: number
   itm8: string
   ean: string | null
   name: string
-  purchasePrice: number
+  brand: string | null
+  quantity: number | null
+  purchaseNet: number | null
   vatPercent: number | null
-  salePriceBefore: number | null
-  marginBefore: number | null
-  marginAlert: number
-  belowAlert: boolean
-  status: 'OPEN' | 'CHANGED' | 'KEPT'
-  newSalePrice: number | null
-  doneBy: string | null
-  doneAt: string | null
-  assignee: string | null
-  canDecide: boolean
+  /** Cena dla klienta z dokumentu bazy (C_Publi); przy fakturze pusta. */
+  basePrice: number | null
+  /** Dostawa z bazy: Cena BL; faktura: cena z marży. */
+  suggestedPrice: number | null
+  /** Cena sprzedaży z chwili wczytania. */
+  loadedPrice: number | null
+  /** Cena sprzedaży z kartoteki teraz (przy promocji: cena katalogowa). */
+  salePrice: number | null
+  promoPrice: number | null
+  promoTo: string | null
+  stores: ProduceStorePrice[]
+}
+
+export type ProduceBatch = {
+  id: string
+  source: 'BASE' | 'INVOICE'
+  supplierName: string | null
+  documentNumber: string | null
+  documentDate: string | null
+  createdAt: string
+  createdBy: string | null
+  firstChangeAt: string | null
+  /** Po tej chwili niezmienione pozycje znikają (2 h po pierwszej zmianie ceny w dostawie). */
+  hidesUnchangedAt: string | null
+  lineCount: number
+  changedCount: number
+  lines: ProduceLine[]
+}
+
+export type ProduceOverview = { stores: ProduceStore[]; batches: ProduceBatch[] }
+
+export type ProducePriceResult = {
+  changed: number
+  byFile: number
+  fileName: string | null
+  byMacro: number
+  macroJobId: string | null
+  macroError: string | null
+}
+
+/** Raport ze stron WWW portalu Grupy Muszkieterów pobierany przez agenta sklepu. */
+export type PortalTaskKind = 'INCIDENTS' | 'LOYALTY' | 'PRICE_MAINTENANCE'
+
+export type PortalTaskStatus = 'WAITING' | 'RUNNING' | 'DONE' | 'FAILED'
+
+export type PortalTask = {
+  id: string
+  kind: PortalTaskKind
+  status: PortalTaskStatus
+  reason: string | null
+  dueAt: string
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  pages: number
+  filesNew: number
+  message: string | null
+}
+
+/** Logowanie sklepu do portalu WWW (bez hasła) i ostatnie sprawdzenia. */
+export type PortalSettings = {
+  configured: boolean
+  login: string | null
+  enabled: boolean
+  updatedAt: string | null
+  updatedBy: string | null
+  agentReady: boolean
+  minAgentVersion: string
+  tasks: PortalTask[]
+}
+
+/** Wiersz wierności: rejon, suma departamentu albo całość. `index` = (baza + DDD) / FIFO jako ułamek. */
+export type LoyaltyLine = {
+  kind: 'REGION' | 'DEPARTMENT' | 'TOTAL'
+  code: string | null
+  name: string
+  department: string | null
+  basePurchase: number
+  /** DDD po nomenklaturze linii dokumentu. */
+  dddPurchase: number
+  /** DDD po kategoriach pliku obrotów (jak portal). */
+  dddByCategory: number
+  fifoSales: number
+  index: number | null
+  indexByCategory: number | null
+  officialIndex: number | null
+}
+
+/** Kategoria pliku obrotów z zakupem od DDD: wiersz wierności (puste = nie liczy się) i czy sklep musi go wybrać. */
+export type LoyaltyCategory = {
+  id: string
+  name: string
+  amount: number
+  regionCode: string | null
+  chosen: boolean
+  needsSetting: boolean
+  suggestions: string[]
+}
+
+/** Kod nomenklatury dostawcy DDD w kilku kategoriach bez zapamiętanej odpowiedzi. */
+export type LoyaltyQuestion = {
+  nip: string
+  supplierName: string | null
+  code: string
+  amount: number
+  categories: { id: string; name: string }[]
+}
+
+/** Wierność liczona na bieżąco z dokumentów PZ i sprzedaży, w układzie raportu z portalu. */
+export type LoyaltyStatus = {
+  storeNumber: string
+  from: string
+  to: string
+  lastSaleDate: string | null
+  documentsCoveredUntil: string | null
+  salesReportGeneratedAt: string | null
+  documentsReportGeneratedAt: string | null
+  dddSuppliers: number
+  dddFromOtherStores: boolean
+  dddMonth: string | null
+  officialTo: string | null
+  lines: LoyaltyLine[]
+  categories: LoyaltyCategory[]
+  questions: LoyaltyQuestion[]
+  /** Zakup DDD bez kategorii pliku obrotów (w wersji z kategoriami się nie liczy). */
+  uncategorized: number
+  targets: { code: string; name: string }[]
 }

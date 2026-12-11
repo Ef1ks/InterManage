@@ -48,13 +48,13 @@ public record DeliveryResponse(
      * ALREADY_ENTERED (faktura wprowadzona w sklepie bez automatu), READY (gotowa do wprowadzenia) albo stan
      * wprowadzania ({@code EntryState}: PREVIEW, SAVING, CLOSING, ENTERED, FAILED, MANUAL; CLOSE_QUEUED: zapisana, czeka
      * na godzinne makro zamknięć), przy anulowanej CANCELLED.
-     * {@code fresh}: dostawca warzyw i mięsa; {@code autoEntry}: dostawca z automatem bez akceptacji.
+     * {@code autoEntry}: dostawca z automatem bez akceptacji.
      * {@code invoicePickedByAi}: faktura wybrana przez AI ze zdjęcia WZ; {@code invoiceAiReason}: uzasadnienie modelu
      * (też gdy żadnej nie wybrał).
      */
     public record Progress(String stage, InvoiceRef invoice, InvoiceRef correction, boolean invoiceLinkedManually,
             boolean invoicePickedByAi, String invoiceAiReason,
-            String entryError, boolean entryAuto, Integer entryEdits, Instant enteredAt, boolean fresh,
+            String entryError, boolean entryAuto, Integer entryEdits, Instant enteredAt,
             boolean autoEntry) {
     }
 

@@ -3,6 +3,7 @@ package com.intermanage.backend.dataentry.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,10 +50,12 @@ public class DataEntryXmlService {
     private final StoreRepository stores;
     private final AppUserRepository users;
     private final DataEntryInvoiceClosingService closings;
+    private final ApplicationEventPublisher events;
 
     public DataEntryXmlService(DataEntryXmlExportRepository exports, DataEntryXmlExportMapper mapper,
             DataEntryService dataEntry, KsefInvoiceService ksefInvoices, StoreRepository stores,
-            AppUserRepository users, DataEntryInvoiceClosingService closings) {
+            AppUserRepository users, DataEntryInvoiceClosingService closings, ApplicationEventPublisher events) {
+        this.events = events;
         this.exports = exports;
         this.mapper = mapper;
         this.dataEntry = dataEntry;
@@ -64,6 +67,14 @@ public class DataEntryXmlService {
 
     /** Plik do zapisu na dysku; {@code id} to wpis, który {@link #confirmSaved} doda do historii. */
     public record ExportedFile(UUID id, String fileName, byte[] content) {
+    }
+
+    /**
+     * Plik XML faktury zapisany na dysku sklepu (przeglądarka albo agent przy Przyjęciu dostaw), raz na plik: faktura
+     * wchodzi do programu sklepu, więc np. warzywa z niej trafiają do Zakupów warzyw.
+     */
+    public record XmlSaved(UUID storeId, UUID exportId, String documentNumber, java.time.LocalDate documentDate,
+            String supplierName, ExportRequest request, UUID userId) {
     }
 
     /** Plik XML z tabeli ("Zapisz XML"); do historii trafi dopiero po {@link #confirmSaved}. */
@@ -87,6 +98,8 @@ public class DataEntryXmlService {
             export.markSaved();
             dataEntry.saveExported(storeId, request.rows(), userId);
             closings.register(export, userId);
+            events.publishEvent(new XmlSaved(storeId, export.getId(), export.getDocumentNumber(),
+                    export.getDocumentDate(), export.getSupplierName(), request, userId));
         }
     }
 

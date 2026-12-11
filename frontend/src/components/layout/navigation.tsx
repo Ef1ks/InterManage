@@ -27,11 +27,13 @@ import {
   NewspaperIcon,
   PackageIcon,
   ScanBarcodeIcon,
+  ScrollTextIcon,
   SettingsIcon,
   ShieldIcon,
   StoreIcon,
   TagIcon,
   TruckIcon,
+  CarrotIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -40,6 +42,7 @@ import { hasPermission } from '@/features/auth/api'
 import { bakeryPath } from '@/features/bakery-check/paths'
 import { recipesPath } from '@/features/deli-recipes/api'
 import { basePath, meaPath } from '@/features/base-delivery/paths'
+import { producePath } from '@/features/produce/api'
 import { cadPriorityPath } from '@/features/cad-priority/paths'
 import { pluPriorityPath } from '@/features/plu-priority/paths'
 import { meaOnlinePath } from '@/features/mea/paths'
@@ -53,6 +56,7 @@ import { collectorPaths } from '@/features/collectors/paths'
 import { protocolEntryPath } from '@/features/protocol-entry/paths'
 import { promoSetupPath } from '@/features/promo-setup/paths'
 import { downloadsPath } from '@/features/downloads/paths'
+import { changelogPath } from '@/features/changelog/paths'
 import { PriceControlPendingBadge } from '@/features/data-entry/PriceControlPendingBadge'
 import { DeliNewOrdersBadge } from '@/features/deli-order/DeliNewOrdersBadge'
 import { IncomingTransfersBadge } from '@/features/documents/IncomingTransfersBadge'
@@ -179,6 +183,15 @@ const GROUPS: GroupSpec[] = [
         label: 'Dostawa z bazy',
         description: 'Dokument dostawy z bazy w tabeli: nośniki, krótkie terminy, kaucje, nowe artykuły i ceny.',
         icon: TruckIcon,
+        visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+      },
+      {
+        key: 'produce',
+        section: RECEIVING,
+        path: producePath,
+        label: 'Zakupy warzyw',
+        description: 'Ceny warzyw z dostaw z bazy i faktur: Cena BL, marża i ceny w innych sklepach.',
+        icon: CarrotIcon,
         visible: (me) => hasPermission(me, 'DATA_ENTRY'),
       },
       { category: 'KSEF_INVOICES', section: RECEIVING },
@@ -533,6 +546,15 @@ const GROUPS: GroupSpec[] = [
         // Pobiera każdy zalogowany, więc Ustawienia widzi każdy (z samym tym kafelkiem bez innych uprawnień).
         visible: () => true,
         badge: () => <NewDownloadsBadge />,
+      },
+      {
+        key: 'changelog',
+        section: COMPANY_SCOPE,
+        path: changelogPath,
+        label: 'Lista zmian',
+        description: 'Co nowego w aplikacji, na telefonie i w programach sklepu.',
+        icon: ScrollTextIcon,
+        visible: () => true,
       },
     ],
   },

@@ -5,8 +5,10 @@ import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
+import com.intermanage.backend.basedelivery.component.BaseDifferences;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryLineResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
+import com.intermanage.backend.basedelivery.dto.BaseDeliveryRunResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliverySummary;
 import com.intermanage.backend.basedelivery.dto.BaseReceivingResponse;
 import com.intermanage.backend.basedelivery.dto.MeaOverview;
@@ -15,6 +17,7 @@ import com.intermanage.backend.basedelivery.entity.BaseDelivery;
 import com.intermanage.backend.basedelivery.entity.BaseDeliveryLine;
 import com.intermanage.backend.basedelivery.entity.BaseDeliveryNote;
 import com.intermanage.backend.basedelivery.entity.BaseDeliveryOrder;
+import com.intermanage.backend.basedelivery.entity.BaseDeliveryRun;
 import com.intermanage.backend.basedelivery.entity.MeaCode;
 import com.intermanage.backend.basedelivery.entity.MeaConfirmation;
 import com.intermanage.backend.dataentry.dto.CatalogProduct;
@@ -54,6 +57,11 @@ public interface BaseDeliveryMapper {
 
     @Mapping(target = "enteredBy", source = "enteredBy.displayName")
     BaseReceivingResponse.Order toReceivingOrder(BaseDeliveryOrder order);
+
+    @Mapping(target = "id", source = "run.id")
+    @Mapping(target = "differences", source = "differences")
+    @Mapping(target = "startedBy", source = "run.startedBy.displayName")
+    BaseDeliveryRunResponse toRun(BaseDeliveryRun run, List<BaseDifferences.Difference> differences);
 
     @Mapping(target = "fileName", source = "note.fileName")
     @Mapping(target = "content", source = "content")

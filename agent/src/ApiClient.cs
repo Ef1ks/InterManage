@@ -556,6 +556,55 @@ internal sealed class ApiClient : IDisposable
         }, TimeSpan.FromSeconds(30), cancel).ConfigureAwait(false);
     }
 
+    /// <summary>Następne sprawdzenie portalu (tylko główny agent); <c>Task</c> puste = nic nie czeka.</summary>
+    public Task<PortalNext> PortalNextAsync(CancellationToken cancel) =>
+        SendJsonAsync<PortalNext>(HttpMethod.Post, "/api/store-agent/portal/next", null, TimeSpan.FromSeconds(30), cancel);
+
+    /// <summary>Strona portalu (HTML, gzip) do odczytania przez serwer; w odpowiedzi kolejne kroki.</summary>
+    public async Task<PortalSteps> PortalPageAsync(string taskId, string url, string html, CancellationToken cancel)
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(url), "url");
+        var part = new ByteArrayContent(Gzip(Encoding.UTF8.GetBytes(html)));
+        part.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(part, "page", "page.html.gz");
+        using var response = await SendAsync(new HttpRequestMessage(HttpMethod.Post,
+            server + "/api/store-agent/portal/tasks/" + Uri.EscapeDataString(taskId) + "/page")
+        {
+            Content = form,
+        }, TimeSpan.FromSeconds(60), cancel).ConfigureAwait(false);
+        var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return Parse<PortalSteps>(text) ?? throw new ServerUnavailableException("Nieczytelna odpowiedź serwera");
+    }
+
+    /// <summary>Plik z portalu (gzip) dla serwera.</summary>
+    public async Task PortalFileAsync(string taskId, string key, byte[] content, CancellationToken cancel)
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(key), "key");
+        var part = new ByteArrayContent(Gzip(content));
+        part.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(part, "file", "plik.gz");
+        using var _ = await SendAsync(new HttpRequestMessage(HttpMethod.Post,
+            server + "/api/store-agent/portal/tasks/" + Uri.EscapeDataString(taskId) + "/file")
+        {
+            Content = form,
+        }, TimeSpan.FromMinutes(3), cancel).ConfigureAwait(false);
+    }
+
+    public async Task PortalFinishAsync(string taskId, bool ok, string? message, CancellationToken cancel)
+    {
+        using var _ = await SendAsync(new HttpRequestMessage(HttpMethod.Post,
+            server + "/api/store-agent/portal/tasks/" + Uri.EscapeDataString(taskId) + "/finish")
+        {
+            Content = JsonContent(new
+            {
+                ok,
+                message = message != null && message.Length > 3900 ? message.Substring(0, 3900) : message,
+            }),
+        }, TimeSpan.FromSeconds(30), cancel).ConfigureAwait(false);
+    }
+
     private async Task<T> SendJsonAsync<T>(HttpMethod method, string path, object? body, TimeSpan timeout,
         CancellationToken cancel)
     {

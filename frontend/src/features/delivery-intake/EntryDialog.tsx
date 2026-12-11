@@ -218,9 +218,8 @@ export function EntryDialog({
             Podgląd zmian · {data?.sellerName ?? delivery.supplier?.name ?? 'dostawa'} {data?.invoiceNumber}
           </DialogTitle>
           <DialogDescription>
-            {data?.fresh
-              ? 'Warzywa i mięso: ceny sprzedaży zostają, po wprowadzeniu ustala je pracownik działu.'
-              : 'Cena sprzedaży rośnie do sugerowanej, wyższa obecna zostaje. Zmienione ceny trafią do cenówek.'}
+            Cena sprzedaży rośnie do sugerowanej, wyższa obecna zostaje. Zmienione ceny trafią do cenówek. Warzywa
+            zostają w starej cenie: po wprowadzeniu ustalisz ją w Zakupach warzyw.
           </DialogDescription>
         </DialogHeader>
 
@@ -247,7 +246,7 @@ export function EntryDialog({
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
               <span>Pozycje: {lines.length}</span>
               <span>Z uwagami: {flagged}</span>
-              {!data.fresh && <span>Zmiany cen: {priceChanges}</span>}
+              <span>Zmiany cen: {priceChanges}</span>
               {data.invoiceNet !== null && <span>Netto faktury: {formatPrice(data.invoiceNet)} zł</span>}
               {data.invoiceDeposit !== null && (data.invoiceDeposit !== 0 || data.expectedDeposit !== 0) && (
                 <span>
@@ -424,7 +423,7 @@ export function EntryDialog({
                           )}
                         </td>
                         <td className="px-2 py-2 text-right whitespace-nowrap">
-                          {data.fresh && line.known ? (
+                          {isVegetable(line) ? (
                             <span className="tabular-nums">{formatPrice(line.currentSalePrice)}</span>
                           ) : (
                             <input
@@ -452,7 +451,7 @@ export function EntryDialog({
                               {line.priceSource}
                             </span>
                           )}
-                          {!(data.fresh && line.known) && !line.manual && (
+                          {!isVegetable(line) && !line.manual && (
                             <Button
                               type="button"
                               variant="ghost"
@@ -596,4 +595,9 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     invalid,
     nameInvalid,
   }
+}
+
+/** Warzywa (rejon 14) z kartoteki: cena zostaje, ustala ją pracownik w Zakupach warzyw po wprowadzeniu. */
+function isVegetable(line: { known: boolean; subfamilyCode: string | null }) {
+  return line.known && (line.subfamilyCode ?? '').startsWith('14')
 }

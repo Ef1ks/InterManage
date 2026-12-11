@@ -7,15 +7,20 @@ import { FullPageMessage } from '@/components/FullPageMessage'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useBakeryBons, useBakeryChecks, useCreateBakeryCheck } from '@/features/bakery-check/api'
+import {
+  useBakeryBons,
+  useBakeryChecks,
+  useBakeryRecentSuppliers,
+  useCreateBakeryCheck,
+} from '@/features/bakery-check/api'
 import { bakeryCheckPath } from '@/features/bakery-check/paths'
 import { WzArticlesButton } from '@/features/bakery-check/WzArticlesButton'
 import { useSuppliers } from '@/features/documents/api'
 import { formatDocumentDate, formatMoney } from '@/features/documents/format'
 import { SearchPicker } from '@/features/meat/SearchPicker'
 import { ApiError } from '@/lib/api'
-import { formatShortDate } from '@/lib/dates'
-import type { BakeryBon, Supplier } from '@/lib/types'
+import { formatShortDate, toIsoDate } from '@/lib/dates'
+import type { BakeryBon, BakeryRecentSupplier, Supplier } from '@/lib/types'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
 /** Dostawca u góry, a pod nim jego bony: weryfikacja zaczyna się od bonu, bo z niego idzie faktura i numery WZ. */
@@ -77,11 +82,7 @@ export function CheckStart({ storeId }: { storeId: string }) {
       />
 
       {!supplierId ? (
-        <FullPageMessage
-          title="Najpierw wybierz dostawcę"
-          description="Pokażemy jego bony z ostatnich 120 dni i zapisane weryfikacje."
-          inline
-        />
+        <RecentSuppliers storeId={storeId} onPick={(id) => setParams({ dostawca: id }, { replace: true })} />
       ) : (
         <div className="mt-8 grid gap-10">
           <section>
@@ -133,11 +134,9 @@ export function CheckStart({ storeId }: { storeId: string }) {
                           )}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
-                          {formatMoney(bon.correctedValue ?? bon.purchaseValue)}
-                          {bon.correctedValue !== null && (
-                            <span className="block text-xs text-muted-foreground line-through">
-                              {formatMoney(bon.purchaseValue)}
-                            </span>
+                          {formatMoney(bon.purchaseValue)}
+                          {bon.correctionCount > 0 && (
+                            <span className="block text-xs text-muted-foreground">korekty: {bon.correctionCount}</span>
                           )}
                         </TableCell>
                         <TableCell>
@@ -197,5 +196,47 @@ export function CheckStart({ storeId }: { storeId: string }) {
         </div>
       )}
     </>
+  )
+}
+
+/** Bez wybranego dostawcy: ci, których ostatnio sprawdzano w tym sklepie, jednym kliknięciem. */
+function RecentSuppliers({ storeId, onPick }: { storeId: string; onPick: (id: string) => void }) {
+  const recent = useBakeryRecentSuppliers(storeId)
+  if (recent.isPending) return <LoadingPanel className="mt-8 h-32 rounded-xl" />
+  if (recent.isError || recent.data.length === 0) {
+    return (
+      <FullPageMessage
+        title="Najpierw wybierz dostawcę"
+        description="Pokażemy jego bony z ostatnich 120 dni i zapisane weryfikacje."
+        inline
+      />
+    )
+  }
+  return (
+    <section className="mt-8">
+      <h2 className="mb-3 text-lg font-semibold">Ostatnio sprawdzani dostawcy</h2>
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {recent.data.map((item: BakeryRecentSupplier) => (
+          <li key={item.id}>
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left transition-colors duration-150 hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+              onClick={() => onPick(item.id)}
+            >
+              <CroissantIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium" title={item.name}>
+                  {item.name}
+                </span>
+                <span className="block truncate text-xs text-muted-foreground tabular-nums">
+                  {`ostatnio ${formatShortDate(toIsoDate(new Date(item.lastCheckAt)))} · weryfikacji: ${item.checkCount}`}
+                </span>
+              </span>
+              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

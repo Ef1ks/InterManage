@@ -18,9 +18,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * Ustawienia dostawcy w automacie przyjęć: {@code fresh} = warzywa i mięso (ceny ustala pracownik działu
- * {@code assignee}, powiadomienie przy marży poniżej {@code marginAlert}, pusty = próg sklepu), {@code autoEntry} =
- * dostawa wchodzi po potwierdzeniu bez akceptacji podglądu, gdy podgląd nie ma uwag.
+ * Ustawienia dostawcy w automacie przyjęć: {@code autoEntry} = dostawa wchodzi po potwierdzeniu bez akceptacji
+ * podglądu, gdy podgląd nie ma uwag. {@code fresh}, {@code assignee} i {@code marginAlert} to dawna zakładka „Warzywa i
+ * mięso” (zastąpiona Zakupami warzyw): zapis je czyści, nic ich już nie czyta.
  */
 @Entity
 @Table(name = "intake_supplier_settings")
@@ -65,10 +65,10 @@ public class IntakeSupplierSettings {
         this.updatedAt = Instant.now();
     }
 
-    public void update(boolean fresh, AppUser assignee, BigDecimal marginAlert, boolean autoEntry, UUID by) {
-        this.fresh = fresh;
-        this.assignee = assignee;
-        this.marginAlert = marginAlert;
+    public void update(boolean autoEntry, UUID by) {
+        this.fresh = false;
+        this.assignee = null;
+        this.marginAlert = null;
         this.autoEntry = autoEntry;
         this.updatedBy = by;
         this.updatedAt = Instant.now();
@@ -84,18 +84,6 @@ public class IntakeSupplierSettings {
 
     public Supplier getSupplier() {
         return supplier;
-    }
-
-    public boolean isFresh() {
-        return fresh;
-    }
-
-    public AppUser getAssignee() {
-        return assignee;
-    }
-
-    public BigDecimal getMarginAlert() {
-        return marginAlert;
     }
 
     public boolean isAutoEntry() {

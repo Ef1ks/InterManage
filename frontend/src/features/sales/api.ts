@@ -4,6 +4,7 @@ import { sendInChunks, uploadReport } from '@/features/imports/report-upload'
 import type { DateRange, Periods } from '@/features/sales/periods'
 import { api, ApiError, downloadFile, downloadPostedFile, printFile, printPostedFile } from '@/lib/api'
 import type {
+  LoyaltyStatus,
   ArticleCodes,
   ArticleDelivery,
   InStockRotation,
@@ -1755,4 +1756,24 @@ export function useArticleListFiles(storeId: string) {
       meta: { invalidates: false },
     }),
   }
+}
+
+/** Wierność na bieżąco: baza + DDD wobec FIFO, po rejonach i departamentach. */
+export function useLoyalty(storeId: string, range: DateRange, enabled = true) {
+  return useQuery({
+    queryKey: [...reportsKey(storeId), 'loyalty', range],
+    staleTime: REPORT_STALE_TIME,
+    queryFn: () =>
+      api<LoyaltyStatus>(`${reportsPath(storeId)}/loyalty?${new URLSearchParams({ from: range.from, to: range.to })}`),
+    enabled,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Wierność: wiersz wierności dla kategorii pliku obrotów w sklepie (`null` = nie liczyć). */
+export function useSetLoyaltyCategory(storeId: string) {
+  return useMutation({
+    mutationFn: ({ categoryId, regionCode }: { categoryId: string; regionCode: string | null }) =>
+      api<void>(`${reportsPath(storeId)}/loyalty/categories/${categoryId}`, { method: 'PUT', json: { regionCode } }),
+  })
 }

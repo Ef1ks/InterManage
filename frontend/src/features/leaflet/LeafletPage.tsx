@@ -1,4 +1,5 @@
 import {
+  CheckIcon,
   ChevronDownIcon,
   EraserIcon,
   FileInputIcon,
@@ -80,6 +81,16 @@ type Filters = Partial<Record<FilterKey, string[]>>
 const EMPTY = '(puste)'
 const NO_ITEMS = new Set<string>()
 
+/** AI uznało, że artykuł z kartoteki to inny towar niż w gazetce. */
+const mismatched = (line: LeafletLine) => line.nameMatches === false
+
+/** Grupa w tabeli: najpierw artykuły do poprawy, potem pozycje bez artykułu, potem reszta w kolejności z pliku. */
+type Group = 'mismatch' | 'missing' | 'rest'
+
+const groupOf = (line: LeafletLine): Group => (mismatched(line) ? 'mismatch' : !line.product ? 'missing' : 'rest')
+
+const GROUP_ORDER: Record<Group, number> = { mismatch: 0, missing: 1, rest: 2 }
+
 /** Wartość pozycji w filtrze kolumny (jak w tabeli). */
 function filterValue(line: LeafletLine, key: FilterKey) {
   switch (key) {
@@ -156,6 +167,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   const showAll = params.get('widok') === 'wszystkie'
   const [filters, setFilters] = useState<Filters>({})
   const [withoutProduct, setWithoutProduct] = useState(false)
+  const [onlyMismatched, setOnlyMismatched] = useState(false)
   const [toolbarHeight, setToolbarHeight] = useState(0)
   const [proOpen, setProOpen] = useState(false)
   const [extraOpen, setExtraOpen] = useState(false)
@@ -181,6 +193,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   const resetFilters = () => {
     setFilters({})
     setWithoutProduct(false)
+    setOnlyMismatched(false)
   }
 
   const openLeaflet = (id: string) => {
@@ -207,14 +220,18 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   const scope = showAll ? lines : processLines
   const visible = useMemo(
     () =>
-      scope.filter(
-        (line) =>
-          (!withoutProduct || !line.product) &&
-          (Object.entries(filters) as [FilterKey, string[]][]).every(([key, values]) =>
-            values.includes(filterValue(line, key)),
-          ),
-      ),
-    [scope, filters, withoutProduct],
+      scope
+        .filter(
+          (line) =>
+            (!withoutProduct || !line.product) &&
+            (!onlyMismatched || mismatched(line)) &&
+            (Object.entries(filters) as [FilterKey, string[]][]).every(([key, values]) =>
+              values.includes(filterValue(line, key)),
+            ),
+        )
+        // Sortowanie stabilne: w każdej grupie kolejność z pliku.
+        .sort((a, b) => GROUP_ORDER[groupOf(a)] - GROUP_ORDER[groupOf(b)]),
+    [scope, filters, withoutProduct, onlyMismatched],
   )
   const files = useMemo(
     () => (leaflet.data ? proFiles(lines, leaflet.data.week, leaflet.data.year) : []),
@@ -222,7 +239,8 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   )
   const extras = useMemo(() => extraMarks(lines), [lines])
   const missing = scope.filter((line) => !line.product).length
-  const filtersActive = Object.keys(filters).length > 0 || withoutProduct
+  const toFix = scope.filter(mismatched).length
+  const filtersActive = Object.keys(filters).length > 0 || withoutProduct || onlyMismatched
 
   /** Kilka plików naraz to zwykle dawne gazetki do raportów: wgrywają się po kolei, widok zostaje na obecnej. */
   const uploadFiles = async (files: File[]) => {
@@ -284,6 +302,18 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
     )
   }
 
+  /** Fałszywy alarm AI: ten sam artykuł wybrany ręcznie, zapamiętany jak każdy ręczny wybór. */
+  const accept = (line: LeafletLine) => {
+    const itm8 = line.product?.itm8
+    if (!itm8) return
+    runLink({ type: 'link', ean: line.ean, itm8 }, (linkId) =>
+      toast.success(`Artykuł pasuje do gazetki: ${line.product?.name ?? itm8}`, {
+        description: 'Zapamiętane w sklepie na kolejne gazetki.',
+        action: linkId ? { label: 'Cofnij', onClick: () => runLink({ type: 'unlink', linkId }) } : undefined,
+      }),
+    )
+  }
+
   const unlink = (line: LeafletLine) => {
     const linkId = line.linkId
     if (!linkId) return
@@ -325,7 +355,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
         title="Jak opracować gazetkę"
         steps={[
           'Wczytaj plik gazetki z centrali (UTRZYMYWANIE CEN Gazetka … .xlsx). Tabela pokazuje pozycje do opracowania: bez kodu MEA (puste albo DDD); „Wszystkie” pokazuje całą gazetkę. Dawne gazetki wgrasz naraz, zaznaczając kilka plików: raport skuteczności promocji pominie ich artykuły.',
-          'Każdy EAN z gazetki musi mieć artykuł z Mercalys. Brakujący albo zły zmienisz strzałkami przy nazwie: wybrany artykuł zostaje zapamiętany na kolejne gazetki.',
+          'Każdy EAN z gazetki musi mieć artykuł z Mercalys. Po wczytaniu AI porównuje nazwę z gazetki z nazwą z kartoteki: inny towar jest na czerwono na samej górze („Do poprawy”), pod nim pozycje bez artykułu. Zły artykuł zmienisz strzałkami przy nazwie, a ptaszek zostawia go, gdy jednak pasuje; wybór zostaje zapamiętany na kolejne gazetki.',
           'Kody MEA z gazetki wpisz w Mercalys i potwierdź w „Kody MEA”, tak jak przy dostawie z bazy.',
           '„Stwórz pliki PRO”: plik z cenami promocji na każdy okres od-do do N:\\ALOA\\PRO\\IMPORT, przy wczytaniu wpisz jego kod taryfy i okres.',
           'Etykiety: wybierz format albo „Generuj wszystkie etykiety” (z całej gazetki, także pozycji z kodem MEA, według oznaczenia przy półce; każdy artykuł raz). „Extra Znaczek” to lista do wydruku.',
@@ -434,6 +464,17 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
                 </Button>
               </div>
               <Button
+                variant={onlyMismatched ? 'secondary' : 'ghost'}
+                size="xs"
+                aria-pressed={onlyMismatched}
+                disabled={toFix === 0 && !onlyMismatched}
+                onClick={() => setOnlyMismatched((current) => !current)}
+                className={cn(toFix > 0 && 'text-red-800 dark:text-red-300')}
+                title="Artykuły z kartoteki, które według AI są innym towarem niż w gazetce"
+              >
+                Do poprawy ({toFix})
+              </Button>
+              <Button
                 variant={withoutProduct ? 'secondary' : 'ghost'}
                 size="xs"
                 aria-pressed={withoutProduct}
@@ -467,6 +508,12 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
         </div>
       )}
 
+      {data?.nameCheckError && (
+        <p className="mb-3 rounded-lg bg-amber-200 px-3 py-2 text-sm font-medium text-amber-950 dark:bg-amber-900 dark:text-amber-50">
+          {data.nameCheckError}
+        </p>
+      )}
+
       {leafletId === null && !list.isPending ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center">
           <p className="text-base font-medium">{newestId ? 'Panel jest pusty' : 'Brak wgranej gazetki'}</p>
@@ -484,7 +531,9 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
           Nie udało się wczytać gazetki (mogła zostać wgrana ponownie). Wybierz ją z „Wgrane wcześniej”.
         </p>
       ) : !data ? (
-        <p className="px-1 py-6 text-sm text-muted-foreground">Wczytywanie gazetki…</p>
+        <p className="px-1 py-6 text-sm text-muted-foreground">
+          Wczytywanie gazetki… Nowe pozycje AI porównuje z kartoteką, to może potrwać do minuty.
+        </p>
       ) : (
         <div className="rounded-lg border bg-card">
           <table className="w-full border-separate border-spacing-0 text-sm">
@@ -516,26 +565,46 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
                   </td>
                 </tr>
               )}
-              {visible.map((line, index) => (
-                <Fragment key={line.id}>
-                  {line.section && line.section !== visible[index - 1]?.section && (
-                    <tr>
-                      <td
-                        colSpan={12}
-                        className="border-b bg-muted/60 px-2 py-1 text-xs font-semibold tracking-wide text-muted-foreground"
-                      >
-                        {line.section}
-                      </td>
-                    </tr>
-                  )}
-                  <Row
-                    line={line}
-                    pending={link.isPending}
-                    onPick={() => setPicking(line)}
-                    onUnlink={() => unlink(line)}
-                  />
-                </Fragment>
-              ))}
+              {visible.map((line, index) => {
+                const group = groupOf(line)
+                const previous = visible[index - 1]
+                const newGroup = !previous || groupOf(previous) !== group
+                const heading =
+                  group === 'mismatch'
+                    ? newGroup &&
+                      `Do poprawy: artykuł z Mercalys to inny towar niż w gazetce (${toFixVisible(visible)})`
+                    : group === 'missing'
+                      ? newGroup && `Bez artykułu w kartotece (${visible.filter((item) => !item.product).length})`
+                      : line.section && (newGroup || line.section !== previous?.section) && line.section
+                return (
+                  <Fragment key={line.id}>
+                    {heading && (
+                      <tr>
+                        <td
+                          colSpan={12}
+                          className={cn(
+                            'border-b px-2 py-1 text-xs font-semibold tracking-wide',
+                            group === 'mismatch'
+                              ? 'bg-red-200 text-red-950 dark:bg-red-950/70 dark:text-red-50'
+                              : group === 'missing'
+                                ? 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-50'
+                                : 'bg-muted/60 text-muted-foreground',
+                          )}
+                        >
+                          {heading}
+                        </td>
+                      </tr>
+                    )}
+                    <Row
+                      line={line}
+                      pending={link.isPending}
+                      onPick={() => setPicking(line)}
+                      onUnlink={() => unlink(line)}
+                      onAccept={() => accept(line)}
+                    />
+                  </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -580,6 +649,8 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   )
 }
 
+const toFixVisible = (lines: LeafletLine[]) => lines.filter(mismatched).length
+
 function Th({ children, filter }: { children: React.ReactNode; filter: React.ReactNode }) {
   return (
     <th className="group/th">
@@ -596,14 +667,18 @@ function Row({
   pending,
   onPick,
   onUnlink,
+  onAccept,
 }: {
   line: LeafletLine
   pending: boolean
   onPick: () => void
   onUnlink: () => void
+  onAccept: () => void
 }) {
   const product = line.product
   const processed = toProcess(line)
+  const wrong = mismatched(line)
+  const wrongCell = 'bg-red-200 text-red-950 dark:bg-red-950/70 dark:text-red-50'
   const price = promoPrice(line)
   const format = labelFormat(line)
   return (
@@ -611,12 +686,13 @@ function Row({
       <td className="whitespace-nowrap tabular-nums">{formatDocumentDate(line.dateFrom)}</td>
       <td className="whitespace-nowrap tabular-nums">{formatDocumentDate(line.dateTo)}</td>
       <td className="tabular-nums">{line.ean}</td>
-      <td className="max-w-72" title={line.promoForm ?? undefined}>
+      <td className={cn('max-w-72', wrong && wrongCell)} title={line.promoForm ?? undefined}>
         <span className="line-clamp-2">{line.name}</span>
       </td>
       <td
         className={cn(
           'max-w-80',
+          wrong && wrongCell,
           !product && processed && 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-50',
         )}
       >
@@ -624,8 +700,13 @@ function Row({
           <span className="min-w-0 flex-1">
             {product ? (
               <>
-                <span className="line-clamp-2 font-medium text-foreground">{product.name}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">
+                <span className={cn('line-clamp-2 font-medium', !wrong && 'text-foreground')}>{product.name}</span>
+                {wrong && (
+                  <span className="block text-xs font-semibold">
+                    Inny towar{line.nameCheckReason && `: ${line.nameCheckReason}`}
+                  </span>
+                )}
+                <span className={cn('text-xs tabular-nums', !wrong && 'text-muted-foreground')}>
                   {product.catalogEan}
                   {line.linkId && (
                     <span className="ml-1 inline-flex items-center gap-0.5 text-blue-700 dark:text-blue-300">
@@ -643,6 +724,18 @@ function Row({
             <ArticleStatsButton
               article={{ itm8: product.itm8, name: product.name, ean: product.catalogEan, brand: product.brand }}
             />
+          )}
+          {wrong && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              disabled={pending}
+              onClick={onAccept}
+              aria-label={`Artykuł pasuje do EAN-u ${line.ean}`}
+              title="Artykuł pasuje: zostaw go (zapamiętane w sklepie na kolejne gazetki)"
+            >
+              <CheckIcon />
+            </Button>
           )}
           <Button
             variant="ghost"
