@@ -49,6 +49,11 @@ class ProtocolMacroTests {
                 "WEBCLICK|Mercalys|btnB3_Cloturer_LnkBouton",
                 "PDFPRINTALL|ahk_class AcrobatSDIWindow|60000|2",
                 "WEBWAIT|Les Mousquetaires|Oui|poprawny|");
+        // RetiloDo 1.08 bierze makro od agenta tylko z poleceniem z jego listy na początku (Player.IsMacro, bez
+        // FILE…): inaczej kasuje plik, a agent zgłasza „nie podjął makra”.
+        assertThat(Pattern.compile("^(\\s*(#[^\\n]*)?\\r?\\n)*\\s*(#[^\\n]*\\r?\\n\\s*)*"
+                + "(ASK|CLICK|TEXT|KEY|SLEEP|WEB[A-Z]+|WIN[A-Z]+|EXCEL[A-Z]+|PDF[A-Z]+)\\s*[|;]",
+                Pattern.CASE_INSENSITIVE).matcher("#RESULT|" + "0".repeat(32) + "\r\n" + macro).find()).isTrue();
         // Kolejność: wczytanie pliku, Zakończ, wydruk, pytanie o poprawny wydruk.
         assertThat(macro.indexOf("FILEWAIT")).isLessThan(macro.indexOf("lstZ2_TypeProtocole_TxtBox"));
         assertThat(macro.indexOf("Brak b")).isLessThan(macro.indexOf("btnB3_Cloturer_LnkBouton"));

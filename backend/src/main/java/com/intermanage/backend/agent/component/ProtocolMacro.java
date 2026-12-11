@@ -113,6 +113,9 @@ public final class ProtocolMacro {
         out.add("# Protokół „" + file.kind().label() + "” (typ " + type + ") z pliku " + file.fileName()
                 + (copies > 0 ? ", wydruk: " + copies + " kop." : ", bez wydruku") + " (odtwarzacz od "
                 + PLAYER_VERSION + ")");
+        // RetiloDo bierze plik od agenta tylko wtedy, gdy pierwsze polecenie jest z jego listy (ASK, CLICK, SLEEP,
+        // WEB…, WIN…, PDF…; Player.IsMacro); makro od FILEWAIT kasował bez słowa i agent zgłaszał „nie podjął makra”.
+        out.add("SLEEP|100");
         // Historia przenośnego ma tylko wczytane pliki: najpierw czekamy, aż program sklepu wczyta nasz.
         out.add("FILEWAIT|" + folder.strip() + "|^" + base + "\\.traite[1-9][0-9]*$|" + FILE_TIMEOUT_MS
                 + "|Program sklepu nie wczytał pliku " + file.fileName()

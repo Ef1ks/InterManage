@@ -37,6 +37,12 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'fixed',
         area: 'Aplikacja',
+        topic: 'Protokoły',
+        text: 'Wprowadzanie protokołu w Mercalys rusza na komputerze sklepu. Wcześniej RetiloDo nie podejmował makra i od razu był błąd. Po nieudanym wprowadzeniu jest „Spróbuj ponownie” w oknie protokołu i na liście makr, bez ponownego zapisywania pliku.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
         topic: 'Lista artykułów',
         text: 'Filtry listy artykułów nie rozjeżdżają się już na mniejszym ekranie: pola w jednym rzędzie mają tę samą wysokość, a przełączniki nie wychodzą poza kartę.',
       },

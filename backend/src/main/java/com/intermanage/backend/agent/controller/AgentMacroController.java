@@ -70,7 +70,7 @@ import jakarta.validation.Valid;
  * GET  /api/stores/{storeId}/agent-macros/recent            trwające i ostatnie makra, trwająca aktualizacja danych
  * GET  /api/stores/{storeId}/agent-macros/{id}              stan (odliczanie, w toku, wynik, zebrane kody)
  * POST /api/stores/{storeId}/agent-macros/{id}/cancel       anuluje przed startem na komputerze
- * POST /api/stores/{storeId}/agent-macros/{id}/retry        ponawia makro nowych artykułów, zmian cen albo promocji
+ * POST /api/stores/{storeId}/agent-macros/{id}/retry        ponawia makro nowych artykułów, zmian cen, promocji albo protokołu
  *                                                       z kolektora
  * POST /api/stores/{storeId}/agent-macros/{id}/resume       nieudane makro z krokami od kroku, na którym stanęło
  * POST /api/stores/{storeId}/agent-macros/{id}/loaded       pliki nieudanego makra wczytał człowiek
@@ -329,6 +329,9 @@ public class AgentMacroController {
         }
         if (kind.equals(AgentMacroKind.PROMO_ENTRY.name())) {
             return collectorPromotions.retryMacro(storeId, id, principal.getId());
+        }
+        if (kind.equals(AgentMacroKind.PROTOCOL.name())) {
+            return protocols.retry(storeId, id, principal.getId());
         }
         return productFiles.retry(storeId, id, principal.getId());
     }
