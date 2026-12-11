@@ -6904,6 +6904,8 @@ export type DeliveryStage =
   | 'READY'
   | 'PREVIEW'
   | 'SAVING'
+  | 'WAITING_ARTICLES'
+  | 'WAITING_PRICES'
   | 'CLOSE_QUEUED'
   | 'CLOSING'
   | 'ENTERED'
@@ -6932,6 +6934,8 @@ export type DeliveryProgress = {
   entryEdits: number | null
   enteredAt: string | null
   autoEntry: boolean
+  /** Błąd po zapisie pliku XML: „Wygeneruj XML ponownie”. */
+  xmlRegenerable: boolean
 }
 
 export type DeliveryInvoiceCandidate = {

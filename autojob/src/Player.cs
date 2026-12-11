@@ -1486,6 +1486,6 @@ sealed partial class Player
 
     /// <summary>Linia z makrem w Schowku albo w pliku od agenta: pierwsza linia poleceń (po komentarzach) to znane polecenie.</summary>
     public static bool IsMacro(string text) =>
-        Regex.IsMatch(text, @"^(\s*(#[^\n]*)?\r?\n)*\s*(#[^\n]*\r?\n\s*)*(ASK|CLICK|TEXT|KEY|SLEEP|WEB[A-Z]+|WIN[A-Z]+|EXCEL[A-Z]+|PDF[A-Z]+)\s*[|;]",
+        Regex.IsMatch(text, @"^(\s*(#[^\n]*)?\r?\n)*\s*(#[^\n]*\r?\n\s*)*(ASK|CLICK|TEXT|KEY|SLEEP|WEB[A-Z]+|WIN[A-Z]+|EXCEL[A-Z]+|PDF[A-Z]+|FILE[A-Z]+)\s*[|;]",
             RegexOptions.IgnoreCase);
 }

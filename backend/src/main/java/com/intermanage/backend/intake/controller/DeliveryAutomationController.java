@@ -142,13 +142,27 @@ public class DeliveryAutomationController {
         return intake.response(storeId, id, principal);
     }
 
-    /** Zamknięcie dostawy makrem, gdy nie ruszyło samo (np. nowe artykuły wprowadzone ręcznie). */
+    /** „Wygeneruj XML ponownie” po błędzie (np. makra zamknięcia): nowy plik faktury do programu sklepu. */
+    @PostMapping("/{id}/entry/xml")
+    @PreAuthorize(EDIT)
+    public DeliveryResponse regenerateXml(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        entries.regenerateXml(storeId, id, principal.getId());
+        return intake.response(storeId, id, principal);
+    }
+
+    /**
+     * Zamknięcie dostawy makrem, gdy nie ruszyło samo (np. nowe artykuły wprowadzone ręcznie). {@code articlesConfirmed}:
+     * pracownik potwierdził, że nowe artykuły faktury są w programie sklepu (bez tego 409 z {@code newArticlesPending}).
+     */
     @PostMapping("/{id}/entry/close")
     @PreAuthorize(EDIT)
     public DeliveryResponse close(@PathVariable UUID storeId, @PathVariable UUID id,
+            @RequestParam(defaultValue = "false") boolean articlesConfirmed,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         intake.testStore(storeId);
-        entries.closeNow(storeId, id);
+        entries.closeNow(storeId, id, articlesConfirmed, principal.getId());
         return intake.response(storeId, id, principal);
     }
 

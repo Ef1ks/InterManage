@@ -1,6 +1,7 @@
 package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
@@ -213,10 +214,9 @@ class DeliveryAutomationIntegrationTests {
         assertThat(jdbc.queryForObject("""
                 select count(*) from data_entry_invoice_marks where store_id = ?::uuid and invoice_id = ?::uuid
                 and kind = 'LOADED' and deleted_at is null""", Integer.class, storeId, invoiceId)).isEqualTo(1);
-        assertThat(jdbc.queryForList("""
-                select content from data_entry_price_control_files where store_id = ?::uuid""", byte[].class,
-                storeId)).singleElement().satisfies(content -> assertThat(new String(content,
-                        StandardCharsets.ISO_8859_1)).contains(BREAD_EAN).contains(ROLL_EAN));
+        // Zmiana cen dopiero po zapisie pliku faktury (test pricesGoAfterInvoiceFile…).
+        assertThat(jdbc.queryForObject("select count(*) from data_entry_price_control_files where store_id = ?::uuid",
+                Integer.class, storeId)).isZero();
         // Reset całego wprowadzania przed zakończeniem: plik XML niezapisany przez agenta wypada z kolejki.
         mvc.perform(post(path("/" + id + "/entry/reset")).cookie(owner).with(csrf()))
                 .andExpect(status().isOk())
@@ -388,6 +388,168 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(jsonPath("$.batches[0].lines.length()").value(1))
                 .andExpect(jsonPath("$.batches[0].lines[0].ean").value(BREAD_EAN))
                 .andExpect(jsonPath("$.batches[0].lines[0].salePrice").value(2.5));
+    }
+
+    @Test
+    void deliveryWithUnconfirmedNewArticlesIsNotClosedWithoutConfirmation() throws Exception {
+        String invoiceId = invoice(NUMBER);
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        UUID xmlItem = jdbc.queryForObject("select xml_queue_item_id from deliveries where id = ?::uuid", UUID.class,
+                id);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new StoreFileQueueService.FileSavedByAgent(UUID.fromString(storeId), xmlItem, "data-entry-xml")));
+        waitFor("select count(*) from deliveries where id = ?::uuid and close_queued_at is not null", id);
+        // Faktura z kolejki zamknięć ma nowe artykuły, których nikt nie potwierdził (plik CADBEZP niewczytany).
+        String closing = jdbc.queryForObject("""
+                select id::text from data_entry_invoice_closings where store_id = ?::uuid and document_number = ?
+                and deleted_at is null""", String.class, storeId, NUMBER);
+        String export = jdbc.queryForObject("""
+                insert into product_file_exports (id, store_id, file_name, content_sha256, articles, created_at)
+                values (gen_random_uuid(), ?::uuid, 'CADBEZP_test.xls', 'x', '{}', now()) returning id::text""",
+                String.class, storeId);
+        jdbc.update("update data_entry_invoice_closings set new_articles_export_id = ?::uuid where id = ?::uuid",
+                export, closing);
+        jdbc.update("update data_entry_price_control_files set loaded_at = now() where store_id = ?::uuid", storeId);
+
+        // Godzinne makro zamknięć jej nie zamyka, a dostawa dostaje opis, co zrobić.
+        entries.closeQueued();
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("FAILED"))
+                .andExpect(jsonPath("$.progress.entryError").value(containsString("nie są potwierdzone")));
+        // Ręczne zamknięcie i makro z okna „Zamknij faktury” bez potwierdzenia też nie.
+        mvc.perform(post(path("/" + id + "/entry/close")).cookie(owner).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.newArticlesPending").value(true));
+        mvc.perform(post("/api/stores/" + storeId + "/data-entry/invoice-closings/generated").cookie(owner)
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[\"" + closing + "\"]}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.newArticlesPending").value(true));
+        assertThat(jdbc.queryForObject("""
+                select new_articles_confirmed_at is null and generated_at is null from data_entry_invoice_closings
+                where id = ?::uuid""", Boolean.class, closing)).isTrue();
+
+        // Pracownik potwierdził, że artykuły są w programie sklepu: zamknięcie rusza (tu bez komputera sklepu).
+        mvc.perform(post(path("/" + id + "/entry/close")).param("articlesConfirmed", "true").cookie(owner)
+                        .with(csrf()))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("""
+                select new_articles_confirmed_at is not null from data_entry_invoice_closings where id = ?::uuid""",
+                Boolean.class, closing)).isTrue();
+    }
+
+    @Test
+    void pricesGoAfterInvoiceFileAndCloseWaitsForThemThenXmlCanBeRegenerated() throws Exception {
+        String invoiceId = invoice(NUMBER);
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        // Chleb zmienia cenę, ale zmiana cen czeka na zapis pliku faktury.
+        assertThat(jdbc.queryForObject("select count(*) from data_entry_price_control_files where store_id = ?::uuid",
+                Integer.class, storeId)).isZero();
+        UUID xmlItem = jdbc.queryForObject("select xml_queue_item_id from deliveries where id = ?::uuid", UUID.class,
+                id);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new StoreFileQueueService.FileSavedByAgent(UUID.fromString(storeId), xmlItem, "data-entry-xml")));
+        waitFor("select count(*) from deliveries where id = ?::uuid and close_queued_at is not null", id);
+        assertThat(jdbc.queryForList("""
+                select f.content from deliveries d join data_entry_price_control_files f on f.id = d.price_file_id
+                where d.id = ?::uuid""", byte[].class, id)).singleElement().satisfies(content -> assertThat(
+                        new String(content, StandardCharsets.ISO_8859_1)).contains(BREAD_EAN));
+
+        // Bez wczytanej zmiany cen nie ma zgody na zamknięcie: makro zostawia dostawę w kolejce.
+        entries.closeQueued();
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("WAITING_PRICES"));
+        mvc.perform(post(path("/" + id + "/entry/close")).cookie(owner).with(csrf()))
+                .andExpect(status().isConflict());
+        jdbc.update("update data_entry_price_control_files set loaded_at = now() where store_id = ?::uuid", storeId);
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("CLOSE_QUEUED"));
+
+        // Błąd makra zamknięcia: nowy plik XML, a wpis w kolejce zamknięć wskazuje nowy plik.
+        jdbc.update("update deliveries set entry_state = 'FAILED', close_queued_at = null where id = ?::uuid", id);
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.progress.xmlRegenerable").value(true));
+        mvc.perform(post(path("/" + id + "/entry/xml")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("SAVING"));
+        UUID secondXml = jdbc.queryForObject("select xml_queue_item_id from deliveries where id = ?::uuid", UUID.class,
+                id);
+        assertThat(secondXml).isNotEqualTo(xmlItem);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new StoreFileQueueService.FileSavedByAgent(UUID.fromString(storeId), secondXml, "data-entry-xml")));
+        waitFor("select count(*) from deliveries where id = ?::uuid and close_queued_at is not null", id);
+        assertThat(jdbc.queryForObject("select count(*) from data_entry_price_control_files where store_id = ?::uuid",
+                Integer.class, storeId)).isEqualTo(1);
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("CLOSE_QUEUED"));
+    }
+
+    @Test
+    void invoiceFileWaitsForNewArticlesInStoreProgram() throws Exception {
+        String nomenclatureImport = jdbc.queryForObject("""
+                insert into nomenclature_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    missing_count)
+                values (?::uuid, 'nomenklatury.pdf', 3, 3, 0, 0) returning id""", String.class, storeId);
+        for (String[] item : new String[][] {{"30", "REGION", "30_NAPOJE"}, {"3001", "FAMILY", "PIWO"},
+                {"300101", "SUBFAMILY", "PIWO JASNE"}}) {
+            jdbc.update("""
+                    insert into nomenclatures (store_id, code, level, name, last_import_id, parent_id)
+                    values (?::uuid, ?, ?, ?, ?::uuid, (select n.id from nomenclatures n
+                        where n.store_id = ?::uuid and n.code = left(?, length(?) - 2)))""",
+                    storeId, item[0], item[1], item[2], nomenclatureImport, storeId, item[0], item[0]);
+        }
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        String can = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>PIWO JASNE PUSZKA 0,5L</P_7><GTIN>5901234123457"
+                + "</GTIN><P_8A>SZT</P_8A><P_8B>24</P_8B><P_9A>2.00</P_9A><P_11>48.00</P_11><P_12>23</P_12></FaWiersz>";
+        String id = enteredPreview(NUMBER, can, "75.50");
+        List<Integer> newLines = JsonPath.read(mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andReturn().getResponse().getContentAsString(), "$.lines[?(@.known == false)].no");
+        String accepted = mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lines\":[{\"no\":" + newLines.getFirst()
+                                + ",\"subfamilyCode\":\"300101\",\"salePrice\":3.99,\"name\":\"PIWO JASNE 500ML\"}]}"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(accepted, "$.progress.stage")).as(accepted).isEqualTo("WAITING_ARTICLES");
+        // Najpierw sam plik nowych artykułów: pliku faktury program sklepu nie może jeszcze dostać.
+        assertThat(jdbc.queryForObject("""
+                select count(*) from store_file_queue where store_id = ?::uuid and folder_key = 'data-entry-xml'""",
+                Integer.class, storeId)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from store_file_queue f join deliveries d on d.product_file_item_id = f.id
+                where d.id = ?::uuid""", Integer.class, id)).isEqualTo(1);
+
+        mvc.perform(post(path("/" + id + "/entry/close")).cookie(owner).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.newArticlesPending").value(true));
+        // Pracownik potwierdził artykuły (makro nie ruszyło): dopiero teraz plik faktury.
+        mvc.perform(post(path("/" + id + "/entry/close")).param("articlesConfirmed", "true").cookie(owner)
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("SAVING"));
+        assertThat(jdbc.queryForObject("""
+                select count(*) from store_file_queue f join deliveries d on d.xml_queue_item_id = f.id
+                where d.id = ?::uuid and f.folder_key = 'data-entry-xml'""", Integer.class, id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from product_drafts where store_id = ?::uuid and ean = '5901234123457'""",
+                Integer.class, storeId)).isEqualTo(1);
     }
 
     @Test

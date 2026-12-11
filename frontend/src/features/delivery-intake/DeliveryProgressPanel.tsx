@@ -54,6 +54,16 @@ const STAGES: Record<Exclude<DeliveryStage, 'NEW' | 'CANCELLED'>, { label: strin
     tone: 'busy',
     hint: 'Agent zapisuje plik faktury, zmianę cen i nowe artykuły; potem dostawa trafi do kolejki zamknięć.',
   },
+  WAITING_ARTICLES: {
+    label: 'Czeka na nowe artykuły',
+    tone: 'busy',
+    hint: 'Najpierw nowe artykuły: makro wczytuje je do programu sklepu. Plik faktury powstanie dopiero po nich, żeby program sklepu nie wczytał faktury bez artykułów.',
+  },
+  WAITING_PRICES: {
+    label: 'Czeka na zmianę cen',
+    tone: 'busy',
+    hint: 'Faktura jest w programie sklepu. Zamknięcie ruszy, gdy makro wczyta zmianę cen z tej dostawy.',
+  },
   CLOSE_QUEUED: {
     label: 'Czeka na zamknięcie',
     tone: 'busy',
@@ -74,11 +84,20 @@ const TONES: Record<Tone, string> = {
   neutral: 'bg-muted text-foreground',
 }
 
-const LOCKED: DeliveryStage[] = ['SAVING', 'CLOSE_QUEUED', 'CLOSING', 'ENTERED']
+const LOCKED: DeliveryStage[] = ['SAVING', 'WAITING_ARTICLES', 'WAITING_PRICES', 'CLOSE_QUEUED', 'CLOSING', 'ENTERED']
 /** Etapy wprowadzania, które da się zresetować w całości (wszystko przed „Wprowadzona”). */
-const RESETTABLE: DeliveryStage[] = ['PREVIEW', 'SAVING', 'CLOSE_QUEUED', 'CLOSING', 'FAILED', 'MANUAL']
+const RESETTABLE: DeliveryStage[] = [
+  'PREVIEW',
+  'SAVING',
+  'WAITING_ARTICLES',
+  'WAITING_PRICES',
+  'CLOSE_QUEUED',
+  'CLOSING',
+  'FAILED',
+  'MANUAL',
+]
 /** Plik faktury mógł już trafić do programu sklepu. */
-const AFTER_SAVE: DeliveryStage[] = ['SAVING', 'CLOSE_QUEUED', 'CLOSING', 'FAILED']
+const AFTER_SAVE: DeliveryStage[] = ['SAVING', 'WAITING_PRICES', 'CLOSE_QUEUED', 'CLOSING', 'FAILED']
 
 /** Droga potwierdzonej dostawy do wprowadzenia: faktura KSeF, podgląd, zapis, zamknięcie. */
 export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; delivery: IntakeDelivery }) {
@@ -87,15 +106,16 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
   const [linking, setLinking] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   const [resetting, setResetting] = useState(false)
+  const [askArticles, setAskArticles] = useState(false)
   const { progress } = delivery
   const stage = progress.stage
   if (stage === 'NEW' || stage === 'CANCELLED') return null
   const info = STAGES[stage]
   const running = entry.isPending ? entry.variables?.action : null
 
-  const run = (action: 'preview' | 'reset' | 'close') =>
+  const run = (action: 'preview' | 'reset' | 'close' | 'xml', articlesConfirmed = false) =>
     entry.mutate(
-      { id: delivery.id, action },
+      { id: delivery.id, action, articlesConfirmed },
       {
         onSuccess: (updated) => {
           if (action === 'preview') {
@@ -103,10 +123,20 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
             if (updated.progress.stage === 'PREVIEW' || updated.progress.stage === 'MANUAL') setReviewing(true)
             else toast.warning('Nie udało się przygotować podglądu', { description: updated.progress.entryError })
           }
-          if (action === 'close') toast.success('Zlecono zamknięcie dostawy')
+          if (action === 'close')
+            toast.success(
+              updated.progress.stage === 'SAVING'
+                ? 'Plik faktury idzie do programu sklepu'
+                : 'Zlecono zamknięcie dostawy',
+            )
           if (action === 'reset') toast.success('Wprowadzanie dostawy zresetowane')
+          if (action === 'xml') toast.success('Nowy plik faktury idzie do programu sklepu')
         },
-        onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się'),
+        onError: (error) => {
+          // Faktura ma nowe artykuły, których nikt nie potwierdził: zamknięcie dopiero po „Są w programie sklepu”.
+          if (error instanceof ApiError && error.problem.newArticlesPending === true) setAskArticles(true)
+          else toast.error(error instanceof ApiError ? error.message : 'Nie udało się')
+        },
       },
     )
 
@@ -180,6 +210,30 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
               Podgląd zmian
             </Button>
           )}
+          {canEdit && stage === 'WAITING_ARTICLES' && (
+            <Button
+              size="sm"
+              variant="outline"
+              loading={running === 'close'}
+              disabled={entry.isPending}
+              onClick={() => setAskArticles(true)}
+              title="Gdy makro nie ruszyło, a artykuły wprowadzono ręcznie"
+            >
+              Artykuły są w programie sklepu
+            </Button>
+          )}
+          {canEdit && stage === 'FAILED' && progress.xmlRegenerable && (
+            <Button
+              size="sm"
+              variant="outline"
+              loading={running === 'xml'}
+              disabled={entry.isPending}
+              onClick={() => run('xml')}
+              title="Nowy plik XML faktury do programu sklepu, potem zamknięcie jak zwykle"
+            >
+              Wygeneruj XML ponownie
+            </Button>
+          )}
           {canEdit && (stage === 'FAILED' || stage === 'CLOSE_QUEUED') && (
             <Button
               size="sm"
@@ -238,6 +292,30 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
               }}
             >
               Resetuj
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={askArticles} onOpenChange={setAskArticles}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Czy nowe artykuły są już w programie sklepu?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Faktura ma nowe artykuły, a makro „Wczytaj nowe artykuły” nie potwierdziło, że je założyło. Potwierdź
+              dopiero wtedy, gdy wszystkie są w Mercalys: dopiero wtedy powstanie plik faktury, bo program sklepu
+              wczytuje go sam i bez artykułów przyjąłby dokument z błędami.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Jeszcze nie</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setAskArticles(false)
+                run('close', true)
+              }}
+            >
+              Tak, są w programie sklepu
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

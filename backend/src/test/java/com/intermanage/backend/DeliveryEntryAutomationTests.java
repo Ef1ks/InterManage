@@ -78,7 +78,12 @@ class DeliveryEntryAutomationTests {
     void longNameIsShortenedKeepingTheMeasure() {
         Measure measure = Measure.parse("400G");
         String fitted = ArticleName.fit("JOGURT NATURALNY GESTY KREMOWY WIEJSKI 400G", measure, 30);
-        assertThat(fitted).hasSizeLessThanOrEqualTo(30).endsWith(" 400G").startsWith("JOGU").contains("NATU.");
+        assertThat(fitted).hasSizeLessThanOrEqualTo(30).endsWith(" 400G").startsWith("JOGU").contains("NATU ")
+                .doesNotContain(".");
+        // Kropki z faktury też znikają, ułamek w mierze dostaje przecinek.
+        assertThat(ArticleName.fit("SALATA KR. POCH. LODOWA ZIELONA SWIEZA 1.5KG", Measure.parse("1.5KG"), 30))
+                .hasSizeLessThanOrEqualTo(30).doesNotContain(".").endsWith(" 1,5KG");
+        assertThat(ArticleName.withoutDots("KR. POCH. 0.5L")).isEqualTo("KR POCH 0,5L");
         assertThat(ArticleName.fit("CHLEB 350G", Measure.parse("350G"), 30)).isEqualTo("CHLEB 350G");
         assertThat(ArticleName.fit("ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJ", null, 30)).hasSize(30);
     }

@@ -49,13 +49,14 @@ public record DeliveryResponse(
      * wprowadzania ({@code EntryState}: PREVIEW, SAVING, CLOSING, ENTERED, FAILED, MANUAL; CLOSE_QUEUED: zapisana, czeka
      * na godzinne makro zamknięć), przy anulowanej CANCELLED.
      * {@code autoEntry}: dostawca z automatem bez akceptacji.
+     * {@code xmlRegenerable}: błąd po zapisie pliku XML, „Wygeneruj XML ponownie” jest możliwe.
      * {@code invoicePickedByAi}: faktura wybrana przez AI ze zdjęcia WZ; {@code invoiceAiReason}: uzasadnienie modelu
      * (też gdy żadnej nie wybrał).
      */
     public record Progress(String stage, InvoiceRef invoice, InvoiceRef correction, boolean invoiceLinkedManually,
             boolean invoicePickedByAi, String invoiceAiReason,
             String entryError, boolean entryAuto, Integer entryEdits, Instant enteredAt,
-            boolean autoEntry) {
+            boolean autoEntry, boolean xmlRegenerable) {
     }
 
     public record InvoiceRef(UUID id, String invoiceNumber, LocalDate issueDate, BigDecimal netAmount,

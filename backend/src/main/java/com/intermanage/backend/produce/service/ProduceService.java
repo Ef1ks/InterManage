@@ -80,6 +80,8 @@ public class ProduceService {
 
     /** Rejon nomenklatury warzyw i owoców. */
     public static final String REGION = "14";
+    /** Rejony mięsa z lady (jak w Zakupie mięsa): z faktur czekają tu na ceny jak warzywa. */
+    public static final List<String> MEAT_REGIONS = List.of("24", "46");
     /** Tyle wstecz szukamy dostaw z pozycjami bez ceny. */
     static final java.time.Duration HISTORY = java.time.Duration.ofDays(14);
     /** {@link DataEntryService#lookup} bierze najwyżej 500 kodów naraz. */
@@ -128,6 +130,15 @@ public class ProduceService {
         this.fileQueue = fileQueue;
         this.macros = macros;
         this.pdf = pdf;
+    }
+
+    /**
+     * Artykuł z faktury czeka na cenę tutaj, a nie dostaje ceny sugerowanej przy wprowadzaniu: warzywa (rejon 14) i
+     * mięso z lady (rejony 24 i 46).
+     */
+    public static boolean pricedHere(String subfamilyCode) {
+        return subfamilyCode != null && (subfamilyCode.startsWith(REGION)
+                || MEAT_REGIONS.stream().anyMatch(subfamilyCode::startsWith));
     }
 
     /** Linia z rejonu: rejon z dokumentu albo podrodzina artykułu z kartoteki. */
@@ -216,8 +227,7 @@ public class ProduceService {
             return;
         }
         List<ExportRequest.Row> rows = event.request().rows().stream()
-                .filter(row -> row.known() && row.ean() != null && row.subfamilyCode() != null
-                        && row.subfamilyCode().startsWith(REGION))
+                .filter(row -> row.known() && row.ean() != null && pricedHere(row.subfamilyCode()))
                 .toList();
         if (rows.isEmpty()) {
             return;
@@ -266,7 +276,30 @@ public class ProduceService {
                     scale(item.suggested, 2), scale(item.salePrice, 2)));
         }
         lines.saveAll(created);
+        supersede(batch);
         return created.size();
+    }
+
+    /**
+     * Ten sam artykuł w kilku dostawach bez zmienionej ceny: zostaje tylko najnowsza dostawa (data dokumentu, potem
+     * chwila wczytania), starsze pozycje znikają z tabeli, bo cenę ustala się do ostatniego zakupu.
+     */
+    private void supersede(ProduceBatch batch) {
+        Set<String> itm8s = lines.findByBatches(List.of(batch.getId())).stream().map(ProduceLine::getItm8)
+                .collect(Collectors.toSet());
+        if (itm8s.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        java.util.Comparator<ProduceLine> newest = java.util.Comparator
+                .comparing((ProduceLine line) -> line.getBatch().getDocumentDate(),
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+                .thenComparing(line -> line.getBatch().getCreatedAt());
+        lines.findOpen(batch.getStoreId(), itm8s, now.minus(HISTORY)).stream()
+                .collect(Collectors.groupingBy(ProduceLine::getItm8)).values().forEach(group -> {
+                    ProduceLine kept = group.stream().max(newest).orElseThrow();
+                    group.stream().filter(line -> line != kept).forEach(line -> line.supersede(now));
+                });
     }
 
     // ---------- tabela
@@ -283,14 +316,13 @@ public class ProduceService {
         Map<UUID, List<ProduceLine>> byBatch = lines.findByBatches(recent.stream().map(ProduceBatch::getId).toList())
                 .stream().collect(Collectors.groupingBy(line -> line.getBatch().getId(), LinkedHashMap::new,
                         Collectors.toList()));
-        List<ProduceLine> open = byBatch.values().stream().flatMap(List::stream).filter(line -> !line.isChanged())
+        List<ProduceLine> open = byBatch.values().stream().flatMap(List::stream).filter(ProduceLine::isOpen)
                 .toList();
         Live live = live(storeId, open, compared);
         List<ProduceOverview.Batch> result = new ArrayList<>();
         for (ProduceBatch batch : recent) {
             List<ProduceLine> all = byBatch.getOrDefault(batch.getId(), List.of());
-            List<ProduceOverview.Line> visible = all.stream().filter(line -> !line.isChanged())
-                    .map(live::line).toList();
+            List<ProduceOverview.Line> visible = all.stream().filter(ProduceLine::isOpen).map(live::line).toList();
             if (visible.isEmpty()) {
                 continue;
             }
@@ -443,8 +475,10 @@ public class ProduceService {
         if (comparedStores(storeId, userId).stream().noneMatch(store -> store.id().equals(otherStoreId))) {
             throw ApiException.forbidden("Ten sklep nie jest zaprzyjaźniony ani nie należy do Twoich sklepów");
         }
-        return products.findBySubfamilyRange(otherStoreId, REGION, String.valueOf(Integer.parseInt(REGION) + 1))
-                .stream().map(mapper::toCandidate).toList();
+        List<String> regions = new ArrayList<>(List.of(REGION));
+        regions.addAll(MEAT_REGIONS);
+        return regions.stream().flatMap(region -> products.findBySubfamilyRange(otherStoreId, region,
+                String.valueOf(Integer.parseInt(region) + 1)).stream()).map(mapper::toCandidate).toList();
     }
 
     // ---------- zmiana cen
@@ -466,6 +500,9 @@ public class ProduceService {
         for (ProduceLine line : found) {
             if (line.isChanged()) {
                 throw ApiException.conflict("Cena „" + line.getName() + "” jest już zmieniona. Odśwież stronę");
+            }
+            if (line.isSuperseded()) {
+                throw ApiException.conflict("„" + line.getName() + "” przyszło w nowszej dostawie. Odśwież stronę");
             }
             if (!line.getBatch().keepsUnchanged(now)) {
                 throw ApiException.conflict("Pozycje dostawy " + line.getBatch().getDocumentNumber()

@@ -180,7 +180,10 @@ function JobRow({
   const canRetry =
     newest &&
     failed(job) &&
-    (job.kind === 'PRODUCT_FILES' || job.kind === 'PRICE_CONTROL' || job.kind === 'PROMO_ENTRY')
+    (job.kind === 'PRODUCT_FILES' ||
+      job.kind === 'PRICE_CONTROL' ||
+      job.kind === 'PROMO_ENTRY' ||
+      job.kind === 'PROTOCOL')
   // Makro z krokami (kody MEA, ITM8, karty, pliki nowych artykułów): od kroku, na którym stanęło, zamiast od początku.
   const canResume = failed(job) && job.resumable
   return (

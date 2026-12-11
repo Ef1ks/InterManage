@@ -3,12 +3,15 @@ package com.intermanage.backend.agent.service;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.agent.component.ProtocolMacro;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
+import com.intermanage.backend.agent.entity.AgentMacroJob;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
@@ -27,6 +30,9 @@ public class ProtocolMacroService {
 
     private static final List<AgentMacroStatus> BLOCKING = List.of(AgentMacroStatus.QUEUED,
             AgentMacroStatus.OFFERED, AgentMacroStatus.RUNNING, AgentMacroStatus.DONE);
+
+    /** Liczba kopii z poprzedniego makra (bez wydruku: brak PDFPRINTALL). */
+    private static final Pattern COPIES = Pattern.compile("(?m)^PDFPRINTALL\\|[^|\\r\\n]*\\|\\d+\\|(\\d+)\\s*$");
 
     private final AgentMacroService macros;
     private final AgentMacroJobRepository jobs;
@@ -49,6 +55,20 @@ public class ProtocolMacroService {
     @Transactional
     public AgentMacroApi.Job fromCollector(UUID storeId, String fileName, int copies, String collector) {
         return start(storeId, fileName, copies, null, null, collector == null ? "" : " · " + collector);
+    }
+
+    /**
+     * „Spróbuj ponownie” po nieudanym makrze: ten sam plik i ta sama liczba kopii, makro zbudowane od nowa (dzisiejszy
+     * termin, bieżąca wersja makra).
+     */
+    @Transactional
+    public AgentMacroApi.Job retry(UUID storeId, UUID jobId, UUID userId) {
+        AgentMacroJob job = jobs.findByIdAndStoreId(jobId, storeId)
+                .filter(found -> found.getKind() == AgentMacroKind.PROTOCOL)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono makra"));
+        Matcher copies = COPIES.matcher(job.getMacro() == null ? "" : job.getMacro());
+        return start(storeId, job.getReference(), copies.find() ? Integer.parseInt(copies.group(1)) : 0, null, userId,
+                "");
     }
 
     private AgentMacroApi.Job start(UUID storeId, String fileName, int copies, UUID agentId, UUID userId,

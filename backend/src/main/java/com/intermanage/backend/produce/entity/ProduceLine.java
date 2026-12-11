@@ -84,6 +84,9 @@ public class ProduceLine {
     @Column(name = "macro_job_id")
     private UUID macroJobId;
 
+    @Column(name = "superseded_at")
+    private Instant supersededAt;
+
     protected ProduceLine() {
     }
 
@@ -116,6 +119,24 @@ public class ProduceLine {
 
     public boolean isChanged() {
         return changedAt != null;
+    }
+
+    /** Nowsza dostawa tego samego artykułu przyszła, zanim ktoś zmienił cenę: ta pozycja znika z tabeli. */
+    public void supersede(Instant at) {
+        this.supersededAt = at;
+    }
+
+    public boolean isSuperseded() {
+        return supersededAt != null;
+    }
+
+    /** W tabeli do ustawienia ceny: bez zmienionej ceny i bez nowszej dostawy tego artykułu. */
+    public boolean isOpen() {
+        return changedAt == null && supersededAt == null;
+    }
+
+    public Instant getSupersededAt() {
+        return supersededAt;
     }
 
     public UUID getId() {

@@ -7,7 +7,7 @@ import { SegmentedField } from '@/components/form/segmented-field'
 import { SavedFolder } from '@/components/SavedFolder'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { useAgentComputers } from '@/features/agent-macros/api'
+import { isActive, useAgentComputers } from '@/features/agent-macros/api'
 import { RemoteMacroButton, RemoteMacroStatus, useRemoteMacro } from '@/features/agent-macros/RemoteMacro'
 import { useCan } from '@/features/auth/api'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
@@ -104,6 +104,8 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
     matches: (job) => job.kind === 'PROTOCOL' && saved !== null && job.reference === saved.fileName,
   })
   const macroReady = canRunMacro && computers.length > 0
+  // Makro się nie udało (np. nikt go nie podjął): ten sam plik można zlecić jeszcze raz.
+  const canRetry = remote.job !== null && !isActive(remote.job) && remote.job.status !== 'DONE'
   const visible = PROTOCOLS.filter((protocol) => !settings?.hiddenProtocols.includes(protocol.kind))
 
   const choose = (kind: ProtocolKind, number: number, label: string) => {
@@ -198,10 +200,10 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
               <Button variant="outline" onClick={() => close(false)}>
                 {remote.job ? 'Zamknij' : 'Nie teraz'}
               </Button>
-              {!remote.job && (
+              {(!remote.job || canRetry) && (
                 <RemoteMacroButton
                   computers={computers}
-                  label="Wprowadź w Mercalys"
+                  label={canRetry ? 'Spróbuj ponownie' : 'Wprowadź w Mercalys'}
                   busy={remote.busy}
                   disabled={remote.busy}
                   onRun={runMacro}

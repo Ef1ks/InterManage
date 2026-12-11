@@ -1,4 +1,12 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
 import { Combobox } from '@base-ui/react/combobox'
 import { CheckIcon, XIcon } from 'lucide-react'
 
@@ -55,9 +63,106 @@ function rankOptions(options: ComboboxOption[], query: string): ComboboxOption[]
   return groups.flat()
 }
 
+/** Odległość od krawędzi listy (px), przy której lista przewija się sama w trakcie przeciągania. */
+const EDGE = 28
+
+/**
+ * Zaznaczanie kilku pozycji przeciągnięciem myszy po liście: wciśnięcie na pozycji i przejazd po kolejnych ustawia je
+ * wszystkie na stan przeciwny do pierwszej (pierwsza niezaznaczona = zaznaczanie, zaznaczona = odznaczanie). Zwykły
+ * klik działa jak dotąd, bo tryb przeciągania rusza dopiero po wejściu na inną pozycję. Przy górnej i dolnej krawędzi
+ * lista przewija się sama. Puszczenie przycisku po przeciągnięciu nie przełącza już pozycji pod kursorem (Base UI
+ * zaznacza też pozycję, na której puszczono mysz).
+ */
+function useDragSelect(value: string[], onChange: (value: string[]) => void) {
+  const current = useRef(value)
+  useLayoutEffect(() => {
+    current.current = value
+  }, [value])
+  const state = useRef<{ start: string; add: boolean; dragged: boolean } | null>(null)
+  const scroll = useRef<{ list: HTMLElement; speed: number; frame: number } | null>(null)
+
+  const apply = (item: string) => {
+    const drag = state.current
+    if (!drag) return
+    const has = current.current.includes(item)
+    if (has === drag.add) return
+    const next = drag.add ? [...current.current, item] : current.current.filter((entry) => entry !== item)
+    current.current = next
+    onChange(next)
+  }
+
+  const stopScroll = () => {
+    if (scroll.current) cancelAnimationFrame(scroll.current.frame)
+    scroll.current = null
+  }
+
+  const end = () => {
+    window.removeEventListener('pointerup', end)
+    window.removeEventListener('blur', end)
+    stopScroll()
+    // Klik i mouseup po przeciągnięciu przychodzą po pointerup, więc znacznik zostaje do następnego wciśnięcia.
+    if (state.current) state.current = { ...state.current, start: '' }
+  }
+
+  const blockAfterDrag = (event: { stopPropagation: () => void; preventDefault: () => void }) => {
+    if (state.current?.dragged) {
+      event.stopPropagation()
+      event.preventDefault()
+    }
+  }
+
+  return {
+    listProps: {
+      onClickCapture: blockAfterDrag,
+      onMouseUpCapture: blockAfterDrag,
+      onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+        if (!state.current?.start || !(event.buttons & 1)) return
+        const list = event.currentTarget
+        const box = list.getBoundingClientRect()
+        const speed =
+          event.clientY < box.top + EDGE
+            ? -Math.ceil((box.top + EDGE - event.clientY) / 3)
+            : event.clientY > box.bottom - EDGE
+              ? Math.ceil((event.clientY - box.bottom + EDGE) / 3)
+              : 0
+        if (speed === 0) return stopScroll()
+        if (scroll.current) {
+          scroll.current.speed = speed
+          return
+        }
+        const step = () => {
+          if (!scroll.current) return
+          scroll.current.list.scrollTop += scroll.current.speed
+          scroll.current.frame = requestAnimationFrame(step)
+        }
+        scroll.current = { list, speed, frame: requestAnimationFrame(step) }
+      },
+    },
+    itemProps: (item: string) => ({
+      onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+        state.current = null
+        if (event.button !== 0 || event.pointerType !== 'mouse') return
+        state.current = { start: item, add: !current.current.includes(item), dragged: false }
+        window.addEventListener('pointerup', end)
+        window.addEventListener('blur', end)
+      },
+      onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => {
+        const drag = state.current
+        if (!drag?.start || !(event.buttons & 1) || (item === drag.start && !drag.dragged)) return
+        if (!drag.dragged) {
+          drag.dragged = true
+          apply(drag.start)
+        }
+        apply(item)
+      },
+    }),
+  }
+}
+
 /**
  * Wybór wielu pozycji z długiej listy z wyszukiwarką (np. sklepy pracownika). Wybrane pozycje są etykietami
- * w polu, lista podpowiedzi filtruje się po wpisanym tekście. Z react-hook-form używaj przez `Controller`.
+ * w polu, lista podpowiedzi filtruje się po wpisanym tekście, a kilka pozycji naraz zaznacza przeciągnięcie myszą po
+ * liście. Z react-hook-form używaj przez `Controller`.
  */
 export function MultiComboboxField({
   label,
@@ -79,6 +184,7 @@ export function MultiComboboxField({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const filtered = useMemo(() => rankOptions(options, query), [options, query])
+  const drag = useDragSelect(value, onChange)
 
   return (
     <div className={cn('grid min-w-0 grid-cols-1 gap-2', className)}>
@@ -141,11 +247,15 @@ export function MultiComboboxField({
               <Combobox.Empty className="px-3 py-3 text-sm text-muted-foreground empty:hidden">
                 {emptyText}
               </Combobox.Empty>
-              <Combobox.List className="max-h-72 scroll-py-1 overflow-y-auto overscroll-contain p-1 data-empty:p-0">
+              <Combobox.List
+                {...drag.listProps}
+                className="max-h-72 scroll-py-1 overflow-y-auto overscroll-contain p-1 data-empty:p-0"
+              >
                 {(option: ComboboxOption) => (
                   <Combobox.Item
                     key={option.value}
                     value={option}
+                    {...drag.itemProps(option.value)}
                     className="relative grid cursor-pointer gap-0.5 rounded-lg py-2 pr-9 pl-2.5 text-sm outline-none select-none data-highlighted:bg-muted"
                   >
                     <span className="truncate tabular-nums">{option.label}</span>
