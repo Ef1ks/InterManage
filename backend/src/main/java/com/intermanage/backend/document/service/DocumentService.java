@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -115,6 +116,11 @@ public class DocumentService {
     private final DeliveryReportClosingDeliveryRepository closingDeliveries;
     private final DocumentTransferTargetRepository transferTargets;
     private final DocumentGratisArticleService gratisArticles;
+    private final ApplicationEventPublisher events;
+
+    /** Raport dokumentów sklepu zapisany: nowe przyjęcia PZ mogą zamknąć czekające sprawy innych modułów. */
+    public record DocumentsImported(UUID storeId) {
+    }
 
     public DocumentService(TransactionTemplate transaction, DocumentReportParser reportParser,
             DocumentMapper documentMapper, DocumentImportRepository imports, DocumentRepository documents,
@@ -124,7 +130,9 @@ public class DocumentService {
             SupplierRepository suppliers, NomenclatureRepository nomenclatures, DeliveryNotePdf deliveryNotePdf,
             InvoiceAmountCheckService amountCheckService, DocumentManualInvoiceService manualInvoices,
             DeliveryReportClosingDeliveryRepository closingDeliveries,
-            DocumentTransferTargetRepository transferTargets, DocumentGratisArticleService gratisArticles) {
+            DocumentTransferTargetRepository transferTargets, DocumentGratisArticleService gratisArticles,
+            ApplicationEventPublisher events) {
+        this.events = events;
         this.gratisArticles = gratisArticles;
         this.transferTargets = transferTargets;
         this.amountCheckService = amountCheckService;
@@ -417,6 +425,11 @@ public class DocumentService {
             ksefLinks.attachPendingCorrections(storeId, userId);
         } catch (RuntimeException e) {
             log.warn("Nie udało się przypiąć korekt do przyjęć po imporcie dokumentów sklepu {}", storeId, e);
+        }
+        try {
+            events.publishEvent(new DocumentsImported(storeId));
+        } catch (RuntimeException e) {
+            log.warn("Po imporcie dokumentów sklepu {}", storeId, e);
         }
         return result;
     }

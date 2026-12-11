@@ -93,6 +93,10 @@ public class AppUser {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** Pasek i licznik nowych wersji programów z „Do pobrania” (Moje konto, domyślnie wyłączone). */
+    @Column(name = "download_notifications", nullable = false)
+    private boolean downloadNotifications;
+
     protected AppUser() {
     }
 
@@ -258,6 +262,14 @@ public class AppUser {
     /** Czy konto zleca zadania: właściciel zawsze, inni z włączonym zlecaniem. */
     public boolean mayAssignTasks() {
         return canAssignTasks || isOwner();
+    }
+
+    public boolean isDownloadNotifications() {
+        return downloadNotifications;
+    }
+
+    public void setDownloadNotifications(boolean downloadNotifications) {
+        this.downloadNotifications = downloadNotifications;
     }
 
     public boolean isEnabled() {

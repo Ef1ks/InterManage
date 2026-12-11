@@ -76,6 +76,14 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID> {
 
     Optional<Delivery> findByDepositJobId(UUID depositJobId);
 
+    /** Dostawy w trakcie wprowadzania albo przerwane (zapis, zamykanie, błąd), do sprawdzenia, czy faktura już weszła. */
+    @Query("""
+            select d from Delivery d where d.cancelledAt is null and d.ksefInvoiceId is not null
+            and d.entryState in (com.intermanage.backend.intake.entity.EntryState.SAVING,
+                com.intermanage.backend.intake.entity.EntryState.CLOSING,
+                com.intermanage.backend.intake.entity.EntryState.FAILED)""")
+    List<Delivery> findUnfinishedEntries();
+
     /** Dostawy sklepu z zapisanym plikiem nowych artykułów, które czekają na makro CADBEZP przed zamknięciem. */
     @Query("""
             select d from Delivery d where d.storeId = :storeId

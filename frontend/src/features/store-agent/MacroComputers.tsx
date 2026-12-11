@@ -25,6 +25,8 @@ const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   PLU_CARD: 'Karta PLU ze zdjęcia',
   DEPOSIT: 'Kaucje (przyjęcie dostaw i Wprowadzanie danych)',
   PLU_CODES: 'Kody PLU z Wprowadzania danych',
+  REGULAR_PRICE: 'Ceny zwykłe artykułów w promocji (Zakupy warzyw, mięso z bazy)',
+  PROTOCOL: 'Protokoły (likwidacje, potrzeby sklepu, MM…) z kolektora i ze strony',
   BASE_RECEIVE: 'Wprowadzenie dostawy z bazy',
   BASE_CLOSE: 'Zakończenie dostawy z bazy',
   ITM8_COLLECT: 'Zbieranie brakujących ITM8',

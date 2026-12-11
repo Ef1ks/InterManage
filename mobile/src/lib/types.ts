@@ -34,6 +34,16 @@ export type Me = {
 
 export type MobileLogin = { token: string; me: Me }
 
+/** Hasło się zgadza, ale konto ma weryfikację dwuetapową: serwer czeka na kod z aplikacji albo z maila. */
+export type TwoFactorChallenge = {
+  twoFactorRequired: true
+  challenge: string
+  method: 'TOTP' | 'EMAIL'
+  /** Zakryty adres, na który poszedł kod (przy `EMAIL`). */
+  destination: string | null
+  expiresAt: string
+}
+
 export type ProductListItem = {
   itm8: string
   ean: string

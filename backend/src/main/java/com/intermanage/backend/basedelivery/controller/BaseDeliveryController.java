@@ -25,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
+import com.intermanage.backend.basedelivery.dto.BaseDeliveryRunResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliverySummary;
 import com.intermanage.backend.basedelivery.dto.BasePortalDocument;
 import com.intermanage.backend.basedelivery.dto.BasePriceDifferencesRequest;
@@ -34,6 +35,7 @@ import com.intermanage.backend.basedelivery.dto.MeaConfirmRequest;
 import com.intermanage.backend.basedelivery.dto.MeaOverview;
 import com.intermanage.backend.basedelivery.dto.TemporaryNoteResponse;
 import com.intermanage.backend.basedelivery.service.BaseDeliveryPortalService;
+import com.intermanage.backend.basedelivery.service.BaseDeliveryRunService;
 import com.intermanage.backend.basedelivery.service.BaseDeliveryService;
 import com.intermanage.backend.basedelivery.service.BaseReceivingService;
 import com.intermanage.backend.basedelivery.service.MeaCodeService;
@@ -55,9 +57,11 @@ public class BaseDeliveryController {
     private final MeaCodeService meaCodes;
     private final BaseDeliveryPortalService portal;
     private final BaseReceivingService receiving;
+    private final BaseDeliveryRunService runs;
 
     public BaseDeliveryController(BaseDeliveryService deliveries, MeaCodeService meaCodes,
-            BaseDeliveryPortalService portal, BaseReceivingService receiving) {
+            BaseDeliveryPortalService portal, BaseReceivingService receiving, BaseDeliveryRunService runs) {
+        this.runs = runs;
         this.receiving = receiving;
         this.deliveries = deliveries;
         this.meaCodes = meaCodes;
@@ -130,6 +134,25 @@ public class BaseDeliveryController {
     @PreAuthorize(ACCESS)
     public BaseReceivingResponse receiving(@PathVariable UUID storeId, @PathVariable UUID id) {
         return receiving.get(storeId, id);
+    }
+
+    /** Ostatni przebieg „Wprowadź całą dostawę” (pusty, gdy nie było). */
+    @GetMapping("/base-deliveries/{id}/run")
+    @PreAuthorize(ACCESS)
+    public ResponseEntity<BaseDeliveryRunResponse> run(@PathVariable UUID storeId, @PathVariable UUID id) {
+        BaseDeliveryRunResponse run = runs.get(storeId, id);
+        return run == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(run);
+    }
+
+    /**
+     * „Wprowadź całą dostawę”: ceny mięsa, warzywa do Zakupów warzyw i makra po kolei aż do zakończenia; wznowienie
+     * przebiegu, który stanął. Makra zleca {@code DATA_ENTRY:EDIT}.
+     */
+    @PostMapping("/base-deliveries/{id}/run")
+    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    public BaseDeliveryRunResponse startRun(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return runs.start(storeId, id, principal.getId());
     }
 
     /** Numer zamówienia wpisany ręcznie; makra zleca {@code DATA_ENTRY:EDIT}, więc numer też. */

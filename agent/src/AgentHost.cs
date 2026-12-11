@@ -37,6 +37,8 @@ internal sealed class AgentHost : IDisposable
     private readonly object gate = new();
     private CancellationTokenSource? running;
     private FolderWatcher? watcher;
+    private PortalRunner? portal;
+    private CancellationToken portalCancel;
     private string? lastProblem;
 
     public event Action? StateChanged;
@@ -118,6 +120,8 @@ internal sealed class AgentHost : IDisposable
             Config = null;
             running = cts;
             watcher = folders;
+            portal = new PortalRunner(this);
+            portalCancel = cts.Token;
         }
         var cancel = cts.Token;
         Set(AgentState.Degraded, "Łączenie z " + settings.ServerUrl + "…");
@@ -137,6 +141,7 @@ internal sealed class AgentHost : IDisposable
             Streaming = false;
             watcher?.Dispose();
             watcher = null;
+            portal = null;
             Api?.Dispose();
             Api = null;
             Config = null;
@@ -345,6 +350,10 @@ internal sealed class AgentHost : IDisposable
                 case "data":
                     var fresh = ApiClient.Parse<StreamData>(data);
                     if (fresh != null) ReportDataUpdate(fresh.DataUpdate);
+                    break;
+                case "portal":
+                    // Od 1.20.0: czeka sprawdzenie stron portalu Grupy Muszkieterów (tylko główny agent).
+                    portal?.Signal(portalCancel);
                     break;
             }
         }

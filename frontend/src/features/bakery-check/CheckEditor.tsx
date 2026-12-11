@@ -76,7 +76,7 @@ export function CheckEditor({ storeId }: { storeId: string }) {
       <BackLink to={`${bakeryPath}?dostawca=${check.supplierId}`}>Weryfikacja piekarni</BackLink>
       <PageHeader
         title={check.supplierName}
-        description="Weryfikacja WZ, faktury z korektami i bonu po korektach."
+        description="Zakup z WZ kontra bon, zwrot dopisany na WZ kontra korekta od dostawcy."
         actions={
           <Button variant="outline" onClick={deleteCheck} loading={remove.isPending}>
             <Trash2Icon />
@@ -186,7 +186,7 @@ function Documents({
     <div className="grid gap-x-8 gap-y-4 rounded-xl border bg-card px-4 py-3 lg:grid-cols-2">
       <div className="min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-medium">Bon po korektach</h2>
+          <h2 className="text-sm font-medium">Bon</h2>
           <Button variant="ghost" size="sm" onClick={() => onPick('bon')}>
             <PlusIcon />
             Przypnij bon
@@ -205,8 +205,8 @@ function Documents({
                 <span className="min-w-0 flex-1 truncate text-muted-foreground tabular-nums">
                   {[
                     formatDocumentDate(bon.documentDate),
-                    `${formatMoney(bon.correctedValue ?? bon.purchaseValue)} zł`,
-                    bon.correctionCount > 0 && `korekty: ${bon.correctionCount}`,
+                    `${formatMoney(bon.purchaseValue)} zł`,
+                    bon.correctionCount > 0 && `korekty w sklepie: ${bon.correctionCount} (nie odliczane)`,
                   ]
                     .filter(Boolean)
                     .join(' · ')}

@@ -26,6 +26,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -34,11 +35,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.store.service.StoreFileQueueService;
 import com.intermanage.backend.intake.component.DeliveryDocumentReader;
 import com.intermanage.backend.intake.component.DeliveryEntryAssistant;
 import com.intermanage.backend.intake.component.DeliveryInvoicePicker;
+import com.intermanage.backend.document.service.DocumentService;
+import com.intermanage.backend.intake.service.DeliveryEntryService;
 import com.intermanage.backend.intake.service.DeliveryInvoiceAiService;
 import com.intermanage.backend.intake.service.DeliveryInvoiceService;
 import com.jayway.jsonpath.JsonPath;
@@ -81,6 +86,15 @@ class DeliveryAutomationIntegrationTests {
 
     @Autowired
     DeliveryInvoiceAiService invoicesByAi;
+
+    @Autowired
+    DeliveryEntryService entries;
+
+    @Autowired
+    ApplicationEventPublisher events;
+
+    @Autowired
+    TransactionTemplate transactions;
 
     @MockitoBean
     DeliveryDocumentReader reader;
@@ -201,8 +215,13 @@ class DeliveryAutomationIntegrationTests {
                 select content from data_entry_price_control_files where store_id = ?::uuid""", byte[].class,
                 storeId)).singleElement().satisfies(content -> assertThat(new String(content,
                         StandardCharsets.ISO_8859_1)).contains(BREAD_EAN).contains(ROLL_EAN));
+        // Reset całego wprowadzania przed zakończeniem: plik XML niezapisany przez agenta wypada z kolejki.
         mvc.perform(post(path("/" + id + "/entry/reset")).cookie(owner).with(csrf()))
-                .andExpect(status().isConflict());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("READY"));
+        assertThat(jdbc.queryForObject("""
+                select count(*) from store_file_queue where store_id = ?::uuid and folder_key = 'data-entry-xml'
+                and removed_at is null""", Integer.class, storeId)).isZero();
     }
 
     @Test
@@ -275,6 +294,46 @@ class DeliveryAutomationIntegrationTests {
     }
 
     @Test
+    void deliveryInSavingBecomesEnteredWhenInvoiceClosedInStore() throws Exception {
+        String invoiceId = invoice(NUMBER);
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("SAVING"));
+        assertThat(entries.syncEntered()).isZero();
+
+        // Fakturę zamknięto w programie sklepu bez agenta: PZ z jej numerem przyszło w raporcie dokumentów.
+        String importId = jdbc.queryForObject("""
+                insert into document_imports (store_id, file_name, total_lines, saved_lines, created_count,
+                    updated_count, skipped_lines)
+                values (?::uuid, 'dokumenty.xlsx', 1, 1, 1, 0, 0) returning id::text""", String.class, storeId);
+        jdbc.update("""
+                insert into documents (store_id, type, number, document_date, line_count, purchase_value,
+                    sale_value_gross, supplier_code, supplier_document_number, first_import_id, last_import_id)
+                values (?::uuid, 'PZ', '325527', now(), 2, 10, 0, '50', ?, ?::uuid, ?::uuid)""",
+                storeId, NUMBER.toLowerCase(), importId, importId);
+        events.publishEvent(new DocumentService.DocumentsImported(UUID.fromString(storeId)));
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("ENTERED"));
+        // Wprowadzonej dostawy nie da się zresetować ani anulować.
+        mvc.perform(post(path("/" + id + "/entry/reset")).cookie(owner).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(post(path("/" + id + "/cancel")).cookie(owner).with(csrf()))
+                .andExpect(status().isConflict());
+        // Plik XML, którego agent nie zapisał, nie trafi już do folderu sklepu.
+        assertThat(jdbc.queryForObject("""
+                select count(*) from store_file_queue where store_id = ?::uuid and folder_key = 'data-entry-xml'
+                and removed_at is null""", Integer.class, storeId)).isZero();
+    }
+
+    @Test
     void invoiceEnteredInStoreBlocksSecondEntry() throws Exception {
         String invoiceId = invoice(NUMBER);
         jdbc.update("insert into ksef_invoice_entries (store_id, invoice_id, entered_at) values (?::uuid, ?::uuid, now())",
@@ -289,12 +348,9 @@ class DeliveryAutomationIntegrationTests {
     }
 
     @Test
-    void freshSupplierKeepsPricesAndWaitsForDepartmentWorker() throws Exception {
-        mvc.perform(put(path("/settings/suppliers/" + supplierId)).cookie(owner).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fresh\":true,\"marginAlert\":20,\"autoEntry\":false}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.suppliers[0].fresh").value(true));
+    void vegetablesKeepTheirPriceForProducePurchases() throws Exception {
+        jdbc.update("update products set nomenclature = '140101' where store_id = ?::uuid and ean = ?", storeId,
+                BREAD_EAN);
         jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
                 storeId);
         String invoiceId = invoice(NUMBER);
@@ -302,29 +358,34 @@ class DeliveryAutomationIntegrationTests {
         waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
         mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
                 .andExpect(status().isOk());
-        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
-                .andExpect(jsonPath("$.fresh").value(true))
-                .andExpect(jsonPath("$.lines[0].salePrice").value(2.5));
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<Double> salePrice = JsonPath.read(proposal, "$.lines[?(@.ean == '" + BREAD_EAN + "')].salePrice");
+        List<Object> suggested = JsonPath.read(proposal, "$.lines[?(@.ean == '" + BREAD_EAN + "')].suggestedPrice");
+        List<List<String>> flags = JsonPath.read(proposal, "$.lines[?(@.ean == '" + BREAD_EAN + "')].flags");
+        assertThat(salePrice).containsExactly(2.5);
+        assertThat(suggested).containsExactly((Object) null);
+        assertThat(flags.getFirst()).noneMatch(flag -> flag.startsWith("Cena sprzedaży poniżej"));
         mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
                 .andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("select count(*) from data_entry_price_control_files where store_id = ?::uuid",
-                Integer.class, storeId)).isZero();
 
-        String prices = mvc.perform(get(path("/fresh-prices")).cookie(owner))
+        // Agent zapisał plik XML: warzywo czeka w Zakupach warzyw z ceną sugerowaną z marży.
+        UUID xmlItem = jdbc.queryForObject("select xml_queue_item_id from deliveries where id = ?::uuid", UUID.class,
+                id);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new StoreFileQueueService.FileSavedByAgent(UUID.fromString(storeId), xmlItem, "data-entry-xml")));
+        waitFor("""
+                select count(*) from produce_lines l join produce_batches b on b.id = l.batch_id
+                where b.store_id = ?::uuid and b.source = 'INVOICE' and l.ean = ?""", storeId, BREAD_EAN);
+        mvc.perform(get("/api/stores/" + storeId + "/produce").cookie(owner))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2))
-                .andReturn().getResponse().getContentAsString();
-        List<String> below = JsonPath.read(prices, "$[?(@.ean == '" + BREAD_EAN + "')].id");
-        List<Boolean> belowAlert = JsonPath.read(prices, "$[?(@.ean == '" + BREAD_EAN + "')].belowAlert");
-        assertThat(belowAlert).containsExactly(true);
-        mvc.perform(post(path("/fresh-prices/decide")).cookie(owner).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"items\":[{\"id\":\"" + below.getFirst() + "\",\"salePrice\":2.99}]}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.ean == '" + BREAD_EAN + "')].status").value("CHANGED"));
-        assertThat(jdbc.queryForObject("select count(*) from data_entry_price_control_files where store_id = ?::uuid",
-                Integer.class, storeId)).isEqualTo(1);
+                .andExpect(jsonPath("$.batches.length()").value(1))
+                .andExpect(jsonPath("$.batches[0].source").value("INVOICE"))
+                .andExpect(jsonPath("$.batches[0].lines.length()").value(1))
+                .andExpect(jsonPath("$.batches[0].lines[0].ean").value(BREAD_EAN))
+                .andExpect(jsonPath("$.batches[0].lines[0].salePrice").value(2.5));
     }
 
     @Test

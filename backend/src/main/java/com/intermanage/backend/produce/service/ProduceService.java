@@ -1,0 +1,586 @@
+package com.intermanage.backend.produce.service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import com.intermanage.backend.agent.dto.AgentMacroApi;
+import com.intermanage.backend.agent.service.AgentMacroService;
+import com.intermanage.backend.auth.entity.AppUser;
+import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.basedelivery.dto.BaseDeliveryLineResponse;
+import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
+import com.intermanage.backend.common.component.StoreTime;
+import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.dataentry.dto.CatalogProduct;
+import com.intermanage.backend.dataentry.dto.ExportRequest;
+import com.intermanage.backend.dataentry.dto.PriceControlRequest;
+import com.intermanage.backend.dataentry.entity.DataEntryPriceControlFile;
+import com.intermanage.backend.dataentry.service.DataEntryPriceControlService;
+import com.intermanage.backend.dataentry.service.DataEntryService;
+import com.intermanage.backend.dataentry.service.DataEntryXmlService;
+import com.intermanage.backend.document.service.DocumentService;
+import com.intermanage.backend.intake.service.DeliveryEntryService;
+import com.intermanage.backend.produce.component.ProducePdf;
+import com.intermanage.backend.produce.component.RegularPriceMacro;
+import com.intermanage.backend.produce.dto.ProduceLinkCandidate;
+import com.intermanage.backend.produce.dto.ProduceOverview;
+import com.intermanage.backend.produce.dto.ProducePriceRequest;
+import com.intermanage.backend.produce.dto.ProducePriceResult;
+import com.intermanage.backend.produce.entity.ProduceBatch;
+import com.intermanage.backend.produce.entity.ProduceLine;
+import com.intermanage.backend.produce.entity.ProduceSource;
+import com.intermanage.backend.produce.mapper.ProduceMapper;
+import com.intermanage.backend.produce.repository.ProduceBatchRepository;
+import com.intermanage.backend.produce.repository.ProduceLineRepository;
+import com.intermanage.backend.product.dto.ArticleLinks;
+import com.intermanage.backend.product.entity.Product;
+import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.product.service.ArticleStoreLinkService;
+import com.intermanage.backend.store.component.DefaultFolders;
+import com.intermanage.backend.store.dto.StoreSummary;
+import com.intermanage.backend.store.entity.Store;
+import com.intermanage.backend.store.repository.StorePartnerRepository;
+import com.intermanage.backend.store.repository.StoreRepository;
+import com.intermanage.backend.store.service.StoreFileQueueService;
+import com.intermanage.backend.store.service.StoreService;
+import com.intermanage.backend.supplier.entity.Supplier;
+import com.intermanage.backend.supplier.repository.SupplierRepository;
+
+/**
+ * Zakupy warzyw: warzywa (rejon {@value #REGION}) z dostaw z bazy („Wprowadź całą dostawę”) i z faktur wprowadzonych
+ * do programu sklepu plikiem XML (Przyjęcie dostaw i Wprowadzanie danych) czekają na ceny. Przy każdej pozycji ceny
+ * tego artykułu w sklepach zaprzyjaźnionych i innych sklepach użytkownika (ten sam ITM8 albo połączenie artykułów).
+ * „Zmień ceny” wysyła nowe ceny plikiem zmiany cen (z cenówkami, wczytuje go makro zmian cen), a artykuły w trwającej
+ * promocji makrem ceny zwykłej ({@link RegularPriceMacro}). Zmieniona pozycja znika od razu, niezmienione
+ * {@link ProduceBatch#UNCHANGED_KEPT} po pierwszej zmianie ceny w tej dostawie.
+ */
+@Service
+public class ProduceService {
+
+    /** Rejon nomenklatury warzyw i owoców. */
+    public static final String REGION = "14";
+    /** Tyle wstecz szukamy dostaw z pozycjami bez ceny. */
+    static final java.time.Duration HISTORY = java.time.Duration.ofDays(14);
+    /** {@link DataEntryService#lookup} bierze najwyżej 500 kodów naraz. */
+    private static final int LOOKUP_BATCH = 500;
+    private static final String PROTO_LABEL = "Protokoły, zmiany cen, etykiety i zamówienia";
+    private static final String BASE_SUPPLIER = "538";
+
+    private static final Logger log = LoggerFactory.getLogger(ProduceService.class);
+
+    private final ProduceBatchRepository batches;
+    private final ProduceLineRepository lines;
+    private final ProduceMapper mapper;
+    private final DataEntryService dataEntry;
+    private final DeliveryEntryService pricing;
+    private final ProductRepository products;
+    private final ArticleStoreLinkService articleLinks;
+    private final StorePartnerRepository partners;
+    private final StoreService storeService;
+    private final StoreRepository stores;
+    private final AppUserRepository users;
+    private final SupplierRepository suppliers;
+    private final DataEntryPriceControlService priceControl;
+    private final StoreFileQueueService fileQueue;
+    private final AgentMacroService macros;
+    private final ProducePdf pdf;
+
+    public ProduceService(ProduceBatchRepository batches, ProduceLineRepository lines, ProduceMapper mapper,
+            DataEntryService dataEntry, DeliveryEntryService pricing, ProductRepository products,
+            ArticleStoreLinkService articleLinks, StorePartnerRepository partners, StoreService storeService,
+            StoreRepository stores, AppUserRepository users, SupplierRepository suppliers,
+            DataEntryPriceControlService priceControl, StoreFileQueueService fileQueue, AgentMacroService macros,
+            ProducePdf pdf) {
+        this.batches = batches;
+        this.lines = lines;
+        this.mapper = mapper;
+        this.dataEntry = dataEntry;
+        this.pricing = pricing;
+        this.products = products;
+        this.articleLinks = articleLinks;
+        this.partners = partners;
+        this.storeService = storeService;
+        this.stores = stores;
+        this.users = users;
+        this.suppliers = suppliers;
+        this.priceControl = priceControl;
+        this.fileQueue = fileQueue;
+        this.macros = macros;
+        this.pdf = pdf;
+    }
+
+    /** Linia z rejonu: rejon z dokumentu albo podrodzina artykułu z kartoteki. */
+    public static boolean inRegion(String region, String regionCode, String subfamilyCode) {
+        return region.equals(regionCode) || subfamilyCode != null && subfamilyCode.startsWith(region);
+    }
+
+    // ---------- dodawanie
+
+    /** Pozycja w trakcie zbierania: jeden artykuł z kartoteki (ilości z kilku linii sumowane). */
+    private static final class Item {
+        final String itm8;
+        String ean;
+        String name;
+        String brand;
+        BigDecimal quantity = BigDecimal.ZERO;
+        BigDecimal purchase;
+        BigDecimal vat;
+        BigDecimal basePrice;
+        BigDecimal suggested;
+        BigDecimal salePrice;
+
+        Item(String itm8) {
+            this.itm8 = itm8;
+        }
+    }
+
+    /**
+     * Warzywa dostawy z bazy (artykuły z kartoteki, które przyjechały): cena sugerowana = cena dla klienta z dokumentu
+     * (C_Publi). Dostawa trafia raz; zwraca liczbę pozycji (0, gdy była już dodana albo nie ma warzyw).
+     */
+    @Transactional
+    public int addFromBase(UUID storeId, BaseDeliveryResponse delivery, UUID userId) {
+        if (batches.existsByBaseDeliveryId(delivery.id())) {
+            return 0;
+        }
+        Map<String, Item> items = new LinkedHashMap<>();
+        for (BaseDeliveryLineResponse line : delivery.lines()) {
+            CatalogProduct product = line.product();
+            if (product == null || product.draft() || product.itm8() == null
+                    || !inRegion(REGION, line.regionCode(), product.subfamilyCode())
+                    || line.quantity() == null || line.quantity().signum() == 0) {
+                continue;
+            }
+            Item item = items.computeIfAbsent(product.itm8(), Item::new);
+            item.ean = first(item.ean, product.catalogEan(), line.ean());
+            item.name = first(item.name, product.name(), line.name());
+            item.brand = first(item.brand, product.brand(), line.brand());
+            item.quantity = item.quantity.add(line.quantity());
+            item.purchase = item.purchase != null ? item.purchase : line.purchasePrice();
+            item.vat = item.vat != null ? item.vat : line.vatRate() != null ? line.vatRate() : product.catalogVat();
+            if (item.basePrice == null && line.retailPrice() != null && line.retailPrice().signum() > 0) {
+                item.basePrice = line.retailPrice();
+            }
+            item.suggested = item.basePrice;
+            item.salePrice = product.salePrice();
+        }
+        if (items.isEmpty()) {
+            return 0;
+        }
+        Supplier base = suppliers.findImported(storeId).stream()
+                .filter(supplier -> BASE_SUPPLIER.equals(supplierKey(supplier.getCode()))).findFirst().orElse(null);
+        ProduceBatch batch = batches.save(new ProduceBatch(storeId, ProduceSource.BASE, delivery.id(), null,
+                base == null ? null : base.getId(), base == null ? "Baza SCA PR" : base.getName(), delivery.number(),
+                delivery.deliveryDate(), userId == null ? null : users.getReferenceById(userId)));
+        return save(batch, items.values());
+    }
+
+    /**
+     * Faktura zapisana plikiem XML (Przyjęcie dostaw albo Wprowadzanie danych): warzywa z kartoteki z ceną sugerowaną
+     * z marży. Błąd nie cofa zapisu pliku XML.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void afterXmlSaved(DataEntryXmlService.XmlSaved event) {
+        try {
+            addFromInvoice(event);
+        } catch (RuntimeException e) {
+            log.warn("Zakupy warzyw z faktury {}", event.exportId(), e);
+        }
+    }
+
+    void addFromInvoice(DataEntryXmlService.XmlSaved event) {
+        UUID storeId = event.storeId();
+        if (batches.existsByXmlExportId(event.exportId())) {
+            return;
+        }
+        List<ExportRequest.Row> rows = event.request().rows().stream()
+                .filter(row -> row.known() && row.ean() != null && row.subfamilyCode() != null
+                        && row.subfamilyCode().startsWith(REGION))
+                .toList();
+        if (rows.isEmpty()) {
+            return;
+        }
+        Map<String, CatalogProduct> catalog = catalog(storeId, rows.stream().map(ExportRequest.Row::ean).toList());
+        UUID supplierId = supplierId(storeId, event.request());
+        Map<String, Item> items = new LinkedHashMap<>();
+        for (ExportRequest.Row row : rows) {
+            CatalogProduct product = catalog.get(key(row.ean()));
+            if (product == null || product.draft() || product.itm8() == null) {
+                continue;
+            }
+            Item item = items.computeIfAbsent(product.itm8(), Item::new);
+            item.ean = first(item.ean, product.catalogEan(), row.ean());
+            item.name = first(item.name, product.name(), row.name());
+            item.brand = first(item.brand, product.brand(), row.brand());
+            if (row.quantity() != null) {
+                item.quantity = item.quantity.add(row.quantity());
+            }
+            if (item.purchase == null) {
+                item.purchase = row.unitNet();
+                item.vat = row.vatPercent() != null ? row.vatPercent() : product.catalogVat();
+                item.suggested = pricing.suggestedPrice(storeId, supplierId, product.subfamilyCode(),
+                        product.cadencierPrice(), item.purchase, item.vat);
+            }
+            item.salePrice = product.salePrice();
+        }
+        if (items.isEmpty()) {
+            return;
+        }
+        ProduceBatch batch = batches.save(new ProduceBatch(storeId, ProduceSource.INVOICE, null, event.exportId(),
+                supplierId, event.supplierName() != null ? event.supplierName() : event.request().sellerName(),
+                event.documentNumber() != null ? event.documentNumber() : event.request().invoiceNumber(),
+                event.documentDate() != null ? event.documentDate() : event.request().issueDate(),
+                event.userId() == null ? null : users.getReferenceById(event.userId())));
+        save(batch, items.values());
+    }
+
+    private int save(ProduceBatch batch, java.util.Collection<Item> items) {
+        List<ProduceLine> created = new ArrayList<>();
+        int no = 1;
+        for (Item item : items) {
+            created.add(new ProduceLine(batch, no++, item.itm8, cut(item.ean, 14), item.name == null ? item.itm8
+                    : item.name, item.brand, item.quantity.setScale(3, RoundingMode.HALF_UP),
+                    scale(item.purchase, 4), scale(item.vat, 2), scale(item.basePrice, 2),
+                    scale(item.suggested, 2), scale(item.salePrice, 2)));
+        }
+        lines.saveAll(created);
+        return created.size();
+    }
+
+    // ---------- tabela
+
+    @Transactional(readOnly = true)
+    public ProduceOverview overview(UUID storeId, UUID userId) {
+        Instant now = Instant.now();
+        List<ProduceBatch> recent = batches.findRecent(storeId, now.minus(HISTORY)).stream()
+                .filter(batch -> batch.keepsUnchanged(now)).toList();
+        List<ProduceOverview.StoreRef> compared = comparedStores(storeId, userId);
+        if (recent.isEmpty()) {
+            return new ProduceOverview(compared, List.of());
+        }
+        Map<UUID, List<ProduceLine>> byBatch = lines.findByBatches(recent.stream().map(ProduceBatch::getId).toList())
+                .stream().collect(Collectors.groupingBy(line -> line.getBatch().getId(), LinkedHashMap::new,
+                        Collectors.toList()));
+        List<ProduceLine> open = byBatch.values().stream().flatMap(List::stream).filter(line -> !line.isChanged())
+                .toList();
+        Live live = live(storeId, open, compared);
+        List<ProduceOverview.Batch> result = new ArrayList<>();
+        for (ProduceBatch batch : recent) {
+            List<ProduceLine> all = byBatch.getOrDefault(batch.getId(), List.of());
+            List<ProduceOverview.Line> visible = all.stream().filter(line -> !line.isChanged())
+                    .map(live::line).toList();
+            if (visible.isEmpty()) {
+                continue;
+            }
+            int changed = (int) all.stream().filter(ProduceLine::isChanged).count();
+            result.add(mapper.toBatch(batch, batch.getFirstChangeAt() == null ? null
+                    : batch.getFirstChangeAt().plus(ProduceBatch.UNCHANGED_KEPT), all.size(), changed, visible));
+        }
+        return new ProduceOverview(compared, result);
+    }
+
+    /** Cena i promocja z kartoteki teraz oraz ceny w sklepach do porównania. */
+    private final class Live {
+        final Map<String, CatalogProduct> catalog;
+        final Map<String, Product> byItm8;
+        final List<ProduceOverview.StoreRef> stores;
+        final ArticleLinks links;
+        final UUID storeId;
+        final Map<UUID, Map<String, Product>> others;
+        final LocalDate today = LocalDate.now(StoreTime.ZONE);
+
+        Live(UUID storeId, Map<String, CatalogProduct> catalog, Map<String, Product> byItm8,
+                List<ProduceOverview.StoreRef> stores, ArticleLinks links, Map<UUID, Map<String, Product>> others) {
+            this.storeId = storeId;
+            this.catalog = catalog;
+            this.byItm8 = byItm8;
+            this.stores = stores;
+            this.links = links;
+            this.others = others;
+        }
+
+        CatalogProduct product(ProduceLine line) {
+            return line.getEan() == null ? null : catalog.get(key(line.getEan()));
+        }
+
+        BigDecimal salePrice(ProduceLine line) {
+            CatalogProduct product = product(line);
+            if (product != null && product.salePrice() != null) {
+                return product.salePrice();
+            }
+            Product fallback = byItm8.get(line.getItm8());
+            return fallback != null ? fallback.getSalePrice() : line.getSalePrice();
+        }
+
+        /** Trwająca promocja (cena i koniec), inaczej {@code null}. */
+        CatalogProduct promo(ProduceLine line) {
+            CatalogProduct product = product(line);
+            return product != null && product.promoPrice() != null && product.promoTo() != null
+                    && !product.promoTo().isBefore(today) ? product : null;
+        }
+
+        ProduceOverview.Line line(ProduceLine line) {
+            CatalogProduct promo = promo(line);
+            List<ProduceOverview.StorePrice> prices = new ArrayList<>();
+            for (ProduceOverview.StoreRef store : stores) {
+                String itm8 = counterpart(links, storeId, line.getItm8(), store.id());
+                Product other = itm8 == null ? null : others.getOrDefault(store.id(), Map.of()).get(itm8);
+                if (other != null && other.getSalePrice() != null) {
+                    prices.add(new ProduceOverview.StorePrice(store.id(), other.getItm8(), other.getName(),
+                            other.getSalePrice(), links.linkId(store.id(), other.getItm8())));
+                }
+            }
+            return mapper.toLine(line, salePrice(line), promo == null ? null : promo.promoPrice(),
+                    promo == null ? null : promo.promoTo(), prices);
+        }
+    }
+
+    private Live live(UUID storeId, List<ProduceLine> open, List<ProduceOverview.StoreRef> compared) {
+        Map<String, CatalogProduct> catalog = catalog(storeId, open.stream().map(ProduceLine::getEan)
+                .filter(Objects::nonNull).toList());
+        Set<String> itm8s = open.stream().map(ProduceLine::getItm8).collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<String, Product> own = itm8s.isEmpty() ? Map.of() : products.findByStoreIdAndItm8In(storeId, itm8s)
+                .stream().collect(Collectors.toMap(Product::getItm8, Function.identity(), (a, b) -> a));
+        List<UUID> order = new ArrayList<>();
+        order.add(storeId);
+        compared.forEach(store -> order.add(store.id()));
+        ArticleLinks links = articleLinks.between(order);
+        Map<UUID, Map<String, Product>> others = new HashMap<>();
+        for (ProduceOverview.StoreRef store : compared) {
+            Set<String> wanted = itm8s.stream().map(itm8 -> counterpart(links, storeId, itm8, store.id()))
+                    .filter(Objects::nonNull).collect(Collectors.toSet());
+            if (!wanted.isEmpty()) {
+                others.put(store.id(), products.findByStoreIdAndItm8In(store.id(), wanted).stream()
+                        .collect(Collectors.toMap(Product::getItm8, Function.identity(), (a, b) -> a)));
+            }
+        }
+        return new Live(storeId, catalog, own, compared, links, others);
+    }
+
+    /**
+     * ITM8 tego artykułu w innym sklepie: połączony artykuł, a bez połączenia ten sam ITM8 (kod lokalny {@code 99…}
+     * w każdym sklepie jest innym towarem, więc bez połączenia go nie ma).
+     */
+    static String counterpart(ArticleLinks links, UUID storeId, String itm8, UUID otherStoreId) {
+        String linked = links.member(links.key(storeId, itm8), otherStoreId);
+        if (linked != null) {
+            return linked;
+        }
+        return itm8.replaceFirst("^0+", "").startsWith("99") ? null : itm8;
+    }
+
+    /** Sklepy zaprzyjaźnione (zaakceptowane) i inne sklepy użytkownika, bez bieżącego, po numerze. */
+    private List<ProduceOverview.StoreRef> comparedStores(UUID storeId, UUID userId) {
+        Map<UUID, Store> found = new LinkedHashMap<>();
+        partners.findActive(storeId).stream().filter(pair -> pair.getAcceptedAt() != null).forEach(pair -> {
+            found.put(pair.getStore().getId(), pair.getStore());
+            found.put(pair.getPartnerStore().getId(), pair.getPartnerStore());
+        });
+        List<ProduceOverview.StoreRef> result = new ArrayList<>();
+        found.values().stream().filter(store -> !store.getId().equals(storeId))
+                .forEach(store -> result.add(new ProduceOverview.StoreRef(store.getId(), store.getNumber(),
+                        store.getName())));
+        if (userId != null) {
+            users.findById(userId).ifPresent(user -> storeService.accessibleStores(user).stream()
+                    .filter(store -> !store.id().equals(storeId) && !found.containsKey(store.id()))
+                    .forEach(store -> result.add(new ProduceOverview.StoreRef(store.id(), store.number(),
+                            store.name()))));
+        }
+        result.sort(java.util.Comparator.comparing(ProduceOverview.StoreRef::number));
+        return result;
+    }
+
+    /** Warzywa sklepu do porównania do połączenia z artykułem (okno łączenia artykułów). */
+    @Transactional(readOnly = true)
+    public List<ProduceLinkCandidate> linkCandidates(UUID storeId, UUID otherStoreId, UUID userId) {
+        if (comparedStores(storeId, userId).stream().noneMatch(store -> store.id().equals(otherStoreId))) {
+            throw ApiException.forbidden("Ten sklep nie jest zaprzyjaźniony ani nie należy do Twoich sklepów");
+        }
+        return products.findBySubfamilyRange(otherStoreId, REGION, String.valueOf(Integer.parseInt(REGION) + 1))
+                .stream().map(mapper::toCandidate).toList();
+    }
+
+    // ---------- zmiana cen
+
+    /**
+     * Nowe ceny pozycji: artykuły bez promocji jednym plikiem zmiany cen na dostawę (z cenówkami; wczytuje go makro
+     * zmian cen), artykuły w trwającej promocji jednym makrem ceny zwykłej. Najpierw makro (sklep może mieć wyłączone
+     * makra z przeglądarki), więc przy błędzie nic się nie zmienia.
+     */
+    @Transactional
+    public ProducePriceResult changePrices(UUID storeId, ProducePriceRequest request, UUID userId, String username) {
+        Map<UUID, BigDecimal> prices = new LinkedHashMap<>();
+        request.items().forEach(item -> prices.put(item.lineId(), item.price().setScale(2, RoundingMode.HALF_UP)));
+        List<ProduceLine> found = lines.findInStore(storeId, prices.keySet());
+        if (found.size() != prices.size()) {
+            throw ApiException.notFound("Nie znaleziono części pozycji. Odśwież stronę");
+        }
+        Instant now = Instant.now();
+        for (ProduceLine line : found) {
+            if (line.isChanged()) {
+                throw ApiException.conflict("Cena „" + line.getName() + "” jest już zmieniona. Odśwież stronę");
+            }
+            if (!line.getBatch().keepsUnchanged(now)) {
+                throw ApiException.conflict("Pozycje dostawy " + line.getBatch().getDocumentNumber()
+                        + " zniknęły z tabeli 2 h po pierwszej zmianie ceny. Odśwież stronę");
+            }
+            if (line.getEan() == null) {
+                throw ApiException.badRequest("„" + line.getName() + "” nie ma EAN-u, więc ceny nie da się zmienić");
+            }
+        }
+        Live live = live(storeId, found, List.of());
+        List<ProduceLine> byMacro = found.stream().filter(line -> live.promo(line) != null).toList();
+        List<ProduceLine> byFile = found.stream().filter(line -> live.promo(line) == null).toList();
+
+        UUID jobId = null;
+        if (!byMacro.isEmpty()) {
+            List<RegularPriceMacro.Item> items = byMacro.stream().map(line -> new RegularPriceMacro.Item(line.getEan(),
+                    line.getItm8(), prices.get(line.getId()), RegularPriceMacro.vatCode(vat(live, line)))).toList();
+            AgentMacroApi.Job job = macros.regularPrices(storeId, "Ceny zwykłe w promocji · Zakupy warzyw ("
+                    + items.size() + ")", RegularPriceMacro.build(items, LocalDate.now(StoreTime.ZONE)), items.size(),
+                    userId);
+            jobId = job.id();
+        }
+        AppUser user = users.getReferenceById(userId);
+        Map<ProduceBatch, List<ProduceLine>> fileGroups = byFile.stream()
+                .collect(Collectors.groupingBy(ProduceLine::getBatch, LinkedHashMap::new, Collectors.toList()));
+        List<String> fileNames = new ArrayList<>();
+        for (Map.Entry<ProduceBatch, List<ProduceLine>> group : fileGroups.entrySet()) {
+            ProduceBatch batch = group.getKey();
+            List<PriceControlRequest.Row> rows = group.getValue().stream()
+                    .map(line -> new PriceControlRequest.Row(line.getEan(), prices.get(line.getId()))).toList();
+            DataEntryPriceControlFile file = priceControl.generate(storeId, new PriceControlRequest(
+                    batch.getSupplierId(), null, batch.getDocumentNumber(), rows), userId, username);
+            fileQueue.add(storeId, DefaultFolders.PROTO, PROTO_LABEL, "zakupy-warzyw:" + batch.getId(),
+                    "Zakupy warzyw · " + label(batch), file.getFileName(), file.getContent(), userId);
+            fileNames.add(file.getFileName());
+            group.getValue().forEach(line -> line.changed(prices.get(line.getId()), false, file.getId(), null, user,
+                    now));
+        }
+        UUID macroJob = jobId;
+        byMacro.forEach(line -> line.changed(prices.get(line.getId()), true, null, macroJob, user, now));
+        found.stream().map(ProduceLine::getBatch).distinct().forEach(batch -> batch.priceChanged(now));
+        return new ProducePriceResult(found.size(), byFile.size(), String.join(", ", fileNames), byMacro.size(),
+                jobId, null);
+    }
+
+    private static BigDecimal vat(Live live, ProduceLine line) {
+        CatalogProduct product = live.product(line);
+        return product != null && product.catalogVat() != null ? product.catalogVat() : line.getVatPercent();
+    }
+
+    // ---------- wydruk
+
+    /** Wydruk dostawy: wszystkie pozycje (także zmienione, z nową ceną) z cenami i najdroższym sklepem. */
+    @Transactional(readOnly = true)
+    public DocumentService.ExportFile pdf(UUID storeId, UUID batchId, UUID userId) {
+        ProduceBatch batch = batches.findByIdAndStoreId(batchId, storeId)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono dostawy"));
+        List<ProduceLine> all = lines.findByBatches(List.of(batchId));
+        List<ProduceOverview.StoreRef> compared = comparedStores(storeId, userId);
+        Live live = live(storeId, all, compared);
+        Map<UUID, ProduceOverview.StoreRef> storeById = compared.stream()
+                .collect(Collectors.toMap(ProduceOverview.StoreRef::id, Function.identity()));
+        List<ProducePdf.Line> rows = all.stream().map(line -> {
+            ProduceOverview.Line view = live.line(line);
+            ProduceOverview.StorePrice highest = view.stores().stream()
+                    .max(java.util.Comparator.comparing(ProduceOverview.StorePrice::salePrice)).orElse(null);
+            ProduceOverview.StoreRef store = highest == null ? null : storeById.get(highest.storeId());
+            return new ProducePdf.Line(line.getItm8(), line.getEan(), line.getName(), line.getQuantity(),
+                    line.getPurchaseNet(), line.getVatPercent(), view.salePrice(), view.promoPrice(),
+                    line.getSuggestedPrice(), highest == null ? null : highest.salePrice(),
+                    store == null ? null : store.number(), line.getNewPrice());
+        }).toList();
+        Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
+        String title = batch.getSource() == ProduceSource.BASE ? "Dostawa z bazy" : "Faktura";
+        byte[] content = pdf.pdf(new ProducePdf.Report(store.getNumber() + " " + store.getName(), title,
+                batch.getSupplierName(), batch.getDocumentNumber(), batch.getDocumentDate(),
+                batch.getSource() == ProduceSource.BASE ? "Cena BL" : "Cena sug.", rows));
+        String name = ("zakupy_warzyw_" + store.getNumber() + "_"
+                + (batch.getDocumentNumber() == null ? "dostawa" : batch.getDocumentNumber()) + ".pdf")
+                .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}\\s]+", "_");
+        return new DocumentService.ExportFile(name, "application/pdf", content);
+    }
+
+    // ---------- pomocnicze
+
+    private Map<String, CatalogProduct> catalog(UUID storeId, List<String> eans) {
+        Map<String, CatalogProduct> result = new HashMap<>();
+        List<String> distinct = eans.stream().filter(Objects::nonNull).distinct().toList();
+        for (int from = 0; from < distinct.size(); from += LOOKUP_BATCH) {
+            dataEntry.lookup(storeId, distinct.subList(from, Math.min(distinct.size(), from + LOOKUP_BATCH)))
+                    .forEach(product -> result.put(product.ean(), product));
+        }
+        return result;
+    }
+
+    private UUID supplierId(UUID storeId, ExportRequest request) {
+        if (request.supplierId() != null) {
+            return request.supplierId();
+        }
+        String nip = request.sellerNip() == null ? "" : request.sellerNip().replaceAll("\\D", "");
+        return nip.isEmpty() ? null : suppliers.findByNip(storeId, nip).stream().findFirst().map(Supplier::getId)
+                .orElse(null);
+    }
+
+    private static String label(ProduceBatch batch) {
+        return (batch.getSupplierName() == null ? "" : batch.getSupplierName() + " ")
+                + (batch.getDocumentNumber() == null ? "" : batch.getDocumentNumber());
+    }
+
+    /** Klucz EAN-u jak w kartotece: same cyfry bez zer wiodących (GTIN-14 = EAN-13). */
+    static String key(String ean) {
+        if (ean == null) {
+            return null;
+        }
+        String digits = ean.replaceAll("\\D", "");
+        if (digits.length() == 14 && digits.startsWith("0")) {
+            digits = digits.substring(1);
+        }
+        return digits.replaceFirst("^0+", "");
+    }
+
+    private static String supplierKey(String code) {
+        return code == null ? "" : code.strip().replaceFirst("^0+(?=.)", "");
+    }
+
+    @SafeVarargs
+    private static <T> T first(T... values) {
+        for (T value : values) {
+            if (value != null && !(value instanceof String text && text.isBlank())) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static String cut(String value, int max) {
+        return value == null ? null : value.length() > max ? value.substring(0, max) : value;
+    }
+
+    private static BigDecimal scale(BigDecimal value, int scale) {
+        return value == null ? null : value.setScale(scale, RoundingMode.HALF_UP);
+    }
+}

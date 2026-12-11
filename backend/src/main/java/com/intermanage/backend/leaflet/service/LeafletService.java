@@ -44,6 +44,8 @@ import com.intermanage.backend.leaflet.dto.LeafletSummary;
 import com.intermanage.backend.leaflet.entity.PromoLeaflet;
 import com.intermanage.backend.leaflet.entity.PromoLeafletLine;
 import com.intermanage.backend.leaflet.entity.PromoLeafletLink;
+import com.intermanage.backend.leaflet.entity.PromoLeafletNameCheck;
+import com.intermanage.backend.leaflet.repository.PromoLeafletLineRepository;
 import com.intermanage.backend.leaflet.mapper.LeafletMapper;
 import com.intermanage.backend.leaflet.repository.PromoLeafletLinkRepository;
 import com.intermanage.backend.leaflet.repository.PromoLeafletRepository;
@@ -73,6 +75,7 @@ public class LeafletService {
 
     private final PromoLeafletRepository leaflets;
     private final PromoLeafletLinkRepository links;
+    private final PromoLeafletLineRepository leafletLines;
     private final MeaConfirmationRepository meaConfirmations;
     private final StoreRepository stores;
     private final AppUserRepository users;
@@ -81,13 +84,15 @@ public class LeafletService {
     private final LeafletParser parser;
     private final XlsxReader xlsxReader;
     private final LeafletMapper mapper;
+    private final LeafletNameCheckService nameChecks;
 
     public LeafletService(PromoLeafletRepository leaflets, PromoLeafletLinkRepository links,
-            MeaConfirmationRepository meaConfirmations, StoreRepository stores, AppUserRepository users,
+            PromoLeafletLineRepository leafletLines, MeaConfirmationRepository meaConfirmations, StoreRepository stores, AppUserRepository users,
             ProductRepository products, DataEntryService dataEntry, LeafletParser parser, XlsxReader xlsxReader,
-            LeafletMapper mapper) {
+            LeafletMapper mapper, LeafletNameCheckService nameChecks) {
         this.leaflets = leaflets;
         this.links = links;
+        this.leafletLines = leafletLines;
         this.meaConfirmations = meaConfirmations;
         this.stores = stores;
         this.users = users;
@@ -96,6 +101,7 @@ public class LeafletService {
         this.parser = parser;
         this.xlsxReader = xlsxReader;
         this.mapper = mapper;
+        this.nameChecks = nameChecks;
     }
 
     @Transactional(readOnly = true)
@@ -104,7 +110,10 @@ public class LeafletService {
                 .map(mapper::toSummary).toList();
     }
 
-    /** Wgranie gazetki; ta sama gazetka (rok i tydzień) wgrana ponownie dostaje nowy wpis, a poprzednia znacznik. */
+    /**
+     * Wgranie gazetki; ta sama gazetka (rok i tydzień) wgrana ponownie dostaje nowy wpis, a poprzednia znacznik.
+     * {@code userId} puste: plik „UTRZYMYWANIE CEN” pobrany z portalu przez agenta sklepu.
+     */
     @Transactional
     public LeafletResponse upload(UUID storeId, MultipartFile file, UUID userId) {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
@@ -123,7 +132,8 @@ public class LeafletService {
                     .withProperty("rowErrors", e.errors())
                     .withProperty("rowErrorCount", e.errorCount());
         }
-        AppUser by = users.getReferenceById(userId);
+        // Bez osoby: plik pobrany z portalu przez agenta sklepu (moduł portal).
+        AppUser by = userId == null ? null : users.getReferenceById(userId);
         leaflets.findByStoreIdAndYearAndWeekAndReplacedAtIsNull(storeId, (short) parsed.year(), (short) parsed.week())
                 .ifPresent(previous -> {
                     previous.replace(by);
@@ -208,17 +218,47 @@ public class LeafletService {
     private LeafletMatch match(UUID storeId, String ean) {
         Resolved resolved = resolve(storeId, List.of(ean));
         CatalogProduct product = resolved.products().get(ean);
-        return new LeafletMatch(ean, resolved.linkIds().get(ean), product, resolved.regularPrice(product));
+        UUID linkId = resolved.linkIds().get(ean);
+        // Ten sam EAN w kilku pozycjach ma zwykle tę samą nazwę: wynik porównania z pierwszej pozycji gazetki.
+        PromoLeafletNameCheck check = null;
+        if (linkId == null && product != null && product.itm8() != null) {
+            check = leafletLines.findFirstLineForEan(storeId, ean)
+                    .map(line -> subject(ean, line, product))
+                    .map(subject -> nameChecks.stored(storeId, List.of(subject)).get(subject))
+                    .orElse(null);
+        }
+        return new LeafletMatch(ean, linkId, product, resolved.regularPrice(product),
+                check == null ? null : check.isMatches(), check == null ? null : check.getReason());
+    }
+
+    /** Para do porównania nazw: artykuł znaleziony po EAN-ie (bez ręcznego wyboru) z ITM8. */
+    private static LeafletNameCheckService.Subject subject(String key, PromoLeafletLine line,
+            CatalogProduct product) {
+        return new LeafletNameCheckService.Subject(key, product.itm8(),
+                LeafletNameCheckService.leafletText(line.getBrand(), line.getName()),
+                LeafletNameCheckService.catalogText(product));
     }
 
     private LeafletResponse response(UUID storeId, PromoLeaflet leaflet) {
         List<PromoLeafletLine> lines = leaflet.getLines();
         Resolved resolved = resolve(storeId, lines.stream().map(line -> key(line.getEan())).toList());
+        Map<PromoLeafletLine, LeafletNameCheckService.Subject> subjects = new HashMap<>();
+        for (PromoLeafletLine line : lines) {
+            String key = key(line.getEan());
+            CatalogProduct product = resolved.products().get(key);
+            if (product != null && product.itm8() != null && !resolved.linkIds().containsKey(key)) {
+                subjects.put(line, subject(key, line, product));
+            }
+        }
+        Map<LeafletNameCheckService.Subject, PromoLeafletNameCheck> checks =
+                nameChecks.stored(storeId, Set.copyOf(subjects.values()));
         List<LeafletLineResponse> responses = new ArrayList<>(lines.size());
         for (PromoLeafletLine line : lines) {
             String key = key(line.getEan());
             CatalogProduct product = resolved.products().get(key);
-            responses.add(mapper.toLine(line, product, resolved.regularPrice(product), resolved.linkIds().get(key)));
+            LeafletNameCheckService.Subject subject = subjects.get(line);
+            responses.add(mapper.toLine(line, product, resolved.regularPrice(product), resolved.linkIds().get(key),
+                    subject == null ? null : checks.get(subject)));
         }
         Set<String> confirmed = meaConfirmations.findActiveCodes(storeId);
         LocalDate today = LocalDate.now(STORE_ZONE);

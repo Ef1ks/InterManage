@@ -15,7 +15,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
 import { DeliveryProgressPanel } from '@/features/delivery-intake/DeliveryProgressPanel'
-import { FreshPricesView } from '@/features/delivery-intake/FreshPricesView'
 import { IntakeSettingsView } from '@/features/delivery-intake/IntakeSettingsView'
 import {
   intakePaths,
@@ -59,13 +58,12 @@ function StoreDeliveryIntake({ store }: { store: StoreSummary }) {
         <SubNavLink to={intakePaths.deliveries} end>
           Nowe dostawy
         </SubNavLink>
-        <SubNavLink to={intakePaths.fresh}>Warzywa i mięso</SubNavLink>
         <SubNavLink to={intakePaths.temperatures}>Rejestr temperatur</SubNavLink>
         <SubNavLink to={intakePaths.settings}>Ustawienia</SubNavLink>
       </nav>
       <Routes>
         <Route index element={<DeliveriesView store={store} />} />
-        <Route path="warzywa-i-mieso" element={<FreshPricesView storeId={store.id} />} />
+        <Route path="warzywa-i-mieso" element={<Navigate to="/zakupy-warzyw" replace />} />
         <Route path="temperatury" element={<TemperatureRegister store={store} />} />
         <Route path="ustawienia" element={<IntakeSettingsView storeId={store.id} />} />
         <Route path="*" element={<Navigate to={intakePaths.deliveries} replace />} />
@@ -338,6 +336,17 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
                 Anuluj
               </Button>
             </>
+          )}
+          {delivery.status === 'CONFIRMED' && delivery.progress.stage !== 'ENTERED' && (
+            <Button
+              variant="outline"
+              disabled={action.isPending}
+              loading={pending === 'cancel'}
+              onClick={() => run('cancel')}
+              title="Usuwa dostawę razem z rozpoczętym wprowadzaniem; można ją przywrócić"
+            >
+              Anuluj dostawę
+            </Button>
           )}
           {delivery.status === 'CANCELLED' && (
             <Button variant="outline" loading={pending === 'restore'} onClick={() => run('restore')}>

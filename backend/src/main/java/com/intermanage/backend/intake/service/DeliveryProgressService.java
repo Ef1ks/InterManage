@@ -15,6 +15,10 @@ import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.intermanage.backend.document.component.DeliveryInvoiceMatch;
+import com.intermanage.backend.document.entity.Document;
+import com.intermanage.backend.document.repository.DocumentKsefInvoiceRepository;
+import com.intermanage.backend.document.repository.DocumentRepository;
 import com.intermanage.backend.intake.dto.DeliveryResponse;
 import com.intermanage.backend.intake.entity.Delivery;
 import com.intermanage.backend.intake.entity.DeliveryStatus;
@@ -39,13 +43,20 @@ public class DeliveryProgressService {
     private final KsefInvoiceRepository invoices;
     private final KsefInvoiceEntryRepository entries;
     private final IntakeSupplierSettingsRepository supplierSettings;
+    private final DocumentRepository documents;
+    private final DocumentKsefInvoiceRepository links;
+    private final DeliveryInvoiceMatch numberMatch;
     private final DeliveryMapper mapper;
 
     public DeliveryProgressService(KsefInvoiceRepository invoices, KsefInvoiceEntryRepository entries,
-            IntakeSupplierSettingsRepository supplierSettings, DeliveryMapper mapper) {
+            IntakeSupplierSettingsRepository supplierSettings, DocumentRepository documents,
+            DocumentKsefInvoiceRepository links, DeliveryInvoiceMatch numberMatch, DeliveryMapper mapper) {
         this.invoices = invoices;
         this.entries = entries;
         this.supplierSettings = supplierSettings;
+        this.documents = documents;
+        this.links = links;
+        this.numberMatch = numberMatch;
         this.mapper = mapper;
     }
 
@@ -74,7 +85,7 @@ public class DeliveryProgressService {
                     stage(delivery, invoice != null && entered.contains(invoice.getId())),
                     invoice == null ? null : mapper.toInvoice(invoice),
                     correction == null ? null : mapper.toInvoice(correction),
-                    setting != null && setting.isFresh(), setting != null && setting.isAutoEntry()));
+                    setting != null && setting.isAutoEntry()));
         }
         return result;
     }
@@ -107,7 +118,11 @@ public class DeliveryProgressService {
                 && delivery.getDiscrepancyResolution() == DiscrepancyResolution.CORRECTION;
     }
 
-    /** Faktury z {@code invoiceIds} oznaczone w sklepie jako wprowadzone (przyjęcie PZ albo ręcznie). */
+    /**
+     * Faktury z {@code invoiceIds} wprowadzone w sklepie: oznaczone ręcznie (albo po zamknięciu makrem), z przyjęciem
+     * PZ z raportu dokumentów o numerze faktury albo z przypiętym dokumentem sklepu (jak filtr „wprowadzone” w KSeF).
+     */
+    @Transactional(readOnly = true)
     public Set<UUID> entered(UUID storeId, Collection<UUID> invoiceIds) {
         if (invoiceIds.isEmpty()) {
             return Set.of();
@@ -116,6 +131,26 @@ public class DeliveryProgressService {
                 .toList();
         Set<UUID> result = new HashSet<>();
         entries.findAllById(keys).forEach(entry -> result.add(entry.getId().invoiceId()));
+        List<UUID> rest = invoiceIds.stream().filter(id -> !result.contains(id)).distinct().toList();
+        if (rest.isEmpty()) {
+            return result;
+        }
+        links.findActiveByInvoiceIds(storeId, rest).forEach(link -> result.add(link.getInvoice().getId()));
+        Map<String, List<KsefInvoice>> byNumber = invoices.findAllById(rest).stream()
+                .filter(invoice -> !result.contains(invoice.getId()) && invoice.getInvoiceNumber() != null)
+                .collect(Collectors.groupingBy(invoice -> invoice.getInvoiceNumber().strip().toUpperCase()));
+        if (byNumber.isEmpty()) {
+            return result;
+        }
+        DeliveryInvoiceMatch.Checker sameSupplier = numberMatch.forStores(List.of(storeId));
+        for (Document document : documents.findDeliveriesBySupplierDocument(storeId, byNumber.keySet())) {
+            String number = document.getSupplierDocumentNumber().strip().toUpperCase();
+            for (KsefInvoice invoice : byNumber.getOrDefault(number, List.of())) {
+                if (sameSupplier.matches(document, invoice.getSellerNip())) {
+                    result.add(invoice.getId());
+                }
+            }
+        }
         return result;
     }
 }

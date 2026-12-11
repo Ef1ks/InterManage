@@ -128,6 +128,37 @@ public class RequestLimits {
         limiter.reset(adminCodeKey(username));
     }
 
+    /** Błędne kody weryfikacji dwuetapowej konta: po tylu w oknie konto czeka (na każdym adresie). */
+    static final int TWO_FACTOR_FAILURES = 10;
+
+    /**
+     * Ile jeszcze konto czeka po błędnych kodach drugiego kroku logowania. Jak przy panelu administratora licznik jest
+     * osobny od haseł: znający hasło nie zgadnie kodu w kolejnych seriach prób.
+     */
+    public Duration twoFactorBlocked(UUID userId) {
+        return enabled ? limiter.check("2fa:" + userId, TWO_FACTOR_FAILURES) : Duration.ZERO;
+    }
+
+    public void twoFactorFailed(UUID userId) {
+        if (enabled) {
+            limiter.record("2fa:" + userId, loginFailureWindow);
+        }
+    }
+
+    public void twoFactorSucceeded(UUID userId) {
+        limiter.reset("2fa:" + userId);
+    }
+
+    /** Najwyżej 3 linki do nowego hasła na konto w kwadransie, żeby nikt nie zasypał skrzynki pracownika. */
+    public boolean passwordResetMailAllowed(UUID userId) {
+        return !enabled || limiter.acquire("reset-mail:" + userId, 3, Duration.ofMinutes(15)).isZero();
+    }
+
+    /** Najwyżej 5 kodów weryfikacji mailem na konto w kwadransie (logowania, „Wyślij ponownie”, włączanie). */
+    public boolean twoFactorMailAllowed(UUID userId) {
+        return !enabled || limiter.acquire("2fa-mail:" + userId, 5, Duration.ofMinutes(15)).isZero();
+    }
+
     private static String adminCodeKey(String username) {
         return "admin-code:" + username.trim().toLowerCase(Locale.ROOT);
     }
@@ -135,6 +166,9 @@ public class RequestLimits {
     public static boolean isAuth(String method, String path) {
         return switch (method) {
             case "POST" -> path.startsWith("/api/admin/auth/") || path.equals("/api/auth/login") || path.equals("/api/auth/mobile/login")
+                    || path.startsWith("/api/auth/login/") || path.startsWith("/api/auth/mobile/login/")
+                    || path.startsWith("/api/auth/password/reset") || path.startsWith("/api/auth/two-factor/")
+                    || path.equals("/api/auth/accounts/two-factor")
                     || path.equals("/api/auth/activate") || path.equals("/api/auth/password/setup")
                     || path.equals("/api/auth/accounts") || path.equals("/api/collector/pair") || SWITCH.matcher(path).matches();
             case "PUT" -> path.equals("/api/auth/pin") || path.equals("/api/auth/pin/required")

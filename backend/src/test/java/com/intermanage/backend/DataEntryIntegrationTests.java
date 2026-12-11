@@ -1410,8 +1410,8 @@ class DataEntryIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"rows\":[]}"))
                 .andExpect(status().isBadRequest());
 
-        // Plik PROTO1 (likwidacje): ilości ze znakiem, 0 pominięte, w nazwie numer sklepu i login.
-        String number = jdbc.queryForObject("select number from stores where id = ?::uuid", String.class, storeId);
+        // Plik PROTO1 (likwidacje): ilości ze znakiem, 0 pominięte, w nazwie znacznik protokołu (makro protokołu szuka
+        // po nim pliku w historii Mercalys) i login.
         String lines = """
                 {"lines":[{"ean":"5900000000012","quantity":2},{"ean":"5900000000036","quantity":-0.5},
                  {"ean":"5900000000043","quantity":0}]}""";
@@ -1420,7 +1420,7 @@ class DataEntryIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Disposition",
                         matchesPattern(
-                                ".*filename=\"PROTO1_\\d{8}_\\d{6}_" + number + "_wlasciciel\\.Traite0\".*")))
+                                ".*filename=\"PROTO1_\\d{8}_\\d{6}_IM[A-Z2-9]{6}_wlasciciel\\.Traite0\".*")))
                 .andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(file, StandardCharsets.US_ASCII))
                 .isEqualTo("5900000000012000002000\r\n5900000000036-00000500\r\n");

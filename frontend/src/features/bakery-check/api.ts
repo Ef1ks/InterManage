@@ -8,6 +8,7 @@ import type {
   BakeryCheckSummary,
   BakeryComparison,
   BakeryInvoiceCandidate,
+  BakeryRecentSupplier,
   BakeryScanReading,
   BakerySupplierArticles,
   BakeryWz,
@@ -26,6 +27,13 @@ export function useBakeryBons(storeId: string, supplierId: string | null) {
     queryKey: [...bakeryKey(storeId), 'bons', supplierId],
     queryFn: () => api<BakeryBon[]>(`${path(storeId)}/deliveries?supplierId=${supplierId}`),
     enabled: supplierId !== null,
+  })
+}
+
+export function useBakeryRecentSuppliers(storeId: string) {
+  return useQuery({
+    queryKey: [...bakeryKey(storeId), 'recent-suppliers'],
+    queryFn: () => api<BakeryRecentSupplier[]>(`${path(storeId)}/recent-suppliers`),
   })
 }
 
@@ -131,7 +139,14 @@ export function useAddWz(storeId: string, checkId: string) {
 export type WzPayload = {
   number: string | null
   deliveryDate: string | null
-  lines: { productId: string; quantity: number | null; scannedQuantity: number | null; manual: boolean }[]
+  lines: {
+    productId: string
+    quantity: number | null
+    scannedQuantity: number | null
+    returnQuantity: number | null
+    scannedReturnQuantity: number | null
+    manual: boolean
+  }[]
 }
 
 /**

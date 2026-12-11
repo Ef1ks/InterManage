@@ -8,11 +8,15 @@ import { Button, ErrorText, Field } from '@/components/ui'
 import { ApiError, currentServer, normalizeServer, serverPresets, setServer } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/lib/theme'
+import type { TwoFactorChallenge } from '@/lib/types'
 
 export default function LoginScreen() {
   const t = useTheme()
   const { width } = useWindowDimensions()
-  const { login } = useAuth()
+  const { login, verifyTwoFactor, resendTwoFactor } = useAuth()
+  // Konto z weryfikacją dwuetapową: po haśle kod z aplikacji albo z maila.
+  const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null)
+  const [code, setCode] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [server, setServerText] = useState(currentServer)
@@ -30,12 +34,104 @@ export default function LoginScreen() {
     setError(null)
     try {
       setServer(server)
-      await login(username.trim(), password)
+      const step = await login(username.trim(), password)
+      if (step) {
+        setChallenge(step)
+        setCode('')
+      }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Nie udało się zalogować.')
     } finally {
       setBusy(false)
     }
+  }
+
+  const submitCode = async (value: string) => {
+    if (!challenge || busy) return
+    const digits = value.replace(/\D/g, '')
+    if (digits.length !== 6) {
+      setError('Kod ma 6 cyfr.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await verifyTwoFactor(challenge.challenge, digits)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Nie udało się zalogować.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const changeCode = (value: string) => {
+    const digits = value.replace(/\D/g, '').slice(0, 6)
+    setCode(digits)
+    if (digits.length === 6) void submitCode(digits)
+  }
+
+  const resend = async () => {
+    if (!challenge) return
+    setError(null)
+    try {
+      setChallenge(await resendTwoFactor(challenge.challenge))
+      setCode('')
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Nie udało się wysłać kodu.')
+    }
+  }
+
+  if (challenge) {
+    const email = challenge.method === 'EMAIL'
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: t.background }}>
+        <KeyboardScreen>
+          <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, gap: 28 }}>
+            <View style={{ gap: 10 }}>
+              <Text style={{ color: t.text, fontSize: 24, fontWeight: '700' }}>Potwierdź logowanie</Text>
+              <Text style={{ color: t.mutedText, fontSize: 15 }}>
+                {email
+                  ? `Wysłaliśmy kod na adres ${challenge.destination ?? 'konta'}. Sprawdź pocztę (także folder Spam).`
+                  : 'Otwórz aplikację uwierzytelniającą i wpisz kod, który pokazuje dla retilo.'}
+              </Text>
+            </View>
+            <View style={{ gap: 16 }}>
+              <Field
+                label={email ? 'Kod z maila' : 'Kod z aplikacji'}
+                value={code}
+                onChangeText={changeCode}
+                keyboardType="number-pad"
+                autoComplete="one-time-code"
+                textContentType="oneTimeCode"
+                maxLength={6}
+                autoFocus
+                returnKeyType="go"
+                onSubmitEditing={() => submitCode(code)}
+              />
+              {error ? <ErrorText>{error}</ErrorText> : null}
+              <Button title="Zaloguj" onPress={() => submitCode(code)} loading={busy} />
+              {email ? (
+                <Pressable onPress={resend} hitSlop={8} accessibilityRole="button">
+                  <Text style={{ color: t.text, fontSize: 14, fontWeight: '600', textAlign: 'center' }}>
+                    Wyślij kod ponownie
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={() => {
+                  setChallenge(null)
+                  setError(null)
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+              >
+                <Text style={{ color: t.mutedText, fontSize: 13, textAlign: 'center' }}>Wróć do hasła</Text>
+              </Pressable>
+            </View>
+          </ScrollView>
+        </KeyboardScreen>
+      </SafeAreaView>
+    )
   }
 
   return (

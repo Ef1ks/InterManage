@@ -28,6 +28,7 @@ import com.intermanage.backend.intake.dto.DeliveryRequest;
 import com.intermanage.backend.intake.dto.DeliveryResponse;
 import com.intermanage.backend.intake.dto.DeliveryScanResponse;
 import com.intermanage.backend.intake.entity.DeliveryPhotoKind;
+import com.intermanage.backend.intake.service.DeliveryEntryService;
 import com.intermanage.backend.intake.service.DeliveryIntakeService;
 
 import jakarta.validation.Valid;
@@ -45,12 +46,14 @@ public class DeliveryIntakeController {
     private static final String EDIT = "hasAuthority('DELIVERY_INTAKE:EDIT')" + STORE;
 
     private final DeliveryIntakeService service;
+    private final DeliveryEntryService entries;
     private final TemperatureRegisterPdf pdf;
     private final AppUserRepository users;
 
-    public DeliveryIntakeController(DeliveryIntakeService service, TemperatureRegisterPdf pdf,
-            AppUserRepository users) {
+    public DeliveryIntakeController(DeliveryIntakeService service, DeliveryEntryService entries,
+            TemperatureRegisterPdf pdf, AppUserRepository users) {
         this.service = service;
+        this.entries = entries;
         this.pdf = pdf;
         this.users = users;
     }
@@ -99,10 +102,13 @@ public class DeliveryIntakeController {
         return service.confirm(storeId, id, principal);
     }
 
+    /** Anulowanie (usunięcie z „Przywróć”); dostawa w trakcie wprowadzania traci je całe, wprowadzona zostaje (409). */
     @PostMapping("/{id}/cancel")
     @PreAuthorize(EDIT)
     public DeliveryResponse cancel(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
+        service.testStore(storeId);
+        entries.reset(storeId, id, principal.getId());
         return service.cancel(storeId, id, principal);
     }
 

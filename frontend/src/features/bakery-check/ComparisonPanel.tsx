@@ -15,7 +15,11 @@ import { LoadingPanel } from '@/components/LoadingPanel'
 
 const STATUS: Record<BakeryRowStatus, { label: string; className: string }> = {
   OK: { label: 'Zgodne', className: 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900 dark:text-emerald-50' },
-  WZ: { label: 'Inna ilość na WZ', className: 'bg-red-200 text-red-950 dark:bg-red-900 dark:text-red-50' },
+  WZ: { label: 'WZ inne niż bon', className: 'bg-red-200 text-red-950 dark:bg-red-900 dark:text-red-50' },
+  RETURN: {
+    label: 'Zwrot inny niż korekta',
+    className: 'bg-orange-200 text-orange-950 dark:bg-orange-900 dark:text-orange-50',
+  },
   BON: { label: 'Bon inny niż faktura', className: 'bg-amber-200 text-amber-950 dark:bg-amber-900 dark:text-amber-50' },
   NO_ARTICLE: { label: 'Bez artykułu', className: 'bg-amber-200 text-amber-950 dark:bg-amber-900 dark:text-amber-50' },
 }
@@ -24,7 +28,10 @@ const quantity = (value: number | null) => (value === null ? '–' : formatQuant
 const signed = (value: number | null) =>
   value === null ? '–' : value > 0 ? `+${formatQuantity(value)}` : formatQuantity(value)
 
-/** Na dole weryfikacji: suma WZ kontra faktura z korektami i bon po korektach. */
+/**
+ * Na dole weryfikacji: zakup z WZ kontra bon (faktura wprowadzona do systemu sklepu, bez korekt) i zwrot dopisany na WZ
+ * kontra korekta od dostawcy. Korekt nic nie odlicza, każda liczba stoi w swojej kolumnie.
+ */
 export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId: string }) {
   const { data, isPending, isError, refetch } = useBakeryComparison(storeId, checkId)
   const queryClient = useQueryClient()
@@ -44,7 +51,9 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
   }
 
   const rows = onlyDifferences ? data.rows.filter((row) => row.status !== 'OK') : data.rows
-  const entered = data.rows.some((row) => row.wzQuantity !== 0)
+  const entered = data.rows.some((row) => row.wzQuantity !== 0 || row.returnQuantity !== 0)
+  const statusLabel = (status: BakeryRowStatus) =>
+    status === 'WZ' && !data.hasBon ? 'WZ inne niż faktura' : STATUS[status].label
 
   const link = (row: BakeryComparisonRow) =>
     setTarget({
@@ -69,15 +78,26 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
     <div className="grid gap-4">
       <Notices data={data} entered={entered} />
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border bg-card px-4 py-3 lg:grid-cols-4">
-        <Total label="Suma WZ w cenach z faktury" value={data.totals.wzValue} />
-        <Total label="Faktura z korektami" value={data.totals.finalValue} note={correctionNote(data)} />
-        <Total label="Bon po korektach" value={data.hasBon ? data.totals.bonValue : null} />
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border bg-card px-4 py-3 lg:grid-cols-3 2xl:grid-cols-6">
+        <Total label="Zakup z WZ" value={data.totals.wzValue} note="w cenach z faktury" />
         <Total
-          label="Różnica WZ i faktury"
+          label={data.hasBon ? 'Zakup z bonu' : 'Zakup z faktury'}
+          value={data.hasBon ? data.totals.bonValue : data.totals.invoiceValue}
+          note={data.hasBon ? `faktura KSeF ${formatMoney(data.totals.invoiceValue)} zł` : 'bonu jeszcze nie ma'}
+        />
+        <Total
+          label={data.hasBon ? 'Różnica WZ i bonu' : 'Różnica WZ i faktury'}
           value={data.totals.differenceValue}
           note={`pozycji do sprawdzenia: ${data.totals.differences}`}
-          alert={data.totals.differences > 0}
+          alert={data.totals.differenceValue !== 0}
+        />
+        <Total label="Zwrot z WZ" value={data.totals.returnValue} note="dopisany długopisem" />
+        <Total label="Korekty od dostawcy" value={data.totals.correctionValue} />
+        <Total
+          label="Zwrot bez korekty"
+          value={data.totals.returnDifferenceValue}
+          note="zwrot z WZ + korekty"
+          alert={data.totals.returnDifferenceValue !== 0}
         />
       </dl>
 
@@ -98,14 +118,16 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
                 <TableRow>
                   <TableHead>Artykuł</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">WZ</TableHead>
-                  <TableHead className="text-right">Faktura</TableHead>
-                  <TableHead className="text-right">Korekty</TableHead>
-                  <TableHead className="text-right">Po korektach</TableHead>
+                  <TableHead className="text-right">Zakup z WZ</TableHead>
                   <TableHead className="text-right">Bon</TableHead>
+                  <TableHead className="text-right">Faktura</TableHead>
                   <TableHead className="text-right">Różnica</TableHead>
+                  <TableHead className="text-right">Zwrot z WZ</TableHead>
+                  <TableHead className="text-right">Korekta</TableHead>
+                  <TableHead className="text-right">Zwrot bez korekty</TableHead>
                   <TableHead className="text-right">Cena netto</TableHead>
                   <TableHead className="text-right">Różnica zł</TableHead>
+                  <TableHead className="text-right">Zwrot bez korekty zł</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -135,34 +157,45 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
                             STATUS[row.status].className,
                           )}
                         >
-                          {STATUS[row.status].label}
+                          {statusLabel(row.status)}
                         </span>
                       )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{quantity(row.wzQuantity)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{quantity(row.bonQuantity)}</TableCell>
                     <TableCell className="text-right tabular-nums">{quantity(row.invoiceQuantity)}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {row.difference ? signed(row.difference) : ''}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {row.returnQuantity ? quantity(row.returnQuantity) : ''}
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {row.correctionQuantity ? signed(row.correctionQuantity) : ''}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{quantity(row.finalQuantity)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{quantity(row.bonQuantity)}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">
-                      {row.difference ? signed(row.difference) : ''}
+                      {row.returnDifference ? signed(row.returnDifference) : ''}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{formatPrice(row.price)}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">
                       {row.differenceValue ? formatMoney(row.differenceValue) : ''}
+                    </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {row.returnDifferenceValue ? formatMoney(row.returnDifferenceValue) : ''}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
               <TableFooter>
                 <TableRow>
-                  <TableCell colSpan={9} className="font-medium">
-                    Razem różnica
+                  <TableCell colSpan={10} className="font-medium">
+                    Razem
                   </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">
                     {formatMoney(data.totals.differenceValue)}
+                  </TableCell>
+                  <TableCell className="text-right font-semibold tabular-nums">
+                    {formatMoney(data.totals.returnDifferenceValue)}
                   </TableCell>
                 </TableRow>
               </TableFooter>
@@ -184,11 +217,6 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
   )
 }
 
-const correctionNote = (data: BakeryComparison) =>
-  data.totals.correctionValue !== 0
-    ? `faktura ${formatMoney(data.totals.invoiceValue)}, korekty ${formatMoney(data.totals.correctionValue)}`
-    : undefined
-
 function Total({ label, value, note, alert }: { label: string; value: number | null; note?: string; alert?: boolean }) {
   return (
     <div className="min-w-0">
@@ -203,7 +231,7 @@ function Total({ label, value, note, alert }: { label: string; value: number | n
 
 function Notices({ data, entered }: { data: BakeryComparison; entered: boolean }) {
   const notices = [
-    !entered && 'Wpisz ilości z dokumentów WZ, a podsumowanie pokaże różnice.',
+    !entered && 'Wpisz ilości i zwroty z dokumentów WZ, a podsumowanie pokaże różnice.',
     data.pendingCorrections > 0 &&
       `Korekty tego dostawcy bez odczytanego XML: ${data.pendingCorrections}. Mogą dotyczyć tej faktury, odczytają się same w ciągu kilkunastu minut.`,
     ...data.unavailable.map((item) => `Faktura ${item.invoiceNumber} nie weszła do podsumowania: ${item.reason}`),

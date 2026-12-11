@@ -25,6 +25,7 @@ import {
   useStoreAgents,
 } from './api'
 import { MacroComputers } from './MacroComputers'
+import { PortalReports } from './PortalReports'
 import { RemoteHelpButton } from './RemoteHelpButton'
 import { setSystemNotificationsEnabled, systemNotificationsEnabled } from './use-live-events'
 
@@ -138,6 +139,8 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
       </Card>
 
       <MercalysLanes storeId={storeId} canEdit={canEdit} />
+
+      <PortalReports storeId={storeId} canEdit={canEdit} />
 
       {newKey && (
         <Card className="grid gap-3 border-emerald-500 p-4">

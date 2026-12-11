@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { api, ApiError, readStored, restoreSession, setToken, setUnauthorizedHandler, writeStored } from './api'
 import { unregisterPush } from './push'
-import type { Me, MobileLogin, StoreSummary } from './types'
+import type { Me, MobileLogin, StoreSummary, TwoFactorChallenge } from './types'
 
 const STORE_KEY = 'intermanage.store'
 
@@ -11,7 +11,12 @@ type AuthState = {
   /** `undefined` = jeszcze sprawdzamy zapamiętaną sesję. */
   me: Me | null | undefined
   store: StoreSummary | null
-  login: (username: string, password: string) => Promise<void>
+  /** Loguje albo zwraca krok z kodem, gdy konto ma weryfikację dwuetapową. */
+  login: (username: string, password: string) => Promise<TwoFactorChallenge | null>
+  /** Drugi krok logowania: kod z aplikacji uwierzytelniającej albo z maila. */
+  verifyTwoFactor: (challenge: string, code: string) => Promise<void>
+  /** „Wyślij kod ponownie” przy kodach na e-mail. */
+  resendTwoFactor: (challenge: string) => Promise<TwoFactorChallenge>
   logout: () => Promise<void>
   selectStore: (storeId: string) => void
   /** Karta artykułu jak w API (`Access.ARTICLE_STATS`): Magazyn, raporty sprzedaży albo wprowadzanie danych. */
@@ -61,17 +66,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [queryClient])
 
-  const login = useCallback(async (username: string, password: string) => {
-    const result = await api<MobileLogin>('/auth/mobile/login', {
-      method: 'POST',
-      json: { username, password },
-    })
+  const signIn = useCallback((result: MobileLogin) => {
     if (result.me.passwordChangeRequired) {
       throw new ApiError('Najpierw ustaw własne hasło w aplikacji w przeglądarce, potem zaloguj się tutaj.', 403)
     }
     setToken(result.token)
     setMe(result.me)
   }, [])
+
+  const login = useCallback(
+    async (username: string, password: string) => {
+      const result = await api<MobileLogin | TwoFactorChallenge>('/auth/mobile/login', {
+        method: 'POST',
+        json: { username, password },
+      })
+      if ('twoFactorRequired' in result) return result
+      signIn(result)
+      return null
+    },
+    [signIn],
+  )
+
+  const verifyTwoFactor = useCallback(
+    async (challenge: string, code: string) => {
+      signIn(await api<MobileLogin>('/auth/mobile/login/two-factor', { method: 'POST', json: { challenge, code } }))
+    },
+    [signIn],
+  )
+
+  const resendTwoFactor = useCallback(
+    (challenge: string) =>
+      api<TwoFactorChallenge>('/auth/mobile/login/two-factor/resend', { method: 'POST', json: { challenge } }),
+    [],
+  )
 
   const logout = useCallback(async () => {
     // Najpierw token push, póki konto jest jeszcze zalogowane.
@@ -108,13 +135,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       me: scoped,
       store,
       login,
+      verifyTwoFactor,
+      resendTwoFactor,
       logout,
       selectStore,
       canSeeArticles: !!me && (me.owner || !!permissions.INVENTORY || !!permissions.SALES || !!permissions.DATA_ENTRY),
       canSeeReports: !!me && (me.owner || !!permissions.SALES),
       resultStores: me ? stores.filter((item) => me.owner || !!me.storePermissions?.[item.id]?.STORE_RESULTS) : [],
     }
-  }, [me, storeId, login, logout, selectStore])
+  }, [me, storeId, login, verifyTwoFactor, resendTwoFactor, logout, selectStore])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

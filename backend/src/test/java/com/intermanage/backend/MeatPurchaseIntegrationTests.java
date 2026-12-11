@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
@@ -190,6 +191,21 @@ class MeatPurchaseIntegrationTests {
         assertThat(JsonPath.<List<Double>>read(report, a.formatted(1) + "purchasePrice")).containsExactly(10.70);
         assertThat(JsonPath.<List<Object>>read(report, a.formatted(1) + "salePrice")).containsExactly((Object) null);
         assertThat(JsonPath.<List<Integer>>read(report, b.formatted(1) + "purchaseCount")).containsExactly(1);
+
+        // Wydruk i Excel z tymi samymi parametrami.
+        byte[] pdf = mvc.perform(get(url(storeA, "/report/pdf")).cookie(owner)
+                        .param("from", "2026-10-20").param("to", "2026-10-31").param("stores", storeA, storeB))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(new String(pdf, 0, 5, java.nio.charset.StandardCharsets.ISO_8859_1)).isEqualTo("%PDF-");
+        byte[] xlsx = mvc.perform(get(url(storeA, "/report/xlsx")).cookie(owner)
+                        .param("from", "2026-10-20").param("to", "2026-10-31").param("mode", "AVERAGE"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition",
+                        org.hamcrest.Matchers.containsString("zakup-miesa-2026-10-20_2026-10-31.xlsx")))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(xlsx[0]).isEqualTo((byte) 'P');
 
         // Pracownik ze sklepem A porównuje tylko swój sklep; sklepu B nie dostanie.
         Cookie employee = employee("{\"MEAT_PURCHASES\":\"VIEW\"}", storeA);

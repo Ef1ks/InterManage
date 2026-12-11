@@ -78,10 +78,12 @@ public class TurnoverFileService {
     private final SupplierNipChangeService nipChanges;
     private final TurnoverRuleService rules;
     private final NomenclatureRepository nomenclatures;
+    private final DddSupplierService dddSuppliers;
 
     public TurnoverFileService(DocumentLineRepository lines, SupplierRepository suppliers,
             TurnoverCategoryRepository categories, SupplierNipChangeService nipChanges, TurnoverRuleService rules,
-            NomenclatureRepository nomenclatures) {
+            NomenclatureRepository nomenclatures, DddSupplierService dddSuppliers) {
+        this.dddSuppliers = dddSuppliers;
         this.lines = lines;
         this.suppliers = suppliers;
         this.categories = categories;
@@ -105,6 +107,8 @@ public class TurnoverFileService {
     public TurnoverFileResult fill(UUID storeId, MultipartFile file, YearMonth month, Map<String, String> answers) {
         TurnoverCsv csv = TurnoverCsv.parse(TurnoverCategoryService.bytes(file));
         YearMonth period = period(csv, month);
+        // Szablon ma wszystkich dostawców DDD sklepu: zapamiętujemy ich NIP-y do wierności.
+        dddSuppliers.remember(storeId, csv.suppliers(), period);
         Map<String, Map<String, TurnoverRule>> saved = rules.byNip();
         Columns columns = columns(csv, saved);
         Map<String, Map<String, Segment>> bought = purchases(storeId, csv, period, columns);

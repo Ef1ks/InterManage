@@ -121,7 +121,7 @@ class BakeryCheckIntegrationTests {
         String bonId = bon("999300", "2039/10/2026/FA", new String[][] {
                 {"1", "0000000001112", BREAD_EAN, "CHLEB KROJONY 350G", "10", "20.00"},
                 {"2", "0000000001113", ROLL_EAN, "BULKA KAJZERKA", "5", "5.00"}});
-        // Korekta od dostawcy zabiera 2 chleby, więc bon po korektach ma 8.
+        // Korekta PK/WZ przypięta do bonu nie jest odliczana: bon liczy się tak, jak go wprowadzono.
         String correctionDocument = document("WZ", "WZ0001", null, 5, "-4.00");
         line(correctionDocument, new String[] {"1", "0000000001112", BREAD_EAN, "CHLEB KROJONY 350G", "-2", "-4.00"});
         jdbc.update("""
@@ -153,11 +153,13 @@ class BakeryCheckIntegrationTests {
         // Ten sam bon drugi raz otwiera tę samą weryfikację.
         assertThat(JsonPath.<String>read(create(bonId), "$.id")).isEqualTo(id);
 
-        // 6 + 3 chleby z WZ przy 10 - 2 z faktury z korektą: WZ ma o jeden więcej. Bułki zgodne.
+        // Chleb: 6 + 3 z WZ przy 10 na bonie (WZ ma o jeden mniej), zwrot 1 + 1 pokrywa korekta -2.
+        // Bułki: 5 zgodnie z bonem, ale zwrot 1 bez korekty.
         String first = JsonPath.read(created, "$.wz[0].id");
         String second = JsonPath.read(created, "$.wz[1].id");
-        saveWz(id, first, "14803/10/2026/DD", "2026-10-21", "[%s,%s]".formatted(line(breadId, "6"), line(rollId, "5")));
-        saveWz(id, second, "14858/10/2026/DD", "2026-10-22", "[%s]".formatted(line(breadId, "3")));
+        saveWz(id, first, "14803/10/2026/DD", "2026-10-21",
+                "[%s,%s]".formatted(line(breadId, "6", "1"), line(rollId, "5", "1")));
+        saveWz(id, second, "14858/10/2026/DD", "2026-10-22", "[%s]".formatted(line(breadId, "3", "1")));
 
         mvc.perform(get(url("/" + id + "/comparison")).cookie(owner))
                 .andExpect(status().isOk())
@@ -166,17 +168,32 @@ class BakeryCheckIntegrationTests {
                 .andExpect(jsonPath("$.rows[0].name").value("CHLEB KROJONY 350G"))
                 .andExpect(jsonPath("$.rows[0].status").value("WZ"))
                 .andExpect(jsonPath("$.rows[0].wzQuantity").value(9.0))
+                .andExpect(jsonPath("$.rows[0].returnQuantity").value(2.0))
+                .andExpect(jsonPath("$.rows[0].bonQuantity").value(10.0))
                 .andExpect(jsonPath("$.rows[0].invoiceQuantity").value(10.0))
                 .andExpect(jsonPath("$.rows[0].correctionQuantity").value(-2.0))
-                .andExpect(jsonPath("$.rows[0].finalQuantity").value(8.0))
-                .andExpect(jsonPath("$.rows[0].bonQuantity").value(8.0))
-                .andExpect(jsonPath("$.rows[0].difference").value(1.0))
-                .andExpect(jsonPath("$.rows[0].differenceValue").value(2.0))
-                .andExpect(jsonPath("$.rows[1].status").value("OK"))
-                .andExpect(jsonPath("$.totals.finalValue").value(21.0))
-                .andExpect(jsonPath("$.totals.bonValue").value(21.0))
-                .andExpect(jsonPath("$.totals.differenceValue").value(2.0))
-                .andExpect(jsonPath("$.totals.differences").value(1));
+                .andExpect(jsonPath("$.rows[0].difference").value(-1.0))
+                .andExpect(jsonPath("$.rows[0].differenceValue").value(-2.0))
+                .andExpect(jsonPath("$.rows[0].returnDifference").value(0.0))
+                .andExpect(jsonPath("$.rows[1].name").value("BULKA KAJZERKA"))
+                .andExpect(jsonPath("$.rows[1].status").value("RETURN"))
+                .andExpect(jsonPath("$.rows[1].difference").value(0.0))
+                .andExpect(jsonPath("$.rows[1].returnDifference").value(1.0))
+                .andExpect(jsonPath("$.rows[1].returnDifferenceValue").value(1.0))
+                .andExpect(jsonPath("$.totals.wzValue").value(23.0))
+                .andExpect(jsonPath("$.totals.returnValue").value(5.0))
+                .andExpect(jsonPath("$.totals.bonValue").value(25.0))
+                .andExpect(jsonPath("$.totals.invoiceValue").value(25.0))
+                .andExpect(jsonPath("$.totals.correctionValue").value(-4.0))
+                .andExpect(jsonPath("$.totals.differenceValue").value(-2.0))
+                .andExpect(jsonPath("$.totals.returnDifferenceValue").value(1.0))
+                .andExpect(jsonPath("$.totals.differences").value(2));
+
+        // Start pokazuje dostawcę z ostatnich weryfikacji.
+        mvc.perform(get(url("/recent-suppliers")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(supplierId))
+                .andExpect(jsonPath("$[0].checkCount").value(1));
 
         // Lista dostawcy pokazuje weryfikację, a bon wie, w której jest.
         mvc.perform(get(url("")).param("supplierId", supplierId).cookie(owner))
@@ -225,7 +242,7 @@ class BakeryCheckIntegrationTests {
 
         // Artykuł spoza listy dostawcy zostaje jako dopisany ręcznie także bez ilości, reszta bez ilości znika.
         String manual = "{\"productId\":\"%s\",\"quantity\":null,\"scannedQuantity\":null,\"manual\":true}".formatted(breadId);
-        saveWz(id, wzId, "W1", "2026-10-21", "[%s,%s]".formatted(manual, line(rollId, "0")));
+        saveWz(id, wzId, "W1", "2026-10-21", "[%s,%s]".formatted(manual, line(rollId, "0", null)));
         mvc.perform(get(url("/" + id)).cookie(owner))
                 .andExpect(jsonPath("$.wz[0].lines", hasSize(1)))
                 .andExpect(jsonPath("$.wz[0].lines[0].manual").value(true));
@@ -240,11 +257,12 @@ class BakeryCheckIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.scanContentType").value("image/png"));
         when(scanReader.read(any(), any(), any())).thenReturn(new BakeryScanReader.Reading("W1", day, List.of(
-                new BakeryScanReader.Line("KAJZERKA", new BigDecimal("12"), null, 1),
-                new BakeryScanReader.Line("NIEZNANY", new BigDecimal("3"), null, 0))));
+                new BakeryScanReader.Line("KAJZERKA", new BigDecimal("12"), new BigDecimal("2"), null, 1),
+                new BakeryScanReader.Line("NIEZNANY", new BigDecimal("3"), null, null, 0))));
         mvc.perform(post(url("/" + id + "/wz/" + wzId + "/scan/read")).cookie(owner).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lines[0].productId").value(rollId))
+                .andExpect(jsonPath("$.lines[0].returnQuantity").value(2))
                 .andExpect(jsonPath("$.lines[1].productId").doesNotExist());
 
         // Usunięty WZ znika, „Przywróć” oddaje go z ilościami.
@@ -339,9 +357,9 @@ class BakeryCheckIntegrationTests {
                 .andExpect(status().isOk());
     }
 
-    private static String line(String productId, String quantity) {
-        return "{\"productId\":\"%s\",\"quantity\":%s,\"scannedQuantity\":null,\"manual\":false}"
-                .formatted(productId, quantity);
+    private static String line(String productId, String quantity, String returnQuantity) {
+        return ("{\"productId\":\"%s\",\"quantity\":%s,\"scannedQuantity\":null,\"returnQuantity\":%s,"
+                + "\"scannedReturnQuantity\":null,\"manual\":false}").formatted(productId, quantity, returnQuantity);
     }
 
     private String url(String path) {

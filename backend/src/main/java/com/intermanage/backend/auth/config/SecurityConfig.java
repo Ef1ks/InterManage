@@ -64,7 +64,7 @@ public class SecurityConfig {
                 // (a bez CORS strona z innego originu nie może go ustawić), więc CSRF jej nie dotyczy.
                 .csrf(csrf -> csrf.spa().ignoringRequestMatchers("/api/time-clock/**", "/api/store-agent/**",
                                 "/api/collector/**",
-                                "/api/auth/mobile/login")
+                                "/api/auth/mobile/login", "/api/auth/mobile/login/**")
                         .ignoringRequestMatchers(request -> JwtService.bearerToken(request) != null))
                 .authorizeHttpRequests(auth -> auth
                         // Nieobsłużony wyjątek idzie do /error drugim przejściem (ERROR), w którym filtr JWT nie
@@ -77,6 +77,13 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/api/auth/csrf", "/api/auth/login", "/api/auth/mobile/login",
                                 "/api/auth/activate").permitAll()
+                        // Drugi krok logowania (kod weryfikacji dwuetapowej) i „Nie pamiętasz hasła?”: przed
+                        // zalogowaniem, konto wskazuje token kroku albo link z maila.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login/two-factor",
+                                "/api/auth/login/two-factor/resend", "/api/auth/mobile/login/two-factor",
+                                "/api/auth/mobile/login/two-factor/resend", "/api/auth/password/reset-request",
+                                "/api/auth/password/reset").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/password/reset").permitAll()
                         // Konta zalogowane w tle: lista i przejście na konto (PIN-em) działają też na stronie
                         // logowania, gdy żadne konto nie jest aktywne.
                         .requestMatchers(HttpMethod.GET, "/api/auth/accounts").permitAll()

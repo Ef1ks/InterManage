@@ -8,6 +8,8 @@ public enum AiFeature {
     DATA_ENTRY_NAMES,
     /** Odczyt skanu WZ w zakupie mięsa. */
     MEAT_SCAN,
+    /** Odczyt skanu WZ w weryfikacji piekarni (ilość i zwrot dopisany długopisem). */
+    BAKERY_SCAN,
     /** Odczyt zdjęcia etykiety na Kartę PLU (skład, producent, przechowywanie, artykuł wagowy). */
     PLU_LABEL_SCAN,
     /** Odczyt dostawcy i numeru ze zdjęcia dokumentu dostawy (telefon magazyniera). */
@@ -15,5 +17,7 @@ public enum AiFeature {
     /** Wprowadzanie dostawy przez serwer: wielkość opakowania i artykuł dla pozycji bez EAN-u. */
     DELIVERY_ENTRY,
     /** Wybór faktury dostawy ze zdjęcia WZ, gdy dostawca ma kilka faktur z tych samych dni. */
-    DELIVERY_INVOICE_PICK
+    DELIVERY_INVOICE_PICK,
+    /** Opracowanie gazetki: czy artykuł z kartoteki znaleziony po EAN-ie to towar z gazetki (porównanie nazw). */
+    LEAFLET_NAME_CHECK
 }

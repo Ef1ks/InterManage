@@ -6,7 +6,8 @@ import java.util.UUID;
 
 /**
  * Gazetka z pozycjami. {@code pendingMeaCodes}: kody MEA z gazetki, których jeszcze nie potwierdzono jako wpisane
- * w Mercalys (jak kody z dostaw z bazy).
+ * w Mercalys (jak kody z dostaw z bazy). {@code nameCheckError}: dlaczego części pozycji nie sprawdzono przez AI
+ * (model niedostępny), {@code null} = sprawdzone wszystkie.
  */
 public record LeafletResponse(
         UUID id,
@@ -16,5 +17,6 @@ public record LeafletResponse(
         Instant uploadedAt,
         String uploadedBy,
         List<LeafletLineResponse> lines,
-        List<String> pendingMeaCodes) {
+        List<String> pendingMeaCodes,
+        String nameCheckError) {
 }

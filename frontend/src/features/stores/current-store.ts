@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { useCurrentUser } from '@/features/auth/api'
@@ -16,12 +16,16 @@ export function useCurrentStore(): StoreSummary | null {
   return me.stores.find((store) => store.id === currentStoreId) ?? me.stores[0] ?? null
 }
 
+/** Przełącza sklep bieżącej karty aplikacji (karta zapamiętuje go w `AppWindowsBar`). Stała funkcja, bezpieczna w zależnościach efektów. */
 export function useSelectStore() {
   const dispatch = useAppDispatch()
-  return (storeId: string) => {
-    persistCurrentStoreId(storeId)
-    dispatch(setCurrentStore(storeId))
-  }
+  return useCallback(
+    (storeId: string) => {
+      persistCurrentStoreId(storeId)
+      dispatch(setCurrentStore(storeId))
+    },
+    [dispatch],
+  )
 }
 
 /** Parametr adresu, który wskazuje sklep (odnośnik zadania otwarty z telefonu albo z innego sklepu). */

@@ -50,7 +50,10 @@ public class LoginLog {
             case "/api/auth/mobile/login" -> LoginChannel.MOBILE;
             case "/api/admin/auth/login" -> LoginChannel.ADMIN;
             case "/api/admin/auth/code" -> LoginChannel.ADMIN_CODE;
-            default -> path.startsWith("/api/auth/accounts") ? LoginChannel.SWITCH : LoginChannel.OTHER;
+            // Drugi krok logowania (kod weryfikacji dwuetapowej) liczy się do kanału pierwszego.
+            default -> path.startsWith("/api/auth/accounts") ? LoginChannel.SWITCH
+                    : path.startsWith("/api/auth/login/") ? LoginChannel.WEB
+                    : path.startsWith("/api/auth/mobile/login/") ? LoginChannel.MOBILE : LoginChannel.OTHER;
         };
     }
 }

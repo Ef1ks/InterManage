@@ -28,7 +28,9 @@ import jakarta.servlet.http.Cookie;
 
 @SpringBootTest(properties = {
         "app.bootstrap.owner-username=wlasciciel",
-        "app.bootstrap.owner-password=haslo-wlasciciela"
+        "app.bootstrap.owner-password=haslo-wlasciciela",
+        // Hasło portalu (i sekret TOTP) jest szyfrowane; w CI nie ma APP_SECRET_KEY (lokalnie bywa w backend/.env).
+        "app.secret-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 })
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, RecordingAccountMailer.Config.class})
@@ -468,6 +470,138 @@ class AuthAndRolesIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"number\":\"" + storeNumber(owner, storeId) + "\",\"name\":\"Drugi\",\"active\":true}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void forgottenPasswordLinkSetsNewPasswordOnce() throws Exception {
+        Cookie owner = login(OWNER, OWNER_PASSWORD);
+        String username = createUser(owner, createRole(owner, "{}"));
+        Cookie before = login(username, "haslo-pracownika");
+
+        // Odpowiedź ta sama dla nieznanego konta, nic nie idzie.
+        mvc.perform(resetRequest("nie-ma-takiego@sklep.test")).andExpect(status().isNoContent());
+        mvc.perform(resetRequest(emailOf(username))).andExpect(status().isNoContent());
+        String token = mailer.lastTokenFor(emailOf(username));
+
+        mvc.perform(get("/api/auth/password/reset").param("token", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value(username));
+        mvc.perform(resetConfirm(token, "nowe-haslo-123")).andExpect(status().isNoContent());
+
+        // Nowe hasło wylogowuje wszędzie, stare przestaje działać, link drugi raz nie działa.
+        mvc.perform(get("/api/auth/me").cookie(before)).andExpect(status().isUnauthorized());
+        mvc.perform(loginRequest(username, "haslo-pracownika")).andExpect(status().isUnauthorized());
+        login(username, "nowe-haslo-123");
+        mvc.perform(resetConfirm(token, "inne-haslo-123")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/auth/password/reset").param("token", token)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void twoFactorCodeIsRequiredAtLoginAfterEnabling() throws Exception {
+        Cookie owner = login(OWNER, OWNER_PASSWORD);
+        String username = createUser(owner, createRole(owner, "{}"));
+        String email = emailOf(username);
+        Cookie employee = login(username, "haslo-pracownika");
+
+        // Kody na e-mail: obowiązują dopiero po wpisaniu kodu z maila.
+        mvc.perform(twoFactorPost(employee, "/email", "{\"currentPassword\":\"zle-haslo\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(twoFactorPost(employee, "/email", "{\"currentPassword\":\"haslo-pracownika\"}"))
+                .andExpect(status().isNoContent());
+        login(username, "haslo-pracownika");
+        mvc.perform(twoFactorPost(employee, "/email/confirm", "{\"code\":\"" + otherCode(mailer.lastCodeFor(email)) + "\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(twoFactorPost(employee, "/email/confirm", "{\"code\":\"" + mailer.lastCodeFor(email) + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.method").value("EMAIL"));
+
+        // Hasło już nie loguje: 202 z krokiem kodu, bez ciasteczka.
+        MvcResult step = mvc.perform(loginRequest(username, "haslo-pracownika"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.method").value("EMAIL"))
+                .andReturn();
+        assertThat(step.getResponse().getCookie(JwtService.COOKIE_NAME)).isNull();
+        String challenge = JsonPath.read(step.getResponse().getContentAsString(), "$.challenge");
+        String code = mailer.lastCodeFor(email);
+        mvc.perform(secondStep("/api/auth/login/two-factor", challenge, otherCode(code)))
+                .andExpect(status().isUnauthorized());
+        tokenCookie(mvc.perform(secondStep("/api/auth/login/two-factor", challenge, code))
+                .andExpect(status().isOk()).andReturn());
+        // Krok zużyty: ten sam kod drugi raz nie loguje.
+        mvc.perform(secondStep("/api/auth/login/two-factor", challenge, code)).andExpect(status().isUnauthorized());
+
+        // Aplikacja mobilna: też kod, token dopiero po nim.
+        String mobileStep = JsonPath.read(mvc.perform(post("/api/auth/mobile/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + username + "\",\"password\":\"haslo-pracownika\"}"))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString(), "$.challenge");
+        mvc.perform(post("/api/auth/mobile/login/two-factor").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"challenge\":\"" + mobileStep + "\",\"code\":\"" + mailer.lastCodeFor(email) + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
+
+        // Zmiana na aplikację uwierzytelniającą: kod QR, potwierdzenie kodem z aplikacji.
+        String secret = JsonPath.read(mvc.perform(twoFactorPost(employee, "/totp",
+                        "{\"currentPassword\":\"haslo-pracownika\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.qrSvg").isNotEmpty())
+                .andReturn().getResponse().getContentAsString(), "$.secret");
+        java.time.Instant now = java.time.Instant.now();
+        mvc.perform(twoFactorPost(employee, "/totp/confirm",
+                        "{\"code\":\"" + com.intermanage.backend.common.component.Totp.codeAt(secret, now) + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.method").value("TOTP"));
+        String appStep = JsonPath.read(mvc.perform(loginRequest(username, "haslo-pracownika"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.method").value("TOTP"))
+                .andReturn().getResponse().getContentAsString(), "$.challenge");
+        mvc.perform(secondStep("/api/auth/login/two-factor", appStep,
+                        com.intermanage.backend.common.component.Totp.codeAt(secret, now.plusSeconds(30))))
+                .andExpect(status().isOk());
+
+        // Zgubiony telefon: administrator wyłącza weryfikację, hasło znowu wystarcza.
+        String userId = userId(owner, username);
+        mvc.perform(get("/api/settings/users").cookie(admin(owner)))
+                .andExpect(jsonPath("$[?(@.username == '" + username + "')].twoFactorMethod").value("TOTP"));
+        mvc.perform(post("/api/settings/users/" + userId + "/two-factor/disable").cookie(admin(owner)).with(csrf()))
+                .andExpect(status().isNoContent());
+        login(username, "haslo-pracownika");
+    }
+
+    @Test
+    void downloadNotificationsAreOffUntilTheAccountTurnsThemOn() throws Exception {
+        Cookie owner = login(OWNER, OWNER_PASSWORD);
+        Cookie employee = login(createUser(owner, createRole(owner, "{}")), "haslo-pracownika");
+        mvc.perform(get("/api/auth/me").cookie(employee)).andExpect(jsonPath("$.downloadNotifications").value(false));
+        mvc.perform(put("/api/auth/download-notifications").cookie(employee).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.downloadNotifications").value(true));
+    }
+
+    private MockHttpServletRequestBuilder resetRequest(String login) {
+        return post("/api/auth/password/reset-request").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"" + login + "\"}");
+    }
+
+    private MockHttpServletRequestBuilder resetConfirm(String token, String password) {
+        return post("/api/auth/password/reset").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"token\":\"" + token + "\",\"newPassword\":\"" + password + "\"}");
+    }
+
+    private MockHttpServletRequestBuilder twoFactorPost(Cookie cookie, String path, String json) {
+        return post("/api/auth/two-factor" + path).cookie(cookie).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(json);
+    }
+
+    private MockHttpServletRequestBuilder secondStep(String path, String challenge, String code) {
+        return post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"challenge\":\"" + challenge + "\",\"code\":\"" + code + "\"}");
+    }
+
+    private static String otherCode(String code) {
+        return code.equals("123456") ? "654321" : "123456";
     }
 
     private String defaultStore(Cookie owner) throws Exception {

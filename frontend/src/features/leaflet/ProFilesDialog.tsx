@@ -88,34 +88,65 @@ export function ProFilesDialog({ files, open, onOpenChange, copy = LEAFLET_COPY,
     }
   }
 
+  /**
+   * Zapis plików .PRO (i etykiet); zwraca, czy pliki są w folderze sklepu ({@code false}: pobrane albo błąd).
+   * Przy pracy przez agenta sklepu pliki zapisuje agent (`saveToFolder`), folder w przeglądarce nie jest potrzebny.
+   * {@code requireFolder}: bez agenta i bez folderu nic nie pobiera, bo komputer sklepu i tak by ich nie znalazł.
+   */
+  const saveFiles = async (requireFolder = false) => {
+    // Zgoda na zapis w folderze tylko zaraz po kliknięciu.
+    const folderReady = await ensureFolderAccess(PRO_FOLDER.key)
+    if (requireFolder && !folderReady) {
+      toast.error('Nie ma gdzie zapisać plików', {
+        description: `Agent sklepu jest wyłączony albo nie odpowiada, a ta przeglądarka nie ma folderu cen promocji. Komputer sklepu wczytuje pliki z ${folderPath || 'folderu sklepu'}: włącz agenta albo wskaż folder przyciskiem obok i spróbuj ponownie.`,
+        duration: 10_000,
+      })
+      return false
+    }
+    const labelsFolderReady = labels ? await ensureFolderAccess(labels.folder.key) : false
+    for (const file of ready) {
+      if (folderReady) await saveToFolder(PRO_FOLDER.key, file.fileName, proContent(file))
+      else saveBlob(proContent(file), file.fileName)
+    }
+    toast.success(`Zapisano ceny promocji: ${ready.length}`, {
+      description: `${ready.map((file) => `kod taryfy ${file.tariff}`).join(', ')}${
+        folderReady ? '' : ' · pobrane: folder nie jest wybrany w tej przeglądarce'
+      }`,
+      duration: 10_000,
+    })
+    if (labels) {
+      try {
+        toast.success('Utworzono etykiety', { description: await labels.save(ready, labelsFolderReady) })
+      } catch (error) {
+        toast.error(error instanceof ApiError ? error.message : 'Nie udało się utworzyć etykiet')
+      }
+    }
+    return folderReady
+  }
+
   const save = async () => {
     setSaving(true)
     try {
-      // Zgoda na zapis w folderze tylko zaraz po kliknięciu.
-      const folderReady = await ensureFolderAccess(PRO_FOLDER.key)
-      const labelsFolderReady = labels ? await ensureFolderAccess(labels.folder.key) : false
-      for (const file of ready) {
-        if (folderReady) await saveToFolder(PRO_FOLDER.key, file.fileName, proContent(file))
-        else saveBlob(proContent(file), file.fileName)
-      }
-      toast.success(`Zapisano ceny promocji: ${ready.length}`, {
-        description: `${ready.map((file) => `kod taryfy ${file.tariff}`).join(', ')}${
-          folderReady ? '' : ' · pobrane: folder nie jest wybrany w tej przeglądarce'
-        }`,
-        duration: 10_000,
-      })
-      if (labels) {
-        try {
-          toast.success('Utworzono etykiety', { description: await labels.save(ready, labelsFolderReady) })
-        } catch (error) {
-          toast.error(error instanceof ApiError ? error.message : 'Nie udało się utworzyć etykiet')
-        }
-      }
+      await saveFiles()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Nie udało się zapisać cen promocji')
     } finally {
       setSaving(false)
     }
+  }
+
+  /** „Wprowadź promocje”: zapis plików w folderze sklepu, a potem makro na wolnym albo wybranym komputerze. */
+  const enter = async (agentId?: string) => {
+    setSaving(true)
+    let saved = false
+    try {
+      saved = await saveFiles(true)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Nie udało się zapisać cen promocji')
+    } finally {
+      setSaving(false)
+    }
+    if (saved) await runRemotely(agentId)
   }
 
   return (
@@ -192,7 +223,23 @@ export function ProFilesDialog({ files, open, onOpenChange, copy = LEAFLET_COPY,
         )}
 
         <div className="flex flex-wrap items-center gap-3">
-          <Button size="xl" loading={saving} disabled={ready.length === 0} onClick={save}>
+          {canRunRemotely && computers.length > 0 && (
+            <RemoteMacroButton
+              size="xl"
+              computers={computers}
+              label={`Wprowadź promocje (${ready.length})`}
+              busy={saving || remote.busy}
+              disabled={ready.length === 0 || !folderPath || saving || remote.busy}
+              onRun={(agentId) => void enter(agentId)}
+            />
+          )}
+          <Button
+            size="xl"
+            variant={canRunRemotely && computers.length > 0 ? 'outline' : 'default'}
+            loading={saving}
+            disabled={ready.length === 0}
+            onClick={save}
+          >
             <FileOutputIcon />
             Zapisz ceny promocji{labels ? ' i etykiety' : ''} ({ready.length})
           </Button>
@@ -206,17 +253,6 @@ export function ProFilesDialog({ files, open, onOpenChange, copy = LEAFLET_COPY,
             <ClipboardCopyIcon />
             Ustaw w Mercalys
           </Button>
-          {canRunRemotely && computers.length > 0 && (
-            <RemoteMacroButton
-              size="xl"
-              variant="outline"
-              computers={computers}
-              label="Ustaw na wolnym komputerze"
-              busy={remote.busy}
-              disabled={ready.length === 0 || !folderPath || remote.busy}
-              onRun={(agentId) => void runRemotely(agentId)}
-            />
-          )}
           <SavedFolder folder={PRO_FOLDER} />
           {labels && <SavedFolder folder={labels.folder} />}
         </div>

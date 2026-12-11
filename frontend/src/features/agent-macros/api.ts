@@ -77,6 +77,8 @@ export type MacroRequest =
       items: { bonNumber: string; code: string; quantity: number; price: number; waitForPrice: boolean }[]
       agentId?: string
     }
+  /** Protokół z pliku zapisanego przed chwilą w folderze protokołów; `copies` 0 = bez wydruku. */
+  | { macro: 'protocol'; fileName: string; copies: number; agentId?: string }
 
 /** Jeszcze się nie skończyło: czeka w kolejce, odlicza albo działa na komputerze. */
 export const isActive = (job: AgentMacroJob) =>

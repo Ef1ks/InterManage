@@ -104,6 +104,13 @@ public class AuthService {
         return principal;
     }
 
+    @Transactional
+    public MeResponse setDownloadNotifications(UUID userId, boolean enabled) {
+        load(userId).setDownloadNotifications(enabled);
+        users.flush();
+        return me(userId);
+    }
+
     private AppUser load(UUID userId) {
         return users.findWithRoleById(userId)
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono użytkownika"));

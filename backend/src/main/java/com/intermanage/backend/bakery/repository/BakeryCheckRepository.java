@@ -9,6 +9,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
+import com.intermanage.backend.bakery.dto.BakeryRecentSupplier;
 import com.intermanage.backend.bakery.entity.BakeryCheck;
 import com.intermanage.backend.bakery.entity.BakeryCheckDocument;
 import com.intermanage.backend.bakery.entity.BakeryCheckInvoice;
@@ -22,6 +23,14 @@ public interface BakeryCheckRepository extends JpaRepository<BakeryCheck, UUID> 
             where c.storeId = :storeId and c.supplier.id = :supplierId and c.deletedAt is null
             order by c.createdAt desc""")
     List<BakeryCheck> findBySupplier(UUID storeId, UUID supplierId, Limit limit);
+
+    /** Dostawcy weryfikacji sklepu, od ostatnio sprawdzanego. */
+    @Query("""
+            select new com.intermanage.backend.bakery.dto.BakeryRecentSupplier(s.id, s.name, max(c.createdAt), count(c))
+            from BakeryCheck c join c.supplier s
+            where c.storeId = :storeId and c.deletedAt is null
+            group by s.id, s.name order by max(c.createdAt) desc""")
+    List<BakeryRecentSupplier> findRecentSuppliers(UUID storeId, Limit limit);
 
     @Query("""
             select d from BakeryCheckDocument d join fetch d.document

@@ -40,5 +40,7 @@ public record MeResponse(
         /** Sklepy, w których konto zleca zadania. */
         List<UUID> taskAssignStores,
         /** Sklepy z włączoną mapą sklepu i datami ważności (włącza właściciel). */
-        List<UUID> shelfMapStores) {
+        List<UUID> shelfMapStores,
+        /** Pasek i licznik nowych wersji programów z „Do pobrania” (Moje konto, domyślnie wyłączone). */
+        boolean downloadNotifications) {
 }

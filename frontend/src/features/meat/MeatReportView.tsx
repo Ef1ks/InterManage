@@ -1,6 +1,14 @@
 import { useMemo, useState } from 'react'
-import { ChevronLeftIcon, ChevronRightIcon, Link2Icon } from 'lucide-react'
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  FileSpreadsheetIcon,
+  Link2Icon,
+  PrinterIcon,
+} from 'lucide-react'
 import { useSearchParams } from 'react-router'
+import { toast } from 'sonner'
 
 import { DateField, MultiComboboxField, SegmentedField } from '@/components/form'
 import { Button } from '@/components/ui/button'
@@ -9,10 +17,11 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { ArticleLinkDialog, type LinkItem } from '@/features/article-links/ArticleLinkDialog'
 import { shortItm8 } from '@/features/article-links/format'
 import { useCan, useMe } from '@/features/auth/api'
-import { useMeatReport } from '@/features/meat/api'
+import { exportMeatReport, type MeatReportParams, useMeatReport } from '@/features/meat/api'
 import { formatPercent, formatPrice, margin } from '@/features/meat/format'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { addDays, formatShortDate, todayIso } from '@/lib/dates'
+import { ApiError } from '@/lib/api'
 import type { MeatReport, MeatReportCell, MeatReportMode, MeatReportRow, StoreSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -37,7 +46,8 @@ export function MeatReportView({ store }: { store: StoreSummary }) {
   const accessible = me?.stores ?? []
   const chosen = params.getAll('sklep').filter((id) => accessible.some((item) => item.id === id))
   const stores = chosen.length > 0 ? chosen : accessible.map((item) => item.id)
-  const report = useMeatReport(store.id, { from, to, mode, stores })
+  const reportParams = { from, to, mode, stores }
+  const report = useMeatReport(store.id, reportParams)
 
   const update = (change: Record<string, string | string[] | null>) =>
     setParams(
@@ -102,6 +112,11 @@ export function MeatReportView({ store }: { store: StoreSummary }) {
           onChange={(value) => update({ tryb: value === 'AVERAGE' ? 'srednia' : null })}
           className="lg:ml-auto"
         />
+        <ExportButtons
+          storeId={store.id}
+          params={reportParams}
+          disabled={!report.data || report.data.rows.length === 0}
+        />
       </div>
       {accessible.length > 1 && (
         <MultiComboboxField
@@ -121,6 +136,51 @@ export function MeatReportView({ store }: { store: StoreSummary }) {
         </p>
       )}
       {report.data && report.data.rows.length > 0 && <ReportTables storeId={store.id} report={report.data} />}
+    </div>
+  )
+}
+
+const EXPORTS = [
+  { kind: 'print', label: 'Drukuj', icon: PrinterIcon },
+  { kind: 'pdf', label: 'PDF', icon: DownloadIcon },
+  { kind: 'xlsx', label: 'Excel', icon: FileSpreadsheetIcon },
+] as const
+
+/** Drukuj (od razu okno drukowania, bez zapisu na dysk), Pobierz PDF i Excel z tymi samymi ustawieniami co ekran. */
+function ExportButtons({
+  storeId,
+  params,
+  disabled,
+}: {
+  storeId: string
+  params: MeatReportParams
+  disabled: boolean
+}) {
+  const [busy, setBusy] = useState<(typeof EXPORTS)[number]['kind'] | null>(null)
+  const run = async (kind: (typeof EXPORTS)[number]['kind']) => {
+    setBusy(kind)
+    try {
+      await exportMeatReport(storeId, params, kind)
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : 'Nie udało się przygotować pliku')
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      {EXPORTS.map(({ kind, label, icon: Icon }) => (
+        <Button
+          key={kind}
+          variant="outline"
+          loading={busy === kind}
+          disabled={disabled || (busy != null && busy !== kind)}
+          onClick={() => run(kind)}
+        >
+          <Icon />
+          {label}
+        </Button>
+      ))}
     </div>
   )
 }

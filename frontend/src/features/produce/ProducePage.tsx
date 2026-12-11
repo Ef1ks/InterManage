@@ -1,0 +1,508 @@
+import { ChevronDownIcon, FileDownIcon, Link2Icon, PrinterIcon, WandSparklesIcon } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
+
+import { FullPageMessage } from '@/components/FullPageMessage'
+import { LoadingPanel } from '@/components/LoadingPanel'
+import { PageHeader } from '@/components/PageHeader'
+import { Button } from '@/components/ui/button'
+import { ArticleLinkDialog, type LinkStore } from '@/features/article-links/ArticleLinkDialog'
+import { useCan } from '@/features/auth/api'
+import { parseNumber } from '@/features/data-entry/grid-values'
+import { formatPercent, formatPrice, formatQuantity } from '@/features/documents/format'
+import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
+import { useCurrentStore } from '@/features/stores/current-store'
+import { ApiError, downloadFile, printFile } from '@/lib/api'
+import { marginOf } from '@/lib/margin'
+import type { ProduceBatch, ProduceLine, ProduceOverview, StoreSummary } from '@/lib/types'
+import { cn } from '@/lib/utils'
+
+import { producePdfPath, useChangeProducePrices, useProduceLinkCandidates, useProduceOverview } from './api'
+
+const inputClass =
+  'h-8 w-24 rounded-md border border-input bg-background px-2 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/40 dark:bg-input/30'
+
+const time = (value: string) => new Date(value).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
+const day = (value: string) => new Date(value).toLocaleDateString('pl-PL', { day: 'numeric', month: 'numeric' })
+
+const margin = (price: number | null, line: ProduceLine) =>
+  price && line.purchaseNet != null && line.vatPercent != null
+    ? marginOf(price, line.vatPercent, line.purchaseNet)
+    : null
+
+/** Różnica ceny innego sklepu względem naszej w %: dodatnia = tam drożej. */
+const versus = (other: number | null, ours: number | null) => (other && ours ? (other / ours - 1) * 100 : null)
+
+/**
+ * Zakupy warzyw: warzywa (rejon 14) z dostaw z bazy i z wprowadzonych faktur. Pracownik porównuje cenę z Ceną BL albo
+ * ceną z marży i z cenami w innych sklepach, wpisuje nowe ceny i „Zmień ceny” wysyła je do programu sklepu (plik zmiany
+ * cen z cenówkami, a artykuły w promocji makrem ceny zwykłej).
+ */
+export function ProducePage() {
+  const store = useCurrentStore()
+  return (
+    <>
+      <span data-wide-page hidden />
+      {!store ? (
+        <>
+          <PageHeader title="Zakupy warzyw" />
+          <FullPageMessage title="Brak sklepu" description="Ceny warzyw ustala się osobno w każdym sklepie." inline />
+        </>
+      ) : (
+        <StoreProduce key={store.id} store={store} />
+      )}
+    </>
+  )
+}
+
+function StoreProduce({ store }: { store: StoreSummary }) {
+  const overview = useProduceOverview(store.id)
+  const change = useChangeProducePrices(store.id)
+  const [prices, setPrices] = useState<Record<string, string>>({})
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+
+  const lines = useMemo(() => overview.data?.batches.flatMap((batch) => batch.lines) ?? [], [overview.data])
+  const filled = lines.flatMap((line) => {
+    const text = prices[line.id]
+    if (!text?.trim()) return []
+    return [{ line, value: parseNumber(text) }]
+  })
+  const invalid = filled.filter((item) => typeof item.value !== 'number' || item.value <= 0)
+
+  const toggle = (ids: string[], on: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current)
+      for (const id of ids) {
+        if (on) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+
+  const setSuggested = () => {
+    const chosen = lines.filter((line) => selected.has(line.id) && line.suggestedPrice != null)
+    setPrices((current) => {
+      const next = { ...current }
+      for (const line of chosen) next[line.id] = formatPrice(line.suggestedPrice)
+      return next
+    })
+    toast.success(`Ceny sugerowane wpisane: ${chosen.length}`)
+  }
+
+  const submit = () => {
+    if (invalid.length > 0) {
+      toast.error(`Popraw ceny: ${invalid.map((item) => item.line.name).join(', ')}`)
+      return
+    }
+    const items = filled.map((item) => ({ lineId: item.line.id, price: item.value as number }))
+    change.mutate(items, {
+      onSuccess: (result) => {
+        setPrices((current) => {
+          const next = { ...current }
+          for (const item of items) delete next[item.lineId]
+          return next
+        })
+        setSelected(new Set())
+        const parts = [
+          result.byFile > 0 && `do programu sklepu z cenówkami: ${result.byFile}`,
+          result.byMacro > 0 && `ceny zwykłe artykułów w promocji makrem: ${result.byMacro}`,
+        ].filter(Boolean)
+        toast.success(`Zmienione ceny: ${result.changed}`, { description: parts.join(' · ') })
+        if (result.macroError) toast.error('Makro cen zwykłych nie ruszyło', { description: result.macroError })
+      },
+      onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zmienić cen'),
+    })
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Zakupy warzyw"
+        description="Warzywa z dostaw z bazy i wprowadzonych faktur. Puste pole nigdzie nie idzie; zmienione pozycje znikają od razu, a niezmienione 2 godziny po pierwszej zmianie ceny w dostawie."
+        actions={
+          <>
+            <Button variant="outline" disabled={selected.size === 0} onClick={setSuggested}>
+              <WandSparklesIcon />
+              Ustaw sugerowane{selected.size > 0 && ` (${selected.size})`}
+            </Button>
+            <Button size="xl" disabled={filled.length === 0} loading={change.isPending} onClick={submit}>
+              Zmień ceny{filled.length > 0 && ` (${filled.length})`}
+            </Button>
+          </>
+        }
+      />
+      {overview.isPending ? (
+        <LoadingPanel className="h-96 rounded-xl" />
+      ) : overview.isError ? (
+        <p className="text-sm text-destructive">Nie udało się wczytać Zakupów warzyw.</p>
+      ) : overview.data.batches.length === 0 ? (
+        <FullPageMessage
+          title="Brak warzyw do ustawienia cen"
+          description="Pojawią się po „Wprowadź całą dostawę” w Dostawie z bazy i po wprowadzeniu faktury z warzywami."
+          inline
+        />
+      ) : (
+        overview.data.batches.map((batch) => (
+          <BatchCard
+            key={batch.id}
+            storeId={store.id}
+            store={{ id: store.id, number: store.number, name: store.name }}
+            overview={overview.data}
+            batch={batch}
+            prices={prices}
+            onPrice={(id, text) => setPrices((current) => ({ ...current, [id]: text }))}
+            selected={selected}
+            onToggle={toggle}
+          />
+        ))
+      )}
+    </div>
+  )
+}
+
+function BatchCard({
+  storeId,
+  store,
+  overview,
+  batch,
+  prices,
+  onPrice,
+  selected,
+  onToggle,
+}: {
+  storeId: string
+  store: LinkStore
+  overview: ProduceOverview
+  batch: ProduceBatch
+  prices: Record<string, string>
+  onPrice: (id: string, text: string) => void
+  selected: Set<string>
+  onToggle: (ids: string[], on: boolean) => void
+}) {
+  const [busy, setBusy] = useState<'print' | 'pdf' | null>(null)
+  const ids = batch.lines.map((line) => line.id)
+  const all = ids.length > 0 && ids.every((id) => selected.has(id))
+  const base = batch.source === 'BASE'
+
+  const file = async (kind: 'print' | 'pdf') => {
+    setBusy(kind)
+    try {
+      const path = producePdfPath(storeId, batch.id)
+      if (kind === 'print') await printFile(path)
+      else await downloadFile(path, `zakupy-warzyw-${batch.documentNumber ?? batch.id}.pdf`)
+    } catch {
+      toast.error('Nie udało się przygotować wydruku')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <section className="overflow-hidden rounded-xl border bg-card">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+        <div className="grid gap-0.5">
+          <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
+            <span
+              className={cn(
+                'rounded-md px-2 py-0.5 text-xs font-semibold',
+                base
+                  ? 'bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-50'
+                  : 'bg-violet-200 text-violet-950 dark:bg-violet-900 dark:text-violet-50',
+              )}
+            >
+              {base ? 'Dostawa z bazy' : 'Faktura'}
+            </span>
+            {batch.supplierName} {batch.documentNumber}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            {batch.documentDate && `z ${day(batch.documentDate)} · `}wczytane {day(batch.createdAt)}{' '}
+            {time(batch.createdAt)}
+            {batch.createdBy && ` przez ${batch.createdBy}`} · zmienione {batch.changedCount} z {batch.lineCount}
+            {batch.hidesUnchangedAt && ` · niezmienione znikną o ${time(batch.hidesUnchangedAt)}`}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" loading={busy === 'print'} onClick={() => void file('print')}>
+            <PrinterIcon />
+            Drukuj
+          </Button>
+          <Button variant="outline" loading={busy === 'pdf'} onClick={() => void file('pdf')}>
+            <FileDownIcon />
+            PDF
+          </Button>
+        </div>
+      </header>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm tabular-nums">
+          <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
+            <tr>
+              <th className="w-8 px-3 py-2">
+                <input
+                  type="checkbox"
+                  checked={all}
+                  aria-label="Zaznacz wszystkie"
+                  onChange={(event) => onToggle(ids, event.target.checked)}
+                />
+              </th>
+              <th className="px-2 py-2 font-medium">Artykuł</th>
+              <th className="px-2 py-2 text-right font-medium">Ilość</th>
+              <th className="px-2 py-2 text-right font-medium">Zakup netto</th>
+              <th className="px-2 py-2 text-right font-medium">VAT</th>
+              <th className="px-2 py-2 text-right font-medium">Cena sprzedaży</th>
+              <th className="px-2 py-2 text-right font-medium">Marża</th>
+              <th className="px-2 py-2 text-right font-medium">{base ? 'Cena BL' : 'Sugerowana'}</th>
+              <th className="px-2 py-2 text-right font-medium">Marża</th>
+              <th className="px-2 py-2 text-right font-medium">Różnica</th>
+              <th className="px-2 py-2 font-medium">Inne sklepy</th>
+              <th className="px-2 py-2 text-right font-medium">Nowa cena</th>
+            </tr>
+          </thead>
+          <tbody data-drag-select-scope>
+            {batch.lines.map((line) => (
+              <LineRow
+                key={line.id}
+                storeId={storeId}
+                store={store}
+                overview={overview}
+                line={line}
+                price={prices[line.id] ?? ''}
+                onPrice={(text) => onPrice(line.id, text)}
+                checked={selected.has(line.id)}
+                onCheck={(on) => onToggle([line.id], on)}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+function LineRow({
+  storeId,
+  store,
+  overview,
+  line,
+  price,
+  onPrice,
+  checked,
+  onCheck,
+}: {
+  storeId: string
+  store: LinkStore
+  overview: ProduceOverview
+  line: ProduceLine
+  price: string
+  onPrice: (text: string) => void
+  checked: boolean
+  onCheck: (on: boolean) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const [linking, setLinking] = useState(false)
+  const canLink = useCan('DATA_ENTRY', 'EDIT')
+  const saleMargin = margin(line.salePrice, line)
+  const suggestedMargin = margin(line.suggestedPrice, line)
+  const priced = line.stores.filter((item) => item.salePrice != null)
+  const top = priced.reduce<(typeof priced)[number] | null>(
+    (best, item) => (best == null || (item.salePrice ?? 0) > (best.salePrice ?? 0) ? item : best),
+    null,
+  )
+  const storeName = (id: string) => overview.stores.find((item) => item.id === id)
+  const parsed = parseNumber(price)
+  const bad = price.trim() !== '' && (typeof parsed !== 'number' || parsed <= 0)
+  const difference = line.suggestedPrice != null && line.salePrice != null ? line.suggestedPrice - line.salePrice : null
+
+  return (
+    <>
+      <tr className={cn('border-t align-middle', checked && 'bg-muted/50')}>
+        <td className="px-3 py-1.5">
+          <input
+            type="checkbox"
+            checked={checked}
+            aria-label={`Zaznacz ${line.name}`}
+            onChange={(event) => onCheck(event.target.checked)}
+          />
+        </td>
+        <td className="min-w-56 px-2 py-1.5">
+          <div className="flex items-center gap-1">
+            <span className="font-medium">{line.name}</span>
+            <ArticleStatsButton article={{ itm8: line.itm8, name: line.name, ean: line.ean, brand: line.brand }} />
+          </div>
+          <span className="text-xs text-muted-foreground">
+            {line.itm8}
+            {line.ean && ` · ${line.ean}`}
+          </span>
+        </td>
+        <td className="px-2 py-1.5 text-right">{line.quantity != null && formatQuantity(line.quantity)}</td>
+        <td className="px-2 py-1.5 text-right">{formatPrice(line.purchaseNet)}</td>
+        <td className="px-2 py-1.5 text-right">{formatPercent(line.vatPercent)}</td>
+        <td className="px-2 py-1.5 text-right">
+          {formatPrice(line.salePrice)}
+          {line.promoPrice != null && (
+            <span className="mt-0.5 block">
+              <span className="rounded-md bg-amber-300 px-1.5 py-0.5 text-xs font-semibold text-amber-950 dark:bg-amber-800 dark:text-amber-50">
+                promocja {formatPrice(line.promoPrice)}
+                {line.promoTo && ` do ${day(line.promoTo)}`}
+              </span>
+            </span>
+          )}
+        </td>
+        <td className={cn('px-2 py-1.5 text-right', saleMargin != null && saleMargin < 0 && 'text-destructive')}>
+          {formatPercent(saleMargin == null ? null : Math.round(saleMargin * 100) / 100)}
+        </td>
+        <td className="px-2 py-1.5 text-right font-medium">{formatPrice(line.suggestedPrice)}</td>
+        <td className="px-2 py-1.5 text-right">
+          {formatPercent(suggestedMargin == null ? null : Math.round(suggestedMargin * 100) / 100)}
+        </td>
+        <td
+          className={cn(
+            'px-2 py-1.5 text-right',
+            difference != null && difference > 0 && 'text-emerald-700 dark:text-emerald-400',
+            difference != null && difference < 0 && 'text-red-700 dark:text-red-400',
+          )}
+        >
+          {difference != null && difference !== 0 && `${difference > 0 ? '+' : ''}${formatPrice(difference)}`}
+          {saleMargin != null && suggestedMargin != null && suggestedMargin !== saleMargin && (
+            <span className="block text-xs">
+              {suggestedMargin > saleMargin ? '+' : ''}
+              {formatPercent(Math.round((suggestedMargin - saleMargin) * 100) / 100)}
+            </span>
+          )}
+        </td>
+        <td className="min-w-44 px-2 py-1.5">
+          <div className="flex items-center gap-1">
+            {top ? (
+              <button
+                type="button"
+                className="flex items-center gap-1 rounded-md px-1 text-left hover:bg-muted"
+                aria-expanded={expanded}
+                title="Pokaż wszystkie sklepy"
+                onClick={() => setExpanded((value) => !value)}
+              >
+                <span>
+                  {storeName(top.storeId)?.number} · {formatPrice(top.salePrice)}
+                  <Versus value={versus(top.salePrice, line.salePrice)} />
+                </span>
+                {priced.length > 1 && (
+                  <ChevronDownIcon className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} />
+                )}
+              </button>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {overview.stores.length === 0 ? 'brak sklepów' : 'brak w innych sklepach'}
+              </span>
+            )}
+            {overview.stores.length > 0 && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="Połącz z artykułem innego sklepu"
+                aria-label={`Połącz ${line.name}`}
+                onClick={() => setLinking(true)}
+              >
+                <Link2Icon />
+              </Button>
+            )}
+          </div>
+        </td>
+        <td className="px-2 py-1.5 text-right">
+          <input
+            inputMode="decimal"
+            value={price}
+            placeholder={line.promoPrice != null ? 'cena zwykła' : ''}
+            aria-label={`Nowa cena ${line.name}`}
+            aria-invalid={bad || undefined}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => onPrice(event.target.value)}
+            className={cn(inputClass, bad && 'border-destructive ring-3 ring-destructive/20')}
+          />
+        </td>
+      </tr>
+      {expanded &&
+        priced.map((item) => (
+          <tr key={item.storeId} className="bg-muted/30 text-xs">
+            <td />
+            <td colSpan={9} className="px-2 py-1 text-right text-muted-foreground">
+              {storeName(item.storeId)?.number} {storeName(item.storeId)?.name}
+              {item.name && ` · ${item.name}`}
+              {item.linkId && ' · połączony'}
+            </td>
+            <td className="px-2 py-1">
+              {formatPrice(item.salePrice)}
+              <Versus value={versus(item.salePrice, line.salePrice)} />
+            </td>
+            <td />
+          </tr>
+        ))}
+      {linking && (
+        <ProduceLinkDialog
+          storeId={storeId}
+          store={store}
+          overview={overview}
+          line={line}
+          canEdit={canLink}
+          onClose={() => setLinking(false)}
+        />
+      )}
+    </>
+  )
+}
+
+function Versus({ value }: { value: number | null }) {
+  if (value == null || Math.abs(value) < 0.05) return null
+  return (
+    <span
+      className={cn(
+        'ml-1 rounded px-1 text-xs font-medium',
+        value > 0
+          ? 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900 dark:text-emerald-50'
+          : 'bg-red-200 text-red-950 dark:bg-red-900 dark:text-red-50',
+      )}
+      title={value > 0 ? 'Tam drożej niż u nas' : 'Tam taniej niż u nas'}
+    >
+      {value > 0 ? '+' : ''}
+      {formatPercent(Math.round(value * 10) / 10)}
+    </span>
+  )
+}
+
+/** Okno łączenia: sklepy bez tego artykułu z ich warzywami jako kandydatami. */
+function ProduceLinkDialog({
+  storeId,
+  store,
+  overview,
+  line,
+  canEdit,
+  onClose,
+}: {
+  storeId: string
+  store: LinkStore
+  overview: ProduceOverview
+  line: ProduceLine
+  canEdit: boolean
+  onClose: () => void
+}) {
+  const missing = overview.stores.filter((item) => !line.stores.some((price) => price.storeId === item.id))
+  const candidates = useProduceLinkCandidates(
+    storeId,
+    missing.map((item) => item.id),
+    true,
+  )
+  return (
+    <ArticleLinkDialog
+      storeId={storeId}
+      open
+      onOpenChange={(open) => !open && onClose()}
+      canEdit={canEdit}
+      loading={candidates.isPending && missing.length > 0}
+      source={{ store, item: { itm8: line.itm8, name: line.name, brand: line.brand } }}
+      linked={line.stores.flatMap((price) => {
+        const other = overview.stores.find((item) => item.id === price.storeId)
+        return price.linkId && other
+          ? [{ store: other, item: { itm8: price.itm8, name: price.name }, linkId: price.linkId }]
+          : []
+      })}
+      targets={missing.map((item) => ({ store: item, candidates: candidates.data?.[item.id] ?? [] }))}
+    />
+  )
+}

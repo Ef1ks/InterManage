@@ -28,6 +28,7 @@ import {
   HistoryIcon,
   KeyboardIcon,
   ScanBarcodeIcon,
+  WorkflowIcon,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -140,6 +141,7 @@ import { PortalDeliveryDialog } from './PortalDeliveryDialog'
 import { DifferencesDialog } from './DifferencesDialog'
 import { LOAD_PARAM, meaPath } from './paths'
 import { Itm8MacroDialog } from './Itm8MacroDialog'
+import { FullDeliveryDialog } from './FullDeliveryDialog'
 import { ReceiveDialog } from './ReceiveDialog'
 import { ShortDatesDialog } from './ShortDatesDialog'
 
@@ -326,6 +328,7 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
   const [itm8MacroOpen, setItm8MacroOpen] = useState(false)
   const [differencesOpen, setDifferencesOpen] = useState(false)
   const [receiveOpen, setReceiveOpen] = useState(false)
+  const [fullOpen, setFullOpen] = useState(false)
   const [protocolOpen, setProtocolOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [selectedRows, setSelectedRows] = useState<string[]>([])
@@ -1041,6 +1044,13 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
                   onClick={() => setItm8MacroOpen(true)}
                 />
                 <ActionItem
+                  icon={<WorkflowIcon />}
+                  label="Wprowadź całą dostawę"
+                  disabled={!delivery}
+                  hint="Na komputerze sklepu po kolei: ceny mięsa z BL, ITM8, integracja bonów, różnice i zakończenie; warzywa do Zakupów warzyw"
+                  onClick={() => setFullOpen(true)}
+                />
+                <ActionItem
                   icon={<MonitorPlayIcon />}
                   label="Wprowadź dostawę"
                   disabled={!delivery || view !== 'carriers'}
@@ -1397,6 +1407,7 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
         open={itm8MacroOpen}
         onOpenChange={setItm8MacroOpen}
       />
+      <FullDeliveryDialog storeId={store.id} delivery={delivery} open={fullOpen} onOpenChange={setFullOpen} />
       <ReceiveDialog
         key={`receive-${delivery?.id}`}
         storeId={store.id}

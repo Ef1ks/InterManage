@@ -14,7 +14,10 @@ export function useLeaflets(storeId: string) {
   })
 }
 
-/** Gazetka z pozycjami i artykułami z kartoteki (przypięte ręcznie, potem po EAN-ie z gazetki). */
+/**
+ * Gazetka z pozycjami i artykułami z kartoteki (przypięte ręcznie, potem po EAN-ie z gazetki). Serwer przed odpowiedzią
+ * porównuje przez AI nazwy nowych par z gazetki i kartoteki, więc pierwsze otwarcie może potrwać.
+ */
 export function useLeaflet(storeId: string, id: string | null) {
   return useQuery({
     queryKey: [...listKey(storeId), id],
@@ -77,7 +80,14 @@ export function useLeafletLink(storeId: string, leafletId: string | null) {
               ...leaflet,
               lines: leaflet.lines.map((line) =>
                 eanKey(line.ean) === match.ean
-                  ? { ...line, product: match.product, regularPrice: match.regularPrice, linkId: match.linkId }
+                  ? {
+                      ...line,
+                      product: match.product,
+                      regularPrice: match.regularPrice,
+                      linkId: match.linkId,
+                      nameMatches: match.nameMatches,
+                      nameCheckReason: match.nameCheckReason,
+                    }
                   : line,
               ),
             }

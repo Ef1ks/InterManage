@@ -23,6 +23,7 @@ import { SlowMovingReport } from '@/features/sales/SlowMovingReport'
 import { MissingAssortmentReport } from '@/features/sales/MissingAssortmentReport'
 import { StockGapReport } from '@/features/sales/StockGapReport'
 import { SupplierTurnoverReport } from '@/features/sales/SupplierTurnoverReport'
+import { LoyaltyReport } from '@/features/sales/LoyaltyReport'
 import { NegativeStockReport } from '@/features/sales/NegativeStockReport'
 import { ZeroStockReport } from '@/features/sales/ZeroStockReport'
 import { salesPaths } from '@/features/sales/paths'
@@ -66,6 +67,7 @@ function StoreReports({ store }: { store: StoreSummary }) {
         <Route path="gratisy" element={<GratisReport storeId={store.id} />} />
         <Route path="protokoly" element={<ProtocolReport storeId={store.id} />} />
         <Route path="obroty-dostawcow" element={<SupplierTurnoverReport storeId={store.id} />} />
+        <Route path="wiernosc" element={<LoyaltyReport storeId={store.id} />} />
         <Route path="promocje" element={<PromotionReport storeId={store.id} />} />
         <Route path="zerowki" element={<ZeroStockReport storeId={store.id} />} />
         <Route path="niesprzedajace-sie" element={<SlowMovingReport storeId={store.id} />} />

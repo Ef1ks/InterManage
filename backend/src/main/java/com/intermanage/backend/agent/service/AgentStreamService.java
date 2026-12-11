@@ -36,7 +36,8 @@ import com.intermanage.backend.store.service.StoreFileQueueService;
  * zgłoszony stan komputera ({@link AgentMachineStates#keepAlive}); agent bez pingu przez minutę łączy się od nowa,</li>
  * <li>{@code files} {@code {}}: w kolejce sklepu są pliki, agent bierze je {@code POST /file-queue/claim},</li>
  * <li>{@code macro} {@code {offer, remoteHelp}}: makro zaproponowane temu komputerowi albo prośba o AnyDeska,</li>
- * <li>{@code data} {@code {dataUpdate}}: stan dzisiejszych danych sklepu, po połączeniu i co minutę.</li>
+ * <li>{@code data} {@code {dataUpdate}}: stan dzisiejszych danych sklepu, po połączeniu i co minutę,</li>
+ * <li>{@code portal} {@code {}}: czeka sprawdzenie stron portalu Grupy Muszkieterów ({@code PortalService}).</li>
  * </ul>
  * Stan komputera agent zgłasza krótkim żądaniem tylko przy zmianie ({@code POST /machine-state}). Jedno połączenie na
  * agenta: nowe zamyka poprzednie. Backend jest jeden, więc połączenia są w pamięci. Zapis do połączenia idzie w tle,
@@ -185,6 +186,20 @@ public class AgentStreamService {
     /** Czy agent ma otwarty strumień (testy, diagnostyka). */
     public boolean connected(UUID agentId) {
         return connections.containsKey(agentId);
+    }
+
+    /** Czy któryś agent sklepu ma otwarty strumień. */
+    public boolean storeConnected(UUID storeId) {
+        return connections.values().stream().anyMatch(connection -> connection.agent.storeId().equals(storeId));
+    }
+
+    /**
+     * Sygnał {@code portal} dla agentów sklepu (agent od 1.20.0): czeka sprawdzenie portalu, główny agent bierze je
+     * {@code POST /portal/next}. Starsze agenty nieznaną wiadomość pomijają.
+     */
+    public void signalPortal(UUID storeId) {
+        connections.values().stream().filter(connection -> connection.agent.storeId().equals(storeId))
+                .forEach(connection -> connection.send("portal", Map.of()));
     }
 
     @Scheduled(fixedDelay = PING_MILLIS, initialDelay = PING_MILLIS)

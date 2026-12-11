@@ -5,7 +5,9 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import { MOVED_GROUP_PATHS, NAV_GROUP_PATHS } from '@/components/layout/navigation'
 import { AccountPage } from '@/features/auth/AccountPage'
 import { ActivationPage } from '@/features/auth/ActivationPage'
+import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage'
 import { LoginPage } from '@/features/auth/LoginPage'
+import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
 import { SetPasswordPage } from '@/features/auth/SetPasswordPage'
 import { BakeryCheckPage } from '@/features/bakery-check/BakeryCheckPage'
@@ -23,6 +25,8 @@ import { collectorPaths } from '@/features/collectors/paths'
 import { protocolEntryPath } from '@/features/protocol-entry/paths'
 import { ProtocolEntryPage } from '@/features/protocol-entry/ProtocolEntryPage'
 import { BaseDeliveryPage } from '@/features/base-delivery/BaseDeliveryPage'
+import { ProducePage } from '@/features/produce/ProducePage'
+import { producePath } from '@/features/produce/api'
 import { MeaCodesPage } from '@/features/base-delivery/MeaCodesPage'
 import { basePath, meaPath } from '@/features/base-delivery/paths'
 import { CadPriorityPage } from '@/features/cad-priority/CadPriorityPage'
@@ -55,6 +59,8 @@ import { TurnoverCategoriesPage } from '@/features/settings/TurnoverCategoriesPa
 import { FeedbackPage } from '@/features/feedback/FeedbackPage'
 import { ChatPage } from '@/features/chat/ChatPage'
 import { downloadsPath } from '@/features/downloads/paths'
+import { ChangelogPage } from '@/features/changelog/ChangelogPage'
+import { changelogPath } from '@/features/changelog/paths'
 import { DownloadsPage } from '@/features/downloads/DownloadsPage'
 import { HierarchyPage } from '@/features/store-roles/HierarchyPage'
 import { StoreSettingsPage } from '@/features/store-settings/StoreSettingsPage'
@@ -122,6 +128,8 @@ const toolRoutes = (Object.keys(TOOL_ROUTES) as ToolCategory[]).map((category) =
 const routes: RouteObject[] = [
   { path: '/logowanie', element: <LoginPage /> },
   { path: '/aktywacja', element: <ActivationPage /> },
+  { path: '/nie-pamietam-hasla', element: <ForgotPasswordPage /> },
+  { path: '/nowe-haslo', element: <ResetPasswordPage /> },
   {
     path: '/ustaw-haslo',
     element: (
@@ -141,6 +149,7 @@ const routes: RouteObject[] = [
       { path: '/konto', element: <AccountPage /> },
       // Dla każdego zalogowanego; pozycje zmienia tylko właściciel.
       { path: downloadsPath, element: <DownloadsPage /> },
+      { path: changelogPath, element: <ChangelogPage /> },
       // Główne kategorie z menu: kafelki narzędzi grupy (uprawnienia sprawdza każde narzędzie osobno).
       ...NAV_GROUP_PATHS.map((path) => ({ path, element: <NavGroupPage /> })),
       ...Object.entries(MOVED_GROUP_PATHS).map(([path, to]) => ({ path, element: <Navigate to={to} replace /> })),
@@ -170,6 +179,15 @@ const routes: RouteObject[] = [
         element: (
           <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
             <BaseDeliveryPage />
+          </RequireAuth>
+        ),
+      },
+      {
+        // Zakupy warzyw: ceny warzyw z dostaw z bazy i faktur, uprawnienie jak wprowadzanie danych.
+        path: producePath,
+        element: (
+          <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
+            <ProducePage />
           </RequireAuth>
         ),
       },

@@ -384,9 +384,9 @@ sealed partial class Player
     /// PDFPRINTALL z podsumowaniem: bony wydrukowane wcześniej porcjami (#PDFBATCH) dochodzą do liczby, a gdy wydruków
     /// jest mniej niż zamkniętych dostaw, podsumowanie mówi to wprost.
     /// </summary>
-    string PrintAllPdfs(string title, int timeoutMs, bool closingRan, int closedCount)
+    string PrintAllPdfs(string title, int timeoutMs, bool closingRan, int closedCount, int copies = 1)
     {
-        var text = PdfPrintAll(title, timeoutMs);
+        var text = PdfPrintAll(title, timeoutMs, copies);
         var found = Regex.Match(text, @"Wydrukowane bony: (\d+)");
         if (PdfBatch.Printed > 0 && found.Success)
             text = text.Replace(found.Value, "Wydrukowane bony: " + (Ahk.Int(found.Groups[1].Value) + PdfBatch.Printed));
@@ -432,7 +432,7 @@ sealed partial class Player
     /// Jak WinCloseAll, ale każdy dokument najpierw idzie do drukarki domyślnej (Ctrl+P, Enter), a potem jest zamykany
     /// (Ctrl+W). Nic nie kończy się po cichu: każdy dokument, który został otwarty, trafia do „NIE WYDRUKOWANE” z powodem.
     /// </summary>
-    string PdfPrintAll(string title, int timeoutMs)
+    string PdfPrintAll(string title, int timeoutMs, int copies = 1)
     {
         WaitForStableWindows(title, timeoutMs);
         var printed = 0;
@@ -457,7 +457,14 @@ sealed partial class Player
                         Win.WaitClose(hwnd, 5000, Pause);
                         break;
                     }
-                    var problem = PrintActivePdf(hwnd);
+                    var problem = "";
+                    // Kolejne kopie tym samym oknem drukowania: każda to osobny wydruk na drukarce domyślnej.
+                    for (var copy = 1; copy <= copies && problem == ""; copy++)
+                    {
+                        problem = PrintActivePdf(hwnd);
+                        if (problem != "" && copy > 1)
+                            problem = "wydrukowano " + (copy - 1) + " z " + copies + " kopii, potem " + problem;
+                    }
                     if (problem != "")
                     {
                         stuck[hwnd.ToInt64()] = name + ": " + problem;
@@ -587,6 +594,54 @@ sealed partial class Player
         while (Win.Find(dialogs) != IntPtr.Zero && Tick < deadline)
             Pause(300);
         return "";
+    }
+
+    /// <summary>
+    /// FILEWAIT: czeka, aż w folderze albo w jego podfolderze (program sklepu przenosi wczytane pliki np. do BACKUP) pojawi
+    /// się plik o nazwie pasującej do wyrażenia (bez wielkości liter). "" = jest.
+    /// </summary>
+    string FileWait(string folder, string pattern, int timeoutMs)
+    {
+        Regex expression;
+        try
+        {
+            expression = new Regex(pattern, RegexOptions.IgnoreCase);
+        }
+        catch (ArgumentException e)
+        {
+            return "Błędne wyrażenie pliku: " + e.Message;
+        }
+        var deadline = Tick + timeoutMs;
+        var lastError = "";
+        while (true)
+        {
+            try
+            {
+                if (Directory.Exists(folder))
+                {
+                    lastError = "";
+                    var folders = new List<string> { folder };
+                    folders.AddRange(Directory.GetDirectories(folder));
+                    foreach (var dir in folders)
+                    {
+                        foreach (var file in Directory.GetFiles(dir))
+                        {
+                            if (expression.IsMatch(Path.GetFileName(file)))
+                                return "";
+                        }
+                    }
+                }
+                else
+                    lastError = "Nie ma folderu " + folder + ".";
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                lastError = "Folder " + folder + ": " + e.Message;
+            }
+            if (Tick >= deadline)
+                return lastError != "" ? lastError : "W folderze " + folder + " nie pojawił się plik w ciągu " + Math.Round(timeoutMs / 1000.0) + " s.";
+            Pause(1000);
+        }
     }
 
     void WaitForStableWindows(string title, int timeoutMs)

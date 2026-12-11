@@ -4,7 +4,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import { setAgentStatus } from '@/lib/store-agent'
-import type { AgentFeature, AgentFeatureKey, AgentMacroComputerChoice, AgentStatus, StoreAgents } from '@/lib/types'
+import type {
+  AgentFeature,
+  AgentFeatureKey,
+  AgentMacroComputerChoice,
+  AgentStatus,
+  PortalSettings,
+  PortalTaskKind,
+  StoreAgents,
+} from '@/lib/types'
 
 export const agentsKey = (storeId: string) => ['stores', storeId, 'agents'] as const
 const statusKey = (storeId: string) => [...agentsKey(storeId), 'status'] as const
@@ -136,4 +144,37 @@ export function useAgentEnabled(storeId: string) {
   return useAgentMutation(storeId, (enabled: boolean) =>
     api<StoreAgents>(`/stores/${storeId}/agents/settings`, { method: 'PUT', json: { enabled } }),
   )
+}
+
+const portalKey = (storeId: string) => ['stores', storeId, 'portal'] as const
+
+/** Raporty z portalu przez agenta: logowanie sklepu (bez hasła) i ostatnie sprawdzenia. */
+export function usePortalSettings(storeId: string) {
+  return useQuery({
+    queryKey: portalKey(storeId),
+    queryFn: () => api<PortalSettings>(`/stores/${storeId}/portal`),
+    // Sprawdzenie trwa kilka minut: lista odświeża się sama, gdy coś czeka albo trwa.
+    refetchInterval: (query) =>
+      query.state.data?.tasks.some((task) => task.status === 'WAITING' || task.status === 'RUNNING') ? 15_000 : false,
+  })
+}
+
+export function useSavePortalSettings(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (request: { login: string; password: string; enabled: boolean }) =>
+      api<PortalSettings>(`/stores/${storeId}/portal`, { method: 'PUT', json: request }),
+    onSuccess: (data) => queryClient.setQueryData(portalKey(storeId), data),
+    meta: { invalidates: false },
+  })
+}
+
+export function useCheckPortal(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (kind: PortalTaskKind) =>
+      api<PortalSettings>(`/stores/${storeId}/portal/check/${kind}`, { method: 'POST' }),
+    onSuccess: (data) => queryClient.setQueryData(portalKey(storeId), data),
+    meta: { invalidates: false },
+  })
 }

@@ -47,6 +47,15 @@ export function useResendActivationLink() {
   })
 }
 
+/** Zgubiony telefon albo adres: wyłącza weryfikację dwuetapową konta (pracownik włączy ją znowu w Moim koncie). */
+export function useDisableUserTwoFactor() {
+  const invalidate = useInvalidateSettings()
+  return useMutation({
+    mutationFn: (id: string) => api(`/settings/users/${id}/two-factor/disable`, { method: 'POST' }),
+    onSuccess: invalidate,
+  })
+}
+
 /** Usunięcie konta (znacznik: konto jest zablokowane i znika z listy); „Przywróć” oddaje je jak było. */
 export function useDeleteUser() {
   const invalidate = useInvalidateSettings()

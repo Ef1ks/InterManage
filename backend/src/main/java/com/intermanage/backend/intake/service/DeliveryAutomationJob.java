@@ -35,11 +35,12 @@ public class DeliveryAutomationJob {
         }
         try {
             int matched = invoices.matchAll() + invoicesByAi.pickAll();
+            int finished = entries.syncEntered();
             int entered = entries.autoEnter();
             int notified = invoices.notifyOverdue();
-            if (matched + entered + notified > 0) {
-                log.info("Automat przyjęć: faktury {}, wprowadzone {}, powiadomienia SLA {}", matched, entered,
-                        notified);
+            if (matched + finished + entered + notified > 0) {
+                log.info("Automat przyjęć: faktury {}, już wprowadzone {}, wprowadzone {}, powiadomienia SLA {}",
+                        matched, finished, entered, notified);
             }
         } catch (RuntimeException e) {
             log.warn("Automat przyjęć", e);
@@ -53,6 +54,8 @@ public class DeliveryAutomationJob {
             return;
         }
         try {
+            // Faktura zamknięta w międzyczasie ręcznie nie idzie do makra drugi raz.
+            entries.syncEntered();
             int closing = entries.closeQueued();
             if (closing > 0) {
                 log.info("Kolejka zamknięć dostaw: zlecono {}", closing);

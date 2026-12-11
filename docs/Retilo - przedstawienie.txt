@@ -1,0 +1,187 @@
+﻿Opis projektu oraz jego możliwości
+RETILO to kompleksowa aplikacja internetowa stworzona do efektywnego zarządzania pojedynczym sklepem oraz rozbudowanymi sieciami handlowymi. System rozwiązuje kluczowy problem skalowania biznesu – przywraca pełną, precyzyjną kontrolę nad wynikami i procesami, którą coraz trudniej utrzymać wraz ze wzrostem liczby placówek działających pod jednym Aderonem.
+Kluczowe obszary i funkcjonalności systemu:
+* Raportowanie i kontrola operacyjna – zestaw szczegółowych raportów wspierających codzienne zarządzanie i zapewniających pełny wgląd w sytuację wszystkich podległych sklepów z jednego miejsca.
+* Automatyzacja pracy operatora – aplikacja udostępnia komplet narzędzi niezbędnych do obsługi i wprowadzania danych sklepowych. Wiele rutynowych czynności odbywa się automatycznie, co eliminuje konieczność stałej obecności operatora na miejscu.
+* Moduł kadrowy i czas pracy (RCP) – rejestracja czasu pracy pracowników za pomocą kart NFC, narzędzia do sprawnego układania grafików, kontrola wykorzystania wymaganych urlopów oraz weryfikacja rzeczywistej pracy z ustalonym harmonogramem.
+* Oprogramowanie na kolektory danych – w ramach licencji dla każdego sklepu udostępniana jest dedykowana aplikacja RETILO działająca na kolektorach z systemami Windows CE oraz Android.
+* Dostęp mobilny – dedykowana aplikacja na smartfony z systemami iOS oraz Android, umożliwiająca bieżący podgląd danych sklepowych i zarządzanie biznesem poza biurem.
+Raporty dostępne w systemie
+Sprzedaż i marża
+* Podsumowanie sprzedaży i strat – prezentuje marżę, likwidacje oraz marżę po stratach za wybrany okres w podziale na grupy i rejony, w zestawieniu z budżetem.
+* Sprzedaż za okres – rozbija sprzedaż z wybranych dni według nomenklatury, marki i dostawcy – od poziomu rejonu aż do pojedynczego artykułu.
+* Sprzedaż dzienna – zestawia tydzień lub miesiąc dzień po dniu (rejony i rodziny w wierszach, dni w kolumnach) w czytelnym układzie mieszczącym się na jednej stronie wydruku.
+* Porównanie sprzedaży – porównuje dowolny dzień, tydzień, miesiąc lub własny zakres dat z okresem poprzednim (ilość, wartość zakupu, sprzedaż i marża).
+* Topy sprzedażowe – wskazuje najlepiej sprzedające się artykuły okresu według ilości oraz marży (kwotowej lub procentowej), również w porównaniu z innymi sklepami.
+* Raport lady – zestawia sprzedaż i marżę w kategoriach mięso, garmaż i drób w kilku sklepach jednocześnie.
+* Koszty garmażu (moduł Produkcja) – łączy wyniki sprzedaży garmażu z kosztami wynikającymi z protokołów reprezentacji.
+Weryfikacja zakupów
+* Weryfikacja przyjęć – automatycznie wyłapuje bony PZ z anomaliami, takimi jak zbyt niska lub zbyt wysoka marża, cena zakupu wyższa niż dotychczasowa czy zakup poza bazą.
+* Zakup bazowy poza bazą – wskazuje artykuły z cadencier zakupione w ciągu ostatnich 30 dni u innego dostawcy niż baza.
+* Przepłacone artykuły – wykrywa towar zakupiony o ponad 5% drożej względem jednej z trzech poprzednich dostaw.
+* Ceny zakupu w sklepach – porównuje ceny zakupu tego samego towaru we wszystkich sklepach (od najniższej) wraz z podglądem powiązanej faktury i bonu.
+* Artykuły ze zbyt niską marżą – analizuje całą kartotekę i wskazuje pozycje, których marża (liczona z aktualnej ceny na kasie i ostatniego zakupu) jest niższa od wymaganej.
+* Ceny na półce – weryfikuje, czy bieżące ceny na kasie spełniają ustalone reguły (gazetka, cadencier, wymagana marża).
+* Obroty z dostawcami – podsumowuje miesięczne zakupy netto u każdego dostawcy z uwzględnieniem korekt.
+* Brakujący asortyment – wskazuje towar spoza bazy, którego aktualnie brakuje na stanie, podając dostawcę oraz historyczną sprzedaż z okresu dostępności.
+* Zakup mięsa – porównuje ceny zakupu mięsa odczytywane przez AI ze skanów dokumentów WZ ze sprzedażą i marżą w poszczególnych sklepach.
+Promocje, gratisy i protokoły
+* Aktualne promocje – wylicza marżę w cenie promocyjnej dla trwających akcji, pozwalając szybko wyłapać zbyt niskie ceny (poza gazetką).
+* Skuteczność promocji – ocenia, czy akcja promocyjna wygenerowała wyższą marżę niż sprzedaż regularna (analiza wzrostu sprzedaży, progu opłacalności i marży FIFO).
+* Przyjęte gratisy – zestawia gratisy od dostawców w ujęciu miesięcznym i rejonowym (za handel, ekspozycję, straty) wraz z ich udziałem w obrocie.
+* Raport protokołów – grupuje likwidacje, potrzeby sklepu, reprezentację i pozostałe protokoły według artykułu, marki, dostawcy lub nomenklatury.
+Stany magazynowe
+* Raport zerówek – listuje aktywne artykuły z cadencier ze stanem zerowym, umożliwiając wydruk z kodami kreskowymi oraz wygenerowanie pliku zamówienia.
+* Niesprzedające się artykuły – wskazuje towary o niskiej rotacji zalegające na stanie, ich wartość oraz dostawy, z których pochodzą.
+* Braki towaru – wyłapuje regularnie rotujące artykuły, które się skończyły lub kończą, pokazując liczbę dni bez sprzedaży oraz szacowaną utraconą marżę tygodniową.
+* Ujemne stany – wskazuje pozycje ze stanem na minusie bez dostawy, co pozwala szybko zidentyfikować sprzedaż pod błędnym kodem EAN lub pomieszane stany.
+* Lista artykułów – elastyczny generator zestawień z kartoteki z filtrowaniem po dowolnym polu i wyborem kolumn, gotowy do wydruku lub eksportu do Excela.
+Dodatkowe raporty i weryfikacje (poza zakładką Raporty)
+* Raport kasowy – umożliwia tworzenie dokumentów KP i KW wraz z wydrukiem i pieczątką sklepu.
+* Raport przyjęć (moduł Dokumenty) – zestawia przyjęte dokumenty dostaw razem z powiązanymi fakturami z KSeF.
+* Weryfikacja inwentury – pozwala zweryfikować poprawność inwentaryzacji przed jej ostatecznym zamknięciem.
+* Weryfikacja piekarni – umożliwia wpisywanie ilości z każdego dokumentu WZ piekarni i porównywanie ich z fakturą zbiorczą, korektami oraz bonem, co pozwala szybko zlokalizować błąd w konkretnym dokumencie.
+Wprowadzanie danych i automatyzacja pracy
+Dostawy i dokumenty
+* Automatyczne przyjęcie dostaw ze zdjęcia – magazynier wykonuje zdjęcie dokumentu, a system automatycznie wprowadza dostawę wraz z nowymi artykułami i kaucjami. Rozwiązanie działa bezpośrednio w sklepie i uczy się na podstawie kolejnych dostaw.
+* Ręczne wprowadzanie dokumentów ze wsparciem AI – podczas wprowadzania dokumentu przez pracownika sztuczna inteligencja automatycznie uzupełnia brakujące dane.
+* Automatyczne wprowadzenie dostawy z bazy – po wprowadzeniu dostawy system generuje raport artykułów wymagających zmiany ceny. Ceny można powiązać ze sklepami zaprzyjaźnionymi i aktualizować jednocześnie, zachowując ich spójność we wszystkich placówkach.
+* Automatyczne pobieranie faktur z KSeF – faktury całej firmy pobierają się automatycznie wraz z gotowym plikiem PDF do wydruku.
+* Automatyczne łączenie faktur z dokumentami PZ – jednoznaczne pary dopasowują się automatycznie, korekty podpinają się pod faktury korygowane, a poszczególne pozycje są weryfikowane z plikiem XML faktury pod kątem kwot i ilości.
+* Faktury spoza KSeF – możliwość ręcznego dołączenia pliku faktury bezpośrednio do dokumentu dostawy.
+* Automatyczne korekty od dostawców – korekty w pełni zgodne z dokumentacją są wprowadzane automatycznie bezpośrednio na komputerze sklepu.
+* Korekty przyjęć i wydruk bonu dostawy – czytelne oznaczenia kolorystyczne na bonie natychmiast wskazują korekty oraz rozbieżności.
+* Gratisy od dostawców – rejestrowanie gratisów z podziałem na kategorie: za handel, za ekspozycję oraz za straty.
+* Zakładanie nowego dostawcy – automatyczne tworzenie kartoteki w systemie Mercalys za pomocą makra, z pobieraniem danych firmy z bazy GUS po numerze NIP.
+* Zamknięcie okresu – po zamknięciu okresu rozliczeniowego każda późniejsza zmiana w dokumentach zostaje odnotowana w historii.
+Artykuły i ceny
+* Codzienna automatyczna aktualizacja – system samodzielnie generuje raport, wczytuje nowe i zmodyfikowane artykuły, aktualizuje ceny oraz na bieżąco i cyklicznie przesyła wszystkie zmiany bezpośrednio na kasy.
+* Plik zmienionych cen – wszystkie zmodyfikowane ceny są automatycznie zbierane w jednym pliku gotowym do wydruku na koniec dnia pracy.
+* Artykuły priorytetowe z cadencier – automatyczna aktywacja pozycji priorytetowych z planu cadencier.
+* Ceny sugerowane według nomenklatury – system utrzymuje ceny sugerowane z uwzględnieniem indywidualnych wymagań poszczególnych dostawców.
+* Karta PLU ze zdjęcia etykiety – zdjęcie etykiety (np. sera, wędliny czy sałatki) wykonane telefonem automatycznie uzupełnia skład, wartości odżywcze oraz dane producenta; system rozpoznaje artykuł po kodzie z etykiety (dotyczy to również PLU na kodach priorytetowych).
+* Multikody i kaucje – obsługa multikodów oraz automatyczne dopisywanie kaucji przy zakładaniu nowych artykułów.
+Promocje i zamówienia z centrali
+* Opracowanie gazetki – automatyczne wczytywanie pliku z centrali, przypisywanie kodów EAN do artykułów oraz generowanie pliku z cenami promocyjnymi dla kas.
+* Promocje własne sklepu – wygodne ustawianie i zarządzanie lokalnymi promocjami sklepu.
+* Obsługa MEA – pobieranie listy MEA z portalu Grupy Muszkieterów, zamawianie ilości oraz wysyłka bezpośrednio do systemu ATHOS (bez konieczności korzystania z eMEA).
+* Plan cadencier i pliki TOP – automatyczne pobieranie aktualnych planów i plików bezpośrednio z portalu.
+Zwroty i straty
+* Zwroty do dostawcy – tworzone bezpośrednio z kolektora lub na podstawie protokołów; system śledzi cały cykl zwrotu od zgłoszenia po rozliczenie, podpinając powiązane bony oraz korekty z KSeF.
+* Protokoły sklepowe – pełna obsługa likwidacji, potrzeb sklepu oraz protokołów reprezentacji.
+Produkcja i dokumentacja HACCP
+HACCP garmażu
+* Formularz produkcyjny do wydruku – alfabetyczna lista artykułów garmażeryjnych z kodami kreskowymi, na której pracownik zaznacza wyprodukowane pozycje.
+* Karta produkcji (CCP1) – szybkie wprowadzanie danych przy komputerze poprzez zeskanowanie kodów z formularza i wpisanie ilości. System automatycznie uzupełnia parametry procesu (temperaturę pieczenia, temperaturę wewnętrzną po wypieku, czas i temperaturę schładzania), godziny rozpoczęcia, zakończenia i przekazania do schłodzenia oraz datę ważności.
+* Gotowy wydruk dokumentacji – automatycznie generowana karta z pieczątką zakładu (dane pobierane z bazy GUS po numerze NIP) oraz stopką GMP, zgodna z dotychczasowym wzorem arkusza.
+* Powiązanie z ruchem międzymagazynowym (MM) – możliwość przypięcia karty produkcji bezpośrednio do dokumentu MM, dzięki czemu sklep odbierający towar widzi ją od razu podczas wprowadzania dostawy.
+* Dostęp dla sklepów zaprzyjaźnionych – możliwość podglądu oraz wydruku kart produkcji przez współpracujące placówki.
+* Automatyczny zapis szkicu – niezapisana karta nie ulega utracie; jej stan jest zachowywany w wersji roboczej nawet po wyjściu z zakładki lub odświeżeniu strony.
+HACCP rzeźni
+* Formularz produkcyjny do wydruku – lista wyrobów z receptur ze stałymi kodami kreskowymi; na hali produkcyjnej wystarczy wpisać datę oraz ilość gotowego wyrobu.
+* Karta produkcji oparta na recepturach – po zeskanowaniu kodu wyrobu i podaniu ilości system automatycznie wylicza rozchód mięsa, przypraw i dodatków oraz uzupełnia docelowe temperatury komory i rdzenia zgodnie z recepturą.
+* Automatyczna identyfikowalność partii surowca – każde przyjęcie mięsa (na podstawie dokumentu WZ lub faktury z KSeF) otrzymuje numer partii, który karta automatycznie przypisuje do składników. Ewentualny brak partii jest natychmiast sygnalizowany.
+* Automatyczne nadawanie partii i terminu przydatności – system samodzielnie generuje numer partii oraz datę ważności gotowego wyrobu.
+* Komplet wydruków produkcyjnych – generowanie rejestru produkcji wędlin, zestawienia rozchodu przypraw i dodatków oraz protokołów przekazania na dział wędlin (w ekonomicznym układzie trzech protokołów na jednej stronie).
+Ludzie i czas pracy
+* Pracownicy – wspólna lista pracowników firmy w podziale na działy i stanowiska; dział kadr może obsługiwać kilka sklepów jednocześnie.
+* Kadry – ewidencja umów, urlopów oraz stażu pracy liczonych zgodnie z Kodeksem pracy, z przypomnieniami o sprawach do załatwienia. Dostęp mają wyłącznie upoważnione osoby.
+* Grafik – miesięczny grafik każdego działu z podpowiedziami obsady stanowisk (minimum i cel) oraz opcją wydruku.
+* Czas pracy – karty czasu pracy na żywo zestawiane z grafikiem (nadgodziny, braki, przerwy) wraz z eksportem pliku do systemu Symfonia; osobna ewidencja dla umów zlecenia.
+* Kiosk RCP – tablet przy wejściu do sklepu, na którym pracownik odbija kartę (NFC lub czytnik USB) i rejestruje przerwę. Działa również bez dostępu do internetu.
+Organizacja pracy i komunikacja
+* Pulpit – ekran startowy z najważniejszymi informacjami sklepu: wyniki tygodnia na tle analogicznych dni rok wcześniej, lista osób będących aktualnie w pracy oraz kafelki szybkich narzędzi.
+* Czat – komunikator dla całego sklepu, grup oraz rozmów prywatnych, dostępny na komputerze i w telefonie, z podglądem tego, kto aktualnie jest w pracy.
+* Powiadomienia – historia wszystkich komunikatów pod ikoną dzwonka z licznikiem błędów i ostrzeżeń oraz bezpośrednim przejściem do odpowiedniej strony. System obejmuje również powiadomienia push na telefon oraz wysyłkę e-maili w tle (aktywacja konta, raporty) z automatycznym ponawianiem w przypadku niepowodzenia.
+Aplikacja mobilna, kolektory i automatyzacja w sklepie
+* Aplikacja mobilna (iOS i Android) – wyszukiwanie i skanowanie artykułów ze statystykami, własny grafik pracownika, składanie wniosków (różnice w czasie pracy, L4), podgląd wyników sklepu dla właściciela, czat oraz powiadomienia push.
+* Kolektory danych (Windows CE – MC3190 oraz Android) – dedykowany program na kolektory: po zeskanowaniu artykułu wyświetla aktualną cenę (w tym promocyjną), stan magazynowy, rotację oraz ostatnią dostawę, a zeskanowane listy (zwroty, protokoły) trafiają bezpośrednio do systemu. Działa również bez dostępu do sieci dzięki lokalnemu zapisowi danych na urządzeniu.
+* ARetilo (agent sklepu) – automatycznie przesyła do systemu dane i raporty sklepu (kartotekę, multikody, listę promocji, ceny z kasy, sprzedaż oraz nomenklaturę) bez konieczności ręcznego wgrywania plików, a także zapisuje pliki zwrotne dla systemu sklepowego (ceny, etykiety, dostawy).
+* RetiloDo – wykonuje makra w systemie Mercalys za pracownika (korekty, nowe artykuły, przesyłanie cen na kasy, aktywacja artykułów priorytetowych). Dzięki integracji z AnyDesk umożliwia także zdalne połączenie z komputerem sklepu.
+Dlaczego RETILO?
+Wszystkie opisane powyżej moduły składają się na jeden spójny ekosystem, który skupia zarządzanie całym sklepem (lub wieloma sklepami jednocześnie) w jednym miejscu. Wdrożenie RETILO pozwala całkowicie zrezygnować z rozproszonych narzędzi zewnętrznych oraz kilkudziesięciu oddzielnych arkuszy Excel, które na co dzień generują błędy, dublują pracę i utrudniają właścicielowi realną kontrolę nad biznesem.
+Kluczowe korzyści biznesowe wdrożenia systemu:
+* Jeden system zamiast kilkudziesięciu arkuszy i aplikacji – sprzedaż, marże, dostawy, KSeF, ceny, promocje, dokumentacja HACCP, kadry oraz czas pracy działają w jednej bazie i na bieżąco wymieniają między sobą dane.
+* Radykalne ograniczenie ręcznej pracy operatora – rutynowe, powtarzalne zadania przejmuje agent sklepowy (ARetilo oraz RetiloDo). Rola operatora wprowadzania danych ogranicza się do nadzoru i krótkiej weryfikacji pracy systemu – wystarczy ok. 1 godzina dziennie lub obsługa w pełni zdalna, nawet dla kilku sklepów jednocześnie.
+* Ciągłość działania niezależnie od absencji – automaty działają codziennie, bez urlopów, zwolnień lekarskich, przestojów i pomyłek wynikających ze zmęczenia, co eliminuje ryzyko opóźnień w aktualizacjach cen czy wprowadzaniu dostaw.
+* Natychmiastowe wykrywanie strat i wycieków marży – system sam alarmuje o przepłaconych dostawach, towarach ze zbyt niską marżą, ujemnych stanach czy rozbieżnościach na fakturach piekarni i dostawców mięsa.
+* Łatwe skalowanie na kolejne placówki – właściciel (Aderon) otrzymuje ten sam standard raportowania, spójne ceny i porównywalne dane we wszystkich sklepach, bez konieczności proporcjonalnego zwiększania zespołu biurowego.
+Realne oszczędności – porównanie pracy operatora i agenta RETILO
+Najprostszym sposobem na zobrazowanie opłacalności wdrożenia jest porównanie codziennych obowiązków etatowego operatora wprowadzania danych z możliwościami automatyzacji RETILO. System przejmuje kluczowe, najbardziej czasochłonne czynności biurowe, a część procesów – takich jak ustawianie promocji bezpośrednio przy półce – usprawnia w sposób niedostępny przy tradycyjnej pracy przy komputerze.
+Czynność w sklepie
+	Tradycyjny operator (człowiek)
+	Agent RETILO (ARetilo + RetiloDo)
+	Co zyskuje sklep?
+	Wprowadzenie dostawy z bazy
+	TAK
+	TAK
+	Automatyczne przyjęcie i natychmiastowy raport zmian cen
+	Wysłanie cen na kasy
+	TAK
+	TAK
+	Cykliczna aktualizacja na bieżąco, bez ręcznego pamiętania
+	Zmiana danych artykułu
+	TAK
+	TAK
+	Szybka edycja i automatyczna synchronizacja w systemie
+	Opracowanie gazetki promocyjnej
+	TAK
+	TAK
+	Automatyczne przypisanie EAN i gotowy plik cen dla kas
+	Raport mięsa i weryfikacja cen zakupu
+	TAK
+	TAK
+	Odczyt WZ przez AI i natychmiastowe zestawienie z marżą
+	Weryfikacja piekarni
+	TAK
+	TAK
+	Szybkie wykrywanie błędów na konkretnych dokumentach WZ
+	Wprowadzenie zmiany cen
+	TAK
+	TAK
+	Spójne ceny w sieci sklepów i jeden plik etykiet do wydruku
+	Ustawienie promocji bezpośrednio z półki
+	NIE (wymaga komputera)
+	TAK
+	Zarządzanie promocją z telefonu lub kolektora na sali sprzedaży
+	Uzupełnienie artykułu lub wprowadzenie całego PZ
+	TAK
+	TAK
+	Przyjęcie dostawy ze zdjęcia z auto-uzupełnianiem danych przez AI
+	Wprowadzenie korekty od dostawcy
+	TAK
+	TAK
+	Zgodne korekty wprowadzane automatycznie przez makro
+	Zastąpienie pełnoetatowej, żmudnej pracy biurowej automatyzacją oznacza dla właściciela wymierną oszczędność na kosztach zatrudnienia (jeden operator może obsłużyć kilka placówek lub przejąć inne, bardziej dochodowe zadania w sklepie), a do tego dochodzą oszczędności z bieżącej kontroli marży i zakupów.
+Warunki współpracy i cennik
+Model rozliczenia został zaprojektowany w sposób prosty, przewidywalny i pozbawiony ukrytych dopłat za dodatkowe moduły czy stanowiska.
+* Cena abonamentu – 1 000 zł miesięcznie za każdy sklep.
+* Okres umowy – umowa zawierana na 6 miesięcy.
+* Koszt modelu AI (rozliczany refakturą) – dodatkowy, zmienny koszt zużycia zaawansowanego modelu sztucznej inteligencji, skonfigurowanego na wysoką poprawność odczytu dokumentów, etykiet i analiz. Przy standardowym użytkowaniu wynosi ok. 100 zł miesięcznie za sklep i jest rozliczany uczciwie na podstawie rzeczywistego zużycia w formie refaktury.
+Co zawiera cena abonamentu?
+W ramach jednej stałej opłaty dla każdego objętego licencją sklepu otrzymujesz kompletny pakiet narzędzi:
+* Pełny dostęp do aplikacji internetowej RETILO (wszystkie moduły: raportowanie, wprowadzanie danych i integracja z KSeF, produkcja i HACCP garmażu oraz rzeźni, kadry, grafiki i czas pracy, komunikator).
+* Dedykowane oprogramowanie na kolektory danych (Windows CE – MC3190 oraz Android) wraz z obsługą trybu offline.
+* Aplikację mobilną dla właściciela i pracowników na systemy iOS oraz Android.
+* Oprogramowanie działające w sklepie: agenta ARetilo, system makr RetiloDo oraz obsługę kiosku RCP (tablet + NFC/USB).
+* Bieżące aktualizacje systemu oraz wsparcie w utrzymaniu ciągłości działania automatyzacji.
+Koszt wdrożenia i utrzymania RETILO stanowi ułamek miesięcznego kosztu etatu operatora wprowadzania danych, a oszczędności wynikające z automatyzacji pracy oraz bieżącego wychwytywania błędów cenowych i zakupowych sprawiają, że system zwraca się już w pierwszych tygodniach użytkowania.
+Bezpieczeństwo danych i warunki techniczne
+Ochrona danych i poufność
+Współpraca w ramach systemu RETILO opiera się na jasnych zasadach prawnych i technicznych chroniących informacje handlowe oraz kadrowe sklepu. Strony podpisują umowę o bezpieczeństwie, poufności oraz powierzeniu przetwarzania danych (RODO), która gwarantuje:
+* Wyłączny cel przetwarzania – wszystkie dane sklepu (sprzedaż, marże, faktury, dane dostawców oraz ewidencja kadrowa) są przetwarzane wyłącznie w celu udostępnienia infrastruktury i działania aplikacji dla uprawnionych użytkowników danego sklepu.
+* Zakaz sprzedaży i udostępniania – dane firmy nigdy nie są sprzedawane, przekazywane podmiotom trzecim ani wykorzystywane do jakichkolwiek celów komercyjnych lub marketingowych poza obsługą klienta.
+* Brak przetrzymywania danych po zakończeniu umowy – po wygaśnięciu lub rozwiązaniu umowy wszystkie dane sklepu są trwale usuwane z serwerów (po wcześniejszym umożliwieniu klientowi pobrania potrzebnych zestawień i archiwów).
+* Zabezpieczenia techniczne i kontrola dostępu – szyfrowana transmisja danych, regularne kopie zapasowe (backupy) oraz ścisły podział uprawnień użytkowników (np. dostęp do modułu kadrowego i finansowego mają wyłącznie wskazane, upoważnione osoby).
+Warunki techniczne na stacjach roboczych DinDon
+System RETILO został zaprojektowany tak, aby zachować ciągłość działania nawet w środowisku o zaostrzonych zasadach bezpieczeństwa informatycznego:
+* W przypadku wprowadzenia ograniczeń uprawnień na stacjach roboczych DinDon (np. wynikających z polityki bezpieczeństwa centrali / franczyzodawcy lub lokalnych ustawień stanowisk), część funkcji pełnej automatyzacji wykonywanych w tle może wymagać częstszego, ręcznego uruchamiania wybranych operacji agenta przez pracownika.
+* Ewentualne ograniczenia na stacjach DinDon nie wykluczają ani nie blokują działania samej aplikacji internetowej RETILO – wszystkie raporty, analizy, moduł KSeF, HACCP, kadry, aplikacja mobilna oraz oprogramowanie na kolektory pozostają w pełni sprawne i dostępne bez zakłóceń.
+Streszczenie oferty
+RETILO to jeden spójny ekosystem dla właściciela sklepu (Aderona) i zespołu, który zastępuje kilkadziesiąt arkuszy Excel oraz rozproszone narzędzia, przywracając pełną kontrolę nad marżą, zakupami i zespołem – również przy zarządzaniu wieloma placówkami jednocześnie.
+* Pełna kontrola i 29 raportów – bieżący wgląd w sprzedaż, marżę po stratach, przepłacone dostawy, ceny zakupu między sklepami, zerówki, ujemne stany, skuteczność promocji oraz weryfikację faktur piekarni i dostawców mięsa.
+* Automatyzacja biura i integracja z KSeF – przyjmowanie dostaw ze zdjęcia z pomocą AI, automatyczne pobieranie i łączenie faktur z KSeF z dokumentami PZ, aktualizacja cen na kasach, obsługa gazetki, MEA, kart PLU oraz makr w Mercalys (ARetilo + RetiloDo). Praca operatora sprowadza się do ok. 1 godziny dziennie lub zdalnego nadzoru.
+* Produkcja i HACCP – gotowa, zgodna ze wzorami dokumentacja HACCP dla garmażu (CCP1, powiązanie z MM) i rzeźni (receptury, identyfikowalność partii, wydruki).
+* Kadry, grafiki i Kiosk RCP – ewidencja umów i urlopów zgodna z Kodeksem pracy, grafiki z podpowiedzią obsady, odbijanie kart NFC na tablecie (również offline) i eksport do Symfonii.
+* Komplet aplikacji w cenie – panel WWW, aplikacja mobilna (iOS / Android) oraz program na kolektory (Windows CE MC3190 / Android z trybem offline).
+* Przejrzyste koszty i bezpieczeństwo – 1 000 zł/mies. za sklep (umowa na 6 miesięcy) + koszt modelu AI ok. 100 zł/mies. rozliczany refakturą. Pełna ochrona danych potwierdzona umową (wyłącznie na potrzeby działania aplikacji, zakaz sprzedaży, trwałe usunięcie po zakończeniu współpracy).

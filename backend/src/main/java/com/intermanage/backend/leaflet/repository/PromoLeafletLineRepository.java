@@ -2,6 +2,7 @@ package com.intermanage.backend.leaflet.repository;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -87,4 +88,14 @@ public interface PromoLeafletLineRepository extends JpaRepository<PromoLeafletLi
 
     @Query("select l from PromoLeafletLine l join fetch l.leaflet where l.id in :ids")
     List<PromoLeafletLine> findWithLeaflet(Collection<UUID> ids);
+
+    /** Pierwsza pozycja najnowszej aktywnej gazetki sklepu z EAN-em o kluczu {@code ean} (bez zer wiodących). */
+    @Query(value = """
+            select x.*
+            from promo_leaflet_lines x
+            join promo_leaflets f on f.id = x.leaflet_id
+            where f.store_id = :storeId and f.replaced_at is null and ltrim(x.ean, '0') = :ean
+            order by f.year desc, f.week desc, x.line_no
+            limit 1""", nativeQuery = true)
+    Optional<PromoLeafletLine> findFirstLineForEan(UUID storeId, String ean);
 }

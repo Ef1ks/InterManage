@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { CheckIcon, HistoryIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { CheckIcon, PencilIcon, PlusIcon, ScrollTextIcon, Trash2Icon } from 'lucide-react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import { FullPageMessage } from '@/components/FullPageMessage'
@@ -15,12 +16,13 @@ import {
   useRestoreDownload,
   type Download,
 } from '@/features/downloads/api'
-import { ChangeList, DownloadButton, VersionHistoryDialog } from '@/features/downloads/changes'
+import { DownloadButton } from '@/features/downloads/DownloadButton'
 import { DownloadFormDialog } from '@/features/downloads/DownloadFormDialog'
 import { DownloadIcon } from '@/features/downloads/DownloadIcon'
 import { formatSize } from '@/features/downloads/format'
 import { MercalysLoginSection } from '@/features/downloads/MercalysLoginSection'
 import { ShortcutsSection } from '@/features/downloads/ShortcutsSection'
+import { changelogPath } from '@/features/changelog/paths'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -120,7 +122,6 @@ function DownloadCard({
   onRemove: () => void
 }) {
   const { file } = download
-  const [history, setHistory] = useState(false)
   return (
     <Card className={cn('gap-4 p-5', download.newVersion && 'ring-2 ring-sky-400 dark:ring-sky-500')}>
       <div className="flex items-start gap-3">
@@ -173,20 +174,13 @@ function DownloadCard({
         </div>
       )}
 
-      {file && file.changes.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg bg-muted/60 p-3">
-          <h3 className="text-sm font-semibold">Co nowego{file.version ? ` w ${file.version}` : ''}</h3>
-          <ChangeList changes={file.changes} />
-        </div>
-      )}
-
       <div className="mt-auto flex flex-wrap items-center gap-3">
         {file ? (
           <>
             <DownloadButton download={download} />
-            <Button variant="ghost" onClick={() => setHistory(true)}>
-              <HistoryIcon />
-              Historia zmian
+            <Button variant="ghost" nativeButton={false} render={<Link to={changelogPath} />}>
+              <ScrollTextIcon />
+              Lista zmian
             </Button>
             {download.newVersion && <MarkSeenButton id={download.id} />}
             <span
@@ -200,7 +194,6 @@ function DownloadCard({
           <p className="text-sm text-amber-700 dark:text-amber-300">Bez pliku - pracownicy jeszcze tego nie widzą.</p>
         )}
       </div>
-      {file && <VersionHistoryDialog download={download} open={history} onOpenChange={setHistory} />}
     </Card>
   )
 }

@@ -669,10 +669,30 @@ sealed partial class Player
                     }
                     break;
                 case "PDFPRINTALL":
-                    // PDFPRINTALL|okno|limit w ms: jak WINCLOSEALL, ale każdy PDF przed zamknięciem idzie do drukarki domyślnej.
+                    // PDFPRINTALL|okno|limit w ms|kopie: jak WINCLOSEALL, ale każdy PDF przed zamknięciem idzie do drukarki
+                    // domyślnej, tyle razy, ile kopii (bez liczby jeden raz; od 1.08).
                     if (parts.Count >= 2 && (!closingRan || closedCount > 0))
-                        report += "\n" + PrintAllPdfs(parts.P(2), parts.Count >= 3 ? parts.I(3) : closingRan ? 20000 : 0, closingRan, closedCount) + "\n";
+                        report += "\n" + PrintAllPdfs(parts.P(2), parts.Count >= 3 ? parts.I(3) : closingRan ? 20000 : 0, closingRan, closedCount,
+                            Math.Max(1, Math.Min(20, parts.I(4, 1)))) + "\n";
                     break;
+                case "FILEWAIT":
+                {
+                    // FILEWAIT|folder|wyrażenie nazwy pliku|limit w ms|komunikat (od 1.08): czeka, aż w folderze albo w jego
+                    // podfolderze pojawi się plik o takiej nazwie (np. wczytany przez program sklepu, .Traite1); bez niego
+                    // w limicie makro staje z komunikatem.
+                    if (parts.Count < 3)
+                    {
+                        MacroBox(report + "Linia FILEWAIT wymaga folderu i wyrażenia.", "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    problem = FileWait(parts.P(2), parts.P(3), parts.I(4, 120000));
+                    if (problem != "")
+                    {
+                        MacroBox(report + StopAt(parts.Count >= 5 && parts.P(5) != "" ? parts.P(5) + "\n\n" + problem : problem), "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    break;
+                }
                 case "WINMIN":
                     // WINMIN|okno: chowa program na pasek zadań; brak okna nie jest błędem
                     if (parts.Count >= 2)

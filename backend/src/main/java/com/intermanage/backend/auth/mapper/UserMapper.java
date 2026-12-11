@@ -19,6 +19,7 @@ import com.intermanage.backend.auth.dto.MeResponse;
 import com.intermanage.backend.auth.dto.StoreUserResponse;
 import com.intermanage.backend.auth.dto.UserResponse;
 import com.intermanage.backend.auth.entity.AppUser;
+import com.intermanage.backend.auth.entity.TwoFactorMethod;
 import com.intermanage.backend.auth.entity.PermissionCategory;
 import com.intermanage.backend.auth.entity.PermissionLevel;
 import com.intermanage.backend.auth.entity.StoreRole;
@@ -43,6 +44,7 @@ public interface UserMapper {
     @Mapping(target = "idleLockMinutes", source = "idleLockMinutes")
     @Mapping(target = "canAssignTasks", expression = "java(user.mayAssignTasks())")
     @Mapping(target = "shelfMapStores", source = "shelfMapStores")
+    @Mapping(target = "downloadNotifications", source = "user.downloadNotifications")
     MeResponse toMeResponse(AppUser user, List<StoreSummary> stores, Map<UUID, List<String>> sidebarOrders,
             BackgroundResponse background, AvatarResponse avatar, Integer idleLockMinutes,
             List<UUID> shelfMapStores);
@@ -53,7 +55,8 @@ public interface UserMapper {
     @Mapping(target = "storeRoles", expression = "java(storeRoleIds(user))")
     @Mapping(target = "storeIds", source = "user.stores")
     @Mapping(target = "positionName", source = "positionName")
-    UserResponse toResponse(AppUser user, String positionName);
+    @Mapping(target = "twoFactorMethod", source = "twoFactorMethod")
+    UserResponse toResponse(AppUser user, String positionName, TwoFactorMethod twoFactorMethod);
 
     /** Konto na liście Użytkowników sklepu; {@code employee} = jego bieżące stanowisko (w dowolnym sklepie) albo brak. */
     @Mapping(target = "id", source = "user.id")

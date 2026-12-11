@@ -12,8 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.admin.component.LoginLog;
-import com.intermanage.backend.admin.component.QrSvg;
-import com.intermanage.backend.admin.component.Totp;
+import com.intermanage.backend.common.component.QrSvg;
+import com.intermanage.backend.common.component.Totp;
 import com.intermanage.backend.admin.dto.AdminEnrollmentResponse;
 import com.intermanage.backend.admin.dto.AdminLoginResponse;
 import com.intermanage.backend.admin.entity.AdminTotp;

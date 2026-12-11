@@ -14,7 +14,6 @@ import com.intermanage.backend.dataentry.dto.LabelRequest;
 import com.intermanage.backend.dataentry.dto.OrderFileRequest;
 import com.intermanage.backend.dataentry.dto.ProtocolRequest;
 import com.intermanage.backend.store.entity.ProtocolKind;
-import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.repository.StoreRepository;
 import com.intermanage.backend.store.service.StoreProtoSettingsService;
 
@@ -38,7 +37,7 @@ public class DataEntryProtocolService {
 
     @Transactional(readOnly = true)
     public ProtocolFile generate(UUID storeId, ProtocolKind kind, ProtocolRequest request, String username) {
-        Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
+        stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
         if (settings.find(storeId).isHidden(kind)) {
             throw ApiException.badRequest("Protokół „" + kind.label() + "” jest wyłączony w ustawieniach sklepu");
         }
@@ -49,7 +48,8 @@ public class DataEntryProtocolService {
         if (content.length == 0) {
             throw ApiException.badRequest("Brak pozycji z EAN-em i ilością różną od 0");
         }
-        return new ProtocolFile(ProtoFile.fileName(kind.number(), store.getNumber(), username), content);
+        // W miejscu stacji znacznik protokołu (nie numer sklepu): makro protokołu znajduje po nim plik w historii.
+        return new ProtocolFile(ProtoFile.fileName(kind.number(), ProtoFile.protocolStation(), username), content);
     }
 
     /** Plik etykiet cenowych ETIQUETTE z artykułów tabeli (zapisuje go przeglądarka w folderze plików PROTO). */

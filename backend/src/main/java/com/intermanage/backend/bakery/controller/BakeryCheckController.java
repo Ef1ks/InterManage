@@ -33,6 +33,7 @@ import com.intermanage.backend.bakery.dto.BakeryComparison;
 import com.intermanage.backend.bakery.dto.BakeryHiddenArticlesRequest;
 import com.intermanage.backend.bakery.dto.BakeryInvoiceCandidate;
 import com.intermanage.backend.bakery.dto.BakeryLinkRequest;
+import com.intermanage.backend.bakery.dto.BakeryRecentSupplier;
 import com.intermanage.backend.bakery.dto.BakeryScanReading;
 import com.intermanage.backend.bakery.dto.BakerySupplierArticles;
 import com.intermanage.backend.bakery.dto.BakeryWzRequest;
@@ -71,6 +72,12 @@ public class BakeryCheckController {
     @PreAuthorize(ACCESS)
     public List<BakeryBon> deliveries(@PathVariable UUID storeId, @RequestParam UUID supplierId) {
         return service.deliveries(storeId, supplierId);
+    }
+
+    @GetMapping("/recent-suppliers")
+    @PreAuthorize(ACCESS)
+    public List<BakeryRecentSupplier> recentSuppliers(@PathVariable UUID storeId) {
+        return service.recentSuppliers(storeId);
     }
 
     /** Artykuły dostawcy z zaznaczeniem, które są domyślnie na WZ. */

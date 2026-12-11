@@ -504,7 +504,13 @@ function ScanPreview({
       <div className="overflow-hidden rounded-xl border bg-muted">
         {pdf ? (
           pdfUrl ? (
-            <iframe title="Skan dokumentu WZ" src={pdfUrl} className="h-[60svh] w-full lg:h-[calc(100svh-7rem)]" />
+            // Chrome sam dobiera powiększenie w wąskiej ramce i trafia źle (mała strona, pasek w poziomie):
+            // `view=FitH` dopasowuje stronę do szerokości ramki, `navpanes=0` chowa panel miniatur.
+            <iframe
+              title="Skan dokumentu WZ"
+              src={`${pdfUrl}#view=FitH&navpanes=0`}
+              className="h-[60svh] w-full lg:h-[calc(100svh-7rem)]"
+            />
           ) : (
             <div className="h-[60svh] w-full loading-shimmer lg:h-[calc(100svh-7rem)]" />
           )

@@ -17,9 +17,12 @@ import com.intermanage.backend.auth.dto.UserResponse;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.entity.Role;
 import com.intermanage.backend.auth.entity.StoreRole;
+import com.intermanage.backend.auth.entity.TwoFactorMethod;
+import com.intermanage.backend.auth.entity.UserTwoFactor;
 import com.intermanage.backend.auth.mapper.UserMapper;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.repository.RoleRepository;
+import com.intermanage.backend.auth.repository.UserTwoFactorRepository;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.staff.repository.StaffEmployeeRepository;
 import com.intermanage.backend.store.entity.Store;
@@ -36,11 +39,13 @@ public class UserService {
     private final StoreService storeService;
     private final StaffEmployeeRepository employees;
     private final StoreRoleService ranks;
+    private final UserTwoFactorRepository twoFactors;
 
     public UserService(AppUserRepository users, RoleRepository roles, PasswordEncoder passwordEncoder,
             ActivationService activationService, UserMapper userMapper, StoreService storeService,
-            StaffEmployeeRepository employees, StoreRoleService ranks) {
+            StaffEmployeeRepository employees, StoreRoleService ranks, UserTwoFactorRepository twoFactors) {
         this.ranks = ranks;
+        this.twoFactors = twoFactors;
         this.users = users;
         this.roles = roles;
         this.passwordEncoder = passwordEncoder;
@@ -56,9 +61,13 @@ public class UserService {
         for (Object[] row : employees.findActivePositionNames()) {
             positions.put((UUID) row[0], (String) row[1]);
         }
+        Map<UUID, TwoFactorMethod> methods = new HashMap<>();
+        for (UserTwoFactor active : twoFactors.findAllActive()) {
+            methods.put(active.getUserId(), active.getMethod());
+        }
         return users.findAllWithRole().stream()
                 .filter(user -> user.getDeletedAt() == null)
-                .map(user -> userMapper.toResponse(user, positions.get(user.getId())))
+                .map(user -> userMapper.toResponse(user, positions.get(user.getId()), methods.get(user.getId())))
                 .toList();
     }
 
@@ -68,7 +77,7 @@ public class UserService {
         AppUser user = invite(request.username(), request.displayName(), request.email(),
                 Boolean.TRUE.equals(request.owner()) ? ownerRole() : accountRole(), stores);
         applyRanks(user, stores, request.storeRoles(), null, actorId);
-        return userMapper.toResponse(user, null);
+        return userMapper.toResponse(user, null, null);
     }
 
     /** Konto pracownika (bez rangi: nadaje ją stanowisko w sklepie). */
@@ -154,7 +163,7 @@ public class UserService {
             user.resetPassword(passwordEncoder.encode(request.newPassword()));
             activationService.revokeLinks(user);
         }
-        return userMapper.toResponse(user, position);
+        return userMapper.toResponse(user, position, twoFactorMethod(user.getId()));
     }
 
     /**
@@ -193,7 +202,7 @@ public class UserService {
             }
             user.restoreDeleted();
         }
-        return userMapper.toResponse(user, positionName(user.getId()));
+        return userMapper.toResponse(user, positionName(user.getId()), twoFactorMethod(user.getId()));
     }
 
     /** Imię i nazwisko oraz adres e-mail konta. */
@@ -206,6 +215,10 @@ public class UserService {
         ensureEmailFree(email, user.getId());
         user.setDisplayName(displayName.trim());
         user.setEmail(email);
+    }
+
+    private TwoFactorMethod twoFactorMethod(UUID userId) {
+        return twoFactors.findActive(userId).map(UserTwoFactor::getMethod).orElse(null);
     }
 
     private String positionName(UUID userId) {

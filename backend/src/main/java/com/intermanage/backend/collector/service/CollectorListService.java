@@ -150,20 +150,22 @@ public class CollectorListService {
      * Protokół zamówiony na kolektorze razem z wysyłką listy („Wyślij i zrób…”, protokół): plik PROTO idzie do kolejki
      * plików sklepu (zapisze go agent w folderze protokołów, jak cenówki promocji z kolektora), a lista dostaje
      * oznaczenie protokołu bez osoby, więc w Danych z kolektorów jest w historii jak zapisany ze strony. Powtórzona
-     * wysyłka (urwane potwierdzenie) nie robi drugiego pliku.
+     * wysyłka (urwane potwierdzenie) nie robi drugiego pliku. Zwraca nazwę zapisanego pliku albo {@code null}, gdy
+     * plik już był.
      */
     @Transactional
-    public void protocolFromCollector(CollectorContext context, UUID listId, ProtocolKind kind) {
+    public String protocolFromCollector(CollectorContext context, UUID listId, ProtocolKind kind) {
         CollectorList list = collectorList(context, listId);
         CollectorListOutput output = CollectorListOutput.of(kind);
         if (hasOutput(listId, output)) {
-            return;
+            return null;
         }
         DataEntryProtocolService.ProtocolFile file = protocol(list.getStoreId(), kind, List.of(listId),
                 COLLECTOR_LOGIN);
         queueFile(list.getStoreId(), file.fileName(), file.content());
         markSaved(list.getStoreId(), output, List.of(listId), file.fileName(), null);
         published(context, listId, output);
+        return file.fileName();
     }
 
     /** Rodzaj protokołu z kolektora: numer pliku PROTO (1-6); pusty = bez protokołu. */

@@ -3,6 +3,7 @@ package com.intermanage.backend.common.component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -22,6 +23,12 @@ public final class ProtoFile {
 
     private static final ZoneId STORE_ZONE = ZoneId.of("Europe/Warsaw");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
+    /** Znaki znacznika protokołu: bez 0/O i 1/I, żeby dało się go przeczytać z ekranu Mercalys. */
+    private static final String STATION_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    /** Przedrostek znacznika protokołu w miejscu stacji. */
+    public static final String STATION_PREFIX = "IM";
+    private static final int STATION_LENGTH = 8;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     /** Najwięcej, ile mieści pole ilości: 6 cyfr całości i 3 po przecinku. */
     private static final BigDecimal MAX = new BigDecimal("999999.999");
@@ -41,6 +48,19 @@ public final class ProtoFile {
     public static String fileName(int number, String storeNumber, String username) {
         return "PROTO" + number + "_" + ZonedDateTime.now(STORE_ZONE).format(TIME) + "_" + namePart(storeNumber) + "_"
                 + loginPart(username) + ".Traite0";
+    }
+
+    /**
+     * Znacznik protokołu w miejscu stacji ({@code PROTOn_RRRRMMDD_HHMMSS_<znacznik>_<login>}): {@code IM} i 6 losowych
+     * liter i cyfr. Mercalys pokazuje go w kolumnie Stacja w historii przenośnego, więc makro protokołu po nim znajduje
+     * swój plik (data i godzina bywają takie same w kilku plikach).
+     */
+    public static String protocolStation() {
+        StringBuilder station = new StringBuilder(STATION_PREFIX);
+        while (station.length() < STATION_LENGTH) {
+            station.append(STATION_CHARS.charAt(RANDOM.nextInt(STATION_CHARS.length())));
+        }
+        return station.toString();
     }
 
     /**

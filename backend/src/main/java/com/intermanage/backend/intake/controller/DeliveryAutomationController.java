@@ -21,8 +21,6 @@ import com.intermanage.backend.intake.dto.EntryAcceptRequest;
 import com.intermanage.backend.intake.dto.EntryArticleRequest;
 import com.intermanage.backend.intake.dto.EntryPriceResponse;
 import com.intermanage.backend.intake.dto.EntryProposal;
-import com.intermanage.backend.intake.dto.FreshPriceDecisionRequest;
-import com.intermanage.backend.intake.dto.FreshPriceResponse;
 import com.intermanage.backend.intake.dto.IntakeSettingsRequest;
 import com.intermanage.backend.intake.dto.IntakeSettingsResponse;
 import com.intermanage.backend.intake.dto.InvoiceCandidate;
@@ -129,7 +127,7 @@ public class DeliveryAutomationController {
     public DeliveryResponse reset(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         intake.testStore(storeId);
-        entries.reset(storeId, id);
+        entries.reset(storeId, id, principal.getId());
         return intake.response(storeId, id, principal);
     }
 
@@ -164,30 +162,5 @@ public class DeliveryAutomationController {
             @Valid @RequestBody SupplierSettingRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         intake.testStore(storeId);
         return settings.saveSupplier(storeId, supplierId, request, principal.getId());
-    }
-
-    @GetMapping("/fresh-prices")
-    @PreAuthorize(VIEW)
-    public List<FreshPriceResponse> freshPrices(@PathVariable UUID storeId,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        intake.testStore(storeId);
-        return settings.freshPrices(storeId, principal);
-    }
-
-    @PostMapping("/fresh-prices/decide")
-    @PreAuthorize(VIEW)
-    public List<FreshPriceResponse> decide(@PathVariable UUID storeId,
-            @Valid @RequestBody FreshPriceDecisionRequest request,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        intake.testStore(storeId);
-        return settings.decide(storeId, request, principal);
-    }
-
-    @PostMapping("/fresh-prices/{priceId}/reopen")
-    @PreAuthorize(VIEW)
-    public List<FreshPriceResponse> reopen(@PathVariable UUID storeId, @PathVariable UUID priceId,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        intake.testStore(storeId);
-        return settings.reopen(storeId, priceId, principal);
     }
 }

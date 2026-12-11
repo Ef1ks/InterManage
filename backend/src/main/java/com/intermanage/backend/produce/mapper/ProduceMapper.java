@@ -1,0 +1,40 @@
+package com.intermanage.backend.produce.mapper;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+
+import com.intermanage.backend.product.entity.Product;
+import com.intermanage.backend.produce.dto.ProduceLinkCandidate;
+import com.intermanage.backend.produce.dto.ProduceOverview;
+import com.intermanage.backend.produce.entity.ProduceBatch;
+import com.intermanage.backend.produce.entity.ProduceLine;
+
+@Mapper
+public interface ProduceMapper {
+
+    @Mapping(target = "id", source = "batch.id")
+    @Mapping(target = "source", source = "batch.source")
+    @Mapping(target = "createdBy", source = "batch.createdBy.displayName")
+    @Mapping(target = "hidesUnchangedAt", source = "hidesUnchangedAt")
+    @Mapping(target = "lineCount", source = "lineCount")
+    @Mapping(target = "changedCount", source = "changedCount")
+    @Mapping(target = "lines", source = "lines")
+    ProduceOverview.Batch toBatch(ProduceBatch batch, Instant hidesUnchangedAt, int lineCount, int changedCount,
+            List<ProduceOverview.Line> lines);
+
+    @Mapping(target = "id", source = "line.id")
+    @Mapping(target = "loadedPrice", source = "line.salePrice")
+    @Mapping(target = "salePrice", source = "salePrice")
+    @Mapping(target = "promoPrice", source = "promoPrice")
+    @Mapping(target = "promoTo", source = "promoTo")
+    @Mapping(target = "stores", source = "stores")
+    ProduceOverview.Line toLine(ProduceLine line, BigDecimal salePrice, BigDecimal promoPrice, LocalDate promoTo,
+            List<ProduceOverview.StorePrice> stores);
+
+    ProduceLinkCandidate toCandidate(Product product);
+}

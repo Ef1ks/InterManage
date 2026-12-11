@@ -25,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.intermanage.backend.agent.component.AgentMachineStates;
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
+import com.intermanage.backend.agent.component.ProtocolMacro;
 import com.intermanage.backend.agent.component.ProductFileMacro;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
@@ -105,6 +106,12 @@ public class AgentMacroService {
     private static final Set<AgentMacroKind> BASE_KINDS = Set.of(AgentMacroKind.BASE_RECEIVE,
             AgentMacroKind.BASE_CLOSE);
     private static final int BASE_PLAYER_MINOR = 67;
+    /**
+     * Makra zlecane z kolektora (bez osoby): czekają w kolejce jak zlecenia z przeglądarki i wymagają włączonych makr
+     * z przeglądarki.
+     */
+    private static final Set<AgentMacroKind> FROM_COLLECTOR_KINDS = Set.of(AgentMacroKind.PROMO_ENTRY,
+            AgentMacroKind.PROTOCOL);
     /** Makra zlecane przez serwer po pojawieniu się pliku: wynik idzie w powiadomieniu. */
     private static final Set<AgentMacroKind> SERVER_KINDS = Set.of(AgentMacroKind.PRODUCT_FILES,
             AgentMacroKind.PRICE_CONTROL);
@@ -379,6 +386,25 @@ public class AgentMacroService {
         return create(storeId, AgentMacroKind.DEPOSIT, title, macro, reference, itemCount, null, userId);
     }
 
+    /**
+     * Ceny zwykłe artykułów w promocji ({@code RegularPriceMacro}): Zakupy warzyw albo mięso z „Wprowadź całą
+     * dostawę”; czeka w kolejce jak zlecenie z przeglądarki.
+     */
+    @Transactional
+    public AgentMacroApi.Job regularPrices(UUID storeId, String title, String macro, int itemCount, UUID userId) {
+        return create(storeId, AgentMacroKind.REGULAR_PRICE, title, macro, null, itemCount, null, userId);
+    }
+
+    /**
+     * Protokół z zapisanego pliku PROTO ({@code ProtocolMacroService}): z przeglądarki po zapisie protokołu albo
+     * z kolektora ({@code userId} pusty; czeka w kolejce jak promocje z kolektora). {@code reference}: nazwa pliku.
+     */
+    @Transactional
+    public AgentMacroApi.Job protocol(UUID storeId, String title, String macro, String reference, int itemCount,
+            UUID agentId, UUID userId) {
+        return create(storeId, AgentMacroKind.PROTOCOL, title, macro, reference, itemCount, agentId, userId);
+    }
+
     /** Czy któryś komputer sklepu może teraz dostać makro serwera (trwające makro sklepu odrzuci samo zlecenie). */
     @Transactional(readOnly = true)
     public boolean canRun(UUID storeId, AgentMacroKind kind) {
@@ -527,7 +553,7 @@ public class AgentMacroService {
         }
         // Makra po zapisie pliku i po aktualizacji danych mają własne przełączniki.
         boolean automatic = kind == AgentMacroKind.PRODUCT_FILES || kind == AgentMacroKind.PRICE_CONTROL
-                || userId == null && kind != AgentMacroKind.PROMO_ENTRY;
+                || userId == null && !FROM_COLLECTOR_KINDS.contains(kind);
         if (!automatic && !features.isOn(storeId, AgentFeature.REMOTE_MACROS)) {
             throw ApiException.conflict("Makra zlecane z przeglądarki są w tym sklepie wyłączone "
                     + "(Ustawienia sklepu → Agent sklepu).");
@@ -574,7 +600,7 @@ public class AgentMacroService {
      * aktualizacji danych) czeka u siebie, więc bez komputera kończy się „Żaden komputer nie jest wolny”.
      */
     private static boolean queueable(AgentMacroJob job) {
-        return (job.getCreatedBy() != null || job.getKind() == AgentMacroKind.PROMO_ENTRY)
+        return (job.getCreatedBy() != null || FROM_COLLECTOR_KINDS.contains(job.getKind()))
                 && !SERVER_KINDS.contains(job.getKind());
     }
 
@@ -910,6 +936,10 @@ public class AgentMacroService {
         if (kind == AgentMacroKind.PENDING_LABELS
                 && !state.playerAtLeast(PendingLabelsMacro.PLAYER_MAJOR, PendingLabelsMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr RetiloDo " + PendingLabelsMacro.PLAYER_VERSION + " albo nowszy";
+        }
+        if (kind == AgentMacroKind.PROTOCOL
+                && !state.playerAtLeast(ProtocolMacro.PLAYER_MAJOR, ProtocolMacro.PLAYER_MINOR)) {
+            return "potrzebny odtwarzacz makr RetiloDo " + ProtocolMacro.PLAYER_VERSION + " albo nowszy";
         }
         if (state.locked()) {
             return "ekran zablokowany";

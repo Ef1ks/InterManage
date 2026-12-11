@@ -28,3 +28,6 @@ Thumbs.db
 # Instalacja eMEA (Murphysoft) z danymi sklepu i kluczami KSeF
 /emea/
 node_modules/
+
+# Probki z portalu Grupy Muszkieterow (HAR z sesja, raporty sklepu)
+/pliki/

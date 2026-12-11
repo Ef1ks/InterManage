@@ -30,24 +30,31 @@ public interface IncidentImportRepository extends JpaRepository<IncidentImport, 
             with input as (
                 select * from unnest(cast(:itm8s as varchar[]), cast(:eans as varchar[]), cast(:names as varchar[]),
                     cast(:brands as varchar[]), cast(:reasons as text[]), cast(:comments as text[]),
-                    cast(:codes as varchar[]), cast(:ordered as varchar[]), cast(:delivered as varchar[]))
-                    as r(itm8, ean, name, brand, reason, comment, code, ordered, delivered)
+                    cast(:codes as varchar[]), cast(:ordered as varchar[]), cast(:delivered as varchar[]),
+                    cast(:bases as varchar[]), cast(:packagings as varchar[]), cast(:equivalents as varchar[]),
+                    cast(:shouldOrders as varchar[]))
+                    as r(itm8, ean, name, brand, reason, comment, code, ordered, delivered, base, packaging,
+                        equivalent, should_order)
             ), saved as (
                 insert into order_incidents (store_id, incident_date, itm8, ean, name, brand, reason, comment,
-                    incident_code, ordered_quantity, delivered_quantity, import_id)
+                    incident_code, ordered_quantity, delivered_quantity, import_id, base_code, packaging,
+                    equivalent_itm8, should_order)
                 select :storeId, :incidentDate, itm8, ean, name, brand, reason, comment, code,
-                    cast(ordered as numeric), cast(delivered as numeric), :importId from input
+                    cast(ordered as numeric), cast(delivered as numeric), :importId, base,
+                    cast(packaging as numeric), equivalent, cast(should_order as boolean) from input
                 on conflict (store_id, incident_date, itm8) do update set ean = excluded.ean, name = excluded.name,
                     brand = excluded.brand, reason = excluded.reason, comment = excluded.comment,
                     incident_code = excluded.incident_code, ordered_quantity = excluded.ordered_quantity,
-                    delivered_quantity = excluded.delivered_quantity, import_id = excluded.import_id
+                    delivered_quantity = excluded.delivered_quantity, import_id = excluded.import_id,
+                    base_code = excluded.base_code, packaging = excluded.packaging,
+                    equivalent_itm8 = excluded.equivalent_itm8, should_order = excluded.should_order
                 returning (xmax = 0) as created
             )
             select count(*) from saved where created
             """, nativeQuery = true)
     long merge(UUID storeId, UUID importId, LocalDate incidentDate, String[] itm8s, String[] eans, String[] names,
             String[] brands, String[] reasons, String[] comments, String[] codes, String[] ordered,
-            String[] delivered);
+            String[] delivered, String[] bases, String[] packagings, String[] equivalents, String[] shouldOrders);
 
     interface IncidentItem {
         String getItm8();

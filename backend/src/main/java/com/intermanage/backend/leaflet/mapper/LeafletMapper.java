@@ -14,6 +14,7 @@ import com.intermanage.backend.leaflet.dto.LeafletResponse;
 import com.intermanage.backend.leaflet.dto.LeafletSummary;
 import com.intermanage.backend.leaflet.entity.PromoLeaflet;
 import com.intermanage.backend.leaflet.entity.PromoLeafletLine;
+import com.intermanage.backend.leaflet.entity.PromoLeafletNameCheck;
 import com.intermanage.backend.product.entity.Product;
 
 @Mapper
@@ -25,9 +26,10 @@ public interface LeafletMapper {
     @Mapping(target = "uploadedBy", source = "leaflet.uploadedBy.displayName")
     @Mapping(target = "lines", source = "lines")
     @Mapping(target = "pendingMeaCodes", source = "pendingMeaCodes")
+    @Mapping(target = "nameCheckError", ignore = true)
     LeafletResponse toResponse(PromoLeaflet leaflet, List<LeafletLineResponse> lines, List<String> pendingMeaCodes);
 
-    /** Pozycja z artykułem z kartoteki; kody, nazwa i marka zawsze z gazetki. */
+    /** Pozycja z artykułem z kartoteki; kody, nazwa i marka zawsze z gazetki; {@code check} z porównania nazw. */
     @Mapping(target = "id", source = "line.id")
     @Mapping(target = "itm8", source = "line.itm8")
     @Mapping(target = "ean", source = "line.ean")
@@ -36,7 +38,10 @@ public interface LeafletMapper {
     @Mapping(target = "product", source = "product")
     @Mapping(target = "regularPrice", source = "regularPrice")
     @Mapping(target = "linkId", source = "linkId")
-    LeafletLineResponse toLine(PromoLeafletLine line, CatalogProduct product, BigDecimal regularPrice, UUID linkId);
+    @Mapping(target = "nameMatches", source = "check.matches")
+    @Mapping(target = "nameCheckReason", source = "check.reason")
+    LeafletLineResponse toLine(PromoLeafletLine line, CatalogProduct product, BigDecimal regularPrice, UUID linkId,
+            PromoLeafletNameCheck check);
 
     @Mapping(target = "year", source = "line.leaflet.year")
     @Mapping(target = "week", source = "line.leaflet.week")

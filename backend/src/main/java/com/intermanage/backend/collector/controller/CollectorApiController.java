@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.intermanage.backend.agent.service.ProtocolMacroService;
 import com.intermanage.backend.collector.component.CollectorProgram;
 import com.intermanage.backend.collector.service.CollectorCatalogService;
 import com.intermanage.backend.collector.service.CollectorFileService;
@@ -90,11 +91,13 @@ public class CollectorApiController {
     private final CollectorFileService files;
     private final CollectorNightSyncService nights;
     private final ShelfCollectorService shelf;
+    private final ProtocolMacroService protocolMacros;
 
     public CollectorApiController(StoreCollectorService collectors, CollectorCatalogService catalog,
             CollectorProgram program, CollectorListService lists, CollectorPromotionService promotions,
             StorePrinterService printers, CollectorLogService logs, CollectorFileService files,
-            CollectorNightSyncService nights, ShelfCollectorService shelf) {
+            CollectorNightSyncService nights, ShelfCollectorService shelf, ProtocolMacroService protocolMacros) {
+        this.protocolMacros = protocolMacros;
         this.nights = nights;
         this.shelf = shelf;
         this.logs = logs;
@@ -196,7 +199,7 @@ public class CollectorApiController {
             @RequestHeader(value = VERSION_HEADER, required = false) String programVersion,
             @RequestParam UUID id, @RequestParam(required = false) String started,
             @RequestParam(required = false) String name, @RequestParam(required = false) String output,
-            @RequestParam String lines) {
+            @RequestParam(required = false) String print, @RequestParam String lines) {
         CollectorContext collector = collector(authorization, programVersion);
         // Co zrobić z listy od razu: 1-6 protokół (numer pliku PROTO), order = zamówienie, inventory = inwentaryzacja.
         ProtocolKind protocol = null;
@@ -214,9 +217,10 @@ public class CollectorApiController {
             // Lista jest już przyjęta: błąd pliku (np. protokół wyłączony w sklepie) nie może cofnąć wysyłki, bo kolektor
             // ponawiałby ją bez końca; dostaje opis, a plik da się zrobić w Danych z kolektorów.
             String outcome;
+            String protocolFile = null;
             try {
                 if (protocol != null) {
-                    lists.protocolFromCollector(collector, id, protocol);
+                    protocolFile = lists.protocolFromCollector(collector, id, protocol);
                 } else {
                     files.fromCollector(collector, id, file);
                 }
@@ -225,8 +229,25 @@ public class CollectorApiController {
                 outcome = e.getMessage();
             }
             values.put("output", outcome.replaceAll("\\s+", " "));
+            // Kolektor od 1.17.0: protokół od razu w Mercalys na komputerze sklepu, `print` = liczba kopii (0 = bez
+            // wydruku). Powtórzona wysyłka (plik już był) nie zleca drugiego makra.
+            if (protocolFile != null && print != null && !print.isBlank()) {
+                values.put("macro", protocolMacro(collector, protocolFile, print));
+            }
         }
         return text(values);
+    }
+
+    private String protocolMacro(CollectorContext collector, String fileName, String print) {
+        try {
+            int copies = Integer.parseInt(print.strip());
+            protocolMacros.fromCollector(collector.storeId(), fileName, copies, collector.name());
+            return "ok";
+        } catch (NumberFormatException e) {
+            return "nieznana liczba kopii";
+        } catch (ApiException e) {
+            return e.getMessage().replaceAll("\\s+", " ");
+        }
     }
 
     /**
