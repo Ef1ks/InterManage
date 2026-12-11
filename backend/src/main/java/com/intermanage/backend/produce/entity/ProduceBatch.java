@@ -70,6 +70,14 @@ public class ProduceBatch {
     @Column(name = "first_change_at")
     private Instant firstChangeAt;
 
+    /** Cała dostawa zaakceptowana (ceny w porządku): znika z tabeli, „Przywróć” ją cofa (V264). */
+    @Column(name = "accepted_at")
+    private Instant acceptedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "accepted_by")
+    private AppUser acceptedBy;
+
     protected ProduceBatch() {
     }
 
@@ -98,9 +106,27 @@ public class ProduceBatch {
         }
     }
 
-    /** Niezmienione pozycje są jeszcze w tabeli. */
+    /** Niezmienione pozycje są jeszcze w tabeli (dostawa niezaakceptowana i nie minęły 2 h od pierwszej zmiany). */
     public boolean keepsUnchanged(Instant now) {
-        return firstChangeAt == null || firstChangeAt.plus(UNCHANGED_KEPT).isAfter(now);
+        return acceptedAt == null && (firstChangeAt == null || firstChangeAt.plus(UNCHANGED_KEPT).isAfter(now));
+    }
+
+    /** Akceptacja całej dostawy: pozostałe pozycje zostają w obecnej cenie i znikają z tabeli. */
+    public void accept(AppUser user, Instant at) {
+        if (acceptedAt == null) {
+            acceptedAt = at;
+            acceptedBy = user;
+        }
+    }
+
+    /** Cofnięcie akceptacji: dostawa wraca do tabeli. */
+    public void restore() {
+        acceptedAt = null;
+        acceptedBy = null;
+    }
+
+    public boolean isAccepted() {
+        return acceptedAt != null;
     }
 
     private static String cut(String value, int max) {

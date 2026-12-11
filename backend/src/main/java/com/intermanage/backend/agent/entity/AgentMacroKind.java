@@ -60,5 +60,10 @@ public enum AgentMacroKind {
      * w Protokół - obsługa, wczytanie pliku z historii przenośnego, Zakończ i wydruk; zleca je osoba po zapisie
      * protokołu albo kolektor ({@code reference} = nazwa pliku).
      */
-    PROTOCOL
+    PROTOCOL,
+    /**
+     * Przecena z karty artykułu (taryfa sprzedaży z okresem i Promo, potem ceny na kasy); zleca ją osoba z okna
+     * „Przeceń” ({@code reference} = ITM8).
+     */
+    MARKDOWN
 }

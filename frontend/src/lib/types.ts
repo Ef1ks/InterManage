@@ -6565,6 +6565,7 @@ export type AgentMacroJob = {
     | 'PLU_CODES'
     | 'REGULAR_PRICE'
     | 'PROTOCOL'
+    | 'MARKDOWN'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'
@@ -7005,7 +7006,14 @@ export type EntryProposalLine = {
    * artykułu (`manual`) ma w `linkCode` kod, pod którym zapisze się przypięcie.
    */
   picked?: boolean
+  /**
+   * Do 3 ostatnich przyjęć PZ artykułu z ceną zakupu za sztukę, od najnowszego. Z nich jest `previousPurchase` (z dwóch
+   * wyższa, z trzech środkowa); pusta lista = `previousPurchase` z kartoteki; w podglądach sprzed 11.12.2026 `null`.
+   */
+  recentPurchases?: EntryRecentPurchase[] | null
 }
+
+export type EntryRecentPurchase = { date: string | null; supplierName: string | null; price: number }
 
 export type EntryProposal = {
   invoiceId: string

@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.LabelFile;
@@ -28,7 +29,9 @@ import com.intermanage.backend.product.dto.PriceLabelsFileRequest;
 import com.intermanage.backend.product.dto.PriceMarkdownBatchRequest;
 import com.intermanage.backend.product.dto.PriceMarkdownIdsRequest;
 import com.intermanage.backend.product.dto.PriceMarkdownItem;
+import com.intermanage.backend.product.dto.PriceMarkdownMacroRequest;
 import com.intermanage.backend.product.dto.PriceMarkdownRequest;
+import com.intermanage.backend.product.service.PriceMarkdownMacroService;
 import com.intermanage.backend.product.service.PriceMarkdownService;
 import com.intermanage.backend.promotion.service.PromotionSetupService;
 import com.intermanage.backend.promotion.service.PromotionSetupService.MarkdownPrices;
@@ -57,9 +60,13 @@ public class PriceMarkdownController {
 
     private final PromotionSetupService promotionSetup;
 
-    public PriceMarkdownController(PriceMarkdownService markdowns, PromotionSetupService promotionSetup) {
+    private final PriceMarkdownMacroService remote;
+
+    public PriceMarkdownController(PriceMarkdownService markdowns, PromotionSetupService promotionSetup,
+            PriceMarkdownMacroService remote) {
         this.markdowns = markdowns;
         this.promotionSetup = promotionSetup;
+        this.remote = remote;
     }
 
     @GetMapping
@@ -82,6 +89,17 @@ public class PriceMarkdownController {
     public List<PriceMarkdownItem> create(@PathVariable UUID storeId, @Valid @RequestBody PriceMarkdownRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return markdowns.create(storeId, request, principal.getId());
+    }
+
+    /**
+     * Przecena zlecona na komputer sklepu: artykuł na liście cenówek i makro, które wpisze taryfę i wyśle ceny na kasy.
+     * Postęp zlecenia daje {@code GET /api/stores/{storeId}/agent-macros/{id}}.
+     */
+    @PostMapping("/macro")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job macro(@PathVariable UUID storeId, @Valid @RequestBody PriceMarkdownMacroRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return remote.run(storeId, request, principal.getId());
     }
 
     /** Artykuły z makra ustawiania promocji; wszystkie albo żaden. */

@@ -340,9 +340,12 @@ public class DataEntryController {
         return service.lookup(storeId, ean, true);
     }
 
-    /** Wolne kody 240001-242999 (pełne EAN-y) do zakładania nowych artykułów ważonych. */
+    /**
+     * Wolne kody 240001-242999 (pełne EAN-y) do zakładania nowych artykułów ważonych; też dla przyjęcia dostaw (nowy
+     * artykuł w „Przypisz artykuły”).
+     */
     @GetMapping("/free-scale-codes")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(LOOKUP)
     public List<String> freeScaleCodes(@PathVariable UUID storeId) {
         return service.freeScaleCodes(storeId);
     }

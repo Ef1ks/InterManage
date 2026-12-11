@@ -35,6 +35,72 @@ export const CHANGELOG: Release[] = [
     title: 'Protokoły od razu w Mercalys',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Przypisz artykuły → Nowy artykuł: przycisk „Wolny kod 24” dla towaru na wagę bez kodu z opakowania (ser, wędlina z lady). Wpisuje pierwszy wolny kod, którego nie ma w kartotece ani w innej pozycji tej dostawy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Nowa wędlina albo ser z faktury z wagą z ułamkiem (np. 3,456 kg) sam dostaje wolny kod 24, jednostkę kg i podrodzinę z działu Wędliny Trad albo Nabiał Trad. PLU założy potem automat PLU na kodach priorytetowych. Gdy nazwa podaje wagę poniżej 1 kg, pozycja dostaje uwagę, że to może być kawałek na sztuki, i czeka na sprawdzenie.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: 'Nowe artykuły z działów Nabiał Trad i Wędliny Trad (32, 33) idą do programu sklepu zawsze w kilogramach.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Nowy artykuł z faktury za mniej niż połowę ceny zakupu podobnych artykułów (np. piwo z wyprzedaży po 1 zł) dostaje uwagę „może to wyprzedaż albo promocja dostawcy” z ceną, za jaką podobne sprzedajesz. Taka dostawa nie wchodzi już sama, cenę sprzedaży ustalasz w podglądzie.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Podgląd „Wprowadź” porównuje cenę zakupu z trzech ostatnich dostaw artykułu (z datą i dostawcą po najechaniu), a nie z ceny w kartotece. Jedna tania dostawa nie zaniża porównania, a dużo niższa cena niż w ostatnich dostawach dostaje uwagę, że to może być cena promocyjna zakupu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Przycisk „Cenówki” i „Utwórz cenówki” w powiadomieniu po zmianie cen: cenówki zmienionych artykułów zrobisz od razu, bez przechodzenia do Magazynu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Zmiana cen z kilku dostaw naraz idzie jednym plikiem. Wcześniej powstawały dwa pliki o tej samej nazwie i makro wczytywało dwa razy ten sam zamiast obu.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zmiany cen',
+        text: 'Makro zmian cen, makro cen zwykłych w promocji i makro przeceny od razu wysyłają nowe ceny na kasy, także uruchomione z komputera sklepu i ze schowka.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Magazyn',
+        text: 'Przecenę z karty artykułu wyślesz na komputer sklepu przyciskiem „Wyślij na komputer sklepu”: sam wpisze ją w Mercalys i wyśle ceny na kasy, a cenówka czeka na liście.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Przycisk „Akceptuj dostawę” zamyka całą dostawę od razu: pozostałe artykuły zostają w obecnej cenie, a dostawa znika z listy, zamiast czekać. Pomyłkę cofniesz przyciskiem „Przywróć”.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Każdy artykuł połączysz z artykułem innego sklepu, także gdy sklep ma towar z tym samym EAN-em. Sklepy mają różne towary pod tymi samymi kodami, a połączenie ma pierwszeństwo przed EAN-em.',
+      },
+      {
         kind: 'changed',
         area: 'Aplikacja',
         topic: 'Kontrola cen zakupów świeżych',

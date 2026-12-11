@@ -563,7 +563,7 @@ class AgentMacroIntegrationTests {
                         .put("/api/stores/" + storeId + "/agents/" + biuroId + "/preferred").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"preferred\":true}"))
                 .andExpect(status().isOk());
-        poll(kasa, 3000, false, true);
+        pollTills(kasa, 3000, false);
         // Preferowany komputer wyłączony: zmiana czeka, choć kasa jest wolna.
         String first = priceChange();
         saveFile(kasa, "deli-order-proto", first, new byte[] {1, 2, 3});
@@ -577,7 +577,7 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$[?(@.feature == 'PRICE_CONTROL_MACRO')].enabled").value(false))
                 .andExpect(jsonPath("$[?(@.feature == 'CAD_PRIORITY_MACRO')].enabled").value(false));
         priceControl().andExpect(jsonPath("$.pending[0].macroWaiting").value(false));
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         agentPost(biuro, "/events", """
                 {"events":[{"kind":"CREATED","folderKey":"CTRLPRIX","fileName":"%s"}]}""".formatted(first))
                 .andExpect(status().isOk());
@@ -591,11 +591,11 @@ class AgentMacroIntegrationTests {
         for (int i = 0; i < 50 && priceJobs().isEmpty(); i++) {
             Thread.sleep(100);
         }
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         priceControlMacros.dispatchWaiting();
         String job = priceJobs().getFirst();
-        poll(kasa, 3000, false, true).andExpect(jsonPath("$.offer").doesNotExist());
-        poll(biuro, 5, false, true).andExpect(jsonPath("$.offer.id").value(job))
+        pollTills(kasa, 3000, false).andExpect(jsonPath("$.offer").doesNotExist());
+        pollTills(biuro, 5, false).andExpect(jsonPath("$.offer.id").value(job))
                 .andExpect(jsonPath("$.offer.countdownSeconds").value(2))
                 .andExpect(jsonPath("$.offer.holdOnInput").value(true));
         // „Anuluj” na preferowanym nie przenosi makra na kasę, a zmiana wraca do czekania.
@@ -605,7 +605,7 @@ class AgentMacroIntegrationTests {
             Thread.sleep(100);
         }
         assertThat(waitingForMacro()).isEqualTo(1);
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         priceControlMacros.dispatchWaiting();
         assertThat(priceJobs()).hasSize(1);
         jdbc.update("update data_entry_price_control_files set macro_retry_at = now() where store_id = ?::uuid", storeId);
@@ -613,7 +613,7 @@ class AgentMacroIntegrationTests {
         // Druga zmiana, zapisana z przeglądarki: główny agent widzi ją w folderze. Obie idą jednym makrem.
         Thread.sleep(1100);
         String second = priceChange();
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         agentPost(biuro, "/events", """
                 {"events":[{"kind":"CREATED","folderKey":"CTRLPRIX","fileName":"%s"},
                   {"kind":"PRESENT","folderKey":"CTRLPRIX","fileName":"CTRLPRIX_20200101_101010_OBCY_x.traite0"}]}"""
@@ -638,7 +638,7 @@ class AgentMacroIntegrationTests {
                 .andExpect(status().isNoContent());
         Thread.sleep(600);
         assertThat(priceJobs()).hasSize(2);
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         mvc.perform(post(base() + "/" + next + "/retry").cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}")).with(csrf()))
                 .andExpect(status().isForbidden());
         String again = JsonPath.read(mvc.perform(post(base() + "/" + next + "/retry").cookie(owner).with(csrf()))
@@ -662,7 +662,7 @@ class AgentMacroIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
                 .andExpect(status().isOk());
         String biuro = addAgent("Biuro");
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         String first = priceChange();
         agentPost(biuro, "/events", """
                 {"events":[{"kind":"CREATED","folderKey":"CTRLPRIX","fileName":"%s"}]}""".formatted(first))
@@ -671,7 +671,7 @@ class AgentMacroIntegrationTests {
             Thread.sleep(100);
         }
         String job = priceJobs().getFirst();
-        poll(biuro, 5, false, true).andExpect(jsonPath("$.offer.id").value(job));
+        pollTills(biuro, 5, false).andExpect(jsonPath("$.offer.id").value(job));
         agentPost(biuro, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
 
         // W trakcie makra zapisana druga zmiana czeka, a makro (Pobranie danych) wczytuje ją do historii.
@@ -696,7 +696,7 @@ class AgentMacroIntegrationTests {
         // Po końcu makra druga zmiana dostaje swoje makro; wgrana jest po kolejnym przetworzeniu.
         agentPost(biuro, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"\"}")
                 .andExpect(status().isNoContent());
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         for (int i = 0; i < 50 && priceJobs().size() < 2; i++) {
             Thread.sleep(100);
             priceControlMacros.dispatchWaiting();
@@ -1431,6 +1431,12 @@ class AgentMacroIntegrationTests {
     private ResultActions collect(String deliveryId) throws Exception {
         return mvc.perform(post(base() + "/itm8-collect").cookie(owner).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"deliveryId\":\"" + deliveryId + "\"}"));
+    }
+
+    /** Komputer z odtwarzaczem, który wysyła ceny na kasy (makro zmian cen kończy się {@code WEBTILLS}). */
+    private ResultActions pollTills(String key, int idle, boolean locked) throws Exception {
+        return agentPost(key, "/macro-jobs/poll", ("{\"idleSeconds\":%d,\"locked\":%s,\"playerRunning\":true,"
+                + "\"busy\":false,\"playerVersion\":\"1.09\"}").formatted(idle, locked)).andExpect(status().isOk());
     }
 
     private ResultActions poll(String key, int idle, boolean locked, boolean player) throws Exception {

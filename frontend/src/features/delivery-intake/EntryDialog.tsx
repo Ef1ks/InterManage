@@ -218,6 +218,7 @@ export function EntryDialog({
     pendingArticles: true,
     newArticle: {
       initialEan: pickLine ? invoiceEan(pickLine) : null,
+      usedEans: lines.filter((line) => line.no !== pickLine?.no).map((line) => line.ean),
       create: async (row, ean) => {
         await newArticle.mutateAsync({ id: delivery.id, no: row.no, ean })
         afterChange(row.no)
@@ -439,11 +440,7 @@ export function EntryDialog({
                         </td>
                         <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
                           {line.unitNet === null ? '–' : formatPrice(line.unitNet)}
-                          {line.previousPurchase !== null && (
-                            <span className="block text-xs text-muted-foreground">
-                              było {formatPrice(line.previousPurchase)}
-                            </span>
-                          )}
+                          <PreviousPurchase line={line} />
                         </td>
                         <td className="px-2 py-2 text-right whitespace-nowrap">
                           {isVegetable(line) ? (
@@ -553,6 +550,38 @@ export function EntryDialog({
         />
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * Cena zakupu do porównania pod ceną z faktury: ceny z ostatnich przyjęć (od najnowszego, z datą i dostawcą w
+ * podpowiedzi), a bez przyjęć cena z kartoteki. Podgląd sprzed 11.12.2026 nie ma listy przyjęć.
+ */
+function PreviousPurchase({ line }: { line: EntryProposalLine }) {
+  const recent = line.recentPurchases
+  if (recent && recent.length > 0) {
+    const day = (date: string | null) => (date ? `${date.slice(8, 10)}.${date.slice(5, 7)}` : '–')
+    return (
+      <span
+        className="block text-xs text-muted-foreground"
+        title={recent
+          .map(
+            (item) => `${day(item.date)} · ${item.supplierName ?? 'dostawca nieznany'} · ${formatPrice(item.price)} zł`,
+          )
+          .join('\n')}
+      >
+        ostatnio {recent.map((item) => formatPrice(item.price)).join(' · ')}
+      </span>
+    )
+  }
+  if (line.previousPurchase === null) return null
+  return (
+    <span
+      className="block text-xs text-muted-foreground"
+      title={recent ? 'Bez przyjęć z ostatnich 6 miesięcy: cena zakupu z kartoteki' : undefined}
+    >
+      {recent ? 'kartoteka' : 'było'} {formatPrice(line.previousPurchase)}
+    </span>
   )
 }
 

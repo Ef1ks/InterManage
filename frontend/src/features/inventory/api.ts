@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
-import type { MarkdownPrices, PriceMarkdown, ProductListPage, ProductPriceHistory } from '@/lib/types'
+import type { AgentMacroJob, MarkdownPrices, PriceMarkdown, ProductListPage, ProductPriceHistory } from '@/lib/types'
 
 const path = (storeId: string) => `/stores/${storeId}/products`
 const productsKey = (storeId: string) => ['stores', storeId, 'products'] as const
@@ -65,6 +65,17 @@ export function useCreatePriceMarkdown(storeId: string) {
       api<PriceMarkdown[]>(markdownsPath(storeId), { method: 'POST', json: markdown }),
     onSuccess: (list) => queryClient.setQueryData(markdownsKey(storeId), list),
     meta: { invalidates: false },
+  })
+}
+
+/**
+ * Przecena zlecona na komputer sklepu: artykuł trafia na listę cenówek, a makro wpisze taryfę i wyśle ceny na kasy.
+ * Zwraca zlecenie (postęp: `followMacro`); po nim wszystkie zapytania się odświeżają (lista cenówek).
+ */
+export function useRunPriceMarkdownMacro(storeId: string) {
+  return useMutation({
+    mutationFn: (markdown: NewPriceMarkdown) =>
+      api<AgentMacroJob>(`${markdownsPath(storeId)}/macro`, { method: 'POST', json: markdown }),
   })
 }
 

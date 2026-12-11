@@ -1033,6 +1033,30 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
             """, nativeQuery = true)
     List<LastDeliveryPrice> findLastDeliveryPrices(UUID storeId, LocalDateTime since);
 
+    /**
+     * Najwyżej {@code count} ostatnich przyjęć PZ z wartością każdego z artykułów {@code itm8s} od {@code since}, od
+     * najnowszego, z ceną zakupu za sztukę (linie artykułu w przyjęciu zsumowane, bez gratisów).
+     */
+    @Query(value = DELIVERED_LINES + """
+            , per_document as (
+                select itm8, document_id, min(document_number) as document_number,
+                       min(document_date) as document_date, min(supplier_code) as supplier_code,
+                       min(supplier_name) as supplier_name, sum(purchase_value) as purchase_value,
+                       sum(quantity) as quantity
+                from delivered where itm8 in (:itm8s) and purchase_value > 0
+                group by itm8, document_id
+            ), ranked as (
+                select p.*, row_number() over (partition by itm8
+                       order by document_date desc, length(document_number) desc, document_number desc) as place
+                from per_document p
+            )
+            select itm8, document_date, supplier_code, supplier_name, round(purchase_value / quantity, 4) as price
+            from ranked where place <= :count
+            order by itm8, place
+            """, nativeQuery = true)
+    List<LastDeliveryPrice> findRecentDeliveryPrices(UUID storeId, LocalDateTime since, Collection<String> itm8s,
+            int count);
+
     /** Artykuł w przyjęciu PZ z ceną zakupu netto za sztukę i danymi z kartoteki. */
     interface DeliveryPrice {
         String getItm8();

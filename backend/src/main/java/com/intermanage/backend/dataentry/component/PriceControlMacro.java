@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
@@ -17,7 +18,8 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  *
  * <p>Dla każdego pliku Taryfa → Kontrola ceny → Pobranie danych → Historia, opracowanie wiersza z datą i godziną pliku,
  * zamknięcie PDF-a, potem Różne ceny: Zaznacz wszystko, Porównaj MSI. Pliku, którego nie ma w historii, makro nie rusza
- * (wpis w podsumowaniu). Wymaga odtwarzacza od 0.60.
+ * (wpis w podsumowaniu). Na końcu wysyła ceny na kasy ({@code WEBTILLS}). Wymaga odtwarzacza od 0.60, a wysyłka na kasy
+ * od {@value PendingLabelsMacro#PLAYER_VERSION}.
  */
 public final class PriceControlMacro {
 
@@ -86,6 +88,8 @@ public final class PriceControlMacro {
             steps(out, files.get(i), i + 1, files.size());
         }
         out.add(MacroSteps.END);
+        // Nowe ceny od razu na kasy (koniec makra, więc wznowienie od kroku też wysyła).
+        out.add(PendingLabelsMacro.TILLS_LINE);
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

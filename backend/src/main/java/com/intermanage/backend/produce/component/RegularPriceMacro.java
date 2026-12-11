@@ -6,14 +6,16 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
  * Cena zwykła artykułów w trwającej promocji, składana przez serwer: plik zmiany cen ich nie obejmuje, więc taryfa
  * sprzedaży na karcie artykułu, te same kroki co {@code buildPromoPriceMacro} we froncie (Wprowadzanie danych). Dla
  * każdego artykułu: Karta Artykułu, EAN i Enter (sprawdzenie ITM8), Taryfy Sprzed., data początku = dziś, bez
- * zaznaczania Promo i bez daty końca, stawka VAT, cena, sprawdzenie pól, Zatwierdź, Tak, Powrót, ZER. Na końcu chowa
- * Mercalys.
+ * zaznaczania Promo i bez daty końca, stawka VAT, cena, sprawdzenie pól, Zatwierdź, Tak, Powrót, ZER. Na końcu wysyła
+ * ceny na kasy ({@link PendingLabelsMacro#TILLS_LINE}) i chowa Mercalys. {@link #markdown} to ta sama taryfa z okresem
+ * (Promo i data końca), jak {@code buildMarkdownMacro} we froncie (przecena z karty artykułu).
  */
 public final class RegularPriceMacro {
 
@@ -33,6 +35,10 @@ public final class RegularPriceMacro {
     private static final String SALES_TARIFFS = "BanniereTarifVente_LnkAviso";
     private static final String DATE_FROM = "txdZ3_DateDebut_TxtBox";
     private static final String PROMO_CHECKBOX = "chkZ4_Promo_CheckBox1";
+    private static final String DATE_TO = "txdZ11_DateFin_TxtBox";
+    /** Po dacie początku Mercalys wczytuje taryfę z tego dnia (jak w makrze z przeglądarki). */
+    private static final int AFTER_DATE_FROM_MS = 1000;
+    private static final int AFTER_PROMO_MS = 500;
     private static final String PRICE_FIELD = "txmZ20_PdvPrixVente_TxtBox";
     /** Kod stawki VAT ({@link #vatCode}: 1 = 23%, 2 = 8%, 6 = 5%). */
     private static final String VAT_FIELD = "lstZ5_TVA_TxtBox";
@@ -57,41 +63,12 @@ public final class RegularPriceMacro {
                 ReportSaveMacro.OPEN_LINE,
                 web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
                 web("WEBCLICK", ARTICLE_MENU)));
-        String from = mercalysDate(today);
-        String fromPattern = datePattern(today);
         for (int index = 0; index < items.size(); index++) {
             Item item = items.get(index);
-            String price = item.price().setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
             out.add("# " + (index + 1) + "/" + items.size() + ": EAN " + item.ean());
-            out.add(web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS));
-            out.add(web("WEBKEY", EAN_FIELD, "^a" + item.ean() + "{Enter}"));
-            out.add(web("WEBVALUE", ITM8_FIELD, "^0*" + item.itm8().replaceFirst("^0+", "") + "$", PAGE_TIMEOUT_MS));
-            out.add(web("WEBCLICK", SALES_TARIFFS));
-            out.add(web("WEBWAIT", DATE_FROM, "", PAGE_TIMEOUT_MS));
-            out.add(web("WEBKEY", DATE_FROM, "^a" + from + "{Tab}"));
-            if (item.vatCode() != null) {
-                out.add(web("WEBKEY", VAT_FIELD, "^a" + item.vatCode() + "{Tab}"));
-            }
-            out.add(web("WEBKEY", PRICE_FIELD, "^a" + price + "{Tab}"));
-            out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
-            out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
-            out.add(web("WEBVALUE", DATE_FROM, fromPattern));
-            out.add(web("WEBVALUE", PROMO_CHECKBOX, "^nie$"));
-            if (item.vatCode() != null) {
-                out.add(web("WEBVALUE", VAT_FIELD, "^" + item.vatCode() + "$"));
-            }
-            out.add(web("WEBVALUE", PRICE_FIELD, "^" + price + "$"));
-            out.add(web("WEBCLICK", APPROVE));
-            out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
-            out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
-            out.add("WEBWAIT|" + DIALOG + "|Oui|" + CONFIRM_TEXT + "|" + PAGE_TIMEOUT_MS);
-            out.add("WEBCLICK|" + DIALOG + "|Oui");
-            out.add("SLEEP|" + AFTER_CONFIRM_MS);
-            out.add(web("WEBCLICK", BACK));
-            out.add(web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS));
-            out.add(web("WEBCLICK", RESET));
-            out.add(web("WEBVALUE", EAN_FIELD, "^$", PAGE_TIMEOUT_MS));
+            tariff(out, item.ean(), item.itm8(), item.price(), today, null, item.vatCode());
         }
+        out.add(PendingLabelsMacro.TILLS_LINE);
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }
@@ -107,6 +84,73 @@ public final class RegularPriceMacro {
             case "5" -> "6";
             default -> null;
         };
+    }
+
+    /**
+     * Przecena jednego artykułu zlecona na komputer sklepu: taryfa od {@code from} do {@code to} z zaznaczonym Promo,
+     * cena, potem ceny na kasy.
+     */
+    public static String markdown(String ean, String itm8, BigDecimal price, LocalDate from, LocalDate to) {
+        List<String> out = new ArrayList<>(List.of(
+                "# Przecena " + ean,
+                ReportSaveMacro.OPEN_LINE,
+                web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
+                web("WEBCLICK", ARTICLE_MENU)));
+        tariff(out, ean, itm8, price, from, to, null);
+        out.add(PendingLabelsMacro.TILLS_LINE);
+        out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
+        return String.join("\r\n", out) + "\r\n";
+    }
+
+    /**
+     * Taryfa sprzedaży jednego artykułu na karcie (jak {@code salesTariffLines} we froncie): EAN, sprawdzenie ITM8,
+     * Taryfy Sprzed., data początku, przy {@code to} Promo i data końca, VAT, cena, sprawdzenie pól, Zatwierdź, Tak,
+     * Powrót, ZER.
+     */
+    private static void tariff(List<String> out, String ean, String itm8, BigDecimal amount, LocalDate from,
+            LocalDate to, String vatCode) {
+        String price = amount.setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
+        out.add(web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS));
+        out.add(web("WEBKEY", EAN_FIELD, "^a" + ean + "{Enter}"));
+        out.add(web("WEBVALUE", ITM8_FIELD, "^0*" + itm8.replaceFirst("^0+", "") + "$", PAGE_TIMEOUT_MS));
+        out.add(web("WEBCLICK", SALES_TARIFFS));
+        out.add(web("WEBWAIT", DATE_FROM, "", PAGE_TIMEOUT_MS));
+        out.add(web("WEBKEY", DATE_FROM, "^a" + mercalysDate(from) + "{Tab}"));
+        if (to != null) {
+            // Po dacie Mercalys wczytuje taryfę z tego dnia; zaznaczone już Promo ma zostać, nie być odkliknięte.
+            out.add("SLEEP|" + AFTER_DATE_FROM_MS);
+            out.add(web("WEBWAIT", PROMO_CHECKBOX, "", PAGE_TIMEOUT_MS));
+            out.add(web("WEBCHECK", PROMO_CHECKBOX));
+            out.add("SLEEP|" + AFTER_PROMO_MS);
+            out.add(web("WEBKEY", DATE_TO, "^a" + mercalysDate(to) + "{Tab}"));
+        }
+        if (vatCode != null) {
+            out.add(web("WEBKEY", VAT_FIELD, "^a" + vatCode + "{Tab}"));
+        }
+        out.add(web("WEBKEY", PRICE_FIELD, "^a" + price + "{Tab}"));
+        out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
+        out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
+        out.add(web("WEBVALUE", DATE_FROM, datePattern(from)));
+        if (to != null) {
+            out.add(web("WEBVALUE", PROMO_CHECKBOX, "^tak$"));
+            out.add(web("WEBVALUE", DATE_TO, datePattern(to)));
+        } else {
+            out.add(web("WEBVALUE", PROMO_CHECKBOX, "^nie$"));
+        }
+        if (vatCode != null) {
+            out.add(web("WEBVALUE", VAT_FIELD, "^" + vatCode + "$"));
+        }
+        out.add(web("WEBVALUE", PRICE_FIELD, "^" + price + "$"));
+        out.add(web("WEBCLICK", APPROVE));
+        out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
+        out.add("WEBDIALOG|" + DIALOG + "|" + OPTIONAL_QUESTIONS + "|Oui|" + OPTIONAL_DIALOG_MS);
+        out.add("WEBWAIT|" + DIALOG + "|Oui|" + CONFIRM_TEXT + "|" + PAGE_TIMEOUT_MS);
+        out.add("WEBCLICK|" + DIALOG + "|Oui");
+        out.add("SLEEP|" + AFTER_CONFIRM_MS);
+        out.add(web("WEBCLICK", BACK));
+        out.add(web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS));
+        out.add(web("WEBCLICK", RESET));
+        out.add(web("WEBVALUE", EAN_FIELD, "^$", PAGE_TIMEOUT_MS));
     }
 
     /** Mercalys przyjmuje daty jako DDMMRR. */

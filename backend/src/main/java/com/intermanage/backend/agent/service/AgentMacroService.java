@@ -106,6 +106,9 @@ public class AgentMacroService {
     private static final Set<AgentMacroKind> BASE_KINDS = Set.of(AgentMacroKind.BASE_RECEIVE,
             AgentMacroKind.BASE_CLOSE);
     private static final int BASE_PLAYER_MINOR = 67;
+    /** Makra, które na końcu wysyłają ceny na kasy ({@code WEBTILLS}, odtwarzacz jak oczekujące etykiety). */
+    private static final Set<AgentMacroKind> TILLS_KINDS = Set.of(AgentMacroKind.PRICE_CONTROL,
+            AgentMacroKind.REGULAR_PRICE, AgentMacroKind.MARKDOWN);
     /**
      * Makra zlecane z kolektora (bez osoby): czekają w kolejce jak zlecenia z przeglądarki i wymagają włączonych makr
      * z przeglądarki.
@@ -393,6 +396,13 @@ public class AgentMacroService {
     @Transactional
     public AgentMacroApi.Job regularPrices(UUID storeId, String title, String macro, int itemCount, UUID userId) {
         return create(storeId, AgentMacroKind.REGULAR_PRICE, title, macro, null, itemCount, null, userId);
+    }
+
+    /** Przecena z karty artykułu ({@code RegularPriceMacro.markdown}); {@code reference}: ITM8 artykułu. */
+    @Transactional
+    public AgentMacroApi.Job markdown(UUID storeId, String title, String macro, String itm8, UUID agentId,
+            UUID userId) {
+        return create(storeId, AgentMacroKind.MARKDOWN, title, macro, itm8, 1, agentId, userId);
     }
 
     /**
@@ -933,7 +943,7 @@ public class AgentMacroService {
         if (kind == AgentMacroKind.PRODUCT_FILES && !state.playerAtLeast(ProductFileMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr RetiloDo 0." + ProductFileMacro.PLAYER_MINOR + " albo nowszy";
         }
-        if (kind == AgentMacroKind.PENDING_LABELS
+        if ((kind == AgentMacroKind.PENDING_LABELS || kind != null && TILLS_KINDS.contains(kind))
                 && !state.playerAtLeast(PendingLabelsMacro.PLAYER_MAJOR, PendingLabelsMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr RetiloDo " + PendingLabelsMacro.PLAYER_VERSION + " albo nowszy";
         }

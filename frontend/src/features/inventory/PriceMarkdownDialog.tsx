@@ -1,14 +1,15 @@
-import { ClipboardCopyIcon, TagIcon, TriangleAlertIcon } from 'lucide-react'
+import { ClipboardCopyIcon, MonitorPlayIcon, TagIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { DateField, Form, FormActions, TextField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { followMacro } from '@/features/agent-macros/api'
 import { buildMarkdownMacro } from '@/features/data-entry/mercalys-macro'
 import { parseNumber } from '@/features/data-entry/grid-values'
 import { formatDocumentDate, formatMoney, formatPrice } from '@/features/documents/format'
-import { useCreatePriceMarkdown, useMarkdownPrices } from '@/features/inventory/api'
+import { useCreatePriceMarkdown, useMarkdownPrices, useRunPriceMarkdownMacro } from '@/features/inventory/api'
 import { ApiError } from '@/lib/api'
 import { todayIso } from '@/lib/dates'
 import type { SalesArticle } from '@/lib/types'
@@ -42,11 +43,12 @@ export function PriceMarkdownButton({ storeId, article }: { storeId: string; art
 }
 
 /**
- * Nowa cena i okres: makro idzie do schowka (Alt+E odtwarzacza wpisuje je w taryfach sprzedaży w Mercalys), a artykuł trafia
- * na listę cenówek.
+ * Nowa cena i okres: makro idzie do schowka (Alt+E odtwarzacza wpisuje je w taryfach sprzedaży w Mercalys) albo na
+ * komputer sklepu, a artykuł trafia na listę cenówek. Makro na końcu wysyła ceny na kasy.
  */
 function MarkdownForm({ storeId, article, onDone }: { storeId: string; article: SalesArticle; onDone: () => void }) {
   const create = useCreatePriceMarkdown(storeId)
+  const remote = useRunPriceMarkdownMacro(storeId)
   const prices = useMarkdownPrices(storeId, article.itm8)
   const [priceText, setPriceText] = useState('')
   const [dateFrom, setDateFrom] = useState(todayIso())
@@ -80,12 +82,50 @@ function MarkdownForm({ storeId, article, onDone }: { storeId: string; article: 
       {
         onSuccess: () => {
           toast.success('Makro przeceny w schowku', {
-            description: 'Naciśnij Alt+E, a odtwarzacz sam otworzy Mercalys. Cenówka czeka na liście.',
+            description:
+              'Naciśnij Alt+E, a odtwarzacz sam otworzy Mercalys i na końcu wyśle ceny na kasy. Cenówka czeka na liście.',
           })
           onDone()
         },
         onError: (error) =>
           toast.error(error instanceof ApiError ? error.message : 'Nie udało się dodać artykułu do listy cenówek'),
+      },
+    )
+  }
+
+  /** Zlecenie na komputer sklepu; okno się zamyka, a postęp pokazuje jedno powiadomienie. */
+  const sendRemote = () => {
+    if (price == null || !ready) return
+    remote.mutate(
+      { itm8: article.itm8, newPrice: price, validFrom: dateFrom, validTo: dateTo },
+      {
+        onSuccess: (job) => {
+          onDone()
+          const id = toast.loading('Przecena czeka na komputer sklepu…')
+          followMacro(storeId, job, (update) => {
+            if (update.status === 'RUNNING') toast.loading('Komputer sklepu wpisuje przecenę…', { id })
+          })
+            .then((done) => {
+              if (done.status === 'DONE') {
+                toast.success('Przecena wpisana w Mercalys i wysłana na kasy', {
+                  id,
+                  description: 'Cenówka czeka na liście.',
+                })
+              } else {
+                toast.error('Przecena nie przeszła na komputerze sklepu', {
+                  id,
+                  description: done.message ?? 'Skopiuj makro przeceny i uruchom je Alt+E.',
+                })
+              }
+            })
+            .catch(() =>
+              toast.error('Nie udało się sprawdzić przeceny', {
+                id,
+                description: 'Wynik zobaczysz w makrach komputera sklepu.',
+              }),
+            )
+        },
+        onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zlecić przeceny'),
       },
     )
   }
@@ -157,7 +197,19 @@ function MarkdownForm({ storeId, article, onDone }: { storeId: string; article: 
       {notLower && <Warning>Nowa cena nie jest niższa od obecnej.</Warning>}
 
       <FormActions>
-        <Button type="submit" size="lg" loading={create.isPending} disabled={!ready}>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          loading={remote.isPending}
+          disabled={!ready || create.isPending}
+          title="Komputer sklepu sam wpisze przecenę w Mercalys i wyśle ceny na kasy"
+          onClick={sendRemote}
+        >
+          <MonitorPlayIcon />
+          Wyślij na komputer sklepu
+        </Button>
+        <Button type="submit" size="lg" loading={create.isPending} disabled={!ready || remote.isPending}>
           <ClipboardCopyIcon />
           Skopiuj makro przeceny
         </Button>
