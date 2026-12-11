@@ -19,6 +19,7 @@ import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.intake.dto.DeliveryResponse;
 import com.intermanage.backend.intake.dto.EntryAcceptRequest;
 import com.intermanage.backend.intake.dto.EntryArticleRequest;
+import com.intermanage.backend.intake.dto.EntryNewArticleRequest;
 import com.intermanage.backend.intake.dto.EntryPriceResponse;
 import com.intermanage.backend.intake.dto.EntryProposal;
 import com.intermanage.backend.intake.dto.IntakeSettingsRequest;
@@ -109,7 +110,17 @@ public class DeliveryAutomationController {
     public DeliveryResponse pickArticle(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable int no,
             @Valid @RequestBody EntryArticleRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         intake.testStore(storeId);
-        entries.pickArticle(storeId, id, no, request.itm8());
+        entries.pickArticle(storeId, id, no, request.itm8(), request.ean());
+        return intake.response(storeId, id, principal);
+    }
+
+    /** Nowy artykuł z EAN-em z opakowania zamiast artykułu z kartoteki (AI nic nie znalazło albo dało zły). */
+    @PutMapping("/{id}/entry/lines/{no}/new-article")
+    @PreAuthorize(EDIT)
+    public DeliveryResponse newArticle(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable int no,
+            @Valid @RequestBody EntryNewArticleRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        intake.testStore(storeId);
+        entries.newArticle(storeId, id, no, request.ean(), principal.getId());
         return intake.response(storeId, id, principal);
     }
 

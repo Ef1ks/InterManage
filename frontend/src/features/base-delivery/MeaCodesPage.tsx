@@ -8,6 +8,7 @@ import { FullPageMessage } from '@/components/FullPageMessage'
 import { HowTo } from '@/components/HowTo'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { useAgentComputers } from '@/features/agent-macros/api'
 import { RemoteMacroButton, RemoteMacroStatus, useRemoteMacro } from '@/features/agent-macros/RemoteMacro'
 import { useCan } from '@/features/auth/api'
@@ -195,7 +196,7 @@ function StoreMeaCodes({ store }: { store: StoreSummary }) {
           </div>
         )}
         {overview.isPending ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">Wczytywanie…</p>
+          <LoadingPanel className="m-3 h-60 rounded-lg" />
         ) : pending.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">
             Wszystkie kody z dokumentów z bazy i gazetek są wpisane. Nowe pojawią się po wgraniu kolejnego dokumentu

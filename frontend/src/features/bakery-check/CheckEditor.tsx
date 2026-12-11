@@ -45,7 +45,7 @@ export function CheckEditor({ storeId }: { storeId: string }) {
   const [picking, setPicking] = useState<'bon' | 'invoice' | null>(null)
   const [added, setAdded] = useState<string | null>(null)
 
-  if (isPending) return <FullPageMessage title="Ładowanie…" inline />
+  if (isPending) return <LoadingPanel className="h-96 rounded-xl" />
   if (isError) {
     return (
       <>

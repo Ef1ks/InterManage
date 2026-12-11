@@ -9,6 +9,7 @@ import { FullPageMessage } from '@/components/FullPageMessage'
 import { RestoredDraftNote } from '@/components/RestoredDraftNote'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { useCan } from '@/features/auth/api'
 import {
   cardPdfPath,
@@ -47,7 +48,7 @@ export function CardEditor({ store }: { store: StoreSummary }) {
   const { data: card, isPending, isError } = useProductionCard(store.id, cardId)
 
   if (cardId && isPending) {
-    return <p className="py-10 text-center text-sm text-muted-foreground">Wczytywanie karty…</p>
+    return <LoadingPanel className="h-96 rounded-xl" label="Wczytuję kartę…" />
   }
   if (cardId && (isError || !card)) {
     return (

@@ -22,6 +22,7 @@ import {
   useAcceptEntry,
   useEntryAction,
   useEntryProposal,
+  useNewEntryArticle,
   usePickEntryArticle,
 } from '@/features/delivery-intake/api'
 import { formatPrice, formatQuantity } from '@/features/documents/format'
@@ -61,8 +62,16 @@ const pickRow = (line: EntryProposalLine): PickRow => ({
   before: null,
 })
 
-/** Pozycja bez EAN-u, której artykuł wybrało AI albo człowiek: da się go zmienić (nie dotyczy nowego kodu EAN). */
-const repickable = (line: EntryProposalLine) => line.known && line.linkCode !== null && line.extraEan === null
+/**
+ * Pozycja, której artykuł da się zmienić (jak `DeliveryEntryService.changeable`): bez EAN-u połączona przez AI albo
+ * człowieka, nowy kod EAN uznany za artykuł z kartoteki i nowy artykuł. Pozycja z EAN-em z kartoteki zostaje.
+ */
+const repickable = (line: EntryProposalLine) =>
+  !line.manual && (line.linkCode !== null || line.extraEan !== null || !line.known)
+
+/** EAN z faktury do podpowiedzi przy nowym artykule (z nazwy pozycji nie bierzemy). */
+const invoiceEan = (line: EntryProposalLine) =>
+  line.extraEan ?? (!line.known && line.ean && /^\d{8,14}$/.test(line.ean) ? line.ean : null)
 
 /** Najdłuższa nazwa artykułu w programie sklepu. */
 const NAME_LIMIT = 30
@@ -96,6 +105,7 @@ export function EntryDialog({
   const [onlyFlagged, setOnlyFlagged] = useState(false)
   const data = proposal.data
   const pickArticle = usePickEntryArticle(storeId)
+  const newArticle = useNewEntryArticle(storeId)
   const [picking, setPicking] = useState<number | null>(null)
   // Pozycje bez artykułu: okno przypisania otwiera się samo na pierwszej, jak we Wprowadzaniu danych.
   const [autoPicked, setAutoPicked] = useState(false)
@@ -183,18 +193,35 @@ export function EntryDialog({
   }
 
   const pickLine = data?.lines.find((line) => line.no === picking) ?? null
+  /** Po zmianie artykułu: poprawki wpisane przy starym artykule znikają, okno idzie do następnej pozycji bez artykułu. */
+  const afterChange = (no: number) => {
+    setDrafts((current) => {
+      const next = { ...current }
+      delete next[no]
+      return next
+    })
+    const rest = lines.filter((line) => line.manual && line.no !== no)
+    setPicking((rest.find((line) => line.no > no) ?? rest[0])?.no ?? null)
+  }
   const choice: LinkChoice<PickRow> = {
     description: `Przypięcie kodu zapisze się po zatwierdzeniu dostawy, a kolejne faktury ${data?.sellerName ?? 'tego dostawcy'} wczytają ten artykuł od razu.`,
+    current:
+      pickLine && !pickLine.manual
+        ? `${pickLine.name ?? pickLine.invoiceName}${pickLine.known ? '' : ' (nowy artykuł)'}`
+        : null,
     choose: async (row, item) => {
-      await pickArticle.mutateAsync({ id: delivery.id, no: row.no, itm8: item.itm8 })
-      setDrafts((current) => {
-        const next = { ...current }
-        delete next[row.no]
-        return next
-      })
-      // Następna pozycja bez artykułu, a po ostatniej koniec.
-      const rest = lines.filter((line) => line.manual && line.no !== row.no)
-      setPicking((rest.find((line) => line.no > row.no) ?? rest[0])?.no ?? null)
+      await pickArticle.mutateAsync(
+        item.itm8 ? { id: delivery.id, no: row.no, itm8: item.itm8 } : { id: delivery.id, no: row.no, ean: item.ean },
+      )
+      afterChange(row.no)
+    },
+    pendingArticles: true,
+    newArticle: {
+      initialEan: pickLine ? invoiceEan(pickLine) : null,
+      create: async (row, ean) => {
+        await newArticle.mutateAsync({ id: delivery.id, no: row.no, ean })
+        afterChange(row.no)
+      },
     },
   }
 
@@ -297,6 +324,7 @@ export function EntryDialog({
                               <span className="block text-xs text-muted-foreground">
                                 {line.known ? 'z kartoteki' : line.manual ? 'bez artykułu' : 'nowy artykuł'}
                                 {line.known && line.linkCode && line.picked && ' · wybrany ręcznie'}
+                                {!line.known && !line.manual && line.picked && ' · dodany ręcznie'}
                                 {line.known && line.linkCode && !line.picked && (
                                   <>
                                     {' · '}
@@ -324,12 +352,7 @@ export function EntryDialog({
                             </Button>
                           )}
                           {repickable(line) && (
-                            <Button
-                              variant="ghost"
-                              size="xs"
-                              className="mt-0.5 -ml-2"
-                              onClick={() => setPicking(line.no)}
-                            >
+                            <Button variant="outline" size="xs" className="mt-1.5" onClick={() => setPicking(line.no)}>
                               <Link2Icon />
                               Zmień artykuł
                             </Button>
@@ -497,7 +520,8 @@ export function EntryDialog({
         <DialogFooter className="items-center">
           {lines.some((line) => line.manual) && (
             <p className="mr-auto text-sm text-muted-foreground">
-              Przypisz artykuły pozycjom bez artykułu ({lines.filter((line) => line.manual).length}), żeby zatwierdzić.
+              Przypisz artykuł albo dodaj nowy pozycjom bez artykułu ({lines.filter((line) => line.manual).length}),
+              żeby zatwierdzić.
             </p>
           )}
           <Button variant="outline" loading={reset.isPending} disabled={accept.isPending} onClick={discard}>

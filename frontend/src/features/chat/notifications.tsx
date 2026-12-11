@@ -8,7 +8,7 @@ import { onLiveMessage, type LiveMessage } from '@/lib/live-events'
 import type { ChatSettings } from '@/lib/types'
 
 import { useChatSettings } from './api'
-import { DOCK_MEDIA, dockExpanded, dockShows, openChatDock } from './dock'
+import { alertChatDock, DOCK_MEDIA, dockExpanded, dockShows, openChatDock } from './dock'
 import { flashTab, stopFlash } from './flash'
 import { playTone, unlockAudio } from './sounds'
 
@@ -187,6 +187,9 @@ export function useChatNotifications() {
 
       unread.add(event.conversationId)
       flashTab(flashText(event))
+      // Na szerokim ekranie poza stroną czatu okienko w rogu pokazuje się zwinięte z licznikiem i miga.
+      if (window.matchMedia(DOCK_MEDIA).matches && window.location.pathname !== CHAT_PATH)
+        alertChatDock(event.conversationId)
       if (document.visibilityState === 'visible') {
         if (!inChat()) showToast(event, strong, open)
         if (claim(event.messageId)) sound(strong, settingsRef.current)

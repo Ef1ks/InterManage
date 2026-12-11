@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { FileSpreadsheetIcon, LoaderCircleIcon } from 'lucide-react'
+import { FileSpreadsheetIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { FormActions } from '@/components/form'
@@ -14,6 +14,7 @@ import { confirmArticleSave } from '@/lib/cancel-window'
 import { useProductFileFolder } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import type { PurchaseFileLine } from '@/lib/types'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 /** Plik CADBEZP, który zmienia w kartotece tylko cenę zakupu: na taką, jaka wychodzi z przepisu. */
 export function PurchaseFileButton({ storeId }: { storeId: string }) {
@@ -127,10 +128,7 @@ function FileForm({ storeId, onClose }: { storeId: string; onClose: () => void }
       </DialogHeader>
 
       {isPending ? (
-        <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-          <LoaderCircleIcon aria-hidden className="size-4 animate-spin" />
-          Wczytuję kalkulacje…
-        </p>
+        <LoadingPanel className="h-60 rounded-lg" label="Wczytuję kalkulacje…" />
       ) : isError ? (
         <p className="py-10 text-center text-sm text-destructive">Nie udało się wczytać kalkulacji</p>
       ) : lines.length === 0 ? (

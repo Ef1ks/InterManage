@@ -18,6 +18,7 @@ import { api, ApiError } from '@/lib/api'
 import type { MercalysSupplierCreation, MercalysSupplierDraft } from '@/lib/types'
 
 import { buildSupplierMacro, SUPPLIER_CODE_TRIES, type SupplierMacro } from './mercalys-macro'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 const suppliersPath = (storeId: string) => `/stores/${storeId}/suppliers`
 
@@ -62,7 +63,7 @@ export function MercalysSupplierDialog({ storeId, nip, invoiceName, open, onOpen
           </DialogDescription>
         </DialogHeader>
         {draft.isPending ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">Pobieranie danych z GUS…</p>
+          <LoadingPanel className="h-40 rounded-lg" label="Pobieram dane z GUS…" />
         ) : draft.isError ? (
           <p className="rounded-md bg-red-200 px-3 py-2 text-sm text-red-950 dark:bg-red-900/70 dark:text-red-100">
             {draft.error instanceof ApiError ? draft.error.message : 'Nie udało się przygotować danych dostawcy.'}

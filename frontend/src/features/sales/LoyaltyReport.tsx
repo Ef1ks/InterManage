@@ -163,7 +163,7 @@ function Warnings({ status }: { status: LoyaltyStatus }) {
   const notes: string[] = []
   if (status.dddSuppliers === 0) {
     notes.push(
-      'Nie znamy jeszcze dostawców DDD: w Obrotach z dostawcami użyj „Uzupełnij plik obrotów” z szablonem z portalu. Do tego czasu DDD to tylko refaktury 16538.',
+      'Nie znamy jeszcze dostawców DDD: w Obrotach z dostawcami użyj „Uzupełnij plik obrotów” z szablonem z portalu. Do tego czasu obrót z DDD wynosi 0 (refaktury 16538 liczą się do obrotu z bazą, jak na portalu).',
     )
   } else if (status.dddFromOtherStores) {
     notes.push(

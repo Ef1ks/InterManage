@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { type PriceControlAction, usePriceControlChange, usePriceControlFiles } from './api'
 import { checkPriceControlFiles, type FolderStatus, usePriceControlWatch } from './price-control-watch'
 import { PriceControlMacroDialog } from './PriceControlMacroDialog'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 const errorMessage = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback)
 
@@ -269,11 +270,14 @@ export function PriceControlFilesDialog({
                 </li>
               )
             })}
-            {pending.length === 0 && (
-              <li className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {files.isLoading ? 'Wczytywanie…' : 'Wszystkie zmiany cen są wgrane.'}
-              </li>
-            )}
+            {pending.length === 0 &&
+              (files.isLoading ? (
+                <li>
+                  <LoadingPanel className="m-1 h-24 rounded-md" />
+                </li>
+              ) : (
+                <li className="px-3 py-6 text-center text-sm text-muted-foreground">Wszystkie zmiany cen są wgrane.</li>
+              ))}
           </ul>
         </section>
 

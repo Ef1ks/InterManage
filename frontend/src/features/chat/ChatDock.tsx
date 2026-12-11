@@ -7,6 +7,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { useCurrentUser } from '@/features/auth/api'
 import { useCurrentStore } from '@/features/stores/current-store'
+import { cn } from '@/lib/utils'
 
 import { useChatUnread, useConversations } from './api'
 import { ChatThread } from './ChatThread'
@@ -48,12 +49,25 @@ function DockBar() {
     : undefined
   const count = conversation ? conversation.unread : (unread?.total ?? 0)
   const title = conversation ? conversationTitle(conversation) : 'Czat'
+  // Miga po nowej wiadomości, aż ktoś rozwinie okienko albo przeczyta rozmowę (np. w telefonie).
+  const alert = dock.alert && count > 0
   return (
     <div
       data-chat-dock
       style={{ width: DOCK_BAR_WIDTH }}
-      className="fixed right-4 bottom-0 z-30 flex h-12 items-center gap-1 rounded-t-xl border border-b-0 bg-card pr-1 shadow-xl animate-in fade-in-0 slide-in-from-bottom-2 duration-200 motion-reduce:animate-none"
+      className={cn(
+        'fixed right-4 bottom-0 z-30 flex h-12 items-center gap-1 rounded-t-xl border border-b-0 bg-card pr-1 shadow-xl animate-in fade-in-0 slide-in-from-bottom-2 duration-200 motion-reduce:animate-none',
+        alert && 'border-sky-400 dark:border-sky-600',
+      )}
     >
+      {alert && (
+        <>
+          <span aria-hidden className="chat-dock-alert pointer-events-none absolute inset-0 -z-10 rounded-t-xl" />
+          <span className="sr-only" role="status">
+            Nowa wiadomość w czacie
+          </span>
+        </>
+      )}
       <button
         type="button"
         onClick={() => setChatDockMinimized(false)}

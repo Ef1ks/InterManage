@@ -10,6 +10,7 @@ import type { BaseDelivery } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { useBaseDeliveries, useUploadBaseDelivery } from './api'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 type Props = {
   storeId: string
@@ -81,7 +82,7 @@ export function DeliveryPickerDialog({ storeId, open, onOpenChange, onOpen }: Pr
         <section className="grid gap-2">
           <h3 className="text-sm font-medium">Wgrane wcześniej</h3>
           {list.isPending ? (
-            <p className="text-sm text-muted-foreground">Wczytywanie…</p>
+            <LoadingPanel className="h-40 rounded-lg" />
           ) : list.data && list.data.length > 0 ? (
             <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border">
               {list.data.map((delivery) => (

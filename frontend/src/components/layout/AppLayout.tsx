@@ -56,6 +56,7 @@ import { ToastHistoryButton } from './ToastHistoryButton'
 import { StoreSwitcher } from '@/features/stores/StoreSwitcher'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { useCheckboxDragSelect } from '@/lib/use-checkbox-drag-select'
+import { useBlockScannerShortcuts } from '@/lib/use-block-scanner-shortcuts'
 import { historyIndex, recordLocation } from '@/lib/history-trail'
 import { useActivityTracking } from '@/lib/last-activity'
 import { THEME_LABELS, useThemeChoice, type ThemeChoice } from '@/lib/theme'
@@ -148,6 +149,8 @@ export function AppLayout() {
 
   // Przeciągnięcie myszą po polach wyboru zaznacza albo odznacza wiele wierszy naraz (cała aplikacja, też okna).
   useCheckboxDragSelect()
+  // Skaner kończący kod znakiem LF (Ctrl+J) nie otwiera okna pobranych przeglądarki.
+  useBlockScannerShortcuts()
   // Odnośnik z `?w_sklepie=` (np. miejsce zlecenia zadania) przełącza na swój sklep.
   useStoreFromAddress()
   // Okienko czatu w prawym dolnym rogu pływa nad stroną; przyciski przyklejone do tego rogu stoją obok (--chat-dock).

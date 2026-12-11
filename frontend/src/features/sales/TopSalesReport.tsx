@@ -14,6 +14,7 @@ import { MultiComboboxField, NomenclatureTreeField, SegmentedField, SelectField,
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { formatMoney, formatQuantity } from '@/features/documents/format'
 import {
   type SalesChartTarget,
@@ -269,7 +270,7 @@ export function TopSalesReport({ storeId }: { storeId: string }) {
           </Button>
         </Card>
       ) : !report.data ? (
-        <Card className="items-center px-6 py-10 text-center text-sm text-muted-foreground">Liczę topy…</Card>
+        <LoadingPanel className="h-96 rounded-xl" label="Liczę topy…" />
       ) : (
         <Results
           key={`${level}:${report.data.rankStoreId}`}

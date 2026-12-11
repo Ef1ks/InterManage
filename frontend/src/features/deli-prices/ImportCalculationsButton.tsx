@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ListPlusIcon, LoaderCircleIcon } from 'lucide-react'
+import { ListPlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { FormActions } from '@/components/form'
@@ -12,6 +12,7 @@ import { calculationsWord, formatMoney } from '@/features/deli-prices/format'
 import { ApiError } from '@/lib/api'
 import { matchesSearch } from '@/lib/search'
 import type { FinishedProduct } from '@/lib/types'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 /** Nomenklatura wyrobów, które wchodzą do automatycznego importu; ta sama co na serwerze. */
 const IMPORT_NOMENCLATURE = '36'
@@ -111,10 +112,7 @@ function ImportForm({ storeId, onClose }: { storeId: string; onClose: () => void
       </DialogHeader>
 
       {isPending ? (
-        <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-          <LoaderCircleIcon aria-hidden className="size-4 animate-spin" />
-          Wczytuję wyroby…
-        </p>
+        <LoadingPanel className="h-60 rounded-lg" label="Wczytuję wyroby…" />
       ) : isError ? (
         <p className="py-10 text-center text-sm text-destructive">Nie udało się wczytać wyrobów</p>
       ) : candidates.length === 0 ? (

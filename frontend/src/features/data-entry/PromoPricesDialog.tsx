@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 
 import { type PromoPriceAdd, useAddPromoPrices, usePromoPriceChange, usePromoPrices } from './api'
 import { buildPromoPriceMacro } from './mercalys-macro'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 const ROW_GRID = 'grid grid-cols-[auto_minmax(0,1.6fr)_minmax(0,1fr)_5.5rem_5.5rem_1.75rem] items-center gap-3'
 
@@ -209,13 +210,14 @@ export function PromoPricesDialog({ storeId, open, onOpenChange, fromTable }: Pr
           </div>
           <div className="max-h-[32vh] overflow-y-auto rounded-lg border">
             <ul aria-label="Artykuły do wprowadzenia">{pending.map(row)}</ul>
-            {pending.length === 0 && (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {prices.isLoading
-                  ? 'Wczytywanie…'
-                  : 'Artykuły w promocji pojawią się po zapisaniu pliku XML dokumentu, który je ma.'}
-              </p>
-            )}
+            {pending.length === 0 &&
+              (prices.isLoading ? (
+                <LoadingPanel className="m-1 h-24 rounded-md" />
+              ) : (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  Artykuły w promocji pojawią się po zapisaniu pliku XML dokumentu, który je ma.
+                </p>
+              ))}
           </div>
           <div className="flex justify-end gap-2">
             <Button

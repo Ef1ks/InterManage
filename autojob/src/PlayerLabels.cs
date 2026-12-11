@@ -38,6 +38,9 @@ sealed partial class Player
     const string LabelsBack = "btnB1_Retour_LnkBouton";
     const string LabelsPager = "pgrDetail_ddlGoTo";
     const string LabelsRemaining = "txtZ3_NbRestant_TxtBox";
+    /** Tabela po wydruku (ar-e060): pozycje, które zostały, nie są zaznaczone; Zaznacz otwiera zakres kodów z Zatwierdź. */
+    const string LabelsSelect = "btnB2_Select_LnkBouton";
+    const string LabelsSelectCodeMin = "txtZ1_CodeMin_TxtBox";
     const string LabelsAnyDialog = "ahk_class Internet Explorer_TridentDlgFrame";
     const int LabelsPageMs = 60000;
     /** Operację przetwarza inny użytkownik: czekamy minutę i próbujemy ponownie, najwyżej tyle razy (decyzja użytkownika 4.12.2026). */
@@ -220,6 +223,15 @@ sealed partial class Player
         var problem = WebEnsure(run.Title, LabelsFolder, LabelsTab);
         if (problem == "")
             problem = WebOpen(run.Title, LabelsFolder, LabelsMenu, box);
+        // Ekran z Powrót (np. tabela po wydruku zostawiona przez wcześniejszy przebieg) może nie puszczać kliku w menu.
+        for (var back = 0; problem != "" && back < 3 && WebWait(run.Title, LabelsBack, "", 0) == ""; back++)
+        {
+            if (WebClick(run.Title, LabelsBack, 10000) != "")
+                break;
+            run.Report.Append("Mercalys stał na innym ekranie: Powrót przed Oczekuje.\n");
+            Pause(3000);
+            problem = WebOpen(run.Title, LabelsFolder, LabelsMenu, box);
+        }
         if (problem != "")
             return LockOr(run, problem, out locked);
         // Ekran wyboru mógł już być otwarty: klik w menu go przeładowuje, a przycisk ze starej strony by przepadł.
@@ -388,21 +400,28 @@ sealed partial class Player
         return "";
     }
 
-    /// <summary>Lista etykiet: Drukuj, Zatwierdź, PDF, „Drukowanie przebiegło prawidłowo?” Tak; póki tabela nie jest pusta, jeszcze raz.</summary>
+    /// <summary>
+    /// Lista etykiet: Drukuj, Zatwierdź, PDF, „Drukowanie przebiegło prawidłowo?” Tak; póki tabela nie jest pusta,
+    /// Zaznacz → Zatwierdź (pozycje, które zostały, nie są zaznaczone) i jeszcze raz.
+    /// </summary>
     string PrintLabels(LabelsRun run, out int prints)
     {
         prints = 0;
         for (var round = 0; round <= LabelsMaxReprints; round++)
         {
+            string problem;
             if (round > 0)
             {
-                // Lista po wydruku (ar-e061): pusta = koniec tego formatu.
+                // Tabela po wydruku (ar-e060): pusta = koniec tego formatu.
                 Pause(1000);
                 if (LabelRowCount(run.Title) == 0)
                     break;
+                problem = SelectLabelRows(run);
+                if (problem != "")
+                    return problem;
             }
             var pdfs = PdfSnapshot();
-            var problem = WebClick(run.Title, LabelsPrint, 10000);
+            problem = WebClick(run.Title, LabelsPrint, 10000);
             if (problem != "")
                 return problem;
             // Zwykle ekran liczby etykiet z Zatwierdź; bez niego od razu PDF albo komunikat.
@@ -433,6 +452,29 @@ sealed partial class Player
                 run.Report.Append("Tabela po ").Append(prints).Append(" wydrukach dalej nie jest pusta, reszta przy następnym makrze.\n");
         }
         return LabelsBackToDates(run);
+    }
+
+    /// <summary>
+    /// Tabela po wydruku: Zaznacz, ekran zakresu (kody, dostawcy, nomenklatura; domyślnie wszystko), Zatwierdź i powrót
+    /// do tabeli z zaznaczonymi pozycjami (decyzja użytkownika 11.12.2026: bez tego Drukuj nie ma czego drukować).
+    /// </summary>
+    string SelectLabelRows(LabelsRun run)
+    {
+        var problem = WebClick(run.Title, LabelsSelect, 10000);
+        if (problem != "")
+            return problem;
+        problem = LabelsScreen(run, LabelsSelectCodeMin, LabelsApprove, out var alert, 30000);
+        if (alert != "")
+            return "Komunikat Mercalys po Zaznacz w tabeli etykiet: " + alert;
+        if (problem != "")
+            return problem;
+        problem = WebClick(run.Title, LabelsApprove, 10000);
+        if (problem != "")
+            return problem;
+        problem = LabelsScreen(run, LabelsPrint, "", out alert);
+        if (alert != "")
+            return "Komunikat Mercalys po zaznaczeniu pozycji etykiet: " + alert;
+        return problem;
     }
 
     string LabelsBackToDates(LabelsRun run)

@@ -9,6 +9,8 @@ import type { DataEntryRow } from './rows'
 
 export type XmlProblems = {
   invalidEan: DataEntryRow[]
+  /** Artykuły bez EAN-u albo z kodem zastępczym z faktury: blokują zapis jak błędny EAN. */
+  noEan: DataEntryRow[]
   tooLong: DataEntryRow[]
   noSubfamily: DataEntryRow[]
 }
@@ -51,6 +53,8 @@ export function XmlSaveDialog({
 }: Props) {
   // Błędny EAN blokuje zapis: program sklepu założyłby artykuł z kodem, którego nie ma na towarze.
   const invalidEan = problems.invalidEan.length > 0
+  // Brak EAN-u też blokuje: artykuł trafiłby do pliku z kodem 0000000000000.
+  const noEan = problems.noEan.length > 0
   const issues = [
     { rows: problems.tooLong, text: 'Nazwa dłuższa niż 30 znaków', key: 'name' as const, show: 'Pokaż pierwszą' },
     {
@@ -67,7 +71,7 @@ export function XmlSaveDialog({
         <DialogHeader>
           <DialogTitle>Sprawdź przed zapisem</DialogTitle>
           <DialogDescription>
-            Pozycje z tabeli: {count} (bez kaucji i dostawy). Artykuły bez EAN-u trafią do pliku z kodem 0000000000000.
+            Pozycje z tabeli: {count} (bez kaucji i dostawy). Każdy artykuł musi mieć prawidłowy EAN.
           </DialogDescription>
         </DialogHeader>
 
@@ -99,11 +103,31 @@ export function XmlSaveDialog({
             <p className="font-medium">Błędny albo niepełny EAN: {problems.invalidEan.length}</p>
             <p className="mt-1">
               Zła długość (np. kod z etykiety wagi bez końca) albo cyfra kontrolna nowego artykułu. Popraw EAN z towaru
-              (albo wyczyść komórkę, gdy towar nie ma kodu), dopiero wtedy plik da się zapisać.{' '}
+              (albo przypnij pozycję do artykułu z kartoteki), dopiero wtedy plik da się zapisać.{' '}
               <button
                 type="button"
                 className="font-medium underline underline-offset-3"
                 onClick={() => onGoTo(problems.invalidEan[0], 'ean')}
+              >
+                Pokaż pierwszy
+              </button>
+            </p>
+          </div>
+        )}
+
+        {noEan && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-400 bg-red-200 px-4 py-3 text-sm text-red-950 dark:border-red-500/50 dark:bg-red-950/70 dark:text-red-50"
+          >
+            <p className="font-medium">Artykuł bez EAN-u: {problems.noEan.length}</p>
+            <p className="mt-1">
+              Pusta komórka albo kod zastępczy z faktury (nazwa, indeks dostawcy). Wpisz albo zeskanuj EAN z towaru, a
+              gdy towar nie ma kodu, przypnij pozycję do artykułu z kartoteki; dopiero wtedy plik da się zapisać.{' '}
+              <button
+                type="button"
+                className="font-medium underline underline-offset-3"
+                onClick={() => onGoTo(problems.noEan[0], 'ean')}
               >
                 Pokaż pierwszy
               </button>
@@ -155,15 +179,17 @@ export function XmlSaveDialog({
           </div>
         )}
 
-        <Button size="xl" loading={saving} disabled={count === 0 || invalidEan} onClick={onSave}>
+        <Button size="xl" loading={saving} disabled={count === 0 || invalidEan || noEan} onClick={onSave}>
           <FileCodeIcon />
           {invalidEan
             ? 'Popraw błędne EAN-y'
-            : totals.mismatch
-              ? 'Zapisz mimo różnicy'
-              : issues.length > 0 || priceConflicts.length > 0
-                ? 'Zapisz mimo to'
-                : 'Zapisz plik XML'}
+            : noEan
+              ? 'Uzupełnij brakujące EAN-y'
+              : totals.mismatch
+                ? 'Zapisz mimo różnicy'
+                : issues.length > 0 || priceConflicts.length > 0
+                  ? 'Zapisz mimo to'
+                  : 'Zapisz plik XML'}
         </Button>
       </DialogContent>
     </Dialog>

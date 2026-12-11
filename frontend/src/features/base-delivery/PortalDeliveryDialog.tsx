@@ -10,6 +10,7 @@ import type { BaseDelivery } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { useDownloadPortalDelivery, usePortalDeliveries } from './api'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 /** Zakresy listy: ile dni wstecz pytamy portal (0 = dziś). */
 const RANGES = [
@@ -97,7 +98,7 @@ export function PortalDeliveryDialog({ storeId, open, onOpenChange, onOpen }: Pr
         </div>
 
         {list.isPending ? (
-          <p className="text-sm text-muted-foreground">Pobieranie listy z portalu…</p>
+          <LoadingPanel className="h-40 rounded-lg" label="Pobieram listę z portalu…" />
         ) : list.error ? (
           <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {list.error instanceof ApiError ? list.error.message : 'Nie udało się pobrać listy z portalu'}

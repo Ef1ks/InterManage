@@ -26,6 +26,7 @@ import type { FileQueueItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { fileQueueKey, useFileQueue, useFileQueueRemoval } from './api'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 const shortTime = (iso: string) =>
   new Date(iso).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -278,7 +279,7 @@ export function FileQueueDialog({
         />
 
         {queue.isPending ? (
-          <p className="py-4 text-sm text-muted-foreground">Wczytywanie kolejki…</p>
+          <LoadingPanel className="h-40 rounded-xl" label="Wczytuję kolejkę…" />
         ) : items.length === 0 ? (
           <p className="rounded-xl border bg-muted/40 px-4 py-6 text-center text-sm text-muted-foreground">
             {Object.values(results).some((result) => result.ok)

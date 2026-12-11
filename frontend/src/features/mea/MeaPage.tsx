@@ -16,6 +16,7 @@ import { SortableHead } from '@/components/SortableHead'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { useCan } from '@/features/auth/api'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { todayIso } from '@/lib/dates'
@@ -146,7 +147,7 @@ function StoreMea({ store }: { store: StoreSummary }) {
       />
 
       {settings.isPending ? (
-        <p className="px-1 py-6 text-sm text-muted-foreground">Wczytywanie…</p>
+        <LoadingPanel className="h-72 rounded-xl" />
       ) : !configured ? (
         <FullPageMessage
           title="Podaj klucze API MEA"
@@ -162,7 +163,7 @@ function StoreMea({ store }: { store: StoreSummary }) {
           action={{ label: 'Spróbuj ponownie', onClick: () => void list.refetch() }}
         />
       ) : list.isPending ? (
-        <p className="px-1 py-6 text-sm text-muted-foreground">Wczytywanie listy MEA…</p>
+        <LoadingPanel className="h-72 rounded-xl" label="Wczytuję listę MEA…" />
       ) : (
         <MeaTable storeId={store.id} data={list.data} />
       )}

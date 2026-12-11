@@ -7,6 +7,7 @@ import type { NomenclatureOption } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { ancestorsOf, cleanName, displayCode, LEVEL_NAMES, parentOf, plain } from './nomenclature-codes'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 type Item = { code: string; name: string }
 
@@ -303,7 +304,7 @@ export function NomenclatureTreeField({
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-1">
                 {loading && byCode.size === 0 ? (
-                  <p className="px-2 py-3 text-muted-foreground">Wczytuję nomenklaturę…</p>
+                  <LoadingPanel className="m-1 h-40 rounded-lg" label="Wczytuję nomenklaturę…" />
                 ) : byCode.size === 0 ? (
                   <p className="px-2 py-3 text-muted-foreground">Sklep nie ma wgranej nomenklatury.</p>
                 ) : needle ? (
