@@ -1047,7 +1047,7 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
                   icon={<WorkflowIcon />}
                   label="Wprowadź całą dostawę"
                   disabled={!delivery}
-                  hint="Na komputerze sklepu po kolei: ceny mięsa z BL, ITM8, integracja bonów, różnice i zakończenie; warzywa do Zakupów warzyw"
+                  hint="Na komputerze sklepu po kolei: ceny mięsa z BL, ITM8, integracja bonów, różnice i zakończenie; warzywa do Kontroli cen zakupów świeżych"
                   onClick={() => setFullOpen(true)}
                 />
                 <ActionItem

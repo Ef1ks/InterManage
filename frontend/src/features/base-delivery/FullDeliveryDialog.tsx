@@ -34,7 +34,7 @@ const time = (value: string) =>
   new Date(value).toLocaleString('pl-PL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 /**
- * „Wprowadź całą dostawę”: serwer ustawia ceny mięsa z BL, przenosi warzywa do Zakupów warzyw i po kolei zleca makra
+ * „Wprowadź całą dostawę”: serwer ustawia ceny mięsa z BL, przenosi warzywa do Kontroli cen zakupów świeżych i po kolei zleca makra
  * na wolnym komputerze sklepu (ITM8, integracja bonów, zakończenie). Bez różnic dostawa zamyka się sama; przy różnicach
  * przebieg staje i pokazuje je tutaj.
  */
@@ -78,8 +78,8 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
         <DialogHeader>
           <DialogTitle>Wprowadź całą dostawę · bon {delivery?.number}</DialogTitle>
           <DialogDescription>
-            Ceny mięsa ustawią się z ceny BL, warzywa trafią do Zakupów warzyw, a komputer sklepu po kolei uzupełni
-            ITM8, zintegruje bony i zapisze różnice. Bez różnic dostawa zakończy się sama.
+            Ceny mięsa ustawią się z ceny BL, warzywa trafią do Kontroli cen zakupów świeżych, a komputer sklepu po
+            kolei uzupełni ITM8, zintegruje bony i zapisze różnice. Bez różnic dostawa zakończy się sama.
           </DialogDescription>
         </DialogHeader>
 
@@ -192,6 +192,6 @@ function started(run: BaseDeliveryRun) {
   const parts: string[] = []
   if (run.meatPrices > 0) parts.push(`ceny mięsa z BL: ${run.meatPrices}`)
   if (run.meatPromo > 0) parts.push(`mięso w promocji (cena zwykła makrem): ${run.meatPromo}`)
-  if (run.vegetables > 0) parts.push(`warzywa w Zakupach warzyw: ${run.vegetables}`)
+  if (run.vegetables > 0) parts.push(`warzywa w Kontroli cen zakupów świeżych: ${run.vegetables}`)
   return parts.length === 0 ? 'Bez zmian cen mięsa i bez warzyw.' : parts.join(' · ')
 }

@@ -29,7 +29,7 @@ import com.intermanage.backend.produce.service.ProduceService;
 import jakarta.validation.Valid;
 
 /**
- * Zakupy warzyw: jak dostawa z bazy i wprowadzanie danych ({@code DATA_ENTRY:VIEW}), bo ceny warzyw ustala ten, kto
+ * Kontrola cen zakupów świeżych: jak dostawa z bazy i wprowadzanie danych ({@code DATA_ENTRY:VIEW}), bo ceny warzyw ustala ten, kto
  * wprowadza dostawy; nowe ceny to pliki i makra dla programu sklepu (praca narzędziem).
  */
 @RestController

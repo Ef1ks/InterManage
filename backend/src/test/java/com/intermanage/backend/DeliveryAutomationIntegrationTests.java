@@ -45,6 +45,8 @@ import com.intermanage.backend.store.service.StoreFileQueueService;
 import com.intermanage.backend.intake.component.DeliveryDocumentReader;
 import com.intermanage.backend.intake.component.DeliveryEntryAssistant;
 import com.intermanage.backend.intake.component.DeliveryInvoicePicker;
+import com.intermanage.backend.dataentry.dto.ExportRequest;
+import com.intermanage.backend.dataentry.service.DataEntryXmlService;
 import com.intermanage.backend.document.service.DocumentService;
 import com.intermanage.backend.intake.service.DeliveryEntryService;
 import com.intermanage.backend.intake.service.DeliveryInvoiceAiService;
@@ -373,7 +375,7 @@ class DeliveryAutomationIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
                 .andExpect(status().isOk());
 
-        // Agent zapisał plik XML: warzywo czeka w Zakupach warzyw z ceną sugerowaną z marży.
+        // Agent zapisał plik XML: warzywo czeka w Kontroli cen zakupów świeżych z ceną sugerowaną z marży.
         UUID xmlItem = jdbc.queryForObject("select xml_queue_item_id from deliveries where id = ?::uuid", UUID.class,
                 id);
         transactions.executeWithoutResult(status -> events.publishEvent(
@@ -388,6 +390,37 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(jsonPath("$.batches[0].lines.length()").value(1))
                 .andExpect(jsonPath("$.batches[0].lines[0].ean").value(BREAD_EAN))
                 .andExpect(jsonPath("$.batches[0].lines[0].salePrice").value(2.5));
+    }
+
+    @Test
+    void newArticlesFromInvoiceWaitForPriceCheckWithoutItm8() throws Exception {
+        // Nowy artykuł (nie ma go w kartotece, szkic czeka na import) z rejonu warzyw i z rejonu poza kontrolą cen.
+        ExportRequest.Row vegetable = new ExportRequest.Row(null, "5901234123457", new java.math.BigDecimal("4"),
+                new java.math.BigDecimal("3.10"), "KG", "POMIDOR MALINOWY", null, new java.math.BigDecimal("5"),
+                new java.math.BigDecimal("6.99"), null, "140201", "KG", null, null, false);
+        ExportRequest.Row other = new ExportRequest.Row(null, "5901234123464", java.math.BigDecimal.ONE,
+                java.math.BigDecimal.TEN, "SZT", "PROSZEK", null, new java.math.BigDecimal("23"),
+                new java.math.BigDecimal("19.99"), null, "510101", "SZT", null, null, false);
+        ExportRequest request = new ExportRequest(null, "FV/NOWE/1", "Hurtownia", null, LocalDate.now(), null,
+                List.of(vegetable, other));
+        UUID exportId = jdbc.queryForObject("""
+                insert into data_entry_xml_exports (store_id, file_name, document_number, document_date, line_count,
+                    net_value, content, kind)
+                values (?::uuid, 'nowe.xml', 'FV/NOWE/1', current_date, 2, 22.40, ''::bytea, 'SAVED') returning id""",
+                UUID.class, storeId);
+        transactions.executeWithoutResult(status -> events.publishEvent(new DataEntryXmlService.XmlSaved(
+                UUID.fromString(storeId), exportId, "FV/NOWE/1", LocalDate.now(), "Hurtownia", request,
+                null)));
+        waitFor("""
+                select count(*) from produce_lines l join produce_batches b on b.id = l.batch_id
+                where b.store_id = ?::uuid and l.ean = '5901234123457' and l.itm8 is null""", storeId);
+        mvc.perform(get("/api/stores/" + storeId + "/produce").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.batches[0].lines.length()").value(1))
+                .andExpect(jsonPath("$.batches[0].lines[0].name").value("POMIDOR MALINOWY"))
+                .andExpect(jsonPath("$.batches[0].lines[0].newArticle").value(true))
+                .andExpect(jsonPath("$.batches[0].lines[0].itm8").value(nullValue()))
+                .andExpect(jsonPath("$.batches[0].lines[0].salePrice").value(6.99));
     }
 
     @Test

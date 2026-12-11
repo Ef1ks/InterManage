@@ -52,7 +52,7 @@ public enum AgentMacroKind {
     PLU_CODES,
     /**
      * Cena zwykła artykułów w trwającej promocji (taryfa od dziś bez Promo i bez daty końca), bo plik zmiany cen ich
-     * nie obejmuje: Zakupy warzyw i mięso z dostawy z bazy; zleca je osoba albo „Wprowadź całą dostawę”.
+     * nie obejmuje: Kontrola cen zakupów świeżych i mięso z dostawy z bazy; zleca je osoba albo „Wprowadź całą dostawę”.
      */
     REGULAR_PRICE,
     /**

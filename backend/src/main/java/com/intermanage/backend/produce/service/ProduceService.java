@@ -68,7 +68,7 @@ import com.intermanage.backend.supplier.entity.Supplier;
 import com.intermanage.backend.supplier.repository.SupplierRepository;
 
 /**
- * Zakupy warzyw: warzywa (rejon {@value #REGION}) z dostaw z bazy („Wprowadź całą dostawę”) i z faktur wprowadzonych
+ * Kontrola cen zakupów świeżych: warzywa (rejon {@value #REGION}) z dostaw z bazy („Wprowadź całą dostawę”) i z faktur wprowadzonych
  * do programu sklepu plikiem XML (Przyjęcie dostaw i Wprowadzanie danych) czekają na ceny. Przy każdej pozycji ceny
  * tego artykułu w sklepach zaprzyjaźnionych i innych sklepach użytkownika (ten sam ITM8 albo połączenie artykułów).
  * „Zmień ceny” wysyła nowe ceny plikiem zmiany cen (z cenówkami, wczytuje go makro zmian cen), a artykuły w trwającej
@@ -178,23 +178,28 @@ public class ProduceService {
         Map<String, Item> items = new LinkedHashMap<>();
         for (BaseDeliveryLineResponse line : delivery.lines()) {
             CatalogProduct product = line.product();
-            if (product == null || product.draft() || product.itm8() == null
-                    || !inRegion(REGION, line.regionCode(), product.subfamilyCode())
+            // Nowy artykuł (szkic albo brak w kartotece): po EAN-ie z dokumentu, ITM8 po imporcie kartoteki.
+            boolean known = product != null && !product.draft() && product.itm8() != null;
+            String ean = known ? null : key(line.ean());
+            if (!known && (ean == null || ean.isEmpty())
+                    || !inRegion(REGION, line.regionCode(), product == null ? null : product.subfamilyCode())
                     || line.quantity() == null || line.quantity().signum() == 0) {
                 continue;
             }
-            Item item = items.computeIfAbsent(product.itm8(), Item::new);
-            item.ean = first(item.ean, product.catalogEan(), line.ean());
-            item.name = first(item.name, product.name(), line.name());
-            item.brand = first(item.brand, product.brand(), line.brand());
+            Item item = items.computeIfAbsent(known ? product.itm8() : "ean:" + ean,
+                    id -> new Item(known ? product.itm8() : null));
+            item.ean = first(item.ean, product == null ? null : product.catalogEan(), line.ean());
+            item.name = first(item.name, product == null ? null : product.name(), line.name());
+            item.brand = first(item.brand, product == null ? null : product.brand(), line.brand());
             item.quantity = item.quantity.add(line.quantity());
             item.purchase = item.purchase != null ? item.purchase : line.purchasePrice();
-            item.vat = item.vat != null ? item.vat : line.vatRate() != null ? line.vatRate() : product.catalogVat();
+            item.vat = item.vat != null ? item.vat : line.vatRate() != null ? line.vatRate()
+                    : product == null ? null : product.catalogVat();
             if (item.basePrice == null && line.retailPrice() != null && line.retailPrice().signum() > 0) {
                 item.basePrice = line.retailPrice();
             }
             item.suggested = item.basePrice;
-            item.salePrice = product.salePrice();
+            item.salePrice = product == null ? null : product.salePrice();
         }
         if (items.isEmpty()) {
             return 0;
@@ -217,7 +222,7 @@ public class ProduceService {
         try {
             addFromInvoice(event);
         } catch (RuntimeException e) {
-            log.warn("Zakupy warzyw z faktury {}", event.exportId(), e);
+            log.warn("Kontrola cen zakupów świeżych z faktury {}", event.exportId(), e);
         }
     }
 
@@ -227,8 +232,7 @@ public class ProduceService {
             return;
         }
         List<ExportRequest.Row> rows = event.request().rows().stream()
-                .filter(row -> row.known() && row.ean() != null && pricedHere(row.subfamilyCode()))
-                .toList();
+                .filter(row -> row.ean() != null && !row.ean().isBlank()).toList();
         if (rows.isEmpty()) {
             return;
         }
@@ -237,23 +241,30 @@ public class ProduceService {
         Map<String, Item> items = new LinkedHashMap<>();
         for (ExportRequest.Row row : rows) {
             CatalogProduct product = catalog.get(key(row.ean()));
-            if (product == null || product.draft() || product.itm8() == null) {
+            // Nowy artykuł: szkic z faktury (albo jeszcze nic w kartotece) bez ITM8 do następnego importu kartoteki.
+            boolean known = product != null && !product.draft() && product.itm8() != null;
+            String subfamily = known ? product.subfamilyCode()
+                    : first(row.subfamilyCode(), product == null ? null : product.subfamilyCode());
+            String ean = key(row.ean());
+            if (!pricedHere(subfamily) || ean == null || ean.isEmpty()) {
                 continue;
             }
-            Item item = items.computeIfAbsent(product.itm8(), Item::new);
-            item.ean = first(item.ean, product.catalogEan(), row.ean());
-            item.name = first(item.name, product.name(), row.name());
-            item.brand = first(item.brand, product.brand(), row.brand());
+            Item item = items.computeIfAbsent(known ? product.itm8() : "ean:" + ean,
+                    id -> new Item(known ? product.itm8() : null));
+            item.ean = first(item.ean, product == null ? null : product.catalogEan(), row.ean());
+            item.name = first(item.name, product == null ? null : product.name(), row.name());
+            item.brand = first(item.brand, product == null ? null : product.brand(), row.brand());
             if (row.quantity() != null) {
                 item.quantity = item.quantity.add(row.quantity());
             }
             if (item.purchase == null) {
                 item.purchase = row.unitNet();
-                item.vat = row.vatPercent() != null ? row.vatPercent() : product.catalogVat();
-                item.suggested = pricing.suggestedPrice(storeId, supplierId, product.subfamilyCode(),
-                        product.cadencierPrice(), item.purchase, item.vat);
+                item.vat = row.vatPercent() != null ? row.vatPercent()
+                        : product == null ? null : product.catalogVat();
+                item.suggested = pricing.suggestedPrice(storeId, supplierId, subfamily,
+                        product != null ? product.cadencierPrice() : row.cadencierPrice(), item.purchase, item.vat);
             }
-            item.salePrice = product.salePrice();
+            item.salePrice = product != null && product.salePrice() != null ? product.salePrice() : row.salePrice();
         }
         if (items.isEmpty()) {
             return;
@@ -270,8 +281,9 @@ public class ProduceService {
         List<ProduceLine> created = new ArrayList<>();
         int no = 1;
         for (Item item : items) {
-            created.add(new ProduceLine(batch, no++, item.itm8, cut(item.ean, 14), item.name == null ? item.itm8
-                    : item.name, item.brand, item.quantity.setScale(3, RoundingMode.HALF_UP),
+            String name = first(item.name, item.itm8, item.ean);
+            created.add(new ProduceLine(batch, no++, item.itm8, cut(item.ean, 14), name == null ? "Bez nazwy" : name,
+                    item.brand, item.quantity.setScale(3, RoundingMode.HALF_UP),
                     scale(item.purchase, 4), scale(item.vat, 2), scale(item.basePrice, 2),
                     scale(item.suggested, 2), scale(item.salePrice, 2)));
         }
@@ -282,12 +294,16 @@ public class ProduceService {
 
     /**
      * Ten sam artykuł w kilku dostawach bez zmienionej ceny: zostaje tylko najnowsza dostawa (data dokumentu, potem
-     * chwila wczytania), starsze pozycje znikają z tabeli, bo cenę ustala się do ostatniego zakupu.
+     * chwila wczytania), starsze pozycje znikają z tabeli, bo cenę ustala się do ostatniego zakupu. Artykuł to ITM8,
+     * a nowy artykuł (bez ITM8) jego EAN; pozycja bez ITM8 łączy się z pozycją z ITM8 o tym samym EAN-ie.
      */
     private void supersede(ProduceBatch batch) {
-        Set<String> itm8s = lines.findByBatches(List.of(batch.getId())).stream().map(ProduceLine::getItm8)
+        List<ProduceLine> added = lines.findByBatches(List.of(batch.getId()));
+        Set<String> itm8s = added.stream().map(ProduceLine::getItm8).filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        if (itm8s.isEmpty()) {
+        Set<String> eans = added.stream().map(ProduceLine::getEan).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (itm8s.isEmpty() && eans.isEmpty()) {
             return;
         }
         Instant now = Instant.now();
@@ -295,8 +311,13 @@ public class ProduceService {
                 .comparing((ProduceLine line) -> line.getBatch().getDocumentDate(),
                         java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
                 .thenComparing(line -> line.getBatch().getCreatedAt());
-        lines.findOpen(batch.getStoreId(), itm8s, now.minus(HISTORY)).stream()
-                .collect(Collectors.groupingBy(ProduceLine::getItm8)).values().forEach(group -> {
+        List<ProduceLine> open = lines.findOpen(batch.getStoreId(), itm8s.isEmpty() ? Set.of("") : itm8s,
+                eans.isEmpty() ? Set.of("") : eans, now.minus(HISTORY));
+        Map<String, String> itm8ByEan = new HashMap<>();
+        open.stream().filter(line -> line.getItm8() != null && line.getEan() != null)
+                .forEach(line -> itm8ByEan.putIfAbsent(key(line.getEan()), line.getItm8()));
+        open.stream().collect(Collectors.groupingBy(line -> line.getItm8() != null ? line.getItm8()
+                : itm8ByEan.getOrDefault(key(line.getEan()), "ean:" + key(line.getEan())))).values().forEach(group -> {
                     ProduceLine kept = group.stream().max(newest).orElseThrow();
                     group.stream().filter(line -> line != kept).forEach(line -> line.supersede(now));
                 });
@@ -355,12 +376,18 @@ public class ProduceService {
             return line.getEan() == null ? null : catalog.get(key(line.getEan()));
         }
 
+        /** ITM8 pozycji, a nowego artykułu z kartoteki po jej imporcie; dalej szkic = {@code null}. */
+        String itm8(ProduceLine line) {
+            return itm8Of(line, catalog);
+        }
+
         BigDecimal salePrice(ProduceLine line) {
             CatalogProduct product = product(line);
             if (product != null && product.salePrice() != null) {
                 return product.salePrice();
             }
-            Product fallback = byItm8.get(line.getItm8());
+            String itm8 = itm8(line);
+            Product fallback = itm8 == null ? null : byItm8.get(itm8);
             return fallback != null ? fallback.getSalePrice() : line.getSalePrice();
         }
 
@@ -375,13 +402,13 @@ public class ProduceService {
             CatalogProduct promo = promo(line);
             List<ProduceOverview.StorePrice> prices = new ArrayList<>();
             for (ProduceOverview.StoreRef store : stores) {
-                Product other = others.getOrDefault(store.id(), Map.of()).get(line.getItm8());
+                Product other = others.getOrDefault(store.id(), Map.of()).get(articleId(line, catalog));
                 if (other != null && other.getSalePrice() != null) {
                     prices.add(new ProduceOverview.StorePrice(store.id(), other.getItm8(), other.getName(),
                             other.getSalePrice(), links.linkId(store.id(), other.getItm8())));
                 }
             }
-            return mapper.toLine(line, salePrice(line), promo == null ? null : promo.promoPrice(),
+            return mapper.toLine(line, itm8(line), line.getItm8() == null, salePrice(line), promo == null ? null : promo.promoPrice(),
                     promo == null ? null : promo.promoTo(), prices);
         }
     }
@@ -389,7 +416,8 @@ public class ProduceService {
     private Live live(UUID storeId, List<ProduceLine> open, List<ProduceOverview.StoreRef> compared) {
         Map<String, CatalogProduct> catalog = catalog(storeId, open.stream().map(ProduceLine::getEan)
                 .filter(Objects::nonNull).toList());
-        Set<String> itm8s = open.stream().map(ProduceLine::getItm8).collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<String> itm8s = open.stream().map(line -> itm8Of(line, catalog)).filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<String, Product> own = itm8s.isEmpty() ? Map.of() : products.findByStoreIdAndItm8In(storeId, itm8s)
                 .stream().collect(Collectors.toMap(Product::getItm8, Function.identity(), (a, b) -> a));
         List<UUID> order = new ArrayList<>();
@@ -398,7 +426,7 @@ public class ProduceService {
         ArticleLinks links = articleLinks.between(order);
         Map<UUID, Map<String, Product>> others = new HashMap<>();
         for (ProduceOverview.StoreRef store : compared) {
-            others.put(store.id(), counterparts(store.id(), open, links, storeId));
+            others.put(store.id(), counterparts(store.id(), open, links, storeId, catalog));
         }
         return new Live(catalog, own, compared, links, others);
     }
@@ -406,20 +434,22 @@ public class ProduceService {
     /**
      * Odpowiedniki pozycji w innym sklepie, po ITM8 pozycji u nas: połączony artykuł, a bez połączenia artykuł z tym
      * samym EAN-em (też z multikodów) w kartotece tamtego sklepu. ITM8 nie porównujemy: ten sam kod w innym sklepie
-     * bywa innym towarem.
+     * bywa innym towarem. Klucz wyniku: {@link #articleId}.
      */
     private Map<String, Product> counterparts(UUID otherStoreId, List<ProduceLine> open, ArticleLinks links,
-            UUID storeId) {
+            UUID storeId, Map<String, CatalogProduct> catalog) {
         Map<String, String> wanted = new HashMap<>();
         Map<String, String> byEan = new HashMap<>();
         for (ProduceLine line : open) {
-            String linked = links.member(links.key(storeId, line.getItm8()), otherStoreId);
+            String itm8 = itm8Of(line, catalog);
+            String id = articleId(line, catalog);
+            String linked = itm8 == null ? null : links.member(links.key(storeId, itm8), otherStoreId);
             if (linked != null) {
-                wanted.putIfAbsent(line.getItm8(), linked);
+                wanted.putIfAbsent(id, linked);
             } else {
                 String ean = key(line.getEan());
                 if (ean != null && !ean.isEmpty()) {
-                    byEan.putIfAbsent(line.getItm8(), ean);
+                    byEan.putIfAbsent(id, ean);
                 }
             }
         }
@@ -513,14 +543,15 @@ public class ProduceService {
             }
         }
         Live live = live(storeId, found, List.of());
-        List<ProduceLine> byMacro = found.stream().filter(line -> live.promo(line) != null).toList();
-        List<ProduceLine> byFile = found.stream().filter(line -> live.promo(line) == null).toList();
+        List<ProduceLine> byMacro = found.stream()
+                .filter(line -> live.promo(line) != null && live.itm8(line) != null).toList();
+        List<ProduceLine> byFile = found.stream().filter(line -> !byMacro.contains(line)).toList();
 
         UUID jobId = null;
         if (!byMacro.isEmpty()) {
             List<RegularPriceMacro.Item> items = byMacro.stream().map(line -> new RegularPriceMacro.Item(line.getEan(),
-                    line.getItm8(), prices.get(line.getId()), RegularPriceMacro.vatCode(vat(live, line)))).toList();
-            AgentMacroApi.Job job = macros.regularPrices(storeId, "Ceny zwykłe w promocji · Zakupy warzyw ("
+                    live.itm8(line), prices.get(line.getId()), RegularPriceMacro.vatCode(vat(live, line)))).toList();
+            AgentMacroApi.Job job = macros.regularPrices(storeId, "Ceny zwykłe w promocji · Kontrola cen zakupów świeżych ("
                     + items.size() + ")", RegularPriceMacro.build(items, LocalDate.now(StoreTime.ZONE)), items.size(),
                     userId);
             jobId = job.id();
@@ -536,7 +567,7 @@ public class ProduceService {
             DataEntryPriceControlFile file = priceControl.generate(storeId, new PriceControlRequest(
                     batch.getSupplierId(), null, batch.getDocumentNumber(), rows), userId, username);
             fileQueue.add(storeId, DefaultFolders.PROTO, PROTO_LABEL, "zakupy-warzyw:" + batch.getId(),
-                    "Zakupy warzyw · " + label(batch), file.getFileName(), file.getContent(), userId);
+                    "Kontrola cen zakupów świeżych · " + label(batch), file.getFileName(), file.getContent(), userId);
             fileNames.add(file.getFileName());
             group.getValue().forEach(line -> line.changed(prices.get(line.getId()), false, file.getId(), null, user,
                     now));
@@ -570,7 +601,7 @@ public class ProduceService {
             ProduceOverview.StorePrice highest = view.stores().stream()
                     .max(java.util.Comparator.comparing(ProduceOverview.StorePrice::salePrice)).orElse(null);
             ProduceOverview.StoreRef store = highest == null ? null : storeById.get(highest.storeId());
-            return new ProducePdf.Line(line.getItm8(), line.getEan(), line.getName(), line.getQuantity(),
+            return new ProducePdf.Line(view.itm8(), line.getEan(), line.getName(), line.getQuantity(),
                     line.getPurchaseNet(), line.getVatPercent(), view.salePrice(), view.promoPrice(),
                     line.getSuggestedPrice(), highest == null ? null : highest.salePrice(),
                     store == null ? null : store.number(), line.getNewPrice());
@@ -587,6 +618,21 @@ public class ProduceService {
     }
 
     // ---------- pomocnicze
+
+    /** ITM8 pozycji; nowy artykuł (zapisany bez ITM8) bierze go z kartoteki po EAN-ie, gdy już jest. */
+    private static String itm8Of(ProduceLine line, Map<String, CatalogProduct> catalog) {
+        if (line.getItm8() != null) {
+            return line.getItm8();
+        }
+        CatalogProduct product = line.getEan() == null ? null : catalog.get(key(line.getEan()));
+        return product != null && !product.draft() ? product.itm8() : null;
+    }
+
+    /** Klucz artykułu w mapach porównania: ITM8, a szkic nowego artykułu jego EAN. */
+    private static String articleId(ProduceLine line, Map<String, CatalogProduct> catalog) {
+        String itm8 = itm8Of(line, catalog);
+        return itm8 != null ? itm8 : "ean:" + key(line.getEan());
+    }
 
     private Map<String, CatalogProduct> catalog(UUID storeId, List<String> eans) {
         Map<String, CatalogProduct> result = new HashMap<>();

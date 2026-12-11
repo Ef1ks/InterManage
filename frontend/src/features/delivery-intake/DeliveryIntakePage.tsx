@@ -63,7 +63,7 @@ function StoreDeliveryIntake({ store }: { store: StoreSummary }) {
       </nav>
       <Routes>
         <Route index element={<DeliveriesView store={store} />} />
-        <Route path="warzywa-i-mieso" element={<Navigate to="/zakupy-warzyw" replace />} />
+        <Route path="warzywa-i-mieso" element={<Navigate to="/kontrola-cen-swiezych" replace />} />
         <Route path="temperatury" element={<TemperatureRegister store={store} />} />
         <Route path="ustawienia" element={<IntakeSettingsView storeId={store.id} />} />
         <Route path="*" element={<Navigate to={intakePaths.deliveries} replace />} />

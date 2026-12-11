@@ -17,7 +17,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * Artykuł z kartoteki w dostawie Zakupów warzyw: zakup, cena BL (dostawa z bazy) albo cena sugerowana z marży
+ * Artykuł z kartoteki (albo nowy artykuł bez ITM8) w dostawie Kontroli cen zakupów świeżych: zakup, cena BL (dostawa z bazy) albo cena sugerowana z marży
  * (faktura) i cena sprzedaży z chwili wczytania. Po „Zmień ceny” ma nową cenę ({@code newPrice}) i znika z tabeli.
  */
 @Entity
@@ -35,7 +35,8 @@ public class ProduceLine {
     @Column(name = "line_no", nullable = false, updatable = false)
     private int lineNo;
 
-    @Column(nullable = false, length = 13, updatable = false)
+    /** Brak = nowy artykuł (szkic z faktury), ITM8 będzie w kartotece po jej imporcie. */
+    @Column(length = 13, updatable = false)
     private String itm8;
 
     @Column(length = 14, updatable = false)

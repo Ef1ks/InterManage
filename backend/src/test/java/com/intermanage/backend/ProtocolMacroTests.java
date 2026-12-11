@@ -39,7 +39,7 @@ class ProtocolMacroTests {
         String macro = ProtocolMacro.build(file, "N:\\AVISOCONFIG\\BACKUP", LocalDate.of(2026, 12, 10), 2);
 
         assertThat(macro).contains(
-                "FILEWAIT|N:\\AVISOCONFIG\\BACKUP|^PROTO1_20261210_212000_IMABCDEF_jan\\.traite[1-9][0-9]*$|",
+                "FILEWAIT|N:\\AVISOCONFIG\\BACKUP|^PROTO1_20261210_212000_IMABCDEF_jan\\.traite[0-9]+$|",
                 "WEBKEY|Mercalys|lstZ2_TypeProtocole_TxtBox|^a1{Enter}",
                 "WEBKEY|Mercalys|txdZ6_DateEcheance_TxtBox|^a101226{Tab}",
                 "WEBCLICK|Mercalys|btnB7_Portable_LnkBouton",
@@ -62,12 +62,14 @@ class ProtocolMacroTests {
         for (String line : macro.split("\r\n")) {
             assertThat(line).matches("^(#.*|[A-Z]+(\\|.*)?)$");
         }
-        // Wyrażenie FILEWAIT działa w .NET (bez \Q…\E) i trafia w wczytany plik, a nie w czekający.
+        // Wyrażenie FILEWAIT działa w .NET (bez \Q…\E) i trafia w sam plik w folderze: Mercalys go nie wczytuje sam
+        // (11.12.2026 leżał z .Traite0), końcówkę zmienia dopiero opracowanie w historii przenośnego.
         String fileRegex = macro.lines().filter(line -> line.startsWith("FILEWAIT|")).findFirst().orElseThrow()
                 .split("\\|")[2];
         Pattern pattern = Pattern.compile(fileRegex, Pattern.CASE_INSENSITIVE);
+        assertThat(pattern.matcher("PROTO1_20261210_212000_IMABCDEF_jan.Traite0").matches()).isTrue();
         assertThat(pattern.matcher("PROTO1_20261210_212000_IMABCDEF_jan.Traite1").matches()).isTrue();
-        assertThat(pattern.matcher("PROTO1_20261210_212000_IMABCDEF_jan.Traite0").matches()).isFalse();
+        assertThat(pattern.matcher("PROTO1_20261210_212000_IMABCDEG_jan.Traite0").matches()).isFalse();
     }
 
     @Test

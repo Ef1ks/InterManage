@@ -35,10 +35,22 @@ export const CHANGELOG: Release[] = [
     title: 'Protokoły od razu w Mercalys',
     changes: [
       {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Zakupy warzyw nazywają się teraz Kontrola cen zakupów świeżych, bo trafia tam też mięso z lady. Stary adres strony dalej działa.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Nowe artykuły z faktury (warzywa i mięso z lady, których sklep jeszcze nie miał) też trafiają do sprawdzenia cen, z oznaczeniem „nowy”. Cenę zmienisz od razu, a ITM8 pojawi się po imporcie kartoteki.',
+      },
+      {
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'Protokoły',
-        text: 'Wprowadzanie protokołu w Mercalys rusza na komputerze sklepu. Wcześniej RetiloDo nie podejmował makra i od razu był błąd. Po nieudanym wprowadzeniu jest „Spróbuj ponownie” w oknie protokołu i na liście makr, bez ponownego zapisywania pliku.',
+        text: 'Wprowadzanie protokołu w Mercalys rusza na komputerze sklepu. Wcześniej RetiloDo nie podejmował makra i od razu był błąd, a potem czekał, aż Mercalys sam wczyta plik, czego Mercalys nie robi. Po nieudanym wprowadzeniu jest „Spróbuj ponownie” w oknie protokołu i na liście makr, bez ponownego zapisywania pliku.',
       },
       {
         kind: 'fixed',

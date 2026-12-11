@@ -387,7 +387,7 @@ public class AgentMacroService {
     }
 
     /**
-     * Ceny zwykłe artykułów w promocji ({@code RegularPriceMacro}): Zakupy warzyw albo mięso z „Wprowadź całą
+     * Ceny zwykłe artykułów w promocji ({@code RegularPriceMacro}): Kontrola cen zakupów świeżych albo mięso z „Wprowadź całą
      * dostawę”; czeka w kolejce jak zlecenie z przeglądarki.
      */
     @Transactional

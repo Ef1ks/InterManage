@@ -3,8 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { ProduceOverview, ProducePriceResult } from '@/lib/types'
 
-/** Zakupy warzyw (uprawnienie jak wprowadzanie danych). */
-export const producePath = '/zakupy-warzyw'
+/** Kontrola cen zakupów świeżych (uprawnienie jak wprowadzanie danych). */
+export const producePath = '/kontrola-cen-swiezych'
 
 const path = (storeId: string) => `/stores/${storeId}/produce`
 
