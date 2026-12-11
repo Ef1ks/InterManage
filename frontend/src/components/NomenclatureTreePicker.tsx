@@ -5,6 +5,7 @@ import { type ReactElement, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useSalesNomenclatures } from '@/features/sales/api'
 import { cn } from '@/lib/utils'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 type Item = { code: string; name: string }
 
@@ -224,7 +225,7 @@ export function NomenclatureTreePicker({
             )}
             <div className="min-h-0 flex-1 overflow-y-auto">
               {nomenclature.isPending ? (
-                <p className="px-2 py-3 text-muted-foreground">Wczytuję nomenklaturę…</p>
+                <LoadingPanel className="m-1 h-40 rounded-lg" label="Wczytuję nomenklaturę…" />
               ) : nomenclature.isError ? (
                 <p className="px-2 py-3 text-destructive">Nie udało się wczytać nomenklatury.</p>
               ) : byCode.size === 0 ? (

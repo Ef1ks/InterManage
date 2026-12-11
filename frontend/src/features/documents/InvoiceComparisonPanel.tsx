@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Checkbox } from '@base-ui/react/checkbox'
 import { useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, CombineIcon, ListChecksIcon, LoaderCircleIcon, UnlinkIcon } from 'lucide-react'
+import { CheckIcon, CombineIcon, ListChecksIcon, UnlinkIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,7 @@ import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError } from '@/lib/api'
 import type { InvoiceAmountCheck, InvoiceComparisonRow, InvoiceComparisonStatus } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 const STATUS: Record<InvoiceComparisonStatus, string> = {
   MATCH: 'Zgodne',
@@ -84,12 +85,7 @@ export function InvoiceComparisonPanel({
     )
   }
   if (isPending) {
-    return (
-      <p className="mt-3 inline-flex items-center gap-2 text-sm text-muted-foreground">
-        <LoaderCircleIcon aria-hidden className="size-4 animate-spin" />
-        Pobieram fakturę z KSeF i porównuję pozycje…
-      </p>
-    )
+    return <LoadingPanel className="mt-3 h-32 rounded-lg" label="Pobieram fakturę z KSeF i porównuję pozycje…" />
   }
   if (isError) {
     return (

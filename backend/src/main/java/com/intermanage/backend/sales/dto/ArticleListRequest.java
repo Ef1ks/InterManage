@@ -15,7 +15,8 @@ import java.util.List;
  * listy.</li>
  * <li>{@code stock}: POSITIVE, ZERO, NEGATIVE; zakresy od-do (włącznie) stanu, rotacji, ceny zakupu, ceny sprzedaży,
  * marży %, wartości stanu.</li>
- * <li>{@code cadencier}, {@code promotion}, {@code deposit}: WITH albo WITHOUT; {@code active}: ACTIVE albo INACTIVE;
+ * <li>{@code cadencier}, {@code promotion}, {@code deposit}: WITH albo WITHOUT; {@code depositCodes}: tylko te kody
+ * kaucji; {@code active}: ACTIVE albo INACTIVE;
  * {@code delivery}: WITH (była dostawa) albo WITHOUT (nigdy); {@code deliveredFrom}, {@code deliveredTo}: ostatnia
  * dostawa w tych dniach.</li>
  * <li>{@code allArticles}: także artykuły spoza najnowszego raportu kartoteki; {@code withNotGoods}: także rejony,
@@ -30,7 +31,8 @@ public record ArticleListRequest(String query, List<String> nomenclatures, Boole
         List<String> kinds, List<Integer> vatRates, String stock, BigDecimal stockFrom, BigDecimal stockTo,
         BigDecimal rotationFrom, BigDecimal rotationTo, BigDecimal purchaseFrom, BigDecimal purchaseTo,
         BigDecimal saleFrom, BigDecimal saleTo, BigDecimal marginFrom, BigDecimal marginTo, BigDecimal valueFrom,
-        BigDecimal valueTo, String cadencier, String promotion, String deposit, String active, String delivery,
+        BigDecimal valueTo, String cadencier, String promotion, String deposit, List<Integer> depositCodes, String active,
+        String delivery,
         LocalDate deliveredFrom, LocalDate deliveredTo, Boolean allArticles, Boolean withNotGoods, String groupBy,
         String sort, String direction, List<String> columns, Boolean articles) {
 }

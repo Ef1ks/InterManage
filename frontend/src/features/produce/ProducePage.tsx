@@ -180,6 +180,7 @@ function BatchCard({
   onToggle: (ids: string[], on: boolean) => void
 }) {
   const [busy, setBusy] = useState<'print' | 'pdf' | null>(null)
+  const [open, setOpen] = useState(true)
   const ids = batch.lines.map((line) => line.id)
   const all = ids.length > 0 && ids.every((id) => selected.has(id))
   const base = batch.source === 'BASE'
@@ -199,28 +200,39 @@ function BatchCard({
 
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-        <div className="grid gap-0.5">
-          <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
-            <span
-              className={cn(
-                'rounded-md px-2 py-0.5 text-xs font-semibold',
-                base
-                  ? 'bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-50'
-                  : 'bg-violet-200 text-violet-950 dark:bg-violet-900 dark:text-violet-50',
-              )}
-            >
-              {base ? 'Dostawa z bazy' : 'Faktura'}
+      <header className={cn('flex flex-wrap items-center justify-between gap-3 px-4 py-3', open && 'border-b')}>
+        <button
+          type="button"
+          className="-mx-2 -my-1 flex items-start gap-2 rounded-lg px-2 py-1 text-left hover:bg-muted"
+          aria-expanded={open}
+          title={open ? 'Zwiń' : 'Rozwiń'}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <ChevronDownIcon
+            className={cn('mt-1 size-4 shrink-0 transition-transform duration-200', !open && '-rotate-90')}
+          />
+          <span className="grid gap-0.5">
+            <span className="flex flex-wrap items-center gap-2 text-base font-semibold">
+              <span
+                className={cn(
+                  'rounded-md px-2 py-0.5 text-xs font-semibold',
+                  base
+                    ? 'bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-50'
+                    : 'bg-violet-200 text-violet-950 dark:bg-violet-900 dark:text-violet-50',
+                )}
+              >
+                {base ? 'Dostawa z bazy' : 'Faktura'}
+              </span>
+              {batch.supplierName} {batch.documentNumber}
             </span>
-            {batch.supplierName} {batch.documentNumber}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            {batch.documentDate && `z ${day(batch.documentDate)} · `}wczytane {day(batch.createdAt)}{' '}
-            {time(batch.createdAt)}
-            {batch.createdBy && ` przez ${batch.createdBy}`} · zmienione {batch.changedCount} z {batch.lineCount}
-            {batch.hidesUnchangedAt && ` · niezmienione znikną o ${time(batch.hidesUnchangedAt)}`}
-          </p>
-        </div>
+            <span className="text-xs text-muted-foreground">
+              {batch.documentDate && `z ${day(batch.documentDate)} · `}wczytane {day(batch.createdAt)}{' '}
+              {time(batch.createdAt)}
+              {batch.createdBy && ` przez ${batch.createdBy}`} · zmienione {batch.changedCount} z {batch.lineCount}
+              {batch.hidesUnchangedAt && ` · niezmienione znikną o ${time(batch.hidesUnchangedAt)}`}
+            </span>
+          </span>
+        </button>
         <div className="flex gap-2">
           <Button variant="outline" loading={busy === 'print'} onClick={() => void file('print')}>
             <PrinterIcon />
@@ -232,48 +244,50 @@ function BatchCard({
           </Button>
         </div>
       </header>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm tabular-nums">
-          <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
-            <tr>
-              <th className="w-8 px-3 py-2">
-                <input
-                  type="checkbox"
-                  checked={all}
-                  aria-label="Zaznacz wszystkie"
-                  onChange={(event) => onToggle(ids, event.target.checked)}
+      {open && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm tabular-nums">
+            <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="w-8 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    checked={all}
+                    aria-label="Zaznacz wszystkie"
+                    onChange={(event) => onToggle(ids, event.target.checked)}
+                  />
+                </th>
+                <th className="px-2 py-2 font-medium">Artykuł</th>
+                <th className="px-2 py-2 text-right font-medium">Ilość</th>
+                <th className="px-2 py-2 text-right font-medium">Zakup netto</th>
+                <th className="px-2 py-2 text-right font-medium">VAT</th>
+                <th className="px-2 py-2 text-right font-medium">Cena sprzedaży</th>
+                <th className="px-2 py-2 text-right font-medium">Nowa cena</th>
+                <th className="px-2 py-2 text-right font-medium">Marża</th>
+                <th className="px-2 py-2 text-right font-medium">{base ? 'Cena BL' : 'Sugerowana'}</th>
+                <th className="px-2 py-2 text-right font-medium">Marża</th>
+                <th className="px-2 py-2 text-right font-medium">Różnica</th>
+                <th className="px-2 py-2 font-medium">Inne sklepy</th>
+              </tr>
+            </thead>
+            <tbody data-drag-select-scope>
+              {batch.lines.map((line) => (
+                <LineRow
+                  key={line.id}
+                  storeId={storeId}
+                  store={store}
+                  overview={overview}
+                  line={line}
+                  price={prices[line.id] ?? ''}
+                  onPrice={(text) => onPrice(line.id, text)}
+                  checked={selected.has(line.id)}
+                  onCheck={(on) => onToggle([line.id], on)}
                 />
-              </th>
-              <th className="px-2 py-2 font-medium">Artykuł</th>
-              <th className="px-2 py-2 text-right font-medium">Ilość</th>
-              <th className="px-2 py-2 text-right font-medium">Zakup netto</th>
-              <th className="px-2 py-2 text-right font-medium">VAT</th>
-              <th className="px-2 py-2 text-right font-medium">Cena sprzedaży</th>
-              <th className="px-2 py-2 text-right font-medium">Marża</th>
-              <th className="px-2 py-2 text-right font-medium">{base ? 'Cena BL' : 'Sugerowana'}</th>
-              <th className="px-2 py-2 text-right font-medium">Marża</th>
-              <th className="px-2 py-2 text-right font-medium">Różnica</th>
-              <th className="px-2 py-2 font-medium">Inne sklepy</th>
-              <th className="px-2 py-2 text-right font-medium">Nowa cena</th>
-            </tr>
-          </thead>
-          <tbody data-drag-select-scope>
-            {batch.lines.map((line) => (
-              <LineRow
-                key={line.id}
-                storeId={storeId}
-                store={store}
-                overview={overview}
-                line={line}
-                price={prices[line.id] ?? ''}
-                onPrice={(text) => onPrice(line.id, text)}
-                checked={selected.has(line.id)}
-                onCheck={(on) => onToggle([line.id], on)}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   )
 }
@@ -310,6 +324,8 @@ function LineRow({
   const storeName = (id: string) => overview.stores.find((item) => item.id === id)
   const parsed = parseNumber(price)
   const bad = price.trim() !== '' && (typeof parsed !== 'number' || parsed <= 0)
+  const newMargin = !bad && typeof parsed === 'number' ? margin(parsed, line) : null
+  const shownMargin = newMargin ?? saleMargin
   const difference = line.suggestedPrice != null && line.salePrice != null ? line.suggestedPrice - line.salePrice : null
 
   return (
@@ -347,8 +363,31 @@ function LineRow({
             </span>
           )}
         </td>
-        <td className={cn('px-2 py-1.5 text-right', saleMargin != null && saleMargin < 0 && 'text-destructive')}>
-          {formatPercent(saleMargin == null ? null : Math.round(saleMargin * 100) / 100)}
+        <td className="px-2 py-1.5 text-right">
+          <input
+            inputMode="decimal"
+            value={price}
+            placeholder={line.promoPrice != null ? 'cena zwykła' : ''}
+            aria-label={`Nowa cena ${line.name}`}
+            aria-invalid={bad || undefined}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => onPrice(event.target.value)}
+            className={cn(inputClass, bad && 'border-destructive ring-3 ring-destructive/20')}
+          />
+        </td>
+        <td
+          className={cn(
+            'px-2 py-1.5 text-right',
+            newMargin != null && 'font-semibold',
+            shownMargin != null && shownMargin < 0 && 'text-destructive',
+          )}
+        >
+          {formatPercent(shownMargin == null ? null : Math.round(shownMargin * 100) / 100)}
+          {newMargin != null && saleMargin != null && (
+            <span className="block text-xs font-normal text-muted-foreground">
+              było {formatPercent(Math.round(saleMargin * 100) / 100)}
+            </span>
+          )}
         </td>
         <td className="px-2 py-1.5 text-right font-medium">{formatPrice(line.suggestedPrice)}</td>
         <td className="px-2 py-1.5 text-right">
@@ -405,24 +444,12 @@ function LineRow({
             )}
           </div>
         </td>
-        <td className="px-2 py-1.5 text-right">
-          <input
-            inputMode="decimal"
-            value={price}
-            placeholder={line.promoPrice != null ? 'cena zwykła' : ''}
-            aria-label={`Nowa cena ${line.name}`}
-            aria-invalid={bad || undefined}
-            onFocus={(event) => event.target.select()}
-            onChange={(event) => onPrice(event.target.value)}
-            className={cn(inputClass, bad && 'border-destructive ring-3 ring-destructive/20')}
-          />
-        </td>
       </tr>
       {expanded &&
         priced.map((item) => (
           <tr key={item.storeId} className="bg-muted/30 text-xs">
             <td />
-            <td colSpan={9} className="px-2 py-1 text-right text-muted-foreground">
+            <td colSpan={10} className="px-2 py-1 text-right text-muted-foreground">
               {storeName(item.storeId)?.number} {storeName(item.storeId)?.name}
               {item.name && ` · ${item.name}`}
               {item.linkId && ' · połączony'}
@@ -431,7 +458,6 @@ function LineRow({
               {formatPrice(item.salePrice)}
               <Versus value={versus(item.salePrice, line.salePrice)} />
             </td>
-            <td />
           </tr>
         ))}
       {linking && (

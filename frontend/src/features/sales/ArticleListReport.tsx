@@ -1,9 +1,16 @@
-import { Fragment } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { DownloadIcon, FileSpreadsheetIcon, PrinterIcon, RotateCcwIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
-import { DateField, MultiComboboxField, NomenclatureTreeField, SearchableSelectField, SegmentedField, TextField } from '@/components/form'
+import {
+  DateField,
+  MultiComboboxField,
+  NomenclatureTreeField,
+  SearchableSelectField,
+  SegmentedField,
+  TextField,
+} from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
@@ -159,19 +166,24 @@ const STOCK: Choice[] = [
   { value: 'minus', label: 'Ujemny', param: 'minus', api: 'NEGATIVE' },
 ]
 
-/** Filtry tak / nie: parametr w adresie, nazwa w API, etykieta i wybory. */
+/**
+ * Filtry tak / nie w kolejności na ekranie: parametr w adresie, nazwa w API, etykieta i wybory. Po stanie magazynu
+ * idzie pochodzenie (cadencier), promocja, kaucja (z wyborem kodu kaucji) i to, czy artykuł był kiedyś zakupiony.
+ */
 const FLAGS = [
-  { param: 'cadencier', api: 'cadencier', label: 'Cadencier', options: choices('W cadencier', 'Poza') },
-  { param: 'promocja', api: 'promotion', label: 'Promocja z kasy', options: choices('Teraz w promocji', 'Bez') },
-  { param: 'kaucja', api: 'deposit', label: 'Kaucja', options: choices('Z kaucją', 'Bez') },
   {
-    param: 'aktywny',
-    api: 'active',
-    label: 'Aktywny',
-    options: choices('Aktywne', 'Nieaktywne', 'ACTIVE', 'INACTIVE'),
+    param: 'cadencier',
+    api: 'cadencier',
+    label: 'Pochodzenie',
+    options: choices('Z cadencier', 'Spoza cadencier'),
   },
-  { param: 'dostawy', api: 'delivery', label: 'Dostawy', options: choices('Była dostawa', 'Nigdy') },
+  { param: 'promocja', api: 'promotion', label: 'Promocja', options: choices('W promocji', 'Bez promocji') },
+  { param: 'kaucja', api: 'deposit', label: 'Kaucja', options: choices('Z kaucją', 'Bez kaucji') },
+  { param: 'dostawy', api: 'delivery', label: 'Czy zakupiony', options: choices('Tak', 'Nigdy') },
 ] as const
+
+const DEPOSIT_FLAG = 'kaucja'
+const DEPOSIT_CODES = 'kaucja_kod'
 
 /** Zakresy od-do: parametry w adresie i nazwy w API. */
 const RANGES = [
@@ -210,6 +222,7 @@ const FILTER_PARAMS = [
   'dost_do',
   'wszystkie',
   'nie_towar',
+  DEPOSIT_CODES,
   ...FLAGS.map((flag) => flag.param),
   ...RANGES.flatMap((range) => [range.from, range.to]),
 ]
@@ -253,6 +266,7 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
     units: params.getAll('jedn'),
     kinds: params.getAll('rodzaj'),
     vatRates: params.getAll('vat'),
+    depositCodes: params.getAll(DEPOSIT_CODES),
     stock: stock.api,
     deliveredFrom: params.get('dost_od'),
     deliveredTo: params.get('dost_do'),
@@ -406,24 +420,62 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
           )}
         </div>
 
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <SegmentedField
-            label="Stan"
-            options={STOCK.map(({ value, label }) => ({ value, label }))}
-            value={stock.value}
-            onChange={(next) => update({ stan: STOCK.find((option) => option.value === next)?.param ?? null })}
-          />
-          {FLAGS.map((flag) => (
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
+          <FilterGroup label="Stan mag.">
             <SegmentedField
-              key={flag.param}
-              label={flag.label}
-              options={flag.options.map(({ value, label }) => ({ value, label }))}
-              value={flag.options.find((option) => option.param === params.get(flag.param))?.value ?? 'all'}
-              onChange={(next) =>
-                update({ [flag.param]: flag.options.find((option) => option.value === next)?.param ?? null })
-              }
+              label="Stan mag."
+              size="field"
+              options={STOCK.map(({ value, label }) => ({ value, label }))}
+              value={stock.value}
+              onChange={(next) => update({ stan: STOCK.find((option) => option.value === next)?.param ?? null })}
             />
-          ))}
+          </FilterGroup>
+          {FLAGS.map((flag) => {
+            const value = flag.options.find((option) => option.param === params.get(flag.param))?.value ?? 'all'
+            const field = (
+              <SegmentedField
+                label={flag.label}
+                size="field"
+                options={flag.options.map(({ value, label }) => ({ value, label }))}
+                value={value}
+                onChange={(next) => {
+                  const param = flag.options.find((option) => option.value === next)?.param ?? null
+                  // „Bez kaucji” nie ma kodu kaucji, więc wybrane kody znikają razem z tym wyborem.
+                  update({
+                    [flag.param]: param,
+                    ...(flag.param === DEPOSIT_FLAG && next === 'without' ? { [DEPOSIT_CODES]: null } : {}),
+                  })
+                }}
+              />
+            )
+            if (flag.param !== DEPOSIT_FLAG || value === 'without') {
+              return (
+                <FilterGroup key={flag.param} label={flag.label}>
+                  {field}
+                </FilterGroup>
+              )
+            }
+            return (
+              <FilterGroup key={flag.param} label={flag.label}>
+                <div className="flex flex-wrap items-end gap-2">
+                  {field}
+                  <div className="w-72">
+                    <MultiComboboxField
+                      label="Jaka kaucja"
+                      options={(options?.deposits ?? []).map((option) => ({
+                        value: option.value,
+                        label: option.label,
+                        hint: String(option.count),
+                      }))}
+                      value={params.getAll(DEPOSIT_CODES)}
+                      onChange={(codes) => update({ [DEPOSIT_CODES]: codes, [DEPOSIT_FLAG]: null })}
+                      placeholder="Szukaj kaucji…"
+                    />
+                  </div>
+                </div>
+              </FilterGroup>
+            )
+          })}
         </div>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -565,6 +617,18 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
         </div>
       )}
     </>
+  )
+}
+
+/** Podpis nad przełącznikiem filtra: sam przełącznik pokazuje tylko wybory („Wszystkie”, „Tak”, „Nigdy”). */
+function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span aria-hidden className="text-xs font-medium text-muted-foreground">
+        {label}
+      </span>
+      {children}
+    </div>
   )
 }
 

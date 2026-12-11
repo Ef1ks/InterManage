@@ -5,6 +5,7 @@ import { FullPageMessage } from '@/components/FullPageMessage'
 import { HowTo } from '@/components/HowTo'
 import { PageHeader } from '@/components/PageHeader'
 import { Card } from '@/components/ui/card'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { useCan } from '@/features/auth/api'
 import { formatMoney } from '@/features/documents/format'
 import { useStocktakes } from '@/features/stocktake/api'
@@ -55,7 +56,7 @@ function StocktakeList({ store }: { store: StoreSummary }) {
       />
       {canEdit && <StocktakeUpload storeId={store.id} title="Wgraj raport porównania stanów" />}
       {stocktakes.isPending ? (
-        <p className="text-sm text-muted-foreground">Wczytywanie…</p>
+        <LoadingPanel className="h-72 rounded-xl" />
       ) : stocktakes.isError ? (
         <p className="text-sm text-destructive">Nie udało się wczytać inwentur. Spróbuj ponownie.</p>
       ) : stocktakes.data.length === 0 ? (

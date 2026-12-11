@@ -9,10 +9,16 @@ import { useMediaQuery } from '@/lib/use-media-query'
  * inną stronę, ale zamknięcie okienka w jednym oknie nie zamyka go w drugim, a nowe okno przeglądarki zaczyna bez niego.
  */
 
-export type DockState = { open: boolean; minimized: boolean; conversationId: string | null }
+export type DockState = {
+  open: boolean
+  minimized: boolean
+  conversationId: string | null
+  /** Przyszła nowa wiadomość, a okienko jest zwinięte: pasek miga, aż ktoś go rozwinie. */
+  alert: boolean
+}
 
 const KEY = 'intermanage.chatDock'
-const CLOSED: DockState = { open: false, minimized: false, conversationId: null }
+const CLOSED: DockState = { open: false, minimized: false, conversationId: null, alert: false }
 
 function read(): DockState {
   try {
@@ -22,6 +28,7 @@ function read(): DockState {
       open: stored.open === true,
       minimized: stored.minimized === true,
       conversationId: typeof stored.conversationId === 'string' ? stored.conversationId : null,
+      alert: stored.alert === true,
     }
   } catch {
     return CLOSED
@@ -32,7 +39,12 @@ let state: DockState = read()
 const listeners = new Set<() => void>()
 
 function set(next: DockState) {
-  if (next.open === state.open && next.minimized === state.minimized && next.conversationId === state.conversationId)
+  if (
+    next.open === state.open &&
+    next.minimized === state.minimized &&
+    next.conversationId === state.conversationId &&
+    next.alert === state.alert
+  )
     return
   state = next
   try {
@@ -54,7 +66,7 @@ export function useChatDock(): DockState {
 }
 
 export function openChatDock(conversationId: string | null = null) {
-  set({ open: true, minimized: false, conversationId })
+  set({ open: true, minimized: false, conversationId, alert: false })
 }
 
 export function showDockConversation(conversationId: string | null) {
@@ -62,12 +74,26 @@ export function showDockConversation(conversationId: string | null) {
 }
 
 export function closeChatDock() {
-  set({ ...state, open: false, minimized: false })
+  set({ ...state, open: false, minimized: false, alert: false })
 }
 
 /** Zwija okienko do paska na dole (rozmowa zostaje) albo je rozwija. */
 export function setChatDockMinimized(minimized: boolean) {
-  set({ ...state, minimized })
+  set({ ...state, minimized, alert: minimized ? state.alert : false })
+}
+
+/**
+ * Nowa wiadomość poza okienkiem: zamknięte okienko pokazuje się zwinięte do paska z tą rozmową i liczbą
+ * nieprzeczytanych, a pasek miga, aż ktoś go rozwinie. Rozwiniętego okienka nie rusza (wiadomość widać na liście).
+ * Zwinięty pasek z rozmową przechodzi na rozmowę z nową wiadomością; zwinięta lista zostaje (licznik wszystkich).
+ */
+export function alertChatDock(conversationId: string) {
+  if (state.open && !state.minimized) return
+  if (!state.open) {
+    set({ open: true, minimized: true, conversationId, alert: true })
+    return
+  }
+  set({ ...state, conversationId: state.conversationId === null ? null : conversationId, alert: true })
 }
 
 /** Rozmowa widoczna teraz w okienku (powiadomienia jej nie zgłaszają). Okienko jest tylko od szerokości lg. */

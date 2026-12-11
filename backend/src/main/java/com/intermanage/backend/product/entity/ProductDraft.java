@@ -231,6 +231,14 @@ public class ProductDraft {
         return fileName;
     }
 
+    public String getSupplierName() {
+        return supplierName;
+    }
+
+    public String getInvoiceNumber() {
+        return invoiceNumber;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

@@ -14,6 +14,7 @@ import { api } from '@/lib/api'
 import { BACKGROUND, BACKGROUND_STALE, livePoll } from '@/lib/poll'
 import type { SortState } from '@/lib/table-sort'
 import type {
+  PendingArticle,
   DataEntryCatalogArticle,
   DataEntryCatalogListPage,
   CorrectionDelivery,
@@ -615,6 +616,15 @@ export function useLinkSuggestions(storeId: string, text: string, sellerNip: str
       return api<DataEntryCatalogArticle[]>(`${path(storeId)}/link-suggestions?${params}`)
     },
     enabled: enabled && text.trim() !== '',
+  })
+}
+
+/** Artykuły wprowadzone do programu sklepu, których nie ma jeszcze w kartotece (do przypisania pozycji faktury). */
+export function usePendingArticles(storeId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'data-entry', 'product-drafts'],
+    queryFn: () => api<PendingArticle[]>(`${path(storeId)}/product-drafts`),
+    enabled,
   })
 }
 

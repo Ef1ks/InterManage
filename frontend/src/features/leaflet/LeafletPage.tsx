@@ -21,6 +21,7 @@ import { HowTo } from '@/components/HowTo'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { meaPath } from '@/features/base-delivery/paths'
 import { ColumnFilter } from '@/features/data-entry/ColumnFilter'
 import { CatalogListDialog } from '@/features/data-entry/CatalogListDialog'
@@ -531,9 +532,10 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
           Nie udało się wczytać gazetki (mogła zostać wgrana ponownie). Wybierz ją z „Wgrane wcześniej”.
         </p>
       ) : !data ? (
-        <p className="px-1 py-6 text-sm text-muted-foreground">
-          Wczytywanie gazetki… Nowe pozycje AI porównuje z kartoteką, to może potrwać do minuty.
-        </p>
+        <LoadingPanel
+          className="h-96 rounded-lg"
+          label="Wczytuję gazetkę… Nowe pozycje AI porównuje z kartoteką, to może potrwać do minuty."
+        />
       ) : (
         <div className="rounded-lg border bg-card">
           <table className="w-full border-separate border-spacing-0 text-sm">

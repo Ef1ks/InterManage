@@ -31,7 +31,7 @@ public record ArticleListReport(String storeNumber, String storeName, LocalDateT
 
     /** Wartości do wyboru w filtrach, z liczbą artykułów kartoteki (bez filtrów). */
     public record Options(List<Option> brands, List<Option> suppliers, List<Option> units, List<Option> kinds,
-            List<Option> vatRates) {
+            List<Option> vatRates, List<Option> deposits) {
     }
 
     public record Option(String value, String label, int count) {

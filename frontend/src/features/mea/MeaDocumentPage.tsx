@@ -84,7 +84,7 @@ function StoreMeaDocument({ store, number }: { store: StoreSummary; number: stri
         Moduł MEA
       </BackLink>
       {document.isPending ? (
-        <p className="px-1 py-6 text-sm text-muted-foreground">Wczytywanie dokumentu MEA {number} z portalu…</p>
+        <LoadingPanel className="h-96 rounded-xl" label={`Wczytuję dokument MEA ${number} z portalu…`} />
       ) : document.isError ? (
         <FullPageMessage
           title={`Nie udało się wczytać MEA ${number}`}

@@ -11,6 +11,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { useCan } from '@/features/auth/api'
 import { formatMoney, formatQuantity } from '@/features/documents/format'
 import { nomenclatureName, StatTile } from '@/features/sales/report-parts'
@@ -65,7 +66,7 @@ export function StocktakeDetail({ store }: { store: StoreSummary }) {
   const { id = '' } = useParams()
   const stocktake = useStocktake(store.id, id)
 
-  if (stocktake.isPending) return <p className="text-sm text-muted-foreground">Wczytywanie…</p>
+  if (stocktake.isPending) return <LoadingPanel className="h-96 rounded-xl" />
   if (stocktake.isError) {
     return (
       <>
@@ -296,7 +297,8 @@ function ViewNote({ view }: { view: View }) {
   if (view === 'production') {
     return (
       <p className="text-sm text-muted-foreground">
-        Mięso, drób i garmaż: surowiec bez rozchodu i wyroby bez przychodu. To nierozliczona produkcja, nie błąd liczenia.
+        Mięso, drób i garmaż: surowiec bez rozchodu i wyroby bez przychodu. To nierozliczona produkcja, nie błąd
+        liczenia.
       </p>
     )
   }

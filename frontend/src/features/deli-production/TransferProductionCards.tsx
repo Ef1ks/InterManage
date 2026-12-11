@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { useCan } from '@/features/auth/api'
 import {
   documentCardPdfPath,
@@ -116,7 +117,7 @@ function Candidates({
 }) {
   const { data: candidates, isPending } = useProductionCardCandidates(storeId, type, documentId, true)
 
-  if (isPending) return <p className="py-6 text-center text-sm text-muted-foreground">Wczytywanie kart…</p>
+  if (isPending) return <LoadingPanel className="h-32 rounded-lg" label="Wczytuję karty…" />
   if (!candidates || candidates.length === 0) {
     return (
       <p className="py-6 text-center text-sm text-muted-foreground">
@@ -182,7 +183,13 @@ function CardList({
           <div className="ml-auto flex items-center gap-1">
             <PdfButtons compact path={pdfPath(card)} fileName={`karta-produkcji-${card.productionDate}.pdf`} />
             {onRemove && (
-              <Button variant="ghost" size="icon" aria-label="Odepnij kartę" title="Odepnij" onClick={() => onRemove(card)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Odepnij kartę"
+                title="Odepnij"
+                onClick={() => onRemove(card)}
+              >
                 <XIcon />
               </Button>
             )}

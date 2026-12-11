@@ -9,13 +9,13 @@ import type { ChatConversation } from '@/lib/types'
 import { useMediaQuery } from '@/lib/use-media-query'
 
 import { chatKey, useChatUnread } from './api'
-import { closeChatDock, DOCK_MEDIA, openChatDock, useChatDock } from './dock'
+import { closeChatDock, DOCK_MEDIA, openChatDock, setChatDockMinimized, useChatDock } from './dock'
 import { CHAT_PATH, CONVERSATION_PARAM } from './notifications'
 
 /**
  * Czat w nagłówku (zawsze widoczny, w przeciwieństwie do zwijanego menu) z licznikiem nieprzeczytanych. Klik otwiera
  * najświeższą rozmowę z nieprzeczytanymi, bez nich listę rozmów: na szerokim ekranie w okienku w prawym dolnym rogu
- * (ChatDock, drugi klik je zamyka), na wąskim i na stronie czatu jako stronę.
+ * (ChatDock, drugi klik je zamyka, a zwinięte rozwija), na wąskim i na stronie czatu jako stronę.
  */
 export function ChatHeaderButton() {
   const { data } = useChatUnread()
@@ -36,7 +36,9 @@ export function ChatHeaderButton() {
 
   const open = async () => {
     if (inDock && dock.open) {
-      closeChatDock()
+      // Zwinięty pasek (np. sam pokazany po nowej wiadomości) rozwija się, rozwinięte okienko zamyka.
+      if (dock.minimized) setChatDockMinimized(false)
+      else closeChatDock()
       return
     }
     if (count === 0) {
@@ -62,7 +64,7 @@ export function ChatHeaderButton() {
       variant="ghost"
       size="icon"
       className="relative"
-      aria-pressed={inDock ? dock.open : undefined}
+      aria-pressed={inDock ? dock.open && !dock.minimized : undefined}
       aria-label={label}
       title={label}
       onClick={() => void open()}

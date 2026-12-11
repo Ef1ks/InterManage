@@ -36,6 +36,8 @@ import com.intermanage.backend.document.repository.DocumentLineRepository.LastDe
 import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.pricecheck.entity.PriceCheckCategory;
 import com.intermanage.backend.pricecheck.repository.PriceCheckCategoryRepository;
+import com.intermanage.backend.product.entity.DepositKind;
+import com.intermanage.backend.product.repository.DepositKindRepository;
 import com.intermanage.backend.product.repository.ProductImportRepository;
 import com.intermanage.backend.sales.component.ArticleListColumn;
 import com.intermanage.backend.sales.component.ArticleListPdf;
@@ -85,11 +87,12 @@ public class ArticleListService {
     private final SaleRepository sales;
     private final ArticleListPdf reportPdf;
     private final XlsxWriter xlsx;
+    private final DepositKindRepository depositKinds;
 
     public ArticleListService(ArticleListRepository articles, DocumentLineRepository documentLines,
             PriceCheckCategoryRepository categories, ProductImportRepository productImports, StoreRepository stores,
             AppUserRepository users, SalesReportService salesReports, SaleRepository sales, ArticleListPdf reportPdf,
-            XlsxWriter xlsx) {
+            XlsxWriter xlsx, DepositKindRepository depositKinds) {
         this.articles = articles;
         this.documentLines = documentLines;
         this.categories = categories;
@@ -100,6 +103,7 @@ public class ArticleListService {
         this.sales = sales;
         this.reportPdf = reportPdf;
         this.xlsx = xlsx;
+        this.depositKinds = depositKinds;
     }
 
     /** Podgląd: liczby i grupy z całości, artykuły do {@link #PREVIEW_LIMIT}. */
@@ -200,7 +204,7 @@ public class ArticleListService {
                 .filter(row -> Boolean.TRUE.equals(request.withNotGoods()) || !RegionGroups.isNotGoods(row.getSubfamilyCode()))
                 .map(row -> item(row, deliveries.get(row.getItm8())))
                 .toList();
-        Options options = options(base);
+        Options options = options(base, depositNames(storeId));
 
         Predicate<Item> filter = filters(request, categories.findActive(storeId));
         List<Item> items = base.stream().filter(filter)
@@ -345,8 +349,11 @@ public class ArticleListService {
         range(checks, Item::stockValue, request.valueFrom(), request.valueTo());
         flag(checks, request.cadencier(), Item::cadencier, "cadencier");
         flag(checks, request.promotion(), item -> item.promoPrice() != null, "promocji");
-        flag(checks, request.deposit(), item -> item.depositCode() != null && item.depositCode() != 0
-                && item.depositCode() != 99, "kaucji");
+        flag(checks, request.deposit(), ArticleListService::hasDeposit, "kaucji");
+        if (request.depositCodes() != null && !request.depositCodes().isEmpty()) {
+            Set<Integer> codes = new HashSet<>(request.depositCodes());
+            checks.add(item -> hasDeposit(item) && codes.contains(item.depositCode().intValue()));
+        }
         flag(checks, request.delivery(), item -> item.lastDeliveryDate() != null, "dostaw");
         if (present(request.active())) {
             boolean active = switch (request.active()) {
@@ -373,6 +380,23 @@ public class ArticleListService {
         if (to != null) {
             checks.add(item -> value.apply(item) != null && value.apply(item).compareTo(to) <= 0);
         }
+    }
+
+    /** Kod 0 i 99 w kartotece to brak kaucji. */
+    private static boolean hasDeposit(Item item) {
+        return item.depositCode() != null && item.depositCode() != 0 && item.depositCode() != 99;
+    }
+
+    /** Nazwy kodów kaucji z listy opakowań zwrotnych sklepu: „70 KAUCJA PUSZKA METALOWA · 0,50 zł”. */
+    private Map<Integer, String> depositNames(UUID storeId) {
+        Map<Integer, String> names = new HashMap<>();
+        for (DepositKind kind : depositKinds.findAllByStore(storeId)) {
+            String value = kind.getValue() == null ? ""
+                    : " · " + kind.getValue().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString().replace('.', ',')
+                            + " zł";
+            names.put((int) kind.getCode(), kind.getCode() + " " + kind.getName() + value);
+        }
+        return names;
     }
 
     private static void flag(List<Predicate<Item>> checks, String mode, Predicate<Item> has, String what) {
@@ -429,13 +453,14 @@ public class ArticleListService {
         }).toList();
     }
 
-    private static Options options(List<Item> base) {
+    private static Options options(List<Item> base, Map<Integer, String> depositNames) {
         Map<String, Integer> brandCounts = new HashMap<>();
         Map<String, Integer> supplierCounts = new HashMap<>();
         Map<String, String> supplierNames = new HashMap<>();
         Map<String, Integer> unitCounts = new HashMap<>();
         Map<String, Integer> kindCounts = new HashMap<>();
         Map<Integer, Integer> vatCounts = new HashMap<>();
+        Map<Integer, Integer> depositCounts = new HashMap<>();
         for (Item item : base) {
             String brand = TopSalesService.brandKey(item.brand());
             if (!brand.isEmpty()) {
@@ -451,6 +476,9 @@ public class ArticleListService {
             if (item.vatRate() != null) {
                 vatCounts.merge(item.vatRate(), 1, Integer::sum);
             }
+            if (hasDeposit(item)) {
+                depositCounts.merge(item.depositCode().intValue(), 1, Integer::sum);
+            }
         }
         return new Options(
                 byText(brandCounts, Function.identity()),
@@ -463,6 +491,11 @@ public class ArticleListService {
                 byText(kindCounts, value -> value.isEmpty() ? "brak" : value),
                 vatCounts.entrySet().stream().sorted(Map.Entry.comparingByKey())
                         .map(entry -> new Option(String.valueOf(entry.getKey()), entry.getKey() + "%", entry.getValue()))
+                        .toList(),
+                depositCounts.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                        .map(entry -> new Option(String.valueOf(entry.getKey()),
+                                depositNames.getOrDefault(entry.getKey(), "Kod kaucji " + entry.getKey()),
+                                entry.getValue()))
                         .toList());
     }
 
@@ -519,10 +552,14 @@ public class ArticleListService {
         rangeNote(notes, "Cena sprzedaży", request.saleFrom(), request.saleTo(), " zł");
         rangeNote(notes, "Marża", request.marginFrom(), request.marginTo(), "%");
         rangeNote(notes, "Wartość stanu", request.valueFrom(), request.valueTo(), " zł");
-        flagNote(notes, request.cadencier(), "W cadencier", "Poza cadencier");
-        flagNote(notes, request.promotion(), "W promocji z kasy", "Bez promocji z kasy");
+        flagNote(notes, request.cadencier(), "Z cadencier", "Spoza cadencier");
+        flagNote(notes, request.promotion(), "W promocji", "Bez promocji");
         flagNote(notes, request.deposit(), "Z kaucją", "Bez kaucji");
-        flagNote(notes, request.delivery(), "Z dostawą", "Bez żadnej dostawy");
+        if (request.depositCodes() != null && !request.depositCodes().isEmpty()) {
+            notes.add("Kod kaucji: " + request.depositCodes().stream().sorted().map(String::valueOf)
+                    .collect(Collectors.joining(", ")));
+        }
+        flagNote(notes, request.delivery(), "Zakupiony", "Nigdy nie zakupiony");
         if ("ACTIVE".equals(request.active())) {
             notes.add("Tylko aktywne");
         } else if ("INACTIVE".equals(request.active())) {

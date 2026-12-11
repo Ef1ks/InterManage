@@ -4,6 +4,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -27,7 +28,9 @@ import com.intermanage.backend.dataentry.dto.ProductDraftRequest;
 import com.intermanage.backend.dataentry.dto.ProductDraftResult;
 import com.intermanage.backend.dataentry.dto.ProductFileRequest;
 import com.intermanage.backend.dataentry.entity.DataEntryInvoiceClosing;
+import com.intermanage.backend.dataentry.dto.PendingArticle;
 import com.intermanage.backend.dataentry.entity.ProductFileExport;
+import com.intermanage.backend.dataentry.mapper.PendingArticleMapper;
 import com.intermanage.backend.dataentry.repository.DataEntryInvoiceClosingRepository;
 import com.intermanage.backend.dataentry.repository.ProductFileExportRepository;
 import com.intermanage.backend.product.entity.ProductDraft;
@@ -63,11 +66,13 @@ public class DataEntryProductFileService {
     private final DataEntryInvoiceClosingRepository closings;
     private final MercalysSupplierCreationRepository creations;
     private final JsonMapper json;
+    private final PendingArticleMapper pendingMapper;
 
     public DataEntryProductFileService(XlsWriter xlsWriter, SupplierRepository suppliers,
             ProductDraftRepository drafts, StoreRepository stores, AppUserRepository users,
             ProductFileExportRepository exports, MercalysSupplierCreationRepository creations, JsonMapper json,
-            DataEntryInvoiceClosingRepository closings) {
+            DataEntryInvoiceClosingRepository closings, PendingArticleMapper pendingMapper) {
+        this.pendingMapper = pendingMapper;
         this.json = json;
         this.closings = closings;
         this.exports = exports;
@@ -256,6 +261,17 @@ public class DataEntryProductFileService {
     public Optional<ProductDraftResult> confirm(UUID storeId, ProductFileExport export, UUID userId) {
         return export.getRequest() == null ? Optional.empty() : Optional.of(confirm(storeId, new ProductDraftRequest(
                 export.getFileName(), json.readValue(export.getRequest(), ProductFileRequest.class)), userId));
+    }
+
+    /**
+     * Artykuły wprowadzone do programu sklepu, których nie ma jeszcze w kartotece (oczekujące szkice), od najnowszych:
+     * da się je wybrać przy przypisaniu pozycji faktury, zanim przyjdzie raport kartoteki.
+     */
+    @Transactional(readOnly = true)
+    public List<PendingArticle> pending(UUID storeId) {
+        return drafts.findPending(storeId).stream()
+                .sorted(Comparator.comparing(ProductDraft::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(pendingMapper::toPending).toList();
     }
 
     /** „Cofnij” potwierdzenia: szkice dostają znacznik, a szkice, które zastąpiły, wracają do oczekujących. */

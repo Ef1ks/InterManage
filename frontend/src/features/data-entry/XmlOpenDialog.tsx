@@ -18,6 +18,7 @@ import {
   useXmlHistory,
   xmlHistoryFilePath,
 } from './api'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 /** Najwięcej zapisów tymczasowych w sklepie (starszy znika przy kolejnym zapisie). */
 const TEMPORARY_LIMIT = 10
@@ -206,10 +207,7 @@ function StoredList({
         {heading}
       </h3>
       {query.isPending ? (
-        <p className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-          <LoaderCircleIcon className="size-4 animate-spin" />
-          Wczytuję listę…
-        </p>
+        <LoadingPanel className="h-32 rounded-lg" label="Wczytuję listę…" />
       ) : query.isError ? (
         <p className="py-4 text-sm text-destructive">Nie udało się pobrać listy.</p>
       ) : items.length === 0 ? (
@@ -226,9 +224,7 @@ function StoredList({
               >
                 <span className="flex items-baseline gap-2">
                   <span className="truncate font-medium">{title(item)}</span>
-                  {loadingId === item.id && (
-                    <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin self-center" />
-                  )}
+                  {loadingId === item.id && <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin self-center" />}
                 </span>
                 <span className="block truncate text-xs text-muted-foreground tabular-nums">
                   Dokument z {formatDate(item.documentDate)} · {item.lineCount}{' '}

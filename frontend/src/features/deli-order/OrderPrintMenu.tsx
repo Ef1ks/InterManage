@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { type OrderPrintVariant, orderSectionsPrintPath, useOrderPrintSections } from '@/features/deli-order/api'
 import { ApiError, printFile } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 const VARIANTS: { variant: OrderPrintVariant; label: string; hint: string; form: boolean }[] = [
   { variant: 'ORDER', label: 'Zamówienie', hint: 'Zamówione pozycje z ilościami', form: false },
@@ -155,7 +156,7 @@ function PrintForm({ storeId, orderId, onDone }: Props & { onDone: () => void })
       {sections.isError ? (
         <p className="text-sm text-destructive">Nie udało się wczytać działów.</p>
       ) : sections.isPending ? (
-        <p className="text-sm text-muted-foreground">Wczytuję działy…</p>
+        <LoadingPanel className="h-24 rounded-lg" label="Wczytuję działy…" />
       ) : all.length === 0 ? (
         <p className="text-sm text-muted-foreground">Brak działów do wydruku.</p>
       ) : (

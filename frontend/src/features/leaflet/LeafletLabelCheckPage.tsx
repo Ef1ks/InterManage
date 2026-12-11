@@ -4,6 +4,7 @@ import { FullPageMessage } from '@/components/FullPageMessage'
 import { PageHeader } from '@/components/PageHeader'
 import { SearchInput } from '@/components/SearchInput'
 import { Card } from '@/components/ui/card'
+import { LoadingPanel } from '@/components/LoadingPanel'
 import { formatDocumentDate } from '@/features/documents/format'
 import { MIN_LABEL_QUERY, useLeafletLabelCheck } from '@/features/leaflet/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
@@ -63,7 +64,7 @@ function StoreLabelCheck({ store }: { store: StoreSummary }) {
       {tooShort ? (
         <p className="text-sm text-muted-foreground">Zeskanuj artykuł albo wpisz co najmniej 3 znaki.</p>
       ) : check.isPending ? (
-        <p className="text-sm text-muted-foreground">Szukam…</p>
+        <LoadingPanel className="h-48 rounded-xl" label="Szukam…" />
       ) : check.isError ? (
         <p className="text-sm text-destructive">Nie udało się sprawdzić artykułu. Spróbuj ponownie.</p>
       ) : check.data.articles.length === 0 ? (

@@ -1,6 +1,8 @@
 package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -481,6 +483,77 @@ class DeliveryAutomationIntegrationTests {
                 select count(*) from data_entry_product_links l join products p on p.id = l.product_id
                 where l.store_id = ?::uuid and l.invoice_code = 'ZUREK DOMOWY 500 ML' and p.itm8 = '33333333'
                     and l.deleted_at is null""", Integer.class, storeId)).isEqualTo(1);
+    }
+
+    @Test
+    void wrongArticleFromModelBecomesNewArticleWithEanFromPackageAndBack() throws Exception {
+        soupOfSupplier();
+        when(assistant.available()).thenReturn(true);
+        when(assistant.pickProducts(any())).thenAnswer(call -> {
+            List<DeliveryEntryAssistant.LinkQuestion> questions = call.getArgument(0);
+            return Map.of(questions.getFirst().no(), "33333333");
+        });
+        String id = enteredPreview(NUMBER, SOUP_LINE, "45.50");
+
+        mvc.perform(put(path("/" + id + "/entry/lines/3/new-article")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ean\":\"5901234123458\"}"))
+                .andExpect(status().isBadRequest());
+        // Kod z opakowania jest w kartotece: pozycja dostaje ten artykuł zamiast nowego.
+        mvc.perform(put(path("/" + id + "/entry/lines/3/new-article")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ean\":\"" + SOUP_EAN + "\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(true))
+                .andExpect(jsonPath("$.lines[2].itm8").value("33333333"))
+                .andExpect(jsonPath("$.lines[2].picked").value(true));
+
+        mvc.perform(put(path("/" + id + "/entry/lines/3/new-article")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ean\":\"5901234123457\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("PREVIEW"));
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(false))
+                .andExpect(jsonPath("$.lines[2].manual").value(false))
+                .andExpect(jsonPath("$.lines[2].itm8").value(nullValue()))
+                .andExpect(jsonPath("$.lines[2].ean").value("5901234123457"))
+                .andExpect(jsonPath("$.lines[2].picked").value(true))
+                .andExpect(jsonPath("$.lines[2].linkCode").value("ZUREK DOMOWY 500 ML"))
+                .andExpect(jsonPath("$.lines[2].name").value(notNullValue()));
+
+        // Jednak artykuł z kartoteki: pozycja wraca do przypięcia kodu z faktury, bez nowego kodu EAN.
+        mvc.perform(put(path("/" + id + "/entry/lines/3/article")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"itm8\":\"33333333\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(true))
+                .andExpect(jsonPath("$.lines[2].ean").value(SOUP_EAN))
+                .andExpect(jsonPath("$.lines[2].extraEan").value(nullValue()))
+                .andExpect(jsonPath("$.lines[2].linkCode").value("ZUREK DOMOWY 500 ML"));
+    }
+
+    @Test
+    void lineGetsArticleEnteredInStoreProgramBeforeCatalogReport() throws Exception {
+        jdbc.update("""
+                insert into product_drafts (store_id, ean, name, unit, net_content, purchase_price, vat_percent,
+                    sale_price, subfamily_code, supplier_name, invoice_number, file_name)
+                values (?::uuid, '5901234123457', 'ZUREK WIEJSKI 0,5L', 'L', 0.5, 3.0000, 5, 6.49, '110101',
+                    'Piekarnia Sikora', 'FV 1/2026', 'CADBEZP_test.xls')""", storeId);
+        mvc.perform(get("/api/stores/" + storeId + "/data-entry/product-drafts").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].ean").value("5901234123457"))
+                .andExpect(jsonPath("$[0].name").value("ZUREK WIEJSKI 0,5L"));
+        String id = enteredPreview(NUMBER, SOUP_LINE, "45.50");
+
+        mvc.perform(put(path("/" + id + "/entry/lines/3/article")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ean\":\"5901234123457\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.stage").value("PREVIEW"));
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(true))
+                .andExpect(jsonPath("$.lines[2].manual").value(false))
+                .andExpect(jsonPath("$.lines[2].itm8").value(nullValue()))
+                .andExpect(jsonPath("$.lines[2].ean").value("5901234123457"))
+                .andExpect(jsonPath("$.lines[2].name").value("ZUREK WIEJSKI 0,5L"));
     }
 
     /** Żurek w kartotece z dostawcą z listy dostawców (asortyment dostawcy faktury). */

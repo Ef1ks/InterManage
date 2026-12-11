@@ -61,6 +61,7 @@ import com.intermanage.backend.dataentry.dto.OrderFileRequest;
 import com.intermanage.backend.dataentry.dto.ProtocolRequest;
 import com.intermanage.backend.dataentry.dto.SuggestionRequest;
 import com.intermanage.backend.dataentry.dto.SuggestionResponse;
+import com.intermanage.backend.dataentry.dto.PendingArticle;
 import com.intermanage.backend.dataentry.dto.ProductDraftRequest;
 import com.intermanage.backend.dataentry.dto.ProductDraftResult;
 import com.intermanage.backend.dataentry.dto.ProductDraftUndoRequest;
@@ -456,6 +457,13 @@ public class DataEntryController {
     public ProductDraftResult confirmProductFile(@PathVariable UUID storeId,
             @Valid @RequestBody ProductDraftRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         return productFileService.confirm(storeId, request, principal.getId());
+    }
+
+    /** Artykuły wprowadzone do programu sklepu, których nie ma jeszcze w kartotece (do przypisania pozycji faktury). */
+    @GetMapping("/product-drafts")
+    @PreAuthorize(LOOKUP)
+    public List<PendingArticle> pendingArticles(@PathVariable UUID storeId) {
+        return productFileService.pending(storeId);
     }
 
     /** „Cofnij” potwierdzenia pliku CADBEZP. */

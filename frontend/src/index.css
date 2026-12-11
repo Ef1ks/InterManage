@@ -828,6 +828,28 @@ input::-ms-clear {
   animation: chat-typing 1s ease-in-out infinite;
 }
 
+/*
+ * Zwinięte okienko czatu po nowej wiadomości: tło paska miga niebieskim, aż ktoś je rozwinie. Przy ograniczonym ruchu
+ * zostaje stały kolor.
+ */
+.chat-dock-alert {
+  background-color: var(--color-sky-200);
+  animation: chat-dock-alert 1.2s ease-in-out infinite;
+}
+.dark .chat-dock-alert {
+  background-color: var(--color-sky-900);
+}
+@keyframes chat-dock-alert {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-dock-alert {
+    animation: none;
+  }
+}
+
 /* Wiadomość, do której przeszedł klik w cytat: tło na chwilę się rozjaśnia i gaśnie. */
 .chat-message-flash {
   animation: chat-message-flash 1.6s ease-out;

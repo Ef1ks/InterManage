@@ -35,6 +35,65 @@ export const CHANGELOG: Release[] = [
     title: 'Protokoły od razu w Mercalys',
     changes: [
       {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: 'Skan kodu skanerem w tabeli (np. w nazwie) nie otwiera już okna pobranych plików przeglądarki, tylko przechodzi do następnej komórki jak Enter. Tak samo w całej aplikacji okno pobranych nie wyskakuje po skanie.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Lista artykułów',
+        text: 'Filtry mają podpisy i prostszą kolejność: Stan mag., Pochodzenie (z cadencier albo spoza), Promocja, Kaucja i Czy zakupiony. Przy kaucji wybierzesz, jaka to kaucja (np. puszka, butelka). Filtr „Aktywny” zniknął.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zakupy warzyw',
+        text: 'Ceny w innych sklepach są szukane po kodzie EAN (albo po połączeniu artykułów), a nie po ITM8.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zakupy warzyw',
+        text: 'Pole nowej ceny stoi obok ceny sprzedaży, a marża od razu liczy się z wpisanej ceny. Dostawy i faktury można zwijać i rozwijać.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: '„Zapisz” (plik XML) i „Dodaj nowe artykuły” nie zapiszą tabeli, w której artykuł nie ma EAN-u albo ma kod zastępczy z faktury. Wpisz EAN z towaru albo przypnij pozycję do artykułu z kartoteki; okno sprawdzenia pokazuje pierwszy taki wiersz.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        text: 'Raporty, strony i okna, które się wczytują (topy, MEA, kody MEA, inwentury, gazetka, karty produkcji, weryfikacja piekarni, nomenklatura w filtrach, kolejki plików, dostawy z portalu, faktury do zamknięcia, cenówki, kalkulacje garmażu, przełączanie kont i inne), pokazują przesuwający się refleks z napisem zamiast samego tekstu, więc widać, że dane się ładują.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Nowa wiadomość na czacie pokazuje na dole ekranu zwinięty czat z rozmową i liczbą nieprzeczytanych, nawet gdy był zamknięty, a pasek miga, aż go rozwiniesz. Przycisk czatu w nagłówku rozwija zwinięty czat.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'W podglądzie dostawy pozycję bez artykułu albo ze złym artykułem dodasz jako nowy artykuł: „Nowy artykuł” w oknie przypisania, zeskanuj kod z opakowania, a AI podpowie nazwę i podrodzinę.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Pozycji dostawy przypiszesz też artykuł już wprowadzony do Mercalys, którego nie ma jeszcze w kartotece (czeka na raport): okno przypisania pokazuje takie artykuły osobno, a zeskanowany kod takiego artykułu od razu go przypisuje.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Artykuł źle dobrany przez AI da się zmienić przy każdej pozycji połączonej przez AI, także przy nowym kodzie EAN uznanym za artykuł z kartoteki i przy nowym artykule („Zmień artykuł”).',
+      },
+      {
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Protokoły',
@@ -50,6 +109,12 @@ export const CHANGELOG: Release[] = [
         kind: 'added',
         area: 'RetiloDo',
         text: 'RetiloDo 1.08 czeka, aż Mercalys wczyta plik protokołu, i drukuje PDF w kilku kopiach.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Oczekujące etykiety',
+        text: 'RetiloDo 1.09: gdy po wydruku etykiet w tabeli zostają pozycje, najpierw je zaznacza (Zaznacz, Zatwierdź) i dopiero drukuje dalej. Gdy Mercalys stoi na innym ekranie i nie otwiera „Oczekuje”, klika Powrót i próbuje jeszcze raz.',
       },
     ],
   },

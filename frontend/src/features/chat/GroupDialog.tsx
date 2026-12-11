@@ -12,6 +12,7 @@ import type { ChatConversation, ChatPerson } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { useCandidates, useChatActions } from './api'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 type Scope = 'store' | 'company'
 
@@ -139,7 +140,11 @@ function GroupForm({ storeId, meId, group, members, canStoreGroup, canCompanyGro
         </div>
         <SearchInput value={query} onChange={setQuery} placeholder="Szukaj osoby" />
         <ul className="max-h-72 overflow-y-auto rounded-lg border" data-drag-select-scope>
-          {isPending && <li className="px-3 py-6 text-center text-sm text-muted-foreground">Wczytuję osoby…</li>}
+          {isPending && (
+            <li>
+              <LoadingPanel className="m-1 h-32 rounded-md" label="Wczytuję osoby…" />
+            </li>
+          )}
           {!isPending && visible.length === 0 && (
             <li className="px-3 py-6 text-center text-sm text-muted-foreground">Nikogo nie znaleziono</li>
           )}

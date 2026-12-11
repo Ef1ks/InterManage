@@ -3530,6 +3530,25 @@ export type DataEntryCatalogListItem = {
 /** Artykuł z kartoteki, nie szkic: tylko taki da się przypiąć, bo przypięcie idzie po ITM8. */
 export type DataEntryCatalogArticle = DataEntryCatalogListItem & { itm8: string }
 
+/**
+ * Artykuł wprowadzony do programu sklepu (wczytanie pliku nowych artykułów potwierdził pracownik albo makro), którego
+ * nie ma jeszcze w kartotece: czeka na raport. Bez ITM8, rozpoznawany po EAN-ie.
+ */
+export type PendingArticle = {
+  ean: string
+  name: string | null
+  brand: string | null
+  unit: string | null
+  netContent: number | null
+  purchasePrice: number | null
+  vatPercent: number | null
+  salePrice: number | null
+  subfamilyCode: string | null
+  supplierName: string | null
+  invoiceNumber: string | null
+  createdAt: string
+}
+
 export type DataEntryCatalogListPage = {
   items: DataEntryCatalogListItem[]
   hasMore: boolean
@@ -6663,6 +6682,8 @@ export type ArticleListReport = {
     units: ArticleListOption[]
     kinds: ArticleListOption[]
     vatRates: ArticleListOption[]
+    /** Kody kaucji z nazwą z listy opakowań zwrotnych. */
+    deposits: ArticleListOption[]
   }
 }
 

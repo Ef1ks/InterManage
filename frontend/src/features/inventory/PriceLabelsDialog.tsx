@@ -14,6 +14,7 @@ import { useProtoFolder } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import type { PriceLabelKind, PriceMarkdown } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 const KINDS: PriceLabelKind[] = ['PRICE_CHANGE', 'MARKDOWN']
 /** Format cenówki w nazwie pliku, gdy pole nazwy jest puste (jak `PriceLabelKind` w backendzie). */
@@ -576,13 +577,14 @@ function PriceLabelsDialog({
           </div>
           <div className="max-h-[48vh] overflow-y-auto rounded-lg border">
             <ul aria-label="Cenówki do wydruku">{pending.map(row)}</ul>
-            {pending.length === 0 && (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {markdowns.isLoading
-                  ? 'Wczytywanie…'
-                  : 'Nowe cenówki pojawią się po przecenie artykułu albo zmianie ceny we wprowadzaniu danych.'}
-              </p>
-            )}
+            {pending.length === 0 &&
+              (markdowns.isLoading ? (
+                <LoadingPanel className="m-1 h-24 rounded-md" />
+              ) : (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  Nowe cenówki pojawią się po przecenie artykułu albo zmianie ceny we wprowadzaniu danych.
+                </p>
+              ))}
           </div>
           {canEdit && pending.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3">

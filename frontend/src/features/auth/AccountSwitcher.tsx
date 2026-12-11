@@ -21,6 +21,7 @@ import {
 import { TwoFactorCodeForm } from '@/features/auth/TwoFactorCodeForm'
 import { ApiError } from '@/lib/api'
 import type { Me, SwitchAccount, SwitchUnlock, TwoFactorChallenge } from '@/lib/types'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 /** Najmniejszy odstęp między samoczynnymi próbami PIN-u, żeby szybkie poprawki nie zasypywały API. */
 const AUTO_SUBMIT_GAP_MS = 1500
@@ -96,7 +97,7 @@ export function AccountSwitcher({
   }
 
   if (accounts.isPending) {
-    return <p className="py-3 text-sm text-muted-foreground">Wczytywanie kont…</p>
+    return <LoadingPanel className="h-24 rounded-lg" label="Wczytuję konta…" />
   }
   if (list.length === 0) {
     return <p className="py-3 text-sm text-muted-foreground">Żadne inne konto nie jest zalogowane w tle.</p>

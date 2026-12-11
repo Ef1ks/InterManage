@@ -1014,12 +1014,14 @@ export function withSplitQuantity(rows: DataEntryRow[], rowId: string, split: Qu
 
 // ---------- walidacja przed eksportem
 
-export type RowProblem = 'invalid-ean' | 'name-too-long' | 'no-subfamily'
+export type RowProblem = 'invalid-ean' | 'no-ean' | 'name-too-long' | 'no-subfamily'
 
 export function rowProblems(row: DataEntryRow): RowProblem[] {
   const problems: RowProblem[] = []
   if (serviceKind(row)) return problems
   if (eanError(row, false)) problems.push('invalid-ean')
+  // Artykuł bez EAN-u albo z kodem zastępczym z faktury (nazwa, indeks dostawcy) poszedłby do pliku z zerami.
+  if ((row.ean === '' && row.name !== '') || (row.ean !== '' && row.eanFallback)) problems.push('no-ean')
   if (row.name.length > NAME_LIMIT) problems.push('name-too-long')
   if (!row.known && row.subfamilyCode === null && (row.ean !== '' || row.name !== '')) problems.push('no-subfamily')
   return problems

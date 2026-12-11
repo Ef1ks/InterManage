@@ -32,6 +32,7 @@ import { cn } from '@/lib/utils'
 
 import { useConfirmClosingArticles, useInvoiceClosingChange, useInvoiceClosings } from './api'
 import { buildDeliveryMacro } from './mercalys-macro'
+import { LoadingPanel } from '@/components/LoadingPanel'
 
 const ROW_GRID = 'grid grid-cols-[auto_minmax(0,1.2fr)_minmax(0,1.5fr)_5rem_6rem_1.75rem] items-center gap-3'
 
@@ -364,11 +365,14 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
           <SectionHeader label="Do zamknięcia" items={pending} unchecked={unchecked} onChange={setAll} />
           <div className="max-h-[32vh] overflow-y-auto rounded-lg border">
             <ul aria-label="Faktury do zamknięcia">{pending.map(row)}</ul>
-            {pending.length === 0 && (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                {closings.isLoading ? 'Wczytywanie…' : 'Nowe faktury pojawią się po zapisaniu pliku XML.'}
-              </p>
-            )}
+            {pending.length === 0 &&
+              (closings.isLoading ? (
+                <LoadingPanel className="m-1 h-24 rounded-md" />
+              ) : (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  Nowe faktury pojawią się po zapisaniu pliku XML.
+                </p>
+              ))}
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <Button

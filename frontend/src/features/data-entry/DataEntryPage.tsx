@@ -1721,12 +1721,17 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   }
   const newArticles = newArticlesOf(productRows)
 
-  // Sam plik CADBEZP nie ma okna sprawdzenia, więc artykuły bez podrodziny i z za długą nazwą trzeba najpierw poprawić.
+  // Sam plik CADBEZP nie ma okna sprawdzenia, więc artykuły bez EAN-u, bez podrodziny i z za długą nazwą trzeba
+  // najpierw poprawić.
+  const noEanProducts = productRows.filter((row) => rowProblems(row).includes('no-ean')).length
   const unfinishedProducts = productRows.filter((row) =>
     rowProblems(row).some((problem) => problem === 'no-subfamily' || problem === 'name-too-long'),
   ).length
   const productFileBlocker =
     badEanTitle ??
+    (noEanProducts > 0
+      ? `Najpierw wpisz EAN z towaru albo przypnij pozycję do artykułu z kartoteki: ${noEanProducts}`
+      : null) ??
     (unfinishedProducts > 0 ? `Najpierw uzupełnij podrodzinę i popraw za długie nazwy: ${unfinishedProducts}` : null)
 
   // Artykuły z kartoteki z ceną sprzedaży inną niż przy wczytaniu (kartoteka albo promocja z kasy) idą do CTRLPRIX.
@@ -1843,6 +1848,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
     )
   const xmlProblems = {
     invalidEan: filled.filter((row) => rowProblems(row).includes('invalid-ean')),
+    noEan: filled.filter((row) => rowProblems(row).includes('no-ean')),
     tooLong: filled.filter((row) => rowProblems(row).includes('name-too-long')),
     noSubfamily: filled.filter((row) => rowProblems(row).includes('no-subfamily')),
   }
@@ -1850,6 +1856,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
     totals.mismatch ||
     conflicts.length > 0 ||
     xmlProblems.invalidEan.length > 0 ||
+    xmlProblems.noEan.length > 0 ||
     xmlProblems.tooLong.length > 0 ||
     xmlProblems.noSubfamily.length > 0
 

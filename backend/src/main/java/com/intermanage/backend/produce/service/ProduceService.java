@@ -307,13 +307,11 @@ public class ProduceService {
         final Map<String, Product> byItm8;
         final List<ProduceOverview.StoreRef> stores;
         final ArticleLinks links;
-        final UUID storeId;
         final Map<UUID, Map<String, Product>> others;
         final LocalDate today = LocalDate.now(StoreTime.ZONE);
 
-        Live(UUID storeId, Map<String, CatalogProduct> catalog, Map<String, Product> byItm8,
+        Live(Map<String, CatalogProduct> catalog, Map<String, Product> byItm8,
                 List<ProduceOverview.StoreRef> stores, ArticleLinks links, Map<UUID, Map<String, Product>> others) {
-            this.storeId = storeId;
             this.catalog = catalog;
             this.byItm8 = byItm8;
             this.stores = stores;
@@ -345,8 +343,7 @@ public class ProduceService {
             CatalogProduct promo = promo(line);
             List<ProduceOverview.StorePrice> prices = new ArrayList<>();
             for (ProduceOverview.StoreRef store : stores) {
-                String itm8 = counterpart(links, storeId, line.getItm8(), store.id());
-                Product other = itm8 == null ? null : others.getOrDefault(store.id(), Map.of()).get(itm8);
+                Product other = others.getOrDefault(store.id(), Map.of()).get(line.getItm8());
                 if (other != null && other.getSalePrice() != null) {
                     prices.add(new ProduceOverview.StorePrice(store.id(), other.getItm8(), other.getName(),
                             other.getSalePrice(), links.linkId(store.id(), other.getItm8())));
@@ -369,26 +366,54 @@ public class ProduceService {
         ArticleLinks links = articleLinks.between(order);
         Map<UUID, Map<String, Product>> others = new HashMap<>();
         for (ProduceOverview.StoreRef store : compared) {
-            Set<String> wanted = itm8s.stream().map(itm8 -> counterpart(links, storeId, itm8, store.id()))
-                    .filter(Objects::nonNull).collect(Collectors.toSet());
-            if (!wanted.isEmpty()) {
-                others.put(store.id(), products.findByStoreIdAndItm8In(store.id(), wanted).stream()
-                        .collect(Collectors.toMap(Product::getItm8, Function.identity(), (a, b) -> a)));
-            }
+            others.put(store.id(), counterparts(store.id(), open, links, storeId));
         }
-        return new Live(storeId, catalog, own, compared, links, others);
+        return new Live(catalog, own, compared, links, others);
     }
 
     /**
-     * ITM8 tego artykułu w innym sklepie: połączony artykuł, a bez połączenia ten sam ITM8 (kod lokalny {@code 99…}
-     * w każdym sklepie jest innym towarem, więc bez połączenia go nie ma).
+     * Odpowiedniki pozycji w innym sklepie, po ITM8 pozycji u nas: połączony artykuł, a bez połączenia artykuł z tym
+     * samym EAN-em (też z multikodów) w kartotece tamtego sklepu. ITM8 nie porównujemy: ten sam kod w innym sklepie
+     * bywa innym towarem.
      */
-    static String counterpart(ArticleLinks links, UUID storeId, String itm8, UUID otherStoreId) {
-        String linked = links.member(links.key(storeId, itm8), otherStoreId);
-        if (linked != null) {
-            return linked;
+    private Map<String, Product> counterparts(UUID otherStoreId, List<ProduceLine> open, ArticleLinks links,
+            UUID storeId) {
+        Map<String, String> wanted = new HashMap<>();
+        Map<String, String> byEan = new HashMap<>();
+        for (ProduceLine line : open) {
+            String linked = links.member(links.key(storeId, line.getItm8()), otherStoreId);
+            if (linked != null) {
+                wanted.putIfAbsent(line.getItm8(), linked);
+            } else {
+                String ean = key(line.getEan());
+                if (ean != null && !ean.isEmpty()) {
+                    byEan.putIfAbsent(line.getItm8(), ean);
+                }
+            }
         }
-        return itm8.replaceFirst("^0+", "").startsWith("99") ? null : itm8;
+        byEan.keySet().removeAll(wanted.keySet());
+        if (!byEan.isEmpty()) {
+            Map<String, CatalogProduct> found = catalog(otherStoreId, List.copyOf(new LinkedHashSet<>(byEan.values())));
+            byEan.forEach((itm8, ean) -> {
+                CatalogProduct product = found.get(ean);
+                if (product != null && !product.draft() && product.itm8() != null) {
+                    wanted.put(itm8, product.itm8());
+                }
+            });
+        }
+        if (wanted.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Product> theirs = products.findByStoreIdAndItm8In(otherStoreId, Set.copyOf(wanted.values()))
+                .stream().collect(Collectors.toMap(Product::getItm8, Function.identity(), (a, b) -> a));
+        Map<String, Product> result = new HashMap<>();
+        wanted.forEach((itm8, other) -> {
+            Product product = theirs.get(other);
+            if (product != null) {
+                result.put(itm8, product);
+            }
+        });
+        return result;
     }
 
     /** Sklepy zaprzyjaźnione (zaakceptowane) i inne sklepy użytkownika, bez bieżącego, po numerze. */

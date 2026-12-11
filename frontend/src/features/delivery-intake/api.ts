@@ -117,8 +117,20 @@ export function useEntryAction(storeId: string) {
  */
 export function usePickEntryArticle(storeId: string) {
   return useMutation({
-    mutationFn: ({ id, no, itm8 }: { id: string; no: number; itm8: string }) =>
-      api<IntakeDelivery>(`${path(storeId)}/${id}/entry/lines/${no}/article`, { method: 'PUT', json: { itm8 } }),
+    /** Bez ITM8 artykuł po EAN-ie: też wprowadzony do programu sklepu, który czeka na raport kartoteki. */
+    mutationFn: ({ id, no, itm8, ean }: { id: string; no: number; itm8?: string; ean?: string }) =>
+      api<IntakeDelivery>(`${path(storeId)}/${id}/entry/lines/${no}/article`, {
+        method: 'PUT',
+        json: { itm8, ean },
+      }),
+  })
+}
+
+/** Nowy artykuł z EAN-em z opakowania dla pozycji bez artykułu albo ze złym artykułem od AI. */
+export function useNewEntryArticle(storeId: string) {
+  return useMutation({
+    mutationFn: ({ id, no, ean }: { id: string; no: number; ean: string }) =>
+      api<IntakeDelivery>(`${path(storeId)}/${id}/entry/lines/${no}/new-article`, { method: 'PUT', json: { ean } }),
   })
 }
 

@@ -1,6 +1,7 @@
-import { Link2Icon, Link2OffIcon, SearchIcon } from 'lucide-react'
+import { Link2Icon, Link2OffIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 
+import { TextField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -14,10 +15,15 @@ import { formatPrice, formatQuantity } from '@/features/documents/format'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { displayCode } from '@/features/sales/nomenclature-levels'
 import { ApiError } from '@/lib/api'
-import type { CorrectionDeliveryLine, DataEntryCatalogArticle, DataEntryCatalogProduct } from '@/lib/types'
+import type {
+  CorrectionDeliveryLine,
+  DataEntryCatalogArticle,
+  DataEntryCatalogProduct,
+  PendingArticle,
+} from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-import { lookupProducts, useLinkProduct, useLinkSuggestions, useUnlinkProduct } from './api'
+import { lookupProducts, useLinkProduct, useLinkSuggestions, usePendingArticles, useUnlinkProduct } from './api'
 import { CatalogListDialog } from './CatalogListDialog'
 import { bonLineSuggestions } from './correction-macro'
 import type { DataEntryRow, RowLink } from './rows'
@@ -57,6 +63,19 @@ export type LinkChoice<R extends LinkRow> = {
   choose: (row: R, item: Pick<DataEntryCatalogArticle, 'itm8' | 'ean'>) => Promise<void>
   /** Opis pod tytułem okna. */
   description: string
+  /**
+   * Pokazuje też artykuły wprowadzone do programu sklepu, które czekają na raport kartoteki (bez ITM8: `choose`
+   * dostaje pusty `itm8` i ich EAN).
+   */
+  pendingArticles?: boolean
+  /** Artykuł, z którym pozycja jest teraz połączona (np. przez AI): okno mówi, że można go zmienić. */
+  current?: string | null
+  /** Nowy artykuł z EAN-em z opakowania zamiast artykułu z kartoteki. */
+  newArticle?: {
+    create: (row: R, ean: string) => Promise<void>
+    /** EAN do podpowiedzi w polu (np. kod z faktury). */
+    initialEan?: string | null
+  }
 }
 
 /**
@@ -137,9 +156,10 @@ function LinkContent<R extends LinkRow>({
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
 
   const pick = async (item: Pick<DataEntryCatalogArticle, 'itm8' | 'ean'>) => {
-    setPending(item.itm8)
+    setPending(item.itm8 || `ean:${item.ean}`)
     setError(null)
     try {
       if (choice) {
@@ -215,7 +235,27 @@ function LinkContent<R extends LinkRow>({
         </div>
       )}
 
+      {choice?.current && (
+        <div className="flex items-center gap-3 rounded-xl bg-sky-200 px-3.5 py-2.5 text-sm text-sky-950 dark:bg-sky-900 dark:text-sky-50">
+          <Link2Icon className="size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">
+            Teraz: <span className="font-medium">{choice.current}</span>. Wybierz inny artykuł
+            {choice.newArticle ? ' albo dodaj nowy z EAN-em z opakowania.' : '.'}
+          </span>
+        </div>
+      )}
+
       {error && <p className="text-sm text-destructive">{error}</p>}
+
+      {choice?.pendingArticles && (
+        <PendingArticles
+          storeId={storeId}
+          text={text}
+          currentEan={row.known && !row.itm8 ? row.ean : null}
+          pending={pending}
+          onPick={(ean) => void pick({ itm8: '', ean })}
+        />
+      )}
 
       {fromBon.length > 0 && (
         <div className="max-h-[30svh] overflow-y-auto rounded-xl border">
@@ -319,7 +359,28 @@ function LinkContent<R extends LinkRow>({
         )}
       </div>
 
+      {creating && choice?.newArticle && (
+        <NewArticleForm
+          initialEan={choice.newArticle.initialEan ?? ''}
+          onCancel={() => setCreating(false)}
+          onSubmit={async (ean) => {
+            setError(null)
+            try {
+              await choice.newArticle?.create(row, ean)
+            } catch (failure) {
+              setError(failure instanceof ApiError ? failure.message : 'Nie udało się dodać nowego artykułu')
+            }
+          }}
+        />
+      )}
+
       <DialogFooter>
+        {choice?.newArticle && !creating && (
+          <Button variant="outline" onClick={() => setCreating(true)} disabled={pending !== null}>
+            <PlusIcon />
+            Nowy artykuł
+          </Button>
+        )}
         <Button variant="outline" onClick={() => setCatalogOpen(true)}>
           <SearchIcon />
           Szukaj w liście towarów
@@ -340,5 +401,168 @@ function LinkContent<R extends LinkRow>({
         lastSaleDate={lastSaleDate}
       />
     </>
+  )
+}
+
+/**
+ * EAN nowego artykułu: wpisany albo zeskanowany z opakowania (skaner kończy Enterem). Sprawdzanie kodu (cyfra
+ * kontrolna, czy nie ma go w kartotece) robi serwer.
+ */
+function NewArticleForm({
+  initialEan,
+  onSubmit,
+  onCancel,
+}: {
+  initialEan: string
+  onSubmit: (ean: string) => Promise<void>
+  onCancel: () => void
+}) {
+  const [ean, setEan] = useState(initialEan)
+  const [saving, setSaving] = useState(false)
+  const code = ean.replace(/\s/g, '')
+
+  return (
+    <form
+      className="space-y-3 rounded-xl border px-4 py-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!/^\d{8,14}$/.test(code)) return
+        setSaving(true)
+        void onSubmit(code).finally(() => setSaving(false))
+      }}
+    >
+      <div>
+        <p className="text-sm font-medium">Nowy artykuł</p>
+        <p className="text-sm text-muted-foreground">
+          Zeskanuj albo przepisz kod kreskowy z opakowania. AI zaproponuje nazwę i podrodzinę, poprawisz je w
+          podglądzie.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-start gap-2">
+        <TextField
+          label="EAN z opakowania"
+          inputMode="numeric"
+          autoFocus
+          autoComplete="off"
+          value={ean}
+          onChange={(event) => setEan(event.target.value)}
+          className="min-w-56 flex-1"
+        />
+        <Button type="submit" size="lg" loading={saving} disabled={!/^\d{8,14}$/.test(code)}>
+          Dodaj nowy artykuł
+        </Button>
+        <Button type="button" size="lg" variant="ghost" onClick={onCancel} disabled={saving}>
+          Anuluj
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/** Słowa nazwy do porównania (bez polskich znaków, od 3 liter). */
+function words(text: string | null) {
+  return (text ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ł/g, 'l')
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length >= 3)
+}
+
+/** Ile słów nazwy z faktury zaczyna się tak samo (3 litery) jak któreś słowo artykułu: kartoteka skraca nazwy. */
+function similarity(invoiceWords: string[], item: PendingArticle) {
+  const own = words(`${item.name ?? ''} ${item.brand ?? ''}`).map((word) => word.slice(0, 3))
+  return invoiceWords.filter((word) => own.includes(word.slice(0, 3))).length
+}
+
+/**
+ * Artykuły wprowadzone do programu sklepu (plik nowych artykułów wczytany, potwierdził pracownik albo makro), których nie
+ * ma jeszcze w kartotece, bo raport przyjdzie później. Najpierw podobne do nazwy z faktury, reszta po rozwinięciu.
+ */
+function PendingArticles({
+  storeId,
+  text,
+  currentEan,
+  pending,
+  onPick,
+}: {
+  storeId: string
+  text: string | null
+  currentEan: string | null
+  pending: string | null
+  onPick: (ean: string) => void
+}) {
+  const articles = usePendingArticles(storeId, true)
+  const [all, setAll] = useState(false)
+  const list = articles.data ?? []
+  if (list.length === 0) return null
+  const invoiceWords = words(text)
+  const scored = list.map((item) => ({ item, score: similarity(invoiceWords, item) })).sort((a, b) => b.score - a.score)
+  const similar = scored.filter((entry) => entry.score > 0)
+  const shown = all ? scored : similar
+
+  return (
+    <div className="max-h-[30svh] overflow-y-auto rounded-xl border">
+      <div className="sticky top-0 flex items-center justify-between gap-3 bg-popover px-4 py-2">
+        <p className="text-xs font-medium text-muted-foreground">
+          Wprowadzone, czekają na raport kartoteki ({list.length})
+        </p>
+        {similar.length < list.length && (
+          <Button variant="ghost" size="xs" onClick={() => setAll((value) => !value)}>
+            {all ? 'Tylko podobne' : 'Pokaż wszystkie'}
+          </Button>
+        )}
+      </div>
+      {shown.length === 0 ? (
+        <p className="px-4 pb-3 text-sm text-muted-foreground">Brak podobnych nazw.</p>
+      ) : (
+        <ul className="divide-y">
+          {shown.map(({ item }) => {
+            const current = currentEan !== null && currentEan.replace(/^0+/, '') === item.ean
+            const key = `ean:${item.ean}`
+            return (
+              <li key={item.ean} className={cn('flex items-center gap-4 px-4 py-2.5', current && 'bg-muted/60')}>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className="truncate text-sm font-medium">{item.name ?? item.ean}</span>
+                    {item.subfamilyCode && (
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                        {displayCode(item.subfamilyCode)}
+                      </span>
+                    )}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground tabular-nums">
+                    {[
+                      item.brand,
+                      `EAN ${item.ean}`,
+                      item.supplierName,
+                      item.invoiceNumber && `faktura ${item.invoiceNumber}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </span>
+                {item.purchasePrice !== null && (
+                  <span className="text-right text-sm whitespace-nowrap tabular-nums" title="Cena zakupu netto z pliku">
+                    zakup {formatPrice(item.purchasePrice)} zł
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  className="w-22"
+                  variant={current ? 'outline' : 'default'}
+                  onClick={() => onPick(item.ean)}
+                  loading={pending === key}
+                  disabled={current || (pending !== null && pending !== key)}
+                >
+                  {current ? 'Przypięte' : 'Przypisz'}
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
   )
 }

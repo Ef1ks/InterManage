@@ -23,6 +23,7 @@ import {
 } from 'react'
 
 import { formatDocumentDate, formatMoney, formatPrice, formatQuantity } from '@/features/documents/format'
+import { isScannerLineFeed } from '@/lib/use-block-scanner-shortcuts'
 import { cn } from '@/lib/utils'
 import type { NomenclatureItem, SaleUnit } from '@/lib/types'
 
@@ -1065,7 +1066,9 @@ export const DataEntryGrid = memo(function DataEntryGrid({
         focusGrid()
       }
     }
-    switch (event.key) {
+    // Ctrl+J to znak LF, którym część skanerów kończy kod: działa jak Enter.
+    const key = isScannerLineFeed(event) ? 'Enter' : event.key
+    switch (key) {
       case 'Enter':
         // Skan w pustym wierszu idzie dalej seriami; poprawiony kod pozycji (np. błędny EAN z faktury) tylko
         // przechodzi niżej, bez wstawiania pustego wiersza.
@@ -1098,7 +1101,7 @@ export const DataEntryGrid = memo(function DataEntryGrid({
             ArrowDown: [1, 0],
             ArrowLeft: [0, -1],
             ArrowRight: [0, 1],
-          }[event.key]
+          }[key]
           return after(() => move(dr, dc, false))
         }
     }
