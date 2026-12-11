@@ -394,21 +394,55 @@ public class Delivery {
         this.entryError = error;
     }
 
-    /** Podgląd zaakceptowany: plik XML w kolejce agenta. */
-    public void saving(String proposal, int edits, boolean auto, UUID xmlQueueItemId, UUID priceFileId) {
+    /**
+     * Podgląd zaakceptowany: plik XML w kolejce agenta albo, przy nowych artykułach, najpierw ich plik
+     * ({@code productFileItemId}), a plik XML dopiero po nich ({@link #xmlQueued}).
+     */
+    public void saving(String proposal, int edits, boolean auto, UUID xmlQueueItemId, UUID priceFileId,
+            UUID productFileItemId) {
         this.entryState = EntryState.SAVING;
         this.entryProposal = proposal;
         this.entryEdits = edits;
         this.entryAuto = auto;
         this.xmlQueueItemId = xmlQueueItemId;
         this.priceFileId = priceFileId;
+        this.productFileItemId = productFileItemId;
         this.entryError = null;
     }
 
-    /** Agent zapisał plik XML; {@code productFileItemId}: plik nowych artykułów w kolejce (pusty = bez nowych). */
-    public void xmlSaved(UUID productFileItemId) {
+    /** Nowe artykuły są w programie sklepu: plik XML faktury (z nowym id eksportu w podglądzie) w kolejce agenta. */
+    public void xmlQueued(String proposal, UUID xmlQueueItemId) {
+        this.entryState = EntryState.SAVING;
+        this.entryProposal = proposal;
+        this.xmlQueueItemId = xmlQueueItemId;
+        this.entryError = null;
+    }
+
+    /** Czeka na potwierdzenie nowych artykułów: ich plik jest, pliku XML faktury jeszcze nie ma. */
+    public boolean isWaitingForArticles() {
+        return (entryState == EntryState.SAVING || entryState == EntryState.FAILED) && productFileItemId != null
+                && xmlQueueItemId == null;
+    }
+
+    /** Agent zapisał plik XML. */
+    public void xmlSaved() {
         this.xmlSavedAt = Instant.now();
-        this.productFileItemId = productFileItemId;
+    }
+
+    /** Zmiana cen po zapisie pliku XML (plik CTRLPRIX); zamknięcie dopiero, gdy program sklepu ją wczyta. */
+    public void pricesQueued(UUID priceFileId) {
+        this.priceFileId = priceFileId;
+    }
+
+    /** „Wygeneruj XML ponownie” po błędzie: nowy plik XML w kolejce agenta, dalej jak po pierwszym zapisie. */
+    public void xmlRegenerated(String proposal, UUID xmlQueueItemId) {
+        this.entryState = EntryState.SAVING;
+        this.entryProposal = proposal;
+        this.xmlQueueItemId = xmlQueueItemId;
+        this.xmlSavedAt = null;
+        this.closeJobId = null;
+        this.closeQueuedAt = null;
+        this.entryError = null;
     }
 
     /** Makro kaucji ruszyło; zamknięcie po jego końcu. */

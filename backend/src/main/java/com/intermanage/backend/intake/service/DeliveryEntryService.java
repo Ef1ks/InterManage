@@ -54,6 +54,7 @@ import com.intermanage.backend.dataentry.entity.DataEntryPriceControlFile;
 import com.intermanage.backend.dataentry.entity.PriceRoundingRule;
 import com.intermanage.backend.dataentry.entity.SuggestionStatus;
 import com.intermanage.backend.dataentry.repository.DataEntryInvoiceClosingRepository;
+import com.intermanage.backend.dataentry.repository.DataEntryPriceControlFileRepository;
 import com.intermanage.backend.dataentry.service.DataEntryInvoiceService;
 import com.intermanage.backend.dataentry.service.DataEntryLinkService;
 import com.intermanage.backend.dataentry.service.DataEntryPriceControlService;
@@ -114,7 +115,7 @@ public class DeliveryEntryService {
     private static final String XML_LABEL = "Plik XML faktury";
     private static final String PROTO_LABEL = "Protokoły, zmiany cen, etykiety i zamówienia";
     /** Warzywa (rejon 14) zostają w starej cenie: ustala ją pracownik w Zakupach warzyw po wprowadzeniu. */
-    private static final String VEGETABLE_SOURCE = "Bez zmiany: cenę warzyw ustalisz w Zakupach warzyw";
+    private static final String VEGETABLE_SOURCE = "Bez zmiany: cenę ustalisz w Zakupach warzyw";
     private static final String PRODUCT_FILE_LABEL = "Nowe i zmienione artykuły";
     /** Cena zakupu wyższa o tyle procent od poprzedniej też jest do sprawdzenia. */
     private static final BigDecimal PRICE_RISE_PERCENT = new BigDecimal("50");
@@ -159,12 +160,13 @@ public class DeliveryEntryService {
     private final JsonMapper json;
     private final TransactionTemplate transaction;
     private final DataEntryInvoiceService invoiceMarks;
+    private final DataEntryPriceControlFileRepository priceFiles;
 
     public DeliveryEntryService(DeliveryRepository deliveries, IntakeStoreSettingsRepository storeSettings,
             IntakeSupplierSettingsRepository supplierSettings,
             DataEntryService dataEntry, DataEntryXmlService xml, DataEntryLinkService links,
             DataEntrySuggestionService suggestions, DataEntryPriceControlService priceControl,
-            DataEntryInvoiceService invoiceMarks,
+            DataEntryInvoiceService invoiceMarks, DataEntryPriceControlFileRepository priceFiles,
             DataEntryProductFileService productFiles, DataEntryInvoiceClosingRepository closings,
             SupplierMarginService supplierMargins, SupplierSalePriceService supplierPrices,
             NomenclatureMarginService nomenclatureMargins, PriceRoundingService rounding,
@@ -182,6 +184,7 @@ public class DeliveryEntryService {
         this.links = links;
         this.suggestions = suggestions;
         this.invoiceMarks = invoiceMarks;
+        this.priceFiles = priceFiles;
         this.priceControl = priceControl;
         this.productFiles = productFiles;
         this.closings = closings;
@@ -423,12 +426,13 @@ public class DeliveryEntryService {
                     name = ArticleName.clean(row.invoiceName(), null, measure != null ? measure : Measure.piece());
                     notes.add("Nazwa z faktury: AI nie podało nazwy");
                 }
+                name = ArticleName.withoutDots(name);
                 if (name.length() > NAME_LIMIT) {
                     name = ArticleName.fit(name, measure, NAME_LIMIT);
                     notes.add("Nazwa skrócona do " + NAME_LIMIT + " znaków");
                 }
             } else if (!known) {
-                name = row.invoiceName();
+                name = ArticleName.withoutDots(row.invoiceName());
             }
 
             BigDecimal cadencier = known ? product.cadencierPrice() : null;
@@ -949,8 +953,9 @@ public class DeliveryEntryService {
                 : null;
     }
 
+    /** Warzywa i mięso z lady (rejony 14, 24, 46): cena zostaje, ustala ją pracownik w Zakupach warzyw. */
     static boolean vegetable(String subfamily) {
-        return subfamily != null && subfamily.startsWith(ProduceService.REGION);
+        return ProduceService.pricedHere(subfamily);
     }
 
     /**
@@ -1039,7 +1044,6 @@ public class DeliveryEntryService {
             if (!errors.isEmpty()) {
                 throw ApiException.badRequest("Uzupełnij pozycje: " + String.join(", ", errors));
             }
-            AppUser user = users.findById(userId).orElseThrow();
             for (EntryProposal.Line line : lines) {
                 if (line.linkCode() != null && line.itm8() != null && proposal.sellerNip() != null) {
                     links.link(storeId, new ProductLinkRequest(proposal.sellerNip(), line.linkCode(), line.itm8()),
@@ -1049,29 +1053,32 @@ public class DeliveryEntryService {
             String group = "dostawa:" + deliveryId;
             String groupLabel = "Dostawa " + (proposal.sellerName() == null ? "" : proposal.sellerName() + " ")
                     + proposal.invoiceNumber();
-            DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(proposal, lines), userId);
-            UUID xmlItem = fileQueue.add(storeId, XML_FOLDER, XML_LABEL, group, groupLabel, file.fileName(),
-                    file.content(), userId).id();
-            UUID priceFile = null;
-            List<PriceControlRequest.Row> priceRows = lines.stream()
-                    .filter(line -> line.known() && line.salePrice() != null && line.ean() != null
-                            && (line.currentSalePrice() == null
-                                    || line.salePrice().compareTo(line.currentSalePrice()) != 0))
-                    .map(line -> new PriceControlRequest.Row(line.ean(), line.salePrice())).toList();
-            if (!priceRows.isEmpty()) {
-                DataEntryPriceControlFile prices = priceControl.generate(storeId, new PriceControlRequest(
-                        proposal.supplierId(), proposal.sellerNip(), proposal.invoiceNumber(), priceRows), userId,
-                        user.getUsername());
-                fileQueue.add(storeId, DefaultFolders.PROTO, PROTO_LABEL, group, groupLabel, prices.getFileName(),
-                        prices.getContent(), userId);
-                priceFile = prices.getId();
+            // Nowe artykuły najpierw: program sklepu wczytuje plik XML z folderu sam, a bez nich wczytałby fakturę z
+            // błędami. Plik XML powstaje dopiero po makrze nowych artykułów albo potwierdzeniu pracownika (queueXml).
+            List<ProductFileRequest.Row> articleRows = productRows(lines);
+            UUID exportId = null;
+            UUID xmlItem = null;
+            UUID productItem = null;
+            if (articleRows.isEmpty()) {
+                DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(proposal, lines), userId);
+                xmlItem = fileQueue.add(storeId, XML_FOLDER, XML_LABEL, group, groupLabel, file.fileName(),
+                        file.content(), userId).id();
+                exportId = file.id();
+            } else {
+                DataEntryService.ExportFile file = productFiles.file(storeId, new ProductFileRequest(
+                        proposal.supplierId(), proposal.sellerNip(), proposal.sellerName(), proposal.invoiceNumber(),
+                        articleRows));
+                productItem = fileQueue.add(storeId, DefaultFolders.PRODUCT_FILE, PRODUCT_FILE_LABEL, group,
+                        groupLabel, file.fileName(), file.content(), userId).id();
             }
+            // Zmiana cen dopiero po zapisie pliku XML (queuePrices): produkty → faktura → ceny → zamknięcie.
+            UUID priceFile = null;
             EntryProposal accepted = new EntryProposal(proposal.invoiceId(), proposal.invoiceNumber(),
                     proposal.issueDate(), proposal.sellerName(), proposal.sellerNip(), proposal.supplierId(),
                     proposal.supplierCode(), proposal.fresh(), proposal.invoiceNet(), proposal.linesNet(),
-                    proposal.flags(), lines, proposal.skippedDeposits(), file.id(), proposal.createdAt(),
+                    proposal.flags(), lines, proposal.skippedDeposits(), exportId, proposal.createdAt(),
                     proposal.invoiceDeposit(), proposal.expectedDeposit());
-            delivery.saving(json.writeValueAsString(accepted), changed, auto, xmlItem, priceFile);
+            delivery.saving(json.writeValueAsString(accepted), changed, auto, xmlItem, priceFile, productItem);
             // Status „wczytana” w oknie wczytywania faktur, jak po „Wczytaj do tabeli” we Wprowadzaniu danych.
             invoiceMarks.markLoaded(storeId, proposal.invoiceId(), userId);
         });
@@ -1135,26 +1142,54 @@ public class DeliveryEntryService {
      * zleconych wcześniej już jej nie ruszają (znaczniki zadań są skasowane).
      */
     public void reset(UUID storeId, UUID deliveryId, UUID userId) {
-        UUID pendingXml = transaction.execute(status -> {
+        List<UUID> pending = transaction.execute(status -> {
             Delivery delivery = load(storeId, deliveryId);
             if (delivery.getEntryState() == EntryState.ENTERED) {
                 throw ApiException.conflict("Dostawa jest już wprowadzona");
             }
-            UUID xmlItem = delivery.getXmlSavedAt() == null ? delivery.getXmlQueueItemId() : null;
+            List<UUID> items = new ArrayList<>();
+            if (delivery.getXmlSavedAt() == null && delivery.getXmlQueueItemId() != null) {
+                items.add(delivery.getXmlQueueItemId());
+            }
+            // Plik nowych artykułów, którego agent jeszcze nie zapisał (czeka na komputer sklepu), też wypada.
+            if (delivery.isWaitingForArticles()) {
+                items.add(delivery.getProductFileItemId());
+            }
             delivery.resetEntry();
-            return xmlItem;
+            return items;
         });
-        if (pendingXml != null) {
+        for (UUID item : pending) {
             try {
-                fileQueue.remove(storeId, pendingXml, userId);
+                fileQueue.remove(storeId, item, userId);
             } catch (RuntimeException e) {
-                log.info("Plik XML zresetowanej dostawy {}: {}", pendingXml, e.getMessage());
+                log.info("Plik zresetowanej dostawy {}: {}", item, e.getMessage());
             }
         }
     }
 
-    /** Ręczne zamknięcie, gdy makro nowych artykułów nie ruszyło (wyłączone albo zakończone ręcznie). */
-    public void closeNow(UUID storeId, UUID deliveryId) {
+    /**
+     * Ręczne zamknięcie, gdy makro nowych artykułów nie ruszyło (wyłączone albo zakończone ręcznie). Bez
+     * {@code articlesConfirmed} (pracownik potwierdził, że nowe artykuły są w programie sklepu) 409 z
+     * {@code newArticlesPending}, a front pyta. Dostawa, której plik XML jeszcze nie powstał (czeka na nowe artykuły),
+     * po potwierdzeniu dostaje plik XML i dalej idzie jak po makrze nowych artykułów.
+     */
+    public void closeNow(UUID storeId, UUID deliveryId, boolean articlesConfirmed, UUID userId) {
+        UUID articlesItem = transaction.execute(status -> {
+            Delivery delivery = load(storeId, deliveryId);
+            return delivery.isWaitingForArticles() ? delivery.getProductFileItemId() : null;
+        });
+        if (articlesItem != null) {
+            if (!articlesConfirmed) {
+                throw ApiException.conflict("Nowe artykuły z tej faktury nie są potwierdzone w programie sklepu")
+                        .withProperty("newArticlesPending", true);
+            }
+            // Jak koniec makra nowych artykułów: artykuły z pliku zostają szkicami do raportu kartoteki.
+            transaction.executeWithoutResult(status -> fileQueueItems.findById(articlesItem)
+                    .flatMap(item -> productFiles.exported(storeId, item.getFileName(), item.getContent()))
+                    .ifPresent(export -> productFiles.confirm(storeId, export, userId)));
+            queueXml(storeId, deliveryId);
+            return;
+        }
         boolean waiting = Boolean.TRUE.equals(transaction.execute(status -> {
             Delivery delivery = load(storeId, deliveryId);
             return (delivery.getEntryState() == EntryState.SAVING && delivery.getXmlSavedAt() != null)
@@ -1163,7 +1198,7 @@ public class DeliveryEntryService {
         if (!waiting) {
             throw ApiException.conflict("Dostawa nie czeka na zamknięcie");
         }
-        startClose(storeId, List.of(deliveryId));
+        startClose(storeId, List.of(deliveryId), articlesConfirmed ? userId : null, true);
     }
 
     // ---------- dalsze kroki po agencie i makrach
@@ -1191,29 +1226,109 @@ public class DeliveryEntryService {
         });
     }
 
-    /** Zwraca id dostawy, gdy można ją od razu zamknąć (bez nowych artykułów). */
+    /**
+     * Historia i kolejka zamknięć; nowe artykuły są już w programie sklepu (plik XML powstaje po nich). Teraz zmiana
+     * cen artykułów z kartoteki (CTRLPRIX, z niej cenówki): dopiero po fakturze, a zamknięcie dopiero po jej
+     * wczytaniu ({@link #startClose}).
+     */
     private UUID xmlSaved(Delivery delivery) {
         EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
         UUID userId = delivery.getEntryStartedBy();
         xml.confirmSaved(delivery.getStoreId(), proposal.exportId(), exportRequest(proposal, proposal.lines()),
                 userId);
-        List<ProductFileRequest.Row> rows = proposal.lines().stream().filter(line -> !line.known())
+        delivery.xmlSaved();
+        if (delivery.getPriceFileId() == null) {
+            List<PriceControlRequest.Row> priceRows = proposal.lines().stream()
+                    .filter(line -> line.known() && line.salePrice() != null && line.ean() != null
+                            && (line.currentSalePrice() == null
+                                    || line.salePrice().compareTo(line.currentSalePrice()) != 0))
+                    .map(line -> new PriceControlRequest.Row(line.ean(), line.salePrice())).toList();
+            if (!priceRows.isEmpty()) {
+                AppUser user = users.findById(userId).orElseThrow();
+                DataEntryPriceControlFile prices = priceControl.generate(delivery.getStoreId(),
+                        new PriceControlRequest(proposal.supplierId(), proposal.sellerNip(), proposal.invoiceNumber(),
+                                priceRows),
+                        userId, user.getUsername());
+                fileQueue.add(delivery.getStoreId(), DefaultFolders.PROTO, PROTO_LABEL, "dostawa:" + delivery.getId(),
+                        "Dostawa " + (proposal.sellerName() == null ? "" : proposal.sellerName() + " ")
+                                + proposal.invoiceNumber(),
+                        prices.getFileName(), prices.getContent(), userId);
+                delivery.pricesQueued(prices.getId());
+            }
+        }
+        return delivery.getId();
+    }
+
+    /** Zmiana cen dostawy nie weszła jeszcze do programu sklepu (bez zmiany cen: {@code false}). */
+    private boolean pricesPending(Delivery delivery) {
+        return delivery.getPriceFileId() != null && priceFiles.findById(delivery.getPriceFileId())
+                .filter(file -> !file.isLoaded() && !file.isDeleted()).isPresent();
+    }
+
+    /**
+     * „Wygeneruj XML ponownie” (błąd po zapisie pliku XML, np. makro zamknięcia): nowy plik XML faktury do agenta, wpis
+     * w kolejce zamknięć wskazuje nowy plik, a po zapisie dostawa idzie dalej do zamknięcia (zmiana cen i kaucje drugi
+     * raz nie idą).
+     */
+    public void regenerateXml(UUID storeId, UUID deliveryId, UUID userId) {
+        transaction.executeWithoutResult(status -> {
+            Delivery delivery = load(storeId, deliveryId);
+            if (delivery.getEntryState() != EntryState.FAILED || delivery.getXmlSavedAt() == null) {
+                throw ApiException.conflict("Plik XML tej dostawy da się wygenerować ponownie tylko po błędzie, gdy "
+                        + "pierwszy był już zapisany");
+            }
+            EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
+            DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(proposal, proposal.lines()),
+                    userId);
+            UUID xmlItem = fileQueue.add(storeId, XML_FOLDER, XML_LABEL, "dostawa:" + deliveryId,
+                    "Dostawa " + (proposal.sellerName() == null ? "" : proposal.sellerName() + " ")
+                            + proposal.invoiceNumber(),
+                    file.fileName(), file.content(), userId).id();
+            closings.findByStoreIdAndDocumentNumberAndDeletedAtIsNull(storeId, proposal.invoiceNumber().strip())
+                    .stream().filter(item -> proposal.exportId() != null && proposal.exportId().equals(item.getExportId()))
+                    .forEach(item -> item.exportReplaced(file.id()));
+            delivery.xmlRegenerated(json.writeValueAsString(withExport(proposal, file.id())), xmlItem);
+        });
+    }
+
+    private static EntryProposal withExport(EntryProposal proposal, UUID exportId) {
+        return new EntryProposal(proposal.invoiceId(), proposal.invoiceNumber(), proposal.issueDate(),
+                proposal.sellerName(), proposal.sellerNip(), proposal.supplierId(), proposal.supplierCode(),
+                proposal.fresh(), proposal.invoiceNet(), proposal.linesNet(), proposal.flags(), proposal.lines(),
+                proposal.skippedDeposits(), exportId, proposal.createdAt(), proposal.invoiceDeposit(),
+                proposal.expectedDeposit());
+    }
+
+    /** Wiersze pliku CADBEZP: pozycje z nowymi artykułami (pusto = bez nowych). */
+    private static List<ProductFileRequest.Row> productRows(List<EntryProposal.Line> lines) {
+        return lines.stream().filter(line -> !line.known())
                 .map(line -> new ProductFileRequest.Row(line.ean(), cut(line.name(), 500), cut(line.brand(), 100),
                         cut(line.unit(), 4), line.netContent(), line.unitNet(), line.vatPercent(), line.salePrice(),
                         line.subfamilyCode(), cut(line.supplierCode(), 50), cut(line.cn(), 20),
                         line.packSize() != null && line.packSize() > 1 ? BigDecimal.valueOf(line.packSize()) : null))
                 .toList();
-        if (rows.isEmpty()) {
-            delivery.xmlSaved(null);
-            return delivery.getId();
-        }
-        DataEntryService.ExportFile file = productFiles.file(delivery.getStoreId(), new ProductFileRequest(
-                proposal.supplierId(), proposal.sellerNip(), proposal.sellerName(), proposal.invoiceNumber(), rows));
-        UUID item = fileQueue.add(delivery.getStoreId(), DefaultFolders.PRODUCT_FILE, PRODUCT_FILE_LABEL,
-                "dostawa:" + delivery.getId(), "Dostawa " + proposal.invoiceNumber(), file.fileName(), file.content(),
-                userId).id();
-        delivery.xmlSaved(item);
-        return null;
+    }
+
+    /**
+     * Nowe artykuły dostawy są w programie sklepu (makro nowych artykułów albo potwierdzenie pracownika): dopiero teraz
+     * plik XML faktury idzie do agenta, a dalej jak dostawa bez nowych artykułów.
+     */
+    private void queueXml(UUID storeId, UUID deliveryId) {
+        transaction.executeWithoutResult(status -> {
+            Delivery delivery = load(storeId, deliveryId);
+            if (!delivery.isWaitingForArticles()) {
+                return;
+            }
+            EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
+            UUID userId = delivery.getEntryStartedBy();
+            DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(proposal, proposal.lines()),
+                    userId);
+            UUID xmlItem = fileQueue.add(storeId, XML_FOLDER, XML_LABEL, "dostawa:" + deliveryId,
+                    "Dostawa " + (proposal.sellerName() == null ? "" : proposal.sellerName() + " ")
+                            + proposal.invoiceNumber(),
+                    file.fileName(), file.content(), userId).id();
+            delivery.xmlQueued(json.writeValueAsString(withExport(proposal, file.id())), xmlItem);
+        });
     }
 
     /** Koniec makra: CADBEZP nowych artykułów → zamknięcie; zamknięcie dostawy → wprowadzona albo błąd. */
@@ -1250,11 +1365,18 @@ public class DeliveryEntryService {
         });
         for (UUID id : waiting) {
             if (event.status() == AgentMacroStatus.DONE) {
-                afterArticles(event.storeId(), id);
+                try {
+                    queueXml(event.storeId(), id);
+                } catch (RuntimeException e) {
+                    log.warn("Plik XML dostawy {} po nowych artykułach", id, e);
+                    transaction.executeWithoutResult(status -> deliveries.findById(id).ifPresent(delivery -> delivery
+                            .failed("Plik faktury po nowych artykułach: " + e.getMessage())));
+                }
             } else {
                 transaction.executeWithoutResult(status -> deliveries.findById(id).ifPresent(delivery -> delivery
-                        .failed("Makro nowych artykułów skończyło się bez zapisu. Wprowadź artykuły i kliknij "
-                                + "„Zamknij dostawę”")));
+                        .failed("Makro nowych artykułów skończyło się bez zapisu, więc plik faktury jeszcze nie "
+                                + "powstał. Wprowadź artykuły w programie sklepu i kliknij „Artykuły są w programie "
+                                + "sklepu”")));
             }
         }
     }
@@ -1270,6 +1392,10 @@ public class DeliveryEntryService {
             Delivery delivery = load(storeId, deliveryId);
             EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
             Map<String, DepositMacro.Item> items = new java.util.LinkedHashMap<>();
+            if (delivery.getDepositJobId() != null) {
+                // Plik XML wygenerowany ponownie: kaucje są już ustawione.
+                return new Deposits(List.of(), proposal.invoiceNumber(), delivery.getEntryStartedBy());
+            }
             for (EntryProposal.Line line : proposal.lines()) {
                 if (line.depositCode() != null && line.depositCode() > 0 && !blank(line.ean())
                         && !line.depositCode().equals(line.catalogDepositCode())) {
@@ -1335,7 +1461,7 @@ public class DeliveryEntryService {
         int started = 0;
         for (Map.Entry<UUID, List<UUID>> store : byStore.entrySet()) {
             try {
-                started += startClose(store.getKey(), store.getValue());
+                started += startClose(store.getKey(), store.getValue(), null, false);
             } catch (RuntimeException e) {
                 log.warn("Kolejka zamknięć dostaw sklepu {}", store.getKey(), e);
             }
@@ -1425,14 +1551,28 @@ public class DeliveryEntryService {
     /**
      * Zamknięcie dostaw sklepu z wydrukiem jednym makrem: wpisy z kolejki zamknięć (z ich plików XML). Dostawa bez
      * wpisu dostaje błąd, reszta idzie dalej. Zwraca liczbę dostaw zleconych do zamknięcia.
+     *
+     * <p>Nowe artykuły faktury muszą być potwierdzone (makro „Wczytaj nowe artykuły” albo pracownik), inaczej program
+     * sklepu przyjmie dokument z artykułami, których jeszcze nie ma. Serwer sam ich nie potwierdza: {@code confirmedBy}
+     * to pracownik, który potwierdził w oknie „Zamknij dostawę”. Bez niego ręczne zamknięcie ({@code manual}) kończy się
+     * 409 z {@code newArticlesPending}, a godzinne makro pomija dostawę z błędem do poprawienia.
      */
-    private int startClose(UUID storeId, List<UUID> deliveryIds) {
+    private int startClose(UUID storeId, List<UUID> deliveryIds, UUID confirmedBy, boolean manual) {
         record Closing(UUID deliveryId, UUID closingId, UUID userId, boolean newArticles) {
         }
-        List<Closing> found = transaction.execute(status -> {
+        List<Closing> all = transaction.execute(status -> {
             List<Closing> result = new ArrayList<>();
             for (UUID deliveryId : deliveryIds) {
                 Delivery delivery = load(storeId, deliveryId);
+                if (pricesPending(delivery)) {
+                    // Zgoda na zamknięcie dopiero po zmianie cen: godzinne makro zostawia dostawę w kolejce.
+                    if (manual) {
+                        throw ApiException.conflict("Zmiana cen z tej dostawy jeszcze nie weszła do programu sklepu. "
+                                + "Poczekaj na makro zmian cen albo oznacz ją jako wgraną we Wprowadzaniu danych "
+                                + "(Zmiany cen)");
+                    }
+                    continue;
+                }
                 EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
                 DataEntryInvoiceClosing closing = closings.findByStoreIdAndDocumentNumberAndDeletedAtIsNull(storeId,
                         proposal.invoiceNumber().strip()).stream()
@@ -1446,16 +1586,27 @@ public class DeliveryEntryService {
             }
             return result;
         });
+        if (confirmedBy == null && all.stream().anyMatch(Closing::newArticles)) {
+            if (manual) {
+                throw ApiException.conflict("Nowe artykuły z tej faktury nie są potwierdzone w programie sklepu")
+                        .withProperty("newArticlesPending", true);
+            }
+            List<UUID> unconfirmed = all.stream().filter(Closing::newArticles).map(Closing::deliveryId).toList();
+            transaction.executeWithoutResult(status -> unconfirmed.forEach(id -> load(storeId, id).failed(
+                    "Nowe artykuły z faktury nie są potwierdzone w programie sklepu, więc dostawa się nie zamknęła. "
+                            + "Wprowadź je (makro „Wczytaj nowe artykuły” albo ręcznie) i kliknij „Zamknij dostawę”")));
+        }
+        List<Closing> found = all.stream().filter(closing -> confirmedBy != null || !closing.newArticles())
+                .toList();
         if (found.isEmpty()) {
             return 0;
         }
         UUID userId = found.getFirst().userId();
         List<UUID> ids = found.stream().map(Closing::deliveryId).toList();
         try {
-            for (Closing closing : found) {
-                if (closing.newArticles()) {
-                    productFiles.confirmClosings(storeId, List.of(closing.closingId()), closing.userId());
-                }
+            List<UUID> toConfirm = found.stream().filter(Closing::newArticles).map(Closing::closingId).toList();
+            if (!toConfirm.isEmpty()) {
+                productFiles.confirmClosings(storeId, toConfirm, confirmedBy);
             }
             AgentMacroApi.Job job = closeMacro.run(storeId, new AgentMacroApi.InvoiceCloseRequest(
                     found.stream().map(Closing::closingId).toList(), true, true, null), userId);
@@ -1777,6 +1928,7 @@ public class DeliveryEntryService {
             name = ArticleName.clean(line.invoiceName(), null, measure != null ? measure : Measure.piece());
             notes.add("Nazwa z faktury: AI nie podało nazwy");
         }
+        name = ArticleName.withoutDots(name);
         if (name.length() > NAME_LIMIT) {
             name = ArticleName.fit(name, measure, NAME_LIMIT);
             notes.add("Nazwa skrócona do " + NAME_LIMIT + " znaków");

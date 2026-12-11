@@ -106,8 +106,20 @@ export function fetchEntryLinePrice(
 /** „Wprowadź” (podgląd z AI trwa kilkanaście sekund), reset i ręczne zamknięcie. */
 export function useEntryAction(storeId: string) {
   return useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'preview' | 'reset' | 'close' }) =>
-      api<IntakeDelivery>(`${path(storeId)}/${id}/entry/${action}`, { method: 'POST' }),
+    /** `articlesConfirmed`: przy zamknięciu pracownik potwierdził, że nowe artykuły faktury są w programie sklepu. */
+    mutationFn: ({
+      id,
+      action,
+      articlesConfirmed,
+    }: {
+      id: string
+      action: 'preview' | 'reset' | 'close' | 'xml'
+      articlesConfirmed?: boolean
+    }) =>
+      api<IntakeDelivery>(
+        `${path(storeId)}/${id}/entry/${action}${articlesConfirmed ? '?articlesConfirmed=true' : ''}`,
+        { method: 'POST' },
+      ),
   })
 }
 

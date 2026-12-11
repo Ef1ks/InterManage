@@ -84,11 +84,14 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID> {
                 com.intermanage.backend.intake.entity.EntryState.FAILED)""")
     List<Delivery> findUnfinishedEntries();
 
-    /** Dostawy sklepu z zapisanym plikiem nowych artykułów, które czekają na makro CADBEZP przed zamknięciem. */
+    /**
+     * Dostawy sklepu z plikiem nowych artykułów, które czekają na makro CADBEZP: plik XML faktury powstaje dopiero po
+     * nim, bo program sklepu wczytuje fakturę z folderu sam, a bez artykułów wczytałby ją z błędami.
+     */
     @Query("""
             select d from Delivery d where d.storeId = :storeId
             and d.entryState = com.intermanage.backend.intake.entity.EntryState.SAVING
-            and d.xmlSavedAt is not null and d.productFileItemId is not null and d.depositJobId is null""")
+            and d.productFileItemId is not null and d.xmlQueueItemId is null""")
     List<Delivery> findWaitingForProductFile(UUID storeId);
 
     /** Potwierdzone dostawy z fakturą, gotowe do automatu (dostawca z automatem sprawdza serwis). */

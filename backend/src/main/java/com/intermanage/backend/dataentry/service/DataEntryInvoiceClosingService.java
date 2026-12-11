@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.InvoiceCloseMacro;
 import com.intermanage.backend.dataentry.dto.InvoiceClosingItem;
 import com.intermanage.backend.dataentry.entity.DataEntryInvoiceClosing;
@@ -78,8 +79,24 @@ public class DataEntryInvoiceClosingService {
                 .toList();
     }
 
+    /**
+     * Faktury, których nowych artykułów nikt nie potwierdził (makro „Wczytaj nowe artykuły” albo „Tak” pracownika),
+     * nie zamykają się żadną drogą: program sklepu przyjąłby dokument z artykułami, których jeszcze nie ma.
+     */
+    @Transactional(readOnly = true)
+    public void requireArticlesConfirmed(UUID storeId, List<UUID> ids) {
+        List<String> pending = closings.findByStoreIdAndIdIn(storeId, ids).stream()
+                .filter(DataEntryInvoiceClosing::isNewArticlesPending)
+                .map(DataEntryInvoiceClosing::getDocumentNumber).toList();
+        if (!pending.isEmpty()) {
+            throw ApiException.conflict("Najpierw potwierdź, że nowe artykuły są w programie sklepu: "
+                    + String.join(", ", pending)).withProperty("newArticlesPending", true);
+        }
+    }
+
     @Transactional
     public List<InvoiceClosingItem> markGenerated(UUID storeId, List<UUID> ids, UUID userId) {
+        requireArticlesConfirmed(storeId, ids);
         return change(storeId, ids, closing -> closing.markGenerated(user(userId)));
     }
 

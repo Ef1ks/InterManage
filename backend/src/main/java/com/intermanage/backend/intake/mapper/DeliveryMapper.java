@@ -41,6 +41,8 @@ public interface DeliveryMapper {
     @Mapping(target = "invoiceAiReason", expression = "java(delivery.isInvoicePickedByAi()"
             + " || delivery.getKsefInvoiceId() == null ? delivery.getInvoiceAiReason() : null)")
     @Mapping(target = "autoEntry", source = "autoEntry")
+    @Mapping(target = "xmlRegenerable", expression = "java(delivery.getEntryState()"
+            + " == com.intermanage.backend.intake.entity.EntryState.FAILED && delivery.getXmlSavedAt() != null)")
     DeliveryResponse.Progress toProgress(Delivery delivery, String stage, DeliveryResponse.InvoiceRef invoice,
             DeliveryResponse.InvoiceRef correction, boolean autoEntry);
 

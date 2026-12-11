@@ -88,14 +88,15 @@ public final class ArticleName {
 
     /**
      * Nazwa skrócona do {@code limit} znaków bez modelu (model jej nie skrócił albo nie odpowiedział): miara z końca
-     * zostaje, najdłuższe słowa z samych liter skracają się po kolei do {@value #SHORT_WORD} liter z kropką, a gdy to nie
-     * wystarczy, odpadają ostatnie słowa opisu. Krótsza nazwa wraca bez zmian.
+     * zostaje, najdłuższe słowa z samych liter skracają się po kolei do {@value #SHORT_WORD} liter, a gdy to nie
+     * wystarczy, odpadają ostatnie słowa opisu. Nazwa nigdy nie ma kropek (2026-12-11: skróty „KREM.” i kropki z
+     * faktury wchodziły do nazwy nowego artykułu): ułamek dostaje przecinek, reszta kropek spację.
      */
     public static String fit(String name, Measure measure, int limit) {
         if (name == null) {
             return null;
         }
-        String text = name.strip().replaceAll("\\s+", " ");
+        String text = withoutDots(name).strip().replaceAll("\\s+", " ");
         if (text.length() <= limit) {
             return text;
         }
@@ -111,7 +112,7 @@ public final class ArticleName {
             int longest = -1;
             for (int i = 0; i < words.size(); i++) {
                 String word = words.get(i);
-                if (word.length() > SHORT_WORD + 1 && LETTERS.matcher(word).matches()
+                if (word.length() > SHORT_WORD && LETTERS.matcher(word).matches()
                         && (longest < 0 || word.length() > words.get(longest).length())) {
                     longest = i;
                 }
@@ -119,7 +120,7 @@ public final class ArticleName {
             if (longest < 0) {
                 break;
             }
-            words.set(longest, words.get(longest).substring(0, SHORT_WORD) + ".");
+            words.set(longest, words.get(longest).substring(0, SHORT_WORD));
         }
         while (String.join(" ", words).length() > room && words.size() > 1) {
             words.removeLast();
@@ -145,6 +146,12 @@ public final class ArticleName {
         }
         String branded = label + " " + name.strip();
         return branded.length() <= limit ? branded : name;
+    }
+
+    /** Bez kropek: 1.5L → 1,5L, „KR. POCH.” → „KR POCH”. */
+    public static String withoutDots(String name) {
+        return name == null ? null
+                : name.replaceAll("(\\d)\\.(\\d)", "$1,$2").replace('.', ' ').replaceAll("\\s+", " ").strip();
     }
 
     /** Słowo z zamianami, które model robi zamiast zdjęcia ogonka, sprowadzonymi do jednej postaci. */

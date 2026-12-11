@@ -332,11 +332,14 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
           )}
         </div>
 
-        <div className="grid gap-3 lg:grid-cols-2">
-          <SearchField />
+        <SearchField />
+
+        {/* Pola z etykietą nad polem w jednej siatce, pola z pływającą etykietą w drugiej: w jednym rzędzie mają
+            wtedy tę samą wysokość i nie rozjeżdżają się przy węższym oknie. */}
+        <div className="grid items-start gap-x-3 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
           <NomenclatureTreeField
             label="Nomenklatura"
-            description="Rejony, rodziny albo podrodziny. Puste = wszystkie."
+            hint="Rejony, rodziny albo podrodziny. Puste = wszystkie."
             options={nomenclatures.data}
             loading={nomenclatures.isPending}
             value={query.nomenclatures as string[]}
@@ -364,30 +367,28 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
             onChange={(values) => update({ dostawca: values })}
             placeholder="Szukaj dostawcy…"
           />
-          <ParamTextField param="dost_kart" label="Dostawca w kartotece (fragment nazwy)" />
-          <div className="grid gap-3 sm:grid-cols-3">
-            <MultiComboboxField
-              label="VAT"
-              options={(options?.vatRates ?? []).map((option) => ({ ...option, hint: String(option.count) }))}
-              value={params.getAll('vat')}
-              onChange={(values) => update({ vat: values })}
-            />
-            <MultiComboboxField
-              label="Jednostka"
-              options={(options?.units ?? []).map((option) => ({ ...option, hint: String(option.count) }))}
-              value={params.getAll('jedn')}
-              onChange={(values) => update({ jedn: values })}
-            />
-            <MultiComboboxField
-              label="Rodzaj"
-              options={(options?.kinds ?? []).map((option) => ({ ...option, hint: String(option.count) }))}
-              value={params.getAll('rodzaj')}
-              onChange={(values) => update({ rodzaj: values })}
-            />
-          </div>
+          <MultiComboboxField
+            label="VAT"
+            options={(options?.vatRates ?? []).map((option) => ({ ...option, hint: String(option.count) }))}
+            value={params.getAll('vat')}
+            onChange={(values) => update({ vat: values })}
+          />
+          <MultiComboboxField
+            label="Jednostka"
+            options={(options?.units ?? []).map((option) => ({ ...option, hint: String(option.count) }))}
+            value={params.getAll('jedn')}
+            onChange={(values) => update({ jedn: values })}
+          />
+          <MultiComboboxField
+            label="Rodzaj"
+            options={(options?.kinds ?? []).map((option) => ({ ...option, hint: String(option.count) }))}
+            value={params.getAll('rodzaj')}
+            onChange={(values) => update({ rodzaj: values })}
+          />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <ParamTextField param="dost_kart" label="Dostawca w kartotece (fragment nazwy)" />
           {RANGES.map((range) => (
             <div key={range.from} className="grid grid-cols-2 gap-2">
               <ParamTextField param={range.from} label={`${range.label} od`} numeric />
@@ -459,7 +460,7 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
               <FilterGroup key={flag.param} label={flag.label}>
                 <div className="flex flex-wrap items-end gap-2">
                   {field}
-                  <div className="w-72">
+                  <div className="w-72 max-w-full">
                     <MultiComboboxField
                       label="Jaka kaucja"
                       options={(options?.deposits ?? []).map((option) => ({
@@ -623,7 +624,7 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
 /** Podpis nad przełącznikiem filtra: sam przełącznik pokazuje tylko wybory („Wszystkie”, „Tak”, „Nigdy”). */
 function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex max-w-full min-w-0 flex-col gap-1.5 [&>[role=radiogroup]]:overflow-x-auto">
       <span aria-hidden className="text-xs font-medium text-muted-foreground">
         {label}
       </span>

@@ -15,6 +15,8 @@ import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.intermanage.backend.dataentry.entity.DataEntryPriceControlFile;
+import com.intermanage.backend.dataentry.repository.DataEntryPriceControlFileRepository;
 import com.intermanage.backend.document.component.DeliveryInvoiceMatch;
 import com.intermanage.backend.document.entity.Document;
 import com.intermanage.backend.document.repository.DocumentKsefInvoiceRepository;
@@ -39,6 +41,10 @@ public class DeliveryProgressService {
     public static final String READY = "READY";
     /** Zapisana w programie sklepu, czeka na godzinne makro zamknięć. */
     public static final String CLOSE_QUEUED = "CLOSE_QUEUED";
+    /** Plik nowych artykułów czeka na makro albo potwierdzenie; pliku XML faktury jeszcze nie ma. */
+    public static final String WAITING_ARTICLES = "WAITING_ARTICLES";
+    /** W kolejce zamknięć, ale zmiana cen dostawy nie weszła jeszcze do programu sklepu (zamknięcie czeka). */
+    public static final String WAITING_PRICES = "WAITING_PRICES";
 
     private final KsefInvoiceRepository invoices;
     private final KsefInvoiceEntryRepository entries;
@@ -47,10 +53,12 @@ public class DeliveryProgressService {
     private final DocumentKsefInvoiceRepository links;
     private final DeliveryInvoiceMatch numberMatch;
     private final DeliveryMapper mapper;
+    private final DataEntryPriceControlFileRepository priceFiles;
 
     public DeliveryProgressService(KsefInvoiceRepository invoices, KsefInvoiceEntryRepository entries,
             IntakeSupplierSettingsRepository supplierSettings, DocumentRepository documents,
-            DocumentKsefInvoiceRepository links, DeliveryInvoiceMatch numberMatch, DeliveryMapper mapper) {
+            DocumentKsefInvoiceRepository links, DeliveryInvoiceMatch numberMatch, DeliveryMapper mapper,
+            DataEntryPriceControlFileRepository priceFiles) {
         this.invoices = invoices;
         this.entries = entries;
         this.supplierSettings = supplierSettings;
@@ -58,6 +66,7 @@ public class DeliveryProgressService {
         this.links = links;
         this.numberMatch = numberMatch;
         this.mapper = mapper;
+        this.priceFiles = priceFiles;
     }
 
     @Transactional(readOnly = true)
@@ -74,6 +83,11 @@ public class DeliveryProgressService {
         Set<UUID> entered = entered(storeId, invoiceIds);
         Map<UUID, IntakeSupplierSettings> settings = supplierSettings.findInStore(storeId).stream()
                 .collect(Collectors.toMap(setting -> setting.getSupplier().getId(), Function.identity()));
+        Set<UUID> priceFileIds = deliveries.stream().map(Delivery::getPriceFileId).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<UUID> pricesPending = priceFileIds.isEmpty() ? Set.of()
+                : priceFiles.findAllById(priceFileIds).stream().filter(file -> !file.isLoaded() && !file.isDeleted())
+                        .map(DataEntryPriceControlFile::getId).collect(Collectors.toSet());
         Map<UUID, DeliveryResponse.Progress> result = new HashMap<>();
         for (Delivery delivery : deliveries) {
             KsefInvoice invoice = delivery.getKsefInvoiceId() == null ? null : byId.get(delivery.getKsefInvoiceId());
@@ -81,8 +95,11 @@ public class DeliveryProgressService {
                     : byId.get(delivery.getCorrectionInvoiceId());
             IntakeSupplierSettings setting = delivery.getSupplier() == null ? null
                     : settings.get(delivery.getSupplier().getId());
-            result.put(delivery.getId(), mapper.toProgress(delivery,
-                    stage(delivery, invoice != null && entered.contains(invoice.getId())),
+            String stage = stage(delivery, invoice != null && entered.contains(invoice.getId()));
+            if (CLOSE_QUEUED.equals(stage) && pricesPending.contains(delivery.getPriceFileId())) {
+                stage = WAITING_PRICES;
+            }
+            result.put(delivery.getId(), mapper.toProgress(delivery, stage,
                     invoice == null ? null : mapper.toInvoice(invoice),
                     correction == null ? null : mapper.toInvoice(correction),
                     setting != null && setting.isAutoEntry()));
@@ -100,6 +117,9 @@ public class DeliveryProgressService {
         }
         if (delivery.getEntryState() == EntryState.SAVING && delivery.getCloseQueuedAt() != null) {
             return CLOSE_QUEUED;
+        }
+        if (delivery.getEntryState() == EntryState.SAVING && delivery.isWaitingForArticles()) {
+            return WAITING_ARTICLES;
         }
         if (delivery.getEntryState() != null) {
             return delivery.getEntryState().name();

@@ -32,6 +32,7 @@ public class InvoiceCloseMacroService {
         if (!request.confirmed()) {
             throw ApiException.badRequest("Potwierdź zamknięcie faktur");
         }
+        closings.requireArticlesConfirmed(storeId, request.ids());
         List<InvoiceCloseMacro.Document> documents = closings.forMacro(storeId, request.ids());
         if (documents.size() != request.ids().stream().distinct().count()) {
             throw ApiException.conflict("Części faktur nie ma już na liście do zamknięcia. Odśwież okno.");

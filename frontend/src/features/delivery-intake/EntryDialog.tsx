@@ -239,7 +239,7 @@ export function EntryDialog({
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-7xl">
+      <DialogContent className="flex flex-col overflow-hidden sm:max-w-7xl">
         <DialogHeader>
           <DialogTitle>
             Podgląd zmian · {data?.sellerName ?? delivery.supplier?.name ?? 'dostawa'} {data?.invoiceNumber}
@@ -253,7 +253,7 @@ export function EntryDialog({
         {proposal.isPending && <LoadingPanel className="h-96 rounded-xl" />}
         {proposal.isError && <p className="text-sm text-destructive">Nie udało się wczytać podglądu.</p>}
         {data && (
-          <div className="space-y-3">
+          <div className="flex min-h-0 flex-1 flex-col gap-3">
             {(data.flags.length > 0 || data.skippedDeposits > 0) && (
               <ul className="space-y-1 rounded-lg bg-amber-200 px-3 py-2 text-sm text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
                 {data.flags.map((flag) => (
@@ -290,7 +290,7 @@ export function EntryDialog({
                 Tylko z uwagami
               </label>
             </div>
-            <div className="max-h-[60vh] overflow-auto rounded-lg border">
+            <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 z-10 bg-muted text-left text-xs text-muted-foreground">
                   <tr>
@@ -621,7 +621,8 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
   }
 }
 
-/** Warzywa (rejon 14) z kartoteki: cena zostaje, ustala ją pracownik w Zakupach warzyw po wprowadzeniu. */
+/** Warzywa (rejon 14) i mięso z lady (24, 46) z kartoteki: cena zostaje, ustala ją pracownik w Zakupach warzyw. */
 function isVegetable(line: { known: boolean; subfamilyCode: string | null }) {
-  return line.known && (line.subfamilyCode ?? '').startsWith('14')
+  const code = line.subfamilyCode ?? ''
+  return line.known && ['14', '24', '46'].some((region) => code.startsWith(region))
 }

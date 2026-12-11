@@ -21,4 +21,11 @@ public interface ProduceLineRepository extends JpaRepository<ProduceLine, UUID> 
             select l from ProduceLine l join fetch l.batch b
             where b.storeId = :storeId and l.id in :ids""")
     List<ProduceLine> findInStore(UUID storeId, Collection<UUID> ids);
+
+    /** Pozycje sklepu tych artykułów jeszcze bez zmienionej ceny i bez nowszej dostawy, z dostaw od {@code since}. */
+    @Query("""
+            select l from ProduceLine l join fetch l.batch b
+            where b.storeId = :storeId and b.createdAt >= :since and l.itm8 in :itm8s
+            and l.changedAt is null and l.supersededAt is null""")
+    List<ProduceLine> findOpen(UUID storeId, Collection<String> itm8s, java.time.Instant since);
 }

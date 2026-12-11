@@ -105,6 +105,11 @@ public class DataEntryInvoiceClosing {
         this.netValue = netValue;
     }
 
+    /** Plik XML tej faktury wygenerowany ponownie (dostawa po błędzie zamknięcia): wpis wskazuje nowy plik. */
+    public void exportReplaced(UUID exportId) {
+        this.exportId = exportId;
+    }
+
     /** Ponowne wygenerowanie skryptu zostawia czas pierwszego. */
     public void markGenerated(AppUser by) {
         if (generatedAt == null) {

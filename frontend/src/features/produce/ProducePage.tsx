@@ -34,7 +34,7 @@ const margin = (price: number | null, line: ProduceLine) =>
 const versus = (other: number | null, ours: number | null) => (other && ours ? (other / ours - 1) * 100 : null)
 
 /**
- * Zakupy warzyw: warzywa (rejon 14) z dostaw z bazy i z wprowadzonych faktur. Pracownik porównuje cenę z Ceną BL albo
+ * Zakupy warzyw: warzywa (rejon 14) z dostaw z bazy i z wprowadzonych faktur, do tego mięso z lady (24, 46) z faktur. Pracownik porównuje cenę z Ceną BL albo
  * ceną z marży i z cenami w innych sklepach, wpisuje nowe ceny i „Zmień ceny” wysyła je do programu sklepu (plik zmiany
  * cen z cenówkami, a artykuły w promocji makrem ceny zwykłej).
  */
@@ -118,7 +118,7 @@ function StoreProduce({ store }: { store: StoreSummary }) {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Zakupy warzyw"
-        description="Warzywa z dostaw z bazy i wprowadzonych faktur. Puste pole nigdzie nie idzie; zmienione pozycje znikają od razu, a niezmienione 2 godziny po pierwszej zmianie ceny w dostawie."
+        description="Warzywa z dostaw z bazy i wprowadzonych faktur, do tego mięso z lady z faktur. Ten sam artykuł z nowszej dostawy zastępuje starszy. Puste pole nigdzie nie idzie; zmienione pozycje znikają od razu, a niezmienione 2 godziny po pierwszej zmianie ceny w dostawie."
         actions={
           <>
             <Button variant="outline" disabled={selected.size === 0} onClick={setSuggested}>
@@ -138,7 +138,7 @@ function StoreProduce({ store }: { store: StoreSummary }) {
       ) : overview.data.batches.length === 0 ? (
         <FullPageMessage
           title="Brak warzyw do ustawienia cen"
-          description="Pojawią się po „Wprowadź całą dostawę” w Dostawie z bazy i po wprowadzeniu faktury z warzywami."
+          description="Pojawią się po „Wprowadź całą dostawę” w Dostawie z bazy i po wprowadzeniu faktury z warzywami albo mięsem z lady."
           inline
         />
       ) : (
