@@ -71,7 +71,7 @@ public class DataEntryXmlService {
 
     /**
      * Plik XML faktury zapisany na dysku sklepu (przeglądarka albo agent przy Przyjęciu dostaw), raz na plik: faktura
-     * wchodzi do programu sklepu, więc np. warzywa z niej trafiają do Zakupów warzyw.
+     * wchodzi do programu sklepu, więc np. warzywa z niej trafiają do Kontroli cen zakupów świeżych.
      */
     public record XmlSaved(UUID storeId, UUID exportId, String documentNumber, java.time.LocalDate documentDate,
             String supplierName, ExportRequest request, UUID userId) {

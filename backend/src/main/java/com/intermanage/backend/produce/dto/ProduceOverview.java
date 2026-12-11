@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Zakupy warzyw: dostawy z pozycjami do ustawienia cen i sklepy do porównania cen (zaprzyjaźnione i inne sklepy
+ * Kontrola cen zakupów świeżych: dostawy z pozycjami do ustawienia cen i sklepy do porównania cen (zaprzyjaźnione i inne sklepy
  * użytkownika). Pozycja ma cenę sprzedaży z kartoteki teraz ({@code salePrice}) i z chwili wczytania
  * ({@code loadedPrice}), promocję z listy promocji i ceny tego artykułu w sklepach do porównania.
  */
@@ -28,9 +28,10 @@ public record ProduceOverview(List<StoreRef> stores, List<Batch> batches) {
     /**
      * {@code basePrice}: cena dla klienta z dokumentu bazy (C_Publi), przy fakturze pusta. {@code promoPrice} i
      * {@code promoTo}: trwająca promocja (cena katalogowa = {@code salePrice}); nowa cena takiego artykułu idzie makrem
-     * ceny zwykłej, nie plikiem zmiany cen.
+     * ceny zwykłej, nie plikiem zmiany cen. {@code newArticle}: nowy artykuł z faktury (szkic), {@code itm8} jest
+     * dopiero po imporcie kartoteki.
      */
-    public record Line(UUID id, int lineNo, String itm8, String ean, String name, String brand, BigDecimal quantity,
+    public record Line(UUID id, int lineNo, String itm8, boolean newArticle, String ean, String name, String brand, BigDecimal quantity,
             BigDecimal purchaseNet, BigDecimal vatPercent, BigDecimal basePrice, BigDecimal suggestedPrice,
             BigDecimal loadedPrice, BigDecimal salePrice, BigDecimal promoPrice, LocalDate promoTo,
             List<StorePrice> stores) {

@@ -32,7 +32,7 @@ import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 
 /**
- * Wydruk dostawy z Zakupów warzyw (A4 poziomo): artykuł, ilość, zakup netto, VAT, cena sprzedaży z marżą (w promocji
+ * Wydruk dostawy z Kontroli cen zakupów świeżych (A4 poziomo): artykuł, ilość, zakup netto, VAT, cena sprzedaży z marżą (w promocji
  * z ceną promocyjną), cena sugerowana (Cena BL albo z marży) z marżą i różnicą, najdroższy sklep do porównania i nowa
  * cena, gdy już ją zmieniono. Marża od sprzedaży brutto ({@link Margin}).
  */
@@ -85,12 +85,12 @@ public class ProducePdf {
         String number = report.number() == null || report.number().isBlank() ? "" : " · " + report.number();
         try {
             PdfWriter writer = PdfWriter.getInstance(document, out);
-            writer.setPageEvent(new PdfPageFooter(font(regular, 7.5f, MUTED), "Zakupy warzyw" + number + " · "
+            writer.setPageEvent(new PdfPageFooter(font(regular, 7.5f, MUTED), "Kontrola cen zakupów świeżych" + number + " · "
                     + report.storeLabel() + " · wydruk " + PRINTED.format(LocalDateTime.now(StoreTime.ZONE))));
-            document.addTitle("Zakupy warzyw" + number);
+            document.addTitle("Kontrola cen zakupów świeżych" + number);
             document.open();
 
-            Paragraph title = new Paragraph("Zakupy warzyw", font(bold, 16, INK));
+            Paragraph title = new Paragraph("Kontrola cen zakupów świeżych", font(bold, 16, INK));
             title.setSpacingAfter(2);
             document.add(title);
             Paragraph store = new Paragraph(report.source() + " · " + report.storeLabel(), font(regular, 9, MUTED));
@@ -107,7 +107,7 @@ public class ProducePdf {
             document.add(table(report));
             document.close();
         } catch (DocumentException e) {
-            throw new IllegalStateException("Nie udało się utworzyć PDF zakupów warzyw", e);
+            throw new IllegalStateException("Nie udało się utworzyć PDF kontroli cen zakupów świeżych", e);
         }
         return out.toByteArray();
     }

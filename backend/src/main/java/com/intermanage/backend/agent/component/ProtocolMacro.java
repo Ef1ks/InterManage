@@ -18,8 +18,10 @@ import com.intermanage.backend.store.entity.ProtocolKind;
  * błędów” Fermer, Zakończ, „Czy na pewno chcesz zatwierdzić ten dokument?” Tak, PDF do drukarki domyślnej w podanej
  * liczbie kopii (albo tylko zamknięty), „Czy wydruk jest poprawny?” Tak.
  *
- * <p>Na początku makro czeka, aż program sklepu wczyta plik (końcówka {@code .Traite1} w folderze albo jego
- * podfolderze), bo historia przenośnego pokazuje tylko wczytane pliki; bez tego protokół w Mercalys nie powstaje.
+ * <p>Na początku makro sprawdza tylko, czy plik jest w folderze (albo jego podfolderze), z dowolną końcówką
+ * {@code .TraiteN}: agent zapisuje go chwilę po zleceniu. Mercalys sam pliku nie wczytuje (11.12.2026: plik leżał z
+ * {@code .Traite0}, a czekanie na {@code .Traite1} trwało do limitu); końcówkę zmienia opracowanie w historii
+ * przenośnego.
  * Bez {@code ASK} przed Zakończ: makro zleca osoba, która właśnie zapisała protokół, albo kolektor. Polecenia
  * {@code FILEWAIT} i kopie w {@code PDFPRINTALL} ma odtwarzacz od {@value #PLAYER_VERSION}.
  */
@@ -34,8 +36,8 @@ public final class ProtocolMacro {
     private static final String DIALOG = "Les Mousquetaires";
     private static final String PDF_WINDOW = "ahk_class AcrobatSDIWindow";
     private static final int PAGE_TIMEOUT_MS = 30000;
-    /** Program sklepu wczytuje plik z folderu zwykle w kilkanaście sekund; agent zapisuje go chwilę po zleceniu. */
-    private static final int FILE_TIMEOUT_MS = 300000;
+    /** Agent zapisuje plik chwilę po zleceniu (dysk sieciowy bywa wolniejszy). */
+    private static final int FILE_TIMEOUT_MS = 60000;
     /** Opracowanie dużego protokołu. */
     private static final int WORK_TIMEOUT_MS = 180000;
     private static final int PDF_TIMEOUT_MS = 60000;
@@ -116,10 +118,10 @@ public final class ProtocolMacro {
         // RetiloDo bierze plik od agenta tylko wtedy, gdy pierwsze polecenie jest z jego listy (ASK, CLICK, SLEEP,
         // WEB…, WIN…, PDF…; Player.IsMacro); makro od FILEWAIT kasował bez słowa i agent zgłaszał „nie podjął makra”.
         out.add("SLEEP|100");
-        // Historia przenośnego ma tylko wczytane pliki: najpierw czekamy, aż program sklepu wczyta nasz.
-        out.add("FILEWAIT|" + folder.strip() + "|^" + base + "\\.traite[1-9][0-9]*$|" + FILE_TIMEOUT_MS
-                + "|Program sklepu nie wczytał pliku " + file.fileName()
-                + " (w folderze protokołów nie ma go z końcówką .Traite1). Protokołu w Mercalys nie utworzono.");
+        // Plik musi być w folderze, zanim powstanie protokół (bez niego Mercalys miałby pusty protokół).
+        out.add("FILEWAIT|" + folder.strip() + "|^" + base + "\\.traite[0-9]+$|" + FILE_TIMEOUT_MS
+                + "|W folderze protokołów nie ma pliku " + file.fileName()
+                + ". Protokołu w Mercalys nie utworzono.");
         out.addAll(List.of(
                 ReportSaveMacro.OPEN_LINE,
                 "WEBENSURE|" + WINDOW + "|" + PROTOCOL_MENU_ITEM + "|" + STOCK_TAB,

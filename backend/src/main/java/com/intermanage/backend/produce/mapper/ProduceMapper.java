@@ -33,8 +33,10 @@ public interface ProduceMapper {
     @Mapping(target = "promoPrice", source = "promoPrice")
     @Mapping(target = "promoTo", source = "promoTo")
     @Mapping(target = "stores", source = "stores")
-    ProduceOverview.Line toLine(ProduceLine line, BigDecimal salePrice, BigDecimal promoPrice, LocalDate promoTo,
-            List<ProduceOverview.StorePrice> stores);
+    @Mapping(target = "itm8", source = "itm8")
+    @Mapping(target = "newArticle", source = "newArticle")
+    ProduceOverview.Line toLine(ProduceLine line, String itm8, boolean newArticle, BigDecimal salePrice,
+            BigDecimal promoPrice, LocalDate promoTo, List<ProduceOverview.StorePrice> stores);
 
     ProduceLinkCandidate toCandidate(Product product);
 }

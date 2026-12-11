@@ -145,7 +145,7 @@ public class BaseDeliveryController {
     }
 
     /**
-     * „Wprowadź całą dostawę”: ceny mięsa, warzywa do Zakupów warzyw i makra po kolei aż do zakończenia; wznowienie
+     * „Wprowadź całą dostawę”: ceny mięsa, warzywa do Kontroli cen zakupów świeżych i makra po kolei aż do zakończenia; wznowienie
      * przebiegu, który stanął. Makra zleca {@code DATA_ENTRY:EDIT}.
      */
     @PostMapping("/base-deliveries/{id}/run")

@@ -49,7 +49,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * „Wprowadź całą dostawę” z bazy bez człowieka. Start: mięso pakowane (rejon {@value #MEAT_REGION}) dostaje ceny
  * z dokumentu (Cena BL, C_Publi) plikiem zmiany cen, który wczytuje makro zmian cen, a artykuły w trwającej promocji
- * makrem ceny zwykłej; warzywa (rejon 14) trafiają do Zakupów warzyw. Potem makra po kolei: zbierz brakujące ITM8,
+ * makrem ceny zwykłej; warzywa (rejon 14) trafiają do Kontroli cen zakupów świeżych. Potem makra po kolei: zbierz brakujące ITM8,
  * uzupełnij ITM8 (gdy były kody), integracja bonów z zapisem bonów Excel; serwer liczy różnice ({@link BaseDifferences})
  * i bez nich od razu zakańcza dostawy. Różnice, braki bonów albo błąd makra zatrzymują przebieg z opisem: dalej
  * decyduje człowiek w oknie „Wprowadź dostawę” („Wznów” powtarza makro etapu, na którym przebieg stanął).

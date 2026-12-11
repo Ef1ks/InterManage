@@ -246,7 +246,7 @@ export function EntryDialog({
           </DialogTitle>
           <DialogDescription>
             Cena sprzedaży rośnie do sugerowanej, wyższa obecna zostaje. Zmienione ceny trafią do cenówek. Warzywa
-            zostają w starej cenie: po wprowadzeniu ustalisz ją w Zakupach warzyw.
+            zostają w starej cenie: po wprowadzeniu ustalisz ją w Kontroli cen zakupów świeżych.
           </DialogDescription>
         </DialogHeader>
 
@@ -621,7 +621,7 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
   }
 }
 
-/** Warzywa (rejon 14) i mięso z lady (24, 46) z kartoteki: cena zostaje, ustala ją pracownik w Zakupach warzyw. */
+/** Warzywa (rejon 14) i mięso z lady (24, 46) z kartoteki: cena zostaje, ustala ją pracownik w Kontroli cen zakupów świeżych. */
 function isVegetable(line: { known: boolean; subfamilyCode: string | null }) {
   const code = line.subfamilyCode ?? ''
   return line.known && ['14', '24', '46'].some((region) => code.startsWith(region))

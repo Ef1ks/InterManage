@@ -183,7 +183,7 @@ const routes: RouteObject[] = [
         ),
       },
       {
-        // Zakupy warzyw: ceny warzyw z dostaw z bazy i faktur, uprawnienie jak wprowadzanie danych.
+        // Kontrola cen zakupów świeżych: ceny warzyw i mięsa z lady z dostaw z bazy i faktur, uprawnienie jak wprowadzanie danych.
         path: producePath,
         element: (
           <RequireAuth permission={{ category: 'DATA_ENTRY' }}>
@@ -268,6 +268,8 @@ const routes: RouteObject[] = [
         ),
       },
       { path: '/ustawienia-sklepu/kolektory', element: <Navigate to={collectorPaths.devices} replace /> },
+      // Dawne Zakupy warzyw (do 11.12.2026), zakładki i zapisane adresy pracowników.
+      { path: '/zakupy-warzyw', element: <Navigate to={producePath} replace /> },
       {
         path: meaPath,
         element: (

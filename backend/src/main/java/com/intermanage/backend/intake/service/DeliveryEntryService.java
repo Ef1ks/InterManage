@@ -114,8 +114,8 @@ public class DeliveryEntryService {
     static final String XML_FOLDER = "data-entry-xml";
     private static final String XML_LABEL = "Plik XML faktury";
     private static final String PROTO_LABEL = "Protokoły, zmiany cen, etykiety i zamówienia";
-    /** Warzywa (rejon 14) zostają w starej cenie: ustala ją pracownik w Zakupach warzyw po wprowadzeniu. */
-    private static final String VEGETABLE_SOURCE = "Bez zmiany: cenę ustalisz w Zakupach warzyw";
+    /** Warzywa (rejon 14) zostają w starej cenie: ustala ją pracownik w Kontroli cen zakupów świeżych po wprowadzeniu. */
+    private static final String VEGETABLE_SOURCE = "Bez zmiany: cenę ustalisz w Kontroli cen zakupów świeżych";
     private static final String PRODUCT_FILE_LABEL = "Nowe i zmienione artykuły";
     /** Cena zakupu wyższa o tyle procent od poprzedniej też jest do sprawdzenia. */
     private static final BigDecimal PRICE_RISE_PERCENT = new BigDecimal("50");
@@ -953,14 +953,14 @@ public class DeliveryEntryService {
                 : null;
     }
 
-    /** Warzywa i mięso z lady (rejony 14, 24, 46): cena zostaje, ustala ją pracownik w Zakupach warzyw. */
+    /** Warzywa i mięso z lady (rejony 14, 24, 46): cena zostaje, ustala ją pracownik w Kontroli cen zakupów świeżych. */
     static boolean vegetable(String subfamily) {
         return ProduceService.pricedHere(subfamily);
     }
 
     /**
      * Cena sugerowana z marży, jak w podglądzie (stała cena dostawcy, CENA_CAD, marża dostawcy, marża nomenklatury,
-     * zaokrąglenie), bez porównania z obecną ceną: Zakupy warzyw dla faktur. Brak = {@code null}.
+     * zaokrąglenie), bez porównania z obecną ceną: Kontrola cen zakupów świeżych dla faktur. Brak = {@code null}.
      */
     public BigDecimal suggestedPrice(UUID storeId, UUID supplierId, String subfamily, BigDecimal cadencier,
             BigDecimal unitNet, BigDecimal vat) {

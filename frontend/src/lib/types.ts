@@ -4504,7 +4504,7 @@ export type BaseRunDifference = {
 
 /**
  * „Wprowadź całą dostawę”: etap (zbieranie ITM8, uzupełnianie ITM8, integracja bonów, zakończenie), stan i co zrobił
- * start z mięsem (ceny z BL) i warzywami (pozycje w Zakupach warzyw).
+ * start z mięsem (ceny z BL) i warzywami (pozycje w Kontroli cen zakupów świeżych).
  */
 export type BaseDeliveryRun = {
   id: string
@@ -7056,7 +7056,7 @@ export type IntakeSettings = {
   suppliers: IntakeSupplierSetting[]
 }
 
-/** Zakupy warzyw: sklep do porównania cen (zaprzyjaźniony albo inny sklep konta). */
+/** Kontrola cen zakupów świeżych: sklep do porównania cen (zaprzyjaźniony albo inny sklep konta). */
 export type ProduceStore = { id: string; number: string; name: string }
 
 /** Cena artykułu w innym sklepie: ten sam ITM8 albo artykuł połączony (`linkId`). */
@@ -7071,7 +7071,9 @@ export type ProduceStorePrice = {
 export type ProduceLine = {
   id: string
   lineNo: number
-  itm8: string
+  /** Nowy artykuł (szkic z faktury) nie ma ITM8 do importu kartoteki. */
+  itm8: string | null
+  newArticle: boolean
   ean: string | null
   name: string
   brand: string | null

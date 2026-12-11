@@ -21,7 +21,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
 /**
- * Jedna dostawa w Zakupach warzyw (V258): dokument z bazy albo faktura wprowadzona plikiem XML. Pierwsza zmiana ceny
+ * Jedna dostawa w Kontroli cen zakupów świeżych (V258): dokument z bazy albo faktura wprowadzona plikiem XML. Pierwsza zmiana ceny
  * ({@code firstChangeAt}) odlicza {@link #UNCHANGED_KEPT}, po których niezmienione pozycje znikają z tabeli.
  */
 @Entity

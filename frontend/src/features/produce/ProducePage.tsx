@@ -34,7 +34,7 @@ const margin = (price: number | null, line: ProduceLine) =>
 const versus = (other: number | null, ours: number | null) => (other && ours ? (other / ours - 1) * 100 : null)
 
 /**
- * Zakupy warzyw: warzywa (rejon 14) z dostaw z bazy i z wprowadzonych faktur, do tego mięso z lady (24, 46) z faktur. Pracownik porównuje cenę z Ceną BL albo
+ * Kontrola cen zakupów świeżych: warzywa (rejon 14) z dostaw z bazy i z wprowadzonych faktur, do tego mięso z lady (24, 46) z faktur. Pracownik porównuje cenę z Ceną BL albo
  * ceną z marży i z cenami w innych sklepach, wpisuje nowe ceny i „Zmień ceny” wysyła je do programu sklepu (plik zmiany
  * cen z cenówkami, a artykuły w promocji makrem ceny zwykłej).
  */
@@ -45,7 +45,7 @@ export function ProducePage() {
       <span data-wide-page hidden />
       {!store ? (
         <>
-          <PageHeader title="Zakupy warzyw" />
+          <PageHeader title="Kontrola cen zakupów świeżych" />
           <FullPageMessage title="Brak sklepu" description="Ceny warzyw ustala się osobno w każdym sklepie." inline />
         </>
       ) : (
@@ -117,7 +117,7 @@ function StoreProduce({ store }: { store: StoreSummary }) {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title="Zakupy warzyw"
+        title="Kontrola cen zakupów świeżych"
         description="Warzywa z dostaw z bazy i wprowadzonych faktur, do tego mięso z lady z faktur. Ten sam artykuł z nowszej dostawy zastępuje starszy. Puste pole nigdzie nie idzie; zmienione pozycje znikają od razu, a niezmienione 2 godziny po pierwszej zmianie ceny w dostawie."
         actions={
           <>
@@ -134,7 +134,7 @@ function StoreProduce({ store }: { store: StoreSummary }) {
       {overview.isPending ? (
         <LoadingPanel className="h-96 rounded-xl" />
       ) : overview.isError ? (
-        <p className="text-sm text-destructive">Nie udało się wczytać Zakupów warzyw.</p>
+        <p className="text-sm text-destructive">Nie udało się wczytać Kontroli cen zakupów świeżych.</p>
       ) : overview.data.batches.length === 0 ? (
         <FullPageMessage
           title="Brak warzyw do ustawienia cen"
@@ -190,7 +190,7 @@ function BatchCard({
     try {
       const path = producePdfPath(storeId, batch.id)
       if (kind === 'print') await printFile(path)
-      else await downloadFile(path, `zakupy-warzyw-${batch.documentNumber ?? batch.id}.pdf`)
+      else await downloadFile(path, `kontrola-cen-${batch.documentNumber ?? batch.id}.pdf`)
     } catch {
       toast.error('Nie udało się przygotować wydruku')
     } finally {
@@ -342,12 +342,19 @@ function LineRow({
         <td className="min-w-56 px-2 py-1.5">
           <div className="flex items-center gap-1">
             <span className="font-medium">{line.name}</span>
-            <ArticleStatsButton article={{ itm8: line.itm8, name: line.name, ean: line.ean, brand: line.brand }} />
+            {line.newArticle && (
+              <span
+                className="rounded-md bg-sky-300 px-1.5 py-0.5 text-xs font-semibold text-sky-950 dark:bg-sky-800 dark:text-sky-50"
+                title="Nowy artykuł z tej faktury. ITM8 pojawi się po imporcie kartoteki."
+              >
+                nowy
+              </span>
+            )}
+            {line.itm8 && (
+              <ArticleStatsButton article={{ itm8: line.itm8, name: line.name, ean: line.ean, brand: line.brand }} />
+            )}
           </div>
-          <span className="text-xs text-muted-foreground">
-            {line.itm8}
-            {line.ean && ` · ${line.ean}`}
-          </span>
+          <span className="text-xs text-muted-foreground">{[line.itm8, line.ean].filter(Boolean).join(' · ')}</span>
         </td>
         <td className="px-2 py-1.5 text-right">{line.quantity != null && formatQuantity(line.quantity)}</td>
         <td className="px-2 py-1.5 text-right">{formatPrice(line.purchaseNet)}</td>
@@ -431,7 +438,7 @@ function LineRow({
                 {overview.stores.length === 0 ? 'brak sklepów' : 'brak w innych sklepach'}
               </span>
             )}
-            {overview.stores.length > 0 && (
+            {overview.stores.length > 0 && line.itm8 && (
               <Button
                 variant="ghost"
                 size="icon-xs"
@@ -521,7 +528,7 @@ function ProduceLinkDialog({
       onOpenChange={(open) => !open && onClose()}
       canEdit={canEdit}
       loading={candidates.isPending && missing.length > 0}
-      source={{ store, item: { itm8: line.itm8, name: line.name, brand: line.brand } }}
+      source={{ store, item: { itm8: line.itm8 ?? '', name: line.name, brand: line.brand } }}
       linked={line.stores.flatMap((price) => {
         const other = overview.stores.find((item) => item.id === price.storeId)
         return price.linkId && other
