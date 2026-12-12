@@ -1247,6 +1247,8 @@ function ArticleDetails({
           </p>
         </div>
       </Card>
+      {/* Opis z gazetki pod zdjęciem, przed zamówieniami na poprzednie gazetki. */}
+      <LeafletDetails line={line} />
       {canSeeStats && product?.itm8 && (
         <MeaArticleDeliveries storeId={store.id} itm8={product.itm8} current={meaNumber} lastSaleDate={lastSaleDate} />
       )}
@@ -1310,8 +1312,6 @@ function ArticleDetails({
           />
         </Card>
       )}
-      {/* Opis z gazetki na dole: przy zamawianiu ważniejsze są stan i sprzedaż. */}
-      <LeafletDetails line={line} />
     </div>
   )
 }

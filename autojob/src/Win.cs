@@ -32,7 +32,7 @@ static class Win
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
     [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr hwnd, bool altTab);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -58,6 +58,8 @@ static class Win
     const uint WM_GETTEXTLENGTH = 0x000E;
     const uint BM_CLICK = 0x00F5;
     const uint SMTO_ABORTIFHUNG = 2;
+    const uint WM_NULL = 0;
+    const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_ASYNCWINDOWPOS = 0x4000;
     const uint GW_OWNER = 4;
     const uint GA_ROOT = 2;
     const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -286,7 +288,7 @@ static class Win
     {
         // Zawieszone okno (Acrobat w trakcie otwierania kolejnego PDF-a) nie odbiera komunikatów, a BringWindowToTop
         // i ShowWindow czekają na nie bez końca: makro stawało razem z nim.
-        if (!IsWindow(hwnd) || IsHung(hwnd))
+        if (!Responds(hwnd))
             return false;
         if (IsIconic(hwnd))
             ShowWindowAsync(hwnd, SW_RESTORE);
@@ -296,7 +298,7 @@ static class Win
         {
             if (GetForegroundWindow() == hwnd)
                 return true;
-            if (!IsWindow(hwnd) || IsHung(hwnd))
+            if (!Responds(hwnd))
                 return false;
             ForceForeground(hwnd, attempt++);
             if (Environment.TickCount - deadline >= 0)
@@ -339,7 +341,8 @@ static class Win
         var attachedTarget = target != 0 && target != mine && target != theirs && AttachThreadInput(mine, target, true);
         try
         {
-            BringWindowToTop(hwnd);
+            // Na wierzch bez czekania na okno (BringWindowToTop czekał bez końca na okno, które właśnie się zawiesiło).
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
             SetForegroundWindow(hwnd);
         }
         finally
@@ -370,8 +373,19 @@ static class Win
 
     public static void Minimize(IntPtr hwnd) => ShowWindow(hwnd, SW_MINIMIZE);
 
+    /// <summary>Minimalizuje bez czekania na odpowiedź okna (okno innego programu może się właśnie zawiesić).</summary>
+    public static void MinimizeAsync(IntPtr hwnd) => ShowWindowAsync(hwnd, SW_MINIMIZE);
+
     /// <summary>Okno nie odbiera komunikatów od 5 s (Windows dopisuje mu wtedy „Nie odpowiada”).</summary>
     public static bool IsHung(IntPtr hwnd) => IsWindow(hwnd) && IsHungAppWindow(hwnd);
+
+    /// <summary>
+    /// Okno odpowiada w limicie (pusty komunikat). IsHung widzi zawieszenie dopiero po 5 s, a Acrobat otwierający PDF
+    /// przestaje odpowiadać od razu: ciągnięcie go wtedy na wierzch blokowało odtwarzacz razem z nim.
+    /// </summary>
+    public static bool Responds(IntPtr hwnd, uint timeoutMs = 1000) =>
+        IsWindow(hwnd) && !IsHungAppWindow(hwnd)
+        && SendMessageTimeout(hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, timeoutMs, out _) != IntPtr.Zero;
 
     /// <summary>Kończy program okna (ostatnia deska ratunku, gdy okno się zawiesiło albo nie chce się zamknąć).</summary>
     public static bool KillProcess(IntPtr hwnd)

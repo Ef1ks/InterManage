@@ -46,6 +46,18 @@ export const CHANGELOG: Release[] = [
         topic: 'Dostawa z bazy',
         text: '„Wprowadź całą dostawę” najpierw wczytuje na komputerze sklepu nowe artykuły z bonu, a gdy w Obsłudze BL bazy nie ma bonu, zapisuje plik dostawy i zbiera ITM8 jeszcze raz.',
       },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Dostawa z bazy',
+        text: 'RetiloDo 1.10 zamyka bony PDF po jednym dokumencie, a sam Acrobat zostaje schowany do końca makra. Wcześniej bony pierwszego dostawcy (538) się zamykały, a przy pierwszym bonie kolejnego (88110) Acrobat stawał razem z makrem, więc „Wprowadź dostawę z bazy” trzeba było zatrzymywać Esc i puszczać drugi raz. RetiloDo nie wyciąga już na wierzch Acrobata, który przestał odpowiadać, tylko na niego czeka.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'MEA',
+        text: 'W panelu artykułu dokumentu MEA promocja z gazetki (cena dla klienta, mechanizm, limit) jest zaraz pod zdjęciem, przed poprzednimi gazetkami. Poprzednie gazetki pokazują trzy ostatnie, a „Pokaż starsze” rozwija resztę.',
+      },
     ],
   },
   {
