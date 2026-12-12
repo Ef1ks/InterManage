@@ -35,6 +35,12 @@ export const CHANGELOG: Release[] = [
     title: 'Dostawy z bazy same',
     changes: [
       {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'MEA',
+        text: 'Duże gazetki MEA (ponad 300 pozycji, np. gazetka 2/2027) znów pokazują sprzedaż tygodniową pod nazwą artykułu. Sprzedaż wczytuje się w trakcie przewijania, więc dokument otwiera się szybciej.',
+      },
+      {
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Dostawa z bazy',

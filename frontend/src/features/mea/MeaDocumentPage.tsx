@@ -1,5 +1,5 @@
 import { ChevronRightIcon, EraserIcon, LockIcon, MinusIcon, PlusIcon, SendIcon, TagIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
 
@@ -30,7 +30,7 @@ import {
   type MeaOrderDraft,
 } from '@/store/meaOrderDraftSlice'
 
-import { useMeaArticleSales, useMeaDocument } from './api'
+import { useMeaArticleSalesBlocks, useMeaDocument } from './api'
 import { averagePrice, salesWeeks, type SalesWeek } from './article-sales'
 import { MeaArticleDeliveries } from './MeaArticleDeliveries'
 import { MeaLeafletsDialog } from './MeaLeafletsDialog'
@@ -99,6 +99,55 @@ function StoreMeaDocument({ store, number }: { store: StoreSummary; number: stri
   )
 }
 
+/** Pozycji w jednym zapytaniu o sprzedaż (adres zostaje krótki, wynik szybki). */
+const SALES_BLOCK = 40
+
+/**
+ * Paczki pozycji (po SALES_BLOCK), które były już blisko widoku tabeli: zapas 800 px w dół i w górę, żeby sprzedaż
+ * zdążyła przyjść, zanim pracownik do niej przewinie. Raz widziana paczka zostaje (jej dane są w pamięci zapytań).
+ */
+function useVisibleBlocks(rootRef: RefObject<HTMLElement | null>) {
+  const [visibleBlocks, setVisibleBlocks] = useState<ReadonlySet<number>>(() => new Set([0]))
+  const observer = useRef<IntersectionObserver | null>(null)
+  // Wiersze zgłoszone przed utworzeniem obserwatora (dzieci montują się przed efektem rodzica).
+  const waiting = useRef(new Set<HTMLElement>())
+
+  useEffect(() => {
+    const io = new IntersectionObserver(
+      (entries) => {
+        const seen = entries
+          .filter((entry) => entry.isIntersecting)
+          .map((entry) => Math.floor(Number((entry.target as HTMLElement).dataset.row) / SALES_BLOCK))
+        if (seen.length === 0) return
+        setVisibleBlocks((current) =>
+          seen.every((block) => current.has(block)) ? current : new Set([...current, ...seen]),
+        )
+      },
+      { root: rootRef.current, rootMargin: '800px 0px' },
+    )
+    observer.current = io
+    waiting.current.forEach((element) => io.observe(element))
+    waiting.current.clear()
+    return () => {
+      io.disconnect()
+      observer.current = null
+    }
+  }, [rootRef])
+
+  // Ref z porządkiem (React 19): null przychodzi tylko bez zwróconego sprzątania, więc go pomijamy.
+  const observeRow = useCallback((element: HTMLElement | null) => {
+    if (!element) return
+    if (observer.current) observer.current.observe(element)
+    else waiting.current.add(element)
+    return () => {
+      observer.current?.unobserve(element)
+      waiting.current.delete(element)
+    }
+  }, [])
+
+  return { visibleBlocks, observeRow }
+}
+
 function MeaDocumentView({ store, document }: { store: StoreSummary; document: MeaDocument }) {
   const dispatch = useAppDispatch()
   const key = meaDraftKey(store.id, document.number)
@@ -121,14 +170,42 @@ function MeaDocumentView({ store, document }: { store: StoreSummary; document: M
 
   const lineDraft = (itm8: string) => draft[itm8] ?? EMPTY_LINE
 
-  // Sprzedaż w tygodniach czwartek-środa pod każdą pozycją z artykułem z kartoteki i dni w panelu artykułu.
-  const itm8s = useMemo(
-    () => [...new Set(document.lines.flatMap((line) => (line.product?.itm8 ? [line.product.itm8] : [])))],
-    [document.lines],
+  // Sprzedaż w tygodniach czwartek-środa pod każdą pozycją z artykułem z kartoteki i dni w panelu artykułu. Pozycje
+  // idą paczkami po SALES_BLOCK w kolejności formularza, a paczka wczytuje się, gdy jej pozycje zbliżają się do
+  // widoku tabeli (i paczka zaznaczonej pozycji, dla panelu). Gazetka ma do ~600 pozycji, a serwer przyjmuje
+  // najwyżej 300 artykułów naraz.
+  const rowOf = useMemo(() => new Map(document.lines.map((line, row) => [line.meaItm8, row])), [document.lines])
+  const blockItm8s = useMemo(() => {
+    const blocks: string[][] = []
+    document.lines.forEach((line, row) => {
+      const block = (blocks[Math.floor(row / SALES_BLOCK)] ??= [])
+      if (line.product?.itm8 && !block.includes(line.product.itm8)) block.push(line.product.itm8)
+    })
+    return blocks
+  }, [document.lines])
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const { visibleBlocks, observeRow } = useVisibleBlocks(scrollRef)
+  const selectedRow = selected == null ? undefined : rowOf.get(selected)
+  const requestedBlocks = useMemo(() => {
+    const blocks = new Set(visibleBlocks)
+    if (selectedRow !== undefined) blocks.add(Math.floor(selectedRow / SALES_BLOCK))
+    return [...blocks].sort((a, b) => a - b)
+  }, [visibleBlocks, selectedRow])
+  const salesBlocks = useMeaArticleSalesBlocks(
+    store.id,
+    requestedBlocks.map((block) => blockItm8s[block] ?? []),
   )
-  const sales = useMeaArticleSales(store.id, itm8s)
-  const weeksOf = (line: MeaDocumentLine) =>
-    sales.data && line.product?.itm8 ? salesWeeks(sales.data, line.product.itm8) : null
+  const salesOf = (line: MeaDocumentLine) => {
+    const row = rowOf.get(line.meaItm8)
+    const index = row === undefined ? -1 : requestedBlocks.indexOf(Math.floor(row / SALES_BLOCK))
+    return index < 0 ? undefined : salesBlocks[index]
+  }
+  const weeksOf = (line: MeaDocumentLine) => {
+    const data = salesOf(line)?.data
+    return data && line.product?.itm8 ? salesWeeks(data, line.product.itm8) : null
+  }
+  // Paczka jeszcze nie zamówiona (poza widokiem) też liczy się jako wczytywanie: zaraz po przewinięciu przyjdzie.
+  const weeksLoadingOf = (line: MeaDocumentLine) => !!line.product?.itm8 && (salesOf(line)?.isPending ?? true)
   const [selectedWeek, setSelectedWeek] = useState<string | null>(null)
   // Kolumny tabeli; wiersz tygodni zajmuje wszystkie poza Lp. i kodem.
   const columnCount = 11 + dispatchColumns.length
@@ -218,7 +295,7 @@ function MeaDocumentView({ store, document }: { store: StoreSummary; document: M
           drugim, też każde z własnym przewijaniem. */}
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-rows-[minmax(0,3fr)_minmax(0,2fr)] xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] xl:grid-rows-1">
         <Card className="flex min-h-0 flex-col overflow-clip p-0">
-          <div className="max-h-[70dvh] min-h-0 flex-1 overflow-auto lg:max-h-none">
+          <div ref={scrollRef} className="max-h-[70dvh] min-h-0 flex-1 overflow-auto lg:max-h-none">
             <table className="w-full border-separate border-spacing-0 text-sm">
               <thead className="sticky top-0 z-10 bg-card text-xs text-muted-foreground">
                 <tr className="[&>th]:border-b [&>th]:px-2 [&>th]:py-2 [&>th]:text-left [&>th]:align-bottom [&>th]:leading-tight [&>th]:font-medium [&>th]:whitespace-nowrap">
@@ -294,6 +371,8 @@ function MeaDocumentView({ store, document }: { store: StoreSummary; document: M
                   <MeaLineRow
                     key={line.meaItm8}
                     line={line}
+                    row={row}
+                    observeRow={observeRow}
                     standItems={stands.items.get(line.meaItm8)?.length ?? null}
                     standOpen={openStands.has(line.meaItm8)}
                     onToggleStand={() => toggleStand(line.meaItm8)}
@@ -301,7 +380,7 @@ function MeaDocumentView({ store, document }: { store: StoreSummary; document: M
                     stripe={row % 2 === 0}
                     columnCount={columnCount}
                     weeks={weeksOf(line)}
-                    weeksLoading={sales.isPending && !!line.product?.itm8}
+                    weeksLoading={weeksLoadingOf(line)}
                     selectedWeek={line.meaItm8 === selected ? selectedWeek : null}
                     onWeek={(week) => {
                       setSelected(line.meaItm8)
@@ -342,7 +421,7 @@ function MeaDocumentView({ store, document }: { store: StoreSummary; document: M
               line={selectedLine}
               meaNumber={document.number}
               weeks={weeksOf(selectedLine)}
-              weeksLoading={sales.isPending}
+              weeksLoading={weeksLoadingOf(selectedLine)}
               selectedWeek={selectedWeek}
             />
           ) : (
@@ -550,6 +629,8 @@ function AthosSendNote({ document, totals }: { document: MeaDocument; totals: { 
 
 function MeaLineRow({
   line,
+  row,
+  observeRow,
   standItems,
   standOpen,
   onToggleStand,
@@ -571,6 +652,10 @@ function MeaLineRow({
   onMultiplier,
 }: {
   line: MeaDocumentLine
+  /** Numer pozycji w formularzu (od 0); po nim strona wie, którą paczkę sprzedaży wczytać. */
+  row: number
+  /** Obserwuje pozycję: zbliżenie do widoku wczytuje sprzedaż jej paczki. */
+  observeRow: (element: HTMLElement | null) => (() => void) | undefined
   /** Pozycja jest standem z tyloma towarami (null = nie stand). */
   standItems: number | null
   /** Towary standu są widoczne. */
@@ -610,7 +695,7 @@ function MeaLineRow({
   )
 
   return (
-    <tbody className="group">
+    <tbody ref={observeRow} data-row={row} className="group">
       <tr
         onClick={onSelect}
         className={cn(
