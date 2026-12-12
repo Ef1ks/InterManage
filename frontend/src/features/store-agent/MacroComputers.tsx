@@ -27,6 +27,7 @@ const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   PLU_CODES: 'Kody PLU z Wprowadzania danych',
   REGULAR_PRICE: 'Ceny zwykłe artykułów w promocji (Kontrola cen zakupów świeżych, mięso z bazy)',
   PROTOCOL: 'Protokoły (likwidacje, potrzeby sklepu, MM…) z kolektora i ze strony',
+  MARKDOWN: 'Przeceny z karty artykułu',
   BASE_RECEIVE: 'Wprowadzenie dostawy z bazy',
   BASE_CLOSE: 'Zakończenie dostawy z bazy',
   ITM8_COLLECT: 'Zbieranie brakujących ITM8',

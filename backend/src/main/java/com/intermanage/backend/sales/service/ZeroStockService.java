@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -26,6 +27,7 @@ import com.intermanage.backend.product.repository.ProductSearch;
 import com.intermanage.backend.sales.component.ZeroStockPdf;
 import com.intermanage.backend.sales.dto.ZeroStockReport;
 import com.intermanage.backend.sales.dto.ZeroStockReport.Group;
+import com.intermanage.backend.sales.entity.ArticleExclusionReport;
 import com.intermanage.backend.sales.mapper.SalesMapper;
 import com.intermanage.backend.sales.service.PeriodSummaryService.ExportFile;
 import com.intermanage.backend.store.entity.Store;
@@ -50,10 +52,13 @@ public class ZeroStockService {
     private final SalesReportService salesReports;
     private final SalesMapper mapper;
     private final ZeroStockPdf reportPdf;
+    private final ReportArticleExclusionService exclusions;
 
     public ZeroStockService(ProductRepository products, ProductImportRepository productImports,
             CadencierImportRepository cadencierImports, StoreRepository stores, AppUserRepository users,
-            SalesReportService salesReports, SalesMapper mapper, ZeroStockPdf reportPdf) {
+            SalesReportService salesReports, SalesMapper mapper, ZeroStockPdf reportPdf,
+            ReportArticleExclusionService exclusions) {
+        this.exclusions = exclusions;
         this.products = products;
         this.productImports = productImports;
         this.cadencierImports = cadencierImports;
@@ -68,12 +73,15 @@ public class ZeroStockService {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
         Map<String, NomenclatureOption> options = salesReports.nomenclatures(storeId).stream()
                 .collect(Collectors.toMap(NomenclatureOption::code, Function.identity()));
+        // Zablokowane artykuły nie trafiają do zerówek (lista w raporcie, do przywrócenia).
+        Set<String> blocked = nomenclatures.isEmpty() ? Set.of()
+                : exclusions.excludedItm8s(storeId, ArticleExclusionReport.ZERO_STOCK);
         List<Product> articles = nomenclatures.isEmpty() ? List.of() : products.findAll(
                 ProductSearch.activeInStore(storeId)
                         .and(ProductSearch.inCadencier(storeId, true))
                         .and(ProductSearch.withStock("ZERO", null, null))
                         .and(ProductSearch.inNomenclatures(nomenclatures)),
-                NOMENCLATURE_ORDER);
+                NOMENCLATURE_ORDER).stream().filter(article -> !blocked.contains(article.getItm8())).toList();
 
         Map<String, List<ZeroStockReport.Item>> families = new LinkedHashMap<>();
         for (Product article : articles) {

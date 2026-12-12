@@ -94,6 +94,12 @@ public interface PromoLeafletRepository extends JpaRepository<PromoLeaflet, UUID
             where p.store.id = :storeId and p.replacedAt is null""")
     LocalDate findFirstPromotionDate(UUID storeId);
 
+    /** Gazetki z portalu, których nikt z edytujących jeszcze nie otworzył (licznik w menu, powiadomienie). */
+    List<PromoLeaflet> findByStoreIdAndFromPortalTrueAndSeenAtIsNullAndReplacedAtIsNullOrderByYearDescWeekDesc(
+            UUID storeId);
+
+    Optional<PromoLeaflet> findByIdAndStoreId(UUID id, UUID storeId);
+
     @EntityGraph(attributePaths = { "uploadedBy", "lines" })
     Optional<PromoLeaflet> findByIdAndStoreIdAndReplacedAtIsNull(UUID id, UUID storeId);
 

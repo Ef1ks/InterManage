@@ -17,6 +17,13 @@ public interface BaseDeliveryRunRepository extends JpaRepository<BaseDeliveryRun
 
     Optional<BaseDeliveryRun> findByJobId(UUID jobId);
 
+    /** Czy w sklepie trwa jakiś przebieg (kolejka automatu czeka na jego koniec). */
+    boolean existsByStoreIdAndStatus(UUID storeId, BaseDeliveryRun.Status status);
+
+    /** Trwające przebiegi sklepu na danym etapie (czekające na pliki z kolejki agenta). */
+    List<BaseDeliveryRun> findByStoreIdAndStatusAndStage(UUID storeId, BaseDeliveryRun.Status status,
+            BaseDeliveryRun.Stage stage);
+
     /** Przebiegi bonu, które stanęły (różnice, błąd): zakończenie z okna przez człowieka je domyka. */
     @Query("""
             select r from BaseDeliveryRun r

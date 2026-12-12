@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -95,6 +96,24 @@ class ZeroStockIntegrationTests {
                 .andExpect(jsonPath("$.groups[0].name").value("Pozycja 0101"))
                 .andExpect(jsonPath("$.groups[0].items[*].name", contains("BUDYN", "ARBUZ")))
                 .andExpect(jsonPath("$.groups[1].items[0].ean").value("5900000000024"));
+    }
+
+    /** Zablokowany artykuł nie trafia do zerówek; po przywróceniu wraca. */
+    @Test
+    void blockedArticleLeavesReportUntilRestored() throws Exception {
+        String excluded = "/api/stores/" + store + "/reports/excluded-articles/ZERO_STOCK";
+        String created = mvc.perform(post(excluded).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itm8s\":[\"" + ZERO + "\"],\"reason\":\"BLOCKED\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get(url()).param("nomenclatures", "01").cookie(owner))
+                .andExpect(jsonPath("$.itemCount").value(2))
+                .andExpect(jsonPath("$.groups[0].items[*].name", contains("ARBUZ")));
+
+        mvc.perform(delete(excluded + "/" + JsonPath.read(created, "$[0].id")).cookie(owner).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(url()).param("nomenclatures", "01").cookie(owner))
+                .andExpect(jsonPath("$.itemCount").value(3));
     }
 
     @Test

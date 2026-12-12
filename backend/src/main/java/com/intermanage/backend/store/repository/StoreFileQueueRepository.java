@@ -198,13 +198,17 @@ public interface StoreFileQueueRepository extends JpaRepository<StoreFileQueueIt
             where id = :id""")
     int requestMacro(UUID id, UUID exportId);
 
-    /** Pliki sklepu czekające na makro, z blokadą: dwa wyzwalacze naraz nie wezmą tych samych. */
+    /**
+     * Pliki sklepu czekające na makro, z blokadą: dwa wyzwalacze naraz nie wezmą tych samych. Bez osoby tylko pliki
+     * automatu dostaw z bazy ({@code dostawa-z-bazy:<id>}).
+     */
     @Query(nativeQuery = true, value = """
             select q.id as id, q.file_name as fileName, q.created_by as createdBy,
                 q.product_file_export_id as exportId
             from store_file_queue q
             where q.store_id = :storeId and q.macro_requested_at > now() - make_interval(mins => :minutes)
-              and q.macro_job_id is null and q.created_by is not null
+              and q.macro_job_id is null
+              and (q.created_by is not null or q.group_key like 'dostawa-z-bazy:%')
             order by q.macro_requested_at, q.id
             for update skip locked""")
     List<MacroFile> lockWaitingForMacro(UUID storeId, int minutes);
@@ -220,9 +224,10 @@ public interface StoreFileQueueRepository extends JpaRepository<StoreFileQueueIt
 
     /** To samo co {@link #lockWaitingForMacro}, bez blokady: tylko do pokazania. */
     @Query(nativeQuery = true, value = """
-            select q.file_name as fileName, q.macro_requested_at as requestedAt, u.display_name as requestedBy
+            select q.file_name as fileName, q.macro_requested_at as requestedAt,
+                coalesce(u.display_name, 'automat') as requestedBy
             from store_file_queue q
-            join users u on u.id = q.created_by
+            left join users u on u.id = q.created_by
             where q.store_id = :storeId and q.macro_requested_at > now() - make_interval(mins => :minutes)
               and q.macro_job_id is null
             order by q.macro_requested_at, q.id""")

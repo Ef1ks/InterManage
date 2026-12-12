@@ -183,13 +183,26 @@ public class DocumentService {
             DocumentSearch.GratisFilter withGratis, DocumentSearch.ValueField hiddenValueField, BigDecimal hiddenValueFrom,
             BigDecimal hiddenValueTo, Collection<String> hiddenSuppliers, boolean markedAsError, String sort,
             String direction) {
+        return list(storeId, typeCode, page, query, product, invoice, withCorrections, closed, withGratis,
+                hiddenValueField, hiddenValueFrom, hiddenValueTo, DocumentSearch.ValueField.PURCHASE, null, null,
+                hiddenSuppliers, markedAsError, sort, direction);
+    }
+
+    /** Jak wyżej; do tego {@code valueField} w przedziale [{@code valueFrom}, {@code valueTo}] (tylko te dokumenty). */
+    @Transactional(readOnly = true)
+    public DocumentPage list(UUID storeId, String typeCode, int page, String query, String product,
+            DocumentSearch.Presence invoice, DocumentSearch.Presence withCorrections, DocumentSearch.Presence closed,
+            DocumentSearch.GratisFilter withGratis, DocumentSearch.ValueField hiddenValueField, BigDecimal hiddenValueFrom,
+            BigDecimal hiddenValueTo, DocumentSearch.ValueField valueField, BigDecimal valueFrom, BigDecimal valueTo,
+            Collection<String> hiddenSuppliers, boolean markedAsError, String sort, String direction) {
         DocumentType type = type(typeCode);
         Specification<Document> matching = DocumentSearch.inStoreMatching(storeId, type, DocumentSearch.words(query),
                         markedAsError && type == DocumentType.PZ)
                 .and(DocumentSearch.withProduct(DocumentSearch.words(product)))
                 .and(DocumentSearch.withoutSuppliers(hiddenSuppliers))
                 .and(DocumentSearch.withoutZeroDeliveries())
-                .and(DocumentSearch.outsideValueRange(hiddenValueField, hiddenValueFrom, hiddenValueTo));
+                .and(DocumentSearch.outsideValueRange(hiddenValueField, hiddenValueFrom, hiddenValueTo))
+                .and(DocumentSearch.insideValueRange(valueField, valueFrom, valueTo));
         if (type.canBeGratis()) {
             matching = matching.and(DocumentSearch.withGratis(withGratis));
         }

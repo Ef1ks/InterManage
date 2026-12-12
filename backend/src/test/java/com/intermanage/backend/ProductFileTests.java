@@ -53,6 +53,24 @@ class ProductFileTests {
         assertThat(ProductFile.fileName("Firma..", "FV..1.")).isEqualTo("CADBEZP-FIRMA.-FV.1.xls");
     }
 
+    @Test
+    void traditionalCounterArticlesAlwaysGoInKilograms() {
+        // Rejony 32 i 33 (sery i wędliny z lady): Mercalys wymaga kg, nawet gdy AI podało sztuki albo 150 g.
+        List<List<Object>> rows = ProductFile.rows(List.of(
+                new ProductFileRequest.Row("2400010000000", "SZYNKA WEDZONA", null, "szt", BigDecimal.ONE,
+                        new BigDecimal("24.50"), new BigDecimal("5"), new BigDecimal("39.99"), "337501", null, null,
+                        null),
+                new ProductFileRequest.Row("2400020000000", "SER GOUDA", null, "kg", new BigDecimal("1.000"),
+                        new BigDecimal("19.90"), new BigDecimal("5"), new BigDecimal("32.99"), "324101", null, null,
+                        null),
+                new ProductFileRequest.Row("5900000000002", "JOGURT 150G", null, "kg", new BigDecimal("0.150"),
+                        new BigDecimal("1.20"), new BigDecimal("5"), new BigDecimal("1.99"), "210101", null, null,
+                        null)));
+        assertThat(rows.get(0).subList(6, 8)).containsExactly("K", BigDecimal.ONE);
+        assertThat(rows.get(1).subList(6, 8)).containsExactly("K", new BigDecimal("1.000"));
+        assertThat(rows.get(2).subList(6, 8)).containsExactly("K", new BigDecimal("0.150"));
+    }
+
     /**
      * Program sklepu wczytuje tylko pliki CADBEZP takie jak z Impeka (inne kończyły się „Błąd podczas czytania pliku
      * CadArtFrs.xls”), więc te same cztery artykuły muszą dać plik identyczny bajt w bajt z ich plikiem.

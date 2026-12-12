@@ -1,6 +1,7 @@
 package com.intermanage.backend.sales.service;
 
 import java.math.BigDecimal;
+import java.text.Collator;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -67,6 +68,10 @@ public class PeriodSalesService {
 
     /** Kod rozwijanej pozycji „Bez nomenklatury”. */
     public static final String UNASSIGNED_PARENT = "brak";
+    /** {@code parent} listy wszystkich artykułów raportu bez nomenklatury, alfabetycznie (poziom „Artykuły”). */
+    public static final String ALL_PARENT = "wszystkie";
+    /** Klucz płaskiej listy artykułów w {@code Section.articles} przy poziomie artykułów. */
+    public static final String ALL_ARTICLES = "*";
     /**
      * Najdłuższy okres: 5 lat (z latami przestępnymi), także w {@code features/sales/periods.ts}. Pełne miesiące
      * liczą się z sum miesięcznych, więc dłuższy okres to niewiele więcej wierszy.
@@ -113,11 +118,18 @@ public class PeriodSalesService {
                 .filter(ean -> ean != null && ean.matches("\\d{1,14}")).distinct().toList();
     }
 
-    /** Artykuły jednej podrodziny ({@code parent}) albo pozycji „Bez nomenklatury”, od największej sprzedaży. */
+    /**
+     * Artykuły jednej podrodziny ({@code parent}) albo pozycji „Bez nomenklatury”, od największej sprzedaży;
+     * {@code wszystkie} = wszystkie artykuły raportu bez podziału na nomenklaturę, alfabetycznie.
+     */
     @Transactional(readOnly = true)
     public List<Article> articles(UUID storeId, PeriodSalesRequest request) {
         check(request);
         String parent = request.parent() == null ? "" : request.parent().trim();
+        if (ALL_PARENT.equals(parent)) {
+            return compute(storeId, request).articles().stream().sorted(BY_NAME).map(PeriodSalesService::article)
+                    .toList();
+        }
         boolean unassigned = UNASSIGNED_PARENT.equals(parent);
         if (!unassigned && !parent.matches("\\d{" + SUBFAMILY_LENGTH + "}")) {
             throw ApiException.badRequest("Podaj podrodzinę do rozwinięcia");
@@ -238,8 +250,8 @@ public class PeriodSalesService {
     private static Map<String, List<Article>> articlesBySubfamily(Computed computed, PeriodSalesDepth depth) {
         Map<String, List<Article>> articles = new HashMap<>();
         if (depth == PeriodSalesDepth.ARTICLE) {
-            computed.articles().stream().sorted(BY_SALE).forEach(article -> articles
-                    .computeIfAbsent(subfamilyOf(article), code -> new ArrayList<>()).add(article(article)));
+            articles.put(ALL_ARTICLES, computed.articles().stream().sorted(BY_NAME).map(PeriodSalesService::article)
+                    .toList());
         }
         return articles;
     }
@@ -249,6 +261,13 @@ public class PeriodSalesService {
         Map<String, List<Article>> articles = section.articles();
         BigDecimal total = report.total().saleValueGross();
         List<Row> rows = new ArrayList<>();
+        if (depth == PeriodSalesDepth.ARTICLE) {
+            // Artykuły bez nomenklatury, alfabetycznie, jak tabela na stronie.
+            articleRows(rows, articles.get(ALL_ARTICLES), total);
+            rows.add(figuresRow(Cell.bold("Razem"), null, Cell.bold("Razem"), null, null, null, report.total(), total,
+                    true));
+            return rows;
+        }
         for (Node region : report.regions()) {
             rows.add(nodeRow("Rejon", region, total, true));
             if (region.code().isEmpty()) {
@@ -496,6 +515,13 @@ public class PeriodSalesService {
             .comparing((ArticleSales article) -> article.getSaleValueGross() == null ? BigDecimal.ZERO
                     : article.getSaleValueGross())
             .reversed().thenComparing(ArticleSales::getItm8);
+
+    /** Alfabetycznie po nazwie (polskie litery), artykuły spoza kartoteki (bez nazwy) na końcu. */
+    private static final Comparator<ArticleSales> BY_NAME = Comparator
+            .comparing((ArticleSales article) -> article.getName() == null || article.getName().isBlank() ? null
+                    : article.getName().trim(),
+                    Comparator.nullsLast(Collator.getInstance(Locale.forLanguageTag("pl-PL"))))
+            .thenComparing(ArticleSales::getItm8);
 
     private record Computed(PeriodSalesReport report, List<ArticleSales> articles, Map<String, String> names) {
     }

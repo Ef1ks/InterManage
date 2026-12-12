@@ -218,6 +218,7 @@ export function EntryDialog({
     pendingArticles: true,
     newArticle: {
       initialEan: pickLine ? invoiceEan(pickLine) : null,
+      usedEans: lines.filter((line) => line.no !== pickLine?.no).map((line) => line.ean),
       create: async (row, ean) => {
         await newArticle.mutateAsync({ id: delivery.id, no: row.no, ean })
         afterChange(row.no)
@@ -439,11 +440,7 @@ export function EntryDialog({
                         </td>
                         <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
                           {line.unitNet === null ? '–' : formatPrice(line.unitNet)}
-                          {line.previousPurchase !== null && (
-                            <span className="block text-xs text-muted-foreground">
-                              było {formatPrice(line.previousPurchase)}
-                            </span>
-                          )}
+                          <PreviousPurchase line={line} />
                         </td>
                         <td className="px-2 py-2 text-right whitespace-nowrap">
                           {isVegetable(line) ? (
@@ -488,13 +485,18 @@ export function EntryDialog({
                             </Button>
                           )}
                         </td>
-                        <td
-                          className={cn(
-                            'px-2 py-2 text-right tabular-nums',
-                            line.liveMargin !== null && line.liveMargin < 0 && 'font-semibold text-destructive',
-                          )}
-                        >
-                          {percent(line.liveMargin)}
+                        <td className="px-2 py-2 text-right tabular-nums">
+                          <span
+                            className={cn(
+                              line.liveMargin !== null && line.liveMargin < 0 && 'font-semibold text-destructive',
+                              line.highMargin && 'rounded bg-red-500 px-1 font-medium text-white dark:bg-red-700',
+                            )}
+                            title={
+                              line.highMargin ? 'Za wysoka marża: sprawdź cenę zakupu i ilość w opakowaniu' : undefined
+                            }
+                          >
+                            {percent(line.liveMargin)}
+                          </span>
                         </td>
                         <td className="max-w-72 px-2 py-2 text-xs">
                           {line.manual && <p className="font-medium text-destructive">Brak artykułu w kartotece</p>}
@@ -556,6 +558,38 @@ export function EntryDialog({
   )
 }
 
+/**
+ * Cena zakupu do porównania pod ceną z faktury: ceny z ostatnich przyjęć (od najnowszego, z datą i dostawcą w
+ * podpowiedzi), a bez przyjęć cena z kartoteki. Podgląd sprzed 11.12.2026 nie ma listy przyjęć.
+ */
+function PreviousPurchase({ line }: { line: EntryProposalLine }) {
+  const recent = line.recentPurchases
+  if (recent && recent.length > 0) {
+    const day = (date: string | null) => (date ? `${date.slice(8, 10)}.${date.slice(5, 7)}` : '–')
+    return (
+      <span
+        className="block text-xs text-muted-foreground"
+        title={recent
+          .map(
+            (item) => `${day(item.date)} · ${item.supplierName ?? 'dostawca nieznany'} · ${formatPrice(item.price)} zł`,
+          )
+          .join('\n')}
+      >
+        ostatnio {recent.map((item) => formatPrice(item.price)).join(' · ')}
+      </span>
+    )
+  }
+  if (line.previousPurchase === null) return null
+  return (
+    <span
+      className="block text-xs text-muted-foreground"
+      title={recent ? 'Bez przyjęć z ostatnich 6 miesięcy: cena zakupu z kartoteki' : undefined}
+    >
+      {recent ? 'kartoteka' : 'było'} {formatPrice(line.previousPurchase)}
+    </span>
+  )
+}
+
 /** Pozycja po zmianach z podglądu: ilość i cena po nowym opakowaniu, marża wpisanej ceny. */
 /** Jednostki, w których faktura podaje sztuki (jak `DeliveryEntryService.pieceOrKg`): bez pola sztuk w opakowaniu. */
 const PIECE_OR_KG = new Set([
@@ -606,6 +640,11 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     salePrice !== null && unitNet !== null && line.vatPercent !== null
       ? marginOf(salePrice, line.vatPercent, unitNet)
       : line.margin
+  // Za wysoką marżę liczy serwer (marża wymagana, promocja z kasy); czerwień zostaje, póki marża nie spadła.
+  const highMargin =
+    line.flags.some((flag) => flag.startsWith(HIGH_MARGIN_FLAG)) &&
+    liveMargin !== null &&
+    (line.margin === null || liveMargin >= line.margin - 0.01)
   return {
     ...line,
     quantity,
@@ -616,10 +655,14 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     suggestedPrice,
     priceSource,
     liveMargin,
+    highMargin,
     invalid,
     nameInvalid,
   }
 }
+
+/** Początek uwagi serwera o za wysokiej marży ({@code DeliveryEntryService.highMargin}). */
+const HIGH_MARGIN_FLAG = 'Za wysoka marża'
 
 /** Warzywa (rejon 14) i mięso z lady (24, 46) z kartoteki: cena zostaje, ustala ją pracownik w Kontroli cen zakupów świeżych. */
 function isVegetable(line: { known: boolean; subfamilyCode: string | null }) {

@@ -10,9 +10,11 @@ import org.junit.jupiter.api.Test;
 
 import com.intermanage.backend.dataentry.component.ArticleName;
 import com.intermanage.backend.dataentry.component.Measure;
+import com.intermanage.backend.dataentry.dto.CatalogListItem;
 import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.intake.component.PackCount;
+import com.intermanage.backend.intake.component.WeighedGoods;
 import com.intermanage.backend.intake.service.DeliveryEntryService;
 
 /**
@@ -60,6 +62,76 @@ class DeliveryEntryAutomationTests {
         assertThat(PackCount.cartonFromName("JOGURT 12X150G")).isNull();
         assertThat(DeliveryEntryService.knownPack(new BigDecimal("30.00"), null, "JOGURT 12X150G").size())
                 .isEqualTo(12);
+    }
+
+    @Test
+    void newArticleFarBelowSimilarPurchasePricesIsFlaggedAsClearance() {
+        // Faktura FV/26/5416 (Centrala Piwna): nowe piwa Olbracht po 1,00 zł, asortyment dostawcy po 5-6 zł.
+        List<CatalogListItem> similar = List.of(
+                article("OLBRACHT KORONA OLBRACHTA BUT0", "690503", "4.99", "8.99"),
+                article("OLBRACHT IMIETANKA BUT 0.5L BZ", "690503", "5.60", "8.99"),
+                article("OLBRACHT PIERNIKFOCH 0.5L", "690503", "6.03", "10.99"),
+                article("OLBRACHT POWRÓT KRÓLA BUT 0.5L", "690503", "6.07", "9.99"),
+                article("TERMO KALESONY MESKIE", "560301", "0.50", "19.99"));
+        String flag = DeliveryEntryService.clearance(new BigDecimal("1.00"), "690503", similar);
+        assertThat(flag).startsWith("Cena zakupu 1,00 zł").contains("wyprzedaż").contains("mediana 6,03 zł")
+                .contains("9,99 zł");
+        // Bez podrodziny (pozycja bez EAN-u) też, a cena podobna do asortymentu przechodzi bez uwagi.
+        assertThat(DeliveryEntryService.clearance(new BigDecimal("1.00"), null, similar)).isNotNull();
+        assertThat(DeliveryEntryService.clearance(new BigDecimal("3.20"), "690503", similar)).isNull();
+        // Za mało podobnych artykułów z ceną: brak odniesienia.
+        assertThat(DeliveryEntryService.clearance(new BigDecimal("1.00"), "690503", similar.subList(0, 2))).isNull();
+    }
+
+    @Test
+    void scaleCode24IsTheFirstSixDigitsOfAWeighedArticleCode() {
+        assertThat(DeliveryEntryService.scaleCode24("2400010000000")).isEqualTo("240001");
+        assertThat(DeliveryEntryService.scaleCode24("02421880012345")).isEqualTo("242188");
+        assertThat(DeliveryEntryService.scaleCode24("2595230000000")).isNull();
+        assertThat(DeliveryEntryService.scaleCode24("5902627013454")).isNull();
+        assertThat(DeliveryEntryService.scaleCode24(null)).isNull();
+    }
+
+    @Test
+    void weighedColdCutsAndCheeseAreRecognisedByFractionAndName() {
+        assertThat(WeighedGoods.fractional(new BigDecimal("3.456"))).isTrue();
+        assertThat(WeighedGoods.fractional(new BigDecimal("12.000"))).isFalse();
+        assertThat(WeighedGoods.fractional(null)).isFalse();
+        assertThat(WeighedGoods.region("SZYNKA WĘDZONA Z KOMINA ok. 2,5kg")).isEqualTo(WeighedGoods.COLD_CUTS);
+        assertThat(WeighedGoods.region("Kiełbasa śląska")).isEqualTo(WeighedGoods.COLD_CUTS);
+        assertThat(WeighedGoods.region("POLĘDWICA SOPOCKA")).isEqualTo(WeighedGoods.COLD_CUTS);
+        assertThat(WeighedGoods.region("Szynka z serem")).isEqualTo(WeighedGoods.COLD_CUTS);
+        assertThat(WeighedGoods.region("SER GOUDA blok")).isEqualTo(WeighedGoods.CHEESE);
+        assertThat(WeighedGoods.region("Twaróg półtłusty")).isEqualTo(WeighedGoods.CHEESE);
+        assertThat(WeighedGoods.region("Mozzarella")).isEqualTo(WeighedGoods.CHEESE);
+        // Nie ser ani wędlina: warzywa, mięso surowe, deser, serwetki.
+        assertThat(WeighedGoods.region("CEBULA ŻÓŁTA")).isNull();
+        assertThat(WeighedGoods.region("Filet z kurczaka")).isNull();
+        assertThat(WeighedGoods.region("DESER SEROWY")).isNull();
+        assertThat(WeighedGoods.region("SERWETKI 33X33")).isNull();
+
+        // Waga poniżej 1 kg w nazwie: może to kawałek na sztuki, uwaga do sprawdzenia.
+        assertThat(WeighedGoods.pieceWarning("SZYNKA KONSERWOWA 150G", WeighedGoods.COLD_CUTS))
+                .startsWith("Nazwa podaje wagę 150 g: może to wędlina w kawałku");
+        assertThat(WeighedGoods.pieceWarning("SER GOUDA 0,5KG", WeighedGoods.CHEESE)).contains("500 g")
+                .contains("ser w kawałku");
+        assertThat(WeighedGoods.pieceWarning("SZYNKA WEDZONA OK. 2,5KG", WeighedGoods.COLD_CUTS)).isNull();
+        assertThat(WeighedGoods.pieceWarning("POLEDWICA SOPOCKA", WeighedGoods.COLD_CUTS)).isNull();
+
+        // Podrodzina: od modelu w rejonie, potem jego propozycja w rejonie, potem podobny artykuł z kartoteki.
+        List<CatalogListItem> similar = List.of(article("KIELBASA ZWYCZAJNA", "240101", "10", "15"),
+                article("SZYNKA KRUCHA", "337502", "20", "30"));
+        assertThat(DeliveryEntryService.weighedSubfamily("33", "337501", List.of(), similar)).isEqualTo("337501");
+        assertThat(DeliveryEntryService.weighedSubfamily("33", "240101", List.of("240101", "337601"), similar))
+                .isEqualTo("337601");
+        assertThat(DeliveryEntryService.weighedSubfamily("33", "240101", List.of("240101"), similar))
+                .isEqualTo("337502");
+        assertThat(DeliveryEntryService.weighedSubfamily("32", null, List.of(), similar)).isNull();
+    }
+
+    private static CatalogListItem article(String name, String subfamily, String purchase, String sale) {
+        return new CatalogListItem(name, null, name, "OLBRACHT", null, subfamily, null, new BigDecimal(purchase),
+                new BigDecimal(sale), null, null, null, false);
     }
 
     @Test

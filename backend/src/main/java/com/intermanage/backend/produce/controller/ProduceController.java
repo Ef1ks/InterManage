@@ -71,6 +71,21 @@ public class ProduceController {
                 .body(file.content());
     }
 
+    /** Akceptacja całej dostawy: pozycje zostają w obecnej cenie, dostawa znika z tabeli. */
+    @PostMapping("/batches/{batchId}/accept")
+    @PreAuthorize(ACCESS)
+    public void acceptBatch(@PathVariable UUID storeId, @PathVariable UUID batchId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        produce.acceptBatch(storeId, batchId, principal.getId());
+    }
+
+    /** Cofnięcie akceptacji dostawy („Przywróć”). */
+    @PostMapping("/batches/{batchId}/restore")
+    @PreAuthorize(ACCESS)
+    public void restoreBatch(@PathVariable UUID storeId, @PathVariable UUID batchId) {
+        produce.restoreBatch(storeId, batchId);
+    }
+
     /** Warzywa innego sklepu do okna łączenia artykułów. */
     @GetMapping("/link-candidates")
     @PreAuthorize(ACCESS)

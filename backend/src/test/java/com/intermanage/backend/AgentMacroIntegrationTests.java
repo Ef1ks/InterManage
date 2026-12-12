@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -39,6 +40,8 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.intermanage.backend.agent.component.AgentMachineStates;
 import com.intermanage.backend.agent.service.AgentMacroWaitService;
+import com.intermanage.backend.agent.service.MeaCodesMacroService;
+import com.intermanage.backend.basedelivery.service.BaseDeliveryRunService;
 import com.intermanage.backend.agent.service.PendingLabelsMacroService;
 import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.auth.security.JwtService;
@@ -93,6 +96,12 @@ class AgentMacroIntegrationTests {
 
     @Autowired
     PendingLabelsMacroService pendingLabels;
+
+    @Autowired
+    MeaCodesMacroService meaCodesMacros;
+
+    @Autowired
+    BaseDeliveryRunService baseRuns;
 
     private Cookie owner;
     private String storeId;
@@ -257,11 +266,209 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$.status").value("DONE"))
                 .andExpect(jsonPath("$.message").value("52817: obsłużone pliki: 2 (0 wierszy)"));
 
-        // Makro niczego nie potwierdza: kod zostaje na liście do „Potwierdź wpisanie”.
+        // Wpisany kod potwierdza koniec makra, w imieniu osoby, która je zleciła.
+        awaitMeaPending(0);
         mvc.perform(get("/api/stores/" + storeId + "/mea-codes").cookie(owner))
-                .andExpect(jsonPath("$.pending[0].code").value("52817"));
+                .andExpect(jsonPath("$.confirmations[0].codes[0]").value("52817"))
+                .andExpect(jsonPath("$.confirmations[0].confirmedBy").isNotEmpty());
         // Udane makro nie ma czego wznawiać.
         resume(job).andExpect(status().isConflict());
+    }
+
+    @Test
+    void meaCodeWithoutFileInMercalysStaysOnList() throws Exception {
+        uploadDelivery();
+        String kasa = addAgent("Kasa");
+        poll(kasa, 900, false, true);
+        String job = JsonPath.read(meaCodes("[\"52817\"]").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"52817: obsłużone pliki: 0\"}")
+                .andExpect(status().isNoContent());
+        Thread.sleep(500);
+        mvc.perform(get("/api/stores/" + storeId + "/mea-codes").cookie(owner))
+                .andExpect(jsonPath("$.pending[0].code").value("52817"))
+                .andExpect(jsonPath("$.confirmations").isEmpty());
+    }
+
+    @Test
+    void unconfirmedMeaCodesGoToComputerAutomatically() throws Exception {
+        // Bon bez komputera w sklepie: kod czeka na liście, makro rusza, gdy komputer jest wolny. Automat włączony
+        // dopiero po wgraniu bonu, żeby jego zlecenie z tła nie ścigało się z tym poniżej (dwa zlecenia, drugie
+        // w kolejce bez komputera).
+        uploadDelivery();
+        String kasa = addAgent("Kasa");
+        poll(kasa, 900, false, true);
+        ReflectionTestUtils.setField(meaCodesMacros, "enabled", true);
+        try {
+            meaCodesMacros.tryDispatch(UUID.fromString(storeId));
+            String job = awaitMeaJob();
+            mvc.perform(get(base() + "/" + job).cookie(owner))
+                    .andExpect(jsonPath("$.kind").value("MEA_CODES"))
+                    .andExpect(jsonPath("$.computer").value("Kasa"));
+            agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+            agentPost(kasa, "/macro-jobs/" + job + "/finish",
+                    "{\"ok\":true,\"message\":\"52817: obsłużone pliki: 1\"}").andExpect(status().isNoContent());
+            awaitMeaPending(0);
+            String confirmation = JsonPath.read(mvc.perform(get("/api/stores/" + storeId + "/mea-codes").cookie(owner))
+                    .andExpect(jsonPath("$.confirmations[0].codes[0]").value("52817"))
+                    .andExpect(jsonPath("$.confirmations[0].confirmedBy").value(org.hamcrest.Matchers.nullValue()))
+                    .andReturn().getResponse().getContentAsString(), "$.confirmations[0].id");
+
+            // Kod, który makro niedawno sprawdziło, nie wraca od razu do makra (plik cadencier przyjdzie później).
+            mvc.perform(delete("/api/stores/" + storeId + "/mea-codes/confirmations/" + confirmation).cookie(owner)
+                    .with(csrf())).andExpect(status().isOk());
+            jdbc.update("update agent_macro_jobs set created_at = created_at - interval '1 hour' where id = ?::uuid",
+                    job);
+            meaCodesMacros.tryDispatch(UUID.fromString(storeId));
+            assertThat(meaJobCount()).isEqualTo(1);
+        } finally {
+            ReflectionTestUtils.setField(meaCodesMacros, "enabled", false);
+        }
+    }
+
+    private String awaitMeaJob() throws Exception {
+        for (int i = 0; i < 50; i++) {
+            List<String> ids = jdbc.queryForList("select id::text from agent_macro_jobs where store_id = ?::uuid "
+                    + "and kind = 'MEA_CODES'", String.class, storeId);
+            if (!ids.isEmpty()) {
+                return ids.getFirst();
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Automat nie zlecił makra kodów MEA");
+    }
+
+    private long meaJobCount() {
+        return jdbc.queryForObject("select count(*) from agent_macro_jobs where store_id = ?::uuid and kind = 'MEA_CODES'",
+                Long.class, storeId);
+    }
+
+    private void awaitMeaPending(int expected) throws Exception {
+        int left = -1;
+        for (int i = 0; i < 50; i++) {
+            List<?> pending = JsonPath.read(mvc.perform(get("/api/stores/" + storeId + "/mea-codes").cookie(owner))
+                    .andReturn().getResponse().getContentAsString(), "$.pending");
+            left = pending.size();
+            if (left == expected) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Kodów MEA do wpisania: " + left + ", oczekiwano " + expected);
+    }
+
+    /**
+     * Bony pobrane w tle przy włączonym automacie wprowadzają się same, po jednym w sklepie: nowe artykuły (CADBEZP na
+     * 539) wczytane makrem, zbieranie ITM8, a bez bonu w Obsłudze BL bazy plik dostawy i zbieranie jeszcze raz.
+     */
+    @Test
+    void fetchedBaseDeliveriesAreEnteredAutomaticallyOneByOne() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String kasa = addAgent("Kasa");
+        poll(kasa, "0.68");
+        jdbc.update("""
+                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '539',
+                    'SCAPR BAZA', '5252248481')""", storeId);
+        String first = uploadDelivery("09516050082");
+        String second = uploadDelivery("09516050083");
+        for (String[] fetch : List.of(new String[] {"09516050082", first}, new String[] {"09516050083", second})) {
+            jdbc.update("""
+                    insert into base_delivery_portal_fetches (id, store_id, number, document_date, seen_at, attempts,
+                        fetched_at, delivery_id, auto_run_at)
+                    values (gen_random_uuid(), ?::uuid, ?, current_date, now(), 1, clock_timestamp(), ?::uuid, now())""",
+                    storeId, fetch[0], fetch[1]);
+        }
+        UUID store = UUID.fromString(storeId);
+        // Automat wyłączony (domyślnie): nic nie rusza.
+        assertThat(baseRuns.startNext(store)).isFalse();
+        automatic("BASE_DELIVERY_MACRO", true);
+        assertThat(baseRuns.startNext(store)).isTrue();
+        // Kolejna dostawa czeka na koniec pierwszej.
+        assertThat(baseRuns.startNext(store)).isFalse();
+        assertThat(runStage(second)).isNull();
+        assertThat(runStage(first)).isEqualTo("ARTICLES");
+        assertThat(jdbc.queryForObject("select auto from base_delivery_runs where delivery_id = ?::uuid",
+                Boolean.class, first)).isTrue();
+
+        // CADBEZP nowego artykułu (7 UP) na dostawcę 539 zapisuje agent, a makro go wczytuje.
+        String articles = jdbc.queryForObject("""
+                select id::text from store_file_queue
+                where store_id = ?::uuid and folder_key = 'data-entry-product-file'""", String.class, storeId);
+        agentSaved(kasa, articles);
+        String productJob = awaitProductJob(0);
+        agentPost(kasa, "/macro-jobs/" + productJob + "/start", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("|^a539{Enter}")));
+        agentPost(kasa, "/macro-jobs/" + productJob + "/finish", "{\"ok\":true,\"message\":\"\"}")
+                .andExpect(status().isNoContent());
+        String collect = awaitRunJob(first, "ITM8_COLLECT", 0);
+
+        // W Obsłudze BL bazy nie ma bonu: plik dostawy, po zapisie zbieranie jeszcze raz.
+        agentPost(kasa, "/macro-jobs/" + collect + "/start", "").andExpect(status().isOk());
+        String noFile = "{\"ok\":false,\"message\":\"W Obsłudze BL bazy nie ma pliku bonu 09516050082 od dostawców "
+                + "538.\"}";
+        agentPost(kasa, "/macro-jobs/" + collect + "/finish", noFile).andExpect(status().isNoContent());
+        awaitRunStage(first, "NOTE_FILE");
+        String noteFile = jdbc.queryForObject("""
+                select id::text from store_file_queue
+                where store_id = ?::uuid and folder_key = 'base-delivery-note-file'""", String.class, storeId);
+        assertThat(jdbc.queryForObject("select file_name from store_file_queue where id = ?::uuid", String.class,
+                noteFile)).startsWith("LIVRJPOL-095_09516050082_00538-");
+        agentSaved(kasa, noteFile);
+        String again = awaitRunJob(first, "ITM8_COLLECT", 1);
+
+        // Drugi raz bez bonu: przebieg staje, a kolejka bierze następną dostawę.
+        agentPost(kasa, "/macro-jobs/" + again + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + again + "/finish", noFile).andExpect(status().isNoContent());
+        for (int i = 0; i < 50 && runStage(second) == null; i++) {
+            Thread.sleep(100);
+        }
+        assertThat(jdbc.queryForObject("select status from base_delivery_runs where delivery_id = ?::uuid",
+                String.class, first)).isEqualTo("FAILED");
+        assertThat(runStage(second)).isNotNull();
+    }
+
+    private String runStage(String deliveryId) {
+        List<String> stages = jdbc.queryForList("select stage from base_delivery_runs where delivery_id = ?::uuid",
+                String.class, deliveryId);
+        return stages.isEmpty() ? null : stages.getFirst();
+    }
+
+    private void awaitRunStage(String deliveryId, String stage) throws Exception {
+        for (int i = 0; i < 50 && !stage.equals(runStage(deliveryId)); i++) {
+            Thread.sleep(100);
+        }
+        assertThat(runStage(deliveryId)).isEqualTo(stage);
+    }
+
+    /** {@code index}-te makro danego rodzaju dla bonu dostawy (po numerze bonu w odnośniku makra). */
+    private String awaitRunJob(String deliveryId, String kind, int index) throws Exception {
+        String bon = jdbc.queryForObject("select bon_number from base_delivery_runs where delivery_id = ?::uuid",
+                String.class, deliveryId);
+        List<String> ids = List.of();
+        for (int i = 0; i < 50 && ids.size() <= index; i++) {
+            ids = jdbc.queryForList("""
+                    select id::text from agent_macro_jobs where store_id = ?::uuid and kind = ? and reference = ?
+                    order by created_at""", String.class, storeId, kind, bon);
+            if (ids.size() <= index) {
+                Thread.sleep(100);
+            }
+        }
+        assertThat(ids).hasSizeGreaterThan(index);
+        return ids.get(index);
+    }
+
+    /** Agent zapisał plik z kolejki sklepu. */
+    private void agentSaved(String key, String id) throws Exception {
+        MvcResult wait = mvc.perform(get("/api/store-agent/file-queue/wait?timeout=5")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + key)).andReturn();
+        if (wait.getRequest().isAsyncStarted()) {
+            wait.getAsyncResult(5_000);
+        }
+        agentPost(key, "/file-queue/" + id + "/saved", "").andExpect(status().isNoContent());
     }
 
     @Test
@@ -563,7 +770,7 @@ class AgentMacroIntegrationTests {
                         .put("/api/stores/" + storeId + "/agents/" + biuroId + "/preferred").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"preferred\":true}"))
                 .andExpect(status().isOk());
-        poll(kasa, 3000, false, true);
+        pollTills(kasa, 3000, false);
         // Preferowany komputer wyłączony: zmiana czeka, choć kasa jest wolna.
         String first = priceChange();
         saveFile(kasa, "deli-order-proto", first, new byte[] {1, 2, 3});
@@ -577,7 +784,7 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$[?(@.feature == 'PRICE_CONTROL_MACRO')].enabled").value(false))
                 .andExpect(jsonPath("$[?(@.feature == 'CAD_PRIORITY_MACRO')].enabled").value(false));
         priceControl().andExpect(jsonPath("$.pending[0].macroWaiting").value(false));
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         agentPost(biuro, "/events", """
                 {"events":[{"kind":"CREATED","folderKey":"CTRLPRIX","fileName":"%s"}]}""".formatted(first))
                 .andExpect(status().isOk());
@@ -591,11 +798,11 @@ class AgentMacroIntegrationTests {
         for (int i = 0; i < 50 && priceJobs().isEmpty(); i++) {
             Thread.sleep(100);
         }
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         priceControlMacros.dispatchWaiting();
         String job = priceJobs().getFirst();
-        poll(kasa, 3000, false, true).andExpect(jsonPath("$.offer").doesNotExist());
-        poll(biuro, 5, false, true).andExpect(jsonPath("$.offer.id").value(job))
+        pollTills(kasa, 3000, false).andExpect(jsonPath("$.offer").doesNotExist());
+        pollTills(biuro, 5, false).andExpect(jsonPath("$.offer.id").value(job))
                 .andExpect(jsonPath("$.offer.countdownSeconds").value(2))
                 .andExpect(jsonPath("$.offer.holdOnInput").value(true));
         // „Anuluj” na preferowanym nie przenosi makra na kasę, a zmiana wraca do czekania.
@@ -605,7 +812,7 @@ class AgentMacroIntegrationTests {
             Thread.sleep(100);
         }
         assertThat(waitingForMacro()).isEqualTo(1);
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         priceControlMacros.dispatchWaiting();
         assertThat(priceJobs()).hasSize(1);
         jdbc.update("update data_entry_price_control_files set macro_retry_at = now() where store_id = ?::uuid", storeId);
@@ -613,7 +820,7 @@ class AgentMacroIntegrationTests {
         // Druga zmiana, zapisana z przeglądarki: główny agent widzi ją w folderze. Obie idą jednym makrem.
         Thread.sleep(1100);
         String second = priceChange();
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         agentPost(biuro, "/events", """
                 {"events":[{"kind":"CREATED","folderKey":"CTRLPRIX","fileName":"%s"},
                   {"kind":"PRESENT","folderKey":"CTRLPRIX","fileName":"CTRLPRIX_20200101_101010_OBCY_x.traite0"}]}"""
@@ -638,7 +845,7 @@ class AgentMacroIntegrationTests {
                 .andExpect(status().isNoContent());
         Thread.sleep(600);
         assertThat(priceJobs()).hasSize(2);
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         mvc.perform(post(base() + "/" + next + "/retry").cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}")).with(csrf()))
                 .andExpect(status().isForbidden());
         String again = JsonPath.read(mvc.perform(post(base() + "/" + next + "/retry").cookie(owner).with(csrf()))
@@ -662,7 +869,7 @@ class AgentMacroIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
                 .andExpect(status().isOk());
         String biuro = addAgent("Biuro");
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         String first = priceChange();
         agentPost(biuro, "/events", """
                 {"events":[{"kind":"CREATED","folderKey":"CTRLPRIX","fileName":"%s"}]}""".formatted(first))
@@ -671,7 +878,7 @@ class AgentMacroIntegrationTests {
             Thread.sleep(100);
         }
         String job = priceJobs().getFirst();
-        poll(biuro, 5, false, true).andExpect(jsonPath("$.offer.id").value(job));
+        pollTills(biuro, 5, false).andExpect(jsonPath("$.offer.id").value(job));
         agentPost(biuro, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
 
         // W trakcie makra zapisana druga zmiana czeka, a makro (Pobranie danych) wczytuje ją do historii.
@@ -696,7 +903,7 @@ class AgentMacroIntegrationTests {
         // Po końcu makra druga zmiana dostaje swoje makro; wgrana jest po kolejnym przetworzeniu.
         agentPost(biuro, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"\"}")
                 .andExpect(status().isNoContent());
-        poll(biuro, 5, false, true);
+        pollTills(biuro, 5, false);
         for (int i = 0; i < 50 && priceJobs().size() < 2; i++) {
             Thread.sleep(100);
             priceControlMacros.dispatchWaiting();
@@ -766,7 +973,7 @@ class AgentMacroIntegrationTests {
         String features = "/api/stores/" + storeId + "/agents/features";
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}"))).andExpect(status().isForbidden());
         mvc.perform(get(features).cookie(employee("{\"DATA_ENTRY\":\"EDIT\"}"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(16));
+                .andExpect(jsonPath("$.length()").value(18));
 
         automatic("PRICE_FILES", false);
         automatic("PRICE_CONTROL_FILES", false);
@@ -1433,6 +1640,12 @@ class AgentMacroIntegrationTests {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"deliveryId\":\"" + deliveryId + "\"}"));
     }
 
+    /** Komputer z odtwarzaczem, który wysyła ceny na kasy (makro zmian cen kończy się {@code WEBTILLS}). */
+    private ResultActions pollTills(String key, int idle, boolean locked) throws Exception {
+        return agentPost(key, "/macro-jobs/poll", ("{\"idleSeconds\":%d,\"locked\":%s,\"playerRunning\":true,"
+                + "\"busy\":false,\"playerVersion\":\"1.09\"}").formatted(idle, locked)).andExpect(status().isOk());
+    }
+
     private ResultActions poll(String key, int idle, boolean locked, boolean player) throws Exception {
         return agentPost(key, "/macro-jobs/poll", "{\"idleSeconds\":%d,\"locked\":%s,\"playerRunning\":%s,\"busy\":false}"
                 .formatted(idle, locked, player)).andExpect(status().isOk());
@@ -1459,11 +1672,16 @@ class AgentMacroIntegrationTests {
     }
 
     private String uploadDelivery() throws Exception {
+        return uploadDelivery("09516050082");
+    }
+
+    private String uploadDelivery(String bon) throws Exception {
         List<List<Object>> rows = List.of(
                 line("61652855", "7 UP 0.5L PET", "12", "5900497047708", "3.19", "66"),
                 line("61700001", "SUROWKA Z KAPUSTY", "10", "2000000000001", "2.10", "14"));
+        rows.forEach(row -> row.set(2, bon));
         String json = mvc.perform(multipart("/api/stores/" + storeId + "/base-deliveries")
-                        .file(new MockMultipartFile("file", "09516050082.xls", "application/vnd.ms-excel",
+                        .file(new MockMultipartFile("file", bon + ".xls", "application/vnd.ms-excel",
                                 xlsWriter.write("Arkusz1", HEADERS, rows)))
                         .cookie(owner).with(csrf()))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();

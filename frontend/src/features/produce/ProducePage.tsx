@@ -1,4 +1,4 @@
-import { ChevronDownIcon, FileDownIcon, Link2Icon, PrinterIcon, WandSparklesIcon } from 'lucide-react'
+import { CheckCheckIcon, ChevronDownIcon, FileDownIcon, Link2Icon, PrinterIcon, WandSparklesIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { ArticleLinkDialog, type LinkStore } from '@/features/article-links/ArticleLinkDialog'
 import { useCan } from '@/features/auth/api'
+import { PriceLabelsButton } from '@/features/inventory/PriceLabelsDialog'
 import { parseNumber } from '@/features/data-entry/grid-values'
 import { formatPercent, formatPrice, formatQuantity } from '@/features/documents/format'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
@@ -17,7 +18,14 @@ import { marginOf } from '@/lib/margin'
 import type { ProduceBatch, ProduceLine, ProduceOverview, StoreSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-import { producePdfPath, useChangeProducePrices, useProduceLinkCandidates, useProduceOverview } from './api'
+import {
+  producePdfPath,
+  restoreProduceBatch,
+  useAcceptProduceBatch,
+  useChangeProducePrices,
+  useProduceLinkCandidates,
+  useProduceOverview,
+} from './api'
 
 const inputClass =
   'h-8 w-24 rounded-md border border-input bg-background px-2 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/40 dark:bg-input/30'
@@ -58,6 +66,7 @@ export function ProducePage() {
 function StoreProduce({ store }: { store: StoreSummary }) {
   const overview = useProduceOverview(store.id)
   const change = useChangeProducePrices(store.id)
+  const [labelsOpen, setLabelsOpen] = useState(false)
   const [prices, setPrices] = useState<Record<string, string>>({})
   const [selected, setSelected] = useState<Set<string>>(new Set())
 
@@ -107,7 +116,11 @@ function StoreProduce({ store }: { store: StoreSummary }) {
           result.byFile > 0 && `do programu sklepu z cenówkami: ${result.byFile}`,
           result.byMacro > 0 && `ceny zwykłe artykułów w promocji makrem: ${result.byMacro}`,
         ].filter(Boolean)
-        toast.success(`Zmienione ceny: ${result.changed}`, { description: parts.join(' · ') })
+        toast.success(`Zmienione ceny: ${result.changed}`, {
+          description: parts.join(' · '),
+          // Zmiany z pliku są już na liście cenówek osoby, która zmieniła ceny.
+          action: result.byFile > 0 ? { label: 'Utwórz cenówki', onClick: () => setLabelsOpen(true) } : undefined,
+        })
         if (result.macroError) toast.error('Makro cen zwykłych nie ruszyło', { description: result.macroError })
       },
       onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zmienić cen'),
@@ -121,6 +134,7 @@ function StoreProduce({ store }: { store: StoreSummary }) {
         description="Warzywa z dostaw z bazy i wprowadzonych faktur, do tego mięso z lady z faktur. Ten sam artykuł z nowszej dostawy zastępuje starszy. Puste pole nigdzie nie idzie; zmienione pozycje znikają od razu, a niezmienione 2 godziny po pierwszej zmianie ceny w dostawie."
         actions={
           <>
+            <PriceLabelsButton storeId={store.id} open={labelsOpen} onOpenChange={setLabelsOpen} />
             <Button variant="outline" disabled={selected.size === 0} onClick={setSuggested}>
               <WandSparklesIcon />
               Ustaw sugerowane{selected.size > 0 && ` (${selected.size})`}
@@ -184,6 +198,29 @@ function BatchCard({
   const ids = batch.lines.map((line) => line.id)
   const all = ids.length > 0 && ids.every((id) => selected.has(id))
   const base = batch.source === 'BASE'
+  const accept = useAcceptProduceBatch(storeId)
+  const label = `${batch.supplierName ?? 'Dostawa'} ${batch.documentNumber ?? ''}`.trim()
+
+  const acceptAll = () => {
+    if (ids.some((id) => (prices[id] ?? '').trim() !== '')) {
+      toast.error('W tej dostawie są wpisane nowe ceny. Zapisz je albo wyczyść pola, potem zaakceptuj dostawę.')
+      return
+    }
+    accept.mutate(batch.id, {
+      onSuccess: () =>
+        toast.success(`Zaakceptowano: ${label}`, {
+          description: 'Pozostałe pozycje zostają w obecnej cenie.',
+          action: {
+            label: 'Przywróć',
+            onClick: () =>
+              void restoreProduceBatch(storeId, batch.id).catch((error) =>
+                toast.error(error instanceof ApiError ? error.message : 'Nie udało się przywrócić dostawy'),
+              ),
+          },
+        }),
+      onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zaakceptować dostawy'),
+    })
+  }
 
   const file = async (kind: 'print' | 'pdf') => {
     setBusy(kind)
@@ -233,7 +270,16 @@ function BatchCard({
             </span>
           </span>
         </button>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            loading={accept.isPending}
+            title="Ceny są w porządku: pozostałe pozycje zostają w obecnej cenie, a dostawa znika z tabeli"
+            onClick={acceptAll}
+          >
+            <CheckCheckIcon />
+            Akceptuj dostawę
+          </Button>
           <Button variant="outline" loading={busy === 'print'} onClick={() => void file('print')}>
             <PrinterIcon />
             Drukuj
@@ -499,7 +545,10 @@ function Versus({ value }: { value: number | null }) {
   )
 }
 
-/** Okno łączenia: sklepy bez tego artykułu z ich warzywami jako kandydatami. */
+/**
+ * Okno łączenia: każdy sklep bez połączenia z jego warzywami i mięsem jako kandydatami, także sklep, w którym artykuł
+ * znalazł się po tym samym EAN-ie (sklepy mają różne towary pod tym samym kodem); połączenie ma pierwszeństwo przed EAN-em.
+ */
 function ProduceLinkDialog({
   storeId,
   store,
@@ -515,7 +564,9 @@ function ProduceLinkDialog({
   canEdit: boolean
   onClose: () => void
 }) {
-  const missing = overview.stores.filter((item) => !line.stores.some((price) => price.storeId === item.id))
+  const missing = overview.stores.filter(
+    (item) => !line.stores.some((price) => price.storeId === item.id && price.linkId),
+  )
   const candidates = useProduceLinkCandidates(
     storeId,
     missing.map((item) => item.id),
@@ -535,7 +586,14 @@ function ProduceLinkDialog({
           ? [{ store: other, item: { itm8: price.itm8, name: price.name }, linkId: price.linkId }]
           : []
       })}
-      targets={missing.map((item) => ({ store: item, candidates: candidates.data?.[item.id] ?? [] }))}
+      targets={missing.map((item) => {
+        const matched = line.stores.find((price) => price.storeId === item.id)
+        return {
+          store: item,
+          candidates: candidates.data?.[item.id] ?? [],
+          matched: matched ? { itm8: matched.itm8, name: matched.name } : undefined,
+        }
+      })}
     />
   )
 }

@@ -21,6 +21,7 @@ public final class ProductFile {
 
     public static final String CN = "99999980";
     static final int BRAND_LIMIT = 8;
+    private static final String KG = "K";
 
     public static final List<String> HEADERS = List.of("Ref.Dostawct", "Nazwa", "Nazwa Handl.", "Kod EAN13",
             "Opak.Bazy", "Zamówienie minimalne", "Jednostka miary", "Masa/Objętość", "Marka", "CZ", "Rabat",
@@ -51,9 +52,16 @@ public final class ProductFile {
         BigDecimal purchase = money(row.purchasePrice());
         BigDecimal sale = money(row.salePrice());
         BigDecimal pack = pack(row.pack());
+        // Lada tradycyjna (rejony 32 i 33, sery i wędliny na wagę): Mercalys wymaga jednostki kg (ustalenie 11.12.2026).
+        String unit = unit(row.unit());
+        BigDecimal netContent = row.netContent();
+        if (traditional(subfamily) && !KG.equals(unit)) {
+            unit = KG;
+            netContent = BigDecimal.ONE;
+        }
         List<Object> cells = new ArrayList<>(Arrays.asList(
-                ean(row.ean()), text(row.name()), text(row.name()), ean(row.ean()), pack, pack, unit(row.unit()),
-                row.netContent(), brand(row.brand()), purchase, BigDecimal.ZERO, purchase, vat(row.vatPercent()),
+                ean(row.ean()), text(row.name()), text(row.name()), ean(row.ean()), pack, pack, unit,
+                netContent, brand(row.brand()), purchase, BigDecimal.ZERO, purchase, vat(row.vatPercent()),
                 sale, sale, BigDecimal.ZERO, level(subfamily, 0), level(subfamily, 2), level(subfamily, 4)));
         // CN zawsze domyślny, nie z faktury: Mercalys zna tylko część kodów CN („1905” z faktury dawał „Wprowadzony
         // kod CN nie jest znany lub nie kwalifikuje się do wpisu” i makro stawało, sklep 10023, 9.12.2026).
@@ -74,13 +82,18 @@ public final class ProductFile {
         return ean != null && ean.strip().matches("\\d{1,6}|\\d{8,14}") ? ean.strip() : null;
     }
 
+    /** Podrodzina z rejonu lady tradycyjnej: 32 Nabiał Trad, 33 Wędliny Trad. */
+    static boolean traditional(String subfamily) {
+        return subfamily.startsWith("32") || subfamily.startsWith("33");
+    }
+
     /** Jednostka programu sklepu: P sztuka, K kilogram, L litr. */
     static String unit(String unit) {
         if (unit == null) {
             return "P";
         }
         return switch (unit.strip().toLowerCase(Locale.ROOT)) {
-            case "kg" -> "K";
+            case "kg" -> KG;
             case "l" -> "L";
             default -> "P";
         };

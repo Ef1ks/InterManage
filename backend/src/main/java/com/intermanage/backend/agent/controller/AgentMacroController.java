@@ -85,6 +85,9 @@ public class AgentMacroController {
             "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
     private static final String EDIT =
             "hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+    /** Stan zlecenia i komputery: też przecena z karty artykułu ({@code INVENTORY:EDIT}), zlecana na komputer sklepu. */
+    private static final String FOLLOW = "(hasAuthority('DATA_ENTRY:VIEW') or hasAuthority('INVENTORY:EDIT'))"
+            + " and @storeAccess.canAccess(authentication, #storeId)";
 
     private final AgentMacroService macros;
 
@@ -128,7 +131,7 @@ public class AgentMacroController {
     }
 
     @GetMapping("/computers")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(FOLLOW)
     public List<AgentMacroApi.Computer> computers(@PathVariable UUID storeId) {
         return macros.computers(storeId);
     }
@@ -278,7 +281,7 @@ public class AgentMacroController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize(VIEW)
+    @PreAuthorize(FOLLOW)
     public AgentMacroApi.Job get(@PathVariable UUID storeId, @PathVariable UUID id) {
         return macros.get(storeId, id);
     }

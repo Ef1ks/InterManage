@@ -487,6 +487,12 @@ function salesTariffLines({
   ]
 }
 
+/**
+ * Wysłanie cen na kasy (Sprzed. → Połączenie z kasami → Wysyłanie do Kas → Zatwierdź) na końcu makr, które zmieniają
+ * ceny (przecena, cena zwykła, zmiany cen z pliku), jak `PendingLabelsMacro.TILLS_LINE` na serwerze. Odtwarzacz od 1.01.
+ */
+const TILLS_LINE = `WEBTILLS|${WINDOW}|SEND|900000`
+
 /** Otwarcie Mercalys na karcie artykułu. */
 const articleCardOpenLines = () => [
   mercalysOpenLine(PROGRAM_WINDOW),
@@ -505,6 +511,7 @@ export function buildMarkdownMacro({ ean, itm8, price, from, to }: MarkdownMacro
       `# Przecena ${ean}`,
       ...articleCardOpenLines(),
       ...salesTariffLines({ ean, itm8, price, from, to }),
+      TILLS_LINE,
       `WINMIN|${PROGRAM_WINDOW}`,
     ].join('\r\n') + '\r\n'
   )
@@ -522,7 +529,7 @@ export function buildPromoPriceMacro(items: PromoPriceMacroItem[], today: string
   items.forEach((item, index) => {
     out.push(`# ${index + 1}/${items.length}: EAN ${item.ean}`, ...salesTariffLines({ ...item, from: today }))
   })
-  out.push(`WINMIN|${PROGRAM_WINDOW}`)
+  out.push(TILLS_LINE, `WINMIN|${PROGRAM_WINDOW}`)
   return out.join('\r\n') + '\r\n'
 }
 
@@ -1725,6 +1732,8 @@ export function buildPriceControlMacro(files: PriceControlMacroFile[]) {
       `LABEL|${skip}`,
     )
   })
+  // Nowe ceny od razu na kasy (jak PriceControlMacro na serwerze).
+  out.push(TILLS_LINE)
   out.push(`WINMIN|${PROGRAM_WINDOW}`)
   return out.join('\r\n') + '\r\n'
 }

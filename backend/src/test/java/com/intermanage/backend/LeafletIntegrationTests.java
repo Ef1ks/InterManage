@@ -40,6 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.XlsxWriter;
 import com.intermanage.backend.leaflet.component.LeafletNameMatcher;
+import com.intermanage.backend.leaflet.service.LeafletService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -72,6 +73,9 @@ class LeafletIntegrationTests {
     @Autowired
     XlsxWriter xlsxWriter;
 
+    @Autowired
+    LeafletService leaflets;
+
     @MockitoBean
     LeafletNameMatcher nameMatcher;
 
@@ -90,6 +94,38 @@ class LeafletIntegrationTests {
         insertProduct(productImport, "0000000667810", "8711000517826", "KAWA VELVET 200G", "JACOBS", "32.99");
         insertProduct(productImport, "0000006100001", "2481500000000", "CIASTO WZ", "PIEKARNIA", "29.99");
         insertProduct(productImport, "0000006100002", "2192000000000", "BANAN LUZ", "OWOCE", "6.99");
+    }
+
+    @Test
+    void leafletFromPortalIsFreshUntilAnEditorOpensIt() throws Exception {
+        // Plik „UTRZYMYWANIE CEN” wczytany przez agenta sklepu (bez osoby), jak PortalService.importFile.
+        String id = leaflets.upload(java.util.UUID.fromString(storeId), file(), null).id().toString();
+
+        mvc.perform(get(path() + "/fresh").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(id))
+                .andExpect(jsonPath("$[0].week").value(44));
+        mvc.perform(get(path()).cookie(owner))
+                .andExpect(jsonPath("$[0].fromPortal").value(true))
+                .andExpect(jsonPath("$[0].fresh").value(true))
+                .andExpect(jsonPath("$[0].uploadedBy").doesNotExist());
+
+        mvc.perform(post(path() + "/" + id + "/seen").cookie(owner).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path() + "/fresh").cookie(owner)).andExpect(jsonPath("$", hasSize(0)));
+        mvc.perform(get(path()).cookie(owner)).andExpect(jsonPath("$[0].fresh").value(false));
+
+        // Aktualizacja tej samej gazetki z portalu jest znowu nowa; wgrana ręcznie nie jest.
+        String update = leaflets.upload(java.util.UUID.fromString(storeId), file(), null).id().toString();
+        mvc.perform(get(path() + "/fresh").cookie(owner))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(update));
+        mvc.perform(multipart(path()).file(file()).cookie(owner).with(csrf())).andExpect(status().isCreated());
+        mvc.perform(get(path() + "/fresh").cookie(owner)).andExpect(jsonPath("$", hasSize(0)));
+        mvc.perform(get(path()).cookie(owner))
+                .andExpect(jsonPath("$[0].fromPortal").value(false))
+                .andExpect(jsonPath("$[0].fresh").value(false));
     }
 
     @Test

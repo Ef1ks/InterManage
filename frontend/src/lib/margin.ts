@@ -21,3 +21,13 @@ export function salePriceFor(purchase: number, vatPercent: number, required: num
   const denominator = 1 - (required / 100) * grossFactor
   return denominator <= 0 ? null : (purchase * grossFactor) / denominator
 }
+
+/** Za wysoka marża: tyle punktów ponad marżę wymaganą, a bez niej próg stały (jak {@code Margin.isTooHigh}). */
+export const HIGH_MARGIN_OVER_REQUIRED = 25
+export const HIGH_MARGIN_WITHOUT_REQUIRED = 60
+
+/** Marża podejrzanie wysoka: zwykle zła cena zakupu albo cena zakupu z promocji dostawcy. */
+export function isMarginTooHigh(margin: number | null, required: number | null) {
+  if (margin === null) return false
+  return margin >= (required !== null ? required + HIGH_MARGIN_OVER_REQUIRED : HIGH_MARGIN_WITHOUT_REQUIRED)
+}

@@ -21,6 +21,7 @@ import { HowTo, HowToButton } from '@/components/HowTo'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { PageHeader } from '@/components/PageHeader'
 import { SavedFolder } from '@/components/SavedFolder'
+import { SegmentedField } from '@/components/form'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -108,10 +109,48 @@ export function CollectorListsPage() {
 }
 
 function Lists({ storeId }: { storeId: string }) {
-  const lists = useCollectorLists(storeId)
   const [params, setParams] = useSearchParams()
+  const archived = params.get('archiwum') === 'tak'
+  const lists = useCollectorLists(storeId, archived)
 
-  if (lists.isPending) return <LoadingPanel className="h-72 rounded-xl" />
+  const tabs = (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <SegmentedField
+        label="Które listy"
+        options={[
+          { value: 'current', label: 'Bieżące' },
+          { value: 'archive', label: 'Archiwum' },
+        ]}
+        value={archived ? 'archive' : 'current'}
+        onChange={(next) =>
+          setParams(
+            (current) => {
+              const result = new URLSearchParams(current)
+              result.delete('lista')
+              if (next === 'archive') result.set('archiwum', 'tak')
+              else result.delete('archiwum')
+              return result
+            },
+            { replace: true },
+          )
+        }
+      />
+      <p className="text-sm text-muted-foreground">
+        {archived
+          ? 'Listy starsze niż 24 godziny. Dalej można z nich zrobić protokół, wydruk albo Excel.'
+          : 'Listy z ostatnich 24 godzin. Starsze same przechodzą do archiwum.'}
+      </p>
+    </div>
+  )
+
+  if (lists.isPending) {
+    return (
+      <div className="grid gap-4">
+        {tabs}
+        <LoadingPanel className="h-72 rounded-xl" />
+      </div>
+    )
+  }
   if (lists.isError) {
     return (
       <FullPageMessage
@@ -150,10 +189,15 @@ function Lists({ storeId }: { storeId: string }) {
           'Wybierz protokół. Plik od razu trafi do programu sklepu.',
         ]}
       />
+      {tabs}
       {lists.data.length === 0 ? (
         <FullPageMessage
-          title="Brak list z kolektorów"
-          description="Lista pojawi się tu po włożeniu kolektora na podstawkę."
+          title={archived ? 'Archiwum jest puste' : 'Brak list z ostatnich 24 godzin'}
+          description={
+            archived
+              ? 'Listy trafiają tu same 24 godziny po przyjęciu.'
+              : 'Lista pojawi się tu po włożeniu kolektora na podstawkę. Starsze są w archiwum.'
+          }
           inline
         />
       ) : (

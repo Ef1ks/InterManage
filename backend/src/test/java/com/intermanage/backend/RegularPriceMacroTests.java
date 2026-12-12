@@ -28,6 +28,25 @@ class RegularPriceMacroTests {
                 .contains("|^nie$")
                 .endsWith("\r\n");
         assertThat(macro.lines().filter(line -> line.startsWith("WINMIN|"))).hasSize(1);
+        // Nowe ceny od razu na kasy, przed schowaniem Mercalys.
+        List<String> lines = macro.lines().toList();
+        assertThat(lines.get(lines.size() - 2)).startsWith("WEBTILLS|Mercalys|SEND|");
+    }
+
+    @Test
+    void markdownSetsPromoPeriodAndSendsPricesToTills() {
+        String macro = RegularPriceMacro.markdown("5900000000017", "0000011111111", new BigDecimal("3.49"),
+                LocalDate.of(2026, 12, 11), LocalDate.of(2026, 12, 20));
+
+        assertThat(macro).contains("# Przecena 5900000000017")
+                .contains("WEBCHECK|Mercalys|chkZ4_Promo_CheckBox1")
+                .contains("txdZ11_DateFin_TxtBox|^a201226{Tab}")
+                .contains("^a3,49{Tab}")
+                .contains("chkZ4_Promo_CheckBox1|^tak$")
+                .doesNotContain("|^nie$");
+        List<String> lines = macro.lines().toList();
+        assertThat(lines.get(lines.size() - 2)).startsWith("WEBTILLS|Mercalys|SEND|");
+        assertThat(lines.getLast()).startsWith("WINMIN|");
     }
 
     @Test

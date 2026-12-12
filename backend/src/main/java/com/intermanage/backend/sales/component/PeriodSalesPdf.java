@@ -71,8 +71,8 @@ public class PeriodSalesPdf {
     }
 
     /**
-     * Jeden okres raportu. {@code title}: nazwa okresu podziału, {@code null} bez podziału. {@code articles}: artykuły
-     * według podrodziny (kod pusty = bez nomenklatury), tylko przy poziomie artykułów.
+     * Jeden okres raportu. {@code title}: nazwa okresu podziału, {@code null} bez podziału. {@code articles}: przy
+     * poziomie artykułów wszystkie artykuły alfabetycznie pod kluczem „*” (bez podziału na nomenklaturę).
      */
     public record Section(String title, PeriodSalesReport report, Map<String, List<Article>> articles) {
     }
@@ -167,6 +167,12 @@ public class PeriodSalesPdf {
         columns(table, HEADERS[0]);
         table.setHeaderRows(title != null ? 2 : 1);
         BigDecimal total = report.total().saleValueGross();
+        if (depth == PeriodSalesDepth.ARTICLE) {
+            // Wszystkie artykuły bez nomenklatury, alfabetycznie (lista pod kluczem „*”).
+            articles(table, articles.get("*"), total, 0);
+            row(table, new Phrase("Razem", font(bold, 8, INK)), report.total(), total, 0, bold, 8, HEAD);
+            return table;
+        }
         for (Node region : report.regions()) {
             boolean unassigned = region.code().isEmpty();
             row(table, nodeLabel(region), region.figures(), total, 0, bold, 8, REGION);
@@ -279,7 +285,7 @@ public class PeriodSalesPdf {
             case REGION -> "rejony";
             case FAMILY -> "rejony i rodziny";
             case SUBFAMILY -> "do podrodzin";
-            case ARTICLE -> "do artykułów";
+            case ARTICLE -> "artykuły alfabetycznie, bez nomenklatury";
         };
     }
 

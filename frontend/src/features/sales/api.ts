@@ -71,6 +71,9 @@ import type {
   TopSalesPartner,
   TopSalesReport,
   SlowMovingExcludedItem,
+  ArticleExclusionReason,
+  ArticleExclusionReport,
+  ReportExcludedArticle,
   LossControlGroup,
   LossControlSettlements,
   SlowMovingReport,
@@ -911,6 +914,32 @@ export function useLossControlSettlements(storeId: string, range: DateRange, ena
   })
 }
 
+const excludedArticlesPath = (storeId: string, report: ArticleExclusionReport) =>
+  `${reportsPath(storeId)}/excluded-articles/${report}`
+
+/** Artykuły zdjęte z raportu stanów (Ujemne stany, Zerówki), wspólne dla sklepu. */
+export function useReportExcludedArticles(storeId: string, report: ArticleExclusionReport) {
+  return useQuery({
+    queryKey: [...reportsKey(storeId), 'excluded-articles', report],
+    queryFn: () => api<ReportExcludedArticle[]>(excludedArticlesPath(storeId, report)),
+  })
+}
+
+/** Zdejmuje artykuły z raportu z powodem; raport liczy się od nowa (unieważnienie po mutacji). */
+export function useExcludeReportArticles(storeId: string, report: ArticleExclusionReport) {
+  return useMutation({
+    mutationFn: ({ itm8s, reason }: { itm8s: string[]; reason: ArticleExclusionReason }) =>
+      api<ReportExcludedArticle[]>(excludedArticlesPath(storeId, report), { method: 'POST', json: { itm8s, reason } }),
+  })
+}
+
+/** Artykuł wraca do raportu. */
+export function useRemoveReportExcluded(storeId: string, report: ArticleExclusionReport) {
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`${excludedArticlesPath(storeId, report)}/${id}`, { method: 'DELETE' }),
+  })
+}
+
 export function useSlowMovingExcluded(storeId: string) {
   return useQuery({
     queryKey: [...reportsKey(storeId), 'slow-moving-excluded'],
@@ -1556,6 +1585,7 @@ export function useSupplierTurnover(storeId: string, supplier: string | null, ra
 
 /** Uzupełnia szablon obrotów z dostawcami z portalu; `month` (RRRR-MM) puste = miesiąc z pliku. */
 export function useFillTurnoverFile(storeId: string) {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({
       file,
@@ -1573,6 +1603,9 @@ export function useFillTurnoverFile(storeId: string) {
       for (const [key, answer] of Object.entries(answers)) formData.append('answer', `${key}=${answer}`)
       return api<TurnoverFileResult>(`${reportsPath(storeId)}/supplier-turnover/file`, { method: 'POST', formData })
     },
+    // Szablon zapamiętuje dostawców DDD sklepu, więc wierność (i ostrzeżenie o braku szablonu) liczy się od nowa.
+    // Reszta danych się nie zmienia, stąd bez unieważniania wszystkiego.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [...reportsKey(storeId), 'loyalty'] }),
     meta: { invalidates: false },
   })
 }

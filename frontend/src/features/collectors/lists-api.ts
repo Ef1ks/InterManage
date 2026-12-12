@@ -11,10 +11,11 @@ const basePath = (storeId: string) => `/stores/${storeId}/collector-lists`
 
 export const listQuery = (ids: string[]) => ids.map((id) => `ids=${id}`).join('&')
 
-export function useCollectorLists(storeId: string) {
+/** Listy z ostatnich 24 godzin albo ({@code archived}) starsze, z archiwum. */
+export function useCollectorLists(storeId: string, archived = false) {
   return useQuery({
-    queryKey: [...collectorListsKey(storeId), 'list'],
-    queryFn: () => api<CollectorList[]>(basePath(storeId)),
+    queryKey: [...collectorListsKey(storeId), 'list', archived],
+    queryFn: () => api<CollectorList[]>(archived ? `${basePath(storeId)}?archived=true` : basePath(storeId)),
     refetchInterval: 60_000,
   })
 }

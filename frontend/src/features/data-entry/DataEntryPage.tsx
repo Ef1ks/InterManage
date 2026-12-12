@@ -1137,6 +1137,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const flagTests = rowFlagTests(pricing)
   const flagCounts = {
     margin: filled.filter(flagTests.margin).length,
+    highMargin: filled.filter(flagTests.highMargin).length,
     cadencier: filled.filter(flagTests.cadencier).length,
     promo: filled.filter(flagTests.promo).length,
     negativeStock: filled.filter(flagTests.negativeStock).length,

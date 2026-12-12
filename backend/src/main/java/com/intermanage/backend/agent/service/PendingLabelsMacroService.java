@@ -67,7 +67,8 @@ public class PendingLabelsMacroService {
     static final Duration PRICE_STALE = Duration.ofHours(12);
     /** Makra, po których udanym końcu ceny w Mercalys są inne. */
     private static final Set<AgentMacroKind> PRICE_MACROS = Set.of(AgentMacroKind.PROMO_ENTRY,
-            AgentMacroKind.PRICE_CONTROL, AgentMacroKind.PRO_IMPORT);
+            AgentMacroKind.PRICE_CONTROL, AgentMacroKind.PRO_IMPORT, AgentMacroKind.REGULAR_PRICE,
+            AgentMacroKind.MARKDOWN);
     static final int SPREAD_MINUTES = 5;
     static final int MAX_FAILURES = 2;
     private static final int MESSAGE_LENGTH = 300;

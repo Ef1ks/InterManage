@@ -238,7 +238,7 @@ public class DataEntryProductFileService {
             return new ProductDraftResult(List.of(), known.size(), withoutEan);
         }
 
-        AppUser user = users.getReferenceById(userId);
+        AppUser user = userId == null ? null : users.getReferenceById(userId);
         Map<String, ProductDraft> previous = drafts.findPendingByEans(storeId, byEan.keySet()).stream()
                 .collect(Collectors.toMap(ProductDraft::getEan, Function.identity()));
         previous.values().forEach(draft -> draft.removed(ProductDraft.RemovedReason.REPLACED, null, user));

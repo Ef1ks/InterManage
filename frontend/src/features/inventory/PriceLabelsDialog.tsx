@@ -66,10 +66,23 @@ const fileLabel = (file: { name: string; kind: PriceLabelKind }) =>
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** Przycisk w nagłówku Magazynu i Ustaw promocje z liczbą przecen bez cenówki. */
-export function PriceLabelsButton({ storeId }: { storeId: string }) {
+/**
+ * Przycisk w nagłówku Magazynu, Ustaw promocje i Kontroli cen zakupów świeżych z liczbą przecen bez cenówki.
+ * `open` i `onOpenChange`: okno otwierane też z zewnątrz (np. z powiadomienia po zmianie cen).
+ */
+export function PriceLabelsButton({
+  storeId,
+  open: openOutside,
+  onOpenChange,
+}: {
+  storeId: string
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
   const markdowns = usePriceMarkdowns(storeId)
-  const [open, setOpen] = useState(false)
+  const [openInside, setOpenInside] = useState(false)
+  const open = openOutside ?? openInside
+  const setOpen = onOpenChange ?? setOpenInside
   const waiting = (markdowns.data ?? []).filter((item) => item.labelsGeneratedAt === null).length
   return (
     <>

@@ -28,6 +28,37 @@ export function useLeaflet(storeId: string, id: string | null) {
   })
 }
 
+const freshKey = (storeId: string) => [...listKey(storeId), 'fresh'] as const
+
+/**
+ * Nowe gazetki z portalu (plik „UTRZYMYWANIE CEN” wczytany przez agenta sklepu), których nikt z edytujących jeszcze nie
+ * otworzył: licznik w menu. Odświeża je wiadomość na żywo `leaflet` (use-live-events), więc bez odpytywania.
+ */
+export function useFreshLeaflets(storeId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: freshKey(storeId),
+    queryFn: () => api<LeafletSummary[]>(`${path(storeId)}/fresh`),
+    enabled: enabled && storeId !== '',
+    staleTime: 5 * 60_000,
+  })
+}
+
+/** Otwarcie nowej gazetki z portalu przez edytującego: przestaje być nowa w sklepie (licznik i lista bez niej). */
+export function useMarkLeafletSeen(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`${path(storeId)}/${id}/seen`, { method: 'POST' }),
+    // Bez unieważniania wszystkiego: otwarta gazetka (z porównaniem nazw przez AI) nie pobiera się od nowa.
+    meta: { invalidates: false },
+    onSuccess: (_, id) => {
+      queryClient.setQueryData<LeafletSummary[]>(freshKey(storeId), (fresh) => fresh?.filter((item) => item.id !== id))
+      queryClient.setQueryData<LeafletSummary[]>(listKey(storeId), (list) =>
+        list?.map((item) => (item.id === id ? { ...item, fresh: false } : item)),
+      )
+    },
+  })
+}
+
 export const MIN_LABEL_QUERY = 3
 
 /** Jaką etykietę ma artykuł i od kiedy do kiedy obowiązuje, po EAN-ie, nazwie, marce albo ITM8. */

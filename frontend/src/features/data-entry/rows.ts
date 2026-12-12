@@ -1,5 +1,5 @@
 import { todayIso } from '@/lib/dates'
-import { marginOf, salePriceFor } from '@/lib/margin'
+import { isMarginTooHigh, marginOf, salePriceFor } from '@/lib/margin'
 import type {
   DataEntryCatalogProduct,
   DataEntryLine,
@@ -952,6 +952,15 @@ export function belowRequiredMargin(row: DataEntryRow, pricing: Pricing) {
   const required = requiredMargin(row, pricing)
   const margin = marginPercent(row)
   return required !== null && margin !== null && margin < required - 1e-9
+}
+
+/**
+ * Za wysoka marża (próg w {@code lib/margin.ts}): zwykle zła cena zakupu albo ilość w opakowaniu. Artykuł teraz w
+ * promocji z kasy jest w porządku (cena zakupu z promocji dostawcy), więc się nie liczy. Bez kaucji i dostawy.
+ */
+export function aboveHighMargin(row: DataEntryRow, pricing: Pricing) {
+  if (serviceKind(row) !== null || activePromoPrice(row) !== null) return false
+  return isMarginTooHigh(marginPercent(row), requiredMargin(row, pricing))
 }
 
 export function netValue(row: DataEntryRow) {

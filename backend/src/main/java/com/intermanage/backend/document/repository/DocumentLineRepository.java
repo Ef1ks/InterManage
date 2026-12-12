@@ -1033,9 +1033,42 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
             """, nativeQuery = true)
     List<LastDeliveryPrice> findLastDeliveryPrices(UUID storeId, LocalDateTime since);
 
+    /**
+     * Najwyżej {@code count} ostatnich przyjęć PZ z wartością każdego z artykułów {@code itm8s} od {@code since}, od
+     * najnowszego, z ceną zakupu za sztukę (linie artykułu w przyjęciu zsumowane, bez gratisów).
+     */
+    @Query(value = DELIVERED_LINES + """
+            , per_document as (
+                select itm8, document_id, min(document_number) as document_number,
+                       min(document_date) as document_date, min(supplier_code) as supplier_code,
+                       min(supplier_name) as supplier_name, sum(purchase_value) as purchase_value,
+                       sum(quantity) as quantity
+                from delivered where itm8 in (:itm8s) and purchase_value > 0
+                group by itm8, document_id
+            ), ranked as (
+                select p.*, row_number() over (partition by itm8
+                       order by document_date desc, length(document_number) desc, document_number desc) as place
+                from per_document p
+            )
+            select itm8, document_date, supplier_code, supplier_name, round(purchase_value / quantity, 4) as price
+            from ranked where place <= :count
+            order by itm8, place
+            """, nativeQuery = true)
+    List<LastDeliveryPrice> findRecentDeliveryPrices(UUID storeId, LocalDateTime since, Collection<String> itm8s,
+            int count);
+
     /** Artykuł w przyjęciu PZ z ceną zakupu netto za sztukę i danymi z kartoteki. */
     interface DeliveryPrice {
         String getItm8();
+
+        /**
+         * Dzień końca wcielenia ITM8 i EAN linii, gdy linia nie należy do artykułu z kartoteki (towar pod
+         * zwolnionym kodem): EAN i nazwa są wtedy z linii; {@code null} dla artykułu z kartoteki.
+         */
+        String getIncarnation();
+
+        /** Linia z {@code incarnation}, a jej ITM8 ma w kartotece inny towar. */
+        Boolean getFormerCode();
 
         UUID getDocumentId();
 
@@ -1090,41 +1123,103 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
      * Artykuły przyjęć PZ z okresu {@code since}-{@code until} (bez {@code until}) z ceną zakupu netto za sztukę z bonu
      * (linie artykułu w przyjęciu zsumowane, bez korekt i bez gratisów, czyli linii z wartością 0). EAN, nazwa i
      * nomenklatura z kartoteki sklepu, a bez artykułu w kartotece z linii.
+     * <p>
+     * ITM8 i kody sklepu (od 2, krótkie) Mercalys daje po usunięciu artykułu innemu towarowi, a oficjalny EAN (GS1,
+     * nie od 2) należy zawsze do jednego towaru. Linia należy więc do artykułu z kartoteki tylko w jego wcieleniu
+     * ({@code article_line_epoch}, jak karta artykułu): bieżącym, a przy artykule spoza najnowszego raportu kartoteki
+     * ostatnim zamkniętym. Linia innego wcielenia (towar pod zwolnionym kodem, którego kartoteka nie zna, albo
+     * poprzedni towar pod kodem zajętym przez nowy) i linia z ITM8 spoza kartoteki (np. ITM8 bazy przy świeżych) bez
+     * połączenia przez multikod idą do artykułu z kartoteki po kodzie linii: oficjalny EAN łączy zawsze, a kod sklepu
+     * tylko z artykułem, który miał go w kartotece w dniu przyjęcia (para od 2 dni przed pierwszym raportem z nią do
+     * ostatniego). Bez trafienia linia zostaje osobnym towarem z EAN-em i nazwą z linii ({@code incarnation} = dzień
+     * końca wcielenia i kod linii, {@code former_code}: jej ITM8 ma w kartotece inny towar).
      */
     @Query(value = STORE_ARTICLE_EANS + """
-            , delivered as (
+            , epoch_items as (
+                select distinct e.itm8 from article_epochs e where e.store_id = :storeId
+            ), stale_epochs as (
+                select e.itm8, max(e.until_day) as until_day
+                from article_epochs e
+                join products p on p.store_id = :storeId and p.itm8 = e.itm8
+                                and p.last_seen_import_id is distinct from """
+            + ArticleMergeRepository.LATEST_IMPORT + """
+
+                where e.store_id = :storeId
+                group by e.itm8
+            ), raw_lines as materialized (
                 select d.id as document_id, d.number as document_number, d.document_date, l.supplier_code,
-                       l.supplier_name, l.quantity, l.purchase_value, l.ean as line_ean, l.name as line_name,
-                       l.nomenclature_code, coalesce(mm.main_itm8, p.itm8, e.itm8) as itm8
+                       l.supplier_name, l.quantity, l.purchase_value, l.itm8 as line_itm8, l.ean as line_ean,
+                       ltrim(btrim(l.ean), '0') as plain_ean, l.name as line_name, l.nomenclature_code,
+                       ltrim(btrim(l.ean), '0') ~ '^[0-9]{8,14}$' and ltrim(btrim(l.ean), '0') !~ '^2' as official,
+                       case when l.itm8 in (select itm8 from epoch_items)
+                            then article_line_epoch(:storeId, l.itm8, l.ean, cast(d.document_date as date))
+                            else date 'infinity' end as epoch
                 from document_lines l
                 join documents d on d.id = l.document_id and d.error_marked_at is null
-                left join products p on p.store_id = :storeId and p.itm8 = l.itm8
-                left join merged mm on mm.alias_itm8 = l.itm8
-                                    and mm.until_day is not distinct from article_line_epoch(:storeId, l.itm8, l.ean,
-                                                                          cast(d.document_date as date))
-                left join article_eans e on p.id is null and e.ean = ltrim(btrim(l.ean), '0')
                 where d.store_id = :storeId and d.type = 'PZ' and l.quantity > 0
                   and d.document_date >= :since and d.document_date < :until
+            ), latest_import as (
+                select """ + ArticleMergeRepository.LATEST_IMPORT + """
+             as id
+            ), line_codes as (
+                select distinct plain_ean as ean from raw_lines where not official and plain_ean <> ''
+            ), code_pairs as (
+                select c.ean, p.itm8, pe.first_seen_import_id, pe.last_seen_import_id
+                from line_codes c
+                join product_eans pe on ltrim(pe.ean, '0') = c.ean
+                join products p on p.id = pe.product_id and p.store_id = :storeId
+                union all
+                select c.ean, p.itm8, p.first_seen_import_id, p.last_seen_import_id
+                from line_codes c
+                join products p on p.store_id = :storeId and ltrim(p.ean, '0') = c.ean
+                where not exists (select 1 from product_eans pe where pe.product_id = p.id)
+            ), store_codes as materialized (
+                select x.ean, x.itm8, cast(f.report_generated_at as date) - 2 as from_day,
+                       case when x.last_seen_import_id = (select id from latest_import) then date 'infinity'
+                            else cast(s.report_generated_at as date) end as to_day
+                from code_pairs x
+                join product_imports f on f.id = x.first_seen_import_id
+                join product_imports s on s.id = x.last_seen_import_id
+            ), resolved as (
+                select r.*, mm.main_itm8, p.id is not null as known_itm8,
+                       case when r.epoch = coalesce(se.until_day, date 'infinity') then p.itm8 end as product_itm8,
+                       case when r.official then e.itm8
+                            else (select sc.itm8 from store_codes sc
+                                  where sc.ean = r.plain_ean
+                                    and cast(r.document_date as date) between sc.from_day and sc.to_day
+                                  order by sc.from_day desc, sc.itm8 limit 1) end as ean_itm8
+                from raw_lines r
+                left join merged mm on mm.alias_itm8 = r.line_itm8 and mm.until_day = r.epoch
+                left join products p on p.store_id = :storeId and p.itm8 = r.line_itm8
+                left join stale_epochs se on se.itm8 = r.line_itm8
+                left join article_eans e on r.official and e.ean = r.plain_ean
+            ), delivered as (
+                select r.*, coalesce(r.main_itm8, r.product_itm8, r.ean_itm8, r.line_itm8) as itm8,
+                       case when coalesce(r.main_itm8, r.product_itm8, r.ean_itm8) is null
+                            then cast(r.epoch as varchar) || ':' || r.plain_ean end as incarnation,
+                       coalesce(r.main_itm8, r.product_itm8, r.ean_itm8) is null and r.known_itm8 as former_code
+                from resolved r
             ), per_document as (
-                select itm8, document_id, min(document_number) as document_number,
+                select itm8, incarnation, bool_or(former_code) as former_code, document_id,
+                       min(document_number) as document_number,
                        min(document_date) as document_date, min(supplier_code) as supplier_code,
                        min(supplier_name) as supplier_name, sum(quantity) as quantity,
                        sum(purchase_value) as purchase_value, min(line_ean) as line_ean,
                        min(line_name) as line_name, min(nomenclature_code) as nomenclature_code
                 from delivered
                 where itm8 is not null and coalesce(purchase_value, 0) > 0
-                group by itm8, document_id
+                group by itm8, incarnation, document_id
             )
-            select pd.itm8, pd.document_id, pd.document_number, pd.document_date, pd.supplier_code,
-                   pd.supplier_name, pd.quantity, round(pd.purchase_value / pd.quantity, 4) as price,
+            select pd.itm8, pd.incarnation, pd.former_code, pd.document_id, pd.document_number, pd.document_date,
+                   pd.supplier_code, pd.supplier_name, pd.quantity, round(pd.purchase_value / pd.quantity, 4) as price,
                    coalesce(p.ean, pd.line_ean) as ean, coalesce(p.name, pd.line_name) as name,
                    coalesce(p.subfamily_code,
                             nullif(left(replace(pd.nomenclature_code, ' ', ''), 6), '')) as nomenclature,
                    case when p.cadencier_price > 0 and c.itm8 is not null then p.cadencier_price end
                        as cadencier_price
             from per_document pd
-            left join products p on p.store_id = :storeId and p.itm8 = pd.itm8
-            left join cadencier_items c on c.store_id = :storeId and c.itm8 = pd.itm8
+            left join products p on pd.incarnation is null and p.store_id = :storeId and p.itm8 = pd.itm8
+            left join cadencier_items c on pd.incarnation is null and c.store_id = :storeId and c.itm8 = pd.itm8
             """, nativeQuery = true)
     List<DeliveryPrice> findDeliveryPrices(UUID storeId, LocalDateTime since, LocalDateTime until);
 

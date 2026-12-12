@@ -1,4 +1,4 @@
-import { Link2Icon, Link2OffIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { Link2Icon, Link2OffIcon, PlusIcon, WeightIcon, SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { TextField } from '@/components/form'
@@ -23,7 +23,14 @@ import type {
 } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-import { lookupProducts, useLinkProduct, useLinkSuggestions, usePendingArticles, useUnlinkProduct } from './api'
+import {
+  lookupProducts,
+  useFreeScaleCodes,
+  useLinkProduct,
+  useLinkSuggestions,
+  usePendingArticles,
+  useUnlinkProduct,
+} from './api'
 import { CatalogListDialog } from './CatalogListDialog'
 import { bonLineSuggestions } from './correction-macro'
 import type { DataEntryRow, RowLink } from './rows'
@@ -75,6 +82,11 @@ export type LinkChoice<R extends LinkRow> = {
     create: (row: R, ean: string) => Promise<void>
     /** EAN do podpowiedzi w polu (np. kod z faktury). */
     initialEan?: string | null
+    /**
+     * Kody innych pozycji (np. podglądu dostawy): przycisk „Wolny kod 24” pomija kody 24, które już wzięła inna pozycja,
+     * bo serwer zna tylko kartotekę i wprowadzone artykuły.
+     */
+    usedEans?: (string | null)[]
   }
 }
 
@@ -361,7 +373,9 @@ function LinkContent<R extends LinkRow>({
 
       {creating && choice?.newArticle && (
         <NewArticleForm
+          storeId={storeId}
           initialEan={choice.newArticle.initialEan ?? ''}
+          usedEans={choice.newArticle.usedEans ?? []}
           onCancel={() => setCreating(false)}
           onSubmit={async (ean) => {
             setError(null)
@@ -404,22 +418,47 @@ function LinkContent<R extends LinkRow>({
   )
 }
 
+/** Artykuł z kodu 24 (towar na wagę): pierwsze 6 cyfr, inaczej null. */
+function scaleCode24(ean: string | null) {
+  const plain = (ean ?? '').replace(/^0+/, '')
+  return /^24\d{10,11}$/.test(plain) ? plain.slice(0, 6) : null
+}
+
 /**
- * EAN nowego artykułu: wpisany albo zeskanowany z opakowania (skaner kończy Enterem). Sprawdzanie kodu (cyfra
- * kontrolna, czy nie ma go w kartotece) robi serwer.
+ * EAN nowego artykułu: wpisany albo zeskanowany z opakowania (skaner kończy Enterem), a towar na wagę bez kodu
+ * z opakowania dostaje wolny kod 24 (pierwszy z serwera, bez kodów innych pozycji). Sprawdzanie kodu (cyfra
+ * kontrolna, czy nie ma go w kartotece, czy nie wzięła go inna pozycja) robi serwer.
  */
 function NewArticleForm({
+  storeId,
   initialEan,
+  usedEans,
   onSubmit,
   onCancel,
 }: {
+  storeId: string
   initialEan: string
+  usedEans: (string | null)[]
   onSubmit: (ean: string) => Promise<void>
   onCancel: () => void
 }) {
   const [ean, setEan] = useState(initialEan)
   const [saving, setSaving] = useState(false)
+  const [scaleError, setScaleError] = useState<string | null>(null)
   const code = ean.replace(/\s/g, '')
+  const freeCodes = useFreeScaleCodes(storeId, true)
+  const used = new Set(usedEans.map(scaleCode24).filter((value) => value !== null))
+  const nextScaleCode = freeCodes.data?.find((free) => !used.has(free.slice(0, 6))) ?? null
+  const isScale = scaleCode24(code) !== null
+
+  const takeScaleCode = () => {
+    if (nextScaleCode) {
+      setEan(nextScaleCode)
+      setScaleError(null)
+    } else {
+      setScaleError('Nie ma wolnych kodów 240001–242999')
+    }
+  }
 
   return (
     <form
@@ -434,20 +473,35 @@ function NewArticleForm({
       <div>
         <p className="text-sm font-medium">Nowy artykuł</p>
         <p className="text-sm text-muted-foreground">
-          Zeskanuj albo przepisz kod kreskowy z opakowania. AI zaproponuje nazwę i podrodzinę, poprawisz je w
-          podglądzie.
+          Zeskanuj albo przepisz kod kreskowy z opakowania. Towar na wagę bez kodu z opakowania (ser, wędlina z lady)
+          dostaje wolny kod 24. AI zaproponuje nazwę i podrodzinę, poprawisz je w podglądzie.
         </p>
       </div>
       <div className="flex flex-wrap items-start gap-2">
         <TextField
-          label="EAN z opakowania"
+          label={isScale ? 'Kod 24 (towar na wagę)' : 'EAN z opakowania'}
           inputMode="numeric"
           autoFocus
           autoComplete="off"
           value={ean}
-          onChange={(event) => setEan(event.target.value)}
+          onChange={(event) => {
+            setEan(event.target.value)
+            setScaleError(null)
+          }}
           className="min-w-56 flex-1"
         />
+        <Button
+          type="button"
+          size="lg"
+          variant="outline"
+          onClick={takeScaleCode}
+          loading={freeCodes.isFetching && !freeCodes.data}
+          disabled={saving || freeCodes.isError}
+          title="Pierwszy wolny kod 240001–242999, którego nie ma w kartotece, wśród wprowadzonych ani w tej dostawie"
+        >
+          <WeightIcon />
+          Wolny kod 24
+        </Button>
         <Button type="submit" size="lg" loading={saving} disabled={!/^\d{8,14}$/.test(code)}>
           Dodaj nowy artykuł
         </Button>
@@ -455,6 +509,14 @@ function NewArticleForm({
           Anuluj
         </Button>
       </div>
+      {isScale && (
+        <p className="text-sm text-muted-foreground">
+          Kod 24 trzeba założyć w Mercalys z kodem PLU, żeby waga drukowała etykiety.
+        </p>
+      )}
+      {(scaleError || freeCodes.isError) && (
+        <p className="text-sm text-destructive">{scaleError ?? 'Nie udało się pobrać wolnych kodów 24'}</p>
+      )}
     </form>
   )
 }

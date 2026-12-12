@@ -103,6 +103,18 @@ const GROUPS: { title: string; items: Item[] }[] = [
         description: 'Po zakończeniu korekty jej PDF idzie do drukarki domyślnej komputera. Wyłączone: PDF się zamyka.',
       },
       {
+        key: 'MEA_CODES_MACRO',
+        title: 'Kody MEA',
+        description:
+          'Po wgraniu bonu z bazy albo gazetki wolny komputer sam wpisuje niepotwierdzone kody MEA, a wpisane potwierdza. Kod bez pliku w Mercalys zostaje na liście i wraca do makra najwcześniej po 3 godzinach, gdy komputer skończy inne makro albo przyjdzie nowa dostawa.',
+      },
+      {
+        key: 'BASE_DELIVERY_MACRO',
+        title: 'Dostawy z bazy',
+        description:
+          'Bon z bazy pobrany z portalu wprowadza się sam, po jednym naraz: ceny mięsa z BL, warzywa do Kontroli cen zakupów świeżych, nowe artykuły (spożywka na dostawcę 539, alkohol na 88110), ITM8, a gdy w Obsłudze BL bazy nie ma bonu, plik dostawy dla programu sklepu. Bez różnic dostawa kończy się sama, a różnice czekają w oknie „Wprowadź całą dostawę”. Kolejny bon rusza po końcu poprzedniego. Bony pobrane przed włączeniem wprowadzasz jak dotąd.',
+      },
+      {
         key: 'REMOTE_MACROS',
         title: 'Makra zlecane z przeglądarki',
         description:

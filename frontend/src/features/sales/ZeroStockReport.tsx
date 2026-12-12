@@ -14,6 +14,7 @@ import { useSalesNomenclatures, useZeroStock, useZeroStockPdf } from '@/features
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { salesPaths } from '@/features/sales/paths'
 import { nomenclatureName } from '@/features/sales/report-parts'
+import { ExclusionButtons, ReportExcludedDialog, useArticleExclusion } from '@/features/sales/ReportExcludedArticles'
 import { ZeroStockOrderDialog } from '@/features/sales/ZeroStockOrderDialog'
 import { AssignTaskButton } from '@/features/tasks/AssignTaskButton'
 import { taskNumber, useTaskSource } from '@/features/tasks/task-helpers'
@@ -260,10 +261,19 @@ function SelectionSummary({
 function Results({ storeId, codes, report }: { storeId: string; codes: string[]; report: Report }) {
   const pdf = useZeroStockPdf(storeId)
   const [ordering, setOrdering] = useState(false)
-  const items = useMemo(() => report.groups.flatMap((group) => group.items), [report.groups])
+  const exclusion = useArticleExclusion(storeId, 'ZERO_STOCK')
+  // Zablokowane przed chwilą znikają od razu, zanim raport policzy się od nowa.
+  const groups = useMemo(
+    () =>
+      report.groups
+        .map((group) => ({ ...group, items: group.items.filter((item) => !exclusion.hidden.has(item.itm8)) }))
+        .filter((group) => group.items.length > 0),
+    [report.groups, exclusion.hidden],
+  )
+  const items = useMemo(() => groups.flatMap((group) => group.items), [groups])
   const onPdfError = (error: unknown) =>
     toast.error(error instanceof ApiError ? error.message : 'Nie udało się przygotować wydruku')
-  const empty = report.itemCount === 0
+  const empty = items.length === 0
   const taskSource = useTaskSource('ZERO_STOCK', 'Zerówki')
 
   return (
@@ -283,15 +293,21 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h3 className="font-semibold tabular-nums">Artykułów: {report.itemCount}</h3>
+          <h3 className="font-semibold tabular-nums">Artykułów: {items.length}</h3>
           <ReportFreshness generatedAt={report.stockReportGeneratedAt} />
         </div>
         <div className="flex flex-wrap gap-2">
+          <ReportExcludedDialog
+            storeId={storeId}
+            report="ZERO_STOCK"
+            title="Zablokowane"
+            description="Zablokowane artykuły nie trafiają do raportu zerówek ani na wydruk, nawet przy stanie 0. Lista jest wspólna dla całego sklepu."
+          />
           {!empty && (
             <AssignTaskButton
               size="default"
               className="h-10"
-              title={`Zerówki: sprawdź ${report.itemCount} art.`}
+              title={`Zerówki: sprawdź ${items.length} art.`}
               items={() =>
                 items.map((item) => ({
                   itm8: item.itm8,
@@ -302,7 +318,7 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
               }
               source={taskSource}
             >
-              Zleć wszystkie ({report.itemCount})
+              Zleć wszystkie ({items.length})
             </AssignTaskButton>
           )}
           <Button
@@ -346,12 +362,13 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
                 <TableHead>Nazwa</TableHead>
                 <TableHead>Marka</TableHead>
                 <TableHead className="text-right">Stan</TableHead>
+                {exclusion.canEdit && <TableHead className="w-0" />}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {report.groups.flatMap((group) => [
+              {groups.flatMap((group) => [
                 <TableRow key={group.code} className="bg-muted hover:bg-muted">
-                  <TableCell colSpan={5} className="font-medium">
+                  <TableCell colSpan={exclusion.canEdit ? 6 : 5} className="font-medium">
                     <span className="text-muted-foreground tabular-nums">{group.code}</span> {group.name}
                     <span className="ml-2 text-muted-foreground tabular-nums">{group.items.length}</span>
                   </TableCell>
@@ -368,6 +385,11 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
                     </TableCell>
                     <TableCell className="text-muted-foreground">{item.brand}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatQuantity(item.stock ?? 0)}</TableCell>
+                    {exclusion.canEdit && (
+                      <TableCell className="px-2">
+                        <ExclusionButtons article={item} reasons={['BLOCKED']} onMark={exclusion.mark} />
+                      </TableCell>
+                    )}
                   </TableRow>
                 )),
               ])}

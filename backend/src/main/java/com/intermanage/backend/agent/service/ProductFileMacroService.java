@@ -237,13 +237,16 @@ public class ProductFileMacroService {
         queue.findMacroFiles(jobId).forEach(file -> latest.put(file.getFileName(), file.getExportId()));
         List<UUID> created = new ArrayList<>();
         Set<String> eans = new LinkedHashSet<>();
+        // Bez osoby: pliki automatu dostaw z bazy.
+        UUID userId = job.getCreatedBy() == null ? null : job.getCreatedBy().getId();
         for (ProductFileExport export : productFiles.exported(latest.values())) {
-            productFiles.confirm(storeId, export, job.getCreatedBy().getId())
-                    .ifPresent(result -> created.addAll(result.createdIds()));
+            productFiles.confirm(storeId, export, userId).ifPresent(result -> created.addAll(result.createdIds()));
             export.getArticles().forEach(article -> eans.add(article.split(";", 2)[0]));
         }
-        live.publish(storeId, "agent-macro", Map.of("id", jobId, "kind", AgentMacroKind.PRODUCT_FILES.name(),
-                "status", "DRAFTS", "userId", job.getCreatedBy().getId(), "draftIds", created, "eans", eans));
+        if (userId != null) {
+            live.publish(storeId, "agent-macro", Map.of("id", jobId, "kind", AgentMacroKind.PRODUCT_FILES.name(),
+                    "status", "DRAFTS", "userId", userId, "draftIds", created, "eans", eans));
+        }
     }
 
     /** Ponowne wczytanie plików makra, które nie doszło do końca (np. żaden komputer nie był wolny). */

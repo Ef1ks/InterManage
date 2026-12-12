@@ -101,7 +101,7 @@ function StoreMeaCodes({ store }: { store: StoreSummary }) {
     })
   }
 
-  /** Wpisuje kody na komputerze sklepu; zaznaczone zostają te, których pliki Mercalys zintegrował. */
+  /** Wpisuje kody na komputerze sklepu; wpisane potwierdza serwer, odznaczone zostają kody bez pliku. */
   const runRemotely = async (agentId?: string) => {
     const codes = chosen
     const result = await remote.run({ macro: 'mea-codes', codes, agentId })
@@ -113,11 +113,11 @@ function StoreMeaCodes({ store }: { store: StoreSummary }) {
         description:
           missing.length > 0
             ? `Bez plików do przetworzenia w Mercalys (odznaczone): ${missing.join(', ')}`
-            : 'Sprawdź wynik i kliknij „Potwierdź wpisanie”.',
+            : 'Wpisane kody są potwierdzone i zniknęły z listy.',
       })
     } else {
       toast.error('Makro nie wpisało wszystkich kodów MEA', {
-        description: `Wpisane w całości: ${entered.length} z ${codes.length}, pozostałe są odznaczone.`,
+        description: `Wpisane w całości i potwierdzone: ${entered.length} z ${codes.length}, pozostałe są odznaczone.`,
       })
     }
   }
@@ -143,8 +143,9 @@ function StoreMeaCodes({ store }: { store: StoreSummary }) {
         title="Jak wpisać kody MEA"
         steps={[
           'Lista pokazuje kody MEA z wgranych dokumentów z bazy i gazetek, których jeszcze nie wpisano w Mercalys.',
-          'Wpisz kody w Mercalys: „Wpisz na wolnym komputerze” robi to na komputerze sklepu, a „Makro do Mercalys” kopiuje makro, które Alt+E uruchamia tutaj. Makro integruje w Liście Cadencier każdy plik z zaznaczonymi kodami.',
-          'Kliknij „Potwierdź wpisanie”: kody znikają z listy i nie wrócą przy kolejnych dostawach. Pomyłkę cofniesz w historii.',
+          'Po wgraniu bonu z bazy albo gazetki wolny komputer sklepu sam wpisuje i potwierdza niepotwierdzone kody (wyłączysz to w Ustawieniach sklepu → Agent sklepu → Kody MEA). Kod bez pliku w Mercalys zostaje na liście i wraca do makra najwcześniej po 3 godzinach, gdy komputer skończy inne makro albo przyjdzie nowa dostawa.',
+          'Ręcznie: „Wpisz na wolnym komputerze” robi to na komputerze sklepu i sam potwierdza wpisane kody, a „Makro do Mercalys” kopiuje makro, które Alt+E uruchamia tutaj. Makro integruje w Liście Cadencier każdy plik z zaznaczonymi kodami.',
+          'Po makrze z Alt+E kliknij „Potwierdź wpisanie”: kody znikają z listy i nie wrócą przy kolejnych dostawach. Pomyłkę cofniesz w historii.',
           'Kody wpisane w Mercalys ręcznie, zanim sklep zaczął korzystać ze strony, dopisz przyciskiem „Wpisane wcześniej”: znikną z listy i nie wrócą.',
         ]}
       />
@@ -261,7 +262,7 @@ function StoreMeaCodes({ store }: { store: StoreSummary }) {
                 >
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                     <span className="font-medium">{dateTime(confirmation.confirmedAt)}</span>
-                    <span className="text-muted-foreground">{confirmation.confirmedBy ?? 'nieznany'}</span>
+                    <span className="text-muted-foreground">{confirmation.confirmedBy ?? 'automat'}</span>
                     <span className="text-muted-foreground">· kodów: {confirmation.codes.length}</span>
                     {deleted && (
                       <span className="rounded bg-stone-200 px-1.5 text-xs font-medium text-stone-900 dark:bg-stone-800 dark:text-stone-100">

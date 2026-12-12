@@ -106,12 +106,22 @@ public class AgentMacroService {
     private static final Set<AgentMacroKind> BASE_KINDS = Set.of(AgentMacroKind.BASE_RECEIVE,
             AgentMacroKind.BASE_CLOSE);
     private static final int BASE_PLAYER_MINOR = 67;
+    /** Makra, które na końcu wysyłają ceny na kasy ({@code WEBTILLS}, odtwarzacz jak oczekujące etykiety). */
+    private static final Set<AgentMacroKind> TILLS_KINDS = Set.of(AgentMacroKind.PRICE_CONTROL,
+            AgentMacroKind.REGULAR_PRICE, AgentMacroKind.MARKDOWN);
     /**
      * Makra zlecane z kolektora (bez osoby): czekają w kolejce jak zlecenia z przeglądarki i wymagają włączonych makr
      * z przeglądarki.
      */
     private static final Set<AgentMacroKind> FROM_COLLECTOR_KINDS = Set.of(AgentMacroKind.PROMO_ENTRY,
             AgentMacroKind.PROTOCOL);
+    /**
+     * Makra „Wprowadź całą dostawę” z bazy: z automatu (bez osoby) też czekają w kolejce na wolny komputer, bo
+     * przebieg stanąłby na pierwszym zajętym komputerze.
+     */
+    private static final Set<AgentMacroKind> BASE_RUN_KINDS = Set.of(AgentMacroKind.ITM8_COLLECT,
+            AgentMacroKind.ITM8_APPLY, AgentMacroKind.BASE_RECEIVE, AgentMacroKind.BASE_CLOSE,
+            AgentMacroKind.REGULAR_PRICE);
     /** Makra zlecane przez serwer po pojawieniu się pliku: wynik idzie w powiadomieniu. */
     private static final Set<AgentMacroKind> SERVER_KINDS = Set.of(AgentMacroKind.PRODUCT_FILES,
             AgentMacroKind.PRICE_CONTROL);
@@ -212,8 +222,9 @@ public class AgentMacroService {
     }
 
     /**
-     * Wpisanie kodów MEA w Mercalys. Tylko kody z listy „Do wpisania” sklepu, w jej kolejności; samo wpisanie niczego
-     * nie potwierdza, bo kod bez pliku w Mercalys musi zostać na liście.
+     * Wpisanie kodów MEA w Mercalys. Tylko kody z listy „Do wpisania” sklepu, w jej kolejności. Wpisane kody potwierdza
+     * koniec makra ({@link MeaCodesMacroService}); kod bez pliku w Mercalys zostaje na liście. {@code userId} puste:
+     * automat po wgraniu bonu albo gazetki albo po końcu innego makra.
      */
     @Transactional
     public AgentMacroApi.Job meaCodes(UUID storeId, AgentMacroApi.MeaCodesRequest request, UUID userId) {
@@ -393,6 +404,13 @@ public class AgentMacroService {
     @Transactional
     public AgentMacroApi.Job regularPrices(UUID storeId, String title, String macro, int itemCount, UUID userId) {
         return create(storeId, AgentMacroKind.REGULAR_PRICE, title, macro, null, itemCount, null, userId);
+    }
+
+    /** Przecena z karty artykułu ({@code RegularPriceMacro.markdown}); {@code reference}: ITM8 artykułu. */
+    @Transactional
+    public AgentMacroApi.Job markdown(UUID storeId, String title, String macro, String itm8, UUID agentId,
+            UUID userId) {
+        return create(storeId, AgentMacroKind.MARKDOWN, title, macro, itm8, 1, agentId, userId);
     }
 
     /**
@@ -600,8 +618,8 @@ public class AgentMacroService {
      * aktualizacji danych) czeka u siebie, więc bez komputera kończy się „Żaden komputer nie jest wolny”.
      */
     private static boolean queueable(AgentMacroJob job) {
-        return (job.getCreatedBy() != null || FROM_COLLECTOR_KINDS.contains(job.getKind()))
-                && !SERVER_KINDS.contains(job.getKind());
+        return (job.getCreatedBy() != null || FROM_COLLECTOR_KINDS.contains(job.getKind())
+                || BASE_RUN_KINDS.contains(job.getKind())) && !SERVER_KINDS.contains(job.getKind());
     }
 
     /**
@@ -933,7 +951,7 @@ public class AgentMacroService {
         if (kind == AgentMacroKind.PRODUCT_FILES && !state.playerAtLeast(ProductFileMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr RetiloDo 0." + ProductFileMacro.PLAYER_MINOR + " albo nowszy";
         }
-        if (kind == AgentMacroKind.PENDING_LABELS
+        if ((kind == AgentMacroKind.PENDING_LABELS || kind != null && TILLS_KINDS.contains(kind))
                 && !state.playerAtLeast(PendingLabelsMacro.PLAYER_MAJOR, PendingLabelsMacro.PLAYER_MINOR)) {
             return "potrzebny odtwarzacz makr RetiloDo " + PendingLabelsMacro.PLAYER_VERSION + " albo nowszy";
         }

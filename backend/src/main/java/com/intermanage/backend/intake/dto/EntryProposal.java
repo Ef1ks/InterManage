@@ -85,6 +85,16 @@ public record EntryProposal(
             Short depositCode,
             String extraEan,
             List<String> notes,
-            boolean picked) {
+            boolean picked,
+            List<RecentPurchase> recentPurchases) {
+    }
+
+    /**
+     * Przyjęcie PZ artykułu z ceną zakupu za sztukę (do 3 ostatnich, od najnowszego). Z nich jest
+     * {@code previousPurchase} pozycji (z dwóch wyższa, z trzech środkowa, żeby jedna dostawa w cenie promocyjnej
+     * zakupu nie była punktem odniesienia); bez przyjęć {@code previousPurchase} to cena zakupu z kartoteki, a lista jest
+     * pusta (w podglądach sprzed 11.12.2026 {@code null}).
+     */
+    public record RecentPurchase(LocalDate date, String supplierName, BigDecimal price) {
     }
 }

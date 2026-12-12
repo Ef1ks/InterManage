@@ -66,7 +66,7 @@ const ERROR_OPTIONS: { value: 'counted' | 'error'; label: string }[] = [
 ]
 
 const VALUE_FIELD_OPTIONS: { value: ValueField; label: string }[] = [
-  { value: 'purchase', label: 'Zakup' },
+  { value: 'purchase', label: 'Zakup netto' },
   { value: 'sale', label: 'Sprzedaż brutto' },
 ]
 
@@ -85,6 +85,8 @@ type Props = {
   markedAsError: { value: boolean; onChange: (value: boolean) => void } | null
   hiddenValues: HiddenValueRange
   onHiddenValuesChange: (range: HiddenValueRange) => void
+  valueRange: HiddenValueRange
+  onValueRangeChange: (range: HiddenValueRange) => void
   hiddenSuppliers: string[]
   onHiddenSuppliersChange: (codes: string[]) => void
   onClear: () => void
@@ -103,6 +105,8 @@ export function DocumentFilters({
   markedAsError,
   hiddenValues,
   onHiddenValuesChange,
+  valueRange,
+  onValueRangeChange,
   hiddenSuppliers,
   onHiddenSuppliersChange,
   onClear,
@@ -112,6 +116,7 @@ export function DocumentFilters({
   const active =
     [invoice, corrections, closed, gratis].filter((filter) => filter && filter.value !== 'all').length +
     (hiddenValues.from !== null || hiddenValues.to !== null ? 1 : 0) +
+    (valueRange.from !== null || valueRange.to !== null ? 1 : 0) +
     (hiddenSuppliers.length > 0 ? 1 : 0) +
     (markedAsError?.value ? 1 : 0)
 
@@ -205,7 +210,21 @@ export function DocumentFilters({
             </div>
           )}
 
-          <ValueRangeFilter value={hiddenValues} onChange={onHiddenValuesChange} />
+          <ValueRangeFilter
+            label="Kwota od – do"
+            hint="Tylko dokumenty z kwotą w tym przedziale (z minusem dla korekt). Kwotę wpiszesz też w wyszukiwarkę."
+            fieldLabel="Kwota do szukania"
+            value={valueRange}
+            onChange={onValueRangeChange}
+          />
+
+          <ValueRangeFilter
+            label="Ukryj kwoty"
+            hint="Dokumenty z kwotą w tym przedziale znikną z listy i z „Razem”."
+            fieldLabel="Kwota do ukrycia"
+            value={hiddenValues}
+            onChange={onHiddenValuesChange}
+          />
 
           <MultiComboboxField
             label="Ukryci dostawcy"
@@ -242,14 +261,20 @@ function FilterRow({ label, hint, children }: { label: string; hint?: string; ch
 }
 
 /**
- * Ukrywanie dokumentów z kwotą w podanym przedziale (granice włącznie, np. od -1 do 1 chowa drobne dokumenty).
- * Jedna granica wystarczy: samo "do 0" chowa dokumenty bez wartości i ujemne. Pola trafiają do listy po chwili bez
- * pisania; wyczyszczenie filtrów z zewnątrz czyści też pola.
+ * Przedział kwot (granice włącznie, jedna wystarczy): pokazanie tylko tych dokumentów albo ich ukrycie (np. od -1
+ * do 1 chowa drobne dokumenty, samo "do 0" bez wartości i ujemne). Pola trafiają do listy po chwili bez pisania;
+ * wyczyszczenie filtrów z zewnątrz czyści też pola.
  */
 function ValueRangeFilter({
+  label,
+  hint,
+  fieldLabel,
   value,
   onChange,
 }: {
+  label: string
+  hint: string
+  fieldLabel: string
   value: HiddenValueRange
   onChange: (range: HiddenValueRange) => void
 }) {
@@ -273,9 +298,9 @@ function ValueRangeFilter({
 
   return (
     <div className="grid gap-3">
-      <FilterRow label="Ukryj kwoty" hint="Dokumenty z kwotą w tym przedziale znikną z listy i z „Razem”.">
+      <FilterRow label={label} hint={hint}>
         <SegmentedField
-          label="Kwota do ukrycia"
+          label={fieldLabel}
           options={VALUE_FIELD_OPTIONS}
           value={value.field}
           onChange={(field) => onChange({ ...value, field })}

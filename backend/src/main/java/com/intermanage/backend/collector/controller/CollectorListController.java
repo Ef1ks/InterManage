@@ -49,9 +49,11 @@ public class CollectorListController {
         this.service = service;
     }
 
+    /** Listy z ostatnich 24 godzin, a z {@code archived=true} archiwum (starsze). */
     @GetMapping
-    public List<CollectorListResponse> list(@PathVariable UUID storeId) {
-        return service.list(storeId);
+    public List<CollectorListResponse> list(@PathVariable UUID storeId,
+            @RequestParam(defaultValue = "false") boolean archived) {
+        return service.list(storeId, archived);
     }
 
     /** Listy czekające na wybór protokołu (licznik w menu). */

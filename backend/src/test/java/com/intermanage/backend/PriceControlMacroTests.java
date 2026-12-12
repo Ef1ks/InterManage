@@ -40,6 +40,7 @@ class PriceControlMacroTests {
                 "LABEL|zmiana-cen-1-bez-roznic",
                 "LABEL|zmiana-cen-1",
                 "#ENDSTEPS",
+                "WEBTILLS|Mercalys|SEND|900000",
                 "WINMIN|Mercalys ahk_exe Mercalys.exe");
     }
 

@@ -101,6 +101,8 @@ public class DocumentController {
      * (nieoznaczone z pozycją GRATIS).
      * {@code hideValueFrom} / {@code hideValueTo}: ukrywa dokumenty z kwotą w tym przedziale (granice włącznie,
      * jedna wystarczy), {@code hideValueOf}: {@code purchase} (domyślnie) albo {@code sale} (sprzedaż brutto).
+     * {@code valueFrom} / {@code valueTo} / {@code valueOf}: tylko dokumenty z kwotą w przedziale (zakup netto albo
+     * sprzedaż brutto). Kwota wpisana w {@code query} (np. 1234,56) szuka też w obu kwotach.
      * {@code hiddenSuppliers}: kody dostawców ukrytych na liście. {@code markedAsError}: tylko przyjęcia oznaczone
      * jako błąd (bez tego ich nie ma). Domyślnie od najwyższego numeru.
      */
@@ -113,13 +115,16 @@ public class DocumentController {
             @RequestParam(required = false) String gratis, @RequestParam(required = false) String hideValueOf,
             @RequestParam(required = false) BigDecimal hideValueFrom,
             @RequestParam(required = false) BigDecimal hideValueTo,
+            @RequestParam(required = false) String valueOf, @RequestParam(required = false) BigDecimal valueFrom,
+            @RequestParam(required = false) BigDecimal valueTo,
             @RequestParam(defaultValue = "") List<String> hiddenSuppliers,
             @RequestParam(defaultValue = "false") boolean markedAsError,
             @RequestParam(defaultValue = "number") String sort, @RequestParam(defaultValue = "desc") String direction) {
         return documentService.list(storeId, type, page, query, product, DocumentSearch.Presence.of(invoice),
                 DocumentSearch.Presence.of(corrections), DocumentSearch.Presence.of(closed),
                 DocumentSearch.GratisFilter.of(gratis), DocumentSearch.ValueField.of(hideValueOf), hideValueFrom,
-                hideValueTo, hiddenSuppliers, markedAsError, sort, direction);
+                hideValueTo, DocumentSearch.ValueField.of(valueOf), valueFrom, valueTo, hiddenSuppliers,
+                markedAsError, sort, direction);
     }
 
     @GetMapping("/{type}/{id}")

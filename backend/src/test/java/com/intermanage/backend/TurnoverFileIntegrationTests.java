@@ -338,6 +338,9 @@ class TurnoverFileIntegrationTests {
                 .andExpect(jsonPath("$.rules").value(5))
                 .andExpect(jsonPath("$.unmatched.length()").value(1))
                 .andExpect(jsonPath("$.unmatched[0]").value("(W)_Eko (NIP 1230950438): portal 100,00, zakup 7,00"));
+        // Uzupełniony plik z portalu też zapamiętuje dostawców DDD do wierności.
+        assertThat(jdbc.queryForList("select nip from ddd_supplier_nips where store_id = ? order by nip", String.class,
+                store)).containsExactly("1230950438", "5423228109", "8230001444");
 
         byte[] empty = (header + "\r\n" + String.join("\r\n", "x1;(W)_Merkury;5423228109;;;",
                 "x2;(W)_Sokołów;8230001444;;;", "x3;(W)_Eko;1230950438;;;") + "\r\n").getBytes(CP1250);

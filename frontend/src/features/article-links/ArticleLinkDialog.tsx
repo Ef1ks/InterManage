@@ -13,8 +13,11 @@ import { cn } from '@/lib/utils'
 export type LinkStore = { id: string; number: string; name: string }
 export type LinkItem = { itm8: string; name: string | null; brand?: string | null; hint?: string }
 
-/** Sklep, w którym wiersz nie ma artykułu, z artykułami tego sklepu, które nie mają odpowiednika w sklepie źródłowym. */
-export type LinkTarget = { store: LinkStore; candidates: LinkItem[] }
+/**
+ * Sklep, w którym wiersz nie ma połączonego artykułu, z artykułami tego sklepu do wyboru. {@code matched}: artykuł
+ * dopasowany teraz bez połączenia (np. po tym samym EAN-ie); połączenie go zastąpi.
+ */
+export type LinkTarget = { store: LinkStore; candidates: LinkItem[]; matched?: LinkItem }
 
 export type ExistingLink = { store: LinkStore; item: LinkItem; linkId: string }
 
@@ -140,6 +143,14 @@ export function ArticleLinkDialog({
                 />
               )}
             </div>
+            {target.matched && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">
+                  Teraz bez połączenia (ten sam EAN). Jeśli to inny towar, połącz właściwy artykuł:
+                </p>
+                <ArticleLine store={target.store} item={target.matched} />
+              </div>
+            )}
             <SearchInput
               value={search}
               onChange={setSearch}

@@ -31,6 +31,13 @@ public final class PendingLabelsMacro {
     private static final String WINDOW = "Mercalys";
     private static final String DIALOG = "Les Mousquetaires";
 
+    /**
+     * Wysłanie cen na kasy (Sprzed. → Połączenie z kasami → Wysyłanie do Kas → Zatwierdź) na końcu makr, które
+     * zmieniają ceny w Mercalys (zmiana cen z pliku, cena zwykła, przecena), żeby kasy miały nową cenę od razu, a nie
+     * dopiero po makrze oczekujących etykiet. Wymaga odtwarzacza od {@value #PLAYER_VERSION}.
+     */
+    public static final String TILLS_LINE = "WEBTILLS|Mercalys|SEND|" + TILLS_TIMEOUT_MS;
+
     private PendingLabelsMacro() {
     }
 
@@ -39,7 +46,7 @@ public final class PendingLabelsMacro {
                 "# " + TITLE,
                 ReportSaveMacro.OPEN_LINE,
                 "WEBLABELS|" + WINDOW + "|" + DIALOG + "|" + MAX_PAGES + "|PRINT|" + ENDS + "|" + PDF_TIMEOUT_MS,
-                "WEBTILLS|" + WINDOW + "|SEND|" + TILLS_TIMEOUT_MS,
+                TILLS_LINE,
                 "WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW)) + "\r\n";
     }
 }

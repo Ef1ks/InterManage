@@ -2,6 +2,8 @@ package com.intermanage.backend.collector.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -58,6 +60,13 @@ import com.intermanage.backend.store.service.StoreFileQueueService;
 public class CollectorListService {
 
     static final int LIST_LIMIT = 100;
+    /** Najwięcej list w archiwum na raz (najnowsze). */
+    static final int ARCHIVE_LIMIT = 500;
+    /**
+     * Po tylu godzinach od przyjęcia lista (z protokołem i bez) znika z bieżących do archiwum, skąd da się ją dalej
+     * otworzyć i użyć.
+     */
+    public static final Duration ARCHIVE_AFTER = Duration.ofHours(24);
     private static final int MAX_LINES = 5000;
     private static final int FIELDS = 8;
     private static final DateTimeFormatter STARTED = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -201,12 +210,20 @@ public class CollectorListService {
 
     @Transactional(readOnly = true)
     public List<CollectorListResponse> list(UUID storeId) {
-        return responses(lists.findLatest(storeId, Limit.of(LIST_LIMIT)));
+        return list(storeId, false);
+    }
+
+    /** Bieżące listy (ostatnie 24 godziny) albo ({@code archived}) archiwum, czyli starsze. */
+    @Transactional(readOnly = true)
+    public List<CollectorListResponse> list(UUID storeId, boolean archived) {
+        Instant border = Instant.now().minus(ARCHIVE_AFTER);
+        return responses(archived ? lists.findArchived(storeId, border, Limit.of(ARCHIVE_LIMIT))
+                : lists.findLatest(storeId, border, Limit.of(LIST_LIMIT)));
     }
 
     @Transactional(readOnly = true)
     public long countWaiting(UUID storeId) {
-        return lists.countWaiting(storeId);
+        return lists.countWaiting(storeId, Instant.now().minus(ARCHIVE_AFTER));
     }
 
     @Transactional(readOnly = true)

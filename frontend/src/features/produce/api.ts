@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
+import { queryClient } from '@/lib/query-client'
 import type { ProduceOverview, ProducePriceResult } from '@/lib/types'
 
 /** Kontrola cen zakupów świeżych (uprawnienie jak wprowadzanie danych). */
@@ -15,6 +16,22 @@ export function useProduceOverview(storeId: string) {
     queryFn: () => api<ProduceOverview>(path(storeId)),
     refetchInterval: 60_000,
   })
+}
+
+/** Akceptacja całej dostawy: pozycje zostają w obecnej cenie, a dostawa znika z tabeli od razu. */
+export function useAcceptProduceBatch(storeId: string) {
+  return useMutation({
+    mutationFn: (batchId: string) => api<void>(`${path(storeId)}/batches/${batchId}/accept`, { method: 'POST' }),
+  })
+}
+
+/**
+ * Cofa akceptację dostawy („Przywróć” w powiadomieniu). Zwykłe wywołanie, nie hook: karta dostawy znika po
+ * akceptacji, a powiadomienie zostaje.
+ */
+export async function restoreProduceBatch(storeId: string, batchId: string) {
+  await api<void>(`${path(storeId)}/batches/${batchId}/restore`, { method: 'POST' })
+  await queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'produce'] })
 }
 
 export function useChangeProducePrices(storeId: string) {

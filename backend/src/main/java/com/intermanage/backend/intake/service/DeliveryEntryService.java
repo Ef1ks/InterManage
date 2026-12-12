@@ -3,6 +3,7 @@ package com.intermanage.backend.intake.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -34,6 +35,7 @@ import com.intermanage.backend.agent.service.StoreAgentService;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.Margin;
+import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.ArticleName;
 import com.intermanage.backend.dataentry.component.Measure;
@@ -70,6 +72,8 @@ import com.intermanage.backend.intake.component.DeliveryEntryAssistant;
 import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.intake.component.PackCount;
+import com.intermanage.backend.intake.component.PurchaseHistory;
+import com.intermanage.backend.intake.component.WeighedGoods;
 import com.intermanage.backend.intake.dto.EntryAcceptRequest;
 import com.intermanage.backend.intake.dto.EntryPriceResponse;
 import com.intermanage.backend.intake.dto.EntryProposal;
@@ -124,6 +128,8 @@ public class DeliveryEntryService {
     private static final int LINK_CANDIDATES = 8;
     /** Artykuły z asortymentu dostawcy wśród kandydatów dla pozycji bez EAN-u. */
     private static final int SUPPLIER_CANDIDATES = 12;
+    /** Najmniej podobnych artykułów z ceną zakupu, żeby mediana była odniesieniem przy wyprzedaży. */
+    private static final int CLEARANCE_MIN_SIMILAR = 3;
     /** Najdłuższa nazwa artykułu w programie sklepu (jak w tabeli wprowadzania danych). */
     static final int NAME_LIMIT = 30;
     private static final Set<String> PIECE_OR_KG = Set.of("", "szt", "sztuka", "sztuki", "sztuk", "h87", "c62",
@@ -161,6 +167,7 @@ public class DeliveryEntryService {
     private final TransactionTemplate transaction;
     private final DataEntryInvoiceService invoiceMarks;
     private final DataEntryPriceControlFileRepository priceFiles;
+    private final PurchaseHistory purchaseHistory;
 
     public DeliveryEntryService(DeliveryRepository deliveries, IntakeStoreSettingsRepository storeSettings,
             IntakeSupplierSettingsRepository supplierSettings,
@@ -175,7 +182,7 @@ public class DeliveryEntryService {
             InvoiceCloseMacroService closeMacro,
             ProductRepository products, AppUserRepository users, PushService push, DeliveryEntryAssistant assistant,
             AgentMacroService macros, DepositKindRepository depositKinds, NomenclatureRepository nomenclatures,
-            JsonMapper json, TransactionTemplate transaction) {
+            PurchaseHistory purchaseHistory, JsonMapper json, TransactionTemplate transaction) {
         this.deliveries = deliveries;
         this.storeSettings = storeSettings;
         this.supplierSettings = supplierSettings;
@@ -208,6 +215,7 @@ public class DeliveryEntryService {
         this.nomenclatures = nomenclatures;
         this.json = json;
         this.transaction = transaction;
+        this.purchaseHistory = purchaseHistory;
     }
 
     // ---------- podgląd
@@ -289,6 +297,8 @@ public class DeliveryEntryService {
         Integer pack;
         String packSource;
         List<CatalogListItem> candidates = List.of();
+        /** Rejon lady tradycyjnej towaru na wagę ({@link WeighedGoods}); pozycja dostała wolny kod 24. */
+        String scaleRegion;
         final List<String> flags = new ArrayList<>();
         final List<String> notes = new ArrayList<>();
 
@@ -354,6 +364,7 @@ public class DeliveryEntryService {
                 draft.row.invoiceName(), invoice.sellerNip()).stream().limit(LINK_CANDIDATES).toList());
         packs(drafts);
         sameProducts(storeId, drafts);
+        weighed(storeId, drafts);
         Map<String, SuggestionResponse.Suggestion> suggested = newArticles(storeId, start, invoice, drafts, userId,
                 flags);
 
@@ -367,6 +378,8 @@ public class DeliveryEntryService {
                 }
             });
         }
+
+        Map<String, List<EntryProposal.RecentPurchase>> history = purchaseHistory.recent(storeId, itm8s);
 
         BigDecimal drop = start.priceDropPercent();
         List<EntryProposal.Line> result = new ArrayList<>();
@@ -391,7 +404,9 @@ public class DeliveryEntryService {
                     : row.unitNet().divide(BigDecimal.valueOf(divisor), 4, RoundingMode.HALF_UP);
             BigDecimal vat = row.vatPercent() != null ? row.vatPercent() : known ? product.catalogVat() : null;
             BigDecimal catalogVat = known ? product.catalogVat() : null;
-            BigDecimal previous = known ? product.purchasePrice() : null;
+            List<EntryProposal.RecentPurchase> recent = known && product.itm8() != null
+                    ? history.getOrDefault(product.itm8(), List.of()) : List.of();
+            BigDecimal previous = known ? previous(recent, product.purchasePrice()) : null;
             BigDecimal current = known ? product.salePrice() : null;
             BigDecimal net = draft.line.source() == null ? null : draft.line.source().net();
 
@@ -403,22 +418,33 @@ public class DeliveryEntryService {
                             + " zł)");
                 }
             }
-            catalogFlags(previous, unitNet, vat, catalogVat, drop, lineFlags);
+            catalogFlags(previous, !recent.isEmpty(), unitNet, vat, catalogVat, drop, lineFlags);
 
             String subfamily = known ? product.subfamilyCode() : suggestion == null ? null : suggestion.subfamilyCode();
             List<String> proposals = suggestion == null ? List.of()
                     : suggestion.proposals().stream().map(SuggestionResponse.Proposal::code).toList();
+            boolean scale = !known && draft.scaleRegion != null;
+            if (scale) {
+                subfamily = weighedSubfamily(draft.scaleRegion, subfamily, proposals, draft.candidates);
+            }
             if (!known && !manual && blank(subfamily)) {
                 lineFlags.add("Nowy artykuł: wybierz podrodzinę");
             }
-            if (!known && !manual && suggestion != null && suggestion.unitMismatch()) {
+            if (!known && !manual && !scale && suggestion != null && suggestion.unitMismatch()) {
                 lineFlags.add("Nowy artykuł: model podał inną miarę niż faktura");
+            }
+            if (!known) {
+                String clearance = clearance(unitNet, subfamily, similar(storeId, invoice.sellerNip(),
+                        start.supplierCode(), row.invoiceName(), draft.candidates));
+                if (clearance != null) {
+                    lineFlags.add(clearance);
+                }
             }
 
             // Nazwa nowego artykułu: od modelu, bez niej z faktury; zawsze najwyżej 30 znaków.
             String name = known ? product.name() : suggestion != null ? suggestion.name() : null;
-            String unit = known ? product.unit() : suggestion != null ? suggestion.unit() : row.unit();
-            BigDecimal netContent = known ? product.netContent()
+            String unit = scale ? "kg" : known ? product.unit() : suggestion != null ? suggestion.unit() : row.unit();
+            BigDecimal netContent = scale ? BigDecimal.ONE : known ? product.netContent()
                     : suggestion != null ? suggestion.netContent() : row.netContent();
             if (!known && !manual) {
                 Measure measure = Measure.of(unit, netContent);
@@ -448,6 +474,14 @@ public class DeliveryEntryService {
             if (margin != null && margin.signum() < 0 && !vegetable) {
                 lineFlags.add("Cena sprzedaży poniżej ceny zakupu");
             }
+            // Za wysoka marża zatrzymuje automat, chyba że artykuł jest teraz w promocji (cena z kasy, TRACEART).
+            boolean promotion = known && product.promoPrice() != null && product.promoTo() != null
+                    && !product.promoTo().isBefore(LocalDate.now(StoreTime.ZONE));
+            String high = vegetable || price.source() != null && price.source().startsWith("Cena z banderoli") ? null
+                    : highMargin(margin, requiredMargin(subfamily, pricing), promotion);
+            if (high != null) {
+                lineFlags.add(high);
+            }
 
             Short catalogDeposit = known && product.itm8() != null ? catalogDeposits.get(product.itm8()) : null;
             if (!manual) {
@@ -467,7 +501,7 @@ public class DeliveryEntryService {
                     price.source(), margin, subfamily, proposals, unit, netContent,
                     suggestion == null || suggestion.status() == null ? null : suggestion.status().name(),
                     suggestion == null ? null : suggestion.id(), row.supplierCode(), row.cn(), lineFlags, manual,
-                    catalogDeposit, null, draft.extraEan, notes, false));
+                    catalogDeposit, null, draft.extraEan, notes, false, recent));
         }
 
         DepositCheck.Result deposit = DepositCheck.check(depositItems, kinds, invoiceDeposit);
@@ -708,6 +742,61 @@ public class DeliveryEntryService {
     }
 
     /**
+     * Towar na wagę z lady tradycyjnej (ustalenie z 11.12.2026): pozycja bez artykułu z kartoteki (nowy EAN albo bez
+     * EAN-u, po przypięciach i nowych EAN-ach istniejących artykułów) z ilością z ułamkiem i nazwą wędliny albo sera
+     * dostaje wolny kod 24 zamiast kodu z faktury, rejon 33 albo 32 i jednostkę kg. Kod z faktury zostaje kodem
+     * przypięcia. PLU zakłada potem automat PLU na kodach priorytetowych (rejony 32/33), gdy artykuł przyjdzie
+     * w raporcie kartoteki.
+     */
+    private void weighed(UUID storeId, List<Draft> drafts) {
+        List<Draft> found = drafts.stream().filter(draft -> draft.product == null
+                && WeighedGoods.fractional(draft.row.quantity()) && WeighedGoods.region(draft.row.invoiceName()) != null)
+                .toList();
+        if (found.isEmpty()) {
+            return;
+        }
+        java.util.Iterator<String> free = dataEntry.freeScaleCodes(storeId).iterator();
+        for (Draft draft : found) {
+            if (!free.hasNext()) {
+                draft.flags.add("Towar na wagę: nie ma wolnych kodów 24 (240001-242999), wpisz kod ręcznie");
+                return;
+            }
+            String original = draft.ean;
+            draft.linkCode = original != null ? DataEntryLinkService.code(original) : linkCode(draft);
+            draft.ean = free.next();
+            draft.scaleRegion = WeighedGoods.region(draft.row.invoiceName());
+            String piece = WeighedGoods.pieceWarning(draft.row.invoiceName(), draft.scaleRegion);
+            if (piece != null) {
+                draft.flags.add(piece);
+            }
+            if (draft.candidates.isEmpty()) {
+                draft.candidates = links.suggestions(storeId, draft.row.invoiceName(), null).stream()
+                        .limit(LINK_CANDIDATES).toList();
+            }
+            draft.notes.add("Towar na wagę (ilość z ułamkiem, " + (WeighedGoods.COLD_CUTS.equals(draft.scaleRegion)
+                    ? "wędlina" : "ser") + "): wolny kod " + draft.ean.substring(0, 6)
+                    + (original != null ? " zamiast EAN-u " + original : "") + ", jednostka kg"
+                    + "; PLU założy automat PLU na kodach priorytetowych po raporcie kartoteki");
+        }
+    }
+
+    /**
+     * Podrodzina towaru na wagę: od modelu, gdy jest w rejonie {@code region} lady tradycyjnej, potem pierwsza taka
+     * z jego propozycji, potem z najbardziej podobnego artykułu kartoteki z tego rejonu; inaczej {@code null} (do
+     * wyboru w podglądzie).
+     */
+    public static String weighedSubfamily(String region, String suggested, List<String> proposals,
+            List<CatalogListItem> similar) {
+        if (suggested != null && suggested.startsWith(region)) {
+            return suggested;
+        }
+        return proposals.stream().filter(code -> code != null && code.startsWith(region)).findFirst()
+                .orElseGet(() -> similar.stream().map(CatalogListItem::subfamilyCode)
+                        .filter(code -> code != null && code.length() == 6 && code.startsWith(region))
+                        .findFirst().orElse(null));
+    }
+
+    /**
      * Nowy EAN, który jest już w kartotece pod innym kodem: model wybiera z kandydatów ten sam towar, a cena sztuki musi
      * być podobna do ceny zakupu z kartoteki. Pozycja idzie wtedy na ten artykuł (EAN z kartoteki w pliku XML), kod z
      * faktury zostaje przypięty u dostawcy, a do programu sklepu trzeba go dopisać jako kod artykułu.
@@ -819,16 +908,27 @@ public class DeliveryEntryService {
                 item.purchasePrice())).toList();
     }
 
-    /** Uwagi pozycji z artykułem z kartoteki: duża zmiana ceny zakupu i inna stawka VAT. */
-    private static void catalogFlags(BigDecimal previous, BigDecimal unitNet, BigDecimal vat, BigDecimal catalogVat,
-            BigDecimal drop, List<String> flags) {
+    /** Cena zakupu do porównania: z ostatnich przyjęć ({@link PurchaseHistory#reference}), bez nich z kartoteki. */
+    private static BigDecimal previous(List<EntryProposal.RecentPurchase> recent, BigDecimal catalogPurchase) {
+        BigDecimal reference = PurchaseHistory.reference(recent);
+        return reference != null ? reference : catalogPurchase;
+    }
+
+    /**
+     * Uwagi pozycji z artykułem z kartoteki: duża zmiana ceny zakupu i inna stawka VAT. {@code fromDeliveries}: cena
+     * odniesienia z ostatnich przyjęć (inaczej z kartoteki); duży spadek względem nich to zwykle cena promocyjna zakupu.
+     */
+    private static void catalogFlags(BigDecimal previous, boolean fromDeliveries, BigDecimal unitNet, BigDecimal vat,
+            BigDecimal catalogVat, BigDecimal drop, List<String> flags) {
         if (previous != null && previous.signum() > 0 && unitNet != null) {
             BigDecimal change = unitNet.subtract(previous).multiply(HUNDRED).divide(previous, 1, RoundingMode.HALF_UP);
+            String against = fromDeliveries ? "od ostatnich dostaw (" : "od ceny z kartoteki (";
             if (change.negate().compareTo(drop) >= 0) {
-                flags.add("Cena zakupu niższa o " + change.negate().toPlainString() + "% od poprzedniej ("
-                        + money(previous) + " zł): sprawdź");
+                flags.add("Cena zakupu niższa o " + change.negate().toPlainString() + "% " + against
+                        + money(previous) + " zł): " + (fromDeliveries
+                                ? "może to cena promocyjna zakupu, sprawdź" : "sprawdź"));
             } else if (change.compareTo(PRICE_RISE_PERCENT) >= 0) {
-                flags.add("Cena zakupu wyższa o " + change.toPlainString() + "% od poprzedniej (" + money(previous)
+                flags.add("Cena zakupu wyższa o " + change.toPlainString() + "% " + against + money(previous)
                         + " zł)");
             }
         }
@@ -855,7 +955,57 @@ public class DeliveryEntryService {
                 line.priceSource(), line.margin(), line.subfamilyCode(), line.subfamilyProposals(), line.unit(),
                 line.netContent(), line.suggestionStatus(), line.suggestionId(), line.supplierCode(), line.cn(),
                 line.flags(), line.manual(), line.catalogDepositCode(), code, line.extraEan(), line.notes(),
-                line.picked());
+                line.picked(), line.recentPurchases());
+    }
+
+    /**
+     * Artykuły podobne do pozycji bez artykułu z kartoteki: asortyment dostawcy i podobne nazwy ({@code byName}, gdy
+     * już znalezione; inaczej szukane tu).
+     */
+    private List<CatalogListItem> similar(UUID storeId, String sellerNip, String supplierCode, String invoiceName,
+            List<CatalogListItem> byName) {
+        Map<String, CatalogListItem> pool = new LinkedHashMap<>();
+        try {
+            links.supplierArticles(storeId, invoiceName, sellerNip, supplierCode, SUPPLIER_CANDIDATES)
+                    .forEach(item -> pool.putIfAbsent(item.itm8() != null ? item.itm8() : item.name(), item));
+            List<CatalogListItem> named = !byName.isEmpty() || blank(invoiceName) ? byName
+                    : links.suggestions(storeId, invoiceName, sellerNip).stream().limit(LINK_CANDIDATES).toList();
+            named.forEach(item -> pool.putIfAbsent(item.itm8() != null ? item.itm8() : item.name(), item));
+        } catch (RuntimeException e) {
+            log.warn("Podobne artykuły do porównania ceny zakupu", e);
+        }
+        return List.copyOf(pool.values());
+    }
+
+    /**
+     * Wyprzedaż albo promocja dostawcy przy pozycji bez artykułu z kartoteki (nowy artykuł, pozycja bez EAN-u): cena
+     * zakupu sztuki niższa niż połowa mediany cen zakupu podobnych artykułów (asortyment dostawcy i podobne nazwy, przy
+     * znanej podrodzinie tylko z tej samej rodziny, co najmniej {@value #CLEARANCE_MIN_SIMILAR}). Bez ostatnich dostaw
+     * taka pozycja nie ma ceny odniesienia, a cena sugerowana z marży wychodzi wtedy groszowa (faktura FV/26/5416:
+     * piwo 0,5 l po 1,00 zł, podobne po 5-6 zł). Uwaga zatrzymuje automat.
+     */
+    public static String clearance(BigDecimal pieceNet, String subfamily, List<CatalogListItem> similar) {
+        if (pieceNet == null || pieceNet.signum() <= 0) {
+            return null;
+        }
+        String family = subfamily == null || subfamily.length() < 4 ? null : subfamily.substring(0, 4);
+        List<CatalogListItem> priced = similar.stream()
+                .filter(item -> item.purchasePrice() != null && item.purchasePrice().signum() > 0)
+                .filter(item -> family == null || item.subfamilyCode() == null
+                        || item.subfamilyCode().startsWith(family))
+                .toList();
+        if (priced.size() < CLEARANCE_MIN_SIMILAR) {
+            return null;
+        }
+        BigDecimal purchase = median(priced.stream().map(CatalogListItem::purchasePrice).toList());
+        if (pieceNet.multiply(BigDecimal.TWO).compareTo(purchase) >= 0) {
+            return null;
+        }
+        BigDecimal sale = median(priced.stream().map(CatalogListItem::salePrice)
+                .filter(price -> price != null && price.signum() > 0).toList());
+        return "Cena zakupu " + money(pieceNet) + " zł to mniej niż połowa ceny zakupu podobnych artykułów (mediana "
+                + money(purchase) + " zł): może to wyprzedaż albo promocja dostawcy. Cenę sprzedaży ustal ręcznie"
+                + (sale == null ? "" : ", podobne kosztują w sklepie " + money(sale) + " zł");
     }
 
     private static BigDecimal median(List<BigDecimal> values) {
@@ -894,21 +1044,11 @@ public class DeliveryEntryService {
             suggested = cadencier;
             source = "CENA_CAD";
         } else if (unitNet != null && vat != null) {
-            BigDecimal required = null;
-            if (subfamily != null) {
-                required = pricing.supplierRules().entrySet().stream()
-                        .filter(rule -> subfamily.startsWith(rule.getKey()))
-                        .max(Comparator.comparingInt(rule -> rule.getKey().length()))
-                        .map(Map.Entry::getValue).orElse(null);
-            }
+            BigDecimal required = requiredMargin(subfamily, pricing);
             if (required != null) {
-                source = "Marża dostawcy dla podrodziny " + required.stripTrailingZeros().toPlainString() + "%";
-            } else if (pricing.supplierDefault() != null) {
-                required = pricing.supplierDefault();
-                source = "Marża dostawcy " + required.stripTrailingZeros().toPlainString() + "%";
-            } else if (subfamily != null && pricing.nomenclature().get(subfamily) != null) {
-                required = pricing.nomenclature().get(subfamily);
-                source = "Marża nomenklatury " + required.stripTrailingZeros().toPlainString() + "%";
+                source = (supplierRule(subfamily, pricing) != null ? "Marża dostawcy dla podrodziny "
+                        : pricing.supplierDefault() != null ? "Marża dostawcy " : "Marża nomenklatury ")
+                        + required.stripTrailingZeros().toPlainString() + "%";
             }
             if (required != null) {
                 suggested = PriceRoundingService.round(pricing.rules(),
@@ -922,6 +1062,40 @@ public class DeliveryEntryService {
             return new Price(suggested, current, "Bez zmiany: obecna cena nie niższa niż sugerowana");
         }
         return new Price(suggested, suggested, source);
+    }
+
+    /** Marża dostawcy z reguły najdłuższego pasującego kodu nomenklatury, bez niej {@code null}. */
+    private static BigDecimal supplierRule(String subfamily, Pricing pricing) {
+        if (subfamily == null) {
+            return null;
+        }
+        return pricing.supplierRules().entrySet().stream().filter(rule -> subfamily.startsWith(rule.getKey()))
+                .max(Comparator.comparingInt(rule -> rule.getKey().length())).map(Map.Entry::getValue).orElse(null);
+    }
+
+    /** Marża wymagana pozycji: reguła dostawcy, domyślna marża dostawcy, marża nomenklatury; brak = {@code null}. */
+    private static BigDecimal requiredMargin(String subfamily, Pricing pricing) {
+        BigDecimal rule = supplierRule(subfamily, pricing);
+        if (rule != null) {
+            return rule;
+        }
+        if (pricing.supplierDefault() != null) {
+            return pricing.supplierDefault();
+        }
+        return subfamily != null ? pricing.nomenclature().get(subfamily) : null;
+    }
+
+    /**
+     * Uwaga o za wysokiej marży ({@link Margin#isTooHigh}): zwykle zła cena zakupu (sztuka zamiast opakowania) albo
+     * zakup z promocji. Artykuł w trwającej promocji z kasy jest w porządku, więc bez uwagi.
+     */
+    static String highMargin(BigDecimal margin, BigDecimal required, boolean promotion) {
+        if (promotion || !Margin.isTooHigh(margin, required)) {
+            return null;
+        }
+        return "Za wysoka marża " + margin.stripTrailingZeros().toPlainString() + "%"
+                + (required != null ? " (wymagana " + required.stripTrailingZeros().toPlainString() + "%)" : "")
+                + ": sprawdź cenę zakupu i ilość w opakowaniu";
     }
 
     /**
@@ -1109,7 +1283,8 @@ public class DeliveryEntryService {
                 line.currentSalePrice(), line.cadencierPrice(), line.suggestedPrice(), salePrice, source, margin,
                 subfamily, line.subfamilyProposals(), line.unit(), line.netContent(), line.suggestionStatus(),
                 line.suggestionId(), line.supplierCode(), line.cn(), line.flags(), line.manual(),
-                line.catalogDepositCode(), deposit, line.extraEan(), line.notes(), line.picked());
+                line.catalogDepositCode(), deposit, line.extraEan(), line.notes(), line.picked(),
+                line.recentPurchases());
     }
 
     private static boolean same(EntryProposal.Line a, EntryProposal.Line b) {
@@ -1815,7 +1990,10 @@ public class DeliveryEntryService {
             BigDecimal unitNet = line.invoiceUnitNet() == null ? null
                     : line.invoiceUnitNet().divide(BigDecimal.valueOf(divisor), 4, RoundingMode.HALF_UP);
             BigDecimal vat = line.vatPercent() != null ? line.vatPercent() : catalog.catalogVat();
-            catalogFlags(catalog.purchasePrice(), unitNet, vat, catalog.catalogVat(), drop, flags);
+            List<EntryProposal.RecentPurchase> recent = catalog.itm8() == null ? List.of()
+                    : purchaseHistory.recent(storeId, List.of(catalog.itm8())).getOrDefault(catalog.itm8(), List.of());
+            BigDecimal previous = previous(recent, catalog.purchasePrice());
+            catalogFlags(previous, !recent.isEmpty(), unitNet, vat, catalog.catalogVat(), drop, flags);
             boolean vegetable = vegetable(catalog.subfamilyCode());
             Price price = vegetable ? new Price(null, catalog.salePrice(), VEGETABLE_SOURCE)
                     : banderole(price(true, catalog.cadencierPrice(), unitNet, vat, catalog.subfamilyCode(),
@@ -1831,7 +2009,8 @@ public class DeliveryEntryService {
             }
             List<String> notes = new ArrayList<>(line.notes() == null ? List.of() : line.notes().stream()
                     .filter(note -> !note.startsWith("Bez EAN-u") && !note.startsWith("Nazwa")
-                            && !note.startsWith("Artykuł wybrany") && !note.startsWith("Nowy artykuł dodany"))
+                            && !note.startsWith("Artykuł wybrany") && !note.startsWith("Nowy artykuł dodany")
+                            && !note.startsWith("Kod 24"))
                     .toList());
             notes.add(pending ? "Artykuł wybrany ręcznie spośród wprowadzonych, które czekają na raport kartoteki"
                     : "Artykuł wybrany ręcznie; przypięcie kodu zapisze się po zatwierdzeniu");
@@ -1839,10 +2018,10 @@ public class DeliveryEntryService {
                     articleEan, catalog.itm8(), catalog.name(),
                     catalog.brand(), true, code, line.invoiceQuantity(), line.invoiceUnitNet(), pack,
                     pack == null || divisor == 1 ? null : packSource, quantity, unitNet, line.lineNet(), vat,
-                    catalog.catalogVat(), catalog.purchasePrice(), catalog.salePrice(), catalog.cadencierPrice(),
+                    catalog.catalogVat(), previous, catalog.salePrice(), catalog.cadencierPrice(),
                     price.suggested(), price.salePrice(), price.source(), margin, catalog.subfamilyCode(), List.of(),
                     catalog.unit(), catalog.netContent(), null, null, line.supplierCode(), line.cn(), flags, false,
-                    depositCode, null, extraEan, notes, true);
+                    depositCode, null, extraEan, notes, true, recent);
             replaceLine(storeId, delivery, proposal, picked);
         });
     }
@@ -1874,6 +2053,10 @@ public class DeliveryEntryService {
         if (!validNewEan(ean)) {
             throw ApiException.badRequest("Błędny EAN " + ean + " (zła cyfra kontrolna): sprawdź kod z opakowania");
         }
+        String taken = scaleCodeTaken(before, lineNo, ean);
+        if (taken != null) {
+            throw ApiException.conflict(taken);
+        }
 
         SuggestionResponse.Suggestion suggestion = null;
         if (!blank(line.invoiceName())) {
@@ -1892,7 +2075,8 @@ public class DeliveryEntryService {
         List<String> flags = keptFlags(line);
         List<String> notes = new ArrayList<>(line.notes() == null ? List.of() : line.notes().stream()
                 .filter(note -> !note.startsWith("Bez EAN-u") && !note.startsWith("Nazwa")
-                        && !note.startsWith("Artykuł wybrany") && !note.startsWith("Nowy artykuł dodany")).toList());
+                        && !note.startsWith("Artykuł wybrany") && !note.startsWith("Nowy artykuł dodany")
+                        && !note.startsWith("Kod 24")).toList());
         Integer pack = pieceOrKg(line.invoiceUnit()) ? Integer.valueOf(1) : null;
         String packSource = null;
         if (pack == null) {
@@ -1914,14 +2098,21 @@ public class DeliveryEntryService {
         String subfamily = suggestion == null ? null : suggestion.subfamilyCode();
         List<String> proposals = suggestion == null ? List.of()
                 : suggestion.proposals().stream().map(SuggestionResponse.Proposal::code).toList();
+        // Kod 24 = towar na wagę: kg, a wędlina albo ser z nazwy idzie do rejonu lady tradycyjnej.
+        boolean scale = scaleCode24(ean) != null;
+        String region = scale ? WeighedGoods.region(line.invoiceName()) : null;
+        if (region != null) {
+            subfamily = weighedSubfamily(region, subfamily, proposals,
+                    links.suggestions(storeId, line.invoiceName(), null).stream().limit(LINK_CANDIDATES).toList());
+        }
         if (blank(subfamily)) {
             flags.add("Nowy artykuł: wybierz podrodzinę");
         }
-        if (suggestion != null && suggestion.unitMismatch()) {
+        if (!scale && suggestion != null && suggestion.unitMismatch()) {
             flags.add("Nowy artykuł: model podał inną miarę niż faktura");
         }
-        String unit = suggestion != null ? suggestion.unit() : null;
-        BigDecimal netContent = suggestion != null ? suggestion.netContent() : null;
+        String unit = scale ? "kg" : suggestion != null ? suggestion.unit() : null;
+        BigDecimal netContent = scale ? BigDecimal.ONE : suggestion != null ? suggestion.netContent() : null;
         Measure measure = Measure.of(unit, netContent);
         String name = suggestion != null ? suggestion.name() : null;
         if (blank(name)) {
@@ -1944,7 +2135,16 @@ public class DeliveryEntryService {
         if (margin != null && margin.signum() < 0) {
             flags.add("Cena sprzedaży poniżej ceny zakupu");
         }
+        String clearance = clearance(unitNet, subfamily, similar(storeId, before.sellerNip(), before.supplierCode(),
+                line.invoiceName(), List.of()));
+        if (clearance != null) {
+            flags.add(clearance);
+        }
         notes.add("Nowy artykuł dodany ręcznie z EAN-em " + ean);
+        if (scale) {
+            notes.add("Kod 24 (towar na wagę): jednostka kg; PLU założy automat PLU na kodach priorytetowych "
+                    + "(rejony 32/33) po raporcie kartoteki, w innych rejonach załóż je w Mercalys");
+        }
         // Kod przypięcia pozycji bez EAN-u zostaje: po „Zmień artykuł” znowu przypnie się ten sam kod dostawcy.
         String code = line.extraEan() != null ? DataEntryLinkService.code(line.extraEan())
                 : invoiceEan(line) != null ? null : line.linkCode();
@@ -1955,13 +2155,36 @@ public class DeliveryEntryService {
                 margin, subfamily, proposals, unit, netContent,
                 suggestion == null || suggestion.status() == null ? null : suggestion.status().name(),
                 suggestion == null ? null : suggestion.id(), line.supplierCode(), line.cn(), flags, false, null,
-                null, null, notes, true);
+                null, null, notes, true, List.of());
 
         transaction.executeWithoutResult(status -> {
             Delivery delivery = editable(storeId, deliveryId);
             EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
             replaceLine(storeId, delivery, proposal, created);
         });
+    }
+
+    /** Artykuł z kodu 24 (towar na wagę): pierwsze 6 cyfr kodu, inaczej {@code null}. */
+    public static String scaleCode24(String ean) {
+        String plain = ean == null ? "" : ean.replaceFirst("^0+", "");
+        return plain.matches("24\\d{10,11}") ? plain.substring(0, 6) : null;
+    }
+
+    /**
+     * Kod 24 nowego artykułu, który ma już inna pozycja tego podglądu (wolne kody z serwera nie wiedzą o pozycjach,
+     * które czekają na zatwierdzenie): opis błędu, inaczej {@code null}.
+     */
+    static String scaleCodeTaken(EntryProposal proposal, int lineNo, String ean) {
+        String code = scaleCode24(ean);
+        if (code == null) {
+            return null;
+        }
+        return proposal.lines().stream()
+                .filter(other -> other.no() != lineNo && code.equals(scaleCode24(other.ean())))
+                .findFirst()
+                .map(other -> "Kod " + code + " ma już pozycja " + other.no() + " („" + other.invoiceName()
+                        + "”): weź inny wolny kod 24")
+                .orElse(null);
     }
 
     /** Dostawa, której podgląd da się zmieniać (podgląd albo stan „ręcznie”). */

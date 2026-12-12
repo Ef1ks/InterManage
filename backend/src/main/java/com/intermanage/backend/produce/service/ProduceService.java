@@ -511,11 +511,32 @@ public class ProduceService {
                 String.valueOf(Integer.parseInt(region) + 1)).stream()).map(mapper::toCandidate).toList();
     }
 
+    // ---------- akceptacja całej dostawy
+
+    /**
+     * Akceptuje całą dostawę: pozycje bez zmienionej ceny zostają w obecnej cenie, dostawa znika z tabeli od razu (bez
+     * czekania 2 h po pierwszej zmianie ani 14 dni). Cofa to {@link #restoreBatch}.
+     */
+    @Transactional
+    public void acceptBatch(UUID storeId, UUID batchId, UUID userId) {
+        ProduceBatch batch = batches.findByIdAndStoreId(batchId, storeId)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono dostawy"));
+        batch.accept(users.findById(userId).orElse(null), Instant.now());
+    }
+
+    /** Cofa akceptację dostawy: wraca do tabeli z pozycjami, których cena nie została zmieniona. */
+    @Transactional
+    public void restoreBatch(UUID storeId, UUID batchId) {
+        ProduceBatch batch = batches.findByIdAndStoreId(batchId, storeId)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono dostawy"));
+        batch.restore();
+    }
+
     // ---------- zmiana cen
 
     /**
-     * Nowe ceny pozycji: artykuły bez promocji jednym plikiem zmiany cen na dostawę (z cenówkami; wczytuje go makro
-     * zmian cen), artykuły w trwającej promocji jednym makrem ceny zwykłej. Najpierw makro (sklep może mieć wyłączone
+     * Nowe ceny pozycji: artykuły bez promocji jednym plikiem zmiany cen na cały zapis, ze wszystkich dostaw (z
+     * cenówkami; wczytuje go makro zmian cen, a ono na końcu wysyła ceny na kasy), artykuły w trwającej promocji jednym makrem ceny zwykłej. Najpierw makro (sklep może mieć wyłączone
      * makra z przeglądarki), więc przy błędzie nic się nie zmienia.
      */
     @Transactional
@@ -533,6 +554,10 @@ public class ProduceService {
             }
             if (line.isSuperseded()) {
                 throw ApiException.conflict("„" + line.getName() + "” przyszło w nowszej dostawie. Odśwież stronę");
+            }
+            if (line.getBatch().isAccepted()) {
+                throw ApiException.conflict("Dostawa " + line.getBatch().getDocumentNumber()
+                        + " jest zaakceptowana bez zmian cen. Odśwież stronę");
             }
             if (!line.getBatch().keepsUnchanged(now)) {
                 throw ApiException.conflict("Pozycje dostawy " + line.getBatch().getDocumentNumber()
@@ -557,20 +582,28 @@ public class ProduceService {
             jobId = job.id();
         }
         AppUser user = users.getReferenceById(userId);
-        Map<ProduceBatch, List<ProduceLine>> fileGroups = byFile.stream()
-                .collect(Collectors.groupingBy(ProduceLine::getBatch, LinkedHashMap::new, Collectors.toList()));
+        // Jeden plik zmiany cen na zapis, ze wszystkich dostaw: pliki zapisane w tej samej sekundzie miały tę samą
+        // nazwę (ten sam dostawca albo bez dostawcy), a historia Mercalys i tak rozróżnia tylko minutę, więc makro
+        // zmian cen wczytywało dwa razy ten sam plik zamiast dwóch różnych.
         List<String> fileNames = new ArrayList<>();
-        for (Map.Entry<ProduceBatch, List<ProduceLine>> group : fileGroups.entrySet()) {
-            ProduceBatch batch = group.getKey();
-            List<PriceControlRequest.Row> rows = group.getValue().stream()
+        if (!byFile.isEmpty()) {
+            List<ProduceBatch> batchesInFile = byFile.stream().map(ProduceLine::getBatch).distinct().toList();
+            ProduceBatch single = batchesInFile.size() == 1 ? batchesInFile.getFirst() : null;
+            List<PriceControlRequest.Row> rows = byFile.stream()
                     .map(line -> new PriceControlRequest.Row(line.getEan(), prices.get(line.getId()))).toList();
+            String documents = batchesInFile.stream().map(ProduceBatch::getDocumentNumber).filter(Objects::nonNull)
+                    .distinct().collect(Collectors.joining(", "));
+            if (documents.length() > 100) {
+                documents = documents.substring(0, 99) + "…";
+            }
             DataEntryPriceControlFile file = priceControl.generate(storeId, new PriceControlRequest(
-                    batch.getSupplierId(), null, batch.getDocumentNumber(), rows), userId, username);
-            fileQueue.add(storeId, DefaultFolders.PROTO, PROTO_LABEL, "zakupy-warzyw:" + batch.getId(),
-                    "Kontrola cen zakupów świeżych · " + label(batch), file.getFileName(), file.getContent(), userId);
+                    single == null ? null : single.getSupplierId(), null, documents.isEmpty() ? null : documents,
+                    rows), userId, username);
+            fileQueue.add(storeId, DefaultFolders.PROTO, PROTO_LABEL, "zakupy-warzyw:" + batchesInFile.getFirst().getId(),
+                    "Kontrola cen zakupów świeżych · " + (single != null ? label(single)
+                            : "dostawy: " + batchesInFile.size()), file.getFileName(), file.getContent(), userId);
             fileNames.add(file.getFileName());
-            group.getValue().forEach(line -> line.changed(prices.get(line.getId()), false, file.getId(), null, user,
-                    now));
+            byFile.forEach(line -> line.changed(prices.get(line.getId()), false, file.getId(), null, user, now));
         }
         UUID macroJob = jobId;
         byMacro.forEach(line -> line.changed(prices.get(line.getId()), true, null, macroJob, user, now));

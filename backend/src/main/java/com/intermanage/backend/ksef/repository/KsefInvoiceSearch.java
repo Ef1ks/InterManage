@@ -1,5 +1,6 @@
 package com.intermanage.backend.ksef.repository;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -10,6 +11,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
+import com.intermanage.backend.common.component.AmountQuery;
 import com.intermanage.backend.common.component.LatinText;
 import com.intermanage.backend.document.component.DeliveryInvoiceMatch;
 import com.intermanage.backend.document.entity.Document;
@@ -49,16 +51,29 @@ public final class KsefInvoiceSearch {
      * {@link #WITHOUT_INTERNAL_ID} (tylko bez IDWew) albo {@code null} (wszystkie widoczne w sklepie).
      */
     public record Filter(String query, LocalDate from, LocalDate to, Entered entered, Kind kind, String internalId,
-            boolean showSkipped, boolean myDeliveries, boolean quantityChanges) {
+            boolean showSkipped, boolean myDeliveries, boolean quantityChanges, Amount amount) {
 
         public Filter(String query, LocalDate from, LocalDate to, Entered entered, Kind kind, String internalId,
                 boolean showSkipped) {
-            this(query, from, to, entered, kind, internalId, showSkipped, false, false);
+            this(query, from, to, entered, kind, internalId, showSkipped, false, false, null);
+        }
+
+        public Filter(String query, LocalDate from, LocalDate to, Entered entered, Kind kind, String internalId,
+                boolean showSkipped, boolean myDeliveries, boolean quantityChanges) {
+            this(query, from, to, entered, kind, internalId, showSkipped, myDeliveries, quantityChanges, null);
         }
 
         public Filter withQuery(String value) {
-            return new Filter(value, from, to, entered, kind, internalId, showSkipped, myDeliveries, quantityChanges);
+            return new Filter(value, from, to, entered, kind, internalId, showSkipped, myDeliveries, quantityChanges,
+                    amount);
         }
+    }
+
+    /**
+     * Kwota faktury w przedziale [from, to] ze znakiem (granice włącznie, jedna wystarczy): {@code gross} brutto,
+     * inaczej netto.
+     */
+    public record Amount(boolean gross, BigDecimal from, BigDecimal to) {
     }
 
     /**
@@ -157,6 +172,14 @@ public final class KsefInvoiceSearch {
             if (filter.to() != null) {
                 all.add(cb.lessThanOrEqualTo(root.get("issueDate"), filter.to()));
             }
+            if (filter.amount() != null) {
+                Predicate inside = AmountQuery.between(cb,
+                        root.get(filter.amount().gross() ? "grossAmount" : "netAmount"), filter.amount().from(),
+                        filter.amount().to());
+                if (inside != null) {
+                    all.add(inside);
+                }
+            }
             Predicate correction = cb.like(root.get("invoiceType"), "Kor%");
             if (filter.kind() == Kind.INVOICES) {
                 all.add(cb.not(correction));
@@ -170,7 +193,12 @@ public final class KsefInvoiceSearch {
             }
             for (String word : DocumentSearch.words(LatinText.of(filter.query()))) {
                 String contains = "%" + word + "%";
-                all.add(cb.or(
+                // Słowo jak kwota (1234,56 albo 1234) szuka też w kwocie netto i brutto faktury, bez znaku.
+                AmountQuery.Range amount = AmountQuery.of(word);
+                Predicate amountMatch = amount != null
+                        ? AmountQuery.matches(cb, amount, root.get("netAmount"), root.get("grossAmount"))
+                        : cb.disjunction();
+                all.add(cb.or(amountMatch,
                         cb.like(plain(cb, root.get("invoiceNumber")), contains),
                         cb.like(plain(cb, root.get("sellerName")), contains),
                         cb.like(root.get("sellerNip"), contains),

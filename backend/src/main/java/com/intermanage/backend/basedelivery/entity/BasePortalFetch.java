@@ -50,6 +50,14 @@ public class BasePortalFetch {
     @Column(name = "delivery_id")
     private UUID deliveryId;
 
+    /** Bon czeka w kolejce automatu sklepu (pobrany przy włączonym „Wprowadzaj dostawy z bazy”). */
+    @Column(name = "auto_run_at")
+    private Instant autoRunAt;
+
+    /** Dlaczego automat pominął bon. */
+    @Column(name = "auto_note", length = 500)
+    private String autoNote;
+
     protected BasePortalFetch() {
     }
 
@@ -68,6 +76,17 @@ public class BasePortalFetch {
         this.deliveryId = deliveryId;
     }
 
+    /** Do kolejki automatu: wprowadzi się sam, gdy skończy się poprzednia dostawa sklepu. */
+    public void queueAutoRun() {
+        autoRunAt = Instant.now();
+    }
+
+    /** Automat pominął bon (np. dostawa jest już zakończona): wypada z kolejki z opisem. */
+    public void autoSkipped(String note) {
+        autoRunAt = null;
+        autoNote = note == null ? null : note.length() > 500 ? note.substring(0, 500) : note;
+    }
+
     /** Bon był już wgrany, zanim zadanie do niego doszło (z pliku albo z portalu przez osobę). */
     public void alreadyLoaded() {
         fetchedAt = Instant.now();
@@ -79,8 +98,20 @@ public class BasePortalFetch {
         lastError = error == null ? "Nieznany błąd" : error.length() > 1000 ? error.substring(0, 1000) : error;
     }
 
+    public UUID getId() {
+        return id;
+    }
+
+    public UUID getStoreId() {
+        return storeId;
+    }
+
     public String getNumber() {
         return number;
+    }
+
+    public UUID getDeliveryId() {
+        return deliveryId;
     }
 
     public int getAttempts() {
