@@ -293,12 +293,14 @@ class AgentMacroIntegrationTests {
 
     @Test
     void unconfirmedMeaCodesGoToComputerAutomatically() throws Exception {
+        // Bon bez komputera w sklepie: kod czeka na liście, makro rusza, gdy komputer jest wolny. Automat włączony
+        // dopiero po wgraniu bonu, żeby jego zlecenie z tła nie ścigało się z tym poniżej (dwa zlecenia, drugie
+        // w kolejce bez komputera).
+        uploadDelivery();
+        String kasa = addAgent("Kasa");
+        poll(kasa, 900, false, true);
         ReflectionTestUtils.setField(meaCodesMacros, "enabled", true);
         try {
-            // Bon bez komputera w sklepie: kod czeka na liście, makro rusza, gdy komputer jest wolny.
-            uploadDelivery();
-            String kasa = addAgent("Kasa");
-            poll(kasa, 900, false, true);
             meaCodesMacros.tryDispatch(UUID.fromString(storeId));
             String job = awaitMeaJob();
             mvc.perform(get(base() + "/" + job).cookie(owner))
