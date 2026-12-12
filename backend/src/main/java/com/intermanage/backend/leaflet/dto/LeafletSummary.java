@@ -3,7 +3,10 @@ package com.intermanage.backend.leaflet.dto;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Wgrana gazetka na liście do otwarcia. */
+/**
+ * Wgrana gazetka na liście do otwarcia. {@code fromPortal}: pobrana z portalu przez agenta sklepu, {@code fresh}: z
+ * portalu i jeszcze nieotwarta przez kogoś z {@code DATA_ENTRY:EDIT}.
+ */
 public record LeafletSummary(
         UUID id,
         int year,
@@ -11,5 +14,7 @@ public record LeafletSummary(
         String fileName,
         int lineCount,
         Instant uploadedAt,
-        String uploadedBy) {
+        String uploadedBy,
+        boolean fromPortal,
+        boolean fresh) {
 }

@@ -194,7 +194,8 @@ public class PurchasePriceComparisonService {
         List<RowData> rows = rows(ids, from, to, false);
         RowData source = rows.stream()
                 .filter(row -> row.articles.containsKey(sourceStoreId)
-                        && row.articles.get(sourceStoreId).itm8.equals(code))
+                        && row.articles.get(sourceStoreId).itm8.equals(code)
+                        && row.articles.get(sourceStoreId).incarnation == null)
                 .findFirst()
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono artykułu w raporcie"));
         Collator collator = collator();
@@ -206,6 +207,7 @@ public class PurchasePriceComparisonService {
             List<PurchasePriceComparison.LinkCandidate> candidates = rows.stream()
                     .filter(row -> row.articles.containsKey(target) && !row.articles.containsKey(sourceStoreId))
                     .map(row -> row.articles.get(target))
+                    .filter(article -> article.incarnation == null)
                     .sorted(Comparator.comparing((Article article) -> Objects.requireNonNullElse(article.name, ""),
                             collator))
                     .map(Article::candidate)
@@ -287,19 +289,24 @@ public class PurchasePriceComparisonService {
                 if (withoutScapr && line.fromScapr()) {
                     continue;
                 }
-                String node = storeId + "|" + line.itm8;
+                // Towar spoza kartoteki (inne wcielenie ITM8 albo ITM8, którego kartoteka nie zna) to osobny artykuł:
+                // łączy się oficjalnym EAN-em z linii, bez kodów i połączeń artykułu z tym ITM8; ITM8 spoza kartoteki
+                // (nie lokalny) bez EAN-u jeszcze tym samym ITM8 w innych sklepach.
+                String node = storeId + "|" + line.itm8 + (line.incarnation == null ? "" : "|" + line.incarnation);
                 Article article = articles.get(node);
                 if (article == null) {
-                    Map<String, BigDecimal> codes = data.codesOf(line.itm8, line.ean);
+                    Map<String, BigDecimal> codes = line.incarnation == null ? data.codesOf(line.itm8, line.ean)
+                            : lineCode(line.ean);
                     article = new Article(storeId, line, codes.keySet());
                     articles.put(node, article);
                     units.find(node);
                     // Opakowanie z EAN-em = tyle sztuk artykułu.
                     codes.forEach((ean, pack) -> units.union(node, "E|" + ean, pack));
-                    article.linkId = links.linkId(storeId, line.itm8);
+                    article.linkId = line.incarnation == null ? links.linkId(storeId, line.itm8) : null;
                     if (article.linkId != null) {
                         units.union(node, "L|" + links.key(storeId, line.itm8), BigDecimal.ONE);
-                    } else if (codes.isEmpty() && !line.itm8.replaceFirst("^0+", "").startsWith("99")) {
+                    } else if (codes.isEmpty() && !line.formerCode
+                            && !line.itm8.replaceFirst("^0+", "").startsWith("99")) {
                         units.union(node, "I|" + line.itm8, BigDecimal.ONE);
                     }
                 }
@@ -513,6 +520,12 @@ public class PurchasePriceComparisonService {
         }
     }
 
+    /** Oficjalny EAN linii jako jedyny kod łączenia (1 szt.); kod sklepu nie łączy. */
+    private static Map<String, BigDecimal> lineCode(String ean) {
+        String code = PairEan.of(ean);
+        return code == null ? Map.of() : Map.of(code, BigDecimal.ONE);
+    }
+
     private static String padItm8(String itm8) {
         String digits = itm8 == null ? "" : itm8.strip();
         return "0".repeat(Math.max(0, 13 - digits.length())) + digits;
@@ -608,12 +621,13 @@ public class PurchasePriceComparisonService {
     }
 
     /** Artykuł w przyjęciu PZ. */
-    private record Line(String itm8, UUID documentId, String number, LocalDate date, String supplierCode,
-            String supplierName, BigDecimal quantity, BigDecimal price, String ean, String name,
+    private record Line(String itm8, String incarnation, boolean formerCode, UUID documentId, String number, LocalDate date,
+            String supplierCode, String supplierName, BigDecimal quantity, BigDecimal price, String ean, String name,
             String nomenclature, BigDecimal cadencierPrice) {
 
         static Line of(DocumentLineRepository.DeliveryPrice row) {
-            return new Line(row.getItm8(), row.getDocumentId(), row.getDocumentNumber(),
+            return new Line(row.getItm8(), row.getIncarnation(), Boolean.TRUE.equals(row.getFormerCode()),
+                    row.getDocumentId(), row.getDocumentNumber(),
                     row.getDocumentDate().toLocalDate(), row.getSupplierCode(), row.getSupplierName(),
                     row.getQuantity(), row.getPrice(), row.getEan(), row.getName(), row.getNomenclature(),
                     row.getCadencierPrice());
@@ -658,6 +672,10 @@ public class PurchasePriceComparisonService {
     private static final class Article {
         final UUID storeId;
         final String itm8;
+        /** Towar spoza kartoteki (inne wcielenie ITM8 albo ITM8 spoza kartoteki); {@code null} = artykuł z kartoteki. */
+        final String incarnation;
+        /** ITM8 ma w kartotece inny towar: bez statystyk i łączenia. */
+        final boolean formerCode;
         final String name;
         final String ean;
         final String nomenclature;
@@ -676,6 +694,8 @@ public class PurchasePriceComparisonService {
         Article(UUID storeId, Line line, Set<String> eans) {
             this.storeId = storeId;
             this.itm8 = line.itm8;
+            this.incarnation = line.incarnation;
+            this.formerCode = line.formerCode;
             this.name = line.name;
             this.ean = line.ean;
             this.nomenclature = line.nomenclature;
@@ -834,10 +854,10 @@ public class PurchasePriceComparisonService {
                 if (article != null) {
                     return new PurchasePriceComparison.Cell(storeId, article.itm8, article.name,
                             linkIds.get(storeId), article.factor(), article.cadencierPrice,
-                            article.prices(invoices));
+                            article.prices(invoices), article.formerCode);
                 }
                 return new PurchasePriceComparison.Cell(storeId, memberItm8.get(storeId), null,
-                        linkIds.get(storeId), null, null, List.of());
+                        linkIds.get(storeId), null, null, List.of(), false);
             }).toList();
             return new PurchasePriceComparison.Row(key, ean, name, nomenclature, weighted, linked, packSuspect,
                     cadencier, spread, cells);

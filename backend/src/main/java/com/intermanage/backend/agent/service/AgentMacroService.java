@@ -115,6 +115,13 @@ public class AgentMacroService {
      */
     private static final Set<AgentMacroKind> FROM_COLLECTOR_KINDS = Set.of(AgentMacroKind.PROMO_ENTRY,
             AgentMacroKind.PROTOCOL);
+    /**
+     * Makra „Wprowadź całą dostawę” z bazy: z automatu (bez osoby) też czekają w kolejce na wolny komputer, bo
+     * przebieg stanąłby na pierwszym zajętym komputerze.
+     */
+    private static final Set<AgentMacroKind> BASE_RUN_KINDS = Set.of(AgentMacroKind.ITM8_COLLECT,
+            AgentMacroKind.ITM8_APPLY, AgentMacroKind.BASE_RECEIVE, AgentMacroKind.BASE_CLOSE,
+            AgentMacroKind.REGULAR_PRICE);
     /** Makra zlecane przez serwer po pojawieniu się pliku: wynik idzie w powiadomieniu. */
     private static final Set<AgentMacroKind> SERVER_KINDS = Set.of(AgentMacroKind.PRODUCT_FILES,
             AgentMacroKind.PRICE_CONTROL);
@@ -215,8 +222,9 @@ public class AgentMacroService {
     }
 
     /**
-     * Wpisanie kodów MEA w Mercalys. Tylko kody z listy „Do wpisania” sklepu, w jej kolejności; samo wpisanie niczego
-     * nie potwierdza, bo kod bez pliku w Mercalys musi zostać na liście.
+     * Wpisanie kodów MEA w Mercalys. Tylko kody z listy „Do wpisania” sklepu, w jej kolejności. Wpisane kody potwierdza
+     * koniec makra ({@link MeaCodesMacroService}); kod bez pliku w Mercalys zostaje na liście. {@code userId} puste:
+     * automat po wgraniu bonu albo gazetki albo po końcu innego makra.
      */
     @Transactional
     public AgentMacroApi.Job meaCodes(UUID storeId, AgentMacroApi.MeaCodesRequest request, UUID userId) {
@@ -610,8 +618,8 @@ public class AgentMacroService {
      * aktualizacji danych) czeka u siebie, więc bez komputera kończy się „Żaden komputer nie jest wolny”.
      */
     private static boolean queueable(AgentMacroJob job) {
-        return (job.getCreatedBy() != null || FROM_COLLECTOR_KINDS.contains(job.getKind()))
-                && !SERVER_KINDS.contains(job.getKind());
+        return (job.getCreatedBy() != null || FROM_COLLECTOR_KINDS.contains(job.getKind())
+                || BASE_RUN_KINDS.contains(job.getKind())) && !SERVER_KINDS.contains(job.getKind());
     }
 
     /**

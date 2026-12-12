@@ -68,6 +68,8 @@ export type DocumentFilters = {
   closed: Presence
   gratis: GratisFilter
   hiddenValues: HiddenValueRange
+  /** Tylko dokumenty z kwotą w tym przedziale (ten sam kształt co ukrywany zakres). */
+  valueRange: HiddenValueRange
   hiddenSuppliers: string[]
   /** Tylko przyjęcia oznaczone jako błąd (bez tego lista ich nie pokazuje). */
   markedAsError: boolean
@@ -100,6 +102,12 @@ export function useDocuments(
         params.set('hideValueOf', field)
         if (from !== null) params.set('hideValueFrom', String(from))
         if (to !== null) params.set('hideValueTo', String(to))
+      }
+      const shown = filters.valueRange
+      if (shown.from !== null || shown.to !== null) {
+        params.set('valueOf', shown.field)
+        if (shown.from !== null) params.set('valueFrom', String(shown.from))
+        if (shown.to !== null) params.set('valueTo', String(shown.to))
       }
       filters.hiddenSuppliers.forEach((code) => params.append('hiddenSuppliers', code))
       if (filters.markedAsError) params.set('markedAsError', 'true')

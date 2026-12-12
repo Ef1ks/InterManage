@@ -32,6 +32,10 @@ public enum AgentFeature {
     CORRECTION_MACRO,
     /** Wydruk PDF-u korekty wprowadzonej przez automat korekt; domyślnie bez wydruku. */
     CORRECTION_MACRO_PRINT,
+    /** Kody MEA z bonu z bazy i gazetki wgranych pierwszy raz wpisuje sam komputer i potwierdza wpisane. */
+    MEA_CODES_MACRO,
+    /** Dostawa z bazy pobrana w tle wprowadza się sama (po jednej naraz); domyślnie wyłączone. */
+    BASE_DELIVERY_MACRO,
     /** Makra zlecane z przeglądarki na komputer sklepu. */
     REMOTE_MACROS
 }

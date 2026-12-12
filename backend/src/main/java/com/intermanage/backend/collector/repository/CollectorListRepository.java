@@ -1,5 +1,6 @@
 package com.intermanage.backend.collector.repository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -12,11 +13,19 @@ import com.intermanage.backend.collector.entity.CollectorList;
 
 public interface CollectorListRepository extends JpaRepository<CollectorList, UUID> {
 
+    /** Bieżące listy: przyjęte od {@code since} (ostatnie 24 godziny). */
     @Query("""
             select l from CollectorList l join fetch l.collector
-            where l.storeId = :storeId and l.deletedAt is null
+            where l.storeId = :storeId and l.deletedAt is null and l.receivedAt >= :since
             order by l.receivedAt desc, l.id desc""")
-    List<CollectorList> findLatest(UUID storeId, Limit limit);
+    List<CollectorList> findLatest(UUID storeId, Instant since, Limit limit);
+
+    /** Archiwum: listy przyjęte przed {@code before}, najnowsze najpierw. */
+    @Query("""
+            select l from CollectorList l join fetch l.collector
+            where l.storeId = :storeId and l.deletedAt is null and l.receivedAt < :before
+            order by l.receivedAt desc, l.id desc""")
+    List<CollectorList> findArchived(UUID storeId, Instant before, Limit limit);
 
     @Query("""
             select l from CollectorList l join fetch l.collector
@@ -24,10 +33,10 @@ public interface CollectorListRepository extends JpaRepository<CollectorList, UU
             order by l.receivedAt, l.id""")
     List<CollectorList> findActive(UUID storeId, Collection<UUID> ids);
 
-    /** Listy bez protokołu (licznik w menu). */
+    /** Bieżące listy (od {@code since}) bez protokołu (licznik w menu); archiwum się nie liczy. */
     @Query("""
             select count(l) from CollectorList l
-            where l.storeId = :storeId and l.deletedAt is null and not exists (
+            where l.storeId = :storeId and l.deletedAt is null and l.receivedAt >= :since and not exists (
                 select 1 from CollectorListProtocol p where p.listId = l.id and p.undoneAt is null)""")
-    long countWaiting(UUID storeId);
+    long countWaiting(UUID storeId, Instant since);
 }

@@ -15,9 +15,12 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import com.intermanage.backend.agent.entity.AgentFeature;
+import com.intermanage.backend.agent.service.StoreAgentFeatureService;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
 import com.intermanage.backend.basedelivery.dto.BasePortalDocument;
 import com.intermanage.backend.basedelivery.entity.BasePortalFetch;
@@ -54,14 +57,19 @@ public class BaseDeliveryPortalService {
     private final BaseDeliveryService deliveries;
     private final BasePortalFetchRepository fetches;
     private final LiveEvents live;
+    private final StoreAgentFeatureService features;
+    private final ApplicationEventPublisher events;
 
     public BaseDeliveryPortalService(MeaService mea, MurphysoftClient client, BaseDeliveryService deliveries,
-            BasePortalFetchRepository fetches, LiveEvents live) {
+            BasePortalFetchRepository fetches, LiveEvents live, StoreAgentFeatureService features,
+            ApplicationEventPublisher events) {
         this.mea = mea;
         this.client = client;
         this.deliveries = deliveries;
         this.fetches = fetches;
         this.live = live;
+        this.features = features;
+        this.events = events;
     }
 
     private record Entry(String number, LocalDate date) {
@@ -117,6 +125,8 @@ public class BaseDeliveryPortalService {
         Map<String, BasePortalFetch> known = new HashMap<>();
         fetches.findByStoreIdAndNumberIn(storeId, numbers).forEach(fetch -> known.put(fetch.getNumber(), fetch));
         Instant retryBefore = Instant.now().minus(RETRY_AFTER);
+        // Automat bierze tylko bony pobrane, gdy był włączony: po włączeniu nie wprowadza starszych.
+        boolean auto = features.isOn(storeId, AgentFeature.BASE_DELIVERY_MACRO);
         int fetched = 0;
         for (Entry entry : entries) {
             BasePortalFetch fetch = known.get(entry.number());
@@ -136,6 +146,9 @@ public class BaseDeliveryPortalService {
                 BaseDeliveryResponse delivery = deliveries.importAutomatically(storeId, sheet(body.path("products")),
                         entry.number() + AUTO_FILE_NAME);
                 fetch.fetched(delivery.id());
+                if (auto) {
+                    fetch.queueAutoRun();
+                }
                 fetches.save(fetch);
                 fetched++;
                 live.publish(storeId, "base-delivery", Map.of(
@@ -157,6 +170,9 @@ public class BaseDeliveryPortalService {
                 log.warn("Bon z bazy {} sklepu {} nie został pobrany w tle: {}", entry.number(), storeId,
                         exception.getMessage());
             }
+        }
+        if (auto && fetched > 0) {
+            events.publishEvent(new BaseDeliveryRunService.AutoQueued(storeId));
         }
         return fetched;
     }

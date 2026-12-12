@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -21,6 +22,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -28,6 +30,8 @@ import org.springframework.web.multipart.MultipartFile;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.basedelivery.repository.MeaConfirmationRepository;
+import com.intermanage.backend.basedelivery.service.MeaCodeService;
+import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.component.XlsxReader;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.common.exception.InvalidReportException;
@@ -85,11 +89,16 @@ public class LeafletService {
     private final XlsxReader xlsxReader;
     private final LeafletMapper mapper;
     private final LeafletNameCheckService nameChecks;
+    private final ApplicationEventPublisher events;
+    private final LiveEvents live;
 
     public LeafletService(PromoLeafletRepository leaflets, PromoLeafletLinkRepository links,
             PromoLeafletLineRepository leafletLines, MeaConfirmationRepository meaConfirmations, StoreRepository stores, AppUserRepository users,
             ProductRepository products, DataEntryService dataEntry, LeafletParser parser, XlsxReader xlsxReader,
-            LeafletMapper mapper, LeafletNameCheckService nameChecks) {
+            LeafletMapper mapper, LeafletNameCheckService nameChecks, ApplicationEventPublisher events,
+            LiveEvents live) {
+        this.events = events;
+        this.live = live;
         this.leaflets = leaflets;
         this.links = links;
         this.leafletLines = leafletLines;
@@ -108,6 +117,24 @@ public class LeafletService {
     public List<LeafletSummary> list(UUID storeId) {
         return leaflets.findTop60ByStoreIdAndReplacedAtIsNullOrderByYearDescWeekDesc(storeId).stream()
                 .map(mapper::toSummary).toList();
+    }
+
+    /** Nowe gazetki z portalu (jeszcze nieotwarte przez kogoś z {@code DATA_ENTRY:EDIT}), od najnowszego numeru. */
+    @Transactional(readOnly = true)
+    public List<LeafletSummary> fresh(UUID storeId) {
+        return leaflets.findByStoreIdAndFromPortalTrueAndSeenAtIsNullAndReplacedAtIsNullOrderByYearDescWeekDesc(storeId)
+                .stream().map(mapper::toSummary).toList();
+    }
+
+    /**
+     * Otwarcie gazetki z portalu przez kogoś z {@code DATA_ENTRY:EDIT}: przestaje być nowa dla całego sklepu. Zastąpione
+     * wersje się nie liczą, więc aktualizacja tej samej gazetki znowu jest nowa.
+     */
+    @Transactional
+    public void markSeen(UUID storeId, UUID id, UUID userId) {
+        PromoLeaflet leaflet = leaflets.findByIdAndStoreId(id, storeId)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono gazetki"));
+        leaflet.markSeen(users.getReferenceById(userId));
     }
 
     /**
@@ -134,8 +161,9 @@ public class LeafletService {
         }
         // Bez osoby: plik pobrany z portalu przez agenta sklepu (moduł portal).
         AppUser by = userId == null ? null : users.getReferenceById(userId);
-        leaflets.findByStoreIdAndYearAndWeekAndReplacedAtIsNull(storeId, (short) parsed.year(), (short) parsed.week())
-                .ifPresent(previous -> {
+        Optional<PromoLeaflet> replaced = leaflets.findByStoreIdAndYearAndWeekAndReplacedAtIsNull(storeId,
+                (short) parsed.year(), (short) parsed.week());
+        replaced.ifPresent(previous -> {
                     previous.replace(by);
                     // Znacznik przed nowym wpisem: aktywna może być tylko jedna gazetka o tym numerze (indeks unikalny).
                     leaflets.flush();
@@ -145,6 +173,15 @@ public class LeafletService {
             leaflet.addLine(new PromoLeafletLine(leaflet, row));
         }
         leaflets.saveAndFlush(leaflet);
+        if (replaced.isEmpty()) {
+            // Pierwsze wgranie tej gazetki: jej kody MEA może wpisać komputer sklepu (automat kodów MEA).
+            events.publishEvent(new MeaCodeService.NewDocument(storeId));
+        }
+        if (leaflet.isFromPortal()) {
+            // Powiadomienie na stronie dla edytujących gazetkę (po zatwierdzeniu, licznik w menu odświeża się sam).
+            live.publish(storeId, "leaflet", Map.of("action", "portal", "id", leaflet.getId(),
+                    "year", leaflet.getYear(), "week", leaflet.getWeek(), "update", replaced.isPresent()));
+        }
         return response(storeId, leaflet);
     }
 

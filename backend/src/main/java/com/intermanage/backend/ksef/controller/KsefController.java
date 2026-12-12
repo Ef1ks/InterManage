@@ -1,5 +1,6 @@
 package com.intermanage.backend.ksef.controller;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
@@ -98,7 +99,8 @@ public class KsefController {
     /**
      * Strona faktur (po 100). {@code entered}: ALL / ENTERED / NOT_ENTERED, {@code kind}: ALL / INVOICES /
      * CORRECTIONS, {@code internalId}: IDWew sklepu, OWN (tylko z IDWew sklepu) albo NONE (bez IDWew), {@code sort}:
-     * issueDate, number, seller, net, gross.
+     * issueDate, number, seller, net, gross. {@code amountFrom} / {@code amountTo}: kwota {@code amountOf} (net albo
+     * gross) w przedziale; kwota wpisana w {@code query} (np. 1234,56) szuka w netto i brutto.
      */
     @GetMapping("/invoices")
     @PreAuthorize(READ)
@@ -112,11 +114,15 @@ public class KsefController {
             @RequestParam(defaultValue = "false") boolean showSkipped,
             @RequestParam(defaultValue = "false") boolean myDeliveries,
             @RequestParam(defaultValue = "false") boolean quantityChanges,
+            @RequestParam(defaultValue = "net") String amountOf,
+            @RequestParam(required = false) BigDecimal amountFrom,
+            @RequestParam(required = false) BigDecimal amountTo,
             @RequestParam(defaultValue = "issueDate") String sort,
             @RequestParam(defaultValue = "desc") String direction,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         KsefInvoiceSearch.Filter filter = new KsefInvoiceSearch.Filter(query, from, to, entered, kind, internalId,
-                showSkipped, myDeliveries, quantityChanges);
+                showSkipped, myDeliveries, quantityChanges, amountFrom == null && amountTo == null ? null
+                        : new KsefInvoiceSearch.Amount("gross".equalsIgnoreCase(amountOf), amountFrom, amountTo));
         return supplierAccess.list(principal.getId(), storeId, page, filter, null, sort, direction);
     }
 

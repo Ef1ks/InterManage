@@ -1,9 +1,13 @@
 package com.intermanage.backend.basedelivery.entity;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
+import org.hibernate.type.SqlTypes;
 
 import com.intermanage.backend.auth.entity.AppUser;
 
@@ -27,8 +31,12 @@ import jakarta.persistence.Table;
 @Table(name = "base_delivery_runs")
 public class BaseDeliveryRun {
 
+    /**
+     * ARTICLES: czeka na makro, które wczyta CADBEZP nowych artykułów; NOTE_FILE: czeka, aż agent zapisze plik dostawy
+     * (w Obsłudze BL bazy nie było bonu).
+     */
     public enum Stage {
-        COLLECT, APPLY, RECEIVE, CLOSE, DONE
+        ARTICLES, COLLECT, NOTE_FILE, APPLY, RECEIVE, CLOSE, DONE
     }
 
     /** RUNNING: trwa makro; STOPPED: różnice albo braki do sprawdzenia; FAILED: makro skończyło się błędem. */
@@ -79,6 +87,17 @@ public class BaseDeliveryRun {
     @JoinColumn(name = "started_by", updatable = false)
     private AppUser startedBy;
 
+    /** Przebieg z automatu (bon pobrany w tle), bez osoby. */
+    @Column(nullable = false, updatable = false)
+    private boolean auto;
+
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "waiting_files", nullable = false, columnDefinition = "uuid[]")
+    private List<UUID> waitingFiles = new ArrayList<>();
+
+    @Column(name = "note_files_sent", nullable = false)
+    private boolean noteFilesSent;
+
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
 
@@ -91,11 +110,12 @@ public class BaseDeliveryRun {
     protected BaseDeliveryRun() {
     }
 
-    public BaseDeliveryRun(UUID storeId, UUID deliveryId, String bonNumber, AppUser startedBy) {
+    public BaseDeliveryRun(UUID storeId, UUID deliveryId, String bonNumber, AppUser startedBy, boolean auto) {
         this.storeId = storeId;
         this.deliveryId = deliveryId;
         this.bonNumber = bonNumber;
         this.startedBy = startedBy;
+        this.auto = auto;
         this.stage = Stage.COLLECT;
         this.status = Status.RUNNING;
     }
@@ -117,11 +137,30 @@ public class BaseDeliveryRun {
     public void running(Stage stage, UUID jobId, String message) {
         this.stage = stage;
         this.jobId = jobId;
+        this.waitingFiles = new ArrayList<>();
         this.status = Status.RUNNING;
         this.message = message;
         this.differences = null;
         this.updatedAt = Instant.now();
         this.finishedAt = null;
+    }
+
+    /** Etap bez makra przebiegu: czeka na pliki z kolejki agenta (wczytanie CADBEZP albo zapis pliku dostawy). */
+    public void waiting(Stage stage, List<UUID> files, String message) {
+        running(stage, null, message);
+        this.waitingFiles = new ArrayList<>(files);
+        if (stage == Stage.NOTE_FILE) {
+            this.noteFilesSent = true;
+        }
+    }
+
+    /** Plik, na który przebieg czekał, jest gotowy; zwraca, czy czeka jeszcze na inne. */
+    public boolean fileReady(UUID file) {
+        List<UUID> left = new ArrayList<>(waitingFiles);
+        left.remove(file);
+        this.waitingFiles = left;
+        this.updatedAt = Instant.now();
+        return !left.isEmpty();
     }
 
     /** Różnice albo braki: dalej decyduje człowiek w oknie „Wprowadź dostawę”. */
@@ -196,6 +235,18 @@ public class BaseDeliveryRun {
 
     public AppUser getStartedBy() {
         return startedBy;
+    }
+
+    public boolean isAuto() {
+        return auto;
+    }
+
+    public List<UUID> getWaitingFiles() {
+        return waitingFiles;
+    }
+
+    public boolean isNoteFilesSent() {
+        return noteFilesSent;
     }
 
     public Instant getStartedAt() {

@@ -18,7 +18,8 @@ import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import { CopyButton } from '@/components/CopyButton'
-import { DateField, SegmentedField, SelectField } from '@/components/form'
+import { DateField, SegmentedField, SelectField, TextField } from '@/components/form'
+import { parseAmount } from '@/features/documents/format'
 import { SearchInput } from '@/components/SearchInput'
 import { SortableHead } from '@/components/SortableHead'
 import { TableSkeletonRows } from '@/components/TableSkeleton'
@@ -82,7 +83,12 @@ const KIND_OPTIONS: { value: KindFilter; label: string }[] = [
   { value: 'CORRECTIONS', label: 'Korekty' },
 ]
 
-const EMPTY_FILTERS: Omit<KsefFilters, 'query'> = {
+const AMOUNT_OPTIONS: { value: KsefFilters['amountOf']; label: string }[] = [
+  { value: 'net', label: 'Netto' },
+  { value: 'gross', label: 'Brutto' },
+]
+
+const EMPTY_FILTERS: Omit<KsefFilters, 'query' | 'amountFrom' | 'amountTo'> = {
   from: '',
   to: '',
   entered: 'ALL',
@@ -91,6 +97,7 @@ const EMPTY_FILTERS: Omit<KsefFilters, 'query'> = {
   showSkipped: false,
   myDeliveries: false,
   quantityChanges: false,
+  amountOf: 'net',
 }
 
 const errorMessage = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback)
@@ -128,9 +135,14 @@ function Invoices({ storeId, overview, canEdit }: { storeId: string; overview: K
   const [query, setQuery] = useState('')
   const debouncedQuery = useDebouncedValue(query.trim(), 300)
   const [filters, setFilters] = useState(EMPTY_FILTERS)
+  // Kwoty od-do: tekst pola od razu, do zapytania po chwili bez pisania; zła kwota się nie liczy.
+  const [amountFromText, setAmountFromText] = useState('')
+  const [amountToText, setAmountToText] = useState('')
+  const amountFrom = parseAmount(useDebouncedValue(amountFromText, 400)) ?? null
+  const amountTo = parseAmount(useDebouncedValue(amountToText, 400)) ?? null
   const [sort, setSort] = useState<SortState<KsefColumn>>({ key: 'issueDate', direction: 'desc' })
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isPlaceholderData } =
-    useKsefInvoices(storeId, { ...filters, query: debouncedQuery }, sort)
+    useKsefInvoices(storeId, { ...filters, query: debouncedQuery, amountFrom, amountTo }, sort)
   const loadMoreRef = useLoadMore<HTMLDivElement>(
     () => fetchNextPage(),
     Boolean(hasNextPage) && !isFetchingNextPage,
@@ -140,7 +152,12 @@ function Invoices({ storeId, overview, canEdit }: { storeId: string; overview: K
 
   const set = <K extends keyof typeof filters>(key: K, value: (typeof filters)[K]) =>
     setFilters((current) => ({ ...current, [key]: value }))
-  const filtered = debouncedQuery !== '' || JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS)
+  const filtered =
+    debouncedQuery !== '' ||
+    amountFromText !== '' ||
+    amountToText !== '' ||
+    JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS)
+  const invalidAmount = 'Wpisz kwotę, np. 120 albo -2,50'
   const first = data?.pages[0]
   const invoices = data?.pages.flatMap((page) => page.invoices) ?? []
   const toggleSort = (key: KsefColumn) => setSort(nextSort(sort, key))
@@ -178,7 +195,7 @@ function Invoices({ storeId, overview, canEdit }: { storeId: string; overview: K
           <SearchInput
             value={query}
             onChange={setQuery}
-            placeholder="Szukaj: nr faktury, nr WZ, dostawca, NIP, nr KSeF"
+            placeholder="Szukaj: nr faktury, nr WZ, dostawca, NIP, nr KSeF, kwota"
           />
           <DateField
             label="Wystawiona od"
@@ -196,6 +213,29 @@ function Invoices({ storeId, overview, canEdit }: { storeId: string; overview: K
             onChange={(value) => set('to', value)}
             min={filters.from || undefined}
             shortcuts={[{ label: 'Dziś', value: today }]}
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-[auto_12rem_12rem] sm:items-start">
+          <SegmentedField
+            label="Kwota"
+            size="field"
+            options={AMOUNT_OPTIONS}
+            value={filters.amountOf}
+            onChange={(value) => set('amountOf', value)}
+          />
+          <TextField
+            label="Kwota od zł"
+            inputMode="decimal"
+            value={amountFromText}
+            onChange={(event) => setAmountFromText(event.target.value)}
+            error={parseAmount(amountFromText) === undefined ? invalidAmount : undefined}
+          />
+          <TextField
+            label="Kwota do zł"
+            inputMode="decimal"
+            value={amountToText}
+            onChange={(event) => setAmountToText(event.target.value)}
+            error={parseAmount(amountToText) === undefined ? invalidAmount : undefined}
           />
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -248,6 +288,8 @@ function Invoices({ storeId, overview, canEdit }: { storeId: string; overview: K
               className="h-auto p-0 text-sm"
               onClick={() => {
                 setQuery('')
+                setAmountFromText('')
+                setAmountToText('')
                 setFilters(EMPTY_FILTERS)
               }}
             >

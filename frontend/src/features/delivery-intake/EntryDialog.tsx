@@ -485,13 +485,18 @@ export function EntryDialog({
                             </Button>
                           )}
                         </td>
-                        <td
-                          className={cn(
-                            'px-2 py-2 text-right tabular-nums',
-                            line.liveMargin !== null && line.liveMargin < 0 && 'font-semibold text-destructive',
-                          )}
-                        >
-                          {percent(line.liveMargin)}
+                        <td className="px-2 py-2 text-right tabular-nums">
+                          <span
+                            className={cn(
+                              line.liveMargin !== null && line.liveMargin < 0 && 'font-semibold text-destructive',
+                              line.highMargin && 'rounded bg-red-500 px-1 font-medium text-white dark:bg-red-700',
+                            )}
+                            title={
+                              line.highMargin ? 'Za wysoka marża: sprawdź cenę zakupu i ilość w opakowaniu' : undefined
+                            }
+                          >
+                            {percent(line.liveMargin)}
+                          </span>
                         </td>
                         <td className="max-w-72 px-2 py-2 text-xs">
                           {line.manual && <p className="font-medium text-destructive">Brak artykułu w kartotece</p>}
@@ -635,6 +640,11 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     salePrice !== null && unitNet !== null && line.vatPercent !== null
       ? marginOf(salePrice, line.vatPercent, unitNet)
       : line.margin
+  // Za wysoką marżę liczy serwer (marża wymagana, promocja z kasy); czerwień zostaje, póki marża nie spadła.
+  const highMargin =
+    line.flags.some((flag) => flag.startsWith(HIGH_MARGIN_FLAG)) &&
+    liveMargin !== null &&
+    (line.margin === null || liveMargin >= line.margin - 0.01)
   return {
     ...line,
     quantity,
@@ -645,10 +655,14 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     suggestedPrice,
     priceSource,
     liveMargin,
+    highMargin,
     invalid,
     nameInvalid,
   }
 }
+
+/** Początek uwagi serwera o za wysokiej marży ({@code DeliveryEntryService.highMargin}). */
+const HIGH_MARGIN_FLAG = 'Za wysoka marża'
 
 /** Warzywa (rejon 14) i mięso z lady (24, 46) z kartoteki: cena zostaje, ustala ją pracownik w Kontroli cen zakupów świeżych. */
 function isVegetable(line: { known: boolean; subfamilyCode: string | null }) {

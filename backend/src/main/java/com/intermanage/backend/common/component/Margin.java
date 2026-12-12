@@ -46,4 +46,21 @@ public final class Margin {
         }
         return purchase.multiply(HUNDRED).multiply(grossFactor).divide(denominator, scale, rounding);
     }
+
+    /** Za wysoka marża: tyle punktów procentowych ponad marżę wymaganą (też {@code lib/margin.ts}). */
+    public static final BigDecimal HIGH_OVER_REQUIRED = BigDecimal.valueOf(25);
+    /** Za wysoka marża artykułu bez marży wymaganej. */
+    public static final BigDecimal HIGH_WITHOUT_REQUIRED = BigDecimal.valueOf(60);
+
+    /**
+     * Marża podejrzanie wysoka: zwykle zła cena zakupu (cena za sztukę zamiast za opakowanie, rabat) albo cena zakupu
+     * z promocji dostawcy. {@code required} {@code null} = bez marży wymaganej, wtedy próg stały.
+     */
+    public static boolean isTooHigh(BigDecimal margin, BigDecimal required) {
+        if (margin == null) {
+            return false;
+        }
+        BigDecimal limit = required != null ? required.add(HIGH_OVER_REQUIRED) : HIGH_WITHOUT_REQUIRED;
+        return margin.compareTo(limit) >= 0;
+    }
 }

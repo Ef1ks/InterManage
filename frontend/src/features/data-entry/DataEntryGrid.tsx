@@ -55,6 +55,7 @@ import { Button } from '@/components/ui/button'
 
 import {
   activePromoPrice,
+  aboveHighMargin,
   belowRequiredMargin,
   blMargin,
   blMarginDiff,
@@ -1967,6 +1968,17 @@ function CellContent({
           <span
             className="rounded bg-red-500 px-1 font-medium text-white dark:bg-red-700"
             title={`Poniżej marży wymaganej ${percentFormat.format(required ?? 0)}% - cena sugerowana obok`}
+          >
+            {percentFormat.format(margin)}%
+          </span>
+        )
+      }
+      // Za wysoka marża: też czerwień, bo to zwykle zła cena zakupu; promocja z kasy jest w porządku.
+      if (!service && aboveHighMargin(row, pricing)) {
+        return (
+          <span
+            className="rounded bg-red-500 px-1 font-medium text-white dark:bg-red-700"
+            title={`Za wysoka marża${required !== null ? ` (wymagana ${percentFormat.format(required)}%)` : ''}: sprawdź cenę zakupu i ilość w opakowaniu`}
           >
             {percentFormat.format(margin)}%
           </span>

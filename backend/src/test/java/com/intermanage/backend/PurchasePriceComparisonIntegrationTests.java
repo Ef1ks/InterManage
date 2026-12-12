@@ -249,6 +249,74 @@ class PurchasePriceComparisonIntegrationTests {
                 .andExpect(jsonPath("$.rows[0].cells[1].prices[0].price").value(3.49));
     }
 
+    /**
+     * 10025, 10.12.2026: lokalny ITM8 99018293 (AJVAR PIKANTNY) dostał serek, przyjęty po 2,63 zł, a z kartoteki
+     * następnego dnia kod zniknął. Przyjęcie serka szło do wiersza ajvaru, bo EAN brał się z kartoteki po ITM8.
+     */
+    @Test
+    void lineUnderReusedItm8GoesByItsOfficialEanAndNeverByStoreCode() throws Exception {
+        String ajvarEan = "5319991876712";
+        String cheeseEan = "5900531000539";
+        String older = productImport(ours, today.minusDays(1));
+        String latest = productImport(ours, today);
+        catalogProduct(ours, "0000099018293", ajvarEan, "AJVAR PIKANTNY", older);
+        catalogProduct(ours, "0000005891421", cheeseEan, "SEREK Z CZOSNKIEM", latest);
+        jdbc.update("""
+                insert into article_epochs (store_id, itm8, until_day, eans, name)
+                values (?::uuid, '0000099018293', ?::date, array['5319991876712'], 'AJVAR PIKANTNY')""",
+                ours, today.minusDays(1));
+        product(theirs, "0000099036016", ajvarEan, "AJVAR PIKANTNY 300G", "01 24 14");
+        product(theirs, "0000005891421", cheeseEan, "SEREK Z CZOSNKIEM", "25 43 16");
+
+        delivery(ours, 10, "0000099018293", ajvarEan, "6", "104.40");
+        delivery(ours, 1, "0000099018293", cheeseEan, "5", "13.15");
+        // Pod tym samym kodem jeszcze towar z nieznanym EAN-em i towar z kodem wagi: osobno, bez łączenia.
+        delivery(ours, 1, "0000099018293", "5901234123457", "2", "10.00");
+        delivery(ours, 1, "0000099018293", "2412345000000", "1", "7.00");
+        // ITM8 bazy spoza kartoteki z kodem sklepu: do artykułu, który ma ten kod od raportu z dnia przyjęcia (2 dni
+        // zapasu), a przyjęcie sprzed tego jest osobnym towarem, bo kod mógł wtedy mieć inny artykuł.
+        catalogProduct(ours, "0000000099777", "0000000219200", "BANAN LUZ", latest);
+        delivery(ours, 1, "0000003282330", "0000000219200", "10", "43.00");
+        delivery(ours, 10, "0000003282330", "0000000219200", "10", "41.00");
+        delivery(theirs, 2, "0000099036016", ajvarEan, "12", "209.40");
+        delivery(theirs, 2, "0000005891421", cheeseEan, "10", "24.60");
+
+        String url = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(30) + "&to=" + today
+                + "&stores=" + ours + "&stores=" + theirs;
+        mvc.perform(get(url + "&query=ajvar").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[0].itm8").value("0000099018293"))
+                .andExpect(jsonPath("$.rows[0].cells[0].formerCode").value(false))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices.length()").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].price").value(17.40))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].price").value(17.45));
+        mvc.perform(get(url + "&query=serek").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[0].itm8").value("0000005891421"))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].price").value(2.63))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].price").value(2.46));
+
+        mvc.perform(get(url + "&query=banan").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[0].itm8").value("0000000099777"))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices.length()").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].price").value(4.30));
+
+        String json = mvc.perform(get(url).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(6))
+                .andReturn().getResponse().getContentAsString();
+        List<String> former = JsonPath.read(json, "$.rows[*].cells[?(@.formerCode == true)].itm8");
+        assertThat(former).containsExactly("0000099018293", "0000099018293");
+        List<Double> formerPrices = JsonPath.read(json, "$.rows[*].cells[?(@.formerCode == true)].prices[0].price");
+        assertThat(formerPrices).containsExactlyInAnyOrder(5.0, 7.0);
+        List<String> unmatched = JsonPath.read(json, "$.rows[*].cells[?(@.itm8 == '0000003282330')].formerCode");
+        assertThat(unmatched).hasSize(1);
+    }
+
     @Test
     void rejectsStoresOutsideUserAccessAndTooLongPeriods() throws Exception {
         String base = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(10) + "&to=" + today;
@@ -269,6 +337,22 @@ class PurchasePriceComparisonIntegrationTests {
                     sale_price, active, first_seen_import_id, last_seen_import_id)
                 values (?::uuid, ?, ?, ?, ?, 'szt.', 1, 1, 9.99, true, ?::uuid, ?::uuid)""",
                 store, itm8, ean, name, nomenclature, productImport, productImport);
+    }
+
+    private String productImport(String store, LocalDate generated) {
+        return jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, report_generated_at, total_rows, created_count,
+                    updated_count, unchanged_count, missing_count)
+                values (?::uuid, 'BAZA.xlsx', ?::timestamp, 1, 1, 0, 0, 0) returning id""",
+                String.class, store, generated + " 06:00");
+    }
+
+    private void catalogProduct(String store, String itm8, String ean, String name, String lastSeenImport) {
+        jdbc.update("""
+                insert into products (store_id, itm8, ean, name, nomenclature, unit, net_content, purchase_price,
+                    sale_price, active, first_seen_import_id, last_seen_import_id)
+                values (?::uuid, ?, ?, ?, '01 01 01', 'szt.', 1, 1, 9.99, true, ?::uuid, ?::uuid)""",
+                store, itm8, ean, name, lastSeenImport, lastSeenImport);
     }
 
     private String delivery(String store, int daysAgo, String itm8, String ean, String quantity, String value) {

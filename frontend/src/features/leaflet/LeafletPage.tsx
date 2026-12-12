@@ -11,7 +11,7 @@ import {
   SparklesIcon,
   Unlink2Icon,
 } from 'lucide-react'
-import { Fragment, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
@@ -36,7 +36,7 @@ import { addDays, todayIso } from '@/lib/dates'
 import type { DataEntryCatalogArticle, LeafletLine, StoreSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-import { useLeaflet, useLeafletLink, useLeaflets, useUploadLeaflet } from './api'
+import { useLeaflet, useLeafletLink, useLeaflets, useMarkLeafletSeen, useUploadLeaflet } from './api'
 import { ExtraMarksDialog } from './ExtraMarksDialog'
 import { LeafletLabels } from './LeafletLabels'
 import { extraMarks, hasStrikePrice, isDiscount, labelFormat, proFiles, promoPrice, toProcess } from './leaflet-rows'
@@ -164,6 +164,19 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   const link = useLeafletLink(store.id, leafletId)
   const canSeeSales = useCan('SALES', 'VIEW')
   const salesOverview = useSalesReportsOverview(store.id, canSeeSales)
+  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const markSeen = useMarkLeafletSeen(store.id)
+  const markSeenRef = useRef(markSeen.mutate)
+  useEffect(() => {
+    markSeenRef.current = markSeen.mutate
+  }, [markSeen.mutate])
+
+  // Nowa gazetka z portalu otwarta przez edytującego przestaje być nowa (licznik w menu znika w całym sklepie).
+  const openedId = leaflet.data?.id ?? null
+  const openedFresh = list.data?.some((item) => item.id === openedId && item.fresh) ?? false
+  useEffect(() => {
+    if (canEdit && openedId !== null && openedFresh) markSeenRef.current(openedId)
+  }, [canEdit, openedId, openedFresh])
 
   const showAll = params.get('widok') === 'wszystkie'
   const [filters, setFilters] = useState<Filters>({})
@@ -396,12 +409,21 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
                 {(list.data ?? []).map((item) => (
                   <DropdownMenuItem key={item.id} onClick={() => openLeaflet(item.id)}>
                     <span className="flex min-w-0 flex-col">
-                      <span className={cn('font-medium', item.id === leafletId && 'text-blue-700 dark:text-blue-300')}>
-                        Gazetka {item.week}/{item.year}
+                      <span className="flex items-center gap-2">
+                        <span
+                          className={cn('font-medium', item.id === leafletId && 'text-blue-700 dark:text-blue-300')}
+                        >
+                          Gazetka {item.week}/{item.year}
+                        </span>
+                        {item.fresh && (
+                          <span className="rounded-full bg-amber-300 px-1.5 text-[0.7rem] leading-[1.125rem] font-semibold text-amber-950 dark:bg-amber-500/80 dark:text-amber-950">
+                            Nowa
+                          </span>
+                        )}
                       </span>
                       <span className="truncate text-xs text-muted-foreground">
                         {item.fileName} · {formatDocumentDate(item.uploadedAt)}
-                        {item.uploadedBy && ` · ${item.uploadedBy}`}
+                        {item.fromPortal ? ' · z portalu' : item.uploadedBy && ` · ${item.uploadedBy}`}
                       </span>
                     </span>
                   </DropdownMenuItem>

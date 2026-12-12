@@ -48,6 +48,10 @@ export type KsefFilters = {
   myDeliveries: boolean
   /** Bez korekt tylko na kwoty (nieodczytane zostają). */
   quantityChanges: boolean
+  /** Przedział kwoty (granice włącznie, ze znakiem): netto albo brutto. */
+  amountOf: 'net' | 'gross'
+  amountFrom: number | null
+  amountTo: number | null
 }
 
 /** Faktury stronami po 100; filtry, sortowanie i sumy liczą się w bazie, kolejne strony dochodzą przy przewijaniu. */
@@ -69,6 +73,11 @@ export function useKsefInvoices(storeId: string, filters: KsefFilters, sort: Sor
       if (filters.from) params.set('from', filters.from)
       if (filters.to) params.set('to', filters.to)
       if (filters.internalId !== 'ALL') params.set('internalId', filters.internalId)
+      if (filters.amountFrom !== null || filters.amountTo !== null) {
+        params.set('amountOf', filters.amountOf)
+        if (filters.amountFrom !== null) params.set('amountFrom', String(filters.amountFrom))
+        if (filters.amountTo !== null) params.set('amountTo', String(filters.amountTo))
+      }
       return api<KsefInvoicePage>(`${ksefPath(storeId)}/invoices?${params}`)
     },
     initialPageParam: 0,

@@ -64,6 +64,18 @@ public class PromoLeaflet {
     @Column(name = "replaced_at")
     private Instant replacedAt;
 
+    /** Plik „UTRZYMYWANIE CEN” pobrany z portalu przez agenta sklepu (bez osoby). */
+    @Column(name = "from_portal", nullable = false, updatable = false)
+    private boolean fromPortal;
+
+    /** Pierwsze otwarcie gazetki z portalu przez kogoś z {@code DATA_ENTRY:EDIT}; do tego czasu jest nowa. */
+    @Column(name = "seen_at")
+    private Instant seenAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "seen_by")
+    private AppUser seenBy;
+
     @OneToMany(mappedBy = "leaflet", cascade = CascadeType.PERSIST)
     @OrderBy("lineNo")
     private List<PromoLeafletLine> lines = new ArrayList<>();
@@ -77,6 +89,7 @@ public class PromoLeaflet {
         this.week = (short) week;
         this.fileName = fileName;
         this.uploadedBy = by;
+        this.fromPortal = by == null;
     }
 
     @PrePersist
@@ -92,6 +105,25 @@ public class PromoLeaflet {
     public void replace(AppUser by) {
         replacedAt = Instant.now();
         replacedBy = by;
+    }
+
+    /** Oznacza gazetkę z portalu jako przejrzaną; zwraca {@code false}, gdy już była (albo nie jest z portalu). */
+    public boolean markSeen(AppUser by) {
+        if (!isFresh()) {
+            return false;
+        }
+        seenAt = Instant.now();
+        seenBy = by;
+        return true;
+    }
+
+    /** Nowa z portalu: nikt z edytujących jej jeszcze nie otworzył. */
+    public boolean isFresh() {
+        return fromPortal && seenAt == null;
+    }
+
+    public boolean isFromPortal() {
+        return fromPortal;
     }
 
     public UUID getId() {

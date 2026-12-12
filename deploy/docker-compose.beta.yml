@@ -58,6 +58,7 @@ services:
       PRODUCT_FILE_MACRO_ENABLED: "false"
       PRICE_CONTROL_MACRO_ENABLED: "false"
       CAD_PRIORITY_MACRO_ENABLED: "false"
+      MEA_CODES_MACRO_ENABLED: "false"
       FRONTEND_URL: https://beta.intermanage.pl
       AUTH_COOKIE_SECURE: "true"
       SERVER_FORWARD_HEADERS_STRATEGY: native

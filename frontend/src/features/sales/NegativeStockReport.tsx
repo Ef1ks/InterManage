@@ -28,6 +28,7 @@ import { taskMoney, taskNumber, useTaskSelection, useTaskSource } from '@/featur
 import { TaskSelectCell, TaskSelectHead, TaskSelectionBar } from '@/features/tasks/task-selection'
 import { salesPaths } from '@/features/sales/paths'
 import { StatTile } from '@/features/sales/report-parts'
+import { ExclusionButtons, ReportExcludedDialog, useArticleExclusion } from '@/features/sales/ReportExcludedArticles'
 import { rangeError, useReportParams } from '@/features/sales/report-period'
 import { addDays, todayIso } from '@/lib/dates'
 import { nextSort, type SortAccessors, sortRows, type SortState } from '@/lib/table-sort'
@@ -375,7 +376,7 @@ export function NegativeStockReport({ storeId }: { storeId: string }) {
 
 function Results({
   storeId,
-  items,
+  items: allItems,
   inPeriod,
   sort,
   onSort,
@@ -390,6 +391,9 @@ function Results({
   salesFrom: string
   salesTo: string | null
 }) {
+  const exclusion = useArticleExclusion(storeId, 'NEGATIVE_STOCK')
+  // Oznaczone przed chwilą znikają od razu, zanim raport policzy się od nowa.
+  const items = exclusion.hidden.size > 0 ? allItems.filter((item) => !exclusion.hidden.has(item.itm8)) : allItems
   const [shown, setShown] = useState(PAGE)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const toggle = (itm8: string) =>
@@ -430,12 +434,18 @@ function Results({
       </div>
 
       {items.length === 0 ? (
-        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-          Żaden artykuł nie spełnia tych filtrów.
-        </p>
-      ) : (
         <>
           <div className="mb-3 flex justify-end">
+            <NegativeExcludedDialog storeId={storeId} />
+          </div>
+          <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+            Żaden artykuł nie spełnia tych filtrów.
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap justify-end gap-2">
+            <NegativeExcludedDialog storeId={storeId} />
             <AssignTaskButton
               title={`Ujemne stany: sprawdź ${formatQuantity(items.length)} art.`}
               items={() => items.map(negativeTaskItem)}
@@ -486,6 +496,11 @@ function Results({
                     <SortableHead column="lastSale" {...sorting} className="whitespace-nowrap">
                       Ostatnia sprzedaż
                     </SortableHead>
+                    {exclusion.canEdit && (
+                      <th className="px-2 text-right text-xs font-medium whitespace-nowrap text-muted-foreground">
+                        Oznacz
+                      </th>
+                    )}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -565,10 +580,18 @@ function Results({
                         <TableCell className="text-muted-foreground tabular-nums">
                           {item.lastSale ? formatDocumentDate(item.lastSale) : 'nigdy'}
                         </TableCell>
+                        {exclusion.canEdit && (
+                          <TableCell className="px-2">
+                            <ExclusionButtons article={item} reasons={['DONE', 'NOT_FIXED']} onMark={exclusion.mark} />
+                          </TableCell>
+                        )}
                       </TableRow>
                       {open.has(item.itm8) && (
                         <TableRow className="bg-muted/50 hover:bg-muted/50">
-                          <TableCell colSpan={selection.enabled ? 13 : 12} className="px-4 pt-0 pb-3 whitespace-normal">
+                          <TableCell
+                            colSpan={12 + (selection.enabled ? 1 : 0) + (exclusion.canEdit ? 1 : 0)}
+                            className="px-4 pt-0 pb-3 whitespace-normal"
+                          >
                             <PairComparison storeId={storeId} item={item} />
                           </TableCell>
                         </TableRow>
@@ -591,6 +614,18 @@ function Results({
         </>
       )}
     </>
+  )
+}
+
+/** Artykuły oznaczone jako zrobione albo „nie poprawiamy”: nie wracają do raportu, dopóki ktoś ich nie przywróci. */
+function NegativeExcludedDialog({ storeId }: { storeId: string }) {
+  return (
+    <ReportExcludedDialog
+      storeId={storeId}
+      report="NEGATIVE_STOCK"
+      title="Oznaczone"
+      description="Zrobione i „nie poprawiamy” nie wracają do raportu, nawet gdy stan dalej jest na minusie. Lista jest wspólna dla całego sklepu."
+    />
   )
 }
 

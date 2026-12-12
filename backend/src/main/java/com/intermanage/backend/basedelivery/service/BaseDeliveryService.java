@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -211,7 +212,8 @@ public class BaseDeliveryService {
                     + store.getNumber());
         }
         AppUser by = userId == null ? null : users.getReferenceById(userId);
-        deliveries.findByStoreIdAndNumberAndReplacedAtIsNull(storeId, parsed.number()).ifPresent(previous -> {
+        Optional<BaseDelivery> replaced = deliveries.findByStoreIdAndNumberAndReplacedAtIsNull(storeId, parsed.number());
+        replaced.ifPresent(previous -> {
             previous.replace(by);
             // Znacznik przed nowym wpisem: aktywny może być tylko jeden bon o tym numerze (indeks unikalny).
             deliveries.flush();
@@ -226,6 +228,10 @@ public class BaseDeliveryService {
         }
         deliveries.saveAndFlush(delivery);
         events.publishEvent(new BaseDeliverySaved(storeId, delivery.getId(), userId));
+        if (replaced.isEmpty()) {
+            // Pierwsze wgranie bonu: jego kody MEA może wpisać komputer sklepu (automat kodów MEA).
+            events.publishEvent(new MeaCodeService.NewDocument(storeId));
+        }
         return response(storeId, delivery);
     }
 

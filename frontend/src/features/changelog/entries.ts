@@ -31,9 +31,99 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-12',
+    title: 'Dostawy z bazy same',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Dostawa z bazy',
+        text: 'Bon z bazy pobrany z portalu może wprowadzić się sam, po jednym naraz: ceny mięsa z BL, warzywa do Kontroli cen zakupów świeżych, nowe artykuły (spożywka na dostawcę 539, alkohol na 88110), ITM8, integracja i zakończenie, gdy nie ma różnic. Gdy w Obsłudze BL bazy nie ma bonu, komputer zapisuje plik dostawy dla programu sklepu i szuka bonu jeszcze raz. Kolejny bon dnia rusza po końcu poprzedniego, także gdy poprzedni stanął na różnicach. Włączysz to w Ustawieniach sklepu → Agent sklepu → Dostawy z bazy.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Dostawa z bazy',
+        text: '„Wprowadź całą dostawę” najpierw wczytuje na komputerze sklepu nowe artykuły z bonu, a gdy w Obsłudze BL bazy nie ma bonu, zapisuje plik dostawy i zbiera ITM8 jeszcze raz.',
+      },
+    ],
+  },
+  {
     date: '2026-12-11',
     title: 'Protokoły od razu w Mercalys',
     changes: [
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Ceny zakupu w sklepach',
+        text: 'Towar przyjęty pod kodem, który wcześniej miał inny artykuł (np. serek pod dawnym kodem ajvaru), nie zaniża już ceny tamtego artykułu. Przyjęcie trafia do towaru o tym samym EAN-ie, a gdy takiego nie ma, jest osobnym wierszem z dopiskiem „dawny kod”. Kody sklepu i wagi łączą przyjęcie z artykułem tylko wtedy, gdy artykuł miał ten kod w dniu dostawy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Opracowanie gazetki',
+        text: 'Gdy komputer sklepu pobierze z portalu Grupy Muszkieterów nowy plik „Utrzymywanie cen” albo jego aktualizację, osoby opracowujące gazetkę dostają powiadomienie z przyciskiem „Otwórz”, a przy „Opracowanie gazetki” w menu pojawia się licznik. Znika, gdy ktoś otworzy tę gazetkę; na liście „Wgrane wcześniej” jest oznaczenie „Nowa” i „z portalu”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Kody MEA',
+        text: 'Kody MEA z nowo wgranego bonu z bazy albo gazetki wolny komputer sklepu wpisuje sam. Kody wpisane przez komputer (także zlecone przyciskiem „Wpisz na wolnym komputerze”) są potwierdzane same, bez „Potwierdź wpisanie”; kod bez pliku w Mercalys zostaje na liście i wraca do makra najwcześniej po 3 godzinach, gdy komputer skończy inne makro albo przyjdzie nowa dostawa. Automat wyłączysz w Ustawieniach sklepu → Agent sklepu → Kody MEA.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Sprzedaż za okres',
+        text: '„Poziom” działa też na tabelę na stronie: od razu otwiera ją do rejonów, rodzin albo podrodzin. „Artykuły” pokazuje wszystkie artykuły bez podziału na nomenklaturę, alfabetycznie, tak samo na wydruku i w Excelu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zwroty do dostawcy',
+        text: 'Filtry stanu nad listą zwrotów (Otwarte, Wszystkie i pozostałe) znów działają. Wcześniej kliknięcie nic nie zmieniało.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Dane z kolektorów',
+        text: 'Listy z kolektorów (użyte i nieużyte) po 24 godzinach same przechodzą do zakładki „Archiwum”. Stamtąd dalej można je otworzyć i zrobić z nich protokół, wydruk albo Excel.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Ujemne stany',
+        text: 'Przy każdym artykule każdy pracownik z dostępem do raportu może zaznaczyć „Zrobione” albo „Nie poprawiamy”. Taki artykuł znika z raportu na stałe, a przycisk „Oznaczone” pokazuje listę z przywracaniem.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raport zerówek',
+        text: 'Każdy pracownik z dostępem do raportu może zablokować artykuł: nie trafia już do zerówek ani na wydruk. Przycisk „Zablokowane” pokazuje listę z przywracaniem.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: 'Za wysoka marża (co najmniej 25 pkt ponad wymaganą, bez wymaganej od 60%) jest na czerwono jak za niska i ma swój filtr „Za wysoka marża”. Zwykle oznacza złą cenę zakupu albo ilość w opakowaniu. Artykuł w trwającej promocji z kasy się nie liczy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Pozycja z za wysoką marżą dostaje uwagę „Za wysoka marża”, marża jest na czerwono, a automat czeka na sprawdzenie. Artykuł w trwającej promocji z kasy jest w porządku.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Dokumenty i faktury KSeF',
+        text: 'Kwota wpisana w wyszukiwarkę (np. 1234,56 albo 1234) znajduje dokumenty i faktury z tą kwotą netto albo brutto, też korekty na minusie. Nowy filtr „Kwota od – do” (w dokumentach zakup netto albo sprzedaż brutto, w fakturach netto albo brutto).',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Wierność',
+        text: 'Wierność liczy obrót z dostawcami DDD także po wgraniu uzupełnionego pliku obrotów z portalu, nie tylko po „Uzupełnij plik obrotów”, i od razu po wgraniu (wcześniej przez kilka minut pokazywała stary wynik bez DDD).',
+      },
       {
         kind: 'added',
         area: 'Aplikacja',

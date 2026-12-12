@@ -9,6 +9,7 @@ import { hasPermission, useCurrentUser } from '@/features/auth/api'
 import { basePath, LOAD_PARAM } from '@/features/base-delivery/paths'
 import { formatDocumentDate } from '@/features/documents/format'
 import { REPORT_TITLES } from '@/features/imports/import-sources'
+import { leafletPath } from '@/features/leaflet/paths'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { api, ApiError } from '@/lib/api'
 import { emitDraftsChanged, productFilesToast } from '@/lib/draft-events'
@@ -176,6 +177,27 @@ export function useLiveEvents() {
               )
             }
             break
+          case 'leaflet':
+            // Plik „UTRZYMYWANIE CEN” z portalu wczytany do Opracowania gazetki: lista, licznik w menu i powiadomienie
+            // dla tych, którzy gazetkę opracowują (edycja wprowadzania danych).
+            invalidate('leaflets')
+            if (message.action === 'portal' && resumes) {
+              const id = String(message.id)
+              const number = `${String(message.week)}/${String(message.year)}`
+              announce(
+                message.update === true
+                  ? `Aktualizacja gazetki ${number} z portalu`
+                  : `Nowa gazetka ${number} z portalu`,
+                'Utrzymywanie cen wczytane do Opracowania gazetki.',
+                `leaflet:${id}`,
+                'success',
+                {
+                  label: 'Otwórz',
+                  onClick: () => navigateRef.current(`${leafletPath}?gazetka=${encodeURIComponent(id)}`),
+                },
+              )
+            }
+            break
           case 'price-control':
             invalidate('data-entry', 'price-control-files')
             invalidate('data-entry', 'price-control-pending')
@@ -214,6 +236,9 @@ export function useLiveEvents() {
             break
           case 'cad-priority':
             invalidate('cadencier-priorities')
+            break
+          case 'mea-codes':
+            invalidate('mea-codes')
             break
           case 'plu-priority':
             invalidate('plu-priorities')

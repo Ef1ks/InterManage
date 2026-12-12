@@ -38,6 +38,9 @@ public class LeafletController {
     private static final String ACCESS =
             "hasAuthority('DATA_ENTRY:VIEW') and @storeAccess.canAccess(authentication, #storeId)";
 
+    private static final String EDIT =
+            "hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)";
+
     /** Sprawdzarka etykiet służy też pracownikom z sali: wystarczy dostęp do magazynu i produktów. */
     private static final String LABEL_CHECK_ACCESS =
             "(hasAuthority('DATA_ENTRY:VIEW') or hasAuthority('INVENTORY:VIEW')) "
@@ -69,6 +72,22 @@ public class LeafletController {
         LeafletResponse uploaded = leaflets.upload(storeId, file, principal.getId());
         return nameChecks.complete(storeId, principal.getId(), uploaded,
                 () -> leaflets.get(storeId, uploaded.id()));
+    }
+
+    /** Nowe gazetki z portalu (licznik w menu i powiadomienie na stronie). */
+    @GetMapping("/fresh")
+    @PreAuthorize(ACCESS)
+    public List<LeafletSummary> fresh(@PathVariable UUID storeId) {
+        return leaflets.fresh(storeId);
+    }
+
+    /** Otwarcie nowej gazetki z portalu przez edytującego: przestaje być nowa w sklepie. */
+    @PostMapping("/{id}/seen")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize(EDIT)
+    public void seen(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        leaflets.markSeen(storeId, id, principal.getId());
     }
 
     @GetMapping("/label-check")

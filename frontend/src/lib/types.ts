@@ -1529,6 +1529,11 @@ export type PurchasePriceCell = {
   cadencierPrice: number | null
   /** Różne ceny z okresu (za sztukę porównania) od najniższej; pusta = sklep nie kupił. */
   prices: PurchasePricePrice[]
+  /**
+   * Towar przyjęty pod kodem, który w kartotece ma (albo miał) inny towar (ITM8 dany po usunięciu artykułu innemu):
+   * `name` z linii przyjęcia, bez statystyk i łączenia.
+   */
+  formerCode: boolean
 }
 
 export type PurchasePricePrice = {
@@ -2883,6 +2888,23 @@ export type SlowMovingItem = {
 }
 
 /** Artykuł z listy pomijanych w raporcie niesprzedających się. */
+/** Raport stanów z własną listą zdjętych artykułów. */
+export type ArticleExclusionReport = 'NEGATIVE_STOCK' | 'ZERO_STOCK'
+
+/** Powód zdjęcia: Ujemne stany zrobione / nie poprawiamy, Zerówki zablokowane. */
+export type ArticleExclusionReason = 'DONE' | 'NOT_FIXED' | 'BLOCKED'
+
+export type ReportExcludedArticle = {
+  id: string
+  itm8: string
+  ean: string | null
+  name: string | null
+  brand: string | null
+  reason: ArticleExclusionReason
+  excludedBy: string | null
+  excludedAt: string
+}
+
 export type SlowMovingExcludedItem = {
   id: string
   itm8: string
@@ -4508,7 +4530,7 @@ export type BaseRunDifference = {
  */
 export type BaseDeliveryRun = {
   id: string
-  stage: 'COLLECT' | 'APPLY' | 'RECEIVE' | 'CLOSE' | 'DONE'
+  stage: 'ARTICLES' | 'COLLECT' | 'NOTE_FILE' | 'APPLY' | 'RECEIVE' | 'CLOSE' | 'DONE'
   status: 'RUNNING' | 'STOPPED' | 'FAILED' | 'DONE'
   jobId: string | null
   message: string | null
@@ -4857,6 +4879,10 @@ export type LeafletSummary = {
   lineCount: number
   uploadedAt: string
   uploadedBy: string | null
+  /** Plik „UTRZYMYWANIE CEN” pobrany z portalu przez agenta sklepu. */
+  fromPortal: boolean
+  /** Z portalu i jeszcze nieotwarta przez kogoś z edycją wprowadzania danych. */
+  fresh: boolean
 }
 
 /**
@@ -6126,6 +6152,8 @@ export type AgentFeatureKey =
   | 'PENDING_LABELS_MACRO'
   | 'CORRECTION_MACRO'
   | 'CORRECTION_MACRO_PRINT'
+  | 'MEA_CODES_MACRO'
+  | 'BASE_DELIVERY_MACRO'
   | 'REMOTE_MACROS'
 
 /** Funkcja agenta włączona albo wyłączona w sklepie (AgentFeatureResponse). */

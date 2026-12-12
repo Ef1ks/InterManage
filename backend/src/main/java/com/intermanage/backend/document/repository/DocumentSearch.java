@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
+import com.intermanage.backend.common.component.AmountQuery;
 import com.intermanage.backend.document.component.DeliveryInvoiceMatch;
 import com.intermanage.backend.document.entity.DeliveryCorrection;
 import com.intermanage.backend.document.entity.DeliveryReportClosingDelivery;
@@ -102,11 +103,17 @@ public final class DocumentSearch {
             all.add(markedAsError ? cb.isNotNull(root.get("errorMarkedAt")) : cb.isNull(root.get("errorMarkedAt")));
             for (String word : words) {
                 String contains = "%" + word + "%";
-                all.add(cb.or(
+                List<Predicate> any = new ArrayList<>(List.of(
                         cb.like(plain(cb, root.get("number")), contains),
                         cb.like(plain(cb, root.get("supplierName")), contains),
                         cb.like(plain(cb, root.get("supplierCode")), contains),
                         cb.like(plain(cb, root.get("supplierDocumentNumber")), contains)));
+                // Słowo jak kwota szuka też w zakupie netto i sprzedaży brutto (bez znaku: korekty są na minusie).
+                AmountQuery.Range amount = AmountQuery.of(word);
+                if (amount != null) {
+                    any.add(AmountQuery.matches(cb, amount, root.get("purchaseValue"), root.get("saleValueGross")));
+                }
+                all.add(cb.or(any.toArray(Predicate[]::new)));
             }
             return cb.and(all.toArray(Predicate[]::new));
         };
@@ -230,6 +237,17 @@ public final class DocumentSearch {
         public static ValueField of(String value) {
             return "sale".equalsIgnoreCase(value) ? SALE : PURCHASE;
         }
+    }
+
+    /**
+     * Tylko dokumenty, których kwota (z raportu, ze znakiem) leży w przedziale [from, to] (granice włącznie, jedna
+     * wystarczy, odwrócone są zamieniane). Bez obu granic wszystkie.
+     */
+    public static Specification<Document> insideValueRange(ValueField field, BigDecimal from, BigDecimal to) {
+        return (root, query, cb) -> {
+            Predicate inside = AmountQuery.between(cb, root.get(field.attribute), from, to);
+            return inside != null ? inside : cb.conjunction();
+        };
     }
 
     /**

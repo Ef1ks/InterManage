@@ -115,11 +115,20 @@ const GRATIS_TYPES = new Set(['PPP'])
  * w przeniesieniach stanów sprzedaż brutto, bo zakup jest w nich zawsze 0.
  */
 function hiddenValuesOf(params: URLSearchParams, upperType: string): HiddenValueRange {
+  return rangeOf(params, upperType, 'kwota', 'ukryj_od', 'ukryj_do')
+}
+
+/** Szukany zakres kwot z adresu (`?kwota_od=&kwota_do=&kwota_z=zakup|sprzedaz`), domyślna kwota jak wyżej. */
+function valueRangeOf(params: URLSearchParams, upperType: string): HiddenValueRange {
+  return rangeOf(params, upperType, 'kwota_z', 'kwota_od', 'kwota_do')
+}
+
+function rangeOf(params: URLSearchParams, upperType: string, fieldKey: string, fromKey: string, toKey: string) {
   const amount = (key: string) => parseAmount(params.get(key) ?? '') ?? null
-  const kwota = params.get('kwota')
+  const kwota = params.get(fieldKey)
   const field: ValueField =
     kwota === 'sprzedaz' ? 'sale' : kwota === 'zakup' ? 'purchase' : GRATIS_TYPES.has(upperType) ? 'sale' : 'purchase'
-  return { field, from: amount('ukryj_od'), to: amount('ukryj_do') }
+  return { field, from: amount(fromKey), to: amount(toKey) }
 }
 
 /**
@@ -155,6 +164,14 @@ export function DocumentsList({ storeId }: { storeId: string }) {
   const setMarkedAsError = (value: boolean) => updateParams({ bledne: value ? 'tak' : null })
   const hiddenValues = hiddenValuesOf(params, upperType)
   const hidingValues = hiddenValues.from !== null || hiddenValues.to !== null
+  const valueRange = valueRangeOf(params, upperType)
+  const filteringValues = valueRange.from !== null || valueRange.to !== null
+  const setValueRange = (range: HiddenValueRange) =>
+    updateParams({
+      kwota_od: range.from === null ? null : String(range.from),
+      kwota_do: range.to === null ? null : String(range.to),
+      kwota_z: range.field === 'sale' ? 'sprzedaz' : 'zakup',
+    })
   const setInvoice = (value: Presence) => updateParams({ faktura: PRESENCE_PARAMS[value] })
   const setCorrections = (value: Presence) => updateParams({ korekty: PRESENCE_PARAMS[value] })
   const setClosed = (value: Presence) => updateParams({ raport: PRESENCE_PARAMS[value] })
@@ -209,6 +226,7 @@ export function DocumentsList({ storeId }: { storeId: string }) {
         closed: correctionFilter ? closed : 'all',
         gratis: gratisFilter ? gratis : 'all',
         hiddenValues,
+        valueRange,
         hiddenSuppliers,
         markedAsError,
       },
@@ -245,6 +263,7 @@ export function DocumentsList({ storeId }: { storeId: string }) {
     (correctionFilter && (corrections !== 'all' || closed !== 'all')) ||
     (gratisFilter && gratis !== 'all') ||
     hidingValues ||
+    filteringValues ||
     hiddenSuppliers.length > 0 ||
     markedAsError
   // Pola wyszukiwania znikną z adresu po chwili, razem z zapytaniem.
@@ -259,6 +278,9 @@ export function DocumentsList({ storeId }: { storeId: string }) {
       ukryj_od: null,
       ukryj_do: null,
       kwota: null,
+      kwota_od: null,
+      kwota_do: null,
+      kwota_z: null,
       bledne: null,
     })
     setHiddenSuppliers([])
@@ -304,6 +326,8 @@ export function DocumentsList({ storeId }: { storeId: string }) {
                 markedAsError={upperType === 'PZ' ? { value: markedAsError, onChange: setMarkedAsError } : null}
                 hiddenValues={hiddenValues}
                 onHiddenValuesChange={setHiddenValues}
+                valueRange={valueRange}
+                onValueRangeChange={setValueRange}
                 hiddenSuppliers={hiddenSuppliers}
                 onHiddenSuppliersChange={setHiddenSuppliers}
                 onClear={clearFilters}
@@ -323,7 +347,11 @@ export function DocumentsList({ storeId }: { storeId: string }) {
               <SearchInput
                 value={query}
                 onChange={setQuery}
-                placeholder={supplierColumns ? 'Szukaj: numer, dostawca, nr dok. dostawcy' : 'Szukaj: numer dokumentu'}
+                placeholder={
+                  supplierColumns
+                    ? 'Szukaj: numer, dostawca, nr dok. dostawcy, kwota'
+                    : 'Szukaj: numer dokumentu, kwota'
+                }
               />
               <SearchInput
                 value={product}
@@ -338,6 +366,19 @@ export function DocumentsList({ storeId }: { storeId: string }) {
                     Tylko przyjęcia oznaczone jako błąd ·{' '}
                     <Button variant="link" className="h-auto p-0 text-sm" onClick={() => setMarkedAsError(false)}>
                       pokaż liczone
+                    </Button>
+                  </span>
+                )}
+                {filteringValues && (
+                  <span>
+                    Kwoty ({valueRange.field === 'sale' ? 'sprzedaż brutto' : 'zakup netto'}):{' '}
+                    {hiddenRangeLabel(valueRange)} ·{' '}
+                    <Button
+                      variant="link"
+                      className="h-auto p-0 text-sm"
+                      onClick={() => updateParams({ kwota_od: null, kwota_do: null, kwota_z: null })}
+                    >
+                      wszystkie
                     </Button>
                   </span>
                 )}

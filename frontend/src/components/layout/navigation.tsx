@@ -59,6 +59,7 @@ import { downloadsPath } from '@/features/downloads/paths'
 import { changelogPath } from '@/features/changelog/paths'
 import { PriceControlPendingBadge } from '@/features/data-entry/PriceControlPendingBadge'
 import { DeliNewOrdersBadge } from '@/features/deli-order/DeliNewOrdersBadge'
+import { FreshLeafletsBadge } from '@/features/leaflet/FreshLeafletsBadge'
 import { IncomingTransfersBadge } from '@/features/documents/IncomingTransfersBadge'
 import { NewDownloadsBadge } from '@/features/downloads/DownloadUpdatesBanner'
 import { salesPaths } from '@/features/sales/paths'
@@ -252,6 +253,7 @@ const GROUPS: GroupSpec[] = [
         description: 'Gazetka z centrali: artykuły z Mercalys, ceny promocji, etykiety i kody MEA.',
         icon: NewspaperIcon,
         visible: (me) => hasPermission(me, 'DATA_ENTRY'),
+        badge: () => <FreshLeafletsBadge />,
       },
       {
         key: 'promo-setup',

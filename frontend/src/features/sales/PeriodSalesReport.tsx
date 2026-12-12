@@ -3,6 +3,7 @@ import { ChevronRightIcon, DownloadIcon, FileSpreadsheetIcon, ListIcon, PrinterI
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
+import { useLoadMore } from '@/lib/use-load-more'
 import { LST_FOLDER, lstFile, lstFileName } from '@/features/data-entry/lst-file'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import { MultiComboboxField, NomenclatureTreeField, SegmentedField, TextField } from '@/components/form'
@@ -108,6 +109,10 @@ function OptionLabel({ children }: { children: ReactNode }) {
 
 /** Klucz rozwiniętej pozycji „Bez nomenklatury”, jak `parent=brak` w API. */
 const UNASSIGNED_KEY = 'brak'
+/** {@code parent} wszystkich artykułów raportu bez nomenklatury, alfabetycznie (poziom „Artykuły”). */
+const ALL_ARTICLES = 'wszystkie'
+/** Ile wierszy płaskiej listy artykułów rysujemy na raz; kolejne przy przewijaniu. */
+const ARTICLE_PAGE = 200
 const NUMBER_COLUMNS = 7
 
 const money = (value: number) => `${formatMoney(value)} zł`
@@ -320,7 +325,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
             <div className="grid min-w-0 flex-1 gap-x-4 gap-y-3 p-4 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
               <OptionLabel>Poziom</OptionLabel>
               <SegmentedField
-                label="Wydruk i Excel do poziomu"
+                label="Poziom tabeli, wydruku i Excela"
                 options={DEPTHS}
                 value={depth}
                 onChange={(next) => update({ wydruk: DEPTHS.find((item) => item.value === next)?.param ?? null })}
@@ -348,7 +353,9 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
               )}
               <p className="text-xs text-muted-foreground sm:col-start-2">
                 {breakdown === 'NONE'
-                  ? 'Wydruk i Excel mają ten sam okres, filtry i poziom co tabela.'
+                  ? depth === 'ARTICLE'
+                    ? 'Wszystkie artykuły bez podziału na nomenklaturę, alfabetycznie. Wydruk i Excel tak samo.'
+                    : 'Tabela otwiera się do wybranego poziomu. Wydruk i Excel mają ten sam okres, filtry i poziom.'
                   : 'Okresy widać niżej na stronie. Wydruk i Excel mają najpierw zestawienie okresów, potem tabelę każdego okresu ze sprzedażą (udział w okresie).'}
                 {tooManySlices && (
                   <span className="text-amber-700 dark:text-amber-300">
@@ -442,6 +449,8 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
             <LoadingPanel className="h-72 rounded-xl" />
           ) : (
             <Results
+              key={depth}
+              depth={depth}
               storeId={storeId}
               query={focusQuery}
               regions={table.data.regions}
@@ -587,7 +596,21 @@ function useTree() {
   return tree
 }
 
+/** Klucze wierszy rozwiniętych od razu dla poziomu: rejony pokazują rodziny, rodziny podrodziny. */
+function expandedFor(depth: PeriodSalesDepth, regions: PeriodSalesNode[]) {
+  const keys = new Set<string>()
+  if (regions.length === 1) keys.add(keyOf(regions[0]))
+  if (depth === 'REGION' || depth === 'ARTICLE') return keys
+  for (const region of regions) {
+    if (region.code === '') continue
+    keys.add(region.code)
+    if (depth === 'SUBFAMILY') region.children.forEach((family) => keys.add(family.code))
+  }
+  return keys
+}
+
 function Results({
+  depth,
   storeId,
   query,
   regions,
@@ -597,6 +620,7 @@ function Results({
   lastSaleDate,
   refreshing,
 }: {
+  depth: PeriodSalesDepth
   storeId: string
   query: PeriodSalesQuery
   regions: PeriodSalesNode[]
@@ -606,10 +630,9 @@ function Results({
   lastSaleDate: string
   refreshing: boolean
 }) {
-  // Jeden rejon (np. wybrana nomenklatura) rozwija się od razu.
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() =>
-    regions.length === 1 ? new Set([keyOf(regions[0])]) : new Set(),
-  )
+  // Tabela otwiera się od razu do wybranego poziomu (zmiana poziomu tworzy ją od nowa, `key`), a jeden rejon
+  // (np. wybrana nomenklatura) zawsze jest rozwinięty.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => expandedFor(depth, regions))
   const [chart, setChart] = useState<SalesChartTarget | null>(null)
   const toggle = (key: string) =>
     setExpanded((previous) => {
@@ -617,17 +640,6 @@ function Results({
       if (!next.delete(key)) next.add(key)
       return next
     })
-  const expandTo = (level: 'NONE' | 'REGION' | 'FAMILY') => {
-    const keys = new Set<string>()
-    if (level !== 'NONE') {
-      for (const region of regions) {
-        if (region.code === '') continue
-        keys.add(region.code)
-        if (level === 'FAMILY') region.children.forEach((family) => keys.add(family.code))
-      }
-    }
-    setExpanded(keys)
-  }
 
   if (regions.length === 0) {
     return (
@@ -650,26 +662,15 @@ function Results({
 
   return (
     <div className={cn('transition-opacity duration-150', refreshing && 'opacity-60')}>
-      <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
-        <span className="text-sm text-muted-foreground">Rozwiń:</span>
-        <Button variant="outline" size="sm" onClick={() => expandTo('NONE')}>
-          Same rejony
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => expandTo('REGION')}>
-          Rodziny
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => expandTo('FAMILY')}>
-          Podrodziny
-        </Button>
-      </div>
-
       {/* overflow-clip zamiast hidden, żeby nagłówek i „Razem” kleiły się do okna. */}
       <Card className="overflow-clip py-0">
         <div className="max-lg:overflow-x-auto">
           <table className="w-full text-sm tabular-nums">
             <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_var(--border)] lg:top-(--chrome-top)">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="sticky left-0 z-10 min-w-64 bg-card pl-4">Pozycja</TableHead>
+                <TableHead className="sticky left-0 z-10 min-w-64 bg-card pl-4">
+                  {depth === 'ARTICLE' ? 'Artykuł' : 'Pozycja'}
+                </TableHead>
                 <NumberHead>Ilość</NumberHead>
                 <NumberHead>Zakup FIFO</NumberHead>
                 <NumberHead>Sprzedaż netto</NumberHead>
@@ -681,9 +682,11 @@ function Results({
             </TableHeader>
             <TableBody>
               <TreeContext.Provider value={tree}>
-                {regions.map((region) => (
-                  <NodeRow key={keyOf(region)} node={region} depth={0} />
-                ))}
+                {depth === 'ARTICLE' ? (
+                  <ArticleRows parent={ALL_ARTICLES} depth={0} flat />
+                ) : (
+                  regions.map((region) => <NodeRow key={keyOf(region)} node={region} depth={0} />)
+                )}
               </TreeContext.Provider>
             </TableBody>
             <TableFooter className="sticky bottom-0 z-20 bg-foreground text-background shadow-[0_-1px_0_var(--border)]">
@@ -765,9 +768,18 @@ function NodeRow({ node, depth }: { node: PeriodSalesNode; depth: number }) {
   )
 }
 
-function ArticleRows({ parent, depth }: { parent: string; depth: number }) {
+/** Artykuły podrodziny pod jej wierszem albo ({@code flat}) wszystkie artykuły raportu alfabetycznie, porcjami. */
+function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; flat?: boolean }) {
   const { storeId, query, totalGross, openChart } = useTree()
   const { data, isPending, isError, refetch } = usePeriodSalesArticles(storeId, query, parent)
+  const [shown, setShown] = useState(ARTICLE_PAGE)
+  const visible = flat && data ? data.slice(0, shown) : data
+  const hasMore = !!flat && !!data && shown < data.length
+  const more = useLoadMore<HTMLTableRowElement>(
+    () => setShown((count) => count + ARTICLE_PAGE),
+    hasMore,
+    visible?.length ?? 0,
+  )
 
   if (isPending) {
     return Array.from({ length: 2 }, (_, row) => (
@@ -803,14 +815,23 @@ function ArticleRows({ parent, depth }: { parent: string; depth: number }) {
       </TableRow>
     )
   }
-  return data.map((article, index) => (
+  if (flat && data.length === 0) {
+    return (
+      <TableRow className="hover:bg-transparent">
+        <TableCell colSpan={1 + NUMBER_COLUMNS} className="py-6 text-center text-sm text-muted-foreground">
+          Brak artykułów ze sprzedażą.
+        </TableCell>
+      </TableRow>
+    )
+  }
+  const rows = (visible ?? []).map((article, index) => (
     <Fragment key={article.itm8}>
       <TableRow className={cn('bg-card hover:bg-muted', index % 2 === 1 && 'bg-muted/40')}>
         <TableCell
           className="sticky left-0 z-10 bg-inherit py-2 pr-4 whitespace-normal"
           style={{ paddingLeft: indent(depth) }}
         >
-          <div className="flex items-start gap-1 pl-5.5">
+          <div className={cn('flex items-start gap-1', !flat && 'pl-5.5')}>
             <span className="min-w-0 flex-1">
               <span className={cn('block', !article.name && 'text-muted-foreground')}>
                 {article.name ?? 'Brak w kartotece'}
@@ -840,6 +861,17 @@ function ArticleRows({ parent, depth }: { parent: string; depth: number }) {
       </TableRow>
     </Fragment>
   ))
+  if (!hasMore) return rows
+  return (
+    <>
+      {rows}
+      <TableRow ref={more} aria-hidden className="hover:bg-transparent">
+        <TableCell colSpan={1 + NUMBER_COLUMNS} className="py-2">
+          <div className="h-4 loading-shimmer rounded" />
+        </TableCell>
+      </TableRow>
+    </>
+  )
 }
 
 function ExpandButton({ open, onToggle, children }: { open: boolean; onToggle: () => void; children: ReactNode }) {

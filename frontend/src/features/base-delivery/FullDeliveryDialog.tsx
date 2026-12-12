@@ -22,13 +22,14 @@ type Props = {
   onOpenChange: (open: boolean) => void
 }
 
-const STAGES: { key: Exclude<BaseDeliveryRun['stage'], 'DONE'>; label: string }[] = [
-  { key: 'COLLECT', label: 'Zbieranie brakujących ITM8' },
+const STAGES: { key: Exclude<BaseDeliveryRun['stage'], 'DONE' | 'NOTE_FILE'>; label: string }[] = [
+  { key: 'ARTICLES', label: 'Nowe artykuły (CADBEZP na 539 i 88110)' },
+  { key: 'COLLECT', label: 'Zbieranie brakujących ITM8 (bez bonu w Obsłudze BL bazy: plik dostawy)' },
   { key: 'APPLY', label: 'Uzupełnianie ITM8' },
   { key: 'RECEIVE', label: 'Integracja bonów i zapis różnic' },
   { key: 'CLOSE', label: 'Zakończenie dostawy' },
 ]
-const ORDER = ['COLLECT', 'APPLY', 'RECEIVE', 'CLOSE', 'DONE']
+const ORDER = ['ARTICLES', 'COLLECT', 'APPLY', 'RECEIVE', 'CLOSE', 'DONE']
 
 const time = (value: string) =>
   new Date(value).toLocaleString('pl-PL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -51,7 +52,7 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
   const begin = () =>
     start.mutate(undefined, {
       onSuccess: (data) =>
-        toast.success(data.stage === 'COLLECT' ? 'Wprowadzanie dostawy ruszyło' : 'Wprowadzanie dostawy wznowione', {
+        toast.success(data.stage === 'RECEIVE' ? 'Wprowadzanie dostawy wznowione' : 'Wprowadzanie dostawy ruszyło', {
           description: started(data),
         }),
       onError: (error) =>
@@ -79,7 +80,8 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
           <DialogTitle>Wprowadź całą dostawę · bon {delivery?.number}</DialogTitle>
           <DialogDescription>
             Ceny mięsa ustawią się z ceny BL, warzywa trafią do Kontroli cen zakupów świeżych, a komputer sklepu po
-            kolei uzupełni ITM8, zintegruje bony i zapisze różnice. Bez różnic dostawa zakończy się sama.
+            kolei wczyta nowe artykuły, uzupełni ITM8, zintegruje bony i zapisze różnice. Bez różnic dostawa zakończy
+            się sama.
           </DialogDescription>
         </DialogHeader>
 
@@ -112,7 +114,9 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
                 )}
                 <p className="text-muted-foreground">
                   {started(current)}
-                  {current.startedBy && ` · zaczął ${current.startedBy}, ${time(current.startedAt)}`}
+                  {current.startedBy
+                    ? ` · zaczął ${current.startedBy}, ${time(current.startedAt)}`
+                    : ` · automat po pobraniu bonu, ${time(current.startedAt)}`}
                 </p>
               </div>
             )}
@@ -157,7 +161,8 @@ type StageState = 'waiting' | 'running' | 'done' | 'stopped'
 
 function stageState(run: BaseDeliveryRun | null, stage: string): StageState {
   if (!run) return 'waiting'
-  const at = ORDER.indexOf(run.stage)
+  // Plik dostawy to część zbierania ITM8 (drugie podejście po zapisie pliku).
+  const at = ORDER.indexOf(run.stage === 'NOTE_FILE' ? 'COLLECT' : run.stage)
   const index = ORDER.indexOf(stage)
   if (run.status === 'DONE' || index < at) return 'done'
   if (index > at) return 'waiting'

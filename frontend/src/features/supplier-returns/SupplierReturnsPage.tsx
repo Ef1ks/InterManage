@@ -104,14 +104,16 @@ function Returns({ storeId }: { storeId: string }) {
     filter === 'wszystkie' ? true : filter === 'otwarte' ? isOpen(item.status) : item.status === filter,
   )
   const picked = params.get('zwrot')
-  const selected = picked && returns.data.some((item) => item.id === picked) ? picked : (visible[0]?.id ?? null)
+  // Zwrot spoza wybranego stanu się nie otwiera: lista po lewej i szczegóły pokazują ten sam filtr.
+  const selected = picked && visible.some((item) => item.id === picked) ? picked : (visible[0]?.id ?? null)
 
-  const set = (key: string, value: string | null) =>
+  // Wszystkie zmiany adresu w jednym wywołaniu: dwa wywołania pod rząd biorą ten sam stary adres, więc drugie
+  // kasowało pierwsze (filtr stanu nie działał, bo zaraz po nim czyściło się „zwrot”).
+  const set = (changes: Record<string, string | null>) =>
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
-        if (value) next.set(key, value)
-        else next.delete(key)
+        Object.entries(changes).forEach(([key, value]) => (value ? next.set(key, value) : next.delete(key)))
         return next
       },
       { replace: true },
@@ -140,10 +142,7 @@ function Returns({ storeId }: { storeId: string }) {
             key={key}
             size="sm"
             variant={filter === key ? 'default' : 'outline'}
-            onClick={() => {
-              set('stan', key === 'otwarte' ? null : key)
-              set('zwrot', null)
-            }}
+            onClick={() => set({ stan: key === 'otwarte' ? null : key, zwrot: null })}
           >
             {key === 'otwarte' ? 'Otwarte' : key === 'wszystkie' ? 'Wszystkie' : STATUS_LABELS[key]}
             <span className="tabular-nums opacity-70">{counts.get(key) ?? 0}</span>
@@ -158,9 +157,9 @@ function Returns({ storeId }: { storeId: string }) {
         />
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-          <ReturnList items={visible} selected={selected} onSelect={(id) => set('zwrot', id)} />
+          <ReturnList items={visible} selected={selected} onSelect={(id) => set({ zwrot: id })} />
           {selected ? (
-            <ReturnDetails key={selected} storeId={storeId} id={selected} onRemoved={() => set('zwrot', null)} />
+            <ReturnDetails key={selected} storeId={storeId} id={selected} onRemoved={() => set({ zwrot: null })} />
           ) : (
             <FullPageMessage title="Nie ma zwrotów w tym stanie" inline />
           )}

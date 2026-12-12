@@ -3,6 +3,7 @@ package com.intermanage.backend.intake.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -34,6 +35,7 @@ import com.intermanage.backend.agent.service.StoreAgentService;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.Margin;
+import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.ArticleName;
 import com.intermanage.backend.dataentry.component.Measure;
@@ -471,6 +473,14 @@ public class DeliveryEntryService {
                     ? Margin.percent(price.salePrice(), vat, unitNet, 2) : null;
             if (margin != null && margin.signum() < 0 && !vegetable) {
                 lineFlags.add("Cena sprzedaży poniżej ceny zakupu");
+            }
+            // Za wysoka marża zatrzymuje automat, chyba że artykuł jest teraz w promocji (cena z kasy, TRACEART).
+            boolean promotion = known && product.promoPrice() != null && product.promoTo() != null
+                    && !product.promoTo().isBefore(LocalDate.now(StoreTime.ZONE));
+            String high = vegetable || price.source() != null && price.source().startsWith("Cena z banderoli") ? null
+                    : highMargin(margin, requiredMargin(subfamily, pricing), promotion);
+            if (high != null) {
+                lineFlags.add(high);
             }
 
             Short catalogDeposit = known && product.itm8() != null ? catalogDeposits.get(product.itm8()) : null;
@@ -1034,21 +1044,11 @@ public class DeliveryEntryService {
             suggested = cadencier;
             source = "CENA_CAD";
         } else if (unitNet != null && vat != null) {
-            BigDecimal required = null;
-            if (subfamily != null) {
-                required = pricing.supplierRules().entrySet().stream()
-                        .filter(rule -> subfamily.startsWith(rule.getKey()))
-                        .max(Comparator.comparingInt(rule -> rule.getKey().length()))
-                        .map(Map.Entry::getValue).orElse(null);
-            }
+            BigDecimal required = requiredMargin(subfamily, pricing);
             if (required != null) {
-                source = "Marża dostawcy dla podrodziny " + required.stripTrailingZeros().toPlainString() + "%";
-            } else if (pricing.supplierDefault() != null) {
-                required = pricing.supplierDefault();
-                source = "Marża dostawcy " + required.stripTrailingZeros().toPlainString() + "%";
-            } else if (subfamily != null && pricing.nomenclature().get(subfamily) != null) {
-                required = pricing.nomenclature().get(subfamily);
-                source = "Marża nomenklatury " + required.stripTrailingZeros().toPlainString() + "%";
+                source = (supplierRule(subfamily, pricing) != null ? "Marża dostawcy dla podrodziny "
+                        : pricing.supplierDefault() != null ? "Marża dostawcy " : "Marża nomenklatury ")
+                        + required.stripTrailingZeros().toPlainString() + "%";
             }
             if (required != null) {
                 suggested = PriceRoundingService.round(pricing.rules(),
@@ -1062,6 +1062,40 @@ public class DeliveryEntryService {
             return new Price(suggested, current, "Bez zmiany: obecna cena nie niższa niż sugerowana");
         }
         return new Price(suggested, suggested, source);
+    }
+
+    /** Marża dostawcy z reguły najdłuższego pasującego kodu nomenklatury, bez niej {@code null}. */
+    private static BigDecimal supplierRule(String subfamily, Pricing pricing) {
+        if (subfamily == null) {
+            return null;
+        }
+        return pricing.supplierRules().entrySet().stream().filter(rule -> subfamily.startsWith(rule.getKey()))
+                .max(Comparator.comparingInt(rule -> rule.getKey().length())).map(Map.Entry::getValue).orElse(null);
+    }
+
+    /** Marża wymagana pozycji: reguła dostawcy, domyślna marża dostawcy, marża nomenklatury; brak = {@code null}. */
+    private static BigDecimal requiredMargin(String subfamily, Pricing pricing) {
+        BigDecimal rule = supplierRule(subfamily, pricing);
+        if (rule != null) {
+            return rule;
+        }
+        if (pricing.supplierDefault() != null) {
+            return pricing.supplierDefault();
+        }
+        return subfamily != null ? pricing.nomenclature().get(subfamily) : null;
+    }
+
+    /**
+     * Uwaga o za wysokiej marży ({@link Margin#isTooHigh}): zwykle zła cena zakupu (sztuka zamiast opakowania) albo
+     * zakup z promocji. Artykuł w trwającej promocji z kasy jest w porządku, więc bez uwagi.
+     */
+    static String highMargin(BigDecimal margin, BigDecimal required, boolean promotion) {
+        if (promotion || !Margin.isTooHigh(margin, required)) {
+            return null;
+        }
+        return "Za wysoka marża " + margin.stripTrailingZeros().toPlainString() + "%"
+                + (required != null ? " (wymagana " + required.stripTrailingZeros().toPlainString() + "%)" : "")
+                + ": sprawdź cenę zakupu i ilość w opakowaniu";
     }
 
     /**

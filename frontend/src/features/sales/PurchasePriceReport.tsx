@@ -390,7 +390,7 @@ function PriceRow({
   const lowestPrices = row.cells.map(cellLowest).filter((price) => price != null)
   // Przy podejrzeniu innego opakowania nie pokazujemy, kto kupuje taniej: ceny są nieporównywalne.
   const lowest = lowestPrices.length > 1 && !row.packSuspect ? Math.min(...lowestPrices) : null
-  const linkSource = row.cells.find((cell) => cell.itm8 && cell.prices.length > 0)
+  const linkSource = row.cells.find((cell) => cell.itm8 && !cell.formerCode && cell.prices.length > 0)
   const bought = row.cells.some((cell) => cell.prices.length > 0)
 
   return (
@@ -494,15 +494,17 @@ function StoreCell({
   linkable: boolean
   onLink: () => void
 }) {
-  // Statystyki artykułu w sklepie tej kolumny (jego kartoteka, sprzedaż i dostawy).
-  const stats = cell.itm8 ? (
-    <ArticleStatsButton
-      storeId={store.id}
-      article={{ itm8: cell.itm8, name: cell.name ?? row.name, ean: row.ean }}
-      label={`Statystyki artykułu w sklepie ${store.number}`}
-      className="mt-1"
-    />
-  ) : null
+  // Statystyki artykułu w sklepie tej kolumny (jego kartoteka, sprzedaż i dostawy). Towar pod dawnym kodem ich nie ma:
+  // karta tego ITM8 pokazałaby artykuł, który ma ten kod w kartotece.
+  const stats =
+    cell.itm8 && !cell.formerCode ? (
+      <ArticleStatsButton
+        storeId={store.id}
+        article={{ itm8: cell.itm8, name: cell.name ?? row.name, ean: row.ean }}
+        label={`Statystyki artykułu w sklepie ${store.number}`}
+        className="mt-1"
+      />
+    ) : null
 
   if (cell.prices.length === 0) {
     if (linkable) {
@@ -559,6 +561,14 @@ function StoreCell({
           title="Cena zakupu z cadencier tego sklepu (za sztukę porównania)"
         >
           cad. {priceLabel(comparedCadencier(cell))}
+        </span>
+      )}
+      {cell.formerCode && cell.itm8 && (
+        <span
+          className="max-w-40 truncate text-xs text-amber-800 dark:text-amber-300"
+          title={`Kod ${shortItm8(cell.itm8)} ma (albo miał) w kartotece inny towar, a przyjęcie jest na ten towar`}
+        >
+          dawny kod {shortItm8(cell.itm8)}
         </span>
       )}
       {(row.linked || (cell.packFactor ?? 1) !== 1) && cell.name && cell.name !== row.name && (
@@ -778,8 +788,9 @@ function LinkDialog({
   const storeOf = (id: string): LinkStore => stores.find((store) => store.id === id)!
   // Źródło: artykuł sklepu z zakupem, inny niż sklep, w którym brakuje odpowiednika.
   const source =
-    row.cells.find((cell) => cell.itm8 && cell.prices.length > 0 && cell.storeId !== targetStoreId) ??
-    row.cells.find((cell) => cell.itm8)!
+    row.cells.find(
+      (cell) => cell.itm8 && !cell.formerCode && cell.prices.length > 0 && cell.storeId !== targetStoreId,
+    ) ?? row.cells.find((cell) => cell.itm8 && !cell.formerCode)!
   const candidates = usePurchasePriceLinkCandidates(storeId, query, { storeId: source.storeId, itm8: source.itm8! })
 
   const linked: ExistingLink[] = row.cells

@@ -238,6 +238,8 @@ public class TurnoverFileService {
     public TurnoverRuleImport learn(UUID storeId, MultipartFile file, YearMonth month, UUID userId) {
         TurnoverCsv csv = TurnoverCsv.parse(TurnoverCategoryService.bytes(file));
         YearMonth period = period(csv, month);
+        // Uzupełniony plik z portalu ma tych samych dostawców DDD co szablon: też zapamiętujemy ich NIP-y do wierności.
+        dddSuppliers.remember(storeId, csv.suppliers(), period);
         Columns columns = columns(csv, Map.of());
         Map<String, Map<String, Segment>> bought = purchases(storeId, csv, period, columns);
 

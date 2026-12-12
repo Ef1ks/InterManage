@@ -2,6 +2,7 @@ package com.intermanage.backend;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -108,6 +109,32 @@ class NegativeStockIntegrationTests {
                 .andExpect(jsonPath("$.items[1].lastDeliveryDate").value(today.minusDays(30).toString()))
                 .andExpect(jsonPath("$.items[1].daysSinceDelivery").value(30))
                 .andExpect(jsonPath("$.items[1].supplierCode").value("7"));
+    }
+
+    /** Zrobione i „nie poprawiamy” znikają z raportu na stałe; przywrócenie z listy oddaje artykuł do raportu. */
+    @Test
+    void markedArticlesLeaveReportUntilRestored() throws Exception {
+        String url = "/api/stores/" + store + "/reports/excluded-articles/NEGATIVE_STOCK";
+        mvc.perform(post(url).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itm8s\":[\"" + NEVER_DELIVERED + "\"],\"reason\":\"BLOCKED\"}"))
+                .andExpect(status().isBadRequest());
+        String created = mvc.perform(post(url).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itm8s\":[\"" + NEVER_DELIVERED + "\"],\"reason\":\"DONE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].reason").value("DONE"))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(post(url).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itm8s\":[\"" + NEVER_DELIVERED + "\"],\"reason\":\"NOT_FIXED\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(report()).andExpect(jsonPath("$.items[*].itm8", containsInAnyOrder(OLD_DELIVERY)));
+        mvc.perform(get(url).cookie(owner))
+                .andExpect(jsonPath("$[*].itm8", containsInAnyOrder(NEVER_DELIVERED)))
+                .andExpect(jsonPath("$[0].reason").value("NOT_FIXED"));
+
+        String id = JsonPath.read(created, "$[0].id");
+        mvc.perform(delete(url + "/" + id).cookie(owner).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(report())
+                .andExpect(jsonPath("$.items[*].itm8", containsInAnyOrder(NEVER_DELIVERED, OLD_DELIVERY)));
     }
 
     @Test

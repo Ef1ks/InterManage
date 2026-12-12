@@ -1,7 +1,10 @@
 package com.intermanage.backend.basedelivery.component;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.intermanage.backend.common.component.MacroSteps;
@@ -43,12 +46,45 @@ public final class MeaCodeMacro {
 
     /** Kod trafia do linii makra i do wyrażenia regularnego, więc tylko litery i cyfry. */
     private static final Pattern CODE = Pattern.compile("[A-Za-z0-9]{1,20}");
+    private static final String STEP_PREFIX = "kod MEA ";
+    /** Linia podsumowania odtwarzacza po ostatnim pliku kodu. */
+    private static final Pattern FILES = Pattern.compile("(?m)^\\s*(\\w+): obsłużone pliki: (\\d+)");
 
     private MeaCodeMacro() {
     }
 
     public static boolean isCode(String code) {
         return code != null && CODE.matcher(code).matches();
+    }
+
+    /** Kody makra w kolejności kroków (z linii {@code #STEP|kod MEA …}, więc także w makrze wznowionym). */
+    public static List<String> codes(String macro) {
+        return MacroSteps.names(macro).stream().filter(name -> name.startsWith(STEP_PREFIX))
+                .map(name -> name.substring(STEP_PREFIX.length()).strip()).filter(MeaCodeMacro::isCode).toList();
+    }
+
+    /**
+     * Kody, które makro na pewno wpisało (jak {@code meaResult} w {@code mea-result.ts}). Podsumowanie odtwarzacza ma
+     * „52817: obsłużone pliki: 2” po ostatnim pliku kodu: 0 = kod bez pliku do przetworzenia, nie wpisany. Udane makro:
+     * kod bez linii też jest wpisany (koniec na limicie plików albo za długie podsumowanie). Przerwane: tylko kody
+     * z plikami i kody z kroków skończonych przed błędem ({@code stepsDone}).
+     */
+    public static List<String> entered(List<String> codes, boolean done, Integer stepsDone, String message) {
+        Map<String, Integer> files = new HashMap<>();
+        Matcher matcher = FILES.matcher(message == null ? "" : message);
+        while (matcher.find()) {
+            files.put(matcher.group(1), Integer.parseInt(matcher.group(2)));
+        }
+        int finished = stepsDone == null ? 0 : Math.min(stepsDone, codes.size());
+        List<String> entered = new ArrayList<>();
+        for (int i = 0; i < codes.size(); i++) {
+            Integer count = files.get(codes.get(i));
+            boolean ok = count != null ? count > 0 : done || i < finished;
+            if (ok) {
+                entered.add(codes.get(i));
+            }
+        }
+        return entered;
     }
 
     public static String build(List<String> codes) {
@@ -63,7 +99,7 @@ public final class MeaCodeMacro {
                 throw new IllegalArgumentException("Niedozwolony kod MEA: " + code);
             }
             String label = "mea-" + code;
-            out.add(MacroSteps.step("kod MEA " + code));
+            out.add(MacroSteps.step(STEP_PREFIX + code));
             out.add("# Kod MEA " + code);
             for (int file = 1; file <= MAX_FILES; file++) {
                 String typed = label + "-" + file;

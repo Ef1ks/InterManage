@@ -57,6 +57,10 @@ public class MeaCodeService {
         this.mapper = mapper;
     }
 
+    /** Bon z bazy albo gazetka wgrane pierwszy raz: mogą mieć nowe kody do wpisania. */
+    public record NewDocument(UUID storeId) {
+    }
+
     /** Kody do wpisania (z najnowszym bonem, w którym są) i ostatnie potwierdzenia. */
     @Transactional(readOnly = true)
     public MeaOverview overview(UUID storeId) {
@@ -86,16 +90,31 @@ public class MeaCodeService {
     /** Potwierdza wpisanie kodów; kody już wpisane wcześniej pomija, a gdy nie zostaje żaden, nic nie zapisuje. */
     @Transactional
     public MeaOverview confirm(UUID storeId, MeaConfirmRequest request, UUID userId) {
+        confirmCodes(storeId, request.codes(), userId);
+        return overview(storeId);
+    }
+
+    /**
+     * Potwierdzenie kodów wpisanych makrem na komputerze sklepu, w imieniu osoby, która je zleciła ({@code userId}
+     * puste: automat po wgraniu dokumentu). Zwraca liczbę nowo potwierdzonych kodów.
+     */
+    @Transactional
+    public int confirmEntered(UUID storeId, List<String> codes, UUID userId) {
+        return confirmCodes(storeId, codes, userId);
+    }
+
+    private int confirmCodes(UUID storeId, List<String> requested, UUID userId) {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
         Set<String> active = confirmations.findActiveCodes(storeId);
-        Set<String> codes = request.codes().stream().map(String::strip).filter(code -> !active.contains(code))
+        Set<String> codes = requested.stream().map(String::strip).filter(code -> !active.contains(code))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         if (!codes.isEmpty()) {
-            MeaConfirmation confirmation = new MeaConfirmation(store, users.getReferenceById(userId));
+            MeaConfirmation confirmation = new MeaConfirmation(store,
+                    userId == null ? null : users.getReferenceById(userId));
             codes.forEach(confirmation::addCode);
             confirmations.saveAndFlush(confirmation);
         }
-        return overview(storeId);
+        return codes.size();
     }
 
     /** Cofnięcie potwierdzenia (znacznik): jego kody wracają do wpisania. */

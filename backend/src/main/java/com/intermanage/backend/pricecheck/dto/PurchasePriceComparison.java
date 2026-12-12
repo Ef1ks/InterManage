@@ -53,7 +53,8 @@ public record PurchasePriceComparison(
      */
     public record Cell(UUID storeId, String itm8, String name, UUID linkId, BigDecimal packFactor,
             BigDecimal cadencierPrice,
-            List<Price> prices) {
+            List<Price> prices,
+            boolean formerCode) {
     }
 
     /**

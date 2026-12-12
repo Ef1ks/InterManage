@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -25,6 +26,7 @@ import com.intermanage.backend.sales.dto.NegativeStockReport;
 import com.intermanage.backend.sales.dto.NegativeStockReport.Counterpart;
 import com.intermanage.backend.sales.dto.NegativeStockReport.Item;
 import com.intermanage.backend.sales.dto.NegativeStockRequest;
+import com.intermanage.backend.sales.entity.ArticleExclusionReport;
 import com.intermanage.backend.sales.repository.NegativeStockRepository;
 import com.intermanage.backend.sales.repository.NegativeStockRepository.ArticleReceipts;
 import com.intermanage.backend.sales.repository.NegativeStockRepository.NegativeArticle;
@@ -58,14 +60,17 @@ public class NegativeStockService {
     private final SaleRepository sales;
     private final ProductImportRepository productImports;
     private final StoreRepository stores;
+    private final ReportArticleExclusionService exclusions;
 
     public NegativeStockService(NegativeStockRepository negatives, StockGapRepository gaps, SaleRepository sales,
-            ProductImportRepository productImports, StoreRepository stores) {
+            ProductImportRepository productImports, StoreRepository stores,
+            ReportArticleExclusionService exclusions) {
         this.negatives = negatives;
         this.gaps = gaps;
         this.sales = sales;
         this.productImports = productImports;
         this.stores = stores;
+        this.exclusions = exclusions;
     }
 
     public NegativeStockReport report(UUID storeId, NegativeStockRequest request) {
@@ -111,9 +116,14 @@ public class NegativeStockService {
                 .collect(Collectors.groupingBy(NegativeStockRepository.Counterpart::getNegativeItm8,
                         Collectors.mapping(NegativeStockService::counterpart, Collectors.toList())));
 
+        // Oznaczone jako zrobione albo „nie poprawiamy” znikają z raportu na stałe (do przywrócenia z listy).
+        Set<String> excluded = exclusions.excludedItm8s(storeId, ArticleExclusionReport.NEGATIVE_STOCK);
         List<Item> items = new ArrayList<>();
         for (NegativeArticle article : negatives.findArticles(storeId, salesFrom, salesTo,
                 nomenclatures.toArray(String[]::new))) {
+            if (excluded.contains(article.getItm8())) {
+                continue;
+            }
             if (!isReported(article.getSubfamilyCode(), withProduction || !nomenclatures.isEmpty())) {
                 continue;
             }
