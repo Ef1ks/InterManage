@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import type {
@@ -83,17 +83,23 @@ export function useMeaDocument(storeId: string, number: string) {
   })
 }
 
-/** Sprzedaż artykułów dokumentu MEA w tygodniach czwartek-środa z promocjami (pod pozycjami i w panelu artykułu). */
-export function useMeaArticleSales(storeId: string, itm8s: string[]) {
-  return useQuery({
-    queryKey: [...listKey(storeId), 'article-sales', itm8s],
-    queryFn: () => {
-      const params = new URLSearchParams()
-      itm8s.forEach((itm8) => params.append('itm8', itm8))
-      return api<MeaArticleSales>(`/stores/${storeId}/mea/article-sales?${params}`)
-    },
-    enabled: itm8s.length > 0,
-    staleTime: 10 * 60 * 1000,
+/**
+ * Sprzedaż artykułów dokumentu MEA w tygodniach czwartek-środa z promocjami (pod pozycjami i w panelu artykułu),
+ * osobno dla każdej paczki pozycji: strona prosi tylko o paczki, do których pracownik doszedł, a duża gazetka
+ * (ponad 300 artykułów) nie trafia w limit serwera ani w długość adresu. Wynik w kolejności `blocks`.
+ */
+export function useMeaArticleSalesBlocks(storeId: string, blocks: string[][]) {
+  return useQueries({
+    queries: blocks.map((itm8s) => ({
+      queryKey: [...listKey(storeId), 'article-sales', itm8s],
+      queryFn: () => {
+        const params = new URLSearchParams()
+        itm8s.forEach((itm8) => params.append('itm8', itm8))
+        return api<MeaArticleSales>(`/stores/${storeId}/mea/article-sales?${params}`)
+      },
+      enabled: itm8s.length > 0,
+      staleTime: 10 * 60 * 1000,
+    })),
   })
 }
 
