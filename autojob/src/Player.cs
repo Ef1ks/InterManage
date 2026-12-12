@@ -130,6 +130,7 @@ sealed partial class Player
         finally
         {
             PartMode = false;
+            CloseKeptPdfFrames();
             CleanupCom();
         }
     }

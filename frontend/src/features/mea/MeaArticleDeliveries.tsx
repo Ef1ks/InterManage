@@ -1,6 +1,8 @@
 import { useQueries } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Link } from 'react-router'
 
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { reportsKey, useArticleDeliveries, useArticleMeaHistory } from '@/features/sales/api'
 import { api } from '@/lib/api'
@@ -11,6 +13,9 @@ import { meaDocumentPath } from './paths'
 
 const plain = (value: number | null | undefined) =>
   value == null ? '—' : value.toLocaleString('pl-PL', { maximumFractionDigits: 3 })
+
+/** Ile ostatnich gazetek widać od razu; resztę rozwija przycisk pod listą. */
+const SHOWN = 3
 
 const day = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: '2-digit' })
@@ -71,7 +76,11 @@ export function MeaArticleDeliveries({
 }) {
   const deliveries = useArticleDeliveries(storeId, itm8)
   const history = useArticleMeaHistory(storeId, itm8)
-  const groups = byMea(deliveries.data ?? [], history.data ?? [])
+  const [expanded, setExpanded] = useState(false)
+  const all = byMea(deliveries.data ?? [], history.data ?? [])
+  // Bieżąca gazetka zostaje na liście, nawet gdy nie jest wśród trzech ostatnich.
+  const groups = expanded ? all : all.filter((group, index) => index < SHOWN || group.mea.number === current)
+  const hidden = all.length - groups.length
   const periods = groups.map(({ mea }) =>
     mea.promoFrom && mea.promoTo && mea.promoFrom <= lastSaleDate
       ? { from: mea.promoFrom, to: mea.promoTo < lastSaleDate ? mea.promoTo : lastSaleDate }
@@ -179,6 +188,11 @@ export function MeaArticleDeliveries({
             )
           })}
         </ul>
+      )}
+      {(hidden > 0 || expanded) && all.length > SHOWN && (
+        <Button variant="ghost" size="sm" className="justify-self-start" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? 'Pokaż 3 ostatnie' : `Pokaż starsze (${hidden})`}
+        </Button>
       )}
     </Card>
   )
