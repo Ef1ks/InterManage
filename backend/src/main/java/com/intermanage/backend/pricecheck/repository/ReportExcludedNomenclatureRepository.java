@@ -16,4 +16,7 @@ public interface ReportExcludedNomenclatureRepository extends JpaRepository<Repo
             where n.store.id = :storeId and n.report = :report and n.removedAt is null
             order by n.code""")
     List<ReportExcludedNomenclature> findActive(UUID storeId, ReviewedReport report);
+
+    /** Czy sklep kiedykolwiek zmieniał listę raportu (także wpisy już usunięte). */
+    boolean existsByStoreIdAndReport(UUID storeId, ReviewedReport report);
 }

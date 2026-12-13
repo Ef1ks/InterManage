@@ -2,7 +2,6 @@ import { useDeferredValue, useMemo, useState } from 'react'
 import { ChartColumnIcon, InfoIcon } from 'lucide-react'
 import { Link } from 'react-router'
 
-import { BackLink } from '@/components/BackLink'
 import { SegmentedField, SelectField } from '@/components/form'
 import { SearchInput } from '@/components/SearchInput'
 import { SortableHead } from '@/components/SortableHead'
@@ -10,10 +9,19 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { formatMoney } from '@/features/documents/format'
+import { formatDocumentDate, formatMoney } from '@/features/documents/format'
 import { type SalesChartTarget, usePromotionReport, useSalesReportsOverview } from '@/features/sales/api'
-import { salesPaths } from '@/features/sales/paths'
-import { StatTile } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { FilterGroup, StatTile } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
   MODE_PARAMS,
@@ -23,7 +31,6 @@ import {
 } from '@/features/sales/report-period'
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import { dayCount, daysLabel, formatRange, PERIOD_MODES, type PeriodMode } from '@/features/sales/periods'
-import { ApiError } from '@/lib/api'
 import { parseIsoDate } from '@/lib/dates'
 import { matchesSearch } from '@/lib/search'
 import { type SortAccessors, useTableSort } from '@/lib/table-sort'
@@ -150,46 +157,76 @@ export function PromotionReport({ storeId }: { storeId: string }) {
   const { mode, customError, range } = period
 
   const report = usePromotionReport(storeId, range, !customError && !overview.isPending)
+  const source =
+    (Object.keys(SOURCE_PARAMS) as Source[]).find((key) => SOURCE_PARAMS[key] === params.get('zrodlo')) ?? 'all'
+  const region = params.get('rejon') ?? ALL_REGIONS
+  const regions = useMemo(
+    () =>
+      [
+        ...new Map(
+          (report.data?.promotions ?? []).filter((row) => row.regionCode).map((row) => [row.regionCode!, row]),
+        ).values(),
+      ]
+        .map((row) => ({ value: row.regionCode!, label: row.regionName ?? row.regionCode! }))
+        .sort((a, b) => a.value.localeCompare(b.value)),
+    [report.data],
+  )
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <h2 className="mb-1 text-xl font-semibold tracking-tight">Skuteczność promocji</h2>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader title="Skuteczność promocji">
         Promocje sklepu kończące się w okresie, bez artykułów w promocji gazetkowej. Każdą porównujemy ze sprzedażą tego
         artykułu w 28 dniach przed nią: czy dała więcej marży zł, niż artykuł zarobiłby bez promocji. Marża liczy się z
         kosztu FIFO, więc tani zakup pod promocję jest w niej uwzględniony.
-      </p>
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <SegmentedField
-          label="Okres"
-          options={MODES}
-          value={mode}
-          onChange={(next) => setParam({ okres: MODE_PARAMS[next] })}
-        />
-
-        <PeriodPicker period={period} update={setParam} />
-
-        {!customError && (
-          <p className="border-t pt-4 text-sm tabular-nums">
-            <span className="font-medium">{formatRange(range)}</span>
-            <span className="text-muted-foreground"> · promocje kończące się w tych {daysLabel(dayCount(range))}</span>
-          </p>
-        )}
-      </Card>
+      <ReportFilters
+        hint={
+          !customError && (
+            <span className="tabular-nums">
+              <span className="font-medium text-foreground">{formatRange(range)}</span> · promocje kończące się w tych{' '}
+              {daysLabel(dayCount(range))}
+            </span>
+          )
+        }
+      >
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={MODES}
+              value={mode}
+              onChange={(next) => setParam({ okres: MODE_PARAMS[next] })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Data">
+            <PeriodPicker period={period} update={setParam} />
+          </FilterGroup>
+          <FilterGroup legend="Promocje">
+            <SegmentedField
+              label="Skąd promocje"
+              size="field"
+              options={SOURCE_OPTIONS}
+              value={source}
+              onChange={(next) => setParam({ zrodlo: SOURCE_PARAMS[next] })}
+            />
+          </FilterGroup>
+        </ReportFilterRow>
+        <ReportFilterGrid>
+          <FilterGroup legend="Rejon">
+            <SelectField
+              label="Rejon"
+              options={[{ value: ALL_REGIONS, label: 'Wszystkie rejony' }, ...regions]}
+              value={region}
+              onChange={(next) => setParam({ rejon: next && next !== ALL_REGIONS ? next : null })}
+            />
+          </FilterGroup>
+        </ReportFilterGrid>
+      </ReportFilters>
 
       {customError ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">
-            {report.error instanceof ApiError ? report.error.message : 'Nie udało się policzyć raportu'}
-          </p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError error={report.error} onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-96 rounded-xl" />
       ) : (
@@ -221,13 +258,6 @@ function Promotions({
   const [chart, setChart] = useState<SalesChartTarget | null>(null)
   const [limit, setLimit] = useState(PAGE_SIZE)
 
-  const regions = useMemo(
-    () =>
-      [...new Map(report.promotions.filter((row) => row.regionCode).map((row) => [row.regionCode!, row])).values()]
-        .map((row) => ({ value: row.regionCode!, label: row.regionName ?? row.regionCode! }))
-        .sort((a, b) => a.value.localeCompare(b.value)),
-    [report.promotions],
-  )
   // Zakładki ocen liczą promocje po pozostałych filtrach, a lista dodatkowo po ocenie.
   const matching = useMemo(
     () =>
@@ -266,7 +296,7 @@ function Promotions({
       <ListNotice report={report} />
       <LeafletNotice report={report} />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ReportStats>
         <StatTile
           label="Promocje"
           value={String(matching.length)}
@@ -289,7 +319,7 @@ function Promotions({
           detail={losing.length ? `zabrały ${formatMoney(Math.abs(lost))} zł marży` : 'brak'}
           tone={losing.length ? 'bad' : undefined}
         />
-      </div>
+      </ReportStats>
 
       <div role="tablist" aria-label="Ocena" className="mb-3 flex flex-wrap gap-2">
         <VerdictTab
@@ -311,35 +341,45 @@ function Promotions({
         ))}
       </div>
 
-      <div className="mb-3 grid gap-3 rounded-xl border bg-card p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
-        <SearchInput value={query} onChange={setQuery} placeholder="Szukaj: artykuł, marka, EAN, ITM8" />
-        <SelectField
-          label="Rejon"
-          options={[{ value: ALL_REGIONS, label: 'Wszystkie rejony' }, ...regions]}
-          value={region}
-          onChange={(next) => setParam({ rejon: next && next !== ALL_REGIONS ? next : null })}
+      <ReportToolbar
+        search={<SearchInput value={query} onChange={setQuery} placeholder="Szukaj: artykuł, marka, EAN, ITM8" />}
+      >
+        {filtersActive && (
+          <Button variant="ghost" size="lg" onClick={() => setParam({ szukaj: null, rejon: null, zrodlo: null })}>
+            Wyczyść filtry
+          </Button>
+        )}
+        <ReportExportButtons
+          storeId={storeId}
+          disabled={sorted.length === 0}
+          table={() => ({
+            title: 'Skuteczność promocji',
+            notes: [`Promocje kończące się ${formatRange({ from: report.from, to: report.to })}`],
+            columns: [
+              { header: 'ITM8', value: (row) => row.itm8.replace(/^0+/, ''), width: 10 },
+              { header: 'EAN', value: (row) => row.ean, width: 15 },
+              { header: 'Nazwa', value: (row) => row.name, width: 34 },
+              { header: 'Marka', value: (row) => row.brand, width: 14 },
+              { header: 'Rejon', value: (row) => row.regionName ?? row.regionCode, width: 18 },
+              { header: 'Z listy', value: (row) => (row.listed ? 'tak' : 'nie'), width: 7 },
+              { header: 'Od', value: (row) => formatDocumentDate(row.startDate), width: 11 },
+              { header: 'Do', value: (row) => formatDocumentDate(row.endDate), width: 11 },
+              { header: 'Cena zwykła', kind: 'money', value: (row) => row.regularPrice },
+              { header: 'Cena promocji', kind: 'money', value: (row) => row.promoPrice },
+              { header: 'Rabat %', kind: 'percent', value: (row) => row.discountPercent },
+              { header: 'Ilość', kind: 'number', value: (row) => row.quantity },
+              { header: 'Dziennie przed', kind: 'number', value: (row) => row.baseQuantityPerDay },
+              { header: 'Dziennie w promocji', kind: 'number', value: (row) => row.quantityPerDay },
+              { header: 'Sprzedaż brutto', kind: 'money', value: (row) => row.saleValueGross },
+              { header: 'Marża zł', kind: 'money', value: (row) => row.marginValue },
+              { header: 'Marża %', kind: 'percent', value: (row) => row.marginPercent },
+              { header: 'Wynik zł', kind: 'money', value: (row) => row.extraMargin },
+              { header: 'Ocena', value: (row) => VERDICTS[row.verdict].label, width: 16 },
+            ],
+            rows: sorted,
+          })}
         />
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:col-span-2">
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">
-            Promocje
-            <SegmentedField
-              label="Skąd promocje"
-              options={SOURCE_OPTIONS}
-              value={source}
-              onChange={(next) => setParam({ zrodlo: SOURCE_PARAMS[next] })}
-            />
-          </span>
-          {filtersActive && (
-            <Button
-              variant="ghost"
-              className="ml-auto"
-              onClick={() => setParam({ szukaj: null, rejon: null, zrodlo: null })}
-            >
-              Wyczyść filtry
-            </Button>
-          )}
-        </div>
-      </div>
+      </ReportToolbar>
 
       {sorted.length === 0 ? (
         <Card className="items-center px-6 py-10 text-center">

@@ -25,6 +25,7 @@ import org.springframework.security.web.csrf.CsrfFilter;
 
 import com.intermanage.backend.activity.component.StoreEventBuffer;
 import com.intermanage.backend.admin.component.AdminLogBuffer;
+import com.intermanage.backend.admin.component.RequestDescriptions;
 import com.intermanage.backend.admin.component.RequestLogContent;
 import com.intermanage.backend.admin.component.RequestLogFilter;
 import com.intermanage.backend.activity.component.StoreEventFilter;
@@ -55,7 +56,8 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService,
             BackgroundAccounts backgroundAccounts, WorkdayLock workdayLock, IdleLock idleLock,
             AutoLogout autoLogout, AdminSession adminSession, RequestLimits requestLimits,
-            StoreEventBuffer storeEvents, AdminLogBuffer adminLogs, RequestLogContent requestContent)
+            StoreEventBuffer storeEvents, AdminLogBuffer adminLogs, RequestLogContent requestContent,
+            RequestDescriptions requestDescriptions)
             throws Exception {
         http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -119,7 +121,7 @@ public class SecurityConfig {
                 // Limity zapytań przed CSRF i JWT, żeby żądania ponad limit nie sięgały do bazy.
                 .addFilterBefore(new RateLimitFilter(requestLimits), CsrfFilter.class)
                 // Logi panelu administratora: każde żądanie, też odrzucone limitem albo bez logowania.
-                .addFilterBefore(new RequestLogFilter(adminLogs, requestContent), RateLimitFilter.class)
+                .addFilterBefore(new RequestLogFilter(adminLogs, requestContent, requestDescriptions), RateLimitFilter.class)
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService, backgroundAccounts, workdayLock, idleLock,
                                 autoLogout, adminSession),
                         AnonymousAuthenticationFilter.class)

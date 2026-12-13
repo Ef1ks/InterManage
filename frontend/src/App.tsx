@@ -81,6 +81,7 @@ import { StoreUsersPage } from '@/features/store-users/StoreUsersPage'
 import { StoreResultsPage } from '@/features/store-results/StoreResultsPage'
 import { ShelfMapPage } from '@/features/shelf-map/ShelfMapPage'
 import { DeliveryIntakePage } from '@/features/delivery-intake/DeliveryIntakePage'
+import { SupplierOffersPage } from '@/features/supplier-offers/SupplierOffersPage'
 
 /** Gotowe moduły; reszta kategorii pokazuje stronę "w przygotowaniu". */
 const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
@@ -106,6 +107,7 @@ const TOOL_PAGES: Partial<Record<PermissionCategory, ReactNode>> = {
   STORE_RESULTS: <StoreResultsPage />,
   SHELF_MAP: <ShelfMapPage />,
   DELIVERY_INTAKE: <DeliveryIntakePage />,
+  SUPPLIER_OFFERS: <SupplierOffersPage />,
 }
 
 /** Raporty były pod /sprzedaz: stare linki (zadania, zakładki) prowadzą do tej samej podstrony z tymi samymi filtrami. */

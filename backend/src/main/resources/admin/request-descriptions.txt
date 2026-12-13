@@ -1,0 +1,1310 @@
+# Opisy żądań do API na stronie Żądania w panelu administratora (RequestDescriptions).
+#
+# == Obszar | prefiks        nowa sekcja; prefiks "~" to /api/stores/{storeId}, bez prefiksu ścieżki są pełne
+# METODA ścieżka | opis      ścieżka od /api jest pełna, inna dopisuje się do prefiksu sekcji, brak = sam prefiks
+#
+# Znacznik na końcu opisu:
+#   @auto  żądanie zawsze automatyczne (liczniki, odświeżanie w tle, programy w sklepie), bez względu na nagłówek
+#   @user  zawsze wywołane przez osobę (np. odbicie karty w kiosku, lista wysłana z kolektora)
+# Bez znacznika o tym, kto wysłał żądanie, decyduje nagłówek X-Request-Origin z przeglądarki.
+# Każdy endpoint musi tu mieć opis (RequestDescriptionsIntegrationTests).
+
+== Dziennik sklepu | ~/events
+GET | Dziennik sklepu
+GET /filters | Dziennik sklepu: filtry
+GET /api/settings/events | Dziennik firmy
+GET /api/settings/events/filters | Dziennik firmy: filtry
+
+== Panel administratora | /api/admin
+GET /alerts/summary | Licznik alertów @auto
+GET /alerts/open | Otwarte alerty
+GET /alerts/resolved | Sprawdzone alerty
+GET /alerts/rules | Reguły alertów („Co sprawdzam”)
+POST /alerts/check | Sprawdzenie alertów teraz
+POST /alerts/{id}/resolve | Alert oznaczony jako sprawdzony
+POST /alerts/resolve-all | Wszystkie alerty sprawdzone
+POST /alerts/{id}/reopen | Przywrócenie alertu
+POST /auth/login | Logowanie do panelu: hasło
+POST /auth/enrollment | Logowanie do panelu: połączenie aplikacji z kodami
+POST /auth/code | Logowanie do panelu: kod z aplikacji
+POST /auth/logout | Wylogowanie z panelu
+GET /requests | Lista żądań
+GET /logins | Lista logowań
+GET /logs | Log serwera na żywo @auto
+GET /jobs | Zadania w tle
+GET /server | Stan serwera i bazy
+GET /session | Sesja panelu
+
+== Makra na komputerze sklepu | ~/agent-macros
+GET /computers | Komputery do makr
+POST /itm8-collect | Makro: zbieranie ITM8
+POST /itm8-apply | Makro: wpisanie ITM8
+POST /mea-codes | Makro: kody MEA
+POST /plu-codes | Makro: kody PLU
+POST /deposits | Makro: kaucje
+POST /pro-import | Makro: wczytanie pliku .PRO
+POST /base-receive | Makro: przyjęcie dostawy z bazy
+POST /base-close | Makro: zamknięcie dostawy z bazy
+POST /cad-priorities | Makro: priorytety z cadencier
+POST /plu-priorities | Makro: priorytety PLU
+POST /invoice-close | Makro: zamknięcie faktury
+POST /correction | Makro: korekta
+POST /protocol | Makro: protokół
+POST /data-update | Makro: aktualizacja danych z Mercalys
+GET /pending-labels | Oczekujące etykiety: stan
+POST /pending-labels | Oczekujące etykiety: wydruk teraz
+POST /pending-labels/price-change | Oczekujące etykiety po zmianie cen
+GET /recent | Ostatnie makra
+GET /{id} | Stan makra
+POST /{id}/cancel | Anulowanie makra
+POST /{id}/move | Makro przeniesione na inny komputer
+POST /{id}/restore | Przywrócenie anulowanego makra
+GET /product-file | Plik artykułów do makra
+POST /{id}/loaded | Makro: plik wczytany
+POST /{id}/retry | Ponowienie makra
+POST /{id}/resume | Wznowienie makra od kroku
+GET ~/imports/agent-files | Raporty wgrane przez agenta
+
+== Na żywo | ~/live
+GET | Strumień zmian na żywo @auto
+
+== ARetilo (agent sklepu) | /api/store-agent
+POST /hello | Agent: zgłoszenie się @auto
+GET /stream | Agent: strumień poleceń @auto
+POST /file-queue/claim | Agent: pobranie plików z kolejki @auto
+POST /machine-state | Agent: stan komputera @auto
+GET /file-queue/wait | Agent: czekanie na pliki @auto
+GET /file-queue/{id}/file | Agent: plik z kolejki @auto
+POST /file-queue/{id}/saved | Agent: plik zapisany @auto
+POST /file-queue/{id}/failed | Agent: plik niezapisany @auto
+POST /events | Agent: zdarzenia @auto
+POST /price-files | Agent: pliki cen z kasy @auto
+POST /athos-history | Agent: dziennik ATHOS @auto
+POST /reports | Agent: początek wgrywania raportu @auto
+PUT /reports/{id}/chunks/{index} | Agent: część raportu @auto
+POST /reports/{id}/finish | Agent: koniec wgrywania raportu @auto
+POST /reports/removed | Agent: raport usunięty z folderu @auto
+POST /report-macro | Agent: makro aktualizacji raportów @auto
+POST /report-macro/finished | Agent: koniec aktualizacji raportów @auto
+GET /reports | Agent: ostatnie wgrania raportów @auto
+GET /update/file | Agent: pobranie aktualizacji @auto
+POST /macro-jobs/poll | Agent: sprawdzenie makr @auto
+POST /macro-jobs/wait | Agent: czekanie na makro @auto
+POST /macro-jobs/{id}/decline | Agent: makro odrzucone @auto
+POST /macro-jobs/{id}/start | Agent: start makra @auto
+POST /macro-jobs/{id}/files | Agent: plik z makra @auto
+POST /macro-jobs/{id}/finish | Agent: koniec makra @auto
+POST /portal/next | Agent: następne zadanie portalu @auto
+POST /portal/tasks/{id}/page | Agent: strona z portalu @auto
+POST /portal/tasks/{id}/file | Agent: plik z portalu @auto
+POST /portal/tasks/{id}/finish | Agent: koniec zadania portalu @auto
+
+== Agenci sklepu | ~/agents
+GET | Lista agentów
+POST | Nowy agent
+DELETE /{agentId} | Usunięcie agenta
+POST /{agentId}/restore | Przywrócenie agenta
+PUT /{agentId}/preferred | Agent preferowany
+POST /{agentId}/remote-help | Połącz zdalnie
+PUT /settings | Ustawienia agentów
+GET /features | Funkcje agenta
+PUT /features/{feature} | Włączenie funkcji agenta
+GET /macro-computers | Komputery dla makr
+PUT /macro-computers/{kind} | Komputer dla rodzaju makra
+GET /status | Stan agenta @auto
+
+== Zużycie AI | ~/ai-usage
+GET | Zużycie AI
+
+== Konto | /api/auth
+GET /accounts | Przełączanie kont: lista
+POST /accounts | Przełączanie kont: dodanie konta
+POST /accounts/two-factor | Przełączanie kont: kod weryfikacji
+POST /accounts/{userId}/switch | Przełączenie konta
+DELETE /accounts/{userId} | Przełączanie kont: usunięcie konta
+POST /accounts/logout | Wylogowanie wszystkich kont
+GET /pin | PIN: stan
+PUT /pin | Ustawienie PIN-u
+PUT /pin/required | PIN wymagany
+GET /auto-logout | Automatyczne wylogowanie: ustawienie
+PUT /auto-logout | Zmiana automatycznego wylogowania
+GET /csrf | Token zabezpieczenia (CSRF)
+POST /login | Logowanie
+POST /login/two-factor | Logowanie: kod weryfikacji
+POST /login/two-factor/resend | Logowanie: ponowne wysłanie kodu
+POST /mobile/login | Logowanie w aplikacji mobilnej
+POST /mobile/login/two-factor | Logowanie w aplikacji mobilnej: kod weryfikacji
+POST /mobile/login/two-factor/resend | Logowanie w aplikacji mobilnej: ponowne wysłanie kodu
+POST /password/reset-request | Nie pamiętam hasła
+GET /password/reset | Sprawdzenie linku do zmiany hasła
+POST /password/reset | Nowe hasło z linku
+POST /activate | Aktywacja konta z linku
+POST /password/setup | Ustawienie pierwszego hasła
+POST /lock | Blokada po bezczynności
+GET /me | Zalogowane konto
+PUT /password | Zmiana hasła
+PUT /download-notifications | Powiadomienia o nowych wersjach programów
+GET /dashboard-settings | Ustawienia pulpitu
+PUT /dashboard-settings | Zapis ustawień pulpitu
+GET /two-factor | Weryfikacja dwuetapowa: stan
+POST /two-factor/totp | Weryfikacja dwuetapowa: kod QR aplikacji
+POST /two-factor/totp/confirm | Weryfikacja dwuetapowa: potwierdzenie aplikacji
+POST /two-factor/email | Weryfikacja dwuetapowa: kody na e-mail
+POST /two-factor/email/confirm | Weryfikacja dwuetapowa: potwierdzenie e-maila
+POST /two-factor/disable | Wyłączenie weryfikacji dwuetapowej
+PUT /avatar | Zmiana zdjęcia profilowego
+DELETE /avatar | Usunięcie zdjęcia profilowego
+POST /avatar/{id}/restore | Przywrócenie zdjęcia profilowego
+GET /avatar/{id} | Zdjęcie profilowe
+PUT /background | Zmiana tła
+PUT /background/veil | Przyciemnienie tła
+DELETE /background | Usunięcie tła
+POST /background/{id}/restore | Przywrócenie tła
+GET /background/{id} | Zdjęcie tła
+GET /layouts/{key} | Układ widoku
+PUT /layouts/{key} | Zapis układu widoku
+
+== Uprawnienia i rangi
+GET /api/permission-categories | Kategorie uprawnień
+GET ~/roles | Rangi sklepu
+POST ~/roles | Nowa ranga
+PUT ~/roles/{roleId} | Zmiana rangi
+PUT ~/roles/order | Kolejność rang
+DELETE ~/roles/{roleId} | Usunięcie rangi
+POST ~/roles/{roleId}/restore | Przywrócenie rangi
+POST ~/roles/offers | Przesłanie hierarchii innemu sklepowi
+POST ~/roles/offers/{offerId}/accept | Przyjęcie przesłanej hierarchii
+POST ~/roles/offers/{offerId}/reject | Odrzucenie przesłanej hierarchii
+DELETE ~/roles/offers/{offerId} | Cofnięcie przesłania hierarchii
+POST ~/roles/offers/{offerId}/undo | Cofnięcie przyjęcia hierarchii
+GET ~/users | Użytkownicy sklepu
+
+== Konta firmy | /api/settings/users
+GET | Lista kont
+POST | Nowe konto
+POST /{id}/activation-link | Ponowny link aktywacyjny
+PUT /{id} | Zmiana konta
+DELETE /{id} | Usunięcie konta
+POST /{id}/restore | Przywrócenie konta
+POST /{id}/two-factor/disable | Wyłączenie weryfikacji dwuetapowej konta
+
+== Kopia zapasowa | /api/settings/backup
+GET | Ustawienia kopii
+PUT | Zapis ustawień kopii
+POST /google/authorize | Połączenie z Dyskiem Google
+GET /google/callback | Powrót z Dysku Google
+DELETE /google | Odłączenie Dysku Google
+POST /runs | Kopia teraz
+
+== Weryfikacja piekarni | ~/bakery-checks
+GET /deliveries | Dostawy do weryfikacji
+GET /recent-suppliers | Ostatni dostawcy
+GET /suppliers/{supplierId}/articles | Artykuły dostawcy
+PUT /suppliers/{supplierId}/articles | Zapis artykułów dostawcy
+GET /articles/{itm8} | Artykuł
+GET | Lista weryfikacji
+POST | Nowa weryfikacja
+GET /{id} | Weryfikacja
+DELETE /{id} | Usunięcie weryfikacji
+POST /{id}/restore | Przywrócenie weryfikacji
+GET /{id}/comparison | Porównanie WZ z fakturą
+POST /{id}/documents | Przypięcie dokumentu
+DELETE /{id}/documents/{documentId} | Odpięcie dokumentu
+GET /{id}/invoice-candidates | Faktury do przypięcia
+POST /{id}/invoices | Przypięcie faktury
+DELETE /{id}/invoices/{invoiceId} | Odpięcie faktury
+POST /{id}/wz/sync | Ponowny odczyt numerów WZ
+POST /{id}/wz | Nowa WZ
+PUT /{id}/wz/{wzId} | Zmiana WZ
+DELETE /{id}/wz/{wzId} | Usunięcie WZ
+POST /{id}/wz/{wzId}/restore | Przywrócenie WZ
+PUT /{id}/wz/{wzId}/scan | Dołączenie skanu WZ
+GET /{id}/wz/{wzId}/scan | Skan WZ
+DELETE /{id}/wz/{wzId}/scan | Usunięcie skanu WZ
+POST /{id}/wz/{wzId}/scan/restore | Przywrócenie skanu WZ
+POST /{id}/wz/{wzId}/scan/read | Odczyt skanu WZ przez AI
+
+== Dostawa z bazy | ~/base-deliveries
+GET | Lista bonów
+POST | Wgranie bonu
+GET /unopened | Niewczytane bony z portalu @auto
+POST /{id}/opened | Bon wczytany
+GET /portal | Bony na portalu
+POST /portal/{number} | Pobranie bonu z portalu
+POST /temporary-notes | Odczyt tymczasowego bonu dostawy
+GET /{id} | Bon dostawy
+GET /{id}/receiving | Wprowadzanie bonu do Mercalys
+GET /{id}/run | Wprowadź całą dostawę: stan
+POST /{id}/run | Wprowadź całą dostawę
+PUT /{id}/receiving/order | Numer zamówienia wpisany ręcznie
+GET /{id}/short-dates/pdf | Wydruk krótkich dat
+POST /price-differences/pdf | Wydruk różnic cen
+GET /{id}/note-file | Plik dostawy dla programu sklepu
+
+== Kody MEA | ~/mea-codes
+GET | Kody MEA
+POST /confirmations | Potwierdzenie kodów MEA
+DELETE /confirmations/{confirmationId} | Cofnięcie potwierdzenia kodów MEA
+POST /confirmations/{confirmationId}/restore | Przywrócenie potwierdzenia kodów MEA
+
+== Karty HACCP rzeźni | ~/butcher
+GET /cards | Lista kart
+GET /cards/{cardId} | Karta
+POST /cards | Nowa karta
+PUT /cards/{cardId} | Zmiana karty
+DELETE /cards/{cardId} | Usunięcie karty
+POST /cards/{cardId}/restore | Przywrócenie karty
+GET /cards/{cardId}/pdf | Wydruk rejestru
+GET /cards/{cardId}/transfers/pdf | Wydruk przesunięć
+GET /form/pdf | Wydruk formularza
+GET /batches | Partie surowca
+
+== Priorytety z cadencier | ~/cadencier-priorities
+GET | Raport priorytetów
+PUT /automatic | Automatyczne priorytety
+POST /macro | Makro priorytetów
+POST /runs | Oznaczenie wprowadzenia
+POST /runs/undo | Cofnięcie oznaczenia
+POST /runs/restore | Przywrócenie oznaczenia
+
+== Plan cadencier i pliki TOP | ~/imports/cadencier-tops
+GET | Pliki TOP i plan
+POST /sync | Sprawdzenie portalu
+POST /plan | Wgranie planu
+
+== Raport kasowy | ~/cash
+GET /report | Raport kasowy
+GET /report/pdf | Wydruk raportu kasowego
+GET /closings | Zamknięte raporty
+GET /closings/{id} | Zamknięty raport
+GET /closings/{id}/pdf | Wydruk zamkniętego raportu
+GET /documents | Historia dokumentów kasowych
+POST /documents | Nowy dokument kasowy
+GET /documents/{id}/pdf | Wydruk dokumentu kasowego
+POST /documents/{id}/cancel | Anulowanie dokumentu kasowego
+POST /documents/{id}/restore | Przywrócenie dokumentu kasowego
+GET /settings | Ustawienia raportu kasowego
+PUT /stamp | Wgranie pieczątki
+DELETE /stamp | Usunięcie pieczątki
+POST /stamp/{stampId}/restore | Przywrócenie pieczątki
+GET /stamp/{stampId} | Pieczątka
+PUT /opening-balance | Stan początkowy kasy
+
+== Czat | /api/chat
+GET /gifs | Wyszukiwanie GIF-ów
+GET /gifs/{id}/file | GIF do wiadomości
+GET /conversations | Lista rozmów
+GET /unread | Licznik nieprzeczytanych @auto
+POST /groups | Nowa grupa
+PUT /conversations/{id}/name | Zmiana nazwy rozmowy
+GET /conversations/{id}/info | Informacje o rozmowie
+PUT /conversations/{id}/description | Zmiana opisu rozmowy
+PUT /conversations/{id}/theme | Zmiana motywu rozmowy
+GET /conversations/{id}/media | Zdjęcia i pliki rozmowy
+GET /conversations/{id}/search | Wyszukiwanie w rozmowie
+PUT /conversations/{id}/logo | Zmiana logo rozmowy
+DELETE /conversations/{id}/logo | Usunięcie logo rozmowy
+POST /conversations/{id}/logo/{logoId}/restore | Przywrócenie logo rozmowy
+GET /conversations/{id}/logo/{logoId} | Logo rozmowy
+PUT /conversations/{id}/members | Zmiana członków rozmowy
+POST /direct | Nowa rozmowa
+GET /conversations/{id}/messages | Wiadomości rozmowy
+POST /conversations/{id}/messages | Wysłanie wiadomości
+GET /settings | Ustawienia czatu
+PUT /settings | Zapis ustawień czatu
+PUT /settings/sound | Własny dźwięk wiadomości
+DELETE /settings/sound | Usunięcie dźwięku wiadomości
+POST /settings/sound/{soundId}/restore | Przywrócenie dźwięku wiadomości
+GET /settings/sound/{soundId} | Dźwięk wiadomości
+GET /profiles/{userId} | Profil osoby
+PUT /profile | Zmiana profilu
+PUT /mutes/users/{userId} | Wyciszenie osoby
+PUT /mutes/conversations/{conversationId} | Wyciszenie rozmowy
+POST /conversations/{id}/read | Rozmowa przeczytana
+POST /conversations/{id}/typing | Pisze…
+POST /messages/{id}/retract | Cofnięcie wiadomości
+POST /messages/{id}/reactions | Reakcja na wiadomość
+POST /messages/{id}/restore | Przywrócenie wiadomości
+GET /attachments/{id} | Pobranie załącznika
+GET /attachments/{id}/view | Zdjęcie z rozmowy
+POST /presence | Obecność (co minutę) @auto
+GET ~/chat/people | Osoby sklepu
+GET ~/chat/candidates | Osoby do nowej rozmowy
+
+== Kolektor (urządzenie) | /api/collector
+POST /pair | Kolektor: parowanie @user
+GET /status | Kolektor: stan @auto
+GET /printers | Kolektor: drukarki @auto
+GET /catalog | Kolektor: kartoteka @auto
+POST /synced | Kolektor: kartoteka wczytana @auto
+POST /log | Kolektor: wysłanie dziennika @user
+POST /lists | Kolektor: wysłanie listy @user
+POST /promotions | Kolektor: wysłanie promocji @user
+GET /program | Kolektor: sprawdzenie aktualizacji @auto
+GET /program/{name} | Kolektor: pobranie aktualizacji @auto
+GET /setup | Kolektor: instalator
+GET /shelf/status | Kolektor: mapa sklepu, stan @auto
+GET /shelf/data | Kolektor: mapa sklepu, dane @auto
+GET /shelf/rounds/{id} | Kolektor: obchód dat ważności
+POST /shelf/rounds/{id}/finished | Kolektor: koniec obchodu @user
+POST /shelf/actions | Kolektor: działania przy datach ważności @user
+
+== Pliki z kolektora | ~/collector-files
+GET | Lista plików
+GET /count | Licznik plików w menu @auto
+POST | Nowy plik
+GET /{id} | Plik z kolektora
+GET /{id}/file | Pobranie pliku dla programu sklepu
+POST /{id}/loaded | Plik wgrany
+GET /{id}/xlsx | Plik w Excelu
+GET /{id}/pdf | Wydruk pliku
+DELETE /{id} | Usunięcie pliku
+POST /{id}/restore | Przywrócenie pliku
+
+== Listy z kolektora | ~/collector-lists
+GET | Listy
+GET /count | Licznik list w menu @auto
+GET /details | Zawartość list
+POST /protocols/{kind} | Protokół z list
+POST /protocols/{kind}/saved | Protokół zapisany
+POST /order/saved | Zamówienie z list zapisane
+DELETE /{listId}/protocols/{protocolId} | Cofnięcie protokołu
+GET /export/xlsx | Listy w Excelu
+GET /export/pdf | Wydruk list
+DELETE /{listId} | Usunięcie listy
+POST /{listId}/restore | Przywrócenie listy
+
+== Promocje z kolektora | ~/collector-promotions
+GET | Lista promocji
+GET /count | Licznik promocji w menu @auto
+GET /{id} | Promocja
+POST /{id}/macro | Makro promocji
+POST /{id}/inserted | Promocja wstawiona
+DELETE /{id} | Usunięcie promocji
+POST /{id}/restore | Przywrócenie promocji
+
+== Kolektory | ~/collectors
+GET /night | Cisza nocna
+PUT /night | Włączenie ciszy nocnej
+DELETE /night | Wyłączenie ciszy nocnej
+GET | Lista kolektorów
+POST | Nowy kolektor
+POST /{collectorId}/code | Nowy kod parowania
+DELETE /{collectorId} | Usunięcie kolektora
+POST /{collectorId}/restore | Przywrócenie kolektora
+GET /{collectorId}/logs | Dzienniki kolektora
+GET /{collectorId}/logs/{logId} | Dziennik kolektora
+
+== Drukarki | ~/printers
+GET | Lista drukarek
+POST | Nowa drukarka
+PUT /{printerId} | Zmiana drukarki
+DELETE /{printerId} | Usunięcie drukarki
+POST /{printerId}/restore | Przywrócenie drukarki
+
+== Wprowadzanie danych | ~/data-entry
+GET /invoices | Faktury do wczytania
+POST /invoices/{invoiceId}/marks | Oznaczenie faktury
+POST /invoices/bulk | Działanie na zaznaczonych fakturach
+POST /invoices/bulk/undo | Cofnięcie działania na fakturach
+DELETE /invoices/{invoiceId}/marks | Faktura wraca do wczytania
+GET /invoices/{invoiceId}/pdf | PDF faktury
+GET /skipped-suppliers | Pomijani dostawcy
+POST /skipped-suppliers | Pominięcie dostawcy
+DELETE /skipped-suppliers/{id} | Cofnięcie pominięcia dostawcy
+POST /skipped-suppliers/{id}/restore | Przywrócenie pominięcia dostawcy
+GET /base-supplier-codes | Kody dostawców z refaktur bazy
+PUT /base-supplier-codes/{code} | Przypisanie kodu dostawcy
+DELETE /base-supplier-codes/assignments/{id} | Usunięcie przypisania kodu dostawcy
+POST /base-supplier-codes/assignments/{id}/restore | Przywrócenie przypisania kodu dostawcy
+GET /invoices/{invoiceId} | Wczytanie faktury do tabeli
+GET /invoices/{invoiceId}/correction-deliveries | Przyjęcia do korekty
+GET /invoices/{invoiceId}/correction-deliveries/{documentId}/lines | Pozycje przyjęcia do korekty
+GET /deliveries/{documentId} | Wczytanie przyjęcia PZ do tabeli
+GET /products | Wyszukanie artykułów po kodach
+GET /free-scale-codes | Wolne kody wagowe
+GET /catalog | Lista towarów z kartoteki
+GET /link-suggestions | Propozycje przypięcia pozycji
+POST /links | Przypięcie pozycji do artykułu
+DELETE /links/{linkId} | Odpięcie pozycji od artykułu
+GET /nomenclatures | Nomenklatura
+GET /price-benchmarks | Ceny w innych sklepach
+POST /suggestions | Propozycje AI
+POST /export/xlsx | Tabela w Excelu
+POST /export/xml | Zapis pliku XML faktury
+POST /export/product-file | Plik nowych artykułów (CADBEZP)
+POST /product-drafts | Potwierdzenie wczytania nowych artykułów
+GET /product-drafts | Artykuły czekające na kartotekę
+POST /product-drafts/undo | Cofnięcie potwierdzenia nowych artykułów
+POST /export/price-control | Plik zmian cen
+GET /price-control-files | Zmiany cen do wgrania
+GET /price-control-files/pending-count | Licznik zmian cen w menu @auto
+POST /price-control-files/seen | Zmiany cen widziane w folderze @auto
+PUT /price-control-files/{id}/loaded | Zmiana cen wgrana
+DELETE /price-control-files/{id}/loaded | Cofnięcie wgrania zmiany cen
+DELETE /price-control-files/{id} | Usunięcie zmiany cen
+POST /price-control-files/{id}/restore | Przywrócenie zmiany cen
+GET /price-control-files/{id}/file | Pobranie pliku zmian cen
+POST /price-control-files/{id}/resave | Ponowny zapis zmiany cen
+POST /xml-history/{id}/saved | Plik XML zapisany
+GET /xml-temporary | Zapisy tymczasowe
+POST /xml-temporary | Zapisz tymczasowo
+DELETE /xml-temporary/{id} | Usunięcie zapisu tymczasowego
+POST /xml-temporary/{id}/restore | Przywrócenie zapisu tymczasowego
+GET /xml-history | Historia plików XML
+GET /xml-history/{id} | Wczytanie pliku z historii
+GET /xml-history/{id}/file | Pobranie pliku z historii
+POST /xml-documents | Wczytanie pliku XML z dysku
+POST /protocols/{kind} | Plik protokołu z tabeli
+POST /export/labels | Cenówki z tabeli
+POST /export/order | Zamówienie z tabeli
+POST /invoice-closings/new-articles | Zamknięcie faktury: nowe artykuły wprowadzone
+GET /invoice-closings | Zamknięcia faktur
+POST /invoice-closings/generated | Zamknięcie faktury przygotowane
+POST /invoice-closings/delete | Usunięcie zamknięcia faktury
+POST /invoice-closings/restore | Przywrócenie zamknięcia faktury
+GET /promo-prices | Ceny promocyjne
+POST /promo-prices | Nowa cena promocyjna
+POST /promo-prices/generated | Ceny promocyjne przygotowane
+POST /promo-prices/delete | Usunięcie ceny promocyjnej
+POST /promo-prices/restore | Przywrócenie ceny promocyjnej
+
+== Ceny i marże
+GET ~/price-rounding | Zaokrąglanie cen
+PUT ~/price-rounding | Zapis zaokrąglania cen
+GET ~/supplier-margins | Marże dostawców
+PUT ~/supplier-margins/{supplierId} | Zapis marży dostawcy
+GET ~/supplier-sale-prices | Ceny sprzedaży dostawców
+PUT ~/supplier-sale-prices/{supplierId} | Zapis ceny sprzedaży dostawcy
+DELETE ~/supplier-sale-prices/{supplierId} | Usunięcie ceny sprzedaży dostawcy
+GET ~/nomenclature-margins | Marże nomenklatury
+PUT ~/nomenclature-margins | Zapis marż nomenklatury
+GET ~/nomenclature-margins/template | Plik marż do uzupełnienia
+POST ~/nomenclature-margins/import | Wgranie pliku marż
+
+== Zamówienie garmażu | ~/deli-order
+GET /overview | Podsumowanie zamówień
+GET /suppliers/{formStoreId}/form | Formularz dostawcy
+POST /suppliers/{formStoreId}/orders | Wysłanie zamówienia
+GET /suppliers/{formStoreId}/products | Produkty dostawcy
+GET /orders/{orderId}/print-sections | Działy do wydruku
+GET /orders/{orderId}/export/{format} | Pobranie zamówienia
+GET /orders/sent | Wysłane zamówienia
+GET /orders/incoming | Otrzymane zamówienia
+GET /orders/{orderId} | Zamówienie
+POST /orders/{orderId}/read | Zamówienie otwarte przez dostawcę
+PUT /orders/{orderId}/delivery-date | Zmiana daty dostawy
+POST /orders/merge | Połączenie zamówień
+POST /orders/{orderId}/split | Rozdzielenie zamówień
+DELETE /orders/{orderId} | Usunięcie zamówienia
+POST /orders/{orderId}/restore | Przywrócenie zamówienia
+POST /orders/{orderId}/items | Dopisanie produktów
+PUT /orders/{orderId}/items | Korekta ilości
+POST /orders/{orderId}/fulfill | Zrealizowanie zamówienia
+GET /orders/{orderId}/documents/candidates | Dokumenty MM do przypięcia
+POST /orders/{orderId}/documents | Przypięcie dokumentu MM
+DELETE /orders/{orderId}/documents/{documentId} | Odpięcie dokumentu MM
+GET /invitations | Zaproszenia
+GET /invitations/stores | Sklepy do zaproszenia
+POST /invitations | Nowe zaproszenie
+DELETE /invitations/{invitationId} | Cofnięcie zaproszenia
+POST /received-invitations/{invitationId}/accept | Przyjęcie zaproszenia
+POST /received-invitations/{invitationId}/decline | Odrzucenie zaproszenia
+GET /form | Formularz zamówienia
+POST /sections | Nowy dział formularza
+PUT /sections/{sectionId} | Zmiana nazwy działu
+DELETE /sections/{sectionId} | Usunięcie działu
+POST /sections/{sectionId}/categories | Nowa kategoria
+PUT /categories/{categoryId} | Zmiana nazwy kategorii
+DELETE /categories/{categoryId} | Usunięcie kategorii
+PUT /categories/{categoryId}/position | Przeniesienie kategorii
+PUT /categories/{categoryId}/products/{itemId}/position | Przeniesienie produktu
+POST /categories/{categoryId}/products | Dodanie produktu
+POST /categories/{categoryId}/products/paste | Wklejenie produktów z Excela
+PUT /categories/{categoryId}/products/{itemId} | Zmiana jednostki zamówienia
+DELETE /categories/{categoryId}/products/{itemId} | Usunięcie produktu
+GET /products | Wyszukiwarka produktów
+
+== Kalkulator cen garmażu | ~/price-calculations
+GET /cadbezp | Kalkulacje do pliku CADBEZP
+POST /cadbezp | Plik CADBEZP dostawcy
+GET | Lista kalkulacji
+GET /finished-products | Gotowe wyroby
+POST /import | Import wyrobów
+POST /import/undo | Cofnięcie importu wyrobów
+GET /export/xlsx | Ceny w Excelu
+POST /refresh-prices/preview | Podgląd odświeżenia cen
+POST /refresh-prices | Odświeżenie cen
+GET /products | Wyszukiwarka składników
+GET /{id} | Kalkulacja
+POST | Nowa kalkulacja
+PUT /{id} | Zmiana kalkulacji
+DELETE /{id} | Usunięcie kalkulacji
+POST /{id}/restore | Przywrócenie kalkulacji
+GET /partners | Sklepy do porównania cen
+GET /partners/link-suggestions | Propozycje połączeń wyrobów
+GET /partners/{partnerStoreId} | Ceny sąsiedniego sklepu
+GET /partners/{partnerStoreId}/export/xlsx | Ceny sąsiedniego sklepu w Excelu
+PUT /partners/{partnerStoreId}/links | Połączenie wyrobu
+DELETE /partners/{partnerStoreId}/links/{id} | Rozłączenie wyrobu
+POST /partners/{partnerStoreId}/links/{id}/restore | Przywrócenie połączenia wyrobu
+POST /partners/{partnerStoreId}/links/auto | Automatyczne łączenie wyrobów
+POST /partners/{partnerStoreId}/links/auto/undo | Cofnięcie automatycznego łączenia
+
+== Karty produkcji garmażu
+GET ~/documents/{type}/{id}/production-cards | Karty produkcji dokumentu
+GET ~/documents/{type}/{id}/production-cards/candidates | Karty produkcji do przypięcia
+POST ~/documents/{type}/{id}/production-cards | Przypięcie karty produkcji
+DELETE ~/documents/{type}/{id}/production-cards/{cardId} | Odpięcie karty produkcji
+GET ~/documents/{type}/{id}/production-cards/{cardId}/pdf | Wydruk karty produkcji dokumentu
+GET ~/incoming-transfers/{id}/production-cards | Karty produkcji przyjęcia MM
+GET ~/incoming-transfers/{id}/production-cards/{cardId}/pdf | Wydruk karty produkcji przyjęcia MM
+GET ~/production/base | Baza produkcji
+POST ~/production/base/import | Import bazy produkcji
+PUT ~/production/settings | Ustawienia produkcji
+POST ~/production/schemas | Nowy schemat
+PUT ~/production/schemas/{schemaId} | Zmiana schematu
+DELETE ~/production/schemas/{schemaId} | Usunięcie schematu
+POST ~/production/schemas/{schemaId}/restore | Przywrócenie schematu
+POST ~/production/articles | Nowy artykuł produkcji
+PUT ~/production/articles/schema | Schemat dla zaznaczonych artykułów
+PUT ~/production/articles/{articleId} | Zmiana artykułu produkcji
+DELETE ~/production/articles/{articleId} | Usunięcie artykułu produkcji
+POST ~/production/articles/{articleId}/restore | Przywrócenie artykułu produkcji
+GET ~/production/form/pdf | Wydruk formularza produkcji
+GET ~/production/cards | Lista kart produkcji
+GET ~/production/cards/{cardId} | Karta produkcji
+POST ~/production/cards | Nowa karta produkcji
+PUT ~/production/cards/{cardId} | Zmiana karty produkcji
+DELETE ~/production/cards/{cardId} | Usunięcie karty produkcji
+POST ~/production/cards/{cardId}/restore | Przywrócenie karty produkcji
+GET ~/production/cards/{cardId}/pdf | Wydruk karty produkcji
+
+== Receptury kuchni | ~/deli-recipes
+GET | Lista receptur
+GET /ingredients | Składniki
+GET /products | Wyszukiwarka artykułów
+GET /link-suggestions | Propozycje przypięcia
+GET /{id} | Receptura
+POST | Nowa receptura
+PUT /{id} | Zmiana receptury
+DELETE /{id} | Usunięcie receptury
+POST /{id}/restore | Przywrócenie receptury
+POST /import | Import receptur z pliku
+PUT /form | Wyroby na formularzu HACCP
+POST /import/undo | Cofnięcie importu receptur
+PUT /links | Przypięcie do artykułu
+DELETE /links/{linkId} | Odpięcie od artykułu
+POST /links/{linkId}/restore | Przywrócenie przypięcia
+
+== Dokumenty | ~/documents
+GET /pz/{id}/ksef-corrections | Korekty KSeF przyjęcia
+POST /pz/{id}/ksef-corrections/{invoiceId}/document | Przypięcie dokumentu do korekty KSeF
+DELETE /pz/{id}/ksef-corrections/{invoiceId}/document/{documentId} | Odpięcie dokumentu od korekty KSeF
+GET /pz/period-report | Raport przyjęć za okres
+GET /pz/period-report/changes | Zmiany w zamkniętych okresach
+GET /pz/report-closings | Zamknięte raporty przyjęć
+POST /pz/report-closings | Zamknięcie raportu przyjęć
+PUT /pz/report-excluded-suppliers | Dostawcy pomijani w raporcie przyjęć
+GET /pz/report-closings/{id}/xlsx | Zamknięty raport przyjęć w Excelu
+DELETE /pz/report-closings/{id} | Cofnięcie zamknięcia raportu
+POST /pz/report-closings/{id}/restore | Przywrócenie zamknięcia raportu
+GET | Rodzaje dokumentów
+GET /{type} | Lista dokumentów
+GET /{type}/{id} | Dokument
+GET /{type}/{id}/ksef-invoices/candidates | Faktury KSeF do przypięcia
+GET /{type}/auto-ksef-invoices | Propozycje przypięcia faktur KSeF
+POST /{type}/auto-ksef-invoices | Automatyczne przypięcie faktur KSeF
+POST /{type}/auto-ksef-invoices/undo | Cofnięcie automatycznego przypięcia faktur
+POST /{type}/{id}/ksef-invoices | Przypięcie faktury KSeF
+DELETE /{type}/{id}/ksef-invoices/{invoiceId} | Odpięcie faktury KSeF
+GET /{type}/{id}/delivery-note | Wydruk bonu dostawy
+GET /{type}/{id}/print/pdf | Wydruk dokumentu
+GET /{type}/{id}/print/xlsx | Dokument w Excelu
+GET /{type}/{id}/corrections/candidates | Korekty do przypięcia
+POST /{type}/{id}/corrections | Przypięcie korekty
+DELETE /{type}/{id}/corrections/{documentId} | Odpięcie korekty
+PUT /{type}/{id}/amount-confirmation | Potwierdzenie różnicy kwot
+GET /{type}/{id}/invoice-comparison | Porównanie z fakturą
+POST /{type}/{id}/invoice-comparison/matches | Połączenie pozycji faktury
+DELETE /{type}/{id}/invoice-comparison/matches/{matchId} | Rozłączenie pozycji faktury
+POST /{type}/{id}/invoice-comparison/matches/{matchId}/restore | Przywrócenie połączenia pozycji
+DELETE /{type}/{id}/amount-confirmation | Cofnięcie potwierdzenia różnicy kwot
+PUT /{type}/{id}/supplier-document-number | Poprawka numeru dokumentu dostawcy
+PUT /{type}/{id}/error | Oznaczenie przyjęcia jako błąd
+DELETE /{type}/{id}/error | Cofnięcie oznaczenia błędu
+DELETE /{type}/{id}/supplier-document-number | Cofnięcie poprawki numeru dostawcy
+PUT /{type}/{id}/gratis | Rejestracja gratisu
+GET /{type}/{id}/gratis/supplier-suggestions | Dostawcy do gratisu
+DELETE /{type}/{id}/gratis | Cofnięcie gratisu
+POST /{type}/{id}/gratis/restore | Przywrócenie gratisu
+GET /gratis-articles | Artykuły gratisowe
+POST /gratis-articles | Dodanie artykułu gratisowego
+DELETE /gratis-articles/{id} | Usunięcie artykułu gratisowego
+PUT /{type}/{id}/transfer-target | Wskazanie sklepu dla MM
+DELETE /{type}/{id}/transfer-target | Cofnięcie wskazania sklepu dla MM
+POST /{type}/{id}/transfer-target/restore | Przywrócenie wskazania sklepu dla MM
+POST /{type}/{id}/manual-invoices | Dodanie faktury ręcznie
+DELETE /{type}/{id}/manual-invoices/{invoiceId} | Usunięcie faktury ręcznej
+POST /{type}/{id}/manual-invoices/{invoiceId}/restore | Przywrócenie faktury ręcznej
+PUT /{type}/{id}/manual-invoices/{invoiceId}/file | Dołączenie pliku faktury
+GET /{type}/{id}/manual-invoices/{invoiceId}/file | Plik faktury ręcznej
+DELETE /{type}/{id}/manual-invoices/{invoiceId}/file | Usunięcie pliku faktury
+POST /{type}/{id}/manual-invoices/{invoiceId}/file/restore | Przywrócenie pliku faktury
+GET ~/imports/documents | Import dokumentów: ostatnie wgrania
+POST ~/imports/documents | Import raportu dokumentów
+POST ~/imports/documents/uploads/{uploadId} | Import raportu dokumentów (plik w częściach)
+
+== Przyjęcia MM z innych sklepów | ~/incoming-transfers
+GET | Lista przyjęć MM
+GET /count | Licznik przyjęć MM w menu @auto
+GET /{id} | Przyjęcie MM
+POST /{id}/receive | Zapis przyjętych ilości
+GET /{id}/export/{format} | Pobranie pliku przyjęcia
+GET /{id}/print/{format} | Wydruk przyjęcia
+GET /{id}/receipt/candidates | Dokumenty potwierdzające przyjęcie
+POST /{id}/receipt | Przypięcie dokumentu przyjęcia
+DELETE /{id}/receipt | Odpięcie dokumentu przyjęcia
+PUT /{id}/entered | Oznaczenie jako wprowadzone
+
+== Do pobrania | /api/downloads
+GET | Lista programów
+GET /{id}/versions | Wersje programu
+POST /{id}/seen | Mam już tę wersję
+GET /{id}/file | Pobranie programu
+GET /icons/{iconId} | Ikona programu
+GET /shortcuts | Skróty
+GET /shortcuts/{id}/file | Pobranie skrótu
+GET /shortcuts/{id}/zip | Pobranie skrótu (ZIP)
+GET /shortcuts/zip | Pobranie wszystkich skrótów
+POST /api/settings/downloads | Nowy program
+PUT /api/settings/downloads/{id} | Zmiana programu
+PUT /api/settings/downloads/{id}/file | Nowa wersja programu
+PUT /api/settings/downloads/{id}/changes | Poprawka listy zmian programu
+PUT /api/settings/downloads/{id}/icon | Zmiana ikony programu
+DELETE /api/settings/downloads/{id}/icon | Usunięcie ikony programu
+POST /api/settings/downloads/{id}/icon/restore | Przywrócenie ikony programu
+DELETE /api/settings/downloads/{id} | Usunięcie programu
+POST /api/settings/downloads/{id}/restore | Przywrócenie programu
+POST /api/settings/downloads/shortcuts | Nowy skrót
+PUT /api/settings/downloads/shortcuts/{id} | Zmiana nazwy skrótu
+DELETE /api/settings/downloads/shortcuts/{id} | Usunięcie skrótu
+POST /api/settings/downloads/shortcuts/{id}/restore | Przywrócenie skrótu
+
+== Zgłoszenia poprawek
+POST /api/feedback | Nowe zgłoszenie
+GET /api/feedback/mine | Moje zgłoszenia
+GET /api/settings/feedback | Lista zgłoszeń
+GET /api/settings/feedback/counts | Liczniki zgłoszeń
+PUT /api/settings/feedback/{id}/status | Zmiana statusu zgłoszenia
+DELETE /api/settings/feedback/{id} | Usunięcie zgłoszenia
+POST /api/settings/feedback/{id}/restore | Przywrócenie zgłoszenia
+GET /api/settings/feedback/{id}/attachments/{attachmentId} | Załącznik zgłoszenia
+
+== GUS
+GET /api/gus/companies | Dane firmy po NIP-ie
+
+== Import danych
+GET /api/import-guides | Instrukcje importu
+PUT /api/settings/import-guides/{kind} | Zmiana instrukcji importu
+GET ~/imports/coverage | Dni objęte raportami
+GET ~/imports/report-macro | Makro zapisu raportów
+GET ~/imports/history | Historia importów
+POST ~/imports/uploads | Wgrywanie pliku: początek
+PUT ~/imports/uploads/{uploadId}/chunks/{index} | Wgrywanie pliku: część
+GET ~/imports/nomenclatures | Import nomenklatury: stan
+POST ~/imports/nomenclatures | Import nomenklatury
+POST ~/imports/nomenclatures/uploads/{uploadId} | Import nomenklatury (plik w częściach)
+GET ~/imports/deposit-kinds | Import opakowań zwrotnych: stan
+POST ~/imports/deposit-kinds | Import opakowań zwrotnych
+POST ~/imports/deposit-kinds/uploads/{uploadId} | Import opakowań zwrotnych (plik w częściach)
+GET ~/imports/price-files | Ceny z kasy: stan
+POST ~/imports/price-files/pending | Ceny z kasy: pliki do wgrania
+POST ~/imports/price-files | Wgranie cen z kasy
+GET ~/imports/product-codes | Import multikodów: stan
+POST ~/imports/product-codes | Import multikodów
+POST ~/imports/product-codes/uploads/{uploadId} | Import multikodów (plik w częściach)
+GET ~/imports/products | Import kartoteki: stan
+GET ~/imports/products/{id}/ean-changes | Zmiany EAN-ów z importu
+POST ~/imports/products | Import kartoteki
+POST ~/imports/products/uploads/{uploadId} | Import kartoteki (plik w częściach)
+GET ~/imports/products/jobs/{jobId} | Import kartoteki: postęp
+GET ~/imports/promotions | Import promocji: stan
+POST ~/imports/promotions | Import promocji
+POST ~/imports/promotions/uploads/{uploadId} | Import promocji (plik w częściach)
+GET ~/imports/sales | Import sprzedaży: stan
+POST ~/imports/sales | Import sprzedaży
+POST ~/imports/sales/uploads/{uploadId} | Import sprzedaży (plik w częściach)
+GET ~/imports/suppliers | Import dostawców: stan
+POST ~/imports/suppliers | Import dostawców
+POST ~/imports/suppliers/uploads/{uploadId} | Import dostawców (plik w częściach)
+
+== Przyjęcie dostaw | ~/deliveries
+GET /{id}/invoice-candidates | Faktury do przypięcia
+PUT /{id}/invoice | Przypięcie faktury
+POST /{id}/entry/preview | Wprowadź: podgląd zmian
+GET /{id}/entry | Wprowadzanie dostawy
+GET /{id}/entry/lines/{no}/price | Cena pozycji
+PUT /{id}/entry/lines/{no}/article | Wybór artykułu dla pozycji
+PUT /{id}/entry/lines/{no}/new-article | Nowy artykuł dla pozycji
+POST /{id}/entry/accept | Akceptacja wprowadzenia
+POST /{id}/entry/reset | Wprowadzanie od nowa
+POST /{id}/entry/xml | Ponowny plik XML
+POST /{id}/entry/close | Zamknięcie dostawy makrem
+GET /settings | Ustawienia automatów
+PUT /settings | Zapis ustawień automatów
+PUT /settings/suppliers/{supplierId} | Ustawienia dostawcy
+GET | Lista dostaw
+GET /{id} | Dostawa
+POST /scan | Zdjęcie dokumentu dostawy
+POST /photos | Zdjęcie palety
+POST | Zgłoszenie dostawy
+POST /{id}/confirm | Potwierdzenie dostawy
+POST /{id}/cancel | Anulowanie dostawy
+POST /{id}/restore | Przywrócenie dostawy
+GET /photos/{photoId} | Zdjęcie dostawy
+GET /temperatures | Temperatury dostaw
+GET /temperatures/pdf | Wydruk temperatur dostaw
+
+== Faktury KSeF | ~/ksef
+GET | Podsumowanie faktur
+GET /invoices | Lista faktur
+GET /supplier-access | Dostęp kont do faktur dostawców
+PUT /supplier-access/{userId} | Zmiana dostępu do faktur dostawców
+PUT /invoices/{id}/entered | Oznaczenie faktury jako wprowadzonej
+DELETE /invoices/{id}/entered | Cofnięcie oznaczenia wprowadzenia
+GET /invoices/{id}/documents/candidates | Dokumenty do przypięcia
+POST /invoices/{id}/documents | Przypięcie dokumentu
+DELETE /invoices/{id}/documents/{documentId} | Odpięcie dokumentu
+GET /invoices/{id}/xml | Pobranie XML faktury
+GET /invoices/{id}/documents/{documentId}/delivery-note | Bon dostawy przyjęcia
+GET /invoices/{id}/pdf | PDF faktury
+POST /sync | Pobranie faktur z KSeF
+GET /settings | Ustawienia KSeF
+PUT /settings/connection | Zapis połączenia z KSeF
+POST /settings/connection/link | Podłączenie do firmy innego sklepu
+POST /settings/connection/share | Udostępnienie połączenia sklepom
+POST /settings/test | Test połączenia z KSeF
+POST /settings/internal-ids | Dodanie IDWew
+DELETE /settings/internal-ids/{id} | Usunięcie IDWew
+POST /settings/internal-ids/{id}/restore | Przywrócenie IDWew
+POST /settings/skipped-suppliers | Pominięcie dostawcy
+DELETE /settings/skipped-suppliers/{id} | Cofnięcie pominięcia dostawcy
+POST /settings/skipped-suppliers/{id}/restore | Przywrócenie pominięcia dostawcy
+
+== Opracowanie gazetki | ~/leaflets
+GET | Lista gazetek
+POST | Wgranie gazetki
+GET /fresh | Licznik nowych gazetek @auto
+POST /{id}/seen | Nowa gazetka otwarta
+GET /label-check | Sprawdzenie cenówek
+GET /{id} | Gazetka
+PUT /links | Przypięcie artykułu gazetki
+DELETE /links/{linkId} | Odpięcie artykułu gazetki
+POST /links/{linkId}/restore | Przywrócenie przypięcia artykułu
+
+== Wierność | ~/reports/loyalty
+GET | Raport wierności
+PUT /categories/{categoryId} | Cel wierności kategorii
+
+== MEA | ~/mea
+GET | Lista MEA
+GET /documents/{number} | Dokument MEA
+GET /article-sales | Sprzedaż artykułów MEA
+GET /article-search | Wyszukiwanie artykułu w MEA
+GET /leaflets | Opisy gazetek
+POST /leaflets/sync | Sprawdzenie portalu
+POST /leaflets | Wgranie opisu gazetki
+GET /athos | Dziennik ATHOS: stan
+POST /athos | Wgranie dziennika ATHOS
+POST /documents/{number}/athos-order | Zamówienie do ATHOS
+POST /documents/{number}/athos-queue | Zamówienie do kolejki sklepu
+GET /athos-queue | Kolejka zamówień ATHOS
+GET /athos-queue/{orderId}/file | Pobranie zamówienia z kolejki
+DELETE /athos-queue/{orderId} | Zdjęcie zamówienia z kolejki
+POST /athos-queue/{orderId}/restore | Przywrócenie zamówienia do kolejki
+POST /athos-orders/{orderId}/saved | Zamówienie zapisane w folderze
+GET /settings | Ustawienia MEA
+PUT /settings | Zapis ustawień MEA
+GET /emea-imports | Importy z eMEA
+POST /emea-imports | Import z eMEA
+POST /emea-imports/{importId}/orders | Zamówienia z importu eMEA
+
+== Zakup mięsa | ~/meat-deliveries
+GET | Lista dostaw mięsa
+GET /{id} | Dostawa mięsa
+POST | Nowa dostawa mięsa
+PUT /{id} | Zmiana dostawy mięsa
+DELETE /{id} | Usunięcie dostawy mięsa
+POST /{id}/restore | Przywrócenie dostawy mięsa
+POST /scan | Odczyt skanu WZ przez AI
+GET /scans/{scanId} | Skan WZ
+POST /entry-draft | Szkic z tabeli wprowadzania
+POST /ksef-invoices/{invoiceId}/draft | Szkic z faktury KSeF
+GET /supplier-numbers | Numery dostawców surowca
+PUT /supplier-numbers/{supplierId} | Zmiana numeru dostawcy surowca
+GET /articles | Artykuły mięsne
+GET /report | Raport zakupu mięsa
+GET /report/pdf | Wydruk raportu zakupu mięsa
+GET /report/xlsx | Raport zakupu mięsa w Excelu
+
+== Karta PLU | ~/plu-cards
+GET | Ostatnie karty PLU
+GET /articles | Wyszukiwarka artykułów wagowych
+GET /{id} | Karta PLU
+POST /scan | Zdjęcie etykiety
+PUT /{id} | Zatwierdzenie karty PLU
+POST /{id}/cancel | Anulowanie karty PLU
+POST /{id}/restore | Przywrócenie karty PLU
+
+== Priorytety PLU | ~/plu-priorities
+GET | Raport priorytetów PLU
+PUT /automatic | Automatyczne priorytety PLU
+POST /macro | Makro priorytetów PLU
+POST /runs | Oznaczenie wprowadzenia
+POST /runs/undo | Cofnięcie oznaczenia
+POST /runs/restore | Przywrócenie oznaczenia
+
+== Portal Grupy Muszkieterów | ~/portal
+GET | Ustawienia raportów z portalu
+PUT | Zapis ustawień raportów z portalu
+POST /check/{kind} | Sprawdzenie portalu teraz
+
+== Raporty | ~/reports
+GET /article-margins | Niska marża artykułów
+POST /article-margins/verifications | Artykuły sprawdzone
+POST /article-margins/verifications/cancel | Cofnięcie sprawdzenia artykułów
+POST /article-margins/verifications/restore | Przywrócenie sprawdzenia artykułów
+GET /current-promotions | Trwające promocje z marżą
+GET /low-margins | Raport niskich marż przyjęć
+GET /low-margins/deliveries/{documentId} | Niskie marże: przyjęcie
+GET /low-margins/deliveries/{documentId}/lines | Niskie marże: cały bon
+PUT /low-margins/settings | Ustawienia raportu niskich marż
+PUT /low-margins/excluded-suppliers | Niskie marże: pomijani dostawcy
+POST /low-margins/documents/{documentId}/reviews | Niskie marże: status wyjaśnienia
+GET /overpayments | Raport przepłaconych
+PUT /overpayments/excluded-suppliers | Przepłacone: pomijani dostawcy
+POST /overpayments/documents/{documentId}/reviews | Przepłacone: status wyjaśnienia
+GET /price-check | Zakup bazowy poza bazą
+GET /price-check/cadencier | Cadencier: stan
+POST /price-check/cadencier | Import cadencier
+POST /price-check/cadencier/uploads/{uploadId} | Import cadencier (plik w częściach)
+GET /price-check/incidents | Incydenty zamówień
+POST /price-check/incidents | Import incydentów zamówień
+POST /price-check/incidents/uploads/{uploadId} | Import incydentów (plik w częściach)
+GET /price-check/categories | Zakup poza bazą: kategorie
+POST /price-check/categories | Zakup poza bazą: nowa kategoria
+PUT /price-check/categories/{categoryId} | Zakup poza bazą: zmiana kategorii
+DELETE /price-check/categories/{categoryId} | Zakup poza bazą: usunięcie kategorii
+POST /price-check/categories/{categoryId}/restore | Zakup poza bazą: przywrócenie kategorii
+GET /price-check/settings | Zakup poza bazą: ustawienia
+PUT /price-check/settings | Zakup poza bazą: zapis ustawień
+POST /price-check/documents/{documentId}/reviews | Zakup poza bazą: status wyjaśnienia
+DELETE /price-check/reviews/{reviewId} | Zakup poza bazą: cofnięcie statusu
+POST /price-check/reviews/{reviewId}/restore | Zakup poza bazą: przywrócenie statusu
+GET /purchase-prices | Porównanie cen zakupu
+GET /purchase-prices/link-candidates | Porównanie cen zakupu: artykuły do połączenia
+GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/delivery-note | Porównanie cen zakupu: bon dostawy
+GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/invoice | Porównanie cen zakupu: faktura
+GET /exclusions/{report} | Wykluczenia raportu
+PUT /exclusions/{report}/nomenclatures | Wykluczone grupy nomenklatury
+PUT /exclusions/{report}/suppliers | Wykluczeni dostawcy
+GET /shelf-prices | Ceny na półce
+GET /article-list | Lista artykułów
+GET /article-list/pdf | Wydruk listy artykułów
+GET /article-list/xlsx | Lista artykułów w Excelu
+POST /basket/preview | Koszyk: podgląd
+POST /basket/xlsx | Koszyk w Excelu
+POST /table/xlsx | Tabela raportu w Excelu
+POST /table/pdf | Wydruk tabeli raportu
+GET /counter/stores | Raport lady: sklepy do porównania
+GET /counter | Raport lady
+GET /counter/pdf | Wydruk raportu lady
+GET /daily-sales | Sprzedaż dzienna
+GET /daily-sales/pdf | Wydruk sprzedaży dziennej
+GET /gratis | Raport gratisów
+GET /gratis/pdf | Wydruk raportu gratisów
+POST /in-stock-rotation | Rotacja artykułów na stanie
+GET /protocols/control-groups | Grupy kontroli strat
+GET /protocols/control-groups/settlements | Rozliczenia gratisów za straty
+POST /protocols/control-groups | Nowa grupa kontroli strat
+PUT /protocols/control-groups/{id} | Zmiana grupy kontroli strat
+DELETE /protocols/control-groups/{id} | Usunięcie grupy kontroli strat
+POST /protocols/control-groups/{id}/restore | Przywrócenie grupy kontroli strat
+POST /protocols/control-groups/{id}/articles | Dodanie artykułów do grupy
+POST /protocols/control-groups/{id}/articles/remove | Usunięcie artykułów z grupy
+GET /margin-gap | Odchylenie marży
+GET /missing-assortment | Brakujący asortyment
+GET /missing-assortment/categories | Brakujący asortyment: kategorie
+POST /missing-assortment/categories | Brakujący asortyment: nowa kategoria
+PUT /missing-assortment/categories/{id} | Brakujący asortyment: zmiana nazwy kategorii
+DELETE /missing-assortment/categories/{id} | Brakujący asortyment: usunięcie kategorii
+POST /missing-assortment/categories/{id}/restore | Brakujący asortyment: przywrócenie kategorii
+PUT /missing-assortment/assignments | Brakujący asortyment: przypisanie artykułów
+GET /negative-stock | Ujemne stany
+GET /period-sales | Sprzedaż za okres
+GET /period-sales/articles | Sprzedaż za okres: artykuły
+GET /period-sales/periods | Sprzedaż za okres: podział na okresy
+GET /period-sales/eans | Sprzedaż za okres: EAN-y
+GET /period-sales/pdf | Wydruk sprzedaży za okres
+GET /period-sales/xlsx | Sprzedaż za okres w Excelu
+GET /period-summary | Podsumowanie okresu
+GET /period-summary/children | Podsumowanie okresu: rozwinięcie
+GET /period-summary/pdf | Wydruk podsumowania okresu
+GET /region-budgets | Budżety rejonów
+PUT /region-budgets | Zapis budżetów rejonów
+GET /profit-targets | Cele zysku
+PUT /profit-targets/{year} | Zapis celów zysku
+GET /profit-targets/progress | Realizacja celów zysku
+GET /protocols | Protokoły do wyboru
+GET /protocols/{protocol} | Raport protokołu
+POST /protocols/{protocol}/pdf | Wydruk raportu protokołu
+GET /excluded-articles/{report} | Artykuły wykluczone z raportu
+POST /excluded-articles/{report} | Wykluczenie artykułu z raportu
+DELETE /excluded-articles/{report}/{id} | Cofnięcie wykluczenia artykułu
+POST /sales-comparison/pdf | Wydruk porównania sprzedaży
+GET | Raporty: dostępne dni sprzedaży
+GET /sales-comparison | Porównanie sprzedaży
+GET /sales-comparison/promotions | Porównanie sprzedaży: promocje
+GET /nomenclatures | Nomenklatura
+GET /sales-history | Wykres sprzedaży
+GET /articles/{itm8} | Karta artykułu
+GET /articles/{itm8}/codes | Karta artykułu: kody
+GET /articles/{itm8}/deliveries | Karta artykułu: dostawy
+GET /articles/{itm8}/deliveries/page | Karta artykułu: więcej dostaw
+GET /articles/{itm8}/protocols/page | Karta artykułu: więcej protokołów
+GET /articles/{itm8}/mea | Karta artykułu: gazetki MEA
+GET /articles/{itm8}/mea/history | Karta artykułu: poprzednie gazetki MEA
+GET /articles/{itm8}/protocols | Karta artykułu: protokoły
+GET /deli-costs | Koszty garmażu: źródło danych
+GET /deli-comparison | Koszty garmażu
+GET /deli-history | Koszty garmażu: wykres
+GET /slow-moving | Wolno rotujące
+GET /slow-moving/pdf | Wydruk wolno rotujących
+GET /slow-moving/excluded | Wolno rotujące: wykluczone
+POST /slow-moving/excluded | Wolno rotujące: wykluczenie artykułu
+DELETE /slow-moving/excluded/{id} | Wolno rotujące: cofnięcie wykluczenia
+GET /stock-gaps | Braki na stanie
+GET /supplier-turnover/suppliers | Obroty dostawców: dostawcy
+GET /supplier-turnover | Obroty dostawcy
+POST /supplier-turnover/file | Uzupełnienie pliku obrotów
+POST /supplier-turnover/rules | Zapis reguł obrotów
+POST /supplier-turnover/rules/from-file | Reguły obrotów z pliku
+GET /top-sales | Top sprzedaży
+GET /top-sales/pdf | Wydruk topu sprzedaży
+GET /top-sales/stores | Top sprzedaży: sklepy do porównania
+GET /zero-stock | Zerowe stany
+GET /zero-stock/pdf | Wydruk zerowych stanów
+POST /zero-stock/order | Zamówienie z zerowych stanów
+GET ~/promotion-setup/articles | Ustawianie promocji: artykuły
+GET /promotions | Kończące się promocje
+
+== Obroty dostawców: ustawienia | /api/settings/supplier-turnover
+GET /categories | Kategorie obrotów
+POST /categories | Nowa kategoria obrotów
+POST /categories/from-template | Kategorie z szablonu
+PUT /categories/{id} | Zmiana kategorii obrotów
+DELETE /categories/{id} | Usunięcie kategorii obrotów
+POST /categories/{id}/restore | Przywrócenie kategorii obrotów
+GET /rules | Reguły obrotów
+DELETE /rules/{id} | Usunięcie reguły obrotów
+POST /rules/{id}/restore | Przywrócenie reguły obrotów
+
+== Kontrola cen zakupów świeżych | ~/produce
+GET | Ceny świeżych
+POST /prices | Zmiana cen
+GET /batches/{batchId}/pdf | Wydruk dostawy
+POST /batches/{batchId}/accept | Akceptacja dostawy
+POST /batches/{batchId}/restore | Cofnięcie akceptacji dostawy
+GET /link-candidates | Artykuły innego sklepu do połączenia
+
+== Kartoteka
+POST ~/article-links | Połączenie artykułów sklepów
+DELETE ~/article-links/{id} | Rozłączenie artykułów sklepów
+POST ~/article-links/{id}/restore | Przywrócenie połączenia artykułów
+GET ~/deposit-kinds | Opakowania zwrotne
+GET ~/products | Wyszukiwarka kartoteki
+GET ~/products/{itm8}/prices | Historia cen artykułu
+GET ~/products/photo | Zdjęcie produktu z portalu
+
+== Przeceny | ~/price-markdowns
+GET | Lista przecen
+GET /prices | Ceny do przeceny
+POST | Nowa przecena
+POST /macro | Przecena makrem
+POST /batch | Przeceny z makra promocji
+POST /labels-file | Cenówki przecen
+POST /labels-generated | Cenówki przecen przygotowane
+POST /delete | Usunięcie przeceny
+POST /restore | Przywrócenie przeceny
+
+== Kończące się promocje | ~/ending-promotions
+GET | Kończące się promocje
+POST /removals | Zdjęcie promocji
+DELETE /removals/{id} | Cofnięcie zdjęcia promocji
+
+== Powiadomienia push | /api/me/push-token
+PUT | Rejestracja telefonu do powiadomień
+POST /remove | Wyrejestrowanie telefonu
+
+== Mapa sklepu i daty ważności | ~/shelf-map
+GET /batches | Daty ważności: partie
+GET /batches/check | Daty ważności: sprawdzenie
+POST /batches | Daty ważności: nowa partia
+POST /batches/{id}/actions | Daty ważności: działanie
+POST /batches/{id}/revert | Daty ważności: cofnięcie
+GET /batches/{id}/movements | Daty ważności: historia partii
+GET /alert-rules | Reguły ostrzeżeń
+PUT /alert-rules/default | Domyślna reguła ostrzeżeń
+POST /alert-rules | Nowa reguła ostrzeżeń
+DELETE /alert-rules/{id} | Usunięcie reguły ostrzeżeń
+POST /alert-rules/{id}/restore | Przywrócenie reguły ostrzeżeń
+GET /collectors | Kolektory do obchodów
+GET /rounds | Obchody
+POST /rounds | Nowy obchód
+GET /rounds/{id}/lines | Pozycje obchodu
+DELETE /rounds/{id} | Anulowanie obchodu
+POST /rounds/{id}/restore | Przywrócenie obchodu
+GET /feature | Mapa sklepu: włączona
+PUT /feature | Włączenie mapy sklepu
+GET | Mapa sklepu
+PUT | Zapis mapy sklepu
+POST /restore | Przywrócenie mapy sklepu
+GET /shelves/{shelfId}/products | Artykuły półki
+POST /shelves/{shelfId}/products | Dodanie artykułu na półkę
+POST /shelves/{shelfId}/products/batch | Dodanie artykułów na półkę
+POST /placements | Położenie artykułów
+GET /elements/{elementId}/pdf | Wydruk regału
+POST /shelves/{shelfId}/products/from-nomenclatures | Artykuły na półkę z nomenklatury
+POST /shelf-products/remove | Zdjęcie artykułów z półki
+POST /shelf-products/restore | Przywrócenie artykułów na półkę
+POST /shelf-products/move | Przeniesienie artykułów
+GET /labels/pdf | Wydruk etykiet półek
+POST /shelves/{shelfId}/clear | Wyczyszczenie półki
+POST /elements/swap | Zamiana regałów
+POST /shelves/swap | Zamiana półek
+GET /locations | Położenie artykułów
+
+== Mój grafik i wnioski | /api/me
+GET /schedule | Mój grafik
+GET /time-anomalies | Moje różnice w karcie
+GET /time-requests | Moje wnioski
+POST /time-requests | Nowy wniosek
+POST /time-requests/{requestId}/cancel | Anulowanie wniosku
+
+== Pracownicy | ~/staff
+GET /structure | Działy i stanowiska
+GET /roles | Rangi do wyboru
+POST /departments | Nowy dział
+PUT /departments/{id} | Zmiana działu
+DELETE /departments/{id} | Usunięcie działu
+POST /departments/{id}/restore | Przywrócenie działu
+POST /positions | Nowe stanowisko
+PUT /positions/{id} | Zmiana stanowiska
+DELETE /positions/{id} | Usunięcie stanowiska
+POST /positions/{id}/restore | Przywrócenie stanowiska
+GET /employees | Lista pracowników
+GET /accounts | Konta pracowników
+GET /login-suggestion | Propozycja loginu
+POST /employees | Nowy pracownik z kontem
+POST /employees/without-account | Nowy pracownik bez konta
+POST /employees/{id}/account | Połączenie pracownika z kontem
+POST /employees/{id}/account/invite | Zaproszenie pracownika do konta
+POST /employees/existing | Dodanie istniejącego pracownika
+PUT /employees/{id} | Zmiana pracownika
+GET /company-stores | Sklepy firmy
+POST /employees/{id}/transfer | Przeniesienie pracownika
+DELETE /employees/{id} | Zakończenie pracy
+POST /employees/{id}/restore | Przywrócenie pracownika
+POST /employees/{id}/delete | Usunięcie pracownika
+POST /employees/{id}/undelete | Cofnięcie usunięcia pracownika
+POST /employees/{id}/invitation | Ponowne zaproszenie
+
+== Kadry | ~/staff/records
+GET | Lista kart kadrowych
+GET /{id} | Karta kadrowa
+PUT /{id}/profile | Dane osobowe
+POST /{id}/contracts/{contractId}/changes | Aneks do umowy
+DELETE /{id}/contract-changes/{entryId} | Usunięcie aneksu
+POST /{id}/contract-changes/{entryId}/restore | Przywrócenie aneksu
+PUT /{id}/leave-opening | Urlop na początek
+POST /{id}/contracts | Nowa umowa
+PUT /{id}/contracts/{entryId} | Zmiana umowy
+DELETE /{id}/contracts/{entryId} | Usunięcie umowy
+POST /{id}/contracts/{entryId}/restore | Przywrócenie umowy
+POST /{id}/work-periods | Nowy okres pracy
+PUT /{id}/work-periods/{entryId} | Zmiana okresu pracy
+DELETE /{id}/work-periods/{entryId} | Usunięcie okresu pracy
+POST /{id}/work-periods/{entryId}/restore | Przywrócenie okresu pracy
+POST /{id}/disabilities | Nowe orzeczenie
+PUT /{id}/disabilities/{entryId} | Zmiana orzeczenia
+DELETE /{id}/disabilities/{entryId} | Usunięcie orzeczenia
+POST /{id}/disabilities/{entryId}/restore | Przywrócenie orzeczenia
+POST /{id}/leaves | Nowa nieobecność
+PUT /{id}/leaves/{entryId} | Zmiana nieobecności
+DELETE /{id}/leaves/{entryId} | Usunięcie nieobecności
+POST /{id}/leaves/{entryId}/restore | Przywrócenie nieobecności
+
+== Grafik | ~/staff/schedule
+GET /departments | Działy grafiku
+GET | Grafik
+GET /pdf | Wydruk grafiku
+PUT /entries | Zmiana grafiku
+POST /publish | Publikacja grafiku
+PUT /layout | Układ grafiku
+PUT /rates | Wymiar etatu
+PUT /time-off | Dni wolne
+PUT /open-holidays | Otwarte święta
+GET /settings/{departmentId} | Ustawienia grafiku działu
+PUT /settings/{departmentId} | Zapis ustawień grafiku działu
+
+== Czas pracy | ~/staff/time
+GET /sheet/pdf | Wydruk karty ewidencji
+GET /sheet/rcp | Plik ewidencji do Symfonii
+GET /sheet/xlsx | Godziny w Excelu
+GET /balance | Saldo okresu pracownika
+GET /departments | Działy
+GET /attention | Licznik do reakcji w menu @auto
+GET /presence | Kto jest w pracy (pulpit)
+GET | Czas pracy
+POST /decisions | Decyzja kierownika
+DELETE /decisions/{decisionId} | Cofnięcie decyzji
+POST /decisions/{decisionId}/restore | Przywrócenie decyzji
+GET /decisions/{decisionId}/pdf | Wydruk decyzji
+PUT /decisions/{decisionId}/file | Dołączenie podpisanego dokumentu
+GET /decisions/{decisionId}/file | Podpisany dokument
+DELETE /decisions/{decisionId}/file | Usunięcie podpisanego dokumentu
+POST /decisions/{decisionId}/file/{fileId}/restore | Przywrócenie podpisanego dokumentu
+POST /punches | Symulator odbić
+DELETE /punches/{punchId} | Usunięcie odbicia
+POST /punches/{punchId}/restore | Przywrócenie odbicia
+GET /settings | Ustawienia czasu pracy
+GET /settings/rules | Zasady czasu pracy
+PUT /settings/rules | Zapis zasad czasu pracy
+POST /settings/rules/offers | Przesłanie zasad innemu sklepowi
+POST /settings/rules/offers/{offerId}/accept | Przyjęcie przesłanych zasad
+POST /settings/rules/offers/{offerId}/reject | Odrzucenie przesłanych zasad
+DELETE /settings/rules/offers/{offerId} | Cofnięcie przesłania zasad
+PUT /settings/employer | Dane pracodawcy
+POST /settings/readers | Nowy czytnik
+DELETE /settings/readers/{readerId} | Usunięcie czytnika
+POST /settings/readers/{readerId}/restore | Przywrócenie czytnika
+PUT /settings/cards/{employeeId} | Przypisanie karty
+DELETE /settings/cards/{employeeId} | Usunięcie karty
+GET /requests | Wnioski pracowników
+GET /requests/count | Licznik wniosków w menu @auto
+POST /requests/{requestId}/approve | Akceptacja wniosku
+POST /requests/{requestId}/reject | Odrzucenie wniosku
+POST /requests/{requestId}/undo | Cofnięcie decyzji o wniosku
+GET /requests/pdf | Wydruk wniosków
+
+== Kiosk czasu pracy | /api/time-clock
+POST /punches | Kiosk: odbicie karty @user
+POST /punches/{punchId}/break | Kiosk: przerwa @user
+GET /reader | Kiosk: sprawdzenie czytnika @auto
+
+== Weryfikacja inwentury | ~/stocktakes
+GET | Lista inwentur
+POST | Wgranie inwentury
+GET /{id} | Inwentura
+DELETE /{id} | Usunięcie inwentury
+POST /{id}/restore | Przywrócenie inwentury
+
+== Sklepy | /api/settings/stores
+GET | Lista sklepów
+POST | Nowy sklep
+PUT /{id} | Zmiana sklepu
+
+== Ustawienia sklepu
+GET ~/file-locations/folders | Ścieżki folderów: stan
+GET ~/file-locations | Ścieżki folderów
+PUT ~/file-locations | Zapis ścieżek folderów
+GET ~/proto-settings | Ustawienia plików PROTO
+PUT ~/proto-settings | Zapis ustawień plików PROTO
+PUT ~/sidebar-order | Kolejność menu
+
+== Kolejka plików sklepu | ~/file-queue
+GET | Pliki w kolejce
+GET /count | Licznik plików w kolejce @auto
+POST | Dodanie pliku do kolejki
+GET /{id}/file | Pobranie pliku z kolejki
+GET /{id} | Stan pliku w kolejce
+POST /{id}/claim | Przydział pliku do zapisu
+POST /{id}/failed | Nieudany zapis pliku
+POST /{id}/saved | Plik zapisany w folderze
+DELETE /{id} | Usunięcie pliku z kolejki
+POST /{id}/restore | Przywrócenie pliku do kolejki
+
+== Sklepy zaprzyjaźnione | ~/partners
+GET | Sklepy zaprzyjaźnione
+POST | Zaproszenie sklepu
+POST /{partnerId}/accept | Przyjęcie zaproszenia
+DELETE /{partnerId} | Zakończenie znajomości
+POST /{partnerId}/restore | Przywrócenie znajomości
+
+== Dostawcy | ~/suppliers
+GET | Lista dostawców
+GET /mercalys-draft | Dane do założenia dostawcy w Mercalys
+POST /mercalys-creations | Makro zakładania dostawcy
+DELETE /mercalys-creations/{id} | Cofnięcie makra zakładania dostawcy
+POST | Nowy dostawca
+GET /{supplierId} | Karta dostawcy
+PUT /{supplierId} | Zmiana dostawcy
+POST /{supplierId}/contacts | Nowy kontakt
+PUT /{supplierId}/contacts/{contactId} | Zmiana kontaktu
+DELETE /{supplierId}/contacts/{contactId} | Usunięcie kontaktu
+POST /{supplierId}/contacts/{contactId}/restore | Przywrócenie kontaktu
+GET /nip-changes | Zmiany NIP-ów
+POST /nip-changes | Decyzja o zmianie NIP-u
+DELETE /nip-changes/{id} | Cofnięcie decyzji o NIP-ie
+POST /nip-changes/{id}/restore | Przywrócenie decyzji o NIP-ie
+
+== Zwroty do dostawcy | ~/supplier-returns
+GET | Lista zwrotów
+GET /count | Licznik zwrotów w menu @auto
+POST /from-collector | Zwrot z listy kolektora
+POST /from-protocols | Zwrot z protokołów
+GET /{id} | Zwrot
+GET /{id}/candidates | Dokumenty do podpięcia
+PUT /{id}/status | Zmiana statusu zwrotu
+PUT /{id}/supplier | Zmiana dostawcy zwrotu
+PUT /{id}/note | Notatka zwrotu
+POST /{id}/documents | Podpięcie bonu
+DELETE /{id}/documents/{documentId} | Odpięcie bonu
+POST /{id}/invoices | Podpięcie korekty KSeF
+DELETE /{id}/invoices/{invoiceId} | Odpięcie korekty KSeF
+GET /{id}/xlsx | Zwrot w Excelu
+GET /{id}/pdf | Wydruk zwrotu
+DELETE /{id} | Usunięcie zwrotu
+POST /{id}/restore | Przywrócenie zwrotu
+
+== Oferty hurtowni | ~/supplier-offers
+GET | Lista ofert hurtowni
+GET /{offerId} | Oferta hurtowni
+POST /fetch | Odświeżenie poczty z ofertami
+POST /senders | Dodanie hurtowni do ofert
+DELETE /senders/{senderId} | Usunięcie hurtowni z ofert
+POST /senders/{senderId}/restore | Przywrócenie hurtowni do ofert
+
+== Zadania | ~/tasks
+GET /mine | Moje zadania
+GET | Zadania sklepu
+GET /counts | Liczniki zadań
+GET /assignees | Osoby do zlecenia
+GET /store-assignable | Zlecanie całemu sklepowi
+GET /{id} | Zadanie
+GET /{id}/history | Historia zadania
+POST | Nowe zadanie
+PUT /{id} | Zmiana zadania
+POST /{id}/items/{itemId} | Odhaczenie punktu
+POST /{id}/done | Zadanie zrobione
+POST /{id}/done-all | Wszyscy zrobili
+POST /{id}/undone | Cofnięcie zrobienia
+POST /{id}/accept | Akceptacja zadania
+POST /{id}/return | Zwrot zadania do poprawy
+DELETE /{id} | Usunięcie zadania
+POST /{id}/restore | Przywrócenie zadania
+POST /{id}/attachments | Dodanie załącznika
+GET /{id}/attachments/{attachmentId} | Załącznik zadania
+DELETE /{id}/attachments/{attachmentId} | Usunięcie załącznika
+POST /{id}/attachments/{attachmentId}/restore | Przywrócenie załącznika

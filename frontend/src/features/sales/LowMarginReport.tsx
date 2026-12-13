@@ -1,4 +1,5 @@
 import { type FormEvent, Fragment, type ReactNode, useMemo, useState } from 'react'
+import { FilterGroup } from '@/features/sales/report-parts'
 import { ChevronDownIcon, SheetIcon, TriangleAlertIcon } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -177,10 +178,10 @@ export function LowMarginReport({ storeId }: { storeId: string }) {
       periods={PERIODS}
       filterParams={[ANOMALY_PARAM]}
       filters={
-        <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          Anomalia
+        <FilterGroup legend="Anomalia">
           <SegmentedField
             label="Anomalia"
+            size="field"
             options={[
               { value: ALL_ANOMALIES, label: 'Wszystkie' },
               ...ANOMALIES.map((option) => ({ value: option.param, label: option.label })),
@@ -198,7 +199,7 @@ export function LowMarginReport({ storeId }: { storeId: string }) {
               )
             }
           />
-        </span>
+        </FilterGroup>
       }
       linesLabel="artykuły"
       excessLabel="możliwa strata"

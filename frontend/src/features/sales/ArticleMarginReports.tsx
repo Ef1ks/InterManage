@@ -4,13 +4,11 @@ import { Link, useSearchParams } from 'react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
-import { DateField, FormNote, SegmentedField, SearchableSelectField, SwitchField, TextField } from '@/components/form'
+import { DateField, FormNote, SegmentedField, SearchableSelectField, TextField } from '@/components/form'
 import { compareSupplierCodes } from '@/lib/supplier-order'
 import { SearchInput } from '@/components/SearchInput'
 import { SortableHead } from '@/components/SortableHead'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
@@ -35,6 +33,18 @@ import {
   regionInCategory,
 } from '@/features/sales/price-review'
 import { FilterGroup, StatTile } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  FilterSwitch,
+  ReportEmpty,
+  ReportError,
+  ReportFilterGrid,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportSwitches,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
 import { ApiError } from '@/lib/api'
 import { matchesSearch } from '@/lib/search'
@@ -209,10 +219,11 @@ export function ArticleMarginsReport({ storeId }: { storeId: string }) {
         />
       }
       filters={
-        <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid gap-x-6 gap-y-4 lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]">
           <FilterGroup legend="Marża poniżej wymaganej o co najmniej">
             <SegmentedField
               label="Marża poniżej wymaganej o co najmniej"
+              size="field"
               options={MIN_GAPS.map((value) => ({ value: String(value), label: `${value} pkt` }))}
               value={String(minGap)}
               onChange={(next) => update({ odchylenie: Number(next) === DEFAULT_MIN_GAP ? null : next })}
@@ -241,10 +252,10 @@ export function CurrentPromotionsReport({ storeId }: { storeId: string }) {
       itemFilter={filter.matches}
       filterParams={['marza']}
       filters={
-        <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          Marża w promocji
+        <FilterGroup legend="Marża w promocji">
           <SegmentedField
             label="Marża w promocji"
+            size="field"
             options={PROMO_FILTERS}
             value={filter.value}
             onChange={(next) =>
@@ -259,7 +270,7 @@ export function CurrentPromotionsReport({ storeId }: { storeId: string }) {
               )
             }
           />
-        </span>
+        </FilterGroup>
       }
     />
   )
@@ -350,24 +361,38 @@ function ArticleMarginPage({
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-      <h2 className={cn('text-xl font-semibold tracking-tight', intro ? 'mb-1' : 'mb-4')}>{title}</h2>
-      {intro && <p className="mb-4 max-w-3xl text-sm text-muted-foreground">{intro}</p>}
+      <ReportHeader title={title} actions={settings}>
+        {intro}
+      </ReportHeader>
 
       {query.isError ? (
-        <Card className="items-center px-6 py-8 text-center">
-          <p className="font-medium">
-            {query.error instanceof ApiError ? query.error.message : 'Nie udało się policzyć raportu'}
-          </p>
-          <Button variant="outline" onClick={() => query.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError error={query.error} onRetry={() => query.refetch()} />
       ) : !query.data ? (
         <LoadingPanel className="h-48 rounded-xl" />
       ) : (
         <>
+          <ReportFilters>
+            {filters}
+            <ReportFilterGrid>
+              <FilterGroup legend="Dostawca">
+                <SearchableSelectField
+                  label="Dostawca ostatniej dostawy"
+                  options={[{ value: ALL_SUPPLIERS, label: 'Wszyscy dostawcy' }, ...suppliers]}
+                  value={supplier}
+                  onChange={(next) => setParam('dostawca', next && next !== ALL_SUPPLIERS ? next : null)}
+                />
+              </FilterGroup>
+            </ReportFilterGrid>
+            <ReportSwitches>
+              <FilterSwitch
+                label="Tylko sprzedające się"
+                description={mode === 'low' ? undefined : 'Ze sprzedażą w ostatnich 3 miesiącach.'}
+                checked={onlySold}
+                onCheckedChange={(checked) => setParam('sprzedaz', checked ? 'tak' : null)}
+              />
+            </ReportSwitches>
+          </ReportFilters>
+
           <div role="tablist" aria-label="Widok" className="mb-3 flex flex-wrap gap-1.5">
             {VIEWS.filter((tab) => mode === 'low' || tab.view !== 'verified').map((tab) => {
               const selected = tab.view === view
@@ -410,67 +435,79 @@ function ArticleMarginPage({
 
           {view !== 'verified' && <Tiles mode={mode} items={items} report={query.data} />}
 
-          <div className="mb-3 grid gap-4 rounded-xl border bg-card p-4">
-            <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)_auto] md:items-center">
+          <ReportToolbar
+            search={
               <SearchInput
                 value={search}
                 onChange={setSearch}
                 placeholder="Szukaj: artykuł, marka, EAN, ITM8, dostawca"
               />
-              <SearchableSelectField
-                label="Dostawca ostatniej dostawy"
-                options={[{ value: ALL_SUPPLIERS, label: 'Wszyscy dostawcy' }, ...suppliers]}
-                value={supplier}
-                onChange={(next) => setParam('dostawca', next && next !== ALL_SUPPLIERS ? next : null)}
-              />
-              {settings && <div className="justify-self-start md:justify-self-end">{settings}</div>}
-            </div>
-            <div className="border-t pt-4">{filters}</div>
-            <div className="flex flex-wrap items-center gap-3 border-t pt-3">
-              <SwitchField
-                label="Tylko sprzedające się"
-                description={mode === 'low' ? undefined : 'Ze sprzedażą w ostatnich 3 miesiącach'}
-                checked={onlySold}
-                onCheckedChange={(checked) => setParam('sprzedaz', checked ? 'tak' : null)}
-                className="w-auto border-0 bg-transparent px-0 py-1 hover:bg-transparent dark:bg-transparent dark:hover:bg-transparent"
-              />
-              {filtersActive && (
-                <Button
-                  variant="ghost"
-                  className="ml-auto"
-                  onClick={() =>
-                    setParams(
-                      (current) => {
-                        const updated = new URLSearchParams(current)
-                        for (const key of ['szukaj', 'dostawca', 'sprzedaz', ...filterParams]) updated.delete(key)
-                        return updated
-                      },
-                      { replace: true },
-                    )
-                  }
-                >
-                  <XIcon />
-                  Wyczyść filtry
-                </Button>
-              )}
-            </div>
-          </div>
+            }
+          >
+            {filtersActive && (
+              <Button
+                variant="ghost"
+                size="lg"
+                onClick={() =>
+                  setParams(
+                    (current) => {
+                      const updated = new URLSearchParams(current)
+                      for (const key of ['szukaj', 'dostawca', 'sprzedaz', ...filterParams]) updated.delete(key)
+                      return updated
+                    },
+                    { replace: true },
+                  )
+                }
+              >
+                <XIcon />
+                Wyczyść filtry
+              </Button>
+            )}
+            <ReportExportButtons
+              storeId={storeId}
+              disabled={items.length === 0}
+              table={() => ({
+                title,
+                notes: [VIEWS.find((tab) => tab.view === view)?.label],
+                columns: [
+                  { header: 'ITM8', value: (item) => item.itm8.replace(/^0+/, ''), width: 10 },
+                  { header: 'EAN', value: (item) => item.ean, width: 15 },
+                  { header: 'Nazwa', value: (item) => item.name, width: 34 },
+                  { header: 'Marka', value: (item) => item.brand, width: 14 },
+                  {
+                    header: 'Dostawca',
+                    value: (item) => [item.supplierCode, item.supplierName].filter(Boolean).join(' '),
+                    width: 22,
+                  },
+                  {
+                    header: 'Ostatnie przyjęcie',
+                    value: (item) => (item.lastPurchaseDate ? formatDocumentDate(item.lastPurchaseDate) : null),
+                    width: 11,
+                  },
+                  { header: 'Cena zakupu', kind: 'money', value: (item) => item.purchasePrice },
+                  { header: 'Cena sprzedaży', kind: 'money', value: (item) => item.salePrice },
+                  { header: 'Marża %', kind: 'percent', value: (item) => item.marginPercent },
+                  { header: 'Marża wymagana %', kind: 'percent', value: (item) => item.requiredMargin },
+                  { header: 'Cena dla marży', kind: 'money', value: (item) => item.targetSalePrice },
+                  { header: 'Cena promocji', kind: 'money', value: (item) => item.promoPrice },
+                  { header: 'Marża w promocji %', kind: 'percent', value: (item) => item.promoMargin },
+                  { header: soldLabel, kind: 'number', value: (item) => item.soldQuantity },
+                ],
+                rows: items,
+              })}
+            />
+          </ReportToolbar>
 
           {items.length === 0 ? (
-            <Card className="items-center gap-1 px-6 py-10 text-center">
-              <p className="font-medium">
-                {filtersActive ? 'Brak artykułów dla wybranych filtrów' : 'Nic do pokazania'}
-              </p>
-              <p className="max-w-sm text-sm text-muted-foreground">
-                {filtersActive
-                  ? 'Zmień albo wyczyść filtry nad listą.'
-                  : view === 'verified'
-                    ? 'Nie ma zweryfikowanych artykułów z marżą poniżej wymaganej o wybrany próg.'
-                    : mode === 'low'
-                      ? 'Żaden artykuł w tej zakładce nie ma marży poniżej wymaganej o wybrany próg.'
-                      : 'W tej zakładce nie ma trwających promocji.'}
-              </p>
-            </Card>
+            <ReportEmpty>
+              {filtersActive
+                ? 'Brak artykułów dla wybranych filtrów. Zmień albo wyczyść filtry.'
+                : view === 'verified'
+                  ? 'Nie ma zweryfikowanych artykułów z marżą poniżej wymaganej o wybrany próg.'
+                  : mode === 'low'
+                    ? 'Żaden artykuł w tej zakładce nie ma marży poniżej wymaganej o wybrany próg.'
+                    : 'W tej zakładce nie ma trwających promocji.'}
+            </ReportEmpty>
           ) : (
             <ItemsTable
               key={`${view}:${category}`}
@@ -523,12 +560,12 @@ function Tiles({ mode, items, report }: { mode: Mode; items: ArticleMarginItem[]
     const fromCatalog = items.filter((item) => item.purchaseSource === 'CATALOG').length
     const inPromo = items.filter((item) => item.promoPrice != null).length
     return (
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <ReportStats>
         <StatTile label="Artykuły" value={String(items.length)} tone={items.length > 0 ? 'bad' : 'good'} />
         <StatTile label="Sprzedające się" value={String(selling)} detail="w ostatnich 3 miesiącach" />
         <StatTile label="Teraz w promocji" value={String(inPromo)} detail="marża w promocji przy cenie" />
         <StatTile label="Cena zakupu z kartoteki" value={String(fromCatalog)} detail="bez przyjęcia w ostatnim roku" />
-      </div>
+      </ReportStats>
     )
   }
   const negative = items.filter((item) => (item.promoMargin ?? 0) < 0).length
@@ -536,12 +573,12 @@ function Tiles({ mode, items, report }: { mode: Mode; items: ArticleMarginItem[]
     (item) => item.requiredMargin != null && (item.promoMargin ?? 0) < item.requiredMargin,
   ).length
   return (
-    <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <ReportStats>
       <StatTile label="Promocje" value={String(items.length)} />
       <StatTile label="Na minusie" value={String(negative)} tone={negative > 0 ? 'bad' : 'good'} />
       <StatTile label="Poniżej marży wymaganej" value={String(belowRequired)} />
       <StatTile label="Pominięte z gazetki" value={String(report.leafletSkipped)} detail="utrzymanie cen z centrali" />
-    </div>
+    </ReportStats>
   )
 }
 

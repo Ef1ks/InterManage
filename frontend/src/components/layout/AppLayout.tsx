@@ -57,7 +57,7 @@ import { StoreSwitcher } from '@/features/stores/StoreSwitcher'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { useCheckboxDragSelect } from '@/lib/use-checkbox-drag-select'
 import { useBlockScannerShortcuts } from '@/lib/use-block-scanner-shortcuts'
-import { historyIndex, recordLocation } from '@/lib/history-trail'
+import { takePreviousInWindow, usePreviousInWindow } from '@/lib/window-history'
 import { useActivityTracking } from '@/lib/last-activity'
 import { THEME_LABELS, useThemeChoice, type ThemeChoice } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -142,10 +142,6 @@ export function AppLayout() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [mobileNavOpen, dispatch])
-
-  useEffect(() => {
-    recordLocation(location.pathname)
-  }, [location.key, location.pathname])
 
   // Przeciągnięcie myszą po polach wyboru zaznacza albo odznacza wiele wierszy naraz (cała aplikacja, też okna).
   useCheckboxDragSelect()
@@ -349,9 +345,9 @@ function HeaderSearch() {
 function BackButton() {
   const navigate = useNavigate()
   const location = useLocation()
-  // 0 = pierwszy ekran tej karty.
-  const hasHistory = historyIndex() > 0
-  const disabled = !hasHistory && location.pathname === '/'
+  // Poprzedni ekran tej karty aplikacji (nie wspólnej historii przeglądarki, która przeskakuje między kartami).
+  const previous = usePreviousInWindow()
+  const disabled = !previous && location.pathname === '/'
 
   return (
     <Button
@@ -362,7 +358,7 @@ function BackButton() {
       // Wyłączona strzałka na ciemnym tle znikała przy połowie krycia.
       className="disabled:opacity-70"
       disabled={disabled}
-      onClick={() => (hasHistory ? navigate(-1) : navigate('/'))}
+      onClick={() => navigate(takePreviousInWindow() ?? '/')}
     >
       <ArrowLeftIcon />
     </Button>

@@ -181,9 +181,13 @@ public class XlsxWriter {
                 + escape(text) + "</t></is></c>";
     }
 
-    /** Kolumna 0 = A; wystarcza do 26 kolumn. */
+    /** Kolumna 0 = A, 25 = Z, 26 = AA (jak w Excelu). */
     private static String ref(int column, int row) {
-        return (char) ('A' + column) + String.valueOf(row);
+        StringBuilder letters = new StringBuilder();
+        for (int c = column; c >= 0; c = c / 26 - 1) {
+            letters.insert(0, (char) ('A' + c % 26));
+        }
+        return letters.append(row).toString();
     }
 
     private static String escape(String text) {

@@ -1,7 +1,6 @@
-import { useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { ShoppingBasketIcon, ShoppingCartIcon, XIcon } from 'lucide-react'
 
-import { BackLink } from '@/components/BackLink'
 import { NomenclatureTreeField, SegmentedField, SearchableSelectField, TextField } from '@/components/form'
 import { compareSupplierCodes } from '@/lib/supplier-order'
 import { ReportFreshness } from '@/components/ReportFreshness'
@@ -19,7 +18,17 @@ import {
   useStockGaps,
 } from '@/features/sales/api'
 import { BulkBasketDialog } from '@/features/sales/BulkBasketDialog'
-import { salesPaths } from '@/features/sales/paths'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportEmpty,
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
 import { ChartButton, FilterGroup, StatTile } from '@/features/sales/report-parts'
 import { lastCompleteDay, useReportParams } from '@/features/sales/report-period'
 import { BasketRowButton, SelectCell, SelectHead, useRowSelection } from '@/features/sales/row-selection'
@@ -199,45 +208,46 @@ export function StockGapReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Braki towaru</h2>
-        {report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Braki towaru"
+        freshness={report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
+      >
         Artykuły, które regularnie się sprzedają, a skończyły się albo zaraz skończą. Typowy tydzień to mediana tygodni
         ze sprzedażą z ostatnich 8, więc tydzień bez towaru ani skok z gazetki go nie zmieniają. Bez produkcji, mięsa i
         garmażu.
-      </p>
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto]">
-          <FilterGroup legend="Progi">
-            <div className="grid gap-2 sm:grid-cols-3">
-              <TextField
-                label={`Typowy tydzień od (domyślnie ${DEFAULT_MIN_WEEKLY})`}
-                inputMode="decimal"
-                value={minWeeklyField.text}
-                onChange={(event) => minWeeklyField.setText(event.target.value)}
-                error={minWeeklyError}
-              />
-              <TextField
-                label={`Brak przy stanie do (domyślnie ${DEFAULT_MAX_STOCK})`}
-                inputMode="decimal"
-                value={maxStockField.text}
-                onChange={(event) => maxStockField.setText(event.target.value)}
-                error={maxStockError}
-              />
-              <TextField
-                label={`Bez dostawy od (domyślnie ${DEFAULT_NO_DELIVERY_DAYS} dni)`}
-                inputMode="numeric"
-                value={noDeliveryField.text}
-                onChange={(event) => noDeliveryField.setText(event.target.value)}
-                error={noDeliveryError}
-              />
-            </div>
+      <ReportFilters>
+        <ReportFilterRow>
+          <FilterGroup legend="Typowy tydzień od">
+            <TextField
+              label={`Sztuk (domyślnie ${DEFAULT_MIN_WEEKLY})`}
+              inputMode="decimal"
+              value={minWeeklyField.text}
+              onChange={(event) => minWeeklyField.setText(event.target.value)}
+              error={minWeeklyError}
+              className="w-full sm:w-44"
+            />
+          </FilterGroup>
+          <FilterGroup legend="Brak przy stanie do">
+            <TextField
+              label={`Sztuk (domyślnie ${DEFAULT_MAX_STOCK})`}
+              inputMode="decimal"
+              value={maxStockField.text}
+              onChange={(event) => maxStockField.setText(event.target.value)}
+              error={maxStockError}
+              className="w-full sm:w-44"
+            />
+          </FilterGroup>
+          <FilterGroup legend="Bez dostawy od">
+            <TextField
+              label={`Dni (domyślnie ${DEFAULT_NO_DELIVERY_DAYS})`}
+              inputMode="numeric"
+              value={noDeliveryField.text}
+              onChange={(event) => noDeliveryField.setText(event.target.value)}
+              error={noDeliveryError}
+              className="w-full sm:w-44"
+            />
           </FilterGroup>
           <FilterGroup legend="Cadencier">
             <SegmentedField
@@ -250,8 +260,8 @@ export function StockGapReport({ storeId }: { storeId: string }) {
               }
             />
           </FilterGroup>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
+        </ReportFilterRow>
+        <ReportFilterGrid>
           <FilterGroup legend="Nomenklatura">
             <NomenclatureTreeField
               label="Nomenklatura"
@@ -276,8 +286,8 @@ export function StockGapReport({ storeId }: { storeId: string }) {
               onChange={(next) => update({ dostawca: next === ALL_SUPPLIERS ? null : next })}
             />
           </FilterGroup>
-        </div>
-      </Card>
+        </ReportFilterGrid>
+      </ReportFilters>
 
       <div role="tablist" aria-label="Rodzaj braku" className="mb-2 flex flex-wrap gap-1.5">
         {TABS.map((option) => {
@@ -304,20 +314,8 @@ export function StockGapReport({ storeId }: { storeId: string }) {
       </div>
       <p className="mb-4 text-sm text-muted-foreground">{tab.hint}</p>
 
-      <SearchInput
-        value={searchField.text}
-        onChange={searchField.setText}
-        placeholder="Szukaj: nazwa, marka, EAN, ITM8"
-        className="mb-4 max-w-md"
-      />
-
       {!valid ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć raportu</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-72 rounded-xl" />
       ) : (
@@ -332,6 +330,14 @@ export function StockGapReport({ storeId }: { storeId: string }) {
             onSort={onSort}
             lastSaleDate={lastSaleDate}
             dataUntil={report.data.lastSaleDate}
+            title={`Braki towaru: ${tab.label}`}
+            search={
+              <SearchInput
+                value={searchField.text}
+                onChange={searchField.setText}
+                placeholder="Szukaj: nazwa, marka, EAN, ITM8"
+              />
+            }
           />
         </div>
       )}
@@ -348,6 +354,8 @@ function Results({
   onSort,
   lastSaleDate,
   dataUntil,
+  title,
+  search,
 }: {
   storeId: string
   items: StockGapItem[]
@@ -357,6 +365,8 @@ function Results({
   onSort: (column: SortKey) => void
   lastSaleDate: string
   dataUntil: string | null
+  title: string
+  search: ReactNode
 }) {
   const [chart, setChart] = useState<SalesChartTarget | null>(null)
   const [ordering, setOrdering] = useState(false)
@@ -377,7 +387,7 @@ function Results({
 
   return (
     <>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ReportStats>
         <StatTile
           label="Artykułów"
           value={formatQuantity(items.length)}
@@ -390,34 +400,69 @@ function Results({
           detail="Ile te artykuły zarabiają w typowym tygodniu"
         />
         {orderable && (
-          <div className="flex flex-col items-end justify-end gap-1.5">
-            <p className="text-sm text-muted-foreground tabular-nums">
-              Tylko z cadencier: {formatQuantity(cadencierItems.length)} z {formatQuantity(items.length)}
-            </p>
-            <Button size="lg" disabled={cadencierItems.length === 0} onClick={() => setOrdering(true)}>
-              <ShoppingCartIcon />
-              Stwórz zamówienie
-            </Button>
-          </div>
+          <StatTile
+            label="Z cadencier"
+            value={formatQuantity(cadencierItems.length)}
+            detail={`z ${formatQuantity(items.length)}: do zamówienia z bazy`}
+          />
         )}
-      </div>
+      </ReportStats>
 
-      {!empty && (
-        <div className="mb-3 flex justify-end">
+      <ReportToolbar search={search}>
+        <ReportExportButtons
+          storeId={storeId}
+          disabled={empty}
+          table={() => ({
+            title,
+            notes: [dataUntil ? `Sprzedaż do ${formatDocumentDate(dataUntil)}` : null],
+            columns: [
+              { header: 'ITM8', value: (item) => item.itm8.replace(/^0+/, ''), width: 10 },
+              { header: 'EAN', value: (item) => item.ean, width: 15 },
+              { header: 'Nazwa', value: (item) => item.name, width: 34 },
+              { header: 'Marka', value: (item) => item.brand, width: 14 },
+              { header: 'Cadencier', value: (item) => (item.cadencier ? 'tak' : ''), width: 9 },
+              {
+                header: 'Ostatni dostawca',
+                value: (item) => [item.supplierCode, item.supplierName].filter(Boolean).join(' '),
+                width: 22,
+              },
+              {
+                header: 'Ostatnia dostawa',
+                value: (item) => (item.lastDeliveryDate ? formatDocumentDate(item.lastDeliveryDate) : null),
+                width: 11,
+              },
+              { header: 'Stan', kind: 'number', value: (item) => item.stock },
+              { header: 'Typowy tydzień', kind: 'number', value: (item) => item.typicalWeek },
+              { header: 'Tygodni ze sprzedażą', kind: 'number', value: (item) => item.weeksSold },
+              { header: 'Ostatnia sprzedaż', value: (item) => formatDocumentDate(item.lastSale), width: 11 },
+              { header: 'Dni bez sprzedaży', kind: 'number', value: (item) => item.silentDays },
+              { header: 'Na ile dni starczy', kind: 'number', value: (item) => item.coverDays },
+              { header: 'Utracona sprzedaż', kind: 'number', value: (item) => item.missedQuantity },
+              { header: 'Marża na tydzień', kind: 'money', value: (item) => item.weeklyMargin },
+            ],
+            rows: items,
+          })}
+        />
+        {!empty && (
           <AssignTaskButton
+            size="lg"
             title={`Braki towaru: sprawdź ${formatQuantity(items.length)} art.`}
             items={() => items.map(gapTaskItem)}
             source={taskSource}
           >
             Zleć wszystkie ({formatQuantity(items.length)})
           </AssignTaskButton>
-        </div>
-      )}
+        )}
+        {orderable && (
+          <Button size="lg" disabled={cadencierItems.length === 0} onClick={() => setOrdering(true)}>
+            <ShoppingCartIcon />
+            Stwórz zamówienie
+          </Button>
+        )}
+      </ReportToolbar>
 
       {empty ? (
-        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-          Żaden artykuł nie spełnia tych filtrów.
-        </p>
+        <ReportEmpty />
       ) : (
         <Card className="overflow-clip p-0">
           <div className="overflow-x-auto min-[110rem]:overflow-x-visible">

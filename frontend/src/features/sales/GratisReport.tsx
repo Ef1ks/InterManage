@@ -10,17 +10,27 @@ import {
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
+import { SearchInput } from '@/components/SearchInput'
 import { SegmentedField, SelectField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { FIRST_GRATIS_MONTH } from '@/features/documents/DocumentGratis'
 import { formatDocumentDate, formatMoney } from '@/features/documents/format'
 import { type MonthRange, useGratisReport, useGratisReportPdf } from '@/features/sales/api'
-import { salesPaths } from '@/features/sales/paths'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportError,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { FilterGroup } from '@/features/sales/report-parts'
 import { ApiError } from '@/lib/api'
 import { addDays, addMonths, currentMonth, formatMonth, todayIso } from '@/lib/dates'
 import type { GratisFigures, GratisReport as Report, GratisReportTile } from '@/lib/types'
+import { matchesSearch } from '@/lib/search'
+import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -83,6 +93,7 @@ export function GratisReport({ storeId }: { storeId: string }) {
   const range = resolveRange(mode, params)
   const report = useGratisReport(storeId, range)
   const pdf = useGratisReportPdf(storeId)
+  const searchField = useSearchParamText('szukaj')
   const months = monthOptions()
 
   const update = (changes: Record<string, string>) =>
@@ -99,116 +110,159 @@ export function GratisReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-      <h2 className="mb-4 text-xl font-semibold tracking-tight">Przyjęte gratisy</h2>
+      <ReportHeader title="Przyjęte gratisy">
+        Gratisy przyjęte w miesiącu wg rejonów nomenklatury: za handel i ekspozycję, za pokrycie strat, obrót brutto
+        rejonu i udział gratisów w obrocie.
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedField
-            label="Okres"
-            options={MODES}
-            value={mode}
-            onChange={(next) =>
-              update(
-                next === 'year'
-                  ? { okres: MODE_PARAMS[next], rok: range.to.slice(0, 4) }
-                  : { okres: MODE_PARAMS[next], od: next === 'month' ? range.to : range.from, do: range.to },
-              )
-            }
+      <ReportFilters>
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={MODES}
+              value={mode}
+              onChange={(next) =>
+                update(
+                  next === 'year'
+                    ? { okres: MODE_PARAMS[next], rok: range.to.slice(0, 4) }
+                    : { okres: MODE_PARAMS[next], od: next === 'month' ? range.to : range.from, do: range.to },
+                )
+              }
+            />
+          </FilterGroup>
+          <FilterGroup legend={mode === 'month' ? 'Miesiąc' : mode === 'range' ? 'Miesiące' : 'Rok'}>
+            {mode === 'month' ? (
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <Button
+                  variant="outline"
+                  size="icon-lg"
+                  aria-label="Poprzedni miesiąc"
+                  title="Poprzedni miesiąc"
+                  disabled={range.from <= FIRST_GRATIS_MONTH}
+                  onClick={() => update({ od: addMonths(range.from, -1) })}
+                >
+                  <ChevronLeftIcon />
+                </Button>
+                <SelectField
+                  label="Miesiąc"
+                  options={months}
+                  value={range.from}
+                  onChange={(od) => update({ od })}
+                  className="min-w-0 flex-1 sm:w-64 sm:flex-none"
+                />
+                <Button
+                  variant="outline"
+                  size="icon-lg"
+                  aria-label="Następny miesiąc"
+                  title="Następny miesiąc"
+                  disabled={range.from >= currentMonth()}
+                  onClick={() => update({ od: addMonths(range.from, 1) })}
+                >
+                  <ChevronRightIcon />
+                </Button>
+              </div>
+            ) : mode === 'range' ? (
+              <div className="flex flex-wrap gap-3">
+                <SelectField
+                  label="Od"
+                  options={months}
+                  value={range.from}
+                  onChange={(od) => update({ od, do: od > range.to ? od : range.to })}
+                  className="w-full sm:w-64"
+                />
+                <SelectField
+                  label="Do"
+                  options={months}
+                  value={range.to}
+                  onChange={(to) => update({ od: to < range.from ? to : range.from, do: to })}
+                  className="w-full sm:w-64"
+                />
+              </div>
+            ) : (
+              <SelectField
+                label="Rok"
+                options={yearOptions()}
+                value={range.from.slice(0, 4)}
+                onChange={(rok) => update({ rok })}
+                className="w-full sm:w-48"
+              />
+            )}
+          </FilterGroup>
+        </ReportFilterRow>
+      </ReportFilters>
+
+      <ReportToolbar
+        search={
+          <SearchInput
+            value={searchField.text}
+            onChange={searchField.setText}
+            placeholder="Szukaj: rejon, kod rejonu"
           />
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="lg"
-              loading={pdf.download.isPending}
-              disabled={!report.data}
-              onClick={() => pdf.download.mutate(range, { onError: onPdfError })}
-            >
-              <DownloadIcon />
-              Pobierz PDF
-            </Button>
-            <Button
-              size="lg"
-              loading={pdf.print.isPending}
-              disabled={!report.data}
-              onClick={() => pdf.print.mutate(range, { onError: onPdfError })}
-            >
-              <PrinterIcon />
-              Drukuj
-            </Button>
-          </div>
-        </div>
-
-        {mode === 'month' ? (
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            <Button
-              variant="outline"
-              size="icon-lg"
-              aria-label="Poprzedni miesiąc"
-              title="Poprzedni miesiąc"
-              disabled={range.from <= FIRST_GRATIS_MONTH}
-              onClick={() => update({ od: addMonths(range.from, -1) })}
-            >
-              <ChevronLeftIcon />
-            </Button>
-            <SelectField
-              label="Miesiąc"
-              options={months}
-              value={range.from}
-              onChange={(od) => update({ od })}
-              className="min-w-0 flex-1 sm:w-64 sm:flex-none"
-            />
-            <Button
-              variant="outline"
-              size="icon-lg"
-              aria-label="Następny miesiąc"
-              title="Następny miesiąc"
-              disabled={range.from >= currentMonth()}
-              onClick={() => update({ od: addMonths(range.from, 1) })}
-            >
-              <ChevronRightIcon />
-            </Button>
-          </div>
-        ) : mode === 'range' ? (
-          <div className="flex flex-wrap gap-3">
-            <SelectField
-              label="Od"
-              options={months}
-              value={range.from}
-              onChange={(od) => update({ od, do: od > range.to ? od : range.to })}
-              className="w-full sm:w-64"
-            />
-            <SelectField
-              label="Do"
-              options={months}
-              value={range.to}
-              onChange={(to) => update({ od: to < range.from ? to : range.from, do: to })}
-              className="w-full sm:w-64"
-            />
-          </div>
-        ) : (
-          <SelectField
-            label="Rok"
-            options={yearOptions()}
-            value={range.from.slice(0, 4)}
-            onChange={(rok) => update({ rok })}
-            className="w-full sm:w-48"
+        }
+      >
+        {report.data && (
+          <ReportExportButtons
+            storeId={storeId}
+            print={false}
+            table={() => ({
+              title: 'Przyjęte gratisy',
+              notes: [report.data ? `${formatMonth(report.data.from)} – ${formatMonth(report.data.to)}` : null],
+              columns: [
+                { header: 'Okres', value: (row) => row.tile, width: 18 },
+                { header: 'Rejon', value: (row) => row.region, width: 30 },
+                { header: 'Handel / ekspozycja', kind: 'money', value: (row) => row.figures.tradeValue },
+                { header: 'Pokrycie strat', kind: 'money', value: (row) => row.figures.lossValue },
+                { header: 'Straty brutto', kind: 'money', value: (row) => row.figures.liquidationValue },
+                { header: '% strat pokryte', kind: 'percent', value: (row) => row.figures.lossCoverPercent },
+                { header: 'Obrót brutto', kind: 'money', value: (row) => row.figures.saleValueGross },
+                { header: '% obrotu', kind: 'percent', value: (row) => row.figures.gratisPercent },
+              ],
+              rows: [...(report.data?.summary ? [report.data.summary] : []), ...(report.data?.months ?? [])].flatMap(
+                (tile) => [
+                  ...tile.regions
+                    .filter((region) => matchesSearch([region.code, region.name], searchField.debounced))
+                    .map((region) => ({
+                      tile: tile.label,
+                      region: [region.code, region.name].filter(Boolean).join(' '),
+                      figures: region.figures,
+                    })),
+                  { tile: tile.label, region: 'Razem (cały sklep)', figures: tile.total },
+                ],
+              ),
+            })}
           />
         )}
-      </Card>
+        <Button
+          variant="outline"
+          size="lg"
+          loading={pdf.download.isPending}
+          disabled={!report.data}
+          onClick={() => pdf.download.mutate(range, { onError: onPdfError })}
+        >
+          <DownloadIcon />
+          Pobierz PDF
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          loading={pdf.print.isPending}
+          disabled={!report.data}
+          onClick={() => pdf.print.mutate(range, { onError: onPdfError })}
+        >
+          <PrinterIcon />
+          Drukuj
+        </Button>
+      </ReportToolbar>
 
       {report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć raportu</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-72 rounded-xl" />
       ) : (
         <div className={cn('transition-opacity duration-150', report.isPlaceholderData && 'opacity-60')}>
-          <Tiles key={`${report.data.from}-${report.data.to}`} report={report.data} />
+          <Tiles key={`${report.data.from}-${report.data.to}`} report={report.data} search={searchField.debounced} />
         </div>
       )}
 
@@ -224,7 +278,7 @@ export function GratisReport({ storeId }: { storeId: string }) {
 }
 
 /** Kafelki: podsumowanie okresu (rozwinięte) i miesiące, rozwinięte od razu tylko przy jednym miesiącu. */
-function Tiles({ report }: { report: Report }) {
+function Tiles({ report, search }: { report: Report; search: string }) {
   const [open, setOpen] = useState<Set<string>>(
     () => new Set(report.summary ? ['summary'] : report.months.map((tile) => tile.from)),
   )
@@ -242,7 +296,7 @@ function Tiles({ report }: { report: Report }) {
       <div className="grid items-start gap-3 lg:grid-cols-2">
         {report.summary && (
           <Tile
-            tile={report.summary}
+            tile={withSearch(report.summary, search)}
             summary
             open={open.has('summary')}
             onToggle={() => toggle('summary')}
@@ -252,7 +306,7 @@ function Tiles({ report }: { report: Report }) {
         {report.months.map((tile) => (
           <Tile
             key={tile.from}
-            tile={tile}
+            tile={withSearch(tile, search)}
             open={open.has(tile.from)}
             onToggle={() => toggle(tile.from)}
             className={cn(report.months.length === 1 && 'lg:col-span-2')}
@@ -285,6 +339,12 @@ function CoverageWarning({ report }: { report: Report }) {
       </div>
     </div>
   )
+}
+
+/** Kafelek z rejonami pasującymi do wyszukiwania; wiersz Razem zostaje dla całego sklepu. */
+function withSearch(tile: GratisReportTile, search: string): GratisReportTile {
+  if (!search) return tile
+  return { ...tile, regions: tile.regions.filter((region) => matchesSearch([region.code, region.name], search)) }
 }
 
 function documentsLabel(count: number) {

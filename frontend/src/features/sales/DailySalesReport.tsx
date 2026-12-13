@@ -1,19 +1,26 @@
-import type { ReactNode } from 'react'
 import { DownloadIcon, PrinterIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import { SegmentedField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { ReportFreshness } from '@/components/ReportFreshness'
+import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useDailySales, useDailySalesPdf, usePriceCheckCategories, useSalesReportsOverview } from '@/features/sales/api'
 import { displayCode } from '@/features/sales/nomenclature-levels'
-import { salesPaths } from '@/features/sales/paths'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportError,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
 import { dayCount, daysLabel, formatRange, PERIOD_MODES, type PeriodMode } from '@/features/sales/periods'
-import { formatPercent, nomenclatureName, StatTile } from '@/features/sales/report-parts'
+import { FilterGroup, formatPercent, nomenclatureName, StatTile } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
   MODE_PARAMS,
@@ -33,6 +40,8 @@ import type {
   DailySalesMeasure,
   DailySalesReport as Report,
 } from '@/lib/types'
+import { matchesSearch } from '@/lib/search'
+import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 
 type Mode = Exclude<PeriodMode, 'day'>
@@ -146,39 +155,46 @@ export function DailySalesReport({ storeId }: { storeId: string }) {
     toast.error(error instanceof ApiError ? error.message : 'Nie udało się przygotować wydruku')
   const print = { range, level, measure, layout, grouping }
   const empty = !report.data || report.data.regions.length === 0
+  const searchField = useSearchParamText('szukaj')
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
+      <ReportHeader
+        title="Sprzedaż dzienna"
+        freshness={overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
+      >
+        Sprzedaż dzień po dniu w rejonach (i rodzinach) nomenklatury albo kategoriach sklepu, na dole suma sklepu.
+      </ReportHeader>
 
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Sprzedaż dzienna</h2>
-        {overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
-      </div>
-
-      <Card className="mb-4 gap-4 p-4">
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <SegmentedField
-            label="Okres"
-            options={MODES}
-            value={mode}
-            onChange={(next) => update({ okres: MODE_PARAMS[next] })}
-          />
-          <PeriodPicker period={period} update={update} />
-        </div>
-        <div className="flex flex-wrap items-end gap-x-6 gap-y-3 border-t pt-4">
-          <Choice label="Pokaż">
+      <ReportFilters>
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={MODES}
+              value={mode}
+              onChange={(next) => update({ okres: MODE_PARAMS[next] })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Data">
+            <PeriodPicker period={period} update={update} />
+          </FilterGroup>
+        </ReportFilterRow>
+        <ReportFilterRow>
+          <FilterGroup legend="Pokaż">
             <SegmentedField
               label="Miara"
+              size="field"
               options={MEASURES}
               value={measure}
               onChange={(next) => update({ miara: paramOf(MEASURES, next) })}
             />
-          </Choice>
-          <Choice label="Wiersze">
+          </FilterGroup>
+          <FilterGroup legend="Wiersze">
             <SegmentedField
               label="Wiersze"
+              size="field"
               options={GROUPINGS.map((option) => ({
                 ...option,
                 disabled: option.value === 'CATEGORY' && noCategories,
@@ -186,46 +202,26 @@ export function DailySalesReport({ storeId }: { storeId: string }) {
               value={grouping}
               onChange={(next) => update({ grupuj: paramOf(GROUPINGS, next) })}
             />
-          </Choice>
-          <Choice label="Szczegółowość">
+          </FilterGroup>
+          <FilterGroup legend="Szczegółowość">
             <SegmentedField
               label="Szczegółowość"
+              size="field"
               options={levels}
               value={level}
               onChange={(next) => update({ poziom: paramOf(LEVELS, next) })}
             />
-          </Choice>
-          <Choice label="Układ">
+          </FilterGroup>
+          <FilterGroup legend="Układ">
             <SegmentedField
               label="Układ"
+              size="field"
               options={LAYOUTS}
               value={layout}
               onChange={(next) => update({ uklad: paramOf(LAYOUTS, next) })}
             />
-          </Choice>
-          <div className="ml-auto flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="lg"
-              loading={pdf.download.isPending}
-              disabled={empty || !!customError}
-              onClick={() => pdf.download.mutate(print, { onError: onPdfError })}
-            >
-              <DownloadIcon />
-              Pobierz PDF
-            </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              loading={pdf.print.isPending}
-              disabled={empty || !!customError}
-              onClick={() => pdf.print.mutate(print, { onError: onPdfError })}
-            >
-              <PrinterIcon />
-              Drukuj
-            </Button>
-          </div>
-        </div>
+          </FilterGroup>
+        </ReportFilterRow>
         {!customError && (
           <p className="text-sm tabular-nums">
             <span className="font-medium">{formatRange(range)}</span>
@@ -254,15 +250,10 @@ export function DailySalesReport({ storeId }: { storeId: string }) {
             </p>
           )
         )}
-      </Card>
+      </ReportFilters>
 
       {customError ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć sprzedaży</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-96 rounded-xl" />
       ) : empty ? (
@@ -273,27 +264,73 @@ export function DailySalesReport({ storeId }: { storeId: string }) {
       ) : (
         <div className={cn('transition-opacity duration-150', report.isFetching && 'opacity-60')}>
           <Tiles report={report.data} />
+          <ReportToolbar
+            search={
+              <SearchInput
+                value={searchField.text}
+                onChange={searchField.setText}
+                placeholder="Szukaj: rejon, rodzina, kategoria, kod"
+              />
+            }
+          >
+            <ReportExportButtons
+              storeId={storeId}
+              print={false}
+              table={() => ({
+                title: 'Sprzedaż dzienna',
+                notes: [formatRange(range), MEASURES.find((option) => option.value === measure)?.label],
+                columns: [
+                  { header: 'Kod', value: (line) => (line ? lineCode(line) : null), width: 8 },
+                  { header: 'Nomenklatura', value: (line) => (line ? lineName(line) : 'Razem sklep'), width: 30 },
+                  ...report.data!.days.map((day, index) => ({
+                    header: `${weekday(day)} ${dayLabel(day)}`,
+                    kind: measureKind(measure),
+                    width: 9,
+                    value: (line: DailySalesLine | null) =>
+                      measureValue((line ?? report.data!.total).days[index], measure),
+                  })),
+                  {
+                    header: 'Razem',
+                    kind: measureKind(measure),
+                    value: (line) => measureValue((line ?? report.data!.total).sum, measure),
+                  },
+                ],
+                rows: [...searchLines(report.data!, level, searchField.debounced), null],
+              })}
+            />
+            <Button
+              variant="outline"
+              size="lg"
+              loading={pdf.download.isPending}
+              disabled={empty || !!customError}
+              onClick={() => pdf.download.mutate(print, { onError: onPdfError })}
+            >
+              <DownloadIcon />
+              Pobierz PDF
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              loading={pdf.print.isPending}
+              disabled={empty || !!customError}
+              onClick={() => pdf.print.mutate(print, { onError: onPdfError })}
+            >
+              <PrinterIcon />
+              Drukuj
+            </Button>
+          </ReportToolbar>
           <Card className="overflow-clip py-0">
             <div className="max-h-[calc(100dvh-9rem)] overflow-auto">
               {layout === 'DAYS_AS_COLUMNS' ? (
-                <DaysAsColumns report={report.data} measure={measure} level={level} />
+                <DaysAsColumns report={report.data} measure={measure} level={level} search={searchField.debounced} />
               ) : (
-                <DaysAsRows report={report.data} measure={measure} level={level} />
+                <DaysAsRows report={report.data} measure={measure} level={level} search={searchField.debounced} />
               )}
             </div>
           </Card>
         </div>
       )}
     </>
-  )
-}
-
-function Choice({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      {children}
-    </div>
   )
 }
 
@@ -308,7 +345,7 @@ function Tiles({ report }: { report: Report }) {
     : null
   if (!sum) return null
   return (
-    <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <ReportStats>
       <StatTile
         label="Sprzedaż brutto"
         value={`${whole.format(sum.saleValueGross)} zł`}
@@ -328,13 +365,47 @@ function Tiles({ report }: { report: Report }) {
           detail={`${weekday(best.day)} ${dayLabel(best.day)}`}
         />
       )}
-    </div>
+    </ReportStats>
   )
 }
 
 /** Rejony, a przy poziomie rodzin pod każdym rejonem jego rodziny. */
 function visibleLines(report: Report, level: DailySalesLevel) {
   return report.regions.flatMap((region) => (level === 'FAMILY' ? [region, ...region.children] : [region]))
+}
+
+/** Pozycje pasujące do wyszukiwania; rejon (kategoria) zostaje, gdy pasuje któraś z jego rodzin. */
+function searchLines(report: Report, level: DailySalesLevel, search: string) {
+  if (!search) return visibleLines(report, level)
+  const hits = (line: DailySalesLine) => matchesSearch([line.code, lineCode(line), lineName(line)], search)
+  return report.regions.flatMap((region) => {
+    const children = level === 'FAMILY' ? region.children.filter(hits) : []
+    if (hits(region)) return level === 'FAMILY' ? [region, ...region.children] : [region]
+    return children.length > 0 ? [region, ...children] : []
+  })
+}
+
+const measureKind = (measure: DailySalesMeasure) =>
+  measure === 'MARGIN_PERCENT'
+    ? ('percent' as const)
+    : measure === 'QUANTITY'
+      ? ('number' as const)
+      : ('money' as const)
+
+function measureValue(figures: DailySalesFigures | null, measure: DailySalesMeasure) {
+  if (!figures) return null
+  switch (measure) {
+    case 'GROSS':
+      return figures.saleValueGross
+    case 'NET':
+      return figures.saleValueNet
+    case 'MARGIN':
+      return figures.marginValue
+    case 'QUANTITY':
+      return figures.quantity
+    case 'MARGIN_PERCENT':
+      return margin(figures)
+  }
 }
 
 const headCell = 'sticky top-0 z-20 border-b bg-card px-2 py-2 text-right text-xs font-medium whitespace-nowrap'
@@ -346,12 +417,14 @@ function DaysAsColumns({
   report,
   measure,
   level,
+  search,
 }: {
   report: Report
   measure: DailySalesMeasure
   level: DailySalesLevel
+  search: string
 }) {
-  const lines = visibleLines(report, level)
+  const lines = searchLines(report, level, search)
   return (
     <table className="w-full text-sm tabular-nums">
       <thead>
@@ -417,12 +490,14 @@ function DaysAsRows({
   report,
   measure,
   level,
+  search,
 }: {
   report: Report
   measure: DailySalesMeasure
   level: DailySalesLevel
+  search: string
 }) {
-  const lines = visibleLines(report, level)
+  const lines = searchLines(report, level, search)
   return (
     <table className="w-full text-sm tabular-nums">
       <thead>

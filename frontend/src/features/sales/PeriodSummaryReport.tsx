@@ -3,9 +3,9 @@ import { ChevronRightIcon, DownloadIcon, PrinterIcon, TriangleAlertIcon } from '
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import { SegmentedField } from '@/components/form'
 import { ReportFreshness } from '@/components/ReportFreshness'
+import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -21,8 +21,17 @@ import {
 } from '@/features/sales/api'
 import { GoalProgress, ProfitTargetSettings } from '@/features/sales/ProfitTargets'
 import { barClass, displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
-import { salesPaths } from '@/features/sales/paths'
-import { ChartButton, formatPercent } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportEmpty,
+  ReportError,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { ChartButton, FilterGroup, formatPercent, nomenclatureName } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
   MODE_PARAMS,
@@ -37,6 +46,8 @@ import { TaskPickBox, TaskPicksBar } from '@/features/tasks/task-selection'
 import { type DateRange, dayCount, daysLabel, formatRange, PERIOD_MODES, yearAgoRange } from '@/features/sales/periods'
 import { ApiError } from '@/lib/api'
 import type { PeriodSummary, PeriodSummaryFigures, PeriodSummaryLine, ProfitTargetProgress } from '@/lib/types'
+import { matchesSearch } from '@/lib/search'
+import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -65,75 +76,82 @@ export function PeriodSummaryReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      {/* Tabela ma dużo kolumn, więc raport bierze całą szerokość strony (AppLayout). */}
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Podsumowanie sprzedaży i strat</h2>
-        {overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
-        <div className="ml-auto">
+      <ReportHeader
+        title="Podsumowanie sprzedaży i strat"
+        freshness={overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
+        actions={
           <ProfitTargetSettings storeId={storeId} year={Number((customError ? lastSaleDate : range.to).slice(0, 4))} />
-        </div>
-      </div>
+        }
+      >
+        Sprzedaż, marża i straty (likwidacje) rejonów w okresie, z porównaniem do tych samych dni rok temu, budżetem
+        rejonów i celem roku.
+      </ReportHeader>
 
       {/* Okres zależy od ostatniego dnia sprzedaży, więc wybór pokazuje się dopiero z nim (inaczej okres by przeskoczył). */}
       {!ready ? (
         <LoadingPanel className="h-96 rounded-xl" />
       ) : (
         <>
-          <Card className="mb-4 gap-4 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <SegmentedField
-                label="Okres"
-                options={PERIOD_MODES}
-                value={mode}
-                onChange={(next) => update({ okres: MODE_PARAMS[next] })}
-              />
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="lg"
-                  loading={pdf.download.isPending}
-                  disabled={!shown || !!customError}
-                  onClick={() => pdf.download.mutate(range, { onError: onPdfError })}
-                >
-                  <DownloadIcon />
-                  Pobierz PDF
-                </Button>
-                <Button
-                  size="lg"
-                  loading={pdf.print.isPending}
-                  disabled={!shown || !!customError}
-                  onClick={() => pdf.print.mutate(range, { onError: onPdfError })}
-                >
-                  <PrinterIcon />
-                  Drukuj
-                </Button>
-              </div>
-            </div>
-
-            <PeriodPicker period={period} update={update} />
-
-            {!customError && (
-              <p className="border-t pt-4 text-sm tabular-nums">
-                <span className="font-medium">{formatRange(range)}</span>
-                <span className="text-muted-foreground"> · {daysLabel(dayCount(range))}</span>
-              </p>
-            )}
-          </Card>
+          <ReportFilters
+            hint={
+              !customError && (
+                <span className="tabular-nums">
+                  <span className="font-medium text-foreground">{formatRange(range)}</span> ·{' '}
+                  {daysLabel(dayCount(range))}
+                </span>
+              )
+            }
+          >
+            <ReportFilterRow>
+              <FilterGroup legend="Okres">
+                <SegmentedField
+                  label="Okres"
+                  size="field"
+                  options={PERIOD_MODES}
+                  value={mode}
+                  onChange={(next) => update({ okres: MODE_PARAMS[next] })}
+                />
+              </FilterGroup>
+              <FilterGroup legend="Data">
+                <PeriodPicker period={period} update={update} />
+              </FilterGroup>
+            </ReportFilterRow>
+          </ReportFilters>
 
           {customError ? null : summary.isError && !summary.isFetching ? (
-            <Card className="items-center px-6 py-10 text-center">
-              <p className="font-medium">Nie udało się policzyć podsumowania</p>
-              <Button variant="outline" onClick={() => summary.refetch()}>
-                Spróbuj ponownie
-              </Button>
-            </Card>
+            <ReportError error={summary.error} onRetry={() => summary.refetch()} />
           ) : !shown ? (
             <LoadingPanel className="h-96 rounded-xl" />
           ) : (
-            <Summary storeId={storeId} data={shown} loading={loading} />
+            <Summary
+              storeId={storeId}
+              data={shown}
+              loading={loading}
+              actions={
+                <>
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    loading={pdf.download.isPending}
+                    disabled={!!customError}
+                    onClick={() => pdf.download.mutate(range, { onError: onPdfError })}
+                  >
+                    <DownloadIcon />
+                    Pobierz PDF
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    loading={pdf.print.isPending}
+                    disabled={!!customError}
+                    onClick={() => pdf.print.mutate(range, { onError: onPdfError })}
+                  >
+                    <PrinterIcon />
+                    Drukuj
+                  </Button>
+                </>
+              }
+            />
           )}
         </>
       )}
@@ -182,10 +200,33 @@ function useSummaryData(storeId: string, range: DateRange, enabled: boolean) {
   return { shown: next ?? shown, loading: !settled, summary }
 }
 
-function Summary({ storeId, data, loading }: { storeId: string; data: SummaryData; loading: boolean }) {
+function Summary({
+  storeId,
+  data,
+  loading,
+  actions,
+}: {
+  storeId: string
+  data: SummaryData
+  loading: boolean
+  actions: ReactNode
+}) {
+  const searchField = useSearchParamText('szukaj')
+  const search = searchField.debounced
   const canEditBudgets = useCan('SALES', 'EDIT')
   const { summary, yearAgo: yearAgoSummary, progress } = data
   const total = summary.total
+  // Wyszukiwanie zostawia same pasujące rejony, bez nagłówków i sum grup.
+  const lines = useMemo(
+    () =>
+      search === ''
+        ? summary.lines
+        : summary.lines.filter(
+            (line) =>
+              line.kind === 'REGION' && matchesSearch([line.code, line.name && nomenclatureName(line.name)], search),
+          ),
+    [summary.lines, search],
+  )
   const yearAgoRangeOf = useMemo(() => yearAgoRange({ from: summary.from, to: summary.to }), [summary.from, summary.to])
   const yearAgo = yearAgoSummary && yearAgoSummary.total.saleValueGross > 0 ? yearAgoSummary.total : null
   // Przy zmianie okresu przygasają tylko kafelki i tabela; reszta strony stoi.
@@ -245,7 +286,7 @@ function Summary({ storeId, data, loading }: { storeId: string; data: SummaryDat
         </div>
       )}
 
-      <div aria-busy={loading} className={cn('mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4', dim)}>
+      <ReportStats aria-busy={loading} className={dim}>
         <YearTile
           label="Sprzedaż brutto"
           value={`${formatMoney(total.saleValueGross)} zł`}
@@ -280,7 +321,7 @@ function Summary({ storeId, data, loading }: { storeId: string; data: SummaryDat
           goal={goal(progress?.target?.marginAfterLossesValue, progress?.marginAfterLossesValue, true)}
           strong
         />
-      </div>
+      </ReportStats>
       {yearAgoRangeOf && (
         <p className="-mt-2 mb-4 text-xs text-muted-foreground tabular-nums">
           Rok temu: {formatRange(yearAgoRangeOf)} (te same dni tygodnia)
@@ -301,13 +342,61 @@ function Summary({ storeId, data, loading }: { storeId: string; data: SummaryDat
         </p>
       )}
 
-      {summary.lines.length === 0 ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Brak sprzedaży i strat w tym okresie</p>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Wybierz inny okres albo wgraj raport sprzedaży w Imporcie danych.
-          </p>
-        </Card>
+      <ReportToolbar
+        search={
+          <SearchInput value={searchField.text} onChange={searchField.setText} placeholder="Szukaj: rejon, kod" />
+        }
+      >
+        <ReportExportButtons
+          storeId={storeId}
+          print={false}
+          disabled={lines.length === 0}
+          table={() => ({
+            title: 'Podsumowanie sprzedaży i strat',
+            notes: [formatRange({ from: summary.from, to: summary.to })],
+            columns: [
+              {
+                header: 'Rejon',
+                width: 34,
+                value: (row) =>
+                  row.kind === 'TOTAL'
+                    ? 'Razem sklep'
+                    : `${'  '.repeat(row.line.depth)}${row.line.kind === 'SUBTOTAL' ? 'Razem ' : ''}${
+                        row.line.code ? `${displayCode(row.line.code)} ` : ''
+                      }${row.line.name ? nomenclatureName(row.line.name) : row.line.code === '' ? 'Bez nomenklatury' : ''}`,
+              },
+              { header: 'Sprzedaż netto', kind: 'money', value: (row) => row.figures?.saleValueNet },
+              { header: 'Sprzedaż brutto', kind: 'money', value: (row) => row.figures?.saleValueGross },
+              { header: 'Zakup FIFO', kind: 'money', value: (row) => row.figures?.costValue },
+              { header: 'Marża zł', kind: 'money', value: (row) => row.figures?.marginValue },
+              { header: 'Marża %', kind: 'percent', value: (row) => row.figures?.marginPercent },
+              { header: 'Budżet marży %', kind: 'percent', value: (row) => row.line?.marginBudgetPercent },
+              { header: 'Straty zł', kind: 'money', value: (row) => row.figures?.lossValue },
+              { header: 'Straty %', kind: 'percent', value: (row) => row.figures?.lossPercent },
+              { header: 'Max strat %', kind: 'percent', value: (row) => row.line?.maxLossPercent },
+              { header: 'Marża po stratach zł', kind: 'money', value: (row) => row.figures?.marginAfterLossesValue },
+              {
+                header: 'Marża po stratach %',
+                kind: 'percent',
+                value: (row) => row.figures?.marginAfterLossesPercent,
+              },
+              { header: 'Udział %', kind: 'percent', value: (row) => row.figures?.sharePercent },
+            ],
+            rows: [
+              ...lines.map((line) => ({ kind: 'LINE' as const, line, figures: line.figures })),
+              { kind: 'TOTAL' as const, line: null, figures: total },
+            ],
+          })}
+        />
+        {actions}
+      </ReportToolbar>
+
+      {lines.length === 0 ? (
+        <ReportEmpty>
+          {search
+            ? 'Żaden rejon nie pasuje do wyszukiwania.'
+            : 'Brak sprzedaży i strat w tym okresie. Wybierz inny okres albo wgraj raport sprzedaży w Imporcie danych.'}
+        </ReportEmpty>
       ) : (
         // Jeden pasek przewijania (strony): nagłówek kolumn klei się pod nagłówkiem aplikacji, „Razem” do dołu okna.
         // overflow-clip zamiast hidden, bo hidden robi z karty obszar przewijania i sticky przestaje działać. Na wąskim
@@ -329,7 +418,7 @@ function Summary({ storeId, data, loading }: { storeId: string; data: SummaryDat
               </TableHeader>
               <TableBody>
                 <TreeContext.Provider value={tree}>
-                  {summary.lines.map((line, index) => (
+                  {lines.map((line, index) => (
                     <SummaryRow key={index} line={line} />
                   ))}
                 </TreeContext.Provider>

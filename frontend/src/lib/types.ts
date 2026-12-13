@@ -27,6 +27,7 @@ export type PermissionCategory =
   | 'BUTCHER_PRODUCTION'
   | 'ACCOUNTS'
   | 'DELIVERY_INTAKE'
+  | 'SUPPLIER_OFFERS'
 
 /**
  * Kategorie, które są narzędziem z własną stroną (DASHBOARD to tylko zawartość pulpitu, CHAT to zarządzanie czatem,

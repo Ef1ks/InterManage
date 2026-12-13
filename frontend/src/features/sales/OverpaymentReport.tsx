@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router'
 
+import { FilterGroup } from '@/features/sales/report-parts'
 import { SegmentedField } from '@/components/form'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
@@ -54,10 +55,10 @@ export function OverpaymentReport({ storeId }: { storeId: string }) {
       }
       filterParams={[REFERENCE_PARAM]}
       filters={
-        <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          Poprzednia dostawa nie dawniej niż
+        <FilterGroup legend="Poprzednia dostawa nie dawniej niż">
           <SegmentedField
             label="Poprzednia dostawa nie dawniej niż"
+            size="field"
             options={REFERENCE_FILTERS}
             value={referenceDays}
             onChange={(next) =>
@@ -72,7 +73,7 @@ export function OverpaymentReport({ storeId }: { storeId: string }) {
               )
             }
           />
-        </span>
+        </FilterGroup>
       }
       linesLabel="droższe"
       excessLabel="przepłacone"

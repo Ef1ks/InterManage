@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.intermanage.backend.admin.component.AdminLogBuffer;
 import com.intermanage.backend.admin.component.AdminLogWriter;
+import com.intermanage.backend.admin.component.RequestLogFilter;
 import com.intermanage.backend.admin.entity.LoginChannel;
 import com.intermanage.backend.admin.entity.LoginLogEntry;
 import com.intermanage.backend.admin.entity.LoginResult;
@@ -103,6 +104,41 @@ class AdminMonitorIntegrationTests {
                         .param("status", "ALL").param("query", "/api/admin/logins"))
                 .andReturn().getResponse().getContentAsString(), "$.items[*].status");
         assertThat(adminReads).isEmpty();
+    }
+
+    @Test
+    void requestsHaveDescriptionAndOrigin() throws Exception {
+        Cookie shop = mvc.perform(login(PASSWORD)).andReturn().getResponse().getCookie(JwtService.COOKIE_NAME);
+        String tag = "opis" + System.nanoTime();
+        java.net.URI me = java.net.URI.create("/api/auth/me?znak=" + tag);
+        mvc.perform(get(me).cookie(shop)
+                .header(RequestLogFilter.ORIGIN_HEADER, "user")).andExpect(status().isOk());
+        mvc.perform(get(me).cookie(shop)
+                .header(RequestLogFilter.ORIGIN_HEADER, "auto")).andExpect(status().isOk());
+        // Obecność w czacie jest zawsze automatyczna, bez względu na nagłówek.
+        mvc.perform(post(java.net.URI.create("/api/chat/presence?znak=" + tag)).with(csrf()).cookie(shop)
+                .header(RequestLogFilter.ORIGIN_HEADER, "user"));
+        mvc.perform(get(me).cookie(shop)).andExpect(status().isOk());
+        buffer.flush();
+
+        Cookie admin = AdminCookies.of(shop, jwtService, backgroundAccounts);
+        String json = mvc.perform(get("/api/admin/requests").cookie(admin).param("query", tag))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<String> origins = JsonPath.read(json, "$.items[*].origin");
+        assertThat(origins).containsExactly(null, "AUTO", "AUTO", "USER");
+        assertThat(JsonPath.<String>read(json, "$.items[0].description.area")).isEqualTo("Konto");
+        assertThat(JsonPath.<String>read(json, "$.items[0].description.action")).isEqualTo("Zalogowane konto");
+        assertThat(JsonPath.<String>read(json, "$.items[1].description.action")).isEqualTo("Obecność (co minutę)");
+
+        mvc.perform(get("/api/admin/requests").cookie(admin).param("query", tag).param("origin", "USER"))
+                .andExpect(jsonPath("$.items.length()").value(1));
+        mvc.perform(get("/api/admin/requests").cookie(admin).param("query", tag).param("origin", "UNKNOWN"))
+                .andExpect(jsonPath("$.items.length()").value(1));
+        // Wyszukiwarka szuka też w opisach: „obecność” znajduje ścieżkę /api/chat/presence.
+        mvc.perform(get("/api/admin/requests").cookie(admin).param("query", tag + " obecność"))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].path").value("/api/chat/presence"));
     }
 
     @Test

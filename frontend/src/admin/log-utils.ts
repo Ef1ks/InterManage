@@ -9,6 +9,14 @@ export function statusClass(status: number) {
   return 'bg-muted text-muted-foreground'
 }
 
+/** Liczba z odmienionym słowem: `[1, 2-4, 5+]`, np. `['żądanie', 'żądania', 'żądań']`. */
+export function countLabel(count: number, [one, few, many]: [string, string, string]) {
+  const tens = count % 100
+  const units = count % 10
+  const word = count === 1 ? one : units >= 2 && units <= 4 && (tens < 12 || tens > 14) ? few : many
+  return `${count} ${word}`
+}
+
 /** Wpisy po dniach (czas lokalny), w kolejności z serwera: od najnowszych. */
 export function byDay<T extends { occurredAt: string }>(items: T[]): [string, T[]][] {
   const days = new Map<string, T[]>()

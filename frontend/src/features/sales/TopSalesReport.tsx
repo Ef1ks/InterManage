@@ -9,9 +9,9 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import { MultiComboboxField, NomenclatureTreeField, SegmentedField, SelectField, TextField } from '@/components/form'
 import { ReportFreshness } from '@/components/ReportFreshness'
+import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { LoadingPanel } from '@/components/LoadingPanel'
@@ -29,8 +29,17 @@ import {
 } from '@/features/sales/api'
 import { displayCode } from '@/features/sales/nomenclature-levels'
 import { NomenclatureNav, type NomenclatureNavItem } from '@/features/sales/NomenclatureNav'
-import { salesPaths } from '@/features/sales/paths'
-import { ChartButton, formatPercent, nomenclatureName } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportEmpty,
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { ChartButton, FilterGroup, formatPercent, nomenclatureName } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
   MODE_PARAMS,
@@ -42,6 +51,7 @@ import { dayCount, daysLabel, formatRange, PERIOD_MODES } from '@/features/sales
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import { ApiError } from '@/lib/api'
 import type { TopSalesGroup, TopSalesLevel, TopSalesMetric, TopSalesReport as Report, TopSalesRow } from '@/lib/types'
+import { matchesSearch } from '@/lib/search'
 import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 
@@ -147,128 +157,146 @@ export function TopSalesReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
+      <ReportHeader
+        title="Topy sprzedażowe"
+        freshness={overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
+      >
+        Najlepiej sprzedające się artykuły w rejonach, rodzinach albo podrodzinach: po ilości, marży zł albo marży %,
+        także w porównaniu ze sklepami zaprzyjaźnionymi.
+      </ReportHeader>
 
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Topy sprzedażowe</h2>
-        {overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
-      </div>
-
-      <Card className="mb-4 gap-4 p-4">
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <SegmentedField
-            label="Czym jest top"
-            options={METRICS}
-            value={metric}
-            onChange={(next) => update({ top: METRICS.find((item) => item.value === next)?.param ?? null })}
-          />
-          <SegmentedField
-            label="Poziom"
-            options={LEVELS}
-            value={level}
-            onChange={(next) => update({ poziom: LEVELS.find((item) => item.value === next)?.param ?? null })}
-          />
-          <TextField
-            label={`Ile wyników (domyślnie ${DEFAULT_LIMIT})`}
-            inputMode="numeric"
-            value={limitField.text}
-            onChange={(event) => limitField.setText(event.target.value)}
-            error={limitError}
-            className="w-full sm:w-60"
-          />
-          {metric === 'MARGIN_PERCENT' && (
-            <TextField
-              label={`Najmniejsza ilość (domyślnie ${DEFAULT_MIN_QUANTITY})`}
-              inputMode="decimal"
-              value={minQuantityField.text}
-              onChange={(event) => minQuantityField.setText(event.target.value)}
-              error={minQuantityError}
-              className="w-full sm:w-72"
+      <ReportFilters
+        hint={
+          !customError && (
+            <span className="tabular-nums">
+              <span className="font-medium text-foreground">{formatRange(range)}</span> · {daysLabel(dayCount(range))}
+            </span>
+          )
+        }
+      >
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={PERIOD_MODES}
+              value={mode}
+              onChange={(next) => update({ okres: MODE_PARAMS[next] })}
             />
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <SegmentedField
-            label="Okres"
-            options={PERIOD_MODES}
-            value={mode}
-            onChange={(next) => update({ okres: MODE_PARAMS[next] })}
-          />
-          <PeriodPicker period={period} update={update} />
-        </div>
-
-        <div className="grid gap-3 lg:grid-cols-2">
-          <NomenclatureTreeField
-            label="Nomenklatura"
-            description="Tylko wybrane rejony, rodziny albo podrodziny. Puste = wszystkie."
-            options={nomenclatures.data}
-            loading={nomenclatures.isPending}
-            value={filter}
-            onChange={(codes) => update({ nom: codes })}
-          />
-          <MultiComboboxField
-            label="Marka"
-            description="Marka z kartoteki. Ta sama marka bywa zapisana na kilka sposobów, wybierz wszystkie."
-            options={brandOptions}
-            value={brands}
-            onChange={(next) => update({ marka: next })}
-            placeholder={report.data ? 'Szukaj marki…' : 'Wczytuję marki…'}
-          />
-          <MultiComboboxField
-            label="Dostawca"
-            description="Ostatni dostawca artykułu z przyjęć PZ. Puste = wszyscy."
-            options={(suppliers.data ?? []).map((supplier) => ({
-              value: supplier.code,
-              label: `${supplier.code} ${supplier.name}`,
-            }))}
-            value={supplierCodes}
-            onChange={(next) => update({ dostawca: next })}
-            placeholder={suppliers.data?.length === 0 ? 'Brak przyjęć PZ' : 'Szukaj po kodzie albo nazwie…'}
-          />
-          {(partners.data?.length ?? 0) > 0 && (
-            <div className="flex flex-wrap items-start gap-3">
-              <MultiComboboxField
-                label="Porównaj ze sklepami"
-                description="Sklepy zaprzyjaźnione. Puste = tylko ten sklep."
-                options={(partners.data ?? []).map((partner) => ({
-                  value: partner.id,
-                  label: `${partner.number} ${partner.name}`,
-                }))}
-                value={compared}
-                onChange={(stores) => update({ sklep: stores })}
-                placeholder="Wybierz sklepy…"
-                className="min-w-0 flex-1 basis-64"
+          </FilterGroup>
+          <FilterGroup legend="Data">
+            <PeriodPicker period={period} update={update} />
+          </FilterGroup>
+        </ReportFilterRow>
+        <ReportFilterRow>
+          <FilterGroup legend="Czym jest top">
+            <SegmentedField
+              label="Czym jest top"
+              size="field"
+              options={METRICS}
+              value={metric}
+              onChange={(next) => update({ top: METRICS.find((item) => item.value === next)?.param ?? null })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Poziom">
+            <SegmentedField
+              label="Poziom"
+              size="field"
+              options={LEVELS}
+              value={level}
+              onChange={(next) => update({ poziom: LEVELS.find((item) => item.value === next)?.param ?? null })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Ile wyników">
+            <TextField
+              label={`Wyników (domyślnie ${DEFAULT_LIMIT})`}
+              inputMode="numeric"
+              value={limitField.text}
+              onChange={(event) => limitField.setText(event.target.value)}
+              error={limitError}
+              className="w-full sm:w-48"
+            />
+          </FilterGroup>
+          {metric === 'MARGIN_PERCENT' && (
+            <FilterGroup legend="Najmniejsza ilość">
+              <TextField
+                label={`Sztuk (domyślnie ${DEFAULT_MIN_QUANTITY})`}
+                inputMode="decimal"
+                value={minQuantityField.text}
+                onChange={(event) => minQuantityField.setText(event.target.value)}
+                error={minQuantityError}
+                className="w-full sm:w-48"
               />
-              {compared.length > 0 && (
-                <SelectField
-                  label="Ranking ze sklepu"
-                  options={storeOptions}
-                  value={rankStore}
-                  onChange={(next) => update({ ranking: next === storeId ? null : next })}
-                  className="w-full sm:w-64"
-                />
-              )}
-            </div>
+            </FilterGroup>
           )}
-        </div>
-
-        {!customError && (
-          <p className="border-t pt-4 text-sm tabular-nums">
-            <span className="font-medium">{formatRange(range)}</span>
-            <span className="text-muted-foreground"> · {daysLabel(dayCount(range))}</span>
-          </p>
-        )}
-      </Card>
+        </ReportFilterRow>
+        <ReportFilterGrid>
+          <FilterGroup legend="Nomenklatura">
+            <NomenclatureTreeField
+              label="Nomenklatura"
+              hideLabel
+              description="Tylko wybrane rejony, rodziny albo podrodziny. Puste = wszystkie."
+              options={nomenclatures.data}
+              loading={nomenclatures.isPending}
+              value={filter}
+              onChange={(codes) => update({ nom: codes })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Marka">
+            <MultiComboboxField
+              label="Marka"
+              description="Marka z kartoteki. Ta sama marka bywa zapisana na kilka sposobów, wybierz wszystkie."
+              options={brandOptions}
+              value={brands}
+              onChange={(next) => update({ marka: next })}
+              placeholder={report.data ? 'Szukaj marki…' : 'Wczytuję marki…'}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Dostawca">
+            <MultiComboboxField
+              label="Dostawca"
+              description="Ostatni dostawca artykułu z przyjęć PZ. Puste = wszyscy."
+              options={(suppliers.data ?? []).map((supplier) => ({
+                value: supplier.code,
+                label: `${supplier.code} ${supplier.name}`,
+              }))}
+              value={supplierCodes}
+              onChange={(next) => update({ dostawca: next })}
+              placeholder={suppliers.data?.length === 0 ? 'Brak przyjęć PZ' : 'Szukaj po kodzie albo nazwie…'}
+            />
+          </FilterGroup>
+          {(partners.data?.length ?? 0) > 0 && (
+            <FilterGroup legend="Porównanie">
+              <div className="flex flex-wrap items-start gap-3">
+                <MultiComboboxField
+                  label="Porównaj ze sklepami"
+                  description="Sklepy zaprzyjaźnione. Puste = tylko ten sklep."
+                  options={(partners.data ?? []).map((partner) => ({
+                    value: partner.id,
+                    label: `${partner.number} ${partner.name}`,
+                  }))}
+                  value={compared}
+                  onChange={(stores) => update({ sklep: stores })}
+                  placeholder="Wybierz sklepy…"
+                  className="min-w-0 flex-1 basis-64"
+                />
+                {compared.length > 0 && (
+                  <SelectField
+                    label="Ranking ze sklepu"
+                    options={storeOptions}
+                    value={rankStore}
+                    onChange={(next) => update({ ranking: next === storeId ? null : next })}
+                    className="w-full sm:w-64"
+                  />
+                )}
+              </div>
+            </FilterGroup>
+          )}
+        </ReportFilterGrid>
+      </ReportFilters>
 
       {!valid ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć topów</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError error={report.error} onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-96 rounded-xl" label="Liczę topy…" />
       ) : (
@@ -298,7 +326,21 @@ function Results({
   lastSaleDate: string
   refreshing: boolean
 }) {
-  const { groups, level } = report
+  const { level } = report
+  const searchField = useSearchParamText('szukaj')
+  const search = searchField.debounced
+  const groups = useMemo(
+    () =>
+      search === ''
+        ? report.groups
+        : report.groups
+            .map((group) => ({
+              ...group,
+              rows: group.rows.filter((row) => matchesSearch([row.name, row.brand, row.ean, row.itm8], search)),
+            }))
+            .filter((group) => group.rows.length > 0),
+    [report.groups, search],
+  )
   const pdf = useTopSalesPdf(storeId)
   const [printingGroup, setPrintingGroup] = useState<string | null>(null)
   const onPdfError = (error: unknown) =>
@@ -390,34 +432,80 @@ function Results({
             </p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          {!single && (
-            <Button variant="outline" onClick={() => setOpened(allOpen ? new Set() : new Set(groups.map(groupKey)))}>
-              {allOpen ? <ChevronsDownUpIcon /> : <ChevronsUpDownIcon />}
-              {allOpen ? 'Zwiń wszystko' : 'Rozwiń wszystko'}
-            </Button>
-          )}
-          <Button
-            variant="outline"
-            loading={pdf.download.isPending}
-            disabled={groups.length === 0}
-            onClick={() => pdf.download.mutate(printAll, { onError: onPdfError })}
-          >
-            <DownloadIcon />
-            Pobierz PDF
-          </Button>
-          <Button
-            variant="outline"
-            loading={pdf.print.isPending && printingGroup === null}
-            disabled={groups.length === 0}
-            title={single ? undefined : 'Wszystkie pozycje z wybranymi filtrami'}
-            onClick={() => pdf.print.mutate(printAll, { onError: onPdfError })}
-          >
-            <PrinterIcon />
-            {single ? 'Drukuj' : `Drukuj wszystkie (${groups.length})`}
-          </Button>
-        </div>
       </div>
+      <ReportToolbar
+        search={
+          <SearchInput
+            value={searchField.text}
+            onChange={searchField.setText}
+            placeholder="Szukaj: nazwa, marka, EAN, ITM8"
+          />
+        }
+      >
+        {!single && (
+          <Button
+            variant="outline"
+            size="lg"
+            onClick={() => setOpened(allOpen ? new Set() : new Set(groups.map(groupKey)))}
+          >
+            {allOpen ? <ChevronsDownUpIcon /> : <ChevronsUpDownIcon />}
+            {allOpen ? 'Zwiń wszystko' : 'Rozwiń wszystko'}
+          </Button>
+        )}
+        <ReportExportButtons
+          storeId={storeId}
+          print={false}
+          disabled={groups.length === 0}
+          table={() => ({
+            title: 'Topy sprzedażowe',
+            notes: [`${formatRange(query.range)} · top: ${METRICS.find((item) => item.value === query.metric)?.label}`],
+            columns: [
+              {
+                header: LEVELS.find((item) => item.value === level)?.label ?? 'Pozycja',
+                value: (row) => row.group,
+                width: 26,
+              },
+              { header: 'Miejsce', kind: 'number', value: (row) => row.row.rank, width: 8 },
+              { header: 'ITM8', value: (row) => row.row.itm8.replace(/^0+/, ''), width: 10 },
+              { header: 'EAN', value: (row) => row.row.ean, width: 15 },
+              { header: 'Nazwa', value: (row) => row.row.name, width: 34 },
+              { header: 'Marka', value: (row) => row.row.brand, width: 14 },
+              { header: 'Ilość', kind: 'number', value: (row) => row.row.quantity },
+              { header: 'Sprzedaż brutto', kind: 'money', value: (row) => row.row.saleValueGross },
+              { header: 'Sprzedaż netto', kind: 'money', value: (row) => row.row.saleValueNet },
+              { header: 'Marża zł', kind: 'money', value: (row) => row.row.marginValue },
+              { header: 'Marża %', kind: 'percent', value: (row) => row.row.marginPercent },
+            ],
+            rows: groups.flatMap((group) =>
+              group.rows.map((row) => ({
+                group: group.code ? `${displayCode(group.code)} ${groupName(group)}` : groupName(group),
+                row,
+              })),
+            ),
+          })}
+        />
+        <Button
+          variant="outline"
+          size="lg"
+          loading={pdf.download.isPending}
+          disabled={groups.length === 0}
+          onClick={() => pdf.download.mutate(printAll, { onError: onPdfError })}
+        >
+          <DownloadIcon />
+          Pobierz PDF
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          loading={pdf.print.isPending && printingGroup === null}
+          disabled={groups.length === 0}
+          title={single ? undefined : 'Wszystkie pozycje z wybranymi filtrami'}
+          onClick={() => pdf.print.mutate(printAll, { onError: onPdfError })}
+        >
+          <PrinterIcon />
+          {single ? 'Drukuj' : `Drukuj wszystkie (${groups.length})`}
+        </Button>
+      </ReportToolbar>
 
       {withoutSales.length > 0 && (
         <p className="mb-3 flex items-center gap-2 rounded-lg bg-amber-200 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/60 dark:text-amber-100">
@@ -427,10 +515,11 @@ function Results({
       )}
 
       {groups.length === 0 ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Brak artykułów do pokazania</p>
-          <p className="text-sm text-muted-foreground">W tym okresie żaden artykuł nie spełnia warunków raportu.</p>
-        </Card>
+        <ReportEmpty>
+          {search
+            ? 'Żaden artykuł nie pasuje do wyszukiwania.'
+            : 'W tym okresie żaden artykuł nie spełnia warunków raportu.'}
+        </ReportEmpty>
       ) : (
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_16rem] xl:items-start xl:gap-4">
           <div className="space-y-3">

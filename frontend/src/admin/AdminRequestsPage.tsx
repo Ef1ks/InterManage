@@ -1,10 +1,16 @@
-import { useDeferredValue, useMemo, useState } from 'react'
-import { ChevronDownIcon } from 'lucide-react'
+import { type ReactNode, useDeferredValue, useMemo, useState } from 'react'
+import { ChevronDownIcon, CircleHelpIcon, RefreshCwIcon, UserRoundIcon } from 'lucide-react'
 
 import { describeAgent, formatDateTime, formatMs, formatTime } from '@/admin/format'
-import { type RequestLog, type RequestStatusFilter, useRequestLog } from '@/admin/monitor-api'
+import {
+  type RequestLog,
+  type RequestOrigin,
+  type RequestOriginFilter,
+  type RequestStatusFilter,
+  useRequestLog,
+} from '@/admin/monitor-api'
 import { FilterChip, LinkButton } from '@/admin/log-parts'
-import { byDay, statusClass } from '@/admin/log-utils'
+import { byDay, countLabel, statusClass } from '@/admin/log-utils'
 import { useUrlFilter } from '@/admin/use-url-filter'
 import { DateField, SegmentedField } from '@/components/form'
 import { FullPageMessage } from '@/components/FullPageMessage'
@@ -27,12 +33,30 @@ const STATUSES: { value: RequestStatusFilter; label: string }[] = [
   { value: 'SLOW', label: 'Wolne' },
 ]
 
-/** Każde żądanie do API: kto, skąd (IP), co, z jakim wynikiem i jak długo. Filtry są w adresie strony. */
+/** Filtr „Kto”: wartość w adresie strony (`?kto=`) i w API. */
+const ORIGINS: { value: RequestOriginFilter; param: string | null; label: string }[] = [
+  { value: 'ALL', param: null, label: 'Wszyscy' },
+  { value: 'USER', param: 'osoba', label: 'Osoba' },
+  { value: 'AUTO', param: 'automat', label: 'Automat' },
+  { value: 'UNKNOWN', param: 'nieznane', label: 'Nie wiadomo' },
+]
+
+const ORIGIN_LABELS: Record<RequestOrigin, string> = {
+  USER: 'Osoba: otworzyła stronę, kliknęła albo wróciła do karty',
+  AUTO: 'Automat: odświeżanie w tle, licznik w menu albo program w sklepie',
+}
+const UNKNOWN_ORIGIN = 'Nie wiadomo: program nie podaje, kto wywołał żądanie'
+
+/**
+ * Każde żądanie do API: kto, skąd (IP), co (opis zamiast ścieżki), z jakim wynikiem i jak długo, a także to, czy
+ * wywołała je osoba, czy automat (odświeżanie w tle, liczniki, programy w sklepie). Filtry są w adresie strony.
+ */
 export function AdminRequestsPage() {
   const filter = useUrlFilter()
   const { text: query, setText: setQuery } = useSearchParamText('szukaj')
   const deferredQuery = useDeferredValue(query)
   const status = (STATUSES.find((s) => s.value === filter.get('status'))?.value ?? 'ALL') as RequestStatusFilter
+  const origin = ORIGINS.find((o) => o.param === filter.get('kto'))?.value ?? 'ALL'
   const ip = filter.get('ip')
   const userId = filter.get('konto')
   const storeId = filter.get('sklep')
@@ -42,6 +66,7 @@ export function AdminRequestsPage() {
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useRequestLog({
     query: deferredQuery,
     status,
+    origin,
     ip,
     userId,
     storeId,
@@ -57,18 +82,35 @@ export function AdminRequestsPage() {
   )
   const userName = userId ? items.find((item) => item.userId === userId)?.username : null
 
+  const row = (item: RequestLog) => (
+    <RequestRow
+      key={item.id}
+      item={item}
+      storeName={item.storeId ? storeNames.get(item.storeId) : undefined}
+      onIp={(value) => filter.set('ip', value)}
+      onUser={(value) => filter.set('konto', value)}
+      onStore={(value) => filter.set('sklep', value)}
+    />
+  )
+
   return (
     <>
       <PageHeader
         title="Żądania"
-        description="Każde żądanie do API z adresem IP, kontem, wynikiem i czasem odpowiedzi."
+        description="Każde żądanie do API z adresem IP, kontem, wynikiem i czasem odpowiedzi. Osobno to, co ktoś otworzył albo zrobił, i to, co aplikacja pobrała sama w tle."
       />
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <SearchInput
           className="w-full sm:w-72"
           value={query}
           onChange={setQuery}
-          placeholder="Szukaj w ścieżce, parametrach, treści, IP, loginie"
+          placeholder="Szukaj w opisie, ścieżce, treści, IP, loginie"
+        />
+        <SegmentedField
+          label="Kto"
+          options={ORIGINS}
+          value={origin}
+          onChange={(value) => filter.set('kto', ORIGINS.find((o) => o.value === value)?.param ?? null)}
         />
         <SegmentedField
           label="Wynik"
@@ -121,16 +163,13 @@ export function AdminRequestsPage() {
             <section key={day}>
               <h2 className="mb-2 text-sm font-medium text-muted-foreground">{formatLongDate(day)}</h2>
               <Card className="gap-0 divide-y py-0">
-                {rows.map((item) => (
-                  <RequestRow
-                    key={item.id}
-                    item={item}
-                    storeName={item.storeId ? storeNames.get(item.storeId) : undefined}
-                    onIp={(value) => filter.set('ip', value)}
-                    onUser={(value) => filter.set('konto', value)}
-                    onStore={(value) => filter.set('sklep', value)}
-                  />
-                ))}
+                {groupAutomatic(rows, origin === 'ALL').map((group) =>
+                  group.length === 1 ? (
+                    row(group[0])
+                  ) : (
+                    <AutomaticGroup key={group[0].id} items={group} renderRow={row} />
+                  ),
+                )}
               </Card>
             </section>
           ))}
@@ -139,6 +178,81 @@ export function AdminRequestsPage() {
         </div>
       )}
     </>
+  )
+}
+
+/**
+ * Kolejne automatyczne żądania (bez żądania osoby pomiędzy) w jedną grupę, żeby odświeżanie w tle nie zasłaniało
+ * tego, co ktoś robił. Bez zwijania (`collapse = false`, np. przy filtrze „Automat”) każde żądanie osobno.
+ */
+function groupAutomatic(items: RequestLog[], collapse: boolean): RequestLog[][] {
+  const groups: RequestLog[][] = []
+  for (const item of items) {
+    const last = groups.at(-1)
+    if (collapse && item.origin === 'AUTO' && last?.[0].origin === 'AUTO') last.push(item)
+    else groups.push([item])
+  }
+  return groups
+}
+
+function actionOf(item: RequestLog) {
+  return item.description?.action ?? `${item.method} ${item.path}`
+}
+
+/** Zwinięta seria automatycznych żądań: ile, w jakich godzinach i czego dotyczyły; po rozwinięciu każde osobno. */
+function AutomaticGroup({ items, renderRow }: { items: RequestLog[]; renderRow: (item: RequestLog) => ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const actions = [...new Set(items.map(actionOf))]
+  const rejected = items.filter((item) => item.status >= 400).length
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm text-muted-foreground hover:bg-muted/50"
+      >
+        <span className="w-16 shrink-0 tabular-nums" title={`od ${formatTime(items.at(-1)!.occurredAt)}`}>
+          {formatTime(items[0].occurredAt)}
+        </span>
+        <span className="w-11 shrink-0" />
+        <OriginIcon origin="AUTO" />
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-medium">
+            W tle: {countLabel(items.length, ['żądanie', 'żądania', 'żądań'])}, od{' '}
+            {formatTime(items.at(-1)!.occurredAt)}
+          </span>
+          {rejected > 0 && (
+            <span className="text-foreground">
+              {' '}
+              · {countLabel(rejected, ['odrzucone', 'odrzucone', 'odrzuconych'])}
+            </span>
+          )}
+          <span>
+            {' '}
+            · {actions.slice(0, 4).join(', ')}
+            {actions.length > 4 && ` i ${actions.length - 4} innych`}
+          </span>
+        </span>
+        <ChevronDownIcon
+          aria-hidden
+          className={cn('size-4 shrink-0 transition-transform duration-150', open && 'rotate-180')}
+        />
+      </button>
+      {open && <div className="divide-y border-t bg-muted/30">{items.map(renderRow)}</div>}
+    </div>
+  )
+}
+
+/** Kto wywołał żądanie: osoba, automat albo znak zapytania (aplikacja mobilna, programy, starsze wpisy). */
+function OriginIcon({ origin }: { origin: RequestOrigin | null }) {
+  const label = origin ? ORIGIN_LABELS[origin] : UNKNOWN_ORIGIN
+  const Icon = origin === 'USER' ? UserRoundIcon : origin === 'AUTO' ? RefreshCwIcon : CircleHelpIcon
+  return (
+    <span title={label} className="flex size-5 shrink-0 items-center justify-center">
+      <Icon aria-hidden className={cn('size-4', origin === 'USER' ? 'text-foreground' : 'text-faint-foreground')} />
+      <span className="sr-only">{label}</span>
+    </span>
   )
 }
 
@@ -166,6 +280,7 @@ function RequestRow({
   onStore: (storeId: string) => void
 }) {
   const [open, setOpen] = useState(false)
+  const automatic = item.origin === 'AUTO'
   return (
     <div>
       <button
@@ -183,10 +298,18 @@ function RequestRow({
         >
           {item.status}
         </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs">
-          <span className="text-muted-foreground">{item.method}</span> {item.path}
-          {item.query && <span className="text-muted-foreground">?{item.query}</span>}
-        </span>
+        <OriginIcon origin={item.origin} />
+        {item.description ? (
+          <span className="min-w-0 flex-1 truncate" title={`${item.method} ${item.path}`}>
+            <span className={automatic ? 'text-muted-foreground' : 'font-medium'}>{item.description.action}</span>
+            <span className="text-muted-foreground"> · {item.description.area}</span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate font-mono text-xs">
+            <span className="text-muted-foreground">{item.method}</span> {item.path}
+            {item.query && <span className="text-muted-foreground">?{item.query}</span>}
+          </span>
+        )}
         <span
           className={cn(
             'hidden w-16 shrink-0 text-right text-xs tabular-nums sm:block',
@@ -213,6 +336,16 @@ function RequestRow({
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t bg-muted/30 px-4 py-3 text-xs">
           <dt className="text-muted-foreground">Kiedy</dt>
           <dd>{formatDateTime(item.occurredAt)}</dd>
+          {item.description && (
+            <>
+              <dt className="text-muted-foreground">Co</dt>
+              <dd>
+                {item.description.action} · {item.description.area}
+              </dd>
+            </>
+          )}
+          <dt className="text-muted-foreground">Kto wywołał</dt>
+          <dd>{item.origin ? ORIGIN_LABELS[item.origin] : UNKNOWN_ORIGIN}</dd>
           <dt className="text-muted-foreground">Żądanie</dt>
           <dd className="font-mono break-all">
             {item.method} {item.path}
