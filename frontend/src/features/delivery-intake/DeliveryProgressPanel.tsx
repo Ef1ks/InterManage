@@ -24,6 +24,7 @@ import { EntryDialog } from '@/features/delivery-intake/EntryDialog'
 import { formatPrice } from '@/features/documents/format'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { ApiError } from '@/lib/api'
+import { duplicateText } from '@/features/delivery-intake/duplicate'
 import type { DeliveryStage, IntakeDelivery } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -36,6 +37,11 @@ const STAGES: Record<Exclude<DeliveryStage, 'NEW' | 'CANCELLED'>, { label: strin
     label: 'Czeka na fakturę z KSeF',
     tone: 'waiting',
     hint: 'Serwer co 5 minut szuka faktury po NIP-ie dostawcy i numerze dokumentu. Możesz ją przypiąć sam.',
+  },
+  DUPLICATE: {
+    label: 'Zgłoszona drugi raz',
+    tone: 'danger',
+    hint: 'Ta dostawa nie dostanie faktury, bo ma ją tamta. Anuluj tę dostawę albo przypnij fakturę ręcznie, jeśli to inna dostawa.',
   },
   WAITING_CORRECTION: {
     label: 'Czeka na korektę',
@@ -175,6 +181,11 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
             {progress.invoice ? 'AI: ' : 'AI nie wybrało faktury: '}
             {progress.invoiceAiReason}
           </span>
+        </p>
+      )}
+      {stage === 'DUPLICATE' && progress.duplicate && (
+        <p className="text-sm">
+          Ten sam numer dokumentu: {duplicateText(progress.duplicate).replace(/^ten sam dokument /, '')}.
         </p>
       )}
       {(progress.entryError || info.hint) && (

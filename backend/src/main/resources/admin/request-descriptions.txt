@@ -755,6 +755,7 @@ GET /settings | Ustawienia automatów
 PUT /settings | Zapis ustawień automatów
 PUT /settings/suppliers/{supplierId} | Ustawienia dostawcy
 GET | Lista dostaw
+GET /page | Lista dostaw: strona z filtrami
 GET /{id} | Dostawa
 POST /scan | Zdjęcie dokumentu dostawy
 POST /photos | Zdjęcie palety

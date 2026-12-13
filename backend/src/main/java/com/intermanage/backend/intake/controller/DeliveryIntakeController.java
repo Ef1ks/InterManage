@@ -23,10 +23,12 @@ import org.springframework.web.multipart.MultipartFile;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.intake.component.TemperatureRegisterPdf;
+import com.intermanage.backend.intake.dto.DeliveryPage;
 import com.intermanage.backend.intake.dto.DeliveryPhotoResponse;
 import com.intermanage.backend.intake.dto.DeliveryRequest;
 import com.intermanage.backend.intake.dto.DeliveryResponse;
 import com.intermanage.backend.intake.dto.DeliveryScanResponse;
+import com.intermanage.backend.intake.entity.DeliveryKind;
 import com.intermanage.backend.intake.entity.DeliveryPhotoKind;
 import com.intermanage.backend.intake.service.DeliveryEntryService;
 import com.intermanage.backend.intake.service.DeliveryIntakeService;
@@ -63,6 +65,25 @@ public class DeliveryIntakeController {
     public List<DeliveryResponse> list(@PathVariable UUID storeId, @RequestParam(required = false) Integer days,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.list(storeId, days, principal);
+    }
+
+    /**
+     * Lista „Nowe dostawy” po stronach z filtrami: {@code view} NEW, OPEN, ENTERED, CANCELLED; {@code stage} tylko w
+     * OPEN (WAITING_INVOICE, READY, PREVIEW, IN_PROGRESS, PROBLEM).
+     */
+    @GetMapping("/page")
+    @PreAuthorize(VIEW)
+    public DeliveryPage page(@PathVariable UUID storeId, @RequestParam(defaultValue = "NEW") String view,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(required = false) String query,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) DeliveryKind kind,
+            @RequestParam(defaultValue = "false") boolean discrepancy,
+            @RequestParam(defaultValue = "false") boolean temperatureAlert,
+            @RequestParam(required = false) String stage,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.page(storeId, new DeliveryIntakeService.ListFilter(view, query, from, to, kind, discrepancy,
+                temperatureAlert, stage), page, principal);
     }
 
     @GetMapping("/{id}")

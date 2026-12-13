@@ -15,7 +15,7 @@ import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError, downloadFile, printFile } from '@/lib/api'
 import { marginOf } from '@/lib/margin'
-import type { ProduceBatch, ProduceLine, ProduceOverview, StoreSummary } from '@/lib/types'
+import type { ProduceBatch, ProduceLine, ProduceOtherDelivery, ProduceOverview, StoreSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import {
@@ -42,7 +42,8 @@ const margin = (price: number | null, line: ProduceLine) =>
 const versus = (other: number | null, ours: number | null) => (other && ours ? (other / ours - 1) * 100 : null)
 
 /**
- * Kontrola cen zakupów świeżych: warzywa (rejon 14) z dostaw z bazy i z wprowadzonych faktur, do tego mięso z lady (24, 46) z faktur. Pracownik porównuje cenę z Ceną BL albo
+ * Kontrola cen zakupów świeżych: warzywa (rejon 14) i mięso z lady (24, 46) z dostaw z bazy i z wprowadzonych faktur; każdy
+ * artykuł raz, w najnowszej dostawie, z innymi dostawami pod nim. Pracownik porównuje cenę z Ceną BL albo
  * ceną z marży i z cenami w innych sklepach, wpisuje nowe ceny i „Zmień ceny” wysyła je do programu sklepu (plik zmiany
  * cen z cenówkami, a artykuły w promocji makrem ceny zwykłej).
  */
@@ -131,7 +132,7 @@ function StoreProduce({ store }: { store: StoreSummary }) {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Kontrola cen zakupów świeżych"
-        description="Warzywa z dostaw z bazy i wprowadzonych faktur, do tego mięso z lady z faktur. Ten sam artykuł z nowszej dostawy zastępuje starszy. Puste pole nigdzie nie idzie; zmienione pozycje znikają od razu, a niezmienione 2 godziny po pierwszej zmianie ceny w dostawie."
+        description="Warzywa (nomenklatura 14) i mięso z lady (24, 46) z dostaw z bazy i faktur, od razu po zapisaniu faktury. Każdy artykuł jest w tabeli raz, w najnowszej dostawie, a pod nim jego inne dostawy. Puste pole nigdzie nie idzie; zmienione pozycje znikają od razu, a niezmienione 2 godziny po pierwszej zmianie ceny w dostawie."
         actions={
           <>
             <PriceLabelsButton storeId={store.id} open={labelsOpen} onOpenChange={setLabelsOpen} />
@@ -151,8 +152,8 @@ function StoreProduce({ store }: { store: StoreSummary }) {
         <p className="text-sm text-destructive">Nie udało się wczytać Kontroli cen zakupów świeżych.</p>
       ) : overview.data.batches.length === 0 ? (
         <FullPageMessage
-          title="Brak warzyw do ustawienia cen"
-          description="Pojawią się po „Wprowadź całą dostawę” w Dostawie z bazy i po wprowadzeniu faktury z warzywami albo mięsem z lady."
+          title="Brak artykułów do ustawienia cen"
+          description="Warzywa i mięso z lady pojawią się tu po „Wprowadź całą dostawę” w Dostawie z bazy i zaraz po zapisaniu faktury we Wprowadzaniu danych albo w Przyjęciu dostaw."
           inline
         />
       ) : (
@@ -236,17 +237,17 @@ function BatchCard({
   }
 
   return (
-    <section className="overflow-hidden rounded-xl border bg-card">
+    <section className="overflow-hidden rounded-xl border bg-card transition-[opacity,translate] duration-200 ease-snappy starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0">
       <header className={cn('flex flex-wrap items-center justify-between gap-3 px-4 py-3', open && 'border-b')}>
         <button
           type="button"
-          className="-mx-2 -my-1 flex items-start gap-2 rounded-lg px-2 py-1 text-left hover:bg-muted"
+          className="-mx-2 -my-1 flex items-start gap-2 rounded-lg px-2 py-1 text-left transition-[background-color,scale] duration-150 ease-snappy hover:bg-muted active:scale-[0.99]"
           aria-expanded={open}
           title={open ? 'Zwiń' : 'Rozwiń'}
           onClick={() => setOpen((value) => !value)}
         >
           <ChevronDownIcon
-            className={cn('mt-1 size-4 shrink-0 transition-transform duration-200', !open && '-rotate-90')}
+            className={cn('mt-1 size-4 shrink-0 transition-transform duration-200 ease-snappy', !open && '-rotate-90')}
           />
           <span className="grid gap-0.5">
             <span className="flex flex-wrap items-center gap-2 text-base font-semibold">
@@ -373,6 +374,7 @@ function LineRow({
   const newMargin = !bad && typeof parsed === 'number' ? margin(parsed, line) : null
   const shownMargin = newMargin ?? saleMargin
   const difference = line.suggestedPrice != null && line.salePrice != null ? line.suggestedPrice - line.salePrice : null
+  const others = line.otherDeliveries
 
   return (
     <>
@@ -394,6 +396,14 @@ function LineRow({
                 title="Nowy artykuł z tej faktury. ITM8 pojawi się po imporcie kartoteki."
               >
                 nowy
+              </span>
+            )}
+            {others.length > 0 && (
+              <span
+                className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+                title="Ten artykuł przyszedł też w innych dostawach z ostatnich 14 dni: są pod nim"
+              >
+                {deliveries(others.length + 1)}
               </span>
             )}
             {line.itm8 && (
@@ -476,7 +486,9 @@ function LineRow({
                   <Versus value={versus(top.salePrice, line.salePrice)} />
                 </span>
                 {priced.length > 1 && (
-                  <ChevronDownIcon className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} />
+                  <ChevronDownIcon
+                    className={cn('size-3.5 transition-transform duration-200 ease-snappy', expanded && 'rotate-180')}
+                  />
                 )}
               </button>
             ) : (
@@ -498,6 +510,9 @@ function LineRow({
           </div>
         </td>
       </tr>
+      {others.map((other, index) => (
+        <OtherDeliveryRow key={`${other.batchId}:${index}`} other={other} line={line} />
+      ))}
       {expanded &&
         priced.map((item) => (
           <tr key={item.storeId} className="bg-muted/30 text-xs">
@@ -524,6 +539,53 @@ function LineRow({
         />
       )}
     </>
+  )
+}
+
+const deliveries = (count: number) =>
+  `${count} ${count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? 'dostawy' : 'dostaw'}`
+
+/**
+ * Ten sam artykuł z innej dostawy pod pozycją: ilość i zakup w kolumnach Ilość i Zakup netto, dostawca i dokument w
+ * kolumnie Artykuł, a gdy wtedy zmieniono cenę, nowa cena obok.
+ */
+function OtherDeliveryRow({ other, line }: { other: ProduceOtherDelivery; line: ProduceLine }) {
+  const purchaseChange =
+    other.purchaseNet != null && line.purchaseNet != null ? line.purchaseNet - other.purchaseNet : null
+  return (
+    <tr className="bg-muted/30 text-xs text-muted-foreground">
+      <td />
+      <td className="px-2 py-1">
+        <span className="flex flex-wrap items-center gap-x-1.5">
+          <span
+            className={cn(
+              'rounded px-1 font-semibold',
+              other.source === 'BASE'
+                ? 'bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-50'
+                : 'bg-violet-200 text-violet-950 dark:bg-violet-900 dark:text-violet-50',
+            )}
+          >
+            {other.source === 'BASE' ? 'baza' : 'faktura'}
+          </span>
+          <span className="text-foreground">{other.supplierName ?? 'Dostawa'}</span>
+          {[other.documentNumber, other.documentDate && `z ${day(other.documentDate)}`].filter(Boolean).join(' · ')}
+        </span>
+      </td>
+      <td className="px-2 py-1 text-right">{other.quantity != null && formatQuantity(other.quantity)}</td>
+      <td
+        className="px-2 py-1 text-right"
+        title={
+          purchaseChange != null && Math.abs(purchaseChange) >= 0.005
+            ? `W najnowszej dostawie zakup ${purchaseChange > 0 ? 'wyższy' : 'niższy'} o ${formatPrice(Math.abs(purchaseChange))}`
+            : undefined
+        }
+      >
+        {formatPrice(other.purchaseNet)}
+      </td>
+      <td colSpan={8} className="px-2 py-1">
+        {other.newPrice != null && `cena zmieniona wtedy na ${formatPrice(other.newPrice)}`}
+      </td>
+    </tr>
   )
 }
 

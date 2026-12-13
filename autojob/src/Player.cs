@@ -499,6 +499,10 @@ sealed partial class Player
         var handledRows = new Dictionary<string, int>(); // WEBIFROW: ile wierszy obsłużono pod daną etykietą
         var collected = MacroCollected; // WEBCOLLECT: kody ze wszystkich list tego makra
         var collectRuns = 0;
+        // Mercalys z WINOPEN tego makra: dalsze linie z tytułem Mercalys działają tylko na nim, bo przy kilku otwartych
+        // Mercalys (np. drugi na Wysyłaniu do Kas) polecenia stron trafiały w pierwsze okno z danym elementem (13.12.2026:
+        // etykiety wzięły 317 stron z listy innego okna). Części na kilku Mercalys (#LANES) mają już ahk_id swojego okna.
+        var pinned = IntPtr.Zero;
 
         var index = lanes ? ctx!.Index : 0;
         while (index < lines.Length) // pętla po numerze linii, bo WEBIFROW i WEBIFVALUE przeskakują do LABEL
@@ -532,6 +536,14 @@ sealed partial class Player
             // Tylko nazwy już odczytane: znak % w zwykłej linii zostaje bez zmian.
             foreach (var pair in vars)
                 line = line.Replace("%" + pair.Key + "%", pair.Value);
+            // WINOPEN szuka okna po tytule (może uruchomić Mercalys od nowa), reszta idzie do przypiętego, póki istnieje.
+            if (pinned != IntPtr.Zero && !Regex.IsMatch(line, @"^WINOPEN\s*[|;]", RegexOptions.IgnoreCase))
+            {
+                if (Win.Exists(pinned))
+                    line = PinMercalys(line, Win.IdTitle(pinned));
+                else
+                    pinned = IntPtr.Zero;
+            }
 
             var parts = new Fields(line, line.Contains("|") ? '|' : ';');
             var cmd = parts.P(1).ToUpperInvariant();
@@ -659,6 +671,9 @@ sealed partial class Player
                         MacroBox(report + StopAt(problem), "Błąd makra", MessageBoxIcon.Warning);
                         return "";
                     }
+                    // Okno, które WINOPEN wyciągnął na wierzch (aktywne po udanym WinOpen).
+                    if (!lanes && Ahk.Has(parts.P(2), "Mercalys.exe"))
+                        pinned = OpenedMercalys(parts.P(2));
                     break;
                 case "WINCLOSEALL":
                     // WINCLOSEALL|okno|limit w ms: zamyka wszystkie takie okna; po WEBCLOSE bez zamkniętej dostawy zostawia okna.

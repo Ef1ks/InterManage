@@ -6929,6 +6929,8 @@ export type DeliveryStage =
   | 'NEW'
   | 'CANCELLED'
   | 'WAITING_INVOICE'
+  /** Ten sam dokument zgłoszony drugi raz (patrz `DeliveryProgress.duplicate`). */
+  | 'DUPLICATE'
   | 'WAITING_CORRECTION'
   | 'ALREADY_ENTERED'
   | 'READY'
@@ -6966,6 +6968,27 @@ export type DeliveryProgress = {
   autoEntry: boolean
   /** Błąd po zapisie pliku XML: „Wygeneruj XML ponownie”. */
   xmlRegenerable: boolean
+  /** Inna dostawa sklepu z tym samym numerem dokumentu (zgłoszona wcześniej albo już z fakturą). */
+  duplicate: DeliveryDuplicate | null
+}
+
+export type DeliveryDuplicate = {
+  id: string
+  createdBy: string
+  createdAt: string
+  invoiceNumber: string | null
+  entered: boolean
+}
+
+/** Zakładka listy „Nowe dostawy”. */
+export type DeliveryView = 'NEW' | 'OPEN' | 'ENTERED' | 'CANCELLED'
+
+/** Strona listy „Nowe dostawy” z liczbami dostaw w zakładkach przy tych samych filtrach. */
+export type DeliveryPage = {
+  deliveries: IntakeDelivery[]
+  page: number
+  hasMore: boolean
+  counts: { newCount: number; open: number; entered: number; cancelled: number }
 }
 
 export type DeliveryInvoiceCandidate = {
@@ -7128,6 +7151,20 @@ export type ProduceLine = {
   promoPrice: number | null
   promoTo: string | null
   stores: ProduceStorePrice[]
+  /** Ten sam artykuł w innych dostawach z 14 dni (w tabeli jest raz, w najnowszej), od najnowszej. */
+  otherDeliveries: ProduceOtherDelivery[]
+}
+
+/** Inna dostawa artykułu: ilość, zakup i dostawca z tamtego dokumentu; `newPrice`, gdy wtedy zmieniono cenę. */
+export type ProduceOtherDelivery = {
+  batchId: string
+  source: 'BASE' | 'INVOICE'
+  supplierName: string | null
+  documentNumber: string | null
+  documentDate: string | null
+  quantity: number | null
+  purchaseNet: number | null
+  newPrice: number | null
 }
 
 export type ProduceBatch = {

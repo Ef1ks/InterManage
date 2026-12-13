@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
@@ -421,6 +422,62 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(jsonPath("$.batches[0].lines[0].newArticle").value(true))
                 .andExpect(jsonPath("$.batches[0].lines[0].itm8").value(nullValue()))
                 .andExpect(jsonPath("$.batches[0].lines[0].salePrice").value(6.99));
+    }
+
+    @Test
+    void sameArticleFromTwoInvoicesShowsOnceInNewerDeliveryWithTheOtherBelow() throws Exception {
+        // Ten sam nowy artykuł na dwóch fakturach: w tabeli raz, w nowszej, a pod nim ilość, zakup i dostawca starszej.
+        savedInvoice("FV/A/1", "Hurtownia A", LocalDate.now().minusDays(1), "4", "3.10");
+        savedInvoice("FV/B/2", "Hurtownia B", LocalDate.now(), "6", "2.90");
+        mvc.perform(get("/api/stores/" + storeId + "/produce").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.batches.length()").value(1))
+                .andExpect(jsonPath("$.batches[0].documentNumber").value("FV/B/2"))
+                .andExpect(jsonPath("$.batches[0].lines.length()").value(1))
+                .andExpect(jsonPath("$.batches[0].lines[0].quantity").value(6))
+                .andExpect(jsonPath("$.batches[0].lines[0].otherDeliveries.length()").value(1))
+                .andExpect(jsonPath("$.batches[0].lines[0].otherDeliveries[0].documentNumber").value("FV/A/1"))
+                .andExpect(jsonPath("$.batches[0].lines[0].otherDeliveries[0].supplierName").value("Hurtownia A"))
+                .andExpect(jsonPath("$.batches[0].lines[0].otherDeliveries[0].quantity").value(4))
+                .andExpect(jsonPath("$.batches[0].lines[0].otherDeliveries[0].purchaseNet").value(3.1));
+    }
+
+    @Test
+    void articleOutsideFreshNomenclatureLeavesPriceCheck() throws Exception {
+        jdbc.update("update products set nomenclature = '140101' where store_id = ?::uuid and ean = ?", storeId,
+                BREAD_EAN);
+        ExportRequest.Row row = new ExportRequest.Row(null, BREAD_EAN, BigDecimal.TEN, new BigDecimal("1.20"), "SZT",
+                "CHLEB", null, new BigDecimal("5"), new BigDecimal("2.50"), null, "140101", "SZT", null, null, true);
+        publishSaved("FV/C/3", "Piekarnia", LocalDate.now(), row);
+        mvc.perform(get("/api/stores/" + storeId + "/produce").cookie(owner))
+                .andExpect(jsonPath("$.batches.length()").value(1));
+        // Kartoteka ma go teraz poza 14, 24 i 46: znika z kontroli, mimo że jest na fakturze.
+        jdbc.update("update products set nomenclature = '510101' where store_id = ?::uuid and ean = ?", storeId,
+                BREAD_EAN);
+        mvc.perform(get("/api/stores/" + storeId + "/produce").cookie(owner))
+                .andExpect(jsonPath("$.batches.length()").value(0));
+    }
+
+    private void savedInvoice(String number, String supplier, LocalDate date, String quantity, String purchase)
+            throws InterruptedException {
+        publishSaved(number, supplier, date, new ExportRequest.Row(null, "5901234123457", new BigDecimal(quantity),
+                new BigDecimal(purchase), "KG", "POMIDOR MALINOWY", null, new BigDecimal("5"),
+                new BigDecimal("6.99"), null, "140201", "KG", null, null, false));
+    }
+
+    private void publishSaved(String number, String supplier, LocalDate date, ExportRequest.Row row)
+            throws InterruptedException {
+        ExportRequest request = new ExportRequest(null, number, supplier, null, date, null, List.of(row));
+        UUID exportId = jdbc.queryForObject("""
+                insert into data_entry_xml_exports (store_id, file_name, document_number, document_date, line_count,
+                    net_value, content, kind)
+                values (?::uuid, 'f.xml', ?, ?, 1, 1, ''::bytea, 'SAVED') returning id""",
+                UUID.class, storeId, number, date);
+        transactions.executeWithoutResult(status -> events.publishEvent(new DataEntryXmlService.XmlSaved(
+                UUID.fromString(storeId), exportId, number, date, supplier, request, null)));
+        waitFor("""
+                select count(*) from produce_batches b join data_entry_xml_exports x on x.id = b.xml_export_id
+                where x.id = ?""", exportId);
     }
 
     @Test

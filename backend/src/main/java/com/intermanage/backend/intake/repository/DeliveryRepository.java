@@ -1,18 +1,141 @@
 package com.intermanage.backend.intake.repository;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 
+import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.intake.entity.Delivery;
+import com.intermanage.backend.intake.entity.DeliveryKind;
+import com.intermanage.backend.intake.entity.DeliveryStatus;
+import com.intermanage.backend.intake.entity.EntryState;
+import com.intermanage.backend.supplier.entity.Supplier;
 
-public interface DeliveryRepository extends JpaRepository<Delivery, UUID> {
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
+
+public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSpecificationExecutor<Delivery> {
+
+    /** Strona listy „Nowe dostawy” z dostawcą i osobami od razu (bez zapytania na każdą kartę). */
+    @Override
+    @EntityGraph(attributePaths = {"supplier", "createdBy", "confirmedBy", "cancelledBy"})
+    Page<Delivery> findAll(Specification<Delivery> spec, Pageable pageable);
+
+    static Specification<Delivery> inStore(UUID storeId) {
+        return (root, query, cb) -> cb.equal(root.get("storeId"), storeId);
+    }
+
+    /**
+     * Zakładka listy: NEW do potwierdzenia, OPEN potwierdzone niewprowadzone, ENTERED wprowadzone przez serwer,
+     * CANCELLED anulowane.
+     */
+    static Specification<Delivery> inView(String view) {
+        return (root, query, cb) -> {
+            Predicate active = cb.isNull(root.get("cancelledAt"));
+            Predicate confirmed = cb.equal(root.get("status"), DeliveryStatus.CONFIRMED);
+            Predicate entered = cb.equal(root.get("entryState"), EntryState.ENTERED);
+            return switch (view) {
+                case "NEW" -> cb.and(active, cb.equal(root.get("status"), DeliveryStatus.NEW));
+                case "OPEN" -> cb.and(active, confirmed, cb.or(cb.isNull(root.get("entryState")), cb.not(entered)));
+                case "ENTERED" -> cb.and(active, confirmed, entered);
+                case "CANCELLED" -> cb.isNotNull(root.get("cancelledAt"));
+                default -> throw new IllegalArgumentException(view);
+            };
+        };
+    }
+
+    /**
+     * Etap potwierdzonej dostawy w zakładce „Do wprowadzenia”: WAITING_INVOICE bez faktury, READY z fakturą przed
+     * wprowadzaniem (też czeka na korektę albo faktura już wprowadzona), PREVIEW, IN_PROGRESS (zapis i zamykanie),
+     * PROBLEM (błąd albo wprowadzanie ręczne).
+     */
+    static Specification<Delivery> inStage(String stage) {
+        return (root, query, cb) -> {
+            if (stage == null || stage.isBlank()) {
+                return null;
+            }
+            return switch (stage) {
+                case "WAITING_INVOICE" -> cb.and(cb.isNull(root.get("entryState")),
+                        cb.isNull(root.get("ksefInvoiceId")));
+                case "READY" -> cb.and(cb.isNull(root.get("entryState")), cb.isNotNull(root.get("ksefInvoiceId")));
+                case "PREVIEW" -> cb.equal(root.get("entryState"), EntryState.PREVIEW);
+                case "IN_PROGRESS" -> root.get("entryState").in(EntryState.SAVING, EntryState.CLOSING);
+                case "PROBLEM" -> root.get("entryState").in(EntryState.FAILED, EntryState.MANUAL);
+                default -> null;
+            };
+        };
+    }
+
+    static Specification<Delivery> ofKind(DeliveryKind kind) {
+        return (root, query, cb) -> kind == null ? null : cb.equal(root.get("kind"), kind);
+    }
+
+    /** Tylko z rozbieżnością ilości albo z temperaturą poza normą. */
+    static Specification<Delivery> withIssue(boolean discrepancy, boolean temperature,
+            java.math.BigDecimal chilledMax, java.math.BigDecimal frozenMax) {
+        return (root, query, cb) -> {
+            Predicate result = null;
+            if (discrepancy) {
+                result = cb.isFalse(root.get("quantitiesMatch"));
+            }
+            if (temperature) {
+                Predicate alert = cb.or(cb.greaterThan(root.get("chilledTemperature"), chilledMax),
+                        cb.greaterThan(root.get("frozenTemperature"), frozenMax));
+                result = result == null ? alert : cb.and(result, alert);
+            }
+            return result;
+        };
+    }
+
+    /** Zgłoszone od {@code from} (włącznie) do {@code to} (bez). */
+    static Specification<Delivery> createdBetween(Instant from, Instant to) {
+        return (root, query, cb) -> {
+            Predicate after = from == null ? null : cb.greaterThanOrEqualTo(root.get("createdAt"), from);
+            Predicate before = to == null ? null : cb.lessThan(root.get("createdAt"), to);
+            if (after == null) {
+                return before;
+            }
+            return before == null ? after : cb.and(after, before);
+        };
+    }
+
+    /**
+     * Każde słowo jako fragment: nazwy lub NIP-u dostawcy (z listy albo wpisanego), numeru dokumentu, opisu,
+     * uwagi o rozbieżności albo osoby, która zgłosiła; bez wielkości liter.
+     */
+    static Specification<Delivery> matching(String text) {
+        return (root, query, cb) -> {
+            if (text == null || text.isBlank()) {
+                return null;
+            }
+            Join<Delivery, Supplier> supplier = root.join("supplier", JoinType.LEFT);
+            Join<Delivery, AppUser> createdBy = root.join("createdBy", JoinType.LEFT);
+            return cb.and(Arrays.stream(text.trim().toLowerCase().split("\\s+"))
+                    .map(word -> "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+                    .map(pattern -> cb.or(
+                            cb.like(cb.lower(supplier.get("name")), pattern, '\\'),
+                            cb.like(cb.lower(supplier.get("nip")), pattern, '\\'),
+                            cb.like(cb.lower(root.get("supplierName")), pattern, '\\'),
+                            cb.like(cb.lower(root.get("supplierNip")), pattern, '\\'),
+                            cb.like(cb.lower(root.get("documentNumber")), pattern, '\\'),
+                            cb.like(cb.lower(root.get("description")), pattern, '\\'),
+                            cb.like(cb.lower(root.get("discrepancyNote")), pattern, '\\'),
+                            cb.like(cb.lower(createdBy.get("displayName")), pattern, '\\')))
+                    .toArray(Predicate[]::new));
+        };
+    }
 
     @Query("select d from Delivery d where d.id = :id and d.storeId = :storeId")
     @EntityGraph(attributePaths = {"supplier", "createdBy", "confirmedBy", "cancelledBy"})
@@ -22,6 +145,13 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID> {
     @Query("select d from Delivery d where d.storeId = :storeId and d.createdAt >= :from order by d.createdAt desc")
     @EntityGraph(attributePaths = {"supplier", "createdBy", "confirmedBy", "cancelledBy"})
     List<Delivery> findSince(UUID storeId, Instant from);
+
+    /** Dostawy sklepu z numerem dokumentu zgłoszone w okresie (bez anulowanych), do rozpoznania zgłoszonej drugi raz. */
+    @Query("""
+            select d from Delivery d where d.storeId = :storeId and d.cancelledAt is null
+            and d.documentNumber is not null and d.createdAt >= :from and d.createdAt < :to""")
+    @EntityGraph(attributePaths = {"supplier", "createdBy"})
+    List<Delivery> findNumberedBetween(UUID storeId, Instant from, Instant to);
 
     /** Dostawy z temperaturą w okresie, do rejestru temperatur, najstarsze najpierw (bez anulowanych). */
     @Query("""

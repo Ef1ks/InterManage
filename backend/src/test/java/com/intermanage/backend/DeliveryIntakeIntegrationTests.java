@@ -189,6 +189,90 @@ class DeliveryIntakeIntegrationTests {
                 .andExpect(status().isForbidden());
     }
 
+    /** Strona listy: zakładka, wyszukiwarka, rodzaj, rozbieżność, liczniki zakładek i doczytywanie po 20. */
+    @Test
+    void pageFiltersAndCountsTabs() throws Exception {
+        testMode();
+        for (int i = 0; i < 21; i++) {
+            submit("""
+                    {"id":"%s","kind":"DOCUMENT","supplierId":"%s","documentNumber":"WZ %d/2026","quantitiesMatch":true,
+                     "photoIds":["%s"]}""".formatted(UUID.randomUUID(), supplierId, i, palletPhoto(owner)));
+        }
+        String courier = UUID.randomUUID().toString();
+        submit("""
+                {"id":"%s","kind":"COURIER","description":"Etykiety do drukarki","quantitiesMatch":false,
+                 "discrepancyNote":"Brak rolki","discrepancyResolution":"CORRECTION","photoIds":["%s"]}"""
+                .formatted(courier, palletPhoto(owner, "PARCEL")));
+        mvc.perform(post(path("/" + courier + "/cancel")).cookie(owner).with(csrf())).andExpect(status().isOk());
+
+        mvc.perform(get(path("/page")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deliveries.length()").value(20))
+                .andExpect(jsonPath("$.hasMore").value(true))
+                .andExpect(jsonPath("$.counts.newCount").value(21))
+                .andExpect(jsonPath("$.counts.cancelled").value(1));
+        mvc.perform(get(path("/page")).param("page", "1").cookie(owner))
+                .andExpect(jsonPath("$.deliveries.length()").value(1))
+                .andExpect(jsonPath("$.hasMore").value(false));
+        mvc.perform(get(path("/page")).param("query", "wz 17/").cookie(owner))
+                .andExpect(jsonPath("$.deliveries.length()").value(1))
+                .andExpect(jsonPath("$.deliveries[0].documentNumber").value("WZ 17/2026"));
+        mvc.perform(get(path("/page")).param("query", "owoc").cookie(owner))
+                .andExpect(jsonPath("$.counts.newCount").value(21))
+                .andExpect(jsonPath("$.counts.cancelled").value(0));
+        mvc.perform(get(path("/page")).param("view", "CANCELLED").param("kind", "COURIER")
+                        .param("discrepancy", "true").param("query", "rolki").cookie(owner))
+                .andExpect(jsonPath("$.deliveries.length()").value(1))
+                .andExpect(jsonPath("$.deliveries[0].id").value(courier));
+        mvc.perform(get(path("/page")).param("from", LocalDate.now().plusDays(1).toString()).cookie(owner))
+                .andExpect(jsonPath("$.deliveries.length()").value(0));
+        mvc.perform(get(path("/page")).param("view", "ALL").cookie(owner)).andExpect(status().isBadRequest());
+    }
+
+    /**
+     * Ten sam dokument zgłoszony dwa razy (Specjał F6826C/21303 na produkcji): zgłoszenie bez faktury ma etap
+     * DUPLICATE i wskazuje tamtą dostawę, która ma już wprowadzanie.
+     */
+    @Test
+    void sameDocumentReportedTwiceIsDuplicate() throws Exception {
+        testMode();
+        String first = UUID.randomUUID().toString();
+        submit("""
+                {"id":"%s","kind":"DOCUMENT","supplierName":"SPECJAL","documentNumber":"F6826C/21303",
+                 "quantitiesMatch":true,"photoIds":["%s"]}""".formatted(first, palletPhoto(owner)));
+        String second = UUID.randomUUID().toString();
+        submit("""
+                {"id":"%s","kind":"DOCUMENT","supplierId":"%s","documentNumber":"f6826c 21303",
+                 "quantitiesMatch":true,"photoIds":["%s"]}""".formatted(second, supplierId, palletPhoto(owner)));
+        String other = UUID.randomUUID().toString();
+        submit("""
+                {"id":"%s","kind":"DOCUMENT","supplierId":"%s","documentNumber":"F6826C/21304",
+                 "quantitiesMatch":true,"photoIds":["%s"]}""".formatted(other, supplierId, palletPhoto(owner)));
+        for (String id : new String[] {first, second, other}) {
+            mvc.perform(post(path("/" + id + "/confirm")).cookie(owner).with(csrf())).andExpect(status().isOk());
+        }
+        mvc.perform(get(path("/" + second)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("DUPLICATE"))
+                .andExpect(jsonPath("$.progress.duplicate.id").value(first));
+        jdbc.update("update deliveries set entry_state = 'ENTERED' where id = ?::uuid", second);
+
+        mvc.perform(get(path("/" + first)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("DUPLICATE"))
+                .andExpect(jsonPath("$.progress.duplicate.id").value(second))
+                .andExpect(jsonPath("$.progress.duplicate.entered").value(true));
+        mvc.perform(get(path("/" + other)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("WAITING_INVOICE"))
+                .andExpect(jsonPath("$.progress.duplicate").doesNotExist());
+        mvc.perform(get(path("/page")).param("view", "OPEN").param("stage", "WAITING_INVOICE").cookie(owner))
+                .andExpect(jsonPath("$.deliveries.length()").value(2))
+                .andExpect(jsonPath("$.counts.entered").value(1));
+    }
+
+    private void submit(String body) throws Exception {
+        mvc.perform(post(path("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+    }
+
     private void testMode() throws Exception {
         mvc.perform(put("/api/settings/stores/" + storeId).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)

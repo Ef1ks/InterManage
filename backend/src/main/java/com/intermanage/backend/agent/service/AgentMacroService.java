@@ -455,8 +455,11 @@ public class AgentMacroService {
     /** Czy którykolwiek komputer sklepu zgłosił odtwarzacz w wersji co najmniej {@code 0.<minor>}. */
     @Transactional(readOnly = true)
     public boolean anyPlayer(UUID storeId, int minor) {
+        // Stan z pamięci albo wersja zapisana w bazie: po restarcie serwera wyłączony komputer dalej ma odtwarzacz,
+        // a zlecenia czekają na niego w kolejce.
         return agents.findByStore(storeId).stream().filter(agent -> agent.getDeletedAt() == null)
-                .anyMatch(agent -> states.get(agent.getId()).filter(state -> state.playerAtLeast(minor)).isPresent());
+                .anyMatch(agent -> states.get(agent.getId()).filter(state -> state.playerAtLeast(minor)).isPresent()
+                        || AgentMachineStates.versionAtLeast(agent.getPlayerVersion(), 0, minor));
     }
 
     /** Trwające i ostatnie makra sklepu, żeby strona po odświeżeniu dalej pokazywała, co robi komputer. */
@@ -686,6 +689,13 @@ public class AgentMacroService {
     public AgentMacroApi.PollResponse report(StoreAgentService.AgentContext agent, AgentMacroApi.Poll request,
             Duration validFor) {
         Instant now = Instant.now();
+        String version = request.playerVersion();
+        // Zapis w bazie przy zmianie (i pierwszym zgłoszeniu po restarcie); wyłączony odtwarzacz wersji nie kasuje.
+        if (version != null && !version.isBlank() && !version.equals(states.get(agent.agentId())
+                .map(AgentMachineStates.State::playerVersion).orElse(null))) {
+            String stripped = version.strip();
+            agents.updatePlayerVersion(agent.agentId(), stripped.length() > 20 ? stripped.substring(0, 20) : stripped);
+        }
         states.report(agent.agentId(), request.idleSeconds() == null ? 0 : request.idleSeconds(),
                 Boolean.TRUE.equals(request.locked()), Boolean.TRUE.equals(request.playerRunning()),
                 Boolean.TRUE.equals(request.busy()), request.playerVersion(), now, validFor);

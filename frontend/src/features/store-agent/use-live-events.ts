@@ -145,6 +145,11 @@ export function useLiveEvents() {
           case 'price-files':
             invalidate('price-files')
             break
+          case 'produce':
+            // Nowa dostawa w Kontroli cen zakupów świeżych (zapisany plik XML faktury, dostawa z bazy) albo zmiana cen
+            // na innym komputerze: tabela od razu, bez czekania na odświeżenie co minutę.
+            invalidate('produce')
+            break
           case 'base-delivery':
             invalidate('base-deliveries')
             if (message.action === 'fetched' && hearsBaseDeliveries) {

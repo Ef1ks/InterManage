@@ -38,6 +38,13 @@ public interface StoreAgentRepository extends JpaRepository<StoreAgent, UUID> {
             where id = :id""")
     int hello(UUID id, String version, String machineName, String machineUser);
 
+    /** Wersja odtwarzacza makr zgłoszona przez agenta; zapis tylko przy zmianie. */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            update store_agents set player_version = :version
+            where id = :id and player_version is distinct from :version""")
+    int updatePlayerVersion(UUID id, String version);
+
     /**
      * Zdejmuje preferowanego w sklepie. Obejmuje wszystkie wiersze sklepu: dwa jednoczesne wybory czekają wtedy na
      * siebie, a usunięty agent po przywróceniu nie jest drugim preferowanym.

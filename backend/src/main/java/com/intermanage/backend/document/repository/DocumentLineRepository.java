@@ -454,13 +454,24 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
                 where d.store_id = :storeId and d.type = 'PZ' and l.quantity > 0
                 group by d.id, l.itm8
             ), fix_lines as (
+                -- Najpierw kandydaci po indeksach (ITM8 artykułu, jego EAN-y, linie korekt dostaw z `lines`), dopiero
+                -- na nich warunek niżej. Złączenie wszystkich przypiętych korekt z liniami przeglądało całe
+                -- document_lines (5,1 mln wierszy, na produkcji 3,1 s z kodami MEA, po zmianie 10-40 ms, wynik ten sam).
                 select c.delivery_id, l.itm8,
                        max(l.supplier_code) as supplier_code, max(l.supplier_name) as supplier_name,
                        sum(l.quantity) as quantity, coalesce(sum(l.purchase_value), 0) as purchase_value
-                from delivery_corrections c
+                from (select l.id from article_members m join document_lines l on l.itm8 = m.itm8
+                      union
+                      select l.id from article_eans e join document_lines l on ltrim(btrim(l.ean), '0') = e.ean
+                      where e.ean <> ''
+                      union
+                      select l.id from lines x
+                      join delivery_corrections c on c.delivery_id = x.document_id and c.unlinked_at is null
+                      join document_lines l on l.document_id = c.correction_id and l.itm8 = x.itm8) candidate
+                join document_lines l on l.id = candidate.id
+                join delivery_corrections c on c.correction_id = l.document_id and c.unlinked_at is null
                 join documents d on d.id = c.delivery_id and d.store_id = :storeId and d.type = 'PZ'
                                 and d.error_marked_at is null
-                join document_lines l on l.document_id = c.correction_id
                 where c.unlinked_at is null
                   and (""" + ARTICLE_LINE + """
                        or exists (select 1 from lines x where x.document_id = c.delivery_id and x.itm8 = l.itm8))

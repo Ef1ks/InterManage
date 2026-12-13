@@ -1,10 +1,14 @@
 package com.intermanage.backend.intake.service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -28,6 +32,7 @@ import com.intermanage.backend.intake.entity.DiscrepancyResolution;
 import com.intermanage.backend.intake.entity.EntryState;
 import com.intermanage.backend.intake.entity.IntakeSupplierSettings;
 import com.intermanage.backend.intake.mapper.DeliveryMapper;
+import com.intermanage.backend.intake.repository.DeliveryRepository;
 import com.intermanage.backend.intake.repository.IntakeSupplierSettingsRepository;
 import com.intermanage.backend.ksef.entity.KsefInvoice;
 import com.intermanage.backend.ksef.entity.KsefInvoiceEntry;
@@ -45,6 +50,12 @@ public class DeliveryProgressService {
     public static final String WAITING_ARTICLES = "WAITING_ARTICLES";
     /** W kolejce zamknięć, ale zmiana cen dostawy nie weszła jeszcze do programu sklepu (zamknięcie czeka). */
     public static final String WAITING_PRICES = "WAITING_PRICES";
+    /** Ten sam dokument zgłoszony w sklepie drugi raz, a tamta dostawa ma fakturę albo zgłoszono ją wcześniej. */
+    public static final String DUPLICATE = "DUPLICATE";
+    /** Okno szukania drugiego zgłoszenia tego samego dokumentu (od daty zgłoszenia w obie strony). */
+    static final Duration DUPLICATE_WINDOW = Duration.ofDays(14);
+    /** Krótszy numer (po samych literach i cyfrach) nie wystarcza, żeby uznać dwie dostawy za tę samą. */
+    static final int DUPLICATE_MIN_LENGTH = 4;
 
     private final KsefInvoiceRepository invoices;
     private final KsefInvoiceEntryRepository entries;
@@ -54,11 +65,12 @@ public class DeliveryProgressService {
     private final DeliveryInvoiceMatch numberMatch;
     private final DeliveryMapper mapper;
     private final DataEntryPriceControlFileRepository priceFiles;
+    private final DeliveryRepository deliveries;
 
     public DeliveryProgressService(KsefInvoiceRepository invoices, KsefInvoiceEntryRepository entries,
             IntakeSupplierSettingsRepository supplierSettings, DocumentRepository documents,
             DocumentKsefInvoiceRepository links, DeliveryInvoiceMatch numberMatch, DeliveryMapper mapper,
-            DataEntryPriceControlFileRepository priceFiles) {
+            DataEntryPriceControlFileRepository priceFiles, DeliveryRepository deliveries) {
         this.invoices = invoices;
         this.entries = entries;
         this.supplierSettings = supplierSettings;
@@ -67,6 +79,7 @@ public class DeliveryProgressService {
         this.numberMatch = numberMatch;
         this.mapper = mapper;
         this.priceFiles = priceFiles;
+        this.deliveries = deliveries;
     }
 
     @Transactional(readOnly = true)
@@ -88,6 +101,16 @@ public class DeliveryProgressService {
         Set<UUID> pricesPending = priceFileIds.isEmpty() ? Set.of()
                 : priceFiles.findAllById(priceFileIds).stream().filter(file -> !file.isLoaded() && !file.isDeleted())
                         .map(DataEntryPriceControlFile::getId).collect(Collectors.toSet());
+        Map<UUID, Delivery> duplicates = duplicates(storeId, deliveries);
+        Map<UUID, KsefInvoice> duplicateInvoices = byId;
+        Set<UUID> missing = duplicates.values().stream().map(Delivery::getKsefInvoiceId).filter(Objects::nonNull)
+                .filter(id -> !byId.containsKey(id)).collect(Collectors.toSet());
+        if (!missing.isEmpty()) {
+            duplicateInvoices = new HashMap<>(byId);
+            for (KsefInvoice invoice : invoices.findAllById(missing)) {
+                duplicateInvoices.put(invoice.getId(), invoice);
+            }
+        }
         Map<UUID, DeliveryResponse.Progress> result = new HashMap<>();
         for (Delivery delivery : deliveries) {
             KsefInvoice invoice = delivery.getKsefInvoiceId() == null ? null : byId.get(delivery.getKsefInvoiceId());
@@ -99,12 +122,97 @@ public class DeliveryProgressService {
             if (CLOSE_QUEUED.equals(stage) && pricesPending.contains(delivery.getPriceFileId())) {
                 stage = WAITING_PRICES;
             }
+            Delivery other = duplicates.get(delivery.getId());
+            DeliveryResponse.Duplicate duplicate = null;
+            if (other != null) {
+                KsefInvoice otherInvoice = other.getKsefInvoiceId() == null ? null
+                        : duplicateInvoices.get(other.getKsefInvoiceId());
+                duplicate = new DeliveryResponse.Duplicate(other.getId(), other.getCreatedBy().getDisplayName(),
+                        other.getCreatedAt(), otherInvoice == null ? null : otherInvoice.getInvoiceNumber(),
+                        other.getEntryState() == EntryState.ENTERED);
+                if ("WAITING_INVOICE".equals(stage)) {
+                    stage = DUPLICATE;
+                }
+            }
             result.put(delivery.getId(), mapper.toProgress(delivery, stage,
                     invoice == null ? null : mapper.toInvoice(invoice),
                     correction == null ? null : mapper.toInvoice(correction),
-                    setting != null && setting.isAutoEntry()));
+                    setting != null && setting.isAutoEntry(), duplicate));
         }
         return result;
+    }
+
+    /**
+     * Dostawy zgłoszone drugi raz: bez faktury i bez rozpoczętego wprowadzania, a w sklepie jest inna (nieanulowana)
+     * dostawa z tym samym numerem dokumentu (same litery i cyfry, bez wielkości liter) zgłoszona w
+     * {@link #DUPLICATE_WINDOW}, która ma fakturę albo wprowadzanie, a gdy obie czekają, zgłoszona wcześniej. Dostawy
+     * znanych, różnych sprzedawców (NIP) nie są duplikatem. Przykład: Specjał F6826C/21303 zgłoszony dwa razy w minutę,
+     * raz z dostawcą wpisanym ręcznie bez NIP-u; druga dostała fakturę, a pierwsza wisiała „czeka na fakturę”.
+     * Wynik: id dostawy → tamta dostawa.
+     */
+    private Map<UUID, Delivery> duplicates(UUID storeId, Collection<Delivery> found) {
+        List<Delivery> waiting = found.stream().filter(DeliveryProgressService::waitingForInvoice)
+                .filter(delivery -> numberKey(delivery.getDocumentNumber()) != null).toList();
+        if (waiting.isEmpty()) {
+            return Map.of();
+        }
+        Instant from = waiting.stream().map(Delivery::getCreatedAt).min(Comparator.naturalOrder()).orElseThrow()
+                .minus(DUPLICATE_WINDOW);
+        Instant to = waiting.stream().map(Delivery::getCreatedAt).max(Comparator.naturalOrder()).orElseThrow()
+                .plus(DUPLICATE_WINDOW);
+        Map<String, List<Delivery>> byNumber = deliveries.findNumberedBetween(storeId, from, to).stream()
+                .filter(delivery -> numberKey(delivery.getDocumentNumber()) != null)
+                .collect(Collectors.groupingBy(delivery -> numberKey(delivery.getDocumentNumber())));
+        Map<UUID, Delivery> result = new HashMap<>();
+        for (Delivery delivery : waiting) {
+            byNumber.getOrDefault(numberKey(delivery.getDocumentNumber()), List.of()).stream()
+                    .filter(other -> isDuplicateOf(delivery, other))
+                    .min(Comparator.comparing((Delivery other) -> waitingForInvoice(other))
+                            .thenComparing(Delivery::getCreatedAt))
+                    .ifPresent(other -> result.put(delivery.getId(), other));
+        }
+        return result;
+    }
+
+    static boolean isDuplicateOf(Delivery delivery, Delivery other) {
+        if (other.getId().equals(delivery.getId()) || other.isCancelled()) {
+            return false;
+        }
+        if (Duration.between(delivery.getCreatedAt(), other.getCreatedAt()).abs().compareTo(DUPLICATE_WINDOW) > 0) {
+            return false;
+        }
+        String nip = sellerNip(delivery);
+        String otherNip = sellerNip(other);
+        if (nip != null && otherNip != null && !nip.equals(otherNip)) {
+            return false;
+        }
+        if (!waitingForInvoice(other)) {
+            return true;
+        }
+        int order = other.getCreatedAt().compareTo(delivery.getCreatedAt());
+        return order < 0 || order == 0 && other.getId().compareTo(delivery.getId()) < 0;
+    }
+
+    private static boolean waitingForInvoice(Delivery delivery) {
+        return !delivery.isCancelled() && delivery.getKsefInvoiceId() == null && delivery.getEntryState() == null;
+    }
+
+    private static String sellerNip(Delivery delivery) {
+        String nip = delivery.getSupplier() != null ? delivery.getSupplier().getNip() : delivery.getSupplierNip();
+        if (nip == null) {
+            return null;
+        }
+        String digits = nip.replaceAll("\\D", "");
+        return digits.isEmpty() ? null : digits;
+    }
+
+    /** Numer dokumentu do porównania: same litery i cyfry, wielkie; {@code null} dla krótszego niż 4 znaki. */
+    static String numberKey(String number) {
+        if (number == null) {
+            return null;
+        }
+        String key = number.replaceAll("[^\\p{L}\\p{N}]", "").toUpperCase(Locale.ROOT);
+        return key.length() < DUPLICATE_MIN_LENGTH ? null : key;
     }
 
     /** Etap jednej dostawy ({@code invoiceEntered}: jej faktura jest już oznaczona jako wprowadzona w sklepie). */

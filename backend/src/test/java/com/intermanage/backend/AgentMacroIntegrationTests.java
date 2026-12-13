@@ -431,6 +431,47 @@ class AgentMacroIntegrationTests {
         assertThat(runStage(second)).isNotNull();
     }
 
+    /**
+     * Po restarcie serwera stan komputerów jest pusty, a wersja odtwarzacza zostaje w bazie: bon z nowymi artykułami
+     * zaczyna się i czeka na komputer, zamiast wypaść z kolejki automatu.
+     */
+    @Test
+    void automaticBaseDeliveryWaitsForComputerSeenBeforeRestart() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        // Zgłoszenie zapisuje wersję, a zgłoszenie bez odtwarzacza jej nie kasuje.
+        String kasa = addAgent("Kasa");
+        poll(kasa, "0.68");
+        poll(kasa, 900, false, false);
+        assertThat(jdbc.queryForObject("select player_version from store_agents where store_id = ?::uuid",
+                String.class, storeId)).isEqualTo("0.68");
+
+        // Komputer, który zgłosił się przed restartem: wersja tylko w bazie, bez stanu w pamięci.
+        addAgent("Biuro");
+        jdbc.update("""
+                update store_agents set player_version = case when player_version is null then '0.68' else '0.50' end
+                where store_id = ?::uuid""", storeId);
+        poll(kasa, "0.50");
+        jdbc.update("""
+                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '539',
+                    'SCAPR BAZA', '5252248481')""", storeId);
+        String delivery = uploadDelivery("09516050082");
+        jdbc.update("""
+                insert into base_delivery_portal_fetches (id, store_id, number, document_date, seen_at, attempts,
+                    fetched_at, delivery_id, auto_run_at)
+                values (gen_random_uuid(), ?::uuid, '09516050082', current_date, now(), 1, now(), ?::uuid, now())""",
+                storeId, delivery);
+        automatic("BASE_DELIVERY_MACRO", true);
+        UUID store = UUID.fromString(storeId);
+        assertThat(baseRuns.startNext(store)).isTrue();
+        assertThat(runStage(delivery)).isEqualTo("ARTICLES");
+        assertThat(jdbc.queryForObject("""
+                select auto_note from base_delivery_portal_fetches where delivery_id = ?::uuid""", String.class,
+                delivery)).isNull();
+    }
+
     private String runStage(String deliveryId) {
         List<String> stages = jdbc.queryForList("select stage from base_delivery_runs where delivery_id = ?::uuid",
                 String.class, deliveryId);

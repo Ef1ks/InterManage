@@ -1,13 +1,25 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronLeftIcon, ChevronRightIcon, FileTextIcon, ImageOffIcon, PrinterIcon, DownloadIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  DownloadIcon,
+  FileTextIcon,
+  ImageOffIcon,
+  LoaderCircleIcon,
+  PrinterIcon,
+  XIcon,
+} from 'lucide-react'
 import { Navigate, Route, Routes } from 'react-router'
 import { toast } from 'sonner'
 
-import { DateField } from '@/components/form'
+import { DateField, SelectField } from '@/components/form'
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { HowTo } from '@/components/HowTo'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { PageHeader } from '@/components/PageHeader'
+import { SearchInput } from '@/components/SearchInput'
 import { SubNavLink } from '@/components/SubNavLink'
 import { TableSkeletonRows } from '@/components/TableSkeleton'
 import { Button } from '@/components/ui/button'
@@ -15,18 +27,22 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
 import { DeliveryProgressPanel } from '@/features/delivery-intake/DeliveryProgressPanel'
+import { duplicateText } from '@/features/delivery-intake/duplicate'
 import { IntakeSettingsView } from '@/features/delivery-intake/IntakeSettingsView'
 import {
   intakePaths,
   useDeliveryAction,
-  useIntakeDeliveries,
+  useIntakeDeliveryPages,
+  type DeliveryFilters,
   useTemperatureRegister,
   useTemperatureRegisterPdf,
 } from '@/features/delivery-intake/api'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import { addDays, todayIso } from '@/lib/dates'
-import type { IntakeDelivery, StoreSummary } from '@/lib/types'
+import type { DeliveryPage, DeliveryView, IntakeDelivery, StoreSummary } from '@/lib/types'
+import { useLoadMore } from '@/lib/use-load-more'
+import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 
 /**
@@ -72,40 +88,63 @@ function StoreDeliveryIntake({ store }: { store: StoreSummary }) {
   )
 }
 
-type Filter = 'NEW' | 'OPEN' | 'ENTERED' | 'CANCELLED'
-
-const FILTERS: { status: Filter; label: string; empty: string; match: (delivery: IntakeDelivery) => boolean }[] = [
+const VIEWS: { view: DeliveryView; label: string; count: keyof DeliveryPage['counts']; empty: string }[] = [
   {
-    status: 'NEW',
+    view: 'NEW',
     label: 'Do potwierdzenia',
+    count: 'newCount',
     empty: 'Nie ma dostaw do potwierdzenia. Magazynier zgłasza dostawę w aplikacji na telefonie.',
-    match: (delivery) => delivery.status === 'NEW',
   },
-  {
-    status: 'OPEN',
-    label: 'Do wprowadzenia',
-    empty: 'Wszystkie potwierdzone dostawy są wprowadzone.',
-    match: (delivery) => delivery.status === 'CONFIRMED' && delivery.progress.stage !== 'ENTERED',
-  },
-  {
-    status: 'ENTERED',
-    label: 'Wprowadzone',
-    empty: 'W ostatnich 30 dniach serwer nie wprowadził dostaw.',
-    match: (delivery) => delivery.status === 'CONFIRMED' && delivery.progress.stage === 'ENTERED',
-  },
-  {
-    status: 'CANCELLED',
-    label: 'Anulowane',
-    empty: 'Nie ma anulowanych dostaw.',
-    match: (delivery) => delivery.status === 'CANCELLED',
-  },
+  { view: 'OPEN', label: 'Do wprowadzenia', count: 'open', empty: 'Wszystkie potwierdzone dostawy są wprowadzone.' },
+  { view: 'ENTERED', label: 'Wprowadzone', count: 'entered', empty: 'Serwer nie wprowadził jeszcze żadnej dostawy.' },
+  { view: 'CANCELLED', label: 'Anulowane', count: 'cancelled', empty: 'Nie ma anulowanych dostaw.' },
 ]
 
+const KIND_OPTIONS = [
+  { value: 'ALL', label: 'Wszystkie' },
+  { value: 'DOCUMENT', label: 'Z dokumentem' },
+  { value: 'COURIER', label: 'Kurier' },
+]
+
+const STAGE_OPTIONS = [
+  { value: 'ALL', label: 'Wszystkie etapy' },
+  { value: 'WAITING_INVOICE', label: 'Czeka na fakturę' },
+  { value: 'READY', label: 'Z fakturą, do wprowadzenia' },
+  { value: 'PREVIEW', label: 'Podgląd do akceptacji' },
+  { value: 'IN_PROGRESS', label: 'Zapis i zamykanie' },
+  { value: 'PROBLEM', label: 'Błąd albo ręcznie' },
+]
+
+const NO_FILTERS = { from: '', to: '', kind: '', discrepancy: false, temperatureAlert: false, stage: '' } as const
+
+const countFormat = new Intl.NumberFormat('pl-PL')
+
 function DeliveriesView({ store }: { store: StoreSummary }) {
-  const { data: deliveries, isPending, isError, refetch } = useIntakeDeliveries(store.id)
-  const [status, setStatus] = useState<Filter>('NEW')
-  const filter = FILTERS.find((item) => item.status === status)!
-  const shown = deliveries?.filter(filter.match) ?? []
+  const [view, setView] = useState<DeliveryView>('NEW')
+  const search = useSearchParamText('szukaj')
+  const [rest, setRest] = useState<Omit<DeliveryFilters, 'query'>>(NO_FILTERS)
+  const filters: DeliveryFilters = { ...rest, query: search.debounced }
+  const set = <K extends keyof typeof rest>(key: K, value: (typeof rest)[K]) =>
+    setRest((current) => ({ ...current, [key]: value }))
+  const filtered =
+    search.text.trim() !== '' ||
+    rest.from !== '' ||
+    rest.to !== '' ||
+    rest.kind !== '' ||
+    rest.discrepancy ||
+    rest.temperatureAlert ||
+    (view === 'OPEN' && rest.stage !== '')
+
+  const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isPlaceholderData } =
+    useIntakeDeliveryPages(store.id, view, filters)
+  const loadMoreRef = useLoadMore<HTMLDivElement>(
+    () => fetchNextPage(),
+    Boolean(hasNextPage) && !isFetchingNextPage,
+    data?.pages.length ?? 0,
+  )
+  const counts = data?.pages[0]?.counts
+  const deliveries = data?.pages.flatMap((page) => page.deliveries) ?? []
+  const current = VIEWS.find((item) => item.view === view)!
 
   return (
     <div className="space-y-5">
@@ -128,29 +167,99 @@ function DeliveriesView({ store }: { store: StoreSummary }) {
         aria-label="Stan dostaw"
         className="flex gap-1 overflow-x-auto rounded-xl bg-muted p-1 sm:w-fit"
       >
-        {FILTERS.map((item) => {
-          const count = deliveries?.filter(item.match).length
-          return (
-            <button
-              key={item.status}
-              type="button"
-              role="radio"
-              aria-checked={status === item.status}
-              onClick={() => setStatus(item.status)}
-              className={cn(
-                'flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-[background-color,color,box-shadow] duration-150 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
-                status === item.status && 'bg-background text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]',
-              )}
-            >
-              {item.label}
-              {count !== undefined && <span className="text-muted-foreground tabular-nums">{count}</span>}
-            </button>
-          )
-        })}
+        {VIEWS.map((item) => (
+          <button
+            key={item.view}
+            type="button"
+            role="radio"
+            aria-checked={view === item.view}
+            onClick={() => setView(item.view)}
+            className={cn(
+              'flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-[background-color,color,box-shadow] duration-150 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+              view === item.view && 'bg-background text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.08)]',
+            )}
+          >
+            {item.label}
+            {counts && (
+              <span className="text-muted-foreground tabular-nums">{countFormat.format(counts[item.count])}</span>
+            )}
+          </button>
+        ))}
       </div>
 
+      <section aria-label="Filtry dostaw" className="space-y-3 rounded-xl border bg-card p-4">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] xl:items-end">
+          <SearchInput
+            value={search.text}
+            onChange={search.setText}
+            placeholder="Szukaj: dostawca, NIP, numer dokumentu, opis, kto zgłosił"
+            className="md:col-span-2 xl:col-span-1"
+          />
+          <DateField
+            label="Zgłoszone od"
+            value={rest.from}
+            onChange={(value) => set('from', value)}
+            max={rest.to || undefined}
+            shortcuts={[
+              { label: 'Dziś', value: todayIso() },
+              { label: 'Tydzień temu', value: addDays(todayIso(), -7) },
+              { label: 'Miesiąc temu', value: addDays(todayIso(), -30) },
+            ]}
+            className="xl:w-48"
+          />
+          <DateField
+            label="Zgłoszone do"
+            value={rest.to}
+            onChange={(value) => set('to', value)}
+            min={rest.from || undefined}
+            shortcuts={[
+              { label: 'Dziś', value: todayIso() },
+              { label: 'Wczoraj', value: addDays(todayIso(), -1) },
+            ]}
+            className="xl:w-48"
+          />
+          <SelectField
+            label="Rodzaj"
+            options={KIND_OPTIONS}
+            value={rest.kind || 'ALL'}
+            onChange={(value) => set('kind', value === 'ALL' ? '' : (value as DeliveryFilters['kind']))}
+            className="xl:w-44"
+          />
+          {view === 'OPEN' && (
+            <SelectField
+              label="Etap"
+              options={STAGE_OPTIONS}
+              value={rest.stage || 'ALL'}
+              onChange={(value) => set('stage', value === 'ALL' ? '' : (value as DeliveryFilters['stage']))}
+              className="xl:w-56"
+            />
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterToggle pressed={rest.discrepancy} onChange={(value) => set('discrepancy', value)}>
+            Z rozbieżnością
+          </FilterToggle>
+          <FilterToggle pressed={rest.temperatureAlert} onChange={(value) => set('temperatureAlert', value)}>
+            Temperatura poza normą
+          </FilterToggle>
+          {filtered && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                search.setText('')
+                setRest(NO_FILTERS)
+              }}
+            >
+              <XIcon />
+              Wyczyść filtry
+            </Button>
+          )}
+        </div>
+      </section>
+
       {isPending && <LoadingPanel className="h-72 rounded-xl" />}
-      {isError && (
+      {isError && !data && (
         <p className="rounded-xl border bg-card px-5 py-8 text-center text-sm text-muted-foreground">
           Nie udało się wczytać dostaw.{' '}
           <Button variant="link" className="h-auto p-0" onClick={() => refetch()}>
@@ -158,17 +267,65 @@ function DeliveriesView({ store }: { store: StoreSummary }) {
           </Button>
         </p>
       )}
-      {deliveries && shown.length === 0 && (
-        <p className="rounded-xl border bg-card px-5 py-10 text-center text-sm text-muted-foreground">{filter.empty}</p>
+      {data && deliveries.length === 0 && (
+        <p className="rounded-xl border bg-card px-5 py-10 text-center text-sm text-muted-foreground">
+          {filtered ? 'Żadna dostawa nie pasuje do filtrów.' : current.empty}
+        </p>
       )}
-      {shown.length > 0 && (
-        <ul className="space-y-3">
-          {shown.map((delivery) => (
+      {deliveries.length > 0 && (
+        <ul
+          className={cn('space-y-3 transition-opacity duration-150', isPlaceholderData && 'opacity-60')}
+          aria-busy={isPlaceholderData}
+        >
+          {deliveries.map((delivery) => (
             <DeliveryCard key={delivery.id} storeId={store.id} delivery={delivery} />
           ))}
         </ul>
       )}
+
+      {/* Dojechanie tu dociąga kolejne dostawy. */}
+      <div
+        ref={loadMoreRef}
+        aria-live="polite"
+        className="flex min-h-12 items-center justify-center text-sm text-muted-foreground"
+      >
+        {isFetchingNextPage ? (
+          <span className="inline-flex items-center gap-2">
+            <LoaderCircleIcon aria-hidden className="size-4 animate-spin" />
+            Wczytuję kolejne dostawy…
+          </span>
+        ) : (
+          deliveries.length > 20 && !hasNextPage && `To wszystkie dostawy (${countFormat.format(deliveries.length)}).`
+        )}
+      </div>
     </div>
+  )
+}
+
+function FilterToggle({
+  pressed,
+  onChange,
+  children,
+}: {
+  pressed: boolean
+  onChange: (pressed: boolean) => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={() => onChange(!pressed)}
+      className={cn(
+        'flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-[background-color,border-color,color] duration-150 outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+        pressed
+          ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover'
+          : 'border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30',
+      )}
+    >
+      {pressed && <CheckIcon aria-hidden className="size-3.5" />}
+      {children}
+    </button>
   )
 }
 
@@ -288,6 +445,12 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
           {delivery.chilledTemperature !== null && (
             <Tag tone={delivery.chilledTemperature > 8 ? 'danger' : undefined}>
               Chłodzone {formatTemperature(delivery.chilledTemperature)}
+            </Tag>
+          )}
+          {delivery.status === 'NEW' && delivery.progress.duplicate && (
+            <Tag tone="danger">
+              <CopyIcon aria-hidden className="mr-1 inline size-3 align-[-0.1em]" />
+              Zgłoszona drugi raz: {duplicateText(delivery.progress.duplicate)}
             </Tag>
           )}
           {delivery.frozenTemperature !== null && (

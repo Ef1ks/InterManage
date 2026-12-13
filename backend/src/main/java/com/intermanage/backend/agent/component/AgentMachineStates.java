@@ -13,7 +13,8 @@ import org.springframework.stereotype.Component;
  * Stan komputerów z agentem, zgłaszany przez agenta przy czekaniu na makra (od 1.9.0 przy każdej zmianie i co kilkadziesiąt
  * sekund, starszy agent co 3 s): ile sekund nikt nie ruszał myszy ani klawiatury, czy ekran jest zablokowany, czy działa
  * odtwarzacz makr i czy komputer wykonuje już makro.
- * Tylko w pamięci (backend jest jeden): po restarcie stan wraca przy następnym zgłoszeniu.
+ * Tylko w pamięci (backend jest jeden): po restarcie stan wraca przy następnym zgłoszeniu. Wersja odtwarzacza jest też
+ * w bazie ({@code store_agents.player_version}), żeby wymogi wersji działały bez zgłoszenia po restarcie.
  */
 @Component
 public class AgentMachineStates {
@@ -36,12 +37,7 @@ public class AgentMachineStates {
 
         /** Odtwarzacz w wersji co najmniej {@code <major>.<minor>} (AutoJob od 1.00; 1.01 = 1 i 1). */
         public boolean playerAtLeast(int major, int minor) {
-            if (playerVersion == null || !playerVersion.matches("\\d{1,4}\\.\\d{1,5}(\\..*)?")) {
-                return false;
-            }
-            String[] parts = playerVersion.split("\\.");
-            int playerMajor = Integer.parseInt(parts[0]);
-            return playerMajor > major || playerMajor == major && Integer.parseInt(parts[1]) >= minor;
+            return versionAtLeast(playerVersion, major, minor);
         }
 
         public boolean fresh(Instant now) {
@@ -52,6 +48,16 @@ public class AgentMachineStates {
         public int idleAt(Instant now) {
             return idleSeconds + (int) Math.clamp(Duration.between(reportedAt, now).toSeconds(), 0, 3600);
         }
+    }
+
+    /** Wersja odtwarzacza co najmniej {@code <major>.<minor>} ({@code null} i nieczytelna = nie). */
+    public static boolean versionAtLeast(String version, int major, int minor) {
+        if (version == null || !version.matches("\\d{1,4}\\.\\d{1,5}(\\..*)?")) {
+            return false;
+        }
+        String[] parts = version.split("\\.");
+        int playerMajor = Integer.parseInt(parts[0]);
+        return playerMajor > major || playerMajor == major && Integer.parseInt(parts[1]) >= minor;
     }
 
     private final Map<UUID, State> states = new ConcurrentHashMap<>();
