@@ -213,7 +213,8 @@ class SupplierOfferIntegrationTests {
         MimeBodyPart text = new MimeBodyPart();
         text.setText("W załączniku oferta.", "UTF-8");
         MimeBodyPart file = new MimeBodyPart();
-        file.setContent(attachment, "text/plain");
+        file.setDataHandler(new jakarta.activation.DataHandler(
+                new jakarta.mail.util.ByteArrayDataSource(attachment, "text/plain")));
         file.setFileName(fileName);
         file.setHeader("Content-Transfer-Encoding", "base64");
         MimeMultipart multipart = new MimeMultipart();

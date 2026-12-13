@@ -176,14 +176,15 @@ class CadTopIntegrationTests {
         sync().andExpect(jsonPath("$.overview.warnings", hasItem(containsString("Brak planu cadencier na dziś"))));
         assertThat(prices.currentOn(UUID.fromString(storeId), today)).isEmpty();
 
-        upload(plan(List.of(entry("900", today.minusDays(3)), entry("901", today.plusDays(2)))))
+        // Jeden plik dwa razy: XlsxWriter zapisuje w ZIP-ie bieżący czas, więc drugi plan(...) mógłby mieć inny SHA.
+        byte[] planFile = plan(List.of(entry("900", today.minusDays(3)), entry("901", today.plusDays(2))));
+        upload(planFile)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.plans[0].fromPortal").value(false))
                 .andExpect(jsonPath("$.warnings", hasItem(containsString("Cadencier 901 wchodzi"))))
                 .andExpect(jsonPath("$.warnings", hasItem(containsString("Plan kończy się na cadencier 901"))));
         // Ten sam plan drugi raz.
-        upload(plan(List.of(entry("900", today.minusDays(3)), entry("901", today.plusDays(2)))))
-                .andExpect(status().isConflict());
+        upload(planFile).andExpect(status().isConflict());
     }
 
     @Test
