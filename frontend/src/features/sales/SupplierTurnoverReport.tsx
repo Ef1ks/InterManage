@@ -1,7 +1,6 @@
 import { Fragment, useDeferredValue, useMemo, useState } from 'react'
 import { ChevronRightIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 
-import { BackLink } from '@/components/BackLink'
 import { CopyButton } from '@/components/CopyButton'
 import { SegmentedField } from '@/components/form'
 import { ReportFreshness } from '@/components/ReportFreshness'
@@ -11,14 +10,23 @@ import { Card } from '@/components/ui/card'
 import { formatDocumentDate, formatMoney } from '@/features/documents/format'
 import { useProtocolReportsOverview, useSupplierTurnover, useTurnoverSuppliers } from '@/features/sales/api'
 import { barClass, displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
-import { salesPaths } from '@/features/sales/paths'
-import { StatTile } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportError,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { FilterGroup, StatTile } from '@/features/sales/report-parts'
 import { TurnoverFileDialog } from '@/features/sales/TurnoverFileDialog'
 import { MODE_PARAMS, PeriodPicker, useReportParams, useReportPeriod } from '@/features/sales/report-period'
 import { dayCount, daysLabel, formatRange, type PeriodMode } from '@/features/sales/periods'
 import { todayIso } from '@/lib/dates'
 import { matchesSearch } from '@/lib/search'
 import type { SupplierTurnoverAmount, SupplierTurnoverReport as Report, SupplierTurnoverRow } from '@/lib/types'
+import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -85,52 +93,53 @@ export function SupplierTurnoverReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Obroty z dostawcami</h2>
-        {overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
-        <div className="ml-auto">
-          <TurnoverFileDialog storeId={storeId} />
-        </div>
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Obroty z dostawcami"
+        freshness={overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
+        actions={<TurnoverFileDialog storeId={storeId} />}
+      >
         Za ile netto kupiliśmy od dostawcy w każdym miesiącu, po nomenklaturze: przyjęcia PZ wg daty przyjęcia razem z
         przypiętymi do nich korektami. Zaznacz pozycje, żeby zsumować je na dole strony.
-      </p>
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <SupplierSearch
-          suppliers={suppliers.data}
-          loading={suppliers.isPending}
-          selected={selectedSupplier ? `${selectedSupplier.code} · ${selectedSupplier.name}` : supplierCode}
-          onSelect={(code) => update({ dostawca: code })}
-        />
-
-        <div className="flex flex-wrap items-center gap-3">
-          <SegmentedField
-            label="Okres"
-            options={MODES}
-            value={period.mode}
-            onChange={(next) =>
-              update(
-                next === 'custom' && period.mode !== 'custom'
-                  ? { okres: MODE_PARAMS[next], od: monthsBack(lastDate, 11), do: lastDate }
-                  : { okres: MODE_PARAMS[next] },
-              )
-            }
+      <ReportFilters
+        hint={
+          !period.customError && (
+            <span className="tabular-nums">
+              {formatRange(period.range)} · {daysLabel(dayCount(period.range))}
+            </span>
+          )
+        }
+      >
+        <FilterGroup legend="Dostawca">
+          <SupplierSearch
+            suppliers={suppliers.data}
+            loading={suppliers.isPending}
+            selected={selectedSupplier ? `${selectedSupplier.code} · ${selectedSupplier.name}` : supplierCode}
+            onSelect={(code) => update({ dostawca: code })}
           />
-        </div>
-        <PeriodPicker period={period} update={update} max={today} lastDateLabel="Ostatni dzień z dokumentów" />
-
-        {!period.customError && (
-          <p className="border-t pt-4 text-sm tabular-nums">
-            <span className="font-medium">{formatRange(period.range)}</span>
-            <span className="text-muted-foreground"> · {daysLabel(dayCount(period.range))}</span>
-          </p>
-        )}
-      </Card>
+        </FilterGroup>
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={MODES}
+              value={period.mode}
+              onChange={(next) =>
+                update(
+                  next === 'custom' && period.mode !== 'custom'
+                    ? { okres: MODE_PARAMS[next], od: monthsBack(lastDate, 11), do: lastDate }
+                    : { okres: MODE_PARAMS[next] },
+                )
+              }
+            />
+          </FilterGroup>
+          <FilterGroup legend="Data">
+            <PeriodPicker period={period} update={update} max={today} lastDateLabel="Ostatni dzień z dokumentów" />
+          </FilterGroup>
+        </ReportFilterRow>
+      </ReportFilters>
 
       {!supplierCode ? (
         <Card className="items-center px-6 py-10 text-center">
@@ -140,12 +149,7 @@ export function SupplierTurnoverReport({ storeId }: { storeId: string }) {
           </p>
         </Card>
       ) : period.customError ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć raportu</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-96 rounded-xl" />
       ) : (
@@ -153,6 +157,7 @@ export function SupplierTurnoverReport({ storeId }: { storeId: string }) {
           <TurnoverTable
             key={`${report.data.supplierCode}:${report.data.from}:${report.data.to}`}
             report={report.data}
+            storeId={storeId}
           />
         </div>
       )}
@@ -240,7 +245,8 @@ function SupplierSearch({
   )
 }
 
-function TurnoverTable({ report }: { report: Report }) {
+function TurnoverTable({ report, storeId }: { report: Report; storeId: string }) {
+  const searchField = useSearchParamText('szukaj')
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const months = report.months
@@ -291,13 +297,20 @@ function TurnoverTable({ report }: { report: Report }) {
       new Set(report.rows.filter((row) => row.level === 'REGION' || row.level === 'FAMILY').map((row) => row.code)),
     )
 
-  const visible: SupplierTurnoverRow[] = []
-  const walk = (parent: string | null) =>
-    (children.get(parent) ?? []).forEach((row) => {
-      visible.push(row)
-      if (row.code && expanded.has(row.code)) walk(row.code)
-    })
-  walk(null)
+  // Z wyszukiwaniem: pasujące pozycje wszystkich poziomów w kolejności drzewa, bez zwijania.
+  const treeRows = (open: (code: string) => boolean) => {
+    const rows: SupplierTurnoverRow[] = []
+    const walk = (parent: string | null) =>
+      (children.get(parent) ?? []).forEach((row) => {
+        rows.push(row)
+        if (row.code && open(row.code)) walk(row.code)
+      })
+    walk(null)
+    return rows
+  }
+  const search = searchField.debounced
+  const matching = (row: SupplierTurnoverRow) => matchesSearch([row.code, displayCode(row.code), row.name], search)
+  const visible = search ? treeRows(() => true).filter(matching) : treeRows((code) => expanded.has(code))
 
   const amountCell = (value: SupplierTurnoverAmount, label: string, strong?: boolean) => (
     <td
@@ -318,12 +331,49 @@ function TurnoverTable({ report }: { report: Report }) {
 
   return (
     <>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ReportStats>
         <AmountTile label="Zakup z bonów (netto)" value={report.total.delivered} />
         <AmountTile label="Korekty przypięte do przyjęć" value={report.total.corrections} />
         <AmountTile label="Zakup po korektach (netto)" value={report.total.net} strong />
         <StatTile label="Przyjęcia PZ" value={String(report.deliveries.reduce((sum, count) => sum + count, 0))} />
-      </div>
+      </ReportStats>
+
+      <ReportToolbar
+        search={
+          <SearchInput
+            value={searchField.text}
+            onChange={searchField.setText}
+            placeholder="Szukaj: rejon, rodzina, podrodzina, kod"
+          />
+        }
+      >
+        <ReportExportButtons
+          storeId={storeId}
+          disabled={report.rows.length === 0}
+          table={() => ({
+            title: 'Obroty z dostawcami',
+            notes: [
+              `${report.supplierCode} ${report.supplierName}`,
+              `${formatDocumentDate(report.from)} – ${formatDocumentDate(report.to)}`,
+              'Zakup netto po korektach',
+            ],
+            columns: [
+              { header: 'Kod', value: (row) => displayCode(row.code), width: 10 },
+              { header: 'Poziom', value: (row) => (row.level ? LEVEL_STYLES[row.level].label : ''), width: 12 },
+              { header: 'Nomenklatura', value: (row) => row.name, width: 30 },
+              ...(multi
+                ? months.map((month, index) => ({
+                    header: monthLabel(month),
+                    kind: 'money' as const,
+                    value: (row: SupplierTurnoverRow) => row.values[index].net,
+                  }))
+                : []),
+              { header: multi ? 'Razem' : monthLabel(months[0]), kind: 'money', value: (row) => row.total.net },
+            ],
+            rows: search ? visible : treeRows(() => true),
+          })}
+        />
+      </ReportToolbar>
 
       {report.unattachedCorrections.count > 0 && (
         <p className="mb-4 flex items-start gap-2 rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/60 dark:text-amber-100">

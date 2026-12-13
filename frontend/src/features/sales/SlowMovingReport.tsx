@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { ChevronRightIcon, DownloadIcon, EyeOffIcon, PrinterIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import { NomenclatureTreeField, SegmentedField, SearchableSelectField, TextField } from '@/components/form'
 import { compareSupplierCodes } from '@/lib/supplier-order'
 import { ReportFreshness } from '@/components/ReportFreshness'
@@ -11,7 +10,6 @@ import { SearchInput } from '@/components/SearchInput'
 import { SortableHead } from '@/components/SortableHead'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Switch } from '@/components/ui/switch'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { OpenDeliveryInDataEntry } from '@/features/data-entry/OpenDeliveryInDataEntry'
 import { useCan } from '@/features/auth/api'
@@ -28,7 +26,6 @@ import {
   useSlowMoving,
   useSlowMovingPdf,
 } from '@/features/sales/api'
-import { salesPaths } from '@/features/sales/paths'
 import { dayCount, daysLabel, formatRange, PERIOD_MODES, type PeriodMode } from '@/features/sales/periods'
 import {
   ALL_CATEGORIES,
@@ -37,7 +34,20 @@ import {
   type CategoryKey,
   OTHER_CATEGORY,
 } from '@/features/sales/price-review'
-import { ChartButton, StatTile } from '@/features/sales/report-parts'
+import { ChartButton, FilterGroup, StatTile } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  FilterSwitch,
+  ReportEmpty,
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportSwitches,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
 import {
   lastCompleteDay,
   MODE_PARAMS,
@@ -176,51 +186,110 @@ export function SlowMovingReport({ storeId }: { storeId: string }) {
           ? counts.otherCount
           : (counts.categoryCounts.find((item) => item.id === key)?.count ?? 0)
 
+  const search = (
+    <SearchInput
+      value={searchField.text}
+      onChange={searchField.setText}
+      placeholder="Szukaj: nazwa, marka, EAN, ITM8"
+    />
+  )
+  const showWithoutDeliveries = deliveries.days == null
+  const showRawMaterials = query.nomenclatures.length === 0
+
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Niesprzedające się artykuły</h2>
-        {report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Niesprzedające się artykuły"
+        freshness={report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
+      >
         Artykuły na stanie, które sprzedają się najwyżej w podanej ilości na tydzień: sprzedana ilość z okresu × 7 /
         liczba dni, w których artykuł był już w sklepie (od pierwszej dostawy albo sprzedaży). Bez towaru, który pojawił
         się później niż miesiąc przed końcem okresu. Stany i ceny zakupu z ostatniego raportu kartoteki, czyli
         dzisiejsze.
-      </p>
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <SegmentedField
-            label="Okres"
-            options={PERIODS}
-            value={period.mode}
-            onChange={(next) => update({ okres: MODE_PARAMS[next] })}
-          />
-          <PeriodPicker period={period} update={update} />
-          <TextField
-            label={`Rotacja tygodniowa do (domyślnie ${rotationFormat.format(DEFAULT_MAX_ROTATION)})`}
-            inputMode="decimal"
-            value={rotationField.text}
-            onChange={(event) => rotationField.setText(event.target.value)}
-            error={rotationError}
-            className="w-full sm:w-80"
-          />
-        </div>
+      <ReportFilters>
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={PERIODS}
+              value={period.mode}
+              onChange={(next) => update({ okres: MODE_PARAMS[next] })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Data">
+            <PeriodPicker period={period} update={update} />
+          </FilterGroup>
+          <FilterGroup legend="Rotacja tygodniowa">
+            <TextField
+              label={`Do (domyślnie ${rotationFormat.format(DEFAULT_MAX_ROTATION)})`}
+              inputMode="decimal"
+              value={rotationField.text}
+              onChange={(event) => rotationField.setText(event.target.value)}
+              error={rotationError}
+              className="w-full sm:w-44"
+            />
+          </FilterGroup>
+          <FilterGroup legend="Wartość stanu">
+            <TextField
+              label="Od (zł)"
+              inputMode="decimal"
+              value={minValueField.text}
+              onChange={(event) => minValueField.setText(event.target.value)}
+              error={minValueError}
+              className="w-full sm:w-36"
+            />
+          </FilterGroup>
+        </ReportFilterRow>
 
-        <div className="grid gap-3 lg:grid-cols-2">
-          <NomenclatureTreeField
-            label="Nomenklatura"
-            description="Tylko wybrane rejony, rodziny albo podrodziny. Puste = wszystkie."
-            options={nomenclatures.data}
-            loading={nomenclatures.isPending}
-            value={query.nomenclatures}
-            onChange={(codes) => update({ nom: codes })}
-          />
-          <div className="flex flex-wrap items-start gap-3">
+        <ReportFilterRow>
+          <FilterGroup legend="Cadencier">
+            <SegmentedField
+              label="Cadencier"
+              size="field"
+              options={CADENCIER.map(({ value, label }) => ({ value, label }))}
+              value={cadencier.value}
+              onChange={(next) =>
+                update({ cadencier: CADENCIER.find((option) => option.value === next)?.param ?? null })
+              }
+            />
+          </FilterGroup>
+          <FilterGroup legend="Ostatnia dostawa">
+            <SegmentedField
+              label="Ostatnia dostawa"
+              size="field"
+              options={ORIGINS.map(({ value, label }) => ({ value, label }))}
+              value={origin.value}
+              onChange={(next) => update({ zakup: ORIGINS.find((option) => option.value === next)?.param ?? null })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Pokaż dostawy z takimi artykułami">
+            <SegmentedField
+              label="Dostawy z takimi artykułami"
+              size="field"
+              options={DELIVERY_WINDOWS.map(({ value, label }) => ({ value, label }))}
+              value={deliveries.value}
+              onChange={(next) =>
+                update({ dostawy: DELIVERY_WINDOWS.find((option) => option.value === next)?.param ?? null })
+              }
+            />
+          </FilterGroup>
+        </ReportFilterRow>
+
+        <ReportFilterGrid>
+          <FilterGroup legend="Nomenklatura">
+            <NomenclatureTreeField
+              label="Nomenklatura"
+              hideLabel
+              options={nomenclatures.data}
+              loading={nomenclatures.isPending}
+              value={query.nomenclatures}
+              onChange={(codes) => update({ nom: codes })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Dostawca">
             <SearchableSelectField
               label="Ostatni dostawca"
               options={[
@@ -234,57 +303,30 @@ export function SlowMovingReport({ storeId }: { storeId: string }) {
               ]}
               value={supplier}
               onChange={(next) => update({ dostawca: next === ALL_SUPPLIERS ? null : next })}
-              className="min-w-0 flex-1 basis-64"
             />
-            <TextField
-              label="Wartość stanu od (zł)"
-              inputMode="decimal"
-              value={minValueField.text}
-              onChange={(event) => minValueField.setText(event.target.value)}
-              error={minValueError}
-              className="w-full sm:w-52"
-            />
-          </div>
-        </div>
+          </FilterGroup>
+        </ReportFilterGrid>
 
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <SegmentedField
-            label="Cadencier"
-            options={CADENCIER.map(({ value, label }) => ({ value, label }))}
-            value={cadencier.value}
-            onChange={(next) => update({ cadencier: CADENCIER.find((option) => option.value === next)?.param ?? null })}
-          />
-          <SegmentedField
-            label="Ostatnia dostawa"
-            options={ORIGINS.map(({ value, label }) => ({ value, label }))}
-            value={origin.value}
-            onChange={(next) => update({ zakup: ORIGINS.find((option) => option.value === next)?.param ?? null })}
-          />
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">Pokaż dostawy z takimi artykułami</span>
-            <SegmentedField
-              label="Dostawy z takimi artykułami"
-              options={DELIVERY_WINDOWS.map(({ value, label }) => ({ value, label }))}
-              value={deliveries.value}
-              onChange={(next) =>
-                update({ dostawy: DELIVERY_WINDOWS.find((option) => option.value === next)?.param ?? null })
-              }
-            />
-          </div>
-          {deliveries.days == null && (
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-              <Switch checked={withoutDeliveries} onCheckedChange={(on) => update({ bez_dostaw: on ? 'tak' : null })} />
-              Pomiń artykuły z dostawą w okresie
-            </label>
-          )}
-          {query.nomenclatures.length === 0 && (
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-              <Switch checked={withRawMaterials} onCheckedChange={(on) => update({ surowce: on ? 'tak' : null })} />
-              Pokaż surowce: mięso (rejon 24) i garmaż (rejon 36)
-            </label>
-          )}
-        </div>
-      </Card>
+        {(showWithoutDeliveries || showRawMaterials) && (
+          <ReportSwitches>
+            {showWithoutDeliveries && (
+              <FilterSwitch
+                label="Pomiń artykuły z dostawą w okresie"
+                checked={withoutDeliveries}
+                onCheckedChange={(on) => update({ bez_dostaw: on ? 'tak' : null })}
+              />
+            )}
+            {showRawMaterials && (
+              <FilterSwitch
+                label="Pokaż surowce"
+                description="Mięso (rejon 24) i garmaż (rejon 36)."
+                checked={withRawMaterials}
+                onCheckedChange={(on) => update({ surowce: on ? 'tak' : null })}
+              />
+            )}
+          </ReportSwitches>
+        )}
+      </ReportFilters>
 
       {(categories.data?.length ?? 0) > 0 && (
         <CategoryTabBar
@@ -295,20 +337,8 @@ export function SlowMovingReport({ storeId }: { storeId: string }) {
         />
       )}
 
-      <SearchInput
-        value={searchField.text}
-        onChange={searchField.setText}
-        placeholder="Szukaj: nazwa, marka, EAN, ITM8"
-        className="mb-4 max-w-md"
-      />
-
       {!valid ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć raportu</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-72 rounded-xl" />
       ) : (
@@ -321,6 +351,7 @@ export function SlowMovingReport({ storeId }: { storeId: string }) {
             sort={sort}
             onSort={onSort}
             lastSaleDate={lastSaleDate}
+            search={search}
           />
         </div>
       )}
@@ -335,6 +366,7 @@ function Results({
   sort,
   onSort,
   lastSaleDate,
+  search,
 }: {
   storeId: string
   report: Report
@@ -342,6 +374,7 @@ function Results({
   sort: SortState<SlowMovingSort>
   onSort: (column: SlowMovingSort) => void
   lastSaleDate: string
+  search: ReactNode
 }) {
   const pdf = useSlowMovingPdf(storeId)
   const canEdit = useCan('SALES', 'EDIT')
@@ -372,7 +405,7 @@ function Results({
 
   return (
     <>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <ReportStats>
         <StatTile
           label="Artykułów"
           value={formatQuantity(report.itemCount)}
@@ -387,10 +420,41 @@ function Results({
             value={formatQuantity(report.deliveries.length)}
           />
         )}
-      </div>
+      </ReportStats>
 
-      <div className="mb-3 flex flex-wrap justify-end gap-2">
+      <ReportToolbar search={search}>
         <SlowMovingExcludedDialog storeId={storeId} />
+        <ReportExportButtons
+          storeId={storeId}
+          print={false}
+          disabled={empty}
+          table={() => ({
+            title: 'Niesprzedające się artykuły',
+            notes: [`${formatRange({ from: report.from, to: report.to })} (${daysLabel(days)})`],
+            columns: [
+              { header: 'ITM8', value: (item) => itm8Label(item.itm8), width: 10 },
+              { header: 'EAN', value: (item) => item.ean, width: 15 },
+              { header: 'Nazwa', value: (item) => item.name, width: 36 },
+              { header: 'Marka', value: (item) => item.brand, width: 14 },
+              { header: 'Cadencier', value: (item) => (item.cadencier ? 'tak' : ''), width: 9 },
+              {
+                header: 'Ostatni dostawca',
+                value: (item) => (item.supplierCode ? `${item.supplierCode} ${item.supplierName ?? ''}` : null),
+                width: 22,
+              },
+              {
+                header: 'Ostatnia dostawa',
+                value: (item) => (item.lastDeliveryDate ? formatDocumentDate(item.lastDeliveryDate) : 'brak'),
+                width: 11,
+              },
+              { header: 'Stan', kind: 'number', value: (item) => item.stock },
+              { header: 'Wartość stanu', kind: 'money', value: (item) => item.stockValue },
+              { header: 'Sprzedano', kind: 'number', value: (item) => item.soldQuantity },
+              { header: 'Rotacja / tydz.', kind: 'number', value: (item) => item.weeklyRotation },
+            ],
+            rows: report.items,
+          })}
+        />
         <Button
           variant="outline"
           size="lg"
@@ -411,14 +475,14 @@ function Results({
           <PrinterIcon />
           Drukuj
         </Button>
-      </div>
+      </ReportToolbar>
 
       {empty ? (
-        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+        <ReportEmpty>
           {showsDeliveries
             ? 'W dostawach z tego okresu nie ma artykułów spełniających filtry.'
             : 'Żaden artykuł nie spełnia tych filtrów.'}
-        </p>
+        </ReportEmpty>
       ) : showsDeliveries ? (
         <DeliveriesList report={report} actions={rowActions} />
       ) : (

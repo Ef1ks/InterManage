@@ -1,8 +1,7 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment } from 'react'
 import { DownloadIcon, FileSpreadsheetIcon, PrinterIcon, RotateCcwIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import {
   DateField,
   MultiComboboxField,
@@ -29,8 +28,18 @@ import {
 } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
-import { salesPaths } from '@/features/sales/paths'
-import { nomenclatureName, StatTile } from '@/features/sales/report-parts'
+import {
+  FilterSwitch,
+  ReportEmpty,
+  ReportError,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportSwitches,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { FilterGroup, nomenclatureName, StatTile } from '@/features/sales/report-parts'
 import { useReportParams } from '@/features/sales/report-period'
 import { ApiError } from '@/lib/api'
 import { nextSort, type SortState } from '@/lib/table-sort'
@@ -309,31 +318,15 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Lista artykułów</h2>
-        {report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Lista artykułów"
+        freshness={report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
+      >
         Dowolna lista artykułów z kartoteki: wybierz filtry, podział na nomenklaturę i kolumny, potem wydrukuj albo
         pobierz Excel. Stany i ceny z raportu kartoteki, ostatni dostawca z przyjęć PZ.
-      </p>
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold">Filtry</h3>
-          {activeFilters > 0 && (
-            <Button variant="ghost" size="sm" onClick={clearFilters}>
-              <RotateCcwIcon />
-              Wyczyść filtry ({activeFilters})
-            </Button>
-          )}
-        </div>
-
-        <SearchField />
-
+      <ReportFilters>
         {/* Pola z etykietą nad polem w jednej siatce, pola z pływającą etykietą w drugiej: w jednym rzędzie mają
             wtedy tę samą wysokość i nie rozjeżdżają się przy węższym oknie. */}
         <div className="grid items-start gap-x-3 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -421,8 +414,8 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
           )}
         </div>
 
-        <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
-          <FilterGroup label="Stan mag.">
+        <ReportFilterRow>
+          <FilterGroup legend="Stan mag.">
             <SegmentedField
               label="Stan mag."
               size="field"
@@ -451,13 +444,13 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
             )
             if (flag.param !== DEPOSIT_FLAG || value === 'without') {
               return (
-                <FilterGroup key={flag.param} label={flag.label}>
+                <FilterGroup key={flag.param} legend={flag.label}>
                   {field}
                 </FilterGroup>
               )
             }
             return (
-              <FilterGroup key={flag.param} label={flag.label}>
+              <FilterGroup key={flag.param} legend={flag.label}>
                 <div className="flex flex-wrap items-end gap-2">
                   {field}
                   <div className="w-72 max-w-full">
@@ -477,9 +470,9 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
               </FilterGroup>
             )
           })}
-        </div>
+        </ReportFilterRow>
 
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <ReportSwitches>
           <ParamSwitch
             param="bez_nom"
             label="Tylko artykuły bez nomenklatury"
@@ -487,11 +480,11 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
           />
           <ParamSwitch param="wszystkie" label="Także artykuły spoza najnowszego raportu kartoteki" />
           <ParamSwitch param="nie_towar" label="Także rejony, które nie są towarem (torby, opakowania zwrotne)" />
-        </div>
-      </Card>
+        </ReportSwitches>
+      </ReportFilters>
 
       <Card className="mb-4 gap-4 p-4">
-        <h3 className="font-semibold">Wydruk</h3>
+        <h3 className="font-semibold">Układ wydruku i Excela</h3>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">Podział</span>
@@ -546,61 +539,60 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
             })}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="lg"
-            loading={files.print.isPending}
-            disabled={empty}
-            onClick={() => files.print.mutate(fileQuery, { onError: onFileError })}
-          >
-            <PrinterIcon />
-            Drukuj
-          </Button>
-          <Button
-            variant="outline"
-            size="lg"
-            loading={files.pdf.isPending}
-            disabled={empty}
-            onClick={() => files.pdf.mutate(fileQuery, { onError: onFileError })}
-          >
-            <DownloadIcon />
-            Pobierz PDF
-          </Button>
-          <Button
-            variant="outline"
-            size="lg"
-            loading={files.xlsx.isPending}
-            disabled={empty}
-            onClick={() => files.xlsx.mutate(fileQuery, { onError: onFileError })}
-          >
-            <FileSpreadsheetIcon />
-            Excel
-          </Button>
-        </div>
       </Card>
 
-      {report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">
-            {report.error instanceof ApiError ? report.error.message : 'Nie udało się przygotować listy'}
-          </p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
+      <ReportToolbar search={<SearchField />}>
+        {activeFilters > 0 && (
+          <Button variant="ghost" size="lg" onClick={clearFilters}>
+            <RotateCcwIcon />
+            Wyczyść filtry ({activeFilters})
           </Button>
-        </Card>
+        )}
+        <Button
+          variant="outline"
+          size="lg"
+          loading={files.print.isPending}
+          disabled={empty}
+          onClick={() => files.print.mutate(fileQuery, { onError: onFileError })}
+        >
+          <PrinterIcon />
+          Drukuj
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          loading={files.pdf.isPending}
+          disabled={empty}
+          onClick={() => files.pdf.mutate(fileQuery, { onError: onFileError })}
+        >
+          <DownloadIcon />
+          Pobierz PDF
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          loading={files.xlsx.isPending}
+          disabled={empty}
+          onClick={() => files.xlsx.mutate(fileQuery, { onError: onFileError })}
+        >
+          <FileSpreadsheetIcon />
+          Excel
+        </Button>
+      </ReportToolbar>
+
+      {report.isError && !report.data ? (
+        <ReportError error={report.error} onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-72 rounded-xl" />
       ) : (
         <div className={cn('transition-opacity duration-150', report.isPlaceholderData && 'opacity-60')}>
-          <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <ReportStats>
             <StatTile label="Artykułów" value={formatQuantity(report.data.itemCount)} tone="strong" />
             <StatTile label="Wartość stanu (zakup netto)" value={`${formatMoney(report.data.stockValue)} zł`} />
             <StatTile label="Wartość stanu (sprzedaż brutto)" value={`${formatMoney(report.data.stockSaleValue)} zł`} />
-          </div>
+          </ReportStats>
           {report.data.itemCount === 0 ? (
-            <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-              Żaden artykuł nie spełnia tych filtrów.
-            </p>
+            <ReportEmpty />
           ) : grouping.depth > 0 && !withArticles ? (
             <GroupSummary groups={report.data.groups} depth={grouping.depth} />
           ) : (
@@ -618,18 +610,6 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
         </div>
       )}
     </>
-  )
-}
-
-/** Podpis nad przełącznikiem filtra: sam przełącznik pokazuje tylko wybory („Wszystkie”, „Tak”, „Nigdy”). */
-function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex max-w-full min-w-0 flex-col gap-1.5 [&>[role=radiogroup]]:overflow-x-auto">
-      <span aria-hidden className="text-xs font-medium text-muted-foreground">
-        {label}
-      </span>
-      {children}
-    </div>
   )
 }
 
@@ -656,16 +636,14 @@ function ParamTextField({ param, label, numeric }: { param: string; label: strin
 function ParamSwitch({ param, label, onChange }: { param: string; label: string; onChange?: (on: boolean) => void }) {
   const { params, update } = useReportParams()
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-      <Switch
-        checked={params.get(param) === 'tak'}
-        onCheckedChange={(on) => {
-          update({ [param]: on ? 'tak' : null })
-          onChange?.(on)
-        }}
-      />
-      {label}
-    </label>
+    <FilterSwitch
+      label={label}
+      checked={params.get(param) === 'tak'}
+      onCheckedChange={(on) => {
+        update({ [param]: on ? 'tak' : null })
+        onChange?.(on)
+      }}
+    />
   )
 }
 

@@ -3,7 +3,6 @@ import { CircleCheckIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { useSearchParams } from 'react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
 
-import { BackLink } from '@/components/BackLink'
 import { SegmentedField, SearchableSelectField } from '@/components/form'
 import { compareSupplierCodes } from '@/lib/supplier-order'
 import { ReportFreshness } from '@/components/ReportFreshness'
@@ -12,7 +11,17 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { bonNumber, formatDocumentDate, formatMoney } from '@/features/documents/format'
 import { type ReviewedReport, usePriceCheckCategories } from '@/features/sales/api'
-import { salesPaths } from '@/features/sales/paths'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { FilterGroup } from '@/features/sales/report-parts'
 import {
   ALL_CATEGORIES,
   ALL_SUPPLIERS,
@@ -37,7 +46,6 @@ import {
   supplierKey,
   useExpanded,
 } from '@/features/sales/price-review'
-import { ApiError } from '@/lib/api'
 import { matchesSearch } from '@/lib/search'
 import { cn } from '@/lib/utils'
 import { useLoadMore } from '@/lib/use-load-more'
@@ -222,31 +230,58 @@ export function ReviewedReportPage<D extends Delivery>({
     limit,
   )
 
+  const exportRows = ordered.flatMap((delivery) => delivery.lines.map((line) => ({ delivery, line })))
+
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
-        {report.data && <ReportFreshness generatedAt={report.data.documentsReportGeneratedAt} />}
-        {actions && <div className="ml-auto">{actions}</div>}
-      </div>
-      {intro ? <p className="mb-4 max-w-3xl text-sm text-muted-foreground">{intro}</p> : <div className="mb-3" />}
+      <ReportHeader
+        title={title}
+        freshness={report.data && <ReportFreshness generatedAt={report.data.documentsReportGeneratedAt} />}
+        actions={actions}
+      >
+        {intro}
+      </ReportHeader>
 
       {report.isError ? (
-        <Card className="items-center px-6 py-8 text-center">
-          <p className="font-medium">
-            {report.error instanceof ApiError ? report.error.message : 'Nie udało się policzyć raportu'}
-          </p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError error={report.error} onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-48 rounded-xl" />
       ) : (
         <>
+          <ReportFilters>
+            <ReportFilterRow>
+              <FilterGroup legend="Przyjęte w ostatnich">
+                <SegmentedField
+                  label="Przyjęte w ostatnich"
+                  size="field"
+                  options={periods}
+                  value={period}
+                  onChange={(next) => setParam('okres', next === '30' ? null : next)}
+                />
+              </FilterGroup>
+              <FilterGroup legend="Status">
+                <SegmentedField
+                  label="Status"
+                  size="field"
+                  options={STATUS_FILTERS}
+                  value={filter}
+                  onChange={(next) => setParam('status', FILTER_PARAMS[next])}
+                />
+              </FilterGroup>
+              {filters}
+            </ReportFilterRow>
+            <ReportFilterGrid>
+              <FilterGroup legend="Dostawca">
+                <SearchableSelectField
+                  label="Dostawca"
+                  options={[{ value: ALL_SUPPLIERS, label: 'Wszyscy dostawcy' }, ...suppliers]}
+                  value={supplier}
+                  onChange={(next) => setParam('dostawca', next && next !== ALL_SUPPLIERS ? next : null)}
+                />
+              </FilterGroup>
+            </ReportFilterGrid>
+          </ReportFilters>
+
           <CategoryTabs
             categories={categories}
             deliveries={filtered}
@@ -256,7 +291,7 @@ export function ReviewedReportPage<D extends Delivery>({
 
           <ReportNotices report={report.data} notice={notice} />
 
-          <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <ReportStats>
             <SummaryTile
               status="open"
               value={counts.open}
@@ -264,61 +299,66 @@ export function ReviewedReportPage<D extends Delivery>({
             />
             <SummaryTile status="reported" value={counts.reported} detail="czekają na odpowiedź" />
             <SummaryTile status="resolved" value={counts.resolved} detail="także starsze niż 30 dni" />
-          </div>
+          </ReportStats>
 
-          <div className="mb-3 grid gap-3 rounded-xl border bg-card p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
-            <SearchInput
-              value={search}
-              onChange={setSearch}
-              placeholder="Szukaj: dostawca, bon, faktura, artykuł, EAN, ITM8"
+          <ReportToolbar
+            search={
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Szukaj: dostawca, bon, faktura, artykuł, EAN, ITM8"
+              />
+            }
+          >
+            {filtersActive && (
+              <Button
+                variant="ghost"
+                size="lg"
+                onClick={() =>
+                  setParams(
+                    (current) => {
+                      const updated = new URLSearchParams(current)
+                      for (const key of ['szukaj', 'dostawca', 'okres', ...filterParams]) updated.delete(key)
+                      return updated
+                    },
+                    { replace: true },
+                  )
+                }
+              >
+                <XIcon />
+                Wyczyść filtry
+              </Button>
+            )}
+            <ReportExportButtons
+              storeId={storeId}
+              disabled={exportRows.length === 0}
+              table={() => ({
+                title,
+                notes: [`Przyjęcia ${formatDocumentDate(report.data.from)} – ${formatDocumentDate(report.data.to)}`],
+                columns: [
+                  { header: 'Data', value: (row) => formatDocumentDate(row.delivery.documentDate), width: 11 },
+                  { header: 'Bon', value: (row) => bonNumber(row.delivery.number), width: 12 },
+                  {
+                    header: 'Dostawca',
+                    value: (row) => [row.delivery.supplierCode, row.delivery.supplierName].filter(Boolean).join(' '),
+                    width: 24,
+                  },
+                  { header: 'Status', value: (row) => STATUS_STYLES[filterOf(row.delivery)].label, width: 14 },
+                  { header: 'ITM8', value: (row) => row.line.itm8.replace(/^0+/, ''), width: 10 },
+                  { header: 'EAN', value: (row) => row.line.ean, width: 15 },
+                  { header: 'Nazwa', value: (row) => row.line.name, width: 34 },
+                  { header: 'Marka', value: (row) => row.line.brand, width: 14 },
+                  { header: 'Zakup netto', kind: 'money', value: (row) => row.line.purchaseValue },
+                  {
+                    header: excessLabel.charAt(0).toUpperCase() + excessLabel.slice(1),
+                    kind: 'money',
+                    value: (row) => lineExcess(row.line),
+                  },
+                ],
+                rows: exportRows,
+              })}
             />
-            <SearchableSelectField
-              label="Dostawca"
-              options={[{ value: ALL_SUPPLIERS, label: 'Wszyscy dostawcy' }, ...suppliers]}
-              value={supplier}
-              onChange={(next) => setParam('dostawca', next && next !== ALL_SUPPLIERS ? next : null)}
-            />
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:col-span-2">
-              <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                Przyjęte w ostatnich
-                <SegmentedField
-                  label="Okres"
-                  options={periods}
-                  value={period}
-                  onChange={(next) => setParam('okres', next === '30' ? null : next)}
-                />
-              </span>
-              {filters}
-              {filtersActive && (
-                <Button
-                  variant="ghost"
-                  className="ml-auto"
-                  onClick={() =>
-                    setParams(
-                      (current) => {
-                        const updated = new URLSearchParams(current)
-                        for (const key of ['szukaj', 'dostawca', 'okres', ...filterParams]) updated.delete(key)
-                        return updated
-                      },
-                      { replace: true },
-                    )
-                  }
-                >
-                  <XIcon />
-                  Wyczyść filtry
-                </Button>
-              )}
-            </div>
-          </div>
-
-          <div className="mb-3">
-            <SegmentedField
-              label="Status"
-              options={STATUS_FILTERS}
-              value={filter}
-              onChange={(next) => setParam('status', FILTER_PARAMS[next])}
-            />
-          </div>
+          </ReportToolbar>
 
           {shown.length === 0 ? (
             <Card className="items-center gap-1 px-6 py-10 text-center">

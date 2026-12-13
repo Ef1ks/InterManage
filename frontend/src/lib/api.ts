@@ -1,3 +1,5 @@
+import { REQUEST_ORIGIN_HEADER, requestOrigin } from '@/lib/request-origin'
+
 /**
  * Klient API. JWT siedzi w ciasteczku AUTH_TOKEN (HttpOnly), więc JS go nie widzi, a przeglądarka dołącza je sama.
  * Ochrona CSRF: backend ustawia ciasteczko XSRF-TOKEN, a my odsyłamy je w nagłówku X-XSRF-TOKEN
@@ -36,7 +38,10 @@ function readCookie(name: string): string | undefined {
 let fetchingToken: Promise<unknown> | null = null
 
 function fetchNewToken(): Promise<unknown> {
-  fetchingToken ??= fetch('/api/auth/csrf', { credentials: 'same-origin' }).finally(() => {
+  fetchingToken ??= fetch('/api/auth/csrf', {
+    credentials: 'same-origin',
+    headers: { [REQUEST_ORIGIN_HEADER]: requestOrigin() },
+  }).finally(() => {
     fetchingToken = null
   })
   return fetchingToken
@@ -80,7 +85,11 @@ export async function api<T = void>(
   path: string,
   { method = 'GET', json, formData, blob, onUploadProgress, headers: extraHeaders }: RequestOptions = {},
 ): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json', ...extraHeaders }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    [REQUEST_ORIGIN_HEADER]: requestOrigin(),
+    ...extraHeaders,
+  }
   let body: BodyInit | undefined
 
   if (json !== undefined) {
@@ -279,7 +288,9 @@ async function printResponse(response: Response): Promise<void> {
 }
 
 async function fetchFile(path: string, init: RequestInit = {}): Promise<Response> {
-  const response = await fetch(`/api${path}`, { ...init, credentials: 'same-origin' })
+  const headers = new Headers(init.headers)
+  headers.set(REQUEST_ORIGIN_HEADER, requestOrigin())
+  const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' })
   if (!response.ok) {
     throw await toApiError(response)
   }

@@ -20,7 +20,13 @@ export type RequestLog = {
   query: string | null
   /** Treść żądania zmieniającego dane: hasła, PIN-y i tokeny jako ***, długie napisy skrócone. */
   body: string | null
+  /** Obszar i czynność zamiast ścieżki; null, gdy ścieżki nie ma w opisach. */
+  description: { area: string; action: string } | null
+  /** Osoba albo automat; null, gdy program tego nie podał (aplikacja mobilna, starsze wpisy). */
+  origin: RequestOrigin | null
 }
+
+export type RequestOrigin = 'USER' | 'AUTO'
 
 export type LoginChannel = 'WEB' | 'MOBILE' | 'SWITCH' | 'ADMIN' | 'ADMIN_CODE' | 'OTHER'
 export type LoginResult =
@@ -100,11 +106,13 @@ export type ServerStatus = {
 }
 
 export type RequestStatusFilter = 'ALL' | 'ERRORS' | 'DENIED' | 'LIMITED' | 'SERVER' | 'SLOW'
+export type RequestOriginFilter = 'ALL' | 'USER' | 'AUTO' | 'UNKNOWN'
 export type LoginResultFilter = 'ALL' | 'FAILED' | 'SUCCESS'
 
 export type RequestLogQuery = {
   query: string
   status: RequestStatusFilter
+  origin: RequestOriginFilter
   ip: string | null
   userId: string | null
   storeId: string | null
@@ -147,6 +155,7 @@ export function useRequestLog(query: RequestLogQuery) {
         `/admin/requests?${pageParams(pageParam, {
           query: query.query,
           status: query.status === 'ALL' ? null : query.status,
+          origin: query.origin === 'ALL' ? null : query.origin,
           ip: query.ip,
           userId: query.userId,
           storeId: query.storeId,

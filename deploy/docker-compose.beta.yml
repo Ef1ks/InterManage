@@ -49,6 +49,11 @@ services:
       # z tego samego adresu: pobieranie z bety zabierałoby limit produkcji (KSeF karze blokadą całego NIP-u).
       KSEF_SYNC_ENABLED: ${KSEF_SYNC_ENABLED:-false}
       MEA_SYNC_ENABLED: "false"
+      # Skrzynkę ofert sprawdza produkcja; beta z ustawionym MAIL_INBOX_* pobiera pocztę tylko przyciskiem.
+      MAIL_INBOX_ENABLED: "false"
+      MAIL_INBOX_HOST: ${MAIL_INBOX_HOST:-}
+      MAIL_INBOX_USERNAME: ${MAIL_INBOX_USERNAME:-}
+      MAIL_INBOX_PASSWORD: ${MAIL_INBOX_PASSWORD:-}
       KSEF_AUTO_LINK_ENABLED: "false"
       BACKUP_SCHEDULE_ENABLED: "false"
       CASH_CLOSING_ENABLED: "false"

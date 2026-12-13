@@ -30,6 +30,11 @@ services:
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-noreply@retilo.app}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-retilo}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
+      # Skrzynka na oferty hurtowni (IMAP, OVH ssl0.ovh.net:993); pusty host = bez odbierania ofert.
+      MAIL_INBOX_HOST: ${MAIL_INBOX_HOST:-}
+      MAIL_INBOX_PORT: ${MAIL_INBOX_PORT:-993}
+      MAIL_INBOX_USERNAME: ${MAIL_INBOX_USERNAME:-}
+      MAIL_INBOX_PASSWORD: ${MAIL_INBOX_PASSWORD:-}
       # Propozycje AI we Wprowadzaniu danych; pusty klucz = propozycje tylko z kartoteki sklepu.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Dane firmy po NIP-ie z GUS (BIR); pusty klucz = „Pobierz z GUS” niedostępne.

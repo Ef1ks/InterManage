@@ -20,8 +20,10 @@ import { cn } from '@/lib/utils'
 import { useCorrectionDeliveries, useCorrectionDeliveryLines } from './api'
 import {
   bonCorrectionItems,
+  bonCorrectionPrice,
   bonLineKey,
   buildCorrectionMacro,
+  formatMacroPrice,
   formatMacroQuantity,
   isBaseProtocol,
   mergeBonLines,
@@ -42,7 +44,8 @@ const BASE_PROTOCOL = { value: '9' as const, label: '9 · korekta z bazy' }
 /**
  * Korekta bonu zwykłej faktury bez korekty z KSeF: pracownik wybiera typ protokołu (7 nasz błąd, 8 błąd dostawcy),
  * a w tabeli z liniami przyjęcia (domyślnie ilości z PZ) zaznacza pozycje, których dotyczy, i wpisuje poprawne ilości.
- * Z zaznaczonych powstaje to samo makro co przy korekcie z KSeF.
+ * Cena sama się przelicza z wartości bonu (1,2 po 28 zł poprawione na 6: ta sama wartość 33,60 zł, cena 5,60 zł), ale można ją wpisać;
+ * puste pole wraca do wyliczonej. Z zaznaczonych powstaje to samo makro co przy korekcie z KSeF.
  */
 export function BonCorrectionDialog({
   storeId,
@@ -72,9 +75,12 @@ export function BonCorrectionDialog({
 
   // Wpisane ilości i zaznaczenia dla bonu: inny bon albo ponowne otwarcie zaczyna od ilości z PZ.
   const [texts, setTexts] = useState<Record<string, string>>({})
+  // Ceny wpisane ręcznie; bez wpisu cena wychodzi z wartości bonu i poprawnej ilości.
+  const [prices, setPrices] = useState<Record<string, string>>({})
   const [checked, setChecked] = useState<Set<string>>(() => new Set())
   const reset = () => {
     setTexts({})
+    setPrices({})
     setChecked(new Set())
   }
   const changeOpen = (next: boolean) => {
@@ -87,8 +93,22 @@ export function BonCorrectionDialog({
     const id = bonLineKey(line)
     const text = textOf(id, line.quantity)
     const value = parseNumber(text)
-    const invalid = value === null || value === undefined || value < 0
-    return { line, id, text, value: invalid ? null : value, invalid }
+    const wrongQuantity = value === null || value === undefined || value < 0
+    const autoPrice = bonCorrectionPrice(line, wrongQuantity ? (line.quantity ?? 0) : value)
+    const typed = prices[id]
+    const manual = typed !== undefined && typed.trim() !== ''
+    const parsedPrice = manual ? parseNumber(typed) : autoPrice
+    const wrongPrice = parsedPrice === null || parsedPrice === undefined || parsedPrice < 0
+    return {
+      line,
+      id,
+      text,
+      value: wrongQuantity ? null : value,
+      priceText: typed ?? formatMacroPrice(autoPrice),
+      price: wrongPrice ? null : parsedPrice,
+      manual,
+      invalid: wrongQuantity || wrongPrice,
+    }
   })
   const selected = rows.filter((row) => checked.has(row.id))
   const invalid = selected.some((row) => row.invalid)
@@ -106,8 +126,8 @@ export function BonCorrectionDialog({
 
   const pickedItems = () => {
     if (!bon || selected.length === 0 || invalid) return null
-    const quantities = new Map(selected.map((row) => [row.id, row.value ?? 0]))
-    return bonCorrectionItems(bon.number, merged, quantities)
+    const corrections = new Map(selected.map((row) => [row.id, { quantity: row.value ?? 0, price: row.price ?? 0 }]))
+    return bonCorrectionItems(bon.number, merged, corrections)
   }
 
   const runRemotely = async (agentId?: string) => {
@@ -140,9 +160,10 @@ export function BonCorrectionDialog({
         <DialogHeader>
           <DialogTitle>Korekta bonu{invoiceNumber ? ` faktury ${invoiceNumber}` : ''}</DialogTitle>
           <DialogDescription>
-            Zaznacz pozycje, których dotyczy korekta, i wpisz poprawne ilości (domyślnie są z przyjęcia). Makro założy w
-            Mercalys protokół wybranego typu, wpisze zaznaczone pozycje z ceną z bonu i zapyta przed zakończeniem; na
-            komputerze sklepu zakończy korektę bez pytania.
+            Zaznacz pozycje, których dotyczy korekta, i wpisz poprawne ilości (domyślnie są z przyjęcia). Cena przelicza
+            się sama, żeby wartość z bonu się nie zmieniła, ale możesz wpisać własną. Makro założy w Mercalys protokół
+            wybranego typu, wpisze zaznaczone pozycje i zapyta przed zakończeniem; na komputerze sklepu zakończy korektę
+            bez pytania.
           </DialogDescription>
         </DialogHeader>
 
@@ -203,13 +224,18 @@ export function BonCorrectionDialog({
                   <th className="w-full px-3 py-2 font-medium">Artykuł</th>
                   <th className="px-3 py-2 text-right font-medium">Na bonie</th>
                   <th className="px-3 py-2 text-right font-medium">Ilość poprawna</th>
-                  <th className="px-3 py-2 text-right font-medium">Cena zakupu</th>
+                  <th className="px-3 py-2 text-right font-medium">Cena na bonie</th>
+                  <th className="px-3 py-2 text-right font-medium">Cena poprawna</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {rows.map(({ line, id, text, value, invalid: wrong }) => {
+                {rows.map(({ line, id, text, value, priceText, price, manual, invalid: wrong }) => {
                   const on = checked.has(id)
                   const changed = value !== null && line.quantity !== null && Math.abs(value - line.quantity) > 0.0005
+                  const priceChanged =
+                    price !== null && line.purchasePrice !== null && Math.abs(price - line.purchasePrice) > 0.005
+                  const wrongQuantity = value === null
+                  const wrongPrice = price === null
                   return (
                     <tr key={id} className={cn(on && 'bg-sky-100 dark:bg-sky-950/50')}>
                       <td className="px-3 py-1.5">
@@ -236,7 +262,7 @@ export function BonCorrectionDialog({
                           inputMode="decimal"
                           value={text}
                           aria-label={`Ilość poprawna ${line.name ?? line.itm8}`}
-                          aria-invalid={on && wrong}
+                          aria-invalid={on && wrongQuantity}
                           onFocus={(event) => event.target.select()}
                           onChange={(event) => {
                             setTexts((current) => ({ ...current, [id]: event.target.value }))
@@ -245,12 +271,45 @@ export function BonCorrectionDialog({
                           className={cn(
                             'h-8 w-24 rounded-md border border-input bg-background px-2 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/40 dark:bg-input/30',
                             changed && 'font-semibold',
-                            on && wrong && 'border-destructive ring-3 ring-destructive/20',
+                            on && wrongQuantity && 'border-destructive ring-3 ring-destructive/20',
                           )}
                         />
                       </td>
-                      <td className="px-3 py-1.5 text-right whitespace-nowrap tabular-nums">
+                      <td className="px-3 py-1.5 text-right whitespace-nowrap text-muted-foreground tabular-nums">
                         {line.purchasePrice === null ? '–' : `${formatPrice(line.purchasePrice)} zł`}
+                      </td>
+                      <td className="px-3 py-1.5 text-right">
+                        <input
+                          inputMode="decimal"
+                          value={priceText}
+                          aria-label={`Cena poprawna ${line.name ?? line.itm8}`}
+                          aria-invalid={on && wrong && wrongPrice}
+                          title={
+                            manual
+                              ? 'Cena wpisana ręcznie; wyczyść pole, żeby wróciła wyliczona'
+                              : 'Cena wyliczona z wartości bonu'
+                          }
+                          onFocus={(event) => event.target.select()}
+                          onChange={(event) => {
+                            setPrices((current) => ({ ...current, [id]: event.target.value }))
+                            toggle(id, true)
+                          }}
+                          onBlur={(event) => {
+                            if (event.target.value.trim() !== '') return
+                            setPrices((current) => {
+                              const next = { ...current }
+                              delete next[id]
+                              return next
+                            })
+                          }}
+                          className={cn(
+                            'h-8 w-24 rounded-md border border-input bg-background px-2 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/40 dark:bg-input/30',
+                            priceChanged && 'font-semibold',
+                            !manual && 'text-muted-foreground',
+                            priceChanged && !manual && 'text-foreground',
+                            on && wrong && wrongPrice && 'border-destructive ring-3 ring-destructive/20',
+                          )}
+                        />
                       </td>
                     </tr>
                   )
@@ -261,7 +320,7 @@ export function BonCorrectionDialog({
         )}
 
         {invalid && (
-          <p className="text-sm text-destructive">Popraw ilości zaznaczonych pozycji (liczba, najmniej 0).</p>
+          <p className="text-sm text-destructive">Popraw ilości i ceny zaznaczonych pozycji (liczba, najmniej 0).</p>
         )}
 
         <RemoteCorrectionStatus remote={remote} />

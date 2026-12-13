@@ -9,7 +9,6 @@ import {
 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 
-import { BackLink } from '@/components/BackLink'
 import { SegmentedField, SearchableSelectField } from '@/components/form'
 import { compareSupplierCodes } from '@/lib/supplier-order'
 import { ReportFreshness } from '@/components/ReportFreshness'
@@ -30,7 +29,17 @@ import {
 import { usePriceCheck, usePriceCheckCategories } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { IncidentUpload } from '@/features/sales/IncidentUpload'
-import { salesPaths } from '@/features/sales/paths'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { FilterGroup } from '@/features/sales/report-parts'
 import {
   ALL_CATEGORIES,
   ALL_SUPPLIERS,
@@ -57,7 +66,6 @@ import {
 } from '@/features/sales/price-review'
 import { ReportExclusions } from '@/features/sales/ReportExclusions'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
-import { ApiError } from '@/lib/api'
 import { matchesSearch } from '@/lib/search'
 import type { PriceCheckDelivery, PriceCheckReport as Report } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -181,42 +189,73 @@ export function PriceCheckReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Zakup bazowy poza bazą</h2>
-        {report.data && <ReportFreshness generatedAt={report.data.documentsReportGeneratedAt} />}
-        <div className="ml-auto">
+      <ReportHeader
+        title="Zakup bazowy poza bazą"
+        freshness={report.data && <ReportFreshness generatedAt={report.data.documentsReportGeneratedAt} />}
+        actions={
           <ReportExclusions
             storeId={storeId}
             report="BASE_PURCHASE"
             description="Artykuły z tych nomenklatur i od tych dostawców nie trafiają do raportu. Listy obowiązują w całym sklepie."
           />
-        </div>
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+        }
+      >
         Przyjęcia z ostatnich 30 dni, w których artykuł z cadencier (formularza zamówień do bazy) przyszedł od innego
         dostawcy niż baza, rozpoznany po ITM8 albo EAN-ie. Przyjęcia ze statusem wyjaśniania zostają bez względu na
         datę. Wartości po korektach: korekta przypięta do przyjęcia od razu zmienia raport. Raport pomija prasę od
         Kolportera.
-      </p>
+      </ReportHeader>
 
       {report.isError ? (
-        <Card className="items-center px-6 py-8 text-center">
-          <p className="font-medium">
-            {report.error instanceof ApiError ? report.error.message : 'Nie udało się policzyć raportu'}
-          </p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError error={report.error} onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-48 rounded-xl" />
       ) : report.data.cadencierCount === 0 ? (
         <MissingCadencier />
       ) : (
         <>
+          <ReportFilters>
+            <ReportFilterRow>
+              <FilterGroup legend="Przyjęte w ostatnich">
+                <SegmentedField
+                  label="Okres"
+                  size="field"
+                  options={PERIOD_FILTERS}
+                  value={period}
+                  onChange={(next) => setParam('okres', next === '30' ? null : next)}
+                />
+              </FilterGroup>
+              <FilterGroup legend="Status">
+                <SegmentedField
+                  label="Status"
+                  size="field"
+                  options={STATUS_FILTERS}
+                  value={filter}
+                  onChange={(next) => setParam('status', FILTER_PARAMS[next])}
+                />
+              </FilterGroup>
+              <FilterGroup legend="Ceny">
+                <SegmentedField
+                  label="Ceny"
+                  size="field"
+                  options={PRICE_FILTERS}
+                  value={priceFilter}
+                  onChange={(next) => setParam('ceny', PRICE_PARAMS[next])}
+                />
+              </FilterGroup>
+            </ReportFilterRow>
+            <ReportFilterGrid>
+              <FilterGroup legend="Dostawca">
+                <SearchableSelectField
+                  label="Dostawca"
+                  options={[{ value: ALL_SUPPLIERS, label: 'Wszyscy dostawcy' }, ...suppliers]}
+                  value={supplier}
+                  onChange={(next) => setParam('dostawca', next && next !== ALL_SUPPLIERS ? next : null)}
+                />
+              </FilterGroup>
+            </ReportFilterGrid>
+          </ReportFilters>
+
           <ViewTabs
             view={view}
             counts={viewCounts}
@@ -235,7 +274,7 @@ export function PriceCheckReport({ storeId }: { storeId: string }) {
 
           {view === 'incidents' && <IncidentUpload storeId={storeId} incidentDays={report.data.incidentDays} />}
 
-          <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <ReportStats>
             <SummaryTile
               status="open"
               value={counts.open}
@@ -247,90 +286,84 @@ export function PriceCheckReport({ storeId }: { storeId: string }) {
             />
             <SummaryTile status="reported" value={counts.reported} detail="czekają na odpowiedź" />
             <SummaryTile status="resolved" value={counts.resolved} detail="także starsze niż 30 dni" />
-          </div>
+          </ReportStats>
 
-          <div className="mb-3 grid gap-3 rounded-xl border bg-card p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              placeholder="Szukaj: dostawca, bon, faktura, artykuł, EAN, ITM8"
+          <ReportToolbar
+            search={
+              <SearchInput
+                value={query}
+                onChange={setQuery}
+                placeholder="Szukaj: dostawca, bon, faktura, artykuł, EAN, ITM8"
+              />
+            }
+          >
+            {filtersActive && (
+              <Button
+                variant="ghost"
+                size="lg"
+                onClick={() =>
+                  setParams(
+                    (current) => {
+                      const updated = new URLSearchParams(current)
+                      for (const key of ['szukaj', 'dostawca', 'okres', 'ceny']) updated.delete(key)
+                      return updated
+                    },
+                    { replace: true },
+                  )
+                }
+              >
+                <XIcon />
+                Wyczyść filtry
+              </Button>
+            )}
+            <ReportExportButtons
+              storeId={storeId}
+              disabled={shown.length === 0}
+              table={() => ({
+                title: 'Zakup bazowy poza bazą',
+                notes: [view === 'incidents' ? 'Po incydentach' : 'Do sprawdzenia'],
+                columns: [
+                  { header: 'Data', value: (row) => formatDocumentDate(row.delivery.documentDate), width: 11 },
+                  { header: 'Bon', value: (row) => bonNumber(row.delivery.number), width: 12 },
+                  {
+                    header: 'Dostawca',
+                    value: (row) => [row.delivery.supplierCode, row.delivery.supplierName].filter(Boolean).join(' '),
+                    width: 24,
+                  },
+                  { header: 'Status', value: (row) => STATUS_STYLES[filterOf(row.delivery)].label, width: 14 },
+                  { header: 'ITM8', value: (row) => row.line.itm8.replace(/^0+/, ''), width: 10 },
+                  { header: 'EAN', value: (row) => row.line.ean, width: 15 },
+                  { header: 'Nazwa', value: (row) => row.line.name, width: 34 },
+                  { header: 'Ilość', kind: 'number', value: (row) => row.line.quantity },
+                  { header: 'Cena zakupu', kind: 'money', value: (row) => row.line.purchasePrice },
+                  { header: 'Cena z cadencier', kind: 'money', value: (row) => row.line.cadencierPurchasePrice },
+                  { header: 'Zakup netto', kind: 'money', value: (row) => row.line.purchaseValue },
+                  { header: 'Marża %', kind: 'percent', value: (row) => row.line.marginPercent },
+                  { header: 'Za drogo zł', kind: 'money', value: (row) => row.line.excessValue },
+                ],
+                rows: shown.flatMap((delivery) => delivery.lines.map((line) => ({ delivery, line }))),
+              })}
             />
-            <SearchableSelectField
-              label="Dostawca"
-              options={[{ value: ALL_SUPPLIERS, label: 'Wszyscy dostawcy' }, ...suppliers]}
-              value={supplier}
-              onChange={(next) => setParam('dostawca', next && next !== ALL_SUPPLIERS ? next : null)}
-            />
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:col-span-2">
-              <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                Przyjęte w ostatnich
-                <SegmentedField
-                  label="Okres"
-                  options={PERIOD_FILTERS}
-                  value={period}
-                  onChange={(next) => setParam('okres', next === '30' ? null : next)}
-                />
-              </span>
-              <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                Ceny
-                <SegmentedField
-                  label="Ceny"
-                  options={PRICE_FILTERS}
-                  value={priceFilter}
-                  onChange={(next) => setParam('ceny', PRICE_PARAMS[next])}
-                />
-              </span>
-              {filtersActive && (
-                <Button
-                  variant="ghost"
-                  className="ml-auto"
-                  onClick={() =>
-                    setParams(
-                      (current) => {
-                        const updated = new URLSearchParams(current)
-                        for (const key of ['szukaj', 'dostawca', 'okres', 'ceny']) updated.delete(key)
-                        return updated
-                      },
-                      { replace: true },
-                    )
-                  }
-                >
-                  <XIcon />
-                  Wyczyść filtry
-                </Button>
-              )}
-            </div>
-          </div>
+          </ReportToolbar>
 
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <SegmentedField
-              label="Status"
-              options={STATUS_FILTERS}
-              value={filter}
-              onChange={(next) => setParam('status', FILTER_PARAMS[next])}
-            />
-            <p className="text-sm text-muted-foreground tabular-nums">
-              {report.data.minMarginPercent == null ? (
-                <>
-                  Bez minimalnej marży linie nie są oceniane.{' '}
-                  <Link
-                    to={storeSettingsPaths.priceCheck}
-                    className="underline underline-offset-4 hover:text-foreground"
-                  >
-                    Ustaw ją
-                  </Link>
-                </>
-              ) : (
-                <>
-                  <span
-                    aria-hidden
-                    className="mr-1.5 inline-block size-2.5 rounded-sm bg-red-200 align-middle dark:bg-red-500/40"
-                  />
-                  marża poniżej {formatPercent(report.data.minMarginPercent)} od sprzedaży brutto
-                </>
-              )}
-            </p>
-          </div>
+          <p className="mb-3 text-sm text-muted-foreground tabular-nums">
+            {report.data.minMarginPercent == null ? (
+              <>
+                Bez minimalnej marży linie nie są oceniane.{' '}
+                <Link to={storeSettingsPaths.priceCheck} className="underline underline-offset-4 hover:text-foreground">
+                  Ustaw ją
+                </Link>
+              </>
+            ) : (
+              <>
+                <span
+                  aria-hidden
+                  className="mr-1.5 inline-block size-2.5 rounded-sm bg-red-200 align-middle dark:bg-red-500/40"
+                />
+                marża poniżej {formatPercent(report.data.minMarginPercent)} od sprzedaży brutto
+              </>
+            )}
+          </p>
 
           {shown.length === 0 ? (
             <Card className="items-center gap-1 px-6 py-10 text-center">

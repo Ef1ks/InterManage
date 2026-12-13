@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input'
 import { useCurrentUser } from '@/features/auth/api'
 import { STORE_PARAM, storeLabel, useCurrentStore, useSelectStore } from '@/features/stores/current-store'
 import { cn } from '@/lib/utils'
+import { recordWindowVisit, setActiveWindow } from '@/lib/window-history'
 
 const MAX_WINDOWS = 10
 /** Karta nieotwierana tak długo zamyka się sama (bieżąca nigdy). */
@@ -317,6 +318,18 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
   useEffect(() => {
     if (activeWindow && activeWindow.url === url) historyWindows.current.set(location.key, activeWindow.id)
   }, [activeWindow, url, location.key])
+
+  // Historia każdej karty osobno (`lib/window-history`): strzałki w aplikacji cofają w bieżącej karcie, a nie we
+  // wspólnej historii przeglądarki. Przejście na inną kartę niczego w historii nie zmienia.
+  const lastSeen = useRef<{ windowId: string; url: string } | null>(null)
+  useEffect(() => {
+    if (!activeWindow || activeWindow.url !== url) return
+    const last = lastSeen.current
+    if (last?.windowId === activeWindow.id && last.url === url) return
+    if (last && last.windowId !== activeWindow.id) setActiveWindow(activeWindow.id)
+    else recordWindowVisit(activeWindow.id, last?.url ?? null, url, navigationType)
+    lastSeen.current = { windowId: activeWindow.id, url }
+  }, [activeWindow, url, navigationType])
 
   // Sklep karty. Otwarcie innej karty przełącza aplikację na jej sklep; zmiana sklepu (przełącznik, odnośnik z
   // `?w_sklepie=`) w otwartej karcie zapisuje się w tej karcie. Działa dopiero, gdy adres karty jest już bieżącym

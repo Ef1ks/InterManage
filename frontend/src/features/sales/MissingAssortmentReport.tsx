@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactElement, useMemo, useState } from 'react'
+import { type FormEvent, type ReactElement, type ReactNode, useMemo, useState } from 'react'
 import {
   CheckIcon,
   FolderInputIcon,
@@ -11,7 +11,6 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import {
   Form,
   FormActions,
@@ -48,8 +47,18 @@ import {
   useSalesReportsOverview,
 } from '@/features/sales/api'
 import { BulkBasketDialog } from '@/features/sales/BulkBasketDialog'
-import { salesPaths } from '@/features/sales/paths'
 import { ChartButton, FilterGroup, StatTile } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportEmpty,
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
 import { lastCompleteDay, useReportParams } from '@/features/sales/report-period'
 import { BasketRowButton, SelectCell, SelectHead, useRowSelection } from '@/features/sales/row-selection'
 import { AddToBasketDialog, type BasketArticle, BasketButton, useBasket } from '@/features/sales/SalesBasket'
@@ -233,26 +242,30 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
   const [managing, setManaging] = useState(false)
   const baseCodes = report.data?.baseSupplierCodes.join(' i ') ?? '538 i 88110'
 
+  const search = (
+    <SearchInput
+      value={searchField.text}
+      onChange={searchField.setText}
+      placeholder="Szukaj: nazwa, marka, EAN, ITM8, dostawca"
+    />
+  )
+
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Brakujący asortyment</h2>
-        {report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Brakujący asortyment"
+        freshness={report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
+      >
         Artykuły kupione w wybranym okresie od dostawców spoza bazy ({baseCodes} pomijamy),{' '}
         {byStock
           ? 'których zostało najwyżej tyle, ile podano, także te, które się sprzedają.'
           : 'których nie ma na stanie i które się nie sprzedają.'}{' '}
         Sprzedaż na tydzień liczy się tylko z dni, w których towar był: od dostawy do ostatniej sprzedaży przed kolejną.
         Bez produkcji, mięsa i garmażu.
-      </p>
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <div className="grid gap-4 xl:grid-cols-[auto_minmax(0,1fr)]">
+      <ReportFilters>
+        <ReportFilterRow>
           <FilterGroup legend="Zakupy z ostatnich">
             <SegmentedField
               label="Zakupy z ostatnich"
@@ -263,42 +276,51 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
             />
           </FilterGroup>
           <FilterGroup legend="Co pokazać">
-            <div className="flex flex-wrap items-start gap-2">
-              <SegmentedField
-                label="Co pokazać"
-                size="field"
-                options={[
-                  { value: 'missing', label: 'Brak na stanie' },
-                  { value: STOCK_MODE, label: 'Niski stan' },
-                ]}
-                value={byStock ? STOCK_MODE : 'missing'}
-                onChange={(next) => update({ tryb: next === STOCK_MODE ? STOCK_MODE : null })}
-              />
-              {byStock ? (
-                <TextField
-                  key="stock"
-                  label={`Stan najwyżej (domyślnie ${DEFAULT_MAX_STOCK})`}
-                  inputMode="decimal"
-                  value={stockField.text}
-                  onChange={(event) => stockField.setText(event.target.value)}
-                  error={stockError}
-                  className="w-full sm:w-64"
-                />
-              ) : (
-                <TextField
-                  key="silent"
-                  label={`Bez sprzedaży od (domyślnie ${DEFAULT_SILENT_DAYS} dni)`}
-                  inputMode="numeric"
-                  value={silentField.text}
-                  onChange={(event) => silentField.setText(event.target.value)}
-                  error={silentError}
-                  className="w-full sm:w-64"
-                />
-              )}
-            </div>
+            <SegmentedField
+              label="Co pokazać"
+              size="field"
+              options={[
+                { value: 'missing', label: 'Brak na stanie' },
+                { value: STOCK_MODE, label: 'Niski stan' },
+              ]}
+              value={byStock ? STOCK_MODE : 'missing'}
+              onChange={(next) => update({ tryb: next === STOCK_MODE ? STOCK_MODE : null })}
+            />
           </FilterGroup>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+          {byStock ? (
+            <FilterGroup key="stock" legend="Stan najwyżej">
+              <TextField
+                label={`Sztuk (domyślnie ${DEFAULT_MAX_STOCK})`}
+                inputMode="decimal"
+                value={stockField.text}
+                onChange={(event) => stockField.setText(event.target.value)}
+                error={stockError}
+                className="w-full sm:w-44"
+              />
+            </FilterGroup>
+          ) : (
+            <FilterGroup key="silent" legend="Bez sprzedaży od">
+              <TextField
+                label={`Dni (domyślnie ${DEFAULT_SILENT_DAYS})`}
+                inputMode="numeric"
+                value={silentField.text}
+                onChange={(event) => silentField.setText(event.target.value)}
+                error={silentError}
+                className="w-full sm:w-44"
+              />
+            </FilterGroup>
+          )}
+          <FilterGroup legend="Cadencier">
+            <SegmentedField
+              label="Cadencier"
+              size="field"
+              options={CADENCIER_OPTIONS}
+              value={cadencier}
+              onChange={(next) => update({ cadencier: next === ALL ? null : next })}
+            />
+          </FilterGroup>
+        </ReportFilterRow>
+        <ReportFilterGrid>
           <FilterGroup legend="Nomenklatura">
             <NomenclatureTreeField
               label="Nomenklatura"
@@ -323,17 +345,8 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
               onChange={(next) => update({ dostawca: next === ALL_SUPPLIERS ? null : next })}
             />
           </FilterGroup>
-          <FilterGroup legend="Cadencier">
-            <SegmentedField
-              label="Cadencier"
-              size="field"
-              options={CADENCIER_OPTIONS}
-              value={cadencier}
-              onChange={(next) => update({ cadencier: next === ALL ? null : next })}
-            />
-          </FilterGroup>
-        </div>
-      </Card>
+        </ReportFilterGrid>
+      </ReportFilters>
 
       <div className="mb-4 flex flex-wrap items-center gap-1.5">
         <div role="tablist" aria-label="Kategoria" className="flex flex-wrap gap-1.5">
@@ -372,20 +385,8 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
         )}
       </div>
 
-      <SearchInput
-        value={searchField.text}
-        onChange={searchField.setText}
-        placeholder="Szukaj: nazwa, marka, EAN, ITM8, dostawca"
-        className="mb-4 max-w-md"
-      />
-
       {filterError ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć raportu</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-72 rounded-xl" />
       ) : (
@@ -402,6 +403,7 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
             dataUntil={report.data.lastSaleDate}
             since={report.data.since}
             byStock={byStock}
+            search={search}
           />
         </div>
       )}
@@ -422,6 +424,7 @@ function Results({
   dataUntil,
   since,
   byStock,
+  search,
 }: {
   storeId: string
   items: MissingAssortmentItem[]
@@ -433,6 +436,7 @@ function Results({
   dataUntil: string | null
   since: string
   byStock: boolean
+  search: ReactNode
 }) {
   const [chart, setChart] = useState<SalesChartTarget | null>(null)
   const [shown, setShown] = useState(PAGE)
@@ -450,7 +454,7 @@ function Results({
 
   return (
     <>
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+      <ReportStats>
         <StatTile
           label="Artykułów"
           value={formatQuantity(items.length)}
@@ -471,24 +475,61 @@ function Results({
               : 'W cenach z kartoteki: tyle mniej więcej ucieka co tydzień'
           }
         />
-      </div>
+      </ReportStats>
 
-      {items.length > 0 && (
-        <div className="mb-3 flex flex-wrap justify-end gap-2">
+      <ReportToolbar search={search}>
+        <ReportExportButtons
+          storeId={storeId}
+          disabled={items.length === 0}
+          table={() => ({
+            title: 'Brakujący asortyment',
+            notes: [
+              `Zakupy od ${formatDocumentDate(since)}`,
+              byStock ? 'Niski stan' : 'Brak na stanie',
+              dataUntil ? `Sprzedaż do ${formatDocumentDate(dataUntil)}` : null,
+            ],
+            columns: [
+              { header: 'ITM8', value: (item) => itm8Label(item.itm8), width: 10 },
+              { header: 'EAN', value: (item) => item.ean, width: 15 },
+              { header: 'Nazwa', value: (item) => item.name, width: 36 },
+              { header: 'Marka', value: (item) => item.brand, width: 14 },
+              { header: 'Cadencier', value: (item) => (item.cadencier ? 'tak' : ''), width: 9 },
+              {
+                header: 'Ostatni zakup od',
+                value: (item) => (item.supplierCode ? `${item.supplierCode} ${item.supplierName ?? ''}` : null),
+                width: 22,
+              },
+              { header: 'Ostatni zakup', value: (item) => formatDocumentDate(item.lastPurchaseDate), width: 11 },
+              { header: 'Ilość ostatniego zakupu', kind: 'number', value: (item) => item.lastPurchaseQuantity },
+              { header: 'Cena zakupu', kind: 'money', value: (item) => item.lastPurchasePrice },
+              { header: 'Zakupów', kind: 'number', value: (item) => item.purchases },
+              { header: 'Stan', kind: 'number', value: (item) => item.stock },
+              { header: 'Cena sprzedaży', kind: 'money', value: (item) => item.salePrice },
+              { header: 'Sprzedaż / tydz.', kind: 'number', value: (item) => item.weeklyInStock },
+              { header: 'Wartość / tydz.', kind: 'money', value: (item) => item.weeklyValue },
+              {
+                header: 'Ostatnia sprzedaż',
+                value: (item) => (item.lastSale ? formatDocumentDate(item.lastSale) : 'nigdy'),
+                width: 11,
+              },
+            ],
+            rows: items,
+          })}
+        />
+        {items.length > 0 && (
           <AssignTaskButton
+            size="lg"
             title={`Brakujący asortyment: sprawdź ${formatQuantity(items.length)} art.`}
             items={() => items.map(missingTaskItem)}
             source={taskSource}
           >
             Zleć wszystkie ({formatQuantity(items.length)})
           </AssignTaskButton>
-        </div>
-      )}
+        )}
+      </ReportToolbar>
 
       {items.length === 0 ? (
-        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-          Żaden artykuł nie spełnia tych filtrów.
-        </p>
+        <ReportEmpty />
       ) : (
         <Card className="overflow-clip p-0">
           <div className="overflow-x-auto min-[110rem]:overflow-x-visible">

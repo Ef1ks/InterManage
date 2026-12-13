@@ -15,7 +15,6 @@ import { ChevronRightIcon, ChevronsDownUpIcon, EyeOffIcon, PrinterIcon, Shopping
 import { toast } from 'sonner'
 import { Link } from 'react-router'
 
-import { BackLink } from '@/components/BackLink'
 import { DateField, NomenclatureTreeField, SegmentedField, SelectField } from '@/components/form'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { Button } from '@/components/ui/button'
@@ -53,8 +52,16 @@ import { taskMoney, taskNumber, useTaskPicks, useTaskSource, type TaskPicks } fr
 import { TaskPickBox, TaskPicksBar } from '@/features/tasks/task-selection'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
 import { NomenclatureNav, type NomenclatureNavItem } from '@/features/sales/NomenclatureNav'
-import { salesPaths } from '@/features/sales/paths'
-import { ChartButton, nomenclatureName } from '@/features/sales/report-parts'
+import {
+  ReportEmpty,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import { ChartButton, FilterGroup, nomenclatureName } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
   MODE_PARAMS,
@@ -175,34 +182,28 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
 
   return (
     <>
-      {/* Tabela ma dużo kolumn, więc raport bierze całą szerokość strony (AppLayout). */}
-      <span data-wide-page hidden />
-      <BackLink to={deli ? '/produkcja' : salesPaths.overview}>{deli ? 'Produkcja' : 'Wszystkie raporty'}</BackLink>
-
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">{deli ? 'Koszty garmażu' : 'Porównanie sprzedaży'}</h2>
-        {overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
-        {!deli && (
-          <div className="ml-auto">
-            <ComparisonSettingsButton />
-          </div>
-        )}
-      </div>
-      {deli && (
-        <div className="mb-4 max-w-3xl space-y-1 text-sm text-muted-foreground">
-          <p>
+      <ReportHeader
+        title={deli ? 'Koszty garmażu' : 'Porównanie sprzedaży'}
+        back={deli ? { to: '/produkcja', label: 'Produkcja' } : undefined}
+        freshness={overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
+        actions={!deli && <ComparisonSettingsButton />}
+      >
+        {deli ? (
+          <>
             Sprzedaż nomenklatury 36 (garmaż) zestawiona z protokołami reprezentacji, czyli kosztem składników wydanych
             na produkcję garmażu. Składniki są z różnych nomenklatur i nie wiadomo, do którego wyrobu poszły, dlatego
             koszt i marża są tylko przy całym garmażu.
-          </p>
-          {costs.data && (
-            <p className="flex flex-wrap items-center gap-x-2">
-              Protokoły z raportu dokumentów
-              <ReportFreshness generatedAt={costs.data.documentsReportGeneratedAt} />
-            </p>
-          )}
-        </div>
-      )}
+            {costs.data && (
+              <span className="mt-1 flex flex-wrap items-center gap-x-2">
+                Protokoły z raportu dokumentów
+                <ReportFreshness generatedAt={costs.data.documentsReportGeneratedAt} />
+              </span>
+            )}
+          </>
+        ) : (
+          'Sprzedaż, marża i udziały od rejonu do artykułu wobec innego okresu albo innego sklepu.'
+        )}
+      </ReportHeader>
 
       {/*
         Od xl: filtry i kafelki sum po lewej, a marża rejonów jako kolumna po prawej na całą ich wysokość, więc tabela
@@ -210,116 +211,137 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
       */}
       <div className={cn('mb-4 grid gap-3', showTargets && 'xl:grid-cols-[minmax(0,1fr)_minmax(22rem,30rem)]')}>
         <div className="min-w-0 space-y-3">
-          <Card className="gap-0 overflow-hidden p-0">
-            <FilterRow label="Okres">
-              <SegmentedField
-                label="Okres porównania"
-                options={PERIOD_MODES}
-                value={mode}
-                onChange={(next) => update({ okres: MODE_PARAMS[next] })}
-              />
-              <PeriodPicker period={period} update={update} />
-            </FilterRow>
-
-            <FilterRow label={marginGap ? 'Sklep' : 'Porównaj z'}>
-              {!marginGap && (
-                <SegmentedField
-                  label="Porównaj z"
-                  options={compareModes(mode)}
-                  value={compare}
-                  onChange={(next) =>
-                    // Własny okres zaczyna od tego, z czym porównujemy teraz, żeby było go łatwo przesunąć.
-                    update(
-                      next === 'custom' && compare !== 'custom'
-                        ? {
-                            porownaj: COMPARE_PARAMS[next],
-                            por_od: periods.previous.from,
-                            por_do: periods.previous.to,
-                          }
-                        : { porownaj: COMPARE_PARAMS[next] },
-                    )
-                  }
+          <ReportFilters
+            className="mb-0"
+            hint={
+              valid && marginGap ? (
+                <span className="tabular-nums">
+                  <span className="font-medium text-foreground">{formatRange(periods.current)}</span> w obu sklepach ·
+                  marża % od sprzedaży brutto
+                </span>
+              ) : valid ? (
+                <PeriodsSummary
+                  periods={periods}
+                  compare={compare}
+                  firstSaleDate={overview.data?.firstSaleDate ?? null}
+                  lastSaleDate={lastSaleDate}
+                  costsCoveredUntil={deli && costs.data ? costs.data.costsCoveredUntil : undefined}
                 />
-              )}
-              {compare === 'custom' && !marginGap && (
-                <>
-                  <DateField
-                    label="Porównaj od"
-                    value={compareCustom.from}
-                    onChange={(from) => update({ por_od: from, por_do: compareCustom.to })}
-                    max={lastSaleDate}
-                    shortcuts={[]}
-                    className="w-full sm:w-56"
-                  />
-                  <DateField
-                    label="Porównaj do"
-                    value={compareCustom.to}
-                    onChange={(to) => update({ por_od: compareCustom.from, por_do: to })}
-                    max={lastSaleDate}
-                    shortcuts={[]}
-                    error={compareError ?? undefined}
-                    className="w-full sm:w-56"
-                  />
-                </>
+              ) : null
+            }
+          >
+            <ReportFilterRow>
+              <FilterGroup legend="Okres">
+                <SegmentedField
+                  label="Okres porównania"
+                  size="field"
+                  options={PERIOD_MODES}
+                  value={mode}
+                  onChange={(next) => update({ okres: MODE_PARAMS[next] })}
+                />
+              </FilterGroup>
+              <FilterGroup legend="Data">
+                <PeriodPicker period={period} update={update} />
+              </FilterGroup>
+            </ReportFilterRow>
+
+            <ReportFilterRow>
+              {!marginGap && (
+                <FilterGroup legend="Porównaj z">
+                  <div className="flex flex-wrap items-start gap-3">
+                    <SegmentedField
+                      label="Porównaj z"
+                      size="field"
+                      options={compareModes(mode)}
+                      value={compare}
+                      onChange={(next) =>
+                        // Własny okres zaczyna od tego, z czym porównujemy teraz, żeby było go łatwo przesunąć.
+                        update(
+                          next === 'custom' && compare !== 'custom'
+                            ? {
+                                porownaj: COMPARE_PARAMS[next],
+                                por_od: periods.previous.from,
+                                por_do: periods.previous.to,
+                              }
+                            : { porownaj: COMPARE_PARAMS[next] },
+                        )
+                      }
+                    />
+                    {compare === 'custom' && (
+                      <>
+                        <DateField
+                          label="Porównaj od"
+                          value={compareCustom.from}
+                          onChange={(from) => update({ por_od: from, por_do: compareCustom.to })}
+                          max={lastSaleDate}
+                          shortcuts={[]}
+                          className="w-full sm:w-56"
+                        />
+                        <DateField
+                          label="Porównaj do"
+                          value={compareCustom.to}
+                          onChange={(to) => update({ por_od: compareCustom.from, por_do: to })}
+                          max={lastSaleDate}
+                          shortcuts={[]}
+                          error={compareError ?? undefined}
+                          className="w-full sm:w-56"
+                        />
+                      </>
+                    )}
+                  </div>
+                </FilterGroup>
               )}
               {!deli && (storeOptions.data?.length ?? 0) > 0 && (
-                <>
-                  <SelectField
-                    label="Sklep do porównania"
-                    options={[
-                      { value: NO_STORE, label: 'Bez porównania ze sklepem' },
-                      ...(storeOptions.data ?? []).map((option) => ({
-                        value: option.id,
-                        label: `${option.number} ${option.name}${option.partner ? ' (zaprzyjaźniony)' : ''}`,
-                      })),
-                    ]}
-                    value={otherStore?.id ?? NO_STORE}
-                    onChange={(id) => update({ sklep: id === NO_STORE ? null : id })}
-                    className={cn('w-full sm:w-72', !marginGap && 'sm:ml-auto')}
-                  />
-                  {otherStore && (
-                    <SegmentedField
-                      label="Widok"
+                <FilterGroup legend="Sklep">
+                  <div className="flex flex-wrap items-start gap-3">
+                    <SelectField
+                      label="Sklep do porównania"
                       options={[
-                        { value: 'sales', label: 'Sprzedaż' },
-                        { value: 'margin', label: 'Gorsza marża' },
+                        { value: NO_STORE, label: 'Bez porównania ze sklepem' },
+                        ...(storeOptions.data ?? []).map((option) => ({
+                          value: option.id,
+                          label: `${option.number} ${option.name}${option.partner ? ' (zaprzyjaźniony)' : ''}`,
+                        })),
                       ]}
-                      value={marginGap ? 'margin' : 'sales'}
-                      onChange={(next) => update({ widok: next === 'margin' ? 'marza' : null })}
+                      value={otherStore?.id ?? NO_STORE}
+                      onChange={(id) => update({ sklep: id === NO_STORE ? null : id })}
+                      className="w-full sm:w-72"
                     />
-                  )}
-                  {otherStore && !marginGap && (
-                    <SegmentedField
-                      label="Kwoty sprzedaży"
-                      options={[
-                        { value: 'hidden', label: 'Bez kwot' },
-                        { value: 'shown', label: 'Z kwotami' },
-                      ]}
-                      value={view.amounts ? 'shown' : 'hidden'}
-                      onChange={(next) => update({ kwoty: next === 'shown' ? 'tak' : null })}
-                    />
-                  )}
-                </>
+                    {otherStore && (
+                      <SegmentedField
+                        label="Widok"
+                        size="field"
+                        options={[
+                          { value: 'sales', label: 'Sprzedaż' },
+                          { value: 'margin', label: 'Gorsza marża' },
+                        ]}
+                        value={marginGap ? 'margin' : 'sales'}
+                        onChange={(next) => update({ widok: next === 'margin' ? 'marza' : null })}
+                      />
+                    )}
+                    {otherStore && !marginGap && (
+                      <SegmentedField
+                        label="Kwoty sprzedaży"
+                        size="field"
+                        options={[
+                          { value: 'hidden', label: 'Bez kwot' },
+                          { value: 'shown', label: 'Z kwotami' },
+                        ]}
+                        value={view.amounts ? 'shown' : 'hidden'}
+                        onChange={(next) => update({ kwoty: next === 'shown' ? 'tak' : null })}
+                      />
+                    )}
+                  </div>
+                </FilterGroup>
               )}
-            </FilterRow>
+            </ReportFilterRow>
 
-            <FilterRow label={deli ? 'Sprzedaż' : 'Pokaż'}>
-              {!deli && (
-                <NomenclatureTreeField
-                  label="Nomenklatura"
-                  hideLabel
-                  options={nomenclatures.data}
-                  loading={nomenclatures.isPending}
-                  value={filter}
-                  onChange={(codes) => update({ nom: codes })}
-                  placeholder="Cały sklep"
-                  className="min-w-64 flex-1"
-                />
-              )}
-              {!marginGap && (
-                <div className="flex flex-wrap items-center gap-2">
+            {!marginGap && (
+              <ReportFilterRow>
+                <FilterGroup legend="Sprzedaż">
                   <SegmentedField
                     label="Sprzedaż"
+                    size="field"
                     options={[
                       { value: 'gross', label: 'Brutto' },
                       { value: 'net', label: 'Netto' },
@@ -327,9 +349,12 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
                     value={basis}
                     onChange={setBasis}
                   />
-                  {!deli && (
+                </FilterGroup>
+                {!deli && (
+                  <FilterGroup legend="Pokaż">
                     <SegmentedField
                       label="Pokaż"
+                      size="field"
                       options={[
                         { value: 'all', label: 'Wszystko' },
                         { value: 'decline', label: 'Spadki' },
@@ -338,34 +363,38 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
                       value={changeFilter}
                       onChange={(next) => update({ zmiana: CHANGE_PARAMS[next] })}
                     />
-                  )}
-                  {!deli && !otherStore && (
+                  </FilterGroup>
+                )}
+                {!deli && !otherStore && (
+                  <FilterGroup legend="Wiersze tabeli">
                     <SegmentedField
                       label="Wiersze tabeli"
+                      size="field"
                       options={SCOPE_OPTIONS}
                       value={scope}
                       onChange={(next) => update({ zakres: SCOPE_PARAMS[next] })}
                     />
-                  )}
-                </div>
-              )}
-            </FilterRow>
+                  </FilterGroup>
+                )}
+              </ReportFilterRow>
+            )}
 
-            {valid && marginGap && (
-              <p className="border-t px-4 py-2.5 text-sm text-muted-foreground">
-                {formatRange(periods.current)} w obu sklepach · marża % od sprzedaży brutto
-              </p>
+            {!deli && (
+              <ReportFilterGrid>
+                <FilterGroup legend="Nomenklatura">
+                  <NomenclatureTreeField
+                    label="Nomenklatura"
+                    hideLabel
+                    options={nomenclatures.data}
+                    loading={nomenclatures.isPending}
+                    value={filter}
+                    onChange={(codes) => update({ nom: codes })}
+                    placeholder="Cały sklep"
+                  />
+                </FilterGroup>
+              </ReportFilterGrid>
             )}
-            {valid && !marginGap && (
-              <PeriodsSummary
-                periods={periods}
-                compare={compare}
-                firstSaleDate={overview.data?.firstSaleDate ?? null}
-                lastSaleDate={lastSaleDate}
-                costsCoveredUntil={deli && costs.data ? costs.data.costsCoveredUntil : undefined}
-              />
-            )}
-          </Card>
+          </ReportFilters>
           {showTargets && <div ref={setTilesSlot} className="@container min-w-0" />}
         </div>
         {showTargets && <div ref={setTargetsSlot} className="min-w-0 xl:relative" />}
@@ -403,19 +432,6 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
   )
 }
 
-/**
- * Wiersz paska filtrów: krótka etykieta po lewej (od sm w stałej kolumnie, więc pola wszystkich wierszy zaczynają
- * się w jednej linii) i kontrolki obok siebie, zawijane przy wąskim ekranie.
- */
-function FilterRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2 border-b px-4 py-3 last:border-b-0 sm:flex-row sm:items-center sm:gap-0">
-      <span className="shrink-0 text-xs font-medium text-muted-foreground sm:w-24">{label}</span>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{children}</div>
-    </div>
-  )
-}
-
 /** Wartość listy sklepów bez porównania (pusty tekst SelectField traktuje jak brak wyboru). */
 const NO_STORE = 'brak'
 
@@ -440,14 +456,14 @@ function PeriodsSummary({
   const comparedDays = dayCount(periods.previous)
   const label = COMPARE_LABELS[compare].column
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 bg-muted/50 px-4 py-2.5 text-sm tabular-nums sm:pl-28">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 tabular-nums">
       <p>
         <span className="text-muted-foreground">Aktualny </span>
-        <span className="font-medium">{formatRange(periods.current)}</span>
+        <span className="font-medium text-foreground">{formatRange(periods.current)}</span>
       </p>
       <p>
         <span className="text-muted-foreground">{label} </span>
-        <span className="font-medium">{formatRange(periods.previous)}</span>
+        <span className="font-medium text-foreground">{formatRange(periods.previous)}</span>
       </p>
       <p className="text-muted-foreground">
         {daysLabel(days)} do {daysLabel(comparedDays)}
@@ -865,6 +881,18 @@ function Comparison({
   }
   collectNav('', 0)
 
+  // Excel ma wiersze tak jak tabela: każdy rozwinięty poziom pod swoją pozycją.
+  const exportRows: { depth: number; level: SalesComparisonLevel; row: SalesComparisonRow }[] = []
+  const collectExport = (parent: string, depth: number) => {
+    const level = depth === 0 ? tableData : cachedLevel(parent)
+    if (!level) return
+    for (const row of level.rows) {
+      exportRows.push({ depth, level: level.level, row })
+      const key = rowKey(row, level.level)
+      if (level.level !== 'PRODUCT' && expanded.has(key)) collectExport(key, depth + 1)
+    }
+  }
+
   const empty = data && data.rows.length === 0
   const regionTargets =
     !deli && !view.other && targetsSlot
@@ -898,18 +926,11 @@ function Comparison({
       {tilesSlot ? createPortal(totals, tilesSlot) : totals}
 
       {empty ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">
-            {deli
-              ? 'Brak sprzedaży garmażu i protokołów reprezentacji w obu okresach'
-              : 'Brak sprzedaży w obu okresach'}
-          </p>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            {deli
-              ? 'Wybierz inny okres albo wgraj raport sprzedaży i raport dokumentów w Imporcie danych.'
-              : 'Wybierz inny okres albo wgraj raport sprzedaży w Imporcie danych.'}
-          </p>
-        </Card>
+        <ReportEmpty>
+          {deli
+            ? 'Brak sprzedaży garmażu i protokołów reprezentacji w obu okresach. Wybierz inny okres albo wgraj raport sprzedaży i raport dokumentów w Imporcie danych.'
+            : 'Brak sprzedaży w obu okresach. Wybierz inny okres albo wgraj raport sprzedaży w Imporcie danych.'}
+        </ReportEmpty>
       ) : (
         <>
           <div className="mb-2 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -929,21 +950,98 @@ function Comparison({
               </span>
             </div>
             {view.other && <StoreLegend other={view.other} />}
-            <div className="flex items-center gap-1">
-              {expanded.size > 0 && (
-                <Button variant="ghost" size="sm" onClick={() => setExpanded(new Set())}>
-                  <ChevronsDownUpIcon />
-                  Zwiń wszystko
-                </Button>
-              )}
-              {!deli && !view.other && (
-                <Button variant="outline" size="sm" onClick={() => setPrintOpen(true)}>
-                  <PrinterIcon />
-                  Drukuj
-                </Button>
-              )}
-            </div>
           </div>
+          <ReportToolbar>
+            {expanded.size > 0 && (
+              <Button variant="ghost" size="lg" onClick={() => setExpanded(new Set())}>
+                <ChevronsDownUpIcon />
+                Zwiń wszystko
+              </Button>
+            )}
+            <ReportExportButtons
+              storeId={storeId}
+              print={false}
+              disabled={!tableData}
+              table={() => {
+                collectExport('', 0)
+                const label = COMPARE_LABELS[compare].column
+                const figures = (name: string, pick: (row: SalesComparisonRow) => SalesFigures | null) => [
+                  {
+                    header: `Ilość: ${name}`,
+                    kind: 'number' as const,
+                    value: (item: ExportRow) => pick(item.row)?.quantity,
+                  },
+                  {
+                    header: `Sprzedaż ${basis === 'gross' ? 'brutto' : 'netto'}: ${name}`,
+                    kind: 'money' as const,
+                    value: (item: ExportRow) => {
+                      const value = pick(item.row)
+                      return value ? (basis === 'gross' ? value.saleValueGross : value.saleValueNet) : null
+                    },
+                  },
+                  {
+                    header: `Marża zł: ${name}`,
+                    kind: 'money' as const,
+                    value: (item: ExportRow) => pick(item.row)?.marginValue,
+                  },
+                  {
+                    header: `Marża %: ${name}`,
+                    kind: 'percent' as const,
+                    value: (item: ExportRow) => {
+                      const value = pick(item.row)
+                      return value && value.marginValue != null && value.saleValueGross
+                        ? (value.marginValue / value.saleValueGross) * 100
+                        : null
+                    },
+                  },
+                ]
+                type ExportRow = (typeof exportRows)[number]
+                return {
+                  title: deli ? 'Koszty garmażu' : 'Porównanie sprzedaży',
+                  notes: [
+                    `Aktualny ${formatRange(periods.current)}`,
+                    view.other
+                      ? `Sklep ${view.other.number} ${view.other.name}`
+                      : `${label} ${formatRange(periods.previous)}`,
+                  ],
+                  columns: [
+                    {
+                      header: 'Poziom',
+                      value: (item: ExportRow) =>
+                        item.level === 'PRODUCT' ? 'Artykuł' : LEVEL_STYLES[item.level].label,
+                      width: 11,
+                    },
+                    {
+                      header: 'Kod',
+                      value: (item: ExportRow) =>
+                        item.level === 'PRODUCT' ? item.row.code.replace(/^0+/, '') : displayCode(item.row.code),
+                      width: 12,
+                    },
+                    { header: 'EAN', value: (item: ExportRow) => item.row.ean, width: 15 },
+                    {
+                      header: 'Nazwa',
+                      value: (item: ExportRow) =>
+                        `${'  '.repeat(item.depth)}${
+                          item.row.code === '' ? 'Bez nomenklatury' : (displayName(item.row) ?? 'Brak nazwy')
+                        }`,
+                      width: 36,
+                    },
+                    ...figures('aktualny', (row) => row.current),
+                    ...(view.other
+                      ? figures(view.other.number, (row) => row.other)
+                      : figures(label, (row) => row.previous)),
+                  ],
+                  rows: exportRows,
+                }
+              }}
+            />
+            {!deli && !view.other && (
+              <Button variant="outline" size="lg" onClick={() => setPrintOpen(true)}>
+                <PrinterIcon />
+                Drukuj
+              </Button>
+            )}
+          </ReportToolbar>
           {printOpen && (
             <ComparisonPrintDialog
               storeId={storeId}

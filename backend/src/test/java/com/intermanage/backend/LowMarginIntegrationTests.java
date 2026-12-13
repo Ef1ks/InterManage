@@ -1,6 +1,7 @@
 package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -566,6 +567,27 @@ class LowMarginIntegrationTests {
                 .andExpect(jsonPath("$.items", hasSize(0)));
         mvc.perform(get(articles + "?soldFrom=" + today + "&soldTo=" + today.minusDays(1)).cookie(owner))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void shelfPricesHaveDefaultExcludedNomenclaturesUntilChanged() throws Exception {
+        String exclusions = "/api/stores/" + store + "/reports/exclusions/SHELF_PRICE";
+        mvc.perform(get(exclusions).cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.nomenclatures", contains("24", "36", "46", "60", "61", "90", "91")));
+        // Kody domyślne wolno zostawić, choć sklep nie ma takich nomenklatur; odznaczenie wszystkich = pusta lista.
+        mvc.perform(put(exclusions + "/nomenclatures").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"codes\":[\"24\",\"90\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nomenclatures", contains("24", "90")));
+        mvc.perform(put(exclusions + "/nomenclatures").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"codes\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nomenclatures").isEmpty());
+        mvc.perform(get("/api/stores/" + store + "/reports/shelf-prices").cookie(owner))
+                .andExpect(jsonPath("$.excludedNomenclatures").isEmpty());
+        // Inne raporty nie mają listy domyślnej.
+        mvc.perform(get("/api/stores/" + store + "/reports/exclusions/ARTICLE_MARGIN").cookie(owner))
+                .andExpect(jsonPath("$.nomenclatures").isEmpty());
     }
 
     @Test

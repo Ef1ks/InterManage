@@ -31,7 +31,8 @@ public enum PermissionCategory {
     SHELF_MAP("Mapa sklepu i daty ważności", "Mapa sklepu 2D z półkami i produktami, partie z datami ważności i poranny obchód na kolektorze. Edycja: układ mapy i dni alertu"),
     BUTCHER_PRODUCTION("Rzeźnia: karty HACCP i receptury wędzarni", "Karty produkcji wędlin z rozchodem surowca i przypraw z numerami partii z przyjęć"),
     ACCOUNTS("Zakładanie kont", "Podgląd: lista kont z dostępem do sklepu. Edycja: zakładanie kont pracownikom (zaproszenie e-mailem, konto zawsze ze stanowiskiem) i ponowne linki aktywacyjne"),
-    DELIVERY_INTAKE("Przyjęcie dostaw", "Podgląd: zgłaszanie dostaw telefonem (zdjęcia, dostawca, rozbieżności, temperatura), lista i rejestr temperatur. Edycja: potwierdzanie i anulowanie dostaw w Nowych dostawach");
+    DELIVERY_INTAKE("Przyjęcie dostaw", "Podgląd: zgłaszanie dostaw telefonem (zdjęcia, dostawca, rozbieżności, temperatura), lista i rejestr temperatur. Edycja: potwierdzanie i anulowanie dostaw w Nowych dostawach"),
+    SUPPLIER_OFFERS("Oferty hurtowni", "Podgląd: oferty z maili od hurtowni ze zdjęciami, cenami i porównaniem z kartoteką. Edycja: pobranie poczty od razu");
 
     private final String label;
     private final String description;

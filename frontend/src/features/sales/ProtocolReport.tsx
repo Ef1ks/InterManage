@@ -11,7 +11,6 @@ import {
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import { DateField, SegmentedField } from '@/components/form'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
@@ -31,8 +30,17 @@ import {
   useSalesReportsOverview,
 } from '@/features/sales/api'
 import { displayCode } from '@/features/sales/nomenclature-levels'
-import { salesPaths } from '@/features/sales/paths'
-import { StatTile } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportEmpty,
+  ReportError,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { FilterGroup, StatTile } from '@/features/sales/report-parts'
 import { MODE_PARAMS, PeriodPicker, rangeError, useReportParams, useReportPeriod } from '@/features/sales/report-period'
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import {
@@ -207,17 +215,13 @@ export function ProtocolReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Raport protokołów</h2>
-        {overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Raport protokołów"
+        freshness={overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
+      >
         Protokoły z raportu Wejścia/Wyjścia wg daty dokumentu: wartość zakupu netto, wartość w cenach sprzedaży brutto i
         ilość. Protokoły wyłączone w Ustawieniach sklepu nie są do wyboru.
-      </p>
+      </ReportHeader>
 
       {overview.isPending ? (
         <LoadingPanel className="h-96 rounded-xl" />
@@ -237,91 +241,107 @@ export function ProtocolReport({ storeId }: { storeId: string }) {
         </Card>
       ) : (
         <>
-          <Card className="mb-4 gap-4 p-4">
-            <div className="-mx-1 overflow-x-auto px-1 pb-0.5">
-              <SegmentedField
-                label="Protokół"
-                options={protocols.map((item) => ({ value: item.kind, label: PROTOCOL_LABELS[item.kind] }))}
-                value={protocol.kind}
-                onChange={(next) => update({ protokol: PROTOCOL_PARAMS[next] })}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <SegmentedField
-                label="Grupuj po"
-                options={GROUPINGS}
-                value={grouping.value}
-                onChange={(next) => update({ grupuj: GROUPINGS.find((item) => item.value === next)!.param })}
-              />
-              {grouping.value === 'NOMENCLATURE' && (
+          <ReportFilters
+            hint={
+              valid && (
+                <span className="tabular-nums">
+                  <span className="font-medium text-foreground">{formatRange(periods.current)}</span> ·{' '}
+                  {daysLabel(dayCount(periods.current))}
+                  {compare !== 'none' && (
+                    <>
+                      {' '}
+                      · porównanie z {formatRange(periods.previous)} ({daysLabel(dayCount(periods.previous))})
+                    </>
+                  )}
+                </span>
+              )
+            }
+          >
+            <ReportFilterRow>
+              <FilterGroup legend="Protokół">
                 <SegmentedField
-                  label="Poziom nomenklatury"
-                  options={LEVELS}
-                  value={level.value}
-                  onChange={(next) => update({ poziom: LEVELS.find((item) => item.value === next)!.param })}
+                  label="Protokół"
+                  size="field"
+                  options={protocols.map((item) => ({ value: item.kind, label: PROTOCOL_LABELS[item.kind] }))}
+                  value={protocol.kind}
+                  onChange={(next) => update({ protokol: PROTOCOL_PARAMS[next] })}
                 />
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <SegmentedField
-                label="Okres"
-                options={PERIOD_MODES}
-                value={mode}
-                onChange={(next) => update({ okres: MODE_PARAMS[next] })}
-              />
-              <SegmentedField
-                label="Porównaj z"
-                options={[{ value: 'none' as Compare, label: 'Bez porównania' }, ...compareModes(mode)]}
-                value={compare}
-                onChange={(next) =>
-                  update(
-                    next === 'custom' && compare !== 'custom'
-                      ? { porownaj: COMPARE_PARAMS[next], por_od: periods.previous.from, por_do: periods.previous.to }
-                      : { porownaj: COMPARE_PARAMS[next] },
-                  )
-                }
-              />
-            </div>
-
-            <PeriodPicker period={period} update={update} max={today} lastDateLabel="Ostatni dzień z dokumentów">
-              {compare === 'custom' && (
-                <>
-                  <DateField
-                    label="Porównaj od"
-                    value={compareCustom.from}
-                    onChange={(from) => update({ por_od: from, por_do: compareCustom.to })}
-                    max={today}
-                    shortcuts={[]}
-                    className="w-full sm:w-64"
+              </FilterGroup>
+            </ReportFilterRow>
+            <ReportFilterRow>
+              <FilterGroup legend="Grupuj po">
+                <SegmentedField
+                  label="Grupuj po"
+                  size="field"
+                  options={GROUPINGS}
+                  value={grouping.value}
+                  onChange={(next) => update({ grupuj: GROUPINGS.find((item) => item.value === next)!.param })}
+                />
+              </FilterGroup>
+              {grouping.value === 'NOMENCLATURE' && (
+                <FilterGroup legend="Poziom nomenklatury">
+                  <SegmentedField
+                    label="Poziom nomenklatury"
+                    size="field"
+                    options={LEVELS}
+                    value={level.value}
+                    onChange={(next) => update({ poziom: LEVELS.find((item) => item.value === next)!.param })}
                   />
-                  <DateField
-                    label="Porównaj do"
-                    value={compareCustom.to}
-                    onChange={(to) => update({ por_od: compareCustom.from, por_do: to })}
-                    max={today}
-                    shortcuts={[]}
-                    error={compareError ?? undefined}
-                    className="w-full sm:w-64"
-                  />
-                </>
+                </FilterGroup>
               )}
-            </PeriodPicker>
-
-            {valid && (
-              <p className="border-t pt-4 text-sm tabular-nums">
-                <span className="font-medium">{formatRange(periods.current)}</span>
-                <span className="text-muted-foreground"> · {daysLabel(dayCount(periods.current))}</span>
-                {compare !== 'none' && (
-                  <span className="text-muted-foreground">
-                    {' '}
-                    · porównanie z {formatRange(periods.previous)} ({daysLabel(dayCount(periods.previous))})
-                  </span>
+            </ReportFilterRow>
+            <ReportFilterRow>
+              <FilterGroup legend="Okres">
+                <SegmentedField
+                  label="Okres"
+                  size="field"
+                  options={PERIOD_MODES}
+                  value={mode}
+                  onChange={(next) => update({ okres: MODE_PARAMS[next] })}
+                />
+              </FilterGroup>
+              <FilterGroup legend="Porównaj z">
+                <SegmentedField
+                  label="Porównaj z"
+                  size="field"
+                  options={[{ value: 'none' as Compare, label: 'Bez porównania' }, ...compareModes(mode)]}
+                  value={compare}
+                  onChange={(next) =>
+                    update(
+                      next === 'custom' && compare !== 'custom'
+                        ? { porownaj: COMPARE_PARAMS[next], por_od: periods.previous.from, por_do: periods.previous.to }
+                        : { porownaj: COMPARE_PARAMS[next] },
+                    )
+                  }
+                />
+              </FilterGroup>
+            </ReportFilterRow>
+            <FilterGroup legend="Data">
+              <PeriodPicker period={period} update={update} max={today} lastDateLabel="Ostatni dzień z dokumentów">
+                {compare === 'custom' && (
+                  <>
+                    <DateField
+                      label="Porównaj od"
+                      value={compareCustom.from}
+                      onChange={(from) => update({ por_od: from, por_do: compareCustom.to })}
+                      max={today}
+                      shortcuts={[]}
+                      className="w-full sm:w-64"
+                    />
+                    <DateField
+                      label="Porównaj do"
+                      value={compareCustom.to}
+                      onChange={(to) => update({ por_od: compareCustom.from, por_do: to })}
+                      max={today}
+                      shortcuts={[]}
+                      error={compareError ?? undefined}
+                      className="w-full sm:w-64"
+                    />
+                  </>
                 )}
-              </p>
-            )}
-          </Card>
+              </PeriodPicker>
+            </FilterGroup>
+          </ReportFilters>
 
           {protocol.documentType == null ? (
             <Card className="items-center px-6 py-10 text-center">
@@ -332,12 +352,7 @@ export function ProtocolReport({ storeId }: { storeId: string }) {
               </p>
             </Card>
           ) : !valid ? null : report.isError && !report.data ? (
-            <Card className="items-center px-6 py-10 text-center">
-              <p className="font-medium">Nie udało się policzyć raportu</p>
-              <Button variant="outline" onClick={() => report.refetch()}>
-                Spróbuj ponownie
-              </Button>
-            </Card>
+            <ReportError error={report.error} onRetry={() => report.refetch()} />
           ) : !report.data ? (
             <LoadingPanel className="h-96 rounded-xl" />
           ) : (
@@ -612,7 +627,7 @@ function Report({
         </div>
       )}
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ReportStats>
         {METRICS.map((metric) => (
           <StatTile
             key={metric.key}
@@ -630,15 +645,12 @@ function Report({
           value={formatQuantity(report.groups.reduce((sum, group) => sum + group.articles.length, 0))}
           detail={byArticle ? null : `${formatQuantity(report.groups.length)} × ${groupColumn.toLowerCase()}`}
         />
-      </div>
+      </ReportStats>
 
       {report.groups.length === 0 ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Brak protokołów w tym okresie</p>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Wybierz inny okres albo wgraj raport dokumentów w Imporcie danych.
-          </p>
-        </Card>
+        <ReportEmpty>
+          Brak protokołów w tym okresie. Wybierz inny okres albo wgraj raport dokumentów w Imporcie danych.
+        </ReportEmpty>
       ) : (
         <>
           {controlEnabled && (
@@ -666,23 +678,26 @@ function Report({
             canEdit={canEdit}
             onEdit={setEditor}
           />
-          <div className="mb-3 flex flex-wrap items-center gap-3">
-            <DelayedSearchInput
-              value={query}
-              onChange={(next) => {
-                onQuery(next)
-                setShown(PAGE)
-              }}
-              placeholder={
-                byArticle
-                  ? 'Szukaj: nazwa, ITM8, EAN, marka'
-                  : `Szukaj: ${groupColumn.toLowerCase()} albo artykuł (nazwa, ITM8, EAN)`
-              }
-              className="min-w-64 flex-1"
-            />
+          <ReportToolbar
+            search={
+              <DelayedSearchInput
+                value={query}
+                onChange={(next) => {
+                  onQuery(next)
+                  setShown(PAGE)
+                }}
+                placeholder={
+                  byArticle
+                    ? 'Szukaj: nazwa, ITM8, EAN, marka'
+                    : `Szukaj: ${groupColumn.toLowerCase()} albo artykuł (nazwa, ITM8, EAN)`
+                }
+              />
+            }
+          >
             {query.trim() !== '' && groups.length > 0 && filteredUnselected > 0 && (
               <Button
                 variant="outline"
+                size="lg"
                 onClick={() =>
                   setSelected(
                     (current) =>
@@ -698,7 +713,74 @@ function Report({
                 Zaznacz wyszukane ({filteredUnselected})
               </Button>
             )}
-          </div>
+            <ReportExportButtons
+              storeId={storeId}
+              print={false}
+              disabled={groups.length === 0}
+              table={() => ({
+                title: `Raport protokołów: ${PROTOCOL_LABELS[report.protocol].toLowerCase()}`,
+                notes: [
+                  formatRange({ from: report.from, to: report.to }),
+                  compare && report.previousFrom && report.previousTo
+                    ? `${compareLabel}: ${formatRange({ from: report.previousFrom, to: report.previousTo })}`
+                    : null,
+                ],
+                columns: [
+                  ...(byArticle
+                    ? []
+                    : [{ header: groupColumn, value: (row: ProtocolExportRow) => row.group, width: 28 }]),
+                  {
+                    header: 'ITM8',
+                    value: (row) => (row.article ? row.article.itm8.replace(/^0+/, '') : null),
+                    width: 10,
+                  },
+                  { header: 'EAN', value: (row) => row.article?.ean, width: 15 },
+                  { header: 'Nazwa', value: (row) => (row.article ? row.article.name : 'Razem'), width: 34 },
+                  { header: 'Marka', value: (row) => row.article?.brand, width: 14 },
+                  { header: 'Zakup netto', kind: 'money', value: (row) => row.current.purchaseValue },
+                  { header: 'Sprzedaż brutto', kind: 'money', value: (row) => row.current.saleValueGross },
+                  { header: 'Ilość', kind: 'number', value: (row) => row.current.quantity },
+                  ...(compare
+                    ? [
+                        {
+                          header: `Zakup netto: ${compareLabel}`,
+                          kind: 'money' as const,
+                          value: (row: ProtocolExportRow) => row.previous?.purchaseValue,
+                        },
+                        {
+                          header: `Sprzedaż brutto: ${compareLabel}`,
+                          kind: 'money' as const,
+                          value: (row: ProtocolExportRow) => row.previous?.saleValueGross,
+                        },
+                        {
+                          header: `Ilość: ${compareLabel}`,
+                          kind: 'number' as const,
+                          value: (row: ProtocolExportRow) => row.previous?.quantity,
+                        },
+                      ]
+                    : []),
+                ],
+                rows: groups.flatMap(({ group, articles }): ProtocolExportRow[] => [
+                  ...(byArticle
+                    ? []
+                    : [
+                        {
+                          group: groupName(group, report.grouping),
+                          article: null,
+                          current: group.current,
+                          previous: group.previous,
+                        },
+                      ]),
+                  ...articles.map((article) => ({
+                    group: groupName(group, report.grouping),
+                    article,
+                    current: article.current,
+                    previous: article.previous,
+                  })),
+                ]),
+              })}
+            />
+          </ReportToolbar>
 
           <Card className="overflow-clip py-0">
             <div className="max-lg:overflow-x-auto">
@@ -1060,6 +1142,13 @@ function DelayedSearchInput({ value, onChange, ...props }: ComponentProps<typeof
   return <SearchInput {...props} value={text} onChange={setText} />
 }
 const NO_CONTROL_GROUPS: LossControlGroup[] = []
+
+type ProtocolExportRow = {
+  group: string
+  article: ProtocolReportArticle | null
+  current: ProtocolFigures
+  previous: ProtocolFigures | null
+}
 
 function selectionKey(group: ProtocolReportGroup, article: ProtocolReportArticle) {
   return `${group.key}\u0000${article.itm8}`

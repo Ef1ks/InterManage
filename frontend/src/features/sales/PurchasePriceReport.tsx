@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { ChevronDownIcon, FileTextIcon, Link2Icon, ReceiptTextIcon, SquareArrowOutUpRightIcon } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import { MultiComboboxField, NomenclatureTreeField, SegmentedField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { ReportFreshness } from '@/components/ReportFreshness'
@@ -24,7 +23,16 @@ import {
 } from '@/features/documents/format'
 import { useProtocolReportsOverview, useSalesNomenclatures } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
-import { salesPaths } from '@/features/sales/paths'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { FilterGroup } from '@/features/sales/report-parts'
 import { dayCount, daysLabel, formatRange, type PeriodMode } from '@/features/sales/periods'
 import {
   openPdfInTab,
@@ -150,103 +158,154 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Ceny zakupu w sklepach</h2>
-        {overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Ceny zakupu w sklepach"
+        freshness={overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
+      >
         Towary, które jeden z Twoich sklepów kupił drożej niż inny: cena zakupu netto z przyjęć PZ (z bonu, przed
         korektami). Towary w tych samych cenach i kupione tylko w jednym sklepie są pominięte. Różne ceny z okresu stoją
         pod sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy wszystkich sklepów z fakturą i bonem. Towar na wagę
         ma w każdym sklepie inny kod, więc połącz go w widoku „Wagowe do połączenia”.
-      </p>
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <div className="grid gap-3 lg:grid-cols-3">
+      <ReportFilters
+        hint={
+          !period.customError && (
+            <span className="tabular-nums">
+              <span className="font-medium text-foreground">{formatRange(period.range)}</span> ·{' '}
+              {daysLabel(dayCount(period.range))}
+              {first && (
+                <>
+                  {' '}
+                  · {first.total.toLocaleString('pl-PL')} {first.total === 1 ? 'towar' : 'towarów'}
+                </>
+              )}
+            </span>
+          )
+        }
+      >
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={PERIOD_MODES}
+              value={period.mode}
+              onChange={(next) => update({ okres: next === 'custom' ? null : MODE_PARAMS[next] })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Data">
+            <PeriodPicker period={period} update={update} max={today} lastDateLabel="Dziś" />
+          </FilterGroup>
+        </ReportFilterRow>
+        <ReportFilterRow>
+          <FilterGroup legend="Pokaż">
+            <SegmentedField
+              label="Pokaż"
+              size="field"
+              options={VIEWS}
+              value={view}
+              onChange={(next) => update({ widok: VIEWS.find((item) => item.value === next)?.param ?? null })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Cadencier">
+            <SegmentedField
+              label="Cadencier"
+              size="field"
+              options={CADENCIER}
+              value={cadencier}
+              onChange={(next) => update({ cad: CADENCIER.find((item) => item.value === next)?.param ?? null })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Dostawcy">
+            <SegmentedField
+              label="Dostawcy"
+              size="field"
+              options={SUPPLIERS}
+              value={suppliers}
+              onChange={(next) => update({ dostawcy: SUPPLIERS.find((item) => item.value === next)?.param ?? null })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Sortuj">
+            <SegmentedField
+              label="Sortuj"
+              size="field"
+              options={SORTS}
+              value={sort}
+              onChange={(next) => update({ sortuj: SORTS.find((item) => item.value === next)?.param ?? null })}
+            />
+          </FilterGroup>
+        </ReportFilterRow>
+        <ReportFilterGrid>
+          <FilterGroup legend="Sklepy">
+            <MultiComboboxField
+              label="Sklepy"
+              description="Kolumny raportu. Puste = wszystkie Twoje sklepy."
+              options={storeOptions}
+              value={stores}
+              onChange={(next) => update({ sklep: next })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Nomenklatura">
+            <NomenclatureTreeField
+              label="Nomenklatura"
+              hideLabel
+              description="Tylko wybrane rejony, rodziny albo podrodziny. Puste = wszystkie."
+              options={nomenclatures.data}
+              loading={nomenclatures.isPending}
+              value={nomenclatureFilter}
+              onChange={(codes) => update({ nom: codes })}
+            />
+          </FilterGroup>
+        </ReportFilterGrid>
+      </ReportFilters>
+
+      <ReportToolbar
+        search={
           <SearchInput
             value={search.text}
             onChange={search.setText}
             placeholder="Szukaj: nazwa, EAN, ITM8 albo dostawca"
-            className="lg:col-span-3"
           />
-          <MultiComboboxField
-            label="Sklepy"
-            description="Kolumny raportu. Puste = wszystkie Twoje sklepy."
-            options={storeOptions}
-            value={stores}
-            onChange={(next) => update({ sklep: next })}
-          />
-          <NomenclatureTreeField
-            label="Nomenklatura"
-            description="Tylko wybrane rejony, rodziny albo podrodziny. Puste = wszystkie."
-            options={nomenclatures.data}
-            loading={nomenclatures.isPending}
-            value={nomenclatureFilter}
-            onChange={(codes) => update({ nom: codes })}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <SegmentedField
-            label="Pokaż"
-            options={VIEWS}
-            value={view}
-            onChange={(next) => update({ widok: VIEWS.find((item) => item.value === next)?.param ?? null })}
-          />
-          <SegmentedField
-            label="Cadencier"
-            options={CADENCIER}
-            value={cadencier}
-            onChange={(next) => update({ cad: CADENCIER.find((item) => item.value === next)?.param ?? null })}
-          />
-          <SegmentedField
-            label="Dostawcy"
-            options={SUPPLIERS}
-            value={suppliers}
-            onChange={(next) => update({ dostawcy: SUPPLIERS.find((item) => item.value === next)?.param ?? null })}
-          />
-          <SegmentedField
-            label="Sortuj"
-            options={SORTS}
-            value={sort}
-            onChange={(next) => update({ sortuj: SORTS.find((item) => item.value === next)?.param ?? null })}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <SegmentedField
-            label="Okres"
-            options={PERIOD_MODES}
-            value={period.mode}
-            onChange={(next) => update({ okres: next === 'custom' ? null : MODE_PARAMS[next] })}
-          />
-          <PeriodPicker period={period} update={update} max={today} lastDateLabel="Dziś" />
-        </div>
-
-        {!period.customError && (
-          <p className="border-t pt-4 text-sm tabular-nums">
-            <span className="font-medium">{formatRange(period.range)}</span>
-            <span className="text-muted-foreground"> · {daysLabel(dayCount(period.range))}</span>
-            {first && (
-              <span className="text-muted-foreground">
-                {' '}
-                · {first.total.toLocaleString('pl-PL')} {first.total === 1 ? 'towar' : 'towarów'}
-              </span>
-            )}
-          </p>
-        )}
-      </Card>
+        }
+      >
+        <ReportExportButtons
+          storeId={storeId}
+          disabled={!first || rows.length === 0}
+          table={() => ({
+            title: 'Ceny zakupu w sklepach',
+            notes: [
+              `${formatRange(period.range)} · cena zakupu netto z przyjęć PZ`,
+              first && rows.length < first.total
+                ? `Wczytane towary: ${rows.length} z ${first.total} (przewiń listę, żeby dołączyć resztę)`
+                : null,
+            ],
+            columns: [
+              { header: 'EAN', value: (row) => row.ean, width: 15 },
+              { header: 'Nazwa', value: (row) => row.name, width: 34 },
+              { header: 'Nomenklatura', value: (row) => row.nomenclature, width: 12 },
+              { header: 'Cadencier', value: (row) => (row.cadencier ? 'tak' : ''), width: 9 },
+              { header: 'Różnica %', kind: 'percent', value: (row) => row.spread },
+              ...(first?.stores ?? []).map((store, index) => ({
+                header: `${store.number} najniższa`,
+                kind: 'money' as const,
+                value: (row: PurchasePriceRow) =>
+                  row.cells[index]?.prices.find((price) => !price.outlier)?.price ?? null,
+              })),
+              ...(first?.stores ?? []).map((store, index) => ({
+                header: `${store.number} ceny`,
+                width: 20,
+                value: (row: PurchasePriceRow) =>
+                  row.cells[index]?.prices.map((price) => formatPrice(price.price)).join(' / ') || null,
+              })),
+            ],
+            rows,
+          })}
+        />
+      </ReportToolbar>
 
       {period.customError ? null : report.isError && !first ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć raportu</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError error={report.error} onRetry={() => report.refetch()} />
       ) : !first ? (
         <LoadingPanel className="h-96 rounded-xl" />
       ) : rows.length === 0 ? (
@@ -349,9 +408,10 @@ function PriceTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <PriceRow
               key={row.key}
+              striped={index % 2 === 1}
               storeId={storeId}
               stores={stores}
               row={row}
@@ -371,6 +431,7 @@ function PriceTable({
 const cellLowest = (cell: PurchasePriceCell) => cell.prices.find((price) => !price.outlier)?.price ?? null
 
 function PriceRow({
+  striped,
   storeId,
   stores,
   row,
@@ -379,6 +440,7 @@ function PriceRow({
   canLink,
   onLink,
 }: {
+  striped: boolean
   storeId: string
   stores: ReportStore[]
   row: PurchasePriceRow
@@ -392,89 +454,109 @@ function PriceRow({
   const lowest = lowestPrices.length > 1 && !row.packSuspect ? Math.min(...lowestPrices) : null
   const linkSource = row.cells.find((cell) => cell.itm8 && !cell.formerCode && cell.prices.length > 0)
   const bought = row.cells.some((cell) => cell.prices.length > 0)
+  const showDeliveries = expanded && bought
+  // Rozwinięte dostawy są w osobnym wierszu tabeli, żeby we wszystkich sklepach zaczynały się na tej samej wysokości,
+  // bez względu na to, ile cen i dopisków ma komórka nad nimi.
+  const cellBorder = showDeliveries ? '' : 'border-b'
 
   return (
-    <tr className="align-top even:bg-muted/40">
-      <td className="border-b px-3 py-2">
-        <div className="flex items-start gap-1.5">
-          <div className="min-w-0">
-            <p className="font-mono text-xs text-muted-foreground tabular-nums">{row.ean ?? 'bez EAN'}</p>
-            <p className="max-w-80 truncate font-medium" title={row.name ?? undefined}>
-              {row.name ?? 'Brak nazwy w kartotece'}
-            </p>
-            {row.weighted && (
-              <span className="mt-0.5 inline-block rounded-md bg-sky-200 px-1.5 text-xs font-medium text-sky-950 dark:bg-sky-900 dark:text-sky-100">
-                {row.linked ? 'na wagę · połączony' : 'na wagę'}
-              </span>
-            )}
+    <Fragment>
+      <tr className={cn('align-top', striped && 'bg-muted/40')}>
+        <td className={cn(cellBorder, 'px-3 py-2')}>
+          <div className="flex items-start gap-1.5">
+            <div className="min-w-0">
+              <p className="font-mono text-xs text-muted-foreground tabular-nums">{row.ean ?? 'bez EAN'}</p>
+              <p className="max-w-80 truncate font-medium" title={row.name ?? undefined}>
+                {row.name ?? 'Brak nazwy w kartotece'}
+              </p>
+              {row.weighted && (
+                <span className="mt-0.5 inline-block rounded-md bg-sky-200 px-1.5 text-xs font-medium text-sky-950 dark:bg-sky-900 dark:text-sky-100">
+                  {row.linked ? 'na wagę · połączony' : 'na wagę'}
+                </span>
+              )}
+            </div>
+            <div className="ml-auto flex shrink-0 items-center">
+              {row.linked && linkSource && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Połączenia artykułu"
+                  title="Połączone artykuły sklepów"
+                  onClick={() => onLink(linkSource.storeId)}
+                >
+                  <Link2Icon />
+                </Button>
+              )}
+              {bought && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-expanded={expanded}
+                  aria-label={expanded ? 'Zwiń dostawy' : 'Pokaż dostawy we wszystkich sklepach'}
+                  title={expanded ? 'Zwiń dostawy' : 'Pokaż dostawy we wszystkich sklepach'}
+                  onClick={onToggle}
+                >
+                  <ChevronDownIcon
+                    className={cn('transition-transform duration-150 ease-out', expanded && 'rotate-180')}
+                  />
+                </Button>
+              )}
+            </div>
           </div>
-          <div className="ml-auto flex shrink-0 items-center">
-            {row.linked && linkSource && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Połączenia artykułu"
-                title="Połączone artykuły sklepów"
-                onClick={() => onLink(linkSource.storeId)}
-              >
-                <Link2Icon />
-              </Button>
-            )}
-            {bought && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-expanded={expanded}
-                aria-label={expanded ? 'Zwiń dostawy' : 'Pokaż dostawy we wszystkich sklepach'}
-                title={expanded ? 'Zwiń dostawy' : 'Pokaż dostawy we wszystkich sklepach'}
-                onClick={onToggle}
-              >
-                <ChevronDownIcon
-                  className={cn('transition-transform duration-150 ease-out', expanded && 'rotate-180')}
-                />
-              </Button>
-            )}
-          </div>
-        </div>
-      </td>
-      {stores.map((store) => {
-        const cell = row.cells.find((item) => item.storeId === store.id)!
-        return (
-          <td key={store.id} className="border-b px-3 py-2 text-right">
-            <StoreCell
-              storeId={storeId}
-              store={store}
-              row={row}
-              cell={cell}
-              lowest={lowest}
-              expanded={expanded}
-              onToggle={onToggle}
-              linkable={canLink && row.weighted && !cell.itm8 && linkSource != null && stores.length > 1}
-              onLink={() => onLink(store.id)}
-            />
-          </td>
-        )
-      })}
-      {stores.length > 1 && (
-        <td className="border-b px-3 py-2 text-right tabular-nums">
-          {row.packSuspect ? (
-            <span
-              className="rounded-md bg-amber-200 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-amber-950 dark:bg-amber-900 dark:text-amber-100"
-              title="Ceny sklepów różnią się mniej więcej całą wielokrotnością (2, 4, 6, 12…). Najpewniej jeden sklep przyjmuje opakowanie zbiorcze jako sztukę."
-            >
-              sprawdź opakowanie
-            </span>
-          ) : (
-            <Spread value={row.spread} />
-          )}
         </td>
+        {stores.map((store) => {
+          const cell = row.cells.find((item) => item.storeId === store.id)!
+          return (
+            <td key={store.id} className={cn(cellBorder, 'px-3 py-2 text-right')}>
+              <StoreCell
+                store={store}
+                row={row}
+                cell={cell}
+                lowest={lowest}
+                expanded={expanded}
+                onToggle={onToggle}
+                linkable={canLink && row.weighted && !cell.itm8 && linkSource != null && stores.length > 1}
+                onLink={() => onLink(store.id)}
+              />
+            </td>
+          )
+        })}
+        {stores.length > 1 && (
+          <td className={cn(cellBorder, 'px-3 py-2 text-right tabular-nums')}>
+            {row.packSuspect ? (
+              <span
+                className="rounded-md bg-amber-200 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-amber-950 dark:bg-amber-900 dark:text-amber-100"
+                title="Ceny sklepów różnią się mniej więcej całą wielokrotnością (2, 4, 6, 12…). Najpewniej jeden sklep przyjmuje opakowanie zbiorcze jako sztukę."
+              >
+                sprawdź opakowanie
+              </span>
+            ) : (
+              <Spread value={row.spread} />
+            )}
+          </td>
+        )}
+      </tr>
+      {showDeliveries && (
+        <tr className={cn('align-top', striped && 'bg-muted/40')}>
+          <td className="border-b px-3 pb-2" />
+          {stores.map((store) => {
+            const cell = row.cells.find((item) => item.storeId === store.id)!
+            return (
+              <td key={store.id} className="border-b px-3 pb-2">
+                {cell.prices.length > 0 && (
+                  <DeliveryList storeId={storeId} documentStoreId={store.id} prices={cell.prices} />
+                )}
+              </td>
+            )
+          })}
+          {stores.length > 1 && <td className="border-b px-3 pb-2" />}
+        </tr>
       )}
-    </tr>
+    </Fragment>
   )
 }
 
 function StoreCell({
-  storeId,
   store,
   row,
   cell,
@@ -484,7 +566,6 @@ function StoreCell({
   linkable,
   onLink,
 }: {
-  storeId: string
   store: ReportStore
   row: PurchasePriceRow
   cell: PurchasePriceCell
@@ -576,7 +657,6 @@ function StoreCell({
           {cell.name}
         </span>
       )}
-      {expanded && <DeliveryList storeId={storeId} documentStoreId={store.id} prices={cell.prices} />}
     </div>
   )
 }
@@ -685,7 +765,7 @@ function DeliveryList({
       ),
     )
   return (
-    <ul className="mt-1 w-full min-w-52 divide-y border-t text-left text-xs">
+    <ul className="w-full min-w-52 divide-y border-t text-left text-xs">
       {deliveries.map(({ delivery, price }) => (
         <li
           key={delivery.documentId}

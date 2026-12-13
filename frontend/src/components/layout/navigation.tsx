@@ -237,6 +237,7 @@ const GROUPS: GroupSpec[] = [
         badge: () => <SupplierReturnsBadge />,
       },
       { category: 'SUPPLIERS', section: SUPPLIER_LIST },
+      { category: 'SUPPLIER_OFFERS', section: SUPPLIER_LIST },
     ],
   },
   {

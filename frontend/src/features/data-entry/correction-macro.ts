@@ -308,18 +308,30 @@ export function toZeroCorrectionRows<Row extends CorrectionRow>(rows: Row[]): Ro
 export const bonLineKey = (line: CorrectionDeliveryLine) => key(line.itm8) || key(line.ean)
 
 /**
- * Korekta bonu wpisana ręcznie (zwykła faktura, typ 7 albo 8): zaznaczone linie bonu z poprawną ilością i ceną z bonu.
- * Kod artykułu to ITM8 z bonu, bo jest na bonie na pewno, a EAN z kilkoma ITM8 otwiera okno wyboru.
+ * Cena po korekcie bonu, gdy pracownik jej nie wpisał: wartość linii z bonu zostaje, a cena wychodzi z nowej ilości
+ * (bon 1,2 × 28 zł = 33,60 zł, poprawnie 6 = 33,60 / 6 = 5,60 zł). Przy ilości 0 albo bez ilości lub ceny na bonie cena z bonu.
+ */
+export function bonCorrectionPrice(line: CorrectionDeliveryLine, quantity: number) {
+  const bonPrice = line.purchasePrice ?? 0
+  if (quantity <= 0 || line.quantity === null || line.quantity <= 0) return round(bonPrice, 4)
+  return round((line.quantity * bonPrice) / quantity, 4)
+}
+
+/**
+ * Korekta bonu wpisana ręcznie (zwykła faktura, typ 7 albo 8): zaznaczone linie bonu z poprawną ilością i ceną (wpisaną
+ * albo wyliczoną z wartości bonu, `bonCorrectionPrice`). Kod artykułu to ITM8 z bonu, bo jest na bonie na pewno, a EAN
+ * z kilkoma ITM8 otwiera okno wyboru.
  */
 export function bonCorrectionItems(
   bonNumber: string,
   lines: CorrectionDeliveryLine[],
-  quantities: Map<string, number>,
+  corrections: Map<string, { quantity: number; price: number }>,
 ): CorrectionMacroItem[] {
   return lines.flatMap((line) => {
     const id = bonLineKey(line)
-    const quantity = quantities.get(id)
-    if (quantity === undefined) return []
+    const correction = corrections.get(id)
+    if (correction === undefined) return []
+    const { quantity, price } = correction
     const itm8 = bonItm8(line)
     return [
       {
@@ -331,7 +343,7 @@ export function bonCorrectionItems(
         bonQuantity: line.quantity,
         bonPrice: line.purchasePrice,
         quantity: round(quantity, 3),
-        price: round(line.purchasePrice ?? 0, 4),
+        price: round(price, 4),
         bonDiffers: false,
         added: false,
       },

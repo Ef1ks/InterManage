@@ -3,6 +3,7 @@ package com.intermanage.backend.pricecheck.service;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -32,6 +33,13 @@ public class ReportExclusionService {
 
     private static final String LOCK_PREFIX = "report-excluded-nomenclatures:";
 
+    /**
+     * Lista domyślna raportu, dopóki sklep jej nie zmieni. Przy pierwszej zmianie zapisujemy ją w bazie, żeby
+     * odznaczenie wszystkich kodów dało pustą listę, a nie powrót do domyślnej.
+     */
+    static final Map<ReviewedReport, List<String>> DEFAULT_NOMENCLATURES = Map.of(ReviewedReport.SHELF_PRICE,
+            List.of("24", "36", "46", "60", "61", "90", "91"));
+
     private final ReportExcludedNomenclatureRepository nomenclatureExclusions;
     private final ReportExcludedSupplierService suppliers;
     private final NomenclatureRepository nomenclatures;
@@ -57,10 +65,18 @@ public class ReportExclusionService {
                 suppliers.options(storeId));
     }
 
-    /** Kody pomijanych nomenklatur raportu (2, 4 albo 6 cyfr), rosnąco. */
+    /**
+     * Kody pomijanych nomenklatur raportu (2, 4 albo 6 cyfr), rosnąco. Sklep, który listy raportu nigdy nie zmieniał,
+     * dostaje listę domyślną ({@link #DEFAULT_NOMENCLATURES}).
+     */
     public List<String> codes(UUID storeId, ReviewedReport report) {
-        return nomenclatureExclusions.findActive(storeId, report).stream().map(ReportExcludedNomenclature::getCode)
-                .toList();
+        List<String> active = nomenclatureExclusions.findActive(storeId, report).stream()
+                .map(ReportExcludedNomenclature::getCode).toList();
+        if (active.isEmpty() && DEFAULT_NOMENCLATURES.containsKey(report)
+                && !nomenclatureExclusions.existsByStoreIdAndReport(storeId, report)) {
+            return DEFAULT_NOMENCLATURES.get(report);
+        }
+        return active;
     }
 
     /** Kody pomijanych dostawców raportu. */
@@ -84,15 +100,25 @@ public class ReportExclusionService {
     public ReportExclusions replaceNomenclatures(UUID storeId, ReviewedReport report, List<String> codes,
             UUID userId) {
         documents.lockForImport(LOCK_PREFIX + report + ":" + storeId);
+        AppUser user = userId != null ? users.getReferenceById(userId) : null;
+        if (DEFAULT_NOMENCLATURES.containsKey(report) && !nomenclatureExclusions.existsByStoreIdAndReport(storeId,
+                report)) {
+            for (String code : DEFAULT_NOMENCLATURES.get(report)) {
+                nomenclatureExclusions.save(new ReportExcludedNomenclature(stores.getReferenceById(storeId), report,
+                        code, user));
+            }
+            nomenclatureExclusions.flush();
+        }
         Set<String> wanted = codes.stream().map(code -> code.replaceAll("\\s", ""))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Set<String> known = nomenclatures.findAllByStore(storeId).stream().map(Nomenclature::getCode)
-                .collect(Collectors.toSet());
+                .collect(Collectors.toCollection(HashSet::new));
+        // Kod, który już jest na liście (np. domyślny), zostaje, nawet gdy sklep nie ma takiej nomenklatury.
+        nomenclatureExclusions.findActive(storeId, report).forEach(item -> known.add(item.getCode()));
         List<String> unknown = wanted.stream().filter(code -> !known.contains(code)).toList();
         if (!unknown.isEmpty()) {
             throw ApiException.badRequest("Nie ma takiej nomenklatury w sklepie: " + String.join(", ", unknown));
         }
-        AppUser user = userId != null ? users.getReferenceById(userId) : null;
         Set<String> present = new HashSet<>();
         for (ReportExcludedNomenclature item : nomenclatureExclusions.findActive(storeId, report)) {
             if (wanted.contains(item.getCode())) {

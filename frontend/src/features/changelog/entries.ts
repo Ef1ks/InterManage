@@ -35,6 +35,60 @@ export const CHANGELOG: Release[] = [
     title: 'Dostawy z bazy same',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Oferty hurtowni',
+        text: 'Nowe narzędzie w Zakupach: oferty, które hurtownie wysyłają mailem na skrzynkę ofert, pojawiają się same. W oknie „Hurtownie” wpisujesz adresy (albo całą domenę) hurtowni, od których wczytujemy oferty; nadawcy plików spoza listy czekają tam do dodania jednym kliknięciem, a ich wcześniejsze maile wczytują się po dodaniu. Od 6:00 skrzynka jest sprawdzana co 20 minut, dopóki każda hurtownia nie przyśle dzisiejszej oferty, a „Odśwież pocztę” sprawdza ją od razu. Każdy towar ma zdjęcie (także taki, którego nie ma w kartotece), cenę netto, ilość w opakowaniu i znacznik kaucji, a towar z kartoteki dodatkowo cenę zakupu z różnicą w procentach i statystyki. Filtr pokazuje osobno nowe towary. Dostęp nadaje się w rangach („Oferty hurtowni”).',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Ceny na półce',
+        text: 'Raport domyślnie pomija nomenklatury 24, 36, 46, 60, 61, 90 i 91. Listę zmienisz przyciskiem pomijanych w nagłówku raportu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Ceny zakupu w sklepach',
+        text: 'Rozwinięte dostawy zaczynają się we wszystkich sklepach w tej samej linii, także gdy sklep ma kilka cen albo dopiski pod ceną.',
+      },
+      {
+        kind: 'changed',
+        area: 'Panel administratora',
+        topic: 'Żądania',
+        text: 'Każde żądanie ma opis po polsku (np. „Lista faktur · Faktury KSeF”) zamiast samej ścieżki, a ścieżka jest w szczegółach. Ikonka przy żądaniu pokazuje, czy wywołała je osoba (otworzyła stronę, kliknęła), czy aplikacja sama w tle (liczniki w menu, obecność, programy w sklepie). Nowy filtr „Kto”, a w widoku „Wszyscy” kolejne żądania z tła zwijają się w jeden wiersz. Wyszukiwarka szuka też w opisach.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Korekta bonu',
+        text: 'W korekcie bonu wpisanej ręcznie można zmienić cenę, a nie tylko ilość. Po zmianie ilości cena przelicza się sama tak, żeby wartość z bonu została (np. ser 1,2 po 28 zł poprawiony na 6 daje 5,60 zł za sztukę, razem dalej 33,60 zł), a wpisana ręcznie cena ma pierwszeństwo; wyczyszczenie pola przywraca wyliczoną.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Ujemne stany',
+        text: 'Tabela raportu jest węższa i mieści się na mniejszych ekranach: EAN jest pod ITM8, ostatni dostawca i liczba dostaw pod datą ostatniej dostawy, a sprzedaż brutto pod ilością sprzedaną.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Każdy raport ma szukajkę nad tabelą i przycisk „Excel”, a raporty bez własnego wydruku także „Drukuj”. Plik ma dokładnie to, co widać na ekranie: po filtrach, zakładkach i wyszukiwaniu (w Porównaniu sprzedaży i Raporcie lady z poziomami tak, jak są rozwinięte). Raporty, które miały już własny wydruk PDF, zachowują go obok.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Karty',
+        text: 'Strzałka powrotu u góry strony i w nagłówku cofa do poprzedniego ekranu w tej samej karcie. Wcześniej potrafiła przeskoczyć do innej otwartej karty.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Wszystkie raporty mają jeden układ: tytuł z aktualnością danych i opisem, karta filtrów z podpisem nad każdym polem (okres, tryby, nomenklatura, dostawca, przełączniki), kafelki sum, a nad tabelą jeden pasek z szukajką i przyciskami (Oznaczone, Zleć wszystkie, Excel, PDF, Drukuj).',
+      },
+      {
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'MEA',

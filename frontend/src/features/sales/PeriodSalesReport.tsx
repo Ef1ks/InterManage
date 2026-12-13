@@ -2,13 +2,13 @@ import { createContext, Fragment, type ReactNode, useContext, useMemo, useState 
 import { ChevronRightIcon, DownloadIcon, FileSpreadsheetIcon, ListIcon, PrinterIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import { useLoadMore } from '@/lib/use-load-more'
 import { LST_FOLDER, lstFile, lstFileName } from '@/features/data-entry/lst-file'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
-import { MultiComboboxField, NomenclatureTreeField, SegmentedField, TextField } from '@/components/form'
+import { MultiComboboxField, NomenclatureTreeField, SegmentedField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { ReportFreshness } from '@/components/ReportFreshness'
+import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -26,9 +26,17 @@ import {
   useTurnoverSuppliers,
 } from '@/features/sales/api'
 import { barClass, displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
-import { salesPaths } from '@/features/sales/paths'
+import {
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
 import { dayCount, daysLabel, formatRange, PERIOD_MODES, PERIOD_SALES_MAX_DAYS } from '@/features/sales/periods'
-import { ChartButton, formatPercent, nomenclatureName, StatTile } from '@/features/sales/report-parts'
+import { ChartButton, FilterGroup, formatPercent, nomenclatureName, StatTile } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
   MODE_PARAMS,
@@ -101,10 +109,6 @@ function sliceCount(
         1
       )
   }
-}
-
-function OptionLabel({ children }: { children: ReactNode }) {
-  return <span className="text-sm font-medium text-muted-foreground">{children}</span>
 }
 
 /** Klucz rozwiniętej pozycji „Bez nomenklatury”, jak `parent=brak` w API. */
@@ -215,91 +219,114 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
+      <ReportHeader
+        title="Sprzedaż za okres"
+        freshness={overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
+      >
+        Cała sprzedaż albo tylko wybrana nomenklatura, marki, dostawcy i wyszukane artykuły, rozwijana od rejonu do
+        artykułów. Wydruk i Excel mają ten sam okres, filtry i poziom.
+      </ReportHeader>
 
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Sprzedaż za okres</h2>
-        {overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
-      </div>
-
-      {/* Trzy grupy jedna pod drugą: okres, wyszukiwanie, filtry list. Pola w rzędzie mają ten sam układ
-          (etykieta, pole, podpowiedź), więc wybrane pozycje rosną w dół bez rozsuwania sąsiadów. */}
-      <Card className="mb-4 gap-0 p-0">
-        <div className="flex flex-wrap items-start gap-3 p-4">
-          <SegmentedField
-            label="Okres"
-            size="field"
-            options={PERIOD_MODES}
-            value={mode}
-            onChange={(next) => update({ okres: MODE_PARAMS[next] })}
-            className="overflow-x-auto"
-          />
-          <PeriodPicker period={period} update={update} />
-        </div>
-
-        <div className="border-t p-4">
-          <TextField
-            label="Szukaj artykułów"
-            hint="Słowa z nazwy, marki, EAN albo ITM8, wszystkie naraz."
-            value={search.text}
-            onChange={(event) => search.setText(event.target.value)}
-            className="sm:max-w-xl"
-          />
-        </div>
-
-        <div className="grid items-start gap-x-4 gap-y-5 border-t p-4 md:grid-cols-2 xl:grid-cols-3">
-          <NomenclatureTreeField
-            label="Nomenklatura"
-            hint="Rejony, rodziny albo podrodziny. Puste = cały sklep."
-            options={nomenclatures.data}
-            loading={nomenclatures.isPending}
-            value={filter}
-            onChange={(codes) => update({ nom: codes })}
-          />
-          <MultiComboboxField
-            label="Marka"
-            hint="Z kartoteki. Ta sama marka bywa zapisana różnie, wybierz wszystkie."
-            options={brandOptions}
-            value={brands}
-            onChange={(next) => update({ marka: next })}
-            placeholder={report.data ? 'Szukaj marki…' : 'Wczytuję marki…'}
-          />
-          <MultiComboboxField
-            label="Dostawca"
-            hint="Ostatni dostawca artykułu z przyjęć PZ. Puste = wszyscy."
-            options={(suppliers.data ?? []).map((supplier) => ({
-              value: supplier.code,
-              label: `${supplier.code} ${supplier.name}`,
-            }))}
-            value={supplierCodes}
-            onChange={(next) => update({ dostawca: next })}
-            placeholder={suppliers.data?.length === 0 ? 'Brak przyjęć PZ' : 'Szukaj po kodzie albo nazwie…'}
-            className="md:col-span-2 xl:col-span-1"
-          />
-        </div>
-
-        {!customError && (
-          <p className="border-t px-4 py-3 text-sm tabular-nums">
-            <span className="font-medium">{formatRange(range)}</span>
-            <span className="text-muted-foreground"> · {daysLabel(dayCount(range))}</span>
-            {anyFilter && <span className="text-muted-foreground"> · tylko wyfiltrowana sprzedaż</span>}
-          </p>
-        )}
-      </Card>
+      <ReportFilters
+        hint={
+          !customError && (
+            <span className="tabular-nums">
+              <span className="font-medium text-foreground">{formatRange(range)}</span> · {daysLabel(dayCount(range))}
+              {anyFilter && <> · tylko wyfiltrowana sprzedaż</>}
+            </span>
+          )
+        }
+      >
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={PERIOD_MODES}
+              value={mode}
+              onChange={(next) => update({ okres: MODE_PARAMS[next] })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Data">
+            <PeriodPicker period={period} update={update} />
+          </FilterGroup>
+        </ReportFilterRow>
+        <ReportFilterRow>
+          <FilterGroup legend="Poziom tabeli, wydruku i Excela">
+            <SegmentedField
+              label="Poziom tabeli, wydruku i Excela"
+              size="field"
+              options={DEPTHS}
+              value={depth}
+              onChange={(next) => update({ wydruk: DEPTHS.find((item) => item.value === next)?.param ?? null })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Podział na okresy">
+            <SegmentedField
+              label="Podział na okresy"
+              size="field"
+              options={BREAKDOWNS}
+              value={breakdown}
+              onChange={(next) => update({ podzial: BREAKDOWNS.find((item) => item.value === next)?.param ?? null })}
+            />
+          </FilterGroup>
+          {breakdown === 'WEEK' && (
+            <FilterGroup legend="Tydzień">
+              <SegmentedField
+                label="Tydzień w podziale"
+                size="field"
+                options={WEEK_STARTS}
+                value={weekStart}
+                onChange={(next) => update({ tydzien: next === 'THURSDAY' ? 'czw' : null })}
+              />
+            </FilterGroup>
+          )}
+        </ReportFilterRow>
+        <ReportFilterGrid className="xl:grid-cols-3">
+          <FilterGroup legend="Nomenklatura">
+            <NomenclatureTreeField
+              label="Nomenklatura"
+              hideLabel
+              hint="Rejony, rodziny albo podrodziny. Puste = cały sklep."
+              options={nomenclatures.data}
+              loading={nomenclatures.isPending}
+              value={filter}
+              onChange={(codes) => update({ nom: codes })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Marka">
+            <MultiComboboxField
+              label="Marka"
+              hint="Z kartoteki. Ta sama marka bywa zapisana różnie, wybierz wszystkie."
+              options={brandOptions}
+              value={brands}
+              onChange={(next) => update({ marka: next })}
+              placeholder={report.data ? 'Szukaj marki…' : 'Wczytuję marki…'}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Dostawca">
+            <MultiComboboxField
+              label="Dostawca"
+              hint="Ostatni dostawca artykułu z przyjęć PZ. Puste = wszyscy."
+              options={(suppliers.data ?? []).map((supplier) => ({
+                value: supplier.code,
+                label: `${supplier.code} ${supplier.name}`,
+              }))}
+              value={supplierCodes}
+              onChange={(next) => update({ dostawca: next })}
+              placeholder={suppliers.data?.length === 0 ? 'Brak przyjęć PZ' : 'Szukaj po kodzie albo nazwie…'}
+            />
+          </FilterGroup>
+        </ReportFilterGrid>
+      </ReportFilters>
 
       {customError ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć sprzedaży</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError error={report.error} onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-72 rounded-xl" />
       ) : (
         <>
-          <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <ReportStats>
             <StatTile
               label="Sprzedaż brutto"
               value={money(report.data.total.saleValueGross)}
@@ -317,103 +344,78 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
               value={formatQuantity(report.data.articleCount)}
               detail={`ilość ${formatQuantity(report.data.total.quantity)}`}
             />
-          </div>
+          </ReportStats>
 
-          {/* Ustawienia po lewej (etykieta + wybór w jednej kolumnie), akcje po prawej: wybór zawsze stoi przy tym,
-              co zmienia, a przyciski nie skaczą, gdy pojawia się wiersz tygodnia. */}
-          <Card className="mb-4 gap-0 p-0 lg:flex-row">
-            <div className="grid min-w-0 flex-1 gap-x-4 gap-y-3 p-4 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-              <OptionLabel>Poziom</OptionLabel>
-              <SegmentedField
-                label="Poziom tabeli, wydruku i Excela"
-                options={DEPTHS}
-                value={depth}
-                onChange={(next) => update({ wydruk: DEPTHS.find((item) => item.value === next)?.param ?? null })}
-                className="overflow-x-auto"
+          <ReportToolbar
+            search={
+              <SearchInput
+                value={search.text}
+                onChange={search.setText}
+                placeholder="Szukaj: nazwa, marka, EAN, ITM8 (wszystkie słowa naraz)"
               />
-              <OptionLabel>Podział</OptionLabel>
-              <SegmentedField
-                label="Podział na okresy"
-                options={BREAKDOWNS}
-                value={breakdown}
-                onChange={(next) => update({ podzial: BREAKDOWNS.find((item) => item.value === next)?.param ?? null })}
-                className="overflow-x-auto"
-              />
-              {breakdown === 'WEEK' && (
-                <>
-                  <OptionLabel>Tydzień</OptionLabel>
-                  <SegmentedField
-                    label="Tydzień w podziale"
-                    options={WEEK_STARTS}
-                    value={weekStart}
-                    onChange={(next) => update({ tydzien: next === 'THURSDAY' ? 'czw' : null })}
-                    className="overflow-x-auto"
-                  />
-                </>
-              )}
-              <p className="text-xs text-muted-foreground sm:col-start-2">
-                {breakdown === 'NONE'
-                  ? depth === 'ARTICLE'
-                    ? 'Wszystkie artykuły bez podziału na nomenklaturę, alfabetycznie. Wydruk i Excel tak samo.'
-                    : 'Tabela otwiera się do wybranego poziomu. Wydruk i Excel mają ten sam okres, filtry i poziom.'
-                  : 'Okresy widać niżej na stronie. Wydruk i Excel mają najpierw zestawienie okresów, potem tabelę każdego okresu ze sprzedażą (udział w okresie).'}
-                {tooManySlices && (
-                  <span className="text-amber-700 dark:text-amber-300">
-                    {' '}
-                    {formatQuantity(slices)} okresów to za dużo (najwyżej {MAX_SLICES}), wybierz dłuższy podział.
-                  </span>
-                )}
-                {depth === 'ARTICLE' && report.data.articleCount > 2000 && (
-                  <span className="text-amber-700 dark:text-amber-300">
-                    {' '}
-                    {formatQuantity(report.data.articleCount)} artykułów to długi wydruk, zawęź filtry.
-                  </span>
-                )}
-              </p>
-            </div>
-            <div className="grid grid-cols-2 content-center gap-2 border-t p-4 lg:w-88 lg:border-t-0 lg:border-l">
-              <Button
-                size="lg"
-                loading={pdf.print.isPending}
-                disabled={empty || tooManySlices}
-                onClick={() => pdf.print.mutate(print, { onError: onPdfError })}
-              >
-                <PrinterIcon />
-                Drukuj
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                loading={pdf.download.isPending}
-                disabled={empty || tooManySlices}
-                onClick={() => pdf.download.mutate(print, { onError: onPdfError })}
-              >
-                <DownloadIcon />
-                Pobierz PDF
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                loading={pdf.excel.isPending}
-                disabled={empty || tooManySlices}
-                onClick={() => pdf.excel.mutate(print, { onError: onPdfError })}
-              >
-                <FileSpreadsheetIcon />
-                Excel
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                loading={pdf.eans.isPending}
-                disabled={empty}
-                title="Lista EAN-ów wszystkich artykułów raportu (te same filtry, bez podziału), jak we wprowadzaniu danych"
-                onClick={() => void saveLst()}
-              >
-                <ListIcon />
-                Plik .lst
-              </Button>
-            </div>
-          </Card>
+            }
+          >
+            <Button
+              variant="outline"
+              size="lg"
+              loading={pdf.print.isPending}
+              disabled={empty || tooManySlices}
+              onClick={() => pdf.print.mutate(print, { onError: onPdfError })}
+            >
+              <PrinterIcon />
+              Drukuj
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              loading={pdf.download.isPending}
+              disabled={empty || tooManySlices}
+              onClick={() => pdf.download.mutate(print, { onError: onPdfError })}
+            >
+              <DownloadIcon />
+              Pobierz PDF
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              loading={pdf.excel.isPending}
+              disabled={empty || tooManySlices}
+              onClick={() => pdf.excel.mutate(print, { onError: onPdfError })}
+            >
+              <FileSpreadsheetIcon />
+              Excel
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              loading={pdf.eans.isPending}
+              disabled={empty}
+              title="Lista EAN-ów wszystkich artykułów raportu (te same filtry, bez podziału), jak we wprowadzaniu danych"
+              onClick={() => void saveLst()}
+            >
+              <ListIcon />
+              Plik .lst
+            </Button>
+          </ReportToolbar>
+          <p className="-mt-1 mb-3 text-xs text-muted-foreground">
+            {breakdown === 'NONE'
+              ? depth === 'ARTICLE'
+                ? 'Wszystkie artykuły bez podziału na nomenklaturę, alfabetycznie. Wydruk i Excel tak samo.'
+                : 'Tabela otwiera się do wybranego poziomu. Wydruk i Excel mają ten sam okres, filtry i poziom.'
+              : 'Okresy widać niżej na stronie. Wydruk i Excel mają najpierw zestawienie okresów, potem tabelę każdego okresu ze sprzedażą (udział w okresie).'}
+            {tooManySlices && (
+              <span className="text-amber-700 dark:text-amber-300">
+                {' '}
+                {formatQuantity(slices)} okresów to za dużo (najwyżej {MAX_SLICES}), wybierz dłuższy podział.
+              </span>
+            )}
+            {depth === 'ARTICLE' && report.data.articleCount > 2000 && (
+              <span className="text-amber-700 dark:text-amber-300">
+                {' '}
+                {formatQuantity(report.data.articleCount)} artykułów to długi wydruk, zawęź filtry.
+              </span>
+            )}
+          </p>
 
           {showPeriods && (
             <PeriodBreakdown
@@ -439,12 +441,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
           )}
 
           {table.isError && !table.data ? (
-            <Card className="items-center px-6 py-10 text-center">
-              <p className="font-medium">Nie udało się policzyć sprzedaży</p>
-              <Button variant="outline" onClick={() => table.refetch()}>
-                Spróbuj ponownie
-              </Button>
-            </Card>
+            <ReportError error={table.error} onRetry={() => table.refetch()} />
           ) : !table.data ? (
             <LoadingPanel className="h-72 rounded-xl" />
           ) : (

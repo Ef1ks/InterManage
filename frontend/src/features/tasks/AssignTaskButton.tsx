@@ -30,7 +30,7 @@ export function AssignTaskButton({
   source?: TaskSource | null
   label?: string
   iconOnly?: boolean
-  size?: 'sm' | 'default' | 'icon-sm' | 'icon-xs'
+  size?: 'sm' | 'default' | 'lg' | 'icon-sm' | 'icon-xs'
   variant?: 'outline' | 'ghost' | 'default' | 'secondary'
   disabled?: boolean
   className?: string

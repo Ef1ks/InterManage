@@ -59,12 +59,20 @@ public class ProductPhotoService {
      * z zerem zamiast cyfry kontrolnej (jak eMEA).
      */
     static void add(Set<String> candidates, String raw) {
+        String code = portalCode(raw);
+        if (code != null) {
+            candidates.add(code);
+        }
+    }
+
+    /** Kod w postaci portalu (patrz {@link #add}); {@code null}, gdy to nie jest EAN. */
+    static String portalCode(String raw) {
         if (raw == null) {
-            return;
+            return null;
         }
         String code = raw.strip();
         if (!code.matches("\\d{8,14}")) {
-            return;
+            return null;
         }
         String stripped = code.replaceFirst("^0+", "");
         if (stripped.length() == 8) {
@@ -75,6 +83,6 @@ public class ProductPhotoService {
         if (code.length() == 13 && code.matches("2[145789].*")) {
             code = code.substring(0, 12) + "0";
         }
-        candidates.add(code);
+        return code;
     }
 }

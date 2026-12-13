@@ -43,13 +43,14 @@ public class AdminMonitorController {
             @RequestParam(required = false) UUID beforeId,
             @RequestParam(required = false) String query,
             @RequestParam(required = false) AdminLogService.StatusFilter status,
+            @RequestParam(required = false) AdminLogService.OriginFilter origin,
             @RequestParam(required = false) UUID userId,
             @RequestParam(required = false) UUID storeId,
             @RequestParam(required = false) String ip,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return logs.requests(new AdminLogService.RequestQuery(beforeAt, beforeId, query, status, userId, storeId, ip,
-                from, to));
+        return logs.requests(new AdminLogService.RequestQuery(beforeAt, beforeId, query, status, origin, userId,
+                storeId, ip, from, to));
     }
 
     @GetMapping("/logins")

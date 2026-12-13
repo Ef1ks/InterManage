@@ -1,20 +1,11 @@
 import { ChevronDownIcon } from 'lucide-react'
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, type ReactNode, useMemo, useState } from 'react'
 
-import { BackLink } from '@/components/BackLink'
-import {
-  DateField,
-  NomenclatureTreeField,
-  SegmentedField,
-  SearchableSelectField,
-  SwitchField,
-  TextField,
-} from '@/components/form'
+import { DateField, NomenclatureTreeField, SegmentedField, SearchableSelectField, TextField } from '@/components/form'
 import { compareSupplierCodes } from '@/lib/supplier-order'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
 import { SortableHead } from '@/components/SortableHead'
-import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 import { formatDocumentDate, formatMoney, formatQuantity } from '@/features/documents/format'
@@ -26,8 +17,20 @@ import type { TaskItemDraft } from '@/features/tasks/api'
 import { AssignTaskButton } from '@/features/tasks/AssignTaskButton'
 import { taskMoney, taskNumber, useTaskSelection, useTaskSource } from '@/features/tasks/task-helpers'
 import { TaskSelectCell, TaskSelectHead, TaskSelectionBar } from '@/features/tasks/task-selection'
-import { salesPaths } from '@/features/sales/paths'
-import { StatTile } from '@/features/sales/report-parts'
+import { FilterGroup, StatTile } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  FilterSwitch,
+  ReportEmpty,
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportSwitches,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
 import { ExclusionButtons, ReportExcludedDialog, useArticleExclusion } from '@/features/sales/ReportExcludedArticles'
 import { rangeError, useReportParams } from '@/features/sales/report-period'
 import { addDays, todayIso } from '@/lib/dates'
@@ -80,32 +83,16 @@ const CADENCIER = [
   { value: 'without', label: 'Poza', param: 'nie' },
 ] as const
 
-type SortKey =
-  | 'itm8'
-  | 'ean'
-  | 'name'
-  | 'supplier'
-  | 'delivery'
-  | 'deliveries'
-  | 'stock'
-  | 'pair'
-  | 'value'
-  | 'sold'
-  | 'gross'
-  | 'lastSale'
+type SortKey = 'itm8' | 'name' | 'delivery' | 'stock' | 'pair' | 'value' | 'sold' | 'lastSale'
 
 const SORT_PARAMS: Record<SortKey, string> = {
   itm8: 'itm8',
-  ean: 'ean',
   name: 'nazwa',
-  supplier: 'dostawca',
   delivery: 'dostawa',
-  deliveries: 'dostaw',
   stock: 'stan',
   pair: 'para',
   value: 'wartosc',
   sold: 'sprzedaz',
-  gross: 'brutto',
   lastSale: 'ostatnia',
 }
 
@@ -172,19 +159,15 @@ export function NegativeStockReport({ storeId }: { storeId: string }) {
   const accessors = useMemo<SortAccessors<NegativeStockItem, SortKey>>(
     () => ({
       itm8: (item) => item.itm8,
-      ean: (item) => item.ean,
       name: (item) => item.name,
-      supplier: (item) => item.supplierName,
       delivery: (item) => item.lastDeliveryDate,
-      deliveries: (item) => (inPeriod ? item.periodDeliveries : item.deliveryDays),
       stock: (item) => item.stock,
       pair: (item) => item.counterparts[0]?.similarity ?? null,
       value: (item) => item.stockValue,
       sold: (item) => item.soldQuantity,
-      gross: (item) => item.soldGross,
       lastSale: (item) => item.lastSale,
     }),
-    [inPeriod],
+    [],
   )
 
   const items = useMemo(() => {
@@ -218,142 +201,152 @@ export function NegativeStockReport({ storeId }: { storeId: string }) {
     }
   }, [report.data])
 
+  const search = (
+    <SearchInput
+      value={searchField.text}
+      onChange={searchField.setText}
+      placeholder="Szukaj: nazwa, marka, EAN, ITM8, dostawca"
+    />
+  )
+
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Ujemne stany</h2>
-        {report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Ujemne stany"
+        freshness={report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />}
+      >
         Artykuły ze stanem na minusie. Stan schodzi poniżej zera, gdy towar się sprzedaje, a nie przyjechał pod tym
         kodem: dostawa weszła pod innym artykułem albo kasa sprzedaje pod złym EAN-em. Dostawa to przyjęcie PZ albo
         towar od innego sklepu. Bez produkcji, mięsa i garmażu, chyba że je włączysz.
-      </p>
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <div className="flex flex-wrap items-start gap-3">
-          <SegmentedField
-            label="Dostawy"
-            options={DELIVERY.map(({ value, label }) => ({ value, label }))}
-            value={delivery.value}
-            onChange={(next) => update({ dostawy: DELIVERY.find((option) => option.value === next)?.param ?? null })}
-          />
-          {delivery.value === 'NO_DELIVERY_SINCE' && (
-            <TextField
-              label={`Dni bez dostawy (domyślnie ${DEFAULT_DAYS})`}
-              inputMode="numeric"
-              value={daysField.text}
-              onChange={(event) => daysField.setText(event.target.value)}
-              error={daysError}
-              className="w-full sm:w-64"
+      <ReportFilters hint={delivery.hint}>
+        <ReportFilterRow>
+          <FilterGroup legend="Dostawy">
+            <SegmentedField
+              label="Dostawy"
+              size="field"
+              options={DELIVERY.map(({ value, label }) => ({ value, label }))}
+              value={delivery.value}
+              onChange={(next) => update({ dostawy: DELIVERY.find((option) => option.value === next)?.param ?? null })}
             />
+          </FilterGroup>
+          {delivery.value === 'NO_DELIVERY_SINCE' && (
+            <FilterGroup legend="Bez dostawy od">
+              <TextField
+                label={`Dni (domyślnie ${DEFAULT_DAYS})`}
+                inputMode="numeric"
+                value={daysField.text}
+                onChange={(event) => daysField.setText(event.target.value)}
+                error={daysError}
+                className="w-full sm:w-44"
+              />
+            </FilterGroup>
           )}
           {delivery.value === 'DELIVERED_IN' && (
-            <>
-              <DateField
-                label="Dostawa od"
-                value={from}
-                max={to}
-                onChange={(next) => update({ od: next || null })}
-                error={periodError}
-                shortcuts={[
-                  { label: 'Tydzień temu', value: addDays(today, -6) },
-                  { label: '30 dni temu', value: addDays(today, -29) },
-                  { label: '90 dni temu', value: addDays(today, -89) },
-                ]}
-                className="w-full sm:w-56"
-              />
-              <DateField
-                label="Dostawa do"
-                value={to}
-                min={from}
-                max={today}
-                onChange={(next) => update({ do: next || null })}
-                shortcuts={[{ label: 'Dziś', value: today }]}
-                className="w-full sm:w-56"
-              />
-            </>
+            <FilterGroup legend="Okres dostawy">
+              <div className="flex flex-wrap items-start gap-3">
+                <DateField
+                  label="Od"
+                  value={from}
+                  max={to}
+                  onChange={(next) => update({ od: next || null })}
+                  error={periodError}
+                  shortcuts={[
+                    { label: 'Tydzień temu', value: addDays(today, -6) },
+                    { label: '30 dni temu', value: addDays(today, -29) },
+                    { label: '90 dni temu', value: addDays(today, -89) },
+                  ]}
+                  className="w-full sm:w-48"
+                />
+                <DateField
+                  label="Do"
+                  value={to}
+                  min={from}
+                  max={today}
+                  onChange={(next) => update({ do: next || null })}
+                  shortcuts={[{ label: 'Dziś', value: today }]}
+                  className="w-full sm:w-48"
+                />
+              </div>
+            </FilterGroup>
           )}
-          <SegmentedField
-            label="Cadencier"
-            options={CADENCIER.map(({ value, label }) => ({ value, label }))}
-            value={cadencier.value}
-            onChange={(next) => update({ cadencier: CADENCIER.find((option) => option.value === next)?.param ?? null })}
-          />
-        </div>
-        <p className="text-sm text-muted-foreground">{delivery.hint}</p>
-        <div className="grid gap-3 lg:grid-cols-2">
-          <NomenclatureTreeField
-            label="Nomenklatura"
-            description="Tylko wybrane rejony, rodziny albo podrodziny. Puste = wszystkie."
-            options={nomenclatures.data}
-            loading={nomenclatures.isPending}
-            value={query.nomenclatures}
-            onChange={(codes) => update({ nom: codes })}
-          />
-          <SearchableSelectField
-            label="Ostatni dostawca"
-            options={[
-              { value: ALL_SUPPLIERS, label: 'Wszyscy dostawcy' },
-              ...(suppliers.without > 0
-                ? [{ value: NO_SUPPLIER, label: `Bez przyjęcia PZ (${suppliers.without})` }]
-                : []),
-              ...suppliers.list.map(([code, { name, count }]) => ({
-                value: code,
-                label: `${code} ${name ?? ''} (${count})`,
-              })),
-            ]}
-            value={supplier}
-            onChange={(next) => update({ dostawca: next === ALL_SUPPLIERS ? null : next })}
-          />
-        </div>
-        <div className="grid gap-3 lg:grid-cols-2">
-          <SwitchField
+          <FilterGroup legend="Cadencier">
+            <SegmentedField
+              label="Cadencier"
+              size="field"
+              options={CADENCIER.map(({ value, label }) => ({ value, label }))}
+              value={cadencier.value}
+              onChange={(next) =>
+                update({ cadencier: CADENCIER.find((option) => option.value === next)?.param ?? null })
+              }
+            />
+          </FilterGroup>
+          <FilterGroup legend="Stan podobnego na plusie">
+            <SegmentedField
+              label="Stan podobnego na plusie"
+              size="field"
+              options={TOLERANCES.map((value) => ({ value: String(value), label: `±${value}%` }))}
+              value={String(query.pairTolerance)}
+              onChange={(next) => update({ tolerancja: next === String(DEFAULT_TOLERANCE) ? null : next })}
+            />
+          </FilterGroup>
+        </ReportFilterRow>
+
+        <ReportFilterGrid>
+          <FilterGroup legend="Nomenklatura">
+            <NomenclatureTreeField
+              label="Nomenklatura"
+              hideLabel
+              options={nomenclatures.data}
+              loading={nomenclatures.isPending}
+              value={query.nomenclatures}
+              onChange={(codes) => update({ nom: codes })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Dostawca">
+            <SearchableSelectField
+              label="Ostatni dostawca"
+              options={[
+                { value: ALL_SUPPLIERS, label: 'Wszyscy dostawcy' },
+                ...(suppliers.without > 0
+                  ? [{ value: NO_SUPPLIER, label: `Bez przyjęcia PZ (${suppliers.without})` }]
+                  : []),
+                ...suppliers.list.map(([code, { name, count }]) => ({
+                  value: code,
+                  label: `${code} ${name ?? ''} (${count})`,
+                })),
+              ]}
+              value={supplier}
+              onChange={(next) => update({ dostawca: next === ALL_SUPPLIERS ? null : next })}
+            />
+          </FilterGroup>
+        </ReportFilterGrid>
+
+        <ReportSwitches>
+          <FilterSwitch
             label="Tylko sprzedające się"
-            description="Artykuły ze sprzedażą w ostatnich 28 dniach: tu najczęściej towar przyjechał pod innym kodem."
+            description="Ze sprzedażą w ostatnich 28 dniach: tu najczęściej towar przyjechał pod innym kodem."
             checked={onlySelling}
             onCheckedChange={(checked) => update({ sprzedaje: checked ? 'tak' : null })}
           />
-          <SwitchField
+          <FilterSwitch
+            label="Tylko z podobnym na plusie"
+            description={`Podobny artykuł (ta sama podrodzina albo marka, podobna nazwa) na plusie bliskim brakującej ilości: przy −100 od +${100 - query.pairTolerance} do +${100 + query.pairTolerance}.`}
+            checked={onlyPaired}
+            onCheckedChange={(checked) => update({ podobne: checked ? 'tak' : null })}
+          />
+          <FilterSwitch
             label="Z produkcją, mięsem i garmażem"
             description="Rejony 24, 36, 46: stany schodzą tam na minus przez produkcję, nie przez złe kody."
             checked={query.withProduction}
             onCheckedChange={(checked) => update({ produkcja: checked ? 'tak' : null })}
           />
-        </div>
-        <div className="grid items-start gap-3 lg:grid-cols-2">
-          <SwitchField
-            label="Tylko z podobnym na plusie"
-            description={`Minus, do którego pasuje podobny artykuł (ta sama podrodzina albo marka, podobna nazwa) ze stanem na plusie bliskim brakującej ilości: przy −100 od +${100 - query.pairTolerance} do +${100 + query.pairTolerance}. Towar przyjechał albo sprzedaje się pod drugim kodem.`}
-            checked={onlyPaired}
-            onCheckedChange={(checked) => update({ podobne: checked ? 'tak' : null })}
-          />
-          <SegmentedField
-            label="Stan podobnego na plusie"
-            options={TOLERANCES.map((value) => ({ value: String(value), label: `±${value}%` }))}
-            value={String(query.pairTolerance)}
-            onChange={(next) => update({ tolerancja: next === String(DEFAULT_TOLERANCE) ? null : next })}
-          />
-        </div>
-      </Card>
-
-      <SearchInput
-        value={searchField.text}
-        onChange={searchField.setText}
-        placeholder="Szukaj: nazwa, marka, EAN, ITM8, dostawca"
-        className="mb-4 max-w-md"
-      />
+        </ReportSwitches>
+      </ReportFilters>
 
       {!valid ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć raportu</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-72 rounded-xl" />
       ) : (
@@ -367,6 +360,7 @@ export function NegativeStockReport({ storeId }: { storeId: string }) {
             onSort={onSort}
             salesFrom={report.data.salesFrom}
             salesTo={report.data.lastSaleDate}
+            search={search}
           />
         </div>
       )}
@@ -382,6 +376,7 @@ function Results({
   onSort,
   salesFrom,
   salesTo,
+  search,
 }: {
   storeId: string
   items: NegativeStockItem[]
@@ -390,6 +385,7 @@ function Results({
   onSort: (column: SortKey) => void
   salesFrom: string
   salesTo: string | null
+  search: ReactNode
 }) {
   const exclusion = useArticleExclusion(storeId, 'NEGATIVE_STOCK')
   // Oznaczone przed chwilą znikają od razu, zanim raport policzy się od nowa.
@@ -414,7 +410,7 @@ function Results({
 
   return (
     <>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ReportStats>
         <StatTile
           label="Artykułów"
           value={formatQuantity(items.length)}
@@ -431,29 +427,74 @@ function Results({
           value={money(items.reduce((sum, item) => sum + item.soldGross, 0))}
           detail={salesPeriod}
         />
-      </div>
+      </ReportStats>
+
+      <ReportToolbar search={search}>
+        <NegativeExcludedDialog storeId={storeId} />
+        <ReportExportButtons
+          storeId={storeId}
+          disabled={items.length === 0}
+          table={() => ({
+            title: 'Ujemne stany',
+            notes: [`Sprzedaż: ${salesPeriod}`, `Artykułów: ${formatQuantity(items.length)}`],
+            columns: [
+              { header: 'ITM8', value: (item) => itm8Label(item.itm8), width: 10 },
+              { header: 'EAN', value: (item) => item.ean, width: 15 },
+              { header: 'Nazwa', value: (item) => item.name, width: 36 },
+              { header: 'Marka', value: (item) => item.brand, width: 14 },
+              { header: 'Cadencier', value: (item) => (item.cadencier ? 'tak' : ''), width: 9 },
+              {
+                header: 'Ostatni dostawca',
+                value: (item) => (item.supplierCode ? `${item.supplierCode} ${item.supplierName ?? ''}` : null),
+                width: 22,
+              },
+              {
+                header: 'Ostatnia dostawa',
+                value: (item) => (item.lastDeliveryDate ? formatDocumentDate(item.lastDeliveryDate) : 'nigdy'),
+                width: 11,
+              },
+              {
+                header: inPeriod ? 'Dostaw w okresie' : 'Dni z dostawą',
+                kind: 'number',
+                value: (item) => (inPeriod ? item.periodDeliveries : item.deliveryDays),
+              },
+              { header: 'Stan', kind: 'number', value: (item) => item.stock },
+              {
+                header: 'Podobny na plusie',
+                value: (item) =>
+                  item.counterparts[0]
+                    ? `+${formatQuantity(item.counterparts[0].stock)} ${item.counterparts[0].name ?? ''}`
+                    : null,
+                width: 30,
+              },
+              { header: 'Wartość stanu', kind: 'money', value: (item) => item.stockValue },
+              { header: 'Sprzedaż 28 dni', kind: 'number', value: (item) => item.soldQuantity },
+              { header: 'Brutto 28 dni', kind: 'money', value: (item) => item.soldGross },
+              {
+                header: 'Ostatnia sprzedaż',
+                value: (item) => (item.lastSale ? formatDocumentDate(item.lastSale) : 'nigdy'),
+                width: 11,
+              },
+            ],
+            rows: items,
+          })}
+        />
+        {items.length > 0 && (
+          <AssignTaskButton
+            size="lg"
+            title={`Ujemne stany: sprawdź ${formatQuantity(items.length)} art.`}
+            items={() => items.map(negativeTaskItem)}
+            source={source}
+          >
+            Zleć wszystkie ({formatQuantity(items.length)})
+          </AssignTaskButton>
+        )}
+      </ReportToolbar>
 
       {items.length === 0 ? (
-        <>
-          <div className="mb-3 flex justify-end">
-            <NegativeExcludedDialog storeId={storeId} />
-          </div>
-          <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-            Żaden artykuł nie spełnia tych filtrów.
-          </p>
-        </>
+        <ReportEmpty />
       ) : (
         <>
-          <div className="mb-3 flex flex-wrap justify-end gap-2">
-            <NegativeExcludedDialog storeId={storeId} />
-            <AssignTaskButton
-              title={`Ujemne stany: sprawdź ${formatQuantity(items.length)} art.`}
-              items={() => items.map(negativeTaskItem)}
-              source={source}
-            >
-              Zleć wszystkie ({formatQuantity(items.length)})
-            </AssignTaskButton>
-          </div>
           <Card className="overflow-clip p-0">
             <div className="overflow-x-auto lg:overflow-x-visible">
               <table className="w-full caption-bottom text-sm">
@@ -461,40 +502,28 @@ function Results({
                   <TableRow>
                     <TaskSelectHead selection={selection} keys={items.slice(0, shown).map((item) => item.itm8)} />
                     <SortableHead column="itm8" {...sorting}>
-                      ITM8
+                      ITM8 / EAN
                     </SortableHead>
-                    <SortableHead column="ean" {...sorting}>
-                      EAN
-                    </SortableHead>
-                    <SortableHead column="name" {...sorting} className="min-w-72">
+                    <SortableHead column="name" {...sorting} className="min-w-56">
                       Nazwa
                     </SortableHead>
-                    <SortableHead column="supplier" {...sorting}>
-                      Ostatni dostawca
-                    </SortableHead>
-                    <SortableHead column="delivery" {...sorting} className="whitespace-nowrap">
+                    <SortableHead column="delivery" {...sorting}>
                       Ostatnia dostawa
-                    </SortableHead>
-                    <SortableHead column="deliveries" align="right" {...sorting} className="whitespace-nowrap">
-                      {inPeriod ? 'Dostaw w okresie' : 'Dni z dostawą'}
                     </SortableHead>
                     <SortableHead column="stock" align="right" {...sorting}>
                       Stan
                     </SortableHead>
-                    <SortableHead column="pair" {...sorting} className="min-w-56 whitespace-nowrap">
+                    <SortableHead column="pair" {...sorting} className="min-w-48">
                       Podobny na plusie
                     </SortableHead>
-                    <SortableHead column="value" align="right" {...sorting} className="whitespace-nowrap">
-                      Wartość stanu
+                    <SortableHead column="value" align="right" {...sorting}>
+                      Wartość
                     </SortableHead>
-                    <SortableHead column="sold" align="right" {...sorting} className="whitespace-nowrap">
+                    <SortableHead column="sold" align="right" {...sorting}>
                       Sprzedaż 28 dni
                     </SortableHead>
-                    <SortableHead column="gross" align="right" {...sorting} className="whitespace-nowrap">
-                      Brutto 28 dni
-                    </SortableHead>
-                    <SortableHead column="lastSale" {...sorting} className="whitespace-nowrap">
-                      Ostatnia sprzedaż
+                    <SortableHead column="lastSale" {...sorting}>
+                      Ost. sprzedaż
                     </SortableHead>
                     {exclusion.canEdit && (
                       <th className="px-2 text-right text-xs font-medium whitespace-nowrap text-muted-foreground">
@@ -508,8 +537,10 @@ function Results({
                     <Fragment key={item.itm8}>
                       <TableRow className={cn(open.has(item.itm8) && 'border-b-0 bg-muted/50')}>
                         <TaskSelectCell selection={selection} rowKey={item.itm8} label={item.name ?? item.itm8} />
-                        <TableCell className="tabular-nums">{itm8Label(item.itm8)}</TableCell>
-                        <TableCell className="tabular-nums">{item.ean ?? '–'}</TableCell>
+                        <TableCell className="tabular-nums">
+                          {itm8Label(item.itm8)}
+                          <div className="text-xs text-muted-foreground">{item.ean ?? '–'}</div>
+                        </TableCell>
                         <TableCell className="whitespace-normal">
                           <div className="flex items-center gap-1.5">
                             <span className="min-w-0">
@@ -531,26 +562,32 @@ function Results({
                             />
                           </div>
                         </TableCell>
-                        <TableCell
-                          className="max-w-56 truncate text-muted-foreground"
-                          title={item.supplierName ?? undefined}
-                        >
-                          {item.supplierCode ? `${item.supplierCode} ${item.supplierName ?? ''}` : '–'}
-                        </TableCell>
-                        <TableCell
-                          className="whitespace-nowrap text-muted-foreground tabular-nums"
-                          title={item.daysSinceDelivery != null ? daysAgo(item.daysSinceDelivery) : undefined}
-                        >
-                          {item.lastDeliveryDate ? (
-                            formatDocumentDate(item.lastDeliveryDate)
-                          ) : (
-                            <span className="rounded-md bg-amber-200 px-1.5 text-xs font-medium text-amber-950 dark:bg-amber-500/30 dark:text-amber-100">
-                              nigdy
+                        <TableCell className="max-w-52">
+                          <div
+                            className="tabular-nums"
+                            title={item.daysSinceDelivery != null ? daysAgo(item.daysSinceDelivery) : undefined}
+                          >
+                            {item.lastDeliveryDate ? (
+                              formatDocumentDate(item.lastDeliveryDate)
+                            ) : (
+                              <span className="rounded-md bg-amber-200 px-1.5 text-xs font-medium text-amber-950 dark:bg-amber-500/30 dark:text-amber-100">
+                                nigdy
+                              </span>
+                            )}
+                            <span className="ml-1.5 text-xs text-muted-foreground">
+                              {inPeriod
+                                ? `${formatQuantity(item.periodDeliveries)}× w okresie`
+                                : `${formatQuantity(item.deliveryDays)} dni z dostawą`}
                             </span>
+                          </div>
+                          {item.supplierCode && (
+                            <div
+                              className="truncate text-xs text-muted-foreground"
+                              title={`${item.supplierCode} ${item.supplierName ?? ''}`}
+                            >
+                              {item.supplierCode} {item.supplierName}
+                            </div>
                           )}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {formatQuantity(inPeriod ? item.periodDeliveries : item.deliveryDays)}
                         </TableCell>
                         <TableCell className="text-right font-medium text-red-700 tabular-nums dark:text-red-400">
                           {formatQuantity(item.stock)}
@@ -573,9 +610,9 @@ function Results({
                         <TableCell className="text-right tabular-nums">{money(item.stockValue)}</TableCell>
                         <TableCell className="text-right tabular-nums">
                           {item.soldQuantity > 0 ? formatQuantity(item.soldQuantity) : '–'}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {item.soldGross !== 0 ? money(item.soldGross) : '–'}
+                          {item.soldGross !== 0 && (
+                            <div className="text-xs text-muted-foreground">{money(item.soldGross)}</div>
+                          )}
                         </TableCell>
                         <TableCell className="text-muted-foreground tabular-nums">
                           {item.lastSale ? formatDocumentDate(item.lastSale) : 'nigdy'}
@@ -589,7 +626,7 @@ function Results({
                       {open.has(item.itm8) && (
                         <TableRow className="bg-muted/50 hover:bg-muted/50">
                           <TableCell
-                            colSpan={12 + (selection.enabled ? 1 : 0) + (exclusion.canEdit ? 1 : 0)}
+                            colSpan={8 + (selection.enabled ? 1 : 0) + (exclusion.canEdit ? 1 : 0)}
                             className="px-4 pt-0 pb-3 whitespace-normal"
                           >
                             <PairComparison storeId={storeId} item={item} />

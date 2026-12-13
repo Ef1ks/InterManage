@@ -2,11 +2,10 @@ import { Fragment } from 'react'
 import { Link } from 'react-router'
 import { TriangleAlertIcon } from 'lucide-react'
 
-import { BackLink } from '@/components/BackLink'
 import { DateField, SegmentedField, SelectField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { ReportFreshness } from '@/components/ReportFreshness'
-import { Button } from '@/components/ui/button'
+import { SearchInput } from '@/components/SearchInput'
 import { Card } from '@/components/ui/card'
 import { formatDocumentDate, formatMoney } from '@/features/documents/format'
 import { useSalesImports } from '@/features/imports/api'
@@ -21,10 +20,21 @@ import {
 } from '@/features/sales/api'
 import { salesPaths } from '@/features/sales/paths'
 import { useReportParams } from '@/features/sales/report-period'
-import { StatTile } from '@/features/sales/report-parts'
+import { FilterGroup, StatTile } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportError,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
 import { todayIso } from '@/lib/dates'
 import { ApiError } from '@/lib/api'
 import type { LoyaltyCategory, LoyaltyLine, LoyaltyQuestion, LoyaltyStatus } from '@/lib/types'
+import { matchesSearch } from '@/lib/search'
+import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 
 type Mode = 'year' | 'custom'
@@ -80,79 +90,143 @@ export function LoyaltyReport({ storeId }: { storeId: string }) {
   const invalid = start > end
   const report = useLoyalty(storeId, { from: start, to: end }, ready && !invalid)
   const status = report.data
+  const searchField = useSearchParamText('szukaj')
 
   return (
     <>
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-
-      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Wierność</h2>
-        {status && <ReportFreshness generatedAt={status.salesReportGeneratedAt} />}
-        {status && <ReportFreshness generatedAt={status.documentsReportGeneratedAt} />}
-      </div>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Wierność"
+        freshness={
+          status && (
+            <>
+              <ReportFreshness generatedAt={status.salesReportGeneratedAt} />
+              <ReportFreshness generatedAt={status.documentsReportGeneratedAt} />
+            </>
+          )
+        }
+      >
         Jak w raporcie wierności z portalu, ale na bieżąco z naszych danych: obrót z bazą to zakup netto z przyjęć PZ od
         538, 88110 i 16538 (refaktury bazy), obrót z dostawcami DDD to zakup netto od dostawców z pliku obrotów z
         portalu (z korektami), a obrót wg FIFO to koszt sprzedaży z raportów sprzedaży. Wierność = (baza + DDD) / FIFO.
         Po kategoriach DDD liczy się jak na portalu: z kolumny pliku obrotów, do której należy zakup dostawcy.
-      </p>
+      </ReportHeader>
 
-      <Card className="mb-4 gap-4 p-4">
-        <SegmentedField
-          label="Okres"
-          options={MODES}
-          value={mode}
-          onChange={(next) =>
-            update(next === 'custom' ? { okres: 'wlasny', od: start, do: end } : { okres: null, od: null, do: null })
-          }
-        />
-        <SegmentedField
-          label="Obrót z dostawcami DDD"
-          options={SOURCES}
-          value={source}
-          onChange={(next) => update({ ddd: next === 'nomenclature' ? 'nomenklatura' : null })}
-        />
-        {mode === 'custom' && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <DateField label="Od" value={start} max={end} onChange={(value) => update({ od: value })} />
-            <DateField
-              label="Do"
-              value={end}
-              min={start}
-              max={today}
-              onChange={(value) => update({ do: value })}
-              error={invalid ? 'Data „do” jest wcześniejsza niż „od”' : undefined}
-            />
-          </div>
-        )}
-        {status && (
-          <p className="border-t pt-4 text-sm text-muted-foreground tabular-nums">
-            <span className="font-medium text-foreground">
-              {formatDocumentDate(status.from)} – {formatDocumentDate(status.to)}
+      <ReportFilters
+        hint={
+          status && (
+            <span className="tabular-nums">
+              <span className="font-medium text-foreground">
+                {formatDocumentDate(status.from)} – {formatDocumentDate(status.to)}
+              </span>
+              {' · '}sprzedaż do {status.lastSaleDate ? formatDocumentDate(status.lastSaleDate) : 'brak'}, dokumenty do{' '}
+              {status.documentsCoveredUntil ? formatDocumentDate(status.documentsCoveredUntil) : 'brak'}
             </span>
-            {' · '}sprzedaż do {status.lastSaleDate ? formatDocumentDate(status.lastSaleDate) : 'brak'}, dokumenty do{' '}
-            {status.documentsCoveredUntil ? formatDocumentDate(status.documentsCoveredUntil) : 'brak'}
-          </p>
-        )}
-      </Card>
+          )
+        }
+      >
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={MODES}
+              value={mode}
+              onChange={(next) =>
+                update(
+                  next === 'custom' ? { okres: 'wlasny', od: start, do: end } : { okres: null, od: null, do: null },
+                )
+              }
+            />
+          </FilterGroup>
+          {mode === 'custom' && (
+            <FilterGroup legend="Daty">
+              <div className="flex flex-wrap items-start gap-3">
+                <DateField
+                  label="Od"
+                  value={start}
+                  max={end}
+                  onChange={(value) => update({ od: value })}
+                  className="w-full sm:w-48"
+                />
+                <DateField
+                  label="Do"
+                  value={end}
+                  min={start}
+                  max={today}
+                  onChange={(value) => update({ do: value })}
+                  error={invalid ? 'Data „do” jest wcześniejsza niż „od”' : undefined}
+                  className="w-full sm:w-48"
+                />
+              </div>
+            </FilterGroup>
+          )}
+          <FilterGroup legend="Obrót z dostawcami DDD">
+            <SegmentedField
+              label="Obrót z dostawcami DDD"
+              size="field"
+              options={SOURCES}
+              value={source}
+              onChange={(next) => update({ ddd: next === 'nomenclature' ? 'nomenklatura' : null })}
+            />
+          </FilterGroup>
+        </ReportFilterRow>
+      </ReportFilters>
 
       {status && <Warnings status={status} />}
 
       {invalid ? null : report.isError && !status ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć wierności</p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError onRetry={() => report.refetch()} />
       ) : !status ? (
         <LoadingPanel className="h-96 rounded-xl" />
       ) : (
         <div className={cn('transition-opacity duration-150', report.isPlaceholderData && 'opacity-60')}>
           {source === 'categories' && <CategorySettings storeId={storeId} status={status} />}
           <Summary status={status} source={source} />
-          <LoyaltyTable status={status} source={source} />
+          <ReportToolbar
+            search={
+              <SearchInput value={searchField.text} onChange={searchField.setText} placeholder="Szukaj: rejon, dział" />
+            }
+          >
+            <ReportExportButtons
+              storeId={storeId}
+              table={() => ({
+                title: 'Wierność',
+                notes: [
+                  `${formatDocumentDate(status.from)} – ${formatDocumentDate(status.to)}`,
+                  SOURCES.find((option) => option.value === source)?.label,
+                ],
+                columns: [
+                  { header: 'Rejon', value: (line) => lineLabel(line), width: 34 },
+                  { header: 'Obrót z bazą', kind: 'money', value: (line) => line.basePurchase },
+                  { header: 'Obrót z DDD', kind: 'money', value: (line) => ddd(line, source) },
+                  { header: 'Obrót wg FIFO', kind: 'money', value: (line) => line.fifoSales },
+                  {
+                    header: 'Wierność %',
+                    kind: 'percent',
+                    value: (line) => {
+                      const index = loyalty(line, source)
+                      return index == null ? null : index * 100
+                    },
+                  },
+                  ...(status.officialTo
+                    ? [
+                        {
+                          header: `Portal do ${formatDocumentDate(status.officialTo)} %`,
+                          kind: 'percent' as const,
+                          value: (line: LoyaltyLine) => (line.officialIndex == null ? null : line.officialIndex * 100),
+                        },
+                      ]
+                    : []),
+                ],
+                rows: status.lines.filter(
+                  (line) =>
+                    line.kind !== 'REGION' ||
+                    matchesSearch([line.code, line.name, line.department], searchField.debounced),
+                ),
+              })}
+            />
+          </ReportToolbar>
+          <LoyaltyTable status={status} source={source} search={searchField.debounced} />
         </div>
       )}
     </>
@@ -210,16 +284,19 @@ function Summary({ status, source }: { status: LoyaltyStatus; source: Source }) 
   const total = status.lines.find((line) => line.kind === 'TOTAL')
   if (!total) return null
   return (
-    <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <ReportStats>
       <StatTile label="Wierność sklepu" value={formatIndex(loyalty(total, source))} tone="strong" />
       <StatTile label="Obrót z bazą" value={formatMoney(total.basePurchase)} />
       <StatTile label="Obrót z dostawcami DDD" value={formatMoney(ddd(total, source))} />
       <StatTile label="Obrót wg FIFO" value={formatMoney(total.fifoSales)} />
-    </div>
+    </ReportStats>
   )
 }
 
-function LoyaltyTable({ status, source }: { status: LoyaltyStatus; source: Source }) {
+const lineLabel = (line: LoyaltyLine) =>
+  line.kind === 'REGION' ? `${line.code} ${line.name}` : line.kind === 'TOTAL' ? 'Razem' : (line.name ?? '')
+
+function LoyaltyTable({ status, source, search }: { status: LoyaltyStatus; source: Source; search: string }) {
   const official = status.officialTo != null
   const departments: { name: string; regions: LoyaltyLine[]; sum: LoyaltyLine | undefined }[] = []
   for (const line of status.lines) {
@@ -229,7 +306,7 @@ function LoyaltyTable({ status, source }: { status: LoyaltyStatus; source: Sourc
         group = { name: line.department ?? '', regions: [], sum: undefined }
         departments.push(group)
       }
-      group.regions.push(line)
+      if (matchesSearch([line.code, line.name, line.department], search)) group.regions.push(line)
     } else if (line.kind === 'DEPARTMENT') {
       const group = departments.find((department) => department.name === line.name)
       if (group) group.sum = line

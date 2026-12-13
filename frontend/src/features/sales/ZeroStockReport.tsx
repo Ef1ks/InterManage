@@ -3,7 +3,7 @@ import { ChevronRightIcon, DownloadIcon, PrinterIcon, ShoppingCartIcon, Triangle
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
+import { SearchInput } from '@/components/SearchInput'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -12,8 +12,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatQuantity } from '@/features/documents/format'
 import { useSalesNomenclatures, useZeroStock, useZeroStockPdf } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
-import { salesPaths } from '@/features/sales/paths'
-import { nomenclatureName } from '@/features/sales/report-parts'
+import { nomenclatureName, StatTile } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import { ReportEmpty, ReportError, ReportHeader, ReportStats, ReportToolbar } from '@/features/sales/report-layout'
+import { matchesSearch } from '@/lib/search'
+import { useSearchParamText } from '@/lib/use-search-param-text'
 import { ExclusionButtons, ReportExcludedDialog, useArticleExclusion } from '@/features/sales/ReportExcludedArticles'
 import { ZeroStockOrderDialog } from '@/features/sales/ZeroStockOrderDialog'
 import { AssignTaskButton } from '@/features/tasks/AssignTaskButton'
@@ -54,11 +57,14 @@ export function ZeroStockReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
-      <h2 className="mb-1 text-xl font-semibold tracking-tight">Raport zerówek</h2>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
+      <ReportHeader
+        title="Raport zerówek"
+        freshness={
+          confirmed.length > 0 && report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />
+        }
+      >
         Artykuły aktywne w cadencier, których stan w kartotece to 0, w wybranych rejonach, rodzinach i podrodzinach.
-      </p>
+      </ReportHeader>
 
       {picking ? (
         <NomenclaturePicker storeId={storeId} value={draft} onChange={setDraft} onConfirm={confirm} />
@@ -68,7 +74,7 @@ export function ZeroStockReport({ storeId }: { storeId: string }) {
 
       {confirmed.length > 0 &&
         (report.isError ? (
-          <p className="text-sm text-destructive">Nie udało się wczytać raportu.</p>
+          <ReportError onRetry={() => report.refetch()} />
         ) : !report.data ? (
           <LoadingPanel className="h-72 rounded-xl" />
         ) : (
@@ -270,7 +276,17 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
         .filter((group) => group.items.length > 0),
     [report.groups, exclusion.hidden],
   )
+  const searchField = useSearchParamText('szukaj')
+  const shownGroups = groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) =>
+        matchesSearch([item.name, item.brand, item.ean, item.itm8], searchField.debounced),
+      ),
+    }))
+    .filter((group) => group.items.length > 0)
   const items = useMemo(() => groups.flatMap((group) => group.items), [groups])
+  const shownItems = shownGroups.flatMap((group) => group.items)
   const onPdfError = (error: unknown) =>
     toast.error(error instanceof ApiError ? error.message : 'Nie udało się przygotować wydruku')
   const empty = items.length === 0
@@ -291,67 +307,92 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
         </p>
       )}
 
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h3 className="font-semibold tabular-nums">Artykułów: {items.length}</h3>
-          <ReportFreshness generatedAt={report.stockReportGeneratedAt} />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <ReportExcludedDialog
-            storeId={storeId}
-            report="ZERO_STOCK"
-            title="Zablokowane"
-            description="Zablokowane artykuły nie trafiają do raportu zerówek ani na wydruk, nawet przy stanie 0. Lista jest wspólna dla całego sklepu."
+      <ReportStats>
+        <StatTile label="Artykułów ze stanem 0" value={formatQuantity(items.length)} tone="strong" />
+      </ReportStats>
+
+      <ReportToolbar
+        search={
+          <SearchInput
+            value={searchField.text}
+            onChange={searchField.setText}
+            placeholder="Szukaj: nazwa, marka, EAN, ITM8"
           />
-          {!empty && (
-            <AssignTaskButton
-              size="default"
-              className="h-10"
-              title={`Zerówki: sprawdź ${items.length} art.`}
-              items={() =>
-                items.map((item) => ({
-                  itm8: item.itm8,
-                  ean: item.ean,
-                  name: [item.name, item.brand].filter(Boolean).join(' · ') || item.itm8,
-                  details: `stan ${taskNumber(item.stock, 3)}`,
-                }))
-              }
-              source={taskSource}
-            >
-              Zleć wszystkie ({items.length})
-            </AssignTaskButton>
-          )}
-          <Button
-            variant="outline"
+        }
+      >
+        <ReportExcludedDialog
+          storeId={storeId}
+          report="ZERO_STOCK"
+          title="Zablokowane"
+          description="Zablokowane artykuły nie trafiają do raportu zerówek ani na wydruk, nawet przy stanie 0. Lista jest wspólna dla całego sklepu."
+        />
+        {!empty && (
+          <AssignTaskButton
             size="lg"
-            loading={pdf.download.isPending}
-            disabled={empty}
-            onClick={() => pdf.download.mutate(codes, { onError: onPdfError })}
+            title={`Zerówki: sprawdź ${items.length} art.`}
+            items={() =>
+              items.map((item) => ({
+                itm8: item.itm8,
+                ean: item.ean,
+                name: [item.name, item.brand].filter(Boolean).join(' · ') || item.itm8,
+                details: `stan ${taskNumber(item.stock, 3)}`,
+              }))
+            }
+            source={taskSource}
           >
-            <DownloadIcon />
-            Pobierz PDF
-          </Button>
-          <Button
-            variant="outline"
-            size="lg"
-            loading={pdf.print.isPending}
-            disabled={empty}
-            onClick={() => pdf.print.mutate(codes, { onError: onPdfError })}
-          >
-            <PrinterIcon />
-            Drukuj
-          </Button>
-          <Button size="lg" disabled={empty} onClick={() => setOrdering(true)}>
-            <ShoppingCartIcon />
-            Stwórz zamówienie
-          </Button>
-        </div>
-      </div>
+            Zleć wszystkie ({items.length})
+          </AssignTaskButton>
+        )}
+        <Button
+          variant="outline"
+          size="lg"
+          loading={pdf.download.isPending}
+          disabled={empty}
+          onClick={() => pdf.download.mutate(codes, { onError: onPdfError })}
+        >
+          <DownloadIcon />
+          Pobierz PDF
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          loading={pdf.print.isPending}
+          disabled={empty}
+          onClick={() => pdf.print.mutate(codes, { onError: onPdfError })}
+        >
+          <PrinterIcon />
+          Drukuj
+        </Button>
+        <ReportExportButtons
+          storeId={storeId}
+          print={false}
+          disabled={shownItems.length === 0}
+          table={() => ({
+            title: 'Raport zerówek',
+            notes: [`Nomenklatura: ${report.selection.map((option) => option.code).join(', ')}`],
+            columns: [
+              { header: 'Nomenklatura', value: (row) => row.group, width: 28 },
+              { header: 'ITM8', value: (row) => row.item.itm8.replace(/^0+/, ''), width: 10 },
+              { header: 'EAN', value: (row) => row.item.ean, width: 15 },
+              { header: 'Nazwa', value: (row) => row.item.name, width: 36 },
+              { header: 'Marka', value: (row) => row.item.brand, width: 14 },
+              { header: 'Stan', kind: 'number', value: (row) => row.item.stock ?? 0 },
+            ],
+            rows: shownGroups.flatMap((group) =>
+              group.items.map((item) => ({ group: `${group.code} ${group.name ?? ''}`, item })),
+            ),
+          })}
+        />
+        <Button size="lg" disabled={empty} onClick={() => setOrdering(true)}>
+          <ShoppingCartIcon />
+          Stwórz zamówienie
+        </Button>
+      </ReportToolbar>
 
       {empty ? (
-        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-          W wybranych nomenklaturach nie ma artykułów z cadencier ze stanem 0.
-        </p>
+        <ReportEmpty>W wybranych nomenklaturach nie ma artykułów z cadencier ze stanem 0.</ReportEmpty>
+      ) : shownItems.length === 0 ? (
+        <ReportEmpty>Żaden artykuł nie pasuje do wyszukiwania.</ReportEmpty>
       ) : (
         <Card className="overflow-clip p-0">
           <Table>
@@ -366,7 +407,7 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
               </TableRow>
             </TableHeader>
             <TableBody>
-              {groups.flatMap((group) => [
+              {shownGroups.flatMap((group) => [
                 <TableRow key={group.code} className="bg-muted hover:bg-muted">
                   <TableCell colSpan={exclusion.canEdit ? 6 : 5} className="font-medium">
                     <span className="text-muted-foreground tabular-nums">{group.code}</span> {group.name}

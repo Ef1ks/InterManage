@@ -8,6 +8,8 @@ import org.springframework.data.domain.Persistable;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -22,6 +24,7 @@ public class RequestLogEntry implements Persistable<UUID> {
 
     private static final int PATH_LENGTH = 500;
     private static final int USER_AGENT_LENGTH = 300;
+    private static final int ROUTE_LENGTH = 300;
 
     @Id
     private UUID id;
@@ -62,11 +65,27 @@ public class RequestLogEntry implements Persistable<UUID> {
     @Column(updatable = false, columnDefinition = "text")
     private String body;
 
+    @Enumerated(EnumType.STRING)
+    @Column(updatable = false, length = 10)
+    private RequestOrigin origin;
+
+    @Column(updatable = false, length = ROUTE_LENGTH)
+    private String route;
+
     protected RequestLogEntry() {
     }
 
     public RequestLogEntry(Instant occurredAt, String method, String path, int status, int durationMs, String ip,
             UUID userId, String username, UUID storeId, String userAgent, String query, String body) {
+        this(occurredAt, method, path, status, durationMs, ip, userId, username, storeId, userAgent, query, body,
+                null, null);
+    }
+
+    public RequestLogEntry(Instant occurredAt, String method, String path, int status, int durationMs, String ip,
+            UUID userId, String username, UUID storeId, String userAgent, String query, String body,
+            RequestOrigin origin, String route) {
+        this.origin = origin;
+        this.route = LogText.cut(route, ROUTE_LENGTH);
         this.id = UuidV7.at(occurredAt);
         this.occurredAt = occurredAt;
         this.method = LogText.cut(method, 10);
@@ -141,5 +160,15 @@ public class RequestLogEntry implements Persistable<UUID> {
     /** Treść żądania zmieniającego dane, bez sekretów i skrócona. */
     public String getBody() {
         return body;
+    }
+
+    /** Kto wywołał żądanie; {@code null}, gdy program tego nie podał (i przy wpisach sprzed V268). */
+    public RequestOrigin getOrigin() {
+        return origin;
+    }
+
+    /** Wzorzec ścieżki z kontrolera, np. {@code /api/stores/{storeId}/ksef}; {@code null} przed kontrolerem. */
+    public String getRoute() {
+        return route;
     }
 }

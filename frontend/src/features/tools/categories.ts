@@ -12,6 +12,7 @@ import {
   FileTextIcon,
   HamIcon,
   IdCardIcon,
+  MailOpenIcon,
   MapIcon,
   ReceiptTextIcon,
   ScrollTextIcon,
@@ -57,6 +58,7 @@ export const TOOL_ROUTES: Record<ToolCategory, { path: string; icon: LucideIcon 
   STORE_RESULTS: { path: '/wyniki-sklepow', icon: TrophyIcon },
   SHELF_MAP: { path: '/mapa-sklepu', icon: MapIcon },
   BUTCHER_PRODUCTION: { path: '/karty-haccp', icon: HamIcon },
+  SUPPLIER_OFFERS: { path: '/oferty-hurtowni', icon: MailOpenIcon },
 }
 
 /** Czy kategoria to narzędzie ze stroną (a nie np. zawartość pulpitu). */

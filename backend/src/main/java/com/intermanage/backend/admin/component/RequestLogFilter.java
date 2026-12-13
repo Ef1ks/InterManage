@@ -11,7 +11,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.util.ContentCachingRequestWrapper;
+import org.springframework.web.util.pattern.PathPattern;
 
 import com.intermanage.backend.admin.entity.RequestLogEntry;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
@@ -23,7 +25,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * Każde żądanie do API w logach panelu administratora: metoda, ścieżka, parametry, status, czas, adres IP, konto, sklep
- * z adresu i przeglądarka, a przy żądaniach zmieniających dane (nie GET) ich treść, bez sekretów
+ * z adresu, przeglądarka, wzorzec ścieżki z kontrolera (do opisu, {@link RequestDescriptions}) i to, kto wywołał
+ * żądanie (osoba czy automat, nagłówek {@value #ORIGIN_HEADER} albo stałe źródło endpointu), a przy żądaniach zmieniających dane (nie GET) ich treść, bez sekretów
  * ({@link RequestLogContent}). Stoi w łańcuchu Spring Security przed limitami zapytań, więc widzi też odrzucone
  * limitem (429) i bez logowania (401); osobę bierze z kontekstu po przejściu łańcucha.
  * Pomija udane odczyty samego panelu (ogon logów odświeżany co 2 s zalałby tabelę); odrzucone zostają.
@@ -32,12 +35,17 @@ public class RequestLogFilter extends OncePerRequestFilter {
 
     private static final Pattern STORE_PATH = Pattern.compile("^/api/stores/([0-9a-fA-F-]{36})(?:/.*)?$");
 
+    /** Kto wywołał żądanie w przeglądarce: {@code user} albo {@code auto} (frontend, lib/request-origin.ts). */
+    public static final String ORIGIN_HEADER = "X-Request-Origin";
+
     private final AdminLogBuffer buffer;
     private final RequestLogContent content;
+    private final RequestDescriptions descriptions;
 
-    public RequestLogFilter(AdminLogBuffer buffer, RequestLogContent content) {
+    public RequestLogFilter(AdminLogBuffer buffer, RequestLogContent content, RequestDescriptions descriptions) {
         this.buffer = buffer;
         this.content = content;
+        this.descriptions = descriptions;
     }
 
     /** Treść zapisujemy tylko z żądań zmieniających dane. */
@@ -93,9 +101,21 @@ public class RequestLogFilter extends OncePerRequestFilter {
             username = principal.getUsername();
         }
         int durationMs = (int) Math.min(Integer.MAX_VALUE, (System.nanoTime() - started) / 1_000_000);
+        String route = routeOf(request);
+        RequestDescriptions.Entry described = descriptions.find(request.getMethod(), route, request.getRequestURI());
         buffer.request(new RequestLogEntry(at, request.getMethod(), request.getRequestURI(), status, durationMs,
                 request.getRemoteAddr(), userId, username, storeOf(request.getRequestURI()),
-                request.getHeader(HttpHeaders.USER_AGENT), content.query(request), body(request, cached)));
+                request.getHeader(HttpHeaders.USER_AGENT), content.query(request), body(request, cached),
+                descriptions.origin(described, request.getHeader(ORIGIN_HEADER)), route));
+    }
+
+    /** Wzorzec ścieżki z kontrolera, który obsłużył żądanie; {@code null}, gdy nie doszło do kontrolera. */
+    private static String routeOf(HttpServletRequest request) {
+        Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        if (pattern instanceof PathPattern parsed) {
+            return parsed.getPatternString();
+        }
+        return pattern instanceof String text && text.startsWith("/api/") ? text : null;
     }
 
     private String body(HttpServletRequest request, ContentCachingRequestWrapper cached) {

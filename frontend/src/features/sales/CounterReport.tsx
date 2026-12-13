@@ -2,8 +2,8 @@ import { Fragment, type ReactNode, type UIEvent, useMemo, useRef, useState } fro
 import { ChevronRightIcon, DownloadIcon, Link2Icon, PrinterIcon, TriangleAlertIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { BackLink } from '@/components/BackLink'
 import { MultiComboboxField, SegmentedField, SwitchField } from '@/components/form'
+import { SearchInput } from '@/components/SearchInput'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -27,8 +27,18 @@ import {
 } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { displayCode, LEVEL_STYLES } from '@/features/sales/nomenclature-levels'
-import { salesPaths } from '@/features/sales/paths'
-import { formatPercent } from '@/features/sales/report-parts'
+import { ReportExportButtons } from '@/features/sales/report-export'
+import {
+  ReportEmpty,
+  ReportError,
+  ReportFilterGrid,
+  ReportFilterRow,
+  ReportFilters,
+  ReportHeader,
+  ReportStats,
+  ReportToolbar,
+} from '@/features/sales/report-layout'
+import { FilterGroup, formatPercent } from '@/features/sales/report-parts'
 import {
   lastCompleteDay,
   MODE_PARAMS,
@@ -39,6 +49,8 @@ import {
 import { dayCount, daysLabel, formatRange, PERIOD_MODES } from '@/features/sales/periods'
 import { ApiError } from '@/lib/api'
 import type { CounterArticle, CounterFigures, CounterMetric, CounterReport as Report, CounterValues } from '@/lib/types'
+import { matchesSearch } from '@/lib/search'
+import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -120,99 +132,110 @@ export function CounterReport({ storeId }: { storeId: string }) {
 
   return (
     <>
-      {/* Kolumn jest dużo, więc raport bierze całą szerokość strony (AppLayout). */}
-      <span data-wide-page hidden />
-      <BackLink to={salesPaths.overview}>Wszystkie raporty</BackLink>
+      <ReportHeader
+        title="Raport lady"
+        freshness={overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
+      >
+        Sprzedaż, marża po likwidacjach i udział rejonów lady (mięso, wędliny, sery, garmaż, ryby) od rejonu do
+        artykułu, także w porównaniu z innymi sklepami.
+      </ReportHeader>
 
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-xl font-semibold tracking-tight">Raport lady</h2>
-        {overview.data && <ReportFreshness generatedAt={overview.data.lastReportGeneratedAt} />}
-      </div>
-
-      <Card className="mb-4 gap-4 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedField
-            label="Okres"
-            options={PERIOD_MODES}
-            value={mode}
-            onChange={(next) => update({ okres: MODE_PARAMS[next] })}
-          />
-          <Button size="lg" disabled={!report.data || !!customError} onClick={() => setPrintOpen(true)}>
-            <PrinterIcon />
-            Wydruk
-          </Button>
-        </div>
-
-        <PeriodPicker period={period} update={update} />
-
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-4 border-t pt-4">
-          <ChipGroup label="Rejony">
-            {REGIONS.map((region) => (
-              <Chip key={region.code} active={regions.includes(region.code)} onClick={() => toggleRegion(region.code)}>
-                <span className="text-xs opacity-70 tabular-nums">{region.code}</span> {region.label}
-              </Chip>
-            ))}
-          </ChipGroup>
-          <ChipGroup label="Miary w tabeli">
-            {METRICS.map((metric) => (
-              <Chip key={metric.key} active={metrics.includes(metric.key)} onClick={() => toggleMetric(metric.key)}>
-                {metric.label}
-              </Chip>
-            ))}
-          </ChipGroup>
-          <SegmentedField
-            label="Sprzedaż"
-            options={[
-              { value: 'GROSS', label: 'Brutto' },
-              { value: 'NET', label: 'Netto' },
-            ]}
-            value={basis}
-            onChange={(next) => update({ sprzedaz: next === 'NET' ? 'netto' : null })}
-          />
-        </div>
-
+      <ReportFilters
+        hint={
+          !customError && (
+            <span className="tabular-nums">
+              <span className="font-medium text-foreground">{formatRange(range)}</span> · {daysLabel(dayCount(range))}
+            </span>
+          )
+        }
+      >
+        <ReportFilterRow>
+          <FilterGroup legend="Okres">
+            <SegmentedField
+              label="Okres"
+              size="field"
+              options={PERIOD_MODES}
+              value={mode}
+              onChange={(next) => update({ okres: MODE_PARAMS[next] })}
+            />
+          </FilterGroup>
+          <FilterGroup legend="Data">
+            <PeriodPicker period={period} update={update} />
+          </FilterGroup>
+          <FilterGroup legend="Sprzedaż">
+            <SegmentedField
+              label="Sprzedaż"
+              size="field"
+              options={[
+                { value: 'GROSS', label: 'Brutto' },
+                { value: 'NET', label: 'Netto' },
+              ]}
+              value={basis}
+              onChange={(next) => update({ sprzedaz: next === 'NET' ? 'netto' : null })}
+            />
+          </FilterGroup>
+        </ReportFilterRow>
+        <ReportFilterRow>
+          <FilterGroup legend="Rejony">
+            <div role="group" aria-label="Rejony" className="flex flex-wrap gap-1.5">
+              {REGIONS.map((region) => (
+                <Chip
+                  key={region.code}
+                  active={regions.includes(region.code)}
+                  onClick={() => toggleRegion(region.code)}
+                >
+                  <span className="text-xs opacity-70 tabular-nums">{region.code}</span> {region.label}
+                </Chip>
+              ))}
+            </div>
+          </FilterGroup>
+          <FilterGroup legend="Miary w tabeli">
+            <div role="group" aria-label="Miary w tabeli" className="flex flex-wrap gap-1.5">
+              {METRICS.map((metric) => (
+                <Chip key={metric.key} active={metrics.includes(metric.key)} onClick={() => toggleMetric(metric.key)}>
+                  {metric.label}
+                </Chip>
+              ))}
+            </div>
+          </FilterGroup>
+        </ReportFilterRow>
         {(options.data?.length ?? 0) > 0 && (
-          <MultiComboboxField
-            label="Porównaj ze sklepami"
-            description={`Twoje sklepy i sklepy zaprzyjaźnione, najwyżej ${MAX_COMPARED}. Puste = tylko ten sklep.`}
-            options={(options.data ?? []).map((store) => ({
-              value: store.id,
-              label: `${store.number} ${store.name}`,
-              hint: store.partner ? 'zaprzyjaźniony' : undefined,
-            }))}
-            value={compared}
-            onChange={(stores) => {
-              if (stores.length > MAX_COMPARED) toast.warning(`Porównać można najwyżej ${MAX_COMPARED} sklepów naraz.`)
-              update({ sklep: stores.slice(0, MAX_COMPARED) })
-            }}
-            placeholder="Wybierz sklepy…"
-            className="max-w-3xl"
-          />
+          <ReportFilterGrid>
+            <FilterGroup legend="Porównanie">
+              <MultiComboboxField
+                label="Porównaj ze sklepami"
+                description={`Twoje sklepy i sklepy zaprzyjaźnione, najwyżej ${MAX_COMPARED}. Puste = tylko ten sklep.`}
+                options={(options.data ?? []).map((store) => ({
+                  value: store.id,
+                  label: `${store.number} ${store.name}`,
+                  hint: store.partner ? 'zaprzyjaźniony' : undefined,
+                }))}
+                value={compared}
+                onChange={(stores) => {
+                  if (stores.length > MAX_COMPARED)
+                    toast.warning(`Porównać można najwyżej ${MAX_COMPARED} sklepów naraz.`)
+                  update({ sklep: stores.slice(0, MAX_COMPARED) })
+                }}
+                placeholder="Wybierz sklepy…"
+              />
+            </FilterGroup>
+          </ReportFilterGrid>
         )}
-
-        {!customError && (
-          <p className="border-t pt-4 text-sm tabular-nums">
-            <span className="font-medium">{formatRange(range)}</span>
-            <span className="text-muted-foreground"> · {daysLabel(dayCount(range))}</span>
-          </p>
-        )}
-      </Card>
+      </ReportFilters>
 
       {customError ? null : report.isError && !report.data ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Nie udało się policzyć raportu</p>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            {report.error instanceof ApiError ? report.error.message : 'Spróbuj ponownie za chwilę.'}
-          </p>
-          <Button variant="outline" onClick={() => report.refetch()}>
-            Spróbuj ponownie
-          </Button>
-        </Card>
+        <ReportError error={report.error} onRetry={() => report.refetch()} />
       ) : !report.data ? (
         <LoadingPanel className="h-96 rounded-xl" />
       ) : (
         <div className={cn('transition-opacity duration-150', report.isPlaceholderData && 'opacity-60')}>
-          <ReportBody storeId={storeId} report={report.data} metrics={metrics} basis={basis} />
+          <ReportBody
+            storeId={storeId}
+            report={report.data}
+            metrics={metrics}
+            basis={basis}
+            onPrint={() => setPrintOpen(true)}
+          />
         </div>
       )}
 
@@ -226,15 +249,6 @@ export function CounterReport({ storeId }: { storeId: string }) {
         />
       )}
     </>
-  )
-}
-
-function ChipGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
-    </div>
   )
 }
 
@@ -261,12 +275,41 @@ function ReportBody({
   report,
   metrics,
   basis,
+  onPrint,
 }: {
   storeId: string
   report: Report
   metrics: CounterMetric[]
   basis: Basis
+  onPrint: () => void
 }) {
+  const searchField = useSearchParamText('szukaj')
+  const search = searchField.debounced
+  // Wyszukiwanie zostawia artykuły pasujące do nazwy, marki albo ITM8 i rozwija ich podrodziny.
+  const regions = useMemo(
+    () =>
+      search === ''
+        ? report.regions
+        : report.regions
+            .map((region) => ({
+              ...region,
+              families: region.families
+                .map((family) => ({
+                  ...family,
+                  subfamilies: family.subfamilies
+                    .map((subfamily) => ({
+                      ...subfamily,
+                      articles: subfamily.articles.filter((article) =>
+                        matchesSearch([article.name, article.brand, article.itm8], search),
+                      ),
+                    }))
+                    .filter((subfamily) => subfamily.articles.length > 0),
+                }))
+                .filter((family) => family.subfamilies.length > 0),
+            }))
+            .filter((region) => region.families.length > 0),
+    [report.regions, search],
+  )
   // Rejony i rodziny są otwarte od startu (tak wyglądał arkusz), podrodziny otwierają się do artykułów.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set())
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
@@ -280,7 +323,7 @@ function ReportBody({
       else next.add(key)
       return next
     })
-  const allSubfamilies = report.regions.flatMap((region) =>
+  const allSubfamilies = regions.flatMap((region) =>
     region.families.flatMap((family) => family.subfamilies.map((sub) => sub.code)),
   )
   const allOpen = allSubfamilies.length > 0 && allSubfamilies.every((code) => opened.has(code))
@@ -310,13 +353,7 @@ function ReportBody({
         </div>
       )}
 
-      <div
-        className={cn(
-          'mb-4 grid gap-3 sm:grid-cols-2',
-          stores.length >= 3 && 'lg:grid-cols-3',
-          stores.length >= 4 && '2xl:grid-cols-6',
-        )}
-      >
+      <ReportStats>
         {stores.map((store, index) => (
           <StoreTile
             key={store.id}
@@ -327,31 +364,70 @@ function ReportBody({
             own={index === 0}
           />
         ))}
-      </div>
+      </ReportStats>
 
-      {report.regions.length === 0 ? (
-        <Card className="items-center px-6 py-10 text-center">
-          <p className="font-medium">Brak sprzedaży lady w tym okresie</p>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Wybierz inny okres albo wgraj raport sprzedaży w Imporcie danych.
-          </p>
-        </Card>
+      <ReportToolbar
+        search={
+          <SearchInput
+            value={searchField.text}
+            onChange={searchField.setText}
+            placeholder="Szukaj artykułu: nazwa, marka, ITM8"
+          />
+        }
+      >
+        {search === '' && regions.length > 0 && (
+          <Button variant="outline" size="lg" onClick={() => setOpened(allOpen ? new Set() : new Set(allSubfamilies))}>
+            {allOpen ? 'Zwiń artykuły' : 'Rozwiń wszystkie artykuły'}
+          </Button>
+        )}
+        <ReportExportButtons
+          storeId={storeId}
+          print={false}
+          disabled={regions.length === 0}
+          table={() => ({
+            title: 'Raport lady',
+            notes: [formatRange({ from: report.from, to: report.to })],
+            columns: [
+              { header: 'Poziom', value: (row) => row.level, width: 10 },
+              { header: 'Kod', value: (row) => row.code, width: 10 },
+              { header: 'Nazwa', value: (row) => row.name, width: 34 },
+              ...metrics.flatMap((metric) =>
+                stores.map((store, index) => ({
+                  header: `${metricLabel(metric, basis)} ${store.number}`,
+                  kind: (metric === 'MARGIN_PERCENT' || metric === 'SHARE'
+                    ? 'percent'
+                    : metric === 'QUANTITY'
+                      ? 'number'
+                      : 'money') as 'percent' | 'number' | 'money',
+                  value: (row: CounterExportRow) => {
+                    const figures = row.values[index]
+                    return figures ? metricNumber(metric, figures, basis) : null
+                  },
+                })),
+              ),
+            ],
+            rows: counterExportRows(regions, report.total),
+          })}
+        />
+        <Button variant="outline" size="lg" onClick={onPrint}>
+          <PrinterIcon />
+          Wydruk
+        </Button>
+      </ReportToolbar>
+
+      {regions.length === 0 ? (
+        <ReportEmpty>
+          {search
+            ? 'Żaden artykuł nie pasuje do wyszukiwania.'
+            : 'Brak sprzedaży lady w tym okresie. Wybierz inny okres albo wgraj raport sprzedaży w Imporcie danych.'}
+        </ReportEmpty>
       ) : (
         <>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-            <span>
-              {compared
-                ? `W wierszu największa wartość na zielono, najmniejsza na czerwono. Pod liczbą sklepu różnica względem ${stores[0].number}.`
-                : 'Dołóż sklep do porównania, żeby zobaczyć różnice.'}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setOpened(allOpen ? new Set() : new Set(allSubfamilies))}
-            >
-              {allOpen ? 'Zwiń artykuły' : 'Rozwiń wszystkie artykuły'}
-            </Button>
-          </div>
+          <p className="mb-2 text-sm text-muted-foreground">
+            {compared
+              ? `W wierszu największa wartość na zielono, najmniejsza na czerwono. Pod liczbą sklepu różnica względem ${stores[0].number}.`
+              : 'Dołóż sklep do porównania, żeby zobaczyć różnice.'}
+          </p>
           {/*
             Jeden pasek przewijania w pionie (strony). Tabela przewija się tylko w bok: nagłówek klei się pod nagłówkiem
             aplikacji, „Razem lada” z poziomym paskiem do dołu okna, a trzy części mają te same kolumny i przesuwają się
@@ -411,7 +487,7 @@ function ReportBody({
               <table className={TABLE_CLASS} style={{ width: tableWidth }}>
                 <Columns {...columnSpec} />
                 <tbody>
-                  {report.regions.map((region) => {
+                  {regions.map((region) => {
                     const regionOpen = !closed.has(region.code)
                     return (
                       <Fragment key={region.code}>
@@ -446,7 +522,7 @@ function ReportBody({
                                 />
                                 {familyOpen &&
                                   family.subfamilies.map((subfamily) => {
-                                    const subfamilyOpen = opened.has(subfamily.code)
+                                    const subfamilyOpen = search !== '' || opened.has(subfamily.code)
                                     return (
                                       <Fragment key={subfamily.code}>
                                         <GroupRow
@@ -816,6 +892,30 @@ function CounterLinkDialog({
 }
 
 /** Wartość miary jako liczba (do różnicy między sklepami). */
+type CounterExportRow = { level: string; code: string; name: string | null; values: CounterValues }
+
+/** Wiersze Excela w kolejności drzewa: rejon, rodzina, podrodzina, jej artykuły, na końcu „Razem lada”. */
+function counterExportRows(regions: Report['regions'], total: CounterValues): CounterExportRow[] {
+  return [
+    ...regions.flatMap((region) => [
+      { level: 'Rejon', code: displayCode(region.code), name: region.name, values: region.values },
+      ...region.families.flatMap((family) => [
+        { level: 'Rodzina', code: displayCode(family.code), name: family.name, values: family.values },
+        ...family.subfamilies.flatMap((subfamily) => [
+          { level: 'Podrodzina', code: displayCode(subfamily.code), name: subfamily.name, values: subfamily.values },
+          ...subfamily.articles.map((article) => ({
+            level: 'Artykuł',
+            code: shortItm8(article.itm8),
+            name: [article.name, article.brand].filter(Boolean).join(' · '),
+            values: article.values,
+          })),
+        ]),
+      ]),
+    ]),
+    { level: '', code: '', name: 'Razem lada', values: total },
+  ]
+}
+
 function metricNumber(metric: CounterMetric, figures: CounterFigures, basis: Basis): number | null {
   switch (metric) {
     case 'QUANTITY':
