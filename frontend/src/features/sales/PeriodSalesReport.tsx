@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { useLoadMore } from '@/lib/use-load-more'
 import { LST_FOLDER, lstFile, lstFileName } from '@/features/data-entry/lst-file'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
-import { MultiComboboxField, NomenclatureTreeField, SegmentedField } from '@/components/form'
+import { MultiComboboxField, NomenclatureTreeField, SegmentedField, SelectField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
@@ -21,6 +21,7 @@ import {
   usePeriodSalesArticles,
   usePeriodSalesPeriods,
   usePeriodSalesPdf,
+  useCounterStores,
   useSalesNomenclatures,
   useSalesReportsOverview,
   useTurnoverSuppliers,
@@ -47,6 +48,7 @@ import {
 import { SalesChartDialog } from '@/features/sales/SalesChartDialog'
 import { ApiError, saveBlob } from '@/lib/api'
 import type {
+  CounterStoreOption,
   PeriodSalesBreakdown,
   PeriodSalesDepth,
   PeriodSalesFigures,
@@ -118,8 +120,30 @@ const ALL_ARTICLES = 'wszystkie'
 /** Ile wierszy płaskiej listy artykułów rysujemy na raz; kolejne przy przewijaniu. */
 const ARTICLE_PAGE = 200
 const NUMBER_COLUMNS = 7
+/** Kolumny liczb przy porównaniu ze sklepem: ilość (2), sprzedaż brutto (3), marża % (3). */
+const COMPARE_COLUMNS = 8
+/** Wartość listy sklepów bez porównania (pusty tekst SelectField traktuje jak brak wyboru). */
+const NO_STORE = 'brak'
 
 const money = (value: number) => `${formatMoney(value)} zł`
+const wholeFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0 })
+const signedFormat = new Intl.NumberFormat('pl-PL', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+  signDisplay: 'exceptZero',
+})
+/** O ile % u nas więcej (minus = mniej) niż w sklepie porównania; bez jego sprzedaży procentu nie ma. */
+const percentAhead = (ours: number, theirs: number) => (theirs ? ((ours - theirs) * 100) / theirs : null)
+/** Różnica marży w punktach procentowych: nasza minus jego. */
+const pointsAhead = (ours: number | null, theirs: number | null) =>
+  ours == null || theirs == null ? null : ours - theirs
+const signed = (value: number | null, unit: string) => (value == null ? '–' : `${signedFormat.format(value)}${unit}`)
+const aheadClass = (value: number | null) =>
+  value == null || Math.abs(value) < 0.05
+    ? 'text-muted-foreground'
+    : value > 0
+      ? 'text-emerald-700 dark:text-emerald-300'
+      : 'text-red-700 dark:text-red-300'
 const keyOf = (node: PeriodSalesNode) => (node.code === '' ? UNASSIGNED_KEY : node.code)
 const indent = (depth: number) => `${1 + depth}rem`
 
@@ -132,7 +156,9 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
   const overview = useSalesReportsOverview(storeId)
   const nomenclatures = useSalesNomenclatures(storeId)
   const suppliers = useTurnoverSuppliers(storeId)
+  const storeOptions = useCounterStores(storeId)
   const { params, update } = useReportParams()
+  const otherStore = storeOptions.data?.find((option) => option.id === params.get('sklep')) ?? null
 
   const lastSaleDate = lastCompleteDay(overview.data?.lastSaleDate)
   const period = useReportPeriod({
@@ -158,8 +184,11 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
     brands,
     suppliers: supplierCodes,
     query: search.debounced,
+    compareStore: otherStore?.id ?? null,
   }
-  const report = usePeriodSales(storeId, query, !customError && !overview.isPending)
+  // Sklep z adresu czeka na listę sklepów, żeby nie liczyć raportu dwa razy (bez porównania i z nim).
+  const storesReady = !params.get('sklep') || !storeOptions.isPending
+  const report = usePeriodSales(storeId, query, !customError && !overview.isPending && storesReady)
   const articleFilters = brands.length > 0 || supplierCodes.length > 0 || search.debounced.trim() !== ''
   const anyFilter = articleFilters || filter.length > 0
 
@@ -176,6 +205,8 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
   const onPdfError = (error: unknown) =>
     toast.error(error instanceof ApiError ? error.message : 'Nie udało się przygotować wydruku')
   const empty = !report.data || report.data.articleCount === 0
+  const otherTotal = otherStore ? (report.data?.otherTotal ?? null) : null
+  const noSales = empty && !(report.data?.otherArticleCount ?? 0)
   const print: PeriodSalesPrint = { query, depth, breakdown, weekStart }
   const slices = sliceCount(range, breakdown, weekStart)
   const tooManySlices = slices > MAX_SLICES
@@ -250,6 +281,23 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
           <FilterGroup legend="Data">
             <PeriodPicker period={period} update={update} />
           </FilterGroup>
+          {(storeOptions.data?.length ?? 0) > 0 && (
+            <FilterGroup legend="Porównaj ze sklepem">
+              <SelectField
+                label="Sklep do porównania"
+                options={[
+                  { value: NO_STORE, label: 'Bez porównania' },
+                  ...(storeOptions.data ?? []).map((option) => ({
+                    value: option.id,
+                    label: `${option.number} ${option.name}${option.partner ? ' (zaprzyjaźniony)' : ''}`,
+                  })),
+                ]}
+                value={otherStore?.id ?? NO_STORE}
+                onChange={(id) => update({ sklep: id === NO_STORE ? null : id })}
+                className="w-full sm:w-72"
+              />
+            </FilterGroup>
+          )}
         </ReportFilterRow>
         <ReportFilterRow>
           <FilterGroup legend="Poziom tabeli, wydruku i Excela">
@@ -301,6 +349,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
               options={brandOptions}
               value={brands}
               onChange={(next) => update({ marka: next })}
+              commitDelay={500}
               placeholder={report.data ? 'Szukaj marki…' : 'Wczytuję marki…'}
             />
           </FilterGroup>
@@ -326,25 +375,29 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
         <LoadingPanel className="h-72 rounded-xl" />
       ) : (
         <>
-          <ReportStats>
-            <StatTile
-              label="Sprzedaż brutto"
-              value={money(report.data.total.saleValueGross)}
-              detail={`netto ${money(report.data.total.saleValueNet)}`}
-              tone="strong"
-            />
-            <StatTile
-              label="Marża"
-              value={money(report.data.total.marginValue)}
-              detail={formatPercent(report.data.total.marginPercent)}
-            />
-            <StatTile label="Zakup FIFO" value={money(report.data.total.costValue)} />
-            <StatTile
-              label="Artykułów ze sprzedażą"
-              value={formatQuantity(report.data.articleCount)}
-              detail={`ilość ${formatQuantity(report.data.total.quantity)}`}
-            />
-          </ReportStats>
+          {otherStore && otherTotal ? (
+            <CompareStats total={report.data.total} other={otherTotal} store={otherStore} />
+          ) : (
+            <ReportStats>
+              <StatTile
+                label="Sprzedaż brutto"
+                value={money(report.data.total.saleValueGross)}
+                detail={`netto ${money(report.data.total.saleValueNet)}`}
+                tone="strong"
+              />
+              <StatTile
+                label="Marża"
+                value={money(report.data.total.marginValue)}
+                detail={formatPercent(report.data.total.marginPercent)}
+              />
+              <StatTile label="Zakup FIFO" value={money(report.data.total.costValue)} />
+              <StatTile
+                label="Artykułów ze sprzedażą"
+                value={formatQuantity(report.data.articleCount)}
+                detail={`ilość ${formatQuantity(report.data.total.quantity)}`}
+              />
+            </ReportStats>
+          )}
 
           <ReportToolbar
             search={
@@ -379,7 +432,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
               variant="outline"
               size="lg"
               loading={pdf.excel.isPending}
-              disabled={empty || tooManySlices}
+              disabled={noSales || tooManySlices}
               onClick={() => pdf.excel.mutate(print, { onError: onPdfError })}
             >
               <FileSpreadsheetIcon />
@@ -403,6 +456,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
                 ? 'Wszystkie artykuły bez podziału na nomenklaturę, alfabetycznie. Wydruk i Excel tak samo.'
                 : 'Tabela otwiera się do wybranego poziomu. Wydruk i Excel mają ten sam okres, filtry i poziom.'
               : 'Okresy widać niżej na stronie. Wydruk i Excel mają najpierw zestawienie okresów, potem tabelę każdego okresu ze sprzedażą (udział w okresie).'}
+            {otherStore && <> Wydruk PDF ma tylko nasz sklep, Excel ma też kolumny sklepu {otherStore.number}.</>}
             {tooManySlices && (
               <span className="text-amber-700 dark:text-amber-300">
                 {' '}
@@ -420,7 +474,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
           {showPeriods && (
             <PeriodBreakdown
               storeId={storeId}
-              query={query}
+              query={{ ...query, compareStore: null }}
               breakdown={breakdown}
               weekStart={weekStart}
               selected={focus?.from ?? null}
@@ -452,6 +506,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
               query={focusQuery}
               regions={table.data.regions}
               total={table.data.total}
+              compare={otherStore && table.data.otherTotal ? { store: otherStore, total: table.data.otherTotal } : null}
               groupCharts={!articleFilters}
               filter={filter}
               lastSaleDate={lastSaleDate}
@@ -583,7 +638,13 @@ type Tree = {
   openChart?: (target: SalesChartTarget) => void
   /** Wykres grupy liczy całą sprzedaż nomenklatury, więc przy filtrze marki, dostawcy albo wyszukiwania go nie ma. */
   groupCharts: boolean
+  /** Porównanie ze sklepem: węższe kolumny (ilość, sprzedaż brutto, marża %) z naszą i jego wartością. */
+  compare: boolean
+  numberColumns: number
 }
+
+/** Sklep porównania i jego suma, gdy raport porównuje. */
+type Compare = { store: CounterStoreOption; total: PeriodSalesFigures }
 
 const TreeContext = createContext<Tree | null>(null)
 
@@ -612,6 +673,7 @@ function Results({
   query,
   regions,
   total,
+  compare,
   groupCharts,
   filter,
   lastSaleDate,
@@ -622,6 +684,7 @@ function Results({
   query: PeriodSalesQuery
   regions: PeriodSalesNode[]
   total: PeriodSalesFigures
+  compare: Compare | null
   groupCharts: boolean
   filter: string[]
   lastSaleDate: string
@@ -655,6 +718,8 @@ function Results({
     toggle,
     openChart: setChart,
     groupCharts,
+    compare: compare != null,
+    numberColumns: compare ? COMPARE_COLUMNS : NUMBER_COLUMNS,
   }
 
   return (
@@ -664,18 +729,22 @@ function Results({
         <div className="max-lg:overflow-x-auto">
           <table className="w-full text-sm tabular-nums">
             <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_var(--border)] lg:top-(--chrome-top)">
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="sticky left-0 z-10 min-w-64 bg-card pl-4">
-                  {depth === 'ARTICLE' ? 'Artykuł' : 'Pozycja'}
-                </TableHead>
-                <NumberHead>Ilość</NumberHead>
-                <NumberHead>Zakup FIFO</NumberHead>
-                <NumberHead>Sprzedaż netto</NumberHead>
-                <NumberHead>Sprzedaż brutto</NumberHead>
-                <NumberHead>Marża</NumberHead>
-                <NumberHead>Marża %</NumberHead>
-                <NumberHead className="pr-4">Udział</NumberHead>
-              </TableRow>
+              {compare ? (
+                <CompareHead label={depth === 'ARTICLE' ? 'Artykuł' : 'Pozycja'} store={compare.store} />
+              ) : (
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="sticky left-0 z-10 min-w-64 bg-card pl-4">
+                    {depth === 'ARTICLE' ? 'Artykuł' : 'Pozycja'}
+                  </TableHead>
+                  <NumberHead>Ilość</NumberHead>
+                  <NumberHead>Zakup FIFO</NumberHead>
+                  <NumberHead>Sprzedaż netto</NumberHead>
+                  <NumberHead>Sprzedaż brutto</NumberHead>
+                  <NumberHead>Marża</NumberHead>
+                  <NumberHead>Marża %</NumberHead>
+                  <NumberHead className="pr-4">Udział</NumberHead>
+                </TableRow>
+              )}
             </TableHeader>
             <TableBody>
               <TreeContext.Provider value={tree}>
@@ -689,7 +758,11 @@ function Results({
             <TableFooter className="sticky bottom-0 z-20 bg-foreground text-background shadow-[0_-1px_0_var(--border)]">
               <TableRow className="hover:bg-foreground">
                 <TableCell className="sticky left-0 z-10 bg-foreground py-3 pl-4 font-semibold">Razem</TableCell>
-                <FigureCells figures={total} totalGross={total.saleValueGross} strong />
+                {compare ? (
+                  <CompareCells figures={total} other={compare.total} strong inverted />
+                ) : (
+                  <FigureCells figures={total} totalGross={total.saleValueGross} strong />
+                )}
               </TableRow>
             </TableFooter>
           </table>
@@ -710,7 +783,7 @@ function Results({
 }
 
 function NodeRow({ node, depth }: { node: PeriodSalesNode; depth: number }) {
-  const { expanded, toggle, openChart, groupCharts, totalGross } = useTree()
+  const { expanded, toggle, openChart, groupCharts, totalGross, compare } = useTree()
   const key = keyOf(node)
   const open = expanded.has(key)
   const style = LEVEL_STYLES[node.level]
@@ -735,7 +808,11 @@ function NodeRow({ node, depth }: { node: PeriodSalesNode; depth: number }) {
                 >
                   {name}
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground">{formatQuantity(node.articleCount)} art.</span>
+                {!compare && (
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {formatQuantity(node.articleCount)} art.
+                  </span>
+                )}
               </span>
             </ExpandButton>
             {groupCharts && openChart && (
@@ -753,7 +830,11 @@ function NodeRow({ node, depth }: { node: PeriodSalesNode; depth: number }) {
             )}
           </div>
         </TableCell>
-        <FigureCells figures={node.figures} totalGross={totalGross} strong={node.level === 'REGION'} />
+        {compare ? (
+          <CompareCells figures={node.figures} other={node.other} strong={node.level === 'REGION'} />
+        ) : (
+          <FigureCells figures={node.figures} totalGross={totalGross} strong={node.level === 'REGION'} />
+        )}
       </TableRow>
       {open &&
         (leaf ? (
@@ -767,7 +848,7 @@ function NodeRow({ node, depth }: { node: PeriodSalesNode; depth: number }) {
 
 /** Artykuły podrodziny pod jej wierszem albo ({@code flat}) wszystkie artykuły raportu alfabetycznie, porcjami. */
 function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; flat?: boolean }) {
-  const { storeId, query, totalGross, openChart } = useTree()
+  const { storeId, query, totalGross, openChart, compare, numberColumns } = useTree()
   const { data, isPending, isError, refetch } = usePeriodSalesArticles(storeId, query, parent)
   const [shown, setShown] = useState(ARTICLE_PAGE)
   const visible = flat && data ? data.slice(0, shown) : data
@@ -784,7 +865,7 @@ function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; f
         <TableCell className="py-3.5" style={{ paddingLeft: indent(depth) }}>
           <div className="h-3.5 w-40 loading-shimmer rounded-full" />
         </TableCell>
-        {Array.from({ length: NUMBER_COLUMNS }, (_, column) => (
+        {Array.from({ length: numberColumns }, (_, column) => (
           <TableCell key={column}>
             <div className="ml-auto h-3.5 w-14 loading-shimmer rounded-full" />
           </TableCell>
@@ -796,7 +877,7 @@ function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; f
     return (
       <TableRow className="hover:bg-transparent">
         <TableCell
-          colSpan={1 + NUMBER_COLUMNS}
+          colSpan={1 + numberColumns}
           className="py-3 text-sm text-muted-foreground"
           style={{ paddingLeft: indent(depth) }}
         >
@@ -815,7 +896,7 @@ function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; f
   if (flat && data.length === 0) {
     return (
       <TableRow className="hover:bg-transparent">
-        <TableCell colSpan={1 + NUMBER_COLUMNS} className="py-6 text-center text-sm text-muted-foreground">
+        <TableCell colSpan={1 + numberColumns} className="py-6 text-center text-sm text-muted-foreground">
           Brak artykułów ze sprzedażą.
         </TableCell>
       </TableRow>
@@ -854,7 +935,11 @@ function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; f
             )}
           </div>
         </TableCell>
-        <FigureCells figures={article.figures} totalGross={totalGross} />
+        {compare ? (
+          <CompareCells figures={article.figures} other={article.other} />
+        ) : (
+          <FigureCells figures={article.figures} totalGross={totalGross} />
+        )}
       </TableRow>
     </Fragment>
   ))
@@ -863,7 +948,7 @@ function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; f
     <>
       {rows}
       <TableRow ref={more} aria-hidden className="hover:bg-transparent">
-        <TableCell colSpan={1 + NUMBER_COLUMNS} className="py-2">
+        <TableCell colSpan={1 + numberColumns} className="py-2">
           <div className="h-4 loading-shimmer rounded" />
         </TableCell>
       </TableRow>
@@ -920,4 +1005,122 @@ function FigureCells({
 
 function NumberHead({ children, className }: { children: string; className?: string }) {
   return <TableHead className={cn('text-right whitespace-nowrap', className)}>{children}</TableHead>
+}
+
+/** Kafelki przy porównaniu ze sklepem: sprzedaż i marża % obu sklepów oraz różnice. */
+function CompareStats({
+  total,
+  other,
+  store,
+}: {
+  total: PeriodSalesFigures
+  other: PeriodSalesFigures
+  store: CounterStoreOption
+}) {
+  const sale = percentAhead(total.saleValueGross, other.saleValueGross)
+  const margin = pointsAhead(total.marginPercent, other.marginPercent)
+  const tone = (value: number | null) =>
+    value == null || Math.abs(value) < 0.05 ? undefined : value > 0 ? 'good' : 'bad'
+  return (
+    <ReportStats>
+      <StatTile
+        label="Sprzedaż brutto"
+        value={money(total.saleValueGross)}
+        detail={`sklep ${store.number}: ${money(other.saleValueGross)}`}
+        tone="strong"
+      />
+      <StatTile
+        label={`Sprzedaż wobec sklepu ${store.number}`}
+        value={signed(sale, '%')}
+        detail={`ilość ${formatQuantity(total.quantity)} · u nich ${formatQuantity(other.quantity)}`}
+        tone={tone(sale)}
+      />
+      <StatTile
+        label="Marża %"
+        value={formatPercent(total.marginPercent)}
+        detail={`sklep ${store.number}: ${formatPercent(other.marginPercent)}`}
+      />
+      <StatTile
+        label={`Marża wobec sklepu ${store.number}`}
+        value={signed(margin, ' p.p.')}
+        detail={`marża ${money(total.marginValue)} · u nich ${money(other.marginValue)}`}
+        tone={tone(margin)}
+      />
+    </ReportStats>
+  )
+}
+
+/**
+ * Nagłówek przy porównaniu: grupy Ilość, Sprzedaż brutto i Marża %, w każdej „U nas” i numer drugiego sklepu, a w
+ * sprzedaży i marży różnica. Bez zakupu, netto, marży w zł i udziału, żeby tabela zmieściła się na ekranie.
+ */
+function CompareHead({ label, store }: { label: string; store: CounterStoreOption }) {
+  const group = 'border-l text-center whitespace-nowrap'
+  const sub = 'h-8 px-2 text-right text-xs font-normal whitespace-nowrap text-muted-foreground'
+  const ours = 'U nas'
+  const theirs = store.number
+  return (
+    <>
+      <TableRow className="hover:bg-transparent">
+        <TableHead rowSpan={2} className="sticky left-0 z-10 min-w-56 bg-card pl-4">
+          {label}
+        </TableHead>
+        <TableHead colSpan={2} className={group}>
+          Ilość
+        </TableHead>
+        <TableHead colSpan={3} className={group}>
+          Sprzedaż brutto, zł
+        </TableHead>
+        <TableHead colSpan={3} className={group}>
+          Marża %
+        </TableHead>
+      </TableRow>
+      <TableRow className="hover:bg-transparent" title={`${store.number} = sklep ${store.number} ${store.name}`}>
+        <TableHead className={cn(sub, 'border-l')}>{ours}</TableHead>
+        <TableHead className={sub}>{theirs}</TableHead>
+        <TableHead className={cn(sub, 'border-l')}>{ours}</TableHead>
+        <TableHead className={sub}>{theirs}</TableHead>
+        <TableHead className={sub} title={`O ile % sprzedaliśmy więcej (minus = mniej) niż sklep ${store.number}`}>
+          Różnica
+        </TableHead>
+        <TableHead className={cn(sub, 'border-l')}>{ours}</TableHead>
+        <TableHead className={sub}>{theirs}</TableHead>
+        <TableHead className={cn(sub, 'pr-4')} title={`Nasza marża minus marża sklepu ${store.number}, w p.p.`}>
+          Różnica
+        </TableHead>
+      </TableRow>
+    </>
+  )
+}
+
+/** Wiersz przy porównaniu: kwoty w pełnych złotych, różnice zielone, gdy u nas lepiej, czerwone, gdy gorzej. */
+function CompareCells({
+  figures,
+  other,
+  strong,
+  inverted,
+}: {
+  figures: PeriodSalesFigures
+  other: PeriodSalesFigures | null
+  strong?: boolean
+  /** Ciemny wiersz „Razem”: różnice bez kolorów. */
+  inverted?: boolean
+}) {
+  const cell = cn('px-2 py-2.5 text-right whitespace-nowrap', strong && 'font-semibold')
+  const theirs = cn(cell, !inverted && 'text-muted-foreground')
+  const sale = other ? percentAhead(figures.saleValueGross, other.saleValueGross) : null
+  const margin = other ? pointsAhead(figures.marginPercent, other.marginPercent) : null
+  const ahead = (value: number | null) => (inverted ? undefined : aheadClass(value))
+  return (
+    <>
+      <td className={cn(cell, 'border-l')}>{formatQuantity(figures.quantity)}</td>
+      <td className={theirs}>{other ? formatQuantity(other.quantity) : '–'}</td>
+      <td className={cn(cell, 'border-l')}>{wholeFormat.format(figures.saleValueGross)}</td>
+      <td className={theirs}>{other ? wholeFormat.format(other.saleValueGross) : '–'}</td>
+      <td className={cn(cell, ahead(sale))}>{signed(sale, '%')}</td>
+      <td className={cn(cell, 'border-l')}>{formatPercent(figures.marginPercent)}</td>
+      <td className={theirs}>{other ? formatPercent(other.marginPercent) : '–'}</td>
+      <td className={cn(cell, 'pr-4', ahead(margin))}>{signed(margin, '')}</td>
+    </>
+  )
 }

@@ -132,6 +132,15 @@ class DeliveryEntryAutomationTests {
         assertThat(WeighedGoods.pieceWarning("SZYNKA WEDZONA OK. 2,5KG", WeighedGoods.COLD_CUTS)).isNull();
         assertThat(WeighedGoods.pieceWarning("POLEDWICA SOPOCKA", WeighedGoods.COLD_CUTS)).isNull();
 
+        // Nazwa z kartoteki w całości w nazwie z faktury (Bruno Tassi, 2026-12-14).
+        assertThat(WeighedGoods.nameContains("PP.KS.SALCESON WŁOSKI POLSKIE PRZYSMAKI STANDARD", "SALCESON WLOSKI"))
+                .isTrue();
+        assertThat(WeighedGoods.nameContains("KS.SALCESON Z ZIELONYM PIEPRZEM KRZYŚ", "SALCESON Z ZIELONYM PIEPRZEM"))
+                .isTrue();
+        assertThat(WeighedGoods.nameContains("KS.SALCESON BRUNSZWICKI KRZYŚ", "SALCESON WLOSKI")).isFalse();
+        assertThat(WeighedGoods.nameContains("KS.SALCESON WŁOSKI KRZYŚ", "SALCESON")).isFalse();
+        assertThat(WeighedGoods.nameContains("SZYNKA SZYNKA KONSERWOWA", "SZYNKA KONSERWOWA")).isTrue();
+
         // Podrodzina: od modelu w rejonie, potem jego propozycja w rejonie, potem podobny artykuł z kartoteki.
         List<CatalogListItem> similar = List.of(article("KIELBASA ZWYCZAJNA", "240101", "10", "15"),
                 article("SZYNKA KRUCHA", "337502", "20", "30"));

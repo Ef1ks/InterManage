@@ -19,4 +19,15 @@ public interface IntakeSupplierSettingsRepository extends JpaRepository<IntakeSu
     @Query("select s from IntakeSupplierSettings s where s.storeId = :storeId and s.supplier.id = :supplierId")
     @EntityGraph(attributePaths = {"supplier", "assignee"})
     Optional<IntakeSupplierSettings> findOfSupplier(UUID storeId, UUID supplierId);
+
+    /** Dostawcy „z faktur” we wszystkich sklepach: automat tworzy z ich faktur dostawy do potwierdzenia. */
+    @Query("select s from IntakeSupplierSettings s where s.invoiceDeliveries = true")
+    @EntityGraph(attributePaths = "supplier")
+    List<IntakeSupplierSettings> findInvoiceDeliveries();
+
+    /** Dostawca sklepu jest „z faktur”: artykuły z jego faktur czekają na ceny w Kontroli cen zakupów świeżych. */
+    @Query("""
+            select count(s) > 0 from IntakeSupplierSettings s
+            where s.storeId = :storeId and s.supplier.id = :supplierId and s.invoiceDeliveries = true""")
+    boolean isInvoiceDeliveries(UUID storeId, UUID supplierId);
 }

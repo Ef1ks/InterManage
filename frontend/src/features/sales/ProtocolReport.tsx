@@ -11,7 +11,7 @@ import {
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { DateField, SegmentedField } from '@/components/form'
+import { DateField, MultiComboboxField, NomenclatureTreeField, SegmentedField } from '@/components/form'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { SearchInput } from '@/components/SearchInput'
 import { SortableHead } from '@/components/SortableHead'
@@ -27,6 +27,7 @@ import {
   useProtocolReportsOverview,
   useLossControlGroups,
   useLossControlSettlements,
+  useSalesNomenclatures,
   useSalesReportsOverview,
 } from '@/features/sales/api'
 import { displayCode } from '@/features/sales/nomenclature-levels'
@@ -34,6 +35,7 @@ import { ReportExportButtons } from '@/features/sales/report-export'
 import {
   ReportEmpty,
   ReportError,
+  ReportFilterGrid,
   ReportFilterRow,
   ReportFilters,
   ReportHeader,
@@ -131,14 +133,21 @@ const METRICS: { key: Metric; label: string; format: (value: number) => string }
 ]
 
 /** Wiersz tabeli: grupa albo jej artykuł. */
-type SortableRow = { name: string | null; current: ProtocolFigures; previous: ProtocolFigures | null }
-type SortKey = 'name' | 'share' | `${Metric}:${'previous' | 'current' | 'change'}`
+type SortableRow = {
+  code?: string | null
+  name: string | null
+  current: ProtocolFigures
+  previous: ProtocolFigures | null
+}
+/** `code`: kod nomenklatury grupy (01…99), domyślny porządek grupowania po nomenklaturze, bez nagłówka. */
+type SortKey = 'code' | 'name' | 'share' | `${Metric}:${'previous' | 'current' | 'change'}`
 
 const relativeChange = (current: number, previous: number) =>
   previous === 0 ? null : ((current - previous) / Math.abs(previous)) * 100
 
 /** Co pokazuje kolumna, po tym sortuje: zmiana to procent, udział idzie za wartością zakupu. */
 const SORT_ACCESSORS = {
+  code: (row) => row.code,
   name: (row) => row.name,
   share: (row) => row.current.purchaseValue,
   ...Object.fromEntries(
@@ -154,6 +163,8 @@ const SORT_ACCESSORS = {
 } as SortAccessors<SortableRow, SortKey>
 
 const DEFAULT_SORT: SortState<SortKey> = { key: 'purchaseValue:current', direction: 'desc' }
+/** Nomenklatura po kolei od kodu 01 do 99; artykuły w grupie nie mają kodu, więc zostają od największej straty. */
+const NOMENCLATURE_SORT: SortState<SortKey> = { key: 'code', direction: 'asc' }
 
 const percentFormat = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const signedPercent = new Intl.NumberFormat('pl-PL', {
@@ -203,6 +214,9 @@ export function ProtocolReport({ storeId }: { storeId: string }) {
   const compareError = compare === 'custom' ? rangeError(compareCustom) : null
   const valid = !customError && !compareError
   const { text: query, setText: setQuery } = useSearchParamText('szukaj')
+  const nomenclatures = useSalesNomenclatures(storeId)
+  const filter = useMemo(() => [...new Set(params.getAll('nom'))].sort(), [params])
+  const brands = useMemo(() => [...new Set(params.getAll('marka'))].sort(), [params])
 
   const reportQuery: ProtocolReportQuery = {
     protocol: protocol?.kind ?? 'LIQUIDATION',
@@ -210,8 +224,21 @@ export function ProtocolReport({ storeId }: { storeId: string }) {
     level: level.value,
     range: periods.current,
     previous: compare === 'none' ? null : periods.previous,
+    nomenclatures: filter,
+    brands,
   }
   const report = useProtocolReport(storeId, reportQuery, valid && protocol != null && protocol.documentType != null)
+
+  // Wybrane marki zostają na liście, nawet gdy po zmianie okresu albo nomenklatury nie mają linii.
+  const knownBrands = report.data?.brands
+  const brandOptions = useMemo(() => {
+    const known = knownBrands ?? []
+    const names = new Set(known.map((brand) => brand.name))
+    return [
+      ...brands.filter((brand) => !names.has(brand)).map((brand) => ({ value: brand, label: brand })),
+      ...known.map((brand) => ({ value: brand.name, label: brand.name, hint: `${brand.articleCount} art.` })),
+    ]
+  }, [knownBrands, brands])
 
   return (
     <>
@@ -253,6 +280,7 @@ export function ProtocolReport({ storeId }: { storeId: string }) {
                       · porównanie z {formatRange(periods.previous)} ({daysLabel(dayCount(periods.previous))})
                     </>
                   )}
+                  {(filter.length > 0 || brands.length > 0) && <> · tylko wybrana nomenklatura i marki</>}
                 </span>
               )
             }
@@ -341,6 +369,30 @@ export function ProtocolReport({ storeId }: { storeId: string }) {
                 )}
               </PeriodPicker>
             </FilterGroup>
+            <ReportFilterGrid>
+              <FilterGroup legend="Nomenklatura">
+                <NomenclatureTreeField
+                  label="Nomenklatura"
+                  hideLabel
+                  hint="Rejony, rodziny albo podrodziny. Puste = cały sklep."
+                  options={nomenclatures.data}
+                  loading={nomenclatures.isPending}
+                  value={filter}
+                  onChange={(codes) => update({ nom: codes })}
+                />
+              </FilterGroup>
+              <FilterGroup legend="Marka">
+                <MultiComboboxField
+                  label="Marka"
+                  hint="Z linii protokołu. Ta sama marka bywa zapisana różnie, wybierz wszystkie."
+                  options={brandOptions}
+                  value={brands}
+                  onChange={(next) => update({ marka: next })}
+                  commitDelay={500}
+                  placeholder={report.data ? 'Szukaj marki…' : 'Wczytuję marki…'}
+                />
+              </FilterGroup>
+            </ReportFilterGrid>
           </ReportFilters>
 
           {protocol.documentType == null ? (
@@ -359,7 +411,7 @@ export function ProtocolReport({ storeId }: { storeId: string }) {
             <div className={cn('transition-opacity duration-150', report.isPlaceholderData && 'opacity-60')}>
               <Report
                 // Zaznaczenie dotyczy grup jednego protokołu i grupowania.
-                key={`${reportQuery.protocol}:${reportQuery.grouping}:${reportQuery.level}`}
+                key={`${reportQuery.protocol}:${reportQuery.grouping}:${reportQuery.level}:${filter}:${brands}`}
                 storeId={storeId}
                 report={report.data}
                 reportQuery={reportQuery}
@@ -396,10 +448,12 @@ function Report({
   const compare = report.previousTotal != null && compareLabel != null
   const byArticle = report.grouping === 'ARTICLE'
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
-  const [requestedSort, setSort] = useState(DEFAULT_SORT)
+  const defaultSort = report.grouping === 'NOMENCLATURE' ? NOMENCLATURE_SORT : DEFAULT_SORT
+  const [chosenSort, setSort] = useState<SortState<SortKey> | null>(null)
+  const requestedSort = chosenSort ?? defaultSort
   // Po wyłączeniu porównania nie ma już kolumn okresu porównywanego.
   const sort =
-    compare || requestedSort.key.endsWith(':current') || !requestedSort.key.includes(':') ? requestedSort : DEFAULT_SORT
+    compare || requestedSort.key.endsWith(':current') || !requestedSort.key.includes(':') ? requestedSort : defaultSort
   const [shown, setShown] = useState(PAGE)
   const [chart, setChart] = useState<SalesChartTarget | null>(null)
   // Zaznaczone artykuły: klucz grupy + ITM8. Grupa jest zaznaczona, gdy zaznaczone są wszystkie jej artykuły.

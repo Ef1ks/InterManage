@@ -78,7 +78,24 @@ public class ProduceBatch {
     @JoinColumn(name = "accepted_by")
     private AppUser acceptedBy;
 
+    /**
+     * Faktura dostawcy „z faktur” z Przyjęcia dostaw (piekarnia): wszystkie artykuły, nie tylko warzywa i mięso z lady
+     * (V272), więc tabela nie chowa ich po nomenklaturze.
+     */
+    @Column(name = "all_articles", nullable = false)
+    private boolean allArticles;
+
     protected ProduceBatch() {
+    }
+
+    /** Partia z wszystkimi artykułami faktury (dostawca „z faktur”). */
+    public ProduceBatch withAllArticles(boolean allArticles) {
+        this.allArticles = allArticles;
+        return this;
+    }
+
+    public boolean isAllArticles() {
+        return allArticles;
     }
 
     public ProduceBatch(UUID storeId, ProduceSource source, UUID baseDeliveryId, UUID xmlExportId, UUID supplierId,

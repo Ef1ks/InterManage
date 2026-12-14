@@ -78,13 +78,15 @@ const SUPPLIERS: { value: PurchasePriceSuppliers; param: string | null; label: s
 ]
 
 /**
- * Raport pokazuje tylko towary kupione w którymś sklepie drożej niż w innym (bez równych cen i zakupów jednego
- * sklepu). Pozostałe widoki to narzędzia: wagowe bez połączenia (bez niego nie da się ich porównać) i inne opakowania.
+ * Raport pokazuje domyślnie towary kupione w którymś sklepie drożej niż w innym (bez równych cen i zakupów jednego
+ * sklepu). Pozostałe widoki to narzędzia: wagowe bez połączenia (bez niego nie da się ich porównać), inne opakowania
+ * i towary kupione tylko w wybranym sklepie.
  */
 const VIEWS: { value: PurchasePriceView; param: string | null; label: string }[] = [
   { value: 'DIFFERENT', param: null, label: 'Drożej w którymś sklepie' },
   { value: 'TO_LINK', param: 'do-polaczenia', label: 'Wagowe do połączenia' },
   { value: 'PACK', param: 'opakowanie', label: 'Sprawdź opakowanie' },
+  { value: 'ONLY', param: 'tylko-jeden', label: 'Tylko w jednym sklepie' },
 ]
 
 const SORTS: { value: PurchasePriceSort; param: string | null; label: string }[] = [
@@ -129,6 +131,14 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
   const sort = SORTS.find((item) => item.param === params.get('sortuj'))?.value ?? 'NAME'
   const cadencier = CADENCIER.find((item) => item.param === params.get('cad'))?.value ?? 'ALL'
   const suppliers = SUPPLIERS.find((item) => item.param === params.get('dostawcy'))?.value ?? 'ALL'
+  // Sklepy kolumn raportu (bez wyboru wszystkie), a z nich sklep widoku „Tylko w jednym sklepie”: domyślnie bieżący.
+  const reportStores = (me.data?.stores ?? []).filter((store) => stores.length === 0 || stores.includes(store.id))
+  const onlyParam = params.get('tylko')
+  const onlyStore = reportStores.some((store) => store.id === onlyParam)
+    ? onlyParam
+    : reportStores.some((store) => store.id === storeId)
+      ? storeId
+      : (reportStores[0]?.id ?? null)
 
   const query: PurchasePriceQuery = {
     range: period.range,
@@ -136,11 +146,12 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
     query: search.debounced,
     nomenclatures: nomenclatureFilter,
     view,
+    onlyStore: view === 'ONLY' ? onlyStore : null,
     cadencier,
     suppliers,
     sort,
   }
-  const report = usePurchasePrices(storeId, query, !period.customError)
+  const report = usePurchasePrices(storeId, query, !period.customError && (view !== 'ONLY' || onlyStore != null))
   const pages = report.data?.pages
   const first = pages?.[0]
   const rows = useMemo(() => pages?.flatMap((page) => page.rows) ?? [], [pages])
@@ -163,9 +174,10 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
         freshness={overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
       >
         Towary, które jeden z Twoich sklepów kupił drożej niż inny: cena zakupu netto z przyjęć PZ (z bonu, przed
-        korektami). Towary w tych samych cenach i kupione tylko w jednym sklepie są pominięte. Różne ceny z okresu stoją
-        pod sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy wszystkich sklepów z fakturą i bonem. Towar na wagę
-        ma w każdym sklepie inny kod, więc połącz go w widoku „Wagowe do połączenia”.
+        korektami). Towary w tych samych cenach są pominięte, a kupione tylko w jednym sklepie pokazuje widok „Tylko w
+        jednym sklepie”. Różne ceny z okresu stoją pod sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy
+        wszystkich sklepów z fakturą i bonem. Towar na wagę ma w każdym sklepie inny kod, więc połącz go w widoku
+        „Wagowe do połączenia”.
       </ReportHeader>
 
       <ReportFilters
@@ -208,6 +220,20 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
               onChange={(next) => update({ widok: VIEWS.find((item) => item.value === next)?.param ?? null })}
             />
           </FilterGroup>
+          {view === 'ONLY' && onlyStore && reportStores.length > 1 && (
+            <FilterGroup legend="Kupione tylko w">
+              <SegmentedField
+                label="Kupione tylko w"
+                size="field"
+                options={reportStores.map((store) => ({
+                  value: store.id,
+                  label: store.id === storeId ? `${store.number} (ten)` : store.number,
+                }))}
+                value={onlyStore}
+                onChange={(next) => update({ tylko: next === storeId ? null : next })}
+              />
+            </FilterGroup>
+          )}
           <FilterGroup legend="Cadencier">
             <SegmentedField
               label="Cadencier"
@@ -311,16 +337,22 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
       ) : rows.length === 0 ? (
         <Card className="items-center px-6 py-10 text-center">
           <p className="font-medium">
-            {view === 'DIFFERENT' ? 'Brak towarów kupionych drożej' : 'Brak przyjęć do pokazania'}
+            {view === 'DIFFERENT'
+              ? 'Brak towarów kupionych drożej'
+              : view === 'ONLY'
+                ? 'Brak towarów kupionych tylko w tym sklepie'
+                : 'Brak przyjęć do pokazania'}
           </p>
           <p className="max-w-sm text-sm text-muted-foreground">
             {view === 'TO_LINK'
               ? 'Wszystkie towary na wagę z tego okresu są połączone albo kupił je tylko jeden sklep.'
               : view === 'PACK'
                 ? 'W tym okresie żaden towar nie ma cen różniących się o całe opakowanie.'
-                : first.stores.length < 2
-                  ? 'Wybierz co najmniej dwa sklepy, żeby porównać ceny zakupu.'
-                  : 'W tym okresie wszystkie sklepy kupiły pasujące towary w tych samych cenach.'}
+                : view === 'ONLY'
+                  ? 'Każdy pasujący towar tego sklepu kupił w tym okresie też inny sklep.'
+                  : first.stores.length < 2
+                    ? 'Wybierz co najmniej dwa sklepy, żeby porównać ceny zakupu.'
+                    : 'W tym okresie wszystkie sklepy kupiły pasujące towary w tych samych cenach.'}
           </p>
         </Card>
       ) : (

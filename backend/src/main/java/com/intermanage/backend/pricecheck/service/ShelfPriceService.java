@@ -33,6 +33,8 @@ import com.intermanage.backend.pricecheck.dto.ShelfPriceReport.Item;
 import com.intermanage.backend.pricecheck.dto.ShelfPriceReport.Rule;
 import com.intermanage.backend.pricecheck.entity.ReviewedReport;
 import com.intermanage.backend.pricecheck.repository.ArticleMarginRepository.ArticleMargin;
+import com.intermanage.backend.sales.entity.ArticleExclusionReport;
+import com.intermanage.backend.sales.service.ReportArticleExclusionService;
 
 /**
  * Ceny na półce: czy dzisiejsza cena na kasie każdego żyjącego artykułu (te same artykuły i ceny co w raporcie
@@ -54,6 +56,7 @@ public class ShelfPriceService {
     private static final BigDecimal SAME_PRICE = new BigDecimal("0.005");
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal MINUS_ONE = BigDecimal.ONE.negate();
+    private static final BigDecimal GROSZ = new BigDecimal("0.01");
 
     private final ArticleMarginService articleMargins;
     private final PromoLeafletLineRepository leafletLines;
@@ -61,16 +64,18 @@ public class ShelfPriceService {
     private final PriceRoundingService rounding;
     private final ReportExclusionService exclusions;
     private final ReportExcludedSupplierService reportSuppliers;
+    private final ReportArticleExclusionService articleExclusions;
 
     public ShelfPriceService(ArticleMarginService articleMargins, PromoLeafletLineRepository leafletLines,
             CadPriceService cadPrices, PriceRoundingService rounding, ReportExclusionService exclusions,
-            ReportExcludedSupplierService reportSuppliers) {
+            ReportExcludedSupplierService reportSuppliers, ReportArticleExclusionService articleExclusions) {
         this.articleMargins = articleMargins;
         this.leafletLines = leafletLines;
         this.cadPrices = cadPrices;
         this.rounding = rounding;
         this.exclusions = exclusions;
         this.reportSuppliers = reportSuppliers;
+        this.articleExclusions = articleExclusions;
     }
 
     /** Cena z gazetki do porównania z pozycją gazetki (numer i okres). */
@@ -97,13 +102,19 @@ public class ShelfPriceService {
         List<ReportSupplier> skippedSuppliers = reportSuppliers.active(storeId, ReviewedReport.SHELF_PRICE);
         Set<String> skippedCodes = new HashSet<>();
         skippedSuppliers.forEach(supplier -> skippedCodes.add(supplier.code()));
+        // Oznaczone jako poprawione albo „zostaje” nie wracają do raportu, dopóki ktoś ich nie przywróci.
+        Set<String> markedItm8s = articleExclusions.excludedItm8s(storeId, ArticleExclusionReport.SHELF_PRICE);
         int nomenclatureSkipped = 0;
         int supplierSkipped = 0;
         int leafletMatching = 0;
         int leafletWithoutPrice = 0;
+        int roundingAccepted = 0;
 
         List<Item> items = new ArrayList<>();
         for (ArticleMargin article : rows) {
+            if (markedItm8s.contains(article.getItm8())) {
+                continue;
+            }
             BigDecimal regular = article.getRegularPrice();
             BigDecimal promo = positive(article.getPromoPrice());
             BigDecimal shelf = promo != null ? promo : regular;
@@ -146,6 +157,10 @@ public class ShelfPriceService {
                     if (item == null) {
                         continue;
                     }
+                    if (onlyRounding(roundingRules, shelf, item.minimumPrice())) {
+                        roundingAccepted++;
+                        continue;
+                    }
                 }
             }
             if (ReportExclusionService.matches(item.nomenclatureCode(), excludedCodes)) {
@@ -163,7 +178,7 @@ public class ShelfPriceService {
                 .thenComparing(item -> item.difference().abs(), Comparator.reverseOrder())
                 .thenComparing(Item::itm8));
         return new ShelfPriceReport(today, gap, !context.required().isEmpty(), cad.nrCad(), cad.from(),
-                leafletMatching, leafletWithoutPrice, context.withoutMargin(), excludedCodes, nomenclatureSkipped,
+                leafletMatching, leafletWithoutPrice, roundingAccepted, context.withoutMargin(), excludedCodes, nomenclatureSkipped,
                 skippedSuppliers, supplierSkipped, reportSuppliers.options(storeId), items);
     }
 
@@ -227,6 +242,20 @@ public class ShelfPriceService {
         }
         return item(article, Rule.MARGIN, shelf, required, minimum, PriceRoundingService.round(roundingRules, minimum),
                 null, null, null);
+    }
+
+    /**
+     * Marża poniżej wymaganej tylko przez zaokrąglenie sklepu: cena na półce ma końcówkę z ustawień, a następna cena
+     * z końcówką jest już nie niższa od wymaganej (25,99 przy wymaganych 26,05, gdy zaokrąglenie daje 26,99). Bez
+     * przedziału zaokrąglenia dla ceny z półki nic nie wybaczamy.
+     */
+    public static boolean onlyRounding(List<PriceRoundingRule> rules, BigDecimal shelf, BigDecimal minimum) {
+        PriceRoundingRule rule = rules.stream().filter(candidate -> candidate.covers(shelf)).findFirst().orElse(null);
+        if (rule == null || rule.round(shelf).compareTo(shelf) != 0) {
+            return false;
+        }
+        BigDecimal next = PriceRoundingService.round(rules, shelf.add(GROSZ));
+        return next.compareTo(minimum) >= 0;
     }
 
     private static Item item(ArticleMargin article, Rule rule, BigDecimal shelf, RequiredMargins required,

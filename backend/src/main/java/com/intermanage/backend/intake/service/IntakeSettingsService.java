@@ -84,7 +84,15 @@ public class IntakeSettingsService {
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono dostawcy"));
         IntakeSupplierSettings setting = supplierSettings.findOfSupplier(storeId, supplierId)
                 .orElseGet(() -> new IntakeSupplierSettings(storeId, supplier));
-        setting.update(Boolean.TRUE.equals(request.autoEntry()), userId);
+        boolean autoEntry = request.autoEntry() != null ? request.autoEntry() : setting.isAutoEntry();
+        boolean invoiceDeliveries = request.invoiceDeliveries() != null ? request.invoiceDeliveries()
+                : setting.isInvoiceDeliveries();
+        if (invoiceDeliveries && !setting.isInvoiceDeliveries()
+                && DeliveryInvoiceService.nip(supplier.getNip()) == null) {
+            throw ApiException.badRequest("Dostawca nie ma NIP-u na liście dostawców, więc jego faktur nie da się "
+                    + "rozpoznać. Uzupełnij NIP dostawcy");
+        }
+        setting.update(autoEntry, invoiceDeliveries, userId);
         supplierSettings.save(setting);
         return settings(storeId);
     }

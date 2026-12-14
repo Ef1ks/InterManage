@@ -249,6 +249,7 @@ export function TopSalesReport({ storeId }: { storeId: string }) {
               options={brandOptions}
               value={brands}
               onChange={(next) => update({ marka: next })}
+              commitDelay={500}
               placeholder={report.data ? 'Szukaj marki…' : 'Wczytuję marki…'}
             />
           </FilterGroup>

@@ -15,13 +15,16 @@ public class DeliveryAutomationJob {
 
     private static final Logger log = LoggerFactory.getLogger(DeliveryAutomationJob.class);
 
+    private final DeliveryFromInvoiceService fromInvoices;
     private final DeliveryInvoiceService invoices;
     private final DeliveryInvoiceAiService invoicesByAi;
     private final DeliveryEntryService entries;
     private final boolean enabled;
 
-    public DeliveryAutomationJob(DeliveryInvoiceService invoices, DeliveryInvoiceAiService invoicesByAi,
-            DeliveryEntryService entries, @Value("${app.intake.automation.enabled:true}") boolean enabled) {
+    public DeliveryAutomationJob(DeliveryFromInvoiceService fromInvoices, DeliveryInvoiceService invoices,
+            DeliveryInvoiceAiService invoicesByAi, DeliveryEntryService entries,
+            @Value("${app.intake.automation.enabled:true}") boolean enabled) {
+        this.fromInvoices = fromInvoices;
         this.invoices = invoices;
         this.invoicesByAi = invoicesByAi;
         this.entries = entries;
@@ -34,13 +37,14 @@ public class DeliveryAutomationJob {
             return;
         }
         try {
+            int created = fromInvoices.createAll();
             int matched = invoices.matchAll() + invoicesByAi.pickAll();
             int finished = entries.syncEntered();
             int entered = entries.autoEnter();
             int notified = invoices.notifyOverdue();
-            if (matched + finished + entered + notified > 0) {
-                log.info("Automat przyjęć: faktury {}, już wprowadzone {}, wprowadzone {}, powiadomienia SLA {}",
-                        matched, finished, entered, notified);
+            if (created + matched + finished + entered + notified > 0) {
+                log.info("Automat przyjęć: dostawy z faktur {}, faktury {}, już wprowadzone {}, wprowadzone {}, "
+                        + "powiadomienia SLA {}", created, matched, finished, entered, notified);
             }
         } catch (RuntimeException e) {
             log.warn("Automat przyjęć", e);

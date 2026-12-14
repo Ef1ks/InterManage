@@ -282,8 +282,11 @@ sealed partial class Player
             return "Zamknięcia pominięte na życzenie.";
         var closed = new StringBuilder();
         var skipped = new StringBuilder();
+        var gone = new StringBuilder();
         var closedCount = 0;
-        string Done(string ending) => "Zamknięte: " + (closed.Length == 0 ? "brak\n" : "\n" + closed) + (skipped.Length > 0 ? "POMINIĘTE:\n" + skipped : "") + ending;
+        string Done(string ending) => "Zamknięte: " + (closed.Length == 0 ? "brak\n" : "\n" + closed)
+            + (gone.Length > 0 ? "Już zamknięte wcześniej (nie ma na liście):\n" + gone : "")
+            + (skipped.Length > 0 ? "POMINIĘTE:\n" + skipped : "") + ending;
         foreach (var pair in wanted)
         {
             var item = pair.Value;
@@ -300,7 +303,13 @@ sealed partial class Player
             }
             if (current == "?")
             {
-                skipped.Append(order).Append(": nie ma na liście\n");
+                // Powtórka zdalnego makra: dostawy zamknięte w poprzednim przebiegu zniknęły z listy, to nie błąd
+                // (10023, 14.12.2026: 11583 i 11584 z wcześniejszego przebiegu dawały „Sprawdź pominięte dostawy”,
+                // choć cztery nowe zamknęły się i wydrukowały). Krok nagłówków traktuje je tak samo.
+                if (RemoteId != "")
+                    gone.Append(order).Append('\n');
+                else
+                    skipped.Append(order).Append(": nie ma na liście\n");
                 continue;
             }
             if (Ahk.ListKey(current, "") != Ahk.ListKey(item.Number, ""))

@@ -7,6 +7,7 @@ import { AccountPage } from '@/features/auth/AccountPage'
 import { ActivationPage } from '@/features/auth/ActivationPage'
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage'
 import { LoginPage } from '@/features/auth/LoginPage'
+import { LoginScreensaver } from '@/components/layout/Screensaver'
 import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
 import { SetPasswordPage } from '@/features/auth/SetPasswordPage'
@@ -130,7 +131,15 @@ const toolRoutes = (Object.keys(TOOL_ROUTES) as ToolCategory[]).map((category) =
 
 // Router powstaje dopiero przy pierwszym wyświetleniu, bo pod adresem panelu administratora działa inna aplikacja.
 const routes: RouteObject[] = [
-  { path: '/logowanie', element: <LoginPage /> },
+  {
+    path: '/logowanie',
+    element: (
+      <>
+        <LoginPage />
+        <LoginScreensaver />
+      </>
+    ),
+  },
   { path: '/aktywacja', element: <ActivationPage /> },
   { path: '/nie-pamietam-hasla', element: <ForgotPasswordPage /> },
   { path: '/nowe-haslo', element: <ResetPasswordPage /> },

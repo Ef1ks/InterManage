@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -8,10 +9,12 @@ import {
   type ReactNode,
 } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
-import { CheckIcon, XIcon } from 'lucide-react'
+import { ChevronRightIcon, XIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+
+import { CheckBoxMark } from './check-box-mark'
 
 export type ComboboxOption = {
   value: string
@@ -37,6 +40,51 @@ type MultiComboboxFieldProps = {
   /** Etykieta tylko dla czytników ekranu, gdy pole opisuje otaczający wiersz (np. pasek filtrów). */
   hideLabel?: boolean
   className?: string
+  /**
+   * Opóźnienie (ms) przekazania wyboru do `onChange`: pole od razu pokazuje zaznaczenie, a filtr strony przelicza się
+   * dopiero po chwili spokoju (np. przy zaznaczaniu kilku marek przeciągnięciem). Zamknięcie listy zatwierdza od razu.
+   */
+  commitDelay?: number
+}
+
+/** Wybór pokazany od razu, a do `onChange` przekazany po `delay` ms bez zmian; `flush` zatwierdza oczekujący wybór. */
+function useDelayedCommit(value: string[], onChange: (value: string[]) => void, delay: number | undefined) {
+  const [draft, setDraft] = useState<string[] | null>(null)
+  const pending = useRef<{ next: string[]; timer: number } | null>(null)
+  const latestOnChange = useRef(onChange)
+  useLayoutEffect(() => {
+    latestOnChange.current = onChange
+  }, [onChange])
+
+  const flush = () => {
+    const waiting = pending.current
+    if (!waiting) return
+    window.clearTimeout(waiting.timer)
+    pending.current = null
+    setDraft(null)
+    latestOnChange.current(waiting.next)
+  }
+
+  // Wyjście ze strony w trakcie odliczania nie gubi wyboru.
+  useEffect(
+    () => () => {
+      const waiting = pending.current
+      if (!waiting) return
+      window.clearTimeout(waiting.timer)
+      pending.current = null
+      latestOnChange.current(waiting.next)
+    },
+    [],
+  )
+
+  const change = (next: string[]) => {
+    if (!delay) return onChange(next)
+    if (pending.current) window.clearTimeout(pending.current.timer)
+    setDraft(next)
+    pending.current = { next, timer: window.setTimeout(flush, delay) }
+  }
+
+  return { shown: draft ?? value, change, flush }
 }
 
 /** Małe litery bez polskich znaków, żeby „mieso” znalazło „MIĘSO”. */
@@ -176,15 +224,22 @@ export function MultiComboboxField({
   error,
   hideLabel = false,
   className,
+  commitDelay,
 }: MultiComboboxFieldProps) {
   const id = useId()
   const anchorRef = useRef<HTMLDivElement | null>(null)
-  const selected = useMemo(() => options.filter((option) => value.includes(option.value)), [options, value])
+  const commit = useDelayedCommit(value, onChange, commitDelay)
+  const shown = commit.shown
+  const selected = useMemo(() => options.filter((option) => shown.includes(option.value)), [options, shown])
   // Lista zostaje otwarta po każdym zaznaczeniu, więc zamyka ją też przycisk „Gotowe” na dole.
-  const [open, setOpen] = useState(false)
+  const [open, setOpenState] = useState(false)
+  const setOpen = (next: boolean) => {
+    if (!next) commit.flush()
+    setOpenState(next)
+  }
   const [query, setQuery] = useState('')
   const filtered = useMemo(() => rankOptions(options, query), [options, query])
-  const drag = useDragSelect(value, onChange)
+  const drag = useDragSelect(shown, commit.change)
 
   return (
     <div className={cn('grid min-w-0 grid-cols-1 gap-2', className)}>
@@ -201,7 +256,7 @@ export function MultiComboboxField({
         filteredItems={filtered}
         onInputValueChange={setQuery}
         value={selected}
-        onValueChange={(next) => onChange(next.map((option) => option.value))}
+        onValueChange={(next) => commit.change(next.map((option) => option.value))}
         itemToStringLabel={(option) => option.label}
         isItemEqualToValue={(a, b) => a.value === b.value}
       >
@@ -239,6 +294,16 @@ export function MultiComboboxField({
             aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
             className="h-7 min-w-24 flex-1 bg-transparent px-1.5 outline-none placeholder:text-muted-foreground"
           />
+          {/* Strzałka jak w filtrze nomenklatury: pole wygląda tak samo i tak samo się rozwija. */}
+          <Combobox.Trigger
+            aria-label={open ? `Zwiń: ${label}` : `Rozwiń: ${label}`}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground"
+          >
+            <ChevronRightIcon
+              className={cn('size-4 transition-transform duration-150', open ? '-rotate-90' : 'rotate-90')}
+              aria-hidden
+            />
+          </Combobox.Trigger>
         </Combobox.Chips>
 
         <Combobox.Portal>
@@ -251,24 +316,52 @@ export function MultiComboboxField({
                 {...drag.listProps}
                 className="max-h-72 scroll-py-1 overflow-y-auto overscroll-contain p-1 data-empty:p-0"
               >
-                {(option: ComboboxOption) => (
-                  <Combobox.Item
-                    key={option.value}
-                    value={option}
-                    {...drag.itemProps(option.value)}
-                    className="relative grid cursor-pointer gap-0.5 rounded-lg py-2 pr-9 pl-2.5 text-sm outline-none select-none data-highlighted:bg-muted"
-                  >
-                    <span className="truncate tabular-nums">{option.label}</span>
-                    {option.hint && <span className="text-xs text-muted-foreground">{option.hint}</span>}
-                    <Combobox.ItemIndicator className="absolute top-1/2 right-2.5 -translate-y-1/2">
-                      <CheckIcon className="size-4" />
-                    </Combobox.ItemIndicator>
-                  </Combobox.Item>
-                )}
+                {(option: ComboboxOption) => {
+                  // Pole wyboru jak w drzewie nomenklatury: widać, że pozycje się zaznacza, także kilka naraz.
+                  const checked = shown.includes(option.value)
+                  return (
+                    <Combobox.Item
+                      key={option.value}
+                      value={option}
+                      {...drag.itemProps(option.value)}
+                      className={cn(
+                        'flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-muted',
+                        checked && 'font-medium',
+                      )}
+                    >
+                      <CheckBoxMark state={checked} />
+                      <span className="grid min-w-0 gap-0.5">
+                        <span className="truncate tabular-nums">{option.label}</span>
+                        {option.hint && (
+                          <span className="text-xs font-normal text-muted-foreground">{option.hint}</span>
+                        )}
+                      </span>
+                    </Combobox.Item>
+                  )
+                }}
               </Combobox.List>
-              <div className="flex items-center justify-between gap-2 border-t px-3 py-2">
+              <div className="flex items-center gap-2 border-t px-3 py-2">
                 <span className="text-xs text-muted-foreground tabular-nums">Wybrano: {selected.length}</span>
-                <Button type="button" size="sm" onClick={() => setOpen(false)}>
+                {selected.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto"
+                    onClick={() => {
+                      commit.change([])
+                      commit.flush()
+                    }}
+                  >
+                    Wyczyść
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  className={selected.length === 0 ? 'ml-auto' : undefined}
+                  onClick={() => setOpen(false)}
+                >
                   Gotowe
                 </Button>
               </div>

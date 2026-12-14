@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { TriangleAlertIcon, XIcon } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 
-import { FormNote, SearchableSelectField, SegmentedField } from '@/components/form'
+import {
+  FormNote,
+  MultiComboboxField,
+  NomenclatureTreeField,
+  SearchableSelectField,
+  SegmentedField,
+} from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { SearchInput } from '@/components/SearchInput'
 import { SortableHead } from '@/components/SortableHead'
@@ -19,7 +25,7 @@ import {
   formatQuantity,
 } from '@/features/documents/format'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
-import { usePriceCheckCategories, useShelfPrices } from '@/features/sales/api'
+import { usePriceCheckCategories, useSalesNomenclatures, useShelfPrices } from '@/features/sales/api'
 import { salesPaths } from '@/features/sales/paths'
 import {
   ALL_CATEGORIES,
@@ -29,6 +35,7 @@ import {
   OTHER_CATEGORY,
   regionInCategory,
 } from '@/features/sales/price-review'
+import { ExclusionButtons, ReportExcludedDialog, useArticleExclusion } from '@/features/sales/ReportExcludedArticles'
 import { ReportExclusions } from '@/features/sales/ReportExclusions'
 import { FilterGroup, StatTile } from '@/features/sales/report-parts'
 import { ReportExportButtons } from '@/features/sales/report-export'
@@ -102,19 +109,39 @@ export function ShelfPriceReport({ storeId }: { storeId: string }) {
   const onlySold = params.get('sprzedaz') === 'tak'
   const withoutStorePromo = params.get('promocje') === 'nie'
   const rule = RULES.find((tab) => tab.param !== null && tab.param === params.get('regula')) ?? RULES[0]
-  const setParam = (key: string, value: string | null) =>
+  const brands = useMemo(() => [...new Set(params.getAll('marka'))].sort(), [params])
+  const nomenclatureCodes = useMemo(() => [...new Set(params.getAll('nom'))].sort(), [params])
+  const nomenclatures = useSalesNomenclatures(storeId)
+  const exclusion = useArticleExclusion(storeId, 'SHELF_PRICE')
+  const setParam = (key: string, value: string | string[] | null) =>
     setParams(
       (current) => {
         const updated = new URLSearchParams(current)
-        if (value) updated.set(key, value)
-        else updated.delete(key)
+        updated.delete(key)
+        for (const one of Array.isArray(value) ? value : value ? [value] : []) updated.append(key, one)
         return updated
       },
       { replace: true },
     )
 
   const categories = usePriceCheckCategories(storeId).data ?? []
-  const all = useMemo(() => query.data?.items ?? [], [query.data])
+  // Oznaczone przed chwilą znikają od razu, zanim raport policzy się od nowa.
+  const all = useMemo(
+    () => (query.data?.items ?? []).filter((item) => !exclusion.hidden.has(item.itm8)),
+    [query.data, exclusion.hidden],
+  )
+  const brandOptions = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of all) if (item.brand) counts.set(item.brand, (counts.get(item.brand) ?? 0) + 1)
+    const options = [...counts.entries()]
+      .sort(([a], [b]) => a.localeCompare(b, 'pl'))
+      .map(([brand, count]) => ({ value: brand, label: `${brand} (${count})` }))
+    // Wybrana marka zostaje na liście, nawet gdy w raporcie nie ma już jej artykułów.
+    return [
+      ...options,
+      ...brands.filter((brand) => !counts.has(brand)).map((brand) => ({ value: brand, label: brand })),
+    ]
+  }, [all, brands])
   const suppliers = useMemo(
     () =>
       [
@@ -134,6 +161,10 @@ export function ShelfPriceReport({ storeId }: { storeId: string }) {
       (supplier === ALL_SUPPLIERS || item.supplierCode === supplier) &&
       (!onlySold || (item.soldQuantity ?? 0) > 0) &&
       (!withoutStorePromo || item.rule === 'LEAFLET' || item.promoPrice == null) &&
+      (brands.length === 0 || (item.brand != null && brands.includes(item.brand))) &&
+      (nomenclatureCodes.length === 0 ||
+        (item.nomenclatureCode != null &&
+          nomenclatureCodes.some((code) => item.nomenclatureCode!.replace(/\D/g, '').startsWith(code)))) &&
       (!search ||
         matchesSearch([item.name, item.brand, item.ean, item.itm8, item.supplierName, item.supplierCode], search)),
   )
@@ -146,7 +177,7 @@ export function ShelfPriceReport({ storeId }: { storeId: string }) {
     (categoryParam === OTHER_CATEGORY && categories.length > 0 ? OTHER_CATEGORY : ALL_CATEGORIES)
   const items = inRule.filter((item) => regionInCategory(item.regionCode, category, categories))
 
-  const filterKeys = ['szukaj', 'dostawca', 'sprzedaz', 'promocje', 'odchylenie']
+  const filterKeys = ['szukaj', 'dostawca', 'marka', 'nom', 'sprzedaz', 'promocje', 'odchylenie']
   const filtersActive = filterKeys.some((key) => params.has(key)) || search !== ''
   const report = query.data
 
@@ -201,6 +232,28 @@ export function ShelfPriceReport({ storeId }: { storeId: string }) {
               </FilterGroup>
             </ReportFilterRow>
             <ReportFilterGrid>
+              <FilterGroup legend="Nomenklatura">
+                <NomenclatureTreeField
+                  label="Nomenklatura"
+                  hideLabel
+                  options={nomenclatures.data}
+                  loading={nomenclatures.isPending}
+                  value={nomenclatureCodes}
+                  onChange={(codes) => setParam('nom', codes)}
+                />
+              </FilterGroup>
+              <FilterGroup legend="Marka">
+                <MultiComboboxField
+                  label="Marka"
+                  hideLabel
+                  hint="Z kartoteki. Ta sama marka bywa zapisana różnie, wybierz wszystkie."
+                  options={brandOptions}
+                  value={brands}
+                  onChange={(next) => setParam('marka', next)}
+                  commitDelay={500}
+                  placeholder="Szukaj marki…"
+                />
+              </FilterGroup>
               <FilterGroup legend="Dostawca">
                 <SearchableSelectField
                   label="Dostawca ostatniej dostawy"
@@ -283,6 +336,12 @@ export function ShelfPriceReport({ storeId }: { storeId: string }) {
                 Dziś nie obowiązuje żaden wgrany plik TOP, więc cena cadencier jest z kartoteki (CENA_CAD).
               </p>
             )}
+            {report.roundingAccepted > 0 && (
+              <p className="text-muted-foreground">
+                Pominięte, bo brakuje im do marży tylko przez zaokrąglenie (np. 25,99 zamiast 26,99):{' '}
+                {articlesWord(report.roundingAccepted)}.
+              </p>
+            )}
             {report.leafletWithoutPrice > 0 && (
               <p className="text-muted-foreground">
                 Bez ceny w gazetce do porównania: {articlesWord(report.leafletWithoutPrice)}.
@@ -320,6 +379,12 @@ export function ShelfPriceReport({ storeId }: { storeId: string }) {
                 Wyczyść filtry
               </Button>
             )}
+            <ReportExcludedDialog
+              storeId={storeId}
+              report="SHELF_PRICE"
+              title="Oznaczone"
+              description="Zrobione i „nie poprawiamy” nie wracają do raportu, nawet gdy cena dalej łamie regułę. Lista jest wspólna dla całego sklepu."
+            />
             <ReportExportButtons
               storeId={storeId}
               disabled={items.length === 0}
@@ -362,7 +427,12 @@ export function ShelfPriceReport({ storeId }: { storeId: string }) {
               </p>
             </Card>
           ) : (
-            <ItemsTable key={`${rule.param}:${category}`} storeId={storeId} items={items} />
+            <ItemsTable
+              key={`${rule.param}:${category}`}
+              storeId={storeId}
+              items={items}
+              onMark={exclusion.canEdit ? exclusion.mark : undefined}
+            />
           )}
         </>
       )}
@@ -402,7 +472,18 @@ function Tiles({
   )
 }
 
-function ItemsTable({ storeId, items }: { storeId: string; items: ShelfPriceItem[] }) {
+type MarkArticles = ReturnType<typeof useArticleExclusion>['mark']
+
+function ItemsTable({
+  storeId,
+  items,
+  onMark,
+}: {
+  storeId: string
+  items: ShelfPriceItem[]
+  /** Oznaczanie zrobionych i „nie poprawiamy”; bez niego wiersze nie mają przycisków. */
+  onMark?: MarkArticles
+}) {
   // Zaznaczenie przetrwa powrót z wprowadzania danych: pamięć karty, osobno dla sklepu.
   const selectionKey = `intermanage.shelfPriceSelection.${storeId}`
   const [selected, setSelected] = useState<Set<string>>(() => {
@@ -499,6 +580,11 @@ function ItemsTable({ storeId, items }: { storeId: string; items: ShelfPriceItem
               <SortableHead column="lost" sort={sort} onSort={toggle} align="right" className="pr-4">
                 Za tanio: 3 mies.
               </SortableHead>
+              {onMark && (
+                <th className="px-2 pr-4 text-right text-xs font-medium whitespace-nowrap text-muted-foreground">
+                  Oznacz
+                </th>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -508,6 +594,7 @@ function ItemsTable({ storeId, items }: { storeId: string; items: ShelfPriceItem
                 item={item}
                 selected={selected.has(item.itm8)}
                 onToggle={() => toggleOne(item.itm8)}
+                onMark={onMark}
               />
             ))}
           </TableBody>
@@ -518,7 +605,17 @@ function ItemsTable({ storeId, items }: { storeId: string; items: ShelfPriceItem
   )
 }
 
-function ItemRow({ item, selected, onToggle }: { item: ShelfPriceItem; selected: boolean; onToggle: () => void }) {
+function ItemRow({
+  item,
+  selected,
+  onToggle,
+  onMark,
+}: {
+  item: ShelfPriceItem
+  selected: boolean
+  onToggle: () => void
+  onMark?: MarkArticles
+}) {
   const tooCheap = item.difference > 0
   const below = item.requiredMargin != null && item.shelfMargin != null && item.shelfMargin < item.requiredMargin
   return (
@@ -620,6 +717,11 @@ function ItemRow({ item, selected, onToggle }: { item: ShelfPriceItem; selected:
           <span className="font-medium">{formatMoney(item.lostValue)}</span>
         )}
       </TableCell>
+      {onMark && (
+        <TableCell className="px-2 pr-4">
+          <ExclusionButtons article={item} reasons={['DONE', 'NOT_FIXED']} onMark={onMark} />
+        </TableCell>
+      )}
     </TableRow>
   )
 }

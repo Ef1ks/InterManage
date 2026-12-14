@@ -94,7 +94,8 @@ export function BackgroundSettings() {
             <h2 className="text-base font-semibold">Tło aplikacji</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Twoje zdjęcie pod całą aplikacją. Zapisuje się przy koncie, więc widzisz je na każdym komputerze po
-              zalogowaniu. JPG, PNG albo WEBP.
+              zalogowaniu. Po 5 minutach bez ruchu zdjęcie wypełnia cały ekran jako wygaszacz z zegarem. JPG, PNG albo
+              WEBP.
             </p>
           </div>
 

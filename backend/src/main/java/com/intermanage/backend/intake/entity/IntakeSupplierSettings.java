@@ -19,7 +19,10 @@ import jakarta.persistence.Table;
 
 /**
  * Ustawienia dostawcy w automacie przyjęć: {@code autoEntry} = dostawa wchodzi po potwierdzeniu bez akceptacji
- * podglądu, gdy podgląd nie ma uwag. {@code fresh}, {@code assignee} i {@code marginAlert} to dawna zakładka „Warzywa i
+ * podglądu, gdy podgląd nie ma uwag. {@code invoiceDeliveries} = dostawca „z faktur” (piekarnia: WZ codziennie, faktura
+ * zbiorcza do KSeF): jego faktura sama tworzy dostawę do potwierdzenia (wystawiona od tygodnia przed
+ * {@code invoiceDeliveriesSince}), a artykuły zostają w obecnej cenie i czekają na ceny w Kontroli cen zakupów świeżych.
+ * {@code fresh},{@code assignee} i {@code marginAlert} to dawna zakładka „Warzywa i
  * mięso” (zastąpiona Zakupami warzyw): zapis je czyści, nic ich już nie czyta.
  */
 @Entity
@@ -50,6 +53,12 @@ public class IntakeSupplierSettings {
     @Column(name = "auto_entry", nullable = false)
     private boolean autoEntry;
 
+    @Column(name = "invoice_deliveries", nullable = false)
+    private boolean invoiceDeliveries;
+
+    @Column(name = "invoice_deliveries_since")
+    private Instant invoiceDeliveriesSince;
+
     @Column(name = "updated_by")
     private UUID updatedBy;
 
@@ -65,11 +74,15 @@ public class IntakeSupplierSettings {
         this.updatedAt = Instant.now();
     }
 
-    public void update(boolean autoEntry, UUID by) {
+    public void update(boolean autoEntry, boolean invoiceDeliveries, UUID by) {
         this.fresh = false;
         this.assignee = null;
         this.marginAlert = null;
         this.autoEntry = autoEntry;
+        if (invoiceDeliveries && !this.invoiceDeliveries) {
+            this.invoiceDeliveriesSince = Instant.now();
+        }
+        this.invoiceDeliveries = invoiceDeliveries;
         this.updatedBy = by;
         this.updatedAt = Instant.now();
     }
@@ -88,6 +101,18 @@ public class IntakeSupplierSettings {
 
     public boolean isAutoEntry() {
         return autoEntry;
+    }
+
+    public boolean isInvoiceDeliveries() {
+        return invoiceDeliveries;
+    }
+
+    public Instant getInvoiceDeliveriesSince() {
+        return invoiceDeliveriesSince;
+    }
+
+    public UUID getUpdatedBy() {
+        return updatedBy;
     }
 
     public Instant getUpdatedAt() {

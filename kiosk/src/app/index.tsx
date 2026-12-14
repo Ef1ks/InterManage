@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Animated, Easing, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Animated, Easing, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Logo } from '@/components/Logo'
@@ -16,6 +16,8 @@ const RESULT_MS = 4_000
 /** Jak długo przy wyjściu czeka wybór „Koniec pracy” / „Przerwa”; bez wyboru zostaje koniec pracy. */
 const CHOICE_MS = 8_000
 const FLUSH_INTERVAL_MS = 30_000
+/** Po tylu minutach bez dotyku i bez odbicia ekran przykrywa wygaszacz (gdy kierownik ustawił zdjęcie w trybie kart). */
+const SCREENSAVER_IDLE_MS = 5 * 60_000
 
 const timeFormat = new Intl.DateTimeFormat('pl-PL', { hour: '2-digit', minute: '2-digit' })
 const dateFormat = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -23,7 +25,10 @@ const dateFormat = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'num
 export default function PunchScreen() {
   const t = useTheme()
   const { width, height } = useWindowDimensions()
-  const { reader, revoked } = useKiosk()
+  const { reader, revoked, config } = useKiosk()
+  const screensaverUrl = config?.screensaverUrl ?? null
+  const lastTouch = useRef(0)
+  const [saver, setSaver] = useState(false)
   const [nfc, setNfc] = useState<NfcState | null>(null)
   const [outcome, setOutcome] = useState<PunchOutcome | null>(null)
   const [pending, setPending] = useState(pendingCount)
@@ -39,8 +44,15 @@ export default function PunchScreen() {
     clearTimer.current = setTimeout(() => setOutcome(null), ms)
   }, [])
 
+  // Dotyk ekranu albo karta zdejmuje wygaszacz i liczy czas od nowa.
+  const wake = useCallback(() => {
+    lastTouch.current = Date.now()
+    setSaver(false)
+  }, [])
+
   const handleCard = useCallback(
     async (uid: string) => {
+      wake()
       if (busy.current) return
       busy.current = true
       try {
@@ -59,7 +71,7 @@ export default function PunchScreen() {
         busy.current = false
       }
     },
-    [appear, dismissAfter],
+    [appear, dismissAfter, wake],
   )
 
   const chooseBreak = useCallback(async () => {
@@ -112,9 +124,19 @@ export default function PunchScreen() {
     }
   }, [])
 
+  // Wygaszacz tylko na ekranie odbić na wierzchu; powrót z trybu kart liczy czas od nowa.
+  useEffect(() => {
+    if (!screensaverUrl || !listening) return
+    lastTouch.current = Date.now()
+    const timer = setInterval(() => {
+      if (Date.now() - lastTouch.current >= SCREENSAVER_IDLE_MS) setSaver(true)
+    }, 5_000)
+    return () => clearInterval(timer)
+  }, [screensaverUrl, listening])
+
   const wide = width > height
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: t.background }]}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: t.background }]} onTouchStart={wake}>
       <UsbCardInput enabled={listening} onCard={(uid) => void handleCard(uid)} />
       <View style={styles.top}>
         <Logo width={Math.min(width * 0.22, 150)} />
@@ -178,6 +200,10 @@ export default function PunchScreen() {
           <Text style={{ color: t.warnText, fontSize: 15 }}>NFC jest wyłączone. Dotknij, żeby włączyć.</Text>
         </Pressable>
       ) : null}
+
+      {saver && screensaverUrl && listening && !outcome ? (
+        <Screensaver url={screensaverUrl} large={Math.min(width, height) > 600} />
+      ) : null}
     </SafeAreaView>
   )
 }
@@ -195,6 +221,39 @@ function Clock({ t, large }: { t: Theme; large: boolean }) {
       </Text>
       <Text style={{ color: t.mutedText, fontSize: large ? 24 : 18 }}>{dateFormat.format(now)}</Text>
     </View>
+  )
+}
+
+/**
+ * Wygaszacz: zdjęcie na cały ekran z zegarem i podpowiedzią. Przejmuje dotyk, więc pierwsze dotknięcie tylko go
+ * zdejmuje (nie wciska niczego pod spodem); karta odbija się jak zwykle i też go zdejmuje.
+ */
+function Screensaver({ url, large }: { url: string; large: boolean }) {
+  const [opacity] = useState(() => new Animated.Value(0))
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }).start()
+    const timer = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(timer)
+  }, [opacity])
+  return (
+    <Animated.View
+      style={[StyleSheet.absoluteFill, styles.saver, { opacity }]}
+      onStartShouldSetResponder={() => true}
+      accessibilityLabel="Wygaszacz ekranu, dotknij albo przyłóż kartę"
+    >
+      <Image source={{ uri: url }} resizeMode="cover" style={StyleSheet.absoluteFill} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.28)' }]} />
+      <View style={styles.saverText}>
+        <Text
+          style={[styles.saverShadow, { fontSize: large ? 120 : 84, fontWeight: '200', fontVariant: ['tabular-nums'] }]}
+        >
+          {timeFormat.format(now)}
+        </Text>
+        <Text style={[styles.saverShadow, { fontSize: large ? 24 : 18, opacity: 0.85 }]}>{dateFormat.format(now)}</Text>
+        <Text style={[styles.saverShadow, { fontSize: 20, fontWeight: '600', marginTop: 24 }]}>Przyłóż kartę</Text>
+      </View>
+    </Animated.View>
   )
 }
 
@@ -381,5 +440,8 @@ const styles = StyleSheet.create({
   panelTitle: { fontSize: 34, fontWeight: '700', textAlign: 'center' },
   bottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16 },
   manager: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10 },
+  saver: { backgroundColor: '#000', zIndex: 10, elevation: 10 },
+  saverText: { position: 'absolute', left: 48, bottom: 48 },
+  saverShadow: { color: '#fff', textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 12 },
   nfcOff: { position: 'absolute', top: 24, alignSelf: 'center', borderRadius: 12, padding: 12 },
 })

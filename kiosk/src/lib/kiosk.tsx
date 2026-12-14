@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { ApiError, fetchReader } from './api'
-import { loadConfig, saveConfig, type KioskConfig } from './config'
+import { config as configNow, loadConfig, saveConfig, type KioskConfig } from './config'
 import { loadQueue } from './punches'
 import { readStored, writeStored } from './storage'
 import type { ReaderInfo } from './types'
@@ -16,6 +16,8 @@ type KioskState = {
   /** Klucz czytnika usunięty w Ustawieniach Czasu pracy: odbicia nie przejdą, trzeba skonfigurować kiosk od nowa. */
   revoked: boolean
   configure: (next: KioskConfig, reader: ReaderInfo | null) => Promise<void>
+  /** Zdjęcie wygaszacza ekranu odbić; `null` wyłącza wygaszacz. */
+  setScreensaver: (url: string | null) => Promise<void>
 }
 
 const KioskContext = createContext<KioskState | null>(null)
@@ -60,7 +62,16 @@ export function KioskProvider({ children }: { children: ReactNode }) {
     setRevoked(false)
   }, [])
 
-  const value = useMemo(() => ({ config, reader, revoked, configure }), [config, reader, revoked, configure])
+  const setScreensaver = useCallback(async (url: string | null) => {
+    const next = { ...configNow(), screensaverUrl: url }
+    await saveConfig(next)
+    setConfig(next)
+  }, [])
+
+  const value = useMemo(
+    () => ({ config, reader, revoked, configure, setScreensaver }),
+    [config, reader, revoked, configure, setScreensaver],
+  )
   return <KioskContext.Provider value={value}>{children}</KioskContext.Provider>
 }
 

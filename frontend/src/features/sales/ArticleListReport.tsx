@@ -347,6 +347,7 @@ export function ArticleListReport({ storeId }: { storeId: string }) {
             }))}
             value={params.getAll('marka')}
             onChange={(values) => update({ marka: values })}
+            commitDelay={500}
             placeholder="Szukaj marki…"
           />
           <MultiComboboxField

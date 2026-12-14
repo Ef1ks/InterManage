@@ -41,6 +41,7 @@ import com.intermanage.backend.dataentry.service.DataEntryPriceControlService;
 import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.dataentry.service.DataEntryXmlService;
 import com.intermanage.backend.document.service.DocumentService;
+import com.intermanage.backend.intake.repository.IntakeSupplierSettingsRepository;
 import com.intermanage.backend.intake.service.DeliveryEntryService;
 import com.intermanage.backend.produce.component.ProducePdf;
 import com.intermanage.backend.produce.component.RegularPriceMacro;
@@ -109,13 +110,14 @@ public class ProduceService {
     private final AgentMacroService macros;
     private final ProducePdf pdf;
     private final LiveEvents liveEvents;
+    private final IntakeSupplierSettingsRepository intakeSuppliers;
 
     public ProduceService(ProduceBatchRepository batches, ProduceLineRepository lines, ProduceMapper mapper,
             DataEntryService dataEntry, DeliveryEntryService pricing, ProductRepository products,
             ArticleStoreLinkService articleLinks, StorePartnerRepository partners, StoreService storeService,
             StoreRepository stores, AppUserRepository users, SupplierRepository suppliers,
             DataEntryPriceControlService priceControl, StoreFileQueueService fileQueue, AgentMacroService macros,
-            ProducePdf pdf, LiveEvents liveEvents) {
+            ProducePdf pdf, LiveEvents liveEvents, IntakeSupplierSettingsRepository intakeSuppliers) {
         this.batches = batches;
         this.lines = lines;
         this.mapper = mapper;
@@ -133,6 +135,7 @@ public class ProduceService {
         this.macros = macros;
         this.pdf = pdf;
         this.liveEvents = liveEvents;
+        this.intakeSuppliers = intakeSuppliers;
     }
 
     /**
@@ -247,6 +250,8 @@ public class ProduceService {
         }
         Map<String, CatalogProduct> catalog = catalog(storeId, rows.stream().map(ExportRequest.Row::ean).toList());
         UUID supplierId = supplierId(storeId, event.request());
+        // Dostawca „z faktur” w Przyjęciu dostaw (piekarnia): ceny wszystkich artykułów ustala się tutaj.
+        boolean allArticles = supplierId != null && intakeSuppliers.isInvoiceDeliveries(storeId, supplierId);
         Map<String, Item> items = new LinkedHashMap<>();
         for (ExportRequest.Row row : rows) {
             CatalogProduct product = catalog.get(key(row.ean()));
@@ -255,7 +260,7 @@ public class ProduceService {
             String subfamily = known ? product.subfamilyCode()
                     : first(row.subfamilyCode(), product == null ? null : product.subfamilyCode());
             String ean = key(row.ean());
-            if (!pricedHere(subfamily) || ean == null || ean.isEmpty()) {
+            if (!allArticles && !pricedHere(subfamily) || ean == null || ean.isEmpty()) {
                 continue;
             }
             Item item = items.computeIfAbsent(known ? product.itm8() : "ean:" + ean,
@@ -282,7 +287,7 @@ public class ProduceService {
                 supplierId, event.supplierName() != null ? event.supplierName() : event.request().sellerName(),
                 event.documentNumber() != null ? event.documentNumber() : event.request().invoiceNumber(),
                 event.documentDate() != null ? event.documentDate() : event.request().issueDate(),
-                event.userId() == null ? null : users.getReferenceById(event.userId())));
+                event.userId() == null ? null : users.getReferenceById(event.userId())).withAllArticles(allArticles));
         save(batch, items.values());
         announce(storeId, "added");
     }
@@ -357,9 +362,13 @@ public class ProduceService {
 
     /**
      * Pozycja dalej należy do kontroli: nomenklatura z kartoteki teraz 14, 24 albo 46 (artykuł przeniesiony do innej
-     * nomenklatury albo wczytany wcześniej z rejonem z dokumentu znika). Bez kartoteki zostaje.
+     * nomenklatury albo wczytany wcześniej z rejonem z dokumentu znika). Bez kartoteki zostaje, z partii dostawcy
+     * „z faktur” (wszystkie artykuły) też.
      */
     private static boolean stillPricedHere(ProduceLine line, Map<String, CatalogProduct> catalog) {
+        if (line.getBatch().isAllArticles()) {
+            return true;
+        }
         CatalogProduct product = line.getEan() == null ? null : catalog.get(key(line.getEan()));
         return product == null || product.subfamilyCode() == null || product.subfamilyCode().isBlank()
                 || pricedHere(product.subfamilyCode());

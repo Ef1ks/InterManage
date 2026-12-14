@@ -2,6 +2,7 @@ package com.intermanage.backend.sales.controller;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.format.annotation.DateTimeFormat;
@@ -52,7 +53,8 @@ public class ProtocolReportController {
     /**
      * Protokół za okres {@code from}-{@code to} (oba końce włącznie, wg daty dokumentu) po artykule, marce, ostatnim
      * dostawcy albo nomenklaturze ({@code level}, domyślnie rejon). Z {@code previousFrom} i {@code previousTo}
-     * porównanie z tamtym okresem.
+     * porównanie z tamtym okresem. {@code nomenclatures} (kody dowolnego poziomu) i {@code brands} zawężają linie
+     * protokołu, zanim powstaną grupy.
      */
     @GetMapping("/{protocol}")
     public ProtocolReportResponse report(@PathVariable UUID storeId, @PathVariable ProtocolKind protocol,
@@ -61,8 +63,11 @@ public class ProtocolReportController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousFrom,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousTo) {
-        return protocolReportService.report(storeId, protocol, grouping, level, from, to, previousFrom, previousTo);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate previousTo,
+            @RequestParam(required = false) List<String> nomenclatures,
+            @RequestParam(required = false) List<String> brands) {
+        return protocolReportService.report(storeId, protocol, grouping, level, from, to, previousFrom, previousTo,
+                nomenclatures, brands);
     }
 
     /**

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,7 @@ class PeriodSalesIntegrationTests {
     private static final String CHEESE = "0000000000002";
     private static final String BREAD = "0000000000003";
     private static final String NOT_IN_CATALOG = "0000000000005";
+    private static final String BUTTER = "0000000000006";
     private static final String PERIOD = "from=2026-10-01&to=2026-10-31";
 
     @Autowired
@@ -148,6 +150,54 @@ class PeriodSalesIntegrationTests {
                 .cookie(owner)).andExpect(status().isBadRequest());
     }
 
+    /**
+     * Porównanie ze sklepem: każda pozycja dostaje sprzedaż drugiego sklepu z tymi samymi filtrami, pozycje sprzedane
+     * tylko u niego dochodzą z zerami u nas, a obcy sklep (spoza listy porównań) to 403.
+     */
+    @Test
+    void addsSalesOfComparedStore() throws Exception {
+        String other = createStore();
+        String otherImport = salesImport(other);
+        product(other, MILK, "010101", "MLEKOVITA");
+        product(other, BUTTER, "010201", "MASLO");
+        sale(other, otherImport, MILK, "2026-10-05", 4, "4.00", "12.00");
+        sale(other, otherImport, BUTTER, "2026-10-06", 3, "6.00", "15.00");
+
+        mvc.perform(get(url("&compareStore=" + other)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.articleCount").value(4))
+                .andExpect(jsonPath("$.otherArticleCount").value(2))
+                .andExpect(jsonPath("$.otherTotal.saleValueGross").value(27.00))
+                .andExpect(jsonPath("$.regions[0].code").value("01"))
+                .andExpect(jsonPath("$.regions[0].other.saleValueGross").value(27.00))
+                .andExpect(jsonPath("$.regions[0].children[*].code", contains("0101", "0102")))
+                .andExpect(jsonPath("$.regions[0].children[1].figures.saleValueGross").value(0))
+                .andExpect(jsonPath("$.regions[0].children[1].other.quantity").value(3))
+                .andExpect(jsonPath("$.regions[1].other.saleValueGross").value(0));
+        mvc.perform(get(url("&brands=MLEKOVITA&compareStore=" + other)).cookie(owner))
+                .andExpect(jsonPath("$.otherTotal.saleValueGross").value(12.00));
+        mvc.perform(get(url("")).cookie(owner))
+                .andExpect(jsonPath("$.otherTotal").doesNotExist())
+                .andExpect(jsonPath("$.regions[0].other").doesNotExist());
+
+        mvc.perform(get("/api/stores/" + store + "/reports/period-sales/articles?" + PERIOD + "&parent=010201"
+                        + "&compareStore=" + other).cookie(owner))
+                .andExpect(jsonPath("$[*].itm8", contains(BUTTER)))
+                .andExpect(jsonPath("$[0].figures.quantity").value(0))
+                .andExpect(jsonPath("$[0].other.quantity").value(3));
+        mvc.perform(get("/api/stores/" + store + "/reports/period-sales/articles?" + PERIOD + "&parent=wszystkie"
+                        + "&compareStore=" + other).cookie(owner))
+                .andExpect(jsonPath("$", hasSize(5)));
+        byte[] xlsx = mvc.perform(get("/api/stores/" + store + "/reports/period-sales/xlsx?" + PERIOD
+                        + "&depth=ARTICLE&breakdown=MONTH&compareStore=" + other).cookie(owner))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        assertEquals("PK", new String(xlsx, 0, 2));
+
+        mvc.perform(get(url("&compareStore=" + UUID.randomUUID())).cookie(owner))
+                .andExpect(status().isForbidden());
+    }
+
     /** Okres dłuższy niż rok (do 5 lat), w przeciwieństwie do innych raportów sprzedaży. */
     @Test
     void periodCanSpanUpToFiveYears() throws Exception {
@@ -212,6 +262,10 @@ class PeriodSalesIntegrationTests {
     }
 
     private String salesImport() {
+        return salesImport(store);
+    }
+
+    private String salesImport(String store) {
         String nomenclatureImport = jdbc.queryForObject("""
                 insert into nomenclature_imports (store_id, file_name, total_rows, created_count, updated_count,
                     missing_count)
@@ -227,6 +281,10 @@ class PeriodSalesIntegrationTests {
     }
 
     private void product(String itm8, String subfamily, String brand) {
+        product(store, itm8, subfamily, brand);
+    }
+
+    private void product(String store, String itm8, String subfamily, String brand) {
         String code = subfamily.substring(0, 2) + " " + subfamily.substring(2, 4) + " " + subfamily.substring(4);
         String importId = jdbc.queryForObject("""
                 insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
@@ -241,6 +299,11 @@ class PeriodSalesIntegrationTests {
 
     /** Sprzedaż bez VAT, więc brutto = netto. */
     private void sale(String itm8, String day, int quantity, String cost, String gross) {
+        sale(store, salesImport, itm8, day, quantity, cost, gross);
+    }
+
+    private void sale(String store, String salesImport, String itm8, String day, int quantity, String cost,
+            String gross) {
         jdbc.update("""
                 insert into sales (store_id, sale_date, itm8, ean, quantity, cost_value, sale_value_gross, vat_value,
                     margin_value, import_id)

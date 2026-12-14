@@ -18,6 +18,7 @@ import { BrandMark } from '@/components/BrandMark'
 import { LoginIntro } from '@/components/LoginIntro'
 import { AppBackground } from '@/components/layout/AppBackground'
 import { groupTarget, locate, useNavGroups } from '@/components/layout/navigation'
+import { Screensaver } from '@/components/layout/Screensaver'
 import { Button } from '@/components/ui/button'
 import { UserAvatar } from '@/components/UserAvatar'
 import {
@@ -160,6 +161,7 @@ export function AppLayout() {
       className="group/layout app-layout isolate min-h-svh bg-background md:grid md:grid-cols-[4.75rem_1fr]"
     >
       <AppBackground />
+      <Screensaver />
       <LoginIntro />
       <aside
         data-rail={expanded || collapsing ? undefined : ''}

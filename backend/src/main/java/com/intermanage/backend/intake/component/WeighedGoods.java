@@ -2,7 +2,11 @@ package com.intermanage.backend.intake.component;
 
 import java.math.BigDecimal;
 import java.text.Normalizer;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.intermanage.backend.dataentry.component.Measure;
@@ -64,6 +68,20 @@ public final class WeighedGoods {
         String grams = measure.netContent().movePointRight(3).stripTrailingZeros().toPlainString();
         return "Nazwa podaje wagę " + grams + " g: może to " + (CHEESE.equals(region) ? "ser" : "wędlina")
                 + " w kawałku na sztuki, a nie z lady. Sprawdź, czy kod 24 i jednostka kg są dobre";
+    }
+
+    /**
+     * Nazwa z kartoteki zawarta w nazwie z faktury: każde jej słowo (bez jednoliterowych) jest słowem nazwy z faktury,
+     * a słów jest co najmniej dwa („SALCESON WLOSKI” w „PP.KS.SALCESON WŁOSKI POLSKIE PRZYSMAKI STANDARD”).
+     */
+    public static boolean nameContains(String invoiceName, String catalogName) {
+        if (invoiceName == null || catalogName == null) {
+            return false;
+        }
+        Set<String> invoiceWords = new HashSet<>(Arrays.asList(plain(invoiceName).strip().split(" ")));
+        List<String> catalogWords = Arrays.stream(plain(catalogName).strip().split(" "))
+                .filter(word -> word.length() > 1).toList();
+        return catalogWords.size() >= 2 && invoiceWords.containsAll(catalogWords);
     }
 
     private static String plain(String text) {

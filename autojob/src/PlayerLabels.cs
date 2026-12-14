@@ -107,7 +107,8 @@ sealed partial class Player
             run.Report.Append("Brak oczekujących etykiet.\n");
             return "";
         }
-        problem = LabelFormats(run, null, "WG ITM8", out var big);
+        problem = LabelFormats(run, (out bool none) => OpenLabelsBox(run, LabelsByItm, LabelsItmField, out none), null,
+            "WG ITM8", out var big);
         if (problem != "" || big.Count == 0)
             return problem;
         run.Report.Append("Formaty z ponad ").Append(run.MaxPages).Append(" stronami: ").Append(string.Join(", ", big))
@@ -137,7 +138,10 @@ sealed partial class Player
                     var tooBig = new SortedSet<int>();
                     if (!empty)
                     {
-                        problem = LabelFormats(run, left, "rejony 0-" + end, out tooBig);
+                        var rangeEnd = end;
+                        problem = LabelFormats(run,
+                            (out bool none) => OpenLabelsBox(run, LabelsByNomenclature, LabelsNomenclatureEnd, out none, rangeEnd),
+                            left, "rejony 0-" + end, out tooBig);
                         if (problem != "")
                             return problem;
                     }
@@ -325,11 +329,12 @@ sealed partial class Player
     /// stron trafia do big i zostaje; inne idą do druku (w teście tylko liczba stron). Kończy się, gdy na liście nie ma
     /// formatu, którego ten przebieg jeszcze nie obsłużył.
     /// </summary>
-    string LabelFormats(LabelsRun run, SortedSet<int>? only, string name, out SortedSet<int> big)
+    string LabelFormats(LabelsRun run, LabelsReopen reopen, SortedSet<int>? only, string name, out SortedSet<int> big)
     {
         big = new SortedSet<int>();
         var handled = new HashSet<int>();
         var reprints = new Dictionary<int, int>();
+        var locks = 0;
         var line = new StringBuilder();
         while (true)
         {
@@ -381,17 +386,31 @@ sealed partial class Player
                 else
                     line.Append(" (test: bez wydruku, wiersze: ").Append(LabelRowCount(run.Title)).Append(')');
                 line.Append(';');
-                problem = LabelsBackToDates(run);
+                problem = LabelsBackToDates(run, out var backLocked);
                 if (problem != "")
                     return problem;
+                if (backLocked)
+                {
+                    problem = LabelsReopenAfterLock(run, reopen, ref locks, line, out var none);
+                    if (problem != "" || none)
+                        return LabelsFlush(run, name, line, problem);
+                }
                 continue;
             }
-            problem = PrintLabels(run, out var left);
-            line.Append(" (wydrukowany").Append(left > 0 ? ", w tabeli zostało " + left : "").Append(");");
+            var before = run.Printed;
+            problem = PrintLabels(run, out var left, out var locked);
+            line.Append(run.Printed > before ? " (wydrukowany" : " (bez wydruku")
+                .Append(left > 0 ? ", w tabeli zostało " + left : "").Append(locked ? ", potem blokada" : "").Append(");");
             if (problem != "")
+                return LabelsFlush(run, name, line, problem);
+            if (locked)
             {
-                run.Report.Append(name).Append(':').Append(line).Append('\n');
-                return problem;
+                // Etykiety, których Mercalys nie zdjął z oczekujących, wrócą na liście formatów po ponownym wejściu.
+                handled.Remove(format);
+                problem = LabelsReopenAfterLock(run, reopen, ref locks, line, out var none);
+                if (problem != "" || none)
+                    return LabelsFlush(run, name, line, problem);
+                continue;
             }
             // Etykiety, które zostały w tabeli po wydruku (np. doszły w trakcie), nie są tam zaznaczone, a Zaznacz ich nie
             // zaznacza: format jeszcze raz z ekranu daty, gdzie nowa lista ma wszystko zaznaczone (decyzja 14.12.2026).
@@ -409,52 +428,112 @@ sealed partial class Player
         return "";
     }
 
+    /// <summary>Ponowne wejście w Oczekuje z tym samym wyborem (ITM8 albo zakres nomenklatury); empty = nic nie czeka.</summary>
+    delegate string LabelsReopen(out bool empty);
+
+    /// <summary>
+    /// Po komunikacie o blokadzie w trakcie formatów (np. po potwierdzeniu wydruku): wejście w Oczekuje od nowa, a
+    /// OpenLabelsBox sam czeka minutę i ponawia, dopóki blokada trwa. none: po wejściu nie ma już etykiet.
+    /// </summary>
+    string LabelsReopenAfterLock(LabelsRun run, LabelsReopen reopen, ref int locks, StringBuilder line, out bool none)
+    {
+        none = false;
+        if (++locks > run.LockRetries)
+            return "Etykiety w oczekiwaniu dalej przetwarza inny użytkownik (" + run.LockRetries
+                + " komunikatów o blokadzie w trakcie formatów). Komunikat Mercalys: " + run.LastLock;
+        line.Append(" blokada Mercalys (").Append(run.LastLock).Append("), wejście w Oczekuje od nowa;");
+        var problem = reopen(out none);
+        if (problem == "" && none)
+            line.Append(" po ponownym wejściu brak etykiet;");
+        return problem;
+    }
+
+    string LabelsFlush(LabelsRun run, string name, StringBuilder line, string problem)
+    {
+        run.Report.Append(name).Append(':').Append(line.Length == 0 ? " nic" : line.ToString()).Append('\n');
+        return problem;
+    }
+
     /// <summary>
     /// Lista etykiet: Drukuj, Zatwierdź, PDF, „Drukowanie przebiegło prawidłowo?” Tak, potem Powrót do ekranu daty.
     /// left: wiersze w tabeli po wydruku (ar-e060), czyli etykiety, które nie poszły (np. doszły w trakcie). Nie są tam
     /// zaznaczone, a Zaznacz → Zatwierdź ich nie zaznaczało (sklep 14.12.2026), więc wołający wchodzi w format jeszcze raz.
     /// </summary>
-    string PrintLabels(LabelsRun run, out int left)
+    /// locked: po drodze komunikat o blokadzie („w trakcie przetwarzania przez użytkownika”), zamknięty; wołający
+    /// wchodzi w Oczekuje od nowa (ten sam komunikat co przy pierwszym kliknięciu Oczekuje).
+    string PrintLabels(LabelsRun run, out int left, out bool locked)
     {
         left = 0;
+        locked = false;
         var pdfs = PdfSnapshot();
         var problem = WebClick(run.Title, LabelsPrint, 10000);
         if (problem != "")
-            return problem;
+            return LockOr(run, problem, out locked);
         // Zwykle ekran liczby etykiet z Zatwierdź; bez niego od razu PDF albo komunikat.
         problem = LabelsScreen(run, LabelsRemaining, LabelsApprove, out var alert, 30000);
+        if (IsMercalysLock(alert))
+        {
+            run.LastLock = alert;
+            locked = true;
+            return "";
+        }
         if (alert != "")
         {
             run.Report.Append("Komunikat Mercalys przy wydruku: ").Append(alert).Append('\n');
-            return LabelsBackToDates(run);
+            return LabelsBackToDates(run, out locked);
         }
         if (problem == "")
         {
             problem = WebClick(run.Title, LabelsApprove, 10000);
             if (problem != "")
-                return problem;
+                return LockOr(run, problem, out locked);
         }
         problem = PdfCloseNew(run.PdfMs, pdfs);
         if (problem != "")
             return problem;
         problem = ConfirmDialog(run.Dialog, "Drukowanie", "Oui", 120000);
         if (problem != "")
-            return problem;
+            return LockOr(run, problem, out locked);
         run.Printed++;
-        problem = WebWait(run.Title, LabelsPrint, "", LabelsPageMs);
-        if (problem != "")
-            return problem;
+        // Po „Tak” Mercalys wraca do tabeli albo pokazuje komunikat o blokadzie (inny użytkownik w etykietach).
+        var deadline = Tick + LabelsPageMs;
+        while (WebWait(run.Title, LabelsPrint, "", 0) != "")
+        {
+            if (CloseMercalysLock(out alert))
+            {
+                run.LastLock = alert;
+                locked = true;
+                return "";
+            }
+            if (Tick >= deadline)
+                return LockOr(run, "Po potwierdzeniu wydruku nie wróciła tabela etykiet z Drukuj.", out locked);
+            Pause(300);
+        }
         Pause(1000);
+        if (CloseMercalysLock(out alert))
+        {
+            run.LastLock = alert;
+            locked = true;
+            return "";
+        }
         left = LabelRowCount(run.Title);
-        return LabelsBackToDates(run);
+        return LabelsBackToDates(run, out locked);
     }
 
-    string LabelsBackToDates(LabelsRun run)
+    /// <summary>Powrót z tabeli do ekranu daty. locked: zamiast niego komunikat o blokadzie (zamknięty).</summary>
+    string LabelsBackToDates(LabelsRun run, out bool locked)
     {
+        locked = false;
         var problem = WebClick(run.Title, LabelsBack, 10000);
         if (problem != "")
-            return problem;
+            return LockOr(run, problem, out locked);
         problem = LabelsScreen(run, LabelsEnter, LabelsDateFrom, out var alert);
+        if (IsMercalysLock(alert))
+        {
+            run.LastLock = alert;
+            locked = true;
+            return "";
+        }
         return alert != "" ? "" : problem;
     }
 

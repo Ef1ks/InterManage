@@ -20,5 +20,6 @@ import jakarta.validation.constraints.Size;
 public record ProtocolReportPrintRequest(@NotNull ProtocolReportGrouping grouping, NomenclatureLevel level,
         @NotNull LocalDate from, @NotNull LocalDate to, LocalDate previousFrom, LocalDate previousTo,
         @Size(max = 5000) List<String> groups, boolean articles,
-        @Size(max = 5000) Map<String, List<String>> groupArticles, @Size(max = 100) List<UUID> controlGroups) {
+        @Size(max = 5000) Map<String, List<String>> groupArticles, @Size(max = 100) List<UUID> controlGroups,
+        @Size(max = 1000) List<String> nomenclatures, @Size(max = 1000) List<String> brands) {
 }

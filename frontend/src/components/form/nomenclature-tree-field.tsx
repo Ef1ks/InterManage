@@ -1,11 +1,12 @@
 import { Popover } from '@base-ui/react/popover'
-import { CheckIcon, ChevronRightIcon, ChevronsDownUpIcon, MinusIcon, SearchIcon, XIcon } from 'lucide-react'
+import { ChevronRightIcon, ChevronsDownUpIcon, SearchIcon, XIcon } from 'lucide-react'
 import { type ReactNode, useId, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import type { NomenclatureOption } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
+import { CheckBoxMark } from './check-box-mark'
 import { ancestorsOf, cleanName, displayCode, LEVEL_NAMES, parentOf, plain } from './nomenclature-codes'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
@@ -124,22 +125,6 @@ export function NomenclatureTreeField({
       .slice(0, 200)
   }, [byCode, needle])
 
-  const checkbox = (state: boolean | 'mixed', implied: boolean) => (
-    <span
-      aria-hidden
-      className={cn(
-        'grid size-4 shrink-0 place-items-center rounded-[0.3rem] border transition-colors duration-100',
-        state === false && 'border-input bg-background dark:bg-input/30',
-        state === 'mixed' && 'border-primary bg-primary text-primary-foreground',
-        state === true && !implied && 'border-primary bg-primary text-primary-foreground',
-        state === true && implied && 'border-primary/50 bg-primary/50 text-primary-foreground',
-      )}
-    >
-      {state === true && <CheckIcon className="size-3" strokeWidth={3} />}
-      {state === 'mixed' && <MinusIcon className="size-3" strokeWidth={3} />}
-    </span>
-  )
-
   const stateOf = (code: string): { state: boolean | 'mixed'; implied: boolean } => {
     if (selectedSet.has(code)) return { state: true, implied: false }
     if (coveredBy(code)) return { state: true, implied: true }
@@ -161,7 +146,7 @@ export function NomenclatureTreeField({
           state === true && !implied && 'font-medium',
         )}
       >
-        {checkbox(state, implied)}
+        <CheckBoxMark state={state} implied={implied} />
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{displayCode(item.code)}</span>
         <span className="min-w-0 truncate">{item.name}</span>
         {extra}

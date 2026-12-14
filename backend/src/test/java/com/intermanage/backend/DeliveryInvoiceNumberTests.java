@@ -18,6 +18,16 @@ class DeliveryInvoiceNumberTests {
     }
 
     @Test
+    void prefixInBracketsIsNotPartOfNumber() {
+        // Bruno Tassi (2026-12-14): faktura „(S)FS-993/26/12/ZGKR”, odczyt zdjęcia „FS-993/26/12/ZGKR”.
+        assertThat(DeliveryInvoiceService.withoutPrefix("(S)FS-993/26/12/ZGKR")).isEqualTo("FS-993/26/12/ZGKR");
+        assertThat(DeliveryInvoiceService.withoutPrefix(" (S) FS-993/26/12/ZGKR")).isEqualTo("FS-993/26/12/ZGKR");
+        assertThat(DeliveryInvoiceService.withoutPrefix("FS-993/26/12/ZGKR")).isEqualTo("FS-993/26/12/ZGKR");
+        assertThat(DeliveryInvoiceService.withoutPrefix("WZ 14803 (2026-12-10)")).isEqualTo("WZ 14803 (2026-12-10)");
+        assertThat(DeliveryInvoiceService.withoutPrefix(null)).isNull();
+    }
+
+    @Test
     void otherNumbersDoNotMatch() {
         assertThat(DeliveryInvoiceService.shortNumber("IFSYH2600031043", "31042")).isFalse();
         assertThat(DeliveryInvoiceService.shortNumber("IFSYH261231042", "31042")).isFalse();

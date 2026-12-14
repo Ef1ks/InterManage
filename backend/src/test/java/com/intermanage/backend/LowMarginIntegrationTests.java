@@ -934,6 +934,17 @@ class LowMarginIntegrationTests {
                 .andExpect(jsonPath("$.items[*].itm8",
                         containsInAnyOrder(LISTED, SMALL_DROP, OTHER_REGION, NO_MARGIN)));
         mvc.perform(get(shelf + "?minGap=-1").cookie(owner)).andExpect(status().isBadRequest());
+
+        // Oznaczony jako „nie poprawiamy” znika z raportu; powód zerówek do tego raportu nie pasuje.
+        String marked = "/api/stores/" + store + "/reports/excluded-articles/SHELF_PRICE";
+        mvc.perform(post(marked).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itm8s\":[\"" + NO_MARGIN + "\"],\"reason\":\"BLOCKED\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(marked).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itm8s\":[\"" + NO_MARGIN + "\"],\"reason\":\"NOT_FIXED\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(shelf + "?minGap=1").cookie(owner))
+                .andExpect(jsonPath("$.items[*].itm8", containsInAnyOrder(LISTED, SMALL_DROP, OTHER_REGION)));
     }
 
     /** Sprzedaż artykułu w bieżącym miesiącu (sumy miesięczne). */

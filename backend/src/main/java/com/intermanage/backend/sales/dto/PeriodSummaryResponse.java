@@ -26,6 +26,7 @@ public record PeriodSummaryResponse(
         List<Line> lines,
         Figures total) {
 
+    /** Podsumowanie wysyła już tylko rejony (od 01 do 99); GROUP i SUBTOTAL zostają dla zgodności starszych aplikacji. */
     public enum Kind {
         /** Nagłówek grupy, bez liczb. */
         GROUP,
@@ -35,7 +36,7 @@ public record PeriodSummaryResponse(
     }
 
     /**
-     * Wiersz raportu. {@code depth} to poziom grupy (0 = najwyższy). Rejon ma kod (pusty = bez nomenklatury) i budżet
+     * Wiersz raportu. {@code depth} to poziom grupy (0 = najwyższy, rejony mają 0). Rejon ma kod (pusty = bez nomenklatury) i budżet
      * ({@code null} = nieustawiony); nagłówek grupy nie ma liczb.
      */
     public record Line(

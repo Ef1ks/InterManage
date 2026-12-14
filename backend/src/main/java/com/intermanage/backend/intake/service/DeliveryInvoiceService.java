@@ -65,6 +65,7 @@ public class DeliveryInvoiceService {
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     private static final Pattern DATE_SUFFIX =
             Pattern.compile("\\s*\\(\\d{4}-\\d{2}-\\d{2}\\)\\s*$");
+    private static final Pattern PREFIX = Pattern.compile("^\\s*\\([A-Za-z]{1,3}\\)\\s*");
 
     private final DeliveryRepository deliveries;
     private final KsefInvoiceRepository invoices;
@@ -385,7 +386,8 @@ public class DeliveryInvoiceService {
             return false;
         }
         // Numer faktury tylko dokładnie: „2039/10/2026/FA” i WZ „2039/10/2026/WZ” to różne dokumenty.
-        if (plain(documentNumber).equals(plain(invoice.getInvoiceNumber()))) {
+        if (plain(documentNumber).equals(plain(invoice.getInvoiceNumber()))
+                || plain(withoutPrefix(documentNumber)).equals(plain(withoutPrefix(invoice.getInvoiceNumber())))) {
             return true;
         }
         return invoice.getDeliveryNotes().stream().anyMatch(note -> sameNumber(note, documentNumber));
@@ -450,6 +452,14 @@ public class DeliveryInvoiceService {
         return value == null ? null : DATE_SUFFIX.matcher(value).replaceFirst("");
     }
 
+    /**
+     * Przedrostek w nawiasie przed numerem („(S)FS-993/26/12/ZGKR”, Bruno Tassi 2026-12-14): odczyt zdjęcia go gubi,
+     * a człowiek go nie przepisuje, więc numer bez niego też jest tym numerem.
+     */
+    public static String withoutPrefix(String value) {
+        return value == null ? null : PREFIX.matcher(value).replaceFirst("");
+    }
+
     private static boolean hasNumber(String documentNumber) {
         return plain(documentNumber).length() >= 3;
     }
@@ -472,9 +482,13 @@ public class DeliveryInvoiceService {
     }
 
     static String sellerNip(Delivery delivery) {
-        String nip = delivery.getSupplier() != null && delivery.getSupplier().getNip() != null
-                ? delivery.getSupplier().getNip() : delivery.getSupplierNip();
-        String digits = nip == null ? "" : nip.replaceAll("\\D", "");
+        return nip(delivery.getSupplier() != null && delivery.getSupplier().getNip() != null
+                ? delivery.getSupplier().getNip() : delivery.getSupplierNip());
+    }
+
+    /** NIP z samych cyfr; inaczej niż 10 cyfr = {@code null}. */
+    static String nip(String value) {
+        String digits = value == null ? "" : value.replaceAll("\\D", "");
         return digits.length() == 10 ? digits : null;
     }
 

@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -79,8 +79,6 @@ export function RegionBudgets({ storeId }: { storeId: string }) {
       },
     )
 
-  const groups = [...new Set((data ?? []).map((budget) => budget.group))]
-
   return (
     <Card className="gap-0 py-0">
       <div className="overflow-x-auto">
@@ -104,57 +102,43 @@ export function RegionBudgets({ storeId }: { storeId: string }) {
                 </TableCell>
               </TableRow>
             ) : (
-              groups.map((group) => (
-                <Fragment key={group}>
-                  <TableRow className="hover:bg-transparent">
-                    <TableCell
-                      colSpan={3}
-                      className="bg-muted/60 pt-3 pb-1.5 pl-4 text-xs font-semibold tracking-wide uppercase"
-                    >
-                      {group}
+              data.map((budget) => {
+                const value = valueOf(budget)
+                const label = `${budget.regionCode} ${budget.name ?? ''}`.trim()
+                return (
+                  <TableRow key={budget.regionCode}>
+                    <TableCell className="py-1.5 pl-4">
+                      <span className="mr-2 text-xs text-muted-foreground">{budget.regionCode}</span>
+                      <span className={budget.name ? undefined : 'text-muted-foreground'}>
+                        {budget.name ?? 'Brak nazwy w nomenklaturze'}
+                      </span>
+                    </TableCell>
+                    {/* Siatka do wpisywania liczb: pola bez pływającej etykiety, opisane nagłówkiem kolumny. */}
+                    <TableCell className="py-1.5 text-right">
+                      <Input
+                        inputMode="decimal"
+                        aria-label={`Marża % ${label}`}
+                        aria-invalid={parse(value.margin, -100) === undefined}
+                        value={value.margin}
+                        onChange={(event) => edit(budget, 'margin', event.target.value)}
+                        placeholder="–"
+                        className="ml-auto w-24 text-right"
+                      />
+                    </TableCell>
+                    <TableCell className="py-1.5 pr-4 text-right">
+                      <Input
+                        inputMode="decimal"
+                        aria-label={`Max straty % ${label}`}
+                        aria-invalid={parse(value.loss, 0) === undefined}
+                        value={value.loss}
+                        onChange={(event) => edit(budget, 'loss', event.target.value)}
+                        placeholder="–"
+                        className="ml-auto w-24 text-right"
+                      />
                     </TableCell>
                   </TableRow>
-                  {data
-                    .filter((budget) => budget.group === group)
-                    .map((budget) => {
-                      const value = valueOf(budget)
-                      const label = `${budget.regionCode} ${budget.name ?? ''}`.trim()
-                      return (
-                        <TableRow key={budget.regionCode}>
-                          <TableCell className="py-1.5 pl-4">
-                            <span className="mr-2 text-xs text-muted-foreground">{budget.regionCode}</span>
-                            <span className={budget.name ? undefined : 'text-muted-foreground'}>
-                              {budget.name ?? 'Brak nazwy w nomenklaturze'}
-                            </span>
-                          </TableCell>
-                          {/* Siatka do wpisywania liczb: pola bez pływającej etykiety, opisane nagłówkiem kolumny. */}
-                          <TableCell className="py-1.5 text-right">
-                            <Input
-                              inputMode="decimal"
-                              aria-label={`Marża % ${label}`}
-                              aria-invalid={parse(value.margin, -100) === undefined}
-                              value={value.margin}
-                              onChange={(event) => edit(budget, 'margin', event.target.value)}
-                              placeholder="–"
-                              className="ml-auto w-24 text-right"
-                            />
-                          </TableCell>
-                          <TableCell className="py-1.5 pr-4 text-right">
-                            <Input
-                              inputMode="decimal"
-                              aria-label={`Max straty % ${label}`}
-                              aria-invalid={parse(value.loss, 0) === undefined}
-                              value={value.loss}
-                              onChange={(event) => edit(budget, 'loss', event.target.value)}
-                              placeholder="–"
-                              className="ml-auto w-24 text-right"
-                            />
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
-                </Fragment>
-              ))
+                )
+              })
             )}
           </TableBody>
         </Table>

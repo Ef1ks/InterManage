@@ -349,6 +349,13 @@ public class Delivery {
         }
     }
 
+    /** Model nie odpowiedział: powód do karty, bez klucza, więc automat zapyta znowu. */
+    public void invoiceAiFailed(String reason) {
+        if (!invoicePickedByAi && ksefInvoiceId == null) {
+            this.invoiceAiReason = cut(reason);
+        }
+    }
+
     private static String cut(String value) {
         return value == null || value.isBlank() ? null : value.strip().length() > 500
                 ? value.strip().substring(0, 500) : value.strip();

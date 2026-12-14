@@ -186,6 +186,9 @@ public class DeliveryIntakeService {
         String name = blankToNull(request.supplierName());
         String nip = nip(request.supplierNip());
         String description = blankToNull(request.description());
+        if (request.kind() == DeliveryKind.INVOICE) {
+            throw field("kind", "Dostawę z faktury tworzy sama faktura z KSeF");
+        }
         if (request.kind() == DeliveryKind.DOCUMENT && supplier == null && name == null) {
             throw field("supplierName", "Wybierz dostawcę z listy albo wpisz jego nazwę");
         }
@@ -479,8 +482,10 @@ public class DeliveryIntakeService {
                 deliveryProgress);
     }
 
+    /** Dostawy z faktury nikt nie zgłaszał (konto przy niej to osoba, która włączyła dostawcę), więc potwierdza każdy. */
     private static boolean mayConfirm(Delivery delivery, AppUserPrincipal principal) {
-        return principal.administers() || !delivery.getCreatedBy().getId().equals(principal.getId());
+        return principal.administers() || delivery.getKind() == DeliveryKind.INVOICE
+                || !delivery.getCreatedBy().getId().equals(principal.getId());
     }
 
     private Delivery load(UUID storeId, UUID id) {

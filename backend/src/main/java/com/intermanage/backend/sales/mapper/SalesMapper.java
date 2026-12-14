@@ -109,10 +109,9 @@ public interface SalesMapper {
     /** Budżet rejonu; {@code budget} pusty = rejon bez ustawionego budżetu. */
     @Mapping(target = "regionCode", source = "regionCode")
     @Mapping(target = "name", source = "name")
-    @Mapping(target = "group", source = "group")
     @Mapping(target = "marginPercent", source = "budget.marginPercent")
     @Mapping(target = "maxLossPercent", source = "budget.maxLossPercent")
     @Mapping(target = "updatedBy", source = "budget.updatedBy.displayName")
     @Mapping(target = "updatedAt", source = "budget.updatedAt")
-    RegionBudgetResponse toBudget(String regionCode, String name, String group, RegionBudget budget);
+    RegionBudgetResponse toBudget(String regionCode, String name, RegionBudget budget);
 }

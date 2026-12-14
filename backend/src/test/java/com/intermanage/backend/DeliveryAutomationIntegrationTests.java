@@ -55,6 +55,7 @@ import com.intermanage.backend.dataentry.dto.ExportRequest;
 import com.intermanage.backend.dataentry.service.DataEntryXmlService;
 import com.intermanage.backend.document.service.DocumentService;
 import com.intermanage.backend.intake.service.DeliveryEntryService;
+import com.intermanage.backend.intake.service.DeliveryFromInvoiceService;
 import com.intermanage.backend.intake.service.DeliveryInvoiceAiService;
 import com.intermanage.backend.intake.service.DeliveryInvoiceService;
 import com.jayway.jsonpath.JsonPath;
@@ -100,6 +101,9 @@ class DeliveryAutomationIntegrationTests {
 
     @Autowired
     DeliveryEntryService entries;
+
+    @Autowired
+    DeliveryFromInvoiceService fromInvoices;
 
     @Autowired
     ApplicationEventPublisher events;
@@ -445,6 +449,73 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(jsonPath("$.batches[0].lines.length()").value(1))
                 .andExpect(jsonPath("$.batches[0].lines[0].ean").value(BREAD_EAN))
                 .andExpect(jsonPath("$.batches[0].lines[0].salePrice").value(2.5));
+    }
+
+    @Test
+    void invoiceOfBakeryCreatesDeliveryToConfirmAndAllArticlesWaitForPriceCheck() throws Exception {
+        // Piekarnia przywozi na WZ, a fakturę za całość wystawia do KSeF: bez zgłoszenia z telefonu.
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(put(path("/settings/suppliers/" + supplierId)).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"invoiceDeliveries\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.suppliers[0].invoiceDeliveries").value(true))
+                .andExpect(jsonPath("$.suppliers[0].autoEntry").value(false));
+        String invoiceId = invoice(NUMBER);
+        fromInvoices.createAll();
+        fromInvoices.createAll();
+        assertThat(jdbc.queryForObject("select count(*) from deliveries where store_id = ?::uuid", Integer.class,
+                storeId)).isEqualTo(1);
+        String id = jdbc.queryForObject("""
+                select id::text from deliveries where store_id = ?::uuid and kind = 'INVOICE' and status = 'NEW'
+                and ksef_invoice_id = ?::uuid and document_number = ?""", String.class, storeId, invoiceId, NUMBER);
+
+        mvc.perform(post(path("/" + id + "/confirm")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.progress.stage").value("READY"));
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        // Ceny wszystkich artykułów z kartoteki zostają, ustala je Kontrola cen zakupów świeżych.
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fresh").value(true))
+                .andExpect(jsonPath("$.lines[0].salePrice").value(2.5))
+                .andExpect(jsonPath("$.lines[0].suggestedPrice").value(nullValue()))
+                .andExpect(jsonPath("$.lines[1].salePrice").value(9.99));
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        UUID xmlItem = jdbc.queryForObject("select xml_queue_item_id from deliveries where id = ?::uuid", UUID.class,
+                id);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new StoreFileQueueService.FileSavedByAgent(UUID.fromString(storeId), xmlItem, "data-entry-xml")));
+        waitFor("""
+                select count(*) from produce_lines l join produce_batches b on b.id = l.batch_id
+                where b.store_id = ?::uuid and b.all_articles and l.ean = ?""", storeId, ROLL_EAN);
+        mvc.perform(get("/api/stores/" + storeId + "/produce").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.batches.length()").value(1))
+                .andExpect(jsonPath("$.batches[0].lines.length()").value(2));
+
+        // Anulowana dostawa z faktury nie wraca jako nowa.
+        String cancelled = invoice("2041/10/2026/FA");
+        fromInvoices.createAll();
+        String second = jdbc.queryForObject("select id::text from deliveries where ksef_invoice_id = ?::uuid",
+                String.class, cancelled);
+        mvc.perform(post(path("/" + second + "/cancel")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        fromInvoices.createAll();
+        assertThat(jdbc.queryForObject("select count(*) from deliveries where ksef_invoice_id = ?::uuid",
+                Integer.class, cancelled)).isEqualTo(1);
+    }
+
+    @Test
+    void phoneCannotSendInvoiceDelivery() throws Exception {
+        mvc.perform(post(path("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":\"" + UUID.randomUUID() + "\",\"kind\":\"INVOICE\",\"supplierId\":\""
+                                + supplierId + "\",\"photoIds\":[]}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

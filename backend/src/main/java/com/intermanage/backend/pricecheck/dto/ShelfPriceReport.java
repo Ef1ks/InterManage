@@ -14,7 +14,9 @@ import com.intermanage.backend.pricecheck.dto.ArticleMarginReport.PurchaseSource
  * wymaganą na nomenklaturze ({@code minGap}: dopuszczalne odchylenie w punktach procentowych).
  * {@code cadencierNumber} / {@code cadencierFrom}: obowiązujący plik TOP (puste bez niego, wtedy cena cadencier z
  * kartoteki). {@code leafletMatching}: artykuły z gazetki z ceną zgodną z gazetką (nie są w raporcie),
- * {@code leafletWithoutPrice}: z gazetki bez ceny do porównania. {@code excludedSuppliers}: dostawcy bez marży wymaganej
+ * {@code leafletWithoutPrice}: z gazetki bez ceny do porównania. {@code roundingAccepted}: artykuły z marżą poniżej
+ * wymaganej tylko przez zaokrąglenie sklepu (cena z dobrą końcówką o jeden krok niżej, np. 25,99 zamiast 26,99), które
+ * raport pomija. {@code excludedSuppliers}: dostawcy bez marży wymaganej
  * (z weryfikacji przyjęć, pomijani w regule marży), {@code excludedNomenclatures}, {@code skippedSuppliers}: własne
  * listy pomijanych tego raportu z liczbą pominiętych artykułów.
  */
@@ -26,6 +28,7 @@ public record ShelfPriceReport(
         LocalDate cadencierFrom,
         int leafletMatching,
         int leafletWithoutPrice,
+        int roundingAccepted,
         List<ReportSupplier> excludedSuppliers,
         List<String> excludedNomenclatures,
         int nomenclatureSkipped,

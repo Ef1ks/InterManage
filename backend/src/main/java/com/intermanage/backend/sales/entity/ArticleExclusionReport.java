@@ -5,5 +5,7 @@ public enum ArticleExclusionReport {
     /** Ujemne stany. */
     NEGATIVE_STOCK,
     /** Raport zerówek. */
-    ZERO_STOCK
+    ZERO_STOCK,
+    /** Ceny na półce. */
+    SHELF_PRICE
 }

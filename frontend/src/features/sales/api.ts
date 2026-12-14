@@ -463,6 +463,10 @@ export type ProtocolReportQuery = {
   range: DateRange
   /** {@code null} = bez porównania. */
   previous: DateRange | null
+  /** Kody nomenklatury dowolnego poziomu; puste = cały sklep. */
+  nomenclatures: string[]
+  /** Marki z linii protokołu; puste = wszystkie. */
+  brands: string[]
 }
 
 /** Protokół za okres (opcjonalnie z okresem porównywanym), po artykule, marce, ostatnim dostawcy albo nomenklaturze. */
@@ -477,6 +481,8 @@ export function useProtocolReport(storeId: string, query: ProtocolReportQuery, e
         params.set('previousFrom', query.previous.from)
         params.set('previousTo', query.previous.to)
       }
+      query.nomenclatures.forEach((code) => params.append('nomenclatures', code))
+      query.brands.forEach((brand) => params.append('brands', brand))
       return api<ProtocolReport>(`${reportsPath(storeId)}/protocols/${query.protocol}?${params}`)
     },
     enabled,
@@ -507,6 +513,8 @@ const protocolPdfRequest = (storeId: string, print: ProtocolReportPrint) => ({
     articles: print.articles,
     groupArticles: print.groupArticles,
     controlGroups: print.controlGroups,
+    nomenclatures: print.nomenclatures,
+    brands: print.brands,
   },
 })
 
@@ -1039,6 +1047,8 @@ export type PeriodSalesQuery = {
   brands: string[]
   suppliers: string[]
   query: string
+  /** Sklep porównania (swój albo zaprzyjaźniony); jego sprzedaż z tymi samymi filtrami stoi obok naszej. */
+  compareStore: string | null
 }
 
 const periodSalesParams = (query: PeriodSalesQuery) => {
@@ -1047,6 +1057,7 @@ const periodSalesParams = (query: PeriodSalesQuery) => {
   query.brands.forEach((brand) => params.append('brands', brand))
   query.suppliers.forEach((supplier) => params.append('suppliers', supplier))
   if (query.query.trim()) params.set('query', query.query.trim())
+  if (query.compareStore) params.set('compareStore', query.compareStore)
   return params
 }
 
