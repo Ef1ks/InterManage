@@ -104,6 +104,7 @@ const KIND_OPTIONS = [
   { value: 'ALL', label: 'Wszystkie' },
   { value: 'DOCUMENT', label: 'Z dokumentem' },
   { value: 'COURIER', label: 'Kurier' },
+  { value: 'INVOICE', label: 'Z faktury KSeF' },
 ]
 
 const STAGE_OPTIONS = [
@@ -376,8 +377,15 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
     <li className="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:flex-row sm:p-5">
       <div className="flex shrink-0 gap-2">
         {photos.length === 0 && (
-          <div className="flex size-24 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <ImageOffIcon className="size-5" aria-hidden />
+          <div className="flex size-24 flex-col items-center justify-center gap-1 rounded-lg bg-muted px-2 text-center text-[0.65rem] text-muted-foreground">
+            {delivery.kind === 'INVOICE' ? (
+              <>
+                <FileTextIcon className="size-5" aria-hidden />
+                Faktura z KSeF
+              </>
+            ) : (
+              <ImageOffIcon className="size-5" aria-hidden />
+            )}
           </div>
         )}
         {photos.slice(0, 3).map((photo, index) => (
@@ -420,19 +428,23 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
           ) : (
             <span className="flex items-center gap-1.5">
               <FileTextIcon className="size-3.5" aria-hidden />
+              {delivery.kind === 'INVOICE' && 'Faktura '}
               {delivery.documentNumber ?? 'Dokument bez odczytanego numeru'}
               {delivery.documentDate && <span>z {shortDate.format(new Date(delivery.documentDate))}</span>}
             </span>
           )}
           <span aria-hidden>·</span>
           <span>
-            {delivery.createdBy}, {dateTime.format(new Date(delivery.createdAt))}
+            {delivery.kind === 'INVOICE' ? 'z KSeF' : delivery.createdBy},{' '}
+            {dateTime.format(new Date(delivery.createdAt))}
           </span>
         </p>
         {delivery.description && <p className="text-sm">{delivery.description}</p>}
 
         <div className="flex flex-wrap gap-2">
-          {delivery.quantitiesMatch ? (
+          {delivery.kind === 'INVOICE' ? (
+            <Tag>Bez zgłoszenia: dostawca z faktur (WZ na bieżąco, faktura za całość)</Tag>
+          ) : delivery.quantitiesMatch ? (
             <Tag>Ilości zgodne z dokumentem</Tag>
           ) : (
             <Tag tone="warning">

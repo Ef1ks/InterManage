@@ -35,16 +35,18 @@ public class PeriodSalesController {
         this.service = service;
     }
 
+    /** {@code compareStore}: drugi sklep (swój albo zaprzyjaźniony) z tymi samymi filtrami obok naszego. */
     @GetMapping
-    public PeriodSalesReport report(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request) {
-        return service.report(storeId, request);
+    public PeriodSalesReport report(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.report(storeId, request, principal.getId());
     }
 
     /** Artykuły podrodziny {@code parent} ({@code brak} = bez nomenklatury) z tymi samymi filtrami. */
     @GetMapping("/articles")
     public List<PeriodSalesReport.Article> articles(@PathVariable UUID storeId,
-            @ModelAttribute PeriodSalesRequest request) {
-        return service.articles(storeId, request);
+            @ModelAttribute PeriodSalesRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.articles(storeId, request, principal.getId());
     }
 
     /** Sumy okresów podziału ({@code breakdown}, {@code weekStart}) z tymi samymi filtrami, do podglądu na ekranie. */
@@ -59,7 +61,10 @@ public class PeriodSalesController {
         return service.eans(storeId, request);
     }
 
-    /** Wydruk PDF: te same filtry, {@code depth} = REGION, FAMILY (domyślnie), SUBFAMILY albo ARTICLE. */
+    /**
+     * Wydruk PDF: te same filtry, {@code depth} = REGION, FAMILY (domyślnie), SUBFAMILY albo ARTICLE; bez drugiego
+     * sklepu (porównanie ma Excel).
+     */
     @GetMapping("/pdf")
     public ResponseEntity<byte[]> pdf(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -71,10 +76,11 @@ public class PeriodSalesController {
                 .body(file.content());
     }
 
-    /** Excel z tymi samymi filtrami i poziomem ({@code depth}) co wydruk. */
+    /** Excel z tymi samymi filtrami i poziomem ({@code depth}) co wydruk, z kolumnami drugiego sklepu. */
     @GetMapping("/xlsx")
-    public ResponseEntity<byte[]> xlsx(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request) {
-        ExportFile file = service.xlsx(storeId, request);
+    public ResponseEntity<byte[]> xlsx(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        ExportFile file = service.xlsx(storeId, request, principal.getId());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(file.fileName(), StandardCharsets.UTF_8).build().toString())

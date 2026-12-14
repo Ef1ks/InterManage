@@ -17,8 +17,12 @@ const plain = (text: string) =>
 export default function CardsScreen() {
   const t = useTheme()
   const insets = useSafeAreaInsets()
-  const { reader } = useKiosk()
+  const { reader, config, setScreensaver } = useKiosk()
   const { session, logout, touch } = useManager()
+  // Wygaszacz ekranu odbić: tło konta z Moje konto. Starsze zdjęcia z bazy (adres backendu) wymagają logowania,
+  // więc kiosk bierze tylko zdjęcia z CDN.
+  const background = session?.me.background?.url
+  const ownBackground = background && /^https?:\/\//i.test(background) ? background : null
   const { cards, error } = useEmployeeCards()
   const [query, setQuery] = useState('')
   const [onlyWithout, setOnlyWithout] = useState(false)
@@ -46,6 +50,16 @@ export default function CardsScreen() {
         <View style={styles.actions}>
           <Button title="Sprawdź kartę" variant="secondary" onPress={() => router.push('/check')} />
           <Button title="Ustawienia kiosku" variant="secondary" onPress={() => router.push('/setup')} />
+          {ownBackground && ownBackground !== config?.screensaverUrl ? (
+            <Button
+              title="Moje tło jako wygaszacz"
+              variant="secondary"
+              onPress={() => void setScreensaver(ownBackground)}
+            />
+          ) : null}
+          {config?.screensaverUrl ? (
+            <Button title="Wyłącz wygaszacz" variant="secondary" onPress={() => void setScreensaver(null)} />
+          ) : null}
           <Button title="Zakończ" onPress={logout} />
         </View>
       </View>

@@ -44,10 +44,13 @@ public class GeminiDeliveryInvoicePicker implements DeliveryInvoicePicker {
 
     private final GeminiJsonClient gemini;
     private final String model;
+    private final String fallbackModel;
 
-    public GeminiDeliveryInvoicePicker(GeminiJsonClient gemini, @Value("${app.ai.gemini.scan-model}") String model) {
+    public GeminiDeliveryInvoicePicker(GeminiJsonClient gemini, @Value("${app.ai.gemini.scan-model}") String model,
+            @Value("${app.ai.gemini.model}") String fallbackModel) {
         this.gemini = gemini;
         this.model = model;
+        this.fallbackModel = fallbackModel;
     }
 
     @Override
@@ -67,7 +70,16 @@ public class GeminiDeliveryInvoicePicker implements DeliveryInvoicePicker {
                         "responseMimeType", "application/json",
                         "responseSchema", SCHEMA,
                         "thinkingConfig", Map.of("thinkingLevel", "medium")));
-        return pick(gemini.generate(model, AiFeature.DELIVERY_INVOICE_PICK, body), candidates.size());
+        try {
+            return pick(gemini.generate(model, AiFeature.DELIVERY_INVOICE_PICK, body), candidates.size());
+        } catch (GeminiJsonClient.Unavailable e) {
+            // Dzienny limit modelu do zdjęć kończy się przed południem (2026-12-14: od 9:40 żadna dostawa nie
+            // dostała faktury od AI), a pewny wybór i tak sprawdza numer WZ albo ilości: wtedy mały model.
+            if (fallbackModel == null || fallbackModel.isBlank() || fallbackModel.equals(model)) {
+                throw e;
+            }
+            return pick(gemini.generate(fallbackModel, AiFeature.DELIVERY_INVOICE_PICK, body), candidates.size());
+        }
     }
 
     static Pick pick(JsonNode node, int count) {

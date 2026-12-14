@@ -1,5 +1,6 @@
 package com.intermanage.backend;
 
+import static org.hamcrest.Matchers.contains;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -118,7 +119,24 @@ class ProtocolReportIntegrationTests {
                 .andExpect(jsonPath("$.groups[0].code").value("01"))
                 .andExpect(jsonPath("$.groups[0].name").value("01_DELIKATESY"))
                 .andExpect(jsonPath("$.groups[0].articles[0].itm8").value(WASA))
-                .andExpect(jsonPath("$.groups[1].name").value("Bez nomenklatury"));
+                .andExpect(jsonPath("$.groups[1].name").value("Bez nomenklatury"))
+                .andExpect(jsonPath("$.brands[*].name", contains("WASA")));
+
+        // Filtry nomenklatury i marki zawężają linie przed grupowaniem.
+        mvc.perform(get(base + "/LIQUIDATION?grouping=ARTICLE&nomenclatures=0101&" + PERIODS).cookie(owner))
+                .andExpect(jsonPath("$.groups[*].key", contains(WASA)))
+                .andExpect(jsonPath("$.total.purchaseValue").value(4));
+        mvc.perform(get(base + "/LIQUIDATION?grouping=NOMENCLATURE&brands=wasa&" + PERIODS).cookie(owner))
+                .andExpect(jsonPath("$.groups[*].code", contains("01")));
+        mvc.perform(get(base + "/LIQUIDATION?grouping=ARTICLE&nomenclatures=66&" + PERIODS).cookie(owner))
+                .andExpect(jsonPath("$.groups").isEmpty())
+                .andExpect(jsonPath("$.brands").isEmpty());
+        mvc.perform(post(base + "/LIQUIDATION/pdf").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"grouping":"ARTICLE","from":"2026-10-01","to":"2026-10-31",
+                                 "nomenclatures":["01"],"brands":["WASA"],"articles":false}"""))
+                .andExpect(status().isOk());
 
         // Wydruk wybranych marek (pusty klucz = „Bez marki”) z porównaniem, z artykułami.
         byte[] pdf = mvc.perform(post(base + "/LIQUIDATION/pdf").cookie(owner).with(csrf())

@@ -3,6 +3,7 @@ package com.intermanage.backend.sales.dto;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Filtry raportu sprzedaży za okres (parametry zapytania). {@code nomenclatures}: kody rejonów, rodzin albo
@@ -10,15 +11,16 @@ import java.util.List;
  * {@code query}: słowa w nazwie, marce, EAN-ie albo ITM8, wszystkie naraz. {@code parent}: podrodzina rozwijana do
  * artykułów ({@code brak} = bez nomenklatury). {@code depth}: jak głęboko drukować. {@code breakdown}: podział
  * wydruku i Excela na dni, tygodnie, miesiące albo kwartały, {@code weekStart}: pierwszy dzień tygodnia w podziale
- * (domyślnie poniedziałek, sklep liczy też tygodnie czwartek – środa).
+ * (domyślnie poniedziałek, sklep liczy też tygodnie czwartek – środa). {@code compareStore}: drugi sklep (swój albo
+ * zaprzyjaźniony), którego sprzedaż z tymi samymi filtrami stoi obok naszej.
  */
 public record PeriodSalesRequest(LocalDate from, LocalDate to, List<String> nomenclatures, List<String> brands,
         List<String> suppliers, String query, String parent, PeriodSalesDepth depth, PeriodSalesBreakdown breakdown,
-        DayOfWeek weekStart) {
+        DayOfWeek weekStart, UUID compareStore) {
 
     /** Te same filtry w krótszym okresie (jeden okres podziału). */
     public PeriodSalesRequest withRange(LocalDate rangeFrom, LocalDate rangeTo) {
         return new PeriodSalesRequest(rangeFrom, rangeTo, nomenclatures, brands, suppliers, query, parent, depth,
-                breakdown, weekStart);
+                breakdown, weekStart, compareStore);
     }
 }

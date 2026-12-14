@@ -1115,20 +1115,46 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
     }
 
     /**
-     * Wszystkie obowiązujące EAN-y artykułów sklepu: główny z kartoteki (1 szt.), multikody (z liczbą sztuk
-     * {@code sale_pack}, np. 4-pak; bez kodów przecen ze współczynnikiem ceny) i dawne pary z kartoteki
-     * ({@code product_eans}, 1 szt.), bez zer wiodących.
+     * Obowiązujące EAN-y artykułów sklepu: główny z kartoteki (1 szt.), multikody (z liczbą sztuk {@code sale_pack},
+     * np. 4-pak; bez kodów przecen ze współczynnikiem ceny) i dawne pary z kartoteki ({@code product_eans}, 1 szt.),
+     * bez zer wiodących. Tylko EAN-y artykułów {@code itm8s} (ITM8 po przecinku: jeden parametr, bez limitu
+     * parametrów przy rocznym okresie), ale każdy z nich ze wszystkimi artykułami sklepu, które go mają (kod wspólny
+     * dla kilku artykułów nie łączy sklepów). Pary mogą się powtarzać ({@code union all}: bez sortowania całej
+     * kartoteki); łączy je wywołujący.
      */
     @Query(value = """
-            select p.itm8, ltrim(btrim(p.ean), '0') as ean, 1 as pack from products p where p.store_id = :storeId
-            union
-            select pc.itm8, ltrim(btrim(pc.ean), '0'), coalesce(nullif(pc.sale_pack, 0), 1) from product_codes pc
-            where pc.store_id = :storeId and pc.current and (pc.price_factor is null or pc.price_factor = 1)
-            union
-            select p.itm8, ltrim(btrim(pe.ean), '0'), 1 from product_eans pe join products p on p.id = pe.product_id
-            where p.store_id = :storeId
+            with wanted as (
+                select p.id, p.itm8, p.ean from products p
+                where p.store_id = :storeId and p.itm8 = any (string_to_array(:itm8s, ','))
+            ), wanted_eans as (
+                select ltrim(w.ean, '0') as ean from wanted w
+                union
+                select ltrim(pc.ean, '0') from product_codes pc
+                where pc.store_id = :storeId and pc.current and pc.itm8 = any (string_to_array(:itm8s, ','))
+                union
+                select ltrim(pe.ean, '0') from product_eans pe join wanted w on w.id = pe.product_id
+            ), codes as (
+                select ean from wanted_eans where ean <> ''
+            )
+            select p.itm8, ltrim(btrim(p.ean), '0') as ean, 1 as pack
+            from codes c join products p on p.store_id = :storeId and ltrim(p.ean, '0') = c.ean
+            union all
+            select pc.itm8, ltrim(btrim(pc.ean), '0'), coalesce(nullif(pc.sale_pack, 0), 1)
+            from codes c join product_codes pc on pc.store_id = :storeId and pc.current and ltrim(pc.ean, '0') = c.ean
+            where pc.price_factor is null or pc.price_factor = 1
+            union all
+            select p.itm8, ltrim(btrim(pe.ean), '0'), 1
+            from codes c join product_eans pe on ltrim(pe.ean, '0') = c.ean
+            join products p on p.id = pe.product_id and p.store_id = :storeId
             """, nativeQuery = true)
-    List<ArticleEan> findArticleEans(UUID storeId);
+    List<ArticleEan> findArticleEans(UUID storeId, String itm8s);
+
+    /**
+     * JIT wyłączony do końca transakcji: {@link #findDeliveryPrices} wygląda dla planisty na drogie, więc bez tego
+     * Postgres kompiluje je JIT-em w każdym procesie równoległym (na produkcji ok. 2,3 s z 4,3 s).
+     */
+    @Query(value = "select set_config('jit', 'off', true)", nativeQuery = true)
+    String disableJit();
 
     /**
      * Artykuły przyjęć PZ z okresu {@code since}-{@code until} (bez {@code until}) z ceną zakupu netto za sztukę z bonu
@@ -1145,7 +1171,7 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
      * ostatniego). Bez trafienia linia zostaje osobnym towarem z EAN-em i nazwą z linii ({@code incarnation} = dzień
      * końca wcielenia i kod linii, {@code former_code}: jej ITM8 ma w kartotece inny towar).
      */
-    @Query(value = STORE_ARTICLE_EANS + """
+    @Query(value = "with " + ArticleMergeRepository.MERGED + """
             , epoch_items as (
                 select distinct e.itm8 from article_epochs e where e.store_id = :storeId
             ), stale_epochs as (
@@ -1169,11 +1195,21 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
                 join documents d on d.id = l.document_id and d.error_marked_at is null
                 where d.store_id = :storeId and d.type = 'PZ' and l.quantity > 0
                   and d.document_date >= :since and d.document_date < :until
+            ), matched as materialized (
+                select r.*, mm.main_itm8, p.id is not null as known_itm8,
+                       case when r.epoch = coalesce(se.until_day, date 'infinity') then p.itm8 end as product_itm8
+                from raw_lines r
+                left join merged mm on mm.alias_itm8 = r.line_itm8 and mm.until_day = r.epoch
+                left join products p on p.store_id = :storeId and p.itm8 = r.line_itm8
+                left join stale_epochs se on se.itm8 = r.line_itm8
+            ), unmatched as (
+                select plain_ean, official, cast(document_date as date) as day from matched
+                where main_itm8 is null and product_itm8 is null and plain_ean <> ''
             ), latest_import as (
                 select """ + ArticleMergeRepository.LATEST_IMPORT + """
              as id
             ), line_codes as (
-                select distinct plain_ean as ean from raw_lines where not official and plain_ean <> ''
+                select distinct plain_ean as ean from unmatched where not official
             ), code_pairs as (
                 select c.ean, p.itm8, pe.first_seen_import_id, pe.last_seen_import_id
                 from line_codes c
@@ -1184,26 +1220,43 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
                 from line_codes c
                 join products p on p.store_id = :storeId and ltrim(p.ean, '0') = c.ean
                 where not exists (select 1 from product_eans pe where pe.product_id = p.id)
-            ), store_codes as materialized (
+            ), store_codes as (
                 select x.ean, x.itm8, cast(f.report_generated_at as date) - 2 as from_day,
                        case when x.last_seen_import_id = (select id from latest_import) then date 'infinity'
                             else cast(s.report_generated_at as date) end as to_day
                 from code_pairs x
                 join product_imports f on f.id = x.first_seen_import_id
                 join product_imports s on s.id = x.last_seen_import_id
+            ), code_days as (
+                select distinct on (u.plain_ean, u.day) u.plain_ean as ean, u.day, sc.itm8
+                from (select distinct plain_ean, day from unmatched where not official) u
+                join store_codes sc on sc.ean = u.plain_ean and u.day between sc.from_day and sc.to_day
+                order by u.plain_ean, u.day, sc.from_day desc, sc.itm8
+            ), official_eans as (
+                select distinct plain_ean as ean from unmatched where official
+            ), official_codes as (
+                select c.ean, p.itm8 from official_eans c
+                join products p on p.store_id = :storeId and ltrim(p.ean, '0') = c.ean
+                union
+                select c.ean, pc.itm8 from official_eans c
+                join product_codes pc on pc.store_id = :storeId and pc.current and ltrim(pc.ean, '0') = c.ean
+                union
+                select c.ean, p.itm8 from official_eans c
+                join product_eans pe on ltrim(pe.ean, '0') = c.ean
+                join products p on p.id = pe.product_id and p.store_id = :storeId
+            ), article_eans as (
+                select c.ean, min(coalesce(mm.main_itm8, c.itm8)) as itm8
+                from official_codes c left join merged mm on mm.alias_itm8 = c.itm8 and c.ean = any (mm.eans)
+                group by c.ean
             ), resolved as (
-                select r.*, mm.main_itm8, p.id is not null as known_itm8,
-                       case when r.epoch = coalesce(se.until_day, date 'infinity') then p.itm8 end as product_itm8,
-                       case when r.official then e.itm8
-                            else (select sc.itm8 from store_codes sc
-                                  where sc.ean = r.plain_ean
-                                    and cast(r.document_date as date) between sc.from_day and sc.to_day
-                                  order by sc.from_day desc, sc.itm8 limit 1) end as ean_itm8
-                from raw_lines r
-                left join merged mm on mm.alias_itm8 = r.line_itm8 and mm.until_day = r.epoch
-                left join products p on p.store_id = :storeId and p.itm8 = r.line_itm8
-                left join stale_epochs se on se.itm8 = r.line_itm8
-                left join article_eans e on r.official and e.ean = r.plain_ean
+                -- Kod linii jest potrzebny tylko linii bez połączenia i bez artykułu z kartoteki w jej wcieleniu
+                -- (pierwsze w coalesce niżej), więc EAN-y i kody sklepu szukamy tylko dla takich linii.
+                select m.*, case when m.official then e.itm8 else cd.itm8 end as ean_itm8
+                from matched m
+                left join article_eans e on m.official and m.main_itm8 is null and m.product_itm8 is null
+                                         and e.ean = m.plain_ean
+                left join code_days cd on not m.official and m.main_itm8 is null and m.product_itm8 is null
+                                       and cd.ean = m.plain_ean and cd.day = cast(m.document_date as date)
             ), delivered as (
                 select r.*, coalesce(r.main_itm8, r.product_itm8, r.ean_itm8, r.line_itm8) as itm8,
                        case when coalesce(r.main_itm8, r.product_itm8, r.ean_itm8) is null

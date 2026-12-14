@@ -70,10 +70,10 @@ public class ProtocolReportPdf {
 
     /**
      * Opis wydruku z serwisu: nazwa protokołu, sklep, grupowanie, kto drukuje i dostawcy do kontroli strat (własne
-     * grupy artykułów sklepu), których dotyczy wydruk.
+     * grupy artykułów sklepu), których dotyczy wydruk. {@code filters}: opis filtrów nomenklatury i marki.
      */
     public record Header(String protocol, String storeNumber, String storeName, String grouping, String compareLabel,
-            boolean selection, String printedBy, List<String> controlGroups) {
+            boolean selection, String printedBy, List<String> controlGroups, List<String> filters) {
     }
 
     private final BaseFont regular;
@@ -122,6 +122,9 @@ public class ProtocolReportPdf {
             period += " · porównanie z " + range(report.previousFrom(), report.previousTo());
         }
         title.add(new Phrase(period + "\n", font(regular, 8.5f, INK)));
+        if (header.filters() != null && !header.filters().isEmpty()) {
+            title.add(new Phrase("Filtry: " + String.join(" · ", header.filters()) + "\n", font(regular, 8.5f, INK)));
+        }
         if (header.controlGroups() != null && !header.controlGroups().isEmpty()) {
             title.add(new Phrase((header.controlGroups().size() == 1 ? "Dostawca: " : "Dostawcy: ")
                     + String.join(", ", header.controlGroups()) + "\n", font(bold, 11, INK)));

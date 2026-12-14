@@ -30,6 +30,8 @@ export type Me = {
   permissions: Partial<Record<string, PermissionLevel>>
   passwordChangeRequired: boolean
   stores: { id: string; number: string; name: string }[]
+  /** Tło aplikacji konta (Moje konto w przeglądarce): adres z CDN albo z backendu (starsze zdjęcia, z logowaniem). */
+  background: { id: string; url: string } | null
 }
 
 export type MobileLogin = { token: string; me: Me }

@@ -14,7 +14,11 @@ import com.intermanage.backend.store.entity.ProtocolKind;
  */
 public record ProtocolReportResponse(ProtocolKind protocol, ProtocolReportGrouping grouping, NomenclatureLevel level,
         LocalDate from, LocalDate to, LocalDate previousFrom, LocalDate previousTo, LocalDate documentsCoveredUntil,
-        Figures total, Figures previousTotal, List<Group> groups) {
+        Figures total, Figures previousTotal, List<Group> groups, List<Brand> brands) {
+
+    /** Marka do filtra (z linii po filtrze nomenklatury) i liczba jej artykułów. */
+    public record Brand(String name, int articleCount) {
+    }
 
     /** Ilość, wartość zakupu netto (bez minusa wydania) i wartość w cenach sprzedaży brutto. */
     public record Figures(BigDecimal quantity, BigDecimal purchaseValue, BigDecimal saleValueGross) {

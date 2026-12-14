@@ -40,7 +40,7 @@ export default function SetupScreen() {
     setError(null)
     try {
       const info = await fetchReader(readerKey, address)
-      await configure({ server: address, readerKey, usbFormat }, info)
+      await configure({ ...config, server: address, readerKey, usbFormat }, info)
       setKey('')
       if (router.canGoBack()) router.back()
       else router.replace('/')

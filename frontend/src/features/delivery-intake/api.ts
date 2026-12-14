@@ -201,7 +201,7 @@ export function useSaveIntakeSettings(storeId: string) {
 
 export function useSaveSupplierSetting(storeId: string) {
   return useMutation({
-    mutationFn: ({ supplierId, ...body }: { supplierId: string; autoEntry: boolean }) =>
+    mutationFn: ({ supplierId, ...body }: { supplierId: string; autoEntry?: boolean; invoiceDeliveries?: boolean }) =>
       api<IntakeSettings>(`${path(storeId)}/settings/suppliers/${supplierId}`, { method: 'PUT', json: body }),
   })
 }

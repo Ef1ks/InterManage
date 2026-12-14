@@ -5,6 +5,7 @@ import java.text.Collator;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -32,7 +34,6 @@ import com.intermanage.backend.common.component.XlsxWriter.Row;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.document.repository.DocumentLineRepository.LastSupplier;
-import com.intermanage.backend.nomenclature.entity.Nomenclature;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.sales.component.PeriodSalesPdf;
 import com.intermanage.backend.sales.component.PeriodSalesPdf.Section;
@@ -89,10 +90,11 @@ public class PeriodSalesService {
     private final AppUserRepository users;
     private final PeriodSalesPdf reportPdf;
     private final XlsxWriter xlsx;
+    private final CounterReportService counterReports;
 
     public PeriodSalesService(SaleRepository sales, NomenclatureRepository nomenclatures,
             DocumentLineRepository lines, StoreRepository stores, SupplierRepository supplierList,
-            AppUserRepository users, PeriodSalesPdf reportPdf, XlsxWriter xlsx) {
+            AppUserRepository users, PeriodSalesPdf reportPdf, XlsxWriter xlsx, CounterReportService counterReports) {
         this.sales = sales;
         this.nomenclatures = nomenclatures;
         this.lines = lines;
@@ -101,11 +103,26 @@ public class PeriodSalesService {
         this.users = users;
         this.reportPdf = reportPdf;
         this.xlsx = xlsx;
+        this.counterReports = counterReports;
     }
 
+    /** Raport, z porównaniem ze sklepem {@code compareStore} (tylko swoim albo zaprzyjaźnionym, inaczej 403). */
     @Transactional(readOnly = true)
-    public PeriodSalesReport report(UUID storeId, PeriodSalesRequest request) {
-        return compute(storeId, request).report();
+    public PeriodSalesReport report(UUID storeId, PeriodSalesRequest request, UUID userId) {
+        return compute(storeId, request, otherStore(storeId, request, userId)).report();
+    }
+
+    /** Drugi sklep porównania albo {@code null}; sklep spoza listy porównań (jak w raporcie lady) to 403. */
+    private UUID otherStore(UUID storeId, PeriodSalesRequest request, UUID userId) {
+        UUID other = request.compareStore();
+        if (other == null || other.equals(storeId)) {
+            return null;
+        }
+        if (userId == null || counterReports.options(storeId, userId).stream()
+                .noneMatch(option -> option.id().equals(other))) {
+            throw ApiException.forbidden("Porównać można tylko swoje sklepy i sklepy zaprzyjaźnione");
+        }
+        return other;
     }
 
     /**
@@ -114,7 +131,7 @@ public class PeriodSalesService {
      */
     @Transactional(readOnly = true)
     public List<String> eans(UUID storeId, PeriodSalesRequest request) {
-        return compute(storeId, request).articles().stream().sorted(BY_SALE).map(ArticleSales::getEan)
+        return compute(storeId, request, null).articles().stream().sorted(BY_SALE).map(ArticleSales::getEan)
                 .filter(ean -> ean != null && ean.matches("\\d{1,14}")).distinct().toList();
     }
 
@@ -123,24 +140,55 @@ public class PeriodSalesService {
      * {@code wszystkie} = wszystkie artykuły raportu bez podziału na nomenklaturę, alfabetycznie.
      */
     @Transactional(readOnly = true)
-    public List<Article> articles(UUID storeId, PeriodSalesRequest request) {
+    public List<Article> articles(UUID storeId, PeriodSalesRequest request, UUID userId) {
         check(request);
+        UUID other = otherStore(storeId, request, userId);
         String parent = request.parent() == null ? "" : request.parent().trim();
         if (ALL_PARENT.equals(parent)) {
-            return compute(storeId, request).articles().stream().sorted(BY_NAME).map(PeriodSalesService::article)
-                    .toList();
+            Computed computed = compute(storeId, request, other);
+            return merged(computed.articles(), computed.otherArticles(), other != null, true);
         }
         boolean unassigned = UNASSIGNED_PARENT.equals(parent);
         if (!unassigned && !parent.matches("\\d{" + SUBFAMILY_LENGTH + "}")) {
             throw ApiException.badRequest("Podaj podrodzinę do rozwinięcia");
         }
         sales.tuneForReport();
+        List<ArticleSales> ours = groupArticles(storeId, request, parent, unassigned);
+        List<ArticleSales> theirs = other == null ? List.of() : groupArticles(other, request, parent, unassigned);
+        return merged(ours, theirs, other != null, false);
+    }
+
+    private List<ArticleSales> groupArticles(UUID storeId, PeriodSalesRequest request, String parent,
+            boolean unassigned) {
         List<ArticleSales> found = unassigned ? sales.sumArticles(storeId, request.from(), request.to())
                 : sales.sumGroupArticles(storeId, request.from(), request.to(), parent);
         String key = unassigned ? UNASSIGNED : parent;
-        List<ArticleSales> chosen = filtered(storeId, found.stream()
-                .filter(article -> subfamilyOf(article).equals(key)).toList(), request);
-        return chosen.stream().sorted(BY_SALE).map(PeriodSalesService::article).toList();
+        return filtered(storeId, found.stream().filter(article -> subfamilyOf(article).equals(key)).toList(),
+                request);
+    }
+
+    /**
+     * Nasze artykuły z dołożoną sprzedażą drugiego sklepu (ten sam ITM8), a artykuły sprzedane tylko u niego z zerami
+     * u nas. {@code byName}: alfabetycznie, inaczej od naszej największej sprzedaży, potem od jego.
+     */
+    private static List<Article> merged(List<ArticleSales> ours, List<ArticleSales> theirs, boolean compare,
+            boolean byName) {
+        if (!compare) {
+            return ours.stream().sorted(byName ? BY_NAME : BY_SALE).map(article -> article(article, null)).toList();
+        }
+        Map<String, ArticleSales> theirByItm8 = theirs.stream()
+                .collect(Collectors.toMap(ArticleSales::getItm8, Function.identity(), (first, second) -> first));
+        Set<String> ourItm8s = ours.stream().map(ArticleSales::getItm8).collect(Collectors.toSet());
+        List<Article> result = new ArrayList<>();
+        ours.forEach(article -> result.add(article(article, theirByItm8.get(article.getItm8()))));
+        theirs.stream().filter(article -> !ourItm8s.contains(article.getItm8()))
+                .forEach(article -> result.add(new Article(article.getItm8(), article.getEan(), article.getName(),
+                        article.getBrand(), figures(List.of()), figures(List.of(article)))));
+        Comparator<Article> order = byName ? ARTICLE_BY_NAME
+                : Comparator.comparing((Article article) -> article.figures().saleValueGross()).reversed()
+                        .thenComparing(article -> article.other().saleValueGross(), Comparator.reverseOrder())
+                        .thenComparing(Article::itm8);
+        return result.stream().sorted(order).toList();
     }
 
     /** Sumy każdego okresu podziału na ekranie (ten sam podział i filtry co wydruk). Bez podziału pusta lista. */
@@ -152,19 +200,19 @@ public class PeriodSalesService {
             return List.of();
         }
         return slices.stream().map(slice -> {
-            PeriodSalesReport part = compute(storeId, request.withRange(slice.from(), slice.to())).report();
+            PeriodSalesReport part = compute(storeId, request.withRange(slice.from(), slice.to()), null).report();
             return new PeriodSalesSlice(slice.label(), slice.from(), slice.to(), part.articleCount(), part.total());
         }).toList();
     }
 
     @Transactional(readOnly = true)
     public ExportFile pdf(UUID storeId, PeriodSalesRequest request, UUID userId) {
-        Computed computed = compute(storeId, request);
+        Computed computed = compute(storeId, request, null);
         if (computed.articles().isEmpty()) {
             throw ApiException.badRequest("Brak sprzedaży do wydruku");
         }
         PeriodSalesDepth depth = depthOf(request);
-        List<Section> sections = sections(storeId, request, computed, depth);
+        List<Section> sections = sections(storeId, request, computed, depth, null);
         Store store = stores.findById(storeId).orElseThrow();
         String printedBy = userId != null ? users.findById(userId).map(AppUser::getDisplayName).orElse(null) : null;
         byte[] content = reportPdf.pdf(store.getNumber(), store.getName(), computed.report(), depth, sections,
@@ -179,17 +227,19 @@ public class PeriodSalesService {
      * a każdy okres ma swoje wiersze i „Razem”, żeby dało się je filtrować i zestawiać w Excelu.
      */
     @Transactional(readOnly = true)
-    public ExportFile xlsx(UUID storeId, PeriodSalesRequest request) {
-        Computed computed = compute(storeId, request);
-        if (computed.articles().isEmpty()) {
+    public ExportFile xlsx(UUID storeId, PeriodSalesRequest request, UUID userId) {
+        UUID other = otherStore(storeId, request, userId);
+        Computed computed = compute(storeId, request, other);
+        if (computed.articles().isEmpty() && computed.otherArticles().isEmpty()) {
             throw ApiException.badRequest("Brak sprzedaży do eksportu");
         }
         PeriodSalesDepth depth = depthOf(request);
-        List<Section> sections = sections(storeId, request, computed, depth);
+        List<Section> sections = sections(storeId, request, computed, depth, other);
         boolean split = sections.getFirst().title() != null;
+        boolean compare = other != null;
         List<Row> rows = new ArrayList<>();
         for (Section section : sections) {
-            if (section.report().articleCount() == 0) {
+            if (section.report().articleCount() == 0 && !hasOther(section.report())) {
                 continue;
             }
             List<Row> sectionRows = sectionRows(section, depth);
@@ -198,18 +248,27 @@ public class PeriodSalesService {
         if (split) {
             PeriodSalesReport report = computed.report();
             rows.add(withPeriod(Cell.bold("Cały okres"), figuresRow(Cell.bold("Razem"), null, Cell.bold("Razem"),
-                    null, null, null, report.total(), report.total().saleValueGross(), true)));
+                    null, null, null, report.total(), report.otherTotal(), report.total().saleValueGross(), true)));
         }
         Store store = stores.findById(storeId).orElseThrow();
+        String otherNumber = compare ? stores.findById(other).map(Store::getNumber).orElse("") : null;
         List<Row> intro = new ArrayList<>();
         intro.add(Row.of(Cell.bold("Sprzedaż za okres · sklep " + store.getNumber() + " · " + request.from() + " – "
-                + request.to() + " · artykułów: " + computed.report().articleCount())));
+                + request.to() + " · artykułów: " + computed.report().articleCount()
+                + (compare ? " · porównanie ze sklepem " + otherNumber + " (artykułów: "
+                        + computed.report().otherArticleCount() + ")" : ""))));
         List<String> notes = filterNotes(storeId, request, computed.names());
         String breakdown = PeriodSlices.describe(request.breakdown(), request.weekStart());
         intro.add(Row.of((breakdown != null ? "Podział: " + breakdown + ", udział w okresie. " : "")
                 + "Marża od sprzedaży brutto, zakup w cenach FIFO. "
                 + (notes.isEmpty() ? "Cała sprzedaż sklepu." : "Filtry: " + String.join(" · ", notes))));
-        List<Column> columns = split ? PERIOD_XLSX_COLUMNS : XLSX_COLUMNS;
+        List<Column> columns = new ArrayList<>(split ? PERIOD_XLSX_COLUMNS : XLSX_COLUMNS);
+        if (compare) {
+            columns.add(new Column("Ilość · sklep " + otherNumber, 13));
+            columns.add(new Column("Sprzedaż brutto · sklep " + otherNumber, 17));
+            columns.add(new Column("Marża · sklep " + otherNumber, 14));
+            columns.add(new Column("Marża % · sklep " + otherNumber, 12));
+        }
         byte[] content = xlsx.writeRows("Sprzedaż", intro, columns, rows);
         return new ExportFile("sprzedaz-" + store.getNumber() + "-" + request.from() + "-" + request.to() + ".xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", content);
@@ -224,14 +283,14 @@ public class PeriodSalesService {
      * Za dużo okresów (np. dni z kilku lat) to błąd, bo każdy okres to osobne zapytanie i kilka stron wydruku.
      */
     private List<Section> sections(UUID storeId, PeriodSalesRequest request, Computed computed,
-            PeriodSalesDepth depth) {
+            PeriodSalesDepth depth, UUID other) {
         List<Slice> slices = slices(request);
         if (slices.getFirst().label() == null) {
             return List.of(new Section(null, computed.report(), articlesBySubfamily(computed, depth)));
         }
         List<Section> sections = new ArrayList<>();
         for (Slice slice : slices) {
-            Computed part = compute(storeId, request.withRange(slice.from(), slice.to()));
+            Computed part = compute(storeId, request.withRange(slice.from(), slice.to()), other);
             sections.add(new Section(slice.label(), part.report(), articlesBySubfamily(part, depth)));
         }
         return sections;
@@ -250,8 +309,8 @@ public class PeriodSalesService {
     private static Map<String, List<Article>> articlesBySubfamily(Computed computed, PeriodSalesDepth depth) {
         Map<String, List<Article>> articles = new HashMap<>();
         if (depth == PeriodSalesDepth.ARTICLE) {
-            articles.put(ALL_ARTICLES, computed.articles().stream().sorted(BY_NAME).map(PeriodSalesService::article)
-                    .toList());
+            articles.put(ALL_ARTICLES, merged(computed.articles(), computed.otherArticles(),
+                    computed.report().otherTotal() != null, true));
         }
         return articles;
     }
@@ -264,8 +323,8 @@ public class PeriodSalesService {
         if (depth == PeriodSalesDepth.ARTICLE) {
             // Artykuły bez nomenklatury, alfabetycznie, jak tabela na stronie.
             articleRows(rows, articles.get(ALL_ARTICLES), total);
-            rows.add(figuresRow(Cell.bold("Razem"), null, Cell.bold("Razem"), null, null, null, report.total(), total,
-                    true));
+            rows.add(figuresRow(Cell.bold("Razem"), null, Cell.bold("Razem"), null, null, null, report.total(),
+                    report.otherTotal(), total, true));
             return rows;
         }
         for (Node region : report.regions()) {
@@ -292,8 +351,8 @@ public class PeriodSalesService {
                 }
             }
         }
-        rows.add(figuresRow(Cell.bold("Razem"), null, Cell.bold("Razem"), null, null, null, report.total(), total,
-                true));
+        rows.add(figuresRow(Cell.bold("Razem"), null, Cell.bold("Razem"), null, null, null, report.total(),
+                report.otherTotal(), total, true));
         return rows;
     }
 
@@ -321,7 +380,7 @@ public class PeriodSalesService {
                 : node.name() != null ? TopSalesPdf.nomenclatureName(node.name()) : "Brak nazwy w nomenklaturze";
         Object code = node.code().isEmpty() ? null : TopSalesPdf.spaced(node.code());
         return figuresRow(bold ? Cell.bold(level) : level, code, bold ? Cell.bold(name) : name, null, null, null,
-                node.figures(), total, bold);
+                node.figures(), node.other(), total, bold);
     }
 
     private static void articleRows(List<Row> rows, List<Article> articles, BigDecimal total) {
@@ -330,78 +389,109 @@ public class PeriodSalesService {
         }
         for (Article article : articles) {
             rows.add(figuresRow("Artykuł", null, article.name() != null ? article.name() : "Brak w kartotece",
-                    article.itm8().replaceFirst("^0+", ""), article.ean(), article.brand(), article.figures(), total,
-                    false));
+                    article.itm8().replaceFirst("^0+", ""), article.ean(), article.brand(), article.figures(),
+                    article.other(), total, false));
         }
     }
 
+    /** Wiersz Excela; {@code other} (sprzedaż drugiego sklepu) dokłada cztery kolumny na końcu. */
     private static Row figuresRow(Object level, Object code, Object name, Object itm8, Object ean, Object brand,
-            Figures figures, BigDecimal total, boolean bold) {
-        return Row.of(level, code, name, itm8, ean, brand, bold ? Cell.bold(figures.quantity()) : figures.quantity(),
-                money(figures.costValue(), bold), money(figures.saleValueNet(), bold),
-                money(figures.saleValueGross(), bold), money(figures.marginValue(), bold), figures.marginPercent(),
-                Percent.of(figures.saleValueGross(), total));
+            Figures figures, Figures other, BigDecimal total, boolean bold) {
+        List<Object> cells = new ArrayList<>(Arrays.asList(level, code, name, itm8, ean, brand,
+                bold ? Cell.bold(figures.quantity()) : figures.quantity(), money(figures.costValue(), bold),
+                money(figures.saleValueNet(), bold), money(figures.saleValueGross(), bold),
+                money(figures.marginValue(), bold), figures.marginPercent(),
+                Percent.of(figures.saleValueGross(), total)));
+        if (other != null) {
+            cells.addAll(Arrays.asList(bold ? Cell.bold(other.quantity()) : other.quantity(),
+                    money(other.saleValueGross(), bold), money(other.marginValue(), bold), other.marginPercent()));
+        }
+        return Row.of(cells.toArray());
+    }
+
+    private static boolean hasOther(PeriodSalesReport report) {
+        return report.otherArticleCount() != null && report.otherArticleCount() > 0;
     }
 
     private static Cell money(BigDecimal value, boolean bold) {
         return bold ? Cell.boldMoney(value) : Cell.money(value);
     }
 
-    private Computed compute(UUID storeId, PeriodSalesRequest request) {
+    /**
+     * Drzewo raportu z naszych artykułów; z drugim sklepem ({@code other}) drzewo obejmuje też pozycje sprzedane tylko
+     * u niego (u nas zera), a każda pozycja dostaje jego sumy z tymi samymi filtrami.
+     */
+    private Computed compute(UUID storeId, PeriodSalesRequest request, UUID other) {
         check(request);
         sales.tuneForReport();
-        List<String> codes = present(request.nomenclatures());
-        List<ArticleSales> inNomenclature = sales.sumArticles(storeId, request.from(), request.to()).stream()
-                .filter(article -> codes.isEmpty() || (article.getSubfamilyCode() != null
-                        && codes.stream().anyMatch(article.getSubfamilyCode()::startsWith)))
-                .toList();
+        List<ArticleSales> inNomenclature = inNomenclature(storeId, request);
         Map<String, Integer> brandCounts = new TreeMap<>();
         inNomenclature.stream().map(article -> TopSalesService.brandKey(article.getBrand()))
                 .filter(key -> !key.isEmpty()).forEach(key -> brandCounts.merge(key, 1, Integer::sum));
         List<Brand> brands = brandCounts.entrySet().stream()
                 .map(entry -> new Brand(entry.getKey(), entry.getValue())).toList();
         List<ArticleSales> articles = filtered(storeId, inNomenclature, request);
+        boolean compare = other != null;
+        List<ArticleSales> theirs = compare ? filtered(other, inNomenclature(other, request), request) : List.of();
 
-        Map<String, String> names = nomenclatures.findAllByStore(storeId).stream()
-                .collect(Collectors.toMap(Nomenclature::getCode, Nomenclature::getName, (first, second) -> first));
-        Map<String, List<ArticleSales>> bySubfamily = new TreeMap<>(CODE_ORDER);
-        articles.forEach(article -> bySubfamily.computeIfAbsent(subfamilyOf(article), code -> new ArrayList<>())
-                .add(article));
-        Map<String, Map<String, Map<String, List<ArticleSales>>>> tree = new TreeMap<>(CODE_ORDER);
-        bySubfamily.forEach((subfamily, group) -> {
+        Map<String, String> names = new HashMap<>();
+        Stream.concat(Stream.of(storeId), compare ? Stream.of(other) : Stream.empty())
+                .flatMap(id -> nomenclatures.findAllByStore(id).stream())
+                .forEach(nomenclature -> names.putIfAbsent(nomenclature.getCode(), nomenclature.getName()));
+        Map<String, List<ArticleSales>> ours = bySubfamily(articles);
+        Map<String, List<ArticleSales>> their = bySubfamily(theirs);
+        Map<String, Map<String, Set<String>>> tree = new TreeMap<>(CODE_ORDER);
+        Stream.concat(ours.keySet().stream(), their.keySet().stream()).forEach(subfamily -> {
             String region = subfamily.isEmpty() ? UNASSIGNED : subfamily.substring(0, 2);
             String family = subfamily.isEmpty() ? UNASSIGNED : subfamily.substring(0, 4);
             tree.computeIfAbsent(region, code -> new TreeMap<>(CODE_ORDER))
-                    .computeIfAbsent(family, code -> new TreeMap<>(CODE_ORDER)).put(subfamily, group);
+                    .computeIfAbsent(family, code -> new TreeSet<>(CODE_ORDER)).add(subfamily);
         });
         List<Node> regions = new ArrayList<>();
         tree.forEach((region, families) -> {
-            if (region.isEmpty()) {
-                List<ArticleSales> all = families.values().stream().flatMap(map -> map.values().stream())
-                        .flatMap(List::stream).toList();
-                regions.add(new Node(UNASSIGNED, null, "REGION", figures(all), all.size(), List.of()));
-                return;
-            }
             List<Node> familyNodes = new ArrayList<>();
             List<ArticleSales> inRegion = new ArrayList<>();
+            List<ArticleSales> theirsInRegion = new ArrayList<>();
             families.forEach((family, subfamilies) -> {
                 List<Node> subfamilyNodes = new ArrayList<>();
                 List<ArticleSales> inFamily = new ArrayList<>();
-                subfamilies.forEach((subfamily, group) -> {
+                List<ArticleSales> theirsInFamily = new ArrayList<>();
+                subfamilies.forEach(subfamily -> {
+                    List<ArticleSales> group = ours.getOrDefault(subfamily, List.of());
+                    List<ArticleSales> theirGroup = their.getOrDefault(subfamily, List.of());
                     subfamilyNodes.add(new Node(subfamily, names.get(subfamily), "SUBFAMILY", figures(group),
-                            group.size(), List.of()));
+                            group.size(), compare ? figures(theirGroup) : null, List.of()));
                     inFamily.addAll(group);
+                    theirsInFamily.addAll(theirGroup);
                 });
                 familyNodes.add(new Node(family, names.get(family), "FAMILY", figures(inFamily), inFamily.size(),
-                        subfamilyNodes));
+                        compare ? figures(theirsInFamily) : null, subfamilyNodes));
                 inRegion.addAll(inFamily);
+                theirsInRegion.addAll(theirsInFamily);
             });
-            regions.add(new Node(region, names.get(region), "REGION", figures(inRegion), inRegion.size(),
-                    familyNodes));
+            regions.add(new Node(region, region.isEmpty() ? null : names.get(region), "REGION", figures(inRegion),
+                    inRegion.size(), compare ? figures(theirsInRegion) : null,
+                    region.isEmpty() ? List.of() : familyNodes));
         });
         PeriodSalesReport report = new PeriodSalesReport(request.from(), request.to(), figures(articles),
-                articles.size(), brands, regions);
-        return new Computed(report, articles, names);
+                articles.size(), brands, regions, compare ? figures(theirs) : null, compare ? theirs.size() : null);
+        return new Computed(report, articles, theirs, names);
+    }
+
+    /** Sprzedaż artykułów sklepu w okresie, tylko z wybranej nomenklatury (początek kodu podrodziny). */
+    private List<ArticleSales> inNomenclature(UUID storeId, PeriodSalesRequest request) {
+        List<String> codes = present(request.nomenclatures());
+        return sales.sumArticles(storeId, request.from(), request.to()).stream()
+                .filter(article -> codes.isEmpty() || (article.getSubfamilyCode() != null
+                        && codes.stream().anyMatch(article.getSubfamilyCode()::startsWith)))
+                .toList();
+    }
+
+    private static Map<String, List<ArticleSales>> bySubfamily(List<ArticleSales> articles) {
+        Map<String, List<ArticleSales>> result = new HashMap<>();
+        articles.forEach(article -> result.computeIfAbsent(subfamilyOf(article), code -> new ArrayList<>())
+                .add(article));
+        return result;
     }
 
     /** Filtry marki, dostawcy i wyszukiwania; nomenklatura jest sprawdzana osobno. */
@@ -475,9 +565,10 @@ public class PeriodSalesService {
         return code == null || code.length() != SUBFAMILY_LENGTH ? UNASSIGNED : code;
     }
 
-    private static Article article(ArticleSales article) {
+    /** Artykuł z naszą sprzedażą; {@code theirs} to ten sam ITM8 w drugim sklepie ({@code null} bez porównania). */
+    private static Article article(ArticleSales article, ArticleSales theirs) {
         return new Article(article.getItm8(), article.getEan(), article.getName(), article.getBrand(),
-                figures(List.of(article)));
+                figures(List.of(article)), theirs == null ? null : figures(List.of(theirs)));
     }
 
     private static Figures figures(List<ArticleSales> articles) {
@@ -523,6 +614,15 @@ public class PeriodSalesService {
                     Comparator.nullsLast(Collator.getInstance(Locale.forLanguageTag("pl-PL"))))
             .thenComparing(ArticleSales::getItm8);
 
-    private record Computed(PeriodSalesReport report, List<ArticleSales> articles, Map<String, String> names) {
+    /** Alfabetycznie po nazwie jak {@link #BY_NAME}, dla artykułów z dołożonym drugim sklepem. */
+    private static final Comparator<Article> ARTICLE_BY_NAME = Comparator
+            .comparing((Article article) -> article.name() == null || article.name().isBlank() ? null
+                    : article.name().trim(),
+                    Comparator.nullsLast(Collator.getInstance(Locale.forLanguageTag("pl-PL"))))
+            .thenComparing(Article::itm8);
+
+    /** {@code otherArticles}: artykuły drugiego sklepu z tymi samymi filtrami, bez porównania pusta lista. */
+    private record Computed(PeriodSalesReport report, List<ArticleSales> articles, List<ArticleSales> otherArticles,
+            Map<String, String> names) {
     }
 }

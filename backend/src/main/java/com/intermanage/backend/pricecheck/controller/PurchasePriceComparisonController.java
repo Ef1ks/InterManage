@@ -42,7 +42,10 @@ public class PurchasePriceComparisonController {
         this.service = service;
     }
 
-    /** Strona wierszy; {@code stores} puste = wszystkie sklepy użytkownika. */
+    /**
+     * Strona wierszy; {@code stores} puste = wszystkie sklepy użytkownika. {@code onlyStore}: przy {@code view=ONLY}
+     * towary kupione tylko w tym sklepie.
+     */
     @GetMapping
     public PurchasePriceComparison report(@PathVariable UUID storeId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -51,6 +54,7 @@ public class PurchasePriceComparisonController {
             @RequestParam(required = false) String query,
             @RequestParam(required = false) List<String> nomenclatures,
             @RequestParam(defaultValue = "ALL") View view,
+            @RequestParam(required = false) UUID onlyStore,
             @RequestParam(defaultValue = "ALL") Cadencier cadencier,
             @RequestParam(defaultValue = "ALL") Suppliers suppliers,
             @RequestParam(defaultValue = "NAME") Sort sort,
@@ -58,7 +62,7 @@ public class PurchasePriceComparisonController {
             @RequestParam(defaultValue = "100") int limit,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.report(storeId, principal.getId(), new PurchasePriceComparisonService.Request(from, to, stores,
-                query, nomenclatures, view, cadencier, suppliers, sort, offset, limit));
+                query, nomenclatures, view, onlyStore, cadencier, suppliers, sort, offset, limit));
     }
 
     /** Artykuły innych sklepów raportu do połączenia z artykułem {@code itm8} sklepu {@code sourceStore}. */

@@ -1492,7 +1492,7 @@ export type PurchasePriceComparison = {
   rows: PurchasePriceRow[]
 }
 
-export type PurchasePriceView = 'ALL' | 'COMPARED' | 'DIFFERENT' | 'TO_LINK' | 'PACK'
+export type PurchasePriceView = 'ALL' | 'COMPARED' | 'DIFFERENT' | 'TO_LINK' | 'PACK' | 'ONLY'
 export type PurchasePriceCadencier = 'ALL' | 'IN' | 'OUT'
 /** Zakupy od wszystkich dostawców albo bez bazy (SCAPR). */
 export type PurchasePriceSuppliers = 'ALL' | 'WITHOUT_SCAPR'
@@ -1701,6 +1701,8 @@ export type PeriodSalesNode = {
   level: PeriodSalesLevel
   figures: PeriodSalesFigures
   articleCount: number
+  /** Sprzedaż sklepu porównania z tymi samymi filtrami; `null` bez porównania. */
+  other: PeriodSalesFigures | null
   children: PeriodSalesNode[]
 }
 
@@ -1710,6 +1712,8 @@ export type PeriodSalesArticle = {
   name: string | null
   brand: string | null
   figures: PeriodSalesFigures
+  /** Ten sam ITM8 w sklepie porównania; `null` bez porównania. */
+  other: PeriodSalesFigures | null
 }
 
 export type PeriodSalesReport = {
@@ -1719,6 +1723,9 @@ export type PeriodSalesReport = {
   articleCount: number
   brands: { name: string; articleCount: number }[]
   regions: PeriodSalesNode[]
+  /** Suma sklepu porównania (`compareStore`); `null` bez porównania. */
+  otherTotal: PeriodSalesFigures | null
+  otherArticleCount: number | null
 }
 
 export type PeriodSalesDepth = 'REGION' | 'FAMILY' | 'SUBFAMILY' | 'ARTICLE'
@@ -2891,7 +2898,7 @@ export type SlowMovingItem = {
 
 /** Artykuł z listy pomijanych w raporcie niesprzedających się. */
 /** Raport stanów z własną listą zdjętych artykułów. */
-export type ArticleExclusionReport = 'NEGATIVE_STOCK' | 'ZERO_STOCK'
+export type ArticleExclusionReport = 'NEGATIVE_STOCK' | 'ZERO_STOCK' | 'SHELF_PRICE'
 
 /** Powód zdjęcia: Ujemne stany zrobione / nie poprawiamy, Zerówki zablokowane. */
 export type ArticleExclusionReason = 'DONE' | 'NOT_FIXED' | 'BLOCKED'
@@ -2982,8 +2989,6 @@ export type ProfitTargetProgress = {
 export type RegionBudget = {
   regionCode: string
   name: string | null
-  /** Grupa z podsumowania, np. "Świeże tradycyjne". */
-  group: string
   marginPercent: number | null
   maxLossPercent: number | null
   updatedBy: string | null
@@ -3452,6 +3457,8 @@ export type ShelfPriceReport = {
   /** Artykuły z gazetki z ceną zgodną z gazetką (nie ma ich w raporcie). */
   leafletMatching: number
   leafletWithoutPrice: number
+  /** Pominięte w regule marży: poniżej wymaganej tylko przez zaokrąglenie sklepu (25,99 zamiast 26,99). */
+  roundingAccepted: number
   excludedSuppliers: ReportSupplier[]
   excludedNomenclatures: string[]
   nomenclatureSkipped: number
@@ -4003,6 +4010,8 @@ export type ProtocolReport = {
   total: ProtocolFigures
   previousTotal: ProtocolFigures | null
   groups: ProtocolReportGroup[]
+  /** Marki do filtra (z linii po filtrze nomenklatury) z liczbą artykułów. */
+  brands: { name: string; articleCount: number }[]
 }
 
 /** Folder plików PROTO sklepu (ustawiony albo domyślny) i protokoły ukryte w oknie generowania. */
@@ -6890,7 +6899,8 @@ export type RawBatch = {
 }
 
 /** Przyjęcie dostaw (DeliveryResponse). `status`: NEW, CONFIRMED albo CANCELLED (anulowana, da się przywrócić). */
-export type DeliveryKind = 'DOCUMENT' | 'COURIER'
+/** `INVOICE`: bez zgłoszenia, dostawę utworzyła faktura z KSeF dostawcy „z faktur” (piekarnia). */
+export type DeliveryKind = 'DOCUMENT' | 'COURIER' | 'INVOICE'
 export type DeliveryStatus = 'NEW' | 'CONFIRMED' | 'CANCELLED'
 export type DeliveryPhotoKind = 'DOCUMENT' | 'PALLET' | 'PARCEL'
 export type DiscrepancyResolution = 'CORRECTION' | 'REDUCED_INVOICE'
@@ -7107,7 +7117,10 @@ export type IntakeSupplierSetting = {
   supplierId: string
   supplierCode: string | null
   supplierName: string
+  supplierNip: string | null
   autoEntry: boolean
+  /** Dostawca „z faktur” (piekarnia): faktura z KSeF sama tworzy dostawę, ceny w Kontroli cen zakupów świeżych. */
+  invoiceDeliveries: boolean
   entered: number
   withoutEdits: number
 }

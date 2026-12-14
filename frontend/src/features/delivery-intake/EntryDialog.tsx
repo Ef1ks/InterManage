@@ -443,7 +443,7 @@ export function EntryDialog({
                           <PreviousPurchase line={line} />
                         </td>
                         <td className="px-2 py-2 text-right whitespace-nowrap">
-                          {isVegetable(line) ? (
+                          {isVegetable(line, data.fresh) ? (
                             <span className="tabular-nums">{formatPrice(line.currentSalePrice)}</span>
                           ) : (
                             <input
@@ -471,7 +471,7 @@ export function EntryDialog({
                               {line.priceSource}
                             </span>
                           )}
-                          {!isVegetable(line) && !line.manual && (
+                          {!isVegetable(line, data.fresh) && !line.manual && (
                             <Button
                               type="button"
                               variant="ghost"
@@ -664,8 +664,11 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
 /** Początek uwagi serwera o za wysokiej marży ({@code DeliveryEntryService.highMargin}). */
 const HIGH_MARGIN_FLAG = 'Za wysoka marża'
 
-/** Warzywa (rejon 14) i mięso z lady (24, 46) z kartoteki: cena zostaje, ustala ją pracownik w Kontroli cen zakupów świeżych. */
-function isVegetable(line: { known: boolean; subfamilyCode: string | null }) {
+/**
+ * Warzywa (rejon 14) i mięso z lady (24, 46) z kartoteki, a u dostawcy „z faktur” (`fresh`, piekarnia) każdy artykuł
+ * z kartoteki: cena zostaje, ustala ją pracownik w Kontroli cen zakupów świeżych.
+ */
+function isVegetable(line: { known: boolean; subfamilyCode: string | null }, fresh: boolean) {
   const code = line.subfamilyCode ?? ''
-  return line.known && ['14', '24', '46'].some((region) => code.startsWith(region))
+  return line.known && (fresh || ['14', '24', '46'].some((region) => code.startsWith(region)))
 }

@@ -25,6 +25,8 @@ export type PurchasePriceQuery = {
   query: string
   nomenclatures: string[]
   view: PurchasePriceView
+  /** Sklep widoku `ONLY`: towary kupione tylko w nim. */
+  onlyStore: string | null
   cadencier: PurchasePriceCadencier
   suppliers: PurchasePriceSuppliers
   sort: PurchasePriceSort
@@ -48,6 +50,7 @@ export function usePurchasePrices(storeId: string, query: PurchasePriceQuery, en
       if (query.query.trim()) search.set('query', query.query.trim())
       query.nomenclatures.forEach((code) => search.append('nomenclatures', code))
       search.set('view', query.view)
+      if (query.view === 'ONLY' && query.onlyStore) search.set('onlyStore', query.onlyStore)
       search.set('cadencier', query.cadencier)
       search.set('suppliers', query.suppliers)
       search.set('sort', query.sort)

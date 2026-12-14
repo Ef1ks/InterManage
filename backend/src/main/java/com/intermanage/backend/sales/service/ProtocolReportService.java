@@ -3,14 +3,17 @@ package com.intermanage.backend.sales.service;
 import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -31,6 +34,7 @@ import com.intermanage.backend.nomenclature.entity.Nomenclature;
 import com.intermanage.backend.nomenclature.entity.NomenclatureLevel;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.sales.component.ProtocolReportPdf;
+import com.intermanage.backend.sales.component.TopSalesPdf;
 import com.intermanage.backend.sales.dto.ProtocolReportGrouping;
 import com.intermanage.backend.sales.dto.ProtocolReportPrintRequest;
 import com.intermanage.backend.sales.dto.ProtocolReportResponse;
@@ -108,10 +112,15 @@ public class ProtocolReportService {
                 documentImports.findNewestReportGeneratedAt(storeId).orElse(null));
     }
 
-    /** Bez {@code previousFrom}/{@code previousTo} raport za sam okres, bez porównania. */
+    /**
+     * Bez {@code previousFrom}/{@code previousTo} raport za sam okres, bez porównania. {@code nomenclatures} (początek
+     * kodu nomenklatury linii) i {@code brands} (jak w topach, bez wielkości liter) zawężają linie przed grupowaniem;
+     * marki do wyboru liczą się po filtrze nomenklatury.
+     */
     @Transactional(readOnly = true)
     public ProtocolReportResponse report(UUID storeId, ProtocolKind protocol, ProtocolReportGrouping grouping,
-            NomenclatureLevel level, LocalDate from, LocalDate to, LocalDate previousFrom, LocalDate previousTo) {
+            NomenclatureLevel level, LocalDate from, LocalDate to, LocalDate previousFrom, LocalDate previousTo,
+            List<String> nomenclatureCodes, List<String> brandNames) {
         if (protoSettings.find(storeId).isHidden(protocol)) {
             throw ApiException.badRequest("Protokół „" + protocol.label() + "” jest wyłączony w Ustawieniach sklepu");
         }
@@ -127,9 +136,22 @@ public class ProtocolReportService {
 
         sales.tuneForReport();
         DocumentType type = DOCUMENT_TYPES.get(protocol);
-        List<ProtocolArticle> articles = type == null ? List.of()
+        List<String> codes = present(nomenclatureCodes).stream().map(code -> code.replace(" ", "")).toList();
+        List<ProtocolArticle> inNomenclature = (type == null ? List.<ProtocolArticle>of()
                 : lines.sumProtocolArticles(storeId, type.name(), from, to, compare,
-                        compare ? previousFrom : from, compare ? previousTo : to);
+                        compare ? previousFrom : from, compare ? previousTo : to)).stream()
+                .filter(article -> codes.isEmpty() || (article.getNomenclatureCode() != null
+                        && codes.stream().anyMatch(article.getNomenclatureCode()::startsWith)))
+                .toList();
+        Map<String, Integer> brandCounts = new TreeMap<>();
+        inNomenclature.stream().map(article -> TopSalesService.brandKey(article.getBrand()))
+                .filter(key -> !key.isEmpty()).forEach(key -> brandCounts.merge(key, 1, Integer::sum));
+        List<ProtocolReportResponse.Brand> brands = brandCounts.entrySet().stream()
+                .map(entry -> new ProtocolReportResponse.Brand(entry.getKey(), entry.getValue())).toList();
+        Set<String> brandKeys = present(brandNames).stream().map(TopSalesService::brandKey)
+                .filter(key -> !key.isEmpty()).collect(Collectors.toSet());
+        List<ProtocolArticle> articles = brandKeys.isEmpty() ? inNomenclature : inNomenclature.stream()
+                .filter(article -> brandKeys.contains(TopSalesService.brandKey(article.getBrand()))).toList();
 
         Function<ProtocolArticle, GroupName> groupOf = switch (grouping) {
             case ARTICLE -> article -> new GroupName(article.getItm8(), article.getItm8(), article.getName());
@@ -146,9 +168,13 @@ public class ProtocolReportService {
                 .thenComparing(group -> compare ? group.previous().purchaseValue() : BigDecimal.ZERO,
                         Comparator.reverseOrder())
                 .thenComparing(Group::name, Comparator.nullsLast(Comparator.naturalOrder()));
+        // Nomenklatura po kolei od kodu 01 do 99 (bez nomenklatury na końcu), pozostałe od największej straty.
+        Comparator<Group> order = grouping == ProtocolReportGrouping.NOMENCLATURE
+                ? Comparator.comparing(Group::code, Comparator.nullsLast(Comparator.naturalOrder()))
+                : byValue;
         List<Group> groups = grouped.entrySet().stream()
                 .map(entry -> group(entry.getKey(), entry.getValue(), compare))
-                .sorted(byValue)
+                .sorted(order)
                 .toList();
 
         return new ProtocolReportResponse(protocol, grouping,
@@ -156,7 +182,32 @@ public class ProtocolReportService {
                 compare ? previousFrom : null, compare ? previousTo : null,
                 documentImports.findLastPeriodTo(storeId).orElse(null),
                 sum(articles, ProtocolReportService::current),
-                compare ? sum(articles, ProtocolReportService::previous) : null, groups);
+                compare ? sum(articles, ProtocolReportService::previous) : null, groups, brands);
+    }
+
+    /** Opis filtrów do nagłówka wydruku: nomenklatura z nazwami i marki. */
+    private List<String> filterNotes(UUID storeId, ProtocolReportPrintRequest request) {
+        List<String> notes = new ArrayList<>();
+        List<String> codes = present(request.nomenclatures()).stream().map(code -> code.replace(" ", ""))
+                .distinct().sorted().toList();
+        if (!codes.isEmpty()) {
+            Map<String, String> names = new HashMap<>();
+            nomenclatures.findAllByStore(storeId).forEach(item -> names.putIfAbsent(item.getCode(), item.getName()));
+            notes.add("nomenklatura: " + codes.stream().map(code -> TopSalesPdf.spaced(code)
+                    + (names.containsKey(code) ? " " + TopSalesPdf.nomenclatureName(names.get(code)) : ""))
+                    .collect(Collectors.joining(", ")));
+        }
+        List<String> brands = present(request.brands()).stream().map(TopSalesService::brandKey)
+                .filter(key -> !key.isEmpty()).distinct().sorted().toList();
+        if (!brands.isEmpty()) {
+            notes.add("marka: " + String.join(", ", brands));
+        }
+        return notes;
+    }
+
+    private static List<String> present(List<String> values) {
+        return values == null ? List.of()
+                : values.stream().filter(value -> value != null && !value.isBlank()).map(String::trim).toList();
     }
 
     /**
@@ -166,7 +217,8 @@ public class ProtocolReportService {
     @Transactional(readOnly = true)
     public ExportFile pdf(UUID storeId, ProtocolKind protocol, ProtocolReportPrintRequest request, UUID userId) {
         ProtocolReportResponse report = report(storeId, protocol, request.grouping(), request.level(),
-                request.from(), request.to(), request.previousFrom(), request.previousTo());
+                request.from(), request.to(), request.previousFrom(), request.previousTo(), request.nomenclatures(),
+                request.brands());
         boolean selection = request.groups() != null && !request.groups().isEmpty();
         Set<String> keys = selection ? new HashSet<>(request.groups()) : Set.of();
         Map<String, List<String>> partial = request.groupArticles() == null ? Map.of() : request.groupArticles();
@@ -197,7 +249,8 @@ public class ProtocolReportService {
             };
         };
         ProtocolReportPdf.Header header = new ProtocolReportPdf.Header(protocol.label(), store.getNumber(),
-                store.getName(), grouping, "Porównanie", selection, printedBy, controlGroupNames(storeId, request));
+                store.getName(), grouping, "Porównanie", selection, printedBy, controlGroupNames(storeId, request),
+                filterNotes(storeId, request));
         String name = selection && groups.size() == 1 ? "-" + fileNamePart(groups.getFirst().name()) : "";
         return new ExportFile("protokol-" + protocol.name().toLowerCase() + name + "-" + store.getNumber() + "-"
                 + report.from() + "_" + report.to() + ".pdf", "application/pdf",

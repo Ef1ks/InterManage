@@ -2,15 +2,13 @@ package com.intermanage.backend.sales.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +26,6 @@ import com.intermanage.backend.nomenclature.entity.NomenclatureLevel;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.sales.component.PeriodSummaryPdf;
 import com.intermanage.backend.sales.component.RegionGroups;
-import com.intermanage.backend.sales.component.RegionGroups.Group;
 import com.intermanage.backend.sales.dto.PeriodSummaryLevelResponse;
 import com.intermanage.backend.sales.dto.PeriodSummaryResponse;
 import com.intermanage.backend.sales.dto.PeriodSummaryResponse.Figures;
@@ -54,6 +51,10 @@ import com.intermanage.backend.store.repository.StoreRepository;
 public class PeriodSummaryService {
 
     private static final String UNASSIGNED_NAME = "Bez nomenklatury";
+
+    /** Kody rejonów numerycznie (01…99), pusty kod (bez nomenklatury) na końcu. */
+    private static final Comparator<String> REGION_ORDER = Comparator.comparing(String::isEmpty)
+            .thenComparing(Comparator.naturalOrder());
 
     private final SaleRepository sales;
     private final SalesImportRepository salesImports;
@@ -82,7 +83,7 @@ public class PeriodSummaryService {
         this.users = users;
     }
 
-    /** Wiersze w kolejności wydruku; rejony bez sprzedaży i strat (i puste grupy) są pomijane. */
+    /** Wiersze rejonów od 01 do 99; rejony bez sprzedaży i strat są pomijane. */
     public PeriodSummaryResponse summary(UUID storeId, LocalDate from, LocalDate to) {
         ReportPeriod.check(from, to);
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
@@ -105,8 +106,17 @@ public class PeriodSummaryService {
                 .forEach(budget -> budgetByRegion.put(budget.getRegionCode(), budget));
 
         Sums total = byRegion.values().stream().reduce(Sums.ZERO, Sums::plus);
-        Builder builder = new Builder(byRegion, names, budgetByRegion, total.saleGross());
-        RegionGroups.GROUPS.forEach(group -> builder.group(group, 0));
+        // Rejony po kolei od 01 do 99, sprzedaż bez nomenklatury na końcu.
+        List<Line> lines = byRegion.keySet().stream()
+                .sorted(REGION_ORDER)
+                .map(code -> {
+                    RegionBudget budget = budgetByRegion.get(code);
+                    return new Line(Kind.REGION, 0, code, code.isEmpty() ? UNASSIGNED_NAME : names.get(code),
+                            figures(byRegion.get(code), total.saleGross()),
+                            budget != null ? budget.getMarginPercent() : null,
+                            budget != null ? budget.getMaxLossPercent() : null);
+                })
+                .toList();
 
         return new PeriodSummaryResponse(store.getNumber(), store.getName(), from, to,
                 sales.findCoverage(storeId).getLastDate(), documentImports.findLastPeriodTo(storeId).orElse(null),
@@ -114,7 +124,7 @@ public class PeriodSummaryService {
                 documentImports.findNewestReportGeneratedAt(storeId).orElse(null),
                 budgetByRegion.values().stream()
                         .anyMatch(budget -> budget.getMarginPercent() != null || budget.getMaxLossPercent() != null),
-                builder.lines, builder.figures(total));
+                lines, figures(total, total.saleGross()));
     }
 
     /**
@@ -200,22 +210,15 @@ public class PeriodSummaryService {
     public record ExportFile(String fileName, String contentType, byte[] content) {
     }
 
-    /** Budżety wszystkich rejonów: z grup podsumowania i z nomenklatury sklepu, w kolejności wydruku. */
+    /** Budżety wszystkich rejonów z nomenklatury sklepu i zapisanych, po kolei od 01 do 99. */
     public List<RegionBudgetResponse> budgets(UUID storeId) {
         Map<String, String> names = regionNames(storeId);
         Map<String, RegionBudget> saved = new HashMap<>();
         budgets.findByStoreIdOrderByRegionCode(storeId).forEach(budget -> saved.put(budget.getRegionCode(), budget));
-        Set<String> codes = new HashSet<>(RegionGroups.listedRegions());
-        codes.addAll(names.keySet());
-        codes.addAll(saved.keySet());
-        List<String> order = RegionGroups.listedRegions();
-        List<Group> leaves = RegionGroups.GROUPS.stream().flatMap(Group::leaves).toList();
-        return codes.stream()
-                .sorted(Comparator.<String>comparingInt(code -> leaves.indexOf(RegionGroups.leafOf(code)))
-                        .thenComparingInt(code -> order.contains(code) ? order.indexOf(code) : Integer.MAX_VALUE)
-                        .thenComparing(Comparator.naturalOrder()))
-                .map(code -> salesMapper.toBudget(code, names.get(code), RegionGroups.leafOf(code).name(),
-                        saved.get(code)))
+        return Stream.concat(names.keySet().stream(), saved.keySet().stream())
+                .distinct()
+                .sorted(REGION_ORDER)
+                .map(code -> salesMapper.toBudget(code, names.get(code), saved.get(code)))
                 .toList();
     }
 
@@ -250,74 +253,6 @@ public class PeriodSummaryService {
             names.put(region.getCode(), region.getName().replaceFirst("^\\d+_", "").strip());
         }
         return names;
-    }
-
-    /** Składa wiersze: nagłówek grupy, jej rejony albo podgrupy i sumę grupy. */
-    private static final class Builder {
-
-        private final Map<String, Sums> byRegion;
-        private final Map<String, String> names;
-        private final Map<String, RegionBudget> budgets;
-        private final BigDecimal storeGross;
-        private final List<String> listed = RegionGroups.listedRegions();
-        private final List<Line> lines = new ArrayList<>();
-
-        Builder(Map<String, Sums> byRegion, Map<String, String> names, Map<String, RegionBudget> budgets,
-                BigDecimal storeGross) {
-            this.byRegion = byRegion;
-            this.names = names;
-            this.budgets = budgets;
-            this.storeGross = storeGross;
-        }
-
-        /** Dopisuje grupę i zwraca jej sumę; grupa bez sprzedaży i strat nie ma wierszy. */
-        Sums group(Group group, int depth) {
-            List<String> regions = group.leaf() ? regionsOf(group) : List.of();
-            if (group.leaf() && regions.isEmpty()) {
-                return Sums.ZERO;
-            }
-            int header = lines.size();
-            lines.add(new Line(Kind.GROUP, depth, null, group.name(), null, null, null));
-            Sums sum = Sums.ZERO;
-            if (group.leaf()) {
-                for (String code : regions) {
-                    Sums region = byRegion.get(code);
-                    RegionBudget budget = budgets.get(code);
-                    lines.add(new Line(Kind.REGION, depth + 1, code,
-                            code.isEmpty() ? UNASSIGNED_NAME : names.get(code), figures(region),
-                            budget != null ? budget.getMarginPercent() : null,
-                            budget != null ? budget.getMaxLossPercent() : null));
-                    sum = sum.plus(region);
-                }
-            } else {
-                for (Group child : group.children()) {
-                    sum = sum.plus(group(child, depth + 1));
-                }
-                if (lines.size() == header + 1) {
-                    lines.removeLast();
-                    return Sums.ZERO;
-                }
-            }
-            lines.add(new Line(Kind.SUBTOTAL, depth, null, "Razem " + group.name().toLowerCase(), figures(sum),
-                    null, null));
-            return sum;
-        }
-
-        /** Rejony grupy, które mają sprzedaż albo straty: najpierw w kolejności z zestawienia, potem reszta kodami. */
-        private List<String> regionsOf(Group group) {
-            List<String> regions = new ArrayList<>(group.regions().stream().filter(byRegion::containsKey).toList());
-            if (group.rest()) {
-                byRegion.keySet().stream()
-                        .filter(code -> !listed.contains(code))
-                        .sorted(Comparator.comparing(String::isEmpty).thenComparing(Comparator.naturalOrder()))
-                        .forEach(regions::add);
-            }
-            return regions;
-        }
-
-        Figures figures(Sums sums) {
-            return PeriodSummaryService.figures(sums, storeGross);
-        }
     }
 
     /** Liczby wiersza; udział w sprzedaży sklepu pusty, gdy {@code storeGross} = 0. */

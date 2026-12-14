@@ -332,6 +332,9 @@ public class DeliveryEntryService {
         KsefInvoiceSummary invoice = ksefInvoices.summary(storeId, start.invoiceId());
         DataEntryService.EntryInvoice content = dataEntry.entryInvoice(storeId, start.invoiceId());
         Pricing pricing = pricing(storeId, start.supplierId());
+        // Dostawca „z faktur” (piekarnia): artykuły z kartoteki zostają w obecnej cenie, ustala ją Kontrola cen świeżych.
+        boolean fresh = start.supplierId() != null
+                && supplierSettings.isInvoiceDeliveries(storeId, start.supplierId());
         List<DepositCheck.Kind> kinds = depositKinds.findAllByStore(storeId).stream()
                 .map(kind -> new DepositCheck.Kind(kind.getCode(), kind.getName(), kind.getValue())).toList();
         List<String> flags = new ArrayList<>();
@@ -469,7 +472,7 @@ public class DeliveryEntryService {
             }
 
             BigDecimal cadencier = known ? product.cadencierPrice() : null;
-            boolean vegetable = known && vegetable(subfamily);
+            boolean vegetable = known && (fresh || vegetable(subfamily));
             Price price = vegetable ? new Price(null, current, VEGETABLE_SOURCE)
                     : banderole(price(known, cadencier, unitNet, vat, subfamily, current, pricing),
                             row.invoiceName(), unitNet, vat);
@@ -518,7 +521,7 @@ public class DeliveryEntryService {
         List<EntryProposal.Line> lines = result.stream().map(line -> deposit.toSet().containsKey(line.no())
                 ? withDeposit(line, deposit.toSet().get(line.no())) : line).toList();
         return new EntryProposal(start.invoiceId(), invoice.invoiceNumber(), invoice.issueDate(),
-                invoice.sellerName(), invoice.sellerNip(), start.supplierId(), start.supplierCode(), false,
+                invoice.sellerName(), invoice.sellerNip(), start.supplierId(), start.supplierCode(), fresh,
                 invoice.netAmount(), linesNet, flags, lines, deposits, null, Instant.now(), deposit.invoiceDeposit(),
                 deposit.expected());
     }
@@ -729,6 +732,7 @@ public class DeliveryEntryService {
                 log.warn("AI: artykuły dla pozycji bez EAN-u", e);
             }
         }
+        weighedByName(storeId, drafts, candidatesOf, sourcesOf);
         for (Draft draft : drafts) {
             if (draft.anomaly != null && draft.product != null) {
                 draft.flags.add(draft.anomaly + ". Automat przypisał zamiast niego „" + draft.product.name()
@@ -745,6 +749,43 @@ public class DeliveryEntryService {
                     ? "EAN z faktury " + draft.badEan + " jest błędny (zła cyfra kontrolna), a AI nie znalazło "
                             + "artykułu w kartotece: przypisz go"
                     : "AI nie znalazło artykułu w kartotece: przypisz go");
+        }
+    }
+
+    /**
+     * Towar na wagę z lady, którego model nie przypisał, a asortyment dostawcy ma dokładnie jeden artykuł, którego nazwa
+     * z kartoteki w całości jest w nazwie z faktury (2026-12-14, Bruno Tassi: „PP.KS.SALCESON WŁOSKI POLSKIE
+     * PRZYSMAKI STANDARD” z nowym kodem dostawcy to w sklepie „SALCESON WLOSKI” z lady; model odrzucił go przez inną
+     * linię producenta, a automat zakładał nowy artykuł z wolnym kodem 24). Cena zakupu kilograma musi być podobna.
+     */
+    private void weighedByName(UUID storeId, List<Draft> drafts, Map<Integer, Map<String, CatalogListItem>> candidatesOf,
+            Map<Integer, Map<String, String>> sourcesOf) {
+        for (Draft draft : drafts) {
+            if (draft.product != null || draft.ean != null || draft.anomaly != null
+                    || !WeighedGoods.fractional(draft.row.quantity())
+                    || WeighedGoods.region(draft.row.invoiceName()) == null || linkCode(draft).isEmpty()) {
+                continue;
+            }
+            Map<String, String> sources = sourcesOf.getOrDefault(draft.no, Map.of());
+            List<CatalogListItem> named = candidatesOf.getOrDefault(draft.no, Map.of()).values().stream()
+                    .filter(item -> "supplier".equals(sources.get(item.itm8())) && !blank(item.ean()))
+                    .filter(item -> WeighedGoods.nameContains(draft.row.invoiceName(), item.name())).toList();
+            if (named.size() != 1) {
+                continue;
+            }
+            CatalogListItem item = named.getFirst();
+            if (item.purchasePrice() == null || item.purchasePrice().signum() <= 0 || draft.pieceNet() == null
+                    || !withinRatio(draft.pieceNet(), item.purchasePrice(), new BigDecimal("1.5"))) {
+                continue;
+            }
+            String code = linkCode(draft);
+            dataEntry.lookup(storeId, List.of(item.ean())).stream()
+                    .filter(product -> item.itm8().equals(product.itm8())).findFirst().ifPresent(product -> {
+                        draft.product = product;
+                        draft.linkCode = code;
+                        draft.notes.add("Bez EAN-u: towar na wagę z asortymentu dostawcy o nazwie „" + item.name()
+                                + "” zawartej w nazwie z faktury; przypięcie kodu zapisze się po zatwierdzeniu");
+                    });
         }
     }
 
@@ -1296,7 +1337,8 @@ public class DeliveryEntryService {
                     errors.add(line.no() + ". nazwa nowego artykułu musi mieć 1-" + NAME_LIMIT + " znaków");
                 } else if (!line.known() && !validNewEan(line.ean())) {
                     errors.add(line.no() + ". błędny EAN nowego artykułu");
-                } else if (line.salePrice() == null && !(line.known() && vegetable(line.subfamilyCode()))) {
+                } else if (line.salePrice() == null
+                        && !(line.known() && (proposal.fresh() || vegetable(line.subfamilyCode())))) {
                     errors.add(line.no() + ". bez ceny sprzedaży");
                 }
             }
@@ -2080,7 +2122,7 @@ public class DeliveryEntryService {
                     : purchaseHistory.recent(storeId, List.of(catalog.itm8())).getOrDefault(catalog.itm8(), List.of());
             BigDecimal previous = previous(recent, catalog.purchasePrice());
             catalogFlags(previous, !recent.isEmpty(), unitNet, vat, catalog.catalogVat(), drop, flags);
-            boolean vegetable = vegetable(catalog.subfamilyCode());
+            boolean vegetable = proposal.fresh() || vegetable(catalog.subfamilyCode());
             Price price = vegetable ? new Price(null, catalog.salePrice(), VEGETABLE_SOURCE)
                     : banderole(price(true, catalog.cadencierPrice(), unitNet, vat, catalog.subfamilyCode(),
                             catalog.salePrice(), pricing(storeId, proposal.supplierId())), line.invoiceName(),
@@ -2096,7 +2138,7 @@ public class DeliveryEntryService {
             List<String> notes = new ArrayList<>(line.notes() == null ? List.of() : line.notes().stream()
                     .filter(note -> !note.startsWith("Bez EAN-u") && !note.startsWith("Nazwa")
                             && !note.startsWith("Artykuł wybrany") && !note.startsWith("Nowy artykuł dodany")
-                            && !note.startsWith("Kod 24"))
+                            && !note.startsWith("Kod 24") && !note.startsWith("Towar na wagę"))
                     .toList());
             notes.add(pending ? "Artykuł wybrany ręcznie spośród wprowadzonych, które czekają na raport kartoteki"
                     : "Artykuł wybrany ręcznie; przypięcie kodu zapisze się po zatwierdzeniu");

@@ -28,6 +28,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -96,7 +97,9 @@ public class PurchasePriceComparisonService {
         /** Wagowe bez połączenia, których brakuje w części sklepów. */
         TO_LINK,
         /** Ceny sklepów różnią się mniej więcej całą wielokrotnością: do sprawdzenia opakowania. */
-        PACK
+        PACK,
+        /** Kupione tylko w jednym sklepie ({@link Request#onlyStore}; bez niego w którymkolwiek jednym). */
+        ONLY
     }
 
     /** Towar z cadencier: artykuł choć jednego sklepu ma cenę z cadencier i jest na jego bieżącej liście. */
@@ -113,8 +116,9 @@ public class PurchasePriceComparisonService {
         ALL, WITHOUT_SCAPR
     }
 
+    /** {@code onlyStore}: sklep widoku {@link View#ONLY}, musi być w raporcie. */
     public record Request(LocalDate from, LocalDate to, List<UUID> stores, String query, List<String> nomenclatures,
-            View view, Cadencier cadencier, Suppliers suppliers, Sort sort, int offset, int limit) {
+            View view, UUID onlyStore, Cadencier cadencier, Suppliers suppliers, Sort sort, int offset, int limit) {
     }
 
     private final DocumentLineRepository lines;
@@ -153,6 +157,10 @@ public class PurchasePriceComparisonService {
         checkPeriod(request.from(), request.to());
         List<StoreSummary> stores = stores(storeId, userId, request.stores());
         List<UUID> ids = stores.stream().map(StoreSummary::id).toList();
+        UUID onlyStore = request.view() == View.ONLY ? request.onlyStore() : null;
+        if (onlyStore != null && !ids.contains(onlyStore)) {
+            throw ApiException.badRequest("Wybranego sklepu nie ma w raporcie");
+        }
         List<RowData> rows = rows(ids, request.from(), request.to(),
                 request.suppliers() == Suppliers.WITHOUT_SCAPR);
 
@@ -164,7 +172,7 @@ public class PurchasePriceComparisonService {
         Cadencier cadencier = request.cadencier() == null ? Cadencier.ALL : request.cadencier();
         List<RowData> filtered = rows.stream()
                 .filter(row -> row.matches(words) && row.inNomenclature(codes) && row.inCadencier(cadencier)
-                        && row.inView(view, ids.size()))
+                        && row.inView(view, ids.size(), onlyStore))
                 .sorted(comparator(request.sort()))
                 .toList();
 
@@ -497,10 +505,14 @@ public class PurchasePriceComparisonService {
         }
         try {
             StoreData loaded = readOnly.execute(status -> {
+                lines.disableJit();
                 List<Line> delivered = lines
                         .findDeliveryPrices(storeId, from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
                         .map(Line::of).toList();
-                return StoreData.of(delivered, lines.findArticleEans(storeId));
+                // EAN-y tylko artykułów z kartoteki z przyjęć okresu (towar spoza niej łączy się kodem z linii).
+                String itm8s = delivered.stream().filter(line -> line.incarnation == null).map(Line::itm8)
+                        .distinct().collect(Collectors.joining(","));
+                return StoreData.of(delivered, itm8s.isEmpty() ? List.of() : lines.findArticleEans(storeId, itm8s));
             });
             if (cache.size() >= CACHE_SIZE) {
                 cache.entrySet().removeIf(entry -> entry.getValue().at
@@ -838,8 +850,9 @@ public class PurchasePriceComparisonService {
             };
         }
 
-        boolean inView(View view, int storeCount) {
+        boolean inView(View view, int storeCount, UUID onlyStore) {
             return switch (view) {
+                case ONLY -> articles.size() == 1 && (onlyStore == null || articles.containsKey(onlyStore));
                 case ALL -> true;
                 case COMPARED -> articles.size() >= 2;
                 case DIFFERENT -> spread != null && spread.signum() > 0;

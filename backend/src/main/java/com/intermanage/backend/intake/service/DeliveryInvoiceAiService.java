@@ -144,6 +144,9 @@ public class DeliveryInvoiceAiService {
                     () -> picker.pick(question.photo(), question.contentType(), question.candidates()));
         } catch (Exception e) {
             log.warn("Wybór faktury przez AI dla dostawy {}: {}", deliveryId, e.getMessage());
+            String reason = "model niedostępny (" + e.getMessage() + "), automat spróbuje ponownie za kilka minut";
+            transaction.executeWithoutResult(status -> deliveries.findById(deliveryId)
+                    .ifPresent(delivery -> delivery.invoiceAiFailed(reason)));
             return Outcome.SKIPPED;
         }
         if (pick == null) {

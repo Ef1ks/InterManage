@@ -44,7 +44,7 @@ class PeriodSummaryIntegrationTests {
     JdbcTemplate jdbc;
 
     @Test
-    void summarisesSalesAndLossesByRegionGroupsWithBudgets() throws Exception {
+    void summarisesSalesAndLossesByRegionInCodeOrderWithBudgets() throws Exception {
         Cookie owner = login();
         String storeId = createStore(owner);
         String productImport = jdbc.queryForObject("""
@@ -89,7 +89,8 @@ class PeriodSummaryIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.regionCode == '14')].marginPercent").value(20.4))
                 .andExpect(jsonPath("$[?(@.regionCode == '14')].name").value("OWOCE/WARZYWA/ROSLINY"))
-                .andExpect(jsonPath("$[?(@.regionCode == '14')].group").value("Świeże tradycyjne"))
+                .andExpect(jsonPath("$[0].regionCode").value("01"))
+                .andExpect(jsonPath("$[1].regionCode").value("14"))
                 .andExpect(jsonPath("$[?(@.regionCode == '01')].maxLossPercent").value(org.hamcrest.Matchers.contains(nullValue())));
         mvc.perform(put(reportsUrl(storeId) + "/region-budgets").cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -107,32 +108,28 @@ class PeriodSummaryIntegrationTests {
                 .andExpect(jsonPath("$.total.marginAfterLossesValue").value(67.5))
                 .andReturn().getResponse().getContentAsString();
 
-        // Kolejność wydruku: spożywcze > świeże > tradycyjne (owoce) ... suche (delikatesy) ... pozostałe.
-        java.util.List<String> names = JsonPath.read(json, "$.lines[*].name");
-        org.assertj.core.api.Assertions.assertThat(names).containsExactly(
-                "Artykuły spożywcze", "Artykuły świeże", "Świeże tradycyjne", "OWOCE/WARZYWA/ROSLINY",
-                "Razem świeże tradycyjne", "Razem artykuły świeże", "Artykuły suche", null, "Razem artykuły suche",
-                "Razem artykuły spożywcze", "Pozostałe", "Bez nomenklatury", "Razem pozostałe");
+        // Rejony po kolei od 01 do 99, bez nomenklatury na końcu.
+        java.util.List<String> codes = JsonPath.read(json, "$.lines[*].code");
+        org.assertj.core.api.Assertions.assertThat(codes).containsExactly("01", "14", "");
 
         mvc.perform(get(summaryUrl).cookie(owner))
-                .andExpect(jsonPath("$.lines[3].kind").value("REGION"))
-                .andExpect(jsonPath("$.lines[3].code").value("14"))
-                .andExpect(jsonPath("$.lines[3].depth").value(3))
-                .andExpect(jsonPath("$.lines[3].figures.marginPercent").value(19.05))
-                .andExpect(jsonPath("$.lines[3].figures.lossValue").value(10.5))
-                .andExpect(jsonPath("$.lines[3].figures.lossPercent").value(10.0))
-                .andExpect(jsonPath("$.lines[3].figures.marginAfterLossesPercent").value(9.05))
-                .andExpect(jsonPath("$.lines[3].marginBudgetPercent").value(20.4))
-                .andExpect(jsonPath("$.lines[3].maxLossPercent").value(4.0))
-                .andExpect(jsonPath("$.lines[7].code").value("01"))
-                .andExpect(jsonPath("$.lines[7].figures.sharePercent").value(75.52))
-                .andExpect(jsonPath("$.lines[0].kind").value("GROUP"))
-                .andExpect(jsonPath("$.lines[0].figures").value(nullValue()))
-                .andExpect(jsonPath("$.lines[9].kind").value("SUBTOTAL"))
-                .andExpect(jsonPath("$.lines[9].figures.saleValueNet").value(400.0))
-                .andExpect(jsonPath("$.lines[11].code").value(""))
-                .andExpect(jsonPath("$.lines[11].figures.lossValue").value(2.0))
-                .andExpect(jsonPath("$.lines[11].figures.lossPercent").value(nullValue()));
+                .andExpect(jsonPath("$.lines[*].kind").value(org.hamcrest.Matchers.everyItem(
+                        org.hamcrest.Matchers.is("REGION"))))
+                .andExpect(jsonPath("$.lines[1].code").value("14"))
+                .andExpect(jsonPath("$.lines[1].name").value("OWOCE/WARZYWA/ROSLINY"))
+                .andExpect(jsonPath("$.lines[1].depth").value(0))
+                .andExpect(jsonPath("$.lines[1].figures.marginPercent").value(19.05))
+                .andExpect(jsonPath("$.lines[1].figures.lossValue").value(10.5))
+                .andExpect(jsonPath("$.lines[1].figures.lossPercent").value(10.0))
+                .andExpect(jsonPath("$.lines[1].figures.marginAfterLossesPercent").value(9.05))
+                .andExpect(jsonPath("$.lines[1].marginBudgetPercent").value(20.4))
+                .andExpect(jsonPath("$.lines[1].maxLossPercent").value(4.0))
+                .andExpect(jsonPath("$.lines[0].code").value("01"))
+                .andExpect(jsonPath("$.lines[0].figures.sharePercent").value(75.52))
+                .andExpect(jsonPath("$.lines[2].code").value(""))
+                .andExpect(jsonPath("$.lines[2].name").value("Bez nomenklatury"))
+                .andExpect(jsonPath("$.lines[2].figures.lossValue").value(2.0))
+                .andExpect(jsonPath("$.lines[2].figures.lossPercent").value(nullValue()));
 
         // Rozwinięcie rejonu: rodziny, podrodziny i artykuły; straty po nomenklaturze linii likwidacji.
         String childrenUrl = reportsUrl(storeId) + "/period-summary/children?from=2026-09-21&to=2026-09-27";

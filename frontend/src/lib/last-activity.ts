@@ -44,12 +44,13 @@ function onActivity() {
  * Zapisuje ruch myszy, klawiatury i dotyku u każdego zalogowanego, bez względu na ustawienia konta. Korzystają z niego
  * blokada po bezczynności i obecność w czacie. Odświeżanie danych w tle to nie ruch.
  */
-export function useActivityTracking() {
+export function useActivityTracking({ markNow = true }: { markNow?: boolean } = {}) {
   useEffect(() => {
-    markActivity()
+    // Ekran logowania nie liczy wejścia jako ruchu: wygaszacz sprzed blokady zostaje na ekranie.
+    if (markNow) markActivity()
     for (const event of EVENTS) window.addEventListener(event, onActivity, { passive: true, capture: true })
     return () => {
       for (const event of EVENTS) window.removeEventListener(event, onActivity, { capture: true })
     }
-  }, [])
+  }, [markNow])
 }

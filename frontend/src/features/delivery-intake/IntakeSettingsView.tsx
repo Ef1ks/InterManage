@@ -13,8 +13,8 @@ import { ApiError } from '@/lib/api'
 import type { IntakeSettings, IntakeSupplierSetting } from '@/lib/types'
 
 /**
- * Ustawienia automatu przyjęć: SLA, próg spadku ceny zakupu, próg marży warzyw i mięsa, a dla dostawców: warzywa
- * i mięso z pracownikiem działu oraz automat bez akceptacji (z trafnością dotychczasowych podglądów).
+ * Ustawienia automatu przyjęć: SLA i próg spadku ceny zakupu, a dla dostawców: automat bez akceptacji (z trafnością
+ * dotychczasowych podglądów) i dostawy z samych faktur KSeF (piekarnia) z cenami w Kontroli cen zakupów świeżych.
  */
 export function IntakeSettingsView({ storeId }: { storeId: string }) {
   const { data, isPending, isError } = useIntakeSettings(storeId)
@@ -101,15 +101,23 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
     .filter((supplier) => !rows.some((row) => row.supplierId === supplier.id))
     .map((supplier) => ({ value: supplier.id, label: `${supplier.name}${supplier.code ? ` (${supplier.code})` : ''}` }))
 
-  const update = (row: IntakeSupplierSetting, change: Partial<IntakeSupplierSetting>) => {
-    const next = { ...row, ...change }
+  const update = (
+    row: IntakeSupplierSetting,
+    change: Partial<Pick<IntakeSupplierSetting, 'autoEntry' | 'invoiceDeliveries'>>,
+  ) => {
     save.mutate(
       {
-        supplierId: next.supplierId,
-        autoEntry: next.autoEntry,
+        supplierId: row.supplierId,
+        autoEntry: change.autoEntry,
+        invoiceDeliveries: change.invoiceDeliveries,
       },
       {
-        onSuccess: () => toast.success(`Zapisano: ${next.supplierName}`),
+        onSuccess: () =>
+          toast.success(
+            change.invoiceDeliveries
+              ? `${row.supplierName}: faktury z KSeF trafią do potwierdzenia, ceny do Kontroli cen zakupów świeżych`
+              : `Zapisano: ${row.supplierName}`,
+          ),
         onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zapisać'),
       },
     )
@@ -124,7 +132,9 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
         supplierId: supplier.id,
         supplierCode: supplier.code,
         supplierName: supplier.name,
+        supplierNip: supplier.nip,
         autoEntry: false,
+        invoiceDeliveries: false,
         entered: 0,
         withoutEdits: 0,
       },
@@ -138,6 +148,11 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
         <p className="text-sm text-muted-foreground">
           Automat wprowadza dostawę po potwierdzeniu bez akceptacji podglądu, ale tylko gdy podgląd nie ma żadnej uwagi.
           Włącz go dostawcom, których dostawy wchodziły bez poprawek.
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Z faktur: dostawca przywozi towar na WZ, a fakturę za całość wystawia do KSeF (np. piekarnia). Jego faktura
+          sama trafia do potwierdzenia bez zgłoszenia z telefonu, a po wprowadzeniu artykuły zostają w obecnej cenie i
+          czekają na ceny w Kontroli cen zakupów świeżych.
         </p>
       </div>
       {canEdit && (
@@ -161,6 +176,7 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
                 <th className="px-3 py-2 font-medium">Dostawca</th>
                 <th className="px-3 py-2 font-medium">Trafność</th>
                 <th className="px-3 py-2 font-medium">Automat</th>
+                <th className="px-3 py-2 font-medium">Z faktur</th>
               </tr>
             </thead>
             <tbody>
@@ -182,6 +198,17 @@ function SupplierSettings({ storeId, settings }: { storeId: string; settings: In
                       aria-label={`Automat bez akceptacji: ${row.supplierName}`}
                       onCheckedChange={(checked) => update(row, { autoEntry: checked })}
                     />
+                  </td>
+                  <td className="px-3 py-2">
+                    <Switch
+                      checked={row.invoiceDeliveries}
+                      disabled={!canEdit || save.isPending || (!row.invoiceDeliveries && !row.supplierNip)}
+                      aria-label={`Dostawy z faktur KSeF: ${row.supplierName}`}
+                      onCheckedChange={(checked) => update(row, { invoiceDeliveries: checked })}
+                    />
+                    {!row.supplierNip && (
+                      <span className="mt-1 block text-xs text-muted-foreground">bez NIP-u na liście dostawców</span>
+                    )}
                   </td>
                 </tr>
               ))}

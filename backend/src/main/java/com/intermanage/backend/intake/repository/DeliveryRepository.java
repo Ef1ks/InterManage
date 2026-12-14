@@ -193,6 +193,15 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
             and (d.ksefInvoiceId in :invoiceIds or d.correctionInvoiceId in :invoiceIds)""")
     List<Delivery> findByInvoices(Collection<UUID> invoiceIds);
 
+    /**
+     * Faktury, z których sklep miał już dostawę „z faktury”, także anulowaną: anulowana nie wraca co 5 minut jako nowa.
+     */
+    @Query("""
+            select d.ksefInvoiceId from Delivery d where d.storeId = :storeId
+            and d.kind = com.intermanage.backend.intake.entity.DeliveryKind.INVOICE
+            and d.ksefInvoiceId in :invoiceIds""")
+    List<UUID> findInvoiceKindInvoices(UUID storeId, Collection<UUID> invoiceIds);
+
     Optional<Delivery> findByXmlQueueItemId(UUID xmlQueueItemId);
 
     List<Delivery> findByCloseJobId(UUID closeJobId);

@@ -59,6 +59,7 @@ public interface DeliveryMapper {
     @Mapping(target = "supplierId", source = "settings.supplier.id")
     @Mapping(target = "supplierCode", source = "settings.supplier.code")
     @Mapping(target = "supplierName", source = "settings.supplier.name")
+    @Mapping(target = "supplierNip", source = "settings.supplier.nip")
     @Mapping(target = "entered", source = "entered")
     @Mapping(target = "withoutEdits", source = "withoutEdits")
     IntakeSettingsResponse.SupplierSetting toSupplierSetting(IntakeSupplierSettings settings, long entered,
@@ -67,7 +68,9 @@ public interface DeliveryMapper {
     @Mapping(target = "supplierId", source = "supplier.id")
     @Mapping(target = "supplierCode", source = "supplier.code")
     @Mapping(target = "supplierName", source = "supplier.name")
+    @Mapping(target = "supplierNip", source = "supplier.nip")
     @Mapping(target = "autoEntry", constant = "false")
+    @Mapping(target = "invoiceDeliveries", constant = "false")
     @Mapping(target = "entered", source = "entered")
     @Mapping(target = "withoutEdits", source = "withoutEdits")
     IntakeSettingsResponse.SupplierSetting toSupplierSetting(Supplier supplier, long entered, long withoutEdits);

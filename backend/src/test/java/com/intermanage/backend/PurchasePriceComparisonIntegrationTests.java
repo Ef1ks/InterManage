@@ -148,6 +148,38 @@ class PurchasePriceComparisonIntegrationTests {
     }
 
     @Test
+    void showsArticlesBoughtOnlyInOneStore() throws Exception {
+        product(ours, "0000000000301", MILK_EAN, "MLEKO 2%", "01 01 01");
+        product(theirs, "0000000000302", MILK_EAN, "MLEKO 2% LACIATE", "01 01 01");
+        product(ours, "0000000000401", "5901111111114", "CHLEB RAZOWY", "02 01 01");
+        product(theirs, "0000000000502", "5902222222225", "SOK JABLKOWY", "03 01 01");
+        delivery(ours, 3, "0000000000301", MILK_EAN, "10", "24.90");
+        delivery(theirs, 3, "0000000000302", MILK_EAN, "10", "23.90");
+        delivery(ours, 4, "0000000000401", "5901111111114", "10", "35.00");
+        delivery(theirs, 4, "0000000000502", "5902222222225", "6", "27.00");
+
+        String url = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(30) + "&to=" + today
+                + "&stores=" + ours + "&stores=" + theirs + "&view=ONLY";
+        mvc.perform(get(url + "&onlyStore=" + ours).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].name").value("CHLEB RAZOWY"))
+                .andExpect(jsonPath("$.rows[0].cells[0].prices[0].price").value(3.5))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices.length()").value(0));
+        mvc.perform(get(url + "&onlyStore=" + theirs).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].name").value("SOK JABLKOWY"));
+        // Bez sklepu: kupione w którymkolwiek jednym.
+        mvc.perform(get(url).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2));
+        // Sklep spoza kolumn raportu.
+        mvc.perform(get(url + "&onlyStore=" + createStore()).cookie(owner))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void joinsMulticodesWithPackSizeFlagsPackMismatchAndFiltersCadencier() throws Exception {
         // Jogurt: u nas sztuka, a 4-pak to nasz multikod z 4 szt.; drugi sklep przyjmuje 4-pak jako sztukę.
         product(ours, "0000000000601", "5904444444442", "JOGURT 150G", "01 02 01");
