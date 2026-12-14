@@ -150,6 +150,11 @@ export function useLiveEvents() {
             // na innym komputerze: tabela od razu, bez czekania na odświeżenie co minutę.
             invalidate('produce')
             break
+          case 'deliveries':
+            // Zmiana dostawy w Nowych dostawach (zgłoszenie z telefonu, faktura z automatu, podgląd, zapis przez
+            // komputer sklepu): status od razu, bez czekania na odświeżenie.
+            invalidate('deliveries')
+            break
           case 'base-delivery':
             invalidate('base-deliveries')
             if (message.action === 'fetched' && hearsBaseDeliveries) {
@@ -170,6 +175,8 @@ export function useLiveEvents() {
           case 'documents':
             invalidate('documents')
             invalidate('ksef')
+            // Przyjęcie PZ z tą fakturą zmienia stan dostawy („już wprowadzona”).
+            invalidate('deliveries')
             if (message.action === 'auto-linked' && hearsDocuments) {
               const count = Number(message.count) || 0
               const delivery = message.type === 'PZ'

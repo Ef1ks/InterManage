@@ -165,7 +165,8 @@ public class DeliveryInvoiceAiService {
             return null;
         }
         LocalDate day = DeliveryInvoiceService.day(delivery);
-        List<KsefInvoice> found = invoices.findOfSeller(companyNip, sellerNip, day.minusDays(DAYS_BEFORE),
+        List<KsefInvoice> found = invoiceService.ofSeller(delivery.getStoreId(), companyNip, sellerNip,
+                day.minusDays(DAYS_BEFORE),
                 day.plusDays(DAYS_AFTER)).stream().filter(invoice -> !invoice.isCorrection()).toList();
         Set<UUID> taken = invoiceService.taken(found);
         List<KsefInvoice> free = found.stream().filter(invoice -> !taken.contains(invoice.getId()))

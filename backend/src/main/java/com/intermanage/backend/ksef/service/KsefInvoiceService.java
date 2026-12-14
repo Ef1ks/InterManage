@@ -476,6 +476,18 @@ public class KsefInvoiceService {
                 Set.copyOf(keys.values()));
     }
 
+    /**
+     * Faktury z listy widoczne w sklepie: bez IDWew albo z IDWew sklepu. Faktura z IDWew innego sklepu firmy (ten sam
+     * NIP nabywcy) jest dla tamtego sklepu i tu kończy się „Nie znaleziono faktury”.
+     */
+    public List<KsefInvoice> visibleInStore(UUID storeId, List<KsefInvoice> found) {
+        if (found.isEmpty()) {
+            return found;
+        }
+        Set<String> own = ownInternalIds(storeId);
+        return found.stream().filter(invoice -> KsefInvoiceSearch.visibleInStore(invoice, own)).toList();
+    }
+
     private Set<String> ownInternalIds(UUID storeId) {
         return internalIds.findActive(storeId).stream().map(KsefInternalId::getInternalId)
                 .collect(Collectors.toSet());

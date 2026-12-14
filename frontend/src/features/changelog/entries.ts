@@ -31,6 +31,95 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-14',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Nowe narzędzie Asystent AI: zadajesz pytanie zwykłym zdaniem („Ile sprzedało się wódki Ogiński od 1 do 30 listopada?”, „Ile kupiliśmy mleka w tym miesiącu?”, „Jaka była marża nabiału w poprzednim tygodniu?”), a asystent sprawdza sprzedaż, zakupy z przyjęć i marżę w danych sklepu. Przy odpowiedzi o artykuł od razu widać jego dane (stan, ceny, marża, dostawca), a „Otwórz kartę” pokazuje pełną kartę artykułu z wykresem po prawej stronie. Rozmowy zostają na liście po lewej; usuniętą można przywrócić. Dostęp nadaje się w Hierarchii (Asystent AI), a dane asystent pokazuje tylko z narzędzi, do których masz uprawnienia.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'AI wykrywa anomalie na fakturze: gdy kod z pozycji wskazuje w kartotece zupełnie inny towar (np. „OGONY WP” od dostawcy mięsa trafiało w „Piwoszki rybne”), pozycja dostaje uwagę „Anomalia”, a automat od razu szuka właściwego artykułu w asortymencie dostawcy. Bez trafienia artykuł przypisujesz w podglądzie, a wybór zapamięta się dla tego kodu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Dostawa nie przypina już sama faktury wystawionej na inny sklep firmy (ten sam NIP, inny odbiorca). Wcześniej taka dostawa była „Gotowa do wprowadzenia”, a „Wprowadź” kończyło się błędem „Nie znaleziono faktury”. W „Przypnij fakturę” są tylko faktury tego sklepu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Faktura wystawiona kilka tygodni po WZ (np. zbiorcza) przypina się sama, gdy ma dokładnie ten numer WZ co dostawa. Wcześniej dostawa czekała na fakturę, choć ta była już w KSeF.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Statusy w Nowych dostawach zmieniają się od razu (faktura przypięta, podgląd gotowy, dostawa zapisana przez komputer sklepu), bez odświeżania strony.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Sztuki w opakowaniu z nazwy w zapisie „ilość/sztuk” (np. „M33 10/8” przy 10 opakowaniach to 8 sztuk w opakowaniu). Wcześniej AI mnożyło obie liczby i wychodziła za niska cena zakupu sztuki.',
+      },
+      {
+        kind: 'added',
+        area: 'Kolektor',
+        topic: 'Listy',
+        text: 'Kolektor 1.18.0: w menu jest „Wyślij listę jeszcze raz”. Wysłaną listę można wysłać ponownie w całości (np. gdy plik nie dotarł na komputer albo protokół nie wszedł do Mercalys): po postawieniu na podstawce kolektor zapyta o wysyłkę, także z „Wyślij i zrób…”, a w retilo pojawi się nowa lista.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Dostawa z bazy',
+        text: '„Wprowadź całą dostawę” kończy dostawę sama, gdy różnice z bonem są razem warte mniej niż 1 zł (drobne resztki, których nie trzeba poprawiać). Przebieg pokazuje wtedy, ile było różnic i na jaką kwotę. Większe różnice dalej zatrzymują wprowadzanie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamknij faktury',
+        text: 'Zamykanie faktur nie zatrzymuje się już po integracji na „nie pojawił się element btnB4_CreationCommande”. Gdy Mercalys po integracji jeszcze pracuje, makro ponawia otwarcie Obsługi BL przez około 2,5 minuty, zamiast od razu kończyć błędem.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Oczekujące etykiety',
+        text: 'RetiloDo 1.14: etykiety, które zostały w tabeli po wydruku (np. doszły w trakcie drukowania), drukują się teraz przez ponowne wejście w ten sam format. Wcześniej makro próbowało je zaznaczyć przyciskiem „Zaznacz”, co w Mercalys nie działało, i trzeba było klikać każdy wiersz ręcznie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Nowe artykuły',
+        text: 'RetiloDo 1.13:makra działają przy włączonym Caps Lock. Wcześniej wczytywanie pliku nowych artykułów stawało na „Nie udało się wpisać ścieżki w oknie wyboru pliku”, bo Caps Lock odwracał wielkość wpisywanych liter.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Bony PDF',
+        text: 'Bony PDF znów zamykają się całym oknem programu, a nie tylko jako dokument. Mercalys czeka, aż program PDF się zamknie, więc zostawiony pusty Acrobat zatrzymywał makro, nawet po ręcznym zamknięciu bonu. Ręczne zamknięcie wszystkich PDF-ów nie każe już makru czekać do końca limitu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Dostawa z bazy',
+        text: 'Wprowadzanie dostawy z bazy nie staje już po „Suma zaimportowanych zamówień”: makro samo zamyka bony PDF, na które czeka Mercalys (także 2-3 bony otwierane po kolei, w każdej chwili czekania), a gdy Mercalys po bonach wróci na stronę startową, makro samo otwiera Obsługę BL i idzie dalej.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Dostawa z bazy',
+        text: 'Po zakończeniu dostawy z bazy Mercalys przechodzi na zakładkę Artykuł, jak po innych makrach, zamiast zostawać w Zamówieniach.',
+      },
+    ],
+  },
+  {
     date: '2026-12-13',
     changes: [
       {

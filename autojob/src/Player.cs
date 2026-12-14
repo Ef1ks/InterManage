@@ -58,6 +58,11 @@ sealed partial class Player
     HashSet<string>? PartExcelSeen;
     string ExcelSaveNote = "";
     PdfBatchState PdfBatch = new();
+    /// <summary>
+    /// #PDFAUTOCLOSE|okno PDF: w tym makrze czekanie na stronę albo element zamyka po drodze bony PDF. Mercalys po
+    /// imporcie dostawy z bazy otwiera 2-3 bony po kolei i nie idzie dalej, póki program PDF działa (14.12.2026).
+    /// </summary>
+    string PdfAutoClose = "";
     Collected MacroCollected = new();
     // Kroki makra (#STEP|nazwa przed każdą pozycją, #ENDSTEPS po ostatniej): przy błędzie wynik mówi, ile kroków
     // skończyło się przed nim, a serwer wznawia makro od następnego.
@@ -130,7 +135,6 @@ sealed partial class Player
         finally
         {
             PartMode = false;
-            CloseKeptPdfFrames();
             CleanupCom();
         }
     }
@@ -481,8 +485,11 @@ sealed partial class Player
     string PlayMacro(string rawClip, LaneContext? ctx)
     {
         var lanes = ctx != null;
-        if (!lanes) // porcje bonów (#PDFBATCH) tylko w makrze, które o nie prosi
+        if (!lanes) // porcje bonów (#PDFBATCH) i zamykanie bonów przy czekaniu (#PDFAUTOCLOSE) tylko w makrze, które o nie prosi
+        {
             PdfBatch = new PdfBatchState();
+            PdfAutoClose = "";
+        }
         var lines = lanes ? ctx!.Lines : rawClip.Replace("\r", "").Split('\n');
         var wanted = new SortedDictionary<string, WantedItem>(StringComparer.Ordinal); // bony z linii WEBLIST
         var results = new SortedDictionary<string, string>(StringComparer.Ordinal); // Nr Zamów bonów z listy, z WEBROWS
@@ -518,6 +525,12 @@ sealed partial class Player
                     Title = batch.Groups[2].Value.Trim(),
                     Every = Math.Max(1, Ahk.Int(batch.Groups[3].Value))
                 };
+                continue;
+            }
+            var autoClose = Regex.Match(line, @"^#PDFAUTOCLOSE\|([^|]*)", RegexOptions.IgnoreCase);
+            if (autoClose.Success)
+            {
+                PdfAutoClose = autoClose.Groups[1].Value.Trim();
                 continue;
             }
             var stepLine = Regex.Match(line, @"^#STEP\|(.*)$", RegexOptions.IgnoreCase);

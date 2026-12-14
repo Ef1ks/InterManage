@@ -355,6 +355,71 @@ namespace Intermanage.Collector
             FocusInput();
         }
 
+        /// <summary>
+        /// Menu → Wyślij listę jeszcze raz: wysłana lista bez zmian nie miała czego wysłać (idą same zmiany), np. gdy
+        /// na komputerze zabrakło pliku albo nie udało się makro. Cała lista wraca do wysłania, a na podstawce program
+        /// pyta o wysyłkę (z „Wyślij i zrób…”). Dotyczy otwartej listy albo zaznaczonej w spisie list.
+        /// </summary>
+        private void OnResendList(object sender, EventArgs e)
+        {
+            if (Entering || view == ask)
+            {
+                Native.ErrorBeep();
+                FocusInput();
+                return;
+            }
+            if (mode != Mode.Protocol)
+            {
+                Dialog.Info("Otwórz listę w 2 Listy (albo zaznacz ją w spisie list) i wtedy wybierz Wyślij listę jeszcze raz.",
+                    "Listy");
+                FocusInput();
+                return;
+            }
+            if (view == listMenu)
+            {
+                if (listMenu.SelectedList == null)
+                {
+                    Native.ErrorBeep();
+                    FocusInput();
+                    return;
+                }
+                protocolLists.Current = listMenu.SelectedList;
+            }
+            ProtocolStore list = Protocols;
+            if (list.Count == 0)
+            {
+                Dialog.Info(list.CanRestore
+                    ? "Lista jest pusta. Przywróć wyczyszczoną listę koszem i wtedy wyślij ją jeszcze raz."
+                    : "Lista jest pusta: nie ma czego wysłać.", "Listy");
+                FocusInput();
+                return;
+            }
+            if (list.Waiting.Length > 0)
+            {
+                Dialog.Info("Lista „" + list.Title + "” czeka już na wysłanie. Postaw kolektor na podstawce.", "Listy");
+                FocusInput();
+                return;
+            }
+            if (!Dialog.Ask("Listy", "Wysłać jeszcze raz całą listę „" + list.Title + "” (" + list.Count + " poz.)? "
+                + "Na podstawce zapytam o wysyłkę, a w retilo pojawi się jako nowa lista.", false))
+            {
+                FocusInput();
+                return;
+            }
+            int count = list.MarkAllUnsent();
+            declinedProtocol = false;
+            Log.Write("Lista " + list.Number + " do ponownej wysyłki: " + count + " poz.");
+            if (view == listMenu)
+            {
+                ShowLists();
+            }
+            else
+            {
+                RefreshMode();
+            }
+            FocusInput();
+        }
+
         private void OnResetPromo()
         {
             if (promos.Count > 0)
@@ -516,7 +581,10 @@ namespace Intermanage.Collector
             else if (onCradle && !declinedProtocol && unsent.Count > 0)
             {
                 askedLists = unsent;
-                bool resend = unsent.Exists(delegate(ProtocolStore list) { return list.SentAt != DateTime.MinValue; });
+                bool resend = unsent.Exists(delegate(ProtocolStore list)
+                {
+                    return list.SentAt != DateTime.MinValue && !list.NothingSent;
+                });
                 ShowAsk(AskFor.SendProtocol, unsent.Count == 1 ? "Wysłać listę „" + unsent[0].Title + "”?"
                     : "Wysłać listy (" + unsent.Count + ")?", Titles(unsent)
                     + (resend ? " Z wysłanych wcześniej pójdą same zmiany." : "") + " Listy zostają na kolektorze.",

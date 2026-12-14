@@ -143,6 +143,7 @@ namespace Intermanage.Collector
 
             AddMenu("Pobierz dane teraz", new EventHandler(OnDownload));
             AddMenu("Nazwa listy", new EventHandler(OnRenameList));
+            AddMenu("Wyślij listę jeszcze raz", new EventHandler(OnResendList));
             AddMenu("Wyślij promocje jeszcze raz", new EventHandler(OnResendPromos));
             install.Text = "Zainstaluj nową wersję";
             install.Enabled = false;

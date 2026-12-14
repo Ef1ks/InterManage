@@ -674,6 +674,7 @@ sealed partial class Player
         var pattern = Ahk.Alternatives(text, true);
         while (true)
         {
+            deadline += AutoClosePdfs();
             foreach (var hwnd in Win.List(title))
             {
                 foreach (var item in Html.FindElements(Html.Documents(hwnd), element))
@@ -707,6 +708,7 @@ sealed partial class Player
         var deadline = Tick + timeoutMs;
         while (true)
         {
+            deadline += AutoClosePdfs();
             foreach (var dialog in dialogs)
             {
                 var problem = CloseAlert(dialog.Title, dialog.Expected, dialog.Button, out var shown);
@@ -733,6 +735,19 @@ sealed partial class Player
                 return "Nie pojawiła się strona \"" + address + "\" z elementem \"" + element + "\".";
             Pause(100);
         }
+    }
+
+    /// <summary>
+    /// #PDFAUTOCLOSE: otwarte bony PDF zamykane całym oknem w trakcie czekania (wszystkie, też te, które przyjdą kilka
+    /// sekund po poprzednim). Zwraca czas zamykania, o który czekanie się wydłuża.
+    /// </summary>
+    long AutoClosePdfs()
+    {
+        if (PdfAutoClose == "" || Win.List(PdfAutoClose).Count == 0)
+            return 0;
+        var started = Tick;
+        WinCloseAll(PdfAutoClose, 15000);
+        return Tick - started;
     }
 
     string WebPage(string title, string address, string element, int timeoutMs) =>

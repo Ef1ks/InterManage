@@ -388,6 +388,10 @@ sealed partial class Player
     static IntPtr OpenedMercalys(string title)
     {
         var all = Win.List(title);
+        // Jeden Mercalys: bez przypinania, jak przed 1.11. Mercalys potrafi po bonach PDF pokazać stronę w nowym oknie,
+        // a przypięte stare okno czekałoby na nią do końca limitu.
+        if (all.Count <= 1)
+            return IntPtr.Zero;
         var active = Win.Foreground();
         return all.Contains(active) ? active : all.Count > 0 ? all[0] : IntPtr.Zero;
     }

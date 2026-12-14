@@ -13,11 +13,12 @@ public interface DeliveryEntryAssistant {
     boolean available();
 
     /**
-     * Pozycja w jednostce innej niż szt i kg. {@code catalogPurchase}: ostatnia cena zakupu sztuki z kartoteki
-     * (pusta przy nowym artykule).
+     * Pozycja w jednostce innej niż szt i kg. {@code quantity}: ilość opakowań z faktury (liczba w nazwie równa jej
+     * to nie sztuki w opakowaniu). {@code catalogPurchase}: ostatnia cena zakupu sztuki z kartoteki (pusta przy nowym
+     * artykule).
      */
-    record PackQuestion(int no, String invoiceName, String invoiceUnit, BigDecimal unitNet, String catalogName,
-            BigDecimal catalogPurchase) {
+    record PackQuestion(int no, String invoiceName, String invoiceUnit, BigDecimal quantity, BigDecimal unitNet,
+            String catalogName, BigDecimal catalogPurchase) {
     }
 
     /** Pozycja → sztuk w opakowaniu (1 = cena już za sztukę); brak klucza = model nie wie. */
@@ -45,4 +46,19 @@ public interface DeliveryEntryAssistant {
      * kodem (producent zmienił kod, inny kod opakowania). Pozycja → ITM8 tego artykułu; brak klucza = nowy towar.
      */
     Map<Integer, String> sameProducts(List<LinkQuestion> questions);
+
+    /**
+     * Pozycja z artykułem z kartoteki znalezionym po kodzie z faktury ({@code code}: EAN, kod wagi z nazwy albo kod
+     * przypięty do artykułu). {@code catalogGroup}: nazwa podrodziny artykułu z nomenklatury sklepu.
+     */
+    record CheckQuestion(int no, String invoiceName, String code, String catalogName, String catalogBrand,
+            String catalogGroup) {
+    }
+
+    /**
+     * Anomalie: pozycje, których artykuł z kartoteki to wyraźnie inny rodzaj towaru niż na fakturze albo towar spoza
+     * asortymentu dostawcy {@code supplierName} (np. kod wagi dostawcy mięsa trafił w kartotece w przekąski rybne).
+     * Pozycja → krótki powód; brak klucza = artykuł pasuje albo model nie jest pewny.
+     */
+    Map<Integer, String> mismatches(String supplierName, List<CheckQuestion> questions);
 }

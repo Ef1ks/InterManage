@@ -1,0 +1,13 @@
+package com.intermanage.backend.assistant.dto;
+
+import java.util.UUID;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+/** Pytanie do asystenta; bez {@code conversationId} zaczyna nową rozmowę. */
+public record AssistantAskRequest(
+        @NotBlank(message = "Wpisz pytanie") @Size(max = 2000, message = "Pytanie może mieć najwyżej 2000 znaków")
+        String question,
+        UUID conversationId) {
+}

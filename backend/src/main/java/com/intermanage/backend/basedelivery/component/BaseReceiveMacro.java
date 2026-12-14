@@ -47,6 +47,9 @@ public final class BaseReceiveMacro {
 
     private static final String PURCHASES_TAB = "mnTp_ACHAT";
     private static final String ARTICLE_TAB = "mnTp_ARTICLE";
+    /** Pozycja menu Artykułu (Kartoteka): widać ją dopiero, gdy Mercalys przyjął klik w zakładkę. */
+    private static final String ARTICLE_MENU_ITEM = "mnTv_ARTICLE_ar-e001_FicheArticle";
+    private static final int ARTICLE_TAB_ATTEMPTS = 4;
     private static final String DELIVERIES = "mnTv_ACHAT_Livraison";
     private static final String ORDERS = "mnTv_ACHAT_Commande";
     private static final String ORDER_ENTRY = "mnTv_ACHAT_ac-e011_SaisieCommandeCompleteCmd";
@@ -93,6 +96,8 @@ public final class BaseReceiveMacro {
     // Lista błędów pobrania (ac-e051).
     private static final String ERRORS_PAGE = "ac-e051";
     private static final String ERRORS_DELETE = "btnB2_Supprimer_LnkBouton";
+    /** Strona startowa Mercalys (Reappro, „Propozycja zamówienia”): przycisk zwijania menu. */
+    private static final String HOME_PAGE = "btn-toggle-menu";
     private static final String ERRORS_BACK = "btnB1_Retour_LnkBouton";
     private static final String ALLOWED_ERRORS = "niezgodne jednost;nieistniej;art.ju;doręczone";
     private static final String CLEAR_ERRORS_TEXT = "wyczy";
@@ -157,6 +162,9 @@ public final class BaseReceiveMacro {
                 "WEBWAIT|" + WINDOW + "|" + BL_SELECTION + "|" + BL_FILES_HEADING + "|" + PAGE_TIMEOUT_MS);
         List<String> out = new ArrayList<>();
         out.add("# Wprowadź dostawę z bazy: bon " + bonNumber);
+        // RetiloDo 1.12: bony PDF zamykane też w trakcie czekania na strony, bo Mercalys otwiera po imporcie 2-3 bony
+        // po kolei i stoi, póki działa program PDF (starsze odtwarzacze czytają linię jak komentarz).
+        out.add("#PDFAUTOCLOSE|" + PDF_WINDOW);
         out.add(ReportSaveMacro.OPEN_LINE);
         known.forEach((supplier, order) -> out.add("WEBORDERKNOWN|" + supplier + "|" + order));
         out.addAll(openFiles);
@@ -172,6 +180,8 @@ public final class BaseReceiveMacro {
             String noPanel = "bez-panelu-" + code;
             String unloaded = "pobrane-" + code;
             String done = "koniec-" + code;
+            String afterImport = "po-imporcie-" + code;
+            String home = "start-" + code;
             out.add("# Plik bonu " + bonNumber + " od dostawcy " + code);
             out.add("WEBPICKRE|" + WINDOW + "|" + GRID + "|" + fileRow(bon, code) + "|" + PAGE_TIMEOUT_MS + "|" + none);
             out.add("WEBCLICK|" + WINDOW + "|" + BL_SELECTION + "|" + PAGE_TIMEOUT_MS);
@@ -240,11 +250,22 @@ public final class BaseReceiveMacro {
             }
             out.add("WEBALERT|" + ALERT_WINDOW + "|" + ANY_ALERT + "|Fermer|" + IMPORT_TIMEOUT_MS);
             out.add("LABEL|" + unloaded);
-            // Bez błędów od razu Obsługa BL i dwa PDF-y; z błędami pytanie o poprawienie i lista błędów.
-            out.add("WEBPAGE|" + WINDOW + "|" + ANY_PAGE + "|" + BL_SELECTION + "," + ERRORS_DELETE + "|"
-                    + IMPORT_TIMEOUT_MS + "|" + DIALOG + "|" + FIX_ERRORS_TEXT + "|Oui|" + errors);
-            out.add("WEBIFSEEN|" + WINDOW + "|" + BL_SELECTION + "|" + errors + "|1000");
+            // Po „Suma zaimportowanych zamówień” Mercalys otwiera bony PDF i dopiero po zamknięciu Acrobata przechodzi
+            // do Obsługi BL: zamknięcie PDF-ów dopiero po tej stronie dawało 5 minut czekania i błąd (14.12.2026, 88110).
             out.add("WINCLOSEALL|" + PDF_WINDOW + "|" + PDF_TIMEOUT_MS);
+            // Bez błędów od razu Obsługa BL i dwa PDF-y; z błędami pytanie o poprawienie i lista błędów. Po zamknięciu
+            // bonów Mercalys bywa też na stronie startowej (14.12.2026, 88110): import jest zrobiony, a Obsługę BL
+            // otwiera dalej makro samo (jak przed kolejnym dostawcą).
+            out.add("WEBPAGE|" + WINDOW + "|" + ANY_PAGE + "|" + BL_SELECTION + "," + ERRORS_DELETE + "," + HOME_PAGE
+                    + "|" + IMPORT_TIMEOUT_MS + "|" + DIALOG + "|" + FIX_ERRORS_TEXT + "|Oui|" + errors);
+            out.add("WEBIFSEEN|" + WINDOW + "|" + BL_SELECTION + "|" + afterImport + "|1000");
+            out.add("WINCLOSEALL|" + PDF_WINDOW + "|" + PDF_TIMEOUT_MS);
+            out.add("WEBGOTO|" + done);
+            out.add("LABEL|" + afterImport);
+            out.add("WEBIFSEEN|" + WINDOW + "|" + ERRORS_DELETE + "|" + home + "|1000");
+            out.add("WEBGOTO|" + errors);
+            out.add("LABEL|" + home);
+            out.add("WINCLOSEALL|" + PDF_WINDOW + "|" + LATE_PDF_MS);
             out.add("WEBGOTO|" + done);
             out.add("LABEL|" + errors);
             out.add("WINCLOSEALL|" + PDF_WINDOW + "|" + PDF_TIMEOUT_MS);
@@ -300,8 +321,17 @@ public final class BaseReceiveMacro {
                 + "|" + DIALOG + "|" + CLOSE_TEXT + "|Oui|" + CLOSE_PRINT + "|" + CLOSE_APPROVE + "|" + FIRST_PAGE + "|"
                 + NEXT_PAGE);
         out.add("WINCLOSEALL|" + PDF_WINDOW + "|20000");
-        // Wyjście z Wprowadzania zamówień, jak po zamknięciu faktur.
-        out.add("WEBCLICK|" + WINDOW + "|" + ARTICLE_TAB);
+        // Wyjście z Wprowadzania zamówień, jak po zamknięciu faktur. Mercalys po zamknięciu bonów jeszcze pracuje i po
+        // cichu odrzuca klik w menu (14.12.2026: zostawał w Zamówieniach), więc klik powtarzany, aż widać menu Artykułu;
+        // bez niego makro i tak kończy się bez błędu, bo dostawy są już zakończone.
+        for (int attempt = 1; attempt <= ARTICLE_TAB_ATTEMPTS; attempt++) {
+            String retry = "artykul-" + (attempt + 1);
+            out.add("WEBCLICK|" + WINDOW + "|" + ARTICLE_TAB + "|" + PAGE_TIMEOUT_MS);
+            out.add("WEBIFSEEN|" + WINDOW + "|" + ARTICLE_MENU_ITEM + "|" + retry + "|5000");
+            out.add("WEBGOTO|artykul-koniec");
+            out.add("LABEL|" + retry);
+        }
+        out.add("LABEL|artykul-koniec");
         out.add("WINMIN|" + PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

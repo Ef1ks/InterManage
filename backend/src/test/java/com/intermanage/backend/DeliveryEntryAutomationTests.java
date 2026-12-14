@@ -65,6 +65,20 @@ class DeliveryEntryAutomationTests {
     }
 
     @Test
+    void quantityAndPackInNameGivesPiecesPerPack() {
+        // Faktura 69/03/2026/12 (JORGE): „M33 10/8 (CE)” 10 opk, „JRC04 36/2 (CE)” 36 opk; model dawał 80 i 72.
+        assertThat(DeliveryEntryService.quantityAndPack("M33 10/8 (CE)", new BigDecimal("10.00")).size())
+                .isEqualTo(8);
+        assertThat(DeliveryEntryService.quantityAndPack("JRC04 36/2 (CE)", new BigDecimal("36")).size())
+                .isEqualTo(2);
+        // Pierwsza liczba inna niż ilość, ułamek albo pojemność: nie ten zapis.
+        assertThat(DeliveryEntryService.quantityAndPack("M33 10/8 (CE)", new BigDecimal("5"))).isNull();
+        assertThat(DeliveryEntryService.quantityAndPack("WODA 6/1,5L", new BigDecimal("6"))).isNull();
+        assertThat(DeliveryEntryService.quantityAndPack("SOK 6/1L", new BigDecimal("6"))).isNull();
+        assertThat(DeliveryEntryService.quantityAndPack("SER 2/8 KG", new BigDecimal("2.5"))).isNull();
+    }
+
+    @Test
     void newArticleFarBelowSimilarPurchasePricesIsFlaggedAsClearance() {
         // Faktura FV/26/5416 (Centrala Piwna): nowe piwa Olbracht po 1,00 zł, asortyment dostawcy po 5-6 zł.
         List<CatalogListItem> similar = List.of(

@@ -1,0 +1,597 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
+import {
+  ChevronDownIcon,
+  MessageSquarePlusIcon,
+  PanelRightOpenIcon,
+  SendHorizonalIcon,
+  SparklesIcon,
+  Trash2Icon,
+  XIcon,
+} from 'lucide-react'
+import { toast } from 'sonner'
+
+import { LoadingPanel } from '@/components/LoadingPanel'
+import { Spinner } from '@/components/Spinner'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useCanSeeArticleStats } from '@/features/sales/ArticleStatsButton'
+import { ArticleSalesPanel } from '@/features/sales/SalesChartDialog'
+import { useCurrentStore } from '@/features/stores/current-store'
+import { formatMoney, formatPercent, formatPrice, formatQuantity } from '@/features/documents/format'
+import { ApiError } from '@/lib/api'
+import { addDays, formatShortDate, todayIso } from '@/lib/dates'
+import { cn } from '@/lib/utils'
+
+import {
+  type AssistantArticle,
+  type AssistantConversationSummary,
+  type AssistantMessage,
+  useAskAssistant,
+  useAssistantConversation,
+  useAssistantStatus,
+  useDeleteAssistantConversation,
+  useRestoreAssistantConversation,
+} from './api'
+
+const EXAMPLES = [
+  'Ile sprzedało się wódki Ogiński od 1 do 30 listopada?',
+  'Ile kupiliśmy mleka Łaciate w tym miesiącu i po jakiej cenie?',
+  'Jaka była marża nabiału w poprzednim tygodniu?',
+  'Które artykuły z pieczywa sprzedały się najlepiej w ostatnich 7 dniach?',
+]
+
+/**
+ * Asystent AI: rozmowy po lewej, czat w środku, a karta artykułu, o który pytano, po prawej na 1/3 ekranu. Rozmowa
+ * i otwarty artykuł są w adresie (`?rozmowa=`, `?artykul=`), więc odświeżenie i link prowadzą w to samo miejsce.
+ */
+export function AssistantPage() {
+  const store = useCurrentStore()
+  if (!store) return null
+  return <AssistantView key={store.id} storeId={store.id} />
+}
+
+function AssistantView({ storeId }: { storeId: string }) {
+  const [params, setParams] = useSearchParams()
+  const conversationId = params.get('rozmowa')
+  const articleItm8 = params.get('artykul')
+  const status = useAssistantStatus(storeId)
+  const canSeeArticles = useCanSeeArticleStats()
+
+  const setParam = (name: string, value: string | null) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        if (value) next.set(name, value)
+        else next.delete(name)
+        return next
+      },
+      { replace: name === 'artykul' },
+    )
+
+  const lastSaleDate = status.data?.lastSaleDate ?? addDays(todayIso(), -1)
+  const conversations = status.data?.conversations ?? []
+
+  return (
+    <div data-wide-page data-fit-page className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-[calc(100svh-5.5rem)] min-h-0 flex-1 gap-4 lg:h-auto">
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border bg-card">
+          <aside className="hidden w-60 shrink-0 flex-col border-r lg:flex">
+            <div className="flex items-center gap-2 px-3 pt-3 pb-2">
+              <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold">
+                <SparklesIcon aria-hidden className="size-4.5 text-muted-foreground" />
+                Asystent
+              </h1>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Nowa rozmowa"
+                title="Nowa rozmowa"
+                onClick={() => setParam('rozmowa', null)}
+              >
+                <MessageSquarePlusIcon />
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+              {status.isPending ? (
+                <LoadingPanel className="h-48 rounded-lg" />
+              ) : (
+                <ConversationList
+                  storeId={storeId}
+                  conversations={conversations}
+                  selected={conversationId}
+                  onSelect={(id) => setParam('rozmowa', id)}
+                />
+              )}
+            </div>
+          </aside>
+          <ChatPanel
+            key={conversationId ?? 'nowa'}
+            storeId={storeId}
+            conversationId={conversationId}
+            conversations={conversations}
+            configured={status.data?.configured ?? true}
+            lastSaleDate={status.data?.lastSaleDate ?? null}
+            canOpenArticles={canSeeArticles}
+            openArticle={articleItm8}
+            onConversation={(id) => setParam('rozmowa', id)}
+            onOpenArticle={(itm8) => setParam('artykul', itm8)}
+          />
+        </div>
+        {articleItm8 && canSeeArticles && (
+          <ArticlePanel
+            storeId={storeId}
+            itm8={articleItm8}
+            lastSaleDate={lastSaleDate}
+            onClose={() => setParam('artykul', null)}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ConversationList({
+  storeId,
+  conversations,
+  selected,
+  onSelect,
+}: {
+  storeId: string
+  conversations: AssistantConversationSummary[]
+  selected: string | null
+  onSelect: (id: string | null) => void
+}) {
+  const remove = useDeleteAssistantConversation(storeId)
+  const restore = useRestoreAssistantConversation(storeId)
+
+  if (conversations.length === 0) {
+    return <p className="px-2 py-6 text-center text-sm text-muted-foreground">Tu pojawią się Twoje rozmowy.</p>
+  }
+
+  const removeConversation = (conversation: AssistantConversationSummary) =>
+    remove.mutate(conversation.id, {
+      onSuccess: () => {
+        if (selected === conversation.id) onSelect(null)
+        toast.success('Usunięto rozmowę', {
+          description: conversation.title,
+          action: { label: 'Przywróć', onClick: () => restore.mutate(conversation.id) },
+        })
+      },
+      onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się usunąć rozmowy'),
+    })
+
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {conversations.map((conversation) => (
+        <li key={conversation.id} className="group/item relative">
+          <button
+            type="button"
+            onClick={() => onSelect(conversation.id)}
+            aria-current={selected === conversation.id ? 'page' : undefined}
+            className={cn(
+              'flex w-full flex-col rounded-lg px-2.5 py-2 pr-9 text-left transition-colors hover:bg-muted',
+              selected === conversation.id && 'bg-muted',
+            )}
+          >
+            <span className="line-clamp-2 text-sm leading-snug">{conversation.title}</span>
+            <span className="mt-0.5 text-xs text-faint-foreground">{formatWhen(conversation.updatedAt)}</span>
+          </button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Usuń rozmowę"
+            title="Usuń rozmowę"
+            className="absolute top-2 right-1.5 text-muted-foreground opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 hover:text-destructive"
+            onClick={() => removeConversation(conversation)}
+          >
+            <Trash2Icon />
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function ChatPanel({
+  storeId,
+  conversationId,
+  conversations,
+  configured,
+  lastSaleDate,
+  canOpenArticles,
+  openArticle,
+  onConversation,
+  onOpenArticle,
+}: {
+  storeId: string
+  conversationId: string | null
+  conversations: AssistantConversationSummary[]
+  configured: boolean
+  lastSaleDate: string | null
+  canOpenArticles: boolean
+  openArticle: string | null
+  onConversation: (id: string | null) => void
+  onOpenArticle: (itm8: string) => void
+}) {
+  const conversation = useAssistantConversation(storeId, conversationId)
+  const ask = useAskAssistant(storeId)
+  const [text, setText] = useState('')
+  // Pytanie widać od razu, zanim przyjdzie odpowiedź.
+  const [pending, setPending] = useState<string | null>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const messages = conversation.data?.messages ?? []
+
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (element) element.scrollTop = element.scrollHeight
+  }, [messages.length, pending])
+
+  useEffect(() => {
+    input.current?.focus()
+  }, [])
+
+  const send = (question: string) => {
+    const trimmed = question.trim()
+    if (!trimmed || ask.isPending) return
+    setPending(trimmed)
+    setText('')
+    ask.mutate(
+      { question: trimmed, conversationId },
+      {
+        onSuccess: (reply) => {
+          setPending(null)
+          if (reply.conversation.id !== conversationId) onConversation(reply.conversation.id)
+        },
+        onError: (error) => {
+          setPending(null)
+          setText(trimmed)
+          toast.error(error instanceof ApiError ? error.message : 'Asystent nie odpowiedział')
+        },
+      },
+    )
+  }
+
+  const title = conversation.data?.title ?? 'Nowa rozmowa'
+
+  return (
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex items-center gap-2 border-b px-4 py-2.5 lg:hidden">
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="ghost" className="-ml-2 min-w-0 flex-1 justify-start" />}>
+            <SparklesIcon data-icon="inline-start" />
+            <span className="truncate">{title}</span>
+            <ChevronDownIcon data-icon="inline-end" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-72">
+            <DropdownMenuItem onClick={() => onConversation(null)}>
+              <MessageSquarePlusIcon />
+              Nowa rozmowa
+            </DropdownMenuItem>
+            {conversations.slice(0, 20).map((item) => (
+              <DropdownMenuItem key={item.id} onClick={() => onConversation(item.id)}>
+                <span className="truncate">{item.title}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </header>
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        {conversationId && conversation.isPending ? (
+          <LoadingPanel className="h-64 rounded-xl" />
+        ) : messages.length === 0 && !pending ? (
+          <EmptyState configured={configured} lastSaleDate={lastSaleDate} onPick={send} />
+        ) : (
+          <div className="mx-auto flex max-w-3xl flex-col gap-5">
+            {messages.map((message) =>
+              message.role === 'USER' ? (
+                <UserBubble key={message.id}>{message.content}</UserBubble>
+              ) : (
+                <AnswerBlock
+                  key={message.id}
+                  message={message}
+                  canOpenArticles={canOpenArticles}
+                  openArticle={openArticle}
+                  onOpenArticle={onOpenArticle}
+                />
+              ),
+            )}
+            {pending && (
+              <>
+                <UserBubble>{pending}</UserBubble>
+                <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                  <Spinner iconClassName="size-4" />
+                  Sprawdzam dane sklepu…
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      <form
+        className="border-t px-4 py-3 sm:px-6"
+        onSubmit={(event) => {
+          event.preventDefault()
+          send(text)
+        }}
+      >
+        <div className="mx-auto flex max-w-3xl items-end gap-2">
+          <textarea
+            ref={input}
+            rows={1}
+            value={text}
+            maxLength={2000}
+            disabled={!configured}
+            placeholder="Zapytaj o sprzedaż, zakupy albo marżę"
+            aria-label="Pytanie do asystenta"
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                send(text)
+              }
+            }}
+            className="max-h-40 min-h-10 flex-1 resize-none field-sizing-content overflow-y-auto rounded-2xl border border-input bg-background px-4 py-2.5 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 dark:bg-input/30"
+          />
+          <Button
+            type="submit"
+            size="icon-lg"
+            className="size-10 rounded-full"
+            aria-label="Wyślij pytanie"
+            loading={ask.isPending}
+            disabled={!configured || !text.trim()}
+          >
+            <SendHorizonalIcon />
+          </Button>
+        </div>
+      </form>
+    </section>
+  )
+}
+
+function EmptyState({
+  configured,
+  lastSaleDate,
+  onPick,
+}: {
+  configured: boolean
+  lastSaleDate: string | null
+  onPick: (question: string) => void
+}) {
+  return (
+    <div className="mx-auto flex h-full max-w-2xl flex-col justify-center gap-6 py-6">
+      <div>
+        <h2 className="text-xl font-semibold tracking-tight">O co chcesz zapytać?</h2>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          Asystent sprawdza sprzedaż, zakupy z przyjęć i marżę w danych sklepu, a przy artykule pokazuje jego kartę.
+          {lastSaleDate && <> Sprzedaż jest wgrana do {formatShortDate(lastSaleDate)}.</>}
+        </p>
+      </div>
+      {configured ? (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {EXAMPLES.map((example) => (
+            <button
+              key={example}
+              type="button"
+              onClick={() => onPick(example)}
+              className="rounded-xl border bg-background px-4 py-3 text-left text-sm transition-colors hover:bg-muted dark:bg-input/30"
+            >
+              {example}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="rounded-xl bg-warning/15 px-4 py-3 text-sm">
+          Asystent nie jest jeszcze skonfigurowany: brakuje klucza do modelu AI na serwerze.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function UserBubble({ children }: { children: ReactNode }) {
+  return (
+    <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-[0.9rem] whitespace-pre-wrap text-primary-foreground">
+      {children}
+    </div>
+  )
+}
+
+function AnswerBlock({
+  message,
+  canOpenArticles,
+  openArticle,
+  onOpenArticle,
+}: {
+  message: AssistantMessage
+  canOpenArticles: boolean
+  openArticle: string | null
+  onOpenArticle: (itm8: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <RichText text={message.content} />
+      {message.articles.map((article) => (
+        <ArticleFacts
+          key={article.itm8}
+          article={article}
+          open={openArticle === article.itm8}
+          onOpen={canOpenArticles ? () => onOpenArticle(article.itm8) : undefined}
+        />
+      ))}
+      {message.toolCalls.length > 0 && (
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer select-none hover:text-foreground">
+            Sprawdzone dane ({message.toolCalls.length})
+          </summary>
+          <ul className="mt-1.5 flex flex-col gap-0.5 pl-4">
+            {message.toolCalls.map((call, index) => (
+              <li key={index} className="list-disc">
+                {call.summary}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  )
+}
+
+/** Odpowiedź modelu: akapity, listy „- ” i **pogrubienie**, bez HTML-a z odpowiedzi. */
+function RichText({ text }: { text: string }) {
+  const blocks: ReactNode[] = []
+  let list: string[] = []
+  const flush = () => {
+    if (list.length === 0) return
+    const items = list
+    blocks.push(
+      <ul key={blocks.length} className="flex list-disc flex-col gap-1 pl-5">
+        {items.map((item, index) => (
+          <li key={index}>{inline(item)}</li>
+        ))}
+      </ul>,
+    )
+    list = []
+  }
+  for (const line of text.split('\n')) {
+    const item = /^\s*[-*•]\s+(.*)$/.exec(line)
+    if (item) {
+      list.push(item[1])
+      continue
+    }
+    flush()
+    if (line.trim()) blocks.push(<p key={blocks.length}>{inline(line)}</p>)
+  }
+  flush()
+  return <div className="flex flex-col gap-2.5 text-[0.9rem] leading-relaxed">{blocks}</div>
+}
+
+function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
+    part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
+      <strong key={index} className="font-semibold">
+        {part.slice(2, -2)}
+      </strong>
+    ) : (
+      part
+    ),
+  )
+}
+
+/** Najważniejsze dane artykułu przy odpowiedzi i przycisk karty po prawej. */
+function ArticleFacts({ article, open, onOpen }: { article: AssistantArticle; open: boolean; onOpen?: () => void }) {
+  const promo = article.promoPrice != null
+  return (
+    <div className={cn('rounded-xl border bg-background p-4 dark:bg-input/20', open && 'border-ring/60')}>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <p className="font-medium">
+            {article.name ?? article.itm8}
+            {article.active === false && (
+              <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+                nieaktywny
+              </span>
+            )}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+            ITM8 {article.itm8}
+            {article.ean && <> · EAN {article.ean}</>}
+            {article.brand && <> · {article.brand}</>}
+          </p>
+        </div>
+        {onOpen && (
+          <Button variant={open ? 'secondary' : 'outline'} size="sm" onClick={onOpen}>
+            <PanelRightOpenIcon data-icon="inline-start" />
+            {open ? 'Karta otwarta' : 'Otwórz kartę'}
+          </Button>
+        )}
+      </div>
+      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+        <Fact label="Stan">{article.stock == null ? '–' : formatQuantity(article.stock)}</Fact>
+        <Fact label={promo ? 'Cena (promocja)' : 'Cena sprzedaży'}>
+          {promo ? (
+            <>
+              {formatMoney(article.promoPrice)} zł{' '}
+              <span className="text-xs text-muted-foreground line-through">{formatMoney(article.salePrice)}</span>
+            </>
+          ) : (
+            money(article.salePrice)
+          )}
+        </Fact>
+        <Fact label="Zakup netto">
+          {article.purchasePrice == null ? '–' : `${formatPrice(article.purchasePrice)} zł`}
+        </Fact>
+        <Fact label="Marża z cen">{article.marginPercent == null ? '–' : formatPercent(article.marginPercent)}</Fact>
+        <Fact label="Rotacja">{article.rotation == null ? '–' : formatPrice(article.rotation)}</Fact>
+        <Fact label="Karton">{article.caseSize == null ? '–' : formatPrice(article.caseSize)}</Fact>
+        <Fact label="Dostawca">{article.supplier ?? '–'}</Fact>
+        <Fact label="VAT">{article.vatPercent == null ? '–' : `${article.vatPercent}%`}</Fact>
+      </dl>
+      {(article.nomenclature || promo) && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          {article.nomenclature}
+          {article.nomenclature && promo && ' · '}
+          {promo && article.promoFrom && article.promoTo && (
+            <>
+              promocja {formatShortDate(article.promoFrom)} – {formatShortDate(article.promoTo)}
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="truncate tabular-nums">{children}</dd>
+    </div>
+  )
+}
+
+/** Karta artykułu (kartoteka, wykres, dostawy, protokoły) po prawej na 1/3 ekranu; na telefonie na całym. */
+function ArticlePanel({
+  storeId,
+  itm8,
+  lastSaleDate,
+  onClose,
+}: {
+  storeId: string
+  itm8: string
+  lastSaleDate: string
+  onClose: () => void
+}) {
+  return (
+    <aside className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-background lg:static lg:z-auto lg:w-1/3 lg:shrink-0 lg:rounded-xl lg:border lg:bg-card">
+      <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+        <p className="text-sm font-medium">Karta artykułu</p>
+        <Button variant="ghost" size="icon-sm" aria-label="Zamknij kartę artykułu" title="Zamknij" onClick={onClose}>
+          <XIcon />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-5">
+        <ArticleSalesPanel
+          key={itm8}
+          storeId={storeId}
+          target={{ kind: 'article', itm8, name: null, ean: null, brand: null }}
+          lastSaleDate={lastSaleDate}
+        />
+      </div>
+    </aside>
+  )
+}
+
+const money = (value: number | null) => (value == null ? '–' : `${formatMoney(value)} zł`)
+
+function formatWhen(value: string) {
+  const date = new Date(value)
+  const today = new Date()
+  const sameDay = date.toDateString() === today.toDateString()
+  return sameDay
+    ? date.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' })
+}

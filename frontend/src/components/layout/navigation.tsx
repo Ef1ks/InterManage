@@ -152,6 +152,14 @@ const GROUPS: GroupSpec[] = [
     ],
   },
   {
+    key: 'assistant',
+    path: TOOL_ROUTES.ASSISTANT.path,
+    label: 'Asystent AI',
+    description: 'Pytania o sprzedaż, zakupy i marżę zwykłymi zdaniami, z kartą artykułu obok odpowiedzi.',
+    icon: TOOL_ROUTES.ASSISTANT.icon,
+    items: [{ category: 'ASSISTANT' }],
+  },
+  {
     key: 'store-results',
     path: TOOL_ROUTES.STORE_RESULTS.path,
     label: 'Wyniki sklepów',

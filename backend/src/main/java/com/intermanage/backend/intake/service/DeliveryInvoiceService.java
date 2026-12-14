@@ -57,6 +57,8 @@ public class DeliveryInvoiceService {
     /** Faktura bywa wystawiona kilka dni przed dostawą albo po niej. */
     private static final int DAYS_BEFORE = 10;
     private static final int DAYS_AFTER = 5;
+    /** Faktura z dokładnie tym numerem (faktury albo WZ) - do tylu dni po dacie dokumentu. */
+    private static final int NUMBER_DAYS_AFTER = 31;
     /** Bez numeru dokumentu: jedyna faktura sprzedawcy w tylu dniach od dostawy. */
     private static final int DAYS_CLOSE = 2;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d.MM HH:mm");
@@ -134,13 +136,23 @@ public class DeliveryInvoiceService {
             return false;
         }
         LocalDate day = day(delivery);
-        List<KsefInvoice> found = invoices.findOfSeller(companyNip, sellerNip, day.minusDays(DAYS_BEFORE),
+        List<KsefInvoice> found = ofSeller(delivery.getStoreId(), companyNip, sellerNip, day.minusDays(DAYS_BEFORE),
                 day.plusDays(DAYS_AFTER)).stream().filter(invoice -> !invoice.isCorrection()).toList();
         Set<UUID> taken = taken(found);
         List<KsefInvoice> free = found.stream().filter(invoice -> !taken.contains(invoice.getId())).toList();
         String number = delivery.getDocumentNumber();
         KsefInvoice chosen = free.stream().filter(invoice -> exactNumberMatches(invoice, number))
                 .findFirst().orElse(null);
+        if (chosen == null && hasNumber(number)) {
+            // Faktura zbiorcza bywa wystawiona tygodnie po WZ (2026-12-14: WZ z 2.12, faktura z 12.12). Dokładny numer
+            // jest pewny, więc szuka go dalej niż dopasowanie po dacie.
+            List<KsefInvoice> later = ofSeller(delivery.getStoreId(), companyNip, sellerNip,
+                    day.plusDays(DAYS_AFTER + 1), day.plusDays(NUMBER_DAYS_AFTER)).stream()
+                    .filter(invoice -> !invoice.isCorrection()).toList();
+            Set<UUID> takenLater = taken(later);
+            chosen = later.stream().filter(invoice -> !takenLater.contains(invoice.getId()))
+                    .filter(invoice -> exactNumberMatches(invoice, number)).findFirst().orElse(null);
+        }
         if (chosen == null) {
             // Skrócony numer („31042” zamiast „IFSYH2600031042”) tylko wtedy, gdy pasuje do jednej faktury.
             List<KsefInvoice> shortened = free.stream().filter(invoice -> shortNumberMatches(invoice, number)).toList();
@@ -210,7 +222,7 @@ public class DeliveryInvoiceService {
             String companyNip = companyNip(storeId);
             String sellerNip = sellerNip(delivery);
             found = companyNip == null || sellerNip == null ? List.of()
-                    : invoices.findOfSeller(companyNip, sellerNip, day.minusDays(30), day.plusDays(15));
+                    : ofSeller(storeId, companyNip, sellerNip, day.minusDays(30), day.plusDays(15));
         }
         Map<UUID, LocalDate> takenBy = new HashMap<>();
         if (!found.isEmpty()) {
@@ -448,6 +460,15 @@ public class DeliveryInvoiceService {
 
     String companyNip(UUID storeId) {
         return connections.findById(storeId).map(KsefConnection::getNip).orElse(null);
+    }
+
+    /**
+     * Faktury sprzedawcy z okresu widoczne w sklepie dostawy. Sklepy firmy mają jeden NIP, a sprzedawca rozróżnia je
+     * IDWew: faktura z IDWew innego sklepu nie może przypiąć się do tej dostawy (wprowadzenie dałoby „Nie znaleziono
+     * faktury”).
+     */
+    List<KsefInvoice> ofSeller(UUID storeId, String companyNip, String sellerNip, LocalDate from, LocalDate to) {
+        return ksefInvoices.visibleInStore(storeId, invoices.findOfSeller(companyNip, sellerNip, from, to));
     }
 
     static String sellerNip(Delivery delivery) {
