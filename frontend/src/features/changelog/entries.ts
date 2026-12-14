@@ -31,6 +31,77 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-13',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Nowe dostawy mają filtry: wyszukiwarka (dostawca, NIP, numer dokumentu, opis, kto zgłosił), okres zgłoszenia, rodzaj (z dokumentem albo kurier), „Z rozbieżnością”, „Temperatura poza normą”, a w „Do wprowadzenia” etap (czeka na fakturę, podgląd, błąd…). Liczniki zakładek liczą się z filtrami.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Lista dostaw wczytuje się po 20 i dociąga kolejne przy przewijaniu, więc otwiera się szybko i pokazuje też dostawy starsze niż 30 dni.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Dostawa zgłoszona z telefonu drugi raz (ten sam numer dokumentu) nie wisi już bez końca jako „Czeka na fakturę z KSeF”: ma oznaczenie „Zgłoszona drugi raz” z informacją, kto i kiedy zgłosił tamtą i czy jest już wprowadzona. Taką dostawę wystarczy anulować.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Magazyn i produkty',
+        text: 'Karta artykułu (też okno statystyk artykułu) otwiera się dużo szybciej: lista dostaw wczytywała się do kilku sekund, teraz trwa ułamek sekundy.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'W kontroli są tylko artykuły z nomenklatury 14, 24 i 46 według kartoteki sklepu. Inne towary z bonu bazy (baza podaje im rejon 14) już się nie pokazują, a artykuł przeniesiony do innej nomenklatury znika.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Każdy artykuł jest w tabeli raz, w najnowszej dostawie. Pod nim są jego inne dostawy z ostatnich 14 dni: dostawca, numer i data dokumentu, ilość i zakup netto (i nowa cena, jeśli wtedy ją zmieniono).',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Faktura pojawia się w kontroli od razu po zapisaniu we Wprowadzaniu danych albo w Przyjęciu dostaw, bez czekania na zamknięcie i bez odświeżania strony. Tabela odświeża się też sama, gdy ktoś zmieni ceny na innym komputerze.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Dostawa z bazy',
+        text: 'Automatyczne wprowadzanie dostawy z bazy nie pomija już bonu z nowymi artykułami, gdy po aktualizacji programu żaden komputer sklepu jeszcze się nie odezwał. Bon czeka w kolejce i rusza, gdy komputer z RetiloDo się włączy.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Szybkie pisanie i kasowanie w polu wiadomości nie zacina się już w długiej rozmowie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Rozmowa po wejściu zostaje na najnowszych wiadomościach, zamiast czasem odskakiwać w górę. Gdy czytasz starsze, nowa wiadomość i odświeżenie rozmowy nie przesuwają już tekstu, który masz na ekranie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Etykiety i ceny na kasy',
+        text: 'RetiloDo 1.11 pracuje tylko w tym oknie Mercalys, które samo otworzyło na początku makra. Przy kilku otwartych Mercalysach makro oczekujących etykiet brało liczbę stron z innego okna (np. 317 stron z Wysyłania do Kas), uznawało format za za duży i stawało. Aktualizacja danych na kilku Mercalysach naraz działa jak dotąd.',
+      },
+    ],
+  },
+  {
     date: '2026-12-12',
     title: 'Dostawy z bazy same',
     changes: [

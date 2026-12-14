@@ -486,11 +486,34 @@ sealed partial class Player
         return alert != "" ? "" : problem;
     }
 
-    /// <summary>Liczba stron listy: ostatnia pozycja listy stron; bez niej jedna strona.</summary>
+    /// <summary>
+    /// Liczba stron listy: ostatnia pozycja listy stron; bez niej jedna strona. Najpierw lista stron z ekranu etykiet
+    /// (dokument z Drukuj): Wysyłanie do Kas w innym oknie Mercalys ma listę stron o tej samej nazwie.
+    /// </summary>
     int LabelPages(string title)
     {
-        var last = PagerState(title, LabelsPager).Last;
+        var last = LabelsPagerLast(title) ?? PagerState(title, LabelsPager).Last;
         return int.TryParse(last, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pages) && pages > 0 ? pages : 1;
+    }
+
+    /// <summary>Ostatnia pozycja listy stron w dokumencie z przyciskiem Drukuj etykiet; null, gdy takiej listy nie ma.</summary>
+    static string? LabelsPagerLast(string title)
+    {
+        foreach (var hwnd in Win.List(title))
+        {
+            foreach (var doc in Html.Documents(hwnd))
+            {
+                if (Html.ById(doc, LabelsPrint) == null || Html.ById(doc, LabelsPager) is not { } pager)
+                    continue;
+                try
+                {
+                    var options = Com.Get(pager, "options");
+                    return Com.Str(Com.Item(options, Com.Length(options) - 1), "value");
+                }
+                catch { }
+            }
+        }
+        return null;
     }
 
     /// <summary>Wiersze z artykułami na liście (siatka Mercalys albo wiersz tabeli z kodem z co najmniej 6 cyfr).</summary>

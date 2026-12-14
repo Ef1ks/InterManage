@@ -372,10 +372,24 @@ sealed partial class Player
             job.Started = Tick;
         var fresh = !lane.Clean || lane.Last != job.Index - 1;
         var body = fresh && job.Part.Alt != "" ? job.Part.Alt : job.Part.Body;
-        var text = ((fresh ? plan.Head : "") + body).Replace("Mercalys ahk_exe Mercalys.exe", lane.Title);
-        text = text.Replace("|Mercalys|", "|" + lane.Title + "|");
+        var text = PinMercalys((fresh ? plan.Head : "") + body, lane.Title);
         lane.Job = job;
         lane.Ctx = new LaneContext { Lines = text.Replace("\r", "").Split('\n'), ExcelSeen = excelSeen, PdfSeen = pdfSeen };
+    }
+
+    /// <summary>Tytuł Mercalys w makrze zamieniony na jedno okno ("ahk_id 0x…"): pełny opis okna i pole "|Mercalys|".</summary>
+    static string PinMercalys(string text, string window) =>
+        text.Replace("Mercalys ahk_exe Mercalys.exe", window).Replace("|Mercalys|", "|" + window + "|");
+
+    /// <summary>
+    /// Mercalys po udanym WINOPEN: okno na wierzchu, gdy pasuje do opisu (po zalogowaniu główne okno bywa nowe), inaczej
+    /// pierwsze pasujące.
+    /// </summary>
+    static IntPtr OpenedMercalys(string title)
+    {
+        var all = Win.List(title);
+        var active = Win.Foreground();
+        return all.Contains(active) ? active : all.Count > 0 ? all[0] : IntPtr.Zero;
     }
 
     /// <summary>Jedna tura części: do końca (DONE), do błędu (ERROR) albo do długiego czekania (WAIT).</summary>

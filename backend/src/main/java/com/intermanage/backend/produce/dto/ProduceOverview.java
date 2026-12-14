@@ -29,12 +29,21 @@ public record ProduceOverview(List<StoreRef> stores, List<Batch> batches) {
      * {@code basePrice}: cena dla klienta z dokumentu bazy (C_Publi), przy fakturze pusta. {@code promoPrice} i
      * {@code promoTo}: trwająca promocja (cena katalogowa = {@code salePrice}); nowa cena takiego artykułu idzie makrem
      * ceny zwykłej, nie plikiem zmiany cen. {@code newArticle}: nowy artykuł z faktury (szkic), {@code itm8} jest
-     * dopiero po imporcie kartoteki.
+     * dopiero po imporcie kartoteki. {@code otherDeliveries}: ten sam artykuł w innych dostawach z 14 dni (artykuł jest
+     * w tabeli raz, w najnowszej dostawie), od najnowszej.
      */
     public record Line(UUID id, int lineNo, String itm8, boolean newArticle, String ean, String name, String brand, BigDecimal quantity,
             BigDecimal purchaseNet, BigDecimal vatPercent, BigDecimal basePrice, BigDecimal suggestedPrice,
             BigDecimal loadedPrice, BigDecimal salePrice, BigDecimal promoPrice, LocalDate promoTo,
-            List<StorePrice> stores) {
+            List<StorePrice> stores, List<OtherDelivery> otherDeliveries) {
+    }
+
+    /**
+     * Ten sam artykuł w innej dostawie: ilość, zakup i dostawca z tamtego dokumentu; {@code newPrice}, gdy wtedy
+     * zmieniono cenę.
+     */
+    public record OtherDelivery(UUID batchId, String source, String supplierName, String documentNumber,
+            LocalDate documentDate, BigDecimal quantity, BigDecimal purchaseNet, BigDecimal newPrice) {
     }
 
     /**

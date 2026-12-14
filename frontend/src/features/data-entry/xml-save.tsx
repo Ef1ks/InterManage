@@ -75,6 +75,8 @@ export function useXmlSave(storeId: string, onDraftsChanged?: (eans: string[]) =
           await api(`/stores/${storeId}/data-entry/xml-history/${exportId}/saved`, { method: 'POST', json: payload })
           inHistory = true
           void queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'data-entry', 'xml-history'] })
+          // Warzywa i mięso z lady z faktury są już w Kontroli cen zakupów świeżych.
+          void queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'produce'] })
         } catch {
           // Plik jest już na dysku; brak wpisu w historii nie cofa zapisu.
         }

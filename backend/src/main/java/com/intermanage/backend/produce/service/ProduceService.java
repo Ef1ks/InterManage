@@ -30,6 +30,7 @@ import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryLineResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
+import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.dto.CatalogProduct;
@@ -107,13 +108,14 @@ public class ProduceService {
     private final StoreFileQueueService fileQueue;
     private final AgentMacroService macros;
     private final ProducePdf pdf;
+    private final LiveEvents liveEvents;
 
     public ProduceService(ProduceBatchRepository batches, ProduceLineRepository lines, ProduceMapper mapper,
             DataEntryService dataEntry, DeliveryEntryService pricing, ProductRepository products,
             ArticleStoreLinkService articleLinks, StorePartnerRepository partners, StoreService storeService,
             StoreRepository stores, AppUserRepository users, SupplierRepository suppliers,
             DataEntryPriceControlService priceControl, StoreFileQueueService fileQueue, AgentMacroService macros,
-            ProducePdf pdf) {
+            ProducePdf pdf, LiveEvents liveEvents) {
         this.batches = batches;
         this.lines = lines;
         this.mapper = mapper;
@@ -130,6 +132,7 @@ public class ProduceService {
         this.fileQueue = fileQueue;
         this.macros = macros;
         this.pdf = pdf;
+        this.liveEvents = liveEvents;
     }
 
     /**
@@ -181,8 +184,12 @@ public class ProduceService {
             // Nowy artykuł (szkic albo brak w kartotece): po EAN-ie z dokumentu, ITM8 po imporcie kartoteki.
             boolean known = product != null && !product.draft() && product.itm8() != null;
             String ean = known ? null : key(line.ean());
-            if (!known && (ean == null || ean.isEmpty())
-                    || !inRegion(REGION, line.regionCode(), product == null ? null : product.subfamilyCode())
+            // Nomenklatura z kartoteki sklepu, a rejon z dokumentu bazy tylko bez niej: baza daje rejon 14 także
+            // towarom, które sklep ma w innej nomenklaturze (te tu nie trafiają).
+            String subfamily = product == null ? null : product.subfamilyCode();
+            boolean priced = subfamily != null && !subfamily.isBlank() ? pricedHere(subfamily)
+                    : pricedHere(line.regionCode());
+            if (!known && (ean == null || ean.isEmpty()) || !priced
                     || line.quantity() == null || line.quantity().signum() == 0) {
                 continue;
             }
@@ -209,7 +216,9 @@ public class ProduceService {
         ProduceBatch batch = batches.save(new ProduceBatch(storeId, ProduceSource.BASE, delivery.id(), null,
                 base == null ? null : base.getId(), base == null ? "Baza SCA PR" : base.getName(), delivery.number(),
                 delivery.deliveryDate(), userId == null ? null : users.getReferenceById(userId)));
-        return save(batch, items.values());
+        int saved = save(batch, items.values());
+        announce(storeId, "added");
+        return saved;
     }
 
     /**
@@ -275,6 +284,12 @@ public class ProduceService {
                 event.documentDate() != null ? event.documentDate() : event.request().issueDate(),
                 event.userId() == null ? null : users.getReferenceById(event.userId())));
         save(batch, items.values());
+        announce(storeId, "added");
+    }
+
+    /** Otwarte karty Kontroli cen odświeżają tabelę od razu (wiadomość na żywo po zatwierdzeniu transakcji). */
+    private void announce(UUID storeId, String action) {
+        liveEvents.publish(storeId, "produce", Map.of("action", action));
     }
 
     private int save(ProduceBatch batch, java.util.Collection<Item> items) {
@@ -298,29 +313,56 @@ public class ProduceService {
      * a nowy artykuł (bez ITM8) jego EAN; pozycja bez ITM8 łączy się z pozycją z ITM8 o tym samym EAN-ie.
      */
     private void supersede(ProduceBatch batch) {
-        List<ProduceLine> added = lines.findByBatches(List.of(batch.getId()));
-        Set<String> itm8s = added.stream().map(ProduceLine::getItm8).filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        Set<String> eans = added.stream().map(ProduceLine::getEan).filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        if (itm8s.isEmpty() && eans.isEmpty()) {
-            return;
-        }
         Instant now = Instant.now();
-        java.util.Comparator<ProduceLine> newest = java.util.Comparator
-                .comparing((ProduceLine line) -> line.getBatch().getDocumentDate(),
-                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
-                .thenComparing(line -> line.getBatch().getCreatedAt());
-        List<ProduceLine> open = lines.findOpen(batch.getStoreId(), itm8s.isEmpty() ? Set.of("") : itm8s,
-                eans.isEmpty() ? Set.of("") : eans, now.minus(HISTORY));
-        Map<String, String> itm8ByEan = new HashMap<>();
-        open.stream().filter(line -> line.getItm8() != null && line.getEan() != null)
-                .forEach(line -> itm8ByEan.putIfAbsent(key(line.getEan()), line.getItm8()));
-        open.stream().collect(Collectors.groupingBy(line -> line.getItm8() != null ? line.getItm8()
-                : itm8ByEan.getOrDefault(key(line.getEan()), "ean:" + key(line.getEan())))).values().forEach(group -> {
-                    ProduceLine kept = group.stream().max(newest).orElseThrow();
+        List<ProduceLine> open = lines.findOpenSince(batch.getStoreId(), now.minus(HISTORY));
+        Map<String, CatalogProduct> catalog = catalog(batch.getStoreId(),
+                open.stream().map(ProduceLine::getEan).filter(Objects::nonNull).toList());
+        Map<ProduceLine, String> keys = articleKeys(open, catalog);
+        Set<String> added = open.stream().filter(line -> line.getBatch().getId().equals(batch.getId()))
+                .map(keys::get).collect(Collectors.toSet());
+        open.stream().filter(line -> added.contains(keys.get(line)))
+                .collect(Collectors.groupingBy(keys::get)).values().forEach(group -> {
+                    ProduceLine kept = group.stream().max(NEWEST).orElseThrow();
                     group.stream().filter(line -> line != kept).forEach(line -> line.supersede(now));
                 });
+    }
+
+    /** Nowsza dostawa: data dokumentu, potem chwila wczytania. */
+    private static final java.util.Comparator<ProduceLine> NEWEST = java.util.Comparator
+            .comparing((ProduceLine line) -> line.getBatch().getDocumentDate(),
+                    java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+            .thenComparing(line -> line.getBatch().getCreatedAt());
+
+    /**
+     * Klucz artykułu każdej pozycji: ITM8 (nowy artykuł bierze go z kartoteki po EAN-ie, gdy już jest), a bez niego
+     * EAN; pozycja bez ITM8 łączy się z pozycją z ITM8 o tym samym EAN-ie.
+     */
+    private static Map<ProduceLine, String> articleKeys(java.util.Collection<ProduceLine> all,
+            Map<String, CatalogProduct> catalog) {
+        Map<String, String> itm8ByEan = new HashMap<>();
+        for (ProduceLine line : all) {
+            String itm8 = itm8Of(line, catalog);
+            if (itm8 != null && line.getEan() != null) {
+                itm8ByEan.putIfAbsent(key(line.getEan()), itm8);
+            }
+        }
+        Map<ProduceLine, String> result = new java.util.IdentityHashMap<>();
+        for (ProduceLine line : all) {
+            String itm8 = itm8Of(line, catalog);
+            String ean = key(line.getEan());
+            result.put(line, itm8 != null ? itm8 : itm8ByEan.getOrDefault(ean, "ean:" + ean));
+        }
+        return result;
+    }
+
+    /**
+     * Pozycja dalej należy do kontroli: nomenklatura z kartoteki teraz 14, 24 albo 46 (artykuł przeniesiony do innej
+     * nomenklatury albo wczytany wcześniej z rejonem z dokumentu znika). Bez kartoteki zostaje.
+     */
+    private static boolean stillPricedHere(ProduceLine line, Map<String, CatalogProduct> catalog) {
+        CatalogProduct product = line.getEan() == null ? null : catalog.get(key(line.getEan()));
+        return product == null || product.subfamilyCode() == null || product.subfamilyCode().isBlank()
+                || pricedHere(product.subfamilyCode());
     }
 
     // ---------- tabela
@@ -328,22 +370,37 @@ public class ProduceService {
     @Transactional(readOnly = true)
     public ProduceOverview overview(UUID storeId, UUID userId) {
         Instant now = Instant.now();
-        List<ProduceBatch> recent = batches.findRecent(storeId, now.minus(HISTORY)).stream()
-                .filter(batch -> batch.keepsUnchanged(now)).toList();
+        // Wszystkie dostawy z 14 dni: z ukrytych (zaakceptowanych, zmienionych) bierzemy inne dostawy artykułu.
+        List<ProduceBatch> history = batches.findRecent(storeId, now.minus(HISTORY));
+        List<ProduceBatch> recent = history.stream().filter(batch -> batch.keepsUnchanged(now)).toList();
         List<ProduceOverview.StoreRef> compared = comparedStores(storeId, userId);
         if (recent.isEmpty()) {
             return new ProduceOverview(compared, List.of());
         }
-        Map<UUID, List<ProduceLine>> byBatch = lines.findByBatches(recent.stream().map(ProduceBatch::getId).toList())
-                .stream().collect(Collectors.groupingBy(line -> line.getBatch().getId(), LinkedHashMap::new,
+        List<ProduceLine> everything = lines.findByBatches(history.stream().map(ProduceBatch::getId).toList());
+        Map<String, CatalogProduct> catalog = catalog(storeId, everything.stream().map(ProduceLine::getEan)
+                .filter(Objects::nonNull).toList());
+        Map<ProduceLine, String> keys = articleKeys(everything, catalog);
+        // Artykuł jest w tabeli raz: w najnowszej dostawie, w której czeka na cenę.
+        Map<String, ProduceLine> kept = new HashMap<>();
+        everything.stream()
+                .filter(line -> line.isOpen() && line.getBatch().keepsUnchanged(now) && stillPricedHere(line, catalog))
+                .forEach(line -> kept.merge(keys.get(line), line,
+                        (a, b) -> NEWEST.compare(a, b) >= 0 ? a : b));
+        Set<ProduceLine> shown = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        shown.addAll(kept.values());
+        Map<String, List<ProduceLine>> byArticle = everything.stream()
+                .filter(line -> kept.containsKey(keys.get(line)) && !shown.contains(line))
+                .collect(Collectors.groupingBy(keys::get));
+        Map<UUID, List<ProduceLine>> byBatch = everything.stream()
+                .collect(Collectors.groupingBy(line -> line.getBatch().getId(), LinkedHashMap::new,
                         Collectors.toList()));
-        List<ProduceLine> open = byBatch.values().stream().flatMap(List::stream).filter(ProduceLine::isOpen)
-                .toList();
-        Live live = live(storeId, open, compared);
+        Live live = live(storeId, List.copyOf(shown), compared, catalog);
         List<ProduceOverview.Batch> result = new ArrayList<>();
         for (ProduceBatch batch : recent) {
             List<ProduceLine> all = byBatch.getOrDefault(batch.getId(), List.of());
-            List<ProduceOverview.Line> visible = all.stream().filter(ProduceLine::isOpen).map(live::line).toList();
+            List<ProduceOverview.Line> visible = all.stream().filter(shown::contains)
+                    .map(line -> live.line(line, otherDeliveries(byArticle.get(keys.get(line))))).toList();
             if (visible.isEmpty()) {
                 continue;
             }
@@ -352,6 +409,14 @@ public class ProduceService {
                     : batch.getFirstChangeAt().plus(ProduceBatch.UNCHANGED_KEPT), all.size(), changed, visible));
         }
         return new ProduceOverview(compared, result);
+    }
+
+    /** Najwięcej tylu innych dostaw pod pozycją. */
+    private static final int OTHER_DELIVERIES = 5;
+
+    private List<ProduceOverview.OtherDelivery> otherDeliveries(List<ProduceLine> others) {
+        return others == null ? List.of() : others.stream().sorted(NEWEST.reversed()).limit(OTHER_DELIVERIES)
+                .map(mapper::toOtherDelivery).toList();
     }
 
     /** Cena i promocja z kartoteki teraz oraz ceny w sklepach do porównania. */
@@ -399,6 +464,10 @@ public class ProduceService {
         }
 
         ProduceOverview.Line line(ProduceLine line) {
+            return line(line, List.of());
+        }
+
+        ProduceOverview.Line line(ProduceLine line, List<ProduceOverview.OtherDelivery> otherDeliveries) {
             CatalogProduct promo = promo(line);
             List<ProduceOverview.StorePrice> prices = new ArrayList<>();
             for (ProduceOverview.StoreRef store : stores) {
@@ -409,13 +478,17 @@ public class ProduceService {
                 }
             }
             return mapper.toLine(line, itm8(line), line.getItm8() == null, salePrice(line), promo == null ? null : promo.promoPrice(),
-                    promo == null ? null : promo.promoTo(), prices);
+                    promo == null ? null : promo.promoTo(), prices, otherDeliveries);
         }
     }
 
     private Live live(UUID storeId, List<ProduceLine> open, List<ProduceOverview.StoreRef> compared) {
-        Map<String, CatalogProduct> catalog = catalog(storeId, open.stream().map(ProduceLine::getEan)
-                .filter(Objects::nonNull).toList());
+        return live(storeId, open, compared, catalog(storeId, open.stream().map(ProduceLine::getEan)
+                .filter(Objects::nonNull).toList()));
+    }
+
+    private Live live(UUID storeId, List<ProduceLine> open, List<ProduceOverview.StoreRef> compared,
+            Map<String, CatalogProduct> catalog) {
         Set<String> itm8s = open.stream().map(line -> itm8Of(line, catalog)).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<String, Product> own = itm8s.isEmpty() ? Map.of() : products.findByStoreIdAndItm8In(storeId, itm8s)
@@ -522,6 +595,7 @@ public class ProduceService {
         ProduceBatch batch = batches.findByIdAndStoreId(batchId, storeId)
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono dostawy"));
         batch.accept(users.findById(userId).orElse(null), Instant.now());
+        announce(storeId, "accepted");
     }
 
     /** Cofa akceptację dostawy: wraca do tabeli z pozycjami, których cena nie została zmieniona. */
@@ -530,6 +604,7 @@ public class ProduceService {
         ProduceBatch batch = batches.findByIdAndStoreId(batchId, storeId)
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono dostawy"));
         batch.restore();
+        announce(storeId, "restored");
     }
 
     // ---------- zmiana cen
@@ -608,8 +683,29 @@ public class ProduceService {
         UUID macroJob = jobId;
         byMacro.forEach(line -> line.changed(prices.get(line.getId()), true, null, macroJob, user, now));
         found.stream().map(ProduceLine::getBatch).distinct().forEach(batch -> batch.priceChanged(now));
+        supersedeSameArticles(storeId, found, now);
+        announce(storeId, "changed");
         return new ProducePriceResult(found.size(), byFile.size(), String.join(", ", fileNames), byMacro.size(),
                 jobId, null);
+    }
+
+    /**
+     * Cena artykułu ustalona: jego pozycje z innych dostaw, jeszcze bez ceny, nie wracają do tabeli (artykuł był w niej
+     * raz, w najnowszej dostawie, a pod nim inne dostawy).
+     */
+    private void supersedeSameArticles(UUID storeId, List<ProduceLine> changed, Instant now) {
+        List<ProduceLine> open = lines.findOpenSince(storeId, now.minus(HISTORY)).stream()
+                .filter(line -> changed.stream().noneMatch(done -> done == line)).toList();
+        if (open.isEmpty()) {
+            return;
+        }
+        List<ProduceLine> both = new ArrayList<>(open);
+        both.addAll(changed);
+        Map<String, CatalogProduct> catalog = catalog(storeId, both.stream().map(ProduceLine::getEan)
+                .filter(Objects::nonNull).toList());
+        Map<ProduceLine, String> keys = articleKeys(both, catalog);
+        Set<String> done = changed.stream().map(keys::get).collect(Collectors.toSet());
+        open.stream().filter(line -> done.contains(keys.get(line))).forEach(line -> line.supersede(now));
     }
 
     private static BigDecimal vat(Live live, ProduceLine line) {

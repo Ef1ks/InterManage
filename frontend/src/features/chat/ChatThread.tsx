@@ -385,6 +385,27 @@ type ListProps = {
 
 const messageElementId = (id: string) => `chat-message-${id}`
 
+type ScrollAnchor = { id: string; offset: number }
+
+/** Pierwsza wiadomość widoczna w liście i odległość jej górnej krawędzi od góry listy. */
+function firstVisible(element: HTMLElement) {
+  const top = element.getBoundingClientRect().top
+  for (const item of element.querySelectorAll<HTMLElement>('li[data-at]')) {
+    const box = item.getBoundingClientRect()
+    if (box.bottom > top + 8) return { item, offset: box.top - top }
+  }
+  return null
+}
+
+/** Stawia zapamiętaną wiadomość z powrotem w tym samym miejscu; {@code false}: nie ma jej już na liście. */
+function restoreAnchor(element: HTMLElement, anchor: ScrollAnchor | null) {
+  const item = anchor && document.getElementById(anchor.id)
+  if (!anchor || !item || !element.contains(item)) return false
+  const shift = item.getBoundingClientRect().top - element.getBoundingClientRect().top - anchor.offset
+  if (Math.abs(shift) >= 1) element.scrollTop += shift
+  return true
+}
+
 /** Przewija do wczytanej wiadomości i na chwilę ją podświetla. */
 function flashMessage(messageId: string) {
   const element = document.getElementById(messageElementId(messageId))
@@ -417,16 +438,15 @@ function MessageList({
   // Data na górze przy przewijaniu (jak w WhatsAppie): dzień pierwszej widocznej wiadomości, znika po chwili spokoju.
   const [floatingDay, setFloatingDay] = useState<string | null>(null)
   const hideDay = useRef<number | undefined>(undefined)
-  const showFloatingDay = (element: HTMLDivElement) => {
-    const top = element.getBoundingClientRect().top
-    const items = element.querySelectorAll<HTMLElement>('li[data-at]')
-    let visible: HTMLElement | undefined
-    for (const item of items) {
-      if (item.getBoundingClientRect().bottom > top + 8) {
-        visible = item
-        break
-      }
-    }
+  // Pierwsza widoczna wiadomość i jej odległość od góry listy: po zmianie treści nad nią (doczytane starsze, najstarsza
+  // wypadła po odświeżeniu, zdjęcie bez wymiarów) widok wraca do niej, zamiast skakać o różnicę wysokości.
+  const anchor = useRef<ScrollAnchor | null>(null)
+  const rememberAnchor = (element: HTMLDivElement) => {
+    const visible = firstVisible(element)
+    anchor.current = visible ? { id: visible.item.id, offset: visible.offset } : null
+    return visible?.item
+  }
+  const showFloatingDay = (visible: HTMLElement | undefined) => {
     if (!visible?.dataset.at) return
     setFloatingDay(dayLabel(visible.dataset.at))
     window.clearTimeout(hideDay.current)
@@ -435,7 +455,11 @@ function MessageList({
   useEffect(() => () => window.clearTimeout(hideDay.current), [])
   const content = useRef<HTMLDivElement>(null)
   const divider = useRef<HTMLDivElement>(null)
+  // Widok trzyma się dołu, dopóki ktoś sam nie przewinie w górę. Samo „daleko od dołu” tego nie zmienia: zdarzenie
+  // przewinięcia potrafi przyjść, gdy treść już urosła (zdjęcia, odświeżona rozmowa), a lista jeszcze nie dojechała
+  // na dół, i wtedy rozmowa przy wejściu zostawała wyżej.
   const stickToBottom = useRef(true)
+  const lastScrollTop = useRef(0)
 
   // Nieprzeczytane z chwili otwarcia (jak w WhatsAppie): kreska przed pierwszą i przycisk skoku do niej. Stan odczytu
   // zapamiętany przy otwarciu, bo zaraz potem rozmowa oznacza się jako przeczytana.
@@ -503,11 +527,19 @@ function MessageList({
       toBottom()
     } else if (stickToBottom.current) {
       element.scrollTop = element.scrollHeight
-    } else if (previousFirst.current && firstId !== previousFirst.current && !newLast) {
-      element.scrollTop += element.scrollHeight - previousHeight.current
-    } else if (newLast) {
-      setUnseen((count) => count + 1)
+    } else {
+      // Ktoś czyta wyżej: ta sama wiadomość zostaje w tym samym miejscu ekranu.
+      if (
+        !restoreAnchor(element, anchor.current) &&
+        previousFirst.current &&
+        firstId !== previousFirst.current &&
+        !newLast
+      ) {
+        element.scrollTop += element.scrollHeight - previousHeight.current
+      }
+      if (newLast) setUnseen((count) => count + 1)
     }
+    lastScrollTop.current = element.scrollTop
     previousFirst.current = firstId
     previousLast.current = last?.id
     previousHeight.current = element.scrollHeight
@@ -523,6 +555,8 @@ function MessageList({
     if (!element || !inner || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
       if (stickToBottom.current) element.scrollTop = element.scrollHeight
+      else restoreAnchor(element, anchor.current)
+      lastScrollTop.current = element.scrollTop
       previousHeight.current = element.scrollHeight
     })
     observer.observe(inner)
@@ -567,11 +601,14 @@ function MessageList({
         ref={scroller}
         onScroll={(event) => {
           const element = event.currentTarget
-          stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
+          const fromBottom = element.scrollHeight - element.scrollTop - element.clientHeight
+          if (fromBottom < 80) stickToBottom.current = true
+          else if (element.scrollTop < lastScrollTop.current - 1) stickToBottom.current = false
+          lastScrollTop.current = element.scrollTop
           if (stickToBottom.current) setUnseen(0)
-          setFarFromBottom(element.scrollHeight - element.scrollTop - element.clientHeight > 600)
+          setFarFromBottom(fromBottom > 600)
           previousHeight.current = element.scrollHeight
-          showFloatingDay(element)
+          showFloatingDay(rememberAnchor(element))
           checkDivider()
           // Starsze wiadomości doczytują się same przy górze (widok zostaje w miejscu, efekt wyżej).
           loadMoreWhenNearTop(element)
@@ -1131,6 +1168,7 @@ function TypingDots() {
 // ---------------------------------------------------------------- pisanie
 
 const COMPOSER_MAX_HEIGHT = 160
+const FIELD_SIZING = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content')
 
 function Composer({
   conversationId,
@@ -1179,9 +1217,12 @@ function Composer({
   }, [replyTo])
 
   // Pole rośnie z treścią do kilku linii; pasek przewijania dopiero ponad nimi (inaczej stoją strzałki przy jednej linii).
+  // Przeglądarka z `field-sizing: content` robi to sama w CSS. Liczenie w JS (wysokość `auto` i odczyt scrollHeight)
+  // wymusza przy każdym znaku dwa pełne przeliczenia układu strony z całą rozmową, a to przy szybkim pisaniu
+  // i trzymanym Backspace dawało lagi, więc zostaje tylko dla przeglądarek bez tej właściwości.
   useLayoutEffect(() => {
     const element = input.current
-    if (!element) return
+    if (!element || FIELD_SIZING) return
     element.style.height = 'auto'
     element.style.height = `${Math.min(element.scrollHeight, COMPOSER_MAX_HEIGHT)}px`
     element.style.overflowY = element.scrollHeight > COMPOSER_MAX_HEIGHT ? 'auto' : 'hidden'
@@ -1417,7 +1458,7 @@ function Composer({
               void addFiles(pasted)
             }
           }}
-          className="max-h-40 min-h-9 flex-1 resize-none rounded-2xl border border-input bg-background px-3.5 py-2 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+          className="max-h-40 min-h-9 flex-1 resize-none field-sizing-content overflow-y-auto rounded-2xl border border-input bg-background px-3.5 py-2 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
         />
         <Button
           size="icon-lg"

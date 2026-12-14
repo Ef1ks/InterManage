@@ -47,7 +47,7 @@ public record DeliveryResponse(
      * Droga do wprowadzenia. {@code stage}: NEW (do potwierdzenia), WAITING_INVOICE, WAITING_CORRECTION,
      * ALREADY_ENTERED (faktura wprowadzona w sklepie bez automatu), READY (gotowa do wprowadzenia) albo stan
      * wprowadzania ({@code EntryState}: PREVIEW, SAVING, CLOSING, ENTERED, FAILED, MANUAL; CLOSE_QUEUED: zapisana, czeka
-     * na godzinne makro zamknięć), przy anulowanej CANCELLED.
+     * na godzinne makro zamknięć), przy anulowanej CANCELLED, DUPLICATE: zgłoszona drugi raz ({@code duplicate}).
      * {@code autoEntry}: dostawca z automatem bez akceptacji.
      * {@code xmlRegenerable}: błąd po zapisie pliku XML, „Wygeneruj XML ponownie” jest możliwe.
      * {@code invoicePickedByAi}: faktura wybrana przez AI ze zdjęcia WZ; {@code invoiceAiReason}: uzasadnienie modelu
@@ -56,7 +56,14 @@ public record DeliveryResponse(
     public record Progress(String stage, InvoiceRef invoice, InvoiceRef correction, boolean invoiceLinkedManually,
             boolean invoicePickedByAi, String invoiceAiReason,
             String entryError, boolean entryAuto, Integer entryEdits, Instant enteredAt,
-            boolean autoEntry, boolean xmlRegenerable) {
+            boolean autoEntry, boolean xmlRegenerable, Duplicate duplicate) {
+    }
+
+    /**
+     * Ta sama dostawa zgłoszona wcześniej albo dalej w drodze (ten sam numer dokumentu w sklepie, etap
+     * {@code DUPLICATE}): {@code invoiceNumber} jej faktury, {@code entered}: już wprowadzona.
+     */
+    public record Duplicate(UUID id, String createdBy, Instant createdAt, String invoiceNumber, boolean entered) {
     }
 
     public record InvoiceRef(UUID id, String invoiceNumber, LocalDate issueDate, BigDecimal netAmount,

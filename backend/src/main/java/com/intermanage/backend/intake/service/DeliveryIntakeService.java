@@ -18,6 +18,10 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -34,6 +38,7 @@ import com.intermanage.backend.common.component.ScanFiles;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.intake.component.DeliveryDocumentReader;
+import com.intermanage.backend.intake.dto.DeliveryPage;
 import com.intermanage.backend.intake.dto.DeliveryPhotoResponse;
 import com.intermanage.backend.intake.dto.DeliveryRequest;
 import com.intermanage.backend.intake.dto.DeliveryResponse;
@@ -71,6 +76,10 @@ public class DeliveryIntakeService {
     /** Norma przyjęcia: towar chłodzony najwyżej 8 °C, mrożony najwyżej -15 °C (-18 °C z tolerancją transportu). */
     public static final BigDecimal CHILLED_MAX = new BigDecimal("8");
     public static final BigDecimal FROZEN_MAX = new BigDecimal("-15");
+    /** Dostaw na jednej stronie listy „Nowe dostawy” (karty ze zdjęciami są duże). */
+    static final int PAGE_SIZE = 20;
+    static final Set<String> VIEWS = Set.of("NEW", "OPEN", "ENTERED", "CANCELLED");
+    private static final Sort NEWEST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
     private final DeliveryRepository deliveries;
     private final DeliveryPhotoRepository photos;
@@ -216,6 +225,41 @@ public class DeliveryIntakeService {
         int range = days == null ? DEFAULT_DAYS : Math.clamp(days, 1, 366);
         List<Delivery> found = deliveries.findSince(storeId, Instant.now().minus(Duration.ofDays(range)));
         return responses(found, principal);
+    }
+
+    /** Filtry listy „Nowe dostawy”; puste pola nie zawężają. Okres po dniu zgłoszenia (czas sklepu). */
+    public record ListFilter(String view, String query, LocalDate from, LocalDate to, DeliveryKind kind,
+            boolean discrepancy, boolean temperatureAlert, String stage) {
+    }
+
+    /** Strona listy z filtrami i liczbami dostaw w zakładkach przy tych samych filtrach. */
+    @Transactional(readOnly = true)
+    public DeliveryPage page(UUID storeId, ListFilter filter, int page, AppUserPrincipal principal) {
+        testStore(storeId);
+        if (!VIEWS.contains(filter.view())) {
+            throw ApiException.badRequest("Nieznana zakładka listy dostaw");
+        }
+        if (filter.from() != null && filter.to() != null && filter.from().isAfter(filter.to())) {
+            throw ApiException.badRequest("Data od jest późniejsza niż data do");
+        }
+        Specification<Delivery> common = Specification.allOf(DeliveryRepository.inStore(storeId),
+                DeliveryRepository.matching(filter.query()), DeliveryRepository.ofKind(filter.kind()),
+                DeliveryRepository.withIssue(filter.discrepancy(), filter.temperatureAlert(), CHILLED_MAX, FROZEN_MAX),
+                DeliveryRepository.createdBetween(
+                        filter.from() == null ? null : filter.from().atStartOfDay(StoreTime.ZONE).toInstant(),
+                        filter.to() == null ? null : filter.to().plusDays(1).atStartOfDay(StoreTime.ZONE).toInstant()));
+        Specification<Delivery> shown = common.and(DeliveryRepository.inView(filter.view()));
+        if ("OPEN".equals(filter.view())) {
+            shown = shown.and(DeliveryRepository.inStage(filter.stage()));
+        }
+        int number = Math.max(page, 0);
+        Page<Delivery> found = deliveries.findAll(shown, PageRequest.of(number, PAGE_SIZE, NEWEST));
+        DeliveryPage.Counts counts = new DeliveryPage.Counts(
+                deliveries.count(common.and(DeliveryRepository.inView("NEW"))),
+                deliveries.count(common.and(DeliveryRepository.inView("OPEN"))),
+                deliveries.count(common.and(DeliveryRepository.inView("ENTERED"))),
+                deliveries.count(common.and(DeliveryRepository.inView("CANCELLED"))));
+        return new DeliveryPage(responses(found.getContent(), principal), number, found.hasNext(), counts);
     }
 
     @Transactional(readOnly = true)

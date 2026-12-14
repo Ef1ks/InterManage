@@ -1,9 +1,12 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { api, downloadFile, printFile } from '@/lib/api'
 import type {
   DeliveryInvoiceCandidate,
+  DeliveryKind,
+  DeliveryPage,
+  DeliveryView,
   EntryLineEdit,
   EntryLinePrice,
   EntryProposal,
@@ -22,11 +25,36 @@ export const intakePaths = {
 const intakeKey = (storeId: string) => ['stores', storeId, 'deliveries'] as const
 const path = (storeId: string) => `/stores/${storeId}/deliveries`
 
-/** Dostawy z ostatnich 30 dni; odświeżane co minutę, bo magazynier zgłasza je z telefonu. */
-export function useIntakeDeliveries(storeId: string) {
-  return useQuery({
-    queryKey: [...intakeKey(storeId), 'list'],
-    queryFn: () => api<IntakeDelivery[]>(path(storeId)),
+/** Filtry listy „Nowe dostawy”; puste pola nie zawężają. `stage` działa tylko w zakładce „Do wprowadzenia”. */
+export type DeliveryFilters = {
+  query: string
+  from: string
+  to: string
+  kind: DeliveryKind | ''
+  discrepancy: boolean
+  temperatureAlert: boolean
+  stage: '' | 'WAITING_INVOICE' | 'READY' | 'PREVIEW' | 'IN_PROGRESS' | 'PROBLEM'
+}
+
+/** Lista „Nowe dostawy” po 20, kolejne strony przy przewijaniu; odświeżana co minutę (zgłoszenia z telefonu). */
+export function useIntakeDeliveryPages(storeId: string, view: DeliveryView, filters: DeliveryFilters) {
+  return useInfiniteQuery({
+    queryKey: [...intakeKey(storeId), 'page', view, filters],
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ view, page: String(pageParam) })
+      if (filters.query) params.set('query', filters.query)
+      if (filters.from) params.set('from', filters.from)
+      if (filters.to) params.set('to', filters.to)
+      if (filters.kind) params.set('kind', filters.kind)
+      if (filters.discrepancy) params.set('discrepancy', 'true')
+      if (filters.temperatureAlert) params.set('temperatureAlert', 'true')
+      if (view === 'OPEN' && filters.stage) params.set('stage', filters.stage)
+      return api<DeliveryPage>(`${path(storeId)}/page?${params}`)
+    },
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+    // Przy zmianie filtrów lista nie znika, tylko podmienia się po wczytaniu.
+    placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   })
 }

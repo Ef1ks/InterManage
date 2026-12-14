@@ -35,8 +35,17 @@ public interface ProduceMapper {
     @Mapping(target = "stores", source = "stores")
     @Mapping(target = "itm8", source = "itm8")
     @Mapping(target = "newArticle", source = "newArticle")
+    @Mapping(target = "otherDeliveries", source = "otherDeliveries")
     ProduceOverview.Line toLine(ProduceLine line, String itm8, boolean newArticle, BigDecimal salePrice,
-            BigDecimal promoPrice, LocalDate promoTo, List<ProduceOverview.StorePrice> stores);
+            BigDecimal promoPrice, LocalDate promoTo, List<ProduceOverview.StorePrice> stores,
+            List<ProduceOverview.OtherDelivery> otherDeliveries);
+
+    @Mapping(target = "batchId", source = "batch.id")
+    @Mapping(target = "source", source = "batch.source")
+    @Mapping(target = "supplierName", source = "batch.supplierName")
+    @Mapping(target = "documentNumber", source = "batch.documentNumber")
+    @Mapping(target = "documentDate", source = "batch.documentDate")
+    ProduceOverview.OtherDelivery toOtherDelivery(ProduceLine line);
 
     ProduceLinkCandidate toCandidate(Product product);
 }

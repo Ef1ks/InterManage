@@ -53,6 +53,10 @@ public class StoreAgent {
     @Column(name = "last_version", insertable = false, updatable = false)
     private String lastVersion;
 
+    /** Ostatnia zgłoszona wersja odtwarzacza makr (zostaje po restarcie serwera, w przeciwieństwie do stanu komputera). */
+    @Column(name = "player_version", insertable = false, updatable = false)
+    private String playerVersion;
+
     @Column(name = "machine_name", insertable = false, updatable = false)
     private String machineName;
 
@@ -121,6 +125,10 @@ public class StoreAgent {
 
     public String getLastVersion() {
         return lastVersion;
+    }
+
+    public String getPlayerVersion() {
+        return playerVersion;
     }
 
     public String getMachineName() {
