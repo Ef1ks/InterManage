@@ -8,6 +8,9 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -38,10 +41,12 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.store.service.StoreFileQueueService;
 import com.intermanage.backend.intake.component.DeliveryDocumentReader;
 import com.intermanage.backend.intake.component.DeliveryEntryAssistant;
@@ -110,6 +115,9 @@ class DeliveryAutomationIntegrationTests {
 
     @MockitoBean
     DeliveryInvoicePicker picker;
+
+    @MockitoSpyBean
+    LiveEvents liveEvents;
 
     private Cookie owner;
     private String storeId;
@@ -245,6 +253,52 @@ class DeliveryAutomationIntegrationTests {
         invoiceMatching.matchAll();
         assertThat(jdbc.queryForObject("select ksef_invoice_id from deliveries where id = ?::uuid", String.class,
                 other)).isNull();
+    }
+
+    @Test
+    void deliveryChangeIsAnnouncedLiveToStore() throws Exception {
+        confirmedDelivery("77/12/2026");
+        verify(liveEvents, timeout(5_000).atLeastOnce()).publish(eq(UUID.fromString(storeId)), eq("deliveries"),
+                anyMap());
+    }
+
+    @Test
+    void collectiveInvoiceIssuedWeeksAfterWzMatchesByExactWzNumber() throws Exception {
+        String later = invoice("69/03/2026/12");
+        jdbc.update("update ksef_invoices set issue_date = ?::date where id = ?::uuid", day.plusDays(10).toString(),
+                later);
+        jdbc.update("insert into ksef_invoice_delivery_notes (invoice_id, number) values (?::uuid, ?)", later,
+                "WZ 88/101/2026/12");
+
+        String delivery = confirmedDelivery("88/101/2026/12");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", delivery, later);
+    }
+
+    @Test
+    void invoiceForOtherStoreOfCompanyIsNotMatched() throws Exception {
+        // Sklepy firmy mają jeden NIP; sprzedawca rozróżnia je IDWew. WZ z telefonu jest na fakturze innego sklepu.
+        jdbc.update("""
+                insert into ksef_internal_ids (id, store_id, internal_id, name, created_at)
+                values (gen_random_uuid(), ?::uuid, ?, 'Ten sklep', now())""", storeId, nip + "-35240");
+        String other = invoice("FS 91/12/2026");
+        jdbc.update("insert into ksef_invoice_internal_ids (invoice_id, internal_id) values (?::uuid, ?)", other,
+                nip + "-22400");
+        jdbc.update("insert into ksef_invoice_delivery_notes (invoice_id, number) values (?::uuid, ?)", other,
+                "WZ 90/12/2026");
+        String own = invoice("FS 90/12/2026");
+        jdbc.update("insert into ksef_invoice_internal_ids (invoice_id, internal_id) values (?::uuid, ?)", own,
+                nip + "-35240");
+        jdbc.update("insert into ksef_invoice_delivery_notes (invoice_id, number) values (?::uuid, ?)", own,
+                "WZ 89/12/2026");
+
+        String delivery = confirmedDelivery("90/12/2026");
+        invoiceMatching.matchAll();
+        assertThat(jdbc.queryForObject("select ksef_invoice_id::text from deliveries where id = ?::uuid",
+                String.class, delivery)).isNotEqualTo(other);
+        mvc.perform(get(path("/" + delivery + "/invoice-candidates")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(other))))
+                .andExpect(jsonPath("$[*].id", org.hamcrest.Matchers.hasItem(own)));
     }
 
     @Test
@@ -700,6 +754,43 @@ class DeliveryAutomationIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         List<String> notes = JsonPath.read(proposal, "$.lines[2].notes");
         assertThat(notes).anyMatch(note -> note.contains("asortymentu dostawcy"));
+    }
+
+    @Test
+    void codePointingAtDifferentKindOfGoodsIsAnomalyAndLooksForRightArticle() throws Exception {
+        soupOfSupplier();
+        when(assistant.available()).thenReturn(true);
+        when(assistant.mismatches(any(), any())).thenAnswer(call -> {
+            List<DeliveryEntryAssistant.CheckQuestion> questions = call.getArgument(1);
+            assertThat(questions).anySatisfy(question -> {
+                assertThat(question.no()).isEqualTo(3);
+                assertThat(question.code()).isEqualTo(SOUP_EAN);
+                assertThat(question.catalogName()).isEqualTo("ZUREK DOM. 0,5L");
+            });
+            return Map.of(3, "na fakturze ogony wieprzowe, w kartotece zupa");
+        });
+        when(assistant.pickProducts(any())).thenAnswer(call -> {
+            List<DeliveryEntryAssistant.LinkQuestion> questions = call.getArgument(0);
+            assertThat(questions).allSatisfy(question -> assertThat(question.candidates())
+                    .noneMatch(candidate -> "33333333".equals(candidate.itm8())));
+            return Map.of();
+        });
+        String line = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>OGONY WP</P_7><GTIN>" + SOUP_EAN + "</GTIN>"
+                + "<P_8A>SZT</P_8A><P_8B>6</P_8B><P_9A>3.00</P_9A><P_11>18.00</P_11><P_12>5</P_12></FaWiersz>";
+        String id = enteredPreview(NUMBER, line, "45.50");
+
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("MANUAL"));
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(false))
+                .andExpect(jsonPath("$.lines[2].manual").value(true))
+                .andExpect(jsonPath("$.lines[2].itm8").value(nullValue()))
+                .andExpect(jsonPath("$.lines[2].linkCode").value(SOUP_EAN))
+                .andExpect(jsonPath("$.lines[0].known").value(true))
+                .andReturn().getResponse().getContentAsString();
+        List<String> flags = JsonPath.read(proposal, "$.lines[2].flags");
+        assertThat(flags).anyMatch(flag -> flag.startsWith("Anomalia: kod " + SOUP_EAN)
+                && flag.contains("ZUREK DOM. 0,5L") && flag.contains("ogony wieprzowe"));
     }
 
     @Test

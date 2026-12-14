@@ -76,6 +76,21 @@ public class GeminiJsonClient {
         if (!configured()) {
             throw new Unavailable("Odczyt zdjęć nie jest skonfigurowany (brak klucza Gemini)");
         }
+        return answer(post(model, feature, body));
+    }
+
+    /**
+     * Cała odpowiedź {@code generateContent} (kandydaci z częściami, także wywołania funkcji i ich podpisy), dla
+     * rozmowy z narzędziami, gdzie odpowiedź modelu wraca do niego bez zmian w kolejnym zapytaniu.
+     */
+    public JsonNode generateRaw(String model, AiFeature feature, Map<String, Object> body) {
+        if (!configured()) {
+            throw new Unavailable("Asystent AI nie jest skonfigurowany (brak klucza Gemini)");
+        }
+        return post(model, feature, body);
+    }
+
+    private JsonNode post(String model, AiFeature feature, Map<String, Object> body) {
         Instant deadline = Instant.now().plus(retryBudget);
         Duration wait = FIRST_WAIT;
         String payload = json.writeValueAsString(body);
@@ -87,13 +102,13 @@ public class GeminiJsonClient {
                         .body(payload)
                         .retrieve().body(JsonNode.class);
                 usageMeter.record(feature, model, response);
-                return answer(response);
+                return response;
             } catch (RestClientResponseException e) {
                 int status = e.getStatusCode().value();
                 if (status != 429 && !e.getStatusCode().is5xxServerError()) {
                     log.warn("Gemini odrzucił zapytanie {}: HTTP {} {}", feature, status,
                             abbreviate(e.getResponseBodyAsString()));
-                    throw new Unavailable("Model odrzucił plik (HTTP " + status + ")", e);
+                    throw new Unavailable("Model odrzucił zapytanie (HTTP " + status + ")", e);
                 }
                 Duration delay = retryDelay(e.getResponseBodyAsString(), wait);
                 if (Instant.now().plus(delay).isAfter(deadline)) {

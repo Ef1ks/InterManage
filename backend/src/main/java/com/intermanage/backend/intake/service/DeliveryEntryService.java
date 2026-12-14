@@ -299,6 +299,12 @@ public class DeliveryEntryService {
         List<CatalogListItem> candidates = List.of();
         /** Rejon lady tradycyjnej towaru na wagę ({@link WeighedGoods}); pozycja dostała wolny kod 24. */
         String scaleRegion;
+        /** Anomalia ({@link #anomalies}): opis artykułu, na który wskazał kod z faktury, a który jest innym towarem. */
+        String anomaly;
+        /** Kod z faktury, który wskazał zły artykuł: kod przypięcia właściwego. */
+        String wrongCode;
+        /** ITM8 złego artykułu: nie wraca jako kandydat do przypięcia. */
+        String wrongItm8;
         final List<String> flags = new ArrayList<>();
         final List<String> notes = new ArrayList<>();
 
@@ -359,6 +365,7 @@ public class DeliveryEntryService {
         }
 
         fixEans(storeId, drafts);
+        anomalies(storeId, invoice, drafts);
         linkWithoutEan(storeId, start, invoice, drafts);
         drafts.stream().filter(Draft::isNew).forEach(draft -> draft.candidates = links.suggestions(storeId,
                 draft.row.invoiceName(), invoice.sellerNip()).stream().limit(LINK_CANDIDATES).toList());
@@ -573,10 +580,74 @@ public class DeliveryEntryService {
         }
     }
 
-    /** Kod pozycji bez EAN-u, pod którym zapisuje się przypięcie: błędny EAN, inny kod z faktury albo nazwa. */
+    /**
+     * Kod pozycji bez EAN-u, pod którym zapisuje się przypięcie: błędny EAN, kod, który wskazał inny towar (anomalia),
+     * inny kod z faktury albo nazwa.
+     */
     private static String linkCode(Draft draft) {
         return DataEntryLinkService.code(draft.badEan != null ? draft.badEan
+                : draft.wrongCode != null ? draft.wrongCode
                 : draft.row.fallbackCode() != null ? draft.row.fallbackCode() : draft.row.invoiceName());
+    }
+
+    /**
+     * Anomalie (ustalenie z 14.12.2026): kod z faktury (EAN, kod wagi 2… z nazwy, przypięty kod dostawcy) wskazał
+     * w kartotece wyraźnie inny towar, np. „OGONY WP 2465470000000” od dostawcy mięsa → „PANIX PIWOSZKI RYBNE”, bo kody
+     * wagi dostawcy to w sklepie inne artykuły. Model porównuje nazwę z faktury z artykułem (nazwa, marka, podrodzina)
+     * i dostawcą; przy innym rodzaju towaru pozycja traci ten artykuł i idzie jak bez EAN-u: automat szuka właściwego
+     * ({@link #linkWithoutEan}, bez złego kandydata), a pozycja zawsze dostaje uwagę „Anomalia”, która zatrzymuje
+     * automat. Bez modelu nic się nie zmienia.
+     */
+    private void anomalies(UUID storeId, KsefInvoiceSummary invoice, List<Draft> drafts) {
+        List<Draft> known = drafts.stream().filter(draft -> draft.product != null && !blank(draft.product.name()))
+                .toList();
+        if (known.isEmpty() || !assistant.available()) {
+            return;
+        }
+        Map<String, String> groups = new HashMap<>();
+        List<String> codes = known.stream().map(draft -> draft.product.subfamilyCode()).filter(code -> !blank(code))
+                .distinct().toList();
+        if (!codes.isEmpty()) {
+            nomenclatures.findByStoreIdAndCodeIn(storeId, codes)
+                    .forEach(item -> groups.putIfAbsent(item.getCode(), item.getName()));
+        }
+        Map<Integer, Draft> byNo = new HashMap<>();
+        List<DeliveryEntryAssistant.CheckQuestion> questions = new ArrayList<>();
+        for (Draft draft : known) {
+            byNo.put(draft.no, draft);
+            questions.add(new DeliveryEntryAssistant.CheckQuestion(draft.no, draft.row.invoiceName(),
+                    invoiceCode(draft), draft.product.name(), draft.product.brand(),
+                    groups.get(draft.product.subfamilyCode())));
+        }
+        Map<Integer, String> found;
+        try {
+            found = assistant.mismatches(invoice.sellerName(), questions);
+        } catch (RuntimeException e) {
+            log.warn("AI: anomalie pozycji faktury", e);
+            return;
+        }
+        found.forEach((no, reason) -> {
+            Draft draft = byNo.get(no);
+            if (draft == null) {
+                return;
+            }
+            CatalogProduct wrong = draft.product;
+            String code = invoiceCode(draft);
+            draft.anomaly = "Anomalia: " + (code == null ? "kod z faktury" : "kod " + code + " z faktury")
+                    + " wskazuje w kartotece „" + wrong.name() + "”" + (wrong.itm8() == null ? ""
+                            : " (ITM8 " + wrong.itm8() + ")")
+                    + (blank(reason) ? ", a to inny towar" : ": " + reason);
+            draft.wrongCode = code;
+            draft.wrongItm8 = wrong.itm8();
+            draft.product = null;
+            draft.ean = null;
+        });
+    }
+
+    /** Kod z faktury, po którym pozycja dostała artykuł: przypięty kod dostawcy albo EAN (też kod wagi z nazwy). */
+    private static String invoiceCode(Draft draft) {
+        return !blank(draft.row.linkedCode()) ? draft.row.linkedCode() : !blank(draft.row.ean()) ? draft.row.ean()
+                : draft.ean;
     }
 
     /**
@@ -603,14 +674,17 @@ public class DeliveryEntryService {
             Map<String, String> sources = new HashMap<>();
             try {
                 links.supplierArticles(storeId, draft.row.invoiceName(), invoice.sellerNip(), start.supplierCode(),
-                        SUPPLIER_CANDIDATES).forEach(item -> {
+                        SUPPLIER_CANDIDATES).stream()
+                        .filter(item -> !java.util.Objects.equals(item.itm8(), draft.wrongItm8))
+                        .forEach(item -> {
                             pool.putIfAbsent(item.itm8(), item);
                             sources.put(item.itm8(), "supplier");
                         });
             } catch (RuntimeException e) {
                 log.warn("Asortyment dostawcy dla pozycji bez EAN-u", e);
             }
-            links.suggestions(storeId, draft.row.invoiceName(), invoice.sellerNip()).stream().limit(LINK_CANDIDATES)
+            links.suggestions(storeId, draft.row.invoiceName(), invoice.sellerNip()).stream()
+                    .filter(item -> !java.util.Objects.equals(item.itm8(), draft.wrongItm8)).limit(LINK_CANDIDATES)
                     .forEach(item -> {
                         pool.putIfAbsent(item.itm8(), item);
                         sources.putIfAbsent(item.itm8(), "name");
@@ -621,7 +695,8 @@ public class DeliveryEntryService {
             candidatesOf.put(draft.no, pool);
             sourcesOf.put(draft.no, sources);
             questions.add(new DeliveryEntryAssistant.LinkQuestion(draft.no, draft.row.invoiceName(),
-                    draft.badEan != null ? draft.badEan : draft.row.fallbackCode(), draft.pieceNet(),
+                    draft.badEan != null ? draft.badEan : draft.wrongCode != null ? draft.wrongCode
+                            : draft.row.fallbackCode(), draft.pieceNet(),
                     pool.values().stream().map(item -> new DeliveryEntryAssistant.Candidate(item.itm8(), item.name(),
                             item.brand(), item.purchasePrice(), sources.get(item.itm8()))).toList()));
         }
@@ -655,12 +730,18 @@ public class DeliveryEntryService {
             }
         }
         for (Draft draft : drafts) {
+            if (draft.anomaly != null && draft.product != null) {
+                draft.flags.add(draft.anomaly + ". Automat przypisał zamiast niego „" + draft.product.name()
+                        + "” (ITM8 " + draft.product.itm8() + "): sprawdź");
+            }
             if (draft.product != null || draft.ean != null) {
                 continue;
             }
             // Kod do przypięcia, gdy artykuł wybierze człowiek w podglądzie.
             draft.linkCode = linkCode(draft).isEmpty() ? null : linkCode(draft);
-            draft.flags.add(draft.badEan != null
+            draft.flags.add(draft.anomaly != null ? draft.anomaly + ". AI nie znalazło właściwego artykułu w kartotece: "
+                    + "przypisz go"
+                    : draft.badEan != null
                     ? "EAN z faktury " + draft.badEan + " jest błędny (zła cyfra kontrolna), a AI nie znalazło "
                             + "artykułu w kartotece: przypisz go"
                     : "AI nie znalazło artykułu w kartotece: przypisz go");
@@ -676,7 +757,7 @@ public class DeliveryEntryService {
             List<String> eans = links.eansLinkedElsewhere(storeId, sellerNip, code);
             for (String ean : eans) {
                 CatalogProduct found = dataEntry.lookup(storeId, List.of(ean)).stream().findFirst().orElse(null);
-                if (found != null) {
+                if (found != null && (found.itm8() == null || !found.itm8().equals(draft.wrongItm8))) {
                     draft.product = found;
                     draft.linkCode = code;
                     draft.notes.add("Bez EAN-u: ten kod dostawcy jest przypięty do tego artykułu w innym sklepie firmy");
@@ -704,8 +785,11 @@ public class DeliveryEntryService {
             if (pieceOrKg(row.invoiceUnit()) || row.unitNet() == null) {
                 continue;
             }
-            Pack known = knownPack(row.unitNet(), draft.product == null ? null : draft.product.purchasePrice(),
-                    row.invoiceName());
+            Pack known = quantityAndPack(row.invoiceName(), row.quantity());
+            if (known == null) {
+                known = knownPack(row.unitNet(), draft.product == null ? null : draft.product.purchasePrice(),
+                        row.invoiceName());
+            }
             if (known != null) {
                 draft.pack = known.size();
                 draft.packSource = known.source();
@@ -714,7 +798,7 @@ public class DeliveryEntryService {
                 }
             } else {
                 questions.add(new DeliveryEntryAssistant.PackQuestion(draft.no, row.invoiceName(),
-                        row.invoiceUnit(), row.unitNet(), draft.product == null ? null : draft.product.name(),
+                        row.invoiceUnit(), row.quantity(), row.unitNet(), draft.product == null ? null : draft.product.name(),
                         draft.product == null ? null : draft.product.purchasePrice()));
             }
         }
@@ -749,7 +833,8 @@ public class DeliveryEntryService {
      * w raporcie kartoteki.
      */
     private void weighed(UUID storeId, List<Draft> drafts) {
-        List<Draft> found = drafts.stream().filter(draft -> draft.product == null
+        // Anomalii nie zamieniamy na nowy artykuł: kod wskazał inny towar, więc artykuł wybiera człowiek.
+        List<Draft> found = drafts.stream().filter(draft -> draft.product == null && draft.anomaly == null
                 && WeighedGoods.fractional(draft.row.quantity()) && WeighedGoods.region(draft.row.invoiceName()) != null)
                 .toList();
         if (found.isEmpty()) {
@@ -1886,7 +1971,8 @@ public class DeliveryEntryService {
     /** Uwagi pozycji, które zależą od artykułu: po zmianie artykułu liczą się od nowa. */
     private static List<String> keptFlags(EntryProposal.Line line) {
         return new ArrayList<>(line.flags().stream()
-                .filter(flag -> !flag.contains("artykułu w kartotece") && !flag.startsWith("Nowy artykuł")
+                .filter(flag -> !flag.contains("artykułu w kartotece") && !flag.startsWith("Anomalia")
+                        && !flag.startsWith("Nowy artykuł")
                         && !flag.startsWith("Nowy EAN") && !flag.startsWith("Cena zakupu")
                         && !flag.startsWith("Stawka VAT") && !flag.startsWith("Brak ceny")
                         && !flag.startsWith("Cena sprzedaży poniżej") && !flag.startsWith("Sztuk w opakowaniu")
@@ -2278,6 +2364,35 @@ public class DeliveryEntryService {
         }
         Integer fromName = PackCount.fromName(invoiceName);
         return fromName == null ? null : new Pack(fromName, "Z nazwy pozycji", null);
+    }
+
+    /** „ilość/sztuk” w nazwie: „M33 10/8 (CE)” przy 10 opakowaniach na fakturze (JORGE, 14.12.2026). */
+    private static final Pattern QUANTITY_AND_PACK =
+            Pattern.compile("(?<![\\d,.])(\\d{1,4})/(\\d{1,3})(?![\\d,./]|\\s*(?:ML|L|G|KG|CL|M)\\b)",
+                    Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Sztuk w opakowaniu z nazwy w zapisie „ilość/sztuk”, gdy pierwsza liczba to ilość opakowań z faktury: „M33 10/8”
+     * przy ilości 10 to 8 sztuk w opakowaniu (model mnożył to na 80). {@code null}: nazwa tego nie podaje.
+     */
+    public static Pack quantityAndPack(String invoiceName, BigDecimal quantity) {
+        if (invoiceName == null || quantity == null || quantity.signum() <= 0
+                || quantity.stripTrailingZeros().scale() > 0) {
+            return null;
+        }
+        Matcher matcher = QUANTITY_AND_PACK.matcher(invoiceName);
+        Pack found = null;
+        while (matcher.find()) {
+            int pack = Integer.parseInt(matcher.group(2));
+            if (new BigDecimal(matcher.group(1)).compareTo(quantity) != 0 || pack < 1) {
+                continue;
+            }
+            if (found != null) {
+                return null;
+            }
+            found = new Pack(pack, "Z nazwy pozycji (ilość/sztuk)", null);
+        }
+        return found;
     }
 
     /** Cena opakowania to prawie dokładnie wielokrotność ceny sztuki z kartoteki (±5%): to tyle sztuk. */

@@ -1,0 +1,109 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { api } from '@/lib/api'
+import type { AiUsageSummary } from '@/lib/types'
+
+/** Artykuł, o który pytano: dane z karty artykułu z chwili odpowiedzi. */
+export type AssistantArticle = {
+  itm8: string
+  ean: string | null
+  name: string | null
+  brand: string | null
+  supplier: string | null
+  unit: string | null
+  active: boolean | null
+  stock: number | null
+  rotation: number | null
+  caseSize: number | null
+  salePrice: number | null
+  purchasePrice: number | null
+  vatPercent: number | null
+  marginPercent: number | null
+  promoPrice: number | null
+  promoFrom: string | null
+  promoTo: string | null
+  cadencier: boolean
+  nomenclature: string | null
+  reportGeneratedAt: string | null
+}
+
+export type AssistantToolCall = { name: string; summary: string }
+
+export type AssistantMessage = {
+  id: string
+  role: 'USER' | 'ASSISTANT'
+  content: string
+  articles: AssistantArticle[]
+  toolCalls: AssistantToolCall[]
+  totalTokens: number | null
+  createdAt: string
+}
+
+export type AssistantConversationSummary = { id: string; title: string; updatedAt: string }
+
+export type AssistantConversation = { id: string; title: string; messages: AssistantMessage[] }
+
+export type AssistantStatus = {
+  configured: boolean
+  lastSaleDate: string | null
+  conversations: AssistantConversationSummary[]
+}
+
+export type AssistantReply = {
+  conversation: AssistantConversationSummary
+  question: AssistantMessage
+  answer: AssistantMessage
+  usage: AiUsageSummary | null
+}
+
+const statusKey = (storeId: string) => ['stores', storeId, 'assistant'] as const
+const conversationKey = (storeId: string, id: string) => ['stores', storeId, 'assistant', 'conversations', id] as const
+
+export function useAssistantStatus(storeId: string) {
+  return useQuery({
+    queryKey: statusKey(storeId),
+    queryFn: () => api<AssistantStatus>(`/stores/${storeId}/assistant`),
+  })
+}
+
+export function useAssistantConversation(storeId: string, id: string | null) {
+  return useQuery({
+    queryKey: conversationKey(storeId, id ?? ''),
+    queryFn: () => api<AssistantConversation>(`/stores/${storeId}/assistant/conversations/${id}`),
+    enabled: id != null,
+  })
+}
+
+/**
+ * Pytanie do asystenta. Odpowiedź od razu trafia do pamięci zapytań rozmowy, żeby nowa rozmowa nie migała
+ * wczytywaniem po przejściu na jej adres.
+ */
+export function useAskAssistant(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { question: string; conversationId: string | null }) =>
+      api<AssistantReply>(`/stores/${storeId}/assistant/ask`, { method: 'POST', json: body }),
+    onSuccess: (reply) => {
+      queryClient.setQueryData<AssistantConversation>(conversationKey(storeId, reply.conversation.id), (current) => ({
+        id: reply.conversation.id,
+        title: reply.conversation.title,
+        messages: [...(current?.messages ?? []), reply.question, reply.answer],
+      }))
+    },
+  })
+}
+
+export function useDeleteAssistantConversation(storeId: string) {
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/stores/${storeId}/assistant/conversations/${id}`, { method: 'DELETE' }),
+  })
+}
+
+export function useRestoreAssistantConversation(storeId: string) {
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<AssistantConversationSummary>(`/stores/${storeId}/assistant/conversations/${id}/restore`, {
+        method: 'POST',
+      }),
+  })
+}

@@ -32,7 +32,8 @@ public enum PermissionCategory {
     BUTCHER_PRODUCTION("Rzeźnia: karty HACCP i receptury wędzarni", "Karty produkcji wędlin z rozchodem surowca i przypraw z numerami partii z przyjęć"),
     ACCOUNTS("Zakładanie kont", "Podgląd: lista kont z dostępem do sklepu. Edycja: zakładanie kont pracownikom (zaproszenie e-mailem, konto zawsze ze stanowiskiem) i ponowne linki aktywacyjne"),
     DELIVERY_INTAKE("Przyjęcie dostaw", "Podgląd: zgłaszanie dostaw telefonem (zdjęcia, dostawca, rozbieżności, temperatura), lista i rejestr temperatur. Edycja: potwierdzanie i anulowanie dostaw w Nowych dostawach"),
-    SUPPLIER_OFFERS("Oferty hurtowni", "Podgląd: oferty z maili od hurtowni ze zdjęciami, cenami i porównaniem z kartoteką. Edycja: pobranie poczty od razu");
+    SUPPLIER_OFFERS("Oferty hurtowni", "Podgląd: oferty z maili od hurtowni ze zdjęciami, cenami i porównaniem z kartoteką. Edycja: pobranie poczty od razu"),
+    ASSISTANT("Asystent AI", "Czat z asystentem, który odpowiada na pytania o sprzedaż, zakupy i marżę. Dane pokazuje tylko z narzędzi, do których osoba ma dostęp (Raporty, Magazyn, Wprowadzanie danych)");
 
     private final String label;
     private final String description;

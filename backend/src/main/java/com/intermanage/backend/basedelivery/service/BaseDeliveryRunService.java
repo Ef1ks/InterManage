@@ -85,6 +85,9 @@ public class BaseDeliveryRunService {
     /** Dostawca nowych artykułów spożywczych z bazy w CADBEZP (alkohol zostaje na swoim, 88110). */
     static final String ARTICLES_SUPPLIER = "539";
     private static final String PRODUCT_FILE_LABEL = "Nowe artykuły";
+    /** Łączna wartość różnic (zł netto), poniżej której automat kończy dostawę bez zatrzymania. */
+    static final BigDecimal SMALL_DIFFERENCES_LIMIT = BigDecimal.ONE;
+    private static final String SMALL_DIFFERENCES = "Drobne różnice poniżej 1 zł (";
     static final String NOTE_FILE_FOLDER = "base-delivery-note-file";
     private static final String NOTE_FILE_LABEL = "Plik dostawy dla programu sklepu";
     /** Początek błędu „Zbierz brakujące ITM8”, gdy w Obsłudze BL bazy nie ma żadnego pliku bonu ({@code Itm8Macro}). */
@@ -576,7 +579,9 @@ public class BaseDeliveryRunService {
                 }
                 case APPLY -> next(run, BaseDeliveryRun.Stage.RECEIVE, List.of(), userId, null);
                 case RECEIVE -> check(run, userId);
-                case CLOSE -> run.done(null);
+                // Zaakceptowane drobne różnice zostają w opisie zakończonego przebiegu.
+                case CLOSE -> run.done(run.getMessage() != null && run.getMessage().startsWith(SMALL_DIFFERENCES)
+                        ? run.getMessage().replace(", zakończenie dostaw", "") : null);
                 case ARTICLES, NOTE_FILE, DONE -> {
                 }
             }
@@ -629,6 +634,16 @@ public class BaseDeliveryRunService {
             }
         }
         List<BaseDifferences.Difference> differences = BaseDifferences.find(delivery.lines(), notes);
+        // Różnice o łącznej wartości poniżej 1 zł to drobne resztki (zaokrąglenia, grosze na cenie), których nie
+        // trzeba poprawiać: dostawa kończy się jak bez różnic, a opis zostaje w przebiegu.
+        BigDecimal value = differences.isEmpty() ? null : BaseDifferences.value(differences);
+        if (problems.isEmpty() && value != null && value.compareTo(SMALL_DIFFERENCES_LIMIT) < 0) {
+            run.running(BaseDeliveryRun.Stage.CLOSE,
+                    job(run.getStoreId(), run.getDeliveryId(), BaseDeliveryRun.Stage.CLOSE, List.of(), userId).id(),
+                    SMALL_DIFFERENCES + differences.size() + ", razem " + value.toPlainString().replace('.', ',')
+                            + " zł): zaakceptowane, zakończenie dostaw");
+            return;
+        }
         if (!problems.isEmpty() || !differences.isEmpty()) {
             List<String> parts = new ArrayList<>();
             if (!differences.isEmpty()) {

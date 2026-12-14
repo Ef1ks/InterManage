@@ -1287,6 +1287,13 @@ POST /senders | Dodanie hurtowni do ofert
 DELETE /senders/{senderId} | Usunięcie hurtowni z ofert
 POST /senders/{senderId}/restore | Przywrócenie hurtowni do ofert
 
+== Asystent AI | ~/assistant
+GET | Asystent AI: rozmowy
+GET /conversations/{conversationId} | Rozmowa z asystentem AI
+POST /ask | Pytanie do asystenta AI
+DELETE /conversations/{conversationId} | Usunięcie rozmowy z asystentem AI
+POST /conversations/{conversationId}/restore | Przywrócenie rozmowy z asystentem AI
+
 == Zadania | ~/tasks
 GET /mine | Moje zadania
 GET | Zadania sklepu

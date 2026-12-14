@@ -28,6 +28,7 @@ export type PermissionCategory =
   | 'ACCOUNTS'
   | 'DELIVERY_INTAKE'
   | 'SUPPLIER_OFFERS'
+  | 'ASSISTANT'
 
 /**
  * Kategorie, które są narzędziem z własną stroną (DASHBOARD to tylko zawartość pulpitu, CHAT to zarządzanie czatem,
@@ -3929,6 +3930,7 @@ export type AiFeature =
   | 'DELIVERY_ENTRY'
   | 'DELIVERY_INVOICE_PICK'
   | 'LEAFLET_NAME_CHECK'
+  | 'ASSISTANT'
 
 export type AiUsageFigures = {
   requests: number

@@ -19,5 +19,7 @@ public enum AiFeature {
     /** Wybór faktury dostawy ze zdjęcia WZ, gdy dostawca ma kilka faktur z tych samych dni. */
     DELIVERY_INVOICE_PICK,
     /** Opracowanie gazetki: czy artykuł z kartoteki znaleziony po EAN-ie to towar z gazetki (porównanie nazw). */
-    LEAFLET_NAME_CHECK
+    LEAFLET_NAME_CHECK,
+    /** Asystent AI: odpowiedzi na pytania o sprzedaż, zakupy i marżę przez narzędzia aplikacji. */
+    ASSISTANT
 }

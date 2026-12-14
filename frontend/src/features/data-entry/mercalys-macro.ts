@@ -83,6 +83,36 @@ export type MacroDocument = {
  * (PDFPRINTALL, odtwarzacz od wersji 51), bez niego są tylko zamykane. CRLF jak w Windows. To samo makro na komputer
  * sklepu składa serwer (`InvoiceCloseMacro`): zmiana ekranów = zmiana w obu.
  */
+const BL_OPEN_ATTEMPTS = 4
+const BL_OPEN_WAIT_MS = 15000
+const BL_RETRY_PAUSE_MS = 5000
+const BL_LAST_WAIT_MS = 60000
+
+/**
+ * Obsługa BL po integracji, jak `InvoiceCloseMacro.openBlScreen`. Mercalys po integracji jeszcze pracuje i po cichu odrzuca
+ * klik w menu (makro padało raz dziennie na „nie pojawił się btnB4_CreationCommande”, ponowione po 2 min przechodziło),
+ * więc klik z czekaniem i przerwą jest powtarzany, a ostatnia próba zatrzymuje makro z opisem; razem ok. 2,5 min.
+ */
+function openBlScreenLines() {
+  const lines: string[] = []
+  for (let attempt = 1; attempt <= BL_OPEN_ATTEMPTS; attempt++) {
+    const retry = `bl-proba-${attempt + 1}`
+    lines.push(
+      `WEBOPEN|${WINDOW}|${MENU.directDeliveries}|${MENU.blScreen}`,
+      `WEBIFSEEN|${WINDOW}|${BL_SCREEN.createCodeButton}|${retry}|${BL_OPEN_WAIT_MS}`,
+      'WEBGOTO|bl-otwarte',
+      `LABEL|${retry}`,
+      `SLEEP|${BL_RETRY_PAUSE_MS}`,
+    )
+  }
+  lines.push(
+    `WEBOPEN|${WINDOW}|${MENU.directDeliveries}|${MENU.blScreen}|${BL_SCREEN.createCodeButton}`,
+    `WEBWAIT|${WINDOW}|${BL_SCREEN.createCodeButton}||${BL_LAST_WAIT_MS}`,
+    'LABEL|bl-otwarte',
+  )
+  return lines
+}
+
 export function buildDeliveryMacro(documents: MacroDocument[], print = false) {
   const bl = BL_SCREEN
   const order = ORDER_SCREEN
@@ -105,8 +135,7 @@ export function buildDeliveryMacro(documents: MacroDocument[], print = false) {
       `SLEEP|${AFTER_RESULT_BACK_MS}`,
       // Po integracji strona potrafi się wczytywać dłużej niż 10 s klików w menu („Nie ma przycisku”).
       `WEBWAIT|${WINDOW}|${MENU.purchasesTab}||${PAGE_TIMEOUT_MS}`,
-      `WEBOPEN|${WINDOW}|${MENU.directDeliveries}|${MENU.blScreen}|${bl.createCodeButton}`,
-      `WEBWAIT|${WINDOW}|${bl.createCodeButton}||${PAGE_TIMEOUT_MS}`,
+      ...openBlScreenLines(),
       `WEBROWS|${WINDOW}|${GRID}|${bl.orderColumn}|${bl.createCodeButton}|${bl.nextPageButton}|${documents.length}|${DIALOG}|${bl.confirmText}|${bl.confirmButton}`,
       `WEBOPEN|${WINDOW}|${MENU.orders}|${MENU.orderEntry}|${order.criterion}`,
       `WEBWAIT|${WINDOW}|${order.criterion}`,

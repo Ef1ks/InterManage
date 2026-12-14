@@ -50,6 +50,10 @@ public final class InvoiceCloseMacro {
     private static final String BL_NEXT_PAGE = "pgrDetail_ibtSuivant";
     private static final String BL_CONFIRM_TEXT = "wygenerowane";
     private static final String BL_CONFIRM_BUTTON = "Fermer";
+    private static final int BL_OPEN_ATTEMPTS = 4;
+    private static final int BL_OPEN_WAIT_MS = 15000;
+    private static final int BL_RETRY_PAUSE_MS = 5000;
+    private static final int BL_LAST_WAIT_MS = 60000;
 
     private static final String ORDER_CRITERION = "lstZ1_Critere_TxtBox";
     private static final String ORDER_CRITERION_KEYS = "3{Enter}";
@@ -108,9 +112,9 @@ public final class InvoiceCloseMacro {
                 "LABEL|bez-integracji",
                 "SLEEP|" + AFTER_RESULT_BACK_MS,
                 // Po integracji strona potrafi się wczytywać dłużej niż 10 s klików w menu („Nie ma przycisku”).
-                "WEBWAIT|" + WINDOW + "|" + PURCHASES_TAB + "||" + PAGE_TIMEOUT_MS,
-                "WEBOPEN|" + WINDOW + "|" + DIRECT_DELIVERIES + "|" + BL_SCREEN + "|" + BL_CREATE_CODE,
-                "WEBWAIT|" + WINDOW + "|" + BL_CREATE_CODE + "||" + PAGE_TIMEOUT_MS,
+                "WEBWAIT|" + WINDOW + "|" + PURCHASES_TAB + "||" + PAGE_TIMEOUT_MS));
+        out.addAll(openBlScreen());
+        out.addAll(List.of(
                 "WEBROWS|" + WINDOW + "|" + GRID + "|" + BL_ORDER_COLUMN + "|" + BL_CREATE_CODE + "|" + BL_NEXT_PAGE
                         + "|" + documents.size() + "|" + DIALOG + "|" + BL_CONFIRM_TEXT + "|" + BL_CONFIRM_BUTTON,
                 "WEBOPEN|" + WINDOW + "|" + ORDERS + "|" + ORDER_ENTRY + "|" + ORDER_CRITERION,
@@ -131,5 +135,27 @@ public final class InvoiceCloseMacro {
                 "WEBCLICK|" + WINDOW + "|" + ARTICLE_TAB,
                 "WINMIN|" + PROGRAM_WINDOW));
         return String.join("\r\n", out) + "\r\n";
+    }
+
+    /**
+     * Obsługa BL po integracji. Mercalys po integracji jeszcze pracuje i po cichu odrzuca klik w menu: przy 4 klikach co
+     * 5 s (sam WEBOPEN) makro padało raz dziennie na „nie pojawił się btnB4_CreationCommande”, a ponowione po 2 min
+     * przechodziło (produkcja 7-12.12.2026). Klik z czekaniem i przerwą jest więc powtarzany, a ostatnia próba
+     * (WEBOPEN z oczekiwanym przyciskiem i dłuższym czekaniem) zatrzymuje makro z opisem; razem ok. 2,5 min.
+     */
+    static List<String> openBlScreen() {
+        List<String> out = new ArrayList<>();
+        for (int attempt = 1; attempt <= BL_OPEN_ATTEMPTS; attempt++) {
+            String retry = "bl-proba-" + (attempt + 1);
+            out.add("WEBOPEN|" + WINDOW + "|" + DIRECT_DELIVERIES + "|" + BL_SCREEN);
+            out.add("WEBIFSEEN|" + WINDOW + "|" + BL_CREATE_CODE + "|" + retry + "|" + BL_OPEN_WAIT_MS);
+            out.add("WEBGOTO|bl-otwarte");
+            out.add("LABEL|" + retry);
+            out.add("SLEEP|" + BL_RETRY_PAUSE_MS);
+        }
+        out.add("WEBOPEN|" + WINDOW + "|" + DIRECT_DELIVERIES + "|" + BL_SCREEN + "|" + BL_CREATE_CODE);
+        out.add("WEBWAIT|" + WINDOW + "|" + BL_CREATE_CODE + "||" + BL_LAST_WAIT_MS);
+        out.add("LABEL|bl-otwarte");
+        return out;
     }
 }

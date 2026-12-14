@@ -669,6 +669,58 @@ namespace Intermanage.Collector
         public DateTime Created { get { return created; } }
         public DateTime Removed { get { return removed; } }
 
+        /// <summary>
+        /// Menu → Wyślij listę jeszcze raz: wysłana i niezmieniona lista nie ma czego wysłać (idą same zmiany), więc
+        /// wszystkie widoczne pozycje wracają do wysłania w pełnej ilości, a usunięte po wysyłce wypadają (poszłyby
+        /// z ujemną ilością). Na podstawce program pyta o wysyłkę; serwer dostaje ją jako nową listę.
+        /// </summary>
+        public int MarkAllUnsent()
+        {
+            lock (gate)
+            {
+                int count = 0;
+                for (int i = lines.Count - 1; i >= 0; i--)
+                {
+                    ProtocolLine line = lines[i] as ProtocolLine;
+                    if (line == null)
+                    {
+                        continue;
+                    }
+                    if (line.Hidden)
+                    {
+                        lines.RemoveAt(i);
+                    }
+                    else
+                    {
+                        line.Sent = 0;
+                        count++;
+                    }
+                }
+                Save();
+                return count;
+            }
+        }
+
+        /// <summary>Żadna pozycja nie poszła jeszcze w tej ilości (pierwsza wysyłka albo „Wyślij listę jeszcze raz”).</summary>
+        public bool NothingSent
+        {
+            get
+            {
+                lock (gate)
+                {
+                    foreach (ListLine line in lines)
+                    {
+                        ProtocolLine protocol = line as ProtocolLine;
+                        if (protocol != null && protocol.Sent != 0)
+                        {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
+
         /// <summary>Usunięta i bez niczego do wysłania: nie ma jej na liście list.</summary>
         public bool Gone
         {

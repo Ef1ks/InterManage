@@ -1,6 +1,7 @@
 package com.intermanage.backend.basedelivery.component;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -132,6 +133,31 @@ public final class BaseDifferences {
         result.sort(Comparator.comparingInt((Difference difference) -> ORDER.indexOf(difference.kind()))
                 .thenComparing(Difference::name, Comparator.nullsLast(Comparator.naturalOrder())));
         return result;
+    }
+
+    /**
+     * Łączna wartość różnic w złotych netto (zakup): ilość × cena przy brakach, nadwyżkach i ilościach, różnica ceny ×
+     * ilość przy cenach. Wartości bez znaku, żeby brak jednego artykułu nie znosił się z nadwyżką innego. {@code null},
+     * gdy któraś różnica ilości nie ma ceny (wartości nie da się policzyć).
+     */
+    public static BigDecimal value(List<Difference> differences) {
+        double total = 0;
+        for (Difference difference : differences) {
+            if ("price".equals(difference.kind())) {
+                if (difference.sheetPrice() == null || difference.programPrice() == null) {
+                    return null;
+                }
+                total += Math.abs(difference.sheetPrice() - difference.programPrice()) * difference.sheetQuantity();
+            } else {
+                Double price = difference.sheetPrice() != null ? difference.sheetPrice() : difference.programPrice();
+                if (price == null || Double.isNaN(price)) {
+                    return null;
+                }
+                double program = difference.programQuantity() == null ? 0 : difference.programQuantity();
+                total += Math.abs(difference.sheetQuantity() - program) * price;
+            }
+        }
+        return BigDecimal.valueOf(total).setScale(2, RoundingMode.HALF_UP);
     }
 
     private static int find(int[] parent, int index) {

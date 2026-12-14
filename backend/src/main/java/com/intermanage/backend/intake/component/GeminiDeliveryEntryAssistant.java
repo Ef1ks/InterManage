@@ -24,6 +24,8 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             (opakowanie zbiorcze, display, karton, zgrzewka). Dla każdej podaj packSize: ile sztuk sprzedawanych
             klientowi jest w tej jednostce. Wskazówki: liczba w nazwie (np. "12x", "x24", "a'6"), cena faktury
             podzielona przez ostatnią cenę zakupu sztuki z kartoteki (catalogPurchase), nazwa z kartoteki.
+            quantity to ilość tych opakowań na fakturze: liczba w nazwie równa quantity to liczba opakowań, nie
+            sztuki w opakowaniu, i nie mnożysz przez nią (np. "M33 10/8" przy quantity=10 to packSize 8, nie 80).
             Gdy jednostka to już sztuka, podaj 1. Gdy nie jesteś pewny, pomiń pozycję. Nie zgaduj.""";
     static final String LINK_INSTRUCTION = """
             Sklep spożywczy Intermarché wprowadza fakturę. Pozycje nie mają kodu EAN (code to kod dostawcy albo
@@ -42,6 +44,16 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             (ta sama marka, rodzaj, smak, wariant i gramatura; podobna cena zakupu purchasePrice do unitNet). Inny smak,
             inna gramatura, inny wariant albo wielopak zamiast sztuki to NIE jest ten sam towar. Gdy nie masz pewności,
             pomiń pozycję: wtedy powstanie nowy artykuł. Pomyłka kosztuje więcej niż brak odpowiedzi.""";
+    static final String CHECK_INSTRUCTION = """
+            Sklep spożywczy Intermarché wprowadza fakturę dostawcy (supplier). Każda pozycja ma artykuł z kartoteki
+            sklepu znaleziony po kodzie z faktury (code: EAN, kod wagi z nazwy albo kod dostawcy przypięty wcześniej).
+            Bywa, że kod wskazuje zupełnie inny towar: kod wagi 2… dostawcy to w sklepie inny artykuł, literówka
+            w kodzie, złe przypięcie. Dla każdej pozycji podaj same=false TYLKO, gdy artykuł z kartoteki (catalogName,
+            catalogBrand, catalogGroup = podrodzina) to wyraźnie INNY RODZAJ towaru niż invoiceName (np. "OGONY WP"
+            kontra "PANIX PIWOSZKI RYBNE", chipsy kontra płyn do naczyń) albo towar, którego ten dostawca na pewno nie
+            sprzedaje (zakłady mięsne a kosmetyk). Skróty nazw, inna kolejność słów, inna gramatura, smak, wariant albo
+            marka tego samego rodzaju towaru to same=true. Przy same=false w reason krótko po polsku, czym się różnią
+            (np. "na fakturze ogony wieprzowe, w kartotece przekąska rybna"). Gdy nie masz pewności, same=true.""";
 
     private static final Map<String, Object> INTEGER = Map.of("type", "INTEGER");
     private static final Map<String, Object> STRING = Map.of("type", "STRING");
@@ -67,7 +79,8 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
         StringBuilder text = new StringBuilder();
         for (PackQuestion q : questions) {
             text.append("no=").append(q.no()).append("; invoiceName=").append(q.invoiceName())
-                    .append("; invoiceUnit=").append(q.invoiceUnit()).append("; unitNet=").append(plain(q.unitNet()))
+                    .append("; invoiceUnit=").append(q.invoiceUnit()).append("; quantity=").append(plain(q.quantity()))
+                    .append("; unitNet=").append(plain(q.unitNet()))
                     .append("; catalogName=").append(q.catalogName() == null ? "" : q.catalogName())
                     .append("; catalogPurchase=").append(plain(q.catalogPurchase())).append('\n');
         }
@@ -128,6 +141,34 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
     @Override
     public Map<Integer, String> sameProducts(List<LinkQuestion> questions) {
         return choose(SAME_INSTRUCTION, questions);
+    }
+
+    @Override
+    public Map<Integer, String> mismatches(String supplierName, List<CheckQuestion> questions) {
+        if (questions.isEmpty()) {
+            return Map.of();
+        }
+        StringBuilder text = new StringBuilder("supplier=").append(supplierName == null ? "" : supplierName)
+                .append('\n');
+        for (CheckQuestion q : questions) {
+            text.append("no=").append(q.no()).append("; invoiceName=").append(q.invoiceName())
+                    .append("; code=").append(q.code() == null ? "" : q.code())
+                    .append("; catalogName=").append(q.catalogName())
+                    .append("; catalogBrand=").append(q.catalogBrand() == null ? "" : q.catalogBrand())
+                    .append("; catalogGroup=").append(q.catalogGroup() == null ? "" : q.catalogGroup()).append('\n');
+        }
+        JsonNode node = gemini.generate(model, AiFeature.DELIVERY_ENTRY, body(CHECK_INSTRUCTION, text.toString(),
+                Map.of("no", INTEGER, "same", Map.of("type", "BOOLEAN"), "reason", STRING)));
+        Set<Integer> asked = new HashSet<>(questions.stream().map(CheckQuestion::no).toList());
+        Map<Integer, String> result = new HashMap<>();
+        for (JsonNode item : node.path("items")) {
+            int no = item.path("no").asInt(-1);
+            if (asked.contains(no) && item.path("same").isBoolean() && !item.path("same").asBoolean()) {
+                String reason = item.path("reason").isString() ? item.path("reason").asString().strip() : "";
+                result.put(no, reason.length() > 160 ? reason.substring(0, 160) : reason);
+            }
+        }
+        return result;
     }
 
     private static Map<String, Object> body(String instruction, String text, Map<String, Object> itemProperties) {

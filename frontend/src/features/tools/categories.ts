@@ -19,6 +19,7 @@ import {
   SheetIcon,
   PackageCheckIcon,
   ShoppingCartIcon,
+  SparklesIcon,
   TimerIcon,
   UserCogIcon,
   TrophyIcon,
@@ -59,6 +60,7 @@ export const TOOL_ROUTES: Record<ToolCategory, { path: string; icon: LucideIcon 
   SHELF_MAP: { path: '/mapa-sklepu', icon: MapIcon },
   BUTCHER_PRODUCTION: { path: '/karty-haccp', icon: HamIcon },
   SUPPLIER_OFFERS: { path: '/oferty-hurtowni', icon: MailOpenIcon },
+  ASSISTANT: { path: '/asystent', icon: SparklesIcon },
 }
 
 /** Czy kategoria to narzędzie ze stroną (a nie np. zawartość pulpitu). */

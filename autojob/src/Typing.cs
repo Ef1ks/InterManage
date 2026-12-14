@@ -44,15 +44,17 @@ static class Typing
 
     public static void Send(string ahk)
     {
+        var caps = CapsLockOn();
         foreach (var key in Translate(ahk))
         {
-            SendKeys.SendWait(key);
+            SendKeys.SendWait(caps ? ForCapsLock(key) : key);
             Thread.Sleep(Delay);
         }
     }
 
     public static void SendText(string text)
     {
+        var caps = CapsLockOn();
         foreach (var c in text)
         {
             if (c == '\r')
@@ -60,11 +62,36 @@ static class Typing
             if (c == '\n')
                 SendKeys.SendWait("{ENTER}");
             else if (VkKeyScan(c) != -1)
-                SendKeys.SendWait(Literal(c));
+                SendKeys.SendWait(Literal(caps ? SwapCase(c) : c));
             else
                 SendUnicode(c);
             Thread.Sleep(Delay);
         }
+    }
+
+    /// <summary>
+    /// Włączony Caps Lock odwraca wielkość liter wysłanych przez SendKeys („p:\…” zamiast „P:\…”), więc ścieżka CADBEZP
+    /// w oknie wyboru pliku nie przechodziła sprawdzenia, a hasło Mercalys byłoby złe (14.12.2026). Przy włączonym Caps Lock
+    /// wysyłamy litery z odwróconą wielkością, a Caps Lock zostaje, jak ustawił go pracownik. Czytamy tylko stan
+    /// przełącznika (GetKeyState przez IsKeyLocked), nie GetAsyncKeyState (dla SentinelOne to keylogger).
+    /// </summary>
+    static bool CapsLockOn()
+    {
+        try { return Control.IsKeyLocked(Keys.CapsLock); }
+        catch { return false; }
+    }
+
+    static char SwapCase(char c) =>
+        char.IsUpper(c) ? char.ToLowerInvariant(c) : char.IsLower(c) ? char.ToUpperInvariant(c) : c;
+
+    /// <summary>Sama litera bez Ctrl i Alt (z nimi skrót działa tak samo przy Caps Lock, np. ^a), też jako {a 3}.</summary>
+    static string ForCapsLock(string key)
+    {
+        if (key.Length == 1)
+            return SwapCase(key[0]).ToString();
+        if (key.Length > 4 && key[0] == '{' && key[2] == ' ' && char.IsLetter(key[1]))
+            return "{" + SwapCase(key[1]) + key.Substring(2);
+        return key;
     }
 
     /// <summary>

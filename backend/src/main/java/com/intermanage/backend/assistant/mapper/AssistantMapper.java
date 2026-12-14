@@ -1,0 +1,60 @@
+package com.intermanage.backend.assistant.mapper;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+
+import com.intermanage.backend.assistant.dto.AssistantArticle;
+import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
+import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
+import com.intermanage.backend.assistant.dto.AssistantMessageResponse;
+import com.intermanage.backend.assistant.dto.AssistantToolCall;
+import com.intermanage.backend.assistant.entity.AssistantConversation;
+import com.intermanage.backend.assistant.entity.AssistantMessage;
+import com.intermanage.backend.sales.dto.SalesArticleResponse;
+
+@Mapper
+public interface AssistantMapper {
+
+    AssistantConversationSummary toSummary(AssistantConversation conversation);
+
+    @Mapping(target = "id", source = "conversation.id")
+    @Mapping(target = "title", source = "conversation.title")
+    @Mapping(target = "messages", source = "messages")
+    AssistantConversationResponse toConversation(AssistantConversation conversation,
+            List<AssistantMessageResponse> messages);
+
+    @Mapping(target = "id", source = "message.id")
+    @Mapping(target = "role", source = "message.role")
+    @Mapping(target = "content", source = "message.content")
+    @Mapping(target = "totalTokens", source = "message.totalTokens")
+    @Mapping(target = "createdAt", source = "message.createdAt")
+    @Mapping(target = "articles", source = "articles")
+    @Mapping(target = "toolCalls", source = "toolCalls")
+    AssistantMessageResponse toMessage(AssistantMessage message, List<AssistantArticle> articles,
+            List<AssistantToolCall> toolCalls);
+
+    @Mapping(target = "itm8", source = "article.itm8")
+    @Mapping(target = "ean", source = "article.ean")
+    @Mapping(target = "name", source = "article.name")
+    @Mapping(target = "brand", source = "article.brand")
+    @Mapping(target = "supplier", source = "article.supplier")
+    @Mapping(target = "unit", source = "article.unit")
+    @Mapping(target = "active", source = "article.active")
+    @Mapping(target = "stock", source = "article.stock")
+    @Mapping(target = "rotation", source = "article.rotation")
+    @Mapping(target = "caseSize", source = "article.caseSize")
+    @Mapping(target = "salePrice", source = "article.salePrice")
+    @Mapping(target = "purchasePrice", source = "article.purchasePrice")
+    @Mapping(target = "vatPercent", source = "article.vatPercent")
+    @Mapping(target = "promoPrice", source = "article.promoPrice")
+    @Mapping(target = "promoFrom", source = "article.promoFrom")
+    @Mapping(target = "promoTo", source = "article.promoTo")
+    @Mapping(target = "cadencier", source = "article.cadencier")
+    @Mapping(target = "reportGeneratedAt", source = "article.reportGeneratedAt")
+    @Mapping(target = "nomenclature", source = "nomenclature")
+    @Mapping(target = "marginPercent", source = "marginPercent")
+    AssistantArticle toArticle(SalesArticleResponse article, String nomenclature, BigDecimal marginPercent);
+}

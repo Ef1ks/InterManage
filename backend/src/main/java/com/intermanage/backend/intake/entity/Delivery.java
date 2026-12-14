@@ -6,10 +6,12 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 import com.intermanage.backend.auth.entity.AppUser;
+import com.intermanage.backend.intake.component.DeliveryLiveListener;
 import com.intermanage.backend.supplier.entity.Supplier;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
@@ -25,6 +27,7 @@ import jakarta.persistence.Table;
  */
 @Entity
 @Table(name = "deliveries")
+@EntityListeners(DeliveryLiveListener.class)
 public class Delivery {
 
     @Id

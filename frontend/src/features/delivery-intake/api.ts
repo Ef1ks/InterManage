@@ -2,6 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tans
 
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { api, downloadFile, printFile } from '@/lib/api'
+import { livePoll, minutes } from '@/lib/poll'
 import type {
   DeliveryInvoiceCandidate,
   DeliveryKind,
@@ -36,7 +37,10 @@ export type DeliveryFilters = {
   stage: '' | 'WAITING_INVOICE' | 'READY' | 'PREVIEW' | 'IN_PROGRESS' | 'PROBLEM'
 }
 
-/** Lista „Nowe dostawy” po 20, kolejne strony przy przewijaniu; odświeżana co minutę (zgłoszenia z telefonu). */
+/**
+ * Lista „Nowe dostawy” po 20, kolejne strony przy przewijaniu. Każdą zmianę dostawy serwer ogłasza wiadomością na żywo
+ * (`deliveries`), więc odpytywanie to tylko zapas: co 5 minut przy działającym strumieniu, bez niego co 30 s.
+ */
 export function useIntakeDeliveryPages(storeId: string, view: DeliveryView, filters: DeliveryFilters) {
   return useInfiniteQuery({
     queryKey: [...intakeKey(storeId), 'page', view, filters],
@@ -55,7 +59,7 @@ export function useIntakeDeliveryPages(storeId: string, view: DeliveryView, filt
     getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
     // Przy zmianie filtrów lista nie znika, tylko podmienia się po wczytaniu.
     placeholderData: keepPreviousData,
-    refetchInterval: 60_000,
+    refetchInterval: livePoll(30_000, minutes(5)),
   })
 }
 

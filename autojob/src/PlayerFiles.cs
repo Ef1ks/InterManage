@@ -332,32 +332,14 @@ sealed partial class Player
         return OpenWindows(title).Count == 0 ? "" : "Program PDF nie zamknął się sam, zamknij PDF-y ręcznie.";
     }
 
-    /// <summary>Puste okna programu PDF zostawione w trakcie makra (zamykane na jego końcu).</summary>
-    readonly HashSet<IntPtr> keptPdfFrames = new();
-
-    /// <summary>Pusty Acrobat albo SumatraPDF (bez dokumentu): nie bon, tylko program czekający na kolejny PDF.</summary>
-    static bool IsEmptyPdfFrame(IntPtr hwnd) => !PdfHasDocument(Win.Title(hwnd)) && IsPdfProgram(hwnd);
-
-    /// <summary>Okna do zamknięcia: bez pustych okien programu PDF zostawionych na kolejne bony.</summary>
-    static List<IntPtr> OpenWindows(string title) => Win.List(title).FindAll(hwnd => !IsEmptyPdfFrame(hwnd));
-
-    /// <summary>Na końcu makra zamyka puste okna programu PDF, które makro zostawiło (bez czekania).</summary>
-    void CloseKeptPdfFrames()
-    {
-        foreach (var hwnd in keptPdfFrames)
-        {
-            if (Win.Exists(hwnd) && IsEmptyPdfFrame(hwnd))
-                Win.Close(hwnd);
-        }
-        keptPdfFrames.Clear();
-    }
+    /// <summary>Okna programu PDF do zamknięcia, także puste (sam program bez dokumentu też musi się zakończyć).</summary>
+    static List<IntPtr> OpenWindows(string title) => Win.List(title);
 
     /// <summary>
-    /// Zamyka dokumenty PDF po kolei (Ctrl+W), a sam program zostaje pusty i schowany do końca makra. Zamknięcie całego
-    /// okna kończyło Acrobata, a Mercalys otwierał w tym czasie kolejny bon w kończącym się programie: pierwszy PDF się
-    /// zamykał, przy następnym Acrobat i Mercalys stawały (każde pierwsze „Wprowadź dostawę z bazy” od 7.12.2026).
-    /// Klawisze idą tylko do aktywnego okna PDF (inaczej Ctrl+W trafiłby w Mercalys). Gdy dokumentu nie da się zamknąć,
-    /// okno dostaje WM_CLOSE, a zawieszone albo dalej otwarte (np. okienko błędu Acrobata) kończy program siłą; true, gdy tak było.
+    /// Zamyka całe okno programu PDF (WM_CLOSE), razem ze wszystkimi dokumentami. Mercalys czeka, aż program PDF się
+    /// zakończy: samo zamknięcie dokumentów (Ctrl+W, RetiloDo 1.10-1.11) zostawiało Acrobata włączonego i Mercalys stał.
+    /// Acrobat zajęty otwieraniem kolejnego bonu dostaje do 30 s, zanim okno dostanie WM_CLOSE. Gdy okno dalej jest
+    /// (np. pytanie o zapis), Ctrl+W, a zawieszone albo dalej otwarte kończy program siłą; true, gdy tak było.
     /// </summary>
     bool ClosePdfWindow(IntPtr hwnd)
     {
@@ -367,20 +349,6 @@ sealed partial class Player
             var hungUntil = Tick + 30000;
             while (Win.Exists(hwnd) && !Win.Responds(hwnd) && Tick < hungUntil)
                 Pause(500);
-            for (var i = 0; i < 20; i++)
-            {
-                if (!Win.Exists(hwnd))
-                    return false;
-                var name = Win.Title(hwnd);
-                if (!PdfHasDocument(name))
-                {
-                    keptPdfFrames.Add(hwnd);
-                    Win.MinimizeAsync(hwnd);
-                    return false;
-                }
-                if (ClosePdfDocument(hwnd, name) != "")
-                    break;
-            }
         }
         Win.Close(hwnd);
         if (Win.WaitClose(hwnd, 3000, Pause))
@@ -493,12 +461,11 @@ sealed partial class Player
                     if (!Win.Exists(hwnd))
                         break;
                     var name = Win.Title(hwnd);
-                    // Po zamknięciu ostatniej karty Acrobat zostaje pustym oknem („Adobe Acrobat Reader”): to nie bon. Zostaje
-                    // schowany do końca makra, bo kończący się Acrobat zawieszał się na kolejnym bonie z Mercalys.
+                    // Po zamknięciu ostatniej karty Acrobat zostaje pustym oknem („Adobe Acrobat Reader”): to nie bon, ale
+                    // program trzeba zamknąć całym oknem, bo Mercalys czeka na jego zakończenie.
                     if (!PdfHasDocument(name))
                     {
-                        keptPdfFrames.Add(hwnd);
-                        Win.MinimizeAsync(hwnd);
+                        ClosePdfWindow(hwnd);
                         break;
                     }
                     var problem = "";
@@ -698,6 +665,7 @@ sealed partial class Player
         var deadline = Tick + timeoutMs;
         var last = "";
         var changedAt = Tick;
+        var seenAny = false;
         while (true)
         {
             var signature = new StringBuilder();
@@ -709,7 +677,11 @@ sealed partial class Player
                 last = current;
                 changedAt = Tick;
             }
-            if ((current != "" && Tick - changedAt >= 4000) || Tick >= deadline)
+            seenAny |= current != "";
+            // Okna były i wszystkie zniknęły (ktoś zamknął PDF-y ręcznie): nie czekamy do końca limitu linii, bo makro
+            // stało wtedy kilka minut, choć nie było już czego zamykać.
+            if ((current != "" && Tick - changedAt >= 4000) || (current == "" && seenAny && Tick - changedAt >= 2000)
+                || Tick >= deadline)
                 break;
             Pause(200);
         }
@@ -1066,7 +1038,8 @@ sealed partial class Player
             Typing.Send("^a");
             Typing.SendText(path);
             Pause(300);
-            if (Win.ControlText(edit) != path)
+            // Wielkość liter w ścieżce Windows nie ma znaczenia (gdyby Caps Lock jednak ją odwrócił, plik i tak się otworzy).
+            if (!string.Equals(Win.ControlText(edit), path, StringComparison.OrdinalIgnoreCase))
                 return "Nie udało się wpisać ścieżki w " + what + ".";
             Typing.Send("{Enter}");
             return "";
