@@ -282,6 +282,37 @@ class PurchasePriceComparisonIntegrationTests {
     }
 
     /**
+     * Baza (538, 88110) sprzedaje ten sam towar w okresie w różnych cenach (promocja, cennik): różnica, przy której
+     * najniższa cena każdego sklepu jest z bazy, znika z filtrem {@code WITHOUT_BASE_DIFFERENCES}. Gdy któryś sklep
+     * kupił najtaniej u innego dostawcy, różnica zostaje.
+     */
+    @Test
+    void hidesDifferencesCausedOnlyByBasePriceInPeriod() throws Exception {
+        String beerEan = "5901234123457";
+        String riceEan = "5900000000022";
+        product(ours, "0000000000901", beerEan, "PIWO 0,5L", "70 01 01");
+        product(theirs, "0000000000901", beerEan, "PIWO 0,5L", "70 01 01");
+        product(ours, "0000000000902", riceEan, "RYZ 1KG", "01 05 01");
+        product(theirs, "0000000000902", riceEan, "RYZ 1KG", "01 05 01");
+        // Piwo: oba sklepy z bazy alkoholu, tylko w innych dniach (3,20 i promocyjne 2,90).
+        delivery(ours, 10, "0000000000901", beerEan, "24", "76.80", "SCAPR CNUF88110", "0088110");
+        delivery(theirs, 3, "0000000000901", beerEan, "24", "69.60", "SCAPR CNUF88110", "88110");
+        // Ryż: u nas z bazy 4,50, w drugim sklepie taniej od innego dostawcy (4,20).
+        delivery(ours, 5, "0000000000902", riceEan, "10", "45.00", "SCAPR POLSKA SP.Z.O.O.", "538");
+        delivery(theirs, 5, "0000000000902", riceEan, "10", "42.00", "DABEX", "1234");
+
+        String url = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(30) + "&to=" + today
+                + "&stores=" + ours + "&stores=" + theirs + "&view=DIFFERENT&sort=EAN";
+        mvc.perform(get(url).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2));
+        mvc.perform(get(url + "&suppliers=WITHOUT_BASE_DIFFERENCES").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].ean").value(riceEan));
+    }
+
+    /**
      * 10025, 10.12.2026: lokalny ITM8 99018293 (AJVAR PIKANTNY) dostał serek, przyjęty po 2,63 zł, a z kartoteki
      * następnego dnia kod zniknął. Przyjęcie serka szło do wiersza ajvaru, bo EAN brał się z kartoteki po ITM8.
      */
@@ -393,6 +424,11 @@ class PurchasePriceComparisonIntegrationTests {
 
     private String delivery(String store, int daysAgo, String itm8, String ean, String quantity, String value,
             String supplier) {
+        return delivery(store, daysAgo, itm8, ean, quantity, value, supplier, "100");
+    }
+
+    private String delivery(String store, int daysAgo, String itm8, String ean, String quantity, String value,
+            String supplier, String supplierCode) {
         String documentImport = jdbc.queryForObject("""
                 insert into document_imports (store_id, file_name, report_generated_at, period_from, period_to,
                     total_lines, saved_lines, created_count, updated_count, skipped_lines)
@@ -401,15 +437,15 @@ class PurchasePriceComparisonIntegrationTests {
         String id = jdbc.queryForObject("""
                 insert into documents (store_id, type, number, document_date, supplier_code, supplier_name,
                     line_count, purchase_value, sale_value_gross, first_import_id, last_import_id)
-                values (?::uuid, 'PZ', ?, ?::timestamp, '100', ?, 1, ?::numeric, 0, ?::uuid, ?::uuid)
+                values (?::uuid, 'PZ', ?, ?::timestamp, ?, ?, 1, ?::numeric, 0, ?::uuid, ?::uuid)
                 returning id""",
-                String.class, store, String.valueOf(nextNumber++), today.minusDays(daysAgo) + " 10:00", supplier,
-                value, documentImport, documentImport);
+                String.class, store, String.valueOf(nextNumber++), today.minusDays(daysAgo) + " 10:00", supplierCode,
+                supplier, value, documentImport, documentImport);
         jdbc.update("""
                 insert into document_lines (document_id, line_number, itm8, ean, supplier_code, supplier_name,
                     quantity, purchase_value)
-                values (?::uuid, 1, ?, ?, '100', ?, ?::numeric, ?::numeric)""",
-                id, itm8, ean, supplier, quantity, value);
+                values (?::uuid, 1, ?, ?, ?, ?, ?::numeric, ?::numeric)""",
+                id, itm8, ean, supplierCode, supplier, quantity, value);
         return id;
     }
 

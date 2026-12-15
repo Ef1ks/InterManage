@@ -204,6 +204,7 @@ export function CounterReport({ storeId }: { storeId: string }) {
             <FilterGroup legend="Porównanie">
               <MultiComboboxField
                 label="Porównaj ze sklepami"
+                hideLabel
                 description={`Twoje sklepy i sklepy zaprzyjaźnione, najwyżej ${MAX_COMPARED}. Puste = tylko ten sklep.`}
                 options={(options.data ?? []).map((store) => ({
                   value: store.id,

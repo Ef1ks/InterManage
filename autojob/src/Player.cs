@@ -109,6 +109,7 @@ sealed partial class Player
         var remote = Regex.Match(macro, @"^#RESULT\|([0-9a-f]{32})\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
         RemoteId = remote.Success ? remote.Groups[1].Value : "";
         RemoteFinished = false;
+        UiTrace.Clear();
         MacroCollected = new Collected();
         StepsTotal = Regex.Matches(macro, @"^[ \t]*#STEP\|",RegexOptions.Multiline | RegexOptions.IgnoreCase).Count;
         StepIndex = 0;
@@ -165,6 +166,16 @@ sealed partial class Player
         {
             FinishRemote(Ahk.Eq(title, "Makro zakończone") ? "OK" : "ERROR", text);
             return;
+        }
+        if (Ahk.StartsWith(title, "Błąd makra"))
+        {
+            // Przebieg w nowym oknie Mercalys do wklejenia w zgłoszeniu; w dawnym oknie jest pusty.
+            var trace = UiTrace.Report();
+            if (trace != "")
+            {
+                App.SetClipboard(text + "\n\n" + trace);
+                text += "\n\n(Przebieg makra skopiowany do Schowka.)";
+            }
         }
         app.ShowResult(Ahk.Eq(title, "Makro zakończone") ? text : StepWhere() + text, title, icon);
     }
@@ -607,6 +618,23 @@ sealed partial class Player
                         return "";
                     }
                     break;
+                case "WEBTRACE":
+                {
+                    // WEBTRACE: przebieg makra w nowym oknie Mercalys do okna i do Schowka
+                    var trace = UiTrace.Report();
+                    App.SetClipboard(trace);
+                    MacroBox(trace == "" ? "Makro nie używało nowego okna Mercalys." : Ahk.Left(trace, 3000), "Przebieg makra (skopiowano do Schowka)", MessageBoxIcon.Information);
+                    break;
+                }
+                case "WEBMOUSE":
+                    // WEBMOUSE|okno|element|limit w ms: klik prawdziwą myszą (nowe okno Mercalys)
+                    problem = parts.Count < 3 ? "Linia WEBMOUSE wymaga okna i elementu." : WebMouse(parts.P(2), parts.P(3), parts.I(4, 10000));
+                    if (problem != "")
+                    {
+                        MacroBox(report + StopAt(problem), "Błąd makra", MessageBoxIcon.Warning);
+                        return "";
+                    }
+                    break;
                 case "WEBROW":
                     // WEBROW|okno|siatka|kolumna od 0|limit w ms: zaznacza pierwszy wiersz z pustą kolumną
                     if (parts.Count < 4)
@@ -834,8 +862,10 @@ sealed partial class Player
                     break;
                 }
                 case "WEBPICK":
-                    // WEBPICK|okno|siatka|kolumna od 0|tekst|limit w ms: zaznacza wiersz z tym tekstem w kolumnie
+                    // WEBPICK|okno|siatka|kolumna od 0|tekst|limit w ms|pierwsza strona|następna strona: zaznacza wiersz z tym
+                    // tekstem w kolumnie; z przyciskami stron (od 1.29) szuka na wszystkich stronach listy.
                     problem = parts.Count < 5 ? "Linia WEBPICK wymaga okna, siatki, kolumny i tekstu."
+                        : parts.Count >= 8 ? WebPickRowOnAnyPage(parts.P(2), parts.P(3), parts.I(4), parts.P(5), parts.I(6, 10000), parts.P(7), parts.P(8))
                         : WebPickRow(parts.P(2), parts.P(3), parts.I(4), parts.P(5), parts.I(6, 10000));
                     if (problem != "")
                     {

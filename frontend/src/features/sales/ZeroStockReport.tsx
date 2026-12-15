@@ -3,6 +3,7 @@ import { ChevronRightIcon, DownloadIcon, PrinterIcon, ShoppingCartIcon, Triangle
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
+import { SegmentedField } from '@/components/form'
 import { SearchInput } from '@/components/SearchInput'
 import { ReportFreshness } from '@/components/ReportFreshness'
 import { Button } from '@/components/ui/button'
@@ -10,7 +11,7 @@ import { Card } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatQuantity } from '@/features/documents/format'
-import { useSalesNomenclatures, useZeroStock, useZeroStockPdf } from '@/features/sales/api'
+import { usePlacedOrders, useSalesNomenclatures, useZeroStock, useZeroStockPdf } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { nomenclatureName, StatTile } from '@/features/sales/report-parts'
 import { ReportExportButtons } from '@/features/sales/report-export'
@@ -19,16 +20,43 @@ import { matchesSearch } from '@/lib/search'
 import { useSearchParamText } from '@/lib/use-search-param-text'
 import { ExclusionButtons, ReportExcludedDialog, useArticleExclusion } from '@/features/sales/ReportExcludedArticles'
 import { ZeroStockOrderDialog } from '@/features/sales/ZeroStockOrderDialog'
+import { PlacedOrdersCard } from '@/features/sales/ZeroStockPlacedOrders'
+import { ZeroStockPrintDialog } from '@/features/sales/ZeroStockPrintDialog'
 import { AssignTaskButton } from '@/features/tasks/AssignTaskButton'
 import { taskNumber, useTaskSource } from '@/features/tasks/task-helpers'
-import { markOf, type NomenclatureTree, nomenclatureTree, withMark } from '@/features/sales/zero-stock-selection'
+import {
+  markOf,
+  matchesOrderFilter,
+  type NomenclatureTree,
+  nomenclatureTree,
+  ORDER_FILTERS,
+  withMark,
+} from '@/features/sales/zero-stock-selection'
 import { storeSettingsPaths } from '@/features/store-settings/paths'
 import { ApiError } from '@/lib/api'
-import type { NomenclatureOption, ZeroStockReport as Report } from '@/lib/types'
+import type {
+  NomenclatureOption,
+  ZeroStockOrderFilter,
+  ZeroStockReport as Report,
+  ZeroStockReportItem,
+} from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
 const SUMMARY_LIMIT = 6
+
+/** Filtr zamówień w adresie ({@code ?zamowienia=}). */
+const ORDER_PARAMS: Record<ZeroStockOrderFilter, string | null> = {
+  ALL: null,
+  NOT_ORDERED: 'bez',
+  ORDERED: 'zamowione',
+}
+
+const STAT_LABELS: Record<ZeroStockOrderFilter, string> = {
+  ALL: 'Artykułów ze stanem 0',
+  NOT_ORDERED: 'Zerówek bez zamówienia',
+  ORDERED: 'Zerówek już zamówionych',
+}
 
 /**
  * Raport zerówek: artykuły aktywne w cadencier ze stanem 0. Najpierw wybór nomenklatury (przełącznik przy rejonie,
@@ -40,6 +68,7 @@ export function ZeroStockReport({ storeId }: { storeId: string }) {
   const confirmed = params.getAll('nom')
   const [draft, setDraft] = useState(confirmed)
   const [picking, setPicking] = useState(confirmed.length === 0)
+  const [printing, setPrinting] = useState(false)
   const report = useZeroStock(storeId, confirmed)
 
   const confirm = () => {
@@ -62,9 +91,18 @@ export function ZeroStockReport({ storeId }: { storeId: string }) {
         freshness={
           confirmed.length > 0 && report.data && <ReportFreshness generatedAt={report.data.stockReportGeneratedAt} />
         }
+        actions={
+          <Button variant="outline" size="lg" onClick={() => setPrinting(true)}>
+            <PrinterIcon />
+            Wydruk działów
+          </Button>
+        }
       >
         Artykuły aktywne w cadencier, których stan w kartotece to 0, w wybranych rejonach, rodzinach i podrodzinach.
       </ReportHeader>
+
+      <PlacedOrdersCard storeId={storeId} />
+      <ZeroStockPrintDialog storeId={storeId} open={printing} onOpenChange={setPrinting} />
 
       {picking ? (
         <NomenclaturePicker storeId={storeId} value={draft} onChange={setDraft} onConfirm={confirm} />
@@ -267,15 +305,41 @@ function SelectionSummary({
 function Results({ storeId, codes, report }: { storeId: string; codes: string[]; report: Report }) {
   const pdf = useZeroStockPdf(storeId)
   const [ordering, setOrdering] = useState(false)
+  const placedOrders = usePlacedOrders(storeId)
+  const [params, setParams] = useSearchParams()
+  // Filtr bez wgranych zamówień nie ma sensu (np. stary adres po usunięciu pliku): wtedy widać wszystko.
+  const orders: ZeroStockOrderFilter = placedOrders.data
+    ? (ORDER_FILTERS.find((option) => ORDER_PARAMS[option.value] === params.get('zamowienia'))?.value ?? 'ALL')
+    : 'ALL'
+  const setOrders = (value: ZeroStockOrderFilter) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        const param = ORDER_PARAMS[value]
+        if (param) next.set('zamowienia', param)
+        else next.delete('zamowienia')
+        return next
+      },
+      { replace: true },
+    )
   const exclusion = useArticleExclusion(storeId, 'ZERO_STOCK')
   // Zablokowane przed chwilą znikają od razu, zanim raport policzy się od nowa.
-  const groups = useMemo(
+  const allGroups = useMemo(
     () =>
       report.groups
         .map((group) => ({ ...group, items: group.items.filter((item) => !exclusion.hidden.has(item.itm8)) }))
         .filter((group) => group.items.length > 0),
     [report.groups, exclusion.hidden],
   )
+  const groups = useMemo(
+    () =>
+      allGroups
+        .map((group) => ({ ...group, items: group.items.filter((item) => matchesOrderFilter(item, orders)) }))
+        .filter((group) => group.items.length > 0),
+    [allGroups, orders],
+  )
+  const countOf = (filter: ZeroStockOrderFilter) =>
+    allGroups.reduce((sum, group) => sum + group.items.filter((item) => matchesOrderFilter(item, filter)).length, 0)
   const searchField = useSearchParamText('szukaj')
   const shownGroups = groups
     .map((group) => ({
@@ -308,8 +372,22 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
       )}
 
       <ReportStats>
-        <StatTile label="Artykułów ze stanem 0" value={formatQuantity(items.length)} tone="strong" />
+        <StatTile label={STAT_LABELS[orders]} value={formatQuantity(items.length)} tone="strong" />
       </ReportStats>
+
+      {placedOrders.data && (
+        <SegmentedField
+          label="Zamówienia"
+          size="field"
+          className="mb-3"
+          options={ORDER_FILTERS.map((option) => ({
+            ...option,
+            label: `${option.label} (${formatQuantity(countOf(option.value))})`,
+          }))}
+          value={orders}
+          onChange={setOrders}
+        />
+      )}
 
       <ReportToolbar
         search={
@@ -348,7 +426,7 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
           size="lg"
           loading={pdf.download.isPending}
           disabled={empty}
-          onClick={() => pdf.download.mutate(codes, { onError: onPdfError })}
+          onClick={() => pdf.download.mutate({ codes, orders }, { onError: onPdfError })}
         >
           <DownloadIcon />
           Pobierz PDF
@@ -358,7 +436,7 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
           size="lg"
           loading={pdf.print.isPending}
           disabled={empty}
-          onClick={() => pdf.print.mutate(codes, { onError: onPdfError })}
+          onClick={() => pdf.print.mutate({ codes, orders }, { onError: onPdfError })}
         >
           <PrinterIcon />
           Drukuj
@@ -369,7 +447,10 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
           disabled={shownItems.length === 0}
           table={() => ({
             title: 'Raport zerówek',
-            notes: [`Nomenklatura: ${report.selection.map((option) => option.code).join(', ')}`],
+            notes: [
+              `Nomenklatura: ${report.selection.map((option) => option.code).join(', ')}`,
+              orders !== 'ALL' && STAT_LABELS[orders],
+            ],
             columns: [
               { header: 'Nomenklatura', value: (row) => row.group, width: 28 },
               { header: 'ITM8', value: (row) => row.item.itm8.replace(/^0+/, ''), width: 10 },
@@ -377,6 +458,15 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
               { header: 'Nazwa', value: (row) => row.item.name, width: 36 },
               { header: 'Marka', value: (row) => row.item.brand, width: 14 },
               { header: 'Stan', kind: 'number', value: (row) => row.item.stock ?? 0 },
+              ...(placedOrders.data
+                ? [
+                    {
+                      header: 'Zamówione',
+                      kind: 'number' as const,
+                      value: (row: { item: ZeroStockReportItem }) => row.item.orderedQuantity,
+                    },
+                  ]
+                : []),
             ],
             rows: shownGroups.flatMap((group) =>
               group.items.map((item) => ({ group: `${group.code} ${group.name ?? ''}`, item })),
@@ -390,7 +480,13 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
       </ReportToolbar>
 
       {empty ? (
-        <ReportEmpty>W wybranych nomenklaturach nie ma artykułów z cadencier ze stanem 0.</ReportEmpty>
+        <ReportEmpty>
+          {orders === 'NOT_ORDERED' && allGroups.length > 0
+            ? 'Wszystkie zerówki z wybranych nomenklatur są już zamówione.'
+            : orders === 'ORDERED' && allGroups.length > 0
+              ? 'Żadna zerówka z wybranych nomenklatur nie jest zamówiona.'
+              : 'W wybranych nomenklaturach nie ma artykułów z cadencier ze stanem 0.'}
+        </ReportEmpty>
       ) : shownItems.length === 0 ? (
         <ReportEmpty>Żaden artykuł nie pasuje do wyszukiwania.</ReportEmpty>
       ) : (
@@ -403,13 +499,17 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
                 <TableHead>Nazwa</TableHead>
                 <TableHead>Marka</TableHead>
                 <TableHead className="text-right">Stan</TableHead>
+                {placedOrders.data && <TableHead className="text-right">Zamówione</TableHead>}
                 {exclusion.canEdit && <TableHead className="w-0" />}
               </TableRow>
             </TableHeader>
             <TableBody>
               {shownGroups.flatMap((group) => [
                 <TableRow key={group.code} className="bg-muted hover:bg-muted">
-                  <TableCell colSpan={exclusion.canEdit ? 6 : 5} className="font-medium">
+                  <TableCell
+                    colSpan={5 + (placedOrders.data ? 1 : 0) + (exclusion.canEdit ? 1 : 0)}
+                    className="font-medium"
+                  >
                     <span className="text-muted-foreground tabular-nums">{group.code}</span> {group.name}
                     <span className="ml-2 text-muted-foreground tabular-nums">{group.items.length}</span>
                   </TableCell>
@@ -426,6 +526,11 @@ function Results({ storeId, codes, report }: { storeId: string; codes: string[];
                     </TableCell>
                     <TableCell className="text-muted-foreground">{item.brand}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatQuantity(item.stock ?? 0)}</TableCell>
+                    {placedOrders.data && (
+                      <TableCell className="text-right tabular-nums">
+                        {item.orderedQuantity == null ? '–' : formatQuantity(item.orderedQuantity)}
+                      </TableCell>
+                    )}
                     {exclusion.canEdit && (
                       <TableCell className="px-2">
                         <ExclusionButtons article={item} reasons={['BLOCKED']} onMark={exclusion.mark} />

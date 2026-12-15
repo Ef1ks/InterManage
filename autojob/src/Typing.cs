@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -41,6 +42,36 @@ static class Typing
     const uint INPUT_KEYBOARD = 1;
     const uint KEYEVENTF_KEYUP = 0x0002;
     const uint KEYEVENTF_UNICODE = 0x0004;
+
+    /// <summary>Jak SendKeys wysyłałby klawisze bez naszej zmiany (do przebiegu makra).</summary>
+    public static readonly string Method;
+
+    /// <summary>Jawny konstruktor: samo pole z wartością początkową mogłoby ustawić się dopiero po pierwszych klawiszach.</summary>
+    static Typing() => Method = ForceSendInput();
+
+    /// <summary>
+    /// SendKeys z .NET Framework domyślnie próbuje najpierw hooka JournalPlayback, a SendInput bierze dopiero, gdy Windows
+    /// hooka nie pozwala założyć. W nowym oknie Mercalys pojedyncze cyfry wchodziły dwa razy (151226 jako 1551226
+    /// i 1512266, 15.12.2026), więc zawsze ma być SendInput. Ustawienie z app.config odpada: program to jeden plik exe.
+    /// </summary>
+    static string ForceSendInput()
+    {
+        try
+        {
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var type = typeof(SendKeys);
+            type.GetMethod("LoadSendMethodFromConfig", flags)!.Invoke(null, null);
+            type.GetMethod("TestHook", flags)!.Invoke(null, null);
+            var hook = type.GetField("hookSupported", flags)!.GetValue(null) is true;
+            var method = type.GetField("sendMethod", flags)!;
+            method.SetValue(null, Enum.ToObject(Nullable.GetUnderlyingType(method.FieldType)!, 3)); // SendMethodTypes.SendInput
+            return hook ? "SendInput (wcześniej hook)" : "SendInput (hook nieobsługiwany)";
+        }
+        catch (Exception e)
+        {
+            return "domyślnie (" + e.GetType().Name + ")";
+        }
+    }
 
     public static void Send(string ahk)
     {

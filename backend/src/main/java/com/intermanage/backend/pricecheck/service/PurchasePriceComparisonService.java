@@ -85,6 +85,8 @@ public class PurchasePriceComparisonService {
     static final BigDecimal OUTLIER_RATIO = BigDecimal.valueOf(3);
     /** Dostawca bazy: nazwa z bonu zaczyna się od SCAPR (SCAPR POLSKA, CNUF88110, IMC, DDD). */
     private static final String BASE_SUPPLIER_PREFIX = "SCAPR";
+    /** Kody dostawców bonów bazy (spożywka i alkohol): ich cena zmienia się w okresie (promocje, cennik). */
+    private static final Set<String> BASE_SUPPLIER_CODES = Set.of("538", "88110");
 
     /** Które wiersze pokazać. */
     public enum View {
@@ -111,9 +113,12 @@ public class PurchasePriceComparisonService {
         NAME, EAN, SPREAD
     }
 
-    /** Zakupy od których dostawców liczyć: wszystkie albo bez bazy (SCAPR). */
+    /**
+     * Zakupy od których dostawców liczyć: wszystkie, bez bazy (SCAPR) albo wszystkie bez towarów, których różnica
+     * wynika tylko z ceny bazy (538, 88110) w okresie ({@link RowData#baseDifference}).
+     */
     public enum Suppliers {
-        ALL, WITHOUT_SCAPR
+        ALL, WITHOUT_SCAPR, WITHOUT_BASE_DIFFERENCES
     }
 
     /** {@code onlyStore}: sklep widoku {@link View#ONLY}, musi być w raporcie. */
@@ -170,9 +175,10 @@ public class PurchasePriceComparisonService {
                         .toList();
         View view = request.view() == null ? View.ALL : request.view();
         Cadencier cadencier = request.cadencier() == null ? Cadencier.ALL : request.cadencier();
+        boolean withoutBaseDifferences = request.suppliers() == Suppliers.WITHOUT_BASE_DIFFERENCES;
         List<RowData> filtered = rows.stream()
                 .filter(row -> row.matches(words) && row.inNomenclature(codes) && row.inCadencier(cadencier)
-                        && row.inView(view, ids.size(), onlyStore))
+                        && row.inView(view, ids.size(), onlyStore) && !(withoutBaseDifferences && row.baseDifference))
                 .sorted(comparator(request.sort()))
                 .toList();
 
@@ -649,6 +655,11 @@ public class PurchasePriceComparisonService {
             return supplierName != null
                     && supplierName.strip().toUpperCase(Locale.ROOT).startsWith(BASE_SUPPLIER_PREFIX);
         }
+
+        /** Przyjęcie od bazy po kodzie dostawcy (538, 88110; kod bywa z zerami wiodącymi). */
+        boolean fromBase() {
+            return supplierCode != null && BASE_SUPPLIER_CODES.contains(supplierCode.strip().replaceFirst("^0+", ""));
+        }
     }
 
     /** Przyjęcie artykułu; {@code weight}: sztuka artykułu w jednostkach grupy ({@link Units}). */
@@ -700,6 +711,8 @@ public class PurchasePriceComparisonService {
         BigDecimal weight = BigDecimal.ONE;
         BigDecimal reference = BigDecimal.ONE;
         BigDecimal lowest;
+        /** Najniższa cena sklepu ({@link #lowest}) jest z przyjęcia od bazy (538, 88110). */
+        boolean lowestFromBase;
         /** Mediana cen dostaw za jednostkę porównania (każda dostawa raz); {@code null} przy jednej dostawie. */
         BigDecimal median;
 
@@ -724,6 +737,8 @@ public class PurchasePriceComparisonService {
                     .toList();
             median = median(prices);
             lowest = prices.stream().filter(price -> !outlier(price)).findFirst().orElse(null);
+            lowestFromBase = lowest != null && deliveries.stream()
+                    .anyMatch(delivered -> delivered.line.fromBase() && delivered.compared(reference).equals(lowest));
         }
 
         /** Cena co najmniej {@link #OUTLIER_RATIO} razy niższa od mediany dostaw sklepu (od dwóch dostaw). */
@@ -779,6 +794,11 @@ public class PurchasePriceComparisonService {
         boolean packSuspect;
         boolean cadencier;
         BigDecimal spread;
+        /**
+         * Różnica cen wynika tylko z ceny bazy w okresie: najniższa cena każdego sklepu jest z przyjęcia od bazy (538,
+         * 88110), więc sklepy kupiły u tego samego dostawcy, tylko w innych dniach (promocja, zmiana cennika).
+         */
+        boolean baseDifference;
         String haystack;
 
         void finish(List<UUID> storeIds) {
@@ -808,6 +828,8 @@ public class PurchasePriceComparisonService {
                         ? max.subtract(min).multiply(HUNDRED).divide(min, 1, RoundingMode.HALF_UP)
                         : null;
             }
+            baseDifference = spread != null && spread.signum() > 0 && articles.values().stream()
+                    .filter(article -> article.lowest != null).allMatch(article -> article.lowestFromBase);
             StringBuilder text = new StringBuilder();
             text.append(' ').append(Objects.requireNonNullElse(ean, ""));
             for (Article article : articles.values()) {

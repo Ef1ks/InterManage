@@ -21,7 +21,7 @@ namespace Intermanage.AutoJob;
 sealed class App : ApplicationContext
 {
     public const string Product = "RetiloDo";
-    public const string Version = "1.15";
+    public const string Version = "1.33";
 
     public static readonly string RemoteFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");
@@ -44,6 +44,8 @@ sealed class App : ApplicationContext
     volatile Player? running;
     volatile Thread? macroThread;
     volatile bool scanning;
+    /// <summary>Właściciel otwartego okna z wynikiem skanu (zero, gdy okna nie ma).</summary>
+    volatile IntPtr scanOwner;
     /// <summary>Niewidoczny właściciel otwartego okna wyniku makra ze Schowka (zero, gdy okna nie ma).</summary>
     volatile IntPtr resultOwner;
 
@@ -267,6 +269,8 @@ sealed class App : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(autostartItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Wykonaj makro ze Schowka", null, (_, _) => RunClipboardMacro()));
+        menu.Items.Add(new ToolStripMenuItem("Skanuj okno pod myszą za 5 s", null, (_, _) => ScanLater()));
         menu.Items.Add(new ToolStripMenuItem("Zakończ", null, (_, _) => Quit()));
         tray!.ContextMenuStrip = menu;
         tray.DoubleClick += (_, _) => ShowHelp();
@@ -449,7 +453,7 @@ sealed class App : ApplicationContext
                 return;
             case HotkeyWindow.AltR:
                 var hwnd = Win.UnderMouse();
-                if (running != null || scanning || hwnd == IntPtr.Zero || !Ahk.Eq(Win.ProcessName(hwnd), "Mercalys.exe"))
+                if (running != null || hwnd == IntPtr.Zero || !Ahk.Eq(Win.ProcessName(hwnd), "Mercalys.exe"))
                 {
                     hotkeys!.PassThrough(id, Keys.R);
                     return;
@@ -462,29 +466,116 @@ sealed class App : ApplicationContext
         }
     }
 
-    /// <summary>Wynik trafia do Schowka (zastępuje skopiowane makro) i do okna.</summary>
+    /// <summary>
+    /// Alt+E myszą, z menu ikony: przez AnyDesk skrót potrafi złapać komputer, z którego się łączymy, a klik w menu
+    /// zawsze trafia do tego, na którym jest ikona.
+    /// </summary>
+    void RunClipboardMacro()
+    {
+        if (running != null || scanning)
+        {
+            Notify("Trwa inne makro albo skan, poczekaj na koniec.");
+            return;
+        }
+        var clip = ReadClipboard();
+        if (!Player.IsMacro(clip))
+        {
+            Notify("W Schowku tego komputera nie ma makra. Skopiuj je jeszcze raz.");
+            return;
+        }
+        SetClipboard("");
+        StartMacro(clip.Trim(), true);
+    }
+
+    const int ScanTimeoutMs = 45000;
+
+    /// <summary>Skan z menu ikony: działa też, gdy Alt+R zajmuje inny program albo okno należy do innego programu niż Mercalys.exe.</summary>
+    void ScanLater()
+    {
+        Notify("Najedź myszą na okno do zeskanowania. Skan ruszy za 5 sekund.");
+        var timer = new System.Windows.Forms.Timer { Interval = 5000 };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            timer.Dispose();
+            var hwnd = Win.UnderMouse();
+            if (running != null || hwnd == IntPtr.Zero)
+                Notify("Nie skanuję: trwa makro albo pod myszą nie ma okna.");
+            else
+                Scan(hwnd);
+        };
+        timer.Start();
+    }
+
+    /// <summary>
+    /// Wynik trafia do Schowka (zastępuje skopiowane makro) i do okna. Otwarte okno poprzedniego skanu nie blokuje
+    /// następnego ani makr: zamyka się samo, a skan zawieszonego okna ma limit czasu.
+    /// </summary>
     void Scan(IntPtr hwnd)
     {
+        if (scanning)
+        {
+            Notify("Poprzedni skan jeszcze trwa, poczekaj chwilę.");
+            return;
+        }
+        CloseScanResult();
         scanning = true;
+        Notify("Skanuję okno, może to potrwać do minuty.");
         var thread = new Thread(() =>
         {
+            var report = "";
             try
             {
-                var report = Html.ScanWindow(hwnd, Version);
+                report = Limited(() => Html.ScanWindow(hwnd, Version))
+                    ?? "Odtwarzacz w wersji " + Version + "\nOkno: " + Win.Title(hwnd) + "\n\nOkno nie odpowiedziało na odczyt strony."
+                    + (Limited(() => Inspect.Describe(hwnd)) ?? "\nOpis budowy okna też się nie udał.");
                 SetClipboard(report);
-                Dialogs.Show(report, "Przyciski strony (skopiowano do Schowka)", MessageBoxButtons.OK, MessageBoxIcon.None, MessageBoxDefaultButton.Button1);
             }
             catch (Exception problem)
             {
-                Dialogs.Show("Skanowanie nie powiodło się: " + problem.Message, Product, MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1);
+                report = "Skanowanie nie powiodło się: " + problem.Message;
             }
             finally
             {
                 scanning = false;
             }
+            // Okno komunikatu nie mieści długiego opisu: całość jest w Schowku.
+            if (report.Length > 3000)
+                report = Ahk.Left(report, 3000) + "\n… (całość w Schowku, wklej ją Ctrl+V)";
+            var mine = IntPtr.Zero;
+            Dialogs.Show(report, "Przyciski strony (skopiowano do Schowka)", MessageBoxButtons.OK, MessageBoxIcon.None, MessageBoxDefaultButton.Button1,
+                owner => scanOwner = mine = owner);
+            if (scanOwner == mine)
+                scanOwner = IntPtr.Zero;
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
+    }
+
+    void CloseScanResult()
+    {
+        var owner = scanOwner;
+        if (owner == IntPtr.Zero)
+            return;
+        scanOwner = IntPtr.Zero;
+        Dialogs.CloseOwned(owner);
+    }
+
+    /// <summary>Odczyt z limitem czasu; null, gdy okno nie odpowiedziało (porzucony wątek nie trzyma programu).</summary>
+    static string? Limited(Func<string> read)
+    {
+        string? result = null;
+        Exception? problem = null;
+        var worker = new Thread(() =>
+        {
+            try { result = read(); }
+            catch (Exception error) { problem = error; }
+        }) { IsBackground = true };
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+        if (!worker.Join(ScanTimeoutMs))
+            return null;
+        return problem == null ? result : throw problem;
     }
 
     /// <summary>Stop awaryjny: okno mówi, że makro stoi, a ponowne uruchomienie programu je kończy, nawet gdy czeka na stronę.</summary>
@@ -505,6 +596,7 @@ sealed class App : ApplicationContext
 
     void StartMacro(string macro, bool fromHotkey)
     {
+        CloseScanResult();
         var player = new Player(this);
         running = player;
         SetTip(Product + ": makro w toku, Esc zatrzymuje");

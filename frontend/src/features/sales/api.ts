@@ -84,6 +84,8 @@ import type {
   MissingAssortmentReport,
   NegativeStockDelivery,
   NegativeStockReport,
+  PlacedOrderImport,
+  ZeroStockOrderFilter,
   ZeroStockReport,
 } from '@/lib/types'
 
@@ -615,21 +617,56 @@ export function useZeroStock(storeId: string, codes: string[]) {
   })
 }
 
-const zeroStockPdfPath = (storeId: string, codes: string[]) =>
-  `${reportsPath(storeId)}/zero-stock/pdf?${zeroStockQuery(codes)}`
+/** {@code separateRegions}: każdy dział (rejon) od nowej kartki. */
+type ZeroStockPdfQuery = { codes: string[]; orders: ZeroStockOrderFilter; separateRegions?: boolean }
+
+const zeroStockPdfPath = (storeId: string, { codes, orders, separateRegions = false }: ZeroStockPdfQuery) =>
+  `${reportsPath(storeId)}/zero-stock/pdf?${zeroStockQuery(codes)}&orders=${orders}&separateRegions=${separateRegions}`
 
 /** Wydruk raportu zerówek z kodami kreskowymi: PDF od razu w oknie drukowania albo zapis pliku. */
 export function useZeroStockPdf(storeId: string) {
   return {
     print: useMutation({
-      mutationFn: (codes: string[]) => printFile(zeroStockPdfPath(storeId, codes)),
+      mutationFn: (query: ZeroStockPdfQuery) => printFile(zeroStockPdfPath(storeId, query)),
       meta: { invalidates: false },
     }),
     download: useMutation({
-      mutationFn: (codes: string[]) => downloadFile(zeroStockPdfPath(storeId, codes), 'zerowki.pdf'),
+      mutationFn: (query: ZeroStockPdfQuery) => downloadFile(zeroStockPdfPath(storeId, query), 'zerowki.pdf'),
       meta: { invalidates: false },
     }),
   }
+}
+
+const placedOrdersPath = (storeId: string) => `${reportsPath(storeId)}/zero-stock/placed-orders`
+
+/** Wgrane zamówienia, z którymi porównywane są zerówki; {@code null}, gdy sklep ich nie ma. */
+export function usePlacedOrders(storeId: string) {
+  return useQuery({
+    queryKey: [...reportsKey(storeId), 'placed-orders'],
+    queryFn: async () => (await api<PlacedOrderImport | undefined>(placedOrdersPath(storeId))) ?? null,
+  })
+}
+
+export function useImportPlacedOrders(storeId: string) {
+  return useMutation({
+    mutationFn: (file: File) => {
+      const formData = new FormData()
+      formData.append('file', file)
+      return api<PlacedOrderImport>(placedOrdersPath(storeId), { method: 'POST', formData })
+    },
+  })
+}
+
+export function useRemovePlacedOrders(storeId: string) {
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`${placedOrdersPath(storeId)}/${id}`, { method: 'DELETE' }),
+  })
+}
+
+export function useRestorePlacedOrders(storeId: string) {
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`${placedOrdersPath(storeId)}/${id}/restore`, { method: 'POST' }),
+  })
 }
 
 export type StockGapQuery = {

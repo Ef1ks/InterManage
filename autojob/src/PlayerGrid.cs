@@ -229,6 +229,12 @@ sealed partial class Player
     /// <summary>Klik w wiersz zapisuje jego numer w ukrytym polu siatki: bez tego kolejny przycisk trafiłby w poprzednio zaznaczony wiersz.</summary>
     string WaitForSelection(object doc, string grid, GridRow item, long deadline)
     {
+        if (item.Row is UiNode clicked)
+        {
+            var doubt = UiSelection.Confirm(clicked, item.Grid, Pause);
+            return doubt == "" ? "" : "Nie widać, czy wiersz \"" + (Html.CellText(item.Row, 0) + " " + Html.CellText(item.Row, 1)).Trim()
+                + "\" jest zaznaczony (" + doubt + ").";
+        }
         while (true)
         {
             try

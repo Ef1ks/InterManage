@@ -245,6 +245,7 @@ export function TopSalesReport({ storeId }: { storeId: string }) {
           <FilterGroup legend="Marka">
             <MultiComboboxField
               label="Marka"
+              hideLabel
               description="Marka z kartoteki. Ta sama marka bywa zapisana na kilka sposobów, wybierz wszystkie."
               options={brandOptions}
               value={brands}
@@ -256,6 +257,7 @@ export function TopSalesReport({ storeId }: { storeId: string }) {
           <FilterGroup legend="Dostawca">
             <MultiComboboxField
               label="Dostawca"
+              hideLabel
               description="Ostatni dostawca artykułu z przyjęć PZ. Puste = wszyscy."
               options={(suppliers.data ?? []).map((supplier) => ({
                 value: supplier.code,
@@ -271,6 +273,7 @@ export function TopSalesReport({ storeId }: { storeId: string }) {
               <div className="flex flex-wrap items-start gap-3">
                 <MultiComboboxField
                   label="Porównaj ze sklepami"
+                  hideLabel
                   description="Sklepy zaprzyjaźnione. Puste = tylko ten sklep."
                   options={(partners.data ?? []).map((partner) => ({
                     value: partner.id,

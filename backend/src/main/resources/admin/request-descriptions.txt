@@ -997,6 +997,10 @@ GET /top-sales/stores | Top sprzedaży: sklepy do porównania
 GET /zero-stock | Zerowe stany
 GET /zero-stock/pdf | Wydruk zerowych stanów
 POST /zero-stock/order | Zamówienie z zerowych stanów
+GET /zero-stock/placed-orders | Zerowe stany: złożone zamówienia
+POST /zero-stock/placed-orders | Zerowe stany: import złożonych zamówień
+DELETE /zero-stock/placed-orders/{id} | Zerowe stany: usunięcie zamówień
+POST /zero-stock/placed-orders/{id}/restore | Zerowe stany: przywrócenie zamówień
 GET ~/promotion-setup/articles | Ustawianie promocji: artykuły
 GET /promotions | Kończące się promocje
 

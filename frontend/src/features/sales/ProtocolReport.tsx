@@ -384,6 +384,7 @@ export function ProtocolReport({ storeId }: { storeId: string }) {
               <FilterGroup legend="Marka">
                 <MultiComboboxField
                   label="Marka"
+                  hideLabel
                   hint="Z linii protokołu. Ta sama marka bywa zapisana różnie, wybierz wszystkie."
                   options={brandOptions}
                   value={brands}

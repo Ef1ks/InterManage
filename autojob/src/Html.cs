@@ -42,10 +42,11 @@ sealed class GridRow
 static class Html
 {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
-    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("oleacc.dll")] static extern int ObjectFromLresult(IntPtr result, ref Guid iid, IntPtr wParam, [MarshalAs(UnmanagedType.IUnknown)] out object document);
 
     static readonly uint HtmlGetObject = RegisterWindowMessage("WM_HTML_GETOBJECT");
+    internal const string ServerClass = "Internet Explorer_Server";
     static Guid IHTMLDocument2 = new("332C4425-26CB-11D0-B483-00C04FD90119");
     const uint SMTO_ABORTIFHUNG = 2;
     const char Nbsp = ' ';
@@ -61,12 +62,15 @@ static class Html
         {
             foreach (var control in Win.Children(hwnd))
             {
-                if (Win.ClassName(control) != "Internet Explorer_Server" || !Win.Visible(control))
+                if (Win.ClassName(control) != ServerClass || !Win.Visible(control))
                     continue;
                 var doc = DocumentOf(control);
                 if (doc != null)
                     AddWithFrames(doc, docs);
             }
+            // Nowe okno Mercalys (WebView2): bez kontrolki IE, strona przez dostępność Windows.
+            if (docs.Count == 0)
+                docs.AddRange(UiDialog.Pages(hwnd));
         }
         catch { }
         return docs;
@@ -102,6 +106,18 @@ static class Html
             return null;
         var iid = IHTMLDocument2;
         return ObjectFromLresult(result, ref iid, IntPtr.Zero, out var doc) == 0 ? doc : null;
+    }
+
+    /// <summary>Dla Alt+R: czemu kontrolka strony nie oddała dokumentu (zawieszona, bez uprawnień, ukryta).</summary>
+    internal static string WhyNoDocument(IntPtr control)
+    {
+        if (SendMessageTimeout(control, HtmlGetObject, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, 5000, out var result) == IntPtr.Zero)
+            return "brak odpowiedzi, błąd Windows " + Marshal.GetLastWin32Error();
+        if (result == IntPtr.Zero)
+            return "kontrolka nie podała dokumentu";
+        var iid = IHTMLDocument2;
+        var code = ObjectFromLresult(result, ref iid, IntPtr.Zero, out _);
+        return code == 0 ? "odczytana" : "błąd COM 0x" + code.ToString("X8");
     }
 
     /// <summary>Strona w trakcie przeładowania odmawia dostępu: to znaczy tylko, że jeszcze jej nie ma.</summary>
@@ -276,6 +292,11 @@ static class Html
     /// <summary>Mercalys: click() pokazałby wynik funkcji z href jako stronę ("false"), więc href javascript: idzie przez setTimeout.</summary>
     public static void ClickWithoutWaiting(object doc, object element)
     {
+        if (element is UiNode node)
+        {
+            node.Click();
+            return;
+        }
         try
         {
             var href = Com.Str(element, "href");
@@ -293,7 +314,12 @@ static class Html
         }
     }
 
-    public static void FireChange(object doc, object element) => RunLater(doc, element, "@EL.fireEvent('onchange')");
+    public static void FireChange(object doc, object element)
+    {
+        // Wpis przez dostępność sam zgłasza stronie zmianę pola.
+        if (element is not UiNode)
+            RunLater(doc, element, "@EL.fireEvent('onchange')");
+    }
 
     /// <summary>
     /// Mercalys: klik zaznacza wiersz (setSelectedLigne), dwuklik to __doPostBack z atrybutu ondblclick wiersza.
@@ -301,6 +327,11 @@ static class Html
     /// </summary>
     public static void DoubleClickRow(object doc, object row)
     {
+        if (row is UiNode node)
+        {
+            node.DoubleClick();
+            return;
+        }
         var dbl = "";
         var match = Regex.Match(Com.Str(row, "outerHTML"), "ondblclick=\"([^\"]+)\"", RegexOptions.IgnoreCase);
         if (match.Success)
@@ -332,6 +363,18 @@ static class Html
     public static List<GridRow> GridRows(object doc, string grid)
     {
         var rows = new List<GridRow>();
+        if (doc is UiNode page)
+        {
+            if (!PageLoaded(doc))
+                return rows;
+            // Numeru wiersza z setSelectedLigne dostępność nie podaje: zamiast niego numer elementu (zaznaczenie: RowSelected).
+            foreach (var node in page.All)
+            {
+                if (node.IsGridRow && (grid == "*" || Ahk.Eq(node.GridName, grid)))
+                    rows.Add(new GridRow(node, node.Key, node.GridName));
+            }
+            return rows;
+        }
         try
         {
             if (!PageLoaded(doc) || (grid != "*" && ById(doc, grid + "_hiddenFocus") == null))
@@ -561,8 +604,10 @@ static class Html
         report.Append("Odtwarzacz w wersji ").Append(version).Append("\nOkno: ").Append(Win.Title(hwnd))
             .Append("\nKlasa: ").Append(Win.ClassName(hwnd)).Append("\nProgram: ").Append(Win.ProcessName(hwnd)).Append('\n');
         var docs = Documents(hwnd);
+        foreach (var dialog in UiDialog.Open(hwnd))
+            docs.AddRange(Documents(dialog));
         if (docs.Count == 0)
-            report.Append("\nNie znaleziono strony HTML w tym oknie.");
+            report.Append("\nNie znaleziono strony HTML w tym oknie.").Append(Inspect.Describe(hwnd));
         foreach (var doc in docs)
         {
             var visible = new StringBuilder();
@@ -579,6 +624,9 @@ static class Html
             visible.Append(DescribeGridRows(doc));
             if (visible.Length > 0)
                 report.Append("\nStrona: ").Append(Url(doc)).Append('\n').Append(visible);
+            if (doc is UiNode page)
+                report.Append(visible.Length > 0 ? "" : "\nStrona: " + Url(doc) + "\n").Append(page.DialogKey != "" ? "(okienko komunikatu)\n" : "")
+                    .Append("Budowa:\n").Append(page.Outline(1500));
         }
         return report.ToString();
     }

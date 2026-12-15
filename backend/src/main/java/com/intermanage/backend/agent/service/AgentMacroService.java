@@ -876,6 +876,7 @@ public class AgentMacroService {
     /**
      * Kolejny komputer dla zlecenia. Bez wolnego komputera zlecenie z przeglądarki wraca do kolejki (po „Anuluj” na
      * komputerze dopiero za {@link #DECLINED_RETRY}), a makro serwera kończy się „Żaden komputer nie jest wolny”.
+     * Wyjątek: pliki nowych artykułów czekają w kolejce, gdy komputery są tylko zajęte albo wyłączone (bez „Anuluj”).
      */
     private void offerNext(AgentMacroJob job, Instant now, boolean declinedByPerson) {
         UUID storeId = job.getStore().getId();
@@ -924,7 +925,11 @@ public class AgentMacroService {
         if (declined.isEmpty() && reasons.isEmpty()) {
             message.append(" Sklep nie ma komputera z agentem.");
         }
-        if (!queueable(job)) {
+        // Pliki nowych artykułów (np. z automatu dostaw z bazy rano, gdy jeden komputer robi aktualizację danych,
+        // a reszta jest wyłączona) czekają w kolejce na wolny komputer; kończy je tylko „Anuluj” przy komputerze.
+        boolean waitsForComputer = job.getKind() == AgentMacroKind.PRODUCT_FILES && !declinedByPerson
+                && !reasons.isEmpty();
+        if (!queueable(job) && !waitsForComputer) {
             job.finish(AgentMacroStatus.NO_COMPUTER, message.toString(), List.of(), now);
             return;
         }

@@ -72,9 +72,14 @@ const CADENCIER: { value: PurchasePriceCadencier; param: string | null; label: s
   { value: 'OUT', param: 'nie', label: 'Poza cadencier' },
 ]
 
+/**
+ * „Bez różnic z bazy”: pomija towary, przy których każdy sklep kupił najtaniej od bazy (538, 88110), tylko w innym
+ * dniu, więc różnica to zmiana ceny bazy w okresie (promocja, cennik), a nie droższy zakup.
+ */
 const SUPPLIERS: { value: PurchasePriceSuppliers; param: string | null; label: string }[] = [
   { value: 'ALL', param: null, label: 'Wszyscy' },
   { value: 'WITHOUT_SCAPR', param: 'bez-scapr', label: 'Bez SCAPR' },
+  { value: 'WITHOUT_BASE_DIFFERENCES', param: 'bez-roznic-bazy', label: 'Bez różnic z bazy' },
 ]
 
 /**
@@ -177,7 +182,8 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
         korektami). Towary w tych samych cenach są pominięte, a kupione tylko w jednym sklepie pokazuje widok „Tylko w
         jednym sklepie”. Różne ceny z okresu stoją pod sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy
         wszystkich sklepów z fakturą i bonem. Towar na wagę ma w każdym sklepie inny kod, więc połącz go w widoku
-        „Wagowe do połączenia”.
+        „Wagowe do połączenia”. „Bez różnic z bazy” pomija towary, które wszystkie sklepy kupiły najtaniej z bazy (538,
+        88110), tylko w dniach z inną ceną bazy.
       </ReportHeader>
 
       <ReportFilters
@@ -266,6 +272,7 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
           <FilterGroup legend="Sklepy">
             <MultiComboboxField
               label="Sklepy"
+              hideLabel
               description="Kolumny raportu. Puste = wszystkie Twoje sklepy."
               options={storeOptions}
               value={stores}

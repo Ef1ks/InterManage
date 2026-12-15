@@ -345,6 +345,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
           <FilterGroup legend="Marka">
             <MultiComboboxField
               label="Marka"
+              hideLabel
               hint="Z kartoteki. Ta sama marka bywa zapisana różnie, wybierz wszystkie."
               options={brandOptions}
               value={brands}
@@ -356,6 +357,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
           <FilterGroup legend="Dostawca">
             <MultiComboboxField
               label="Dostawca"
+              hideLabel
               hint="Ostatni dostawca artykułu z przyjęć PZ. Puste = wszyscy."
               options={(suppliers.data ?? []).map((supplier) => ({
                 value: supplier.code,
