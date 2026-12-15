@@ -23,6 +23,8 @@ public record ZeroStockReport(
     public record Group(String code, String name, List<Item> items) {
     }
 
-    public record Item(String itm8, String ean, String name, String brand, BigDecimal stock) {
+    /** {@code orderedQuantity}: ilość z wgranych zamówień, pusta = artykuł niezamówiony. */
+    public record Item(String itm8, String ean, String name, String brand, BigDecimal stock,
+            BigDecimal orderedQuantity) {
     }
 }

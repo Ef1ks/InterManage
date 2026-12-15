@@ -794,6 +794,17 @@ class AgentMacroIntegrationTests {
                 select count(*) from store_file_queue where store_id = ?::uuid
                   and macro_requested_at is not null and macro_job_id is null""", Integer.class, storeId))
                 .isZero();
+
+        // Jedyny komputer zajęty (np. aktualizacja danych rano): makro czeka w kolejce i rusza, gdy komputer wolny.
+        agentPost(kasa, "/macro-jobs/poll", "{\"idleSeconds\":900,\"locked\":false,\"playerRunning\":true,"
+                + "\"busy\":true,\"playerVersion\":\"0.68\"}").andExpect(status().isOk());
+        int queuedBefore = productJobs().size();
+        saveFile(kasa, "data-entry-product-file", "4");
+        String waiting = awaitProductJob(queuedBefore);
+        mvc.perform(get(base() + "/" + waiting).cookie(owner)).andExpect(jsonPath("$.status").value("QUEUED"));
+        poll(kasa, "0.68");
+        mvc.perform(get(base() + "/" + waiting).cookie(owner)).andExpect(jsonPath("$.status").value("OFFERED"))
+                .andExpect(jsonPath("$.computer").value("Kasa"));
     }
 
     /** Zmiana cen w folderze sklepu sama zleca makro na preferowanym komputerze, po „Anuluj” wraca za 10 minut. */

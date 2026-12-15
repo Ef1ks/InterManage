@@ -65,7 +65,7 @@ public interface SalesMapper {
     @Mapping(target = "name", source = "supplierName")
     BasketArticleResponse.Supplier toBasketSupplier(BasketRepository.ArticleSupplier supplier);
 
-    ZeroStockReport.Item toZeroStockItem(Product product);
+    ZeroStockReport.Item toZeroStockItem(Product product, BigDecimal orderedQuantity);
 
     /** Ilość, cena i wartość po korektach; z bonu tylko, gdy korekty coś w nich zmieniły. */
     default ArticleDeliveryResponse toDelivery(DocumentLineRepository.ArticleDelivery delivery,

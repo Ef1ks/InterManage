@@ -544,8 +544,13 @@ sealed partial class Player
     int LabelPages(string title)
     {
         var last = LabelsPagerLast(title) ?? PagerState(title, LabelsPager).Last;
+        if (last == LabelsPagesUnknown)
+            return 9999;
         return int.TryParse(last, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pages) && pages > 0 ? pages : 1;
     }
+
+    /// <summary>Nie wiadomo, ile jest stron: format liczy się jak za duży i nie idzie do druku.</summary>
+    const string LabelsPagesUnknown = "?";
 
     /// <summary>Ostatnia pozycja listy stron w dokumencie z przyciskiem Drukuj etykiet; null, gdy takiej listy nie ma.</summary>
     static string? LabelsPagerLast(string title)
@@ -554,8 +559,21 @@ sealed partial class Player
         {
             foreach (var doc in Html.Documents(hwnd))
             {
-                if (Html.ById(doc, LabelsPrint) == null || Html.ById(doc, LabelsPager) is not { } pager)
+                if (Html.ById(doc, LabelsPrint) == null)
                     continue;
+                if (Html.ById(doc, LabelsPager) is not { } pager)
+                {
+                    // Jest następna strona, a nie ma listy stron: na pewno nie jedna.
+                    if (doc is UiNode && Html.ById(doc, "pgrDetail_ibtSuivant") != null)
+                        return LabelsPagesUnknown;
+                    continue;
+                }
+                if (pager is UiNode)
+                {
+                    var names = Com.Get(pager, "options");
+                    var number = Regex.Match(Com.Str(Com.Item(names, Com.Length(names) - 1), "value"), @"(\d+)\s*$");
+                    return number.Success && Ahk.Int(number.Groups[1].Value) > 0 ? number.Groups[1].Value : LabelsPagesUnknown;
+                }
                 try
                 {
                     var options = Com.Get(pager, "options");
@@ -568,8 +586,13 @@ sealed partial class Player
     }
 
     /// <summary>Wiersze z artykułami na liście (siatka Mercalys albo wiersz tabeli z kodem z co najmniej 6 cyfr).</summary>
-    static int LabelRowCount(string title)
+    int LabelRowCount(string title)
     {
+        // Nowe okno: strona, która przed chwilą się zmieniła, liczy się jeszcze jako wczytywana i dałaby 0 wierszy.
+        var deadline = Tick + 5000;
+        while (Tick < deadline && Win.List(title).SelectMany(hwnd => Html.Documents(hwnd))
+            .Any(doc => doc is UiNode && Html.ById(doc, LabelsPrint) != null && !Html.PageLoaded(doc)))
+            Pause(150);
         var count = 0;
         foreach (var hwnd in Win.List(title))
         {
@@ -691,6 +714,17 @@ sealed partial class Player
                     if (!Com.IsObject(node))
                         break;
                     selects.AddRange(Html.Tags(node!, "select"));
+                }
+                if (selects.Count == 0 && field is UiNode uiField)
+                {
+                    var rows = UiNode.DropDownRows(uiField, prefix, Pause, out var scan);
+                    codes = rows.Select(row => Ahk.Int(leading.Match(row).Groups[1].Value)).Where(code => code > 0).Distinct().OrderBy(code => code).ToList();
+                    how = "lista: " + Ahk.Left(string.Join(" ; ", rows), 300);
+                    if (codes.Count > 0)
+                        return "";
+                    // Pusta lista też zatrzymuje: bez pewności nie mówimy, że nie ma czego drukować.
+                    UiTrace.Scan = scan;
+                    return "Nie odczytałem pozycji listy Format (opis okna z otwartą listą jest w Schowku).";
                 }
                 if (selects.Count == 0)
                 {

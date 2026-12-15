@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -448,6 +449,7 @@ sealed partial class Player
         WaitForStableWindows(title, timeoutMs);
         var printed = 0;
         var failed = new StringBuilder();
+        var forced = new StringBuilder();
         var stuck = new SortedDictionary<long, string>(); // okno -> powód: tego okna już nie ruszamy
         for (var pass = 0; pass < 3; pass++)
         {
@@ -483,7 +485,21 @@ sealed partial class Player
                     }
                     printed++;
                     progress = true;
+                    UiTrace.Add("PDF wydrukowany: " + name);
                     problem = ClosePdfDocument(hwnd, name);
+                    UiTrace.Add("PDF " + (problem == "" ? "zamknięty" : "niezamknięty: " + problem));
+                    if (problem == PdfHung)
+                    {
+                        // Otwarty Acrobat zatrzymuje Mercalys, a bon jest już w drukarce: zamykamy cały program, w razie potrzeby siłą.
+                        var killed = ClosePdfWindow(hwnd);
+                        if (!Win.Exists(hwnd))
+                        {
+                            var how = PdfHangNote + (killed ? "; zamknięty siłą" : "; zamknął się sam po prośbie");
+                            UiTrace.Add("PDF: Acrobat " + how);
+                            forced.Append(name).Append(" (").Append(how).Append(")\n");
+                            break;
+                        }
+                    }
                     if (problem != "")
                     {
                         stuck[hwnd.ToInt64()] = name + ": wydrukowany, ale " + problem + " (kolejnych bonów z tego okna nie drukowano)";
@@ -507,9 +523,59 @@ sealed partial class Player
                 failed.Append(name).Append(": nie wydrukowano (otwarty po zakończeniu drukowania)\n");
         }
         var text = "Wydrukowane bony: " + printed;
+        if (forced.Length > 0)
+            text += "\nAcrobat przestał odpowiadać i został zamknięty, sprawdź, czy bon wyszedł z drukarki:\n" + forced;
         if (failed.Length > 0)
             text += "\nNIE WYDRUKOWANE (PDF zostaje otwarty):\n" + failed;
         return text;
+    }
+
+    const string PdfHung = "Acrobat nie odpowiada";
+    const int PdfHungMs = 90000;
+    /// <summary>Tyle bez przerwy Acrobat ma odpowiadać po wydruku, zanim dostanie Ctrl+W.</summary>
+    const int PdfCalmMs = 2000;
+    /// <summary>Kiedy Acrobat przestał odpowiadać i na jak długo (do podsumowania makra).</summary>
+    string PdfHangNote = "";
+
+    /// <summary>
+    /// Czeka, aż program PDF odpowiada bez przerwy przez calmMs; false, gdy w limicie (until) dalej nie odpowiada.
+    /// Do przebiegu idzie początek i długość zawieszenia oraz okna Acrobata, bo przyczyny zawieszeń po wydruku nie znamy.
+    /// </summary>
+    bool PdfResponds(IntPtr hwnd, long until, int calmMs, string moment)
+    {
+        long calmSince = Tick, hungSince = 0;
+        while (Win.Exists(hwnd))
+        {
+            if (Win.Responds(hwnd))
+            {
+                if (hungSince != 0)
+                {
+                    UiTrace.Add("PDF: Acrobat znowu odpowiada po " + (Tick - hungSince) / 1000 + " s");
+                    hungSince = 0;
+                    calmSince = Tick;
+                }
+                if (Tick - calmSince >= calmMs)
+                    return true;
+            }
+            else
+            {
+                if (hungSince == 0)
+                {
+                    hungSince = Tick;
+                    var windows = Win.List("ahk_pid " + Win.Pid(hwnd))
+                        .Select(window => Win.ClassName(window) + " „" + Ahk.Left(Win.Title(window), 60) + "”" + (Win.Responds(window, 200) ? "" : " [nie odpowiada]"));
+                    UiTrace.Add("PDF: Acrobat nie odpowiada " + moment + "; okna: " + string.Join(", ", windows)
+                        + "; na wierzchu: " + Win.ProcessName(Win.Foreground()));
+                }
+                if (Tick >= until)
+                {
+                    PdfHangNote = "nie odpowiada " + moment + " od " + (Tick - hungSince) / 1000 + " s";
+                    return false;
+                }
+            }
+            Pause(250);
+        }
+        return true;
     }
 
     /// <summary>
@@ -518,23 +584,31 @@ sealed partial class Player
     /// </summary>
     string ClosePdfDocument(IntPtr hwnd, string name)
     {
+        // Acrobat wysyłający wydruk potrafi nie odpowiadać dłużej niż 15 s: bon 7889 był wydrukowany, a PDF zostawał otwarty (15.12.2026).
+        var readyUntil = Tick + PdfHungMs;
         var pid = Win.Pid(hwnd);
         var printingUntil = Tick + 60000;
+        var closing = false; // czy Ctrl+W już poszło
         for (var attempt = 0; attempt < 3; attempt++)
         {
             // Zawieszony Acrobat nie wyjdzie na wierzch, a Ctrl+W trafiłby wtedy w okno pod spodem (Mercalys).
-            var hungUntil = Tick + 15000;
-            while (Win.Exists(hwnd) && !Win.Responds(hwnd) && Tick < hungUntil)
-                Pause(500);
-            if (Win.Exists(hwnd) && !Win.Responds(hwnd))
-                return "Acrobat nie odpowiada";
+            // Okno drukowania znika, zanim Acrobat zacznie wysyłać wydruk, a Ctrl+W nie powinno trafić w ten moment.
+            if (!PdfResponds(hwnd, readyUntil, closing ? 0 : PdfCalmMs, closing ? "po Ctrl+W" : "po wydruku, przed Ctrl+W"))
+                return PdfHung;
+            if (!Win.Exists(hwnd))
+                return "";
             // Bez okna PDF na wierzchu Ctrl+W trafiłby w Mercalys (Internet Explorer zamyka wtedy swoje okno).
             if (!Win.Activate(hwnd, 2000))
             {
                 Pause(500);
+                // Znowu zajęty: to nie próba zamknięcia, czekamy do tego samego limitu.
+                if (!Win.Responds(hwnd) && Tick < readyUntil)
+                    attempt--;
                 continue;
             }
             Typing.Send("^w");
+            closing = true;
+            UiTrace.Add("PDF: Ctrl+W");
             for (var i = 0; i < 40; i++)
             {
                 Pause(100);

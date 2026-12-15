@@ -1,7 +1,16 @@
-import type { NomenclatureOption } from '@/lib/types'
+import type { NomenclatureOption, ZeroStockOrderFilter, ZeroStockReportItem } from '@/lib/types'
 
 /** Dzieci każdej pozycji nomenklatury po kodzie rodzica; rejony są pod pustym kluczem. */
 export type NomenclatureTree = Map<string, NomenclatureOption[]>
+
+export const ORDER_FILTERS: { value: ZeroStockOrderFilter; label: string }[] = [
+  { value: 'ALL', label: 'Wszystkie' },
+  { value: 'NOT_ORDERED', label: 'Bez zamówienia' },
+  { value: 'ORDERED', label: 'Zamówione' },
+]
+
+export const matchesOrderFilter = (item: ZeroStockReportItem, filter: ZeroStockOrderFilter) =>
+  filter === 'ALL' || (filter === 'ORDERED') === (item.orderedQuantity != null)
 
 export type Mark = 'on' | 'some' | 'off'
 

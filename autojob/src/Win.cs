@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -83,6 +84,9 @@ static class Win
                 found.Add(hwnd);
             return true;
         }, IntPtr.Zero);
+        // Komunikaty nowego okna Mercalys są ramką w jego stronie; na wierzchu, więc idą pierwsze.
+        if (filter.MayBeDialog())
+            found.InsertRange(0, UiDialog.Open().Where(filter.Matches));
         return found;
     }
 
@@ -94,7 +98,7 @@ static class Win
     }
 
     /// <summary>Okno istnieje i jest widoczne (AutoHotkey bez DetectHiddenWindows nie widzi schowanych).</summary>
-    public static bool Exists(IntPtr hwnd) => hwnd != IntPtr.Zero && IsWindow(hwnd) && IsWindowVisible(hwnd);
+    public static bool Exists(IntPtr hwnd) => UiDialog.Is(hwnd) ? UiDialog.IsOpen(hwnd) : hwnd != IntPtr.Zero && IsWindow(hwnd) && IsWindowVisible(hwnd);
 
     /// <summary>WinWait: czeka na okno; zero po limicie.</summary>
     public static IntPtr Wait(string title, int timeoutMs, Action<int>? pause = null)
@@ -126,6 +130,8 @@ static class Win
 
     public static string Title(IntPtr hwnd)
     {
+        if (UiDialog.Is(hwnd))
+            return UiDialog.Title;
         var text = new StringBuilder(1024);
         GetWindowText(hwnd, text, text.Capacity);
         return text.ToString();
@@ -133,6 +139,8 @@ static class Win
 
     public static string ClassName(IntPtr hwnd)
     {
+        if (UiDialog.Is(hwnd))
+            return UiDialog.ClassName;
         var text = new StringBuilder(256);
         GetClassName(hwnd, text, text.Capacity);
         return text.ToString();
@@ -140,7 +148,7 @@ static class Win
 
     public static uint Pid(IntPtr hwnd)
     {
-        GetWindowThreadProcessId(hwnd, out var pid);
+        GetWindowThreadProcessId(UiDialog.Window(hwnd), out var pid);
         return pid;
     }
 
@@ -178,12 +186,14 @@ static class Win
         }
     }
 
-    public static bool Visible(IntPtr hwnd) => IsWindowVisible(hwnd);
+    public static bool Visible(IntPtr hwnd) => IsWindowVisible(UiDialog.Window(hwnd));
 
     /// <summary>Wszystkie kontrolki okna (także zagnieżdżone), jak WinGetControlsHwnd.</summary>
     public static List<IntPtr> Children(IntPtr parent)
     {
         var found = new List<IntPtr>();
+        if (UiDialog.Is(parent))
+            return found;
         EnumChildWindows(parent, (hwnd, _) =>
         {
             found.Add(hwnd);
@@ -259,7 +269,7 @@ static class Win
         return hwnd == IntPtr.Zero ? hwnd : GetAncestor(hwnd, GA_ROOT);
     }
 
-    public static bool IsActive(IntPtr hwnd) => GetForegroundWindow() == hwnd;
+    public static bool IsActive(IntPtr hwnd) => GetForegroundWindow() == UiDialog.Window(hwnd);
 
     public static IntPtr Foreground() => GetForegroundWindow();
 
@@ -278,7 +288,7 @@ static class Win
             return lastRemote;
         var name = ProcessName(hwnd).ToLowerInvariant();
         lastRemoteCheck = hwnd;
-        lastRemote = name.Contains("anydesk") || name.Contains("teamviewer") || name.Contains("rustdesk")
+        lastRemote = name.Contains("anydesk") || name == "retilodesk.exe" || name == "intermanagedesk.exe" || name.Contains("teamviewer") || name.Contains("rustdesk")
             || name.Contains("vnc") || name == "mstsc.exe" || name == "msrdc.exe";
         return lastRemote;
     }
@@ -286,6 +296,7 @@ static class Win
     /// <summary>WinActivate i WinWaitActive: przywraca z paska zadań, stawia na wierzchu; true, gdy aktywne w limicie.</summary>
     public static bool Activate(IntPtr hwnd, int timeoutMs)
     {
+        hwnd = UiDialog.Window(hwnd);
         // Zawieszone okno (Acrobat w trakcie otwierania kolejnego PDF-a) nie odbiera komunikatów, a BringWindowToTop
         // i ShowWindow czekają na nie bez końca: makro stawało razem z nim.
         if (!Responds(hwnd))
@@ -403,7 +414,13 @@ static class Win
     }
 
     /// <summary>WinClose: prośba o zamknięcie (WM_CLOSE), bez czekania.</summary>
-    public static void Close(IntPtr hwnd) => PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+    public static void Close(IntPtr hwnd)
+    {
+        if (UiDialog.Is(hwnd))
+            UiDialog.Close(hwnd);
+        else
+            PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+    }
 
     sealed class Filter
     {
@@ -451,6 +468,12 @@ static class Win
             filter.text = rest.ToString().Trim();
             return filter;
         }
+
+        /// <summary>Czy opis może oznaczać komunikat Mercalys (sprawdzenie bez czytania stron, bo to kosztuje).</summary>
+        public bool MayBeDialog() =>
+            (id.HasValue ? UiDialog.Is(id.Value) : true)
+            && (className == null || ClassMatches(UiDialog.ClassName, className))
+            && (text.Length == 0 ? className != null || id.HasValue : UiDialog.Title.IndexOf(text, StringComparison.Ordinal) >= 0);
 
         static bool IsKeyword(string word)
         {

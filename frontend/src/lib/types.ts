@@ -2706,7 +2706,24 @@ export type ZeroStockReport = {
   cadencierGeneratedAt: string | null
   selection: NomenclatureOption[]
   itemCount: number
-  groups: { code: string; name: string | null; items: ZeroStockItem[] }[]
+  groups: { code: string; name: string | null; items: ZeroStockReportItem[] }[]
+}
+
+/** {@code orderedQuantity}: ilość z wgranych zamówień, pusta = artykuł niezamówiony. */
+export type ZeroStockReportItem = ZeroStockItem & { orderedQuantity: number | null }
+
+export type ZeroStockOrderFilter = 'ALL' | 'NOT_ORDERED' | 'ORDERED'
+
+/** Wgrany raport złożonych zamówień z Mercalys; obowiązuje ostatni plik sklepu. */
+export type PlacedOrderImport = {
+  id: string
+  fileName: string
+  reportGeneratedAt: string | null
+  periodFrom: string
+  periodTo: string
+  lineCount: number
+  importedBy: string | null
+  importedAt: string
 }
 
 export type StockGapKind = 'MISSING' | 'ONE_OFF' | 'RUNNING_OUT' | 'WRONG_STOCK'

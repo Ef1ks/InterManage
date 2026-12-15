@@ -31,6 +31,59 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-15',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raport zerówek',
+        text: 'Do raportu zerówek można wgrać złożone zamówienia (z Mercalys: zestawienie Wejścia/Wyjścia z ruchem „Zamówienie”, zapisane w Excelu). Raport pokazuje wtedy zamówioną ilość i ma filtr: wszystkie, bez zamówienia, zamówione. Wydruk, Excel i „Stwórz zamówienie” biorą to, co wybrano w filtrze.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raport zerówek',
+        text: '„Wydruk działów”: zaznaczasz działy i drukujesz ich zerówki od razu, każdy dział na osobnej kartce. Wybór działów zostaje na następny raz.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Import sprzedaży',
+        text: 'Raport zamówień wgrany przez pomyłkę jako raport sprzedaży jest odrzucany. Oba mają te same kolumny, więc wcześniej zamówienia mogły zapisać się jako sprzedaż.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Dostawa z bazy',
+        text: 'Automatyczne wczytanie nowych artykułów z dostawy z bazy nie kończy się już od razu „brakiem wolnego komputera”, gdy rano komputery są wyłączone albo zajęte aktualizacją danych: czeka w kolejce i rusza na pierwszym wolnym komputerze.',
+      },
+      {
+        kind: 'changed',
+        area: 'RetiloDo',
+        topic: 'Makro ze Schowka',
+        text: 'W menu ikony przy zegarze jest „Wykonaj makro ze Schowka”: to samo co Alt+E, ale myszą. Przydaje się przy łączeniu przez AnyDesk, gdy skrót uruchamia makro na własnym komputerze zamiast w sklepie.',
+      },
+      {
+        kind: 'changed',
+        area: 'RetiloDo',
+        topic: 'Zamykanie PDF po wydruku',
+        text: 'Gdy Acrobat po wydruku bonu długo nie odpowiada, program czeka na niego do 90 sekund, a potem go zamyka i przypomina, żeby sprawdzić wydruk. Wcześniej zostawiał otwarty PDF, a Mercalys na niego czekał.',
+      },
+      {
+        kind: 'changed',
+        area: 'RetiloDo',
+        topic: 'Nowe okno Mercalys',
+        text: 'Program czyta i klika też strony nowego okna Mercalys (na silniku Edge), tylko na tym komputerze i bez zmian w samym Mercalys. Rozpoznaje też pytania „Tak / Nie” i komunikaty z „Fermer”, które są teraz wewnątrz okna Mercalys. Przed zatwierdzeniem pola sprawdza, czy wpisany kod, data albo cena weszły bez pomyłki, i poprawia zły wpis. W nowym oknie działają już zapis i zamknięcie dostawy, druk oczekujących etykiet i wysyłanie cen na kasy. Po wydruku bonu program czeka, aż Acrobat skończy, i dopiero wtedy zamyka PDF, a gdy Acrobat mimo to przestanie odpowiadać, podsumowanie podaje, w którym momencie. Pozostałe makra są jeszcze sprawdzane.',
+      },
+      {
+        kind: 'changed',
+        area: 'RetiloDo',
+        topic: 'Skan okna Mercalys',
+        text: 'Alt+R nad oknem Mercalys, w którym program nie rozpoznaje strony, opisuje teraz budowę okna i widoczne przyciski. Całość trafia do Schowka, żeby można było dostosować makra do nowego wyglądu Mercalys. Kolejny skan rusza także wtedy, gdy okno z poprzednim wynikiem jest jeszcze otwarte, a w menu ikony przy zegarze jest „Skanuj okno pod myszą za 5 s”.',
+      },
+    ],
+  },
+  {
     date: '2026-12-14',
     changes: [
       {

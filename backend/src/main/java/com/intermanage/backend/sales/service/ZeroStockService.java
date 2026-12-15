@@ -1,5 +1,6 @@
 package com.intermanage.backend.sales.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,6 +26,8 @@ import com.intermanage.backend.product.repository.ProductImportRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.repository.ProductSearch;
 import com.intermanage.backend.sales.component.ZeroStockPdf;
+import com.intermanage.backend.sales.dto.PlacedOrderImportResponse;
+import com.intermanage.backend.sales.dto.ZeroStockOrderFilter;
 import com.intermanage.backend.sales.dto.ZeroStockReport;
 import com.intermanage.backend.sales.dto.ZeroStockReport.Group;
 import com.intermanage.backend.sales.entity.ArticleExclusionReport;
@@ -43,6 +46,9 @@ public class ZeroStockService {
 
     private static final Sort NOMENCLATURE_ORDER = Sort.by("subfamilyCode", "name", "itm8");
     private static final int FAMILY_CODE_LENGTH = 4;
+    private static final int REGION_CODE_LENGTH = 2;
+    private static final Map<ZeroStockOrderFilter, String> FILE_LABELS = Map.of(ZeroStockOrderFilter.ALL, "",
+            ZeroStockOrderFilter.NOT_ORDERED, "bez-zamowienia-", ZeroStockOrderFilter.ORDERED, "zamowione-");
 
     private final ProductRepository products;
     private final ProductImportRepository productImports;
@@ -53,11 +59,13 @@ public class ZeroStockService {
     private final SalesMapper mapper;
     private final ZeroStockPdf reportPdf;
     private final ReportArticleExclusionService exclusions;
+    private final PlacedOrderService placedOrders;
 
     public ZeroStockService(ProductRepository products, ProductImportRepository productImports,
             CadencierImportRepository cadencierImports, StoreRepository stores, AppUserRepository users,
             SalesReportService salesReports, SalesMapper mapper, ZeroStockPdf reportPdf,
-            ReportArticleExclusionService exclusions) {
+            ReportArticleExclusionService exclusions, PlacedOrderService placedOrders) {
+        this.placedOrders = placedOrders;
         this.exclusions = exclusions;
         this.products = products;
         this.productImports = productImports;
@@ -70,9 +78,12 @@ public class ZeroStockService {
     }
 
     public ZeroStockReport report(UUID storeId, List<String> nomenclatures) {
+        return report(storeId, nomenclatures, ZeroStockOrderFilter.ALL);
+    }
+
+    private ZeroStockReport report(UUID storeId, List<String> nomenclatures, ZeroStockOrderFilter orders) {
         Store store = stores.findById(storeId).orElseThrow(() -> ApiException.notFound("Nie znaleziono sklepu"));
-        Map<String, NomenclatureOption> options = salesReports.nomenclatures(storeId).stream()
-                .collect(Collectors.toMap(NomenclatureOption::code, Function.identity()));
+        Map<String, NomenclatureOption> options = options(storeId);
         // Zablokowane artykuły nie trafiają do zerówek (lista w raporcie, do przywrócenia).
         Set<String> blocked = nomenclatures.isEmpty() ? Set.of()
                 : exclusions.excludedItm8s(storeId, ArticleExclusionReport.ZERO_STOCK);
@@ -84,9 +95,15 @@ public class ZeroStockService {
                 NOMENCLATURE_ORDER).stream().filter(article -> !blocked.contains(article.getItm8())).toList();
 
         Map<String, List<ZeroStockReport.Item>> families = new LinkedHashMap<>();
+        PlacedOrderService.Ordered ordered = placedOrders.ordered(storeId);
         for (Product article : articles) {
+            BigDecimal orderedQuantity = ordered.quantity(article.getItm8(), article.getEan());
+            if (orders != ZeroStockOrderFilter.ALL
+                    && (orders == ZeroStockOrderFilter.ORDERED) != (orderedQuantity != null)) {
+                continue;
+            }
             families.computeIfAbsent(article.getSubfamilyCode().substring(0, FAMILY_CODE_LENGTH), code -> new ArrayList<>())
-                    .add(mapper.toZeroStockItem(article));
+                    .add(mapper.toZeroStockItem(article, orderedQuantity));
         }
         List<Group> groups = families.entrySet().stream()
                 .map(family -> new Group(family.getKey(), name(options, family.getKey()), family.getValue()))
@@ -97,14 +114,46 @@ public class ZeroStockService {
                 .map(CadencierImport::getReportGeneratedAt).orElse(null);
         return new ZeroStockReport(store.getNumber(), store.getName(), stockGeneratedAt, cadencierGeneratedAt,
                 nomenclatures.stream().map(options::get).filter(option -> option != null).toList(),
-                articles.size(), groups);
+                itemCount(groups), groups);
     }
 
-    public ExportFile pdf(UUID storeId, List<String> nomenclatures, UUID userId) {
-        ZeroStockReport report = report(storeId, nomenclatures);
+    /** {@code separateRegions}: każdy rejon (dział) od nowej kartki, z własnym nagłówkiem i liczbą artykułów. */
+    public ExportFile pdf(UUID storeId, List<String> nomenclatures, ZeroStockOrderFilter orders,
+            boolean separateRegions, UUID userId) {
+        ZeroStockReport report = report(storeId, nomenclatures, orders);
+        PlacedOrderImportResponse orderImport = placedOrders.current(storeId).orElse(null);
+        List<ZeroStockReport> parts = separateRegions ? byRegion(storeId, report) : List.of(report);
         String printedBy = userId != null ? users.findById(userId).map(AppUser::getDisplayName).orElse(null) : null;
-        return new ExportFile("zerowki-" + report.storeNumber() + ".pdf", "application/pdf",
-                reportPdf.pdf(report, printedBy));
+        return new ExportFile("zerowki-" + FILE_LABELS.get(orders) + report.storeNumber() + ".pdf", "application/pdf",
+                reportPdf.pdf(parts, orders, orderImport, printedBy));
+    }
+
+    /** Części raportu po rejonach; rejon bez zerówek nie dostaje kartki. */
+    private List<ZeroStockReport> byRegion(UUID storeId, ZeroStockReport report) {
+        Map<String, List<Group>> regions = report.groups().stream().collect(Collectors.groupingBy(
+                group -> group.code().substring(0, REGION_CODE_LENGTH), LinkedHashMap::new, Collectors.toList()));
+        if (regions.isEmpty()) {
+            return List.of(report);
+        }
+        Map<String, NomenclatureOption> options = options(storeId);
+        return regions.entrySet().stream().map(region -> {
+            // W nagłówku cały wybrany rejon albo wybrane z niego rodziny i podrodziny.
+            List<NomenclatureOption> selection = report.selection().stream()
+                    .filter(selected -> selected.code().startsWith(region.getKey())).toList();
+            NomenclatureOption option = options.get(region.getKey());
+            return new ZeroStockReport(report.storeNumber(), report.storeName(), report.stockReportGeneratedAt(),
+                    report.cadencierGeneratedAt(), selection.isEmpty() && option != null ? List.of(option) : selection,
+                    itemCount(region.getValue()), region.getValue());
+        }).toList();
+    }
+
+    private static int itemCount(List<Group> groups) {
+        return groups.stream().mapToInt(group -> group.items().size()).sum();
+    }
+
+    private Map<String, NomenclatureOption> options(UUID storeId) {
+        return salesReports.nomenclatures(storeId).stream()
+                .collect(Collectors.toMap(NomenclatureOption::code, Function.identity()));
     }
 
     /** Artykuł może mieć kod spoza wgranej nomenklatury: wtedy zostaje sam kod. */

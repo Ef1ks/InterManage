@@ -226,6 +226,10 @@ public class SalesReportParser {
                 if (value == null || value.isBlank()) {
                     continue;
                 }
+                // Raport zamówień ma te same kolumny; zapisany jako sprzedaż podmieniłby sprzedaż z tych dni.
+                if (ReportText.normalize(value).contains("ruch zamowienie")) {
+                    throw new ReportFormatException("To raport zamówień, a nie sprzedaży. Wgraj go w Raporcie zerówek.");
+                }
                 Matcher store = STORE_NUMBER.matcher(value);
                 if (storeNumber == null && store.find()) {
                     storeNumber = store.group(1);

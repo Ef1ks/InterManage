@@ -6,7 +6,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
@@ -15,6 +17,8 @@ import com.intermanage.backend.common.component.PdfBarcodes;
 import com.intermanage.backend.common.component.PdfFonts;
 import com.intermanage.backend.common.component.PdfPageFooter;
 import com.intermanage.backend.common.component.StoreTime;
+import com.intermanage.backend.sales.dto.PlacedOrderImportResponse;
+import com.intermanage.backend.sales.dto.ZeroStockOrderFilter;
 import com.intermanage.backend.sales.dto.ZeroStockReport;
 import com.intermanage.backend.sales.dto.ZeroStockReport.Group;
 import com.intermanage.backend.sales.dto.ZeroStockReport.Item;
@@ -43,6 +47,12 @@ public class ZeroStockPdf {
     private static final Locale POLISH = Locale.of("pl", "PL");
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm", POLISH);
 
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy", POLISH);
+    private static final Map<ZeroStockOrderFilter, String> TITLES = Map.of(
+            ZeroStockOrderFilter.ALL, "Raport zerówek",
+            ZeroStockOrderFilter.NOT_ORDERED, "Raport zerówek: bez zamówienia",
+            ZeroStockOrderFilter.ORDERED, "Raport zerówek: zamówione");
+
     private static final Color INK = new Color(23, 23, 23);
     private static final Color MUTED = new Color(115, 115, 115);
     private static final Color RULE = new Color(212, 212, 212);
@@ -63,21 +73,28 @@ public class ZeroStockPdf {
         this.bold = fonts.bold();
     }
 
-    public byte[] pdf(ZeroStockReport report, String printedBy) {
+    /** Każda część zaczyna się od nowej kartki. {@code orderImport} pusty = sklep nie ma wgranych zamówień. */
+    public byte[] pdf(List<ZeroStockReport> parts, ZeroStockOrderFilter orders, PlacedOrderImportResponse orderImport,
+            String printedBy) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         com.lowagie.text.Document document = new com.lowagie.text.Document(PageSize.A4, MARGIN, MARGIN, MARGIN,
                 MARGIN_BOTTOM);
         try {
             PdfWriter writer = PdfWriter.getInstance(document, out);
-            String footer = "Raport zerówek · sklep " + report.storeNumber() + " · wydruk "
+            String footer = TITLES.get(orders) + " · sklep " + parts.getFirst().storeNumber() + " · wydruk "
                     + DATE_TIME.format(ZonedDateTime.now(StoreTime.ZONE))
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
-            document.addTitle("Raport zerówek");
+            document.addTitle(TITLES.get(orders));
             document.addCreator("Intermanage");
             document.open();
-            document.add(header(report));
-            document.add(table(report, writer.getDirectContent()));
+            for (int i = 0; i < parts.size(); i++) {
+                if (i > 0) {
+                    document.newPage();
+                }
+                document.add(header(parts.get(i), orders, orderImport));
+                document.add(table(parts.get(i), writer.getDirectContent()));
+            }
             document.close();
         } catch (DocumentException e) {
             throw new IllegalStateException("Nie udało się utworzyć wydruku raportu zerówek", e);
@@ -85,10 +102,11 @@ public class ZeroStockPdf {
         return out.toByteArray();
     }
 
-    private Paragraph header(ZeroStockReport report) {
+    private Paragraph header(ZeroStockReport report, ZeroStockOrderFilter orders,
+            PlacedOrderImportResponse orderImport) {
         Paragraph header = new Paragraph();
         header.setSpacingAfter(8);
-        header.add(new Phrase("Raport zerówek\n", font(bold, 14, INK)));
+        header.add(new Phrase(TITLES.get(orders) + "\n", font(bold, 14, INK)));
         header.add(new Phrase("Sklep " + report.storeNumber() + " · " + report.storeName() + " · ",
                 font(regular, 9, INK)));
         header.add(new Phrase("artykułów: " + report.itemCount() + "\n", font(bold, 9, INK)));
@@ -97,8 +115,17 @@ public class ZeroStockPdf {
                 .collect(Collectors.joining(", ")) + "\n", font(regular, 7.5f, MUTED)));
         header.add(new Phrase("Artykuły aktywne w cadencier ze stanem 0. Stany z raportu z "
                 + date(report.stockReportGeneratedAt()) + ", lista cadencier z "
-                + date(report.cadencierGeneratedAt()) + ".", font(regular, 7.5f, MUTED)));
+                + date(report.cadencierGeneratedAt()) + "." + placedOrders(orderImport), font(regular, 7.5f, MUTED)));
         return header;
+    }
+
+    private static String placedOrders(PlacedOrderImportResponse orderImport) {
+        if (orderImport == null) {
+            return "";
+        }
+        String from = DATE.format(orderImport.periodFrom());
+        String to = DATE.format(orderImport.periodTo());
+        return "\nZamówienia złożone " + (from.equals(to) ? from : from + " - " + to) + ".";
     }
 
     private PdfPTable table(ZeroStockReport report, PdfContentByte canvas) throws DocumentException {
@@ -128,10 +155,19 @@ public class ZeroStockPdf {
 
     private void addArticle(PdfPTable table, Item item, PdfContentByte canvas) {
         table.addCell(barcode(item.itm8(), withoutLeadingZeros(item.itm8()), canvas));
-        table.addCell(text(item.name()));
+        table.addCell(name(item));
         table.addCell(text(item.brand()));
         table.addCell(text(stock(item.stock())));
         table.addCell(barcode(item.ean(), item.ean(), canvas));
+    }
+
+    private PdfPCell name(Item item) {
+        Phrase phrase = new Phrase(item.name() != null ? item.name() : "", font(regular, 7.5f, INK));
+        if (item.orderedQuantity() != null) {
+            phrase.add(new Phrase("\nzamówione: " + stock(item.orderedQuantity()).replace('.', ','),
+                    font(bold, 7, INK)));
+        }
+        return cell(phrase);
     }
 
     private PdfPCell text(String value) {

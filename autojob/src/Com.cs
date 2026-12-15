@@ -7,7 +7,8 @@ namespace Intermanage.AutoJob;
 
 /// <summary>
 /// Późne wiązanie obiektów COM (strony IE, Excel) przez IDispatch, jak obiekty COM w AutoHotkey. Każdy odczyt może
-/// rzucić wyjątek, gdy strona się przeładowuje; wersje bez „Try” zostawiają decyzję wywołującemu.
+/// rzucić wyjątek, gdy strona się przeładowuje; wersje bez „Try” zostawiają decyzję wywołującemu. Strony nowego okna
+/// Mercalys (WebView2) to IPageObject z Ui.cs i idą tą samą drogą.
 /// </summary>
 static class Com
 {
@@ -21,6 +22,8 @@ static class Com
     {
         if (target == null)
             throw new COMException("Brak obiektu przy odczycie " + name);
+        if (target is IPageObject page)
+            return page.Get(name);
         return target.GetType().InvokeMember(name, BindingFlags.GetProperty, null, target, args.Length == 0 ? null : args, CallCulture);
     }
 
@@ -32,13 +35,20 @@ static class Com
         catch { return null; }
     }
 
-    public static void Set(object target, string name, object? value) =>
-        target.GetType().InvokeMember(name, BindingFlags.SetProperty, null, target, new[] { value }, CallCulture);
+    public static void Set(object target, string name, object? value)
+    {
+        if (target is IPageObject page)
+            page.Set(name, value);
+        else
+            target.GetType().InvokeMember(name, BindingFlags.SetProperty, null, target, new[] { value }, CallCulture);
+    }
 
     public static object? Call(object? target, string name, params object?[] args)
     {
         if (target == null)
             throw new COMException("Brak obiektu przy wywołaniu " + name);
+        if (target is IPageObject page)
+            return page.Call(name, args);
         return target.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, target, args, CallCulture);
     }
 
@@ -96,5 +106,5 @@ static class Com
         catch { return true; }
     }
 
-    public static bool IsObject(object? value) => value != null && Marshal.IsComObject(value);
+    public static bool IsObject(object? value) => value is IPageObject || (value != null && Marshal.IsComObject(value));
 }

@@ -67,6 +67,8 @@ sealed partial class Player
     /// <summary>Zwraca "", gdy kliknięto, a inaczej opis problemu. Okno i przycisk mogą pojawić się w trakcie czekania.</summary>
     string WebClick(string title, string button, int timeoutMs, bool onlyTick = false)
     {
+        // Najpierw przerwa po wpisie, potem szukanie: pole potrafi przeładować stronę i przycisk byłby już z poprzedniej.
+        UiNode.WaitAfterInput();
         var deadline = Tick + timeoutMs;
         var windowFound = false;
         while (true)
@@ -97,6 +99,36 @@ sealed partial class Player
         return windowFound
             ? "Nie ma przycisku \"" + button + "\" w oknie \"" + title + "\"."
             : "Nie pojawiło się okno \"" + title + "\".";
+    }
+
+    /// <summary>WEBMOUSE: klik prawdziwą myszą w element nowego okna Mercalys, gdy klik przez dostępność nie działa.</summary>
+    string WebMouse(string title, string button, int timeoutMs)
+    {
+        var deadline = Tick + timeoutMs;
+        var last = "Nie ma elementu \"" + button + "\" w oknie \"" + title + "\".";
+        while (true)
+        {
+            foreach (var hwnd in Win.List(title))
+            {
+                foreach (var item in Html.FindElements(Html.Documents(hwnd), button))
+                {
+                    if (item.Element is not UiNode node)
+                        return "WEBMOUSE działa tylko w nowym oknie Mercalys.";
+                    try
+                    {
+                        node.MouseClick();
+                        return "";
+                    }
+                    catch (Exception problem)
+                    {
+                        last = problem.Message;
+                    }
+                }
+            }
+            if (Tick >= deadline)
+                return last;
+            Pause(200);
+        }
     }
 
     /// <summary>Zaznacza pierwszy wiersz siatki z pustą kolumną. "" = zaznaczony i potwierdzony, "BRAK" = lista jest, ale nie ma takiego wiersza.</summary>
@@ -513,6 +545,17 @@ sealed partial class Player
         }
     }
 
+    /// <summary>Jak WebPickRow, ale wiersz może być na dowolnej stronie listy (jak przy nagłówkach i zamykaniu dostaw).</summary>
+    string WebPickRowOnAnyPage(string title, string grid, int column, string text, int timeoutMs, string firstPage, string nextPage)
+    {
+        var step = new Step { Title = title, Grid = grid, NumberColumn = column, FieldColumn = column, FirstPage = firstPage, NextPage = nextPage };
+        var problem = FindOrderRow(step, text, out var current);
+        if (problem != "")
+            return problem;
+        return current == "?" ? "Nie ma wiersza \"" + text + "\" na żadnej stronie listy \"" + grid + "\"."
+            : WebPickRow(title, grid, column, text, timeoutMs);
+    }
+
     static bool HasGridRows(string title, string grid)
     {
         foreach (var hwnd in Win.List(title))
@@ -598,6 +641,8 @@ sealed partial class Player
                         }
                         if (focused || Html.HasFocus(doc, element))
                         {
+                            if (element is UiNode node)
+                                return node.TypeKeys(keys);
                             Typing.Send(keys);
                             return "";
                         }
@@ -777,7 +822,11 @@ sealed partial class Player
                     continue;
                 var text = "";
                 try { text = Html.BodyText(item.Doc); } catch { }
-                var url = Html.Url(item.Doc).Replace("+", " ");
+                // Nowe okno koduje spacje i polskie litery przez %, dawne przez +.
+                var url = Uri.UnescapeDataString(Html.Url(item.Doc).Replace("+", " "));
+                // Komunikat z „Fermer” to w nowym oknie DialogAlert.aspx; makra z serwera pytają o dawną nazwę BoiteAlerte.
+                if (Ahk.Has(url, "DialogAlert.aspx"))
+                    url += " BoiteAlerte.aspx";
                 var matched = false;
                 foreach (var piece in expected.Split(';'))
                 {
@@ -833,6 +882,15 @@ sealed partial class Player
                         if (int.TryParse(Com.Str(element, "maxLength"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var limit)
                             && limit > 0 && limit < 100000 && value.Length > limit)
                             return "Wartość \"" + value + "\" jest dłuższa niż pole \"" + field + "\" (najwyżej " + limit + " znaków).";
+                        if (element is UiNode { IsTextField: true } node)
+                        {
+                            if (!Win.Activate(hwnd, 2000))
+                                return "Okno \"" + title + "\" nie stało się aktywne, klawisze trafiłyby w inne okno.";
+                            try { node.Call("focus", new object?[0]); }
+                            catch { break; } // strona się przeładowała: szukamy pola od nowa
+                            Pause(100);
+                            return node.EnterText(value);
+                        }
                         try
                         {
                             var previous = Com.Str(element, "value");

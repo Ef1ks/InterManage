@@ -24,8 +24,8 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
 
     <!-- Wersja 0.NN jak w player.ahk (backend porównuje ją z wymaganą przez makro); podbijamy przy każdej zmianie, też w App.Version. -->
-    <Version>1.14.0</Version>
-    <FileVersion>1.14.0.0</FileVersion>
+    <Version>1.33.0</Version>
+    <FileVersion>1.33.0.0</FileVersion>
     <AssemblyVersion>1.6.0.0</AssemblyVersion>
     <Company>retilo</Company>
     <Product>RetiloDo</Product>
@@ -37,6 +37,10 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <!-- Opis okna pod Alt+R, gdy nie ma w nim strony Internet Explorera (Inspect.cs). -->
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
+    <Reference Include="WindowsBase" />
   </ItemGroup>
 
 </Project>
