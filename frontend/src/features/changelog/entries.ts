@@ -36,6 +36,18 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Ceny zakupu w sklepach: w „Dostawcy” nowa opcja „Bez różnic z bazy” ukrywa towary, które wszystkie sklepy kupiły najtaniej z bazy (538, 88110), tylko w dniach, gdy baza miała inną cenę.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Filtry nad raportami (sklepy, marka, dostawca, porównanie ze sklepami) nie powtarzają już nazwy dwa razy, a pola stoją równo z sąsiednimi.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
         topic: 'Moje konto',
         text: 'Wygaszacz ekranu: po 5 minutach bez ruchu myszy i klawiatury Twoje tło aplikacji wypełnia cały ekran z dużym zegarem i datą. Ruch myszy albo klawisz go zdejmuje. Zostaje też na ekranie logowania po wylogowaniu. Bez ustawionego tła wygaszacza nie ma.',
       },

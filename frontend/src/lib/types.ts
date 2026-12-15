@@ -1495,7 +1495,7 @@ export type PurchasePriceComparison = {
 export type PurchasePriceView = 'ALL' | 'COMPARED' | 'DIFFERENT' | 'TO_LINK' | 'PACK' | 'ONLY'
 export type PurchasePriceCadencier = 'ALL' | 'IN' | 'OUT'
 /** Zakupy od wszystkich dostawców albo bez bazy (SCAPR). */
-export type PurchasePriceSuppliers = 'ALL' | 'WITHOUT_SCAPR'
+export type PurchasePriceSuppliers = 'ALL' | 'WITHOUT_SCAPR' | 'WITHOUT_BASE_DIFFERENCES'
 export type PurchasePriceSort = 'NAME' | 'EAN' | 'SPREAD'
 
 export type PurchasePriceRow = {
