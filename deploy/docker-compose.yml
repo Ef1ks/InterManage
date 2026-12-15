@@ -37,6 +37,10 @@ services:
       MAIL_INBOX_PASSWORD: ${MAIL_INBOX_PASSWORD:-}
       # Propozycje AI we Wprowadzaniu danych; pusty klucz = propozycje tylko z kartoteki sklepu.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Modele AI: puste = domyślne z aplikacji (AiModels), wyjątki np. ASSISTANT=gemini-3.8-flash
+      GEMINI_STRONG_MODEL: ${GEMINI_STRONG_MODEL:-}
+      GEMINI_LIGHT_MODEL: ${GEMINI_LIGHT_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_FEATURE_MODELS: ${GEMINI_FEATURE_MODELS:-}
       # Dane firmy po NIP-ie z GUS (BIR); pusty klucz = „Pobierz z GUS” niedostępne.
       GUS_API_URL: ${GUS_API_URL:-https://wyszukiwarkaregon.stat.gov.pl/wsBIR/UslugaBIRzewnPubl.svc}
       GUS_API_KEY: ${GUS_API_KEY:-}

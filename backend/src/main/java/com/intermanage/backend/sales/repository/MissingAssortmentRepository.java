@@ -93,6 +93,9 @@ public interface MissingAssortmentRepository extends Repository<Sale, Sale.Key> 
         String getItm8();
 
         LocalDate getDay();
+
+        /** Czy któraś dostawa tego dnia była przyjęciem od dostawcy spoza bazy. */
+        boolean getOutsideBase();
     }
 
     /**
@@ -100,7 +103,9 @@ public interface MissingAssortmentRepository extends Repository<Sale, Sale.Key> 
      * międzymagazynowe z ilością na minus (towar od innego sklepu), także pod lokalnym ITM8 po EAN-ie.
      */
     @Query(value = DocumentLineRepository.STORE_ARTICLE_EANS + """
-            select distinct coalesce(mm.main_itm8, p.itm8, e.itm8) as itm8, cast(d.document_date as date) as day
+            select coalesce(mm.main_itm8, p.itm8, e.itm8) as itm8, cast(d.document_date as date) as day,
+                   bool_or(d.type = 'PZ' and coalesce(ltrim(btrim(l.supplier_code), '0'), '')
+                           <> all (cast(:baseCodes as varchar[]))) as outside_base
             from document_lines l
             join documents d on d.id = l.document_id and d.error_marked_at is null
             left join products p on p.store_id = :storeId and p.itm8 = l.itm8
@@ -111,8 +116,63 @@ public interface MissingAssortmentRepository extends Repository<Sale, Sale.Key> 
             where d.store_id = :storeId and d.document_date >= :since
               and ((d.type = 'PZ' and l.quantity > 0) or (d.type = 'MM' and l.quantity < 0))
               and coalesce(mm.main_itm8, p.itm8, e.itm8) = any (cast(:itm8s as varchar[]))
+            group by 1, 2
             """, nativeQuery = true)
-    List<DeliveryDay> findDeliveryDays(UUID storeId, LocalDateTime since, String[] itm8s);
+    List<DeliveryDay> findDeliveryDays(UUID storeId, LocalDateTime since, String[] baseCodes, String[] itm8s);
+
+    /** Średnia rotacja tygodniowa pozostałych artykułów rodziny artykułu. */
+    interface FamilyRotation {
+        String getItm8();
+
+        double getWeekly();
+    }
+
+    /**
+     * Rotacja rodziny (4 cyfry nomenklatury) dla artykułów {@code itm8s}: średnia z artykułów sprzedawanych od
+     * {@code from} do {@code to}, bez samego artykułu. Rotacja artykułu to sprzedaż od pierwszego do ostatniego dnia ze
+     * sprzedażą, najmniej z tygodnia. Rodzina z mniej niż 3 innymi artykułami nie ma wyniku.
+     */
+    @Query(value = """
+            with rates as materialized (
+                select p.itm8, left(p.subfamily_code, 4) as family, s.weekly
+                from (select itm8, sum(quantity) * 7 / greatest(max(sale_date) - min(sale_date) + 1, 7) as weekly
+                      from sales_by_article
+                      where store_id = :storeId and sale_date between :from and :to and quantity > 0
+                      group by itm8) s
+                join products p on p.store_id = :storeId and p.itm8 = s.itm8
+                where p.subfamily_code is not null
+            ), families as (
+                select family, sum(weekly) as total, count(*) as articles from rates group by family
+            )
+            select p.itm8, cast((f.total - coalesce(r.weekly, 0)) / (f.articles - count(r.itm8)) as double precision)
+                       as weekly
+            from products p
+            join families f on f.family = left(p.subfamily_code, 4)
+            left join rates r on r.itm8 = p.itm8
+            where p.store_id = :storeId and p.itm8 = any (cast(:itm8s as varchar[]))
+            group by p.itm8, f.total, f.articles, r.weekly
+            having f.articles - count(r.itm8) >= 3
+            """, nativeQuery = true)
+    List<FamilyRotation> findFamilyRotations(UUID storeId, LocalDate from, LocalDate to, String[] itm8s);
+
+    /** Sprzedaż dnia całej rodziny (4 cyfry nomenklatury). */
+    interface FamilyDaySale {
+        String getFamily();
+
+        LocalDate getDay();
+
+        BigDecimal getQuantity();
+    }
+
+    @Query(value = """
+            select left(p.subfamily_code, 4) as family, s.sale_date as day, sum(s.quantity) as quantity
+            from sales s
+            join products p on p.store_id = s.store_id and p.itm8 = s.itm8
+            where s.store_id = :storeId and s.sale_date between :from and :to and s.quantity > 0
+              and left(p.subfamily_code, 4) = any (cast(:families as varchar[]))
+            group by 1, 2
+            """, nativeQuery = true)
+    List<FamilyDaySale> findFamilyDailySales(UUID storeId, LocalDate from, LocalDate to, String[] families);
 
     /** Sprzedaż dnia artykułu (suma po EAN-ach). */
     interface DaySale {

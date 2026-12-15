@@ -798,6 +798,7 @@ GET | Lista gazetek
 POST | Wgranie gazetki
 GET /fresh | Licznik nowych gazetek @auto
 POST /{id}/seen | Nowa gazetka otwarta
+POST /{id}/name-check | Sprawdzenie nazw gazetki przez AI
 GET /label-check | Sprawdzenie cenówek
 GET /{id} | Gazetka
 PUT /links | Przypięcie artykułu gazetki

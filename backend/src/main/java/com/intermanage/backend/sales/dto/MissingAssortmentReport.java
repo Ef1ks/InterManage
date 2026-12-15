@@ -35,12 +35,14 @@ public record MissingAssortmentReport(
      * nie sprzedało, się nie liczy, bo nie wiadomo, ile towar leżał. {@code weeklyInStock} = sprzedaż ÷ te dni × 7,
      * {@code weeklyValue} = to razy cena sprzedaży z kartoteki, czyli ile sprzedaży tygodniowo ucieka. Puste, gdy nie
      * ma żadnego takiego okresu. {@code categoryId}: kategoria, do której sklep przypisał artykuł (pusta = do
-     * sprawdzenia).
+     * sprawdzenia). {@code shortDate}: artykuł bez kategorii z krótkim terminem, po rotacji albo przeniesiony ręcznie
+     * ({@code ShortDateRotation}), {@code familyWeekly}: średnia rotacja tygodniowa reszty jego rodziny.
      */
     public record Item(String itm8, String ean, String name, String brand, String subfamilyCode, boolean cadencier,
             BigDecimal stock, BigDecimal salePrice, String supplierCode, String supplierName, int purchases,
             LocalDate lastPurchaseDate, BigDecimal lastPurchaseQuantity, BigDecimal lastPurchasePrice,
             LocalDate lastSale, Long silentDays, BigDecimal soldInStock, Integer daysInStock,
-            BigDecimal weeklyInStock, BigDecimal weeklyValue, UUID categoryId) {
+            BigDecimal weeklyInStock, BigDecimal weeklyValue, UUID categoryId, boolean shortDate,
+            BigDecimal familyWeekly) {
     }
 }

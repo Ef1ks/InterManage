@@ -2,6 +2,7 @@ package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -15,13 +16,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.intermanage.backend.ai.component.AiModels;
+import com.intermanage.backend.ai.component.AiUsageMeter;
+import com.intermanage.backend.ai.component.GeminiJsonClient;
+import com.intermanage.backend.ai.repository.AiUsageRepository;
 import com.intermanage.backend.dataentry.component.GeminiSuggestionModel;
 import com.intermanage.backend.dataentry.component.SuggestionModel;
 import com.sun.net.httpserver.HttpServer;
 
 import tools.jackson.databind.json.JsonMapper;
 
-/** Klient Gemini na lokalnym serwerze HTTP: odpowiedź JSON, ponowienie po 503 i rezygnacja po budżecie czekania. */
+/** Klient Gemini na lokalnym serwerze HTTP: odpowiedź JSON, ponowienie po 503, mały model jako zapas i rezygnacja po budżecie czekania. */
 class GeminiSuggestionModelTests {
 
     private static final String ANSWER = """
@@ -33,6 +38,7 @@ class GeminiSuggestionModelTests {
 
     private final Queue<Object[]> responses = new ConcurrentLinkedQueue<>();
     private final AtomicInteger calls = new AtomicInteger();
+    private final Queue<String> paths = new ConcurrentLinkedQueue<>();
     private HttpServer server;
 
     @AfterEach
@@ -74,19 +80,39 @@ class GeminiSuggestionModelTests {
                 .hasMessageContaining("HTTP 400");
     }
 
+    /** Wybrany model przeciążony: po swoim czekaniu to samo zapytanie dostaje mały model; odrzucone (400) nie. */
+    @Test
+    void asksLightModelWhenChosenOneIsOverloaded() throws IOException {
+        responses.add(new Object[] {503, "{}"});
+        responses.add(new Object[] {200, ANSWER});
+        GeminiSuggestionModel model = model(Duration.ofSeconds(1), "DATA_ENTRY_SUGGESTIONS=gemini-strong");
+        assertThat(model.name()).isEqualTo("gemini-strong");
+        assertThat(model.suggest("zasady", "pozycje")).hasSize(1);
+        assertThat(paths).containsExactly("/models/gemini-strong:generateContent",
+                "/models/gemini-lite:generateContent");
+
+        responses.add(new Object[] {400, "{}"});
+        assertThatThrownBy(() -> model.suggest("zasady", "pozycje")).hasMessageContaining("HTTP 400");
+        assertThat(calls.get()).isEqualTo(3);
+    }
+
     @Test
     void withoutKeyIsUnavailable() {
-        GeminiSuggestionModel model = new GeminiSuggestionModel(JsonMapper.builder().build(), "http://localhost:1",
-                "", "gemini-test", "low", Duration.ofSeconds(1), Duration.ofSeconds(1));
+        GeminiSuggestionModel model = model("http://localhost:1", "", "", Duration.ofSeconds(1));
         assertThat(model.available()).isFalse();
         assertThatThrownBy(() -> model.suggest("a", "b")).isInstanceOf(SuggestionModel.Unavailable.class);
     }
 
     private GeminiSuggestionModel model(Duration retryBudget) throws IOException {
+        return model(retryBudget, "");
+    }
+
+    private GeminiSuggestionModel model(Duration retryBudget, String features) throws IOException {
         if (server == null) {
             server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/", exchange -> {
                 calls.incrementAndGet();
+                paths.add(exchange.getRequestURI().getPath());
                 exchange.getRequestBody().readAllBytes();
                 Object[] response = responses.poll();
                 byte[] body = ((String) response[1]).getBytes(StandardCharsets.UTF_8);
@@ -97,8 +123,13 @@ class GeminiSuggestionModelTests {
             });
             server.start();
         }
-        return new GeminiSuggestionModel(JsonMapper.builder().build(),
-                "http://localhost:" + server.getAddress().getPort(), "klucz", "gemini-test", "low",
-                Duration.ofSeconds(5), retryBudget);
+        return model("http://localhost:" + server.getAddress().getPort(), "klucz", features, retryBudget);
+    }
+
+    private static GeminiSuggestionModel model(String url, String key, String features, Duration retryBudget) {
+        JsonMapper json = JsonMapper.builder().build();
+        AiModels models = new AiModels("", "gemini-lite", features);
+        return new GeminiSuggestionModel(new GeminiJsonClient(json, new AiUsageMeter(mock(AiUsageRepository.class)),
+                models, url, key, Duration.ofSeconds(5), retryBudget), models, "low");
     }
 }

@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.intermanage.backend.pricecheck.service.PriceCheckService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.sales.component.InStockSales;
@@ -64,29 +65,39 @@ public class InStockRotationService {
 
     /** Sprzedaż w dniach na stanie z ostatniego roku do {@code lastSaleDate}; artykuł bez takich dni nie ma wpisu. */
     public Map<String, InStockSales.Result> compute(UUID storeId, Collection<String> itm8s, LocalDate lastSaleDate) {
+        Map<String, InStockSales.Result> result = new HashMap<>();
+        history(storeId, itm8s, lastSaleDate).forEach((itm8, history) -> {
+            InStockSales.Result total = history.total();
+            if (total != null) {
+                result.put(itm8, total);
+            }
+        });
+        return result;
+    }
+
+    /** Sprzedaż po każdej dostawie z ostatniego roku; artykuł bez dostaw albo bez sprzedaży nie ma wpisu. */
+    Map<String, InStockSales.History> history(UUID storeId, Collection<String> itm8s, LocalDate lastSaleDate) {
         if (itm8s.isEmpty() || lastSaleDate == null) {
             return Map.of();
         }
         String[] codes = itm8s.toArray(String[]::new);
         LocalDate from = lastSaleDate.minusDays(HISTORY_DAYS);
-        Map<String, List<LocalDate>> deliveries = report.findDeliveryDays(storeId, from.atStartOfDay(), codes)
-                .stream()
-                .collect(Collectors.groupingBy(DeliveryDay::getItm8,
-                        Collectors.mapping(DeliveryDay::getDay, Collectors.toList())));
+        Map<String, NavigableMap<LocalDate, Boolean>> deliveries = new HashMap<>();
+        for (DeliveryDay delivery : report.findDeliveryDays(storeId, from.atStartOfDay(),
+                PriceCheckService.BASE_SUPPLIER_CODES.toArray(String[]::new), codes)) {
+            deliveries.computeIfAbsent(delivery.getItm8(), key -> new TreeMap<>()).put(delivery.getDay(),
+                    delivery.getOutsideBase());
+        }
         Map<String, NavigableMap<LocalDate, BigDecimal>> daily = new HashMap<>();
         for (DaySale sale : report.findDailySales(storeId, from, lastSaleDate, codes)) {
             daily.computeIfAbsent(sale.getItm8(), key -> new TreeMap<>()).merge(sale.getDay(), sale.getQuantity(),
                     BigDecimal::add);
         }
-        Map<String, InStockSales.Result> result = new HashMap<>();
+        Map<String, InStockSales.History> result = new HashMap<>();
         deliveries.forEach((itm8, days) -> {
             NavigableMap<LocalDate, BigDecimal> articleSales = daily.get(itm8);
             if (articleSales != null) {
-                InStockSales.Result computed = InStockSales.of(days.stream().sorted().toList(), articleSales,
-                        lastSaleDate);
-                if (computed != null) {
-                    result.put(itm8, computed);
-                }
+                result.put(itm8, InStockSales.history(days, articleSales, lastSaleDate));
             }
         });
         return result;

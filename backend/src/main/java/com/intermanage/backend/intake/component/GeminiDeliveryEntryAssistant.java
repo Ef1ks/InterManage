@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.ai.component.GeminiJsonClient;
@@ -15,7 +14,10 @@ import com.intermanage.backend.ai.entity.AiFeature;
 
 import tools.jackson.databind.JsonNode;
 
-/** {@link DeliveryEntryAssistant} małym modelem ({@code app.ai.gemini.model}), odpowiedź w JSON-ie ze schematem. */
+/**
+ * {@link DeliveryEntryAssistant} mocnym modelem ({@code AiModels}), bo dostawa wprowadza się bez człowieka; odpowiedź
+ * w JSON-ie ze schematem.
+ */
 @Component
 public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
 
@@ -59,11 +61,9 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
     private static final Map<String, Object> STRING = Map.of("type", "STRING");
 
     private final GeminiJsonClient gemini;
-    private final String model;
 
-    public GeminiDeliveryEntryAssistant(GeminiJsonClient gemini, @Value("${app.ai.gemini.model}") String model) {
+    public GeminiDeliveryEntryAssistant(GeminiJsonClient gemini) {
         this.gemini = gemini;
-        this.model = model;
     }
 
     @Override
@@ -84,7 +84,7 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
                     .append("; catalogName=").append(q.catalogName() == null ? "" : q.catalogName())
                     .append("; catalogPurchase=").append(plain(q.catalogPurchase())).append('\n');
         }
-        JsonNode node = gemini.generate(model, AiFeature.DELIVERY_ENTRY, body(PACK_INSTRUCTION, text.toString(),
+        JsonNode node = gemini.generate(AiFeature.DELIVERY_ENTRY, body(PACK_INSTRUCTION, text.toString(),
                 Map.of("no", INTEGER, "packSize", INTEGER)));
         Set<Integer> asked = new HashSet<>(questions.stream().map(PackQuestion::no).toList());
         Map<Integer, Integer> result = new HashMap<>();
@@ -122,7 +122,7 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
                 text.append('\n');
             }
         }
-        JsonNode node = gemini.generate(model, AiFeature.DELIVERY_ENTRY, body(instruction, text.toString(),
+        JsonNode node = gemini.generate(AiFeature.DELIVERY_ENTRY, body(instruction, text.toString(),
                 Map.of("no", INTEGER, "itm8", STRING)));
         Map<Integer, Set<String>> allowed = new HashMap<>();
         questions.forEach(q -> allowed.put(q.no(),
@@ -157,7 +157,7 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
                     .append("; catalogBrand=").append(q.catalogBrand() == null ? "" : q.catalogBrand())
                     .append("; catalogGroup=").append(q.catalogGroup() == null ? "" : q.catalogGroup()).append('\n');
         }
-        JsonNode node = gemini.generate(model, AiFeature.DELIVERY_ENTRY, body(CHECK_INSTRUCTION, text.toString(),
+        JsonNode node = gemini.generate(AiFeature.DELIVERY_ENTRY, body(CHECK_INSTRUCTION, text.toString(),
                 Map.of("no", INTEGER, "same", Map.of("type", "BOOLEAN"), "reason", STRING)));
         Set<Integer> asked = new HashSet<>(questions.stream().map(CheckQuestion::no).toList());
         Map<Integer, String> result = new HashMap<>();

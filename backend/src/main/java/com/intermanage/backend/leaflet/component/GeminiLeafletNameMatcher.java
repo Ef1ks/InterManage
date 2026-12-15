@@ -1,10 +1,9 @@
 package com.intermanage.backend.leaflet.component;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.ai.component.GeminiJsonClient;
@@ -13,8 +12,8 @@ import com.intermanage.backend.ai.entity.AiFeature;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Porównanie nazw z gazetki z kartoteką przez Gemini ({@code app.ai.gemini.scan-model}): pary jako zwykły tekst
- * z numerami, odpowiedź to lista werdyktów z numerem pary. Para bez werdyktu w odpowiedzi to błąd modelu.
+ * Porównanie nazw z gazetki z kartoteką przez Gemini (mocny model, {@code AiModels}): pary jako zwykły tekst
+ * z numerami, odpowiedź to lista werdyktów z numerem pary. Para pominięta przez model ma werdykt {@code null}.
  */
 @Component
 public class GeminiLeafletNameMatcher implements LeafletNameMatcher {
@@ -53,11 +52,9 @@ public class GeminiLeafletNameMatcher implements LeafletNameMatcher {
             "required", List.of("pairs"));
 
     private final GeminiJsonClient gemini;
-    private final String model;
 
-    public GeminiLeafletNameMatcher(GeminiJsonClient gemini, @Value("${app.ai.gemini.scan-model}") String model) {
+    public GeminiLeafletNameMatcher(GeminiJsonClient gemini) {
         this.gemini = gemini;
-        this.model = model;
     }
 
     @Override
@@ -74,7 +71,7 @@ public class GeminiLeafletNameMatcher implements LeafletNameMatcher {
                         "responseMimeType", "application/json",
                         "responseSchema", SCHEMA,
                         "thinkingConfig", Map.of("thinkingLevel", "low")));
-        return verdicts(gemini.generate(model, AiFeature.LEAFLET_NAME_CHECK, body), pairs.size());
+        return verdicts(gemini.generate(AiFeature.LEAFLET_NAME_CHECK, body), pairs.size());
     }
 
     static String describe(List<Pair> pairs) {
@@ -97,14 +94,7 @@ public class GeminiLeafletNameMatcher implements LeafletNameMatcher {
                         reason.isEmpty() ? null : abbreviate(reason));
             }
         }
-        List<Verdict> result = new ArrayList<>(count);
-        for (Verdict verdict : verdicts) {
-            if (verdict == null) {
-                throw new GeminiJsonClient.Unavailable("Model nie ocenił wszystkich pozycji gazetki");
-            }
-            result.add(verdict);
-        }
-        return result;
+        return Arrays.asList(verdicts);
     }
 
     private static String abbreviate(String text) {

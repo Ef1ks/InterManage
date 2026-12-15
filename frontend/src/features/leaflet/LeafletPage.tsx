@@ -8,6 +8,7 @@ import {
   HistoryIcon,
   LinkIcon,
   RefreshCwIcon,
+  ScanSearchIcon,
   SparklesIcon,
   Unlink2Icon,
 } from 'lucide-react'
@@ -36,7 +37,14 @@ import { addDays, todayIso } from '@/lib/dates'
 import type { DataEntryCatalogArticle, LeafletLine, StoreSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-import { useLeaflet, useLeafletLink, useLeaflets, useMarkLeafletSeen, useUploadLeaflet } from './api'
+import {
+  useCheckLeafletNames,
+  useLeaflet,
+  useLeafletLink,
+  useLeaflets,
+  useMarkLeafletSeen,
+  useUploadLeaflet,
+} from './api'
 import { ExtraMarksDialog } from './ExtraMarksDialog'
 import { LeafletLabels } from './LeafletLabels'
 import { extraMarks, hasStrikePrice, isDiscount, labelFormat, proFiles, promoPrice, toProcess } from './leaflet-rows'
@@ -84,6 +92,10 @@ const NO_ITEMS = new Set<string>()
 
 /** AI uznało, że artykuł z kartoteki to inny towar niż w gazetce. */
 const mismatched = (line: LeafletLine) => line.nameMatches === false
+
+/** Pozycja, o którą zapyta „Sprawdź nazwy przez AI”: trwająca, z artykułem po EAN-ie, bez zapamiętanego wyniku. */
+const unchecked = (line: LeafletLine) =>
+  line.nameMatches === null && line.linkId === null && !!line.product?.itm8 && line.dateTo >= todayIso()
 
 /** Grupa w tabeli: najpierw artykuły do poprawy, potem pozycje bez artykułu, potem reszta w kolejności z pliku. */
 type Group = 'mismatch' | 'missing' | 'rest'
@@ -162,6 +174,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   const leaflet = useLeaflet(store.id, leafletId)
   const upload = useUploadLeaflet(store.id)
   const link = useLeafletLink(store.id, leafletId)
+  const checkNames = useCheckLeafletNames(store.id)
   const canSeeSales = useCan('SALES', 'VIEW')
   const salesOverview = useSalesReportsOverview(store.id, canSeeSales)
   const canEdit = useCan('DATA_ENTRY', 'EDIT')
@@ -254,6 +267,8 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   const extras = useMemo(() => extraMarks(lines), [lines])
   const missing = scope.filter((line) => !line.product).length
   const toFix = scope.filter(mismatched).length
+  // Jak na serwerze: z całej gazetki, bo etykiety też są z całej.
+  const toCheck = lines.filter(unchecked).length
   const filtersActive = Object.keys(filters).length > 0 || withoutProduct || onlyMismatched
 
   /** Kilka plików naraz to zwykle dawne gazetki do raportów: wgrywają się po kolei, widok zostaje na obecnej. */
@@ -298,6 +313,25 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
           duration: 10_000,
         })
       },
+    })
+
+  const runNameCheck = (id: string) =>
+    checkNames.mutate(id, {
+      onSuccess: (checked) => {
+        const wrong = checked.lines.filter(mismatched).length
+        const left = checked.lines.filter(unchecked).length
+        if (checked.nameCheckError) {
+          toast.error('AI nie sprawdziło wszystkich nazw', {
+            description: `${checked.nameCheckError}. Zostało: ${left}. Sprawdzone są zapamiętane, kolejne kliknięcie dokończy resztę.`,
+            duration: 10_000,
+          })
+        } else {
+          toast.success('Sprawdzono nazwy z gazetki', {
+            description: wrong > 0 ? `Do poprawy w całej gazetce: ${wrong}` : 'Wszystkie sprawdzone artykuły pasują.',
+          })
+        }
+      },
+      onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się sprawdzić nazw'),
     })
 
   const runLink = (action: Parameters<typeof link.mutate>[0], onDone?: (linkId: string | null) => void) =>
@@ -369,7 +403,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
         title="Jak opracować gazetkę"
         steps={[
           'Wczytaj plik gazetki z centrali (UTRZYMYWANIE CEN Gazetka … .xlsx). Tabela pokazuje pozycje do opracowania: bez kodu MEA (puste albo DDD); „Wszystkie” pokazuje całą gazetkę. Dawne gazetki wgrasz naraz, zaznaczając kilka plików: raport skuteczności promocji pominie ich artykuły.',
-          'Każdy EAN z gazetki musi mieć artykuł z Mercalys. Po wczytaniu AI porównuje nazwę z gazetki z nazwą z kartoteki: inny towar jest na czerwono na samej górze („Do poprawy”), pod nim pozycje bez artykułu. Zły artykuł zmienisz strzałkami przy nazwie, a ptaszek zostawia go, gdy jednak pasuje; wybór zostaje zapamiętany na kolejne gazetki.',
+          'Każdy EAN z gazetki musi mieć artykuł z Mercalys. „Sprawdź nazwy przez AI” porównuje nazwę z gazetki z nazwą z kartoteki (wyniki zostają zapamiętane, więc kolejne kliknięcie sprawdza tylko nowe pozycje): inny towar jest na czerwono na samej górze („Do poprawy”), pod nim pozycje bez artykułu. Zły artykuł zmienisz strzałkami przy nazwie, a ptaszek zostawia go, gdy jednak pasuje; wybór zostaje zapamiętany na kolejne gazetki.',
           'Kody MEA z gazetki wpisz w Mercalys i potwierdź w „Kody MEA”, tak jak przy dostawie z bazy.',
           '„Stwórz pliki PRO”: plik z cenami promocji na każdy okres od-do do N:\\ALOA\\PRO\\IMPORT, przy wczytaniu wpisz jego kod taryfy i okres.',
           'Etykiety: wybierz format albo „Generuj wszystkie etykiety” (z całej gazetki, także pozycji z kodem MEA, według oznaczenia przy półce; każdy artykuł raz). „Extra Znaczek” to lista do wydruku.',
@@ -432,6 +466,18 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
             </DropdownMenu>
             {data && (
               <>
+                {toCheck > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    loading={checkNames.isPending}
+                    onClick={() => runNameCheck(data.id)}
+                    title="AI porówna nazwy z gazetki z kartoteką. Pyta tylko o pozycje jeszcze niesprawdzone, może potrwać do minuty."
+                  >
+                    <ScanSearchIcon />
+                    Sprawdź nazwy przez AI ({toCheck})
+                  </Button>
+                )}
                 <Button size="sm" onClick={() => setProOpen(true)} title="Pliki cen promocji do N:\ALOA\PRO\IMPORT">
                   <FileOutputIcon />
                   Stwórz pliki PRO ({files.length})
@@ -531,12 +577,6 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
         </div>
       )}
 
-      {data?.nameCheckError && (
-        <p className="mb-3 rounded-lg bg-amber-200 px-3 py-2 text-sm font-medium text-amber-950 dark:bg-amber-900 dark:text-amber-50">
-          {data.nameCheckError}
-        </p>
-      )}
-
       {leafletId === null && !list.isPending ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center">
           <p className="text-base font-medium">{newestId ? 'Panel jest pusty' : 'Brak wgranej gazetki'}</p>
@@ -554,10 +594,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
           Nie udało się wczytać gazetki (mogła zostać wgrana ponownie). Wybierz ją z „Wgrane wcześniej”.
         </p>
       ) : !data ? (
-        <LoadingPanel
-          className="h-96 rounded-lg"
-          label="Wczytuję gazetkę… Nowe pozycje AI porównuje z kartoteką, to może potrwać do minuty."
-        />
+        <LoadingPanel className="h-96 rounded-lg" label="Wczytuję gazetkę…" />
       ) : (
         <div className="rounded-lg border bg-card">
           <table className="w-full border-separate border-spacing-0 text-sm">

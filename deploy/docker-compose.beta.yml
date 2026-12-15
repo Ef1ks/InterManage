@@ -31,6 +31,10 @@ services:
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Intermanage beta}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Modele AI: puste = domyślne z aplikacji (AiModels), wyjątki np. ASSISTANT=gemini-3.8-flash
+      GEMINI_STRONG_MODEL: ${GEMINI_STRONG_MODEL:-}
+      GEMINI_LIGHT_MODEL: ${GEMINI_LIGHT_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_FEATURE_MODELS: ${GEMINI_FEATURE_MODELS:-}
       GUS_API_URL: ${GUS_API_URL:-https://wyszukiwarkaregon.stat.gov.pl/wsBIR/UslugaBIRzewnPubl.svc}
       GUS_API_KEY: ${GUS_API_KEY:-}
       GIPHY_API_KEY: ${GIPHY_API_KEY:-}

@@ -34,6 +34,42 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-15',
     changes: [
       {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: '„Uzupełnij z AI” i nowe artykuły w dostawach: nazwę i markę podaje teraz mocniejszy model AI, żeby było mniej poprawek. Uzupełnianie może trwać kilka sekund dłużej.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'AI',
+        text: 'Odczyt skanów WZ i etykiet, sprawdzanie nazw w gazetce, asystent AI i automatyczne wprowadzanie dostaw korzystają z nowszego modelu AI. Gdy jest przeciążony, odpowiada model zapasowy zamiast komunikatu o błędzie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zużycie AI',
+        text: 'W ustawieniach sklepu, obok liczby tokenów, widać szacowany koszt AI w dolarach: razem i dla każdej funkcji.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Brakujący asortyment',
+        text: 'Kategoria „Krótki termin” wypełnia się sama: trafia do niej towar spoza bazy, który po dostawie nagle sprzedawał się dużo szybciej niż jego rodzina i niż on sam wcześniej (wzrost całej rodziny, np. przed świętami, się nie liczy). Wraca do sprawdzenia, gdy po kolejnej dostawie sprzedaje się wyraźnie wolniej, albo gdy przeniesiesz go ręcznie.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Opracowanie gazetki',
+        text: 'AI porównuje nazwy z gazetki z kartoteką dopiero po kliknięciu „Sprawdź nazwy przez AI”, a nie przy każdym wejściu. Gazetka otwiera się od razu, z wynikami poprzedniego sprawdzania.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Opracowanie gazetki',
+        text: 'Wyniki sprawdzania nazw przez AI nie przepadają, gdy w trakcie wystąpi błąd albo limit: sprawdzone pozycje zostają zapamiętane, a kolejne kliknięcie sprawdza tylko resztę.',
+      },
+      {
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Raport zerówek',

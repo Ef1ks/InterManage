@@ -35,6 +35,25 @@ public interface SuggestionModel {
     record Shortened(int id, String name) {
     }
 
+    /**
+     * Nazwa i marka pozycji z {@code prompt} (tego samego co w {@link #suggest}) od mocnego modelu. Domyślnie żadnych:
+     * zostają nazwa i marka z {@link #suggest}.
+     *
+     * @throws Unavailable gdy model nie odpowiedział
+     */
+    default List<Naming> names(String prompt) {
+        return List.of();
+    }
+
+    /** Model od nazw i marek zapisywany przy propozycji. */
+    default String namingModel() {
+        return name();
+    }
+
+    /** {@code brand}: {@code null}, gdy marki nie da się ustalić. */
+    record Naming(int id, String name, String brand) {
+    }
+
     record Answer(int id, String name, String brand, String subfamily, List<String> alternatives, Double confidence,
             String unit, BigDecimal netContent, Boolean deposit) {
     }

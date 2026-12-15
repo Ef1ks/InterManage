@@ -10,10 +10,11 @@ import jakarta.validation.constraints.Size;
 
 /**
  * Przypisanie artykułów sklepu do kategorii: każdy artykuł ma swoją kategorię docelową, więc „Cofnij” odsyła każdy tam,
- * gdzie był. Pusta {@code categoryId} = bez kategorii (artykuł wraca do „Do sprawdzenia”).
+ * gdzie był. Bez {@code categoryId} {@code shortDate} przenosi artykuł do krótkiego terminu (true) albo do „Do
+ * sprawdzenia” (false), a puste zdejmuje przypisanie: o krótkim terminie decyduje rotacja.
  */
 public record MissingAssortmentAssignRequest(@NotEmpty @Size(max = 5000) List<@Valid Item> items) {
 
-    public record Item(@NotBlank String itm8, UUID categoryId) {
+    public record Item(@NotBlank String itm8, UUID categoryId, Boolean shortDate) {
     }
 }

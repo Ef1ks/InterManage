@@ -11,10 +11,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -53,6 +54,8 @@ public class LeafletNameCheckService {
     private final PromoLeafletNameCheckRepository checks;
     private final StoreRepository stores;
     private final LeafletNameMatcher matcher;
+    /** Jedno sprawdzanie naraz w sklepie, żeby te same pary nie poszły do modelu dwa razy. */
+    private final Map<UUID, ReentrantLock> running = new ConcurrentHashMap<>();
 
     public LeafletNameCheckService(PromoLeafletNameCheckRepository checks, StoreRepository stores,
             LeafletNameMatcher matcher) {
@@ -101,12 +104,38 @@ public class LeafletNameCheckService {
     }
 
     /**
-     * Gazetka z porównaniem nazw: gdy są trwające pozycje z artykułem po EAN-ie bez wyniku, pyta model (poza
-     * transakcją), zapisuje wyniki i wczytuje gazetkę od nowa ({@code reload}). Model niedostępny nie blokuje
-     * gazetki: pozycje zostają bez wyniku, a odpowiedź ma {@code nameCheckError}.
+     * Porównanie nazw na żądanie osoby (nigdy przy samym otwarciu ani wgraniu gazetki, bo każde zapytanie kosztuje):
+     * trwające pozycje z artykułem po EAN-ie bez zapamiętanego wyniku idą do modelu poza transakcją, a każda paczka
+     * zapisuje się od razu po odpowiedzi, więc błąd jednej nie kasuje pozostałych i kolejne kliknięcie pyta tylko
+     * o resztę. W sklepie idzie jedno sprawdzanie naraz: drugie czeka i dostaje wyniki pierwszego. Model niedostępny
+     * = pozycje bez wyniku i {@code nameCheckError} w odpowiedzi.
      */
-    public LeafletResponse complete(UUID storeId, UUID userId, LeafletResponse leaflet,
-            Supplier<LeafletResponse> reload) {
+    public LeafletResponse check(UUID storeId, UUID userId, Supplier<LeafletResponse> load) {
+        ReentrantLock lock = running.computeIfAbsent(storeId, id -> new ReentrantLock());
+        lock.lock();
+        try {
+            LeafletResponse leaflet = load.get();
+            List<Subject> subjects = pending(leaflet);
+            if (subjects.isEmpty()) {
+                return leaflet;
+            }
+            if (!matcher.available()) {
+                return withError(leaflet, "Sprawdzanie nazw przez AI nie jest skonfigurowane (brak klucza Gemini)");
+            }
+            String error = ask(storeId, userId, subjects);
+            LeafletResponse reloaded = load.get();
+            if (error == null) {
+                return reloaded;
+            }
+            log.warn("Nie sprawdzono wszystkich nazw gazetki {} w sklepie {}: {}", leaflet.id(), storeId, error);
+            return withError(reloaded, error);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Pary bez wyniku: trwające pozycje z artykułem znalezionym po EAN-ie, bez ręcznego wyboru. */
+    private static List<Subject> pending(LeafletResponse leaflet) {
         LocalDate today = LocalDate.now(STORE_ZONE);
         Set<Subject> pending = new LinkedHashSet<>();
         for (LeafletLineResponse line : leaflet.lines()) {
@@ -118,22 +147,7 @@ public class LeafletNameCheckService {
             pending.add(new Subject(LeafletService.key(line.ean()), product.itm8(),
                     leafletText(line.brand(), line.name()), catalogText(product)));
         }
-        if (pending.isEmpty()) {
-            return leaflet;
-        }
-        if (!matcher.available()) {
-            return withError(leaflet, "Sprawdzanie nazw przez AI nie jest skonfigurowane (brak klucza Gemini)");
-        }
-        List<Subject> subjects = new ArrayList<>(pending);
-        String error = null;
-        try {
-            save(storeId, subjects, ask(storeId, userId, subjects));
-        } catch (GeminiJsonClient.Unavailable e) {
-            log.warn("Nie sprawdzono nazw gazetki {} w sklepie {}: {}", leaflet.id(), storeId, e.getMessage());
-            error = "Nie sprawdzono nazw przez AI: " + e.getMessage() + ". Spróbuj otworzyć gazetkę ponownie.";
-        }
-        LeafletResponse reloaded = reload.get();
-        return error == null ? reloaded : withError(reloaded, error);
+        return new ArrayList<>(pending);
     }
 
     private static LeafletResponse withError(LeafletResponse leaflet, String error) {
@@ -141,42 +155,49 @@ public class LeafletNameCheckService {
                 leaflet.uploadedAt(), leaflet.uploadedBy(), leaflet.lines(), leaflet.pendingMeaCodes(), error);
     }
 
-    private List<LeafletNameMatcher.Verdict> ask(UUID storeId, UUID userId, List<Subject> subjects) {
+    /** Pyta model paczkami i zapisuje każdą od razu; zwraca pierwszy błąd (po nim nie rusza kolejnych paczek). */
+    private String ask(UUID storeId, UUID userId, List<Subject> subjects) {
         AiUsageMeter.Scope usage = AiUsageMeter.scope(storeId, userId);
-        List<Future<List<LeafletNameMatcher.Verdict>>> futures = new ArrayList<>();
+        AtomicReference<String> error = new AtomicReference<>();
+        // Zamknięcie wykonawcy czeka na wszystkie paczki.
         try (ExecutorService executor = Executors.newFixedThreadPool(PARALLEL, Thread.ofVirtual().factory())) {
             for (int from = 0; from < subjects.size(); from += BATCH) {
-                List<LeafletNameMatcher.Pair> pairs = subjects.subList(from, Math.min(from + BATCH, subjects.size()))
-                        .stream().map(subject -> new LeafletNameMatcher.Pair(subject.leafletText(),
-                                subject.catalogText()))
-                        .toList();
-                futures.add(executor.submit(() -> AiUsageMeter.call(usage, () -> matcher.compare(pairs))));
+                List<Subject> batch = subjects.subList(from, Math.min(from + BATCH, subjects.size()));
+                executor.submit(() -> {
+                    if (error.get() != null) {
+                        return;
+                    }
+                    try {
+                        List<LeafletNameMatcher.Pair> pairs = batch.stream().map(subject ->
+                                new LeafletNameMatcher.Pair(subject.leafletText(), subject.catalogText())).toList();
+                        if (!save(storeId, batch, AiUsageMeter.call(usage, () -> matcher.compare(pairs)))) {
+                            error.compareAndSet(null, "Model nie ocenił wszystkich pozycji gazetki");
+                        }
+                    } catch (GeminiJsonClient.Unavailable e) {
+                        error.compareAndSet(null, e.getMessage());
+                    } catch (Exception e) {
+                        log.error("Błąd sprawdzania nazw gazetki w sklepie {}", storeId, e);
+                        error.compareAndSet(null, "Nieoczekiwany błąd sprawdzania");
+                    }
+                });
             }
-            List<LeafletNameMatcher.Verdict> verdicts = new ArrayList<>(subjects.size());
-            for (Future<List<LeafletNameMatcher.Verdict>> future : futures) {
-                verdicts.addAll(future.get());
-            }
-            return verdicts;
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof GeminiJsonClient.Unavailable unavailable) {
-                throw unavailable;
-            }
-            throw new GeminiJsonClient.Unavailable("Model zwrócił błąd", e.getCause());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new GeminiJsonClient.Unavailable("Przerwano oczekiwanie na model", e);
         }
+        return error.get();
     }
 
-    private void save(UUID storeId, List<Subject> subjects, List<LeafletNameMatcher.Verdict> verdicts) {
+    /** Zapisuje ocenione pary paczki; {@code false} = model którąś pominął (zostaje do sprawdzenia). */
+    private boolean save(UUID storeId, List<Subject> subjects, List<LeafletNameMatcher.Verdict> verdicts) {
         var store = stores.getReferenceById(storeId);
         List<PromoLeafletNameCheck> rows = new ArrayList<>(subjects.size());
         for (int i = 0; i < subjects.size(); i++) {
             Subject subject = subjects.get(i);
             LeafletNameMatcher.Verdict verdict = verdicts.get(i);
-            rows.add(new PromoLeafletNameCheck(store, subject.ean(), subject.itm8(), subject.leafletText(),
-                    subject.catalogText(), verdict.matches(), verdict.matches() ? null : verdict.reason()));
+            if (verdict != null) {
+                rows.add(new PromoLeafletNameCheck(store, subject.ean(), subject.itm8(), subject.leafletText(),
+                        subject.catalogText(), verdict.matches(), verdict.matches() ? null : verdict.reason()));
+            }
         }
         checks.saveAll(rows);
+        return rows.size() == subjects.size();
     }
 }

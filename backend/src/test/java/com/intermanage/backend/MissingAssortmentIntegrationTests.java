@@ -247,6 +247,41 @@ class MissingAssortmentIntegrationTests {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void putsSuddenlyFastSellingArticleIntoShortDate() throws Exception {
+        // Rodzina sprzedaje się po kilka sztuk tygodniowo, a ten artykuł poszedł w całości w 5 dni.
+        String fast = "0000000000807";
+        product(fast, "0");
+        delivery("P8", last.minusDays(20), fast, "7", "100", "50");
+        for (int i = 0; i < 5; i++) {
+            sale(last.minusDays(20 - i), fast, "20");
+        }
+        for (String other : new String[] {"0000000000808", "0000000000809"}) {
+            product(other, "5");
+            sale(last.minusDays(10), other, "3");
+        }
+        String item = "$.items[?(@.itm8 == '" + fast + "')]";
+        String slow = "$.items[?(@.itm8 == '" + MISSING + "')]";
+        mvc.perform(report())
+                .andExpect(jsonPath(item + ".shortDate").value(true))
+                .andExpect(jsonPath(item + ".weeklyInStock").value(140.0))
+                .andExpect(jsonPath(slow + ".shortDate").value(false));
+
+        mvc.perform(assign(store, "{\"items\":[{\"itm8\":\"" + fast + "\",\"shortDate\":false},{\"itm8\":\""
+                        + MISSING + "\",\"shortDate\":true}]}"))
+                .andExpect(status().isOk());
+        mvc.perform(report())
+                .andExpect(jsonPath(item + ".shortDate").value(false))
+                .andExpect(jsonPath(slow + ".shortDate").value(true));
+
+        // „Cofnij”: bez ręcznego przeniesienia znów decyduje rotacja.
+        mvc.perform(assign(store, "{\"items\":[{\"itm8\":\"" + fast + "\"},{\"itm8\":\"" + MISSING + "\"}]}"))
+                .andExpect(status().isOk());
+        mvc.perform(report())
+                .andExpect(jsonPath(item + ".shortDate").value(true))
+                .andExpect(jsonPath(slow + ".shortDate").value(false));
+    }
+
     private MockHttpServletRequestBuilder report() {
         return get("/api/stores/" + store + "/reports/missing-assortment").cookie(owner);
     }

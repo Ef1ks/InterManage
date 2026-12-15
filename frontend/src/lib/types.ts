@@ -2801,6 +2801,10 @@ export type MissingAssortmentItem = {
   weeklyInStock: number | null
   weeklyValue: number | null
   categoryId: string | null
+  /** Bez kategorii, kupiony okazyjnie: nagle sprzedawał się dużo szybciej niż rodzina i on sam, albo przeniesiony ręcznie. */
+  shortDate: boolean
+  /** Średnia rotacja tygodniowa pozostałych artykułów rodziny; puste = za mało artykułów. */
+  familyWeekly: number | null
 }
 
 /** Artykuł do koszyka zakupowego z dostawcami z ostatniego roku, od najświeższej dostawy. */
@@ -3946,6 +3950,7 @@ export type AiUsageSummary = {
 /** Do czego posłużyło zapytanie do AI (AiFeature.java). */
 export type AiFeature =
   | 'DATA_ENTRY_SUGGESTIONS'
+  | 'DATA_ENTRY_BRANDS'
   | 'DATA_ENTRY_NAMES'
   | 'MEAT_SCAN'
   | 'BAKERY_SCAN'
@@ -3963,6 +3968,8 @@ export type AiUsageFigures = {
   thoughtTokens: number
   cachedTokens: number
   totalTokens: number
+  /** Szacunek z cennika w dolarach, null = modelu nie ma w cenniku. */
+  costUsd: number | null
 }
 
 /** Zużycie tokenów AI sklepu w okresie według modelu i funkcji (AiUsageReport.java). */
@@ -4945,8 +4952,8 @@ export type LeafletLine = {
 
 /**
  * Porównanie nazwy z gazetki z nazwą artykułu z kartoteki przez AI: {@code false} = inny towar niż w gazetce
- * (do poprawy), {@code null} = nie sprawdzono (bez artykułu, wybrany ręcznie, promocja zakończona albo model nie
- * odpowiedział). {@code nameCheckReason}: czym się różnią.
+ * (do poprawy), {@code null} = nie sprawdzono (bez artykułu, wybrany ręcznie, promocja zakończona albo nikt
+ * jeszcze nie uruchomił sprawdzania). {@code nameCheckReason}: czym się różnią.
  */
 export type LeafletNameCheck = {
   nameMatches: boolean | null
@@ -4957,7 +4964,7 @@ export type Leaflet = Omit<LeafletSummary, 'lineCount'> & {
   lines: LeafletLine[]
   /** Kody MEA z gazetki, których jeszcze nie potwierdzono jako wpisane w Mercalys. */
   pendingMeaCodes: string[]
-  /** Dlaczego części pozycji nie sprawdzono przez AI; {@code null} = sprawdzone. */
+  /** Tylko w odpowiedzi na sprawdzanie nazw przez AI: dlaczego nie sprawdzono wszystkich pozycji. */
   nameCheckError: string | null
 }
 

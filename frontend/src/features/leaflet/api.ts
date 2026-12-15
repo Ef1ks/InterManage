@@ -15,8 +15,8 @@ export function useLeaflets(storeId: string) {
 }
 
 /**
- * Gazetka z pozycjami i artykułami z kartoteki (przypięte ręcznie, potem po EAN-ie z gazetki). Serwer przed odpowiedzią
- * porównuje przez AI nazwy nowych par z gazetki i kartoteki, więc pierwsze otwarcie może potrwać.
+ * Gazetka z pozycjami i artykułami z kartoteki (przypięte ręcznie, potem po EAN-ie z gazetki) oraz zapamiętanymi
+ * wynikami porównania nazw. Otwarcie nie pyta AI: robi to tylko `useCheckLeafletNames`.
  */
 export function useLeaflet(storeId: string, id: string | null) {
   return useQuery({
@@ -25,6 +25,19 @@ export function useLeaflet(storeId: string, id: string | null) {
     enabled: id !== null,
     staleTime: 60_000,
     retry: false,
+  })
+}
+
+/**
+ * Porównanie nazw z gazetki z kartoteką przez AI, tylko na kliknięcie. Serwer pyta o pozycje bez zapamiętanego wyniku
+ * i oddaje całą gazetkę; `nameCheckError` = części nie sprawdzono, kolejne kliknięcie dokończy resztę.
+ */
+export function useCheckLeafletNames(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<Leaflet>(`${path(storeId)}/${id}/name-check`, { method: 'POST' }),
+    meta: { invalidates: false },
+    onSuccess: (leaflet) => queryClient.setQueryData<Leaflet>([...listKey(storeId), leaflet.id], leaflet),
   })
 }
 
@@ -48,7 +61,7 @@ export function useMarkLeafletSeen(storeId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => api<void>(`${path(storeId)}/${id}/seen`, { method: 'POST' }),
-    // Bez unieważniania wszystkiego: otwarta gazetka (z porównaniem nazw przez AI) nie pobiera się od nowa.
+    // Bez unieważniania wszystkiego: otwarta gazetka (ponad tysiąc pozycji) nie pobiera się od nowa.
     meta: { invalidates: false },
     onSuccess: (_, id) => {
       queryClient.setQueryData<LeafletSummary[]>(freshKey(storeId), (fresh) => fresh?.filter((item) => item.id !== id))

@@ -23,17 +23,24 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Zapytanie do Gemini ({@code generateContent}) z odpowiedzią JSON według schematu, dla odczytu zdjęć
- * ({@code app.ai.gemini.scan-read-timeout}). Przeciążenie i limit (429, 5xx) ponawia łącznie najwyżej
- * {@code retry-budget} czekania, zużycie tokenów zapisuje {@link AiUsageMeter}. Odczyt WZ mięsa ma jeszcze własną kopię
- * tej logiki ({@code GeminiMeatScanReader}); nowe odczyty korzystają z tej klasy.
+ * Zapytanie do Gemini ({@code generateContent}) dla wszystkich funkcji: model wybiera {@link AiModels}, zużycie tokenów
+ * zapisuje {@link AiUsageMeter}. Przeciążenie i limit (429, 5xx) ponawia łącznie najwyżej {@code retry-budget}
+ * czekania, a gdy wybrany model dalej nie odpowiada, to samo zapytanie dostaje mały model ({@link AiModels#fallback}).
  */
 @Component
 public class GeminiJsonClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiJsonClient.class);
-    private static final Pattern RETRY_DELAY = Pattern.compile("\"retryDelay\"\\s*:\\s*\"([0-9.]+)s\"");
+    private static final Pattern RETRY_DELAY = Pattern.compile(
+            "\"retryDelay\"\\s*:\\s*\"([0-9.]+)s\"|retry in ([0-9.]+)s");
     private static final Duration FIRST_WAIT = Duration.ofSeconds(2);
+
+    /** Przeciążenie, limit albo brak odpowiedzi: inny model może odpowiedzieć na to samo zapytanie. */
+    private static final class Overloaded extends Unavailable {
+        Overloaded(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
 
     /** Model niedostępny albo odpowiedź nieczytelna; komunikat po polsku do pokazania użytkownikowi. */
     public static class Unavailable extends RuntimeException {
@@ -51,11 +58,12 @@ public class GeminiJsonClient {
     private final String apiKey;
     private final Duration retryBudget;
     private final AiUsageMeter usageMeter;
+    private final AiModels models;
 
-    public GeminiJsonClient(JsonMapper json, AiUsageMeter usageMeter,
+    public GeminiJsonClient(JsonMapper json, AiUsageMeter usageMeter, AiModels models,
             @Value("${app.ai.gemini.base-url}") String baseUrl,
             @Value("${app.ai.gemini.api-key:}") String apiKey,
-            @Value("${app.ai.gemini.scan-read-timeout}") Duration readTimeout,
+            @Value("${app.ai.gemini.read-timeout}") Duration readTimeout,
             @Value("${app.ai.gemini.retry-budget}") Duration retryBudget) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(10));
@@ -63,6 +71,7 @@ public class GeminiJsonClient {
         this.rest = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
         this.json = json;
         this.usageMeter = usageMeter;
+        this.models = models;
         this.apiKey = apiKey == null ? "" : apiKey.strip();
         this.retryBudget = retryBudget;
     }
@@ -72,28 +81,47 @@ public class GeminiJsonClient {
     }
 
     /** Odpowiedź modelu (tekst bez części „thought”) jako JSON. */
-    public JsonNode generate(String model, AiFeature feature, Map<String, Object> body) {
+    public JsonNode generate(AiFeature feature, Map<String, Object> body) {
         if (!configured()) {
-            throw new Unavailable("Odczyt zdjęć nie jest skonfigurowany (brak klucza Gemini)");
+            throw new Unavailable("Model AI nie jest skonfigurowany (brak klucza Gemini)");
         }
-        return answer(post(model, feature, body));
+        return answer(send(feature, body));
     }
 
     /**
      * Cała odpowiedź {@code generateContent} (kandydaci z częściami, także wywołania funkcji i ich podpisy), dla
      * rozmowy z narzędziami, gdzie odpowiedź modelu wraca do niego bez zmian w kolejnym zapytaniu.
      */
-    public JsonNode generateRaw(String model, AiFeature feature, Map<String, Object> body) {
+    public JsonNode generateRaw(AiFeature feature, Map<String, Object> body) {
         if (!configured()) {
             throw new Unavailable("Asystent AI nie jest skonfigurowany (brak klucza Gemini)");
         }
-        return post(model, feature, body);
+        return send(feature, body);
     }
 
-    private JsonNode post(String model, AiFeature feature, Map<String, Object> body) {
-        Instant deadline = Instant.now().plus(retryBudget);
-        Duration wait = FIRST_WAIT;
+    private JsonNode send(AiFeature feature, Map<String, Object> body) {
         String payload = json.writeValueAsString(body);
+        String model = models.of(feature);
+        String fallback = models.fallback(feature);
+        if (fallback.equals(model)) {
+            return post(model, feature, payload, retryBudget);
+        }
+        // Czekanie dzielą po połowie oba modele, żeby osoba przy ekranie nie czekała dwa razy dłużej.
+        Duration budget = retryBudget.dividedBy(2);
+        try {
+            return post(model, feature, payload, budget);
+        } catch (Overloaded e) {
+            if (fallback.isEmpty()) {
+                throw e;
+            }
+            log.info("{}: {} nie odpowiada ({}), pytam {}", feature, model, e.getMessage(), fallback);
+            return post(fallback, feature, payload, budget);
+        }
+    }
+
+    private JsonNode post(String model, AiFeature feature, String payload, Duration budget) {
+        Instant deadline = Instant.now().plus(budget);
+        Duration wait = FIRST_WAIT;
         while (true) {
             try {
                 JsonNode response = rest.post().uri("/models/{model}:generateContent", model)
@@ -112,14 +140,14 @@ public class GeminiJsonClient {
                 }
                 Duration delay = retryDelay(e.getResponseBodyAsString(), wait);
                 if (Instant.now().plus(delay).isAfter(deadline)) {
-                    throw new Unavailable(status == 429 ? "Model chwilowo przekroczył limit zapytań"
+                    throw new Overloaded(status == 429 ? "Model chwilowo przekroczył limit zapytań"
                             : "Model jest chwilowo przeciążony", e);
                 }
                 log.info("Gemini HTTP {} przy {}, ponawiam za {} s", status, feature, delay.toSeconds());
                 sleep(delay);
                 wait = wait.multipliedBy(2);
             } catch (ResourceAccessException e) {
-                throw new Unavailable("Model nie odpowiedział", e);
+                throw new Overloaded("Model nie odpowiedział", e);
             }
         }
     }
@@ -146,7 +174,8 @@ public class GeminiJsonClient {
         if (!matcher.find()) {
             return fallback;
         }
-        return Duration.ofMillis(new BigDecimal(matcher.group(1)).movePointRight(3).longValue()).plusSeconds(1);
+        String seconds = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+        return Duration.ofMillis(new BigDecimal(seconds).movePointRight(3).longValue()).plusSeconds(1);
     }
 
     private static void sleep(Duration delay) {
