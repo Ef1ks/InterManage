@@ -6,7 +6,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.ai.component.GeminiJsonClient;
@@ -15,7 +14,7 @@ import com.intermanage.backend.plucard.entity.PluProductType;
 
 import tools.jackson.databind.JsonNode;
 
-/** Odczyt etykiety przez Gemini ({@code app.ai.gemini.scan-model}, jak skan WZ mięsa). */
+/** Odczyt etykiety przez Gemini (mocny model, jak skan WZ mięsa). */
 @Component
 public class GeminiPluLabelReader implements PluLabelReader {
 
@@ -56,11 +55,9 @@ public class GeminiPluLabelReader implements PluLabelReader {
             - Gdy żaden nie pasuje, articleNo = 0.""";
 
     private final GeminiJsonClient gemini;
-    private final String model;
 
-    public GeminiPluLabelReader(GeminiJsonClient gemini, @Value("${app.ai.gemini.scan-model}") String model) {
+    public GeminiPluLabelReader(GeminiJsonClient gemini) {
         this.gemini = gemini;
-        this.model = model;
     }
 
     @Override
@@ -80,7 +77,7 @@ public class GeminiPluLabelReader implements PluLabelReader {
                         "responseMimeType", "application/json",
                         "responseSchema", SCHEMA,
                         "thinkingConfig", Map.of("thinkingLevel", "low")));
-        return reading(gemini.generate(model, AiFeature.PLU_LABEL_SCAN, body));
+        return reading(gemini.generate(AiFeature.PLU_LABEL_SCAN, body));
     }
 
     static Reading reading(JsonNode node) {

@@ -5,7 +5,7 @@ import { SegmentedField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { AI_FEATURE_LABELS, tokenFormat } from '@/features/ai-usage/format'
+import { AI_FEATURE_LABELS, formatCost, tokenFormat } from '@/features/ai-usage/format'
 import { api } from '@/lib/api'
 import { addDays, addMonths, currentMonth, formatShortDate, todayIso } from '@/lib/dates'
 import type { AiUsageReport } from '@/lib/types'
@@ -48,7 +48,7 @@ export function useAiUsage(storeId: string, range: { from: string; to: string },
 
 /**
  * Zużycie tokenów AI sklepu według modelu i funkcji: wejście (instrukcja, zapytanie, plik), odpowiedź, myślenie
- * modelu i suma. Liczy każde udane zapytanie do modelu od wprowadzenia licznika.
+ * modelu, suma i szacowany koszt z cennika Google. Liczy każde udane zapytanie do modelu od wprowadzenia licznika.
  */
 export function AiUsagePanel({ storeId }: { storeId: string }) {
   const [period, setPeriod] = useState<Period>('month')
@@ -77,13 +77,14 @@ export function AiUsagePanel({ storeId }: { storeId: string }) {
         <Card className="items-center px-6 py-8 text-center">
           <p className="font-medium">W tym okresie sklep nie korzystał z AI</p>
           <p className="max-w-sm text-sm text-muted-foreground">
-            Licznik liczy zapytania od dziś: „Uzupełnij” we wprowadzaniu danych i odczyt WZ w zakupie mięsa.
+            Tu zobaczysz tokeny i szacowany koszt każdej funkcji, która pyta model AI.
           </p>
         </Card>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Tile label="Tokeny razem" value={tokenFormat.format(usage.data.total.totalTokens)} strong />
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Tile label="Szacowany koszt" value={formatCost(usage.data.total.costUsd)} strong />
+            <Tile label="Tokeny razem" value={tokenFormat.format(usage.data.total.totalTokens)} />
             <Tile label="Zapytania do modelu" value={tokenFormat.format(usage.data.total.requests)} />
             <Tile
               label="Wejście / odpowiedź"
@@ -105,7 +106,10 @@ export function AiUsagePanel({ storeId }: { storeId: string }) {
                   </TableHead>
                   <TableHead className="text-right">Odpowiedź</TableHead>
                   <TableHead className="text-right">Myślenie</TableHead>
-                  <TableHead className="pr-4 text-right">Razem</TableHead>
+                  <TableHead className="text-right">Razem</TableHead>
+                  <TableHead className="pr-4 text-right" title="Szacunek z cennika Google, rachunek może się różnić">
+                    Koszt
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -120,9 +124,8 @@ export function AiUsagePanel({ storeId }: { storeId: string }) {
                     </TableCell>
                     <TableCell className="text-right">{tokenFormat.format(row.outputTokens)}</TableCell>
                     <TableCell className="text-right">{tokenFormat.format(row.thoughtTokens)}</TableCell>
-                    <TableCell className="pr-4 text-right font-semibold">
-                      {tokenFormat.format(row.totalTokens)}
-                    </TableCell>
+                    <TableCell className="text-right">{tokenFormat.format(row.totalTokens)}</TableCell>
+                    <TableCell className="pr-4 text-right font-semibold">{formatCost(row.costUsd)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -136,8 +139,9 @@ export function AiUsagePanel({ storeId }: { storeId: string }) {
                   <TableCell className="text-right">{tokenFormat.format(usage.data.total.cachedTokens)}</TableCell>
                   <TableCell className="text-right">{tokenFormat.format(usage.data.total.outputTokens)}</TableCell>
                   <TableCell className="text-right">{tokenFormat.format(usage.data.total.thoughtTokens)}</TableCell>
+                  <TableCell className="text-right">{tokenFormat.format(usage.data.total.totalTokens)}</TableCell>
                   <TableCell className="pr-4 text-right font-semibold">
-                    {tokenFormat.format(usage.data.total.totalTokens)}
+                    {formatCost(usage.data.total.costUsd)}
                   </TableCell>
                 </TableRow>
               </TableFooter>

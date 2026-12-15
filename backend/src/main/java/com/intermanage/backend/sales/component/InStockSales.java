@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.NavigableMap;
 import java.util.SortedMap;
@@ -30,28 +31,51 @@ public final class InStockSales {
         }
     }
 
+    /** Sprzedaż po dostawie z dnia {@code start}: {@code days} dni do ostatniej sprzedaży przed kolejną dostawą. */
+    public record Period(LocalDate start, int days, BigDecimal sold, boolean outsideBase) {
+    }
+
+    /** Okresy po dostawach i sprzedaż sprzed pierwszej znanej dostawy ({@code before}, null = nie było), {@code sales}: dzienna. */
+    public record History(Result before, List<Period> periods, NavigableMap<LocalDate, BigDecimal> sales) {
+
+        /** Okresy na stanie razem albo null, gdy po żadnej dostawie nic się nie sprzedało. */
+        public Result total() {
+            return periods.isEmpty() ? null
+                    : new Result(periods.stream().mapToInt(Period::days).sum(),
+                            periods.stream().map(Period::sold).reduce(BigDecimal.ZERO, BigDecimal::add));
+        }
+    }
+
     /**
-     * @param deliveries dni z dostawą, rosnąco, bez powtórzeń
+     * @param deliveries dni z dostawą; wartość: czy któraś dostawa dnia była spoza bazy
      * @param sales      sprzedaż dzienna (tylko dni z ilością > 0)
      * @param lastDay    ostatni dzień z wgraną sprzedażą
-     * @return okresy na stanie razem albo pusty wynik, gdy po żadnej dostawie nic się nie sprzedało
      */
-    public static Result of(List<LocalDate> deliveries, NavigableMap<LocalDate, BigDecimal> sales, LocalDate lastDay) {
-        int days = 0;
-        BigDecimal sold = BigDecimal.ZERO;
-        for (int i = 0; i < deliveries.size(); i++) {
-            LocalDate start = deliveries.get(i);
-            LocalDate end = i + 1 < deliveries.size() ? deliveries.get(i + 1) : lastDay.plusDays(1);
+    public static History history(NavigableMap<LocalDate, Boolean> deliveries,
+            NavigableMap<LocalDate, BigDecimal> sales, LocalDate lastDay) {
+        List<Period> periods = new ArrayList<>();
+        deliveries.forEach((start, outsideBase) -> {
+            LocalDate next = deliveries.higherKey(start);
+            LocalDate end = next != null ? next : lastDay.plusDays(1);
             if (!start.isBefore(end)) {
-                continue;
+                return;
             }
             SortedMap<LocalDate, BigDecimal> window = sales.subMap(start, end);
-            if (window.isEmpty()) {
-                continue;
+            if (!window.isEmpty()) {
+                periods.add(new Period(start, days(start, window.lastKey()), sum(window), outsideBase));
             }
-            days += (int) ChronoUnit.DAYS.between(start, window.lastKey()) + 1;
-            sold = window.values().stream().reduce(sold, BigDecimal::add);
-        }
-        return days == 0 ? null : new Result(days, sold);
+        });
+        SortedMap<LocalDate, BigDecimal> earlier = deliveries.isEmpty() ? sales : sales.headMap(deliveries.firstKey());
+        Result before = earlier.isEmpty() ? null
+                : new Result(days(earlier.firstKey(), earlier.lastKey()), sum(earlier));
+        return new History(before, periods, sales);
+    }
+
+    private static int days(LocalDate from, LocalDate to) {
+        return (int) ChronoUnit.DAYS.between(from, to) + 1;
+    }
+
+    private static BigDecimal sum(SortedMap<LocalDate, BigDecimal> sales) {
+        return sales.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 }

@@ -13,12 +13,12 @@ public interface MissingAssortmentAssignmentRepository extends JpaRepository<Mis
 
     /** Obowiązujące przypisania artykułów sklepu (także do kategorii usuniętych albo już niewidocznych). */
     @Query("""
-            select assignment from MissingAssortmentAssignment assignment join fetch assignment.category
+            select assignment from MissingAssortmentAssignment assignment left join fetch assignment.category
             where assignment.store.id = :storeId and assignment.removedAt is null""")
     List<MissingAssortmentAssignment> findActive(UUID storeId);
 
     @Query("""
-            select assignment from MissingAssortmentAssignment assignment join fetch assignment.category
+            select assignment from MissingAssortmentAssignment assignment left join fetch assignment.category
             where assignment.store.id = :storeId and assignment.removedAt is null and assignment.itm8 in :itm8s""")
     List<MissingAssortmentAssignment> findActive(UUID storeId, Collection<String> itm8s);
 }

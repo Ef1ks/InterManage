@@ -1142,14 +1142,14 @@ class DataEntryIntegrationTests {
         // Jak klient Gemini: po odpowiedzi zapisuje usageMetadata i modelVersion (w wątku paczki).
         when(model.suggest(anyString(), anyString())).thenAnswer(invocation -> {
             usageMeter.record(AiFeature.DATA_ENTRY_SUGGESTIONS, "test-model", JsonMapper.builder().build().readTree("""
-                    {"modelVersion":"gemini-test-001","usageMetadata":{"promptTokenCount":1200,
+                    {"modelVersion":"gemini-3.5-flash-lite","usageMetadata":{"promptTokenCount":1200,
                      "candidatesTokenCount":300,"thoughtsTokenCount":50,"totalTokenCount":1550}}"""));
             return List.of(new SuggestionModel.Answer(2, "Pianki 30g", "Wisła", "010909", List.of(), 0.6, "kg",
                     new BigDecimal("0.03"), false));
         });
 
         suggest(owner, items()).andExpect(status().isOk())
-                .andExpect(jsonPath("$.usage.model").value("gemini-test-001"))
+                .andExpect(jsonPath("$.usage.model").value("gemini-3.5-flash-lite"))
                 .andExpect(jsonPath("$.usage.requests").value(1))
                 .andExpect(jsonPath("$.usage.promptTokens").value(1200))
                 .andExpect(jsonPath("$.usage.totalTokens").value(1550));
@@ -1157,10 +1157,43 @@ class DataEntryIntegrationTests {
         String today = java.time.LocalDate.now(com.intermanage.backend.common.component.StoreTime.ZONE).toString();
         mvc.perform(get("/api/stores/" + storeId + "/ai-usage").param("from", today).param("to", today).cookie(owner))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.rows[0].model").value("gemini-test-001"))
+                .andExpect(jsonPath("$.rows[0].model").value("gemini-3.5-flash-lite"))
                 .andExpect(jsonPath("$.rows[0].feature").value("DATA_ENTRY_SUGGESTIONS"))
                 .andExpect(jsonPath("$.rows[0].outputTokens").value(300))
+                // 1200 wejścia po 0,30 $ i 350 odpowiedzi z myśleniem po 2,50 $ za milion
+                .andExpect(jsonPath("$.rows[0].costUsd").value(0.001235))
+                .andExpect(jsonPath("$.total.costUsd").value(0.001235))
                 .andExpect(jsonPath("$.total.totalTokens").value(1550));
+    }
+
+    /** Nazwa i marka od mocnego modelu, podrodzina i miara od małego; pominięta pozycja i awaria = wszystko od małego. */
+    @Test
+    void takesNameAndBrandFromStrongModel() throws Exception {
+        when(model.available()).thenReturn(true);
+        when(model.name()).thenReturn("maly");
+        when(model.namingModel()).thenReturn("mocny");
+        when(model.suggest(anyString(), anyString())).thenReturn(List.of(
+                new SuggestionModel.Answer(1, "Chipsy 150g", "zla marka", "010105", List.of(), 0.95, "kg",
+                        new BigDecimal("0.15"), null),
+                new SuggestionModel.Answer(2, "Pianki pasek pompon 30g", "Wisła", "010909", List.of(), 0.6, "kg",
+                        new BigDecimal("0.03"), false)));
+        when(model.names(anyString())).thenReturn(List.of(
+                new SuggestionModel.Naming(1, "Chipsy paprykowe 140g", "Lajkonik"),
+                new SuggestionModel.Naming(7, "Spoza paczki", "X")));
+
+        suggest(owner, items()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[1].name").value("CHIPSY PAPRYKOWE 150G"))
+                .andExpect(jsonPath("$.items[1].brand").value("LAJKONIK"))
+                .andExpect(jsonPath("$.items[1].subfamilyCode").value("010105"))
+                .andExpect(jsonPath("$.items[2].name").value("PIANKI PASEK POMPON 30G"))
+                .andExpect(jsonPath("$.items[2].brand").value("WISLA"));
+        assertThat(jdbc.queryForList("select model from data_entry_suggestions where store_id = ?::uuid and model_ok",
+                String.class, storeId)).containsExactlyInAnyOrder("maly + mocny", "maly");
+
+        when(model.names(anyString())).thenThrow(new SuggestionModel.Unavailable("Model jest chwilowo przeciążony"));
+        suggest(owner, items()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[1].name").value("CHIPSY 150G"))
+                .andExpect(jsonPath("$.items[1].brand").value("ZLA MARKA"));
     }
 
     @Test

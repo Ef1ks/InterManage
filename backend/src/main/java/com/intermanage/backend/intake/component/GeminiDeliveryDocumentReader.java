@@ -6,7 +6,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.ai.component.GeminiJsonClient;
@@ -15,7 +14,7 @@ import com.intermanage.backend.ai.entity.AiFeature;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Odczyt dokumentu dostawy małym modelem ({@code app.ai.gemini.model}): tylko sprzedawca, numer i data, bez pozycji,
+ * Odczyt dokumentu dostawy małym modelem ({@code AiModels}): tylko sprzedawca, numer i data, bez pozycji,
  * żeby zdjęcie z telefonu kosztowało jak najmniej. Dostawcę z listy wskazuje potem kod po NIP-ie.
  */
 @Component
@@ -40,11 +39,9 @@ public class GeminiDeliveryDocumentReader implements DeliveryDocumentReader {
                     "documentDate", STRING));
 
     private final GeminiJsonClient gemini;
-    private final String model;
 
-    public GeminiDeliveryDocumentReader(GeminiJsonClient gemini, @Value("${app.ai.gemini.model}") String model) {
+    public GeminiDeliveryDocumentReader(GeminiJsonClient gemini) {
         this.gemini = gemini;
-        this.model = model;
     }
 
     @Override
@@ -64,7 +61,7 @@ public class GeminiDeliveryDocumentReader implements DeliveryDocumentReader {
                         "responseMimeType", "application/json",
                         "responseSchema", SCHEMA,
                         "thinkingConfig", Map.of("thinkingLevel", "low")));
-        return reading(gemini.generate(model, AiFeature.DELIVERY_DOCUMENT_SCAN, body));
+        return reading(gemini.generate(AiFeature.DELIVERY_DOCUMENT_SCAN, body));
     }
 
     static Reading reading(JsonNode node) {

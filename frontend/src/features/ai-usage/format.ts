@@ -2,8 +2,21 @@ import type { AiFeature, AiUsageSummary } from '@/lib/types'
 
 export const tokenFormat = new Intl.NumberFormat('pl-PL', { useGrouping: 'always' })
 
+const costFormat = new Intl.NumberFormat('pl-PL', {
+  style: 'currency',
+  currency: 'USD',
+  currencyDisplay: 'narrowSymbol',
+})
+
+/** Koszt w dolarach; kwota poniżej centa to „< 0,01 $”, brak ceny modelu „–”. */
+export function formatCost(cost: number | null) {
+  if (cost === null) return '–'
+  return cost > 0 && cost < 0.01 ? `< ${costFormat.format(0.01)}` : costFormat.format(cost)
+}
+
 export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
-  DATA_ENTRY_SUGGESTIONS: 'Wprowadzanie danych: uzupełnianie artykułów',
+  DATA_ENTRY_SUGGESTIONS: 'Wprowadzanie danych: podrodziny artykułów',
+  DATA_ENTRY_BRANDS: 'Wprowadzanie danych: nazwy i marki',
   DATA_ENTRY_NAMES: 'Wprowadzanie danych: skracanie nazw',
   MEAT_SCAN: 'Zakup mięsa: odczyt WZ',
   BAKERY_SCAN: 'Weryfikacja piekarni: odczyt WZ',

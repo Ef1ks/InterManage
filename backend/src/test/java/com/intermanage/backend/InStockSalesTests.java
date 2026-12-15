@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
@@ -27,7 +27,8 @@ class InStockSalesTests {
         sales.put(day.plusDays(24), BigDecimal.ONE);
         sales.put(day.plusDays(26), BigDecimal.ONE);
 
-        InStockSales.Result result = InStockSales.of(List.of(day, day.plusDays(24)), sales, day.plusDays(40));
+        InStockSales.Result result = InStockSales.history(
+                new TreeMap<>(Map.of(day, true, day.plusDays(24), true)), sales, day.plusDays(40)).total();
 
         assertThat(result.days()).isEqualTo(7);
         assertThat(result.sold()).isEqualByComparingTo("10");
@@ -39,6 +40,6 @@ class InStockSalesTests {
         TreeMap<LocalDate, BigDecimal> sales = new TreeMap<>();
         sales.put(day.minusDays(3), BigDecimal.ONE);
 
-        assertThat(InStockSales.of(List.of(day), sales, day.plusDays(10))).isNull();
+        assertThat(InStockSales.history(new TreeMap<>(Map.of(day, true)), sales, day.plusDays(10)).total()).isNull();
     }
 }

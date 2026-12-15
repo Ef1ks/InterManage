@@ -4,7 +4,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.ai.component.GeminiJsonClient;
@@ -13,7 +12,7 @@ import com.intermanage.backend.ai.entity.AiFeature;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Wybór faktury dostawy przez Gemini ({@code app.ai.gemini.scan-model}, jak odczyt WZ mięsa): zdjęcie dokumentu i lista
+ * Wybór faktury dostawy przez Gemini (mocny model, {@code AiModels}): zdjęcie dokumentu i lista
  * faktur dostawcy z pozycjami z XML w jednym zapytaniu.
  */
 @Component
@@ -43,14 +42,9 @@ public class GeminiDeliveryInvoicePicker implements DeliveryInvoicePicker {
             "required", List.of("invoice", "certain", "reason"));
 
     private final GeminiJsonClient gemini;
-    private final String model;
-    private final String fallbackModel;
 
-    public GeminiDeliveryInvoicePicker(GeminiJsonClient gemini, @Value("${app.ai.gemini.scan-model}") String model,
-            @Value("${app.ai.gemini.model}") String fallbackModel) {
+    public GeminiDeliveryInvoicePicker(GeminiJsonClient gemini) {
         this.gemini = gemini;
-        this.model = model;
-        this.fallbackModel = fallbackModel;
     }
 
     @Override
@@ -70,16 +64,7 @@ public class GeminiDeliveryInvoicePicker implements DeliveryInvoicePicker {
                         "responseMimeType", "application/json",
                         "responseSchema", SCHEMA,
                         "thinkingConfig", Map.of("thinkingLevel", "medium")));
-        try {
-            return pick(gemini.generate(model, AiFeature.DELIVERY_INVOICE_PICK, body), candidates.size());
-        } catch (GeminiJsonClient.Unavailable e) {
-            // Dzienny limit modelu do zdjęć kończy się przed południem (2026-12-14: od 9:40 żadna dostawa nie
-            // dostała faktury od AI), a pewny wybór i tak sprawdza numer WZ albo ilości: wtedy mały model.
-            if (fallbackModel == null || fallbackModel.isBlank() || fallbackModel.equals(model)) {
-                throw e;
-            }
-            return pick(gemini.generate(fallbackModel, AiFeature.DELIVERY_INVOICE_PICK, body), candidates.size());
-        }
+        return pick(gemini.generate(AiFeature.DELIVERY_INVOICE_PICK, body), candidates.size());
     }
 
     static Pick pick(JsonNode node, int count) {

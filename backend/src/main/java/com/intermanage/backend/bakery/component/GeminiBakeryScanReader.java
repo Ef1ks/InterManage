@@ -8,7 +8,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.intermanage.backend.ai.component.GeminiJsonClient;
@@ -17,7 +16,7 @@ import com.intermanage.backend.ai.entity.AiFeature;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Odczyt WZ piekarni przez Gemini ({@code app.ai.gemini.scan-model}, jak WZ mięsa: model lite mylił odręczne dopiski
+ * Odczyt WZ piekarni przez Gemini (mocny model, jak WZ mięsa: model lite mylił odręczne dopiski
  * ze znaczkami). Na WZ jest drukowana ilość, a pracownik dopisuje długopisem przy pozycji, ile z niej wraca do
  * dostawcy; model oddaje obie liczby osobno.
  */
@@ -62,11 +61,9 @@ public class GeminiBakeryScanReader implements BakeryScanReader {
             "required", List.of("documentNumber", "lines"));
 
     private final GeminiJsonClient gemini;
-    private final String model;
 
-    public GeminiBakeryScanReader(GeminiJsonClient gemini, @Value("${app.ai.gemini.scan-model}") String model) {
+    public GeminiBakeryScanReader(GeminiJsonClient gemini) {
         this.gemini = gemini;
-        this.model = model;
     }
 
     @Override
@@ -88,7 +85,7 @@ public class GeminiBakeryScanReader implements BakeryScanReader {
                         "responseSchema", SCHEMA,
                         "thinkingConfig", Map.of("thinkingLevel", "low")));
         try {
-            return reading(gemini.generate(model, AiFeature.BAKERY_SCAN, body));
+            return reading(gemini.generate(AiFeature.BAKERY_SCAN, body));
         } catch (GeminiJsonClient.Unavailable e) {
             throw new Unavailable(e.getMessage());
         }

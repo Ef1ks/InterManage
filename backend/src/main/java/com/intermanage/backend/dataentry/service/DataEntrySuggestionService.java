@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,7 +60,8 @@ import com.intermanage.backend.store.repository.StoreRepository;
  * {@value #CERTAIN_MIN_SHARE} w jednej podrodzinie i to samo wskazują podobne nazwy, podrodzina jest pewna bez modelu
  * (w teście na 234 pozycjach z faktur: 18% pozycji, trafne w 100%).
  *
- * <p>Model (Gemini) dostaje paczki po {@value #BATCH} pozycji równolegle. Jego podrodzina wchodzi do tabeli, gdy
+ * <p>Mały model (Gemini) dostaje paczki po {@value #BATCH} pozycji równolegle, a obok mocny model te same pozycje bez
+ * drzewa nomenklatury, tylko po nazwę i markę ({@link #withNames}). Podrodzina małego modelu wchodzi do tabeli, gdy
  * zgadza się z podobnymi nazwami albo z producentem, a pewność to co najmniej {@value #AGREED_MIN_CONFIDENCE}
  * (w teście 66% pozycji, trafne w 89%); inaczej podrodzinę wybiera człowiek z {@value #PROPOSALS} propozycji
  * (prawdziwa wśród nich w 82% takich pozycji). Gdy model nie odpowie, propozycje idą tylko z kartoteki.
@@ -145,8 +147,15 @@ public class DataEntrySuggestionService {
             List<List<DataEntryCatalogRepository.SimilarProduct>> similar, List<Layer> layers) {
     }
 
-    /** Wynik paczki: odpowiedzi modelu po pozycji albo powód, dla którego ich nie ma. */
-    private record BatchResult(Map<Integer, SuggestionModel.Answer> answers, String error) {
+    /**
+     * Wynik paczki: odpowiedzi modelu po pozycji albo powód, dla którego ich nie ma; {@code named}: pozycje z nazwą i
+     * marką od mocnego modelu.
+     */
+    private record BatchResult(Map<Integer, SuggestionModel.Answer> answers, String error, Set<Integer> named) {
+
+        BatchResult(Map<Integer, SuggestionModel.Answer> answers, String error) {
+            this(answers, error, Set.of());
+        }
     }
 
     public SuggestionResponse suggest(UUID storeId, SuggestionRequest request, UUID userId) {
@@ -156,12 +165,14 @@ public class DataEntrySuggestionService {
 
         String[] error = {model.available() ? null : "Model AI nie jest skonfigurowany: propozycje tylko z kartoteki"};
         Map<Integer, SuggestionModel.Answer> answers = new HashMap<>();
+        Set<Integer> named = new HashSet<>();
         if (model.available()) {
             for (Map.Entry<Integer, BatchResult> batch : askModel(request, context, usage).entrySet()) {
                 if (batch.getValue().error() != null) {
                     error[0] = batch.getValue().error() + ": część propozycji tylko z kartoteki, spróbuj ponownie";
                 }
                 batch.getValue().answers().forEach((id, answer) -> answers.put(batch.getKey() + id, answer));
+                batch.getValue().named().forEach(id -> named.add(batch.getKey() + id));
             }
         }
 
@@ -182,7 +193,7 @@ public class DataEntrySuggestionService {
             List<SuggestionResponse.Suggestion> result = new ArrayList<>();
             for (int index = 0; index < items.size(); index++) {
                 result.add(suggestion(store, user, request, items.get(index), context, context.layers().get(index),
-                        answers.get(index), names.get(index), brands));
+                        answers.get(index), named.contains(index), names.get(index), brands));
             }
             boolean modelUsed = answers.size() == items.size();
             return new SuggestionResponse(modelUsed, modelUsed ? null
@@ -290,6 +301,7 @@ public class DataEntrySuggestionService {
                                 example.brand()))
                         .toList();
         Map<Integer, Future<BatchResult>> futures = new LinkedHashMap<>();
+        Map<Integer, Future<List<SuggestionModel.Naming>>> namings = new HashMap<>();
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int start = 0; start < request.items().size(); start += BATCH) {
                 int from = start;
@@ -300,12 +312,13 @@ public class DataEntrySuggestionService {
                 }
                 String prompt = SuggestionPrompt.prompt(request.sellerName(), examples, batch);
                 futures.put(from, executor.submit(() -> AiUsageMeter.call(usage, () -> ask(context.instruction(), prompt, to - from))));
+                namings.put(from, executor.submit(() -> AiUsageMeter.call(usage, () -> model.names(prompt))));
             }
         }
         Map<Integer, BatchResult> results = new LinkedHashMap<>();
         futures.forEach((start, future) -> {
             try {
-                results.put(start, future.get());
+                results.put(start, withNames(future.get(), namings.get(start)));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 results.put(start, new BatchResult(Map.of(), "Przerwano zapytanie do modelu"));
@@ -315,6 +328,32 @@ public class DataEntrySuggestionService {
             }
         });
         return results;
+    }
+
+    /**
+     * Nazwa i marka od mocnego modelu (osobne zapytanie równolegle z pytaniem o podrodzinę) zastępują te od małego.
+     * Zawsze obie razem, bo nazwa jest bez marki. Gdy mocny model nie odpowie albo pominie pozycję, zostają od małego.
+     */
+    private static BatchResult withNames(BatchResult batch, Future<List<SuggestionModel.Naming>> naming)
+            throws InterruptedException {
+        if (batch.answers().isEmpty()) {
+            return batch;
+        }
+        Map<Integer, SuggestionModel.Answer> answers = new HashMap<>(batch.answers());
+        Set<Integer> named = new HashSet<>();
+        try {
+            for (SuggestionModel.Naming item : naming.get()) {
+                SuggestionModel.Answer answer = answers.get(item.id());
+                if (answer != null && named.add(item.id())) {
+                    answers.put(item.id(), new SuggestionModel.Answer(item.id(), item.name(), item.brand(),
+                            answer.subfamily(), answer.alternatives(), answer.confidence(), answer.unit(),
+                            answer.netContent(), answer.deposit()));
+                }
+            }
+        } catch (ExecutionException e) {
+            log.info("Nazwy i marki zostają od małego modelu: {}", e.getCause().getMessage());
+        }
+        return new BatchResult(answers, batch.error(), named);
     }
 
     private BatchResult ask(String instruction, String prompt, int size) {
@@ -437,8 +476,8 @@ public class DataEntrySuggestionService {
     }
 
     private SuggestionResponse.Suggestion suggestion(Store store, AppUser user, SuggestionRequest request,
-            SuggestionRequest.Item item, Context context, Layer layer, SuggestionModel.Answer answer, String name,
-            BrandBook brands) {
+            SuggestionRequest.Item item, Context context, Layer layer, SuggestionModel.Answer answer, boolean named,
+            String name, BrandBook brands) {
         Set<String> subfamilies = context.nomenclature().keySet().stream().filter(code -> code.length() == 6)
                 .collect(Collectors.toSet());
         String modelSubfamily = answer != null && subfamilies.contains(answer.subfamily()) ? answer.subfamily() : null;
@@ -525,7 +564,8 @@ public class DataEntrySuggestionService {
         DataEntrySuggestion.ModelAnswer modelAnswer = answer == null
                 ? new DataEntrySuggestion.ModelAnswer(model.available() ? model.name() : null, false, null, null, null,
                         null, null, null, null)
-                : new DataEntrySuggestion.ModelAnswer(model.name(), true, answer.name(), answer.brand(),
+                : new DataEntrySuggestion.ModelAnswer(truncate(named && !model.namingModel().equals(model.name())
+                        ? model.name() + " + " + model.namingModel() : model.name(), 60), true, answer.name(), answer.brand(),
                         truncate(answer.subfamily(), 6), answer.alternatives(), modelConfidence,
                         truncate(answer.unit(), 4),
                         answer.netContent() != null ? answer.netContent().setScale(3, RoundingMode.HALF_UP) : null);

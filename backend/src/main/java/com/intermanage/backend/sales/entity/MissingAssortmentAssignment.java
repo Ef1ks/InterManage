@@ -17,7 +17,10 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
-/** Artykuł sklepu (ITM8) przypisany do kategorii brakującego asortymentu; zmiana i zdjęcie to znacznik. */
+/**
+ * Artykuł sklepu (ITM8) przypisany do kategorii brakującego asortymentu albo, bez kategorii, ręcznie przeniesiony do
+ * krótkiego terminu lub z niego ({@code shortDate}); zmiana i zdjęcie to znacznik.
+ */
 @Entity
 @Table(name = "missing_assortment_assignments")
 public class MissingAssortmentAssignment {
@@ -33,9 +36,12 @@ public class MissingAssortmentAssignment {
     @Column(nullable = false, updatable = false)
     private String itm8;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "category_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id", updatable = false)
     private MissingAssortmentCategory category;
+
+    @Column(name = "short_date", updatable = false)
+    private Boolean shortDate;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "assigned_by", updatable = false)
@@ -62,6 +68,11 @@ public class MissingAssortmentAssignment {
         this.assignedBy = assignedBy;
     }
 
+    public MissingAssortmentAssignment(Store store, String itm8, boolean shortDate, AppUser assignedBy) {
+        this(store, itm8, null, assignedBy);
+        this.shortDate = shortDate;
+    }
+
     @PrePersist
     void onCreate() {
         assignedAt = Instant.now();
@@ -80,8 +91,14 @@ public class MissingAssortmentAssignment {
         return itm8;
     }
 
+    /** Pusta przy ręcznym przeniesieniu do krótkiego terminu albo z niego. */
     public MissingAssortmentCategory getCategory() {
         return category;
+    }
+
+    /** Puste przy przypisaniu do kategorii. */
+    public Boolean getShortDate() {
+        return shortDate;
     }
 
     public Instant getAssignedAt() {

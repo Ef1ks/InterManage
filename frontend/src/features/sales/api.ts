@@ -742,7 +742,7 @@ export type MissingAssortmentChange =
   | { action: 'create'; name: string }
   | { action: 'rename'; id: string; name: string }
   | { action: 'delete' | 'restore'; id: string }
-  | { action: 'assign'; items: { itm8: string; categoryId: string | null }[] }
+  | { action: 'assign'; items: { itm8: string; categoryId: string | null; shortDate: boolean }[] }
 
 /**
  * Zmiany kategorii i przypisań. Raport liczy się kilka sekund, więc zamiast pobierać go od nowa podmieniamy w nim
@@ -773,7 +773,7 @@ export function useChangeMissingAssortment(storeId: string) {
       }
     },
     onSuccess: (categories, change) => {
-      const assigned = change.action === 'assign' ? new Map(change.items.map((i) => [i.itm8, i.categoryId])) : null
+      const assigned = change.action === 'assign' ? new Map(change.items.map((i) => [i.itm8, i])) : null
       if (change.action === 'delete' || change.action === 'restore') {
         // Usunięcie i przywrócenie zmienia, które przypisania są widoczne: to zna tylko serwer.
         void queryClient.invalidateQueries({ queryKey: missingAssortmentKey(storeId) })
@@ -785,9 +785,7 @@ export function useChangeMissingAssortment(storeId: string) {
               ...report,
               categories,
               items: assigned
-                ? report.items.map((item) =>
-                    assigned.has(item.itm8) ? { ...item, categoryId: assigned.get(item.itm8) ?? null } : item,
-                  )
+                ? report.items.map((item) => ({ ...item, ...assigned.get(item.itm8) }))
                 : report.items,
             }
           : report,

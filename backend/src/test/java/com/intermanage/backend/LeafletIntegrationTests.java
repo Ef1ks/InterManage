@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -23,7 +24,11 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +42,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.intermanage.backend.ai.component.GeminiJsonClient;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.XlsxWriter;
 import com.intermanage.backend.leaflet.component.LeafletNameMatcher;
@@ -206,22 +212,33 @@ class LeafletIntegrationTests {
     @Test
     void aiFlagsArticleWithOtherNameOnceAndManualPickClearsIt() throws Exception {
         when(nameMatcher.available()).thenReturn(true);
+        // Samo wgranie i otwarcie gazetki nie pyta modelu.
+        String json = mvc.perform(multipart(path()).file(file()).cookie(owner).with(csrf()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lines[0].nameMatches").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(json, "$.id");
+        mvc.perform(get(path() + "/" + id).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].nameMatches").doesNotExist());
+        verify(nameMatcher, never()).compare(anyList());
+
         // Do modelu idzie tylko trwająca pozycja z artykułem po EAN-ie: kawa (ciasto i wędzonka już się skończyły).
         when(nameMatcher.compare(List.of(new LeafletNameMatcher.Pair("JACOBS FM.X.KAWA VELVET 200G INST.",
                 "JACOBS KAWA VELVET 200G"))))
                 .thenReturn(List.of(new LeafletNameMatcher.Verdict(false, "inna gramatura")));
 
-        String json = mvc.perform(multipart(path()).file(file()).cookie(owner).with(csrf()))
-                .andExpect(status().isCreated())
+        mvc.perform(post(path() + "/" + id + "/name-check").cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nameCheckError").doesNotExist())
                 .andExpect(jsonPath("$.lines[0].nameMatches").value(false))
                 .andExpect(jsonPath("$.lines[0].nameCheckReason").value("inna gramatura"))
-                .andExpect(jsonPath("$.lines[1].nameMatches").doesNotExist())
-                .andReturn().getResponse().getContentAsString();
-        String id = JsonPath.read(json, "$.id");
+                .andExpect(jsonPath("$.lines[1].nameMatches").doesNotExist());
 
-        // Wynik zapamiętany: ponowne otwarcie nie pyta modelu.
+        // Wynik zapamiętany: otwarcie go pokazuje, a drugie sprawdzenie nie ma o co pytać modelu.
         mvc.perform(get(path() + "/" + id).cookie(owner))
+                .andExpect(jsonPath("$.lines[0].nameMatches").value(false));
+        mvc.perform(post(path() + "/" + id + "/name-check").cookie(owner).with(csrf()))
                 .andExpect(jsonPath("$.lines[0].nameMatches").value(false));
         verify(nameMatcher, times(1)).compare(anyList());
 
@@ -239,6 +256,53 @@ class LeafletIntegrationTests {
                 .andExpect(jsonPath("$.nameMatches").value(false))
                 .andExpect(jsonPath("$.nameCheckReason").value("inna gramatura"));
         verify(nameMatcher, times(1)).compare(anyList());
+    }
+
+    @Test
+    void aiCheckKeepsAnsweredBatchesWhenAnotherFails() throws Exception {
+        when(nameMatcher.available()).thenReturn(true);
+        // 61 trwających pozycji = dwie paczki: pełna (60) się udaje, druga (1) trafia na limit modelu.
+        String productImport = jdbc.queryForObject("select id from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        String id = JsonPath.read(mvc.perform(multipart(path()).file(file()).cookie(owner).with(csrf()))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        for (int i = 0; i < 60; i++) {
+            String ean = "59000000%05d".formatted(i);
+            insertProduct(productImport, "00000070%05d".formatted(i), ean, "TOWAR " + i, "MARKA", "5.00");
+            jdbc.update("""
+                    insert into promo_leaflet_lines (leaflet_id, line_no, date_from, date_to, ean, name)
+                    select leaflet_id, ?, date_from, date_to, ?, ? from promo_leaflet_lines
+                    where leaflet_id = ?::uuid and ean = '8711000517826'""", 1000 + i, ean, "TOWAR " + i, id);
+        }
+        List<Integer> asked = new CopyOnWriteArrayList<>();
+        AtomicBoolean limited = new AtomicBoolean(true);
+        // Błąd dopiero, gdy pełna paczka ruszyła (po błędzie kolejne paczki już nie ruszają).
+        CountDownLatch fullBatch = new CountDownLatch(1);
+        when(nameMatcher.compare(anyList())).thenAnswer(call -> {
+            List<LeafletNameMatcher.Pair> pairs = call.getArgument(0);
+            asked.add(pairs.size());
+            if (pairs.size() == 60) {
+                fullBatch.countDown();
+            }
+            if (pairs.size() == 1 && limited.get()) {
+                fullBatch.await(10, TimeUnit.SECONDS);
+                throw new GeminiJsonClient.Unavailable("Model chwilowo przekroczył limit zapytań");
+            }
+            return pairs.stream().map(pair -> new LeafletNameMatcher.Verdict(true, null)).toList();
+        });
+
+        mvc.perform(post(path() + "/" + id + "/name-check").cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nameCheckError").value("Model chwilowo przekroczył limit zapytań"))
+                .andExpect(jsonPath("$.lines[?(@.nameMatches == true)]", hasSize(60)));
+
+        // Ponowne sprawdzenie pyta tylko o pozycję z nieudanej paczki.
+        limited.set(false);
+        asked.clear();
+        mvc.perform(post(path() + "/" + id + "/name-check").cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.nameCheckError").doesNotExist())
+                .andExpect(jsonPath("$.lines[?(@.nameMatches == true)]", hasSize(61)));
+        assertThat(asked).containsExactly(1);
     }
 
     @Test

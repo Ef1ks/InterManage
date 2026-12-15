@@ -4,6 +4,8 @@ package com.intermanage.backend.ai.entity;
 public enum AiFeature {
     /** Propozycje nazwy, marki i nomenklatury nowych artykułów we wprowadzaniu danych. */
     DATA_ENTRY_SUGGESTIONS,
+    /** Nazwa i marka nowych artykułów osobnym zapytaniem do mocnego modelu, bez drzewa nomenklatury. */
+    DATA_ENTRY_BRANDS,
     /** Skracanie za długich nazw artykułów. */
     DATA_ENTRY_NAMES,
     /** Odczyt skanu WZ w zakupie mięsa. */

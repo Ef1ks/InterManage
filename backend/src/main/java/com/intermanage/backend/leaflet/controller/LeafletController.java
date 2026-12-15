@@ -68,10 +68,7 @@ public class LeafletController {
     @PreAuthorize(ACCESS)
     public LeafletResponse upload(@PathVariable UUID storeId, @RequestParam("file") MultipartFile file,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        // Porównanie nazw przez AI po zapisie gazetki, poza jej transakcją: tabela przychodzi już ze sprawdzeniem.
-        LeafletResponse uploaded = leaflets.upload(storeId, file, principal.getId());
-        return nameChecks.complete(storeId, principal.getId(), uploaded,
-                () -> leaflets.get(storeId, uploaded.id()));
+        return leaflets.upload(storeId, file, principal.getId());
     }
 
     /** Nowe gazetki z portalu (licznik w menu i powiadomienie na stronie). */
@@ -98,10 +95,16 @@ public class LeafletController {
 
     @GetMapping("/{id}")
     @PreAuthorize(ACCESS)
-    public LeafletResponse get(@PathVariable UUID storeId, @PathVariable UUID id,
+    public LeafletResponse get(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return leaflets.get(storeId, id);
+    }
+
+    /** Porównanie nazw przez AI, tylko na kliknięcie: otwarcie i wgranie gazetki pokazują zapamiętane wyniki. */
+    @PostMapping("/{id}/name-check")
+    @PreAuthorize(ACCESS)
+    public LeafletResponse checkNames(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return nameChecks.complete(storeId, principal.getId(), leaflets.get(storeId, id),
-                () -> leaflets.get(storeId, id));
+        return nameChecks.check(storeId, principal.getId(), () -> leaflets.get(storeId, id));
     }
 
     @PutMapping("/links")

@@ -11,7 +11,10 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -25,8 +28,10 @@ import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.pricecheck.service.PriceCheckService;
 import com.intermanage.backend.product.repository.ProductImportRepository;
+import com.intermanage.backend.sales.component.FamilyGrowth;
 import com.intermanage.backend.sales.component.InStockSales;
 import com.intermanage.backend.sales.component.RegionGroups;
+import com.intermanage.backend.sales.component.ShortDateRotation;
 import com.intermanage.backend.sales.dto.MissingAssortmentAssignRequest;
 import com.intermanage.backend.sales.dto.MissingAssortmentCategoryRequest;
 import com.intermanage.backend.sales.dto.MissingAssortmentCategoryResponse;
@@ -40,6 +45,7 @@ import com.intermanage.backend.sales.repository.MissingAssortmentAssignmentRepos
 import com.intermanage.backend.sales.repository.MissingAssortmentCategoryRepository;
 import com.intermanage.backend.sales.repository.MissingAssortmentRepository;
 import com.intermanage.backend.sales.repository.MissingAssortmentRepository.BoughtArticle;
+import com.intermanage.backend.sales.repository.MissingAssortmentRepository.FamilyRotation;
 import com.intermanage.backend.sales.repository.SaleRepository;
 import com.intermanage.backend.sales.repository.StockGapRepository;
 import com.intermanage.backend.store.entity.Store;
@@ -51,7 +57,7 @@ import com.intermanage.backend.store.repository.StoreRepository;
  * Brakujący asortyment: co sklep kupował od dostawców spoza bazy, a czego dziś nie ma i co się nie sprzedaje (albo, z
  * progiem stanu, czego zostało mało, do zamówienia). Kierownik widzi, czego brakuje od którego dostawcy, i odkłada
  * artykuły do kategorii (np. „wycofane z produkcji”), żeby lista „Do sprawdzenia” zawierała tylko to, czym trzeba się
- * zająć. Kategorie są wspólne ze sklepami zaprzyjaźnionymi, a przypisania każdy sklep robi u siebie.
+ * zająć. Towar z krótkim terminem odkłada się sam ({@link ShortDateRotation}). Kategorie są wspólne ze sklepami zaprzyjaźnionymi, a przypisania każdy sklep robi u siebie.
  */
 @Service
 public class MissingAssortmentService {
@@ -61,6 +67,8 @@ public class MissingAssortmentService {
     private static final BigDecimal MAX_STOCK_LIMIT = BigDecimal.valueOf(1000);
     /** Mięso, garmaż i wyroby własne: stan nie mówi tu, ile jest towaru, bo schodzi na produkcję. */
     private static final List<String> PRODUCTION_REGIONS = List.of("24", "36", "46");
+    /** Z ilu ostatnich dni sprzedaży liczymy rotację rodziny. */
+    private static final int FAMILY_DAYS = 91;
     private static final UUID NONE = new UUID(0, 0);
 
     private final MissingAssortmentRepository report;
@@ -120,20 +128,37 @@ public class MissingAssortmentService {
                 .filter(article -> maxStock != null || isSilent(article.getLastSale(), lastSaleDate, silentDays))
                 .toList();
 
-        Map<String, InStockSales.Result> inStock = inStockRotation.compute(storeId,
-                bought.stream().map(BoughtArticle::getItm8).toList(), lastSaleDate);
+        List<String> itm8s = bought.stream().map(BoughtArticle::getItm8).toList();
+        Map<String, InStockSales.History> history = inStockRotation.history(storeId, itm8s, lastSaleDate);
+        Map<String, Double> families = lastSaleDate == null || itm8s.isEmpty() ? Map.of()
+                : report.findFamilyRotations(storeId, lastSaleDate.minusDays(FAMILY_DAYS - 1), lastSaleDate,
+                        itm8s.toArray(String[]::new)).stream()
+                        .collect(Collectors.toMap(FamilyRotation::getItm8, FamilyRotation::getWeekly));
+        Map<String, NavigableMap<LocalDate, BigDecimal>> familySales = familySales(storeId, bought, lastSaleDate);
         List<MissingAssortmentCategoryResponse> visible = visibleCategories(storeId);
         Set<UUID> visibleIds = visible.stream().map(MissingAssortmentCategoryResponse::id).collect(Collectors.toSet());
         Map<String, UUID> assigned = new HashMap<>();
+        Map<String, ShortDateRotation.Manual> moved = new HashMap<>();
         for (MissingAssortmentAssignment assignment : assignments.findActive(storeId)) {
-            if (visibleIds.contains(assignment.getCategory().getId())) {
+            if (assignment.getCategory() == null) {
+                moved.put(assignment.getItm8(), new ShortDateRotation.Manual(assignment.getShortDate(),
+                        LocalDate.ofInstant(assignment.getAssignedAt(), StoreTime.ZONE)));
+            } else if (visibleIds.contains(assignment.getCategory().getId())) {
                 assigned.put(assignment.getItm8(), assignment.getCategory().getId());
             }
         }
 
         List<Item> items = new ArrayList<>();
         for (BoughtArticle article : bought) {
-            items.add(item(article, inStock.get(article.getItm8()), lastSaleDate, assigned.get(article.getItm8())));
+            String itm8 = article.getItm8();
+            UUID categoryId = assigned.get(itm8);
+            Double family = families.get(itm8);
+            InStockSales.History sold = history.get(itm8);
+            FamilyGrowth growth = new FamilyGrowth(familySales.get(family(article)),
+                    sold != null ? sold.sales() : new TreeMap<>(), lastSaleDate);
+            boolean shortDate = categoryId == null
+                    && ShortDateRotation.isShortDate(sold, family, growth::of, moved.get(itm8), lastSaleDate);
+            items.add(item(article, sold, lastSaleDate, categoryId, shortDate, family));
         }
         items.sort(Comparator.comparing(Item::weeklyValue, Comparator.nullsLast(Comparator.reverseOrder()))
                 .thenComparing(Item::name, Comparator.nullsLast(Comparator.naturalOrder())));
@@ -141,6 +166,26 @@ public class MissingAssortmentService {
         return new MissingAssortmentReport(store.getNumber(), store.getName(),
                 productImports.findNewestReportGeneratedAt(storeId).orElse(null), lastSaleDate, since, months,
                 maxStock != null ? null : silentDays, maxStock, PriceCheckService.BASE_SUPPLIER_CODES, visible, items);
+    }
+
+    /** Sprzedaż dzienna rodzin kupionych artykułów z tego samego roku co ich dostawy. */
+    private Map<String, NavigableMap<LocalDate, BigDecimal>> familySales(UUID storeId, List<BoughtArticle> bought,
+            LocalDate lastSaleDate) {
+        String[] codes = bought.stream().map(MissingAssortmentService::family).filter(Objects::nonNull).distinct()
+                .toArray(String[]::new);
+        Map<String, NavigableMap<LocalDate, BigDecimal>> result = new HashMap<>();
+        if (lastSaleDate != null && codes.length > 0) {
+            report.findFamilyDailySales(storeId, lastSaleDate.minusDays(InStockRotationService.HISTORY_DAYS),
+                    lastSaleDate, codes).forEach(sale -> result
+                            .computeIfAbsent(sale.getFamily(), key -> new TreeMap<>())
+                            .put(sale.getDay(), sale.getQuantity()));
+        }
+        return result;
+    }
+
+    private static String family(BoughtArticle article) {
+        String code = article.getSubfamilyCode();
+        return code == null || code.length() < 4 ? null : code.substring(0, 4);
     }
 
     private static boolean isGoods(String subfamilyCode) {
@@ -153,8 +198,9 @@ public class MissingAssortmentService {
                 || ChronoUnit.DAYS.between(lastSale, lastSaleDate) >= silentDays;
     }
 
-    private static Item item(BoughtArticle article, InStockSales.Result inStock, LocalDate lastSaleDate,
-            UUID categoryId) {
+    private static Item item(BoughtArticle article, InStockSales.History history, LocalDate lastSaleDate,
+            UUID categoryId, boolean shortDate, Double family) {
+        InStockSales.Result inStock = history != null ? history.total() : null;
         BigDecimal lastPrice = article.getLastQuantity() == null || article.getLastQuantity().signum() == 0
                 || article.getLastValue() == null ? null
                         : article.getLastValue().divide(article.getLastQuantity(), 2, RoundingMode.HALF_UP);
@@ -171,7 +217,8 @@ public class MissingAssortmentService {
                 article.getSupplierCode(), article.getSupplierName(), article.getPurchases(),
                 article.getLastPurchase().toLocalDate(), article.getLastQuantity(), lastPrice, article.getLastSale(),
                 silent, inStock != null ? inStock.sold() : null, inStock != null ? inStock.days() : null, weekly,
-                weeklyValue, categoryId);
+                weeklyValue, categoryId, shortDate,
+                family != null ? BigDecimal.valueOf(family).setScale(2, RoundingMode.HALF_UP) : null);
     }
 
     // Kategorie
@@ -224,19 +271,20 @@ public class MissingAssortmentService {
 
     /**
      * Każdy artykuł trafia do swojej kategorii: poprzednie przypisanie dostaje znacznik, pusta kategoria zostawia
-     * artykuł bez kategorii. Artykuł już w tej kategorii zostaje z pierwszym wpisem.
+     * artykuł bez kategorii. Artykuł już w tej kategorii zostaje z pierwszym wpisem, a przeniesienie do krótkiego
+     * terminu albo z niego zawsze dostaje nowy, bo liczy się od jego daty.
      */
     @Transactional
     public List<MissingAssortmentCategoryResponse> assign(UUID storeId, MissingAssortmentAssignRequest request,
             UUID userId) {
-        Map<String, UUID> wanted = new LinkedHashMap<>();
+        Map<String, MissingAssortmentAssignRequest.Item> wanted = new LinkedHashMap<>();
         for (MissingAssortmentAssignRequest.Item item : request.items()) {
-            wanted.put(item.itm8().trim(), item.categoryId());
+            wanted.put(item.itm8().trim(), item);
         }
         Map<UUID, MissingAssortmentCategory> usable = categories.findActive(visibleStoreIds(storeId)).stream()
                 .collect(Collectors.toMap(MissingAssortmentCategory::getId, Function.identity()));
-        for (UUID categoryId : new LinkedHashSet<>(wanted.values())) {
-            if (categoryId != null && !usable.containsKey(categoryId)) {
+        for (MissingAssortmentAssignRequest.Item item : wanted.values()) {
+            if (item.categoryId() != null && !usable.containsKey(item.categoryId())) {
                 throw ApiException.badRequest("Nie ma takiej kategorii w tym sklepie ani w zaprzyjaźnionych");
             }
         }
@@ -245,9 +293,11 @@ public class MissingAssortmentService {
         Map<String, MissingAssortmentAssignment> current = assignments.findActive(storeId, wanted.keySet()).stream()
                 .collect(Collectors.toMap(MissingAssortmentAssignment::getItm8, Function.identity()));
         List<MissingAssortmentAssignment> added = new ArrayList<>();
-        wanted.forEach((itm8, categoryId) -> {
+        wanted.forEach((itm8, item) -> {
+            UUID categoryId = item.categoryId();
             MissingAssortmentAssignment existing = current.get(itm8);
-            if (existing != null && existing.getCategory().getId().equals(categoryId)) {
+            if (existing != null && existing.getCategory() != null
+                    && existing.getCategory().getId().equals(categoryId)) {
                 return;
             }
             if (existing != null) {
@@ -255,6 +305,8 @@ public class MissingAssortmentService {
             }
             if (categoryId != null) {
                 added.add(new MissingAssortmentAssignment(store, itm8, usable.get(categoryId), user));
+            } else if (item.shortDate() != null) {
+                added.add(new MissingAssortmentAssignment(store, itm8, item.shortDate(), user));
             }
         });
         // Znaczniki przed nowymi wpisami, bo indeks pozwala na jedno obowiązujące przypisanie artykułu.
@@ -265,6 +317,7 @@ public class MissingAssortmentService {
 
     private List<MissingAssortmentCategoryResponse> visibleCategories(UUID storeId) {
         Map<UUID, Long> counts = assignments.findActive(storeId).stream()
+                .filter(assignment -> assignment.getCategory() != null)
                 .collect(Collectors.groupingBy(assignment -> assignment.getCategory().getId(), Collectors.counting()));
         return categories.findActive(visibleStoreIds(storeId)).stream()
                 .map(category -> mapper.toResponse(category, category.getStore().getId().equals(storeId),

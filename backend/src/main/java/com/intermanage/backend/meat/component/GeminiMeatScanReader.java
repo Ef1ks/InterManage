@@ -1,44 +1,26 @@
 package com.intermanage.backend.meat.component;
 
 import java.math.BigDecimal;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 
-import com.intermanage.backend.ai.component.AiUsageMeter;
+import com.intermanage.backend.ai.component.GeminiJsonClient;
 import com.intermanage.backend.ai.entity.AiFeature;
 
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Odczyt WZ przez Gemini ({@code generateContent} z plikiem w treści zapytania, {@code app.ai.gemini.scan-model},
- * domyślnie gemini-3.5-flash: lite brał znaczki przy ilościach za poprawki odręczne). Przeciążenie i limit (429, 5xx)
- * ponawia jak {@code GeminiSuggestionModel}, łącznie najwyżej {@code retry-budget} czekania.
+ * Odczyt WZ przez Gemini ({@link GeminiJsonClient}) z plikiem w treści zapytania. Mocny model ({@code AiModels}), bo
+ * lite brał znaczki przy ilościach za poprawki odręczne.
  */
 @Component
 public class GeminiMeatScanReader implements MeatScanReader {
-
-    private static final Logger log = LoggerFactory.getLogger(GeminiMeatScanReader.class);
-    private static final Pattern RETRY_DELAY = Pattern.compile("\"retryDelay\"\\s*:\\s*\"([0-9.]+)s\"");
-    private static final Duration FIRST_WAIT = Duration.ofSeconds(2);
 
     static final String INSTRUCTION = """
             Odczytujesz zeskanowany albo sfotografowany dokument dostawy mięsa (WZ, potwierdzenie sprzedaży, \
@@ -70,38 +52,15 @@ public class GeminiMeatScanReader implements MeatScanReader {
             Daty w formacie RRRR-MM-DD: issueDate to data wystawienia, shipDate data wysyłki albo sprzedaży, gdy \
             jest na dokumencie (inaczej puste).""";
 
-    private final RestClient rest;
-    private final JsonMapper json;
-    private final String apiKey;
-    private final String model;
-    private final Duration retryBudget;
-    private AiUsageMeter usageMeter;
+    private final GeminiJsonClient gemini;
 
-    public GeminiMeatScanReader(JsonMapper json,
-            @Value("${app.ai.gemini.base-url}") String baseUrl,
-            @Value("${app.ai.gemini.api-key:}") String apiKey,
-            @Value("${app.ai.gemini.scan-model}") String model,
-            @Value("${app.ai.gemini.scan-read-timeout}") Duration readTimeout,
-            @Value("${app.ai.gemini.retry-budget}") Duration retryBudget) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofSeconds(10));
-        requestFactory.setReadTimeout(readTimeout);
-        this.rest = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
-        this.json = json;
-        this.apiKey = apiKey == null ? "" : apiKey.strip();
-        this.model = model;
-        this.retryBudget = retryBudget;
-    }
-
-    /** Licznik tokenów (bez niego, np. w testach klienta, zużycie nie jest zapisywane). */
-    @org.springframework.beans.factory.annotation.Autowired
-    void setUsageMeter(AiUsageMeter usageMeter) {
-        this.usageMeter = usageMeter;
+    public GeminiMeatScanReader(GeminiJsonClient gemini) {
+        this.gemini = gemini;
     }
 
     @Override
     public Reading read(byte[] content, String contentType, List<String> articles, List<String> suppliers) {
-        if (apiKey.isEmpty()) {
+        if (!gemini.configured()) {
             throw new Unavailable("Odczyt skanów nie jest skonfigurowany (brak klucza Gemini)");
         }
         String lists = "Mięso z kartoteki sklepu (numer | nazwa | marka):\n" + numbered(articles)
@@ -117,7 +76,11 @@ public class GeminiMeatScanReader implements MeatScanReader {
                         "responseMimeType", "application/json",
                         "responseSchema", SCHEMA,
                         "thinkingConfig", Map.of("thinkingLevel", "low")));
-        return reading(generate(body));
+        try {
+            return reading(gemini.generate(AiFeature.MEAT_SCAN, body));
+        } catch (GeminiJsonClient.Unavailable e) {
+            throw new Unavailable(e.getMessage(), e);
+        }
     }
 
     private static String numbered(List<String> items) {
@@ -126,58 +89,6 @@ public class GeminiMeatScanReader implements MeatScanReader {
             text.append(i + 1).append(" | ").append(items.get(i)).append('\n');
         }
         return text.toString();
-    }
-
-    private JsonNode generate(Map<String, Object> body) {
-        Instant deadline = Instant.now().plus(retryBudget);
-        Duration wait = FIRST_WAIT;
-        String payload = json.writeValueAsString(body);
-        while (true) {
-            try {
-                JsonNode response = rest.post().uri("/models/{model}:generateContent", model)
-                        .header("x-goog-api-key", apiKey)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body(payload)
-                        .retrieve().body(JsonNode.class);
-                if (usageMeter != null) {
-                    usageMeter.record(AiFeature.MEAT_SCAN, model, response);
-                }
-                return answer(response);
-            } catch (RestClientResponseException e) {
-                int status = e.getStatusCode().value();
-                if (status != 429 && !e.getStatusCode().is5xxServerError()) {
-                    log.warn("Gemini odrzucił skan: HTTP {} {}", status, abbreviate(e.getResponseBodyAsString()));
-                    throw new Unavailable("Model odrzucił plik (HTTP " + status + ")", e);
-                }
-                Duration delay = retryDelay(e.getResponseBodyAsString(), wait);
-                if (Instant.now().plus(delay).isAfter(deadline)) {
-                    throw new Unavailable(status == 429 ? "Model chwilowo przekroczył limit zapytań"
-                            : "Model jest chwilowo przeciążony", e);
-                }
-                log.info("Gemini HTTP {} przy skanie, ponawiam za {} s", status, delay.toSeconds());
-                sleep(delay);
-                wait = wait.multipliedBy(2);
-            } catch (ResourceAccessException e) {
-                throw new Unavailable("Model nie odpowiedział", e);
-            }
-        }
-    }
-
-    private JsonNode answer(JsonNode response) {
-        StringBuilder text = new StringBuilder();
-        for (JsonNode part : response.path("candidates").path(0).path("content").path("parts")) {
-            if (!part.path("thought").asBoolean(false) && part.has("text")) {
-                text.append(part.path("text").asString());
-            }
-        }
-        if (text.isEmpty()) {
-            throw new Unavailable("Model nie zwrócił odpowiedzi");
-        }
-        try {
-            return json.readTree(text.toString());
-        } catch (RuntimeException e) {
-            throw new Unavailable("Model zwrócił nieczytelną odpowiedź", e);
-        }
     }
 
     static Reading reading(JsonNode node) {
@@ -208,27 +119,6 @@ public class GeminiMeatScanReader implements MeatScanReader {
         } catch (DateTimeParseException e) {
             return null;
         }
-    }
-
-    private static Duration retryDelay(String body, Duration fallback) {
-        Matcher matcher = RETRY_DELAY.matcher(body == null ? "" : body);
-        if (!matcher.find()) {
-            return fallback;
-        }
-        return Duration.ofMillis(new BigDecimal(matcher.group(1)).movePointRight(3).longValue()).plusSeconds(1);
-    }
-
-    private static void sleep(Duration delay) {
-        try {
-            Thread.sleep(delay);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new Unavailable("Przerwano oczekiwanie na model", e);
-        }
-    }
-
-    private static String abbreviate(String text) {
-        return text == null ? "" : text.length() > 300 ? text.substring(0, 300) + "…" : text;
     }
 
     private static final Map<String, Object> STRING = Map.of("type", "STRING");

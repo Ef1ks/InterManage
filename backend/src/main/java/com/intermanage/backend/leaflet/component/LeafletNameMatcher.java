@@ -5,8 +5,8 @@ import java.util.List;
 import com.intermanage.backend.ai.component.GeminiJsonClient;
 
 /**
- * Porównanie nazwy z gazetki z nazwą artykułu z kartoteki: czy to ten sam towar. Wyniki w kolejności par; model
- * niedostępny = {@link GeminiJsonClient.Unavailable}.
+ * Porównanie nazwy z gazetki z nazwą artykułu z kartoteki: czy to ten sam towar. Wyniki w kolejności par
+ * ({@code null} = model pominął parę); model niedostępny = {@link GeminiJsonClient.Unavailable}.
  */
 public interface LeafletNameMatcher {
 

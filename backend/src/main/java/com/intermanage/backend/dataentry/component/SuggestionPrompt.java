@@ -13,25 +13,8 @@ public final class SuggestionPrompt {
     private SuggestionPrompt() {
     }
 
-    private static final String RULES = """
-            Zakładasz nowe artykuły w kartotece supermarketu Intermarché na podstawie pozycji z faktury dostawcy.
-            Dla każdej pozycji zwróć:
-
-            - subfamily: 6-cyfrowy kod podrodziny, wyłącznie z drzewa nomenklatury poniżej.
-            - alternatives: do 4 innych prawdopodobnych podrodzin, od najbardziej prawdopodobnej (mogą być puste).
-            - confidence: 0-1, jak bardzo jesteś pewien podrodziny.
-              Wskazówki do podrodziny, od najmocniejszej:
-              1. "ten sam producent (prefiks EAN)": inne produkty tego producenta w kartotece i ich podrodziny.
-                 Producent zwykle robi jeden rodzaj towaru, ale sprawdź, czy ten produkt pasuje do tej samej grupy.
-              2. "podobne nazwy w kartotece": gdzie sklep trzyma produkty o podobnej nazwie.
-              Rejon 55 (kultura, rozrywka, sezony), nazwy podrodzin bywają mylące:
-              * 550601 ART. BALOWE to artykuły na przyjęcia i urodziny: balony, świeczki urodzinowe, serpentyny,
-                konfetti, papierowe talerze i kubki, oraz stroje karnawałowe;
-              * towar na Sylwestra i Nowy Rok (rok w nazwie, np. 2027, "NOWY ROK", "HAPPY NEW YEAR", "SYLWESTER",
-                seria "CELEBRATE!") idzie do 551110 FAJERWERKI, także balony, czapeczki, gwizdki i girlandy;
-              * towar na Wielkanoc do 551106, na Boże Narodzenie do 551107-551109 (choinki, oświetlenie, bombki);
-              * 551102 DMUCHAŃCE to tylko towar do wody i na plażę (baseny, koła, materace, piłki plażowe),
-                nigdy balony.
+    /** Zasady nazwy i marki: te same w zapytaniu o podrodzinę i w osobnym zapytaniu o nazwę i markę. */
+    private static final String NAME_RULES = """
             - name: nazwa artykułu dla klienta, najwyżej 30 znaków razem ze spacjami i miarą (policz je):
               * jak najbardziej czytelna: pełne słowa, skróty tylko wtedy, gdy bez nich nazwa się nie mieści;
                 wtedy skracaj słowa opisowe (CZEKOLADOWY -> CZEKOL), a rodzaj towaru i wariant (smak, kolor) zostaw;
@@ -54,9 +37,34 @@ public final class SuggestionPrompt {
               "Hortex Napój Jeżyna/Limonka 0.33L Puszka KAUCJA" -> "NAPÓJ JEŻYNA-LIMONKA 330ML" (marka HORTEX);
               "Żurek śląski z chrzanem 500ml" -> "ŻUREK ŚLĄSKI Z CHRZANEM 500ML";
               "ZUREK STAROPOLSKI 450G" -> "ZUREK STAROPOLSKI 450G" (faktura bez ogonków: przepisz, nie zmieniaj liter).
+            """;
+
+    private static final String BRAND_RULES = """
             - brand: MARKA produktu, nie producent ani dystrybutor: Milka (nie Mondelez), Kinder (nie Ferrero),
               WIELKIE LITERY. Jeśli marka jest już w kartotece (podobne nazwy, ten sam producent), zapisz ją tak samo.
               Gdy marki nie da się ustalić, pusty tekst.
+            """;
+
+    private static final String RULES = """
+            Zakładasz nowe artykuły w kartotece supermarketu Intermarché na podstawie pozycji z faktury dostawcy.
+            Dla każdej pozycji zwróć:
+
+            - subfamily: 6-cyfrowy kod podrodziny, wyłącznie z drzewa nomenklatury poniżej.
+            - alternatives: do 4 innych prawdopodobnych podrodzin, od najbardziej prawdopodobnej (mogą być puste).
+            - confidence: 0-1, jak bardzo jesteś pewien podrodziny.
+              Wskazówki do podrodziny, od najmocniejszej:
+              1. "ten sam producent (prefiks EAN)": inne produkty tego producenta w kartotece i ich podrodziny.
+                 Producent zwykle robi jeden rodzaj towaru, ale sprawdź, czy ten produkt pasuje do tej samej grupy.
+              2. "podobne nazwy w kartotece": gdzie sklep trzyma produkty o podobnej nazwie.
+              Rejon 55 (kultura, rozrywka, sezony), nazwy podrodzin bywają mylące:
+              * 550601 ART. BALOWE to artykuły na przyjęcia i urodziny: balony, świeczki urodzinowe, serpentyny,
+                konfetti, papierowe talerze i kubki, oraz stroje karnawałowe;
+              * towar na Sylwestra i Nowy Rok (rok w nazwie, np. 2027, "NOWY ROK", "HAPPY NEW YEAR", "SYLWESTER",
+                seria "CELEBRATE!") idzie do 551110 FAJERWERKI, także balony, czapeczki, gwizdki i girlandy;
+              * towar na Wielkanoc do 551106, na Boże Narodzenie do 551107-551109 (choinki, oświetlenie, bombki);
+              * 551102 DMUCHAŃCE to tylko towar do wody i na plażę (baseny, koła, materace, piłki plażowe),
+                nigdy balony.
+            """ + NAME_RULES + BRAND_RULES + """
             - unit i net_content opisują sprzedawaną sztukę, nie jednostkę z faktury:
               gramatura -> unit "kg" i net_content w kg (150 g -> 0.15), pojemność -> "L" (330 ml -> 0.33),
               wielopak -> suma (5x14 g -> 0.07), towar na wagę -> "kg" i 1, bez gramatury i pojemności -> "szt." i 1.
@@ -78,6 +86,20 @@ public final class SuggestionPrompt {
             Zwróć wynik dla każdej pozycji, z jej id.
 
             Drzewo nomenklatury sklepu (rejon > rodzina > podrodzina):
+            """;
+
+    /**
+     * Instrukcja osobnego zapytania o samą nazwę i markę: bez drzewa nomenklatury (ok. 37 tys. tokenów), więc mocny
+     * model kosztuje tu ułamek pełnego zapytania. Pozycje i wskazówki są te same ({@link #prompt}).
+     */
+    public static final String NAMING_INSTRUCTION = """
+            Nazywasz nowe artykuły w kartotece supermarketu Intermarché na podstawie pozycji z faktury dostawcy.
+            Przy pozycji są podobne nazwy z kartoteki i inne produkty tego producenta: wzoruj się na pisowni marek,
+            ale bierz markę tylko wtedy, gdy to ten sam producent albo marka jest w nazwie z faktury.
+            Dla każdej pozycji zwróć:
+
+            """ + NAME_RULES.replace(": tę informację daje pole deposit", "") + BRAND_RULES + """
+            Zwróć wynik dla każdej pozycji, z jej id.
             """;
 
     /** Instrukcja do skracania nazw dłuższych niż limit ({@link #shorten}). */

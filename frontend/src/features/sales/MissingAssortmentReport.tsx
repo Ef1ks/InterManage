@@ -85,6 +85,12 @@ const ALL_SUPPLIERS = 'all'
 /** Zakładka artykułów bez kategorii (domyślna) i wszystkich artykułów; pozostałe to id kategorii. */
 const TO_CHECK = null
 const ALL = 'wszystkie'
+/** Zakładka liczona z rotacji: towar kupiony okazyjnie i od razu wyprzedany, którego brak nic nie mówi. */
+const SHORT_DATE = 'krotki-termin'
+const SHORT_DATE_LABEL = 'Krótki termin'
+/** Zakładka artykułu: id kategorii, krótki termin albo „Do sprawdzenia”. */
+const tabOf = (item: MissingAssortmentItem) => item.categoryId ?? (item.shortDate ? SHORT_DATE : TO_CHECK)
+const inTab = (item: MissingAssortmentItem, tab: string | null) => tab === ALL || tabOf(item) === tab
 
 const MONTHS = [
   { value: '1', label: 'Miesiąc' },
@@ -183,7 +189,8 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
   const categories = useMemo(() => report.data?.categories ?? [], [report.data])
 
   const tabParam = params.get('kategoria')
-  const tab = tabParam === ALL || categories.some((category) => category.id === tabParam) ? tabParam : TO_CHECK
+  const fixedTab = tabParam === ALL || tabParam === SHORT_DATE
+  const tab = fixedTab || categories.some((category) => category.id === tabParam) ? tabParam : TO_CHECK
   const supplier = params.get('dostawca') ?? ALL_SUPPLIERS
   const cadencier = CADENCIER_OPTIONS.find((option) => option.value === params.get('cadencier'))?.value ?? ALL
   const sortKey = (Object.keys(SORT_PARAMS) as SortKey[]).find((key) => SORT_PARAMS[key] === params.get('sortuj'))
@@ -210,7 +217,7 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
   const items = useMemo(
     () =>
       sortRows(
-        filtered.filter((item) => tab === ALL || item.categoryId === tab),
+        filtered.filter((item) => inTab(item, tab)),
         ACCESSORS,
         sort,
       ),
@@ -219,7 +226,7 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
   const suppliers = useMemo(() => {
     const found = new Map<string, { name: string | null; count: number }>()
     for (const item of report.data?.items ?? []) {
-      if ((tab === ALL || item.categoryId === tab) && inCadencierFilter(item, cadencier) && item.supplierCode) {
+      if (inTab(item, tab) && inCadencierFilter(item, cadencier) && item.supplierCode) {
         const known = found.get(item.supplierCode)
         found.set(item.supplierCode, { name: item.supplierName, count: (known?.count ?? 0) + 1 })
       }
@@ -229,6 +236,7 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
 
   const tabs: { key: string | null; label: string; hint?: string }[] = [
     { key: TO_CHECK, label: 'Do sprawdzenia' },
+    { key: SHORT_DATE, label: SHORT_DATE_LABEL },
     ...categories.map((category) => ({
       key: category.id,
       label: category.name,
@@ -236,8 +244,7 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
     })),
     { key: ALL, label: 'Wszystkie' },
   ]
-  const count = (key: string | null) =>
-    key === ALL ? filtered.length : filtered.filter((item) => item.categoryId === key).length
+  const count = (key: string | null) => filtered.filter((item) => inTab(item, key)).length
 
   const [managing, setManaging] = useState(false)
   const baseCodes = report.data?.baseSupplierCodes.join(' i ') ?? '538 i 88110'
@@ -384,6 +391,14 @@ export function MissingAssortmentReport({ storeId }: { storeId: string }) {
           </Button>
         )}
       </div>
+
+      {tab === SHORT_DATE && (
+        <p className="mb-4 max-w-prose text-sm text-muted-foreground">
+          Towar, który po dostawie nagle sprzedawał się co najmniej 4 razy szybciej niż jego rodzina i 3 razy szybciej
+          niż sam wcześniej. Gdy rośnie sprzedaż całej rodziny, np. przed świętami, progi rosną razem z nią. Wraca do
+          sprawdzenia, gdy po kolejnej dostawie rotacja spadnie o ponad połowę, albo gdy go przeniesiesz.
+        </p>
+      )}
 
       {filterError ? null : report.isError && !report.data ? (
         <ReportError onRetry={() => report.refetch()} />
@@ -667,6 +682,11 @@ function Results({
                               {shortStock(item) ? 'tylko ' : 'z '}
                               {daysLabel(item.daysInStock ?? 0)} na stanie
                             </div>
+                            {item.shortDate && item.familyWeekly != null && (
+                              <div className="text-xs text-muted-foreground">
+                                rodzina {formatQuantity(item.familyWeekly)}
+                              </div>
+                            )}
                           </>
                         )}
                       </TableCell>
@@ -687,12 +707,16 @@ function Results({
                             trigger={
                               <Button variant="ghost" size="sm" className="max-w-36 justify-start">
                                 <FolderInputIcon />
-                                <span className="truncate">{category ? categoryLabel(category) : 'Przenieś'}</span>
+                                <span className="truncate">
+                                  {category ? categoryLabel(category) : item.shortDate ? SHORT_DATE_LABEL : 'Przenieś'}
+                                </span>
                               </Button>
                             }
                           />
                         ) : (
-                          <span className="text-muted-foreground">{category ? categoryLabel(category) : '–'}</span>
+                          <span className="text-muted-foreground">
+                            {category ? categoryLabel(category) : item.shortDate ? SHORT_DATE_LABEL : '–'}
+                          </span>
                         )}
                       </TableCell>
                     </TableRow>
@@ -766,7 +790,7 @@ function Results({
   )
 }
 
-/** Przeniesienie artykułów do kategorii albo z powrotem do „Do sprawdzenia”, z „Cofnij” w komunikacie. */
+/** Przeniesienie artykułów do kategorii, krótkiego terminu albo „Do sprawdzenia”, z „Cofnij” w komunikacie. */
 function MoveMenu({
   storeId,
   categories,
@@ -782,21 +806,23 @@ function MoveMenu({
 }) {
   const change = useChangeMissingAssortment(storeId)
   const [creating, setCreating] = useState(false)
-  const move = (target: MissingAssortmentCategory | null) => {
-    const affected = items.filter((item) => item.categoryId !== (target?.id ?? null))
+  const move = (target: MissingAssortmentCategory | null, shortDate = false) => {
+    const categoryId = target?.id ?? null
+    const affected = items.filter((item) => item.categoryId !== categoryId || item.shortDate !== shortDate)
     if (affected.length === 0) return
     const undo: MissingAssortmentChange = {
       action: 'assign',
-      items: affected.map((item) => ({ itm8: item.itm8, categoryId: item.categoryId })),
+      items: affected.map((item) => ({ itm8: item.itm8, categoryId: item.categoryId, shortDate: item.shortDate })),
     }
     change.mutate(
-      { action: 'assign', items: affected.map((item) => ({ itm8: item.itm8, categoryId: target?.id ?? null })) },
+      { action: 'assign', items: affected.map((item) => ({ itm8: item.itm8, categoryId, shortDate })) },
       {
         onError: (error) => toast.error(errorText(error)),
         onSuccess: () => {
           onDone?.()
           const what = affected.length === 1 ? 'Artykuł' : `${affected.length} art.`
-          toast.success(target ? `${what} w kategorii: ${target.name}` : `${what} wraca do sprawdzenia`, {
+          const name = shortDate ? SHORT_DATE_LABEL : target?.name
+          toast.success(name ? `${what} w kategorii: ${name}` : `${what} wraca do sprawdzenia`, {
             action: {
               label: 'Cofnij',
               onClick: () => change.mutate(undo, { onError: (e) => toast.error(errorText(e)) }),
@@ -815,6 +841,7 @@ function MoveMenu({
         <DropdownMenuContent align="end" className="min-w-60">
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => move(null)}>Do sprawdzenia (bez kategorii)</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => move(null, true)}>{SHORT_DATE_LABEL}</DropdownMenuItem>
           </DropdownMenuGroup>
           {own.length > 0 && (
             <>
@@ -993,7 +1020,8 @@ function CategoriesDialog({
               <DialogTitle className="text-lg">Kategorie brakującego asortymentu</DialogTitle>
               <DialogDescription>
                 Np. „wycofane z produkcji” albo „aktualnie brak u dostawcy”. Artykuł z kategorią znika z „Do
-                sprawdzenia”. Sklepy zaprzyjaźnione widzą kategorie tego sklepu, a artykuły przypisują u siebie.
+                sprawdzenia”. „Krótki termin” wypełnia się sam. Sklepy zaprzyjaźnione widzą kategorie tego sklepu, a
+                artykuły przypisują u siebie.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4">

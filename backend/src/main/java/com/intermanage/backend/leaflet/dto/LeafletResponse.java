@@ -6,8 +6,8 @@ import java.util.UUID;
 
 /**
  * Gazetka z pozycjami. {@code pendingMeaCodes}: kody MEA z gazetki, których jeszcze nie potwierdzono jako wpisane
- * w Mercalys (jak kody z dostaw z bazy). {@code nameCheckError}: dlaczego części pozycji nie sprawdzono przez AI
- * (model niedostępny), {@code null} = sprawdzone wszystkie.
+ * w Mercalys (jak kody z dostaw z bazy). {@code nameCheckError}: tylko w odpowiedzi na sprawdzanie nazw
+ * przez AI, dlaczego nie sprawdzono wszystkich pozycji; {@code null} = bez błędu.
  */
 public record LeafletResponse(
         UUID id,
