@@ -34,6 +34,12 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-16',
     changes: [
       {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Import danych',
+        text: 'Raport kartoteki produktów można wgrać także bez kolumny CN. Kody CN zapisane wcześniej przy artykułach wtedy zostają.',
+      },
+      {
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Ustaw promocje',

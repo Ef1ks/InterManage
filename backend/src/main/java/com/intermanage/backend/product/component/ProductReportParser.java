@@ -72,13 +72,14 @@ public class ProductReportParser {
         private static final BigDecimal MAX_DECIMAL = new BigDecimal("100000000");
 
         /**
-         * Wszystkie kolumny raportu (kolejność dowolna; lista też we froncie, w opisie raportu). Import nadpisuje
-         * kartotekę, więc plik bez kolumny wyczyściłby jej dane, jak bez VAT w 73 tys. artykułów.
+         * Wymagane kolumny raportu (kolejność dowolna; lista też we froncie, w opisie raportu). Import nadpisuje
+         * kartotekę, więc plik bez kolumny wyczyściłby jej dane, jak bez VAT w 73 tys. artykułów. CN i PLU są
+         * opcjonalne: raport bez nich zostawia zapisane wartości.
          */
         private static final List<String> REQUIRED_COLUMNS = List.of(
                 "EAN", "ITM8", "NAZWA", "MARKA", "DOST", "NOM", "CENA_SPRZEDAZY", "CENA_ZAKUPU", "STAN", "ROTACJA",
                 "COLI", "AKTYWNY", "PRIO", "VAT", "JED", "WAGA", "DLV", "RP", "KAUCJA", "REFERENCJA", "KASA", "TYP",
-                "RODZ", "JMSP", "CN", "CENA_CAD");
+                "RODZ", "JMSP", "CENA_CAD");
 
         private LocalDateTime generatedAt;
         private String storeNumber;
@@ -198,9 +199,18 @@ public class ProductReportParser {
                     smallInteger(cells, "TYP"),
                     text(cells, "RODZ", 30),
                     smallInteger(cells, "JMSP"),
-                    text(cells, "CN", 30),
+                    cnCode(cells),
                     decimal(cells, "CENA_CAD", 2),
                     plu(cells));
+        }
+
+        /** Kod CN z opcjonalnej kolumny: bez niej {@code null} (zapisany kod zostaje), pusta komórka = pusty tekst. */
+        private String cnCode(List<String> cells) {
+            if (!columns.containsKey("CN")) {
+                return null;
+            }
+            String value = text(cells, "CN", 30);
+            return value == null ? "" : value;
         }
 
         /**

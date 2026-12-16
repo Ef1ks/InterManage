@@ -497,6 +497,47 @@ class ProductImportIntegrationTests {
     }
 
     @Test
+    void cnColumnIsOptionalAndReportsWithoutItKeepSavedCodes() throws Exception {
+        Cookie owner = login();
+        String saved = itm8();
+        String fresh = itm8();
+        int cn = Arrays.asList(HEADER).indexOf("CN");
+        String[] withCn = product(saved, "1.00", "1", "Z CN");
+        withCn[cn] = "19023010";
+        upload(owner, report(nextReportDate(), withCn)).andExpect(status().isOk());
+
+        // Raport bez kolumny CN: nowa cena wchodzi, zapisany kod zostaje, nowy artykuł nie ma kodu.
+        upload(owner, workbook(List.of(
+                row("TRYTOMA  Sp. z o.o. - Numer punktu sprzedaży " + STORE_NUMBER),
+                row("Data : " + REPORT_DATE.format(nextReportDate())),
+                withoutColumn(HEADER, cn),
+                withoutColumn(product(saved, "2.00", "1", "Z CN"), cn),
+                withoutColumn(product(fresh, "1.00", "1", "NOWY"), cn)))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select cn_code from products where itm8 = ?", String.class, saved))
+                .isEqualTo("19023010");
+        assertThat(jdbc.queryForObject("select sale_price from products where itm8 = ?", BigDecimal.class, saved))
+                .isEqualByComparingTo("2.00");
+        assertThat(jdbc.queryForObject("select cn_code from products where itm8 = ?", String.class, fresh)).isNull();
+
+        // Pusta komórka w raporcie z kolumną czyści kod.
+        String[] emptyCn = product(saved, "2.00", "1", "Z CN");
+        emptyCn[cn] = "";
+        upload(owner, report(nextReportDate(), emptyCn)).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select cn_code from products where itm8 = ?", String.class, saved)).isNull();
+    }
+
+    private static String[] withoutColumn(String[] cells, int column) {
+        String[] full = Arrays.copyOf(cells, HEADER.length);
+        List<String> row = new ArrayList<>();
+        for (int i = 0; i < full.length; i++) {
+            if (i != column) {
+                row.add(full[i] == null ? "" : full[i]);
+            }
+        }
+        return row.toArray(String[]::new);
+    }
+
+    @Test
     void olderReportThanTheLastImportedIsRejected() throws Exception {
         Cookie owner = login();
         upload(owner, report(nextReportDate(), product(itm8(), "1.00", "1", "NOWY"))).andExpect(status().isOk());
