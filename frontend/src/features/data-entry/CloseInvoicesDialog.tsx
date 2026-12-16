@@ -59,20 +59,25 @@ function savePrint(print: boolean) {
   }
 }
 
+/** Faktury jednego skryptu dostają czas wygenerowania jedna po drugiej, więc różni się on o ułamki sekundy. */
+const SAME_RUN_MS = 10_000
+
+const generatedTime = (item: InvoiceClosing) => (item.generatedAt === null ? 0 : Date.parse(item.generatedAt))
+
 /** „Zaznacz wszystkie” nad listą: częściowo zaznaczona lista pokazuje stan pośredni, klik zaznacza całą. */
 function SectionHeader({
   label,
   items,
-  unchecked,
+  isChecked,
   onChange,
 }: {
   label: string
   items: InvoiceClosing[]
-  unchecked: ReadonlySet<string>
-  onChange: (ids: string[], checked: boolean) => void
+  isChecked: (item: InvoiceClosing) => boolean
+  onChange: (items: InvoiceClosing[], checked: boolean) => void
 }) {
   const box = useRef<HTMLInputElement>(null)
-  const picked = items.filter((item) => !unchecked.has(item.id)).length
+  const picked = items.filter(isChecked).length
   const all = items.length > 0 && picked === items.length
   const some = picked > 0 && !all
   useEffect(() => {
@@ -91,12 +96,7 @@ function SectionHeader({
           checked={all}
           disabled={items.length === 0}
           aria-label={all ? `Odznacz wszystkie: ${label}` : `Zaznacz wszystkie: ${label}`}
-          onChange={() =>
-            onChange(
-              items.map((item) => item.id),
-              !all,
-            )
-          }
+          onChange={() => onChange(items, !all)}
           className="size-4 accent-blue-600"
         />
         {label} ({items.length})
@@ -127,8 +127,8 @@ type ArticlesAsk = { items: InvoiceClosing[]; proceed: () => void }
 export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
   const closings = useInvoiceClosings(storeId, open)
   const change = useInvoiceClosingChange(storeId)
-  // Zaznaczone jest wszystko, więc pamiętamy tylko odznaczone.
-  const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set())
+  // Tylko ręczne zmiany zaznaczenia; resztę wyznacza `isChecked`.
+  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [print, setPrint] = useState(readPrint)
   const canRunRemotely = useCan('DATA_ENTRY', 'EDIT')
   const { data: computers = [] } = useAgentComputers(storeId, open && canRunRemotely)
@@ -147,25 +147,24 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
   const items = closings.data ?? []
   const pending = items.filter((item) => item.generatedAt === null)
   const generated = items.filter((item) => item.generatedAt !== null)
-  const pickedPending = pending.filter((item) => !unchecked.has(item.id))
-  const pickedGenerated = generated.filter((item) => !unchecked.has(item.id))
+  const lastGenerated = Math.max(0, ...generated.map(generatedTime))
 
-  const toggle = (id: string) =>
-    setUnchecked((current) => {
-      const next = new Set(current)
-      if (!next.delete(id)) next.add(id)
+  // Wybór wśród wygenerowanych dotyczy ostatniego skryptu: po następnym znów zaznaczone są tylko jego faktury.
+  const choiceKey = (item: InvoiceClosing) => (item.generatedAt === null ? item.id : `${item.id}@${lastGenerated}`)
+
+  // Domyślnie zaznaczone: wszystkie do zamknięcia, a z wygenerowanych tylko te z ostatniego skryptu.
+  const isChecked = (item: InvoiceClosing) =>
+    choices.get(choiceKey(item)) ?? (item.generatedAt === null || lastGenerated - generatedTime(item) <= SAME_RUN_MS)
+
+  const setChecked = (changed: InvoiceClosing[], checked: boolean) =>
+    setChoices((current) => {
+      const next = new Map(current)
+      for (const item of changed) next.set(choiceKey(item), checked)
       return next
     })
 
-  const setAll = (ids: string[], checked: boolean) =>
-    setUnchecked((current) => {
-      const next = new Set(current)
-      for (const id of ids) {
-        if (checked) next.delete(id)
-        else next.add(id)
-      }
-      return next
-    })
+  const pickedPending = pending.filter(isChecked)
+  const pickedGenerated = generated.filter(isChecked)
 
   // Faktura z nowymi artykułami, których nikt nie potwierdził: przed zamknięciem pytanie, czy są w programie sklepu
   // (dostawa z artykułem spoza kartoteki się nie zamknie). „Tak” dodaje je do bazy jak „Tak” po zapisie.
@@ -286,8 +285,8 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
       >
         <input
           type="checkbox"
-          checked={!unchecked.has(item.id)}
-          onChange={() => toggle(item.id)}
+          checked={isChecked(item)}
+          onChange={(event) => setChecked([item], event.target.checked)}
           className="size-4 accent-blue-600"
         />
         <span className="min-w-0 truncate font-medium" title={item.documentNumber}>
@@ -362,7 +361,7 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
         {remote.job && <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />}
 
         <section aria-label="Do zamknięcia" className="flex flex-col gap-2">
-          <SectionHeader label="Do zamknięcia" items={pending} unchecked={unchecked} onChange={setAll} />
+          <SectionHeader label="Do zamknięcia" items={pending} isChecked={isChecked} onChange={setChecked} />
           <div className="max-h-[32vh] overflow-y-auto rounded-lg border">
             <ul aria-label="Faktury do zamknięcia">{pending.map(row)}</ul>
             {pending.length === 0 &&
@@ -405,7 +404,7 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
 
         {generated.length > 0 && (
           <section aria-label="Wygenerowane" className="flex flex-col gap-2">
-            <SectionHeader label="Wygenerowane" items={generated} unchecked={unchecked} onChange={setAll} />
+            <SectionHeader label="Wygenerowane" items={generated} isChecked={isChecked} onChange={setChecked} />
             <div className="max-h-[24vh] overflow-y-auto rounded-lg border">
               <ul aria-label="Faktury wygenerowane">{generated.map(row)}</ul>
             </div>

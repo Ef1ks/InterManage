@@ -223,6 +223,13 @@ class LeafletIntegrationTests {
                 .andExpect(jsonPath("$.lines[0].nameMatches").doesNotExist());
         verify(nameMatcher, never()).compare(anyList());
 
+        // Pozycja z kodem MEA nie jest do opracowania, więc sprawdzenie o nią nie pyta.
+        mvc.perform(post(path() + "/" + id + "/name-check").cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].nameMatches").doesNotExist());
+        verify(nameMatcher, never()).compare(anyList());
+        coffeeToProcess(id);
+
         // Do modelu idzie tylko trwająca pozycja z artykułem po EAN-ie: kawa (ciasto i wędzonka już się skończyły).
         when(nameMatcher.compare(List.of(new LeafletNameMatcher.Pair("JACOBS FM.X.KAWA VELVET 200G INST.",
                 "JACOBS KAWA VELVET 200G"))))
@@ -266,6 +273,7 @@ class LeafletIntegrationTests {
                 String.class, storeId);
         String id = JsonPath.read(mvc.perform(multipart(path()).file(file()).cookie(owner).with(csrf()))
                 .andReturn().getResponse().getContentAsString(), "$.id");
+        coffeeToProcess(id);
         for (int i = 0; i < 60; i++) {
             String ean = "59000000%05d".formatted(i);
             insertProduct(productImport, "00000070%05d".formatted(i), ean, "TOWAR " + i, "MARKA", "5.00");
@@ -396,6 +404,12 @@ class LeafletIntegrationTests {
                         List.of(List.of("123"))));
         mvc.perform(multipart(path()).file(other).cookie(owner).with(csrf()))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** Kawa bez kodu MEA, czyli do opracowania w sklepie. */
+    private void coffeeToProcess(String leafletId) {
+        jdbc.update("update promo_leaflet_lines set mea_code = 'DDD' where leaflet_id = ?::uuid and ean = ?",
+                leafletId, "8711000517826");
     }
 
     private String path() {

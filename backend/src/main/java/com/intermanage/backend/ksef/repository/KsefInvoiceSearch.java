@@ -23,6 +23,7 @@ import com.intermanage.backend.ksef.entity.KsefBaseSupplierCode;
 import com.intermanage.backend.ksef.entity.KsefConnection;
 import com.intermanage.backend.ksef.entity.KsefInvoice;
 import com.intermanage.backend.ksef.entity.KsefInvoiceEntry;
+import com.intermanage.backend.ksef.entity.KsefInvoiceItemText;
 import com.intermanage.backend.ksef.entity.KsefSkippedSupplier;
 import com.intermanage.backend.supplier.entity.Supplier;
 
@@ -48,10 +49,16 @@ public final class KsefInvoiceSearch {
 
     /**
      * {@code internalId}: konkretny IDWew sklepu, {@link #OWN_INTERNAL_IDS} (tylko z IDWew sklepu),
-     * {@link #WITHOUT_INTERNAL_ID} (tylko bez IDWew) albo {@code null} (wszystkie widoczne w sklepie).
+     * {@link #WITHOUT_INTERNAL_ID} (tylko bez IDWew) albo {@code null} (wszystkie widoczne w sklepie). {@code items}:
+     * słowa zapytania szukają też w nazwach i kodach pozycji faktury.
      */
     public record Filter(String query, LocalDate from, LocalDate to, Entered entered, Kind kind, String internalId,
-            boolean showSkipped, boolean myDeliveries, boolean quantityChanges, Amount amount) {
+            boolean showSkipped, boolean myDeliveries, boolean quantityChanges, Amount amount, boolean items) {
+
+        public Filter(String query, LocalDate from, LocalDate to, Entered entered, Kind kind, String internalId,
+                boolean showSkipped, boolean myDeliveries, boolean quantityChanges, Amount amount) {
+            this(query, from, to, entered, kind, internalId, showSkipped, myDeliveries, quantityChanges, amount, false);
+        }
 
         public Filter(String query, LocalDate from, LocalDate to, Entered entered, Kind kind, String internalId,
                 boolean showSkipped) {
@@ -65,7 +72,12 @@ public final class KsefInvoiceSearch {
 
         public Filter withQuery(String value) {
             return new Filter(value, from, to, entered, kind, internalId, showSkipped, myDeliveries, quantityChanges,
-                    amount);
+                    amount, items);
+        }
+
+        public Filter withItems() {
+            return new Filter(query, from, to, entered, kind, internalId, showSkipped, myDeliveries, quantityChanges,
+                    amount, true);
         }
     }
 
@@ -198,7 +210,10 @@ public final class KsefInvoiceSearch {
                 Predicate amountMatch = amount != null
                         ? AmountQuery.matches(cb, amount, root.get("netAmount"), root.get("grossAmount"))
                         : cb.disjunction();
-                all.add(cb.or(amountMatch,
+                Predicate itemMatch = filter.items() && searchesItems(word)
+                        ? root.get("id").in(withItem(query, cb, contains))
+                        : cb.disjunction();
+                all.add(cb.or(amountMatch, itemMatch,
                         cb.like(plain(cb, root.get("invoiceNumber")), contains),
                         cb.like(plain(cb, root.get("sellerName")), contains),
                         cb.like(root.get("sellerNip"), contains),
@@ -220,6 +235,22 @@ public final class KsefInvoiceSearch {
      * daje też korekty, które ją korygują, żeby od razu sprawdzić, czy korekta jest wprowadzona. Podzapytania nie
      * zależą od wiersza, więc baza liczy je raz na zapytanie.
      */
+
+    /**
+     * Krótka liczba i kwota z groszami to w wyszukiwarce kwota faktury, a nie kod pozycji: „1234” jest fragmentem
+     * wielu EAN-ów.
+     */
+    private static boolean searchesItems(String word) {
+        return AmountQuery.of(word) == null || word.matches("\\d{6,}");
+    }
+
+    /** Faktury z pozycją, której nazwa albo kod pasuje do słowa. */
+    private static Subquery<UUID> withItem(CriteriaQuery<?> query, CriteriaBuilder cb, String contains) {
+        Subquery<UUID> subquery = query.subquery(UUID.class);
+        Root<KsefInvoiceItemText> text = subquery.from(KsefInvoiceItemText.class);
+        subquery.select(text.get("invoiceId")).where(cb.like(plain(cb, text.get("content")), contains));
+        return subquery;
+    }
 
     /** Faktury firmy z numerem WZ pasującym do słowa. */
     private static Subquery<UUID> withDeliveryNote(CriteriaQuery<?> query, CriteriaBuilder cb, String nip,

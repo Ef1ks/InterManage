@@ -798,41 +798,50 @@ function InvoiceRow({
               </Badge>
             )}
           </span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {formatDate(invoice.issueDate)} · {supplier}
-            {invoice.baseSupplierCode && (
-              <>
-                {' · za '}
-                <span
-                  className={cn(
-                    'font-medium',
-                    invoice.baseSupplierName ? 'text-foreground' : 'text-amber-700 dark:text-amber-300',
-                  )}
-                  title={
-                    invoice.baseSupplierName
-                      ? `Refaktura bazy: kod dostawcy w bazie ${invoice.baseSupplierCode}`
-                      : 'Kod dostawcy w bazie bez przypisania: przypisz go w „Kody z bazy”'
-                  }
-                >
-                  {invoice.baseSupplierName ?? `kod ${invoice.baseSupplierCode}`}
-                </span>
-                {invoice.baseSupplierInvoice && ` (fa ${invoice.baseSupplierInvoice})`}
-              </>
-            )}
-            {invoice.internalIds.length > 0 ? (
-              <>
-                {' · IDWew '}
-                <span className="font-medium text-foreground">{invoice.internalIds.join(', ')}</span>
-              </>
-            ) : (
-              ' · bez IDWew'
-            )}
+          {/* Skraca się nazwa dostawcy, a IDWew (albo jego brak) widać zawsze. */}
+          <span className="flex gap-1 text-xs text-muted-foreground">
+            <span className="min-w-0 truncate" title={supplier}>
+              {formatDate(invoice.issueDate)} · {supplier}
+              {invoice.baseSupplierCode && (
+                <>
+                  {' · za '}
+                  <span
+                    className={cn(
+                      'font-medium',
+                      invoice.baseSupplierName ? 'text-foreground' : 'text-amber-700 dark:text-amber-300',
+                    )}
+                    title={
+                      invoice.baseSupplierName
+                        ? `Refaktura bazy: kod dostawcy w bazie ${invoice.baseSupplierCode}`
+                        : 'Kod dostawcy w bazie bez przypisania: przypisz go w „Kody z bazy”'
+                    }
+                  >
+                    {invoice.baseSupplierName ?? `kod ${invoice.baseSupplierCode}`}
+                  </span>
+                  {invoice.baseSupplierInvoice && ` (fa ${invoice.baseSupplierInvoice})`}
+                </>
+              )}
+            </span>
+            <span className="max-w-[60%] shrink-0 truncate" title={invoice.internalIds.join(', ') || undefined}>
+              {invoice.internalIds.length > 0 ? (
+                <>
+                  · IDWew <span className="font-medium text-foreground">{invoice.internalIds.join(', ')}</span>
+                </>
+              ) : (
+                '· bez IDWew'
+              )}
+            </span>
           </span>
         </span>
         <span className="text-right text-sm font-medium">{formatMoney(invoice.netAmount)} zł</span>
       </button>
       {/* Poza przyciskiem wiersza, bo numer bonu to link (dokument tego sklepu albo bon innego sklepu firmy). */}
-      <CompletedInvoiceBadge storeId={storeId} invoiceId={invoice.id} documents={documents} newTab />
+      {/* Najwyżej 45% wiersza: kilka dokumentów zawija się w plakietce, zamiast zasłaniać numer i kwotę faktury. */}
+      {documents.length > 0 && (
+        <div className="flex max-w-[45%] shrink-0 justify-end">
+          <CompletedInvoiceBadge storeId={storeId} invoiceId={invoice.id} documents={documents} newTab />
+        </div>
+      )}
 
       {/* Druk najczęściej potrzebny przy wprowadzaniu: osobny przycisk, wariant jak w oknie (domyślnie podstawowy). */}
       <Button

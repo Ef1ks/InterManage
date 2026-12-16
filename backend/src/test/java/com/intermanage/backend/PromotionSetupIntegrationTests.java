@@ -8,7 +8,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.ksef.service.KsefInvoiceItemTextService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -43,6 +46,9 @@ class PromotionSetupIntegrationTests {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    KsefInvoiceItemTextService itemTexts;
 
     private Cookie owner;
     private String store;
@@ -124,6 +130,95 @@ class PromotionSetupIntegrationTests {
                 values (?::uuid, ?, ?, ?, 12.99, 18.99, now())""", store, ITM8, today.minusDays(1), today.plusDays(5));
 
         articles(EAN).andExpect(jsonPath("$[0].regularPrice").value(18.99));
+    }
+
+    @Test
+    void findsInvoiceByProductSupplierAndAmountAndListsItsArticles() throws Exception {
+        mvc.perform(get(invoices("")).cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.connected").value(false));
+        String nip = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        jdbc.update("""
+                insert into ksef_connections (store_id, nip, certificate_pem, private_key_pem, password_encrypted,
+                    certificate_subject, certificate_valid_to, updated_at)
+                values (?::uuid, ?, 'x', 'x', 'x', 'TEST', now() + interval '1 year', now())""", store, nip);
+        String coffee = invoice(nip, "FV/1/2026", "PALARNIA ŁÓDŹ", "1234.56", """
+                <FaWiersz><NrWierszaFa>1</NrWierszaFa><P_7>Kawa mielona żółta 250g</P_7><GTIN>%s</GTIN>
+                  <P_8A>szt.</P_8A><P_8B>10</P_8B><P_9A>7.00</P_9A><P_11>70.00</P_11><P_12>23</P_12></FaWiersz>
+                <FaWiersz><NrWierszaFa>2</NrWierszaFa><P_7>Kawa mielona żółta 250g</P_7><GTIN>%s</GTIN>
+                  <P_8A>szt.</P_8A><P_8B>30</P_8B><P_9A>8.00</P_9A><P_11>240.00</P_11><P_12>23</P_12></FaWiersz>
+                <FaWiersz><NrWierszaFa>3</NrWierszaFa><P_7>Transport</P_7>
+                  <P_8A>usł.</P_8A><P_8B>1</P_8B><P_9A>10.00</P_9A><P_11>10.00</P_11><P_12>23</P_12></FaWiersz>"""
+                .formatted(EAN, EAN));
+        String tea = invoice(nip, "FV/2/2026", "HERBACIARNIA", "50.00", """
+                <FaWiersz><NrWierszaFa>1</NrWierszaFa><P_7>Herbata czarna</P_7><Indeks>HC-1</Indeks>
+                  <P_8A>szt.</P_8A><P_8B>1</P_8B><P_9A>50.00</P_9A><P_11>50.00</P_11><P_12>23</P_12></FaWiersz>""");
+        // Znacznik z wprowadzania danych nie chowa faktury.
+        jdbc.update("""
+                insert into data_entry_invoice_marks (id, store_id, invoice_id, kind, created_at)
+                values (gen_random_uuid(), ?::uuid, ?::uuid, 'LOADED', now())""", store, coffee);
+        itemTexts.fillMissing();
+
+        mvc.perform(get(invoices("")).cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.connected").value(true))
+                .andExpect(jsonPath("$.more").value(false))
+                .andExpect(jsonPath("$.invoices", hasSize(2)));
+        // Produkt (bez polskich znaków), kod z faktury, dostawca, kwota przepisana z faktury i produkt z dostawcą.
+        for (String query : new String[] {"zolta kawa", EAN, "palarnia", "1 234,56 zł", "1234", "kawa lodz"}) {
+            mvc.perform(get("/api/stores/" + store + "/promotion-setup/invoices").param("query", query).cookie(owner))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.invoices", hasSize(1)))
+                    .andExpect(jsonPath("$.invoices[0].id").value(coffee));
+        }
+        mvc.perform(get(invoices("kawa")).cookie(owner))
+                .andExpect(jsonPath("$.invoices[0].matchedItems", hasSize(1)))
+                .andExpect(jsonPath("$.invoices[0].matchedItems[0]").value("Kawa mielona żółta 250g"));
+        mvc.perform(get(invoices("hc-1")).cookie(owner))
+                .andExpect(jsonPath("$.invoices[0].id").value(tea));
+        // Cztery cyfry to kwota, a nie fragment EAN-u.
+        mvc.perform(get(invoices("5900")).cookie(owner)).andExpect(jsonPath("$.invoices", hasSize(0)));
+
+        // Średnia bez przyjęcia tej faktury, gratisu i dostaw sprzed roku.
+        LocalDate today = LocalDate.now();
+        delivery("100", today.minusDays(40).toString(), "10", "100.00");
+        delivery("200", today.minusDays(20).toString(), "30", "240.00");
+        delivery("300", today.minusDays(10).toString(), "5", "0");
+        delivery("400", today.minusMonths(13).toString(), "10", "10.00");
+        delivery("500", today.toString(), "40", "40.00");
+        jdbc.update("update documents set supplier_document_number = 'fv/1/2026' where store_id = ?::uuid and number = '500'",
+                store);
+        mvc.perform(get("/api/stores/" + store + "/promotion-setup/invoices/" + coffee).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].code").value(EAN))
+                .andExpect(jsonPath("$[0].name").value("KAWA 250G"))
+                .andExpect(jsonPath("$[0].brand").value("MARKA"))
+                .andExpect(jsonPath("$[0].quantity").value(40))
+                .andExpect(jsonPath("$[0].price").value(7.75))
+                .andExpect(jsonPath("$[0].averagePrice").value(8.5))
+                .andExpect(jsonPath("$[0].deliveries").value(2))
+                .andExpect(jsonPath("$[1].code").value(nullValue()))
+                .andExpect(jsonPath("$[1].name").value("Transport"));
+    }
+
+    private String invoices(String query) {
+        return "/api/stores/" + store + "/promotion-setup/invoices?query=" + query;
+    }
+
+    private String invoice(String nip, String number, String seller, String net, String lines) {
+        String id = jdbc.queryForObject("""
+                insert into ksef_invoices (id, ksef_number, invoice_number, issue_date, invoicing_date,
+                    permanent_storage_date, seller_nip, seller_name, net_amount, gross_amount, vat_amount, currency,
+                    invoice_type, has_attachment, created_at, updated_at, nip)
+                values (gen_random_uuid(), ?, ?, current_date, now(), now(), '1111111111', ?, ?::numeric,
+                    ?::numeric, 0, 'PLN', 'Vat', false, now(), now(), ?) returning id""", String.class,
+                "1111111111-" + UUID.randomUUID().toString().substring(0, 18), number, seller, net, net, nip);
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/"><Fa><KodWaluty>PLN</KodWaluty>
+                <RodzajFaktury>VAT</RodzajFaktury>""" + lines + "</Fa></Faktura>";
+        jdbc.update("insert into ksef_invoice_xml (invoice_id, content, downloaded_at) values (?::uuid, ?, now())",
+                UUID.fromString(id), xml.getBytes(StandardCharsets.UTF_8));
+        return id;
     }
 
     private org.springframework.test.web.servlet.ResultActions articles(String code) throws Exception {

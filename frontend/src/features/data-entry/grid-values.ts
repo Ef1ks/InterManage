@@ -60,7 +60,8 @@ export type Column = {
 
 /** Kolumny w kolejności z pliku Excel. Nazwa mieści 30 znaków, nomenklatura skraca się (pełna w podpowiedzi). */
 export const COLUMNS: Column[] = [
-  { key: 'ean', header: 'EAN', width: 9, kind: 'text' },
+  // 13 cyfr (8em) i przycisk przypięcia w rem, więc zapas liczony dla najmniejszej czcionki tabeli.
+  { key: 'ean', header: 'EAN', width: 11.5, kind: 'text' },
   { key: 'quantity', header: 'Ilość', width: 4.5, align: 'right', kind: 'number' },
   { key: 'unitNet', header: 'Cena netto', width: 6, align: 'right', kind: 'number' },
   { key: 'name', header: 'Nazwa', width: 21.5, kind: 'text' },
@@ -168,7 +169,7 @@ export const VERIFY_COLUMNS: Column[] = COLUMNS.flatMap((column) => {
  * i ilość; nazwa i rejon są z kartoteki (tylko do odczytu), stan i rotacja jak we wprowadzaniu danych.
  */
 export const PROTOCOL_COLUMNS: Column[] = [
-  { key: 'ean', header: 'EAN', width: 9, kind: 'text' },
+  { key: 'ean', header: 'EAN', width: 10, kind: 'text' },
   { key: 'quantity', header: 'Ilość', width: 5, align: 'right', kind: 'number' },
   { key: 'name', header: 'Nazwa', width: 24, kind: 'computed' },
   { key: 'region', header: 'Rejon', title: 'Rejon nomenklatury', width: 4.5, kind: 'computed' },

@@ -31,8 +31,37 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-16',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Ustaw promocje',
+        text: 'W trybie Makro przycisk „Z faktury” dodaje do promocji artykuły z faktury z KSeF, bez skanowania i kopiowania kodów. Fakturę znajdziesz po dostawcy, kwocie, numerze albo produkcie, który na niej jest. Przy każdym artykule widać cenę z tej faktury i średnią cenę z dostaw, a do promocji trafiają tylko zaznaczone.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamknij faktury',
+        text: 'Na liście „Wygenerowane” od razu zaznaczone są tylko faktury z ostatniego skryptu, a nie wszystkie. Starsze można zaznaczyć ręcznie albo przez „Zaznacz wszystkie”.',
+      },
+    ],
+  },
+  {
     date: '2026-12-15',
     changes: [
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: 'W oknie wczytywania faktur zielone oznaczenie „Zakończona” z kilkoma dokumentami nie zasłania już numeru, dostawcy i kwoty faktury: dokumenty układają się w kolejnych liniach. Przy długiej nazwie dostawcy zawsze widać też IDWew albo „bez IDWew”.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: 'Kolumna EAN w tabeli jest szersza i pokazuje cały 13-cyfrowy kod zamiast skróconego wielokropkiem.',
+      },
       {
         kind: 'added',
         area: 'Aplikacja',
@@ -85,7 +114,7 @@ export const CHANGELOG: Release[] = [
         kind: 'changed',
         area: 'Aplikacja',
         topic: 'Opracowanie gazetki',
-        text: 'AI porównuje nazwy z gazetki z kartoteką dopiero po kliknięciu „Sprawdź nazwy przez AI”, a nie przy każdym wejściu. Gazetka otwiera się od razu, z wynikami poprzedniego sprawdzania.',
+        text: 'AI porównuje nazwy z gazetki z kartoteką dopiero po kliknięciu „Sprawdź nazwy przez AI”, a nie przy każdym wejściu. Sprawdza tylko pozycje do opracowania (bez kodu MEA), a nie całą gazetkę. Gazetka otwiera się od razu, z wynikami poprzedniego sprawdzania.',
       },
       {
         kind: 'fixed',

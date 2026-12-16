@@ -59,13 +59,15 @@ public class KsefCorrectedInvoiceService {
     private final KsefClient client;
     private final KsefRateLimiter limiter;
     private final KsefInvoiceReader reader;
+    private final KsefInvoiceItemTextService itemTexts;
     private final boolean scheduled;
     private final AtomicBoolean running = new AtomicBoolean();
 
     public KsefCorrectedInvoiceService(TransactionTemplate transaction, KsefConnectionRepository connections,
             KsefInvoiceRepository invoices, KsefInvoiceXmlRepository xmlFiles,
             KsefSkippedSupplierRepository skippedSuppliers, KsefSessionService sessions, KsefClient client,
-            KsefRateLimiter limiter, KsefInvoiceReader reader, @Value("${app.ksef.sync-enabled}") boolean scheduled) {
+            KsefRateLimiter limiter, KsefInvoiceReader reader, KsefInvoiceItemTextService itemTexts,
+            @Value("${app.ksef.sync-enabled}") boolean scheduled) {
         this.transaction = transaction;
         this.connections = connections;
         this.invoices = invoices;
@@ -75,6 +77,7 @@ public class KsefCorrectedInvoiceService {
         this.client = client;
         this.limiter = limiter;
         this.reader = reader;
+        this.itemTexts = itemTexts;
         this.scheduled = scheduled;
     }
 
@@ -180,8 +183,8 @@ public class KsefCorrectedInvoiceService {
     }
 
     /**
-     * Z XML faktury to, czego nie ma w metadanych: adres dostawy z Podmiotów 3 (sklep faktury bez IDWew), numery WZ i przy
-     * korekcie faktury korygowane. W bieżącej transakcji; nieczytelny XML zostawia adres pusty.
+     * Z XML faktury to, czego nie ma w metadanych: adres dostawy z Podmiotów 3 (sklep faktury bez IDWew), numery WZ, nazwy
+     * i kody pozycji do wyszukiwania i przy korekcie faktury korygowane. W bieżącej transakcji; nieczytelny XML zostawia adres pusty.
      */
     public void readXml(KsefInvoice invoice, byte[] xml) {
         try {
@@ -200,6 +203,7 @@ public class KsefCorrectedInvoiceService {
         } catch (KsefInvoiceReader.InvalidInvoiceException e) {
             invoice.recordDeliveryNotes(List.of());
         }
+        itemTexts.store(invoice.getId(), xml);
         if (invoice.isCorrection()) {
             record(invoice, xml);
             classify(invoice, xml);

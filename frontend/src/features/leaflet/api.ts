@@ -29,8 +29,8 @@ export function useLeaflet(storeId: string, id: string | null) {
 }
 
 /**
- * Porównanie nazw z gazetki z kartoteką przez AI, tylko na kliknięcie. Serwer pyta o pozycje bez zapamiętanego wyniku
- * i oddaje całą gazetkę; `nameCheckError` = części nie sprawdzono, kolejne kliknięcie dokończy resztę.
+ * Porównanie nazw z gazetki z kartoteką przez AI, tylko na kliknięcie. Serwer pyta o pozycje do opracowania bez
+ * zapamiętanego wyniku i oddaje całą gazetkę; `nameCheckError` = części nie sprawdzono, kolejne kliknięcie dokończy resztę.
  */
 export function useCheckLeafletNames(storeId: string) {
   const queryClient = useQueryClient()

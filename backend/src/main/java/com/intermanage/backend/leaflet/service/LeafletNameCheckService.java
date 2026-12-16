@@ -37,7 +37,8 @@ import com.intermanage.backend.store.repository.StoreRepository;
 /**
  * Sprawdzenie, czy artykuł z kartoteki znaleziony po EAN-ie z gazetki to towar z gazetki: AI porównuje nazwę i markę
  * z gazetki z nazwą i marką z Mercalys. Wynik pary (EAN, ITM8, oba teksty) jest zapamiętany, więc model dostaje tylko
- * nowe pary; artykuł wybrany ręcznie uznajemy za sprawdzony. Pozycje zakończone przed dziś pomijamy.
+ * nowe pary; artykuł wybrany ręcznie uznajemy za sprawdzony. Sprawdzamy tylko pozycje do opracowania (bez kodu MEA),
+ * a zakończone przed dziś pomijamy.
  */
 @Service
 public class LeafletNameCheckService {
@@ -105,7 +106,7 @@ public class LeafletNameCheckService {
 
     /**
      * Porównanie nazw na żądanie osoby (nigdy przy samym otwarciu ani wgraniu gazetki, bo każde zapytanie kosztuje):
-     * trwające pozycje z artykułem po EAN-ie bez zapamiętanego wyniku idą do modelu poza transakcją, a każda paczka
+     * trwające pozycje do opracowania z artykułem po EAN-ie bez zapamiętanego wyniku idą do modelu poza transakcją, a każda paczka
      * zapisuje się od razu po odpowiedzi, więc błąd jednej nie kasuje pozostałych i kolejne kliknięcie pyta tylko
      * o resztę. W sklepie idzie jedno sprawdzanie naraz: drugie czeka i dostaje wyniki pierwszego. Model niedostępny
      * = pozycje bez wyniku i {@code nameCheckError} w odpowiedzi.
@@ -134,14 +135,14 @@ public class LeafletNameCheckService {
         }
     }
 
-    /** Pary bez wyniku: trwające pozycje z artykułem znalezionym po EAN-ie, bez ręcznego wyboru. */
+    /** Pary bez wyniku: trwające pozycje do opracowania z artykułem znalezionym po EAN-ie, bez ręcznego wyboru. */
     private static List<Subject> pending(LeafletResponse leaflet) {
         LocalDate today = LocalDate.now(STORE_ZONE);
         Set<Subject> pending = new LinkedHashSet<>();
         for (LeafletLineResponse line : leaflet.lines()) {
             CatalogProduct product = line.product();
-            if (product == null || product.itm8() == null || line.linkId() != null || line.nameMatches() != null
-                    || line.dateTo().isBefore(today)) {
+            if (!LeafletService.toProcess(line.meaCode()) || product == null || product.itm8() == null
+                    || line.linkId() != null || line.nameMatches() != null || line.dateTo().isBefore(today)) {
                 continue;
             }
             pending.add(new Subject(LeafletService.key(line.ean()), product.itm8(),

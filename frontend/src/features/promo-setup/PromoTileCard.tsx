@@ -5,6 +5,7 @@ import {
   EraserIcon,
   FileOutputIcon,
   ListPlusIcon,
+  ReceiptTextIcon,
   RotateCcwIcon,
   ScanBarcodeIcon,
   Trash2Icon,
@@ -47,6 +48,8 @@ type Props = {
   /** Wpisany tekst to nie kod: lista towarów z tym wyszukiwaniem. */
   onSearch: (text: string) => void
   onList: () => void
+  /** Tryb makra: wybór artykułów z faktury. */
+  onInvoice?: () => void
   onPrice: (row: PromoRow, price: number | null) => void
   onDiscount: (row: PromoRow, discount: number | null) => void
   /** Ta sama przecena dla wszystkich artykułów kafelka. */
@@ -194,6 +197,11 @@ export function PromoTileCard(props: Props) {
           <ListPlusIcon />
           Lista towarów
         </Button>
+        {props.onInvoice && (
+          <Button variant="outline" onClick={props.onInvoice}>
+            <ReceiptTextIcon />Z faktury
+          </Button>
+        )}
         {levels.length > 0 && (
           <Select
             items={levelItems}
