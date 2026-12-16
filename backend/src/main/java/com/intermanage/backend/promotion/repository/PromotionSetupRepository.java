@@ -59,6 +59,33 @@ public interface PromotionSetupRepository extends JpaRepository<PromotionImport,
             where p.store_id = :storeId and p.itm8 in (:itm8s)""", nativeQuery = true)
     List<ArticlePrices> findPrices(UUID storeId, Collection<String> itm8s, LocalDate today);
 
+    interface AveragePurchase {
+        String getItm8();
+
+        BigDecimal getPrice();
+
+        int getDeliveries();
+    }
+
+    /**
+     * Średnia cena zakupu netto artykułów z przyjęć PZ od {@code since}, ważona ilością, bez linii gratisowych
+     * (wartość 0) i bez przyjęcia tej faktury (po jej numerze albo przypięciu), żeby było z czym porównać jej cenę.
+     */
+    @Query(value = "with " + DataEntryCatalogRepository.ARTICLE_LINES + """
+            select a.article as itm8, sum(l.purchase_value) / sum(l.quantity) as price,
+                cast(count(distinct d.id) as integer) as deliveries
+            from article_lines a
+            join document_lines l on l.id = a.id
+            join documents d on d.id = l.document_id and d.error_marked_at is null
+            where d.store_id = :storeId and d.type = 'PZ' and l.quantity > 0 and l.purchase_value > 0
+                and d.document_date >= cast(:since as date)
+                and upper(coalesce(d.supplier_document_number, '')) <> upper(:invoiceNumber)
+                and not exists (select 1 from document_ksef_invoices k
+                    where k.document_id = d.id and k.invoice_id = :invoiceId and k.unlinked_at is null)
+            group by a.article""", nativeQuery = true)
+    List<AveragePurchase> findAveragePurchases(UUID storeId, Collection<String> itm8s, LocalDate since,
+            String invoiceNumber, UUID invoiceId);
+
     interface ActivePromotion {
         BigDecimal getPromoPrice();
 

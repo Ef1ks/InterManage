@@ -48,6 +48,7 @@ import { markPromotionInserted } from '@/features/collectors/promotions-api'
 
 import { fetchPromoArticles, savePromoLabels } from './api'
 import { DiscountLevelsDialog } from './DiscountLevelsDialog'
+import { PromoInvoiceDialog } from './PromoInvoiceDialog'
 import type { PromoSetupHandoff } from './paths'
 import {
   codeKey,
@@ -123,6 +124,7 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
   const [params, setParams] = useSearchParams()
   const selected = params.get('artykul')
   const [listFor, setListFor] = useState<{ tileId: string; query: string } | null>(null)
+  const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [levelsOpen, setLevelsOpen] = useState(false)
   const [generated, setGenerated] = useState<ProFile[] | null>(null)
   const labelsFolder = useProtoFolder(store.id)
@@ -173,6 +175,11 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
   const tableEans = useMemo(
     () => new Set(listTile?.rows.flatMap((row) => (row.article?.ean ? [codeKey(row.article.ean)] : [])) ?? []),
     [listTile],
+  )
+
+  const macroEans = useMemo(
+    () => new Set(draft.tiles[0]?.rows.map((row) => codeKey(row.article?.ean ?? row.code)) ?? []),
+    [draft],
   )
 
   const setDraft = (next: PromoSetupDraft) => dispatch(setPromoDraft({ storeId: store.id, mode, draft: next }))
@@ -533,6 +540,7 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
                 onCreate={() => void copyMacro(tile)}
                 onResume={(from) => void copyResumeMacro(tile, from)}
                 onClear={clear}
+                onInvoice={() => setInvoiceOpen(true)}
               />
             ) : (
               <PromoTileCard
@@ -599,6 +607,23 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
           initialQuery={listFor.query}
           title={macro ? 'Lista towarów · promocje' : `Lista towarów · promocja ${listTile?.number ?? ''}`}
           lastSaleDate={canSeeSales ? lastSaleDate : null}
+        />
+      )}
+
+      {macro && (
+        <PromoInvoiceDialog
+          storeId={store.id}
+          open={invoiceOpen}
+          onOpenChange={setInvoiceOpen}
+          inPromo={macroEans}
+          onAdd={async (codes) => {
+            const tileId = draftsOf(mode)[store.id]?.tiles[0]?.id
+            if (!tileId) return false
+            const added = await addCodes(tileId, codes)
+            if (added === undefined) return false
+            if (added > 0) toast.success(`Dodano z faktury: ${added}`, { description: 'Uzupełnij ceny promocji.' })
+            return true
+          }}
         />
       )}
 

@@ -301,7 +301,7 @@ public class LeafletService {
         LocalDate today = LocalDate.now(STORE_ZONE);
         List<String> pendingMea = lines.stream().filter(line -> !line.getDateTo().isBefore(today))
                 .map(PromoLeafletLine::getMeaCode)
-                .filter(code -> code != null && !NO_MEA.equals(code) && !confirmed.contains(code))
+                .filter(code -> !toProcess(code) && !confirmed.contains(code))
                 .collect(Collectors.toCollection(LinkedHashSet::new)).stream().sorted().toList();
         return mapper.toResponse(leaflet, responses, pendingMea);
     }
@@ -370,6 +370,11 @@ public class LeafletService {
             BigDecimal regular = product.itm8() == null ? null : regularByItm8.get(product.itm8());
             return regular != null ? regular : product.promoPrice() == null ? product.salePrice() : null;
         }
+    }
+
+    /** Pozycja do opracowania w sklepie: bez kodu MEA albo z {@link #NO_MEA} (jak {@code toProcess} we froncie). */
+    static boolean toProcess(String meaCode) {
+        return meaCode == null || NO_MEA.equals(meaCode);
     }
 
     /** Klucz EAN-u: same cyfry bez zer wiodących (GTIN-14 = EAN-13). */

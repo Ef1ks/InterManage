@@ -1004,6 +1004,8 @@ POST /zero-stock/placed-orders | Zerowe stany: import złożonych zamówień
 DELETE /zero-stock/placed-orders/{id} | Zerowe stany: usunięcie zamówień
 POST /zero-stock/placed-orders/{id}/restore | Zerowe stany: przywrócenie zamówień
 GET ~/promotion-setup/articles | Ustawianie promocji: artykuły
+GET ~/promotion-setup/invoices | Ustawianie promocji: wyszukiwanie faktury
+GET ~/promotion-setup/invoices/{invoiceId} | Ustawianie promocji: artykuły z faktury
 GET /promotions | Kończące się promocje
 
 == Obroty dostawców: ustawienia | /api/settings/supplier-turnover

@@ -1,7 +1,9 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+
 import type { LabelFormat, ProFile } from '@/features/leaflet/leaflet-rows'
 import { api, fetchPostedFile, saveBlob } from '@/lib/api'
 import { saveToFolder } from '@/lib/saved-folders'
-import type { PromotionSetupArticle } from '@/lib/types'
+import type { PromotionInvoiceArticle, PromotionInvoices, PromotionSetupArticle } from '@/lib/types'
 
 import { codeKey } from './promo-rows'
 
@@ -23,6 +25,26 @@ export async function fetchPromoArticles(storeId: string, codes: string[]) {
     }),
   )
   return new Map(found.flat().map((article) => [article.code, article]))
+}
+
+/** Najnowsze faktury z KSeF pasujące do dostawcy, numeru, kwoty albo produktu. */
+export function usePromoInvoices(storeId: string, query: string) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'promotion-setup', 'invoices', query],
+    queryFn: () =>
+      api<PromotionInvoices>(`/stores/${storeId}/promotion-setup/invoices?${new URLSearchParams({ query })}`),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Artykuły faktury; za pierwszym razem serwer może pobierać ją z KSeF, więc bez ponawiania. */
+export function usePromoInvoiceArticles(storeId: string, invoiceId: string) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'promotion-setup', 'invoice', invoiceId],
+    queryFn: () => api<PromotionInvoiceArticle[]>(`/stores/${storeId}/promotion-setup/invoices/${invoiceId}`),
+    staleTime: 60_000,
+    retry: false,
+  })
 }
 
 /**

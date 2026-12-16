@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -439,6 +440,14 @@ public class KsefInvoiceService {
                 .map(KsefInvoiceSummary.Delivery::storeId)
                 .findFirst()
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono przyjęcia tej faktury"));
+    }
+
+    /** Faktury o podanych id (z {@link #ids}) jako wiersze listy, w tej samej kolejności. */
+    @Transactional(readOnly = true)
+    public List<KsefInvoiceSummary> summariesOf(UUID storeId, List<UUID> ids) {
+        Map<UUID, KsefInvoice> found = invoices.findAllById(ids).stream()
+                .collect(Collectors.toMap(KsefInvoice::getId, Function.identity()));
+        return summaries(storeId, ids.stream().map(found::get).filter(Objects::nonNull).toList());
     }
 
     /** Jedna faktura po zmianie (np. przypięciu dokumentu) - w formie wiersza listy. */

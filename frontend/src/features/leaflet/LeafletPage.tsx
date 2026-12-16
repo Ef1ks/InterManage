@@ -93,9 +93,13 @@ const NO_ITEMS = new Set<string>()
 /** AI uznało, że artykuł z kartoteki to inny towar niż w gazetce. */
 const mismatched = (line: LeafletLine) => line.nameMatches === false
 
-/** Pozycja, o którą zapyta „Sprawdź nazwy przez AI”: trwająca, z artykułem po EAN-ie, bez zapamiętanego wyniku. */
+/** Pozycja, o którą zapyta AI (jak na serwerze): do opracowania, trwająca, z artykułem po EAN-ie, bez wyniku. */
 const unchecked = (line: LeafletLine) =>
-  line.nameMatches === null && line.linkId === null && !!line.product?.itm8 && line.dateTo >= todayIso()
+  toProcess(line) &&
+  line.nameMatches === null &&
+  line.linkId === null &&
+  !!line.product?.itm8 &&
+  line.dateTo >= todayIso()
 
 /** Grupa w tabeli: najpierw artykuły do poprawy, potem pozycje bez artykułu, potem reszta w kolejności z pliku. */
 type Group = 'mismatch' | 'missing' | 'rest'
@@ -267,7 +271,6 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   const extras = useMemo(() => extraMarks(lines), [lines])
   const missing = scope.filter((line) => !line.product).length
   const toFix = scope.filter(mismatched).length
-  // Jak na serwerze: z całej gazetki, bo etykiety też są z całej.
   const toCheck = lines.filter(unchecked).length
   const filtersActive = Object.keys(filters).length > 0 || withoutProduct || onlyMismatched
 
@@ -318,7 +321,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
   const runNameCheck = (id: string) =>
     checkNames.mutate(id, {
       onSuccess: (checked) => {
-        const wrong = checked.lines.filter(mismatched).length
+        const wrong = checked.lines.filter((line) => toProcess(line) && mismatched(line)).length
         const left = checked.lines.filter(unchecked).length
         if (checked.nameCheckError) {
           toast.error('AI nie sprawdziło wszystkich nazw', {
@@ -327,7 +330,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
           })
         } else {
           toast.success('Sprawdzono nazwy z gazetki', {
-            description: wrong > 0 ? `Do poprawy w całej gazetce: ${wrong}` : 'Wszystkie sprawdzone artykuły pasują.',
+            description: wrong > 0 ? `Do poprawy: ${wrong}` : 'Wszystkie sprawdzone artykuły pasują.',
           })
         }
       },
@@ -472,7 +475,7 @@ function StoreLeaflet({ store }: { store: StoreSummary }) {
                     size="sm"
                     loading={checkNames.isPending}
                     onClick={() => runNameCheck(data.id)}
-                    title="AI porówna nazwy z gazetki z kartoteką. Pyta tylko o pozycje jeszcze niesprawdzone, może potrwać do minuty."
+                    title="AI porówna nazwy pozycji do opracowania z kartoteką. Pyta tylko o jeszcze niesprawdzone, może potrwać do minuty."
                   >
                     <ScanSearchIcon />
                     Sprawdź nazwy przez AI ({toCheck})

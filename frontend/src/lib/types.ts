@@ -3681,6 +3681,44 @@ export type PromotionSetupArticle = {
   draft: boolean
 }
 
+/** Faktura do wyboru w ustawianiu promocji; `matchedItems`: pozycje, przez które pasuje do wyszukiwania. */
+export type PromotionInvoice = {
+  id: string
+  invoiceNumber: string
+  issueDate: string
+  supplier: string
+  /** Refaktura bazy: dostawca towaru. */
+  baseSupplier: string | null
+  netAmount: number
+  grossAmount: number
+  matchedItems: string[]
+}
+
+/** Najnowsze pasujące faktury; `more`: pasuje więcej, niż widać, `connected`: sklep ma połączenie z KSeF. */
+export type PromotionInvoices = {
+  invoices: PromotionInvoice[]
+  more: boolean
+  connected: boolean
+  listedSuppliersOnly: boolean
+}
+
+/** Artykuł z faktury; `code` (do dopisania do promocji) `null`, gdy pozycji nie ma w kartotece. */
+export type PromotionInvoiceArticle = {
+  code: string | null
+  itm8: string | null
+  ean: string | null
+  name: string | null
+  brand: string | null
+  invoiceName: string | null
+  unit: string | null
+  quantity: number
+  /** Cena netto jednostki z faktury. */
+  price: number | null
+  /** Średnia cena netto z innych przyjęć z 12 miesięcy (`deliveries`), bez nich `null`. */
+  averagePrice: number | null
+  deliveries: number
+}
+
 /** Pozycja faktury z KSeF; bez {@code product} to nowy artykuł, a miara jest z nazwy z faktury. */
 export type DataEntryLine = {
   number: string | null
