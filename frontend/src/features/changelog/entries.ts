@@ -34,6 +34,12 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-16',
     changes: [
       {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe artykuły w Mercalys',
+        text: 'Automatyczne wczytanie pliku z nowymi artykułami nie zatrzymuje się już od razu, gdy Mercalys po wczytaniu pliku wolno otwiera listę artykułów. Komputer czeka na każdy ekran do kilku minut i w razie potrzeby otwiera go ponownie, a na koniec integracji czeka do 45 minut zamiast 10.',
+      },
+      {
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Asystent AI',

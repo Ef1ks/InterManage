@@ -32,9 +32,15 @@ public final class ProductFileMacro {
     private static final String ANY_ALERT = "BoiteAlerte";
     private static final int PAGE_TIMEOUT_MS = 30000;
     private static final int FILE_DIALOG_MS = 60000;
-    /** Wczytanie dużego pliku, zaznaczenie wszystkich artykułów i integracja (raport do paru minut). */
+    /** Wczytanie dużego pliku i zaznaczenie wszystkich artykułów. */
     private static final int WORK_TIMEOUT_MS = 600000;
+    /** Integracja kończy się PDF-em; w sklepie potrafi trwać 30 min, więc 45 min z zapasem. */
+    private static final int INTEGRATION_TIMEOUT_MS = 2700000;
     private static final int RELOAD_MS = 1500;
+    /** Otwarcie ekranu z menu: tyle razy klik z czekaniem, potem ostatni klik z dłuższym; razem do ok. 4,5 min. */
+    private static final int MENU_ATTEMPTS = 3;
+    private static final int MENU_WAIT_MS = 45000;
+    private static final int MENU_LAST_WAIT_MS = 120000;
 
     private static final String TAB = "mnTp_CADENCIER";
     private static final String MENU = "mnTv_CADENCIER_CadencierDirect";
@@ -96,9 +102,9 @@ public final class ProductFileMacro {
         out.add(MacroSteps.step("plik " + file.path().substring(file.path().lastIndexOf('\\') + 1) + ", dostawca "
                 + supplier));
         out.add(FILE_PREFIX + file.path());
+        out.add("WEBENSURE|" + WINDOW + "|" + MENU + "|" + TAB);
+        out.addAll(openScreen(INSTALL_MENU, SUPPLIER_FIELD, "instalacja-" + number));
         out.addAll(List.of(
-                "WEBENSURE|" + WINDOW + "|" + MENU + "|" + TAB,
-                "WEBOPEN|" + WINDOW + "|" + MENU + "|" + INSTALL_MENU + "|" + SUPPLIER_FIELD,
                 // Po wejściu w Instalację bywa pytanie „Bieżące cadencier nie jest puste! Czy chcesz kontynuować?”:
                 // Tak (artykuły spoza pliku zatrzymają potem WEBFIXCN, więc nic cudzego nie przejdzie po cichu).
                 "WEBDIALOG|" + DIALOG + "|" + NOT_EMPTY_TEXT + "|Oui|3000",
@@ -120,8 +126,9 @@ public final class ProductFileMacro {
                 "LABEL|" + stopped,
                 "STOP|Mercalys nie wczytał pliku " + file.path().substring(file.path().lastIndexOf('\\') + 1),
                 "LABEL|" + installed,
-                "SLEEP|" + RELOAD_MS,
-                "WEBOPEN|" + WINDOW + "|" + MENU + "|" + ARTICLES_MENU + "|" + SELECT,
+                "SLEEP|" + RELOAD_MS));
+        out.addAll(openScreen(ARTICLES_MENU, SELECT, "artykuly-" + number));
+        out.addAll(List.of(
                 "WEBPAGE|" + WINDOW + "|ca-e013|" + SELECT + "|" + PAGE_TIMEOUT_MS,
                 "WEBVATCODE"));
         for (String article : file.articles()) {
@@ -141,12 +148,34 @@ public final class ProductFileMacro {
                 "WEBPAGE|" + WINDOW + "|ca-e016|" + APPROVE + "|" + PAGE_TIMEOUT_MS,
                 "WEBCLICK|" + WINDOW + "|" + APPROVE,
                 "WEBPAGE|" + WINDOW + "|ca-e013|" + SELECT + "|" + WORK_TIMEOUT_MS,
-                "SLEEP|" + RELOAD_MS,
-                "WEBOPEN|" + WINDOW + "|" + MENU + "|" + INTEGRATE_MENU + "|" + INTEGRATE,
+                "SLEEP|" + RELOAD_MS));
+        out.addAll(openScreen(INTEGRATE_MENU, INTEGRATE, "integracja-" + number));
+        out.addAll(List.of(
                 "WEBPAGE|" + WINDOW + "|ca-e022|" + INTEGRATE + "|" + PAGE_TIMEOUT_MS,
                 "WEBCLICK|" + WINDOW + "|" + INTEGRATE,
                 // Na tym samym przycisku w kodach MEA bywa pytanie o integrację.
                 "WEBDIALOG|" + DIALOG + "|integracj|Oui|3000",
-                "PDFCLOSE|" + WORK_TIMEOUT_MS));
+                "PDFCLOSE|" + INTEGRATION_TIMEOUT_MS));
+    }
+
+    /**
+     * Ekran z menu Cadencier. Po wczytaniu pliku Mercalys jeszcze pracuje: wolno otwiera listę albo po cichu odrzuca
+     * klik, a WEBOPEN z oczekiwanym elementem klika od nowa co 5 s i po 4 razach zatrzymuje makro (51 artykułów,
+     * 16.12.2026). Tu klik jest powtarzany dopiero po {@value #MENU_WAIT_MS} ms bez ekranu.
+     */
+    private static List<String> openScreen(String menuItem, String expected, String label) {
+        String open = "WEBOPEN|" + WINDOW + "|" + MENU + "|" + menuItem;
+        List<String> out = new ArrayList<>();
+        for (int attempt = 1; attempt <= MENU_ATTEMPTS; attempt++) {
+            String retry = label + "-proba-" + (attempt + 1);
+            out.add(open);
+            out.add("WEBIFSEEN|" + WINDOW + "|" + expected + "|" + retry + "|" + MENU_WAIT_MS);
+            out.add("WEBGOTO|" + label + "-otwarte");
+            out.add("LABEL|" + retry);
+        }
+        out.add(open);
+        out.add("WEBWAIT|" + WINDOW + "|" + expected + "||" + MENU_LAST_WAIT_MS);
+        out.add("LABEL|" + label + "-otwarte");
+        return out;
     }
 }

@@ -89,7 +89,10 @@ public class AgentMacroService {
     /** Agent bez zgłoszenia tyle czasu w trakcie makra = komputer przestał odpowiadać. */
     public static final Duration LOST_AFTER = Duration.ofMinutes(2);
     public static final Duration RUN_TIMEOUT = Duration.ofHours(2);
-    /** Kody MEA (integracja jednego pliku trwa do kilku minut) i ITM8 z cadencier (setki kart po ok. 10 s). */
+    /**
+     * Kody MEA (integracja jednego pliku trwa do kilku minut), ITM8 z cadencier (setki kart po ok. 10 s) i nowe
+     * artykuły (integracja jednego pliku do 45 min).
+     */
     public static final Duration LONG_RUN_TIMEOUT = Duration.ofHours(6);
     /** Tyle wstecz i tyle makr pokazuje lista ostatnich makr sklepu. */
     private static final Duration RECENT = Duration.ofHours(12);
@@ -829,7 +832,8 @@ public class AgentMacroService {
 
     private static Duration runTimeout(AgentMacroJob job) {
         return job.getKind() == AgentMacroKind.MEA_CODES || job.getKind() == AgentMacroKind.CAD_PRIORITY
-                || job.getKind() == AgentMacroKind.PLU_PRIORITY || job.getKind() == AgentMacroKind.DATA_UPDATE || job.getKind() == AgentMacroKind.PENDING_LABELS
+                || job.getKind() == AgentMacroKind.PLU_PRIORITY || job.getKind() == AgentMacroKind.DATA_UPDATE
+                || job.getKind() == AgentMacroKind.PENDING_LABELS || job.getKind() == AgentMacroKind.PRODUCT_FILES
                 ? LONG_RUN_TIMEOUT : RUN_TIMEOUT;
     }
 
