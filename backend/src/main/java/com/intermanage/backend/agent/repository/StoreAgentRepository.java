@@ -18,7 +18,7 @@ public interface StoreAgentRepository extends JpaRepository<StoreAgent, UUID> {
 
     /** Agenci sklepu: najpierw aktywni od najnowszego, usunięci na końcu (do przywrócenia). */
     @Query("""
-            select a from StoreAgent a left join fetch a.createdBy
+            select a from StoreAgent a left join fetch a.createdBy left join fetch a.pausedBy
             where a.store.id = :storeId
             order by case when a.deletedAt is null then 0 else 1 end, a.createdAt desc""")
     List<StoreAgent> findByStore(UUID storeId);
@@ -60,7 +60,8 @@ public interface StoreAgentRepository extends JpaRepository<StoreAgent, UUID> {
 
     /**
      * Dzierżawa głównego agenta sklepu jednym zapytaniem (dwa agenty naraz jej nie dostaną): główny ją przedłuża,
-     * a inny agent przejmuje, gdy wygasła, główny został usunięty albo przejmujący jest preferowany, a główny nie.
+     * a inny agent przejmuje, gdy wygasła, główny został usunięty albo wyłączony na jakiś czas albo przejmujący jest
+     * preferowany, a główny nie.
      * Zwraca id agenta, gdy dzierżawa jest jego; pusta lista = główny jest inny. Bez {@code @Modifying}, bo
      * {@code returning} zwraca wiersze jak zapytanie.
      */
@@ -73,7 +74,8 @@ public interface StoreAgentRepository extends JpaRepository<StoreAgent, UUID> {
                 expires_at = excluded.expires_at
             where l.agent_id = excluded.agent_id
                or l.expires_at < now()
-               or exists (select 1 from store_agents d where d.id = l.agent_id and d.deleted_at is not null)
+               or exists (select 1 from store_agents d where d.id = l.agent_id
+                             and (d.deleted_at is not null or d.paused_at is not null))
                or ((select a.preferred from store_agents a where a.id = excluded.agent_id)
                    and not (select c.preferred from store_agents c where c.id = l.agent_id))
             returning agent_id""")

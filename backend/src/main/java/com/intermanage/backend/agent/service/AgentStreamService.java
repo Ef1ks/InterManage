@@ -277,6 +277,15 @@ public class AgentStreamService {
         pushMacro(event.agentId());
     }
 
+    /** Komputer włączony z powrotem: pliki, które czekały bez żadnego komputera, bierze od razu. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onPauseChanged(StoreAgentService.AgentPauseChanged event) {
+        Connection connection = connections.get(event.agentId());
+        if (!event.paused() && connection != null) {
+            connection.send("files", Map.of());
+        }
+    }
+
     /** Prośba o uruchomienie AnyDeska idzie do agenta od razu. */
     @EventListener
     public void onRemoteHelp(AgentMacroWaitService.RemoteHelpRequested event) {

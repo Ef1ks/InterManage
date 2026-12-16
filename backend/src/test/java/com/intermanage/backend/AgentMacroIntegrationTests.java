@@ -1631,6 +1631,51 @@ class AgentMacroIntegrationTests {
         poll(kasa, 900, false, true).andExpect(jsonPath("$.offer.id").value(third));
     }
 
+    /** Wyłączony komputer oddaje czekające makra innym, nie dostaje nowych i wraca do swoich po włączeniu. */
+    @Test
+    void pausedComputerHandsOverMacrosAndGetsThemBackWhenSwitchedOn() throws Exception {
+        String deliveryId = uploadDelivery();
+        String kasa = addAgent("Kasa");
+        String biuro = addAgent("Biuro");
+        String kasaId = agentId("Kasa");
+        String biuroId = agentId("Biuro");
+        poll(kasa, 900, false, true);
+        poll(biuro, 5, false, true);
+        mvc.perform(put("/api/stores/" + storeId + "/agents/macro-computers/ITM8_COLLECT").cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"agentId\":\"" + biuroId + "\"}"))
+                .andExpect(status().isOk());
+        String first = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.computer").value("Biuro"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+
+        // Odliczane makro przechodzi na drugi komputer, choć było wybrane dla wyłączonego.
+        setPaused(biuroId, true);
+        agentPost(biuro, "/macro-jobs/" + first + "/start", "").andExpect(status().isConflict());
+        poll(kasa, 900, false, true).andExpect(jsonPath("$.offer.id").value(first));
+        mvc.perform(get(base() + "/computers").cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].name").value("Kasa"));
+        mvc.perform(post(base() + "/itm8-collect").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"deliveryId\":\"" + deliveryId + "\",\"agentId\":\"" + biuroId + "\"}"))
+                .andExpect(status().isConflict());
+        cancel(first);
+
+        // Wszystkie komputery wyłączone: makro czeka, a włączony z powrotem dostaje je od razu.
+        setPaused(kasaId, true);
+        String second = JsonPath.read(collect(deliveryId).andExpect(jsonPath("$.status").value("QUEUED"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        setPaused(biuroId, false);
+        mvc.perform(get(base() + "/" + second).cookie(owner))
+                .andExpect(jsonPath("$.status").value("OFFERED"))
+                .andExpect(jsonPath("$.computer").value("Biuro"));
+    }
+
+    private void setPaused(String agentId, boolean paused) throws Exception {
+        mvc.perform(put("/api/stores/" + storeId + "/agents/" + agentId + "/paused").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"paused\":" + paused + "}"))
+                .andExpect(status().isOk());
+    }
+
     private String agentId(String name) {
         return jdbc.queryForObject("select id from store_agents where store_id = ?::uuid and name = ?", String.class,
                 storeId, name);

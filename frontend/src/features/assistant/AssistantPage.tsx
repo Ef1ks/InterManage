@@ -483,12 +483,14 @@ function inline(text: string): ReactNode[] {
 /** Najważniejsze dane artykułu przy odpowiedzi i przycisk karty po prawej. */
 function ArticleFacts({ article, open, onOpen }: { article: AssistantArticle; open: boolean; onOpen?: () => void }) {
   const promo = article.promoPrice != null
+  const { leafletPromotion: leaflet, tillPromotion: till } = article
   return (
     <div className={cn('rounded-xl border bg-background p-4 dark:bg-input/20', open && 'border-ring/60')}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <p className="font-medium">
             {article.name ?? article.itm8}
+            {article.brand && <> - {article.brand}</>}
             {article.active === false && (
               <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
                 nieaktywny
@@ -498,7 +500,6 @@ function ArticleFacts({ article, open, onOpen }: { article: AssistantArticle; op
           <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
             ITM8 {article.itm8}
             {article.ean && <> · EAN {article.ean}</>}
-            {article.brand && <> · {article.brand}</>}
           </p>
         </div>
         {onOpen && (
@@ -509,37 +510,82 @@ function ArticleFacts({ article, open, onOpen }: { article: AssistantArticle; op
         )}
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
-        <Fact label="Stan">{article.stock == null ? '–' : formatQuantity(article.stock)}</Fact>
-        <Fact label={promo ? 'Cena (promocja)' : 'Cena sprzedaży'}>
-          {promo ? (
-            <>
-              {formatMoney(article.promoPrice)} zł{' '}
+        {article.stock != null && <Fact label="Stan">{formatQuantity(article.stock)}</Fact>}
+        {promo ? (
+          <Fact label="Cena (promocja)">
+            {formatMoney(article.promoPrice)} zł{' '}
+            {article.salePrice != null && (
               <span className="text-xs text-muted-foreground line-through">{formatMoney(article.salePrice)}</span>
-            </>
-          ) : (
-            money(article.salePrice)
-          )}
-        </Fact>
-        <Fact label="Zakup netto">
-          {article.purchasePrice == null ? '–' : `${formatPrice(article.purchasePrice)} zł`}
-        </Fact>
-        <Fact label="Marża z cen">{article.marginPercent == null ? '–' : formatPercent(article.marginPercent)}</Fact>
-        <Fact label="Rotacja">{article.rotation == null ? '–' : formatPrice(article.rotation)}</Fact>
-        <Fact label="Karton">{article.caseSize == null ? '–' : formatPrice(article.caseSize)}</Fact>
-        <Fact label="Dostawca">{article.supplier ?? '–'}</Fact>
-        <Fact label="VAT">{article.vatPercent == null ? '–' : `${article.vatPercent}%`}</Fact>
+            )}
+          </Fact>
+        ) : (
+          article.salePrice != null && <Fact label="Cena sprzedaży">{formatMoney(article.salePrice)} zł</Fact>
+        )}
+        {article.purchasePrice != null && <Fact label="Zakup netto">{formatPrice(article.purchasePrice)} zł</Fact>}
+        {article.marginPercent != null && <Fact label="Marża z cen">{formatPercent(article.marginPercent)}</Fact>}
+        {article.rotation != null && <Fact label="Rotacja">{formatPrice(article.rotation)}</Fact>}
+        {article.caseSize != null && <Fact label="Karton">{formatPrice(article.caseSize)}</Fact>}
+        {article.vatPercent != null && <Fact label="VAT">{article.vatPercent}%</Fact>}
       </dl>
-      {(article.nomenclature || promo) && (
-        <p className="mt-3 text-xs text-muted-foreground">
-          {article.nomenclature}
-          {article.nomenclature && promo && ' · '}
-          {promo && article.promoFrom && article.promoTo && (
-            <>
-              promocja {formatShortDate(article.promoFrom)} – {formatShortDate(article.promoTo)}
-            </>
+      {(article.suppliers.length > 0 || leaflet || till || article.losses.length > 0) && (
+        <dl className="mt-3 grid gap-x-4 gap-y-2 border-t pt-3 text-sm sm:grid-cols-2">
+          {article.suppliers.length > 0 && (
+            <Detail label={article.suppliers.length === 1 ? 'Ostatni dostawca' : 'Ostatni dostawcy'}>
+              {article.suppliers.map((supplier) => (
+                <span key={`${supplier.code}-${supplier.name}`} className="block">
+                  {supplier.name}{' '}
+                  <span className="text-xs whitespace-nowrap text-muted-foreground">
+                    {numericDate(supplier.lastDelivery)}
+                  </span>
+                </span>
+              ))}
+            </Detail>
           )}
-        </p>
+          {article.losses.length > 0 && (
+            <Detail label="Straty (% sprzedaży brutto)">
+              {article.losses.map((loss) => (
+                <span key={`${loss.from}-${loss.to}`} className="block">
+                  {loss.percent != null && <>{formatPercent(loss.percent)} · </>}
+                  {formatMoney(loss.value)} zł{' '}
+                  <span className="text-xs whitespace-nowrap text-muted-foreground">
+                    {dateRange(loss.from, loss.to)}
+                  </span>
+                </span>
+              ))}
+            </Detail>
+          )}
+          {leaflet && (
+            <Detail label="Ostatnia gazetka">
+              {dateRange(leaflet.from, leaflet.to)}
+              {leaflet.number && (
+                <span className="block text-xs text-muted-foreground">
+                  MEA {leaflet.number}
+                  {leaflet.title && <> · {leaflet.title}</>}
+                </span>
+              )}
+            </Detail>
+          )}
+          {till && (
+            <Detail label="Ostatnia promocja z kasy">
+              {formatMoney(till.price)} zł{' '}
+              {till.regularPrice != null && till.regularPrice !== till.price && (
+                <span className="text-xs text-muted-foreground line-through">{formatMoney(till.regularPrice)}</span>
+              )}
+              <span className="block text-xs text-muted-foreground">{dateRange(till.from, till.to)}</span>
+            </Detail>
+          )}
+        </dl>
       )}
+      {article.nomenclature && <p className="mt-3 text-xs text-muted-foreground">{article.nomenclature}</p>}
+    </div>
+  )
+}
+
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="break-words tabular-nums">{children}</dd>
     </div>
   )
 }
@@ -585,7 +631,11 @@ function ArticlePanel({
   )
 }
 
-const money = (value: number | null) => (value == null ? '–' : `${formatMoney(value)} zł`)
+/** Dzień z rokiem (12.11.2026), bo ostatnia dostawa albo promocja bywa sprzed wielu miesięcy. */
+const numericDate = (value: string) => value.split('-').reverse().join('.')
+
+const dateRange = (from: string, to: string) =>
+  from === to ? numericDate(from) : `${numericDate(from)} – ${numericDate(to)}`
 
 function formatWhen(value: string) {
   const date = new Date(value)

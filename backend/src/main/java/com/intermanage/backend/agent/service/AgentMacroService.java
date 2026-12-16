@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -157,6 +158,8 @@ public class AgentMacroService {
     public record MacroEnded(UUID storeId, UUID jobId, AgentMacroKind kind, AgentMacroStatus status) {
     }
 
+    private static final String PAUSED = "wyłączony w Ustawieniach sklepu";
+
     private final AgentMacroJobRepository jobs;
     private final StoreAgentRepository agents;
     private final AgentMachineStates states;
@@ -190,14 +193,15 @@ public class AgentMacroService {
 
     // --- Przeglądarka ---
 
-    /** Komputery sklepu z agentem: czy mogą teraz wykonać makro, a jeśli nie, dlaczego. */
+    /** Włączone komputery sklepu z agentem: czy mogą teraz wykonać makro, a jeśli nie, dlaczego. */
     @Transactional(readOnly = true)
     public List<AgentMacroApi.Computer> computers(UUID storeId) {
         Instant now = Instant.now();
         Map<UUID, String> running = new HashMap<>();
         jobs.findPending(storeId).stream().filter(job -> job.getAgentId() != null)
                 .forEach(job -> running.putIfAbsent(job.getAgentId(), job.getTitle()));
-        return agents.findByStore(storeId).stream().filter(agent -> agent.getDeletedAt() == null)
+        return agents.findByStore(storeId).stream()
+                .filter(agent -> agent.getDeletedAt() == null && !agent.isPaused())
                 .map(agent -> computer(agent, running.get(agent.getId()), now)).toList();
     }
 
@@ -443,10 +447,10 @@ public class AgentMacroService {
                         && job.getCreatedBy() == null;
     }
 
-    /** Komputery, na które może iść makro: tylko preferowane, o ile sklep jakieś ma, albo wszystkie. */
+    /** Włączone komputery, na które może iść makro: tylko preferowane, o ile sklep jakieś ma, albo wszystkie. */
     private List<StoreAgent> eligible(UUID storeId, boolean preferredOnly) {
         List<StoreAgent> active = agents.findByStore(storeId).stream()
-                .filter(agent -> agent.getDeletedAt() == null).toList();
+                .filter(agent -> agent.getDeletedAt() == null && !agent.isPaused()).toList();
         List<StoreAgent> preferred = !preferredOnly ? List.of()
                 : active.stream().filter(StoreAgent::isPreferred).toList();
         return preferred.isEmpty() ? active : preferred;
@@ -531,6 +535,9 @@ public class AgentMacroService {
         StoreAgent target = agentId == null ? null : agents.findById(agentId)
                 .filter(agent -> agent.getDeletedAt() == null && agent.getStore().getId().equals(storeId))
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono komputera sklepu"));
+        if (target != null && target.isPaused()) {
+            throw ApiException.conflict(label(target) + ": " + PAUSED + ".");
+        }
         if (!queueable(job) && target != null) {
             String reason = unavailable(states.get(target.getId()).orElse(null), now, job.getKind());
             if (reason != null) {
@@ -579,10 +586,13 @@ public class AgentMacroService {
             throw ApiException.conflict("Makra zlecane z przeglądarki są w tym sklepie wyłączone "
                     + "(Ustawienia sklepu → Agent sklepu).");
         }
-        if (targetAgentId != null && agents.findById(targetAgentId)
-                .filter(agent -> agent.getDeletedAt() == null && agent.getStore().getId().equals(storeId))
-                .isEmpty()) {
-            throw ApiException.notFound("Nie znaleziono komputera sklepu");
+        if (targetAgentId != null) {
+            StoreAgent target = agents.findById(targetAgentId)
+                    .filter(agent -> agent.getDeletedAt() == null && agent.getStore().getId().equals(storeId))
+                    .orElseThrow(() -> ApiException.notFound("Nie znaleziono komputera sklepu"));
+            if (target.isPaused()) {
+                throw ApiException.conflict(label(target) + ": " + PAUSED + ".");
+            }
         }
         // Blokada kolejki przed sprawdzeniem trwających: równoległe przydziały idą po kolei.
         List<AgentMacroJob> queued = jobs.findQueuedForUpdate(storeId);
@@ -658,6 +668,33 @@ public class AgentMacroService {
             }
         }
         jobs.flush();
+    }
+
+    /**
+     * Komputer wyłączony na jakiś czas: makra, które na niego czekają albo odliczają, przejmują inne komputery (trwające
+     * kończy się na nim). Włączony z powrotem od razu bierze czekające.
+     */
+    @EventListener
+    @Transactional
+    public void onPauseChanged(StoreAgentService.AgentPauseChanged event) {
+        Instant now = Instant.now();
+        if (event.paused()) {
+            jobs.findQueuedForUpdate(event.storeId()).stream()
+                    .filter(job -> event.agentId().equals(job.getTargetAgentId()))
+                    .forEach(job -> job.retarget(null));
+            List<AgentMacroJob> offered = jobs.findActiveForUpdate(event.storeId()).stream()
+                    .filter(job -> job.getStatus() == AgentMacroStatus.OFFERED
+                            && event.agentId().equals(job.getAgentId())).toList();
+            for (AgentMacroJob job : offered) {
+                if (event.agentId().equals(job.getTargetAgentId())) {
+                    job.retarget(null);
+                }
+                offerNext(job, now, false);
+                announce(job);
+            }
+            jobs.flush();
+        }
+        dispatch(event.storeId(), now);
     }
 
     /** Powód, dla którego zlecenie musi poczekać na trwające makra sklepu, albo {@code null}. */
@@ -913,6 +950,10 @@ public class AgentMacroService {
             events.publishEvent(new MacroOffered(best.getId()));
             return;
         }
+        agents.findByStore(storeId).stream()
+                .filter(agent -> agent.getDeletedAt() == null && agent.isPaused())
+                .filter(agent -> job.getTargetAgentId() == null || job.getTargetAgentId().equals(agent.getId()))
+                .forEach(agent -> reasons.add(label(agent) + ": " + PAUSED));
         List<String> declined = job.getDeclinedAgentIds().stream().map(id -> agents.findById(id)
                 .map(AgentMacroService::label).orElse("komputer")).toList();
         StringBuilder message = new StringBuilder("Żaden komputer sklepu nie jest wolny.");
@@ -1087,10 +1128,13 @@ public class AgentMacroService {
         int done = previous.getStepsDone();
         int total = previous.getStepsTotal();
         previous.resumed(Instant.now());
+        // Komputer wyłączony od czasu błędu: wznowienie idzie tam, gdzie wybierze serwer.
+        UUID target = previous.getTargetAgentId() == null ? null : agents.findById(previous.getTargetAgentId())
+                .filter(agent -> !agent.isPaused()).map(StoreAgent::getId).orElse(null);
         String title = RESUMED_TITLE.matcher(previous.getTitle()).replaceFirst("") + " · wznowione, krok "
                 + (done + 1) + " z " + total;
         return create(storeId, previous.getKind(), title, rebuild.apply(previous.getMacro(), done),
-                previous.getReference(), total - done, previous.getTargetAgentId(), userId);
+                previous.getReference(), total - done, target, userId);
     }
 
     private Integer position(UUID storeId, UUID id, AgentMacroStatus status) {

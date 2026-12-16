@@ -50,7 +50,7 @@ export function MacroComputers({ storeId, agents }: { storeId: string; agents: S
     { value: AUTO, label: 'Automatycznie (najpierw preferowany)' },
     ...agents.map((agent) => ({
       value: agent.id,
-      label: agent.machineName ? `${agent.name} · ${agent.machineName}` : agent.name,
+      label: `${agent.machineName ? `${agent.name} · ${agent.machineName}` : agent.name}${agent.pausedAt ? ' (wyłączony)' : ''}`,
     })),
   ]
   const nameOf = (agentId: string | null) =>
@@ -72,8 +72,9 @@ export function MacroComputers({ storeId, agents }: { storeId: string; agents: S
         <h3 className="font-medium">Komputer dla makr</h3>
         <p className="text-sm text-muted-foreground">
           Na którym komputerze ma iść każdy rodzaj makra, także te, które serwer zleca sam. „Automatycznie” wybiera
-          preferowany, a gdy jest wyłączony albo zajęty, inny wolny. Makro z wybranym komputerem idzie tylko na niego:
-          gdy jest wyłączony, zablokowany albo zajęty, makro czeka. Przy zleceniu ze strony komputer wybierzesz też pod
+          preferowany, a gdy nie działa albo jest zajęty, inny wolny. Makro z wybranym komputerem idzie tylko na niego:
+          gdy nie działa, jest zablokowany albo zajęty, makro czeka. Gdy wyłączysz go na liście agentów, jego makra
+          przejmują inne komputery, a po włączeniu wracają do niego. Przy zleceniu ze strony komputer wybierzesz też pod
           kropkami obok przycisku.
         </p>
       </div>

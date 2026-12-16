@@ -19,7 +19,7 @@ Weryfikacja zakupów
 * Weryfikacja przyjęć – automatycznie wyłapuje bony PZ z anomaliami, takimi jak zbyt niska lub zbyt wysoka marża, cena zakupu wyższa niż dotychczasowa czy zakup poza bazą.
 * Zakup bazowy poza bazą – wskazuje artykuły z cadencier zakupione w ciągu ostatnich 30 dni u innego dostawcy niż baza.
 * Przepłacone artykuły – wykrywa towar zakupiony o ponad 5% drożej względem jednej z trzech poprzednich dostaw.
-* Ceny zakupu w sklepach – porównuje ceny zakupu tego samego towaru we wszystkich sklepach (od najniższej) wraz z podglądem powiązanej faktury i bonu.
+* Artykuły w sklepach – porównuje cenę sprzedaży (z promocją) i ceny zakupu tego samego towaru we wszystkich sklepach (od najniższej) wraz z podglądem powiązanej faktury i bonu.
 * Artykuły ze zbyt niską marżą – analizuje całą kartotekę i wskazuje pozycje, których marża (liczona z aktualnej ceny na kasie i ostatniego zakupu) jest niższa od wymaganej.
 * Ceny na półce – weryfikuje, czy bieżące ceny na kasie spełniają ustalone reguły (gazetka, cadencier, wymagana marża).
 * Obroty z dostawcami – podsumowuje miesięczne zakupy netto u każdego dostawcy z uwzględnieniem korekt.

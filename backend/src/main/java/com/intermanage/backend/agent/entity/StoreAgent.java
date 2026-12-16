@@ -74,6 +74,14 @@ public class StoreAgent {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "paused_by")
+    private AppUser pausedBy;
+
+    /** Wyłączony na jakiś czas: utrzymuje kontakt, ale nie dostaje plików, makr ani roli głównego agenta. */
+    @Column(name = "paused_at")
+    private Instant pausedAt;
+
     protected StoreAgent() {
     }
 
@@ -97,6 +105,16 @@ public class StoreAgent {
     public void restore() {
         deletedAt = null;
         deletedBy = null;
+    }
+
+    public void pause(AppUser by) {
+        pausedAt = Instant.now();
+        pausedBy = by;
+    }
+
+    public void unpause() {
+        pausedAt = null;
+        pausedBy = null;
     }
 
     public UUID getId() {
@@ -141,6 +159,18 @@ public class StoreAgent {
 
     public boolean isPreferred() {
         return preferred;
+    }
+
+    public Instant getPausedAt() {
+        return pausedAt;
+    }
+
+    public AppUser getPausedBy() {
+        return pausedBy;
+    }
+
+    public boolean isPaused() {
+        return pausedAt != null;
     }
 
     public Instant getDeletedAt() {

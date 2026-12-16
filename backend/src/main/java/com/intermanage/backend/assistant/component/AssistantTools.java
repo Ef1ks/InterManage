@@ -10,17 +10,16 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
 import org.springframework.stereotype.Component;
 
+import com.intermanage.backend.assistant.dto.AssistantArticle;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.common.component.Percent;
@@ -69,12 +68,15 @@ public class AssistantTools {
     private static final Predicate<AppUserPrincipal> SALES = principal -> principal.isOwner()
             || principal.has("SALES:VIEW");
 
-    /** Wywołanie narzędzia: sklep i osoba z żądania, artykuły, o które pytano (do kart przy odpowiedzi), i opisy. */
+    /**
+     * Wywołanie narzędzia: sklep i osoba z żądania, artykuły, o które pytano, ze stratami pytanych okresów (do kart
+     * przy odpowiedzi), i opisy.
+     */
     public static final class Context {
 
         private final UUID storeId;
         private final AppUserPrincipal principal;
-        private final Set<String> articles = new LinkedHashSet<>();
+        private final Map<String, List<AssistantArticle.Loss>> articles = new LinkedHashMap<>();
         private final List<AssistantToolCall> calls = new ArrayList<>();
 
         public Context(UUID storeId, AppUserPrincipal principal) {
@@ -82,8 +84,12 @@ public class AssistantTools {
             this.principal = principal;
         }
 
-        public Set<String> articles() {
+        public Map<String, List<AssistantArticle.Loss>> articles() {
             return articles;
+        }
+
+        private List<AssistantArticle.Loss> article(String itm8) {
+            return articles.computeIfAbsent(itm8, key -> new ArrayList<>());
         }
 
         public List<AssistantToolCall> calls() {
@@ -139,14 +145,16 @@ public class AssistantTools {
     private final ProductRepository products;
     private final SalesReportService salesReports;
     private final AssistantQueries queries;
+    private final AssistantArticles articles;
     private final List<Tool> tools;
 
     public AssistantTools(ProductCatalogService catalog, ProductRepository products, SalesReportService salesReports,
-            AssistantQueries queries) {
+            AssistantQueries queries, AssistantArticles articles) {
         this.catalog = catalog;
         this.products = products;
         this.salesReports = salesReports;
         this.queries = queries;
+        this.articles = articles;
         this.tools = List.of(
                 new Tool("find_articles",
                         "Szuka artykułów w kartotece sklepu po nazwie, marce, ITM8 albo EAN (każde słowo jako fragment, "
@@ -158,14 +166,17 @@ public class AssistantTools {
                         object(Map.of("query", string("1-3 słowa z nazwy, marka, ITM8 albo kod EAN")), "query"),
                         STORE, this::findArticles),
                 new Tool("article_details",
-                        "Karta artykułu z kartoteki: nazwa, EAN, marka, dostawca, stan, rotacja, cena sprzedaży brutto, "
-                                + "cena zakupu netto, VAT, marża z cen, trwająca promocja, karton, nomenklatura.",
+                        "Karta artykułu z kartoteki: nazwa, EAN, marka, stan, rotacja, cena sprzedaży brutto, cena "
+                                + "zakupu netto, VAT, marża z cen, trwająca promocja, karton, nomenklatura, do tego "
+                                + AssistantArticles.SUPPLIERS + " ostatnich dostawców, ostatnia gazetka i ostatnia "
+                                + "promocja z kasy. Brak pola = brak takiej informacji.",
                         object(Map.of("itm8", string("ITM8 artykułu (z find_articles) albo EAN")), "itm8"),
                         ARTICLE_STATS, this::articleDetails),
                 new Tool("article_sales",
                         "Sprzedaż artykułu w okresie (najwyżej " + ReportPeriod.MAX_DAYS + " dni): ilość, sprzedaż "
                                 + "brutto i netto, koszt zakupu FIFO, marża zł i % od sprzedaży brutto, średnia cena, "
-                                + "straty (likwidacje). group_by dzieli okres na dni, tygodnie albo miesiące.",
+                                + "straty (likwidacje) w zł i % sprzedaży brutto. group_by dzieli okres na dni, tygodnie albo "
+                                + "miesiące.",
                         object(Map.of("itm8", string("ITM8 artykułu albo EAN"),
                                 "from", string("Pierwszy dzień, RRRR-MM-DD"),
                                 "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
@@ -282,17 +293,20 @@ public class AssistantTools {
     private Object articleDetails(Call call) {
         String itm8 = itm8(call);
         SalesArticleResponse article = salesReports.article(call.storeId(), itm8);
-        call.context.articles.add(itm8);
+        AssistantArticles.Facts facts = articles.facts(call.storeId(), article);
+        call.context.article(itm8);
         call.context.calls.add(new AssistantToolCall("article_details", "Karta artykułu " + article.name()));
         String nomenclature = String.join(" › ", article.nomenclaturePath().stream()
                 .map(option -> option.code() + " " + option.name()).toList());
         return fields("itm8", article.itm8(), "ean", article.ean(), "name", article.name(), "brand", article.brand(),
-                "supplier", article.supplier(), "unit", article.unit(), "active", article.active(),
-                "stock", article.stock(), "rotation", article.rotation(), "caseSize", article.caseSize(),
+                "unit", article.unit(), "active", article.active(),
+                "stock", article.stock(), "rotation", article.rotation(), "caseSize", facts.caseSize(),
                 "salePriceGross", article.salePrice(), "purchasePriceNet", article.purchasePrice(),
                 "vatPercent", article.vatPercent(),
                 "marginPercent", AssistantArticles.marginPercent(article),
                 "promoPrice", article.promoPrice(), "promoFrom", article.promoFrom(), "promoTo", article.promoTo(),
+                "lastSuppliers", facts.suppliers().isEmpty() ? null : facts.suppliers(),
+                "lastLeafletPromotion", facts.leafletPromotion(), "lastTillPromotion", facts.tillPromotion(),
                 "cadencier", article.cadencier(), "nomenclature", nomenclature,
                 "catalogReportFrom", article.reportGeneratedAt());
     }
@@ -303,7 +317,7 @@ public class AssistantTools {
         LocalDate to = call.date("to");
         String groupBy = call.text("group_by");
         SalesHistoryResponse history = history(call, from, to, itm8, null);
-        call.context.articles.add(itm8);
+        rememberLosses(call, itm8, history);
         call.context.calls.add(new AssistantToolCall("article_sales",
                 "Sprzedaż artykułu " + name(call, itm8) + " " + period(from, to)));
         Map<String, Object> result = figures(history.total(), history.lossValue());
@@ -324,10 +338,7 @@ public class AssistantTools {
         String itm8 = itm8(call);
         LocalDate from = call.date("from");
         LocalDate to = call.date("to");
-        if (to.isBefore(from)) {
-            throw new ToolError("Data to jest wcześniejsza niż from");
-        }
-        call.context.articles.add(itm8);
+        rememberLosses(call, itm8, history(call, from, to, itm8, null));
         call.context.calls.add(new AssistantToolCall("article_purchases",
                 "Zakupy (przyjęcia PZ) artykułu " + name(call, itm8) + " " + period(from, to)));
         List<ArticleDeliveryResponse> found = new ArrayList<>();
@@ -448,6 +459,16 @@ public class AssistantTools {
         return salesReports.history(call.storeId(), from, to, itm8, code, false, null);
     }
 
+    /** Straty pytanego okresu na kartę artykułu; okres bez strat i powtórzony niczego nie dodaje. */
+    private static void rememberLosses(Call call, String itm8, SalesHistoryResponse history) {
+        List<AssistantArticle.Loss> losses = call.context.article(itm8);
+        if (history.lossValue().signum() > 0 && losses.stream().noneMatch(
+                loss -> loss.from().equals(history.from()) && loss.to().equals(history.to()))) {
+            losses.add(new AssistantArticle.Loss(history.from(), history.to(), money(history.lossValue()),
+                    Percent.of(history.lossValue(), history.total().saleValueGross())));
+        }
+    }
+
     private static void check(LocalDate from, LocalDate to) {
         if (to.isBefore(from)) {
             throw new ToolError("Data to jest wcześniejsza niż from");
@@ -508,6 +529,10 @@ public class AssistantTools {
                 "marginPercent", Percent.of(total.marginValue(), total.saleValueGross()));
         if (losses != null) {
             result.put("lossesPurchaseValue", money(losses));
+            BigDecimal percent = Percent.of(losses, total.saleValueGross());
+            if (percent != null) {
+                result.put("lossesPercentOfSaleGross", percent);
+            }
         }
         return result;
     }

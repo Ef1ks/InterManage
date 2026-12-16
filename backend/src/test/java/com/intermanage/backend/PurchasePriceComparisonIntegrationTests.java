@@ -148,6 +148,60 @@ class PurchasePriceComparisonIntegrationTests {
     }
 
     @Test
+    void showsCatalogPriceWithPromotionOutsideLeafletAndBrands() throws Exception {
+        product(ours, "0000000000301", MILK_EAN, "MLEKO 2%", "01 01 01");
+        product(theirs, "0000000000302", MILK_EAN, "MLEKO 2% LACIATE", "01 01 01");
+        product(ours, "0000000003301", "2433440000000", "LOPATKA BEZ KOSCI SWIEZA", "24 03 01");
+        product(theirs, "0000000003302", "2433580000000", "LOPATKA BEZ KOSCI SWIEZA", "24 03 02");
+        jdbc.update("update products set brand = 'WIEPRZOWE' where store_id = ?::uuid and itm8 = '0000000003301'", ours);
+        jdbc.update("update products set brand = 'WOLOWINA' where store_id = ?::uuid and itm8 = '0000000003302'",
+                theirs);
+        delivery(ours, 3, "0000000000301", MILK_EAN, "10", "24.90");
+        delivery(theirs, 3, "0000000000302", MILK_EAN, "10", "23.90");
+        delivery(ours, 2, "0000000003301", "2433440000000", "4", "46.00");
+        delivery(theirs, 2, "0000000003302", "2433580000000", "4", "184.00");
+        // U nas kartoteka trzyma cenę promocji (9,99), zwykła 12,49 jest w pliku kasy; w drugim sklepie promocja obok.
+        tillPromotion(ours, "0000000000301", "9.99", "12.49");
+        tillPromotion(theirs, "0000000000302", "8.49", "9.99");
+        jdbc.update("""
+                update products set promo_price = 8.49, promo_from = ?, promo_to = ?
+                where store_id = ?::uuid and itm8 = '0000000000302'""", today.minusDays(2), today.plusDays(2), theirs);
+
+        String period = "from=" + today.minusDays(30) + "&to=" + today + "&stores=" + ours + "&stores=" + theirs;
+        String url = "/api/stores/" + ours + "/reports/purchase-prices?" + period;
+        mvc.perform(get(url + "&query=mleko").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows[0].cells[0].salePrice").value(12.49))
+                .andExpect(jsonPath("$.rows[0].cells[0].promo.price").value(9.99))
+                .andExpect(jsonPath("$.rows[0].cells[0].promo.to").value(today.plusDays(2).toString()))
+                .andExpect(jsonPath("$.rows[0].cells[1].salePrice").value(9.99))
+                .andExpect(jsonPath("$.rows[0].cells[1].promo.price").value(8.49));
+
+        // Artykuł w dzisiejszej gazetce: zostaje cena zwykła, bez promocji. Gazetka skończona nic nie zmienia.
+        leaflet(ours, today.minusDays(1), today.plusDays(5));
+        leaflet(theirs, today.minusDays(20), today.minusDays(10));
+        mvc.perform(get(url + "&query=mleko").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows[0].cells[0].salePrice").value(12.49))
+                .andExpect(jsonPath("$.rows[0].cells[0].promo").isEmpty())
+                .andExpect(jsonPath("$.rows[0].cells[1].promo.price").value(8.49));
+
+        // Ta sama nazwa, inny gatunek: marka w wierszu, w wyszukiwaniu i przy kandydacie do połączenia.
+        mvc.perform(get(url + "&query=wieprzowe").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].brand").value("WIEPRZOWE"))
+                .andExpect(jsonPath("$.rows[0].cells[0].salePrice").value(9.99))
+                .andExpect(jsonPath("$.rows[0].cells[0].promo").isEmpty())
+                .andExpect(jsonPath("$.rows[0].cells[1].salePrice").isEmpty());
+        mvc.perform(get("/api/stores/" + ours + "/reports/purchase-prices/link-candidates?" + period + "&sourceStore="
+                        + ours + "&itm8=3301").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].candidates[0].brand").value("WOLOWINA"))
+                .andExpect(jsonPath("$[0].candidates[0].nomenclature").value("240302"));
+    }
+
+    @Test
     void showsArticlesBoughtOnlyInOneStore() throws Exception {
         product(ours, "0000000000301", MILK_EAN, "MLEKO 2%", "01 01 01");
         product(theirs, "0000000000302", MILK_EAN, "MLEKO 2% LACIATE", "01 01 01");
@@ -400,6 +454,23 @@ class PurchasePriceComparisonIntegrationTests {
                     sale_price, active, first_seen_import_id, last_seen_import_id)
                 values (?::uuid, ?, ?, ?, ?, 'szt.', 1, 1, 9.99, true, ?::uuid, ?::uuid)""",
                 store, itm8, ean, name, nomenclature, productImport, productImport);
+    }
+
+    private void tillPromotion(String store, String itm8, String price, String regular) {
+        jdbc.update("""
+                insert into till_promotions (store_id, itm8, promo_from, promo_to, promo_price, regular_price, file_time)
+                values (?::uuid, ?, ?, ?, ?::numeric, ?::numeric, now())""",
+                store, itm8, today.minusDays(2), today.plusDays(2), price, regular);
+    }
+
+    private void leaflet(String store, LocalDate from, LocalDate to) {
+        String id = jdbc.queryForObject("""
+                insert into promo_leaflets (id, store_id, year, week, file_name, line_count, uploaded_at)
+                values (gen_random_uuid(), ?::uuid, 2026, 1, 'gazetka.xlsx', 1, now()) returning id::text""",
+                String.class, store);
+        jdbc.update("""
+                insert into promo_leaflet_lines (id, leaflet_id, line_no, date_from, date_to, ean, name)
+                values (gen_random_uuid(), ?::uuid, 1, ?, ?, ?, 'MLEKO')""", id, from, to, MILK_EAN);
     }
 
     private String productImport(String store, LocalDate generated) {

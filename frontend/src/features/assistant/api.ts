@@ -9,7 +9,6 @@ export type AssistantArticle = {
   ean: string | null
   name: string | null
   brand: string | null
-  supplier: string | null
   unit: string | null
   active: boolean | null
   stock: number | null
@@ -25,6 +24,13 @@ export type AssistantArticle = {
   cadencier: boolean
   nomenclature: string | null
   reportGeneratedAt: string | null
+  /** Ostatni różni dostawcy z przyjęć, od najnowszego (najwyżej 3). */
+  suppliers: { code: string | null; name: string; lastDelivery: string }[]
+  /** Ostatnia gazetka (też trwająca): MEA z numerem i tytułem albo gazetka sklepu bez nich. */
+  leafletPromotion: { number: string | null; title: string | null; from: string; to: string } | null
+  tillPromotion: { price: number; regularPrice: number | null; from: string; to: string } | null
+  /** Straty w okresach, o które pytano; % sprzedaży brutto, pusty bez sprzedaży. */
+  losses: { from: string; to: string; value: number; percent: number | null }[]
 }
 
 export type AssistantToolCall = { name: string; summary: string }

@@ -577,6 +577,36 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
     List<ArticleDelivery> findArticleDeliveries(UUID storeId, String itm8, String[] patterns, String sort,
             boolean descending, int offset, int limit);
 
+    /** Dostawca artykułu z dniem jego ostatniego przyjęcia. */
+    interface ArticleSupplier {
+        String getSupplierCode();
+
+        String getSupplierName();
+
+        LocalDate getLastDelivery();
+    }
+
+    /**
+     * Ostatni różni dostawcy artykułu z przyjęć PZ z ilością > 0 (te same linie co {@link #findArticleDeliveries}, bez
+     * korekt), od ostatnio dostarczającego. Dostawca po kodzie bez zer wiodących, nazwa z najnowszego przyjęcia.
+     */
+    @Query(value = ARTICLE_EANS + ARTICLE_LINE_IDS + """
+            , latest as (
+                select distinct on (ltrim(l.supplier_code, '0')) l.supplier_code, l.supplier_name, d.document_date
+                from article_line_ids a
+                join document_lines l on l.id = a.id
+                join documents d on d.id = l.document_id and d.error_marked_at is null
+                where d.store_id = :storeId and d.type = 'PZ' and l.quantity > 0
+                  and coalesce(btrim(l.supplier_name), '') <> ''
+                order by ltrim(l.supplier_code, '0'), d.document_date desc
+            )
+            select supplier_code, supplier_name, cast(document_date as date) as last_delivery
+            from latest
+            order by document_date desc, supplier_name
+            limit :limit
+            """, nativeQuery = true)
+    List<ArticleSupplier> findLastArticleSuppliers(UUID storeId, String itm8, int limit);
+
     /**
      * Kolejność dostaw artykułu: {@code :sort} = date, number, supplier, quantity, price, value, {@code :descending}
      * kierunek; puste wartości na końcu, a przy równych zawsze od najnowszej.
@@ -1099,6 +1129,9 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
 
         String getName();
 
+        /** Marka z kartoteki (przy mięsie gatunek, np. WIEPRZOWE); {@code null} dla towaru spoza niej. */
+        String getBrand();
+
         String getNomenclature();
 
         /** Cena z cadencier, gdy artykuł jest na bieżącej liście cadencier; inaczej {@code null}. */
@@ -1277,6 +1310,7 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
             select pd.itm8, pd.incarnation, pd.former_code, pd.document_id, pd.document_number, pd.document_date,
                    pd.supplier_code, pd.supplier_name, pd.quantity, round(pd.purchase_value / pd.quantity, 4) as price,
                    coalesce(p.ean, pd.line_ean) as ean, coalesce(p.name, pd.line_name) as name,
+                   nullif(btrim(p.brand), '') as brand,
                    coalesce(p.subfamily_code,
                             nullif(left(replace(pd.nomenclature_code, ' ', ''), 6), '')) as nomenclature,
                    case when p.cadencier_price > 0 and c.itm8 is not null then p.cadencier_price end

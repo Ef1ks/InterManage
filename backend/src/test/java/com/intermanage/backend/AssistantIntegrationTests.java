@@ -1,6 +1,7 @@
 package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
@@ -74,6 +75,7 @@ class AssistantIntegrationTests {
     private Cookie owner;
     private String storeId;
     private LocalDate day;
+    private String documentImport;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -162,6 +164,102 @@ class AssistantIntegrationTests {
         mvc.perform(post(url("/conversations/" + conversationId + "/restore")).cookie(owner).with(csrf()))
                 .andExpect(status().isOk());
         mvc.perform(get(url("")).cookie(owner)).andExpect(jsonPath("$.conversations", hasSize(1)));
+    }
+
+    /** Karta: marka, 3 ostatni dostawcy, ostatnia gazetka i promocja z kasy, % strat okresu; warzywa bez kartonu. */
+    @Test
+    void articleCardHasSuppliersPromotionsAndLosses() throws Exception {
+        String nomenclatureImport = jdbc.queryForObject("""
+                insert into nomenclature_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    missing_count)
+                values (?::uuid, 'nomenklatury.pdf', 3, 3, 0, 0) returning id::text""", String.class, storeId);
+        for (String code : List.of("14", "1401", "140101")) {
+            jdbc.update("""
+                    insert into nomenclatures (store_id, code, level, parent_id, name, last_import_id)
+                    values (?::uuid, ?, ?, (select id from nomenclatures where store_id = ?::uuid and code = ?), ?,
+                        ?::uuid)""", storeId, code,
+                    code.length() == 2 ? "REGION" : code.length() == 4 ? "FAMILY" : "SUBFAMILY", storeId,
+                    code.substring(0, code.length() - 2), "Pozycja " + code, nomenclatureImport);
+        }
+        jdbc.update("update products set brand = 'OGINSKI', case_size = 6, nomenclature = '140101' "
+                + "where store_id = ?::uuid", storeId);
+        documentImport = jdbc.queryForObject("""
+                insert into document_imports (store_id, file_name, total_lines, saved_lines, created_count,
+                    updated_count, skipped_lines)
+                values (?::uuid, 'dokumenty.xlsx', 1, 1, 1, 0, 0) returning id::text""", String.class, storeId);
+        document("PZ", "1", day.minusDays(40), "100", "NAJSTARSZY", 5, 50);
+        document("PZ", "2", day.minusDays(30), "200", "DRUGI", 5, 50);
+        document("PZ", "3", day.minusDays(20), "300", "TRZECI", 5, 50);
+        document("PZ", "4", day.minusDays(10), "400", "CZWARTY", 5, 50);
+        document("PZ", "5", day.minusDays(5), "200", "DRUGI", 5, 50);
+        document("PL", "6", day, "200", "DRUGI", -1, -8);
+        for (int start : List.of(60, 30)) {
+            jdbc.update("""
+                    insert into till_promotions (store_id, itm8, promo_from, promo_to, promo_price, regular_price,
+                        file_time)
+                    values (?::uuid, ?, ?, ?, ?, 39.99, now())""", storeId, ITM8, day.minusDays(start),
+                    day.minusDays(start - 6), start);
+        }
+        // Przyszła promocja nie jest „ostatnią”.
+        jdbc.update("""
+                insert into till_promotions (store_id, itm8, promo_from, promo_to, promo_price, regular_price, file_time)
+                values (?::uuid, ?, ?, ?, 9.99, 39.99, now())""", storeId, ITM8, day.plusDays(20), day.plusDays(25));
+        String leafletId = jdbc.queryForObject("""
+                insert into promo_leaflets (id, store_id, year, week, file_name, line_count, uploaded_at)
+                values (gen_random_uuid(), ?::uuid, 2026, 1, 'gazetka.xlsx', 1, now()) returning id::text""",
+                String.class, storeId);
+        jdbc.update("""
+                insert into promo_leaflet_lines (id, leaflet_id, line_no, date_from, date_to, itm8, ean, name)
+                values (gen_random_uuid(), ?::uuid, 1, ?, ?, '61462142', '5900398023634', 'WODKA')""",
+                leafletId, day.minusDays(15), day.minusDays(9));
+
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[
+                          {"functionCall":{"name":"article_details","args":{"itm8":"61462142"}}},
+                          {"functionCall":{"name":"article_sales","args":{"itm8":"61462142","from":"%1$s","to":"%2$s"}}},
+                          {"functionCall":{"name":"article_purchases","args":{"itm8":"61462142","from":"%1$s",
+                            "to":"%2$s"}}}]}""".formatted(day, day.plusDays(1))),
+                response("""
+                        {"role":"model","parts":[{"text":"Gotowe."}]}"""));
+        String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Co z wódką?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.articles[0].brand").value("OGINSKI"))
+                .andExpect(jsonPath("$.answer.articles[0].caseSize").doesNotExist())
+                .andExpect(jsonPath("$.answer.articles[0].suppliers[*].name")
+                        .value(contains("DRUGI", "CZWARTY", "TRZECI")))
+                .andExpect(jsonPath("$.answer.articles[0].suppliers[0].lastDelivery")
+                        .value(day.minusDays(5).toString()))
+                .andExpect(jsonPath("$.answer.articles[0].tillPromotion.price").value(30.0))
+                .andExpect(jsonPath("$.answer.articles[0].leafletPromotion.from").value(day.minusDays(15).toString()))
+                .andExpect(jsonPath("$.answer.articles[0].losses", hasSize(1)))
+                .andExpect(jsonPath("$.answer.articles[0].losses[0].value").value(8.0))
+                .andExpect(jsonPath("$.answer.articles[0].losses[0].percent").value(5.0))
+                .andReturn().getResponse().getContentAsString();
+
+        // Karta zapisana przed tą zmianą (z polem supplier, bez nowych pól) dalej się otwiera.
+        String conversationId = JsonPath.read(reply, "$.conversation.id");
+        jdbc.update("update assistant_messages set articles = ? where conversation_id = ?::uuid and role = 'ASSISTANT'",
+                "[{\"itm8\":\"" + ITM8 + "\",\"supplier\":\"DAWNY\",\"cadencier\":false}]", conversationId);
+        mvc.perform(get(url("/conversations/" + conversationId)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages[1].articles[0].suppliers", hasSize(0)))
+                .andExpect(jsonPath("$.messages[1].articles[0].losses", hasSize(0)));
+    }
+
+    private void document(String type, String number, LocalDate date, String supplierCode, String supplier,
+            int quantity, int value) {
+        String id = jdbc.queryForObject("""
+                insert into documents (store_id, type, number, document_date, line_count, purchase_value,
+                    sale_value_gross, first_import_id, last_import_id)
+                values (?::uuid, ?, ?, ?, 1, ?, 0, ?::uuid, ?::uuid) returning id::text""", String.class, storeId, type,
+                number, date.atTime(8, 0), value, documentImport, documentImport);
+        jdbc.update("""
+                insert into document_lines (id, document_id, line_number, itm8, ean, name, quantity, purchase_value,
+                    supplier_code, supplier_name)
+                values (gen_random_uuid(), ?::uuid, 1, ?, '5900398023634', 'WODKA', ?, ?, ?, ?)""", id, ITM8, quantity,
+                value, supplierCode, supplier);
     }
 
     @Test

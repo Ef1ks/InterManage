@@ -373,6 +373,56 @@ class StoreAgentIntegrationTests {
         hello(kasa).andExpect(jsonPath("$.leader").value(true));
     }
 
+    /** Wyłączony na jakiś czas: klucz działa, ale rola głównego i pliki idą do innych, a bez nich do przeglądarki. */
+    @Test
+    void pausedAgentKeepsContactButDoesNoWork() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        enable(owner, storeId);
+        String kasa = addAgent(owner, storeId, "Kasa 1");
+        String biuro = addAgent(owner, storeId, "Biuro");
+        hello(kasa).andExpect(jsonPath("$.leader").value(true));
+        hello(biuro).andExpect(jsonPath("$.leader").value(false));
+
+        pause(owner, storeId, "Kasa 1", true);
+        hello(kasa).andExpect(status().isOk()).andExpect(jsonPath("$.leader").value(false));
+        hello(biuro).andExpect(jsonPath("$.leader").value(true));
+
+        // Bez włączonego komputera sklep pracuje przez przeglądarkę, a plik z kolejki nie trafia do wyłączonego.
+        MvcResult live = mvc.perform(get("/api/stores/" + storeId + "/live").cookie(owner))
+                .andExpect(request().asyncStarted()).andReturn();
+        presence.check();
+        pause(owner, storeId, "Biuro", true);
+        presence.check();
+        awaitContent(live, "\"action\":\"paused\"");
+        assertThat(live.getResponse().getContentAsString()).doesNotContain("offline");
+        mvc.perform(get("/api/stores/" + storeId + "/agents/status").cookie(owner))
+                .andExpect(jsonPath("$.active").value(false));
+        hello(biuro).andExpect(jsonPath("$.leader").value(false));
+        enqueue(owner, storeId, "PROTO4_20261215_101800_10023_jan.Traite0");
+        claim(biuro).andExpect(jsonPath("$.files.length()").value(0));
+
+        pause(owner, storeId, "Biuro", false);
+        hello(biuro).andExpect(jsonPath("$.leader").value(true));
+        mvc.perform(get("/api/stores/" + storeId + "/agents/status").cookie(owner))
+                .andExpect(jsonPath("$.active").value(true))
+                .andExpect(jsonPath("$.name").value("Biuro"));
+        claim(biuro).andExpect(jsonPath("$.files.length()").value(1));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions claim(String key) throws Exception {
+        return mvc.perform(post("/api/store-agent/file-queue/claim")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + key)).andExpect(status().isOk());
+    }
+
+    private void pause(Cookie owner, String storeId, String name, boolean paused) throws Exception {
+        String id = jdbc.queryForObject("select id::text from store_agents where store_id = ?::uuid and name = ?",
+                String.class, storeId, name);
+        mvc.perform(put("/api/stores/" + storeId + "/agents/" + id + "/paused").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"paused\":" + paused + "}"))
+                .andExpect(status().isOk());
+    }
+
     @Test
     void agentGetsNewVersionFromAgentPackageInDownloads() throws Exception {
         Cookie owner = login();

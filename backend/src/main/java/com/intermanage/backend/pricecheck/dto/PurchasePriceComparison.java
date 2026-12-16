@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Porównanie cen zakupu w sklepach: wiersz = towar (po EAN-ie, a towar wagowy i bez wspólnego EAN-u po połączeniu
+ * Artykuły w sklepach (ceny sprzedaży i zakupu): wiersz = towar (po EAN-ie, a towar wagowy i bez wspólnego EAN-u po połączeniu
  * artykułów sklepów), kolumna = sklep. Strona wierszy od {@code offset}; {@code total} to liczba wierszy po filtrach.
  */
 public record PurchasePriceComparison(
@@ -34,6 +34,7 @@ public record PurchasePriceComparison(
             String key,
             String ean,
             String name,
+            String brand,
             String nomenclature,
             boolean weighted,
             boolean linked,
@@ -49,12 +50,20 @@ public record PurchasePriceComparison(
      * (sztuk artykułu pierwszego sklepu w wierszu) to sztuka tego artykułu, np. 4, gdy sklep przyjmuje 4-pak jako
      * jedną sztukę (z multikodów z liczbą sztuk); 1 = ta sama jednostka. {@code cadencierPrice}: cena z cadencier
      * sklepu ({@code null} = poza cadencier). {@code prices}: różne ceny z okresu od najniższej; pusta lista = sklep
-     * nie kupił.
+     * nie kupił. {@code salePrice}: zwykła (katalogowa) cena sprzedaży brutto sztuki tego sklepu, {@code null} bez ceny
+     * w kartotece albo dla towaru spoza niej. {@code promo}: promocja trwająca dziś, niższa od zwykłej ceny i spoza
+     * gazetki.
      */
-    public record Cell(UUID storeId, String itm8, String name, UUID linkId, BigDecimal packFactor,
+    public record Cell(UUID storeId, String itm8, String name, String brand, UUID linkId, BigDecimal packFactor,
             BigDecimal cadencierPrice,
+            BigDecimal salePrice,
+            Promo promo,
             List<Price> prices,
             boolean formerCode) {
+    }
+
+    /** Promocja trwająca dziś: cena brutto sztuki sklepu i okres ({@code from} bywa nieznany). */
+    public record Promo(BigDecimal price, LocalDate from, LocalDate to) {
     }
 
     /**
@@ -86,6 +95,6 @@ public record PurchasePriceComparison(
     public record LinkTarget(UUID storeId, List<LinkCandidate> candidates) {
     }
 
-    public record LinkCandidate(String itm8, String name, String hint) {
+    public record LinkCandidate(String itm8, String name, String brand, String nomenclature, String hint) {
     }
 }

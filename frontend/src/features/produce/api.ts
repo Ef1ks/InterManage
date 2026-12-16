@@ -52,7 +52,7 @@ export function useProduceLinkCandidates(storeId: string, otherStoreIds: string[
             async (id) =>
               [
                 id,
-                await api<{ itm8: string; name: string | null; brand: string | null }[]>(
+                await api<{ itm8: string; name: string | null; brand: string | null; nomenclature: string | null }[]>(
                   `${path(storeId)}/link-candidates?store=${id}`,
                 ),
               ] as const,

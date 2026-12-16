@@ -300,7 +300,7 @@ function MeatLinkDialog({
       if (other.itm8 == null || !purchased(cell) || purchased(other.cells[from]) || !cell.itm8) continue
       if (seen.has(cell.itm8)) continue
       seen.add(cell.itm8)
-      candidates.push({ itm8: cell.itm8, name: cell.name ?? other.name, brand: other.brand })
+      candidates.push({ itm8: cell.itm8, name: cell.name ?? other.name, brand: other.brand, nomenclature: '24' })
     }
     return [{ store, candidates }]
   })
@@ -312,7 +312,7 @@ function MeatLinkDialog({
       canEdit={canEdit}
       source={{
         store: report.stores[from],
-        item: { itm8: source.itm8 ?? row.itm8!, name: source.name ?? row.name, brand: row.brand },
+        item: { itm8: source.itm8 ?? row.itm8!, name: source.name ?? row.name, brand: row.brand, nomenclature: '24' },
       }}
       linked={row.cells.flatMap((cell, index) =>
         index !== from && cell.linkId && cell.itm8

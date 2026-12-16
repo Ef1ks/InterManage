@@ -125,6 +125,13 @@ export function useAgentPreferred(storeId: string) {
   )
 }
 
+/** Wyłącza komputer na jakiś czas albo włącza go z powrotem. */
+export function useAgentPaused(storeId: string) {
+  return useAgentMutation(storeId, ({ id, paused }: { id: string; paused: boolean }) =>
+    api<StoreAgents>(`/stores/${storeId}/agents/${id}/paused`, { method: 'PUT', json: { paused } }),
+  )
+}
+
 /** ID AnyDeska w grupach po trzy cyfry, jak w samym AnyDesku. */
 export const formatAnydeskId = (id: string) => id.replace(/(\d{3})(?=\d)/g, '$1 ')
 

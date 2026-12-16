@@ -31,7 +31,7 @@ import com.intermanage.backend.auth.security.AppUserPrincipal;
 
 /**
  * Agenci sklepu w Ustawieniach sklepu ({@code STORE_AGENT}): podgląd widzi listę i wybiera preferowanego agenta, edycja
- * dodaje i usuwa agentów (klucz daje zapis plików w folderach sklepu) i przełącza pracę przez agenta.
+ * dodaje, usuwa i wyłącza na jakiś czas agentów (klucz daje zapis plików w folderach sklepu) i przełącza pracę przez agenta.
  * Stan agenta ({@code /status}) widzi każdy z dostępem do sklepu, bo od niego zależy, którędy idzie zapis.
  */
 @RestController
@@ -89,6 +89,14 @@ public class StoreAgentController {
     public StoreAgentsResponse preferred(@PathVariable UUID storeId, @PathVariable UUID agentId,
             @RequestBody Map<String, Boolean> body) {
         return service.setPreferred(storeId, agentId, Boolean.TRUE.equals(body.get("preferred")));
+    }
+
+    /** Wyłącza komputer na jakiś czas (bez plików, makr i roli głównego agenta) albo włącza go z powrotem. */
+    @PutMapping("/{agentId}/paused")
+    @PreAuthorize(EDIT)
+    public StoreAgentsResponse paused(@PathVariable UUID storeId, @PathVariable UUID agentId,
+            @RequestBody Map<String, Boolean> body, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.setPaused(storeId, agentId, Boolean.TRUE.equals(body.get("paused")), principal.getId());
     }
 
     /**

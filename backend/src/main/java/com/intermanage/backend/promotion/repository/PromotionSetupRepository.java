@@ -91,4 +91,26 @@ public interface PromotionSetupRepository extends JpaRepository<PromotionImport,
             order by rank, sort_time desc
             limit 1""", nativeQuery = true)
     List<ActivePromotion> findActivePromotion(UUID storeId, String itm8, LocalDate today);
+
+    /**
+     * Ostatnia promocja artykułu w kasie: trwająca albo najpóźniej rozpoczęta z listy promocji i z plików kasy (przy
+     * tej samej dacie najpierw lista, jak w {@link #findActivePromotion}); bez przyszłych i odwołanych przed startem.
+     */
+    @Query(value = """
+            select promo_price as promoPrice, promo_from as promoFrom, promo_to as promoTo,
+                regular_price as regularPrice
+            from (
+                select pr.promo_price, pr.start_date as promo_from, pr.effective_end as promo_to,
+                    pr.regular_sale_price as regular_price, 0 as rank
+                from promotions pr
+                where pr.store_id = :storeId and pr.itm8 = :itm8 and pr.promo_price is not null
+                    and pr.start_date <= cast(:today as date) and pr.effective_end >= pr.start_date
+                union all
+                select t.promo_price, t.promo_from, t.promo_to, t.regular_price, 1
+                from till_promotions t
+                where t.store_id = :storeId and t.itm8 = :itm8 and t.promo_from <= cast(:today as date)
+            ) e
+            order by promo_from desc, rank, promo_to desc
+            limit 1""", nativeQuery = true)
+    List<ActivePromotion> findLastPromotion(UUID storeId, String itm8, LocalDate today);
 }
