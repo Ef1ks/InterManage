@@ -52,6 +52,10 @@ public class DeliveryProgressService {
     public static final String WAITING_PRICES = "WAITING_PRICES";
     /** Ten sam dokument zgłoszony w sklepie drugi raz, a tamta dostawa ma fakturę albo zgłoszono ją wcześniej. */
     public static final String DUPLICATE = "DUPLICATE";
+    /** WZ dostawy jest na fakturze, którą ma już inna dostawa sklepu (jedna faktura za kilka WZ). */
+    public static final String SHARED_INVOICE = "SHARED_INVOICE";
+    /** Okno szukania dostawy z fakturą za kilka WZ (od zgłoszenia w obie strony). */
+    static final Duration SHARED_WINDOW = Duration.ofDays(31);
     /** Okno szukania drugiego zgłoszenia tego samego dokumentu (od daty zgłoszenia w obie strony). */
     static final Duration DUPLICATE_WINDOW = Duration.ofDays(14);
     /** Krótszy numer (po samych literach i cyfrach) nie wystarcza, żeby uznać dwie dostawy za tę samą. */
@@ -102,8 +106,11 @@ public class DeliveryProgressService {
                 : priceFiles.findAllById(priceFileIds).stream().filter(file -> !file.isLoaded() && !file.isDeleted())
                         .map(DataEntryPriceControlFile::getId).collect(Collectors.toSet());
         Map<UUID, Delivery> duplicates = duplicates(storeId, deliveries);
+        Map<UUID, Delivery> shared = sharedInvoices(storeId, deliveries.stream()
+                .filter(delivery -> !duplicates.containsKey(delivery.getId())).toList());
         Map<UUID, KsefInvoice> duplicateInvoices = byId;
-        Set<UUID> missing = duplicates.values().stream().map(Delivery::getKsefInvoiceId).filter(Objects::nonNull)
+        Set<UUID> missing = Stream.concat(duplicates.values().stream(), shared.values().stream())
+                .map(Delivery::getKsefInvoiceId).filter(Objects::nonNull)
                 .filter(id -> !byId.containsKey(id)).collect(Collectors.toSet());
         if (!missing.isEmpty()) {
             duplicateInvoices = new HashMap<>(byId);
@@ -122,24 +129,72 @@ public class DeliveryProgressService {
             if (CLOSE_QUEUED.equals(stage) && pricesPending.contains(delivery.getPriceFileId())) {
                 stage = WAITING_PRICES;
             }
-            Delivery other = duplicates.get(delivery.getId());
-            DeliveryResponse.Duplicate duplicate = null;
-            if (other != null) {
-                KsefInvoice otherInvoice = other.getKsefInvoiceId() == null ? null
-                        : duplicateInvoices.get(other.getKsefInvoiceId());
-                duplicate = new DeliveryResponse.Duplicate(other.getId(), other.getCreatedBy().getDisplayName(),
-                        other.getCreatedAt(), otherInvoice == null ? null : otherInvoice.getInvoiceNumber(),
-                        other.getEntryState() == EntryState.ENTERED);
-                if ("WAITING_INVOICE".equals(stage)) {
-                    stage = DUPLICATE;
-                }
+            DeliveryResponse.Duplicate duplicate = other(duplicates.get(delivery.getId()), duplicateInvoices);
+            DeliveryResponse.Duplicate sharedInvoice = other(shared.get(delivery.getId()), duplicateInvoices);
+            if ("WAITING_INVOICE".equals(stage) && (duplicate != null || sharedInvoice != null)) {
+                stage = duplicate != null ? DUPLICATE : SHARED_INVOICE;
             }
             result.put(delivery.getId(), mapper.toProgress(delivery, stage,
                     invoice == null ? null : mapper.toInvoice(invoice),
                     correction == null ? null : mapper.toInvoice(correction),
-                    setting != null && setting.isAutoEntry(), duplicate));
+                    setting != null && setting.isAutoEntry(), duplicate, sharedInvoice));
         }
         return result;
+    }
+
+    private static DeliveryResponse.Duplicate other(Delivery other, Map<UUID, KsefInvoice> invoiceById) {
+        if (other == null) {
+            return null;
+        }
+        KsefInvoice invoice = other.getKsefInvoiceId() == null ? null : invoiceById.get(other.getKsefInvoiceId());
+        return new DeliveryResponse.Duplicate(other.getId(), other.getCreatedBy().getDisplayName(),
+                other.getCreatedAt(), invoice == null ? null : invoice.getInvoiceNumber(),
+                other.getEntryState() == EntryState.ENTERED);
+    }
+
+    /**
+     * Potwierdzone dostawy bez faktury, których numer WZ jest na fakturze przypiętej już do innej dostawy sklepu
+     * (2026-12-11, Snacks and Dried Fish: FV/26/12/M/3946 za WZ 8858 i 8863). Faktura należy do jednej dostawy i
+     * wchodzi z nią w całości, więc na tę nie ma co czekać. Też dostawy już oznaczone z tego powodu jako wprowadzone.
+     * Wynik: id dostawy → dostawa z fakturą.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, Delivery> sharedInvoices(UUID storeId, Collection<Delivery> found) {
+        List<Delivery> waiting = found.stream()
+                .filter(delivery -> !delivery.isCancelled() && delivery.getStatus() == DeliveryStatus.CONFIRMED)
+                .filter(delivery -> delivery.getKsefInvoiceId() == null && (delivery.getEntryState() == null
+                        || delivery.getEntryState() == EntryState.ENTERED))
+                .filter(delivery -> DeliveryInvoiceService.sellerNip(delivery) != null
+                        && delivery.getDocumentNumber() != null
+                        && !DeliveryInvoiceService.looksLikeInvoice(delivery.getDocumentNumber())).toList();
+        if (waiting.isEmpty()) {
+            return Map.of();
+        }
+        Instant from = waiting.stream().map(Delivery::getCreatedAt).min(Comparator.naturalOrder()).orElseThrow()
+                .minus(SHARED_WINDOW);
+        Instant to = waiting.stream().map(Delivery::getCreatedAt).max(Comparator.naturalOrder()).orElseThrow()
+                .plus(SHARED_WINDOW);
+        List<DeliveryRepository.LinkedNote> notes = deliveries.findLinkedNotes(storeId,
+                waiting.stream().map(DeliveryInvoiceService::sellerNip).collect(Collectors.toSet()), from, to);
+        Map<UUID, UUID> otherOf = new HashMap<>();
+        for (Delivery delivery : waiting) {
+            notes.stream().filter(note -> note.getSellerNip().equals(DeliveryInvoiceService.sellerNip(delivery)))
+                    .filter(note -> DeliveryInvoiceService.sameNumber(note.getNote(), delivery.getDocumentNumber()))
+                    .findFirst().ifPresent(note -> otherOf.put(delivery.getId(), note.getDeliveryId()));
+        }
+        if (otherOf.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Delivery> others = deliveries.findAllById(Set.copyOf(otherOf.values())).stream()
+                .collect(Collectors.toMap(Delivery::getId, Function.identity()));
+        Map<UUID, Delivery> result = new HashMap<>();
+        otherOf.forEach((id, other) -> result.put(id, others.get(other)));
+        return result;
+    }
+
+    /** Numer z literami („WZ/26/12/8858”) to na pewno WZ; same cyfry („66/12/2026”) bywają też numerem faktury. */
+    static boolean certainNote(Delivery delivery) {
+        return delivery.getDocumentNumber() != null && delivery.getDocumentNumber().matches(".*\\p{L}.*");
     }
 
     /**

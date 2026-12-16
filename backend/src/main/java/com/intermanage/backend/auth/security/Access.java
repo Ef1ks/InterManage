@@ -3,7 +3,7 @@ package com.intermanage.backend.auth.security;
 /**
  * Wspólne wyrażenia do {@code @PreAuthorize}, żeby każdy moduł sprawdzał słowniki i kartę artykułu tak samo.
  *
- * <p>Zasady uprawnień (patrz CLAUDE.md, „Uwierzytelnianie i uprawnienia”):
+ * <p>Zasady uprawnień (patrz docs/zasady-uprawnien.md):
  * <ul>
  * <li>VIEW to praca narzędziem: przeglądanie, wyszukiwanie, podpowiedzi, wydruki i pliki. Odczyt nigdy nie wymaga
  * EDIT, poza danymi kont i konfiguracją połączeń.</li>

@@ -1,19 +1,20 @@
 import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { useDockInset } from '@/components/FloatingDock'
 import { KeyboardScreen } from '@/components/KeyboardScreen'
-import { CheckIcon, InboxIcon } from '@/components/icons'
+import { CheckIcon, InboxIcon, RotateIcon, TrashIcon } from '@/components/icons'
 import { Segmented } from '@/components/report-parts'
 import { Badge, Button, Card, ErrorText, Field, Loading, Muted, type BadgeTone } from '@/components/ui'
 import { useAuth } from '@/lib/auth'
 import {
   enqueueDelivery,
+  MAX_DELIVERY_PHOTOS,
   removeQueuedDelivery,
   retryDelivery,
-  takeDeliveryPhoto,
+  takeDeliveryPhotos,
   useDeliveryOutbox,
   useIntakeDeliveries,
   useScanDeliveryDocument,
@@ -37,7 +38,16 @@ const STATUS: Record<IntakeDelivery['status'], { label: string; tone: BadgeTone 
   CANCELLED: { label: 'Anulowana', tone: 'neutral' },
 }
 
-const PHOTO_LABEL: Record<DeliveryPhotoKind, string> = { DOCUMENT: 'Dokument', PALLET: 'Paleta', PARCEL: 'Paczka' }
+const PHOTO_LABEL: Record<DeliveryPhotoKind, { title: string; first: string; next: string }> = {
+  DOCUMENT: { title: 'Dokument', first: 'Zdjęcie dokumentu', next: 'Kolejna strona' },
+  PALLET: { title: 'Paleta', first: 'Zdjęcie palety', next: 'Kolejne zdjęcie palety' },
+  PARCEL: { title: 'Otwarta paczka', first: 'Zdjęcie otwartej paczki', next: 'Kolejne zdjęcie paczki' },
+}
+
+const PHOTO_KINDS: Record<'DOCUMENT' | 'COURIER', DeliveryPhotoKind[]> = {
+  DOCUMENT: ['DOCUMENT', 'PALLET'],
+  COURIER: ['PARCEL'],
+}
 
 /**
  * Przyjęcie dostawy w magazynie: zdjęcie dokumentu (AI odczytuje dostawcę), zdjęcia palety albo otwartej paczki,
@@ -83,8 +93,8 @@ export default function DeliveryIntakeScreen() {
       <Card>
         <Text style={{ color: t.text, fontSize: 17, fontWeight: '700' }}>Nowa dostawa</Text>
         <Muted style={{ lineHeight: 19 }}>
-          Zrób zdjęcie dokumentu i palety. AI odczyta dostawcę z dokumentu. Przy kurierze bez dokumentu zrób zdjęcie
-          otwartej paczki i wpisz, co przyszło.
+          Zrób zdjęcie każdej strony dokumentu i palet. AI odczyta dostawcę z dokumentu. Przy kurierze bez dokumentu
+          zrób zdjęcie otwartej paczki i wpisz, co przyszło.
         </Muted>
         <View style={{ marginTop: 4 }}>
           <Button
@@ -203,48 +213,88 @@ function DeliveryFormScreen({
   const [scanNote, setScanNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  const [scanning, setScanning] = useState(0)
+  /** Skąd jest dostawca: zdjęcie (`uri`) albo wybór magazyniera (`uri` puste). Kolejne strony już go nie zmieniają. */
+  const supplierSource = useRef<{ uri: string | null; documentNumber: string | null } | null>(null)
+  const removed = useRef(new Set<string>())
 
-  const addPhoto = async (photoKind: DeliveryPhotoKind, source: 'camera' | 'library' = 'camera') => {
+  const addPhotos = async (photoKind: DeliveryPhotoKind, source: 'camera' | 'library') => {
     setError(null)
-    const photo = await takeDeliveryPhoto(source, photoKind)
-    if (photo === null) {
-      setError(source === 'camera' ? 'Brak zgody na aparat.' : 'Brak zgody na zdjęcia.')
-      return
+    const free = MAX_DELIVERY_PHOTOS - photos.length
+    if (free <= 0) return setError(`Najwyżej ${MAX_DELIVERY_PHOTOS} zdjęć w jednej dostawie.`)
+    let added: DeliveryPhoto[] | null
+    try {
+      added = await takeDeliveryPhotos(source, photoKind, free)
+    } catch {
+      return setError('Nie udało się wczytać zdjęcia. Spróbuj jeszcze raz.')
     }
-    if (!photo) return
-    if (photoKind !== 'DOCUMENT') {
-      setPhotos((current) => [...current, photo])
-      return
+    if (added === null) return setError(source === 'camera' ? 'Brak zgody na aparat.' : 'Brak zgody na zdjęcia.')
+    const taken = added
+    setPhotos((current) => [...current, ...taken])
+    if (photoKind !== 'DOCUMENT') return
+    for (const photo of taken) await readDocument(photo)
+  }
+
+  /**
+   * Zdjęcie dokumentu od razu do odczytu: pierwsze czytelne wypełnia dostawcę, każde dostaje obrót, żeby tekst był
+   * prosto. W tym czasie można robić następne. Bez sieci zdjęcie zostaje w telefonie i pójdzie z kolejką.
+   */
+  const readDocument = async (photo: DeliveryPhoto) => {
+    if (removed.current.has(photo.uri)) return
+    setScanning((count) => count + 1)
+    try {
+      const result = await scan.mutateAsync(photo)
+      if (removed.current.has(photo.uri)) return
+      setPhotos((current) =>
+        current.map((item) =>
+          item.uri === photo.uri
+            ? { ...item, photoId: result.photoId, rotation: item.rotation || (result.rotation ?? 0) }
+            : item,
+        ),
+      )
+      if (result.documentNumber) setDocumentNumber((current) => current || (result.documentNumber ?? ''))
+      if (result.documentDate) setDocumentDate((current) => current ?? result.documentDate)
+      if (supplierSource.current) return
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined)
+      if (result.supplier) {
+        supplierSource.current = { uri: photo.uri, documentNumber: result.documentNumber }
+        setSupplier(result.supplier)
+        setRecognized(true)
+        setManualSupplier(false)
+        setScanNote(`Rozpoznany dostawca: ${result.supplier.name}`)
+      } else if (result.readFailed) {
+        setScanNote('Nie udało się odczytać dokumentu. Wybierz dostawcę z listy.')
+      } else if (result.name || result.nip) {
+        supplierSource.current = { uri: photo.uri, documentNumber: result.documentNumber }
+        setManualSupplier(true)
+        setSupplierName(result.name ?? '')
+        setSupplierNip(result.nip ?? '')
+        setScanNote('Dostawcy z dokumentu nie ma na liście sklepu. Sprawdź nazwę i NIP.')
+      } else {
+        setScanNote('Nie widać dostawcy na zdjęciu. Wybierz go z listy.')
+      }
+    } catch {
+      setScanNote('Brak połączenia: zdjęcie pójdzie z dostawą. Wybierz dostawcę z listy.')
+    } finally {
+      setScanning((count) => count - 1)
     }
-    // Zdjęcie dokumentu od razu do odczytu dostawcy; bez sieci zostaje w telefonie i pójdzie z kolejką.
-    setScanNote(null)
-    scan.mutate(photo, {
-      onSuccess: (result) => {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined)
-        setPhotos((current) => [...current, { ...photo, photoId: result.photoId }])
-        if (result.documentNumber && !documentNumber) setDocumentNumber(result.documentNumber)
-        if (result.documentDate) setDocumentDate(result.documentDate)
-        if (result.supplier) {
-          setSupplier(result.supplier)
-          setRecognized(true)
-          setManualSupplier(false)
-          setScanNote(`Rozpoznany dostawca: ${result.supplier.name}`)
-        } else if (result.readFailed) {
-          setScanNote('Nie udało się odczytać dokumentu. Wybierz dostawcę z listy.')
-        } else if (result.name || result.nip) {
-          setManualSupplier(true)
-          setSupplierName(result.name ?? '')
-          setSupplierNip(result.nip ?? '')
-          setScanNote('Dostawcy z dokumentu nie ma na liście sklepu. Sprawdź nazwę i NIP.')
-        } else {
-          setScanNote('Nie widać dostawcy na zdjęciu. Wybierz go z listy.')
-        }
-      },
-      onError: () => {
-        setPhotos((current) => [...current, photo])
-        setScanNote('Brak połączenia: zdjęcie pójdzie z dostawą. Wybierz dostawcę z listy.')
-      },
-    })
+  }
+
+  const rotatePhoto = (uri: string) =>
+    setPhotos((current) =>
+      current.map((item) => (item.uri === uri ? { ...item, rotation: ((item.rotation ?? 0) + 90) % 360 } : item)),
+    )
+
+  const removePhoto = (uri: string) => {
+    removed.current.add(uri)
+    // Zdjęcie złego dokumentu do powtórki: następne znowu wypełni dostawcę, numer i datę.
+    const source = supplierSource.current
+    if (source?.uri === uri) {
+      supplierSource.current = null
+      setDocumentNumber((current) => (current === source.documentNumber ? '' : current))
+      setDocumentDate(null)
+    }
+    setPhotos((current) => current.filter((item) => item.uri !== uri))
   }
 
   const matches = (() => {
@@ -254,6 +304,11 @@ function DeliveryFormScreen({
       .filter((item) => normalize(item.name).includes(wanted) || (item.nip ?? '').includes(wanted))
       .slice(0, 6)
   })()
+
+  // Po zmianie rodzaju dostawy zrobione już zdjęcia innego rodzaju dalej widać, bo też pójdą z dostawą.
+  const sections = (Object.keys(PHOTO_LABEL) as DeliveryPhotoKind[]).filter(
+    (photoKind) => PHOTO_KINDS[kind].includes(photoKind) || photos.some((photo) => photo.kind === photoKind),
+  )
 
   const submit = async () => {
     setError(null)
@@ -315,44 +370,42 @@ function DeliveryFormScreen({
 
         <Card>
           <Text style={[styles.title, { color: t.text }]}>Zdjęcia</Text>
-          {photos.length > 0 ? (
-            <View style={styles.photos}>
-              {photos.map((photo, index) => (
-                <Pressable
-                  key={`${photo.uri}-${index}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Usuń zdjęcie: ${PHOTO_LABEL[photo.kind]}`}
-                  onLongPress={() => setPhotos((current) => current.filter((_, i) => i !== index))}
-                >
-                  <Image source={{ uri: photo.uri }} style={styles.thumb} contentFit="cover" />
-                  <Text style={{ color: t.mutedText, fontSize: 12, marginTop: 4 }}>{PHOTO_LABEL[photo.kind]}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-          {photos.length > 0 ? <Muted>Przytrzymaj zdjęcie, żeby je usunąć.</Muted> : null}
-          {scan.isPending ? (
+          {sections.map((photoKind) => {
+            const label = PHOTO_LABEL[photoKind]
+            const ofKind = photos.filter((photo) => photo.kind === photoKind)
+            return (
+              <View key={photoKind} style={styles.section}>
+                <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>
+                  {ofKind.length > 0 ? `${label.title} (${ofKind.length})` : label.title}
+                </Text>
+                {ofKind.length > 0 ? (
+                  <View style={styles.photos}>
+                    {ofKind.map((photo, index) => (
+                      <PhotoTile
+                        key={photo.uri}
+                        photo={photo}
+                        label={`${label.title} ${index + 1}`}
+                        onRotate={() => rotatePhoto(photo.uri)}
+                        onRemove={() => removePhoto(photo.uri)}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+                <Button
+                  title={ofKind.length > 0 ? label.next : label.first}
+                  variant={ofKind.length > 0 ? 'secondary' : 'primary'}
+                  onPress={() => void addPhotos(photoKind, 'camera')}
+                />
+                <Button title="Z galerii" variant="ghost" onPress={() => void addPhotos(photoKind, 'library')} />
+              </View>
+            )
+          })}
+          {scanning > 0 ? (
             <View style={styles.inline}>
               <ActivityIndicator color={t.text} />
-              <Text style={{ color: t.text, fontWeight: '600' }}>Odczytuję dostawcę…</Text>
+              <Text style={{ color: t.text, fontWeight: '600' }}>Odczytuję dokument…</Text>
             </View>
-          ) : (
-            <View style={{ gap: 10 }}>
-              {kind === 'DOCUMENT' ? (
-                <>
-                  <Button title="Zdjęcie dokumentu" onPress={() => void addPhoto('DOCUMENT')} />
-                  <Button title="Zdjęcie palety" variant="secondary" onPress={() => void addPhoto('PALLET')} />
-                </>
-              ) : (
-                <Button title="Zdjęcie otwartej paczki" onPress={() => void addPhoto('PARCEL')} />
-              )}
-              <Button
-                title="Z galerii"
-                variant="ghost"
-                onPress={() => void addPhoto(kind === 'DOCUMENT' ? 'DOCUMENT' : 'PARCEL', 'library')}
-              />
-            </View>
-          )}
+          ) : null}
           {scanNote ? <Muted>{scanNote}</Muted> : null}
         </Card>
 
@@ -396,6 +449,7 @@ function DeliveryFormScreen({
                   key={item.id}
                   accessibilityRole="button"
                   onPress={() => {
+                    supplierSource.current = { uri: null, documentNumber: null }
                     setSupplier(item)
                     setRecognized(false)
                     setSearch('')
@@ -414,6 +468,7 @@ function DeliveryFormScreen({
                 title="Dostawcy nie ma na liście"
                 variant="ghost"
                 onPress={() => {
+                  supplierSource.current = { uri: null, documentNumber: null }
                   setManualSupplier(true)
                   setSupplierName(search.trim())
                 }}
@@ -482,10 +537,55 @@ function DeliveryFormScreen({
         </Card>
 
         {error ? <ErrorText>{error}</ErrorText> : null}
-        <Button title="Wyślij dostawę" onPress={() => void submit()} loading={sending} disabled={scan.isPending} />
+        <Button title="Wyślij dostawę" onPress={() => void submit()} loading={sending} disabled={scanning > 0} />
         <Button title="Anuluj" variant="ghost" onPress={onCancel} />
       </ScrollView>
     </KeyboardScreen>
+  )
+}
+
+/** Miniatura w położeniu, w jakim zobaczy ją druga osoba, z obrotem i usunięciem pod spodem. */
+function PhotoTile({
+  photo,
+  label,
+  onRotate,
+  onRemove,
+}: {
+  photo: DeliveryPhoto
+  label: string
+  onRotate: () => void
+  onRemove: () => void
+}) {
+  const t = useTheme()
+  return (
+    <View style={styles.tile}>
+      <View style={styles.thumb}>
+        <Image
+          source={{ uri: photo.uri }}
+          accessibilityLabel={label}
+          style={[styles.thumbImage, { transform: [{ rotate: `${photo.rotation ?? 0}deg` }] }]}
+          contentFit="cover"
+        />
+      </View>
+      <View style={styles.tileActions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Obróć: ${label}`}
+          onPress={onRotate}
+          style={({ pressed }) => [styles.tileButton, { backgroundColor: t.muted, opacity: pressed ? 0.7 : 1 }]}
+        >
+          <RotateIcon color={t.text} size={20} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Usuń: ${label}`}
+          onPress={onRemove}
+          style={({ pressed }) => [styles.tileButton, { backgroundColor: t.muted, opacity: pressed ? 0.7 : 1 }]}
+        >
+          <TrashIcon color={t.text} size={20} />
+        </Pressable>
+      </View>
+    </View>
   )
 }
 
@@ -495,6 +595,11 @@ const styles = StyleSheet.create({
   inline: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, borderWidth: 1 },
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  thumb: { width: 84, height: 84, borderRadius: 10 },
+  section: { gap: 10, marginTop: 6 },
+  tile: { width: 104, gap: 8 },
+  thumb: { width: 104, height: 104, borderRadius: 10, overflow: 'hidden' },
+  thumbImage: { width: '100%', height: '100%' },
+  tileActions: { flexDirection: 'row', gap: 8 },
+  tileButton: { flex: 1, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   option: { padding: 12, borderRadius: 12, borderWidth: 1, gap: 2 },
 })

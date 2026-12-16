@@ -1728,6 +1728,202 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("wynik nie doszedł")));
     }
 
+    /**
+     * Kartoteka bez faktury: plik nowego artykułu, jego makro i od razu makro kaucji albo PLU. Nieudany etap wraca po
+     * „Ponów”, a towar na wagę dostaje wolny kod 24.
+     */
+    @Test
+    void newArticleGoesThroughFileAndCardMacros() throws Exception {
+        String supplierId = newArticleStore();
+        String kasa = addAgent("Kasa");
+        poll(kasa, "1.14");
+
+        String cola = newArticle(articleJson(supplierId, "5900398100038", "NAPOJ MANGO 0,5L", false, "70"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.ean").value("5900398100038"))
+                .andExpect(jsonPath("$.status").value("LOADING"))
+                .andReturn().getResponse().getContentAsString();
+        String colaId = JsonPath.read(cola, "$.id");
+        // Ten sam kod drugi raz, kod wagi bez zaznaczenia, zła kaucja, dostawca bez numeru i sam podgląd.
+        newArticle(articleJson(supplierId, "5900398100038", "NAPOJ MANGO", false, null)).andExpect(status().isConflict());
+        newArticle(articleJson(supplierId, "2400100000000", "SER", false, null)).andExpect(status().isBadRequest());
+        newArticle(articleJson(supplierId, "5900398100045", "NAPOJ", false, "71")).andExpect(status().isBadRequest());
+        newArticle(articleJson(UUID.randomUUID().toString(), "5900398100045", "NAPOJ", false, null))
+                .andExpect(status().isBadRequest());
+        Cookie viewer = employee("{\"DATA_ENTRY\":\"VIEW\"}");
+        mvc.perform(post(newArticles("")).cookie(viewer).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(articleJson(supplierId, "5900398100045", "NAPOJ", false, null)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(newArticles("")).cookie(viewer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+
+        // Plik wczytany: od razu makro kaucji z kodem towaru.
+        savedByAgent(kasa, colaId);
+        String fileJob = awaitProductJob(0);
+        String macro = run(kasa, fileJob, true);
+        assertThat(macro).contains("a152{Enter}");
+        for (int i = 0; i < 50 && drafts() == 0; i++) {
+            Thread.sleep(100);
+        }
+        assertThat(drafts()).isEqualTo(1);
+        String depositJob = awaitCardJob(colaId, null);
+        mvc.perform(get(base() + "/" + depositJob).cookie(owner)).andExpect(jsonPath("$.kind").value("DEPOSIT"));
+        assertThat(run(kasa, depositJob, false)).contains("5900398100038");
+        awaitStatus(colaId, "FAILED");
+        mvc.perform(delete(newArticles("/" + colaId)).cookie(owner).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(newArticles("")).cookie(owner)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(newArticles("/" + colaId + "/restore")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.articleLoaded").value(true));
+        poll(kasa, "1.14");
+        mvc.perform(post(newArticles("/" + colaId + "/retry")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CARD"));
+        run(kasa, awaitCardJob(colaId, depositJob), true);
+        awaitStatus(colaId, "DONE");
+        mvc.perform(delete(newArticles("/" + colaId)).cookie(owner).with(csrf())).andExpect(status().isConflict());
+
+        // Na wagę: wolny kod 24, po nieudanym pliku „Ponów”, potem makro PLU.
+        poll(kasa, "1.14");
+        String cheese = newArticle(articleJson(supplierId, null, "SER GOUDA", true, null))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String cheeseId = JsonPath.read(cheese, "$.id");
+        assertThat(JsonPath.<String>read(cheese, "$.ean")).startsWith("24").hasSize(13);
+        String second = JsonPath.read(newArticle(articleJson(supplierId, null, "SER EDAM", true, null))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.ean");
+        assertThat(second).isNotEqualTo(JsonPath.read(cheese, "$.ean"));
+        savedByAgent(kasa, cheeseId);
+        run(kasa, awaitProductJob(1), false);
+        awaitStatus(cheeseId, "FAILED");
+        poll(kasa, "1.14");
+        mvc.perform(post(newArticles("/" + cheeseId + "/retry")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("LOADING"));
+        run(kasa, awaitProductJob(2), true);
+        String pluJob = awaitCardJob(cheeseId, null);
+        mvc.perform(get(base() + "/" + pluJob).cookie(owner)).andExpect(jsonPath("$.kind").value("PLU_CODES"));
+        run(kasa, pluJob, true);
+        awaitStatus(cheeseId, "DONE");
+    }
+
+    /** Plik, którego automat nie wczyta, wczytuje człowiek; niezapisany plik znika przy anulowaniu i wraca. */
+    @Test
+    void newArticleConfirmedByHandAndCancelled() throws Exception {
+        String supplierId = newArticleStore();
+        automatic("PRODUCT_FILE_MACRO", false);
+        String kasa = addAgent("Kasa");
+        poll(kasa, "1.14");
+        String id = JsonPath.read(newArticle(articleJson(supplierId, "5900398100038", "BATON", false, null))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(post(newArticles("/" + id + "/confirm")).cookie(owner).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(delete(newArticles("/" + id)).cookie(owner).with(csrf())).andExpect(status().isNoContent());
+        assertThat(waitingFiles()).isZero();
+        mvc.perform(post(newArticles("/" + id + "/restore")).cookie(owner).with(csrf())).andExpect(status().isOk());
+        assertThat(waitingFiles()).isEqualTo(1);
+        savedByAgent(kasa, id);
+        awaitStatus(id, "LOAD_BY_HAND");
+        mvc.perform(post(newArticles("/" + id + "/confirm")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+        assertThat(drafts()).isEqualTo(1);
+        // Założony, ale jeszcze bez raportu kartoteki: drugi raz nie.
+        newArticle(articleJson(supplierId, "5900398100038", "BATON", false, null)).andExpect(status().isConflict());
+    }
+
+    /** Sklep z agentem, dostawcą z numerem, podrodziną i kaucją 70; zwraca dostawcę. */
+    private String newArticleStore() throws Exception {
+        mvc.perform(put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String nomenclatureImport = jdbc.queryForObject("""
+                insert into nomenclature_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    missing_count)
+                values (?::uuid, 'nomenklatury.pdf', 3, 3, 0, 0) returning id::text""", String.class, storeId);
+        for (String code : List.of("66", "6601", "660101")) {
+            jdbc.update("""
+                    insert into nomenclatures (store_id, code, level, parent_id, name, last_import_id)
+                    values (?::uuid, ?, ?, (select id from nomenclatures where store_id = ?::uuid and code = ?), ?,
+                        ?::uuid)""", storeId, code,
+                    code.length() == 2 ? "REGION" : code.length() == 4 ? "FAMILY" : "SUBFAMILY", storeId,
+                    code.substring(0, code.length() - 2), "Pozycja " + code, nomenclatureImport);
+        }
+        String deposits = jdbc.queryForObject("""
+                insert into deposit_kind_imports (store_id, file_name, report_generated_at, total_rows, created_count,
+                    updated_count, missing_count)
+                values (?::uuid, 'kaucje.xlsx', now(), 1, 1, 0, 0) returning id::text""", String.class, storeId);
+        jdbc.update("""
+                insert into deposit_kinds (store_id, code, name, vat_code, value, first_import_id, last_import_id)
+                values (?::uuid, 70, 'KAUCJA PUSZKA METALOWA', 7, 0.50, ?::uuid, ?::uuid)""", storeId, deposits,
+                deposits);
+        return jdbc.queryForObject("""
+                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '0152',
+                    'GOBARTO', '5252344078') returning id::text""", String.class, storeId);
+    }
+
+    private static String articleJson(String supplierId, String ean, String name, boolean weighed, String deposit) {
+        return """
+                {"ean":%s,"name":"%s","brand":"MARKA","unit":"szt.","netContent":1,"subfamilyCode":"660101",
+                 "vatPercent":23,"purchasePrice":2.49,"salePrice":3.99,"supplierId":"%s","depositCode":%s,
+                 "weighed":%s%s}""".formatted(ean == null ? "null" : "\"" + ean + "\"", name, supplierId, deposit,
+                weighed, weighed ? ",\"pluSection\":\"1\",\"labelFormat\":\"83\",\"shelfLifeDays\":4" : "");
+    }
+
+    private String newArticles(String path) {
+        return "/api/stores/" + storeId + "/new-articles" + path;
+    }
+
+    private ResultActions newArticle(String content) throws Exception {
+        return mvc.perform(post(newArticles("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(content));
+    }
+
+    private int waitingFiles() {
+        return jdbc.queryForObject("""
+                select count(*) from store_file_queue where store_id = ?::uuid and saved_at is null
+                  and removed_at is null""", Integer.class, storeId);
+    }
+
+    /** Agent zapisał plik tego artykułu w folderze sklepu. */
+    private void savedByAgent(String key, String articleId) throws Exception {
+        String item = jdbc.queryForObject("select file_item_id::text from new_articles where id = ?::uuid",
+                String.class, articleId);
+        MvcResult wait = mvc.perform(get("/api/store-agent/file-queue/wait?timeout=5")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + key)).andReturn();
+        if (wait.getRequest().isAsyncStarted()) {
+            wait.getAsyncResult(5_000);
+        }
+        agentPost(key, "/file-queue/" + item + "/saved", "").andExpect(status().isNoContent());
+    }
+
+    /** Makro uruchomione i zakończone na komputerze sklepu; zwraca jego treść. */
+    private String run(String key, String job, boolean ok) throws Exception {
+        poll(key, "1.14");
+        String started = agentPost(key, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        agentPost(key, "/macro-jobs/" + job + "/finish", "{\"ok\":" + ok + ",\"message\":\"\"}")
+                .andExpect(status().isNoContent());
+        return JsonPath.read(started, "$.macro");
+    }
+
+    private String awaitCardJob(String articleId, String previous) throws Exception {
+        String job = null;
+        for (int i = 0; i < 50 && (job == null || job.equals(previous)); i++) {
+            Thread.sleep(100);
+            job = jdbc.queryForObject("select card_job_id::text from new_articles where id = ?::uuid", String.class,
+                    articleId);
+        }
+        assertThat(job).isNotNull().isNotEqualTo(previous);
+        return job;
+    }
+
+    private void awaitStatus(String articleId, String expected) throws Exception {
+        String current = null;
+        for (int i = 0; i < 50 && !expected.equals(current); i++) {
+            Thread.sleep(100);
+            List<String> found = JsonPath.read(mvc.perform(get(newArticles("")).cookie(owner)).andReturn()
+                    .getResponse().getContentAsString(), "$[?(@.id == '" + articleId + "')].status");
+            current = found.isEmpty() ? null : found.getFirst();
+        }
+        assertThat(current).isEqualTo(expected);
+    }
+
     private ResultActions cancel(String job) throws Exception {
         return mvc.perform(post(base() + "/" + job + "/cancel").cookie(owner).with(csrf())).andExpect(status().isOk());
     }

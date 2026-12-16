@@ -3712,8 +3712,10 @@ export type PromotionInvoiceArticle = {
   invoiceName: string | null
   unit: string | null
   quantity: number
-  /** Cena netto jednostki z faktury. */
+  /** Cena netto sztuki z faktury; przy nieznanym `packSize` cena jednostki `unit`. */
   price: number | null
+  /** Sztuk w jednostce z faktury (karton przeliczony po cenie z przyjęć); `null` = nie wiadomo. */
+  packSize: number | null
   /** Średnia cena netto z innych przyjęć z 12 miesięcy (`deliveries`), bez nich `null`. */
   averagePrice: number | null
   deliveries: number
@@ -6995,8 +6997,11 @@ export type IntakeDelivery = {
   frozenTemperature: number | null
   /** Temperatura poza normą przyjęcia (chłodzone do 8 °C, mrożone do -15 °C). */
   temperatureAlert: boolean
-  /** `path` = adres zdjęcia (`/api/...`); `null` po 60 dniach (zdjęcie usunięte). */
-  photos: { id: string; kind: DeliveryPhotoKind; path: string | null; expiresAt: string }[]
+  /**
+   * `path` = adres zdjęcia (`/api/...`); `null` po 60 dniach (zdjęcie usunięte). `rotation`: o ile stopni w prawo
+   * obrócić je przy pokazywaniu (0, 90, 180, 270).
+   */
+  photos: { id: string; kind: DeliveryPhotoKind; path: string | null; expiresAt: string; rotation: number }[]
   createdBy: string
   createdAt: string
   confirmedBy: string | null
@@ -7015,6 +7020,8 @@ export type DeliveryStage =
   | 'WAITING_INVOICE'
   /** Ten sam dokument zgłoszony drugi raz (patrz `DeliveryProgress.duplicate`). */
   | 'DUPLICATE'
+  /** WZ jest na fakturze, którą ma inna dostawa (patrz `DeliveryProgress.sharedInvoice`). */
+  | 'SHARED_INVOICE'
   | 'WAITING_CORRECTION'
   | 'ALREADY_ENTERED'
   | 'READY'
@@ -7054,6 +7061,8 @@ export type DeliveryProgress = {
   xmlRegenerable: boolean
   /** Inna dostawa sklepu z tym samym numerem dokumentu (zgłoszona wcześniej albo już z fakturą). */
   duplicate: DeliveryDuplicate | null
+  /** Dostawa z fakturą, na której jest też WZ tej dostawy (jedna faktura za kilka WZ). */
+  sharedInvoice: DeliveryDuplicate | null
 }
 
 export type DeliveryDuplicate = {

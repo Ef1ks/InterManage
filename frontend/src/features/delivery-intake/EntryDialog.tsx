@@ -29,6 +29,7 @@ import { formatPrice, formatQuantity } from '@/features/documents/format'
 import { useSalesNomenclatures } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError } from '@/lib/api'
+import { isLooseGoods, withoutMeasure } from '@/lib/loose-goods'
 import { marginOf } from '@/lib/margin'
 import type { EntryLineEdit, EntryLinePrice, EntryProposalLine, IntakeDelivery } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -408,7 +409,13 @@ export function EntryDialog({
                                 loading={nomenclatures.isPending}
                                 value={(draft.subfamilyCode ?? line.subfamilyCode ?? '') || null}
                                 onChange={(code) => {
-                                  edit(line.no, { subfamilyCode: code })
+                                  // Towar na luz nie ma gramatury w nazwie.
+                                  const name = draft.name ?? line.name
+                                  const loose = name && isLooseGoods(code, line.invoiceUnit, name, line.invoiceName)
+                                  edit(line.no, {
+                                    subfamilyCode: code,
+                                    ...(loose ? { name: withoutMeasure(name) } : {}),
+                                  })
                                   recalcPrice(line, code, false)
                                 }}
                                 proposals={line.subfamilyProposals}

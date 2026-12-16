@@ -51,7 +51,7 @@ export function priceConflicts(rows: DataEntryRow[]) {
 }
 
 /** Cena średnia ważona ilością (wartość netto / ilość); bez ilości albo z ceną na minusie zwykła średnia cen. */
-function averagePrice(group: DataEntryRow[]) {
+export function averagePrice(group: DataEntryRow[]) {
   const priced = group.filter((row) => row.unitNet !== null)
   if (priced.length === 0) return null
   const quantity = priced.reduce((sum, row) => sum + (row.quantity ?? 0), 0)

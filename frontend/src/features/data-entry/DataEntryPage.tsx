@@ -142,6 +142,7 @@ import {
 } from './api'
 import { DataEntryGrid, type FooterCell, type GridFooter, type GridHandle } from './DataEntryGrid'
 import {
+  averagePrice,
   duplicateGroups,
   eanDuplicateGroups,
   priceConflicts,
@@ -1283,12 +1284,21 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   // Do „Ustaw promocje”: zaznaczone artykuły (od dwóch, bo sam kursor też zaznacza wiersz), bez zaznaczenia widoczne.
   const navigate = useNavigate()
   const promoSource = chosenArticles.length > 1 ? chosenArticles : viewRows.filter(isArticle)
-  const promoCodes = [
-    ...new Set(
-      promoSource.filter((row) => !row.eanFallback && /^(\d{1,6}|\d{8,14})$/.test(row.ean)).map((row) => row.ean),
-    ),
-  ]
-  const sendToPromoSetup = () => navigate(promoSetupPath, { state: { promoCodes } satisfies PromoSetupHandoff })
+  const promoRows = promoSource.filter((row) => !row.eanFallback && /^(\d{1,6}|\d{8,14})$/.test(row.ean))
+  const promoCodes = [...new Set(promoRows.map((row) => row.ean))]
+  const sendToPromoSetup = () => {
+    // Cena zakupu z tabeli; kilka wierszy artykułu = średnia ważona ilością, bez gratisów.
+    const promoPurchases: NonNullable<PromoSetupHandoff['promoPurchases']> = []
+    for (const code of promoCodes) {
+      const priced = promoRows.filter((row) => row.ean === code && row.unitNet !== null && row.unitNet > 0)
+      const price = averagePrice(priced)
+      const row = priced[0]
+      if (price !== null && row.itm8) {
+        promoPurchases.push({ code, itm8: row.itm8, unit: row.invoiceUnit, name: row.invoiceName, price })
+      }
+    }
+    navigate(promoSetupPath, { state: { promoCodes, promoPurchases } satisfies PromoSetupHandoff })
+  }
   // Do „Zakupu mięsa”: zaznaczone artykuły (od dwóch), bez zaznaczenia wszystkie z ceną; artykuły są już dopasowane.
   const canEnterMeat = useCan('MEAT_PURCHASES', 'EDIT')
   const meatQueryClient = useQueryClient()

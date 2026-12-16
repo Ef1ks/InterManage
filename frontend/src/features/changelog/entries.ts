@@ -34,6 +34,78 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-16',
     changes: [
       {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe artykuły w Mercalys',
+        text: 'Automatyczne wczytanie pliku z nowymi artykułami nie zatrzymuje się już od razu, gdy Mercalys po wczytaniu pliku wolno otwiera listę artykułów. Komputer czeka na każdy ekran do kilku minut i w razie potrzeby otwiera go ponownie, a na koniec integracji czeka do 45 minut zamiast 10.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystentowi można wysłać zdjęcie produktu (aparatem, z pliku albo wklejone) lub podać jego nazwę czy kod EAN, a znajdzie go w kartotece. Gdy towaru u nas nie ma, pokaże dane z innych sklepów, do których masz dostęp.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Napisz „mam ten towar i się nie czyta” i dodaj zdjęcie: asystent sprawdzi kod z opakowania i zaproponuje artykuł, do którego należy, także MIX kilku smaków. „Dopnij kod” zapisuje go na liście „Kody do dopięcia”. Na razie kod trzeba jeszcze wpisać w Mercalys ręcznie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Gdy towaru nie ma wcale, asystent pokaże przycisk „Załóż kartotekę”. Formularz jest już wypełniony danymi z faktury, innego sklepu albo propozycją AI. Po zatwierdzeniu komputer sklepu zakłada artykuł w Mercalys i od razu ustawia kaucję, a towarowi na wagę nadaje kod i PLU. Stan widać pod odpowiedzią i w „Nowe kartoteki”.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy i Wprowadzanie danych',
+        text: 'Nazwa nowego artykułu sprzedawanego na luz (cukierki, wędliny, sery i inne towary na wagę) nie ma już gramatury, np. „FLAKSI COCOA LUZ” zamiast „FLAKSI COCOA LUZ 500G”. Małe opakowania na sztuki dalej ją mają.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Nowy artykuł kupiony wyjątkowo tanio (wyprzedaż albo promocja dostawcy) dostaje cenę sugerowaną taką, jak podobne artykuły w sklepie, np. 35,99 zł zamiast 0,49 zł. Uwaga o niskiej cenie zakupu zostaje, żeby ktoś tę cenę sprawdził.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Zapis w nazwie typu „M33 10/8” (karton 10 opakowań po 8 sztuk w środku) nie dzieli już ceny opakowania: do sklepu wchodzi całe opakowanie z ceną z faktury.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'W podglądzie zdjęć dostawy można obrócić zdjęcie w lewo albo w prawo (obrót zostaje zapisany dla wszystkich) oraz wydrukować jedno zdjęcie albo wszystkie, każde na osobnej kartce. Zdjęcie dokumentu zrobione bokiem albo do góry nogami obraca się samo.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Przyjęcie dostaw',
+        text: 'Do dostawy można dodać kilka zdjęć dokumentu (każdą stronę) i kilka zdjęć palety, także kilka naraz z galerii, razem do 20. Pod zdjęciem są przyciski obrotu i usunięcia, a w czasie odczytu dokumentu można robić następne zdjęcia.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Dostawa, której NIP dostawcy odczytał się ze zdjęcia z błędem w jednej cyfrze, sama dostaje właściwego dostawcę z listy i fakturę z KSeF. Wcześniej czekała na fakturę bez końca. Dotyczy też dostaw już zgłoszonych.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Jedna faktura za kilka WZ: gdy WZ dostawy jest na fakturze, którą ma już inna dostawa, karta pokazuje „Na fakturze innej dostawy” z numerem tej faktury i nie czeka na własną. Po wprowadzeniu tamtej dostawy ta sama przechodzi do „Wprowadzone”. Zostaje do sprawdzenia, gdy ma rozbieżność ilości albo numer z samych cyfr.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Faktura przypina się sama także wtedy, gdy z dokumentu odczytał się numer bez „FS” lub „FV” (np. „90/12/2026”), oraz gdy dostawa ma samą nazwę dostawcy bez NIP-u. Numer, który pasuje i do faktury, i do WZ na innej fakturze, dalej czeka na wybór ze zdjęcia albo ręczny.',
+      },
+      {
         kind: 'changed',
         area: 'Aplikacja',
         topic: 'Import danych',
@@ -43,7 +115,7 @@ export const CHANGELOG: Release[] = [
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Ustaw promocje',
-        text: 'W trybie Makro przycisk „Z faktury” dodaje do promocji artykuły z faktury z KSeF, bez skanowania i kopiowania kodów. Fakturę znajdziesz po dostawcy, kwocie, numerze albo produkcie, który na niej jest. Przy każdym artykule widać cenę z tej faktury i średnią cenę z dostaw, a do promocji trafiają tylko zaznaczone.',
+        text: 'W trybie Makro przycisk „Z faktury” dodaje do promocji artykuły z faktury z KSeF, bez skanowania i kopiowania kodów. Fakturę znajdziesz po dostawcy, kwocie, numerze albo produkcie, który na niej jest. Przy każdym artykule widać cenę z tej faktury i średnią cenę z dostaw, a do promocji trafiają tylko zaznaczone. Cena z faktury wchodzi w kolumnę „Ost. zakup” (z podpisem „z faktury”) i od niej liczy się marża. Tak samo działa cena zakupu artykułów przeniesionych z Wprowadzania danych (podpis „z tabeli”). Cena za karton sama dzieli się na sztuki po cenie z wcześniejszych dostaw, a gdy nie da się tego ustalić, przy cenie jest żółty znak zapytania.',
       },
       {
         kind: 'changed',

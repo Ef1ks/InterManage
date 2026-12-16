@@ -25,9 +25,9 @@ import { parseNumber } from '@/features/data-entry/grid-values'
 import { formatDocumentDate, formatMoney, formatPercent, formatPrice } from '@/features/documents/format'
 import { todayIso } from '@/lib/dates'
 import { cn } from '@/lib/utils'
-import type { PromoMode, PromoRow, PromoTile } from '@/store/promoSetupDraftSlice'
+import type { InvoicePurchase, PromoMode, PromoRow, PromoTile } from '@/store/promoSetupDraftSlice'
 
-import { hasPeriod, macroRows, pastedCodes, promoMargin, rowEndError } from './promo-rows'
+import { hasPeriod, macroRows, pastedCodes, promoMargin, purchasePriceOf, rowEndError } from './promo-rows'
 
 const NO_DISCOUNT = 'brak'
 
@@ -170,7 +170,10 @@ export function PromoTileCard(props: Props) {
             <tr>
               <th className="w-32 px-2 py-1.5 font-medium">EAN / ITM8</th>
               <th className="px-2 py-1.5 font-medium">Nazwa i marka</th>
-              <th className="w-16 px-2 py-1.5 text-right font-medium" title="Cena netto z ostatniego przyjęcia">
+              <th
+                className="w-16 px-2 py-1.5 text-right font-medium"
+                title="Cena netto z ostatniego przyjęcia albo z dokumentu, z którego dodano artykuł"
+              >
                 Ost. zakup
               </th>
               <th className="w-16 px-2 py-1.5 text-right font-medium" title="Cena z kartoteki, bez trwającej promocji">
@@ -286,6 +289,39 @@ export function PromoTileCard(props: Props) {
   )
 }
 
+/** Podpis ceny z dokumentu; jednostka, której nie dało się podzielić na sztuki, jest do sprawdzenia. */
+function PurchaseNote({ purchase }: { purchase: InvoicePurchase }) {
+  if (purchase.packSize === null) {
+    return (
+      <span className="block truncate rounded-md bg-amber-200 px-1 text-xs text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
+        za {purchase.unit}?
+      </span>
+    )
+  }
+  return (
+    <span className="block text-xs whitespace-nowrap text-muted-foreground">
+      {purchase.invoice ? 'z faktury' : 'z tabeli'}
+    </span>
+  )
+}
+
+/** Skąd jest cena zakupu w wierszu. */
+function purchaseSource({ article, invoicePurchase }: PromoRow) {
+  if (invoicePurchase) {
+    const { invoice, unit, packSize } = invoicePurchase
+    const source = invoice
+      ? `Faktura ${invoice.number} z ${formatDocumentDate(invoice.issueDate)}`
+      : 'Tabela wprowadzania danych'
+    if (packSize === null) return `${source}. Nie wiadomo, ile sztuk jest w „${unit}”: cena może być za całe opakowanie`
+    return packSize > 1
+      ? `${source}, cena netto sztuki (w „${unit}” jest ${packSize} szt.)`
+      : `${source}, cena netto${unit ? ` za ${unit}` : ''}`
+  }
+  return article?.lastPurchaseDate
+    ? `Przyjęcie z ${formatDocumentDate(article.lastPurchaseDate)}`
+    : 'Bez przyjęcia, cena z kartoteki'
+}
+
 function Row({
   row,
   active,
@@ -329,15 +365,9 @@ function Row({
               {article.draft && ' · czeka na raport'}
             </p>
           </td>
-          <td
-            className="px-2 py-1 text-right tabular-nums"
-            title={
-              article.lastPurchaseDate
-                ? `Przyjęcie z ${formatDocumentDate(article.lastPurchaseDate)}`
-                : 'Bez przyjęcia, cena z kartoteki'
-            }
-          >
-            {formatPrice(article.lastPurchasePrice)}
+          <td className="px-2 py-1 text-right tabular-nums" title={purchaseSource(row)}>
+            {formatPrice(purchasePriceOf(row))}
+            {row.invoicePurchase && <PurchaseNote purchase={row.invoicePurchase} />}
           </td>
           <td className="px-2 py-1 text-right tabular-nums">{formatMoney(article.regularPrice)}</td>
         </>

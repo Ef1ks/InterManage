@@ -7,13 +7,18 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.validation.Valid;
+
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.promotion.dto.PromotionInvoiceArticle;
 import com.intermanage.backend.promotion.dto.PromotionInvoices;
+import com.intermanage.backend.promotion.dto.PromotionPurchases;
 import com.intermanage.backend.promotion.dto.PromotionSetupArticle;
 import com.intermanage.backend.promotion.service.PromotionInvoiceService;
 import com.intermanage.backend.promotion.service.PromotionSetupService;
@@ -51,5 +56,12 @@ public class PromotionSetupController {
     public List<PromotionInvoiceArticle> invoice(@PathVariable UUID storeId, @PathVariable UUID invoiceId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return invoices.articles(storeId, principal.getId(), invoiceId);
+    }
+
+    /** Ceny zakupu z tabeli wprowadzania danych za sztukę (bez zapisu). */
+    @PostMapping("/piece-prices")
+    public List<PromotionPurchases.Piece> piecePrices(@PathVariable UUID storeId,
+            @Valid @RequestBody PromotionPurchases request) {
+        return invoices.pieces(storeId, request.items());
     }
 }

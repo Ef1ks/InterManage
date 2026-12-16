@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +22,8 @@ import com.intermanage.backend.dataentry.dto.CatalogProduct;
 import com.intermanage.backend.dataentry.dto.DataEntryLine;
 import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.document.repository.DocumentSearch;
+import com.intermanage.backend.intake.component.PackCount;
+import com.intermanage.backend.intake.service.DeliveryEntryService;
 import com.intermanage.backend.ksef.component.InvoiceItemText;
 import com.intermanage.backend.ksef.entity.KsefInvoiceItemText;
 import com.intermanage.backend.ksef.repository.KsefConnectionRepository;
@@ -30,7 +33,9 @@ import com.intermanage.backend.ksef.service.KsefInvoiceService;
 import com.intermanage.backend.ksef.service.KsefSupplierAccessService;
 import com.intermanage.backend.promotion.dto.PromotionInvoiceArticle;
 import com.intermanage.backend.promotion.dto.PromotionInvoices;
+import com.intermanage.backend.promotion.dto.PromotionPurchases;
 import com.intermanage.backend.promotion.repository.PromotionSetupRepository;
+import com.intermanage.backend.promotion.repository.PromotionSetupRepository.ArticlePrices;
 import com.intermanage.backend.promotion.repository.PromotionSetupRepository.AveragePurchase;
 
 /**
@@ -126,23 +131,66 @@ public class PromotionInvoiceService {
                 : repository.findAveragePurchases(storeId, itm8s,
                                 LocalDate.now(StoreTime.ZONE).minusMonths(AVERAGE_MONTHS), invoiceNumber, invoiceId)
                         .stream().collect(Collectors.toMap(AveragePurchase::getItm8, Function.identity()));
-        return byArticle.values().stream().map(rows -> article(rows, averages)).toList();
+        Map<String, ArticlePrices> prices = prices(storeId, itm8s);
+        return byArticle.values().stream().map(rows -> article(rows, averages, prices)).toList();
+    }
+
+    /** Ceny zakupu z tabeli wprowadzania danych przeliczone na sztukę. */
+    @Transactional(readOnly = true)
+    public List<PromotionPurchases.Piece> pieces(UUID storeId, List<PromotionPurchases.Item> items) {
+        Map<String, ArticlePrices> prices = prices(storeId,
+                items.stream().map(PromotionPurchases.Item::itm8).distinct().toList());
+        return items.stream().map(item -> {
+            Integer pack = packSize(item.unit(), item.price(), item.name(), prices.get(item.itm8()), null);
+            return new PromotionPurchases.Piece(item.code(), piecePrice(item.price(), pack), pack);
+        }).toList();
+    }
+
+    private Map<String, ArticlePrices> prices(UUID storeId, List<String> itm8s) {
+        return itm8s.isEmpty() ? Map.of()
+                : repository.findPrices(storeId, itm8s, LocalDate.now(StoreTime.ZONE)).stream()
+                        .collect(Collectors.toMap(ArticlePrices::getItm8, Function.identity()));
+    }
+
+    /**
+     * Sztuk w jednostce z faktury po cenie sztuki z ostatniego przyjęcia (zwykle tej faktury), średniej z przyjęć
+     * i kartoteki; {@code null} = żadna nie rozstrzyga.
+     */
+    private static Integer packSize(String unit, BigDecimal unitNet, String name, ArticlePrices prices,
+            AveragePurchase average) {
+        if (DeliveryEntryService.pieceOrKg(unit)) {
+            return 1;
+        }
+        return Stream.of(prices != null ? prices.getLastPurchasePrice() : null,
+                        average != null ? average.getPrice() : null,
+                        prices != null ? prices.getCatalogPurchasePrice() : null)
+                .map(reference -> PackCount.fromPrices(unitNet, reference, name)).filter(Objects::nonNull)
+                .findFirst().orElse(null);
+    }
+
+    private static BigDecimal piecePrice(BigDecimal unitNet, Integer pack) {
+        return unitNet == null || pack == null || pack == 1 ? unitNet
+                : unitNet.divide(BigDecimal.valueOf(pack), PRICE_SCALE, RoundingMode.HALF_UP);
     }
 
     private static String code(CatalogProduct product) {
         return product == null ? null : product.catalogEan() != null ? product.catalogEan() : product.itm8();
     }
 
-    private static PromotionInvoiceArticle article(List<DataEntryLine> rows, Map<String, AveragePurchase> averages) {
+    private static PromotionInvoiceArticle article(List<DataEntryLine> rows, Map<String, AveragePurchase> averages,
+            Map<String, ArticlePrices> prices) {
         DataEntryLine first = rows.getFirst();
         CatalogProduct product = first.product();
         AveragePurchase average = product != null && product.itm8() != null ? averages.get(product.itm8()) : null;
         BigDecimal quantity = rows.stream().map(DataEntryLine::quantity).filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal unitNet = price(rows);
+        Integer pack = packSize(first.invoiceUnit(), unitNet, first.invoiceName(),
+                product != null && product.itm8() != null ? prices.get(product.itm8()) : null, average);
         return new PromotionInvoiceArticle(code(product), product != null ? product.itm8() : null,
                 product != null ? product.catalogEan() : first.ean(),
                 product != null ? product.name() : first.invoiceName(), product != null ? product.brand() : null,
-                first.invoiceName(), first.invoiceUnit(), quantity, price(rows),
+                first.invoiceName(), first.invoiceUnit(), quantity, piecePrice(unitNet, pack), pack,
                 average != null ? average.getPrice().setScale(PRICE_SCALE, RoundingMode.HALF_UP) : null,
                 average != null ? average.getDeliveries() : 0);
     }

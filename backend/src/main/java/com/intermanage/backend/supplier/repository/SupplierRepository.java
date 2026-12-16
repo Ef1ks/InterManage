@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import com.intermanage.backend.document.repository.DocumentRepository;
+import com.intermanage.backend.common.component.Nip;
 import com.intermanage.backend.supplier.entity.Supplier;
 
 public interface SupplierRepository extends JpaRepository<Supplier, UUID> {
@@ -23,6 +24,19 @@ public interface SupplierRepository extends JpaRepository<Supplier, UUID> {
     /** Dostawcy sklepu z tym NIP-em (dostawca z raportu przed dodanym ręcznie). */
     @Query("select s from Supplier s where s.store.id = :storeId and s.nip = :nip order by s.code nulls last, s.name")
     List<Supplier> findByNip(UUID storeId, String nip);
+
+    /**
+     * Dostawcy sklepu dla NIP-u źle odczytanego ze zdjęcia w jednej cyfrze ({@link Nip#isMisreadOf}); puste, gdy NIP
+     * jest poprawny albo pasuje do więcej niż jednego NIP-u z listy.
+     */
+    default List<Supplier> findByMisreadNip(UUID storeId, String nip) {
+        if (nip == null || Nip.isValid(nip)) {
+            return List.of();
+        }
+        List<String> similar = findByStore(storeId).stream().map(Supplier::getNip)
+                .filter(actual -> Nip.isMisreadOf(nip, actual)).distinct().toList();
+        return similar.size() == 1 ? findByNip(storeId, similar.getFirst()) : List.of();
+    }
 
     @Query("select s from Supplier s where s.id = :id and s.store.id = :storeId")
     Optional<Supplier> findInStore(UUID storeId, UUID id);

@@ -9,12 +9,16 @@ export function discountedPrice(regularPrice: number | null, discount: number) {
   return regularPrice === null ? null : Math.round(regularPrice * (100 - discount)) / 100
 }
 
-/** Marża % od sprzedaży brutto przy cenie promocji i ostatniej cenie zakupu. */
-export function promoMargin({ article, price }: PromoRow) {
-  if (!article || price === null || price <= 0 || article.vatPercent === null || article.lastPurchasePrice === null) {
-    return null
-  }
-  return marginOf(price, article.vatPercent, article.lastPurchasePrice)
+/** Cena zakupu netto artykułu: z faktury, z której go wczytano, a bez niej z ostatniego przyjęcia. */
+export const purchasePriceOf = ({ article, invoicePurchase }: PromoRow) =>
+  invoicePurchase?.price ?? article?.lastPurchasePrice ?? null
+
+/** Marża % od sprzedaży brutto przy cenie promocji i cenie zakupu ({@link purchasePriceOf}). */
+export function promoMargin(row: PromoRow) {
+  const { article, price } = row
+  const purchase = purchasePriceOf(row)
+  if (!article || price === null || price <= 0 || article.vatPercent === null || purchase === null) return null
+  return marginOf(price, article.vatPercent, purchase)
 }
 
 /** Kafelek z artykułami i pełnym okresem daje plik. */

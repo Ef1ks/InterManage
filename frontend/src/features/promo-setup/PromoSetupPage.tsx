@@ -31,6 +31,7 @@ import {
   addPromoRows,
   addPromoTile,
   DEFAULT_LEVELS,
+  type InvoicePurchase,
   newPromoDraft,
   promoLabelKey,
   randomOperation,
@@ -46,7 +47,7 @@ import {
 
 import { markPromotionInserted } from '@/features/collectors/promotions-api'
 
-import { fetchPromoArticles, savePromoLabels } from './api'
+import { fetchPiecePrices, fetchPromoArticles, savePromoLabels, type TablePurchase } from './api'
 import { DiscountLevelsDialog } from './DiscountLevelsDialog'
 import { PromoInvoiceDialog } from './PromoInvoiceDialog'
 import type { PromoSetupHandoff } from './paths'
@@ -223,8 +224,16 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
     )
   }
 
-  /** Dopisuje artykuły do kafelka; artykuł, który już w nim jest, pomija, a nieznany kod zostaje wierszem z błędem. */
-  const addCodes = async (tileId: string, entered: string[], preset?: PromoSetupHandoff['promoItems']) => {
+  /**
+   * Dopisuje artykuły do kafelka; artykuł, który już w nim jest, dostaje tylko cenę zakupu z {@code purchases}, a nieznany kod
+   * zostaje wierszem z błędem.
+   */
+  const addCodes = async (
+    tileId: string,
+    entered: string[],
+    preset?: PromoSetupHandoff['promoItems'],
+    purchases?: Map<string, InvoicePurchase>,
+  ) => {
     // Krótki kod to ITM8 albo kod z etykiety wagi bez końca, więc szukamy obu.
     const keys = entered.flatMap((code) => [codeKey(code), codeKey(paddedScaleCode(code))])
     const articles = await fetchPromoArticles(store.id, [...new Set(keys)]).catch(() => null)
@@ -234,14 +243,21 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
     }
     const tile = draftsOf(mode)[store.id]?.tiles.find((item) => item.id === tileId)
     const present = new Set(tile?.rows.map((row) => row.article?.ean ?? row.code))
+    const existing = new Map(tile?.rows.map((row) => [row.article?.ean ?? row.code, row.id]))
     const rows: PromoRow[] = []
     let repeated = 0
     for (const entry of entered) {
       const article = articles.get(codeKey(entry)) ?? articles.get(codeKey(paddedScaleCode(entry))) ?? null
       const code = article?.code ?? entry
       const key = article?.ean ?? code
-      if (present.has(key)) repeated += 1
-      else {
+      const invoicePurchase = purchases?.get(entry)
+      if (present.has(key)) {
+        repeated += 1
+        const rowId = existing.get(key)
+        if (rowId && invoicePurchase) {
+          dispatch(updatePromoRow({ storeId: store.id, mode, tileId, rowId, changes: { invoicePurchase } }))
+        }
+      } else {
         present.add(key)
         const given = preset?.[entry]
         rows.push({
@@ -254,6 +270,7 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
             ? (levels.find((level) => discountedPrice(article?.regularPrice ?? null, level) === given.price) ?? null)
             : null,
           ...(macro && { dateTo: given?.dateTo ?? tile?.dateTo ?? '' }),
+          ...(invoicePurchase && { invoicePurchase }),
         })
       }
     }
@@ -262,6 +279,21 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
     const last = rows.at(-1)
     if (last) select(last)
     return rows.length
+  }
+
+  /** Ceny z tabeli wprowadzania danych, kartony podzielone na sztuki; bez odpowiedzi ceny jak w tabeli, do sprawdzenia. */
+  const tablePurchases = async (items: TablePurchase[] = []) => {
+    if (items.length === 0) return new Map<string, InvoicePurchase>()
+    const units = new Map(items.map((item) => [item.code, item.unit]))
+    const pieces = await fetchPiecePrices(store.id, items).catch(() =>
+      items.map(({ code, price }) => ({ code, price, packSize: null })),
+    )
+    return new Map(
+      pieces.map(({ code, price, packSize }) => [
+        code,
+        { price, packSize, unit: units.get(code) ?? null, invoice: null } satisfies InvoicePurchase,
+      ]),
+    )
   }
 
   // Artykuły przeniesione z wprowadzania danych (ceny promocji uzupełnia się tutaj) albo z kolektora (z cenami
@@ -282,17 +314,19 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
       dispatch(updatePromoTile({ storeId: store.id, mode, tileId, changes: { macroStart: start } }))
     }
     const source = handoff.promoSource
-    void addCodes(tileId, codes, handoff.promoItems).then((added) => {
-      if (added === undefined) return
-      if (source?.collectorPromotionId) {
-        void markPromotionInserted(store.id, source.collectorPromotionId).catch(() => undefined)
-        toast.success(`Dodano ${source.label}: ${added}`, {
-          description: added < codes.length ? `Już w promocji: ${codes.length - added}` : undefined,
-        })
-      } else if (added) {
-        toast.success(`Dodano z wprowadzania danych: ${added}`, { description: 'Uzupełnij ceny promocji.' })
-      }
-    })
+    void tablePurchases(handoff.promoPurchases)
+      .then((purchases) => addCodes(tileId, codes, handoff.promoItems, purchases))
+      .then((added) => {
+        if (added === undefined) return
+        if (source?.collectorPromotionId) {
+          void markPromotionInserted(store.id, source.collectorPromotionId).catch(() => undefined)
+          toast.success(`Dodano ${source.label}: ${added}`, {
+            description: added < codes.length ? `Już w promocji: ${codes.length - added}` : undefined,
+          })
+        } else if (added) {
+          toast.success(`Dodano z wprowadzania danych: ${added}`, { description: 'Uzupełnij ceny promocji.' })
+        }
+      })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- raz po wejściu z wprowadzania danych
   }, [location.state])
 
@@ -616,10 +650,10 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
           open={invoiceOpen}
           onOpenChange={setInvoiceOpen}
           inPromo={macroEans}
-          onAdd={async (codes) => {
+          onAdd={async (codes, purchases) => {
             const tileId = draftsOf(mode)[store.id]?.tiles[0]?.id
             if (!tileId) return false
-            const added = await addCodes(tileId, codes)
+            const added = await addCodes(tileId, codes, undefined, purchases)
             if (added === undefined) return false
             if (added > 0) toast.success(`Dodano z faktury: ${added}`, { description: 'Uzupełnij ceny promocji.' })
             return true

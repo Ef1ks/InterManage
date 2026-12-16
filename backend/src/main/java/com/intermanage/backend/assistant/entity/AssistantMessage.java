@@ -14,7 +14,8 @@ import jakarta.persistence.Table;
 
 /**
  * Wiadomość rozmowy z asystentem. Odpowiedź ma też artykuły, o które pytano ({@code articles}, JSON z danymi karty
- * artykułu z chwili odpowiedzi), wywołane narzędzia ({@code toolCalls}, JSON) i zużycie tokenów.
+ * artykułu z chwili odpowiedzi), wywołane narzędzia ({@code toolCalls}, JSON), propozycje dopięcia kodu
+ * ({@code codeProposals}, JSON) i założenia kartoteki ({@code articleProposals}, JSON) i zużycie tokenów.
  */
 @Entity
 @Table(name = "assistant_messages")
@@ -40,6 +41,12 @@ public class AssistantMessage {
     @Column(name = "tool_calls", updatable = false, columnDefinition = "text")
     private String toolCalls;
 
+    @Column(name = "code_proposals", updatable = false, columnDefinition = "text")
+    private String codeProposals;
+
+    @Column(name = "article_proposals", updatable = false, columnDefinition = "text")
+    private String articleProposals;
+
     @Column(name = "total_tokens", updatable = false)
     private Integer totalTokens;
 
@@ -50,12 +57,14 @@ public class AssistantMessage {
     }
 
     public AssistantMessage(UUID conversationId, AssistantRole role, String content, String articles,
-            String toolCalls, Integer totalTokens) {
+            String toolCalls, String codeProposals, String articleProposals, Integer totalTokens) {
         this.conversationId = conversationId;
         this.role = role;
         this.content = content;
         this.articles = articles;
         this.toolCalls = toolCalls;
+        this.codeProposals = codeProposals;
+        this.articleProposals = articleProposals;
         this.totalTokens = totalTokens;
         this.createdAt = Instant.now();
     }
@@ -82,6 +91,14 @@ public class AssistantMessage {
 
     public String getToolCalls() {
         return toolCalls;
+    }
+
+    public String getCodeProposals() {
+        return codeProposals;
+    }
+
+    public String getArticleProposals() {
+        return articleProposals;
     }
 
     public Integer getTotalTokens() {

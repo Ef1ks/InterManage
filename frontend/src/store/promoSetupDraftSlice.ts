@@ -5,6 +5,18 @@ import type { PromotionSetupArticle } from '@/lib/types'
 import { isUuid } from '@/lib/uuid'
 
 /**
+ * Cena netto sztuki z dokumentu, z którego artykuł trafił do promocji. {@code packSize}: sztuk w jednostce z faktury,
+ * {@code null} = nie wiadomo, wtedy {@code price} to cena jednostki {@code unit}. Bez {@code invoice}: z tabeli wprowadzania
+ * danych, w której mogą być wiersze kilku faktur.
+ */
+export type InvoicePurchase = {
+  price: number
+  unit: string | null
+  packSize: number | null
+  invoice: { number: string; issueDate: string } | null
+}
+
+/**
  * Wiersz promocji: wpisany kod, artykuł ({@code null} = kodu nie ma w kartotece), cena i wybrana przecena w %.
  * {@code dateTo}: własny koniec promocji artykułu, tylko w trybie makra (w plikach .PRO okres ma kafelek).
  */
@@ -15,6 +27,8 @@ export type PromoRow = {
   price: number | null
   discount: number | null
   dateTo?: string
+  /** Zakup z wczytanej faktury albo z wprowadzania danych, zamiast ostatniego przyjęcia; zostaje po odświeżeniu cen z kartoteki. */
+  invoicePurchase?: InvoicePurchase
   /**
    * Artykuł, cena i koniec, z którymi wiersz trafił już na listę cenówek ({@link promoLabelKey}). Kolejne
    * „Stwórz automatycznie” albo zapis plików .PRO dodaje cenówkę tylko, gdy coś się zmieniło.
@@ -138,7 +152,10 @@ const promoSetupDraftSlice = createSlice({
     updatePromoRow(
       state,
       action: PayloadAction<
-        TileAction & { rowId: string; changes: Partial<Pick<PromoRow, 'price' | 'discount' | 'dateTo'>> }
+        TileAction & {
+          rowId: string
+          changes: Partial<Pick<PromoRow, 'price' | 'discount' | 'dateTo' | 'invoicePurchase'>>
+        }
       >,
     ) {
       const row = tileOf(state, action.payload)?.rows.find((candidate) => candidate.id === action.payload.rowId)

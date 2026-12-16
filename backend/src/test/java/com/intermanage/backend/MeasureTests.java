@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 
 import org.junit.jupiter.api.Test;
 
+import com.intermanage.backend.dataentry.component.LooseGoods;
 import com.intermanage.backend.dataentry.component.Measure;
 
 /** Rodzaj sprzedaży, waga i miara w nazwie nowego artykułu (Wprowadzanie danych). */
@@ -58,6 +59,24 @@ class MeasureTests {
         assertThat(Measure.fromInvoice("Chleb żytni 400g", "kg").netContent()).isEqualByComparingTo("0.4");
         assertThat(Measure.fromInvoice("Ser Pleś.Brie 1600g", "szt").netContent()).isEqualByComparingTo("1.6");
         assertThat(Measure.fromInvoice("Transport", "szt")).isNull();
+    }
+
+    @Test
+    void looseGoodsHaveNoWeightInName() {
+        // Roshen: „FLAKSI cocoa 0.5kg /8bags - PROMO” w kg, podrodzina cukierków na wagę.
+        String invoice = "FLAKSI cocoa 0.5kg /8bags - PROMO";
+        assertThat(LooseGoods.matches("340104", "kg", "FLAKSI COCOA 500G", invoice)).isTrue();
+        assertThat(LooseGoods.matches("010203", "szt", "FLAKSI COCOA LUZ 500G", invoice)).isTrue();
+        assertThat(LooseGoods.withoutMeasure("FLAKSI COCOA LUZ 500G")).isEqualTo("FLAKSI COCOA LUZ");
+        assertThat(LooseGoods.withoutMeasure("CUKIERKI JUICE MIX 1KG LUZ")).isEqualTo("CUKIERKI JUICE MIX LUZ");
+        assertThat(LooseGoods.withoutMeasure("500G")).isEqualTo("500G");
+        // Worek cukierków na sztuki jest na luz, a małe opakowanie na sztuki nie.
+        assertThat(LooseGoods.matches("340105", "szt", "MIESZANKA WEDLOWSKA 3KG")).isTrue();
+        assertThat(LooseGoods.matches("340104", "szt", "LIZAK TESSA 30G")).isFalse();
+        assertThat(LooseGoods.matches("010203", "kg", "PLATKI 500G")).isFalse();
+        // Piwo „luz” to pojedyncza butelka, a LUZAK to nie luz.
+        assertThat(LooseGoods.matches("690503", "szt", "PIWO JASNE LUZ 500ML")).isFalse();
+        assertThat(LooseGoods.matches("690502", "szt", "PIWO LUZAK")).isFalse();
     }
 
     @Test

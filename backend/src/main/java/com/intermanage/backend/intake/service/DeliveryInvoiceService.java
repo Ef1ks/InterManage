@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.common.component.Nip;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.intake.dto.InvoiceCandidate;
@@ -42,6 +43,8 @@ import com.intermanage.backend.ksef.service.KsefInvoiceService;
 import com.intermanage.backend.push.service.PushService;
 import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.repository.StoreRepository;
+import com.intermanage.backend.supplier.entity.Supplier;
+import com.intermanage.backend.supplier.repository.SupplierRepository;
 
 /**
  * Krok 2 przyjęcia dostaw: potwierdzona dostawa dostaje fakturę KSeF sprzedawcy (po NIP-ie dostawcy, numerze
@@ -65,6 +68,8 @@ public class DeliveryInvoiceService {
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     private static final Pattern DATE_SUFFIX =
             Pattern.compile("\\s*\\(\\d{4}-\\d{2}-\\d{2}\\)\\s*$");
+    /** Oznaczenie rodzaju faktury przed numerem: „FS ”, „FV/”, „F-”. */
+    private static final Pattern LETTERS_FIRST = Pattern.compile("^\\s*[A-Za-z]{1,4}[^A-Za-z0-9]*(?=\\d)");
     private static final Pattern PREFIX = Pattern.compile("^\\s*\\([A-Za-z]{1,3}\\)\\s*");
 
     private final DeliveryRepository deliveries;
@@ -74,6 +79,7 @@ public class DeliveryInvoiceService {
     private final DeliveryProgressService progress;
     private final IntakeStoreSettingsRepository storeSettings;
     private final StoreRepository stores;
+    private final SupplierRepository suppliers;
     private final AppUserRepository users;
     private final PushService push;
     private final DeliveryMapper mapper;
@@ -81,8 +87,8 @@ public class DeliveryInvoiceService {
 
     public DeliveryInvoiceService(DeliveryRepository deliveries, KsefInvoiceRepository invoices,
             KsefConnectionRepository connections, KsefInvoiceService ksefInvoices, DeliveryProgressService progress,
-            IntakeStoreSettingsRepository storeSettings, StoreRepository stores, AppUserRepository users,
-            PushService push, DeliveryMapper mapper, TransactionTemplate transaction) {
+            IntakeStoreSettingsRepository storeSettings, StoreRepository stores, SupplierRepository suppliers,
+            AppUserRepository users, PushService push, DeliveryMapper mapper, TransactionTemplate transaction) {
         this.deliveries = deliveries;
         this.invoices = invoices;
         this.connections = connections;
@@ -90,6 +96,7 @@ public class DeliveryInvoiceService {
         this.progress = progress;
         this.storeSettings = storeSettings;
         this.stores = stores;
+        this.suppliers = suppliers;
         this.users = users;
         this.push = push;
         this.mapper = mapper;
@@ -119,7 +126,28 @@ public class DeliveryInvoiceService {
                 matched++;
             }
         }
+        enterShared(deliveries.findWithoutInvoice(from));
         return matched;
+    }
+
+    /**
+     * Dostawa z WZ na fakturze innej, już wprowadzonej dostawy weszła razem z nią, więc też jest wprowadzona. Z
+     * rozbieżnością ilości albo z samymi cyframi w numerze (bywają numerem innej faktury) czeka na człowieka.
+     */
+    private void enterShared(List<Delivery> waiting) {
+        Map<UUID, List<Delivery>> byStore = waiting.stream()
+                .filter(delivery -> delivery.getEntryState() == null && delivery.isQuantitiesMatch()
+                        && DeliveryProgressService.certainNote(delivery))
+                .collect(Collectors.groupingBy(Delivery::getStoreId));
+        byStore.forEach((storeId, ofStore) -> {
+            Map<UUID, Delivery> shared = progress.sharedInvoices(storeId, ofStore);
+            for (Delivery delivery : ofStore) {
+                Delivery other = shared.get(delivery.getId());
+                if (other != null && other.getEntryState() == EntryState.ENTERED) {
+                    delivery.entered();
+                }
+            }
+        });
     }
 
     /**
@@ -128,10 +156,12 @@ public class DeliveryInvoiceService {
      * od tego sprzedawcy (patrz {@link #byDateAllowed}). Inaczej czeka na ręczne przypięcie.
      */
     boolean match(Delivery delivery) {
-        if (delivery.getKsefInvoiceId() != null || delivery.isCancelled()) {
+        if (delivery.getKsefInvoiceId() != null || delivery.isCancelled()
+                || delivery.getEntryState() == EntryState.ENTERED) {
             return false;
         }
         String companyNip = companyNip(delivery.getStoreId());
+        fixSupplier(delivery, companyNip);
         String sellerNip = sellerNip(delivery);
         if (companyNip == null || sellerNip == null) {
             return false;
@@ -142,8 +172,22 @@ public class DeliveryInvoiceService {
         Set<UUID> taken = taken(found);
         List<KsefInvoice> free = found.stream().filter(invoice -> !taken.contains(invoice.getId())).toList();
         String number = delivery.getDocumentNumber();
-        KsefInvoice chosen = free.stream().filter(invoice -> exactNumberMatches(invoice, number))
+        KsefInvoice chosen = free.stream().filter(invoice -> invoiceNumberMatches(invoice, number))
                 .findFirst().orElse(null);
+        if (chosen == null) {
+            // Same cyfry to numer faktury bez „FS” albo numer WZ. U sprzedawcy, który numeruje je równolegle
+            // (2026-12-11, Berthold: FS 90 za WZ 89, FS 91 za WZ 90), numer pasujący do obu zostaje dla AI i człowieka.
+            List<KsefInvoice> bare = free.stream().filter(invoice -> bareNumberMatches(invoice, number))
+                    .filter(invoice -> Math.abs(invoice.getIssueDate().toEpochDay() - day.toEpochDay()) <= DAYS_CLOSE)
+                    .toList();
+            if (bare.isEmpty()) {
+                chosen = free.stream().filter(invoice -> noteMatches(invoice, number)).findFirst().orElse(null);
+            } else if (bare.size() == 1 && found.stream().noneMatch(invoice -> noteMatches(invoice, number))) {
+                chosen = bare.getFirst();
+            } else {
+                return false;
+            }
+        }
         if (chosen == null && hasNumber(number)) {
             // Faktura zbiorcza bywa wystawiona tygodnie po WZ (2026-12-14: WZ z 2.12, faktura z 12.12). Dokładny numer
             // jest pewny, więc szuka go dalej niż dopasowanie po dacie.
@@ -180,6 +224,50 @@ public class DeliveryInvoiceService {
             matchCorrection(delivery);
         }
         return true;
+    }
+
+    /**
+     * Dostawa spoza listy bez poprawnego NIP-u nie znajdzie żadnej faktury, więc najpierw ustalamy dostawcę: NIP źle
+     * odczytany w jednej cyfrze (2026-12-16, Zoo-Centrum: 7511994624 zamiast 7811994624), potem jedyny dostawca z listy
+     * o tej nazwie (2026-12-10, Mlekovita bez NIP-u, na liście słowa w innej kolejności), na końcu jedyny sprzedawca o
+     * tej nazwie z faktur KSeF firmy z tych dni.
+     */
+    private void fixSupplier(Delivery delivery, String companyNip) {
+        if (delivery.getSupplier() != null || Nip.isValid(nip(delivery.getSupplierNip()))) {
+            return;
+        }
+        UUID storeId = delivery.getStoreId();
+        String name = delivery.getSupplierName();
+        Supplier supplier = suppliers.findByMisreadNip(storeId, nip(delivery.getSupplierNip())).stream().findFirst()
+                .orElse(null);
+        if (supplier == null) {
+            List<Supplier> byName = suppliers.findByStore(storeId).stream()
+                    .filter(other -> SupplierNames.same(other.getName(), name)).toList();
+            supplier = byName.size() == 1 ? byName.getFirst() : null;
+        }
+        if (supplier != null) {
+            delivery.supplier(supplier, null, null, true);
+            return;
+        }
+        if (companyNip == null) {
+            return;
+        }
+        LocalDate day = day(delivery);
+        List<String> sellers = invoices.findSellers(companyNip, day.minusDays(DAYS_BEFORE),
+                        day.plusDays(NUMBER_DAYS_AFTER)).stream()
+                .filter(seller -> SupplierNames.same(seller.getName(), name))
+                .map(KsefInvoiceRepository.Seller::getNip).distinct().toList();
+        if (sellers.size() == 1) {
+            suppliers.findByNip(storeId, sellers.getFirst()).stream().findFirst().ifPresentOrElse(
+                    listed -> delivery.supplier(listed, null, null, true),
+                    () -> delivery.supplier(null, name, sellers.getFirst(), false));
+        }
+    }
+
+    /** WZ dostawy jest na pewno na fakturze innej dostawy albo weszła razem z nią: nie ma o co pytać AI. */
+    boolean onInvoiceOfOther(Delivery delivery) {
+        return delivery.getEntryState() == EntryState.ENTERED || DeliveryProgressService.certainNote(delivery)
+                && !progress.sharedInvoices(delivery.getStoreId(), List.of(delivery)).isEmpty();
     }
 
     /** Korekta faktury dostawy (pierwsza wolna, najstarsza). */
@@ -302,7 +390,10 @@ public class DeliveryInvoiceService {
             int hours = storeSettings.findById(entry.getKey()).map(IntakeStoreSettings::getSlaHours)
                     .orElse(IntakeStoreSettings.DEFAULT_SLA_HOURS);
             Instant limit = now.minus(Duration.ofHours(hours));
-            List<Delivery> late = entry.getValue().stream().filter(d -> d.getCreatedAt().isBefore(limit)).toList();
+            // Dostawa z WZ na fakturze innej dostawy nie czeka na nic swojego: pilnuje się tamtej.
+            Set<UUID> shared = progress.sharedInvoices(entry.getKey(), entry.getValue()).keySet();
+            List<Delivery> late = entry.getValue().stream().filter(d -> d.getCreatedAt().isBefore(limit))
+                    .filter(d -> !shared.contains(d.getId())).toList();
             if (late.isEmpty()) {
                 continue;
             }
@@ -378,19 +469,47 @@ public class DeliveryInvoiceService {
      * dokładnej zgodności (bez spacji i znaków) liczy się ten sam ciąg liczb w tej samej kolejności.
      */
     static boolean numberMatches(KsefInvoice invoice, String documentNumber) {
-        return exactNumberMatches(invoice, documentNumber) || shortNumberMatches(invoice, documentNumber);
+        return exactNumberMatches(invoice, documentNumber) || shortNumberMatches(invoice, documentNumber)
+                || bareNumberMatches(invoice, documentNumber);
     }
 
     private static boolean exactNumberMatches(KsefInvoice invoice, String documentNumber) {
-        if (!hasNumber(documentNumber)) {
+        return invoiceNumberMatches(invoice, documentNumber) || noteMatches(invoice, documentNumber);
+    }
+
+    /** Numer faktury tylko dokładnie: „2039/10/2026/FA” i WZ „2039/10/2026/WZ” to różne dokumenty. */
+    private static boolean invoiceNumberMatches(KsefInvoice invoice, String documentNumber) {
+        return hasNumber(documentNumber) && (plain(documentNumber).equals(plain(invoice.getInvoiceNumber()))
+                || plain(withoutPrefix(documentNumber)).equals(plain(withoutPrefix(invoice.getInvoiceNumber()))));
+    }
+
+    /** Numer WZ z faktury; „FS 90/12/2026” to numer faktury, nie „WZ 90/12/2026”. */
+    private static boolean noteMatches(KsefInvoice invoice, String documentNumber) {
+        return hasNumber(documentNumber) && invoice.getDeliveryNotes().stream()
+                .anyMatch(note -> looksLikeInvoice(documentNumber) ? plain(note).equals(plain(documentNumber))
+                        : sameNumber(note, documentNumber));
+    }
+
+    private static boolean bareNumberMatches(KsefInvoice invoice, String documentNumber) {
+        return bareNumber(invoice.getInvoiceNumber(), documentNumber);
+    }
+
+    /**
+     * Numer z telefonu to numer faktury bez liter z przodu: „90/12/2026” i „FS 90/12/2026”. Tylko numer z samych cyfr
+     * z co najmniej dwiema liczbami; litery dalej w numerze faktury („/MAG/”) to już inny numer.
+     */
+    public static boolean bareNumber(String invoiceNumber, String documentNumber) {
+        if (invoiceNumber == null || documentNumber == null || !plain(documentNumber).matches("\\d{4,}")) {
             return false;
         }
-        // Numer faktury tylko dokładnie: „2039/10/2026/FA” i WZ „2039/10/2026/WZ” to różne dokumenty.
-        if (plain(documentNumber).equals(plain(invoice.getInvoiceNumber()))
-                || plain(withoutPrefix(documentNumber)).equals(plain(withoutPrefix(invoice.getInvoiceNumber())))) {
-            return true;
-        }
-        return invoice.getDeliveryNotes().stream().anyMatch(note -> sameNumber(note, documentNumber));
+        String rest = LETTERS_FIRST.matcher(withoutPrefix(invoiceNumber)).replaceFirst("");
+        List<String> groups = numberGroups(documentNumber);
+        return groups.size() >= 2 && plain(rest).matches("\\d+") && groups.equals(numberGroups(rest));
+    }
+
+    /** Numer zaczyna się jak numer faktury: FS, FV, FA, F/…, „Faktura …”. */
+    static boolean looksLikeInvoice(String documentNumber) {
+        return documentNumber != null && plain(withoutPrefix(documentNumber)).startsWith("F");
     }
 
     /** Numer z telefonu to sam numer kolejny z numeru faktury albo WZ na fakturze (patrz {@link #shortNumber}). */

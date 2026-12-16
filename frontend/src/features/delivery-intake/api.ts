@@ -70,6 +70,15 @@ export function useDeliveryAction(storeId: string) {
   })
 }
 
+/** Obrót zdjęcia (stopnie w prawo od pliku). Jeden po drugim, żeby po szybkich kliknięciach został ostatni. */
+export function useRotatePhoto(storeId: string) {
+  return useMutation({
+    mutationFn: ({ photoId, rotation }: { photoId: string; rotation: number }) =>
+      api<void>(`${path(storeId)}/photos/${photoId}/rotation`, { method: 'PUT', json: { rotation } }),
+    scope: { id: `delivery-photo-rotation-${storeId}` },
+  })
+}
+
 export function useTemperatureRegister(storeId: string, from: string, to: string) {
   return useQuery({
     queryKey: [...intakeKey(storeId), 'temperatures', from, to],

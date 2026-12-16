@@ -14,7 +14,7 @@ import com.intermanage.backend.ai.entity.AiFeature;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Odczyt dokumentu dostawy małym modelem ({@code AiModels}): tylko sprzedawca, numer i data, bez pozycji,
+ * Odczyt dokumentu dostawy małym modelem ({@code AiModels}): tylko sprzedawca, numer, data i położenie, bez pozycji,
  * żeby zdjęcie z telefonu kosztowało jak najmniej. Dostawcę z listy wskazuje potem kod po NIP-ie.
  */
 @Component
@@ -27,6 +27,8 @@ public class GeminiDeliveryDocumentReader implements DeliveryDocumentReader {
             - sellerName: nazwa sprzedawcy, krótko, bez adresu.
             - documentNumber: numer dokumentu dokładnie jak na zdjęciu.
             - documentDate: data wystawienia w formacie RRRR-MM-DD.
+            - documentTop: przy której krawędzi zdjęcia jest góra dokumentu (nagłówek, początek tekstu): TOP, gdy tekst
+              czyta się normalnie, RIGHT przy prawej krawędzi, BOTTOM, gdy dokument jest do góry nogami, LEFT przy lewej.
             Gdy czegoś nie widać albo nie jesteś pewny, zostaw pole puste. Nie zgaduj.""";
 
     private static final Map<String, Object> STRING = Map.of("type", "STRING");
@@ -36,7 +38,8 @@ public class GeminiDeliveryDocumentReader implements DeliveryDocumentReader {
                     "sellerNip", STRING,
                     "sellerName", STRING,
                     "documentNumber", STRING,
-                    "documentDate", STRING));
+                    "documentDate", STRING,
+                    "documentTop", Map.of("type", "STRING", "enum", List.of("TOP", "RIGHT", "BOTTOM", "LEFT"))));
 
     private final GeminiJsonClient gemini;
 
@@ -68,7 +71,18 @@ public class GeminiDeliveryDocumentReader implements DeliveryDocumentReader {
         String nip = text(node, "sellerNip");
         String digits = nip == null ? null : nip.replaceAll("\\D", "");
         return new Reading(digits != null && digits.length() == 10 ? digits : null, text(node, "sellerName"),
-                text(node, "documentNumber"), date(text(node, "documentDate")));
+                text(node, "documentNumber"), date(text(node, "documentDate")),
+                rotation(text(node, "documentTop")));
+    }
+
+    /** Obrót w prawo, po którym góra dokumentu jest u góry; bez odpowiedzi modelu zdjęcie zostaje, jak jest. */
+    static int rotation(String documentTop) {
+        return switch (documentTop == null ? "" : documentTop) {
+            case "LEFT" -> 90;
+            case "BOTTOM" -> 180;
+            case "RIGHT" -> 270;
+            default -> 0;
+        };
     }
 
     private static LocalDate date(String value) {

@@ -28,17 +28,24 @@ const key = (storeId: string) => ['stores', storeId, 'deliveries'] as const
 /** Odczyt małym modelem trwa kilka sekund; przy słabym zasięgu dłużej. */
 const SCAN_TIMEOUT_MS = 60_000
 
-/** Zdjęcie gotowe do wysłania (zmniejszone, JPEG). */
-export type DeliveryPhoto = { uri: string; kind: DeliveryPhotoKind; photoId: string | null }
+/** Tyle zdjęć przyjmie serwer w jednej dostawie. */
+export const MAX_DELIVERY_PHOTOS = 20
 
 /**
- * Zdjęcie z aparatu albo galerii, zmniejszone, żeby mało ważyło (zdjęcia trzymamy 60 dni): dokument dłuższy bok
- * 1600 px (musi dać się przeczytać), paleta i paczka 1024 px, JPEG 0,7. `null`: brak zgody; `undefined`: rezygnacja.
+ * Zdjęcie gotowe do wysłania (zmniejszone, JPEG). `rotation`: o ile stopni w prawo obrócić je przy pokazywaniu; plik
+ * zostaje bez zmian. Bez niej (kolejka sprzed aktualizacji aplikacji) serwer zostawia swój odczyt.
  */
-export async function takeDeliveryPhoto(
+export type DeliveryPhoto = { uri: string; kind: DeliveryPhotoKind; photoId: string | null; rotation?: number }
+
+/**
+ * Zdjęcie z aparatu albo najwyżej `limit` zdjęć z galerii, zmniejszone, żeby mało ważyło (zdjęcia trzymamy 60 dni): dokument dłuższy bok
+ * 1600 px (musi dać się przeczytać), paleta i paczka 1024 px, JPEG 0,7. `null`: brak zgody; pusta lista: rezygnacja.
+ */
+export async function takeDeliveryPhotos(
   source: 'camera' | 'library',
   kind: DeliveryPhotoKind,
-): Promise<DeliveryPhoto | null | undefined> {
+  limit: number,
+): Promise<DeliveryPhoto[] | null> {
   const permission =
     source === 'camera'
       ? await ImagePicker.requestCameraPermissionsAsync()
@@ -48,9 +55,21 @@ export async function takeDeliveryPhoto(
   const result =
     source === 'camera'
       ? await ImagePicker.launchCameraAsync(options)
-      : await ImagePicker.launchImageLibraryAsync(options)
-  if (result.canceled || !result.assets[0]) return undefined
-  const asset = result.assets[0]
+      : await ImagePicker.launchImageLibraryAsync({
+          ...options,
+          allowsMultipleSelection: true,
+          selectionLimit: limit,
+          orderedSelection: true,
+        })
+  if (result.canceled) return []
+  const photos: DeliveryPhoto[] = []
+  // Po kolei, nie naraz: kilka dużych zdjęć w pamięci zamyka aplikację na słabszych telefonach. Android bez
+  // systemowego wyboru zdjęć pomija limit, dlatego slice.
+  for (const asset of result.assets.slice(0, limit)) photos.push(await shrink(asset, kind))
+  return photos
+}
+
+async function shrink(asset: ImagePicker.ImagePickerAsset, kind: DeliveryPhotoKind): Promise<DeliveryPhoto> {
   const maxSide = kind === 'DOCUMENT' ? 1600 : 1024
   const context = ImageManipulator.manipulate(asset.uri)
   if (Math.max(asset.width, asset.height) > maxSide) {
@@ -58,7 +77,7 @@ export async function takeDeliveryPhoto(
   }
   const image = await context.renderAsync()
   const saved = await image.saveAsync({ compress: 0.7, format: SaveFormat.JPEG })
-  return { uri: saved.uri, kind, photoId: null }
+  return { uri: saved.uri, kind, photoId: null, rotation: 0 }
 }
 
 /** Zdjęcie dokumentu do odczytu dostawcy; zdjęcie zostaje na serwerze (jego id idzie potem z dostawą). */
@@ -269,9 +288,12 @@ async function send(entry: QueuedDelivery) {
       entry = { ...entry, photos }
     }
   }
+  const photoRotations = Object.fromEntries(
+    entry.photos.filter((photo) => photo.rotation !== undefined).map((photo) => [photo.photoId, photo.rotation]),
+  )
   await api<IntakeDelivery>(path(entry.storeId), {
     method: 'POST',
-    json: { ...entry.form, id: entry.id, photoIds: entry.photos.map((photo) => photo.photoId) },
+    json: { ...entry.form, id: entry.id, photoIds: entry.photos.map((photo) => photo.photoId), photoRotations },
   })
 }
 

@@ -1,0 +1,46 @@
+# Spis modułów
+
+- Pulpit: `docs/moduly/pulpit.md`
+- Panel administratora (admin.retilo.app, logowanie z kodem z aplikacji, plan kroków): `docs/moduly/panel-administratora.md`
+- Aplikacja mobilna: `docs/moduly/aplikacja-mobilna.md`
+- Kiosk czasu pracy: `docs/moduly/kiosk.md`
+- Kolektory: `docs/moduly/kolektory.md`
+- Agent sklepu: `docs/moduly/agent-sklepu.md`
+- Maile: `docs/moduly/maile.md`
+- Kopia zapasowa: `docs/moduly/kopia-zapasowa.md`
+- Do pobrania: `docs/moduly/do-pobrania.md`
+- Sklepy: `docs/moduly/sklepy.md`
+- Pracownicy: `docs/moduly/pracownicy.md`
+- Kadry: `docs/moduly/kadry.md`
+- Grafik: `docs/moduly/grafik.md`
+- Czas pracy: `docs/moduly/czas-pracy.md`
+- Raport kasowy: `docs/moduly/raport-kasowy.md`
+- Importy raportów (Import raportu produktów, Strona Importu danych, Multikody i lista promocji, Ceny z kasy (pliki TRACEART), Nomenklatura i sprzedaż (V24)): `docs/moduly/importy.md`
+- Zamówienie garmażu: `docs/moduly/zamowienie-garmazu.md`
+- Dokumenty: `docs/moduly/dokumenty.md`
+- Raporty sprzedaży: `docs/moduly/raporty-sprzedazy.md`
+- Magazyn i inwentura (Magazyn i produkty, Weryfikacja inwentury): `docs/moduly/magazyn.md`
+- Zakup mięsa: `docs/moduly/zakup-miesa.md`
+- Produkcja (garmaż, rzeźnia, kalkulator cen) (Karty produkcji garmażu, Karty HACCP rzeźni, Receptury rzeźni, Kalkulator cen garmażu (Receptury kuchni)): `docs/moduly/produkcja.md`
+- Faktury KSeF: `docs/moduly/ksef.md`
+- Wprowadzanie danych: `docs/moduly/wprowadzanie-danych.md`
+- Zwroty do dostawcy: `docs/moduly/zwroty-do-dostawcy.md`
+- Oferty hurtowni (oferty z maili przez IMAP, zdjęcia po EAN-ie, porównanie z kartoteką): `docs/moduly/oferty-hurtowni.md`
+- Przyjęcie dostaw (zgłoszenie z telefonu, Nowe dostawy, automatyczne wprowadzanie; plan): `docs/moduly/przyjecie-dostaw.md`
+- Mapa sklepu i daty ważności: `docs/moduly/mapa-sklepu.md`
+- Weryfikacja piekarni: `docs/moduly/weryfikacja-piekarni.md`
+- Dostawa z bazy i kody MEA: `docs/moduly/dostawa-z-bazy.md`
+- Kontrola cen zakupów świeżych (dawne Zakupy warzyw: ceny warzyw i mięsa z lady z dostaw z bazy i faktur, ceny w innych sklepach): `docs/moduly/kontrola-cen-swiezych.md`
+- MEA i cadencier (Moduł MEA (portal Grupy Muszkieterów), Plan cadencier i pliki TOP): `docs/moduly/mea.md`
+- Raporty z portalu Grupy Muszkieterów (strony WWW przez agenta: incydenty, wierność, utrzymywanie cen): `docs/moduly/portal.md`
+- Gazetka i promocje (Opracowanie gazetki, Ustawianie promocji): `docs/moduly/promocje.md`
+- Pliki PROTO i pliki dla programu sklepu: `docs/moduly/pliki-proto.md`
+- Karta PLU ze zdjęcia etykiety (i PLU na kodach priorytetowych): `docs/moduly/karta-plu.md`
+- Czat: `docs/moduly/czat.md`
+- Zgłoszenia poprawek: `docs/moduly/zgloszenia.md`
+- Zużycie AI: `docs/moduly/zuzycie-ai.md`
+- Asystent AI (czat z pytaniami o sprzedaż, zakupy i marżę przez narzędzia aplikacji): `docs/moduly/asystent-ai.md`
+- Dziennik sklepu: `docs/moduly/dziennik-sklepu.md`
+- Lista zmian (Ustawienia → Lista zmian, uzupełniana przy każdej zmianie): `docs/moduly/lista-zmian.md`
+- Szczegóły interfejsu (menu, historia powiadomień, HowTo, animacja startowa, Liquid Glass, zapis do folderu, kolejka plików sklepu, powrót i przewinięcie, okna): `docs/moduly/frontend.md`
+- Hierarchia sklepu (rangi, Aderon, przesyłanie hierarchii) i konta (usuwanie, zaproszenia, zdjęcia, R2, przełączanie kont, PIN, blokady, limity zapytań, nagłówki): `docs/moduly/uwierzytelnianie.md`

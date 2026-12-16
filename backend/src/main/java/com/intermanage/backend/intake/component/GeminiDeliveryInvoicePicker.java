@@ -1,5 +1,6 @@
 package com.intermanage.backend.intake.component;
 
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,7 @@ public class GeminiDeliveryInvoicePicker implements DeliveryInvoicePicker {
 
     static final String INSTRUCTION = """
             Na zdjęciu jest dokument, z którym towar przyjechał do sklepu Intermarché (zwykle WZ, czasem faktura).
+            Kilka zdjęć to kolejne strony tego samego dokumentu albo kilka dokumentów tej samej dostawy.
             Dostajesz listę faktur KSeF tego samego dostawcy z tych dni. Wskaż fakturę wystawioną za dostawę ze zdjęcia.
             Dostawca przywozi kilka razy w tygodniu, czasem kilka razy dziennie, a jego faktury mają podobne towary,
             więc same nazwy nie wystarczą. Porównuj po kolei:
@@ -53,13 +55,16 @@ public class GeminiDeliveryInvoicePicker implements DeliveryInvoicePicker {
     }
 
     @Override
-    public Pick pick(byte[] photo, String contentType, List<Candidate> candidates) {
+    public Pick pick(List<Photo> photos, List<Candidate> candidates) {
+        List<Map<String, Object>> parts = new ArrayList<>();
+        for (Photo photo : photos) {
+            parts.add(Map.of("inline_data", Map.of("mime_type", photo.contentType(),
+                    "data", Base64.getEncoder().encodeToString(photo.content()))));
+        }
+        parts.add(Map.of("text", "Faktury dostawcy:\n" + describe(candidates)));
         Map<String, Object> body = Map.of(
                 "systemInstruction", Map.of("parts", List.of(Map.of("text", INSTRUCTION))),
-                "contents", List.of(Map.of("role", "user", "parts", List.of(
-                        Map.of("inline_data", Map.of("mime_type", contentType,
-                                "data", Base64.getEncoder().encodeToString(photo))),
-                        Map.of("text", "Faktury dostawcy:\n" + describe(candidates))))),
+                "contents", List.of(Map.of("role", "user", "parts", parts)),
                 "generationConfig", Map.of(
                         "responseMimeType", "application/json",
                         "responseSchema", SCHEMA,

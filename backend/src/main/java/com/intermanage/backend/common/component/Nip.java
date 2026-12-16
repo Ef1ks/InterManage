@@ -26,6 +26,23 @@ public final class Nip {
         return digits != null && digits.matches("\\d{10}") && checksumMatches(digits);
     }
 
+    /**
+     * {@code read} to źle odczytany {@code actual}: sam ma złą cyfrę kontrolną, a od poprawnego różni się dokładnie
+     * jedną cyfrą (pomyłka w jednej cyfrze zawsze psuje cyfrę kontrolną).
+     */
+    public static boolean isMisreadOf(String read, String actual) {
+        if (read == null || !read.matches("\\d{10}") || checksumMatches(read) || !isValid(actual)) {
+            return false;
+        }
+        int different = 0;
+        for (int i = 0; i < read.length(); i++) {
+            if (read.charAt(i) != actual.charAt(i)) {
+                different++;
+            }
+        }
+        return different == 1;
+    }
+
     private static boolean checksumMatches(String digits) {
         int sum = 0;
         for (int i = 0; i < WEIGHTS.length; i++) {

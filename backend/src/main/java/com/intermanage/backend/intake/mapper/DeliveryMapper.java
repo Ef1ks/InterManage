@@ -42,10 +42,12 @@ public interface DeliveryMapper {
             + " || delivery.getKsefInvoiceId() == null ? delivery.getInvoiceAiReason() : null)")
     @Mapping(target = "autoEntry", source = "autoEntry")
     @Mapping(target = "duplicate", source = "duplicate")
+    @Mapping(target = "sharedInvoice", source = "sharedInvoice")
     @Mapping(target = "xmlRegenerable", expression = "java(delivery.getEntryState()"
             + " == com.intermanage.backend.intake.entity.EntryState.FAILED && delivery.getXmlSavedAt() != null)")
     DeliveryResponse.Progress toProgress(Delivery delivery, String stage, DeliveryResponse.InvoiceRef invoice,
-            DeliveryResponse.InvoiceRef correction, boolean autoEntry, DeliveryResponse.Duplicate duplicate);
+            DeliveryResponse.InvoiceRef correction, boolean autoEntry, DeliveryResponse.Duplicate duplicate,
+            DeliveryResponse.Duplicate sharedInvoice);
 
     DeliveryResponse.InvoiceRef toInvoice(KsefInvoice invoice);
 
@@ -82,6 +84,7 @@ public interface DeliveryMapper {
     @Mapping(target = "kind", source = "photo.kind")
     @Mapping(target = "path", source = "path")
     @Mapping(target = "expiresAt", source = "photo.expiresAt")
+    @Mapping(target = "rotation", source = "photo.rotation")
     DeliveryResponse.Photo toPhoto(DeliveryPhoto photo, String path);
 
     @Mapping(target = "photoId", source = "photo.id")
@@ -91,5 +94,6 @@ public interface DeliveryMapper {
     @Mapping(target = "documentDate", source = "photo.readDocumentDate")
     @Mapping(target = "supplier", source = "supplier")
     @Mapping(target = "readFailed", source = "readFailed")
+    @Mapping(target = "rotation", source = "photo.rotation")
     DeliveryScanResponse toScan(DeliveryPhoto photo, Supplier supplier, boolean readFailed);
 }

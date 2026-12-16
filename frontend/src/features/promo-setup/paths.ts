@@ -1,3 +1,5 @@
+import type { TablePurchase } from './api'
+
 /** Ustawianie promocji (uprawnienie jak wprowadzanie danych). */
 export const promoSetupPath = '/ustaw-promocje'
 
@@ -8,6 +10,8 @@ export const promoSetupPath = '/ustaw-promocje'
 export type PromoSetupHandoff = {
   promoCodes: string[]
   promoItems?: Record<string, { price: number; dateTo: string }>
+  /** Ceny zakupu z wprowadzania danych (kody z {@code promoCodes}). */
+  promoPurchases?: TablePurchase[]
   promoStart?: string | null
   /** Skąd artykuły (do komunikatu) i id promocji z kolektora do oznaczenia jako wstawione. */
   promoSource?: { label: string; collectorPromotionId?: string }

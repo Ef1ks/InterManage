@@ -1,5 +1,6 @@
 package com.intermanage.backend.intake.component;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,6 +29,8 @@ public final class PackCount {
             .compile("(?<![\\d,])(\\d{1,4})\\s*[X×*]\\s*\\d+(?:[.,]\\d+)?\\s*" + UNIT);
     private static final int MIN = 2;
     private static final int MAX = 1000;
+    /** O tyle cena sztuki może się różnić od poprzedniej. */
+    private static final double PRICE_CHANGE = 0.3;
 
     private PackCount() {
     }
@@ -46,6 +49,29 @@ public final class PackCount {
         Set<Integer> all = find(name, true);
         Set<Integer> carton = find(name, false);
         return all.size() == 1 && carton.size() == 1 ? carton.iterator().next() : null;
+    }
+
+    /**
+     * Sztuk w jednostce z faktury po cenie: {@code unitNet} (cena jednostki) kontra {@code pieceNet} (cena sztuki
+     * z przyjęcia albo kartoteki). Nazwa tylko potwierdza liczbę, gdy cena się zmieniła, bo sama myli („Baterie LR6/4/”,
+     * „Jaja 30 szt.” to całe sprzedawane opakowania; na 82 pozycjach z przyjęciami z listopada i grudnia 2026 sama
+     * nazwa myliła się 18 razy, cena ani razu). Bez nazwy iloraz od 3, bo dwa razy wyższa cena bywa końcem promocji.
+     * {@code null}: nie wiadomo.
+     */
+    public static Integer fromPrices(BigDecimal unitNet, BigDecimal pieceNet, String name) {
+        if (unitNet == null || unitNet.signum() <= 0 || pieceNet == null || pieceNet.signum() <= 0) {
+            return null;
+        }
+        double ratio = unitNet.doubleValue() / pieceNet.doubleValue();
+        if (Math.abs(ratio - 1) < PRICE_CHANGE) {
+            return 1;
+        }
+        Integer named = fromName(name);
+        if (named != null && Math.abs(ratio / named - 1) <= PRICE_CHANGE) {
+            return named;
+        }
+        long pack = Math.round(ratio);
+        return pack >= 3 && pack <= MAX && Math.abs(ratio - pack) / pack <= 0.05 ? (int) pack : null;
     }
 
     private static Set<Integer> find(String name, boolean withMultipack) {

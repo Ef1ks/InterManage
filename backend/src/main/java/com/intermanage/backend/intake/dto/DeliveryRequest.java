@@ -3,6 +3,7 @@ package com.intermanage.backend.intake.dto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.intermanage.backend.intake.entity.DeliveryKind;
@@ -37,5 +38,7 @@ public record DeliveryRequest(
         @DecimalMin(value = "-40", message = "Temperatura od -40 do 30 °C")
         @DecimalMax(value = "30", message = "Temperatura od -40 do 30 °C") BigDecimal frozenTemperature,
         @NotNull(message = "Dodaj zdjęcia dostawy")
-        @Size(max = 12, message = "Najwyżej 12 zdjęć") List<UUID> photoIds) {
+        @Size(max = 20, message = "Najwyżej 20 zdjęć") List<UUID> photoIds,
+        /** Obrót zdjęć z telefonu (id zdjęcia: stopnie w prawo); brak wpisu zostawia obrót z odczytu dokumentu. */
+        Map<UUID, Integer> photoRotations) {
 }

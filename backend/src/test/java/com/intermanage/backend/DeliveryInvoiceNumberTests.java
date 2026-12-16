@@ -28,6 +28,17 @@ class DeliveryInvoiceNumberTests {
     }
 
     @Test
+    void bareNumberIsInvoiceNumberWithoutLetters() {
+        assertThat(DeliveryInvoiceService.bareNumber("FS 90/12/2026", "90/12/2026")).isTrue();
+        assertThat(DeliveryInvoiceService.bareNumber("FV/0090/12/2026", "90/12/2026")).isTrue();
+        assertThat(DeliveryInvoiceService.bareNumber("FS 91/12/2026", "90/12/2026")).isFalse();
+        assertThat(DeliveryInvoiceService.bareNumber("FS 90/12/2026", "WZ 90/12/2026")).isFalse();
+        assertThat(DeliveryInvoiceService.bareNumber("FS 25401/12/MAG/2026", "25401/12/2026")).isFalse();
+        assertThat(DeliveryInvoiceService.bareNumber("FS 31042", "31042")).isFalse();
+        assertThat(DeliveryInvoiceService.bareNumber(null, "90/12/2026")).isFalse();
+    }
+
+    @Test
     void otherNumbersDoNotMatch() {
         assertThat(DeliveryInvoiceService.shortNumber("IFSYH2600031043", "31042")).isFalse();
         assertThat(DeliveryInvoiceService.shortNumber("IFSYH261231042", "31042")).isFalse();

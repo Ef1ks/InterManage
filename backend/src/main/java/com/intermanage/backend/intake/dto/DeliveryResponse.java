@@ -47,7 +47,8 @@ public record DeliveryResponse(
      * Droga do wprowadzenia. {@code stage}: NEW (do potwierdzenia), WAITING_INVOICE, WAITING_CORRECTION,
      * ALREADY_ENTERED (faktura wprowadzona w sklepie bez automatu), READY (gotowa do wprowadzenia) albo stan
      * wprowadzania ({@code EntryState}: PREVIEW, SAVING, CLOSING, ENTERED, FAILED, MANUAL; CLOSE_QUEUED: zapisana, czeka
-     * na godzinne makro zamknięć), przy anulowanej CANCELLED, DUPLICATE: zgłoszona drugi raz ({@code duplicate}).
+     * na godzinne makro zamknięć), przy anulowanej CANCELLED, DUPLICATE: zgłoszona drugi raz ({@code duplicate}),
+     * SHARED_INVOICE: jej WZ jest na fakturze, którą ma inna dostawa ({@code sharedInvoice}, też po wprowadzeniu).
      * {@code autoEntry}: dostawca z automatem bez akceptacji.
      * {@code xmlRegenerable}: błąd po zapisie pliku XML, „Wygeneruj XML ponownie” jest możliwe.
      * {@code invoicePickedByAi}: faktura wybrana przez AI ze zdjęcia WZ; {@code invoiceAiReason}: uzasadnienie modelu
@@ -56,12 +57,13 @@ public record DeliveryResponse(
     public record Progress(String stage, InvoiceRef invoice, InvoiceRef correction, boolean invoiceLinkedManually,
             boolean invoicePickedByAi, String invoiceAiReason,
             String entryError, boolean entryAuto, Integer entryEdits, Instant enteredAt,
-            boolean autoEntry, boolean xmlRegenerable, Duplicate duplicate) {
+            boolean autoEntry, boolean xmlRegenerable, Duplicate duplicate, Duplicate sharedInvoice) {
     }
 
     /**
      * Ta sama dostawa zgłoszona wcześniej albo dalej w drodze (ten sam numer dokumentu w sklepie, etap
-     * {@code DUPLICATE}): {@code invoiceNumber} jej faktury, {@code entered}: już wprowadzona.
+     * {@code DUPLICATE}) albo dostawa z fakturą, na której jest też WZ tej dostawy (etap {@code SHARED_INVOICE}):
+     * {@code invoiceNumber} jej faktury, {@code entered}: już wprowadzona.
      */
     public record Duplicate(UUID id, String createdBy, Instant createdAt, String invoiceNumber, boolean entered) {
     }
@@ -74,7 +76,10 @@ public record DeliveryResponse(
     public record SupplierRef(UUID id, String code, String name, String nip) {
     }
 
-    /** {@code path}: adres zdjęcia w API ({@code null}, gdy minęło 60 dni i pliku już nie ma). */
-    public record Photo(UUID id, DeliveryPhotoKind kind, String path, Instant expiresAt) {
+    /**
+     * {@code path}: adres zdjęcia w API ({@code null}, gdy minęło 60 dni i pliku już nie ma). {@code rotation}: o ile
+     * stopni w prawo obrócić je przy pokazywaniu.
+     */
+    public record Photo(UUID id, DeliveryPhotoKind kind, String path, Instant expiresAt, int rotation) {
     }
 }

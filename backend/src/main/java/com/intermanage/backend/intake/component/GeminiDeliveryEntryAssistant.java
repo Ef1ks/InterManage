@@ -27,7 +27,8 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             klientowi jest w tej jednostce. Wskazówki: liczba w nazwie (np. "12x", "x24", "a'6"), cena faktury
             podzielona przez ostatnią cenę zakupu sztuki z kartoteki (catalogPurchase), nazwa z kartoteki.
             quantity to ilość tych opakowań na fakturze: liczba w nazwie równa quantity to liczba opakowań, nie
-            sztuki w opakowaniu, i nie mnożysz przez nią (np. "M33 10/8" przy quantity=10 to packSize 8, nie 80).
+            sztuki w opakowaniu, i nie mnożysz przez nią. Zapis "10/8" to zwykle karton 10 opakowań po 8 sztuk
+            w środku: klient kupuje całe opakowanie, więc przy jednostce opk packSize 1 (np. petardy, "M33 10/8").
             Gdy jednostka to już sztuka, podaj 1. Gdy nie jesteś pewny, pomiń pozycję. Nie zgaduj.""";
     static final String LINK_INSTRUCTION = """
             Sklep spożywczy Intermarché wprowadza fakturę. Pozycje nie mają kodu EAN (code to kod dostawcy albo
