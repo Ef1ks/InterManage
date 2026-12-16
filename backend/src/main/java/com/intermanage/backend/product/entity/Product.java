@@ -242,7 +242,7 @@ public class Product {
                 && Objects.equals(typeCode, row.typeCode())
                 && Objects.equals(kind, row.kind())
                 && Objects.equals(saleUnitCode, row.saleUnitCode())
-                && Objects.equals(cnCode, row.cnCode())
+                && Objects.equals(cnCode, reportCnCode(row))
                 && sameNumber(cadencierPrice, row.cadencierPrice())
                 && (row.plu() == null || Objects.equals(plu, row.plu()));
     }
@@ -250,6 +250,14 @@ public class Product {
     /** Cena z pliku TRACEART nowszego niż raport zostaje, inaczej cena z raportu. */
     private BigDecimal reportSalePrice(ProductReportRow row) {
         return salePriceAt != null ? salePrice : row.salePrice();
+    }
+
+    /** Raport bez kolumny CN zostawia zapisany kod, pusta komórka go czyści. */
+    private String reportCnCode(ProductReportRow row) {
+        if (row.cnCode() == null) {
+            return cnCode;
+        }
+        return row.cnCode().isEmpty() ? null : row.cnCode();
     }
 
     private boolean priceFileNewerThan(LocalDateTime reportGeneratedAt) {
@@ -316,7 +324,7 @@ public class Product {
         typeCode = row.typeCode();
         kind = row.kind();
         saleUnitCode = row.saleUnitCode();
-        cnCode = row.cnCode();
+        cnCode = reportCnCode(row);
         cadencierPrice = row.cadencierPrice();
         // Raport bez kolumny PLU (starszy) nie czyści zapisanego PLU. Pusta komórka zostaje pustym tekstem
         // (artykuł bez PLU), bo null znaczy „raport bez kolumny, nic nie wiadomo” (lista PLU na kodach priorytetowych).

@@ -158,7 +158,6 @@ const REQUIRED_COLUMNS: Partial<Record<ImportReportKind, readonly string[]>> = {
     'TYP',
     'RODZ',
     'JMSP',
-    'CN',
     'CENA_CAD',
   ],
 }

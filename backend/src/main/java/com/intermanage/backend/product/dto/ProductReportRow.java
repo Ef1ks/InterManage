@@ -28,6 +28,7 @@ public record ProductReportRow(
         Short typeCode,
         String kind,
         Short saleUnitCode,
+        /** Kod CN. {@code null} = raport bez kolumny CN (zapisany kod zostaje), pusty tekst = pusta komórka (czyści kod). */
         String cnCode,
         /** CENA_CAD: cena sprzedaży sztuki narzucona przez centralę (cadencier); starsze raporty jej nie mają. */
         BigDecimal cadencierPrice,
