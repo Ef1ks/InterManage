@@ -1,4 +1,5 @@
 import { todayIso } from '@/lib/dates'
+import { isLooseGoods } from '@/lib/loose-goods'
 import { isMarginTooHigh, marginOf, salePriceFor } from '@/lib/margin'
 import type {
   DataEntryCatalogProduct,
@@ -649,8 +650,14 @@ export function measureMismatch(row: DataEntryRow) {
   // Sztuka może mieć gramaturę w nazwie (chleb 500G na sztuki).
   if (row.unit === 'szt.') return false
   const found = trailingMeasure(row.name)
-  if (!found) return true
+  // Towar na luz nie ma gramatury w nazwie.
+  if (!found) return !isLooseRow(row)
   return found[0] !== row.unit || Math.abs(found[1] - row.netContent) > 0.0005
+}
+
+/** Nowy artykuł na luz (nazwa z „luz” albo nomenklatura na wagę): nazwa bez gramatury. */
+export function isLooseRow(row: DataEntryRow) {
+  return isLooseGoods(row.subfamilyCode, row.invoiceUnit, row.name, row.invoiceName)
 }
 
 /** Nazwa po edycji: wielkie litery bez polskich znaków, bez kropek (ułamek z przecinkiem). */

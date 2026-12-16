@@ -797,4 +797,6 @@ export type DeliveryScan = {
   documentDate: string | null
   supplier: DeliverySupplier | null
   readFailed: boolean
+  /** O ile stopni w prawo obrócić zdjęcie, żeby dokument dało się czytać (0, 90, 180, 270). */
+  rotation: number
 }

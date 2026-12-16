@@ -67,6 +67,10 @@ public class DeliveryPhoto {
     @Column(name = "read_document_date")
     private LocalDate readDocumentDate;
 
+    /** O ile stopni w prawo obrócić zdjęcie przy pokazywaniu i druku (0, 90, 180, 270); plik zostaje bez zmian. */
+    @Column(nullable = false)
+    private int rotation;
+
     @Column(name = "expires_at", nullable = false, updatable = false)
     private Instant expiresAt;
 
@@ -102,6 +106,10 @@ public class DeliveryPhoto {
         this.readName = name;
         this.readDocumentNumber = documentNumber;
         this.readDocumentDate = documentDate;
+    }
+
+    public void rotate(int rotation) {
+        this.rotation = rotation;
     }
 
     public void attach(Delivery delivery) {
@@ -158,6 +166,10 @@ public class DeliveryPhoto {
 
     public LocalDate getReadDocumentDate() {
         return readDocumentDate;
+    }
+
+    public int getRotation() {
+        return rotation;
     }
 
     public Instant getExpiresAt() {

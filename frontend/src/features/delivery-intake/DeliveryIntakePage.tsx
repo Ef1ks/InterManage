@@ -1,8 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import {
   CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
   FileTextIcon,
@@ -23,12 +21,13 @@ import { SearchInput } from '@/components/SearchInput'
 import { SubNavLink } from '@/components/SubNavLink'
 import { TableSkeletonRows } from '@/components/TableSkeleton'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
 import { DeliveryProgressPanel } from '@/features/delivery-intake/DeliveryProgressPanel'
 import { duplicateText } from '@/features/delivery-intake/duplicate'
 import { IntakeSettingsView } from '@/features/delivery-intake/IntakeSettingsView'
+import { PHOTO_KINDS } from '@/features/delivery-intake/photo-kinds'
+import { PhotoViewer } from '@/features/delivery-intake/PhotoViewer'
 import {
   intakePaths,
   useDeliveryAction,
@@ -153,11 +152,11 @@ function DeliveriesView({ store }: { store: StoreSummary }) {
         id="delivery-intake"
         title="Jak działa przyjęcie dostaw"
         steps={[
-          'Magazynier w aplikacji na telefonie robi zdjęcie dokumentu i palety. AI odczytuje dostawcę z dokumentu.',
+          'Magazynier w aplikacji na telefonie robi zdjęcia dokumentu (każdej strony) i palet. AI odczytuje dostawcę z dokumentu.',
           'Przy kurierze bez dokumentu robi zdjęcie otwartej paczki i wpisuje, co przyszło.',
           'Gdy ilości się nie zgadzają, zaznacza, czy dostawca wystawi korektę, czy fakturę z mniejszą ilością.',
           'Przy towarze chłodzonym i mrożonym wpisuje temperaturę; trafia ona do rejestru temperatur.',
-          'Tu druga osoba sprawdza zdjęcia i potwierdza dostawę. Serwer sam szuka jej faktury w KSeF.',
+          'Tu druga osoba sprawdza zdjęcia (kliknięcie otwiera podgląd z obrotem i drukiem) i potwierdza dostawę. Serwer sam szuka jej faktury w KSeF.',
           '„Wprowadź” pokazuje podgląd: ceny zakupu, nowe ceny sprzedaży (sugerowana tylko w górę) i pozycje do sprawdzenia.',
           'Po zatwierdzeniu agent zapisuje plik faktury i zmianę cen, a makro zamyka dostawę z wydrukiem.',
         ]}
@@ -350,7 +349,7 @@ function supplierLabel(delivery: IntakeDelivery) {
 function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: IntakeDelivery }) {
   const canEdit = useCan('DELIVERY_INTAKE', 'EDIT')
   const action = useDeliveryAction(storeId)
-  const [viewer, setViewer] = useState<number | null>(null)
+  const [viewer, setViewer] = useState<string | null>(null)
   const pending = action.isPending ? action.variables?.action : null
 
   const run = (kind: 'confirm' | 'cancel' | 'restore') =>
@@ -392,13 +391,19 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
           <button
             key={photo.id}
             type="button"
-            onClick={() => photo.path && setViewer(index)}
+            onClick={() => photo.path && setViewer(photo.id)}
             disabled={!photo.path}
             aria-label={`Zdjęcie ${index + 1}: ${PHOTO_KINDS[photo.kind]}`}
             className="relative size-24 overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default"
           >
             {photo.path ? (
-              <img src={photo.path} alt="" loading="lazy" className="size-full object-cover" />
+              <img
+                src={photo.path}
+                alt=""
+                loading="lazy"
+                className="size-full object-cover"
+                style={photo.rotation ? { transform: `rotate(${photo.rotation}deg)` } : undefined}
+              />
             ) : (
               <span className="flex size-full flex-col items-center justify-center gap-1 px-2 text-center text-[0.65rem] text-muted-foreground">
                 <ImageOffIcon className="size-4" aria-hidden />
@@ -531,12 +536,17 @@ function DeliveryCard({ storeId, delivery }: { storeId: string; delivery: Intake
         </div>
       )}
 
-      <PhotoViewer delivery={delivery} index={viewer} onIndexChange={setViewer} onClose={() => setViewer(null)} />
+      <PhotoViewer
+        storeId={storeId}
+        delivery={delivery}
+        title={supplierLabel(delivery)}
+        photoId={viewer}
+        onPhotoChange={setViewer}
+        onClose={() => setViewer(null)}
+      />
     </li>
   )
 }
-
-const PHOTO_KINDS = { DOCUMENT: 'dokument', PALLET: 'paleta', PARCEL: 'paczka' } as const
 
 function Tag({ tone, children }: { tone?: 'warning' | 'danger'; children: ReactNode }) {
   return (
@@ -550,59 +560,6 @@ function Tag({ tone, children }: { tone?: 'warning' | 'danger'; children: ReactN
     >
       {children}
     </span>
-  )
-}
-
-function PhotoViewer({
-  delivery,
-  index,
-  onIndexChange,
-  onClose,
-}: {
-  delivery: IntakeDelivery
-  index: number | null
-  onIndexChange: (index: number) => void
-  onClose: () => void
-}) {
-  const photos = delivery.photos.filter((photo) => photo.path !== null)
-  const current = index === null ? null : (photos[Math.min(index, photos.length - 1)] ?? null)
-  const position = current ? photos.indexOf(current) : 0
-  return (
-    <Dialog open={current !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="gap-4 p-4 sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>{supplierLabel(delivery)}</DialogTitle>
-          <DialogDescription>
-            {current && `Zdjęcie ${position + 1} z ${photos.length}: ${PHOTO_KINDS[current.kind]}`}
-          </DialogDescription>
-        </DialogHeader>
-        {current && (
-          <img src={current.path!} alt="" className="max-h-[70vh] w-full rounded-lg bg-muted object-contain" />
-        )}
-        {photos.length > 1 && (
-          <div className="flex justify-between">
-            <Button
-              variant="outline"
-              disabled={position === 0}
-              onClick={() => onIndexChange(position - 1)}
-              aria-label="Poprzednie zdjęcie"
-            >
-              <ChevronLeftIcon />
-              Poprzednie
-            </Button>
-            <Button
-              variant="outline"
-              disabled={position === photos.length - 1}
-              onClick={() => onIndexChange(position + 1)}
-              aria-label="Następne zdjęcie"
-            >
-              Następne
-              <ChevronRightIcon />
-            </Button>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
   )
 }
 

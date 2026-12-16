@@ -124,6 +124,18 @@ public interface KsefInvoiceRepository extends JpaRepository<KsefInvoice, UUID>,
             where i.nip = :nip and (r.ksefNumber in :ksefNumbers or upper(r.invoiceNumber) in :numbers)""")
     List<KsefInvoice> findCorrectionsOf(String nip, Collection<String> ksefNumbers, Collection<String> numbers);
 
+    /** Sprzedawcy faktur firmy z okresu: NIP i nazwa (dostawa z samą nazwą dostawcy, bez NIP-u). */
+    @Query("""
+            select distinct i.sellerNip as nip, i.sellerName as name from KsefInvoice i
+            where i.nip = :nip and i.sellerNip is not null and i.issueDate between :from and :to""")
+    List<Seller> findSellers(String nip, java.time.LocalDate from, java.time.LocalDate to);
+
+    interface Seller {
+        String getNip();
+
+        String getName();
+    }
+
     /** Faktury i korekty sprzedawcy wystawione w okresie (dopasowanie dostawy z telefonu do faktury). */
     @Query("""
             select i from KsefInvoice i where i.nip = :nip and i.sellerNip = :sellerNip

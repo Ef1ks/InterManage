@@ -194,10 +194,33 @@ class PromotionSetupIntegrationTests {
                 .andExpect(jsonPath("$[0].brand").value("MARKA"))
                 .andExpect(jsonPath("$[0].quantity").value(40))
                 .andExpect(jsonPath("$[0].price").value(7.75))
+                .andExpect(jsonPath("$[0].packSize").value(1))
                 .andExpect(jsonPath("$[0].averagePrice").value(8.5))
                 .andExpect(jsonPath("$[0].deliveries").value(2))
                 .andExpect(jsonPath("$[1].code").value(nullValue()))
                 .andExpect(jsonPath("$[1].name").value("Transport"));
+    }
+
+    @Test
+    void splitsCartonPriceByLastDelivery() throws Exception {
+        delivery("100", LocalDate.now().minusDays(3).toString(), "24", "48.00");
+        mvc.perform(post("/api/stores/" + store + "/promotion-setup/piece-prices").with(csrf()).cookie(owner)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"items": [
+                                  {"code": "karton", "itm8": "%1$s", "unit": "karton", "name": "Kawa /12/", "price": 25.2},
+                                  {"code": "sztuka", "itm8": "%1$s", "unit": "szt.", "name": "Kawa /12/", "price": 25.2},
+                                  {"code": "opak", "itm8": "%1$s", "unit": "op.", "name": "Kawa /12/", "price": 2.1},
+                                  {"code": "nieznane", "itm8": "%1$s", "unit": "disp.", "name": "Kawa", "price": 5}
+                                ]}""".formatted(ITM8)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].price").value(2.1))
+                .andExpect(jsonPath("$[0].packSize").value(12))
+                .andExpect(jsonPath("$[1].price").value(25.2))
+                .andExpect(jsonPath("$[1].packSize").value(1))
+                .andExpect(jsonPath("$[2].packSize").value(1))
+                .andExpect(jsonPath("$[3].price").value(5))
+                .andExpect(jsonPath("$[3].packSize").value(nullValue()));
     }
 
     private String invoices(String query) {

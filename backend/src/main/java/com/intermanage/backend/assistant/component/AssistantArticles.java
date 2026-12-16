@@ -54,22 +54,27 @@ public class AssistantArticles {
         this.mapper = mapper;
     }
 
+    /** Artykuł do karty; {@code store} pusty = sklep rozmowy. */
+    public record Key(UUID storeId, String itm8, AssistantArticle.Store store) {
+    }
+
     /**
-     * Artykuły z kartoteki w podanej kolejności (ITM8 ze stratami okresów, o które pytano), najwyżej {@link #LIMIT};
+     * Artykuły z kartoteki w podanej kolejności (ze stratami okresów, o które pytano), najwyżej {@link #LIMIT};
      * spoza kartoteki są pomijane.
      */
-    public List<AssistantArticle> load(UUID storeId, Map<String, List<AssistantArticle.Loss>> articles) {
+    public List<AssistantArticle> load(Map<Key, List<AssistantArticle.Loss>> articles) {
         List<AssistantArticle> result = new ArrayList<>();
-        for (Map.Entry<String, List<AssistantArticle.Loss>> entry : articles.entrySet()) {
+        for (Map.Entry<Key, List<AssistantArticle.Loss>> entry : articles.entrySet()) {
             if (result.size() >= LIMIT) {
                 break;
             }
+            UUID storeId = entry.getKey().storeId();
             try {
-                SalesArticleResponse article = salesReports.article(storeId, entry.getKey());
+                SalesArticleResponse article = salesReports.article(storeId, entry.getKey().itm8());
                 String nomenclature = String.join(" › ", article.nomenclaturePath().stream()
                         .map(option -> option.name()).toList());
                 result.add(mapper.toArticle(article, nomenclature.isEmpty() ? null : nomenclature,
-                        marginPercent(article), facts(storeId, article), entry.getValue()));
+                        marginPercent(article), facts(storeId, article), entry.getValue(), entry.getKey().store()));
             } catch (ApiException e) {
                 // Artykuł zniknął z kartoteki między wywołaniem narzędzia a odpowiedzią: bez karty.
             }

@@ -765,6 +765,7 @@ POST /{id}/confirm | Potwierdzenie dostawy
 POST /{id}/cancel | Anulowanie dostawy
 POST /{id}/restore | Przywrócenie dostawy
 GET /photos/{photoId} | Zdjęcie dostawy
+PUT /photos/{photoId}/rotation | Obrót zdjęcia dostawy
 GET /temperatures | Temperatury dostaw
 GET /temperatures/pdf | Wydruk temperatur dostaw
 
@@ -1006,6 +1007,7 @@ POST /zero-stock/placed-orders/{id}/restore | Zerowe stany: przywrócenie zamów
 GET ~/promotion-setup/articles | Ustawianie promocji: artykuły
 GET ~/promotion-setup/invoices | Ustawianie promocji: wyszukiwanie faktury
 GET ~/promotion-setup/invoices/{invoiceId} | Ustawianie promocji: artykuły z faktury
+POST ~/promotion-setup/piece-prices | Ustawianie promocji: ceny zakupu za sztukę
 GET /promotions | Kończące się promocje
 
 == Obroty dostawców: ustawienia | /api/settings/supplier-turnover
@@ -1299,8 +1301,27 @@ POST /senders/{senderId}/restore | Przywrócenie hurtowni do ofert
 GET | Asystent AI: rozmowy
 GET /conversations/{conversationId} | Rozmowa z asystentem AI
 POST /ask | Pytanie do asystenta AI
+GET /photos/{photoId} | Zdjęcie z rozmowy z asystentem AI
 DELETE /conversations/{conversationId} | Usunięcie rozmowy z asystentem AI
 POST /conversations/{conversationId}/restore | Przywrócenie rozmowy z asystentem AI
+
+== Kody do dopięcia | ~/product-code-links
+GET | Kody EAN do dopięcia
+POST | Zatwierdzenie dopięcia kodu EAN
+POST /{id}/done | Kod EAN oznaczony jako dopięty
+DELETE /{id}/done | Cofnięcie oznaczenia kodu jako dopięty
+DELETE /{id} | Anulowanie dopięcia kodu EAN
+POST /{id}/restore | Przywrócenie dopięcia kodu EAN
+
+== Nowe kartoteki | ~/new-articles
+GET | Zakładane kartoteki
+POST /draft | Wypełnienie formularza nowej kartoteki
+GET /price | Cena sugerowana nowej kartoteki
+POST | Założenie kartoteki
+POST /{id}/retry | Ponowienie zakładania kartoteki
+POST /{id}/confirm | Etap kartoteki zrobiony ręcznie
+DELETE /{id} | Anulowanie zakładania kartoteki
+POST /{id}/restore | Przywrócenie zakładania kartoteki
 
 == Zadania | ~/tasks
 GET /mine | Moje zadania

@@ -24,7 +24,7 @@ import { EntryDialog } from '@/features/delivery-intake/EntryDialog'
 import { formatPrice } from '@/features/documents/format'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { ApiError } from '@/lib/api'
-import { duplicateText } from '@/features/delivery-intake/duplicate'
+import { duplicateText, sharedInvoiceText } from '@/features/delivery-intake/duplicate'
 import type { DeliveryStage, IntakeDelivery } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -42,6 +42,11 @@ const STAGES: Record<Exclude<DeliveryStage, 'NEW' | 'CANCELLED'>, { label: strin
     label: 'Zgłoszona drugi raz',
     tone: 'danger',
     hint: 'Ta dostawa nie dostanie faktury, bo ma ją tamta. Anuluj tę dostawę albo przypnij fakturę ręcznie, jeśli to inna dostawa.',
+  },
+  SHARED_INVOICE: {
+    label: 'Na fakturze innej dostawy',
+    tone: 'neutral',
+    hint: 'Towar z obu WZ wchodzi razem, z całą fakturą, więc tej dostawy nie trzeba wprowadzać. Jeśli to pomyłka, przypnij właściwą fakturę ręcznie.',
   },
   WAITING_CORRECTION: {
     label: 'Czeka na korektę',
@@ -174,7 +179,8 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
           )}
         </p>
       )}
-      {progress.invoiceAiReason && (
+      {progress.sharedInvoice && <p className="text-sm">{sharedInvoiceText(progress.sharedInvoice)}</p>}
+      {progress.invoiceAiReason && !progress.sharedInvoice && (
         <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
           <SparklesIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span>

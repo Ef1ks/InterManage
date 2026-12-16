@@ -187,6 +187,22 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
     @EntityGraph(attributePaths = {"supplier"})
     List<Delivery> findOverdue(Instant from, Instant before);
 
+    /** Numery WZ na fakturach przypiętych do dostaw sklepu zgłoszonych w okresie (faktura za kilka WZ). */
+    @Query("""
+            select d.id as deliveryId, i.sellerNip as sellerNip, n as note
+            from Delivery d join KsefInvoice i on i.id = d.ksefInvoiceId join i.deliveryNotes n
+            where d.storeId = :storeId and d.cancelledAt is null and i.sellerNip in :sellerNips
+            and d.createdAt >= :from and d.createdAt < :to""")
+    List<LinkedNote> findLinkedNotes(UUID storeId, Collection<String> sellerNips, Instant from, Instant to);
+
+    interface LinkedNote {
+        UUID getDeliveryId();
+
+        String getSellerNip();
+
+        String getNote();
+    }
+
     /** Dostawy (bez anulowanych) z tą fakturą albo korektą, do blokady podwójnego przypięcia. */
     @Query("""
             select d from Delivery d where d.cancelledAt is null
@@ -247,6 +263,7 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
             select d.supplier.id as supplierId, count(d) as entered,
             sum(case when d.entryEdits = 0 then 1 else 0 end) as withoutEdits
             from Delivery d where d.storeId = :storeId and d.cancelledAt is null and d.supplier is not null
+            and d.ksefInvoiceId is not null
             and d.entryState = com.intermanage.backend.intake.entity.EntryState.ENTERED
             group by d.supplier.id""")
     List<SupplierAccuracy> accuracy(UUID storeId);

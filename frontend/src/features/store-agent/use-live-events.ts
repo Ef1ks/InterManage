@@ -108,6 +108,11 @@ export function useLiveEvents() {
         const invalidate = (...key: string[]) =>
           void queryClient.invalidateQueries({ queryKey: ['stores', messageStore, ...key] })
         switch (message.topic) {
+          case 'new-articles':
+            // Zakładana kartoteka ruszyła dalej: lista i propozycja pod odpowiedzią asystenta.
+            invalidate('new-articles')
+            invalidate('assistant')
+            break
           case 'file-queue':
             invalidate('file-queue')
             if (message.action === 'failed' && message.by === 'agent') {

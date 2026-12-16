@@ -10,7 +10,8 @@ import java.util.List;
  * rejon › rodzina › podrodzina; {@code marginPercent}: marża z ceny sprzedaży i zakupu z kartoteki, od brutto;
  * {@code caseSize}: karton, pusty przy owocach i warzywach (1401); {@code suppliers}: ostatni różni dostawcy z przyjęć;
  * {@code leafletPromotion}, {@code tillPromotion}: ostatnia (też trwająca) gazetka i promocja z kasy; {@code losses}:
- * straty w okresach, o które pytano. Czego nie ma, zostaje puste i karta tego nie pokazuje.
+ * straty w okresach, o które pytano; {@code store}: inny sklep, z którego są dane, pusty = sklep rozmowy. Czego nie
+ * ma, zostaje puste i karta tego nie pokazuje.
  */
 public record AssistantArticle(
         String itm8,
@@ -35,12 +36,17 @@ public record AssistantArticle(
         List<Supplier> suppliers,
         LeafletPromotion leafletPromotion,
         TillPromotion tillPromotion,
-        List<Loss> losses) {
+        List<Loss> losses,
+        Store store) {
 
     /** Karty zapisane przed dodaniem dostawców i strat nie mają tych list. */
     public AssistantArticle {
         suppliers = suppliers == null ? List.of() : suppliers;
         losses = losses == null ? List.of() : losses;
+    }
+
+    /** Sklep, z którego są dane karty. */
+    public record Store(String number, String name) {
     }
 
     /** Dostawca z dniem ostatniego przyjęcia artykułu. */

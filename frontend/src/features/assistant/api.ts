@@ -3,6 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { AiUsageSummary } from '@/lib/types'
 
+import type { CodeProposal } from './code-links'
+import type { ArticleProposal } from './new-articles-api'
+
 /** Artykuł, o który pytano: dane z karty artykułu z chwili odpowiedzi. */
 export type AssistantArticle = {
   itm8: string
@@ -31,6 +34,8 @@ export type AssistantArticle = {
   tillPromotion: { price: number; regularPrice: number | null; from: string; to: string } | null
   /** Straty w okresach, o które pytano; % sprzedaży brutto, pusty bez sprzedaży. */
   losses: { from: string; to: string; value: number; percent: number | null }[]
+  /** Inny sklep, z którego są dane; brak = sklep rozmowy. */
+  store?: { number: string; name: string } | null
 }
 
 export type AssistantToolCall = { name: string; summary: string }
@@ -39,7 +44,11 @@ export type AssistantMessage = {
   id: string
   role: 'USER' | 'ASSISTANT'
   content: string
+  /** Id zdjęć przy pytaniu. */
+  photos: string[]
   articles: AssistantArticle[]
+  codeProposals: CodeProposal[]
+  articleProposals: ArticleProposal[]
   toolCalls: AssistantToolCall[]
   totalTokens: number | null
   createdAt: string
@@ -65,6 +74,8 @@ export type AssistantReply = {
 const statusKey = (storeId: string) => ['stores', storeId, 'assistant'] as const
 const conversationKey = (storeId: string, id: string) => ['stores', storeId, 'assistant', 'conversations', id] as const
 
+export const assistantPhotoUrl = (storeId: string, id: string) => `/api/stores/${storeId}/assistant/photos/${id}`
+
 export function useAssistantStatus(storeId: string) {
   return useQuery({
     queryKey: statusKey(storeId),
@@ -87,8 +98,15 @@ export function useAssistantConversation(storeId: string, id: string | null) {
 export function useAskAssistant(storeId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: { question: string; conversationId: string | null }) =>
-      api<AssistantReply>(`/stores/${storeId}/assistant/ask`, { method: 'POST', json: body }),
+    mutationFn: ({ photos, ...body }: { question: string; conversationId: string | null; photos: File[] }) => {
+      const path = `/stores/${storeId}/assistant/ask`
+      if (photos.length === 0) return api<AssistantReply>(path, { method: 'POST', json: body })
+      const formData = new FormData()
+      formData.append('question', body.question)
+      if (body.conversationId) formData.append('conversationId', body.conversationId)
+      photos.forEach((photo) => formData.append('files', photo))
+      return api<AssistantReply>(path, { method: 'POST', formData })
+    },
     onSuccess: (reply) => {
       queryClient.setQueryData<AssistantConversation>(conversationKey(storeId, reply.conversation.id), (current) => ({
         id: reply.conversation.id,

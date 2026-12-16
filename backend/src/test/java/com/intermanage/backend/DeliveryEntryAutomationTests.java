@@ -65,17 +65,35 @@ class DeliveryEntryAutomationTests {
     }
 
     @Test
-    void quantityAndPackInNameGivesPiecesPerPack() {
-        // Faktura 69/03/2026/12 (JORGE): „M33 10/8 (CE)” 10 opk, „JRC04 36/2 (CE)” 36 opk; model dawał 80 i 72.
-        assertThat(DeliveryEntryService.quantityAndPack("M33 10/8 (CE)", new BigDecimal("10.00")).size())
-                .isEqualTo(8);
-        assertThat(DeliveryEntryService.quantityAndPack("JRC04 36/2 (CE)", new BigDecimal("36")).size())
-                .isEqualTo(2);
-        // Pierwsza liczba inna niż ilość, ułamek albo pojemność: nie ten zapis.
-        assertThat(DeliveryEntryService.quantityAndPack("M33 10/8 (CE)", new BigDecimal("5"))).isNull();
-        assertThat(DeliveryEntryService.quantityAndPack("WODA 6/1,5L", new BigDecimal("6"))).isNull();
-        assertThat(DeliveryEntryService.quantityAndPack("SOK 6/1L", new BigDecimal("6"))).isNull();
-        assertThat(DeliveryEntryService.quantityAndPack("SER 2/8 KG", new BigDecimal("2.5"))).isNull();
+    void retailPackFromCartonIsSoldWhole() {
+        // Faktury JORGE 69/03/2026/12 (10 opk) i 12/03/2026/12 (20 opk): przyjęte po cenie opakowania, bez dzielenia.
+        assertThat(DeliveryEntryService.retailPack("M33 10/8 (CE)", "opk", new BigDecimal("10.00")).size()).isEqualTo(1);
+        assertThat(DeliveryEntryService.retailPack("M33 10/8 (CE)", "opk", new BigDecimal("20.00")).size()).isEqualTo(1);
+        assertThat(DeliveryEntryService.retailPack("JRC04 36/2 (CE)", "opk", new BigDecimal("36")).size()).isEqualTo(1);
+        // Niepełny karton, inna jednostka, ułamek albo pojemność: nie ten zapis.
+        assertThat(DeliveryEntryService.retailPack("M33 10/8 (CE)", "opk", new BigDecimal("5"))).isNull();
+        assertThat(DeliveryEntryService.retailPack("M33 10/8 (CE)", "karton", new BigDecimal("10"))).isNull();
+        assertThat(DeliveryEntryService.retailPack("WODA 6/1,5L", "op.", new BigDecimal("6"))).isNull();
+        assertThat(DeliveryEntryService.retailPack("SOK 6/1L", "op.", new BigDecimal("6"))).isNull();
+    }
+
+    @Test
+    void packFromPricesUsesNameOnlyToConfirm() {
+        assertThat(pack("3.89", "3.89", "Baterie PHILIPS LR6/4/ BL Powerlife /48")).isEqualTo(1);
+        assertThat(pack("17.00", "16.20", "Jaja w opak. zbiorcz. klasa L- 30 szt.")).isEqualTo(1);
+        assertThat(pack("23.90", "23.90", "M33 10/8 (CE)")).isEqualTo(1);
+        // Cena sztuki wzrosła: liczbę potwierdza nazwa. Bez niej iloraz musi być prawie całkowity.
+        assertThat(pack("185.24", "14.81", "P.L&M First Cut Blue 100 /10/ (23.99)")).isEqualTo(10);
+        assertThat(pack("72.62", "2.79", "GUSTO Chrupki kukurydziane")).isEqualTo(26);
+        assertThat(pack("72.62", "2.60", "GUSTO Chrupki kukurydziane")).isEqualTo(28);
+        assertThat(pack("10.00", "2.90", "CHRUPKI")).isNull();
+        // Dwa razy wyższa cena bywa końcem promocji zakupu.
+        assertThat(pack("10.00", "5.00", "CHRUPKI")).isNull();
+        assertThat(pack("10.00", null, "CHRUPKI /24/")).isNull();
+    }
+
+    private static Integer pack(String unitNet, String pieceNet, String name) {
+        return PackCount.fromPrices(new BigDecimal(unitNet), pieceNet == null ? null : new BigDecimal(pieceNet), name);
     }
 
     @Test
@@ -87,8 +105,11 @@ class DeliveryEntryAutomationTests {
                 article("OLBRACHT PIERNIKFOCH 0.5L", "690503", "6.03", "10.99"),
                 article("OLBRACHT POWRÓT KRÓLA BUT 0.5L", "690503", "6.07", "9.99"),
                 article("TERMO KALESONY MESKIE", "560301", "0.50", "19.99"));
-        String flag = DeliveryEntryService.clearance(new BigDecimal("1.00"), "690503", similar);
-        assertThat(flag).startsWith("Cena zakupu 1,00 zł").contains("wyprzedaż").contains("mediana 6,03 zł")
+        DeliveryEntryService.Clearance clearance = DeliveryEntryService.clearance(new BigDecimal("1.00"), "690503",
+                similar);
+        assertThat(clearance.purchase()).isEqualByComparingTo("6.03");
+        assertThat(clearance.sale()).isEqualByComparingTo("9.99");
+        assertThat(clearance.flag()).startsWith("Cena zakupu 1,00 zł").contains("wyprzedaż").contains("mediana 6,03 zł")
                 .contains("9,99 zł");
         // Bez podrodziny (pozycja bez EAN-u) też, a cena podobna do asortymentu przechodzi bez uwagi.
         assertThat(DeliveryEntryService.clearance(new BigDecimal("1.00"), null, similar)).isNotNull();

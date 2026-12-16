@@ -34,6 +34,7 @@ import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.ArticleName;
+import com.intermanage.backend.dataentry.component.LooseGoods;
 import com.intermanage.backend.dataentry.component.Measure;
 import com.intermanage.backend.dataentry.component.SuggestionModel;
 import com.intermanage.backend.dataentry.component.SuggestionPrompt;
@@ -539,12 +540,18 @@ public class DataEntrySuggestionService {
 
         Measure parsed = Measure.fromInvoice(item.invoiceName(), item.invoiceUnit(), item.quantity());
         Measure fromModel = answer != null ? Measure.of(answer.unit(), answer.netContent()) : null;
-        Measure measure = measure(item, answer);
-        boolean unitMismatch = parsed != null && fromModel != null && !singleFromPack(parsed, fromModel)
-                && (!parsed.unit().equals(fromModel.unit()) || parsed.netContent().compareTo(fromModel.netContent()) != 0);
-        String brand = answer != null ? brands.canonical(answer.brand(), layer.producer()) : null;
         String article = Stream.of(subfamily, modelSubfamily, layer.top(), producerTop).filter(Objects::nonNull)
                 .findFirst().orElse(null);
+        // Towar na luz: nazwa bez gramatury, a z faktury w kg sprzedaje się kilogram.
+        boolean loose = LooseGoods.matches(article, item.invoiceUnit(), name, item.invoiceName());
+        boolean looseKg = loose && LooseGoods.invoicedPerKg(item.invoiceUnit());
+        if (loose) {
+            name = LooseGoods.withoutMeasure(name);
+        }
+        Measure measure = looseKg ? new Measure(Measure.KG, BigDecimal.ONE, 1) : measure(item, answer);
+        boolean unitMismatch = !looseKg && parsed != null && fromModel != null && !singleFromPack(parsed, fromModel)
+                && (!parsed.unit().equals(fromModel.unit()) || parsed.netContent().compareTo(fromModel.netContent()) != 0);
+        String brand = answer != null ? brands.canonical(answer.brand(), layer.producer()) : null;
         if (answer != null && article != null && article.length() >= 2
                 && BRANDED_REGIONS.contains(article.substring(0, 2))) {
             // Pełna marka od modelu: w kartotece bywa ucięta do 10 znaków (TRZECH KUM).

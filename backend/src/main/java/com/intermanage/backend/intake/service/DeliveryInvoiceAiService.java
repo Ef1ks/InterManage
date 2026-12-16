@@ -49,6 +49,8 @@ public class DeliveryInvoiceAiService {
     /** Najwięcej faktur w jednym zapytaniu, pozycji z faktury i zapytań w jednym przebiegu automatu. */
     static final int CANDIDATES = 5;
     private static final int LINES = 60;
+    /** Najwięcej stron dokumentu w jednym zapytaniu. */
+    private static final int PAGES = 4;
     private static final int PER_RUN = 10;
     private static final int DAYS_BEFORE = 10;
     private static final int DAYS_AFTER = 5;
@@ -58,7 +60,7 @@ public class DeliveryInvoiceAiService {
         SKIPPED, NO_MATCH, MATCHED
     }
 
-    private record Question(UUID storeId, String key, String contentType, byte[] photo, List<UUID> invoiceIds,
+    private record Question(UUID storeId, String key, List<DeliveryInvoicePicker.Photo> photos, List<UUID> invoiceIds,
             List<DeliveryInvoicePicker.Candidate> candidates) {
     }
 
@@ -141,7 +143,7 @@ public class DeliveryInvoiceAiService {
         DeliveryInvoicePicker.Pick pick;
         try {
             pick = AiUsageMeter.call(AiUsageMeter.scope(question.storeId(), null),
-                    () -> picker.pick(question.photo(), question.contentType(), question.candidates()));
+                    () -> picker.pick(question.photos(), question.candidates()));
         } catch (Exception e) {
             log.warn("Wybór faktury przez AI dla dostawy {}: {}", deliveryId, e.getMessage());
             String reason = "model niedostępny (" + e.getMessage() + "), automat spróbuje ponownie za kilka minut";
@@ -159,7 +161,8 @@ public class DeliveryInvoiceAiService {
     /** Zdjęcie dokumentu i wolne faktury sprzedawcy najbliższe dacie dostawy; {@code null}, gdy nie ma o co pytać. */
     private Question question(UUID deliveryId) {
         Delivery delivery = deliveries.findById(deliveryId).orElse(null);
-        if (delivery == null || delivery.getKsefInvoiceId() != null || delivery.isCancelled()) {
+        if (delivery == null || delivery.getKsefInvoiceId() != null || delivery.isCancelled()
+                || invoiceService.onInvoiceOfOther(delivery)) {
             return null;
         }
         String companyNip = invoiceService.companyNip(delivery.getStoreId());
@@ -180,18 +183,22 @@ public class DeliveryInvoiceAiService {
             return null;
         }
         Instant now = Instant.now();
-        DeliveryPhoto photo = photos.findByDeliveries(List.of(deliveryId)).stream()
-                .filter(p -> p.getKind() == DeliveryPhotoKind.DOCUMENT && !p.isExpired(now)).findFirst().orElse(null);
-        if (photo == null) {
+        List<DeliveryPhoto> pages = photos.findByDeliveries(List.of(deliveryId)).stream()
+                .filter(p -> p.getKind() == DeliveryPhotoKind.DOCUMENT && !p.isExpired(now)).limit(PAGES).toList();
+        if (pages.isEmpty()) {
             return null;
         }
-        String key = key(photo.getId(), free);
+        String key = key(pages, free);
         if (key.equals(delivery.getInvoiceAiKey())) {
             return null;
         }
-        byte[] content = content(photo);
-        if (content == null) {
-            return null;
+        List<DeliveryInvoicePicker.Photo> files = new java.util.ArrayList<>();
+        for (DeliveryPhoto page : pages) {
+            byte[] content = content(page);
+            if (content == null) {
+                return null;
+            }
+            files.add(new DeliveryInvoicePicker.Photo(content, page.getContentType()));
         }
         List<DeliveryInvoicePicker.Candidate> candidates = new java.util.ArrayList<>();
         for (int i = 0; i < free.size(); i++) {
@@ -200,7 +207,7 @@ public class DeliveryInvoiceAiService {
                     invoice.getIssueDate(), invoice.getDeliveryNotes().stream().sorted().toList(),
                     invoice.getNetAmount(), invoice.getGrossAmount(), lines(invoice.getId())));
         }
-        return new Question(delivery.getStoreId(), key, photo.getContentType(), content,
+        return new Question(delivery.getStoreId(), key, files,
                 free.stream().map(KsefInvoice::getId).toList(), candidates);
     }
 
@@ -264,9 +271,9 @@ public class DeliveryInvoiceAiService {
         }
     }
 
-    /** Zdjęcie i zestaw faktur, o które pytamy: nowa faktura albo zajęcie jednej przez inną dostawę zmienia klucz. */
-    private static String key(UUID photoId, List<KsefInvoice> free) {
-        String text = photoId + ":" + String.join(",",
+    /** Zdjęcia i zestaw faktur, o które pytamy: nowa faktura albo zajęcie jednej przez inną dostawę zmienia klucz. */
+    private static String key(List<DeliveryPhoto> pages, List<KsefInvoice> free) {
+        String text = String.join(",", pages.stream().map(page -> page.getId().toString()).toList()) + ":" + String.join(",",
                 free.stream().map(invoice -> invoice.getId().toString()).sorted().toList());
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")

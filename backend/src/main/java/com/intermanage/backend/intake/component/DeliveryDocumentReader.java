@@ -10,7 +10,10 @@ public interface DeliveryDocumentReader {
 
     Reading read(byte[] content, String contentType);
 
-    /** Pola, których nie widać na zdjęciu, są {@code null}. NIP same cyfry. */
-    record Reading(String sellerNip, String sellerName, String documentNumber, LocalDate documentDate) {
+    /**
+     * Pola, których nie widać na zdjęciu, są {@code null}. NIP same cyfry. {@code rotation}: o ile stopni w prawo
+     * obrócić zdjęcie, żeby tekst był prosto (0, 90, 180, 270).
+     */
+    record Reading(String sellerNip, String sellerName, String documentNumber, LocalDate documentDate, int rotation) {
     }
 }

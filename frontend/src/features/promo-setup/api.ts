@@ -27,6 +27,16 @@ export async function fetchPromoArticles(storeId: string, codes: string[]) {
   return new Map(found.flat().map((article) => [article.code, article]))
 }
 
+/** Cena z tabeli wprowadzania danych; {@code name}: nazwa z faktury. */
+export type TablePurchase = { code: string; itm8: string; unit: string | null; name: string | null; price: number }
+
+/** Ceny zakupu z tabeli za sztukę: karton dzieli cena z przyjęć ({@code packSize} null = nie wiadomo, ile sztuk). */
+export const fetchPiecePrices = (storeId: string, items: TablePurchase[]) =>
+  api<{ code: string; price: number; packSize: number | null }[]>(`/stores/${storeId}/promotion-setup/piece-prices`, {
+    method: 'POST',
+    json: { items },
+  })
+
 /** Najnowsze faktury z KSeF pasujące do dostawcy, numeru, kwoty albo produktu. */
 export function usePromoInvoices(storeId: string, query: string) {
   return useQuery({

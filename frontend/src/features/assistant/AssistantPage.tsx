@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import {
+  BarcodeIcon,
+  CameraIcon,
   ChevronDownIcon,
   MessageSquarePlusIcon,
+  PackagePlusIcon,
   PanelRightOpenIcon,
   SendHorizonalIcon,
   SparklesIcon,
@@ -15,6 +18,8 @@ import { LoadingPanel } from '@/components/LoadingPanel'
 import { Spinner } from '@/components/Spinner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useCan } from '@/features/auth/api'
+import { clipboardFiles, isChatImage, prepareChatFiles, useObjectUrls } from '@/features/chat/image-files'
 import { useCanSeeArticleStats } from '@/features/sales/ArticleStatsButton'
 import { ArticleSalesPanel } from '@/features/sales/SalesChartDialog'
 import { useCurrentStore } from '@/features/stores/current-store'
@@ -27,12 +32,16 @@ import {
   type AssistantArticle,
   type AssistantConversationSummary,
   type AssistantMessage,
+  assistantPhotoUrl,
   useAskAssistant,
   useAssistantConversation,
   useAssistantStatus,
   useDeleteAssistantConversation,
   useRestoreAssistantConversation,
 } from './api'
+import { CodeLinksDialog, CodeProposals, useCodeLinks } from './code-links'
+import { NewArticleProposals, NewArticlesDialog } from './new-articles'
+import { useNewArticles } from './new-articles-api'
 
 const EXAMPLES = [
   'Ile sprzedało się wódki Ogiński od 1 do 30 listopada?',
@@ -40,6 +49,14 @@ const EXAMPLES = [
   'Jaka była marża nabiału w poprzednim tygodniu?',
   'Które artykuły z pieczywa sprzedały się najlepiej w ostatnich 7 dniach?',
 ]
+
+/** Limit zdjęć przy pytaniu jak na serwerze (`AssistantPhotos.LIMIT`). */
+const MAX_PHOTOS = 4
+/** Bez HEIC: z tą listą iPhone sam oddaje zdjęcie jako JPEG. */
+const PHOTO_TYPES = 'image/jpeg,image/png,image/webp'
+const NO_PHOTOS: File[] = []
+
+const isPhoto = (file: File) => PHOTO_TYPES.split(',').includes(file.type)
 
 /**
  * Asystent AI: rozmowy po lewej, czat w środku, a karta artykułu, o który pytano, po prawej na 1/3 ekranu. Rozmowa
@@ -104,6 +121,10 @@ function AssistantView({ storeId }: { storeId: string }) {
                 />
               )}
             </div>
+            <div className="m-2 grid gap-1">
+              <CodeLinksButton storeId={storeId} className="justify-start" />
+              <NewArticlesButton storeId={storeId} className="justify-start" />
+            </div>
           </aside>
           <ChatPanel
             key={conversationId ?? 'nowa'}
@@ -128,6 +149,53 @@ function AssistantView({ storeId }: { storeId: string }) {
         )}
       </div>
     </div>
+  )
+}
+
+/** Lista kodów do dopięcia z liczbą czekających; bez podglądu Wprowadzania danych przycisku nie ma. */
+function CodeLinksButton({ storeId, className }: { storeId: string; className?: string }) {
+  const canView = useCan('DATA_ENTRY')
+  const links = useCodeLinks(storeId, canView)
+  const [open, setOpen] = useState(false)
+  if (!canView) return null
+  const waiting = links.data?.filter((link) => link.status === 'WAITING').length ?? 0
+  return (
+    <>
+      <Button variant="ghost" className={className} onClick={() => setOpen(true)}>
+        <BarcodeIcon data-icon="inline-start" />
+        <span className="max-sm:sr-only">Kody do dopięcia</span>
+        {waiting > 0 && (
+          <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium text-amber-950 tabular-nums dark:bg-amber-900/70 dark:text-amber-100">
+            {waiting}
+          </span>
+        )}
+      </Button>
+      <CodeLinksDialog storeId={storeId} open={open} onOpenChange={setOpen} />
+    </>
+  )
+}
+
+/** Zakładane kartoteki; liczba to te, które czekają na człowieka (błąd albo ręczne wczytanie). */
+function NewArticlesButton({ storeId, className }: { storeId: string; className?: string }) {
+  const canView = useCan('DATA_ENTRY')
+  const articles = useNewArticles(storeId, canView)
+  const [open, setOpen] = useState(false)
+  if (!canView) return null
+  const waiting =
+    articles.data?.filter((article) => article.status === 'FAILED' || article.status === 'LOAD_BY_HAND').length ?? 0
+  return (
+    <>
+      <Button variant="ghost" className={className} onClick={() => setOpen(true)}>
+        <PackagePlusIcon data-icon="inline-start" />
+        <span className="max-sm:sr-only">Nowe kartoteki</span>
+        {waiting > 0 && (
+          <span className="rounded-full bg-amber-200 px-1.5 text-xs font-medium text-amber-950 tabular-nums dark:bg-amber-900/70 dark:text-amber-100">
+            {waiting}
+          </span>
+        )}
+      </Button>
+      <NewArticlesDialog storeId={storeId} open={open} onOpenChange={setOpen} />
+    </>
   )
 }
 
@@ -217,8 +285,14 @@ function ChatPanel({
   const conversation = useAssistantConversation(storeId, conversationId)
   const ask = useAskAssistant(storeId)
   const [text, setText] = useState('')
+  const [photos, setPhotos] = useState<File[]>(NO_PHOTOS)
+  const [preparing, setPreparing] = useState(false)
+  const [dragging, setDragging] = useState(false)
   // Pytanie widać od razu, zanim przyjdzie odpowiedź.
-  const [pending, setPending] = useState<string | null>(null)
+  const [pending, setPending] = useState<{ text: string; photos: File[] } | null>(null)
+  const photoUrls = useObjectUrls(photos, isChatImage)
+  const pendingUrls = useObjectUrls(pending?.photos ?? NO_PHOTOS, isChatImage)
+  const picker = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const messages = conversation.data?.messages ?? []
@@ -232,13 +306,30 @@ function ChatPanel({
     input.current?.focus()
   }, [])
 
+  const addPhotos = async (files: File[]) => {
+    const images = files.filter(isPhoto)
+    if (images.length < files.length) toast.error('Można dodać tylko zdjęcia JPG, PNG albo WEBP')
+    if (images.length === 0 || !configured) return
+    if (photos.length + images.length > MAX_PHOTOS) toast.error(`Do pytania można dodać najwyżej ${MAX_PHOTOS} zdjęcia`)
+    setPreparing(true)
+    try {
+      const prepared = await prepareChatFiles(images.slice(0, MAX_PHOTOS))
+      setPhotos((current) => [...current, ...prepared].slice(0, MAX_PHOTOS))
+    } finally {
+      setPreparing(false)
+      input.current?.focus()
+    }
+  }
+
   const send = (question: string) => {
     const trimmed = question.trim()
-    if (!trimmed || ask.isPending) return
-    setPending(trimmed)
+    if ((!trimmed && photos.length === 0) || ask.isPending || preparing) return
+    const sent = photos
+    setPending({ text: trimmed, photos: sent })
     setText('')
+    setPhotos(NO_PHOTOS)
     ask.mutate(
-      { question: trimmed, conversationId },
+      { question: trimmed, conversationId, photos: sent },
       {
         onSuccess: (reply) => {
           setPending(null)
@@ -246,7 +337,9 @@ function ChatPanel({
         },
         onError: (error) => {
           setPending(null)
-          setText(trimmed)
+          // To, co osoba zdążyła dopisać w trakcie, zostaje; pytanie wraca przed tym.
+          setText((current) => [trimmed, current].filter(Boolean).join('\n'))
+          setPhotos((current) => [...sent, ...current].slice(0, MAX_PHOTOS))
           toast.error(error instanceof ApiError ? error.message : 'Asystent nie odpowiedział')
         },
       },
@@ -256,7 +349,28 @@ function ChatPanel({
   const title = conversation.data?.title ?? 'Nowa rozmowa'
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <section
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+      }}
+      onDrop={(event) => {
+        if (event.dataTransfer.files.length === 0) return
+        event.preventDefault()
+        setDragging(false)
+        void addPhotos(Array.from(event.dataTransfer.files))
+      }}
+    >
+      {dragging && (
+        <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-ring bg-card/90 font-medium">
+          Upuść zdjęcie produktu
+        </div>
+      )}
       <header className="flex items-center gap-2 border-b px-4 py-2.5 lg:hidden">
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" className="-ml-2 min-w-0 flex-1 justify-start" />}>
@@ -276,6 +390,8 @@ function ChatPanel({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        <CodeLinksButton storeId={storeId} className="shrink-0" />
+        <NewArticlesButton storeId={storeId} className="-mr-2 shrink-0" />
       </header>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
         {conversationId && conversation.isPending ? (
@@ -286,10 +402,13 @@ function ChatPanel({
           <div className="mx-auto flex max-w-3xl flex-col gap-5">
             {messages.map((message) =>
               message.role === 'USER' ? (
-                <UserBubble key={message.id}>{message.content}</UserBubble>
+                <UserBubble key={message.id} photos={message.photos.map((id) => assistantPhotoUrl(storeId, id))}>
+                  {message.content}
+                </UserBubble>
               ) : (
                 <AnswerBlock
                   key={message.id}
+                  storeId={storeId}
                   message={message}
                   canOpenArticles={canOpenArticles}
                   openArticle={openArticle}
@@ -299,10 +418,10 @@ function ChatPanel({
             )}
             {pending && (
               <>
-                <UserBubble>{pending}</UserBubble>
+                <UserBubble photos={pendingUrls}>{pending.text}</UserBubble>
                 <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
                   <Spinner iconClassName="size-4" />
-                  Sprawdzam dane sklepu…
+                  {pending.photos.length > 0 ? 'Odczytuję zdjęcie i sprawdzam kartotekę…' : 'Sprawdzam dane sklepu…'}
                 </div>
               </>
             )}
@@ -316,16 +435,74 @@ function ChatPanel({
           send(text)
         }}
       >
+        {photos.length > 0 && (
+          <ul className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-2">
+            {photos.map((photo, index) => (
+              <li key={`${photo.name}-${index}`} className="relative">
+                {photoUrls[index] && (
+                  <img
+                    src={photoUrls[index]}
+                    alt={`Zdjęcie ${index + 1}`}
+                    className="size-18 rounded-lg border object-cover"
+                  />
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon-xs"
+                  className="absolute -top-1.5 -right-1.5 rounded-full border shadow-sm"
+                  aria-label={`Usuń zdjęcie ${index + 1}`}
+                  title="Usuń zdjęcie"
+                  onClick={() => setPhotos((current) => current.filter((item) => item !== photo))}
+                >
+                  <XIcon />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="mx-auto flex max-w-3xl items-end gap-2">
+          <input
+            ref={picker}
+            type="file"
+            accept={PHOTO_TYPES}
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? [])
+              // Ten sam plik można wybrać jeszcze raz.
+              event.target.value = ''
+              void addPhotos(files)
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-lg"
+            className="size-10 rounded-full"
+            aria-label="Dodaj zdjęcie produktu"
+            title="Dodaj zdjęcie produktu"
+            loading={preparing}
+            disabled={!configured || photos.length >= MAX_PHOTOS}
+            onClick={() => picker.current?.click()}
+          >
+            <CameraIcon />
+          </Button>
           <textarea
             ref={input}
             rows={1}
             value={text}
             maxLength={2000}
             disabled={!configured}
-            placeholder="Zapytaj o sprzedaż, zakupy albo marżę"
+            placeholder="Zapytaj o dane albo opisz produkt"
             aria-label="Pytanie do asystenta"
             onChange={(event) => setText(event.target.value)}
+            onPaste={(event) => {
+              const files = clipboardFiles(event.clipboardData)
+              if (files.length === 0) return
+              event.preventDefault()
+              void addPhotos(files)
+            }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
               if (event.key === 'Enter' && !event.shiftKey) {
@@ -341,7 +518,7 @@ function ChatPanel({
             className="size-10 rounded-full"
             aria-label="Wyślij pytanie"
             loading={ask.isPending}
-            disabled={!configured || !text.trim()}
+            disabled={!configured || preparing || (!text.trim() && photos.length === 0)}
           >
             <SendHorizonalIcon />
           </Button>
@@ -366,6 +543,7 @@ function EmptyState({
         <h2 className="text-xl font-semibold tracking-tight">O co chcesz zapytać?</h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
           Asystent sprawdza sprzedaż, zakupy z przyjęć i marżę w danych sklepu, a przy artykule pokazuje jego kartę.
+          Towar znajdzie też po zdjęciu, nazwie albo kodzie EAN, a kod, który się nie czyta, pomoże dopiąć do artykułu.
           {lastSaleDate && <> Sprzedaż jest wgrana do {formatShortDate(lastSaleDate)}.</>}
         </p>
       </div>
@@ -391,20 +569,40 @@ function EmptyState({
   )
 }
 
-function UserBubble({ children }: { children: ReactNode }) {
+/** Pytanie osoby: zdjęcia nad tekstem, klik otwiera pełny rozmiar w nowej karcie. */
+function UserBubble({ photos = [], children }: { photos?: string[]; children: string }) {
   return (
-    <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-[0.9rem] whitespace-pre-wrap text-primary-foreground">
-      {children}
+    <div className="ml-auto flex max-w-[85%] flex-col items-end gap-2">
+      {photos.some(Boolean) && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {photos.filter(Boolean).map((url, index) => (
+            <a key={url} href={url} target="_blank" rel="noreferrer" className="rounded-xl">
+              <img
+                src={url}
+                alt={`Zdjęcie ${index + 1} do pytania`}
+                className="h-40 w-32 rounded-xl border bg-muted object-cover"
+              />
+            </a>
+          ))}
+        </div>
+      )}
+      {children && (
+        <div className="rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-[0.9rem] break-words whitespace-pre-wrap text-primary-foreground">
+          {children}
+        </div>
+      )}
     </div>
   )
 }
 
 function AnswerBlock({
+  storeId,
   message,
   canOpenArticles,
   openArticle,
   onOpenArticle,
 }: {
+  storeId: string
   message: AssistantMessage
   canOpenArticles: boolean
   openArticle: string | null
@@ -413,12 +611,17 @@ function AnswerBlock({
   return (
     <div className="flex flex-col gap-3">
       <RichText text={message.content} />
+      {message.codeProposals.length > 0 && <CodeProposals storeId={storeId} proposals={message.codeProposals} />}
+      {message.articleProposals.length > 0 && (
+        <NewArticleProposals storeId={storeId} proposals={message.articleProposals} />
+      )}
       {message.articles.map((article) => (
+        // Karta po prawej działa w sklepie rozmowy, więc artykuł z innego sklepu jej nie otwiera.
         <ArticleFacts
-          key={article.itm8}
+          key={`${article.store?.number ?? ''}-${article.itm8}`}
           article={article}
-          open={openArticle === article.itm8}
-          onOpen={canOpenArticles ? () => onOpenArticle(article.itm8) : undefined}
+          open={!article.store && openArticle === article.itm8}
+          onOpen={canOpenArticles && !article.store ? () => onOpenArticle(article.itm8) : undefined}
         />
       ))}
       {message.toolCalls.length > 0 && (
@@ -501,6 +704,11 @@ function ArticleFacts({ article, open, onOpen }: { article: AssistantArticle; op
             ITM8 {article.itm8}
             {article.ean && <> · EAN {article.ean}</>}
           </p>
+          {article.store && (
+            <p className="mt-1.5 w-fit rounded bg-sky-200 px-1.5 py-0.5 text-xs font-medium text-sky-950 dark:bg-sky-900/70 dark:text-sky-100">
+              Dane ze sklepu {article.store.number} {article.store.name}
+            </p>
+          )}
         </div>
         {onOpen && (
           <Button variant={open ? 'secondary' : 'outline'} size="sm" onClick={onOpen}>

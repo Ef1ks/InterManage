@@ -13,8 +13,11 @@ public interface DeliveryInvoicePicker {
     /** Czy serwer ma klucz do modelu. */
     boolean available();
 
-    /** {@code null}, gdy model nie odpowiedział. */
-    Pick pick(byte[] photo, String contentType, List<Candidate> candidates);
+    /** {@code photos}: kolejne strony dokumentu. {@code null}, gdy model nie odpowiedział. */
+    Pick pick(List<Photo> photos, List<Candidate> candidates);
+
+    record Photo(byte[] content, String contentType) {
+    }
 
     /** Faktura do wyboru; {@code no} od 1. {@code lines} z XML (puste, gdy XML jeszcze nie pobrany). */
     record Candidate(int no, String invoiceNumber, LocalDate issueDate, List<String> deliveryNotes,

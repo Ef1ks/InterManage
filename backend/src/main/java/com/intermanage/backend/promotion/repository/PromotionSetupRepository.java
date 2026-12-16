@@ -24,6 +24,8 @@ public interface PromotionSetupRepository extends JpaRepository<PromotionImport,
         BigDecimal getLastPurchasePrice();
 
         LocalDateTime getLastPurchaseDate();
+
+        BigDecimal getCatalogPurchasePrice();
     }
 
     /**
@@ -43,7 +45,8 @@ public interface PromotionSetupRepository extends JpaRepository<PromotionImport,
                 order by a.article, d.document_date desc, d.number desc
             )
             select p.itm8 as itm8, coalesce(lp.regular_sale_price, tp.regular_price, p.sale_price) as regularPrice,
-                u.price as lastPurchasePrice, u.document_date as lastPurchaseDate
+                u.price as lastPurchasePrice, u.document_date as lastPurchaseDate,
+                p.purchase_price as catalogPurchasePrice
             from products p
             left join last_purchase u on u.itm8 = p.itm8
             left join lateral (

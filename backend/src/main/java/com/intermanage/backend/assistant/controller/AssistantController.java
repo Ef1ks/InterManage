@@ -1,8 +1,12 @@
 package com.intermanage.backend.assistant.controller;
 
+import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -11,9 +15,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import com.intermanage.backend.assistant.component.AssistantPhotos;
 import com.intermanage.backend.assistant.dto.AssistantAskRequest;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
@@ -54,11 +61,35 @@ public class AssistantController {
         return service.conversation(storeId, principal.getId(), conversationId);
     }
 
-    @PostMapping("/ask")
+    @PostMapping(value = "/ask", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize(VIEW)
     public AssistantReply ask(@PathVariable UUID storeId, @Valid @RequestBody AssistantAskRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.ask(storeId, principal, request);
+        return service.ask(storeId, principal, request.question(), request.conversationId(), List.of());
+    }
+
+    /** Pytanie ze zdjęciami produktu; samo zdjęcie bez tekstu też jest pytaniem. */
+    @PostMapping(value = "/ask", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize(VIEW)
+    public AssistantReply askWithPhotos(@PathVariable UUID storeId, @RequestParam("files") List<MultipartFile> files,
+            @RequestParam(defaultValue = "") String question, @RequestParam(required = false) UUID conversationId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.ask(storeId, principal, question, conversationId, files);
+    }
+
+    /** Zdjęcie z własnej rozmowy: z prywatnego R2 przekierowanie na podpisany adres, z bazy sam obraz. */
+    @GetMapping("/photos/{photoId}")
+    @PreAuthorize(VIEW)
+    public ResponseEntity<byte[]> photo(@PathVariable UUID storeId, @PathVariable UUID photoId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        AssistantPhotos.Stored photo = service.photo(storeId, principal.getId(), photoId);
+        if (photo.redirectUrl() != null) {
+            return ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION, photo.redirectUrl())
+                    .header(HttpHeaders.CACHE_CONTROL, "private, max-age=600").build();
+        }
+        return ResponseEntity.ok().header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=3600")
+                .contentType(MediaType.parseMediaType(photo.contentType())).body(photo.content());
     }
 
     @DeleteMapping("/conversations/{conversationId}")

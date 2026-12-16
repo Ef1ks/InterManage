@@ -7,7 +7,6 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.timeout;
@@ -260,6 +259,106 @@ class DeliveryAutomationIntegrationTests {
     }
 
     @Test
+    void misreadSellerNipGetsSupplierFromListAndInvoice() throws Exception {
+        String invoiceId = invoice("FS 25401/12/MAG/2026");
+        String id = confirmedDelivery("FS 25401/12/MAG/2026");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        // Dostawa zgłoszona z NIP-em odczytanym ze zdjęcia z pomyłką w jednej cyfrze, bez dostawcy z listy.
+        jdbc.update("""
+                update deliveries set ksef_invoice_id = null, supplier_id = null, supplier_recognized = false,
+                    supplier_name = 'Piekarnia Sikorra spółka', supplier_nip = '9231674156' where id = ?::uuid""", id);
+
+        invoiceMatching.matchAll();
+
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid"
+                + " and supplier_id is not null and supplier_nip is null", id, invoiceId);
+    }
+
+    @Test
+    void secondWzOfSameInvoiceIsSharedAndEnteredWithTheOther() throws Exception {
+        String invoiceId = invoice("FV/26/12/M/3946");
+        note(invoiceId, "WZ/26/12/8858");
+        note(invoiceId, "WZ/26/12/8863");
+        note(invoiceId, "WZ/26/12/8870");
+        String first = confirmedDelivery("WZ/26/12/8863");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", first, invoiceId);
+        String second = confirmedDelivery("WZ/26/12/8858");
+        String withShortage = confirmedDelivery("WZ/26/12/8870");
+        jdbc.update("""
+                update deliveries set quantities_match = false, discrepancy_resolution = 'CORRECTION',
+                    discrepancy_note = 'Brak kartonu' where id = ?::uuid""", withShortage);
+        invoiceMatching.matchAll();
+        mvc.perform(get(path("/" + second)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("SHARED_INVOICE"))
+                .andExpect(jsonPath("$.progress.sharedInvoice.id").value(first))
+                .andExpect(jsonPath("$.progress.sharedInvoice.invoiceNumber").value("FV/26/12/M/3946"));
+
+        jdbc.update("update deliveries set entry_state = 'ENTERED', entered_at = now() where id = ?::uuid", first);
+        invoiceMatching.matchAll();
+        mvc.perform(get(path("/" + second)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("ENTERED"))
+                .andExpect(jsonPath("$.progress.sharedInvoice.entered").value(true));
+        // Z brakiem w towarze ktoś musi sprawdzić, czy korekta obejmuje tę WZ.
+        mvc.perform(get(path("/" + withShortage)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("SHARED_INVOICE"));
+    }
+
+    @Test
+    void bareNumberMatchesInvoiceUnlessItIsWzOfAnother() throws Exception {
+        String own = invoice("FS 190/12/2026");
+        note(own, "WZ 189/12/2026");
+        String matched = confirmedDelivery("190/12/2026");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", matched, own);
+
+        // FS 266 za WZ 265 i FS 267 za WZ 266: „266/12/2026” może być jednym i drugim.
+        String byNumber = invoice("FS 266/12/2026");
+        note(byNumber, "WZ 265/12/2026");
+        String byNote = invoice("FS 267/12/2026");
+        note(byNote, "WZ 266/12/2026");
+        String ambiguous = confirmedDelivery("266/12/2026");
+        invoiceMatching.matchAll();
+        assertThat(jdbc.queryForObject("select ksef_invoice_id from deliveries where id = ?::uuid", String.class,
+                ambiguous)).isNull();
+        // Z „FS” albo „WZ” wiadomo, co to za numer.
+        String invoiceNumber = confirmedDelivery("FS 266/12/2026");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", invoiceNumber,
+                byNumber);
+        String wz = confirmedDelivery("WZ 266/12/2026");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", wz, byNote);
+    }
+
+    @Test
+    void deliveryWithNameOnlyGetsSellerFromListOrKsef() throws Exception {
+        String invoiceId = invoice("IFSTH2600028026");
+        note(invoiceId, "31042");
+        String id = confirmedDelivery("99999");
+        jdbc.update("""
+                update deliveries set supplier_id = null, supplier_name = 'SIKORA Piekarnia', supplier_nip = null,
+                    document_number = '31042' where id = ?::uuid""", id);
+        invoiceMatching.matchAll();
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid"
+                + " and supplier_id is not null", id, invoiceId);
+
+        // Bez dostawcy na liście: NIP z faktur KSeF sprzedawcy o tej nazwie.
+        String other = invoice("IFSTH2600028027");
+        note(other, "31043");
+        jdbc.update("update ksef_invoices set seller_nip = '7220002329', seller_name = 'MLEKO SM' where id = ?::uuid",
+                other);
+        String second = confirmedDelivery("99998");
+        jdbc.update("""
+                update deliveries set supplier_id = null, supplier_name = 'SM Mleko', supplier_nip = null,
+                    document_number = '31043' where id = ?::uuid""", second);
+        invoiceMatching.matchAll();
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid"
+                + " and supplier_nip = '7220002329'", second, other);
+    }
+
+    private void note(String invoiceId, String number) {
+        jdbc.update("insert into ksef_invoice_delivery_notes (invoice_id, number) values (?::uuid, ?)", invoiceId,
+                number);
+    }
+
+    @Test
     void deliveryChangeIsAnnouncedLiveToStore() throws Exception {
         confirmedDelivery("77/12/2026");
         verify(liveEvents, timeout(5_000).atLeastOnce()).publish(eq(UUID.fromString(storeId)), eq("deliveries"),
@@ -320,8 +419,8 @@ class DeliveryAutomationIntegrationTests {
         invoice("103/12/2026/FA");
         String right = invoice("104/12/2026/FA");
         when(picker.available()).thenReturn(true);
-        when(picker.pick(any(), anyString(), anyList())).thenAnswer(call -> {
-            List<DeliveryInvoicePicker.Candidate> candidates = call.getArgument(2);
+        when(picker.pick(anyList(), anyList())).thenAnswer(call -> {
+            List<DeliveryInvoicePicker.Candidate> candidates = call.getArgument(1);
             assertThat(candidates).hasSize(2).allSatisfy(candidate -> assertThat(candidate.lines()).hasSize(3));
             int no = candidates.stream().filter(c -> c.invoiceNumber().equals("104/12/2026/FA")).findFirst()
                     .orElseThrow().no();
@@ -343,13 +442,13 @@ class DeliveryAutomationIntegrationTests {
         invoice("105/12/2026/FA");
         invoice("106/12/2026/FA");
         when(picker.available()).thenReturn(true);
-        when(picker.pick(any(), anyString(), anyList()))
+        when(picker.pick(anyList(), anyList()))
                 .thenReturn(new DeliveryInvoicePicker.Pick(1, false, "dwie faktury mają te same ilości"));
 
         String id = confirmedDelivery(null, "DOCUMENT");
         waitFor("select count(*) from deliveries where id = ?::uuid and invoice_ai_key is not null", id);
         invoicesByAi.pickAll();
-        verify(picker, times(1)).pick(any(), anyString(), anyList());
+        verify(picker, times(1)).pick(anyList(), anyList());
         mvc.perform(get(path("/" + id)).cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.progress.invoice").doesNotExist())
@@ -765,6 +864,44 @@ class DeliveryAutomationIntegrationTests {
         assertThat(jdbc.queryForObject("""
                 select count(*) from product_drafts where store_id = ?::uuid and ean = '5901234123457'""",
                 Integer.class, storeId)).isEqualTo(1);
+    }
+
+    @Test
+    void bargainPurchaseOfNewArticleIsPricedLikeSimilarArticles() throws Exception {
+        String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        product(productImport, "44444441", "5900000000441", "PIWO JASNE A 0,5L", "5.0000", "8.99");
+        product(productImport, "44444442", "5900000000442", "PIWO JASNE B 0,5L", "6.0000", "9.99");
+        product(productImport, "44444443", "5900000000443", "PIWO JASNE C 0,5L", "6.5000", "10.99");
+        jdbc.update("""
+                update products set supplier = 'Piekarnia Sikora', nomenclature = '300101'
+                where store_id = ?::uuid and itm8 like '4444444_'""", storeId);
+        String beer = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>PIWO JASNE PUSZKA 0,5L</P_7><GTIN>5901234123457"
+                + "</GTIN><P_8A>SZT</P_8A><P_8B>24</P_8B><P_9A>0.10</P_9A><P_11>2.40</P_11><P_12>23</P_12></FaWiersz>";
+        String id = enteredPreview(NUMBER, beer, "29.90");
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                // Stała cena dostawcy ma pierwszeństwo przed ceną podobnych artykułów.
+                .andExpect(jsonPath("$.lines[2].salePrice").value(3.49))
+                .andReturn().getResponse().getContentAsString();
+        List<String> flags = JsonPath.read(proposal, "$.lines[2].flags");
+        assertThat(flags).anyMatch(flag -> flag.startsWith("Cena zakupu 0,10 zł to mniej niż połowa"));
+        int no = JsonPath.read(proposal, "$.lines[2].no");
+
+        jdbc.update("update supplier_sale_prices set deleted_at = now() where store_id = ?::uuid", storeId);
+        // Bez podrodziny (model nie odpowiedział) ceny nie ma, po jej wyborze jak u podobnych.
+        mvc.perform(get(path("/" + id + "/entry/lines/" + no + "/price")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.salePrice").value(nullValue()));
+        mvc.perform(get(path("/" + id + "/entry/lines/" + no + "/price")).param("subfamily", "300101").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.suggestedPrice").value(9.99))
+                .andExpect(jsonPath("$.salePrice").value(9.99));
+        // Normalna cena zakupu: zostaje cena z marży (tu podrodzina jej nie ma).
+        mvc.perform(get(path("/" + id + "/entry/lines/" + no + "/price")).param("subfamily", "300101")
+                        .param("unitNet", "5.50").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.suggestedPrice").value(nullValue()));
     }
 
     @Test

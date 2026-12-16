@@ -2,14 +2,12 @@ package com.intermanage.backend.intake.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -144,6 +142,7 @@ public class DeliveryIntakeService {
                 String nip = read.sellerNip() != null && !read.sellerNip().equals(store.getNip()) ? read.sellerNip()
                         : null;
                 photo.read(nip, read.sellerName(), read.documentNumber(), read.documentDate());
+                photo.rotate(read.rotation());
                 supplier = match(storeId, nip, read.sellerName());
             }
             return mapper.toScan(photo, supplier, readFailed);
@@ -218,7 +217,14 @@ public class DeliveryIntakeService {
                 request.discrepancyResolution());
         delivery.temperatures(scale(request.chilledTemperature()), scale(request.frozenTemperature()));
         Delivery saved = deliveries.saveAndFlush(delivery);
-        attached.forEach(photo -> photo.attach(saved));
+        Map<UUID, Integer> rotations = request.photoRotations() == null ? Map.of() : request.photoRotations();
+        attached.forEach(photo -> {
+            photo.attach(saved);
+            Integer rotation = rotations.get(photo.getId());
+            if (rotation != null) {
+                photo.rotate(rotation(rotation));
+            }
+        });
         return response(saved, attached, principal);
     }
 
@@ -307,6 +313,21 @@ public class DeliveryIntakeService {
         Delivery delivery = load(storeId, id);
         delivery.restore();
         return response(delivery, photos.findByDeliveries(List.of(id)), principal);
+    }
+
+    /** Obrót zdjęcia przy pokazywaniu i druku; plik się nie zmienia, więc każdy obrót da się cofnąć. */
+    @Transactional
+    public void rotatePhoto(UUID storeId, UUID photoId, int rotation) {
+        testStore(storeId);
+        photos.findInStore(storeId, photoId).orElseThrow(() -> ApiException.notFound("Nie znaleziono zdjęcia"))
+                .rotate(rotation(rotation));
+    }
+
+    private static int rotation(int degrees) {
+        if (degrees % 90 != 0) {
+            throw ApiException.badRequest("Zdjęcie można obrócić tylko o 90, 180 albo 270 stopni");
+        }
+        return Math.floorMod(degrees, 360);
     }
 
     /** Zdjęcie do pokazania: z R2 podpisany adres, bez R2 sam plik. */
@@ -419,31 +440,23 @@ public class DeliveryIntakeService {
         return found;
     }
 
-    /** Dostawca po NIP-ie, a bez NIP-u po tej samej nazwie (bez wielkości liter, polskich znaków i formy prawnej). */
+    /**
+     * Dostawca po NIP-ie (też źle odczytanym w jednej cyfrze), a bez niego po tej samej nazwie
+     * ({@link SupplierNames#same}).
+     */
     private Supplier match(UUID storeId, String nip, String name) {
         if (nip != null) {
             List<Supplier> byNip = suppliers.findByNip(storeId, nip);
+            if (byNip.isEmpty()) {
+                byNip = suppliers.findByMisreadNip(storeId, nip);
+            }
             if (!byNip.isEmpty()) {
                 return byNip.getFirst();
             }
         }
-        String wanted = plainName(name);
-        if (wanted.length() < 3) {
-            return null;
-        }
         List<Supplier> byName = suppliers.findByStore(storeId).stream()
-                .filter(supplier -> plainName(supplier.getName()).equals(wanted)).toList();
+                .filter(supplier -> SupplierNames.same(supplier.getName(), name)).toList();
         return byName.size() == 1 ? byName.getFirst() : null;
-    }
-
-    static String plainName(String name) {
-        if (name == null) {
-            return "";
-        }
-        String plain = Normalizer.normalize(name.replace('ł', 'l').replace('Ł', 'L'), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
-        plain = plain.replaceAll("sp\\.?\\s*z\\s*o\\.?\\s*o\\.?|sp\\.?\\s*k\\.?|s\\.?\\s*a\\.?$|spolka.*", " ");
-        return plain.replaceAll("[^a-z0-9]+", "");
     }
 
     private List<DeliveryResponse> responses(List<Delivery> found, AppUserPrincipal principal) {

@@ -38,6 +38,7 @@ import com.intermanage.backend.common.component.Margin;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.ArticleName;
+import com.intermanage.backend.dataentry.component.LooseGoods;
 import com.intermanage.backend.dataentry.component.Measure;
 import com.intermanage.backend.dataentry.component.ProductCodeSources;
 import com.intermanage.backend.dataentry.dto.CatalogListItem;
@@ -133,7 +134,7 @@ public class DeliveryEntryService {
     /** Najdłuższa nazwa artykułu w programie sklepu (jak w tabeli wprowadzania danych). */
     static final int NAME_LIMIT = 30;
     private static final Set<String> PIECE_OR_KG = Set.of("", "szt", "sztuka", "sztuki", "sztuk", "h87", "c62",
-            "pcs", "pc", "st", "kg", "kgm", "kilogram");
+            "pcs", "pc", "pce", "st", "kg", "kgm", "kilogram");
 
     private final DeliveryRepository deliveries;
     private final IntakeStoreSettingsRepository storeSettings;
@@ -443,12 +444,10 @@ public class DeliveryEntryService {
             if (!known && !manual && !scale && suggestion != null && suggestion.unitMismatch()) {
                 lineFlags.add("Nowy artykuł: model podał inną miarę niż faktura");
             }
-            if (!known) {
-                String clearance = clearance(unitNet, subfamily, similar(storeId, invoice.sellerNip(),
-                        start.supplierCode(), row.invoiceName(), draft.candidates));
-                if (clearance != null) {
-                    lineFlags.add(clearance);
-                }
+            Clearance clearance = known ? null : clearance(unitNet, subfamily, similar(storeId, invoice.sellerNip(),
+                    start.supplierCode(), row.invoiceName(), draft.candidates));
+            if (clearance != null) {
+                lineFlags.add(clearance.flag());
             }
 
             // Nazwa nowego artykułu: od modelu, bez niej z faktury; zawsze najwyżej 30 znaków.
@@ -456,13 +455,20 @@ public class DeliveryEntryService {
             String unit = scale ? "kg" : known ? product.unit() : suggestion != null ? suggestion.unit() : row.unit();
             BigDecimal netContent = scale ? BigDecimal.ONE : known ? product.netContent()
                     : suggestion != null ? suggestion.netContent() : row.netContent();
+            // Towar na luz: nazwa bez gramatury, a z faktury w kg sprzedaje się kilogram.
+            boolean loose = !known && !manual
+                    && (scale || LooseGoods.matches(subfamily, row.invoiceUnit(), name, row.invoiceName()));
+            if (loose && LooseGoods.invoicedPerKg(row.invoiceUnit())) {
+                unit = Measure.KG;
+                netContent = BigDecimal.ONE;
+            }
             if (!known && !manual) {
                 Measure measure = Measure.of(unit, netContent);
                 if (blank(name)) {
                     name = ArticleName.clean(row.invoiceName(), null, measure != null ? measure : Measure.piece());
                     notes.add("Nazwa z faktury: AI nie podało nazwy");
                 }
-                name = ArticleName.withoutDots(name);
+                name = ArticleName.withoutDots(loose ? LooseGoods.withoutMeasure(name) : name);
                 if (name.length() > NAME_LIMIT) {
                     name = ArticleName.fit(name, measure, NAME_LIMIT);
                     notes.add("Nazwa skrócona do " + NAME_LIMIT + " znaków");
@@ -474,8 +480,8 @@ public class DeliveryEntryService {
             BigDecimal cadencier = known ? product.cadencierPrice() : null;
             boolean vegetable = known && (fresh || vegetable(subfamily));
             Price price = vegetable ? new Price(null, current, VEGETABLE_SOURCE)
-                    : banderole(price(known, cadencier, unitNet, vat, subfamily, current, pricing),
-                            row.invoiceName(), unitNet, vat);
+                    : banderole(normalPrice(price(known, cadencier, unitNet, vat, subfamily, current, pricing),
+                            clearance, vat, subfamily, pricing), row.invoiceName(), unitNet, vat);
             if (price.salePrice() == null && !manual && !vegetable) {
                 lineFlags.add("Brak ceny sprzedaży: wpisz ją");
             }
@@ -487,7 +493,9 @@ public class DeliveryEntryService {
             // Za wysoka marża zatrzymuje automat, chyba że artykuł jest teraz w promocji (cena z kasy, TRACEART).
             boolean promotion = known && product.promoPrice() != null && product.promoTo() != null
                     && !product.promoTo().isBefore(LocalDate.now(StoreTime.ZONE));
-            String high = vegetable || price.source() != null && price.source().startsWith("Cena z banderoli") ? null
+            // Przy wyprzedaży marża jest wysoka celowo (cena jak podobnych), a automat zatrzymuje już tamta uwaga.
+            String high = vegetable || clearance != null
+                    || price.source() != null && price.source().startsWith("Cena z banderoli") ? null
                     : highMargin(margin, requiredMargin(subfamily, pricing), promotion);
             if (high != null) {
                 lineFlags.add(high);
@@ -826,7 +834,7 @@ public class DeliveryEntryService {
             if (pieceOrKg(row.invoiceUnit()) || row.unitNet() == null) {
                 continue;
             }
-            Pack known = quantityAndPack(row.invoiceName(), row.quantity());
+            Pack known = retailPack(row.invoiceName(), row.invoiceUnit(), row.quantity());
             if (known == null) {
                 known = knownPack(row.unitNet(), draft.product == null ? null : draft.product.purchasePrice(),
                         row.invoiceName());
@@ -1108,9 +1116,9 @@ public class DeliveryEntryService {
      * zakupu sztuki niższa niż połowa mediany cen zakupu podobnych artykułów (asortyment dostawcy i podobne nazwy, przy
      * znanej podrodzinie tylko z tej samej rodziny, co najmniej {@value #CLEARANCE_MIN_SIMILAR}). Bez ostatnich dostaw
      * taka pozycja nie ma ceny odniesienia, a cena sugerowana z marży wychodzi wtedy groszowa (faktura FV/26/5416:
-     * piwo 0,5 l po 1,00 zł, podobne po 5-6 zł). Uwaga zatrzymuje automat.
+     * piwo 0,5 l po 1,00 zł, podobne po 5-6 zł), więc zastępuje ją {@link #normalPrice}. Uwaga zatrzymuje automat.
      */
-    public static String clearance(BigDecimal pieceNet, String subfamily, List<CatalogListItem> similar) {
+    public static Clearance clearance(BigDecimal pieceNet, String subfamily, List<CatalogListItem> similar) {
         if (pieceNet == null || pieceNet.signum() <= 0) {
             return null;
         }
@@ -1129,9 +1137,37 @@ public class DeliveryEntryService {
         }
         BigDecimal sale = median(priced.stream().map(CatalogListItem::salePrice)
                 .filter(price -> price != null && price.signum() > 0).toList());
-        return "Cena zakupu " + money(pieceNet) + " zł to mniej niż połowa ceny zakupu podobnych artykułów (mediana "
-                + money(purchase) + " zł): może to wyprzedaż albo promocja dostawcy. Cenę sprzedaży ustal ręcznie"
-                + (sale == null ? "" : ", podobne kosztują w sklepie " + money(sale) + " zł");
+        return new Clearance("Cena zakupu " + money(pieceNet) + " zł to mniej niż połowa ceny zakupu podobnych "
+                + "artykułów (mediana " + money(purchase) + " zł): może to wyprzedaż, promocja dostawcy albo zła liczba "
+                + "sztuk w opakowaniu. Sprawdź cenę sprzedaży"
+                + (sale == null ? "" : ", podobne kosztują w sklepie " + money(sale) + " zł"), purchase, sale);
+    }
+
+    /** Zakup z wyprzedaży: uwaga do podglądu i mediany cen zakupu i sprzedaży podobnych artykułów (sprzedaż bywa pusta). */
+    public record Clearance(String flag, BigDecimal purchase, BigDecimal sale) {
+    }
+
+    /**
+     * Cena sugerowana przy zakupie z wyprzedaży ({@link #clearance}), jakby zakup był w normalnej cenie: mediana cen
+     * sprzedaży podobnych artykułów, a bez niej marża wymagana od mediany ich cen zakupu. Stała cena dostawcy zostaje,
+     * cena nigdy nie spada poniżej policzonej z faktury. Bez podrodziny ceny nie ma (podobne to wtedy cały asortyment
+     * dostawcy): policzy się po wyborze podrodziny w podglądzie.
+     */
+    private static Price normalPrice(Price price, Clearance clearance, BigDecimal vat, String subfamily,
+            Pricing pricing) {
+        if (clearance == null || pricing.fixedPrice() != null) {
+            return price;
+        }
+        if (blank(subfamily)) {
+            return new Price(null, null, null);
+        }
+        BigDecimal normal = clearance.sale() != null ? clearance.sale()
+                : price(false, null, clearance.purchase(), vat, subfamily, null, pricing).suggested();
+        if (normal == null || price.suggested() != null && normal.compareTo(price.suggested()) <= 0) {
+            return price;
+        }
+        return new Price(normal, normal, clearance.sale() != null ? "Cena sprzedaży podobnych artykułów (zakup okazyjny)"
+                : "Marża od ceny zakupu podobnych artykułów (zakup okazyjny)");
     }
 
     private static BigDecimal median(List<BigDecimal> values) {
@@ -1399,6 +1435,13 @@ public class DeliveryEntryService {
                 ? Margin.percent(salePrice, line.vatPercent(), unitNet, 2) : line.margin();
         String source = edit.salePrice() != null ? "Wpisana w podglądzie" : line.priceSource();
         String name = !line.known() && !blank(edit.name()) ? Measure.plain(edit.name().strip()) : line.name();
+        // Podrodzina na wagę wybrana w podglądzie: towar z faktury w kg sprzedaje się na kilogramy (nazwę bez gramatury
+        // podgląd pokazuje od razu po wyborze).
+        boolean looseKg = !line.known() && !blank(edit.subfamilyCode())
+                && LooseGoods.invoicedPerKg(line.invoiceUnit())
+                && LooseGoods.matches(subfamily, line.invoiceUnit(), name, line.invoiceName());
+        String unit = looseKg ? Measure.KG : line.unit();
+        BigDecimal netContent = looseKg ? BigDecimal.ONE : line.netContent();
         String brand = !line.known() && edit.brand() != null
                 ? (edit.brand().isBlank() ? null : edit.brand().strip()) : line.brand();
         Short deposit = edit.depositCode() == null ? line.depositCode()
@@ -1408,7 +1451,7 @@ public class DeliveryEntryService {
                 line.invoiceUnitNet(), pack, edit.packSize() != null ? "Wpisana w podglądzie" : line.packSource(),
                 quantity, unitNet, line.lineNet(), line.vatPercent(), line.catalogVat(), line.previousPurchase(),
                 line.currentSalePrice(), line.cadencierPrice(), line.suggestedPrice(), salePrice, source, margin,
-                subfamily, line.subfamilyProposals(), line.unit(), line.netContent(), line.suggestionStatus(),
+                subfamily, line.subfamilyProposals(), unit, netContent, line.suggestionStatus(),
                 line.suggestionId(), line.supplierCode(), line.cn(), line.flags(), line.manual(),
                 line.catalogDepositCode(), deposit, line.extraEan(), line.notes(), line.picked(),
                 line.recentPurchases());
@@ -1979,9 +2022,12 @@ public class DeliveryEntryService {
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiej pozycji w podglądzie"));
         String code = blank(subfamily) ? line.subfamilyCode() : subfamily.strip();
         BigDecimal net = unitNet != null && unitNet.signum() > 0 ? unitNet : line.unitNet();
-        Price price = banderole(price(line.known(), line.cadencierPrice(), net, line.vatPercent(), code,
-                line.currentSalePrice(), pricing(storeId, proposal.supplierId())), line.invoiceName(), net,
-                line.vatPercent());
+        Pricing pricing = pricing(storeId, proposal.supplierId());
+        Clearance clearance = line.known() ? null : clearance(net, code, similar(storeId, proposal.sellerNip(),
+                proposal.supplierCode(), line.invoiceName(), List.of()));
+        Price price = banderole(normalPrice(price(line.known(), line.cadencierPrice(), net, line.vatPercent(), code,
+                line.currentSalePrice(), pricing), clearance, line.vatPercent(), code, pricing), line.invoiceName(),
+                net, line.vatPercent());
         return new EntryPriceResponse(price.suggested(), price.salePrice(), price.source());
     }
 
@@ -2241,20 +2287,27 @@ public class DeliveryEntryService {
         }
         String unit = scale ? "kg" : suggestion != null ? suggestion.unit() : null;
         BigDecimal netContent = scale ? BigDecimal.ONE : suggestion != null ? suggestion.netContent() : null;
-        Measure measure = Measure.of(unit, netContent);
         String name = suggestion != null ? suggestion.name() : null;
+        boolean loose = scale || LooseGoods.matches(subfamily, line.invoiceUnit(), name, line.invoiceName());
+        if (loose && LooseGoods.invoicedPerKg(line.invoiceUnit())) {
+            unit = Measure.KG;
+            netContent = BigDecimal.ONE;
+        }
+        Measure measure = Measure.of(unit, netContent);
         if (blank(name)) {
             name = ArticleName.clean(line.invoiceName(), null, measure != null ? measure : Measure.piece());
             notes.add("Nazwa z faktury: AI nie podało nazwy");
         }
-        name = ArticleName.withoutDots(name);
+        name = ArticleName.withoutDots(loose ? LooseGoods.withoutMeasure(name) : name);
         if (name.length() > NAME_LIMIT) {
             name = ArticleName.fit(name, measure, NAME_LIMIT);
             notes.add("Nazwa skrócona do " + NAME_LIMIT + " znaków");
         }
         Pricing pricing = pricing(storeId, before.supplierId());
-        Price price = banderole(price(false, null, unitNet, vat, subfamily, null, pricing), line.invoiceName(),
-                unitNet, vat);
+        Clearance clearance = clearance(unitNet, subfamily, similar(storeId, before.sellerNip(),
+                before.supplierCode(), line.invoiceName(), List.of()));
+        Price price = banderole(normalPrice(price(false, null, unitNet, vat, subfamily, null, pricing), clearance,
+                vat, subfamily, pricing), line.invoiceName(), unitNet, vat);
         if (price.salePrice() == null) {
             flags.add("Brak ceny sprzedaży: wpisz ją");
         }
@@ -2263,10 +2316,8 @@ public class DeliveryEntryService {
         if (margin != null && margin.signum() < 0) {
             flags.add("Cena sprzedaży poniżej ceny zakupu");
         }
-        String clearance = clearance(unitNet, subfamily, similar(storeId, before.sellerNip(), before.supplierCode(),
-                line.invoiceName(), List.of()));
         if (clearance != null) {
-            flags.add(clearance);
+            flags.add(clearance.flag());
         }
         notes.add("Nowy artykuł dodany ręcznie z EAN-em " + ean);
         if (scale) {
@@ -2377,7 +2428,7 @@ public class DeliveryEntryService {
 
     // ---------- pomocnicze
 
-    static boolean pieceOrKg(String unit) {
+    public static boolean pieceOrKg(String unit) {
         String plain = unit == null ? "" : unit.strip().toLowerCase(Locale.ROOT).replaceAll("\\.$", "");
         return PIECE_OR_KG.contains(plain);
     }
@@ -2408,33 +2459,30 @@ public class DeliveryEntryService {
         return fromName == null ? null : new Pack(fromName, "Z nazwy pozycji", null);
     }
 
-    /** „ilość/sztuk” w nazwie: „M33 10/8 (CE)” przy 10 opakowaniach na fakturze (JORGE, 14.12.2026). */
-    private static final Pattern QUANTITY_AND_PACK =
+    /** „opakowań w kartonie/sztuk w opakowaniu” w nazwie: „M33 10/8 (CE)” (JORGE). */
+    private static final Pattern CARTON_AND_PIECES =
             Pattern.compile("(?<![\\d,.])(\\d{1,4})/(\\d{1,3})(?![\\d,./]|\\s*(?:ML|L|G|KG|CL|M)\\b)",
                     Pattern.CASE_INSENSITIVE);
 
     /**
-     * Sztuk w opakowaniu z nazwy w zapisie „ilość/sztuk”, gdy pierwsza liczba to ilość opakowań z faktury: „M33 10/8”
-     * przy ilości 10 to 8 sztuk w opakowaniu (model mnożył to na 80). {@code null}: nazwa tego nie podaje.
+     * Opakowanie sprzedawane w całości: „M33 10/8” to karton z 10 opakowaniami po 8 sztuk w środku, więc gdy faktura
+     * liczy opakowania (opk), a ich ilość to pełne kartony (10, 20), jednostką z faktury jest to, co kupuje klient.
+     * Sprawdzone na przyjęciach faktur JORGE 12/03/2026/12 i 69/03/2026/12 (14.12.2026 dzieliliśmy tu przez 8, błędnie).
+     * {@code null}: nazwa tego nie podaje.
      */
-    public static Pack quantityAndPack(String invoiceName, BigDecimal quantity) {
-        if (invoiceName == null || quantity == null || quantity.signum() <= 0
-                || quantity.stripTrailingZeros().scale() > 0) {
+    public static Pack retailPack(String invoiceName, String invoiceUnit, BigDecimal quantity) {
+        if (invoiceName == null || invoiceUnit == null || !invoiceUnit.strip().toLowerCase(Locale.ROOT).startsWith("op")
+                || quantity == null || quantity.signum() <= 0) {
             return null;
         }
-        Matcher matcher = QUANTITY_AND_PACK.matcher(invoiceName);
-        Pack found = null;
+        Matcher matcher = CARTON_AND_PIECES.matcher(invoiceName);
         while (matcher.find()) {
-            int pack = Integer.parseInt(matcher.group(2));
-            if (new BigDecimal(matcher.group(1)).compareTo(quantity) != 0 || pack < 1) {
-                continue;
+            int packs = Integer.parseInt(matcher.group(1));
+            if (packs >= 2 && quantity.remainder(BigDecimal.valueOf(packs)).signum() == 0) {
+                return new Pack(1, "Całe opakowanie (zapis w nazwie: opakowań w kartonie/sztuk w środku)", null);
             }
-            if (found != null) {
-                return null;
-            }
-            found = new Pack(pack, "Z nazwy pozycji (ilość/sztuk)", null);
         }
-        return found;
+        return null;
     }
 
     /** Cena opakowania to prawie dokładnie wielokrotność ceny sztuki z kartoteki (±5%): to tyle sztuk. */

@@ -10,7 +10,9 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -28,13 +30,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.intermanage.backend.assistant.component.AssistantModel;
+import com.intermanage.backend.assistant.component.AssistantPhotoReader;
 import com.intermanage.backend.auth.security.JwtService;
+import com.intermanage.backend.dataentry.component.SuggestionModel;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -71,6 +76,12 @@ class AssistantIntegrationTests {
 
     @MockitoBean
     AssistantModel model;
+
+    @MockitoBean
+    AssistantPhotoReader photoReader;
+
+    @MockitoBean
+    SuggestionModel suggestionModel;
 
     private Cookie owner;
     private String storeId;
@@ -277,7 +288,8 @@ class AssistantIntegrationTests {
         ArgumentCaptor<Map<String, Object>> bodies = ArgumentCaptor.forClass(Map.class);
         verify(model, atLeastOnce()).generate(bodies.capture());
         JsonNode tools = json.valueToTree(bodies.getValue()).path("tools").path(0).path("functionDeclarations");
-        assertThat(tools.findValuesAsString("name")).containsExactlyInAnyOrder("find_articles", "find_nomenclature");
+        assertThat(tools.findValuesAsString("name")).containsExactlyInAnyOrder("find_articles", "find_nomenclature",
+                "find_in_other_stores", "check_code", "propose_code_link", "propose_new_article");
 
         // Rozmowa innej osoby jest niewidoczna.
         String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
@@ -286,6 +298,294 @@ class AssistantIntegrationTests {
         String conversationId = JsonPath.read(reply, "$.conversation.id");
         mvc.perform(get(url("/conversations/" + conversationId)).cookie(onlyAssistant))
                 .andExpect(status().isNotFound());
+    }
+
+    /**
+     * „Nie czyta się” ze zdjęciem: kod z opakowania nie jest przypisany, model dostaje artykuł MIX z podobnymi kodami
+     * i pokazuje propozycję, osoba zatwierdza, a multikody potwierdzają dopięcie. Dalsza rozmowa idzie z odczytem.
+     */
+    @Test
+    void photoOfUnreadableProductLeadsToCodeLink() throws Exception {
+        String mix = "0000061000001";
+        addProduct(storeId, mix, "5900398100014", "WODKA SMAKOWA MIX 0,5L");
+        multicode(storeId, mix, "5900398100021");
+        when(photoReader.read(any())).thenReturn(List.of(new AssistantPhotoReader.Reading("Ogiński", "wódka",
+                "wiśnia", "0,5 l", null, List.of("5900398100038", "5900398100039"))));
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[{"functionCall":{"name":"check_code","args":{
+                          "ean":"5900398100038"}}}]}"""),
+                response("""
+                        {"role":"model","parts":[
+                          {"functionCall":{"name":"propose_code_link","args":{"itm8":"61000001","ean":"5900398100038"}}},
+                          {"functionCall":{"name":"propose_code_link","args":{"itm8":"61000001","ean":"5900398100014"}}},
+                          {"functionCall":{"name":"propose_code_link","args":{"itm8":"61000001","ean":"2421880012347"}}}]}"""),
+                response("""
+                        {"role":"model","parts":[{"text":"To smak z artykułu MIX."}]}"""));
+
+        byte[] png = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+        String reply = mvc.perform(multipart(url("/ask")).file(new MockMultipartFile("files", "a.png", "image/png", png))
+                        .param("question", "Mam ten towar i się nie czyta").cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.question.photos", hasSize(1)))
+                .andExpect(jsonPath("$.answer.codeProposals", hasSize(1)))
+                .andExpect(jsonPath("$.answer.codeProposals[0].itm8").value(mix))
+                .andExpect(jsonPath("$.answer.codeProposals[0].ean").value("5900398100038"))
+                .andExpect(jsonPath("$.answer.codeProposals[0].link").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode contents = lastContents();
+        JsonNode asked = contents.path(0).path("parts");
+        assertThat(asked.path(0).path("text").asString()).contains("Mam ten towar", "odmiana: wiśnia",
+                "kod EAN 5900398100038", "zła cyfra kontrolna): 5900398100039");
+        assertThat(asked.path(1).path("inline_data").path("mime_type").asString()).isEqualTo("image/png");
+        JsonNode checked = toolResponse(contents, 2, 0).path("result");
+        assertThat(checked.path("assignedTo").isEmpty()).isTrue();
+        assertThat(checked.path("similarCodes").path(0).path("itm8").asString()).isEqualTo(mix);
+        assertThat(toolResponse(contents, 4, 1).path("error").asString()).contains("jest już przy artykule");
+        assertThat(toolResponse(contents, 4, 2).path("error").asString()).contains("wagi albo sklepu");
+
+        // Zdjęcie widzi tylko autor rozmowy.
+        String photoId = JsonPath.read(reply, "$.question.photos[0]");
+        assertThat(mvc.perform(get(url("/photos/" + photoId)).cookie(owner)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray()).isEqualTo(png);
+        Cookie clerk = employee("{\"ASSISTANT\":\"VIEW\",\"DATA_ENTRY\":\"VIEW\"}");
+        mvc.perform(get(url("/photos/" + photoId)).cookie(clerk)).andExpect(status().isNotFound());
+
+        // Zatwierdza edycja Wprowadzania danych, drugie zlecenie tego samego kodu odpada.
+        String body = "{\"itm8\":\"" + mix + "\",\"ean\":\"5900398100038\"}";
+        mvc.perform(post(links("")).cookie(clerk).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        String linkId = JsonPath.read(mvc.perform(post(links("")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("WAITING"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(post(links("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict());
+
+        // Anulowanie i przywrócenie, oznaczenie ręczne i cofnięcie.
+        mvc.perform(delete(links("/" + linkId)).cookie(owner).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(links("")).cookie(clerk)).andExpect(jsonPath("$", hasSize(0)));
+        mvc.perform(post(links("/" + linkId + "/restore")).cookie(owner).with(csrf())).andExpect(status().isOk());
+        mvc.perform(post(links("/" + linkId + "/done")).cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.status").value("DONE")).andExpect(jsonPath("$.confirmed").value(false));
+        mvc.perform(delete(links("/" + linkId + "/done")).cookie(owner).with(csrf()))
+                .andExpect(jsonPath("$.status").value("WAITING"));
+
+        multicode(storeId, mix, "5900398100038");
+        String conversationId = JsonPath.read(reply, "$.conversation.id");
+        mvc.perform(get(url("/conversations/" + conversationId)).cookie(owner))
+                .andExpect(jsonPath("$.messages[0].photos[0]").value(photoId))
+                .andExpect(jsonPath("$.messages[1].codeProposals[0].link.status").value("DONE"))
+                .andExpect(jsonPath("$.messages[1].codeProposals[0].link.confirmed").value(true));
+
+        // Następne pytanie: odczyt zamiast zdjęcia i pokazana propozycja w historii.
+        when(model.generate(any())).thenReturn(response("""
+                {"role":"model","parts":[{"text":"Tak."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Na pewno?\",\"conversationId\":\"" + conversationId + "\"}"))
+                .andExpect(status().isOk());
+        JsonNode next = lastContents();
+        assertThat(next.path(0).path("parts")).hasSize(1);
+        assertThat(next.path(0).path("parts").path(0).path("text").asString()).contains("kod EAN 5900398100038");
+        assertThat(next.path(1).path("parts").path(0).path("text").asString())
+                .contains("[Pokazana propozycja: kod 5900398100038");
+
+        // Plik, który nie jest zdjęciem, i pytanie bez treści.
+        mvc.perform(multipart(url("/ask")).file(new MockMultipartFile("files", "a.png", "image/png", "abc".getBytes()))
+                        .cookie(owner).with(csrf())).andExpect(status().isBadRequest());
+    }
+
+    /** Towaru nie ma u nas: dane z innego sklepu osoby, karta tylko z uprawnieniem w tamtym sklepie. */
+    @Test
+    void articleFromOtherAccessibleStore() throws Exception {
+        String own = storeId;
+        String other = createStore();
+        String hidden = createStore();
+        String name = "SOK UNIKAT" + ThreadLocalRandom.current().nextInt(100_000, 999_999);
+        addProduct(other, "0000061000009", "5900398200011", name + " 1L");
+        addProduct(hidden, "0000061000008", "5900398200028", name + " 2L");
+        String otherNumber = jdbc.queryForObject("select number from stores where id = ?::uuid", String.class, other);
+
+        String roleId = TestRanks.role(jdbc, "{\"ASSISTANT\":\"VIEW\",\"SALES\":\"VIEW\"}");
+        String username = "as" + UUID.randomUUID().toString().substring(0, 8);
+        String userId = jdbc.queryForObject("""
+                insert into users (username, display_name, password_hash, role_id)
+                values (?, 'Pracownik', ?, ?::uuid) returning id""", String.class,
+                username, passwordEncoder.encode("haslo-pracownika"), roleId);
+        TestRanks.join(jdbc, userId, own);
+        TestRanks.join(jdbc, userId, other);
+        Cookie employee = mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + username + "\",\"password\":\"haslo-pracownika\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getCookie(JwtService.COOKIE_NAME);
+
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[
+                          {"functionCall":{"name":"find_articles","args":{"query":"%1$s"}}},
+                          {"functionCall":{"name":"find_in_other_stores","args":{"query":"%1$s"}}},
+                          {"functionCall":{"name":"article_details","args":{"itm8":"61000009","store":"%2$s"}}},
+                          {"functionCall":{"name":"article_details","args":{"itm8":"61000009","store":"1"}}}]}"""
+                        .formatted(name, otherNumber)),
+                response("""
+                        {"role":"model","parts":[{"text":"Jest w innym sklepie."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(employee).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Czy mamy ten sok?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.articles", hasSize(1)))
+                .andExpect(jsonPath("$.answer.articles[0].itm8").value("0000061000009"))
+                .andExpect(jsonPath("$.answer.articles[0].store.number").value(otherNumber));
+
+        JsonNode contents = lastContents();
+        assertThat(toolResponse(contents, 2, 0).path("result").path("items").isEmpty()).isTrue();
+        JsonNode found = toolResponse(contents, 2, 1).path("result").path("found");
+        assertThat(found).hasSize(1);
+        assertThat(found.path(0).path("store").asString()).isEqualTo(otherNumber);
+        assertThat(toolResponse(contents, 2, 3).path("error").asString()).contains("Nie ma innego sklepu");
+    }
+
+    /**
+     * Towaru nie ma wcale: model pokazuje propozycję kartoteki (znany kod i kod wagi odrzuca), formularz wypełnia się
+     * z innego sklepu osoby, a założona kartoteka widać przy propozycji po powrocie do rozmowy.
+     */
+    @Test
+    void unknownProductLeadsToNewArticle() throws Exception {
+        String own = storeId;
+        String other = createStore();
+        for (String store : List.of(own, other)) {
+            nomenclature(store);
+        }
+        addProduct(other, "0000061000077", "5900398300070", "NAPOJ ENERG. MANGO");
+        jdbc.update("update products set brand = 'MARKA', nomenclature = '660101', vat_code = 1, unit = 'L', "
+                + "net_content = 0.5 where store_id = ?::uuid", other);
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[
+                          {"functionCall":{"name":"propose_new_article","args":{"product":"napój energetyczny mango",
+                            "brand":"Marka","size":"0,5 l puszka","ean":"5900398300070","deposit":true}}},
+                          {"functionCall":{"name":"propose_new_article","args":{"product":"napój energetyczny mango",
+                            "ean":"5900398300070"}}},
+                          {"functionCall":{"name":"propose_new_article","args":{"product":"wódka","ean":"5900398023634"}}},
+                          {"functionCall":{"name":"propose_new_article","args":{"product":"ser","ean":"2400100000005"}}},
+                          {"functionCall":{"name":"propose_new_article","args":{"product":"baton"}}},
+                          {"functionCall":{"name":"propose_new_article","args":{"product":"ser gouda","weighed":true}}}]}"""),
+                response("""
+                        {"role":"model","parts":[{"text":"Nie mamy tego towaru."}]}"""));
+        String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Nie czyta się\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.articleProposals", hasSize(2)))
+                .andExpect(jsonPath("$.answer.articleProposals[0].ean").value("5900398300070"))
+                .andExpect(jsonPath("$.answer.articleProposals[0].deposit").value(true))
+                .andExpect(jsonPath("$.answer.articleProposals[0].order").doesNotExist())
+                .andExpect(jsonPath("$.answer.articleProposals[1].weighed").value(true))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode contents = lastContents();
+        assertThat(toolResponse(contents, 2, 2).path("error").asString()).contains("WODKA OGINSKI");
+        assertThat(toolResponse(contents, 2, 3).path("error").asString()).contains("weighed");
+        assertThat(toolResponse(contents, 2, 4).path("error").asString()).contains("kodu EAN");
+
+        String newArticles = "/api/stores/" + own + "/new-articles";
+        String draftRequest = "{\"ean\":\"5900398300070\",\"name\":\"napój energetyczny mango\",\"brand\":\"Marka\","
+                + "\"size\":\"0,5 l puszka\",\"weighed\":false,\"deposit\":true}";
+        mvc.perform(post(newArticles + "/draft").cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}")).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(draftRequest)).andExpect(status().isForbidden());
+        mvc.perform(post(newArticles + "/draft").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(draftRequest))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.brand").value("MARKA"))
+                .andExpect(jsonPath("$.subfamilyCode").value("660101"))
+                .andExpect(jsonPath("$.purchasePrice").value(5))
+                .andExpect(jsonPath("$.deposit").value(true))
+                .andExpect(jsonPath("$.notes[0]").value(org.hamcrest.Matchers.containsString("ma ten towar")));
+        // Bez innego sklepu i faktury opisuje towar AI, a na wagę zawsze kilogram.
+        when(suggestionModel.available()).thenReturn(true);
+        when(suggestionModel.name()).thenReturn("test");
+        when(suggestionModel.suggest(any(), any())).thenReturn(List.of(new SuggestionModel.Answer(0, "Ser Gouda",
+                "Mlekovita", "660101", List.of(), 0.9, "kg", new java.math.BigDecimal("2.5"), false)));
+        mvc.perform(post(newArticles + "/draft").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"ser gouda\",\"weighed\":true,\"deposit\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unit").value("kg"))
+                .andExpect(jsonPath("$.netContent").value(1))
+                .andExpect(jsonPath("$.subfamilyProposals[0]").value("660101"));
+
+        String supplierId = jdbc.queryForObject("""
+                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '0152',
+                    'GOBARTO', '5252344078') returning id::text""", String.class, own);
+        String order = """
+                {"proposalId":"%s","ean":"5900398300070","name":"NAPOJ MANGO","brand":"MARKA","unit":"L",
+                 "netContent":0.5,"subfamilyCode":"660101","vatPercent":23,"purchasePrice":2.49,"salePrice":3.99,
+                 "supplierId":"%s","weighed":false}""".formatted(
+                JsonPath.<String>read(reply, "$.answer.articleProposals[0].id"), supplierId);
+        // Bez agenta serwer nie ma jak zapisać pliku w sklepie.
+        mvc.perform(post(newArticles).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(order)).andExpect(status().isConflict());
+        mvc.perform(put("/api/stores/" + own + "/agents/settings").cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}")).andExpect(status().isOk());
+        mvc.perform(post(newArticles).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(order)).andExpect(status().isCreated());
+        mvc.perform(get(url("/conversations/" + JsonPath.read(reply, "$.conversation.id"))).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages[1].articleProposals[0].order.name").value("NAPOJ MANGO"))
+                .andExpect(jsonPath("$.messages[1].articleProposals[0].order.status").value("LOADING"))
+                .andExpect(jsonPath("$.messages[1].articleProposals[1].order").doesNotExist());
+    }
+
+    private void nomenclature(String store) {
+        String nomenclatureImport = jdbc.queryForObject("""
+                insert into nomenclature_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    missing_count)
+                values (?::uuid, 'nomenklatury.pdf', 3, 3, 0, 0) returning id::text""", String.class, store);
+        for (String code : List.of("66", "6601", "660101")) {
+            jdbc.update("""
+                    insert into nomenclatures (store_id, code, level, parent_id, name, last_import_id)
+                    values (?::uuid, ?, ?, (select id from nomenclatures where store_id = ?::uuid and code = ?), ?,
+                        ?::uuid)""", store, code,
+                    code.length() == 2 ? "REGION" : code.length() == 4 ? "FAMILY" : "SUBFAMILY", store,
+                    code.substring(0, code.length() - 2), "Pozycja " + code, nomenclatureImport);
+        }
+    }
+
+    private void addProduct(String store, String itm8, String ean, String name) {
+        List<String> imports = jdbc.queryForList("select id::text from product_imports where store_id = ?::uuid",
+                String.class, store);
+        String productImport = !imports.isEmpty() ? imports.getFirst() : jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    unchanged_count, missing_count)
+                values (?::uuid, 'test.xlsx', 1, 1, 0, 0, 0) returning id::text""", String.class, store);
+        jdbc.update("""
+                insert into products (store_id, itm8, ean, name, purchase_price, sale_price, stock, active,
+                    first_seen_import_id, last_seen_import_id)
+                values (?::uuid, ?, ?, ?, 5, 9.99, 3, true, ?::uuid, ?::uuid)""", store, itm8, ean, name,
+                productImport, productImport);
+    }
+
+    private void multicode(String store, String itm8, String ean) {
+        String codeImport = jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, report_generated_at, total_rows, created_count,
+                    updated_count, missing_count)
+                values (?::uuid, 'multikody.xlsx', now(), 1, 1, 0, 0) returning id::text""", String.class, store);
+        jdbc.update("""
+                insert into product_codes (store_id, itm8, ean, name, prio, first_import_id, last_import_id)
+                values (?::uuid, ?, ?, 'MIX', false, ?::uuid, ?::uuid)""", store, itm8, ean, codeImport, codeImport);
+    }
+
+    /** Rozmowa z ostatniego zapytania do modelu. */
+    private JsonNode lastContents() {
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> bodies = ArgumentCaptor.forClass(Map.class);
+        verify(model, atLeastOnce()).generate(bodies.capture());
+        return json.valueToTree(bodies.getValue()).path("contents");
+    }
+
+    private static JsonNode toolResponse(JsonNode contents, int message, int part) {
+        return contents.path(message).path("parts").path(part).path("functionResponse").path("response");
+    }
+
+    private String links(String path) {
+        return "/api/stores/" + storeId + "/product-code-links" + path;
     }
 
     private JsonNode response(String content) {

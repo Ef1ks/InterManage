@@ -92,13 +92,14 @@ class DeliveryIntakeIntegrationTests {
     void documentPhotoFindsSupplierByNipAndSubmitIsIdempotent() throws Exception {
         testMode();
         when(reader.read(any(), anyString())).thenReturn(new DeliveryDocumentReader.Reading("5260250274",
-                "HURTOWNIA OWOC SP. Z O.O.", "WZ 12/2026", LocalDate.of(2026, 12, 7)));
+                "HURTOWNIA OWOC SP. Z O.O.", "WZ 12/2026", LocalDate.of(2026, 12, 7), 90));
         String scan = mvc.perform(multipart(path("/scan")).file(new MockMultipartFile("file", "wz.jpg",
                         "image/jpeg", PHOTO)).cookie(owner).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.supplier.id").value(supplierId))
                 .andExpect(jsonPath("$.documentNumber").value("WZ 12/2026"))
                 .andExpect(jsonPath("$.readFailed").value(false))
+                .andExpect(jsonPath("$.rotation").value(90))
                 .andReturn().getResponse().getContentAsString();
         String documentPhoto = JsonPath.read(scan, "$.photoId");
         String pallet = JsonPath.read(mvc.perform(multipart(path("/photos")).file(new MockMultipartFile("file",
@@ -109,8 +110,9 @@ class DeliveryIntakeIntegrationTests {
         String body = """
                 {"id":"%s","kind":"DOCUMENT","supplierId":"%s","supplierRecognized":true,
                  "documentNumber":"WZ 12/2026","quantitiesMatch":false,"discrepancyNote":"Brak 2 skrzynek jabłek",
-                 "discrepancyResolution":"CORRECTION","chilledTemperature":9.25,"photoIds":["%s","%s"]}"""
-                .formatted(id, supplierId, documentPhoto, pallet);
+                 "discrepancyResolution":"CORRECTION","chilledTemperature":9.25,"photoIds":["%s","%s"],
+                 "photoRotations":{"%s":-90}}"""
+                .formatted(id, supplierId, documentPhoto, pallet, pallet);
         for (int i = 0; i < 2; i++) {
             mvc.perform(post(path("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                             .content(body))
@@ -120,7 +122,10 @@ class DeliveryIntakeIntegrationTests {
                     .andExpect(jsonPath("$.discrepancyResolution").value("CORRECTION"))
                     .andExpect(jsonPath("$.chilledTemperature").value(9.3))
                     .andExpect(jsonPath("$.temperatureAlert").value(true))
-                    .andExpect(jsonPath("$.photos.length()").value(2));
+                    .andExpect(jsonPath("$.photos.length()").value(2))
+                    // Dokument: obrót z odczytu AI, paleta: obrót z telefonu.
+                    .andExpect(jsonPath("$.photos[0].rotation").value(90))
+                    .andExpect(jsonPath("$.photos[1].rotation").value(270));
         }
         assertThat(jdbc.queryForObject("select count(*) from deliveries where store_id = ?::uuid", Integer.class,
                 storeId)).isEqualTo(1);
@@ -131,6 +136,30 @@ class DeliveryIntakeIntegrationTests {
         mvc.perform(get(path("/temperatures/pdf")).param("from", LocalDate.now().minusDays(1).toString())
                         .param("to", LocalDate.now().plusDays(1).toString()).cookie(owner))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void severalPhotosOfOneKindAndRotationFromComputer() throws Exception {
+        testMode();
+        Cookie viewer = employee("{\"DELIVERY_INTAKE\":\"VIEW\"}");
+        String first = palletPhoto(owner, "DOCUMENT");
+        String second = palletPhoto(owner, "DOCUMENT");
+        String pallet = palletPhoto(owner);
+        String id = UUID.randomUUID().toString();
+        submit("""
+                {"id":"%s","kind":"DOCUMENT","supplierId":"%s","photoIds":["%s","%s","%s","%s"]}"""
+                .formatted(id, supplierId, first, second, pallet, palletPhoto(owner)));
+
+        mvc.perform(put(path("/photos/" + second + "/rotation")).cookie(viewer).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"rotation\":180}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(put(path("/photos/" + second + "/rotation")).cookie(viewer).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"rotation\":45}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(path("/" + id)).cookie(viewer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.photos.length()").value(4))
+                .andExpect(jsonPath("$.photos[?(@.kind == 'DOCUMENT')].rotation",
+                        org.hamcrest.Matchers.contains(0, 180)));
     }
 
     @Test

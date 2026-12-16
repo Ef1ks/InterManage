@@ -14,9 +14,11 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -28,6 +30,7 @@ import com.intermanage.backend.intake.dto.DeliveryPhotoResponse;
 import com.intermanage.backend.intake.dto.DeliveryRequest;
 import com.intermanage.backend.intake.dto.DeliveryResponse;
 import com.intermanage.backend.intake.dto.DeliveryScanResponse;
+import com.intermanage.backend.intake.dto.PhotoRotationRequest;
 import com.intermanage.backend.intake.entity.DeliveryKind;
 import com.intermanage.backend.intake.entity.DeliveryPhotoKind;
 import com.intermanage.backend.intake.service.DeliveryEntryService;
@@ -155,6 +158,15 @@ public class DeliveryIntakeController {
         return ResponseEntity.ok().header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CACHE_CONTROL, "private, max-age=3600")
                 .contentType(MediaType.parseMediaType(photo.contentType())).body(photo.content());
+    }
+
+    /** Obrót zdjęcia zapisany dla wszystkich; robi go też osoba, która tylko przegląda dostawy. */
+    @PutMapping("/photos/{photoId}/rotation")
+    @PreAuthorize(VIEW)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void rotatePhoto(@PathVariable UUID storeId, @PathVariable UUID photoId,
+            @Valid @RequestBody PhotoRotationRequest request) {
+        service.rotatePhoto(storeId, photoId, request.rotation());
     }
 
     @GetMapping("/temperatures")

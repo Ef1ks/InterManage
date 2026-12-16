@@ -69,6 +69,25 @@ export function PencilIcon(props: IconProps) {
   )
 }
 
+export function RotateIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <Path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+      <Path d="M21 3v5h-5" />
+    </Icon>
+  )
+}
+
+export function TrashIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <Path d="M3 6h18" />
+      <Path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+      <Path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    </Icon>
+  )
+}
+
 export function UserPlusIcon(props: IconProps) {
   return (
     <Icon {...props}>

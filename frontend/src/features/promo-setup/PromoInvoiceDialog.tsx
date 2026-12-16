@@ -19,6 +19,7 @@ import { ApiError } from '@/lib/api'
 import type { PromotionInvoice, PromotionInvoiceArticle } from '@/lib/types'
 import { useDebouncedValue } from '@/lib/use-debounced-value'
 import { cn } from '@/lib/utils'
+import type { InvoicePurchase } from '@/store/promoSetupDraftSlice'
 
 import { usePromoInvoiceArticles, usePromoInvoices } from './api'
 import { codeKey } from './promo-rows'
@@ -29,8 +30,8 @@ type Props = {
   onOpenChange: (open: boolean) => void
   /** Kody (bez zer wiodących) artykułów, które już są w promocji. */
   inPromo: Set<string>
-  /** Dopisuje artykuły do promocji; {@code false} = nie udało się, okno zostaje z zaznaczeniem. */
-  onAdd: (codes: string[]) => Promise<boolean>
+  /** Dopisuje artykuły do promocji z cenami zakupu z faktury (pod kodem); {@code false} = nie udało się, okno zostaje z zaznaczeniem. */
+  onAdd: (codes: string[], purchases: Map<string, InvoicePurchase>) => Promise<boolean>
 }
 
 /**
@@ -190,7 +191,14 @@ function ArticlesStep({
 
   const submit = async () => {
     setAdding(true)
-    const added = await onAdd(chosen)
+    const source = { number: invoice.invoiceNumber, issueDate: invoice.issueDate }
+    // Pozycja bez ceny (gratis) zostaje przy ostatnim przyjęciu.
+    const purchases = new Map(
+      rows.flatMap(({ code, price, unit, packSize }) =>
+        code && price !== null ? [[code, { price, unit, packSize, invoice: source }] as const] : [],
+      ),
+    )
+    const added = await onAdd(chosen, purchases)
     setAdding(false)
     if (added) onClose()
   }
@@ -238,7 +246,7 @@ function ArticlesStep({
                 >
                   Średnia z dostaw
                 </th>
-                <th className="w-28 px-2 py-2 text-right font-medium" title="Cena netto jednostki z tej faktury">
+                <th className="w-28 px-2 py-2 text-right font-medium" title="Cena netto sztuki z tej faktury">
                   Ta dostawa
                 </th>
                 <th className="w-10" aria-label="Statystyki" />
@@ -341,10 +349,18 @@ function ArticleRow({
       </td>
       <td className="px-2 py-1.5 text-right tabular-nums">
         <span className="font-medium">{formatPrice(article.price)}</span>
-        {/* Jednostka z faktury: cena za karton nie porównuje się wprost ze średnią za sztukę. */}
         <span className="block text-xs text-muted-foreground">
           {formatQuantity(article.quantity)} {article.unit}
+          {article.packSize !== null && article.packSize > 1 && ` po ${article.packSize} szt.`}
         </span>
+        {code !== null && article.packSize === null && article.price !== null && (
+          <span
+            className="mt-0.5 inline-block rounded-md bg-amber-200 px-1.5 text-xs text-amber-950 dark:bg-amber-900/70 dark:text-amber-100"
+            title="Nie wiadomo, ile sztuk jest w tej jednostce: cena może być za całe opakowanie"
+          >
+            za {article.unit}?
+          </span>
+        )}
       </td>
       <td className="pr-1">
         {article.itm8 && (

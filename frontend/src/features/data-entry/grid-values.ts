@@ -1,3 +1,4 @@
+import { isInvoicedPerKg, withoutMeasure } from '@/lib/loose-goods'
 import type { NomenclatureItem, PriceRoundingRule, SaleUnit } from '@/lib/types'
 
 import {
@@ -7,6 +8,7 @@ import {
   blMarginDiff,
   blPriceDiff,
   depositLabel,
+  isLooseRow,
   marginPercent,
   netValue,
   normalizeBrand,
@@ -433,13 +435,20 @@ export function applyText(
 
 /** Podrodzina wybrana przez człowieka: propozycja AI zostaje zatwierdzona. */
 export function withSubfamily(row: DataEntryRow, code: string | null): DataEntryRow {
-  return {
+  return withLooseName({
     ...row,
     subfamilyCode: code,
     nomenclaturePrefix: null,
     edited: { ...row.edited, subfamilyCode: true },
     suggestion: row.suggestion ? { ...row.suggestion, confirmed: code !== null } : null,
-  }
+  })
+}
+
+/** Nowy artykuł na luz traci gramaturę z nazwy, której nikt nie poprawiał; z faktury w kg sprzedaje się kilogram. */
+function withLooseName(row: DataEntryRow): DataEntryRow {
+  if (row.known || row.nameFromInvoice || row.edited.name || row.name === '' || !isLooseRow(row)) return row
+  const perKg = isInvoicedPerKg(row.invoiceUnit) && !row.edited.unit && !row.edited.netContent
+  return { ...row, name: withoutMeasure(row.name), ...(perKg ? { unit: 'kg', netContent: 1 } : {}) }
 }
 
 /**
@@ -463,7 +472,7 @@ export function withUnit(row: DataEntryRow, unit: SaleUnit): DataEntryRow {
  * 500G sprzedawany na sztuki zostaje z gramaturą, a zła miara od AI nie przestawia nazwy przy poprawianiu rodzaju.
  */
 function remeasured(row: DataEntryRow): DataEntryRow {
-  if (row.known || row.name === '' || row.edited.name || row.unit === 'szt.') return row
+  if (row.known || row.name === '' || row.edited.name || row.unit === 'szt.' || isLooseRow(row)) return row
   return { ...row, name: withMeasure(row.name, row.unit, row.netContent) }
 }
 

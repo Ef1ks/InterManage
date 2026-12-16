@@ -2,12 +2,15 @@ package com.intermanage.backend.assistant.mapper;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
 import com.intermanage.backend.assistant.component.AssistantArticles;
 import com.intermanage.backend.assistant.dto.AssistantArticle;
+import com.intermanage.backend.assistant.dto.AssistantArticleProposal;
+import com.intermanage.backend.assistant.dto.AssistantCodeProposal;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
 import com.intermanage.backend.assistant.dto.AssistantMessageResponse;
@@ -34,7 +37,11 @@ public interface AssistantMapper {
     @Mapping(target = "createdAt", source = "message.createdAt")
     @Mapping(target = "articles", source = "articles")
     @Mapping(target = "toolCalls", source = "toolCalls")
-    AssistantMessageResponse toMessage(AssistantMessage message, List<AssistantArticle> articles,
+    @Mapping(target = "photos", source = "photos")
+    @Mapping(target = "codeProposals", source = "codeProposals")
+    @Mapping(target = "articleProposals", source = "articleProposals")
+    AssistantMessageResponse toMessage(AssistantMessage message, List<UUID> photos, List<AssistantArticle> articles,
+            List<AssistantCodeProposal> codeProposals, List<AssistantArticleProposal> articleProposals,
             List<AssistantToolCall> toolCalls);
 
     @Mapping(target = "itm8", source = "article.itm8")
@@ -60,6 +67,7 @@ public interface AssistantMapper {
     @Mapping(target = "leafletPromotion", source = "facts.leafletPromotion")
     @Mapping(target = "tillPromotion", source = "facts.tillPromotion")
     @Mapping(target = "losses", source = "losses")
+    @Mapping(target = "store", source = "store")
     AssistantArticle toArticle(SalesArticleResponse article, String nomenclature, BigDecimal marginPercent,
-            AssistantArticles.Facts facts, List<AssistantArticle.Loss> losses);
+            AssistantArticles.Facts facts, List<AssistantArticle.Loss> losses, AssistantArticle.Store store);
 }

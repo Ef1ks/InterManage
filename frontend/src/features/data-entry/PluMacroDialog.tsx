@@ -14,6 +14,7 @@ import { useDepositKinds } from './api'
 import { DepositSelect } from './DepositSelect'
 import { buildPluMacro, type PluSection, type PluType } from './mercalys-macro'
 import type { PluItem } from './plu-macro'
+import { type PluSettings, readPluSettings, writePluSettings } from './plu-settings'
 
 const PLU_TYPES: { value: PluType; label: string }[] = [
   { value: '2', label: 'Na wagę (kg)' },
@@ -27,36 +28,7 @@ const SHELF_LIFE_PRESETS: { days: string; label: string }[] = [
   { days: '4', label: 'Sery · 4 dni' },
 ]
 
-/** Wybrana sekcja wagi i format etykiety każdej sekcji: ustawienie stanowiska, zapamiętane w przeglądarce. */
-const SETTINGS_KEY = 'intermanage.pluMacro'
 const SECTIONS: PluSection[] = ['1', '2']
-
-type Settings = { section: PluSection; formats: Record<PluSection, string> }
-
-const DEFAULT_SETTINGS: Settings = { section: '1', formats: { '1': '83', '2': '' } }
-
-function readSettings(): Settings {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<Settings> | null
-    if (saved) {
-      return {
-        section: saved.section === '2' ? '2' : '1',
-        formats: { ...DEFAULT_SETTINGS.formats, ...saved.formats },
-      }
-    }
-  } catch {
-    // brak dostępu do localStorage: domyślne ustawienia
-  }
-  return DEFAULT_SETTINGS
-}
-
-function writeSettings(settings: Settings) {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
-  } catch {
-    // ustawienie zostaje tylko do zamknięcia okna
-  }
-}
 
 type Props = {
   storeId: string
@@ -73,7 +45,7 @@ type Props = {
 export function PluMacroDialog({ storeId, open, onOpenChange, items }: Props) {
   const depositKinds = useDepositKinds(storeId, open).data ?? []
   const [deposits, setDeposits] = useState<Record<string, number>>({})
-  const [settings, setSettings] = useState(readSettings)
+  const [settings, setSettings] = useState(readPluSettings)
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
   const [pluType, setPluType] = useState<PluType>('2')
   const [shelfLife, setShelfLife] = useState('')
@@ -103,9 +75,9 @@ export function PluMacroDialog({ storeId, open, onOpenChange, items }: Props) {
       : null
     : 'Wpisz format etykiety tej sekcji (1-2 cyfry)'
 
-  const update = (next: Settings) => {
+  const update = (next: PluSettings) => {
     setSettings(next)
-    writeSettings(next)
+    writePluSettings(next)
   }
 
   const toggle = (ean: string) =>
