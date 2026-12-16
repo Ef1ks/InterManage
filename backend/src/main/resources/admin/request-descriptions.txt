@@ -105,6 +105,7 @@ POST | Nowy agent
 DELETE /{agentId} | Usunięcie agenta
 POST /{agentId}/restore | Przywrócenie agenta
 PUT /{agentId}/preferred | Agent preferowany
+PUT /{agentId}/paused | Wyłączenie agenta na jakiś czas
 POST /{agentId}/remote-help | Połącz zdalnie
 PUT /settings | Ustawienia agentów
 GET /features | Funkcje agenta
@@ -904,10 +905,10 @@ PUT /price-check/settings | Zakup poza bazą: zapis ustawień
 POST /price-check/documents/{documentId}/reviews | Zakup poza bazą: status wyjaśnienia
 DELETE /price-check/reviews/{reviewId} | Zakup poza bazą: cofnięcie statusu
 POST /price-check/reviews/{reviewId}/restore | Zakup poza bazą: przywrócenie statusu
-GET /purchase-prices | Porównanie cen zakupu
-GET /purchase-prices/link-candidates | Porównanie cen zakupu: artykuły do połączenia
-GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/delivery-note | Porównanie cen zakupu: bon dostawy
-GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/invoice | Porównanie cen zakupu: faktura
+GET /purchase-prices | Artykuły w sklepach
+GET /purchase-prices/link-candidates | Artykuły w sklepach: artykuły do połączenia
+GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/delivery-note | Artykuły w sklepach: bon dostawy
+GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/invoice | Artykuły w sklepach: faktura
 GET /exclusions/{report} | Wykluczenia raportu
 PUT /exclusions/{report}/nomenclatures | Wykluczone grupy nomenklatury
 PUT /exclusions/{report}/suppliers | Wykluczeni dostawcy

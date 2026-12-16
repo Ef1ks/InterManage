@@ -1,17 +1,28 @@
 import { useMemo, useState } from 'react'
 import { Link2Icon, Unlink2Icon } from 'lucide-react'
 
-import { SegmentedField } from '@/components/form'
+import { SearchableSelectField, SegmentedField } from '@/components/form'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useArticleLinks } from '@/features/article-links/api'
+import { brandKeys, brandOptions, isMeat } from '@/features/article-links/brands'
 import { shortItm8 } from '@/features/article-links/format'
 import { cn } from '@/lib/utils'
 
 export type LinkStore = { id: string; number: string; name: string }
-export type LinkItem = { itm8: string; name: string | null; brand?: string | null; hint?: string }
+export type LinkItem = {
+  itm8: string
+  name: string | null
+  brand?: string | null
+  /** Kod nomenklatury (wystarczy rejon): przy mięsie (24, 46) najpierw wybiera się markę. */
+  nomenclature?: string | null
+  hint?: string
+}
+
+/** Wartość pola „Marka” dla wszystkich marek (klucze marek są niepuste). */
+const ALL_BRANDS = ''
 
 /**
  * Sklep, w którym wiersz nie ma połączonego artykułu, z artykułami tego sklepu do wyboru. {@code matched}: artykuł
@@ -47,7 +58,10 @@ function similarity(source: string[], candidate: string | null) {
 
 /**
  * Łączy artykuł jednego sklepu z tym samym towarem w innym sklepie, który ma inne kody i nazwę. Połączenie zapisuje
- * się w bazie i od razu działa w raporcie lady, w porównaniu cen mięsa i w porównaniu cen zakupu, w obie strony.
+ * się w bazie i od razu działa w raporcie lady, w porównaniu cen mięsa i w artykułach w sklepach, w obie strony.
+ * <p>
+ * Przy mięsie (rejony 24 i 46) marka to gatunek, a nazwy się powtarzają (łopatka wieprzowa i wołowa), więc marka
+ * artykułu jest od razu wybrana i dopiero w niej szuka się nazwy. Poza mięsem marka tylko przesuwa kandydata wyżej.
  */
 export function ArticleLinkDialog({
   storeId,
@@ -72,27 +86,61 @@ export function ArticleLinkDialog({
   const links = useArticleLinks(storeId)
   const [targetId, setTargetId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  /** `null` = marka dobrana sama; wybór zostaje przy zmianie sklepu, jeśli tamten sklep ma tę markę. */
+  const [chosenBrand, setChosenBrand] = useState<string | null>(null)
   const target = targets.find((item) => item.store.id === targetId) ?? targets[0]
 
   const sourceWords = useMemo(() => normalize(source.item.name ?? ''), [source.item.name])
+  const sourceBrands = useMemo(
+    () => brandKeys(source.item.brand, source.item.nomenclature),
+    [source.item.brand, source.item.nomenclature],
+  )
+  const brands = useMemo(() => brandOptions(target?.candidates ?? [], sourceBrands), [target, sourceBrands])
+  // Marka mięsa wybrana od razu, gdy sklep ma ją wśród artykułów do połączenia.
+  const suggestedBrand = brands.find((option) => option.meat && option.same)?.value ?? ALL_BRANDS
+  const brand =
+    chosenBrand != null && (chosenBrand === ALL_BRANDS || brands.some((option) => option.value === chosenBrand))
+      ? chosenBrand
+      : suggestedBrand
+  const brandMissing =
+    Boolean(source.item.brand) &&
+    isMeat(source.item.nomenclature) &&
+    brands.length > 0 &&
+    !brands.some((option) => option.same)
+
   const candidates = useMemo(() => {
     if (!target) return []
     const words = normalize(search)
     return target.candidates
-      .map((item) => ({ item, score: similarity(sourceWords, item.name) }))
-      .filter(({ item }) => {
+      .map((item) => {
+        const keys = brandKeys(item.brand, item.nomenclature ?? '')
+        return {
+          item,
+          keys,
+          sameBrand: keys.some((key) => sourceBrands.includes(key)),
+          score: similarity(sourceWords, item.name),
+        }
+      })
+      .filter(({ item, keys }) => {
+        if (brand !== ALL_BRANDS && !keys.includes(brand)) return false
         if (words.length === 0) return true
         const haystack = normalize(`${item.name ?? ''} ${item.brand ?? ''} ${shortItm8(item.itm8)}`)
         return words.every((word) => haystack.some((other) => other.startsWith(word)))
       })
-      .sort((a, b) => b.score - a.score || (a.item.name ?? '').localeCompare(b.item.name ?? '', 'pl'))
-  }, [target, search, sourceWords])
+      .sort(
+        (a, b) =>
+          // Ta sama nazwa z inną marką (łopatka wołowa przy wieprzowej) nie może stać wyżej niż właściwa.
+          Number(b.sameBrand && b.score > 0) - Number(a.sameBrand && a.score > 0) ||
+          b.score - a.score ||
+          (a.item.name ?? '').localeCompare(b.item.name ?? '', 'pl'),
+      )
+  }, [target, search, sourceWords, sourceBrands, brand])
 
   const close = () => onOpenChange(false)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-5 p-6 sm:max-w-2xl">
+      <DialogContent className="gap-5 p-6 *:min-w-0 sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Połącz artykuły sklepów</DialogTitle>
           <DialogDescription>
@@ -151,28 +199,60 @@ export function ArticleLinkDialog({
                 <ArticleLine store={target.store} item={target.matched} />
               </div>
             )}
-            <SearchInput
-              value={search}
-              onChange={setSearch}
-              placeholder="Szukaj po nazwie, marce albo ITM8"
-              autoFocus
-            />
-            {candidates.length === 0 ? (
-              <p className="rounded-lg bg-muted px-3 py-6 text-center text-sm text-muted-foreground">
-                {target.candidates.length === 0
-                  ? `Sklep ${target.store.number} nie ma w tym okresie artykułu bez odpowiednika.`
-                  : 'Nic nie pasuje do wyszukiwania.'}
+            <div className={cn('grid gap-2', brands.length > 0 && 'sm:grid-cols-[14rem_minmax(0,1fr)]')}>
+              {brands.length > 0 && (
+                <SearchableSelectField
+                  label="Marka"
+                  options={[
+                    { value: ALL_BRANDS, label: `Wszystkie marki (${target.candidates.length})` },
+                    ...brands.map((option) => ({ value: option.value, label: `${option.label} (${option.count})` })),
+                  ]}
+                  value={brand}
+                  onChange={setChosenBrand}
+                />
+              )}
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Szukaj po nazwie albo ITM8"
+                className="[&_input]:h-12"
+                autoFocus
+              />
+            </div>
+            {brandMissing && (
+              <p className="text-xs text-amber-800 dark:text-amber-300">
+                Sklep {target.store.number} nie ma do połączenia artykułu marki {source.item.brand}. Sprawdź markę,
+                zanim połączysz.
               </p>
+            )}
+            {candidates.length === 0 ? (
+              <div className="rounded-lg bg-muted px-3 py-6 text-center text-sm text-muted-foreground">
+                <p>
+                  {target.candidates.length === 0
+                    ? `Sklep ${target.store.number} nie ma w tym okresie artykułu bez odpowiednika.`
+                    : brand === ALL_BRANDS
+                      ? 'Nic nie pasuje do wyszukiwania.'
+                      : 'W tej marce nic nie pasuje do wyszukiwania.'}
+                </p>
+                {brand !== ALL_BRANDS && target.candidates.length > 0 && (
+                  <Button variant="outline" size="sm" className="mt-3" onClick={() => setChosenBrand(ALL_BRANDS)}>
+                    Szukaj we wszystkich markach
+                  </Button>
+                )}
+              </div>
             ) : (
               <ul className="max-h-[50vh] divide-y overflow-y-auto rounded-lg border">
-                {candidates.map(({ item, score }, index) => (
+                {candidates.map(({ item, score, sameBrand }, index) => (
                   <li key={item.itm8} className="flex items-center gap-3 px-3 py-2 hover:bg-muted">
                     <ArticleLine item={item} />
-                    {index === 0 && score >= 0.5 && search === '' && (
-                      <span className="shrink-0 rounded-md bg-sky-200 px-1.5 py-0.5 text-xs font-medium text-sky-950 dark:bg-sky-900 dark:text-sky-100">
-                        najbardziej podobny
-                      </span>
-                    )}
+                    {index === 0 &&
+                      score >= 0.5 &&
+                      search === '' &&
+                      (sameBrand || !source.item.brand || !isMeat(item.nomenclature)) && (
+                        <span className="shrink-0 rounded-md bg-sky-200 max-sm:hidden px-1.5 py-0.5 text-xs font-medium text-sky-950 dark:bg-sky-900 dark:text-sky-100">
+                          najbardziej podobny
+                        </span>
+                      )}
                     <Button
                       size="sm"
                       className="ml-auto shrink-0"
@@ -207,13 +287,17 @@ export function ArticleLinkDialog({
 function ArticleLine({ store, item, emphasis }: { store?: LinkStore; item: LinkItem; emphasis?: boolean }) {
   return (
     <div className={cn('min-w-0', emphasis && 'rounded-lg bg-muted px-3 py-2')}>
-      <p className={cn('truncate text-sm', emphasis && 'font-semibold')} title={item.name ?? undefined}>
-        {store && <span className="mr-1.5 font-semibold tabular-nums">{store.number}</span>}
-        {item.name ?? 'Brak nazwy w kartotece'}
+      <p className="flex min-w-0 items-baseline gap-1.5 text-sm">
+        {store && <span className="shrink-0 font-semibold tabular-nums">{store.number}</span>}
+        <span className={cn('min-w-0 truncate', emphasis && 'font-semibold')} title={item.name ?? undefined}>
+          {item.name ?? 'Brak nazwy w kartotece'}
+        </span>
+        {/* Marka obok nazwy i bez skracania: przy mięsie to ona odróżnia łopatkę wieprzową od wołowej. */}
+        {item.brand && <span className="shrink-0 text-muted-foreground">{item.brand}</span>}
       </p>
       <p className="truncate text-xs text-muted-foreground tabular-nums">
         {/* Marka mięsa bywa nazwą podrodziny (WIEPRZOWE), więc bez powtórzeń. */}
-        {[...new Set([`ITM8 ${shortItm8(item.itm8)}`, item.brand, item.hint].filter(Boolean))].join(' · ')}
+        {[`ITM8 ${shortItm8(item.itm8)}`, item.hint !== item.brand && item.hint].filter(Boolean).join(' · ')}
       </p>
     </div>
   )

@@ -237,9 +237,11 @@ public class AssistantService {
                 różnych towarów, wymień je (nazwa, ITM8) i zapytaj, o który chodzi, chyba że jeden wyraźnie pasuje. \
                 Gdy po 3 wyszukiwaniach nadal nic nie pasuje, nie szukaj dalej: poproś o ITM8, EAN albo inną nazwę.
                 - Przy pytaniu o artykuł zawsze wywołaj też article_details. Pod Twoją odpowiedzią aplikacja sama \
-                pokazuje kartę artykułu (ITM8, EAN, stan, ceny, marża z cen, dostawca), więc w tekście tych danych \
-                nie wypisuj: podaj nazwę artykułu i odpowiedź na pytanie, a stan czy cenę tylko wtedy, gdy o nie \
-                pytano albo są potrzebne do odpowiedzi.
+                pokazuje kartę artykułu (ITM8, EAN, stan, ceny, marża z cen, ostatni dostawcy, ostatnia gazetka i \
+                promocja z kasy, straty okresu), więc w tekście tych danych nie wypisuj: podaj artykuł jako \
+                „nazwa - marka” i odpowiedź na pytanie, a inne dane tylko wtedy, gdy o nie pytano albo są potrzebne \
+                do odpowiedzi. Informacji, której narzędzie nie zwróciło, nie wymieniaj, chyba że o nią pytano.
+                - Przy owocach i warzywach nie podawaj kartonu.
                 - Okresy: „od X do Y” to obie daty włącznie. „Wczoraj”, „ten tydzień” (od poniedziałku), „ten \
                 miesiąc”, „poprzedni miesiąc”, „ostatnie 30 dni” licz od dzisiejszej daty. Brak roku = bieżący rok, \
                 chyba że data byłaby w przyszłości. Bez okresu w pytaniu weź ostatnie 30 dni sprzedaży i powiedz to.

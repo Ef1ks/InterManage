@@ -168,6 +168,13 @@ class PermissionRulesIntegrationTests {
         mvc.perform(put(agentPath + "/preferred").cookie(view).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(preferred))
                 .andExpect(status().isOk());
+        String paused = "{\"paused\":true}";
+        mvc.perform(put(agentPath + "/paused").cookie(view).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(paused))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(agentPath + "/paused").cookie(edit).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(paused))
+                .andExpect(status().isOk());
         mvc.perform(delete(agentPath).cookie(view).with(csrf())).andExpect(status().isForbidden());
         mvc.perform(put(store("/agents/settings")).cookie(view).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))

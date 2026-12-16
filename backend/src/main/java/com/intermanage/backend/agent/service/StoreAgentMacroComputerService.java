@@ -22,7 +22,8 @@ import com.intermanage.backend.common.exception.ApiException;
 /**
  * Na którym komputerze sklep chce mieć dany rodzaj makra (Ustawienia sklepu → Agent sklepu). Wybrany komputer dostaje
  * każde makro tego rodzaju, które nie ma komputera wybranego przy zleceniu, także makra zlecane przez serwer; bez
- * wyboru komputer wybiera serwer (najpierw preferowany). Usunięty komputer przestaje się liczyć.
+ * wyboru komputer wybiera serwer (najpierw preferowany). Usunięty komputer przestaje się liczyć, a wyłączony
+ * na jakiś czas zostaje w ustawieniach i znów dostaje swoje makra po włączeniu.
  */
 @Service
 public class StoreAgentMacroComputerService {
@@ -53,11 +54,12 @@ public class StoreAgentMacroComputerService {
                 .map(kind -> new AgentMacroComputerResponse(kind, chosen.get(kind))).toList();
     }
 
-    /** Komputer wybrany dla rodzaju makra, o ile nie został usunięty. */
+    /** Komputer wybrany dla rodzaju makra, o ile nie został usunięty ani wyłączony na jakiś czas. */
     @Transactional(readOnly = true)
     public Optional<UUID> chosen(UUID storeId, AgentMacroKind kind) {
         return computers.findByStoreIdAndKind(storeId, kind).map(StoreAgentMacroComputer::getAgentId)
-                .filter(agentId -> active(storeId, agentId));
+                .filter(agentId -> active(storeId, agentId))
+                .filter(agentId -> agents.findById(agentId).filter(agent -> !agent.isPaused()).isPresent());
     }
 
     @Transactional

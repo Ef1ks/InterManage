@@ -488,7 +488,7 @@ function LevelRows({
         </TableRow>
       )
     }
-    return <ArticleRows storeId={storeId} articles={data.articles} other={other} depth={depth} />
+    return <ArticleRows storeId={storeId} nomenclature={parent} articles={data.articles} other={other} depth={depth} />
   }
   return (
     <>
@@ -590,11 +590,14 @@ function GroupRow({
 
 function ArticleRows({
   storeId,
+  nomenclature,
   articles,
   other,
   depth,
 }: {
   storeId: string
+  /** Pozycja nomenklatury, w której są artykuły. */
+  nomenclature: string
   articles: MarginGapArticle[]
   other: CounterStoreOption
   depth: number
@@ -629,19 +632,35 @@ function ArticleRows({
           canEdit={canLink}
           source={
             linking.itm8
-              ? { store: ourStore, item: { itm8: linking.itm8, name: linking.name, brand: linking.brand } }
-              : { store: other, item: { itm8: linking.theirItm8!, name: linking.name, brand: linking.brand } }
+              ? {
+                  store: ourStore,
+                  item: { itm8: linking.itm8, name: linking.name, brand: linking.brand, nomenclature },
+                }
+              : {
+                  store: other,
+                  item: { itm8: linking.theirItm8!, name: linking.name, brand: linking.brand, nomenclature },
+                }
           }
           linked={[]}
           targets={[
             linking.itm8
               ? {
                   store: other,
-                  candidates: theirsOnly.map((item) => ({ itm8: item.theirItm8!, name: item.name, brand: item.brand })),
+                  candidates: theirsOnly.map((item) => ({
+                    itm8: item.theirItm8!,
+                    name: item.name,
+                    brand: item.brand,
+                    nomenclature,
+                  })),
                 }
               : {
                   store: ourStore,
-                  candidates: oursOnly.map((item) => ({ itm8: item.itm8!, name: item.name, brand: item.brand })),
+                  candidates: oursOnly.map((item) => ({
+                    itm8: item.itm8!,
+                    name: item.name,
+                    brand: item.brand,
+                    nomenclature,
+                  })),
                 },
           ]}
         />

@@ -563,7 +563,7 @@ function SettingsGrid({
             agents.data
               ? !agents.data.enabled
                 ? 'Pliki i foldery przez przeglądarkę'
-                : activeAgents.some((agent) => agent.online)
+                : activeAgents.some((agent) => agent.online && !agent.pausedAt)
                   ? 'Przez agenta · online'
                   : activeAgents.length
                     ? 'Przez agenta · offline, działa przeglądarka'

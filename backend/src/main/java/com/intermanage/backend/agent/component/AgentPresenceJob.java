@@ -53,7 +53,18 @@ public class AgentPresenceJob {
                 .collect(Collectors.groupingBy(agent -> agent.getStore().getId()));
         // Sklep, w którym usunięto ostatniego agenta, też przechodzi na offline.
         storeOnline.keySet().forEach(storeId -> byStore.putIfAbsent(storeId, List.of()));
-        byStore.forEach((storeId, storeAgents) -> {
+        byStore.forEach((storeId, all) -> {
+            // Komputer wyłączony w Ustawieniach sklepu nie pracuje, więc jego zniknięcie nie jest awarią.
+            all.stream().filter(StoreAgent::isPaused).forEach(agent -> {
+                agentOnline.remove(agent.getId());
+                players.remove(agent.getId());
+            });
+            List<StoreAgent> storeAgents = all.stream().filter(agent -> !agent.isPaused()).toList();
+            if (storeAgents.isEmpty() && !all.isEmpty()) {
+                // Ktoś wyłączył wszystkie komputery: przeglądarki wiedzą to z wiadomości o wyłączeniu.
+                storeOnline.put(storeId, false);
+                return;
+            }
             boolean online = storeAgents.stream().anyMatch(agent -> StoreAgentService.online(agent, now));
             Boolean before = storeOnline.put(storeId, online);
             if (before != null && before != online) {

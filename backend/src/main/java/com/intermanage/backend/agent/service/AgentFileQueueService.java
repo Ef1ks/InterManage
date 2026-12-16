@@ -110,7 +110,9 @@ public class AgentFileQueueService {
 
     private List<StoreFileQueueItem> claimItems(StoreAgentService.AgentContext agent) {
         // Sklep pracuje z folderami przez przeglądarkę: agent tylko utrzymuje kontakt, plików nie bierze.
-        if (!agents.enabled(agent.storeId()) || !features.isOn(agent.storeId(), AgentFeature.FILE_SAVING)) {
+        // Tak samo komputer wyłączony na jakiś czas (sprawdzany tutaj, bo czekanie mogło zacząć się przed wyłączeniem).
+        if (agents.paused(agent.agentId()) || !agents.enabled(agent.storeId())
+                || !features.isOn(agent.storeId(), AgentFeature.FILE_SAVING)) {
             return List.of();
         }
         List<String> folderKeys = List.copyOf(agents.folders(agent.storeId()).keySet());

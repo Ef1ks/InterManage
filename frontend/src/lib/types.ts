@@ -1480,7 +1480,7 @@ export type CounterArticle = {
 /** Ten sam towar w dwóch sklepach o różnych kodach (raport lady, porównanie cen mięsa). */
 export type ArticleLinkRequest = { storeId: string; itm8: string; linkedStoreId: string; linkedItm8: string }
 
-/** Porównanie cen zakupu w sklepach: wiersz = towar, kolumna = sklep; strona wierszy od `offset`. */
+/** Artykuły w sklepach (ceny sprzedaży i zakupu): wiersz = towar, kolumna = sklep; strona wierszy od `offset`. */
 export type PurchasePriceComparison = {
   from: string
   to: string
@@ -1502,6 +1502,8 @@ export type PurchasePriceRow = {
   key: string
   ean: string | null
   name: string | null
+  /** Marka, a przy mięsie gatunek (WIEPRZOWE, WOLOWINA). */
+  brand: string | null
   nomenclature: string | null
   /** Towar wagowy (rejony 32-35) albo bez wspólnego EAN-u: łączy się ręcznie. */
   weighted: boolean
@@ -1521,6 +1523,7 @@ export type PurchasePriceCell = {
   /** `null` = sklep nie ma artykułu w tym wierszu. */
   itm8: string | null
   name: string | null
+  brand: string | null
   linkId: string | null
   /**
    * Ile sztuk porównania (sztuk artykułu pierwszego sklepu) to sztuka tego artykułu: 4 = sklep przyjmuje 4-pak jako
@@ -1529,6 +1532,10 @@ export type PurchasePriceCell = {
   packFactor: number | null
   /** Cena z cadencier za sztukę tego sklepu, `null` = poza cadencier. */
   cadencierPrice: number | null
+  /** Zwykła (katalogowa) cena sprzedaży brutto sztuki tego sklepu, `null` = bez ceny w kartotece. */
+  salePrice: number | null
+  /** Promocja trwająca dziś, spoza gazetki. */
+  promo: { price: number; from: string | null; to: string | null } | null
   /** Różne ceny z okresu (za sztukę porównania) od najniższej; pusta = sklep nie kupił. */
   prices: PurchasePricePrice[]
   /**
@@ -1561,7 +1568,7 @@ export type PurchasePriceDelivery = {
 
 export type PurchasePriceLinkTarget = {
   storeId: string
-  candidates: { itm8: string; name: string | null; hint: string }[]
+  candidates: { itm8: string; name: string | null; brand: string | null; nomenclature: string | null; hint: string }[]
 }
 
 export type CounterStoreOption = { id: string; number: string; name: string; partner: boolean }
@@ -5938,6 +5945,9 @@ export type StoreAgent = {
   anydeskId: string | null
   /** Komputer uruchomi AnyDeska na prośbę („Połącz zdalnie”): online, agent od 1.16.0 i AutoJob od 0.91. */
   remoteHelp: boolean
+  /** Wyłączony na jakiś czas: utrzymuje kontakt, ale nie dostaje plików, makr ani roli głównego agenta. */
+  pausedAt: string | null
+  pausedBy: string | null
 }
 
 /** Kolektor sklepu (StoreCollectorResponse); `pairCode` tylko w odpowiedzi, która go utworzyła. */

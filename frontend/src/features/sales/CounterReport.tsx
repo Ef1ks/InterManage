@@ -857,17 +857,18 @@ function CounterLinkDialog({
     const all = report.regions.flatMap((region) =>
       region.families.flatMap((family) =>
         family.subfamilies.flatMap((subfamily) =>
-          subfamily.articles.map((item) => ({ item, subfamily: subfamily.name })),
+          subfamily.articles.map((item) => ({ item, subfamily: subfamily.name, nomenclature: region.code })),
         ),
       ),
     )
     return stores.map((_, target) =>
       all
         .filter(({ item }) => item.values[target] != null && item.values[from] == null && item.sources[target])
-        .map(({ item, subfamily }) => ({
+        .map(({ item, subfamily, nomenclature }) => ({
           itm8: item.sources[target]!.itm8,
           name: item.sources[target]!.name,
           brand: item.brand,
+          nomenclature,
           hint: subfamily ?? undefined,
         })),
     )

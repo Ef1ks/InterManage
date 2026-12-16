@@ -6,6 +6,7 @@ import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
+import com.intermanage.backend.assistant.component.AssistantArticles;
 import com.intermanage.backend.assistant.dto.AssistantArticle;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
@@ -40,12 +41,11 @@ public interface AssistantMapper {
     @Mapping(target = "ean", source = "article.ean")
     @Mapping(target = "name", source = "article.name")
     @Mapping(target = "brand", source = "article.brand")
-    @Mapping(target = "supplier", source = "article.supplier")
     @Mapping(target = "unit", source = "article.unit")
     @Mapping(target = "active", source = "article.active")
     @Mapping(target = "stock", source = "article.stock")
     @Mapping(target = "rotation", source = "article.rotation")
-    @Mapping(target = "caseSize", source = "article.caseSize")
+    @Mapping(target = "caseSize", source = "facts.caseSize")
     @Mapping(target = "salePrice", source = "article.salePrice")
     @Mapping(target = "purchasePrice", source = "article.purchasePrice")
     @Mapping(target = "vatPercent", source = "article.vatPercent")
@@ -56,5 +56,10 @@ public interface AssistantMapper {
     @Mapping(target = "reportGeneratedAt", source = "article.reportGeneratedAt")
     @Mapping(target = "nomenclature", source = "nomenclature")
     @Mapping(target = "marginPercent", source = "marginPercent")
-    AssistantArticle toArticle(SalesArticleResponse article, String nomenclature, BigDecimal marginPercent);
+    @Mapping(target = "suppliers", source = "facts.suppliers")
+    @Mapping(target = "leafletPromotion", source = "facts.leafletPromotion")
+    @Mapping(target = "tillPromotion", source = "facts.tillPromotion")
+    @Mapping(target = "losses", source = "losses")
+    AssistantArticle toArticle(SalesArticleResponse article, String nomenclature, BigDecimal marginPercent,
+            AssistantArticles.Facts facts, List<AssistantArticle.Loss> losses);
 }

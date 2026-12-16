@@ -38,6 +38,7 @@ import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.PairEan;
 import com.intermanage.backend.common.component.ReportText;
+import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.dto.LinkedKsefInvoice;
 import com.intermanage.backend.document.entity.Document;
@@ -48,14 +49,16 @@ import com.intermanage.backend.document.service.DocumentKsefLinkService;
 import com.intermanage.backend.document.service.DocumentService;
 import com.intermanage.backend.ksef.service.KsefInvoiceService;
 import com.intermanage.backend.ksef.service.KsefSupplierAccessService;
+import com.intermanage.backend.leaflet.repository.PromoLeafletLineRepository;
 import com.intermanage.backend.pricecheck.dto.PurchasePriceComparison;
+import com.intermanage.backend.pricecheck.repository.ShelfPriceRepository;
 import com.intermanage.backend.product.dto.ArticleLinks;
 import com.intermanage.backend.product.service.ArticleStoreLinkService;
 import com.intermanage.backend.store.dto.StoreSummary;
 import com.intermanage.backend.store.service.StoreService;
 
 /**
- * Porównanie cen zakupu w sklepach użytkownika: ceny netto z przyjęć PZ okresu (z bonu, bez korekt), w każdym sklepie
+ * Artykuły w sklepach użytkownika: cena sprzedaży (zwykła i promocja spoza gazetki) i ceny zakupu netto z przyjęć PZ okresu (z bonu, bez korekt), w każdym sklepie
  * wszystkie różne ceny od najniższej. Towar łączy się między sklepami po wspólnym EAN-ie (główny z kartoteki albo
  * multikod), a towar wagowy (rejony
  * {@link #WEIGHTED_REGIONS}) i bez wspólnego EAN-u przez połączenia artykułów sklepów (jak raport lady).
@@ -135,6 +138,8 @@ public class PurchasePriceComparisonService {
     private final ArticleStoreLinkService articleLinks;
     private final StoreService storeService;
     private final AppUserRepository users;
+    private final ShelfPriceRepository shelfPrices;
+    private final PromoLeafletLineRepository leafletLines;
     private final TransactionTemplate readOnly;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     /** Wczytywanie w toku: kolejne żądania z tym samym sklepem i okresem czekają na nie. */
@@ -143,7 +148,8 @@ public class PurchasePriceComparisonService {
     public PurchasePriceComparisonService(DocumentLineRepository lines, DocumentRepository documents,
             DocumentKsefLinkService invoiceLinks, DocumentService documentService, KsefInvoiceService ksefInvoices,
             KsefSupplierAccessService supplierAccess, ArticleStoreLinkService articleLinks, StoreService storeService,
-            AppUserRepository users, PlatformTransactionManager transactions) {
+            AppUserRepository users, ShelfPriceRepository shelfPrices, PromoLeafletLineRepository leafletLines,
+            PlatformTransactionManager transactions) {
         this.lines = lines;
         this.documents = documents;
         this.invoiceLinks = invoiceLinks;
@@ -153,6 +159,8 @@ public class PurchasePriceComparisonService {
         this.articleLinks = articleLinks;
         this.storeService = storeService;
         this.users = users;
+        this.shelfPrices = shelfPrices;
+        this.leafletLines = leafletLines;
         this.readOnly = new TransactionTemplate(transactions);
         this.readOnly.setReadOnly(true);
     }
@@ -186,11 +194,12 @@ public class PurchasePriceComparisonService {
         int offset = Math.clamp(request.offset(), 0, filtered.size());
         List<RowData> page = filtered.subList(offset, Math.min(filtered.size(), offset + limit));
         Map<UUID, LinkedKsefInvoice> invoices = invoices(page);
+        Map<UUID, Map<String, Shelf>> shelves = shelves(ids, page);
         return new PurchasePriceComparison(request.from(), request.to(),
                 stores.stream().map(store -> new PurchasePriceComparison.Store(store.id(), store.number(),
                         store.name())).toList(),
                 filtered.size(), offset, offset + page.size() < filtered.size(),
-                page.stream().map(row -> row.toDto(ids, invoices)).toList());
+                page.stream().map(row -> row.toDto(ids, invoices, shelves)).toList());
     }
 
     /**
@@ -467,6 +476,61 @@ public class PurchasePriceComparisonService {
         return result;
     }
 
+    /** Cena sprzedaży artykułu w sklepie; {@code promo} tylko spoza gazetki. */
+    private record Shelf(BigDecimal price, PurchasePriceComparison.Promo promo) {
+    }
+
+    /**
+     * Ceny sprzedaży artykułów strony, prosto z bazy (bez pamięci przyjęć), więc zmiana ceny jest widoczna od razu.
+     * Promocja artykułu, który jest dziś w gazetce sklepu, jest pomijana, jak w raporcie aktualnych promocji.
+     */
+    private Map<UUID, Map<String, Shelf>> shelves(List<UUID> storeIds, List<RowData> page) {
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        Map<UUID, Map<String, Shelf>> result = new HashMap<>();
+        readOnly.executeWithoutResult(status -> {
+            for (UUID storeId : storeIds) {
+                String[] itm8s = page.stream().map(row -> row.catalogItm8(storeId)).filter(Objects::nonNull)
+                        .distinct().toArray(String[]::new);
+                if (itm8s.length == 0) {
+                    continue;
+                }
+                List<ShelfPriceRepository.ShelfPrice> prices = shelfPrices.findShelfPrices(storeId, itm8s, today);
+                Set<String> leaflet = inLeaflet(storeId, prices.stream()
+                        .filter(PurchasePriceComparisonService::promoted)
+                        .map(ShelfPriceRepository.ShelfPrice::getItm8).toArray(String[]::new), today);
+                Map<String, Shelf> shelf = new HashMap<>();
+                for (ShelfPriceRepository.ShelfPrice price : prices) {
+                    shelf.put(price.getItm8(), new Shelf(price.getRegularPrice(),
+                            promoted(price) && !leaflet.contains(price.getItm8())
+                                    ? new PurchasePriceComparison.Promo(price.getPromoPrice(), price.getPromoFrom(),
+                                            price.getPromoTo())
+                                    : null));
+                }
+                result.put(storeId, shelf);
+            }
+        });
+        return result;
+    }
+
+    private static boolean promoted(ShelfPriceRepository.ShelfPrice price) {
+        return price.getPromoPrice() != null && price.getPromoPrice().signum() > 0
+                && price.getPromoPrice().compareTo(price.getRegularPrice()) < 0;
+    }
+
+    /** Artykuły z promocją, które są {@code today} w gazetce sklepu. */
+    private Set<String> inLeaflet(UUID storeId, String[] itm8s, LocalDate today) {
+        if (itm8s.length == 0) {
+            return Set.of();
+        }
+        List<PromoLeafletLineRepository.ArticleLine> found = leafletLines.findArticleLines(storeId, itm8s);
+        Set<UUID> current = leafletLines
+                .findAllById(found.stream().map(PromoLeafletLineRepository.ArticleLine::getLineId).distinct().toList())
+                .stream().filter(line -> !line.getDateFrom().isAfter(today) && !line.getDateTo().isBefore(today))
+                .map(line -> line.getId()).collect(Collectors.toSet());
+        return found.stream().filter(line -> current.contains(line.getLineId()))
+                .map(PromoLeafletLineRepository.ArticleLine::getItm8).collect(Collectors.toSet());
+    }
+
     private Map<UUID, StoreData> load(List<UUID> storeIds, LocalDate from, LocalDate to) {
         Map<UUID, StoreData> result = new HashMap<>();
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -641,13 +705,14 @@ public class PurchasePriceComparisonService {
     /** Artykuł w przyjęciu PZ. */
     private record Line(String itm8, String incarnation, boolean formerCode, UUID documentId, String number, LocalDate date,
             String supplierCode, String supplierName, BigDecimal quantity, BigDecimal price, String ean, String name,
-            String nomenclature, BigDecimal cadencierPrice) {
+            String brand, String nomenclature, BigDecimal cadencierPrice) {
 
         static Line of(DocumentLineRepository.DeliveryPrice row) {
             return new Line(row.getItm8(), row.getIncarnation(), Boolean.TRUE.equals(row.getFormerCode()),
                     row.getDocumentId(), row.getDocumentNumber(),
                     row.getDocumentDate().toLocalDate(), row.getSupplierCode(), row.getSupplierName(),
-                    row.getQuantity(), row.getPrice(), row.getEan(), row.getName(), row.getNomenclature(),
+                    row.getQuantity(), row.getPrice(), row.getEan(), row.getName(), row.getBrand(),
+                    row.getNomenclature(),
                     row.getCadencierPrice());
         }
 
@@ -700,6 +765,7 @@ public class PurchasePriceComparisonService {
         /** ITM8 ma w kartotece inny towar: bez statystyk i łączenia. */
         final boolean formerCode;
         final String name;
+        final String brand;
         final String ean;
         final String nomenclature;
         final BigDecimal cadencierPrice;
@@ -722,6 +788,7 @@ public class PurchasePriceComparisonService {
             this.incarnation = line.incarnation;
             this.formerCode = line.formerCode;
             this.name = line.name;
+            this.brand = line.brand;
             this.ean = line.ean;
             this.nomenclature = line.nomenclature;
             this.cadencierPrice = line.cadencierPrice;
@@ -775,7 +842,7 @@ public class PurchasePriceComparisonService {
                     + "ostatnio " + deliveries.getFirst().line.price.setScale(2, RoundingMode.HALF_UP)
                             .toPlainString().replace('.', ',')
                     + " zł";
-            return new PurchasePriceComparison.LinkCandidate(itm8, name, hint);
+            return new PurchasePriceComparison.LinkCandidate(itm8, name, brand, nomenclature, hint);
         }
     }
 
@@ -789,6 +856,7 @@ public class PurchasePriceComparisonService {
         boolean linked;
         String ean;
         String name;
+        String brand;
         String nomenclature;
         boolean weighted;
         boolean packSuspect;
@@ -812,6 +880,7 @@ public class PurchasePriceComparisonService {
             ean = pair != null ? pair
                     : first.ean == null ? null : first.ean.strip().replaceFirst("^0+(?=\\d)", "");
             name = first.name;
+            brand = first.brand;
             nomenclature = first.nomenclature;
             weighted = articles.values().stream().allMatch(article -> article.eans.isEmpty())
                     || articles.values().stream().anyMatch(article -> article.nomenclature != null
@@ -835,6 +904,7 @@ public class PurchasePriceComparisonService {
             for (Article article : articles.values()) {
                 text.append(' ').append(article.itm8.replaceFirst("^0+(?=\\d)", ""));
                 text.append(' ').append(Objects.requireNonNullElse(article.name, ""));
+                text.append(' ').append(Objects.requireNonNullElse(article.brand, ""));
                 if (article.ean != null) {
                     text.append(' ').append(article.ean.strip().replaceFirst("^0+(?=\\d)", ""));
                 }
@@ -845,7 +915,7 @@ public class PurchasePriceComparisonService {
             haystack = " " + ReportText.normalize(text.toString()) + " ";
         }
 
-        /** Każde słowo jako początek słowa (nazwa, dostawca) albo fragment kodu (EAN, ITM8). */
+        /** Każde słowo jako początek słowa (nazwa, marka, dostawca) albo fragment kodu (EAN, ITM8). */
         boolean matches(List<String> words) {
             for (String word : words) {
                 boolean digits = word.chars().allMatch(Character::isDigit);
@@ -883,18 +953,32 @@ public class PurchasePriceComparisonService {
             };
         }
 
-        PurchasePriceComparison.Row toDto(List<UUID> storeIds, Map<UUID, LinkedKsefInvoice> invoices) {
+        /** ITM8 artykułu z kartoteki sklepu w wierszu, też połączonego bez zakupu; towar spoza kartoteki nie ma ceny. */
+        String catalogItm8(UUID storeId) {
+            Article article = articles.get(storeId);
+            if (article == null) {
+                return memberItm8.get(storeId);
+            }
+            return article.incarnation == null ? article.itm8 : null;
+        }
+
+        PurchasePriceComparison.Row toDto(List<UUID> storeIds, Map<UUID, LinkedKsefInvoice> invoices,
+                Map<UUID, Map<String, Shelf>> shelves) {
             List<PurchasePriceComparison.Cell> cells = storeIds.stream().map(storeId -> {
                 Article article = articles.get(storeId);
+                String catalog = catalogItm8(storeId);
+                Shelf shelf = catalog == null ? null : shelves.getOrDefault(storeId, Map.of()).get(catalog);
+                BigDecimal salePrice = shelf == null ? null : shelf.price();
+                PurchasePriceComparison.Promo promo = shelf == null ? null : shelf.promo();
                 if (article != null) {
                     return new PurchasePriceComparison.Cell(storeId, article.itm8, article.name,
-                            linkIds.get(storeId), article.factor(), article.cadencierPrice,
-                            article.prices(invoices), article.formerCode);
+                            article.brand, linkIds.get(storeId), article.factor(), article.cadencierPrice,
+                            salePrice, promo, article.prices(invoices), article.formerCode);
                 }
-                return new PurchasePriceComparison.Cell(storeId, memberItm8.get(storeId), null,
-                        linkIds.get(storeId), null, null, List.of(), false);
+                return new PurchasePriceComparison.Cell(storeId, memberItm8.get(storeId), null, null,
+                        linkIds.get(storeId), null, null, salePrice, promo, List.of(), false);
             }).toList();
-            return new PurchasePriceComparison.Row(key, ean, name, nomenclature, weighted, linked, packSuspect,
+            return new PurchasePriceComparison.Row(key, ean, name, brand, nomenclature, weighted, linked, packSuspect,
                     cadencier, spread, cells);
         }
     }

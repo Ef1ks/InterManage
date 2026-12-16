@@ -1,5 +1,12 @@
 import { Fragment, useMemo, useState } from 'react'
-import { ChevronDownIcon, FileTextIcon, Link2Icon, ReceiptTextIcon, SquareArrowOutUpRightIcon } from 'lucide-react'
+import {
+  ChevronDownIcon,
+  FileTextIcon,
+  Link2Icon,
+  ReceiptTextIcon,
+  SquareArrowOutUpRightIcon,
+  TagIcon,
+} from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
@@ -106,8 +113,8 @@ const DEFAULT_DAYS = 30
 const priceLabel = (value: number) => `${formatPrice(value)} zł`
 
 /**
- * Porównanie cen zakupu: towar w wierszu (EAN z lewej), sklep użytkownika w kolumnie, a w komórce ceny zakupu netto
- * z przyjęć PZ okresu od najniższej, każda z fakturą i bonem. Towar wagowy (rejony 32-35) ma w każdym sklepie inny kod,
+ * Artykuły w sklepach: towar w wierszu (EAN z lewej), sklep użytkownika w kolumnie, a w komórce cena sprzedaży
+ * (katalogowa i promocja spoza gazetki), pod nią ceny zakupu netto z przyjęć PZ okresu od najniższej, każda z fakturą i bonem. Towar wagowy (rejony 32-35) ma w każdym sklepie inny kod,
  * więc łączy się go ręcznie (ikona łańcucha). Wiersze dociągają się przy przewijaniu, stan raportu jest w adresie.
  */
 export function PurchasePriceReport({ storeId }: { storeId: string }) {
@@ -175,12 +182,13 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
   return (
     <>
       <ReportHeader
-        title="Ceny zakupu w sklepach"
+        title="Artykuły w sklepach"
         freshness={overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
       >
         Towary, które jeden z Twoich sklepów kupił drożej niż inny: cena zakupu netto z przyjęć PZ (z bonu, przed
-        korektami). Towary w tych samych cenach są pominięte, a kupione tylko w jednym sklepie pokazuje widok „Tylko w
-        jednym sklepie”. Różne ceny z okresu stoją pod sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy
+        korektami), a nad nią dzisiejsza cena sprzedaży brutto a obok, na pomarańczowo, cena w promocji, jeśli trwa (bez
+        promocji z gazetki). Towary w tych samych cenach są pominięte, a kupione tylko w jednym sklepie pokazuje widok
+        „Tylko w jednym sklepie”. Różne ceny z okresu stoją pod sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy
         wszystkich sklepów z fakturą i bonem. Towar na wagę ma w każdym sklepie inny kod, więc połącz go w widoku
         „Wagowe do połączenia”. „Bez różnic z bazy” pomija towary, które wszystkie sklepy kupiły najtaniej z bazy (538,
         88110), tylko w dniach z inną ceną bazy.
@@ -298,7 +306,7 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
           <SearchInput
             value={search.text}
             onChange={search.setText}
-            placeholder="Szukaj: nazwa, EAN, ITM8 albo dostawca"
+            placeholder="Szukaj: nazwa, marka, EAN, ITM8 albo dostawca"
           />
         }
       >
@@ -306,9 +314,9 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
           storeId={storeId}
           disabled={!first || rows.length === 0}
           table={() => ({
-            title: 'Ceny zakupu w sklepach',
+            title: 'Artykuły w sklepach',
             notes: [
-              `${formatRange(period.range)} · cena zakupu netto z przyjęć PZ`,
+              `${formatRange(period.range)} · cena zakupu netto z przyjęć PZ, cena sprzedaży brutto z dziś (promocja bez gazetki)`,
               first && rows.length < first.total
                 ? `Wczytane towary: ${rows.length} z ${first.total} (przewiń listę, żeby dołączyć resztę)`
                 : null,
@@ -316,17 +324,30 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
             columns: [
               { header: 'EAN', value: (row) => row.ean, width: 15 },
               { header: 'Nazwa', value: (row) => row.name, width: 34 },
+              { header: 'Marka', value: (row) => row.brand, width: 16 },
               { header: 'Nomenklatura', value: (row) => row.nomenclature, width: 12 },
               { header: 'Cadencier', value: (row) => (row.cadencier ? 'tak' : ''), width: 9 },
               { header: 'Różnica %', kind: 'percent', value: (row) => row.spread },
+              ...(first?.stores ?? []).flatMap((store, index) => [
+                {
+                  header: `${store.number} sprzedaż`,
+                  kind: 'money' as const,
+                  value: (row: PurchasePriceRow) => comparedPrice(row.cells[index], row.cells[index]?.salePrice),
+                },
+                {
+                  header: `${store.number} promocja`,
+                  kind: 'money' as const,
+                  value: (row: PurchasePriceRow) => comparedPrice(row.cells[index], row.cells[index]?.promo?.price),
+                },
+                {
+                  header: `${store.number} zakup najniższy`,
+                  kind: 'money' as const,
+                  value: (row: PurchasePriceRow) =>
+                    row.cells[index]?.prices.find((price) => !price.outlier)?.price ?? null,
+                },
+              ]),
               ...(first?.stores ?? []).map((store, index) => ({
-                header: `${store.number} najniższa`,
-                kind: 'money' as const,
-                value: (row: PurchasePriceRow) =>
-                  row.cells[index]?.prices.find((price) => !price.outlier)?.price ?? null,
-              })),
-              ...(first?.stores ?? []).map((store, index) => ({
-                header: `${store.number} ceny`,
+                header: `${store.number} ceny zakupu`,
                 width: 20,
                 value: (row: PurchasePriceRow) =>
                   row.cells[index]?.prices.map((price) => formatPrice(price.price)).join(' / ') || null,
@@ -420,11 +441,14 @@ function PriceTable({
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr className="text-left text-xs font-medium text-muted-foreground">
-            <th className="sticky top-(--chrome-top) z-10 rounded-tl-xl border-b bg-muted px-3 py-2">Towar</th>
+            <th className="top-(--chrome-top) z-10 lg:sticky rounded-tl-xl border-b bg-muted px-3 py-2">Towar</th>
             {stores.map((store) => (
               <th
                 key={store.id}
-                className="sticky top-(--chrome-top) z-10 min-w-36 border-b bg-muted px-3 py-2 text-right"
+                className={cn(
+                  'top-(--chrome-top) z-10 lg:sticky min-w-36 border-b bg-muted py-2 text-right',
+                  isCompact(stores) ? 'px-2' : 'px-3',
+                )}
               >
                 <span
                   className={cn('block text-sm text-foreground tabular-nums', store.id === storeId && 'font-semibold')}
@@ -438,8 +462,8 @@ function PriceTable({
             ))}
             {compared && (
               <th
-                className="sticky top-(--chrome-top) z-10 rounded-tr-xl border-b bg-muted px-3 py-2 text-right"
-                title="O ile najwyższa z najniższych cen sklepów jest wyższa od najniższej"
+                className="top-(--chrome-top) z-10 lg:sticky rounded-tr-xl border-b bg-muted px-3 py-2 text-right"
+                title="O ile najwyższa z najniższych cen zakupu sklepów jest wyższa od najniższej"
               >
                 Różnica
               </th>
@@ -465,6 +489,9 @@ function PriceTable({
     </div>
   )
 }
+
+/** Od czterech kolumn sklepów węższe komórki i krótszy zapis cen, żeby promocja zmieściła się obok ceny sprzedaży. */
+const isCompact = (stores: ReportStore[]) => stores.length > 3
 
 /** Najniższa cena sklepu bez dostaw nietypowych; `null` = sklep nie kupił albo kupił tylko nietypowo. */
 const cellLowest = (cell: PurchasePriceCell) => cell.prices.find((price) => !price.outlier)?.price ?? null
@@ -505,8 +532,12 @@ function PriceRow({
           <div className="flex items-start gap-1.5">
             <div className="min-w-0">
               <p className="font-mono text-xs text-muted-foreground tabular-nums">{row.ean ?? 'bez EAN'}</p>
-              <p className="max-w-80 truncate font-medium" title={row.name ?? undefined}>
-                {row.name ?? 'Brak nazwy w kartotece'}
+              <p
+                className={cn('flex items-baseline gap-1.5', isCompact(stores) ? 'max-w-52' : 'max-w-80')}
+                title={[row.name, row.brand].filter(Boolean).join(' · ') || undefined}
+              >
+                <span className="min-w-0 truncate font-medium">{row.name ?? 'Brak nazwy w kartotece'}</span>
+                {row.brand && <span className="max-w-24 shrink-0 truncate text-muted-foreground">{row.brand}</span>}
               </p>
               {row.weighted && (
                 <span className="mt-0.5 inline-block rounded-md bg-sky-200 px-1.5 text-xs font-medium text-sky-950 dark:bg-sky-900 dark:text-sky-100">
@@ -546,7 +577,7 @@ function PriceRow({
         {stores.map((store) => {
           const cell = row.cells.find((item) => item.storeId === store.id)!
           return (
-            <td key={store.id} className={cn(cellBorder, 'px-3 py-2 text-right')}>
+            <td key={store.id} className={cn(cellBorder, 'py-2 text-right', isCompact(stores) ? 'px-2' : 'px-3')}>
               <StoreCell
                 store={store}
                 row={row}
@@ -554,6 +585,7 @@ function PriceRow({
                 lowest={lowest}
                 expanded={expanded}
                 onToggle={onToggle}
+                compact={isCompact(stores)}
                 linkable={canLink && row.weighted && !cell.itm8 && linkSource != null && stores.length > 1}
                 onLink={() => onLink(store.id)}
               />
@@ -581,7 +613,7 @@ function PriceRow({
           {stores.map((store) => {
             const cell = row.cells.find((item) => item.storeId === store.id)!
             return (
-              <td key={store.id} className="border-b px-3 pb-2">
+              <td key={store.id} className={cn('border-b pb-2', isCompact(stores) ? 'px-2' : 'px-3')}>
                 {cell.prices.length > 0 && (
                   <DeliveryList storeId={storeId} documentStoreId={store.id} prices={cell.prices} />
                 )}
@@ -602,6 +634,7 @@ function StoreCell({
   lowest,
   expanded,
   onToggle,
+  compact,
   linkable,
   onLink,
 }: {
@@ -611,6 +644,8 @@ function StoreCell({
   lowest: number | null
   expanded: boolean
   onToggle: () => void
+  /** Wiele kolumn sklepów: krótszy zapis cen. */
+  compact: boolean
   linkable: boolean
   onLink: () => void
 }) {
@@ -620,9 +655,8 @@ function StoreCell({
     cell.itm8 && !cell.formerCode ? (
       <ArticleStatsButton
         storeId={store.id}
-        article={{ itm8: cell.itm8, name: cell.name ?? row.name, ean: row.ean }}
+        article={{ itm8: cell.itm8, name: cell.name ?? row.name, ean: row.ean, brand: cell.brand ?? row.brand }}
         label={`Statystyki artykułu w sklepie ${store.number}`}
-        className="mt-1"
       />
     ) : null
 
@@ -636,22 +670,27 @@ function StoreCell({
       )
     }
     return (
-      <div className="flex items-start justify-end gap-1">
-        {stats}
-        <span
-          className="text-muted-foreground"
-          title={cell.itm8 ? 'Artykuł bez zakupu w tym okresie (albo tylko od pominiętych dostawców)' : undefined}
-        >
-          {cell.itm8 ? 'brak zakupu' : '—'}
-        </span>
+      <div className="flex flex-col items-end gap-1">
+        <SalePrice cell={cell} compact={compact} />
+        <div className="flex items-center gap-1 px-1.5">
+          {stats}
+          <span
+            className="text-muted-foreground"
+            title={cell.itm8 ? 'Artykuł bez zakupu w tym okresie (albo tylko od pominiętych dostawców)' : undefined}
+          >
+            {cell.itm8 ? 'brak zakupu' : '—'}
+          </span>
+        </div>
       </div>
     )
   }
   const cheapest = cellLowest(cell)
   return (
     <div className="flex flex-col items-end gap-0.5">
-      <div className="flex items-start gap-0.5">
+      <SalePrice cell={cell} compact={compact} />
+      <div className="flex items-start gap-1">
         {stats}
+        <span className="pt-1 text-xs text-muted-foreground">zakup</span>
         <div className="flex flex-col items-end gap-0.5">
           {cell.prices.map((price) => (
             <PriceButton
@@ -674,13 +713,13 @@ function StoreCell({
         <span
           className={cn(
             'text-xs tabular-nums',
-            cheapest != null && cheapest > comparedCadencier(cell) + 0.005
+            cheapest != null && cheapest > comparedPrice(cell, cell.cadencierPrice)! + 0.005
               ? 'text-red-700 dark:text-red-400'
               : 'text-muted-foreground',
           )}
           title="Cena zakupu z cadencier tego sklepu (za sztukę porównania)"
         >
-          cad. {priceLabel(comparedCadencier(cell))}
+          cad. {priceLabel(comparedPrice(cell, cell.cadencierPrice)!)}
         </span>
       )}
       {cell.formerCode && cell.itm8 && (
@@ -700,8 +739,45 @@ function StoreCell({
   )
 }
 
-/** Cena z cadencier w jednostce porównania (sklep z 4-pakiem jako sztuką: cena 4-paku ÷ 4). */
-const comparedCadencier = (cell: PurchasePriceCell) => cell.cadencierPrice! / (cell.packFactor ?? 1)
+/** Cena sztuki sklepu (sprzedaż, cadencier) w jednostce porównania (sklep z 4-pakiem jako sztuką: cena 4-paku ÷ 4). */
+const comparedPrice = (cell: PurchasePriceCell | undefined, price: number | null | undefined) =>
+  cell == null || price == null ? null : price / (cell.packFactor ?? 1)
+
+/**
+ * Cena sprzedaży nad cenami zakupu: katalogowa, a obok promocja trwająca dziś (spoza gazetki). Przy promocji klient
+ * płaci cenę z plakietki, więc katalogowa schodzi na drugi plan. {@code compact}: wiele kolumn sklepów, bez podpisu,
+ * żeby promocja zmieściła się obok ceny.
+ */
+function SalePrice({ cell, compact }: { cell: PurchasePriceCell; compact: boolean }) {
+  const price = comparedPrice(cell, cell.salePrice)
+  const promo = comparedPrice(cell, cell.promo?.price)
+  if (price == null) return null
+  return (
+    <div className="relative flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 px-1.5 whitespace-nowrap tabular-nums">
+      <span className={cn('text-xs text-muted-foreground', compact && 'sr-only')}>sprz.</span>
+      <span
+        className={cn(promo != null && 'text-muted-foreground')}
+        title="Cena sprzedaży brutto z kartoteki, bez promocji"
+      >
+        {priceLabel(price)}
+      </span>
+      {promo != null && (
+        <span
+          className="inline-flex items-center gap-1 rounded-md bg-orange-200 px-1.5 font-medium text-orange-950 dark:bg-orange-900 dark:text-orange-100"
+          title={promoTitle(cell.promo!)}
+        >
+          <TagIcon aria-label="Promocja" className="size-3" />
+          {priceLabel(promo)}
+        </span>
+      )}
+    </div>
+  )
+}
+
+const promoTitle = ({ from, to }: NonNullable<PurchasePriceCell['promo']>) =>
+  ['Promocja spoza gazetki', from && `od ${formatDocumentDate(from)}`, to && `do ${formatDocumentDate(to)}`]
+    .filter(Boolean)
+    .join(' ')
 
 const factorFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 3 })
 
@@ -748,7 +824,7 @@ function PriceButton({
       aria-expanded={expanded}
       onClick={onToggle}
       className={cn(
-        'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium tabular-nums hover:bg-foreground/10',
+        'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium whitespace-nowrap tabular-nums hover:bg-foreground/10',
         best && 'bg-emerald-200 text-emerald-950 hover:bg-emerald-300 dark:bg-emerald-900 dark:text-emerald-100',
         price.outlier && 'font-normal text-muted-foreground',
       )}
@@ -916,7 +992,7 @@ function LinkDialog({
     .filter((cell) => cell.storeId !== source.storeId && cell.itm8 && cell.linkId)
     .map((cell) => ({
       store: storeOf(cell.storeId),
-      item: { itm8: cell.itm8!, name: cell.name ?? `ITM8 ${shortItm8(cell.itm8!)}` },
+      item: { itm8: cell.itm8!, name: cell.name ?? `ITM8 ${shortItm8(cell.itm8!)}`, brand: cell.brand },
       linkId: cell.linkId!,
     }))
   const targets = (candidates.data ?? [])
@@ -929,7 +1005,15 @@ function LinkDialog({
       storeId={storeId}
       open
       onOpenChange={(open) => !open && onClose()}
-      source={{ store: storeOf(source.storeId), item: { itm8: source.itm8!, name: source.name ?? row.name } }}
+      source={{
+        store: storeOf(source.storeId),
+        item: {
+          itm8: source.itm8!,
+          name: source.name ?? row.name,
+          brand: source.brand ?? row.brand,
+          nomenclature: row.nomenclature ?? '',
+        },
+      }}
       linked={linked}
       targets={targets}
       canEdit={canEdit}

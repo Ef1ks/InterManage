@@ -34,6 +34,30 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-15',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Agent sklepu',
+        text: 'Komputer z agentem można wyłączyć na jakiś czas przełącznikiem „Włączony” w Ustawieniach sklepu. Nie zapisuje wtedy plików, nie pilnuje folderów i nie dostaje makr, a czekające makra przejmują inne komputery. Po włączeniu wraca do pracy z tymi samymi ustawieniami.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: '„Ceny zakupu w sklepach” nazywają się teraz „Artykuły w sklepach”. Nad ceną zakupu każdego sklepu jest cena sprzedaży, a obok cena w promocji, jeśli dziś trwa (bez promocji z gazetki). Przy nazwie widać markę i można po niej szukać.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Łączenie artykułów sklepów',
+        text: 'W oknie „Połącz artykuły sklepów” można wybrać markę. Przy mięsie i drobiu marka artykułu jest wybrana od razu i dopiero w niej szuka się nazwy, więc łopatka wołowa nie podpowiada się już przy wieprzowej.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Karta artykułu pod odpowiedzią zaczyna się od nazwy i marki, a zamiast jednego dostawcy pokazuje trzech ostatnich z datą dostawy. Doszły: ostatnia gazetka, ostatnia promocja z kasy i straty jako % sprzedaży w okresie, o który pytasz. Czego nie ma, tego karta nie pokazuje, a przy owocach i warzywach nie ma kartonu.',
+      },
+      {
         kind: 'changed',
         area: 'Aplikacja',
         topic: 'Wprowadzanie danych',

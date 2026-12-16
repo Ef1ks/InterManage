@@ -19,6 +19,7 @@ import {
   formatAnydeskId,
   useAddAgent,
   useAgentEnabled,
+  useAgentPaused,
   useAgentPreferred,
   useRemoveAgent,
   useRestoreAgent,
@@ -36,7 +37,8 @@ const errorMessage = (error: unknown, fallback: string) => (error instanceof Api
 /**
  * Agent sklepu (Ustawienia sklepu, `STORE_AGENT`): wybór „pliki i foldery przez agenta / jak dotąd przez
  * przeglądarkę”, klucze agentów (pokazywane raz), stan online, wersja i komputer, powiadomienia systemowe. Podgląd
- * widzi agentów i wybiera preferowanego, edycja dodaje i usuwa agentów i przełącza pracę przez agenta.
+ * widzi agentów i wybiera preferowanego, edycja dodaje, usuwa i wyłącza na jakiś czas agentów i przełącza pracę
+ * przez agenta.
  */
 export function StoreAgentSettings({ storeId }: { storeId: string }) {
   const canEdit = useCan('STORE_AGENT', 'EDIT')
@@ -46,6 +48,7 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
   const restore = useRestoreAgent(storeId)
   const enabled = useAgentEnabled(storeId)
   const preferred = useAgentPreferred(storeId)
+  const paused = useAgentPaused(storeId)
   const [name, setName] = useState('')
   const [newKey, setNewKey] = useState<{ name: string; key: string } | null>(null)
 
@@ -60,7 +63,7 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
   const data = agents.data
   const active = data.agents.filter((agent) => !agent.deletedAt)
   const removed = data.agents.filter((agent) => agent.deletedAt)
-  const online = active.some((agent) => agent.online)
+  const online = active.some((agent) => agent.online && !agent.pausedAt)
 
   const submit = () => {
     const value = name.trim()
@@ -93,6 +96,21 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
       },
     )
   }
+
+  const setWorking = (agent: StoreAgent, working: boolean) =>
+    paused.mutate(
+      { id: agent.id, paused: !working },
+      {
+        onSuccess: () =>
+          toast.success(
+            working
+              ? `${agent.name} jest włączony i znów przyjmuje pracę.`
+              : `${agent.name} jest wyłączony: nie dostanie plików ani makr, dopóki go nie włączysz.`,
+            { action: { label: 'Cofnij', onClick: () => paused.mutate({ id: agent.id, paused: working }) } },
+          ),
+        onError: (error) => toast.error(errorMessage(error, 'Nie udało się zapisać ustawienia.')),
+      },
+    )
 
   const removeAgent = (agent: StoreAgent) =>
     remove.mutate(agent.id, {
@@ -132,7 +150,7 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
         </div>
         {data.enabled && !online && (
           <p className="rounded-lg bg-amber-200 px-3 py-2 text-sm text-amber-950 dark:bg-amber-900/60 dark:text-amber-100">
-            Żaden agent nie jest teraz online, więc pliki zapisuje przeglądarka, jak dotąd.
+            Żaden włączony agent nie jest teraz online, więc pliki zapisuje przeglądarka, jak dotąd.
           </p>
         )}
         <NotificationsToggle />
@@ -164,11 +182,18 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
       <Card className="grid gap-3 p-4">
         <div className="grid gap-1">
           <h3 className="font-medium">Agenci</h3>
+          {active.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Przełącznik „Włączony” odstawia komputer na jakiś czas: agent na nim działa dalej i nadal można się z nim
+              połączyć zdalnie, ale nie zapisuje plików, nie pilnuje folderów i nie dostaje makr. Makro, które już trwa,
+              dokończy.
+            </p>
+          )}
           {active.length > 1 && (
             <p className="text-sm text-muted-foreground">
               Pliki zapisuje każdy włączony komputer. Folderów pilnuje i dane z Mercalys aktualizuje tylko główny agent.
-              Gdy zostanie wyłączony, przejmuje to inny komputer, a preferowany odbiera tę rolę od razu, gdy tylko jest
-              online. Makra też idą na preferowany, a na inny komputer tylko wtedy, gdy preferowany jest wyłączony,
+              Gdy przestanie działać, przejmuje to inny komputer, a preferowany odbiera tę rolę od razu, gdy tylko jest
+              online. Makra też idą na preferowany, a na inny komputer tylko wtedy, gdy preferowany nie działa, jest
               zablokowany albo zajęty (inny komputer dla wybranych makr ustawisz niżej). Preferowany może być jeden:
               wybierz komputer w biurze, nie kasę.
             </p>
@@ -197,7 +222,15 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
                     >
                       {agent.online ? 'online' : 'offline'}
                     </Badge>
-                    {agent.leader && agent.online && (
+                    {agent.pausedAt && (
+                      <Badge
+                        className="bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100"
+                        title="Nie zapisuje plików, nie pilnuje folderów i nie dostaje makr"
+                      >
+                        wyłączony
+                      </Badge>
+                    )}
+                    {agent.leader && agent.online && !agent.pausedAt && (
                       <Badge
                         className="bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100"
                         title="Pilnuje folderów i aktualizuje dane z Mercalys"
@@ -222,6 +255,12 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
                     {agent.machineUser && ` · ${agent.machineUser}`}
                     {agent.lastSeenAt && ` · ostatni kontakt ${dateTime.format(new Date(agent.lastSeenAt))}`}
                   </p>
+                  {agent.pausedAt && (
+                    <p className="text-xs text-muted-foreground">
+                      Wyłączony {dateTime.format(new Date(agent.pausedAt))}
+                      {agent.pausedBy && ` · ${agent.pausedBy}`}
+                    </p>
+                  )}
                   {agent.anydeskId && (
                     <p className="flex items-center gap-1 text-xs text-muted-foreground">
                       AnyDesk {formatAnydeskId(agent.anydeskId)}
@@ -232,15 +271,26 @@ export function StoreAgentSettings({ storeId }: { storeId: string }) {
                 {canEdit && agent.online && (
                   <RemoteHelpButton storeId={storeId} agent={agent} refetch={agents.refetch} />
                 )}
-                <label className="flex shrink-0 items-center gap-2 self-center text-xs text-muted-foreground">
-                  Preferowany
-                  <Switch
-                    aria-label={`Agent ${agent.name} preferowany na głównego`}
-                    checked={agent.preferred}
-                    disabled={preferred.isPending}
-                    onCheckedChange={(checked) => setPreferred(agent, checked)}
-                  />
-                </label>
+                <div className="grid shrink-0 gap-1.5 self-center text-xs text-muted-foreground">
+                  <label className="flex items-center justify-between gap-2">
+                    Włączony
+                    <Switch
+                      aria-label={`Agent ${agent.name} włączony`}
+                      checked={!agent.pausedAt}
+                      disabled={paused.isPending || !canEdit}
+                      onCheckedChange={(checked) => setWorking(agent, checked)}
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2">
+                    Preferowany
+                    <Switch
+                      aria-label={`Agent ${agent.name} preferowany na głównego`}
+                      checked={agent.preferred}
+                      disabled={preferred.isPending || !!agent.pausedAt}
+                      onCheckedChange={(checked) => setPreferred(agent, checked)}
+                    />
+                  </label>
+                </div>
                 {canEdit && (
                   <Button
                     variant="ghost"

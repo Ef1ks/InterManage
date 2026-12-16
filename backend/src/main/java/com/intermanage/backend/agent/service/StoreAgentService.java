@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -81,6 +82,10 @@ public class StoreAgentService {
             boolean preferred, boolean leader) {
     }
 
+    /** Komputer wyłączono na jakiś czas ({@code paused}) albo włączono z powrotem (w transakcji zmiany). */
+    public record AgentPauseChanged(UUID storeId, UUID agentId, boolean paused) {
+    }
+
     private final StoreAgentRepository agents;
     private final StoreAgentSettingsRepository settings;
     private final StoreRepository stores;
@@ -96,12 +101,15 @@ public class StoreAgentService {
     private final AgentMacroJobRepository macroJobs;
     private final AgentDataFreshnessService freshness;
     private final AgentRemoteHelp remoteHelp;
+    private final ApplicationEventPublisher events;
 
     public StoreAgentService(StoreAgentRepository agents, StoreAgentSettingsRepository settings,
             StoreRepository stores, AppUserRepository users, StoreFileLocationService locations,
             StoreProtoSettingsService protoSettings, StoreAgentMapper mapper, LiveEvents live,
             AgentReportService reports, DownloadService downloads, StoreAgentFeatureService features,
-            AgentMacroJobRepository macroJobs, AgentDataFreshnessService freshness, AgentRemoteHelp remoteHelp) {
+            AgentMacroJobRepository macroJobs, AgentDataFreshnessService freshness, AgentRemoteHelp remoteHelp,
+            ApplicationEventPublisher events) {
+        this.events = events;
         this.remoteHelp = remoteHelp;
         this.freshness = freshness;
         this.macroJobs = macroJobs;
@@ -179,6 +187,38 @@ public class StoreAgentService {
         return list(storeId);
     }
 
+    /**
+     * Wyłącza komputer na jakiś czas albo włącza go z powrotem. Klucz działa dalej i komputer utrzymuje kontakt, ale nie
+     * dostaje plików, makr ani roli głównego agenta; wybory sklepu (preferowany, komputer dla makr) zostają i wracają
+     * po włączeniu. Makro, które już na nim trwa, kończy się normalnie, a czekające przejmują inne komputery.
+     */
+    @Transactional
+    public StoreAgentsResponse setPaused(UUID storeId, UUID agentId, boolean paused, UUID actorId) {
+        StoreAgent agent = agents.findById(agentId)
+                .filter(found -> found.getDeletedAt() == null && found.getStore().getId().equals(storeId))
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono agenta"));
+        if (agent.isPaused() == paused) {
+            return list(storeId);
+        }
+        if (paused) {
+            agent.pause(users.getReferenceById(actorId));
+        } else {
+            agent.unpause();
+        }
+        agents.saveAndFlush(agent);
+        if (paused) {
+            agents.releaseLeader(storeId, agentId);
+        }
+        events.publishEvent(new AgentPauseChanged(storeId, agentId, paused));
+        live.publish(storeId, "agent", Map.of("action", paused ? "paused" : "unpaused"));
+        return list(storeId);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean paused(UUID agentId) {
+        return agents.findById(agentId).map(StoreAgent::isPaused).orElse(false);
+    }
+
     @Transactional
     public StoreAgentsResponse restore(UUID storeId, UUID agentId) {
         StoreAgent agent = agents.findById(agentId)
@@ -204,7 +244,7 @@ public class StoreAgentService {
         return settings.findById(storeId).map(StoreAgentSettings::isEnabled).orElse(false);
     }
 
-    /** Stan agenta sklepu dla przeglądarki (najświeższy kontakt wśród aktywnych agentów). */
+    /** Stan agenta sklepu dla przeglądarki (najświeższy kontakt wśród aktywnych agentów, bez wyłączonych). */
     @Transactional(readOnly = true)
     public AgentStatusResponse status(UUID storeId) {
         boolean enabled = enabled(storeId);
@@ -212,7 +252,7 @@ public class StoreAgentService {
         // Główny agent (to on pilnuje folderów), bez niego agent z najświeższym kontaktem.
         UUID leader = agents.findLeader(storeId).orElse(null);
         List<StoreAgent> active = agents.findByStore(storeId).stream()
-                .filter(agent -> agent.getDeletedAt() == null).toList();
+                .filter(agent -> agent.getDeletedAt() == null && !agent.isPaused()).toList();
         StoreAgent best = active.stream()
                 .filter(agent -> agent.getId().equals(leader) && online(agent, now))
                 .findFirst()
@@ -242,7 +282,7 @@ public class StoreAgentService {
                 .orElseThrow(() -> ApiException.forbidden("Nieznany klucz agenta sklepu"));
         agents.touch(agent.getId());
         Store store = agent.getStore();
-        boolean leader = !agents.claimLeader(store.getId(), agent.getId(), (int) LEADER_LEASE.toSeconds()).isEmpty();
+        boolean leader = claimLeader(agent, store.getId());
         return new AgentContext(agent.getId(), store.getId(), store.getNumber(), store.getName(), agent.getName(),
                 agent.isPreferred(), leader);
     }
@@ -258,7 +298,13 @@ public class StoreAgentService {
             return null;
         }
         agents.touch(agentId);
-        return !agents.claimLeader(storeId, agentId, (int) LEADER_LEASE.toSeconds()).isEmpty();
+        return claimLeader(agent, storeId);
+    }
+
+    /** Wyłączony komputer nie bierze roli głównego agenta, nawet gdy sklep nie ma innego. */
+    private boolean claimLeader(StoreAgent agent, UUID storeId) {
+        return !agent.isPaused()
+                && !agents.claimLeader(storeId, agent.getId(), (int) LEADER_LEASE.toSeconds()).isEmpty();
     }
 
     @Transactional
@@ -387,7 +433,8 @@ public class StoreAgentService {
     private static StoreAgentResponse withKey(StoreAgentResponse item, String key) {
         return new StoreAgentResponse(item.id(), item.name(), item.createdAt(), item.createdBy(), item.lastSeenAt(),
                 item.lastVersion(), item.machineName(), item.machineUser(), item.online(), item.preferred(),
-                item.leader(), item.deletedAt(), key, item.anydeskId(), item.remoteHelp());
+                item.leader(), item.deletedAt(), key, item.anydeskId(), item.remoteHelp(),
+                item.pausedAt(), item.pausedBy());
     }
 
     private static String cut(String value, int max) {

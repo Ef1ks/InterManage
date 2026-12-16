@@ -127,9 +127,9 @@ const REPORT_GROUPS: { title: string; reports: Report[] }[] = [
       },
       {
         path: salesPaths.purchasePrices,
-        title: 'Ceny zakupu w sklepach',
+        title: 'Artykuły w sklepach',
         description:
-          'Ten sam towar w Twoich sklepach obok siebie: ceny zakupu z przyjęć PZ od najniższej, z fakturą i bonem.',
+          'Ten sam towar w Twoich sklepach obok siebie: cena sprzedaży i w promocji, a pod nią ceny zakupu z przyjęć PZ, z fakturą i bonem.',
         icon: StoreIcon,
         fromDocuments: 'Z przyjęć PZ',
       },

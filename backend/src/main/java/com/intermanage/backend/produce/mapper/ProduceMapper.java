@@ -47,5 +47,6 @@ public interface ProduceMapper {
     @Mapping(target = "documentDate", source = "batch.documentDate")
     ProduceOverview.OtherDelivery toOtherDelivery(ProduceLine line);
 
+    @Mapping(target = "nomenclature", source = "subfamilyCode")
     ProduceLinkCandidate toCandidate(Product product);
 }
