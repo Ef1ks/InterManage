@@ -36,6 +36,18 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
+        topic: 'Logowanie',
+        text: 'Polityka prywatności pod adresem retilo.app/polityka-prywatnosci, dostępna bez logowania. Link jest pod formularzem logowania.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Moje konto',
+        text: 'W panelu konta, w sekcji „Aplikacja”, jest link do polityki prywatności.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
         topic: 'Zamówienie warzyw',
         text: 'Nowa zakładka „Do przeliczenia”: codziennie kilka warzyw i owoców, których stan w systemie wygląda na błędny (stan ujemny, towar leży, a od kilku dni się nie sprzedaje, albo na stanie więcej, niż przyszło), od największej kwoty. Policz towar na stoisku i w magazynie, wpisz ilość i „Zapisz stan”. Przeliczone artykuły zbierają się w jednej inwentaryzacji, która czeka na wgranie w Kolektory → Inwentaryzacje, a artykuł znika z listy na 3 dni.',
       },

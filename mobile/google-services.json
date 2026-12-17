@@ -7,9 +7,9 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:34554572214:android:cae97dc6e77f95372a2517",
+        "mobilesdk_app_id": "1:34554572214:android:20c5a3eb04c5f37e2a2517",
         "android_client_info": {
-          "package_name": "pl.intermanage.mobile"
+          "package_name": "app.retilo.mobile"
         }
       },
       "oauth_client": [],

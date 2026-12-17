@@ -2,20 +2,20 @@
   "expo": {
     "name": "retilo",
     "slug": "intermanage",
-    "scheme": "intermanage",
+    "scheme": "retilo",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "pl.intermanage.mobile",
+      "bundleIdentifier": "app.retilo.mobile",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "pl.intermanage.mobile",
+      "package": "app.retilo.mobile",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#111315",

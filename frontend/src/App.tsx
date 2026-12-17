@@ -53,6 +53,8 @@ import { DocumentsPage } from '@/features/documents/DocumentsPage'
 import { ImportPage } from '@/features/imports/ImportPage'
 import { InventoryPage } from '@/features/inventory/InventoryPage'
 import { KsefPage } from '@/features/ksef/KsefPage'
+import { privacyPolicyPath } from '@/features/legal/paths'
+import { PrivacyPolicyPage } from '@/features/legal/PrivacyPolicyPage'
 import { MeatPurchasesPage } from '@/features/meat/MeatPurchasesPage'
 import { AccountsMovedPage } from '@/features/settings/AccountsMovedPage'
 import { BackupPage } from '@/features/settings/BackupPage'
@@ -145,6 +147,8 @@ const routes: RouteObject[] = [
   { path: '/aktywacja', element: <ActivationPage /> },
   { path: '/nie-pamietam-hasla', element: <ForgotPasswordPage /> },
   { path: '/nowe-haslo', element: <ResetPasswordPage /> },
+  // Publiczna, bez logowania: adres podany w Sklepie Play.
+  { path: privacyPolicyPath, element: <PrivacyPolicyPage /> },
   {
     path: '/ustaw-haslo',
     element: (

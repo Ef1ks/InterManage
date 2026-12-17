@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "Intermanage Kiosk",
+    "name": "retilo kiosk",
     "slug": "intermanage-kiosk",
-    "scheme": "intermanage-kiosk",
+    "scheme": "retilo-kiosk",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
-      "package": "pl.intermanage.kiosk",
+      "package": "app.retilo.kiosk",
       "adaptiveIcon": {
         "backgroundColor": "#111315",
         "foregroundImage": "./assets/android-icon-foreground.png",
