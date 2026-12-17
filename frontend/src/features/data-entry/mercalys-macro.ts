@@ -1560,6 +1560,8 @@ export const MEA_MAX_FILES = 5
  * trwa ponad 45 s, a PDF spóźniony za makro zabierał klawisze filtra, więc tyle co sama integracja.
  */
 const MEA_PDF_TIMEOUT_MS = INTEGRATION_TIMEOUT_MS
+/** Rano Mercalys potrafi ładować jeden ekran kilka minut (tyle samo co `MeaCodeMacro` na serwerze). */
+const MEA_PAGE_TIMEOUT_MS = 300000
 /** Gdy filtr po wpisaniu nie ma kodu, PDF właśnie się otwiera: czekamy, aż ustoi (4 s bez zmian), i go zamykamy. */
 const MEA_LATE_PDF_MS = 8000
 /** Tyle WEBIFVALUE czeka, zanim uzna, że w filtrze jest już ten kod (pole jest od razu, więc krótko). */
@@ -1579,7 +1581,7 @@ export function buildMeaMacro(codes: string[]) {
     mercalysOpenLine(PROGRAM_WINDOW),
     `WEBENSURE|${WINDOW}|${screen.listMenuItem}|${screen.cadencierTab}`,
     `WEBCLICK|${WINDOW}|${screen.listMenuItem}`,
-    `WEBWAIT|${WINDOW}|${screen.nameFilter}||${PAGE_TIMEOUT_MS}`,
+    `WEBWAIT|${WINDOW}|${screen.nameFilter}||${MEA_PAGE_TIMEOUT_MS}`,
   ]
   for (const code of codes) {
     const label = `mea-${code}`
@@ -1605,18 +1607,18 @@ export function buildMeaMacro(codes: string[]) {
         `LABEL|${typed}`,
         // Zintegrowany plik znika z listy (pokazuje tylko „Do przetw.”), więc zawsze pierwszy widoczny plik z kodem;
         // pusta lista = kod skończony, przeskok do następnego.
-        `WEBIFROW|${WINDOW}|${screen.nameFilter}|${GRID}|${screen.rowButton}|1|${code}|${label}|${PAGE_TIMEOUT_MS}`,
+        `WEBIFROW|${WINDOW}|${screen.nameFilter}|${GRID}|${screen.rowButton}|1|${code}|${label}|${MEA_PAGE_TIMEOUT_MS}`,
         // Filtr chowa wiersze na stronie, więc przycisk n-tego widocznego pliku podaje WEBIFROW (%ROW%).
         `WEBCLICK|${WINDOW}|%ROW%`,
-        `WEBWAIT|${WINDOW}|${screen.selectionButton}||${PAGE_TIMEOUT_MS}`,
+        `WEBWAIT|${WINDOW}|${screen.selectionButton}||${MEA_PAGE_TIMEOUT_MS}`,
         `WEBCLICK|${WINDOW}|${screen.selectionButton}`,
-        `WEBWAIT|${WINDOW}|${screen.approveSelectionButton}||${PAGE_TIMEOUT_MS}`,
+        `WEBWAIT|${WINDOW}|${screen.approveSelectionButton}||${MEA_PAGE_TIMEOUT_MS}`,
         `WEBCLICK|${WINDOW}|${screen.approveSelectionButton}`,
-        `WEBWAIT|${WINDOW}|${screen.integrationButton}||${PAGE_TIMEOUT_MS}`,
+        `WEBWAIT|${WINDOW}|${screen.integrationButton}||${MEA_PAGE_TIMEOUT_MS}`,
         `WEBCLICK|${WINDOW}|${screen.integrationButton}`,
-        `WEBWAIT|${WINDOW}|${screen.integrateButton}||${PAGE_TIMEOUT_MS}`,
+        `WEBWAIT|${WINDOW}|${screen.integrateButton}||${MEA_PAGE_TIMEOUT_MS}`,
         `WEBCLICK|${WINDOW}|${screen.integrateButton}`,
-        `WEBWAIT|${DIALOG}|Oui|${screen.integrateText}|${PAGE_TIMEOUT_MS}`,
+        `WEBWAIT|${DIALOG}|Oui|${screen.integrateText}|${MEA_PAGE_TIMEOUT_MS}`,
         `WEBCLICK|${DIALOG}|Oui`,
         // Raport integracji otwiera się w Acrobacie po końcu integracji (zwykle 2-3 s, przy dużym pliku ponad minutę);
         // ekran po integracji nie ma już przycisku Integracja, więc najpierw PDF (WINCLOSEALL czeka, aż się pojawi
@@ -1624,7 +1626,7 @@ export function buildMeaMacro(codes: string[]) {
         `WINCLOSEALL|${PDF_WINDOW}|${MEA_PDF_TIMEOUT_MS}`,
         `WEBWAIT|${WINDOW}|${screen.backButton}||${INTEGRATION_TIMEOUT_MS}`,
         `WEBCLICK|${WINDOW}|${screen.backButton}`,
-        `WEBWAIT|${WINDOW}|${screen.nameFilter}||${PAGE_TIMEOUT_MS}`,
+        `WEBWAIT|${WINDOW}|${screen.nameFilter}||${MEA_PAGE_TIMEOUT_MS}`,
       )
     }
     out.push(`LABEL|${label}`)

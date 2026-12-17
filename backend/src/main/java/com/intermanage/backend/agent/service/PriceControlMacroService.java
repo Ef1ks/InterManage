@@ -216,9 +216,13 @@ public class PriceControlMacroService {
         }
         List<DataEntryPriceControlFile> waiting = files.lockWaitingForMacro(storeId,
                 now.minus(DataEntryPriceControlFile.MACRO_WAIT), now);
-        waiting.stream().map(DataEntryPriceControlFile::getCreatedBy).filter(Objects::nonNull)
-                .reduce((first, last) -> last).map(AppUser::getId)
-                .ifPresent(userId -> run(storeId, waiting, userId));
+        if (waiting.isEmpty()) {
+            return;
+        }
+        // Zmiana z automatu dostaw z bazy nie ma autora i też idzie (zlecenie bez osoby).
+        UUID userId = waiting.stream().map(DataEntryPriceControlFile::getCreatedBy).filter(Objects::nonNull)
+                .reduce((first, last) -> last).map(AppUser::getId).orElse(null);
+        run(storeId, waiting, userId);
     }
 
     /** Ponowienie makra, które się nie udało: tylko zmiany, których program sklepu jeszcze nie wczytał. */

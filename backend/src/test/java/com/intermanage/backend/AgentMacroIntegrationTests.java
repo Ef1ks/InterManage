@@ -327,6 +327,29 @@ class AgentMacroIntegrationTests {
         }
     }
 
+    /** Jedyny komputer jest zajęty w chwili końca innego makra: kody MEA ruszają, gdy zgłosi się jako wolny. */
+    @Test
+    void meaCodesStartWhenOnlyComputerBecomesFree() throws Exception {
+        uploadDelivery();
+        String kasa = addAgent("Kasa");
+        ReflectionTestUtils.setField(meaCodesMacros, "enabled", true);
+        try {
+            meaCodesMacros.tryDispatch(UUID.fromString(storeId));
+            agentPost(kasa, "/macro-jobs/poll", "{\"idleSeconds\":900,\"locked\":false,\"playerRunning\":true,"
+                    + "\"busy\":true,\"playerVersion\":\"0.68\"}").andExpect(status().isOk());
+            meaCodesMacros.tryDispatch(UUID.fromString(storeId));
+            assertThat(meaJobCount()).isZero();
+            poll(kasa, "0.68");
+            for (int i = 0; i < 100 && meaJobCount() == 0; i++) {
+                Thread.sleep(100);
+            }
+            String job = awaitMeaJob();
+            mvc.perform(get(base() + "/" + job).cookie(owner)).andExpect(jsonPath("$.computer").value("Kasa"));
+        } finally {
+            ReflectionTestUtils.setField(meaCodesMacros, "enabled", false);
+        }
+    }
+
     private String awaitMeaJob() throws Exception {
         for (int i = 0; i < 50; i++) {
             List<String> ids = jdbc.queryForList("select id::text from agent_macro_jobs where store_id = ?::uuid "
@@ -422,6 +445,7 @@ class AgentMacroIntegrationTests {
 
         // Drugi raz bez bonu: przebieg staje, a kolejka bierze następną dostawę.
         agentPost(kasa, "/macro-jobs/" + again + "/start", "").andExpect(status().isOk());
+        poll(kasa, "0.68");
         agentPost(kasa, "/macro-jobs/" + again + "/finish", noFile).andExpect(status().isNoContent());
         for (int i = 0; i < 50 && runStage(second) == null; i++) {
             Thread.sleep(100);
@@ -432,8 +456,8 @@ class AgentMacroIntegrationTests {
     }
 
     /**
-     * Po restarcie serwera stan komputerów jest pusty, a wersja odtwarzacza zostaje w bazie: bon z nowymi artykułami
-     * zaczyna się i czeka na komputer, zamiast wypaść z kolejki automatu.
+     * Bon pobrany, gdy żaden komputer nie pracuje (noc, restart serwera), czeka w kolejce bez przebiegu i makr, a rusza
+     * sam, gdy komputer się zgłosi. Wersja odtwarzacza z bazy wystarcza nowym artykułom.
      */
     @Test
     void automaticBaseDeliveryWaitsForComputerSeenBeforeRestart() throws Exception {
@@ -444,6 +468,7 @@ class AgentMacroIntegrationTests {
         // Zgłoszenie zapisuje wersję, a zgłoszenie bez odtwarzacza jej nie kasuje.
         String kasa = addAgent("Kasa");
         poll(kasa, "0.68");
+        // Koniec dnia: odtwarzacz zamknięty.
         poll(kasa, 900, false, false);
         assertThat(jdbc.queryForObject("select player_version from store_agents where store_id = ?::uuid",
                 String.class, storeId)).isEqualTo("0.68");
@@ -453,7 +478,6 @@ class AgentMacroIntegrationTests {
         jdbc.update("""
                 update store_agents set player_version = case when player_version is null then '0.68' else '0.50' end
                 where store_id = ?::uuid""", storeId);
-        poll(kasa, "0.50");
         jdbc.update("""
                 insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '539',
                     'SCAPR BAZA', '5252248481')""", storeId);
@@ -465,8 +489,16 @@ class AgentMacroIntegrationTests {
                 storeId, delivery);
         automatic("BASE_DELIVERY_MACRO", true);
         UUID store = UUID.fromString(storeId);
-        assertThat(baseRuns.startNext(store)).isTrue();
-        assertThat(runStage(delivery)).isEqualTo("ARTICLES");
+        assertThat(baseRuns.startNext(store)).isFalse();
+        // Zablokowany ekran to jeszcze nie praca.
+        poll(kasa, 900, true, true);
+        assertThat(baseRuns.startNext(store)).isFalse();
+        assertThat(runStage(delivery)).isNull();
+        assertThat(jdbc.queryForObject("select count(*) from agent_macro_jobs where store_id = ?::uuid", Long.class,
+                storeId)).isZero();
+
+        poll(kasa, "0.50");
+        awaitRunStage(delivery, "ARTICLES");
         assertThat(jdbc.queryForObject("""
                 select auto_note from base_delivery_portal_fetches where delivery_id = ?::uuid""", String.class,
                 delivery)).isNull();
@@ -829,6 +861,9 @@ class AgentMacroIntegrationTests {
         Thread.sleep(600);
         assertThat(priceJobs()).isEmpty();
         priceControl().andExpect(jsonPath("$.pending[0].macroWaiting").value(true));
+
+        // Zmiana z automatu dostaw z bazy nie ma autora, a i tak dostaje makro.
+        jdbc.update("update data_entry_price_control_files set created_by = null where store_id = ?::uuid", storeId);
 
         // Wyłączenie automatu zdejmuje czekające zmiany i nie zmienia drugiego ustawienia.
         automatic("PRICE_CONTROL_MACRO", false)

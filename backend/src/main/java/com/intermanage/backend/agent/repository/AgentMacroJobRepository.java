@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.domain.Limit;
@@ -27,6 +28,14 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
                 com.intermanage.backend.agent.entity.AgentMacroStatus.OFFERED,
                 com.intermanage.backend.agent.entity.AgentMacroStatus.RUNNING)""")
     List<AgentMacroJob> findActiveForUpdate(UUID storeId);
+
+    /** Komputery sklepu, na których odlicza albo trwa makro (bez blokady). */
+    @Query("""
+            select j.agentId from AgentMacroJob j
+            where j.store.id = :storeId and j.agentId is not null and j.status in (
+                com.intermanage.backend.agent.entity.AgentMacroStatus.OFFERED,
+                com.intermanage.backend.agent.entity.AgentMacroStatus.RUNNING)""")
+    Set<UUID> findBusyAgentIds(UUID storeId);
 
     /** Czy w sklepie odlicza albo trwa makro tego rodzaju (bez blokady). */
     @Query("""

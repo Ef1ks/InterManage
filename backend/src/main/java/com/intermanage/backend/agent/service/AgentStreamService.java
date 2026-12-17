@@ -143,6 +143,7 @@ public class AgentStreamService {
     public SseEmitter subscribe(StoreAgentService.AgentContext agent) {
         SseEmitter emitter = new SseEmitter(STREAM_MILLIS);
         Connection connection = new Connection(agent, emitter);
+        states.reconnected(agent.agentId());
         Connection previous = connections.put(agent.agentId(), connection);
         if (previous != null) {
             // Agent połączył się od nowa (zerwane łącze, ponowne uruchomienie): stare połączenie już nic nie dostanie.

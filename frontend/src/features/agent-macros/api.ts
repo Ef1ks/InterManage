@@ -167,6 +167,10 @@ export async function followMacro(
 export const retryMacro = (storeId: string, id: string) =>
   api<AgentMacroJob>(`${path(storeId)}/${id}/retry`, { method: 'POST' })
 
+/** Oczekujące etykiety i ceny na kasy od razu; makro bierze to, co jeszcze czeka w Mercalys. */
+export const runPendingLabels = (storeId: string, agentId?: string) =>
+  api<AgentMacroJob>(`${path(storeId)}/pending-labels`, { method: 'POST', json: { agentId } })
+
 /** Nieudane makro z krokami od kroku, na którym stanęło (nowe zlecenie, wcześniejsze kroki są już w Mercalys). */
 export const resumeMacro = (storeId: string, id: string) =>
   api<AgentMacroJob>(`${path(storeId)}/${id}/resume`, { method: 'POST' })
@@ -220,7 +224,6 @@ export function useNotifyPriceChange(storeId: string | undefined) {
 /** „Wywołaj teraz”: makro od razu, harmonogram automatu zostaje bez zmian. */
 export function useRunPendingLabels(storeId: string | undefined) {
   return useMutation({
-    mutationFn: (agentId?: string) =>
-      api<AgentMacroJob>(`${path(storeId ?? '')}/pending-labels`, { method: 'POST', json: { agentId } }),
+    mutationFn: (agentId?: string) => runPendingLabels(storeId ?? '', agentId),
   })
 }

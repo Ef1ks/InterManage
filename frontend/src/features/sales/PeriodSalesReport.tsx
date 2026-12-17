@@ -54,6 +54,7 @@ import type {
   PeriodSalesFigures,
   PeriodSalesNode,
   PeriodSalesSlice,
+  PeriodSalesStore,
   PeriodSalesWeekStart,
 } from '@/lib/types'
 import { useSearchParamText } from '@/lib/use-search-param-text'
@@ -124,6 +125,8 @@ const NUMBER_COLUMNS = 7
 const COMPARE_COLUMNS = 8
 /** Wartość listy sklepów bez porównania (pusty tekst SelectField traktuje jak brak wyboru). */
 const NO_STORE = 'brak'
+/** Ile sklepów można złączyć z bieżącym (`PeriodSalesService.MAX_JOINED_STORES` bez niego). */
+const MAX_JOINED = 9
 
 const money = (value: number) => `${formatMoney(value)} zł`
 const wholeFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0 })
@@ -158,7 +161,15 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
   const suppliers = useTurnoverSuppliers(storeId)
   const storeOptions = useCounterStores(storeId)
   const { params, update } = useReportParams()
-  const otherStore = storeOptions.data?.find((option) => option.id === params.get('sklep')) ?? null
+  const joinStores = useMemo(() => {
+    const wanted = params.getAll('razem')
+    return (storeOptions.data ?? [])
+      .map((option) => option.id)
+      .filter((id) => wanted.includes(id))
+      .slice(0, MAX_JOINED)
+  }, [params, storeOptions.data])
+  const joined = joinStores.length > 0
+  const otherStore = joined ? null : (storeOptions.data?.find((option) => option.id === params.get('sklep')) ?? null)
 
   const lastSaleDate = lastCompleteDay(overview.data?.lastSaleDate)
   const period = useReportPeriod({
@@ -185,9 +196,10 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
     suppliers: supplierCodes,
     query: search.debounced,
     compareStore: otherStore?.id ?? null,
+    joinStores,
   }
-  // Sklep z adresu czeka na listę sklepów, żeby nie liczyć raportu dwa razy (bez porównania i z nim).
-  const storesReady = !params.get('sklep') || !storeOptions.isPending
+  // Sklepy z adresu czekają na listę sklepów, żeby nie liczyć raportu dwa razy (bez nich i z nimi).
+  const storesReady = (!params.get('sklep') && !params.get('razem')) || !storeOptions.isPending
   const report = usePeriodSales(storeId, query, !customError && !overview.isPending && storesReady)
   const articleFilters = brands.length > 0 || supplierCodes.length > 0 || search.debounced.trim() !== ''
   const anyFilter = articleFilters || filter.length > 0
@@ -293,12 +305,35 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
                   })),
                 ]}
                 value={otherStore?.id ?? NO_STORE}
-                onChange={(id) => update({ sklep: id === NO_STORE ? null : id })}
+                onChange={(id) => update({ sklep: id === NO_STORE ? null : id, razem: null })}
                 className="w-full sm:w-72"
               />
             </FilterGroup>
           )}
         </ReportFilterRow>
+        {(storeOptions.data?.length ?? 0) > 0 && (
+          <ReportFilterGrid>
+            <FilterGroup legend="Połącz ze sklepami">
+              <MultiComboboxField
+                label="Połącz ze sklepami"
+                hideLabel
+                hint="Raport pokaże łączną sprzedaż tego sklepu i wybranych. Puste = tylko ten sklep."
+                options={(storeOptions.data ?? []).map((option) => ({
+                  value: option.id,
+                  label: `${option.number} ${option.name}`,
+                  hint: option.partner ? 'zaprzyjaźniony' : undefined,
+                }))}
+                value={joinStores}
+                onChange={(ids) => {
+                  if (ids.length > MAX_JOINED) toast.warning(`Połączyć można najwyżej ${MAX_JOINED} sklepów z tym.`)
+                  update({ razem: ids.slice(0, MAX_JOINED), sklep: null })
+                }}
+                commitDelay={500}
+                placeholder="Wybierz sklepy…"
+              />
+            </FilterGroup>
+          </ReportFilterGrid>
+        )}
         <ReportFilterRow>
           <FilterGroup legend="Poziom tabeli, wydruku i Excela">
             <SegmentedField
@@ -382,7 +417,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
           ) : (
             <ReportStats>
               <StatTile
-                label="Sprzedaż brutto"
+                label={report.data.stores.length > 0 ? 'Łączna sprzedaż brutto' : 'Sprzedaż brutto'}
                 value={money(report.data.total.saleValueGross)}
                 detail={`netto ${money(report.data.total.saleValueNet)}`}
                 tone="strong"
@@ -399,6 +434,14 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
                 detail={`ilość ${formatQuantity(report.data.total.quantity)}`}
               />
             </ReportStats>
+          )}
+          {report.data.stores.length > 0 && (
+            <StoreShares
+              stores={report.data.stores}
+              total={report.data.total}
+              to={report.data.to}
+              refreshing={report.isFetching}
+            />
           )}
 
           <ReportToolbar
@@ -459,6 +502,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
                 : 'Tabela otwiera się do wybranego poziomu. Wydruk i Excel mają ten sam okres, filtry i poziom.'
               : 'Okresy widać niżej na stronie. Wydruk i Excel mają najpierw zestawienie okresów, potem tabelę każdego okresu ze sprzedażą (udział w okresie).'}
             {otherStore && <> Wydruk PDF ma tylko nasz sklep, Excel ma też kolumny sklepu {otherStore.number}.</>}
+            {joined && <> Liczby to suma wybranych sklepów, a wykres artykułu pokazuje tylko ten sklep.</>}
             {tooManySlices && (
               <span className="text-amber-700 dark:text-amber-300">
                 {' '}
@@ -509,7 +553,7 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
               regions={table.data.regions}
               total={table.data.total}
               compare={otherStore && table.data.otherTotal ? { store: otherStore, total: table.data.otherTotal } : null}
-              groupCharts={!articleFilters}
+              groupCharts={!articleFilters && !joined}
               filter={filter}
               lastSaleDate={lastSaleDate}
               refreshing={table.isFetching}
@@ -518,6 +562,64 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
         </>
       )}
     </>
+  )
+}
+
+/** Złączone sklepy: ile każdy dołożył do łącznej sprzedaży w całym okresie i czy ma wgraną sprzedaż do końca. */
+function StoreShares({
+  stores,
+  total,
+  to,
+  refreshing,
+}: {
+  stores: PeriodSalesStore[]
+  total: PeriodSalesFigures
+  to: string
+  refreshing: boolean
+}) {
+  return (
+    <Card className={cn('mb-4 overflow-clip py-0 transition-opacity duration-150', refreshing && 'opacity-60')}>
+      <h3 className="px-4 pt-4 font-semibold tracking-tight">Sklepy</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm tabular-nums">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="sticky left-0 z-10 min-w-64 bg-card pl-4">Sklep</TableHead>
+              <NumberHead>Ilość</NumberHead>
+              <NumberHead>Zakup FIFO</NumberHead>
+              <NumberHead>Sprzedaż netto</NumberHead>
+              <NumberHead>Sprzedaż brutto</NumberHead>
+              <NumberHead>Marża</NumberHead>
+              <NumberHead>Marża %</NumberHead>
+              <NumberHead className="pr-4">Udział</NumberHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {stores.map((store) => {
+              const late = !store.lastSaleDate || store.lastSaleDate < to
+              return (
+                <TableRow key={store.id} className="bg-card">
+                  <TableCell className="sticky left-0 z-10 bg-inherit py-2 pr-4 pl-4 whitespace-normal">
+                    <span className="font-medium">{store.number}</span> {store.name}
+                    <span className="block text-xs text-muted-foreground">
+                      {formatQuantity(store.articleCount)} art.
+                    </span>
+                    {late && (
+                      <span className="block text-xs font-medium text-amber-700 dark:text-amber-300">
+                        {store.lastSaleDate
+                          ? `Sprzedaż wgrana tylko do ${formatRange({ from: store.lastSaleDate, to: store.lastSaleDate })}`
+                          : 'Brak wgranej sprzedaży'}
+                      </span>
+                    )}
+                  </TableCell>
+                  <FigureCells figures={store.figures} totalGross={total.saleValueGross} />
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </table>
+      </div>
+    </Card>
   )
 }
 
@@ -905,7 +1007,7 @@ function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; f
     )
   }
   const rows = (visible ?? []).map((article, index) => (
-    <Fragment key={article.itm8}>
+    <Fragment key={`${article.itm8} ${article.localStore ?? ''}`}>
       <TableRow className={cn('bg-card hover:bg-muted', index % 2 === 1 && 'bg-muted/40')}>
         <TableCell
           className="sticky left-0 z-10 bg-inherit py-2 pr-4 whitespace-normal"
@@ -917,12 +1019,17 @@ function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; f
                 {article.name ?? 'Brak w kartotece'}
               </span>
               <span className="block text-xs text-muted-foreground">
-                {[`ITM8 ${article.itm8}`, article.ean && `EAN ${article.ean}`, article.brand]
+                {[
+                  `ITM8 ${article.itm8}`,
+                  article.ean && `EAN ${article.ean}`,
+                  article.brand,
+                  article.localStore && `tylko sklep ${article.localStore}`,
+                ]
                   .filter(Boolean)
                   .join(' · ')}
               </span>
             </span>
-            {openChart && (
+            {openChart && !article.localStore && (
               <ChartButton
                 onClick={() =>
                   openChart({

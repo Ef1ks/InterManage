@@ -198,6 +198,77 @@ class PeriodSalesIntegrationTests {
                 .andExpect(status().isForbidden());
     }
 
+    /**
+     * Złączenie sklepów: raport sumuje sprzedaż, ten sam krajowy ITM8 to jeden artykuł, lokalny 99… w każdym sklepie
+     * to inny towar, a podrodzina i marka są z pierwszego sklepu, który je ma.
+     */
+    @Test
+    void joinsSalesOfChosenStores() throws Exception {
+        String local = "0000099000001";
+        String second = createStore();
+        String secondImport = salesImport(second);
+        String third = createStore();
+        String thirdImport = salesImport(third);
+        product(local, "010102", "SERY");
+        sale(local, "2026-10-08", 1, "1.00", "3.00");
+        product(second, MILK, "010101", "MLEKOVITA");
+        product(second, local, "010102", "OBCY");
+        sale(second, secondImport, MILK, "2026-10-05", 4, "4.00", "12.00");
+        sale(second, secondImport, local, "2026-10-06", 1, "2.00", "5.00");
+        // Mleko bez kartoteki w trzecim sklepie i tak stoi w swojej podrodzinie.
+        sale(third, thirdImport, MILK, "2026-10-09", 1, "1.00", "8.00");
+        String join = "&joinStores=" + second + "&joinStores=" + third;
+
+        mvc.perform(get(url(join)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total.saleValueGross").value(90.00))
+                .andExpect(jsonPath("$.articleCount").value(6))
+                .andExpect(jsonPath("$.otherTotal").doesNotExist())
+                .andExpect(jsonPath("$.regions[*].code", contains("01", "66", "")))
+                .andExpect(jsonPath("$.regions[0].figures.saleValueGross").value(68.00))
+                .andExpect(jsonPath("$.stores[*].id", contains(store, second, third)))
+                .andExpect(jsonPath("$.stores[0].figures.saleValueGross").value(65.00))
+                .andExpect(jsonPath("$.stores[1].figures.saleValueGross").value(17.00))
+                .andExpect(jsonPath("$.stores[2].figures.saleValueGross").value(8.00))
+                .andExpect(jsonPath("$.stores[2].lastSaleDate").value("2026-10-09"));
+        mvc.perform(get(url("&brands=MLEKOVITA" + join)).cookie(owner))
+                .andExpect(jsonPath("$.total.saleValueGross").value(50.00))
+                .andExpect(jsonPath("$.stores[2].figures.saleValueGross").value(8.00));
+        mvc.perform(get(url("")).cookie(owner)).andExpect(jsonPath("$.stores", hasSize(0)));
+
+        String reports = "/api/stores/" + store + "/reports/period-sales";
+        mvc.perform(get(reports + "/articles?" + PERIOD + "&parent=010101" + join).cookie(owner))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].figures.quantity").value(15))
+                .andExpect(jsonPath("$[0].figures.saleValueGross").value(50.00));
+        String secondNumber = jdbc.queryForObject("select number from stores where id = ?::uuid", String.class,
+                second);
+        mvc.perform(get(reports + "/articles?" + PERIOD + "&parent=010102" + join).cookie(owner))
+                .andExpect(jsonPath("$[*].itm8", contains(CHEESE, local, local)))
+                .andExpect(jsonPath("$[1].localStore").value(secondNumber))
+                .andExpect(jsonPath("$[2].localStore").doesNotExist());
+        mvc.perform(get(reports + "/periods?" + PERIOD + "&breakdown=MONTH" + join).cookie(owner))
+                .andExpect(jsonPath("$[0].figures.saleValueGross").value(90.00));
+        mvc.perform(get(reports + "/eans?" + PERIOD + join).cookie(owner)).andExpect(status().isOk());
+        for (String breakdown : new String[] {"NONE", "WEEK"}) {
+            for (String file : new String[] {"pdf", "xlsx"}) {
+                byte[] content = mvc.perform(get(reports + "/" + file + "?" + PERIOD + "&depth=ARTICLE&breakdown="
+                                + breakdown + join).cookie(owner))
+                        .andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsByteArray();
+                assertEquals("pdf".equals(file) ? "%P" : "PK", new String(content, 0, 2));
+            }
+        }
+
+        mvc.perform(get(url("&compareStore=" + second + "&joinStores=" + third)).cookie(owner))
+                .andExpect(status().isBadRequest());
+        for (String path : new String[] {"?", "/articles?parent=wszystkie&", "/periods?breakdown=MONTH&", "/eans?",
+            "/pdf?", "/xlsx?"}) {
+            mvc.perform(get(reports + path + PERIOD + "&joinStores=" + UUID.randomUUID()).cookie(owner))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
     /** Okres dłuższy niż rok (do 5 lat), w przeciwieństwie do innych raportów sprzedaży. */
     @Test
     void periodCanSpanUpToFiveYears() throws Exception {

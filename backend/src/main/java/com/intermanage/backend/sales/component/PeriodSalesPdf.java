@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -22,6 +23,7 @@ import com.intermanage.backend.sales.dto.PeriodSalesReport;
 import com.intermanage.backend.sales.dto.PeriodSalesReport.Article;
 import com.intermanage.backend.sales.dto.PeriodSalesReport.Figures;
 import com.intermanage.backend.sales.dto.PeriodSalesReport.Node;
+import com.intermanage.backend.sales.dto.PeriodSalesReport.StoreSales;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Element;
 import com.lowagie.text.Font;
@@ -79,23 +81,27 @@ public class PeriodSalesPdf {
 
     /**
      * {@code report}: cały okres (nagłówek), {@code sections}: jedna sekcja bez tytułu albo okresy podziału.
-     * {@code breakdown}: opis podziału do nagłówka, {@code null} bez podziału.
+     * {@code breakdown}: opis podziału do nagłówka, {@code null} bez podziału. {@code stores}: „sklep 10025” albo
+     * „sklepy … łącznie”, {@code storeName}: dopisek z nazwą sklepu (pusty przy złączeniu).
      */
-    public byte[] pdf(String storeNumber, String storeName, PeriodSalesReport report, PeriodSalesDepth depth,
+    public byte[] pdf(String stores, String storeName, PeriodSalesReport report, PeriodSalesDepth depth,
             List<Section> sections, String breakdown, List<String> filters, String printedBy) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         com.lowagie.text.Document document = new com.lowagie.text.Document(PageSize.A4, MARGIN, MARGIN, MARGIN,
                 MARGIN_BOTTOM);
         try {
             PdfWriter writer = PdfWriter.getInstance(document, out);
-            String footer = "Sprzedaż za okres · sklep " + storeNumber + " · wydruk "
+            String footer = "Sprzedaż za okres · " + stores + " · wydruk "
                     + DATE_TIME.format(ZonedDateTime.now(StoreTime.ZONE))
                     + (printedBy != null ? " · " + printedBy : "");
             writer.setPageEvent(new PdfPageFooter(font(regular, 7, MUTED), footer));
             document.addTitle("Sprzedaż za okres");
             document.addCreator("Intermanage");
             document.open();
-            document.add(header(storeNumber, storeName, report, depth, breakdown, filters));
+            document.add(header(stores, storeName, report, depth, breakdown, filters));
+            if (!report.stores().isEmpty()) {
+                document.add(stores(report));
+            }
             if (breakdown == null) {
                 document.add(table(null, sections.getFirst().report(), depth, sections.getFirst().articles()));
             } else {
@@ -116,19 +122,46 @@ public class PeriodSalesPdf {
         return out.toByteArray();
     }
 
-    private Paragraph header(String storeNumber, String storeName, PeriodSalesReport report, PeriodSalesDepth depth,
+    private Paragraph header(String stores, String storeName, PeriodSalesReport report, PeriodSalesDepth depth,
             String breakdown, List<String> filters) {
         Paragraph header = new Paragraph();
         header.setSpacingAfter(8);
         header.add(new Phrase("Sprzedaż za okres\n", font(bold, 14, INK)));
-        header.add(new Phrase("Sklep " + storeNumber + " · " + storeName + " · " + DATE.format(report.from()) + " – "
+        header.add(new Phrase(Character.toUpperCase(stores.charAt(0)) + stores.substring(1) + storeName + " · "
+                + DATE.format(report.from()) + " – "
                 + DATE.format(report.to()) + " · artykułów: " + report.articleCount() + "\n", font(bold, 9, INK)));
         String notes = "Szczegółowość: " + depthLabel(depth) + "." + (breakdown != null ? " Podział: " + breakdown
                 + "." : "") + " Marża od sprzedaży brutto, zakup w cenach FIFO."
-                + (filters.isEmpty() ? " Cała sprzedaż sklepu." : " Tylko sprzedaż spełniająca filtry: "
+                + (filters.isEmpty() ? (report.stores().isEmpty() ? " Cała sprzedaż sklepu."
+                        : " Cała sprzedaż sklepów.") : " Tylko sprzedaż spełniająca filtry: "
                         + String.join(" · ", filters) + ".");
         header.add(new Phrase(notes, font(regular, 7.5f, MUTED)));
         return header;
+    }
+
+    /** Złączone sklepy z sumami i udziałem każdego w łącznej sprzedaży. */
+    private PdfPTable stores(PeriodSalesReport report) throws DocumentException {
+        PdfPTable table = new PdfPTable(WIDTHS);
+        table.setWidthPercentage(100);
+        table.setSpacingAfter(14);
+        columns(table, "Sklep");
+        table.setHeaderRows(1);
+        BigDecimal total = report.total().saleValueGross();
+        for (StoreSales store : report.stores()) {
+            row(table, new Phrase(store.number() + "  " + storeLabel(store, report.to()), font(regular, 7.5f, INK)),
+                    store.figures(), total, 0, regular, 7.5f, null);
+        }
+        row(table, new Phrase("Razem", font(bold, 8, INK)), report.total(), total, 0, bold, 8, HEAD);
+        return table;
+    }
+
+    /** Nazwa sklepu, z ostrzeżeniem, gdy jego sprzedaż nie jest wgrana do końca okresu. */
+    public static String storeLabel(StoreSales store, LocalDate to) {
+        if (store.lastSaleDate() == null) {
+            return store.name() + " (brak wgranej sprzedaży)";
+        }
+        return store.lastSaleDate().isBefore(to)
+                ? store.name() + " (sprzedaż wgrana do " + DATE.format(store.lastSaleDate()) + ")" : store.name();
     }
 
     /** Okresy podziału z sumami; okres bez sprzedaży ma kreski. Udział w całym okresie raportu. */
@@ -233,7 +266,8 @@ public class PeriodSalesPdf {
                     font(regular, 7, INK)));
             String details = "ITM8 " + article.itm8().replaceFirst("^0+", "")
                     + (article.ean() != null && !article.ean().isBlank() ? " · EAN " + article.ean() : "")
-                    + (article.brand() != null && !article.brand().isBlank() ? " · " + article.brand() : "");
+                    + (article.brand() != null && !article.brand().isBlank() ? " · " + article.brand() : "")
+                    + (article.localStore() != null ? " · sklep " + article.localStore() : "");
             label.add(new Phrase("\n" + details, font(regular, 6, MUTED)));
             row(table, label, article.figures(), total, level, regular, 7, null);
         }

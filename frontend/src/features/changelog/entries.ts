@@ -31,6 +31,53 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-17',
+    changes: [
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Dostawa z bazy',
+        text: 'Dostawa z bazy pobrana w nocy czeka teraz na włączenie komputera sklepu. Dopiero wtedy ruszają zmiany cen mięsa, nowe artykuły i reszta wprowadzania, a warzywa trafiają do Kontroli cen zakupów świeżych.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Kody MEA',
+        text: 'Kody MEA z nocnej dostawy wpisują się same, gdy komputer sklepu się włączy albo skończy inne makro. Wcześniej w sklepie z jednym wolnym komputerem trzeba było je zlecić ręcznie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Kody MEA',
+        text: 'Wpisywanie kodów MEA nie kończy się już błędem, gdy Mercalys wolno pracuje. Komputer sklepu czeka do 5 minut na każdy ekran i do 15 minut na koniec integracji.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zmiany cen',
+        text: 'Zmiany cen mięsa z automatycznej dostawy z bazy wchodzą do Mercalys same. Wcześniej czekały, aż ktoś wprowadzi je ręcznie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Oczekujące etykiety',
+        text: 'RetiloDo 1.35: druk oczekujących etykiet nie kończy się już błędem, gdy Mercalys długo ładuje stronę po wybraniu formatu albo po kliknięciu Drukuj. Program czeka do 5 minut i idzie dalej, gdy tylko pojawi się lista etykiet. Gdy wszystko jest już wydrukowane i lista formatów jest pusta, makro nie zgłasza błędu, tylko wysyła ceny na kasy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Komputery sklepu',
+        text: 'Przy nieudanym makrze „Oczekujące etykiety i ceny na kasy” na liście ostatnich makr jest „Spróbuj ponownie”. Makro drukuje to, co jeszcze czeka w Mercalys, i wysyła ceny na kasy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Sprzedaż za okres',
+        text: 'Możesz połączyć sprzedaż kilku sklepów. W polu „Połącz ze sklepami” wybierasz sklepy, a raport pokazuje ich łączną sprzedaż i marżę razem z bieżącym sklepem oraz udział każdego z nich. Filtry, podział na okresy, wydruk i Excel też liczą wszystkie wybrane sklepy.',
+      },
+    ],
+  },
+  {
     date: '2026-12-16',
     changes: [
       {

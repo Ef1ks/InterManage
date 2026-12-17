@@ -25,8 +25,10 @@ public final class MeaCodeMacro {
     private static final String DIALOG = "Les Mousquetaires";
     private static final String PDF_WINDOW = "ahk_class AcrobatSDIWindow";
     private static final String GRID = "dgDetail";
-    private static final int PAGE_TIMEOUT_MS = 30000;
-    private static final int INTEGRATION_TIMEOUT_MS = 120000;
+    /** Rano Mercalys potrafi ładować jeden ekran kilka minut (jak {@code MEA_PAGE_TIMEOUT_MS} we froncie). */
+    private static final int PAGE_TIMEOUT_MS = 300000;
+    /** Integracja dużego pliku (jak {@code INTEGRATION_TIMEOUT_MS} we froncie). */
+    private static final int INTEGRATION_TIMEOUT_MS = 900000;
     private static final int LATE_PDF_MS = 8000;
     private static final int FILTER_CHECK_MS = 300;
     /** Pod jednym kodem bywa 1-3 plików cadencier; tyle razy makro bierze najwyżej pierwszy plik z listy. */

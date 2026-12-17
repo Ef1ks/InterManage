@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -63,13 +64,23 @@ public class AgentMachineStates {
     private final Map<UUID, State> states = new ConcurrentHashMap<>();
     /** Ostatni kontakt komputera: zgłoszenie stanu albo ping jego strumienia (agent od 1.18.0). */
     private final Map<UUID, Instant> seen = new ConcurrentHashMap<>();
+    /** Komputery, które połączyły się od nowa i jeszcze nie zgłosiły stanu (stary stan mógł przedłużyć ping). */
+    private final Set<UUID> reconnected = ConcurrentHashMap.newKeySet();
     private final Instant startedAt = Instant.now();
 
-    public void report(UUID agentId, int idleSeconds, boolean locked, boolean playerRunning, boolean busy,
+    /** Zwraca poprzedni, jeszcze ważny stan ({@code null}: komputer milczał albo właśnie połączył się od nowa). */
+    public State report(UUID agentId, int idleSeconds, boolean locked, boolean playerRunning, boolean busy,
             String playerVersion, Instant now, Duration validFor) {
-        states.put(agentId, new State(Math.max(0, idleSeconds), locked, playerRunning, busy, playerVersion, now,
-                now.plus(validFor)));
+        State previous = states.put(agentId, new State(Math.max(0, idleSeconds), locked, playerRunning, busy,
+                playerVersion, now, now.plus(validFor)));
         seen.put(agentId, now);
+        boolean afterReconnect = reconnected.remove(agentId);
+        return afterReconnect || previous == null || !previous.fresh(now) ? null : previous;
+    }
+
+    /** Agent otworzył nowy strumień: jego następne zgłoszenie liczy się jak pierwsze. */
+    public void reconnected(UUID agentId) {
+        reconnected.add(agentId);
     }
 
     /**
