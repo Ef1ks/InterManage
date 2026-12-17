@@ -5,5 +5,12 @@ public enum ContractKind {
 
     EMPLOYMENT,
     MANDATE,
-    B2B
+    /** Umowa agencyjna: w programie działa jak zlecenie (ewidencja godzin, grafik „Z”, L4). */
+    AGENCY,
+    B2B;
+
+    /** Zlecenie albo umowa agencyjna: obie rozliczane jak zlecenie. */
+    public boolean isMandateLike() {
+        return this == MANDATE || this == AGENCY;
+    }
 }

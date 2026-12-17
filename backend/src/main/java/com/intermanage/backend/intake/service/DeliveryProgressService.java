@@ -126,7 +126,9 @@ public class DeliveryProgressService {
             IntakeSupplierSettings setting = delivery.getSupplier() == null ? null
                     : settings.get(delivery.getSupplier().getId());
             String stage = stage(delivery, invoice != null && entered.contains(invoice.getId()));
-            if (CLOSE_QUEUED.equals(stage) && pricesPending.contains(delivery.getPriceFileId())) {
+            // Dostawa bez zmian cen nie ma pliku, a puste Set.of() rzuca NPE przy contains(null).
+            if (CLOSE_QUEUED.equals(stage) && delivery.getPriceFileId() != null
+                    && pricesPending.contains(delivery.getPriceFileId())) {
                 stage = WAITING_PRICES;
             }
             DeliveryResponse.Duplicate duplicate = other(duplicates.get(delivery.getId()), duplicateInvoices);

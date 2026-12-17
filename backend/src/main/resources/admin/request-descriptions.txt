@@ -1131,6 +1131,7 @@ GET /login-suggestion | Propozycja loginu
 POST /employees | Nowy pracownik z kontem
 POST /employees/without-account | Nowy pracownik bez konta
 POST /employees/{id}/account | Połączenie pracownika z kontem
+DELETE /employees/{id}/account | Odpięcie konta od pracownika
 POST /employees/{id}/account/invite | Zaproszenie pracownika do konta
 POST /employees/existing | Dodanie istniejącego pracownika
 PUT /employees/{id} | Zmiana pracownika
@@ -1318,7 +1319,10 @@ POST /conversations/{conversationId}/restore | Przywrócenie rozmowy z asystente
 
 == Kody do dopięcia | ~/product-code-links
 GET | Kody EAN do dopięcia
-POST | Zatwierdzenie dopięcia kodu EAN
+POST | Zatwierdzenie dopięcia kodu EAN (makro dopięcia na komputerze sklepu)
+POST /{id}/retry | Ponowienie makra dopięcia kodu EAN
+GET /{id}/article | Formularz założenia artykułu do dopięcia kodu
+POST /{id}/article | Założenie artykułu do dopięcia kodu (plik CADBEZP na dostawcę 539)
 POST /{id}/done | Kod EAN oznaczony jako dopięty
 DELETE /{id}/done | Cofnięcie oznaczenia kodu jako dopięty
 DELETE /{id} | Anulowanie dopięcia kodu EAN

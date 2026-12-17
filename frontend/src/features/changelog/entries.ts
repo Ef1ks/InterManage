@@ -36,6 +36,54 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
+        topic: 'Kadry',
+        text: 'Nowy rodzaj umowy: umowa agencyjna. Działa jak zlecenie: osobny wiersz w grafiku, ewidencja godzin i zwolnienie lekarskie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Pracownicy',
+        text: 'Konto podpięte do złej osoby można odpiąć w oknie edycji pracownika („Odepnij konto”). Pracownik zostaje w grafiku i kadrach bez konta, a konto da się podpiąć komuś innemu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Zeskanowany kod zostaje w polu pytania i nie wysyła się od razu: można dopisać, o co chodzi, i wysłać Enterem albo przyciskiem.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Gdy towar się nie czyta, asystent pyta pod odpowiedzią „Dopiąć kod?”, a przy kilku pasujących artykułach daje wybrać właściwy. Po „Tak, dopnij” komputer sklepu sam dopisuje kod w Mercalys, z tą samą jednostką i kaucją co kod główny, drukuje oczekujące etykiety i wysyła ceny na kasy. Napisz asystentowi, że towar jest bez kaucji, a kod dostanie pustą kaucję.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Gdy karta artykułu w Mercalys jest pusta, przy kodzie pojawia się „Załóż artykuł”. Podajesz cenę zakupu i sprzedaży, podpowiedzią są ceny innych artykułów tej marki. Komputer sklepu zakłada artykuł na dostawcę 539 i od razu dopina kod.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Karty produkcji',
+        text: 'Nowy artykuł w Bazie artykułów wyszukasz teraz w kartotece sklepu po nazwie, marce, EAN albo ITM8, także czytnikiem. Nazwa, kod i nomenklatura wypełnią się same, zostaje wybrać schemat. Wyrób spoza kartoteki nadal można wpisać ręcznie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Przy towarze na wagę liczba kilogramów w opakowaniu bierze się z nazwy na fakturze, np. „Papryka 5kg” to 5 kg. Wcześniej program liczył ją z ceny zakupu w kartotece i wychodziło np. 9 kg.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy i Wprowadzanie danych',
+        text: 'Propozycje artykułów do przypisania nie pokazują już starej karty, której kod EAN ma teraz inny artykuł. Gdy wybierzesz taką kartę z listy towarów, komunikat powie, który artykuł wybrać.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
         topic: 'Raporty kilku sklepów',
         text: 'Ten sam towar, który w każdym sklepie ma inny kod (np. garmaż), połączysz teraz ikoną ogniwa przy artykule także w Sprzedaży za okres, w Porównaniu sprzedaży ze sklepem i w Topach. Po połączeniu jest w jednym wierszu, również na wydruku i w Excelu. Połączenie robi się raz, działa we wszystkich raportach i można je cofnąć.',
       },
@@ -44,6 +92,12 @@ export const CHANGELOG: Release[] = [
         area: 'Aplikacja',
         topic: 'Raporty kilku sklepów',
         text: 'Sprzedaż za okres, Porównanie sprzedaży ze sklepem i Topy nie zestawiają już ze sobą różnych towarów tylko dlatego, że w dwóch sklepach mają ten sam kod lokalny (zaczynający się od 99).',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Lista dostaw otwiera się już zawsze. Wcześniej mogła pokazać błąd, gdy na zamknięcie w Mercalys czekała dostawa bez zmian cen.',
       },
       {
         kind: 'fixed',

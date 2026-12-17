@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -812,6 +813,23 @@ class DeliveryAutomationIntegrationTests {
         assertThat(jdbc.queryForObject("select count(*) from data_entry_price_control_files where store_id = ?::uuid",
                 Integer.class, storeId)).isEqualTo(1);
         mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("CLOSE_QUEUED"));
+    }
+
+    @Test
+    void listShowsDeliveryQueuedForCloseWithoutPriceChanges() throws Exception {
+        String invoiceId = invoice(NUMBER);
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        // Faktura bez zmian cen: dostawa czeka na zamknięcie i nie ma pliku zmiany cen.
+        jdbc.update("""
+                update deliveries set entry_state = 'SAVING', close_queued_at = now(), price_file_id = null
+                where id = ?::uuid""", id);
+        mvc.perform(get(path("")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"stage\":\"CLOSE_QUEUED\"")));
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.progress.stage").value("CLOSE_QUEUED"));
     }
 

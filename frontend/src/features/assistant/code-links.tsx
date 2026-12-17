@@ -1,25 +1,45 @@
+import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { BarcodeIcon, CheckIcon, CircleCheckIcon, ClockIcon, LinkIcon, Undo2Icon, XIcon } from 'lucide-react'
+import {
+  BarcodeIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  LoaderCircleIcon,
+  PackagePlusIcon,
+  type LucideIcon,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import { CopyButton } from '@/components/CopyButton'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { useCan } from '@/features/auth/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError, api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-/** Zatwierdzone dopięcie kodu EAN do artykułu w Mercalys. */
+import { CodeLinkArticleDialog } from './CodeLinkArticleDialog'
+
+/** Zatwierdzone dopięcie kodu EAN do artykułu; kod w Mercalys dopisuje makro na komputerze sklepu. */
 export type ProductCodeLink = {
   id: string
   itm8: string
   name: string | null
   ean: string
-  /** `DONE`: kod jest przy artykule w danych sklepu (`confirmed`) albo ktoś oznaczył go jako dopięty. */
-  status: 'WAITING' | 'DONE'
+  /**
+   * `WAITING`: czeka na makro albo makro go dopina (`inMacro`), `FAILED`: makro go nie dopięło (`failure`),
+   * `NO_ARTICLE`: karty artykułu w Mercalys nie było (`articleQueued`: artykuł już się zakłada), `DONE`: kod jest przy
+   * artykule w danych sklepu (`confirmed`), dopięło go makro albo ktoś oznaczył go jako dopięty.
+   */
+  status: 'WAITING' | 'FAILED' | 'NO_ARTICLE' | 'DONE'
   confirmed: boolean
+  noDeposit: boolean
+  inMacro: boolean
+  failure: string | null
+  articleQueued: boolean
   createdBy: string | null
   createdAt: string
   doneAt: string | null
@@ -31,6 +51,8 @@ export type CodeProposal = {
   name: string | null
   brand: string | null
   ean: string
+  /** Osoba napisała, że towar jest bez kaucji (puste w starszych rozmowach). */
+  noDeposit: boolean | null
   link: ProductCodeLink | null
 }
 
@@ -49,9 +71,16 @@ const showError = (error: Error) =>
 
 function useCodeLinkActions(storeId: string) {
   const create = useMutation({
-    mutationFn: (body: { itm8: string; ean: string }) =>
+    mutationFn: (body: { itm8: string; ean: string; noDeposit: boolean }) =>
       api<ProductCodeLink>(path(storeId), { method: 'POST', json: body }),
-    onSuccess: (link) => toast.success('Kod zapisany do dopięcia', { description: `${link.ean} → ${link.name}` }),
+    onSuccess: (link) =>
+      link.status === 'FAILED'
+        ? toast.error('Kod zapisany, ale makro nie ruszyło', { description: link.failure ?? undefined })
+        : toast.success('Komputer sklepu dopina kod', { description: `${link.ean} → ${link.name}` }),
+    onError: showError,
+  })
+  const retry = useMutation({
+    mutationFn: (id: string) => api<ProductCodeLink>(`${path(storeId)}/${id}/retry`, { method: 'POST' }),
     onError: showError,
   })
   const restore = useMutation({
@@ -72,105 +101,243 @@ function useCodeLinkActions(storeId: string) {
       api<ProductCodeLink>(`${path(storeId)}/${id}/done`, { method: value ? 'POST' : 'DELETE' }),
     onError: showError,
   })
-  return { create, cancel, done }
+  return { create, retry, cancel, done }
 }
 
 /**
- * Propozycje dopięcia kodu pod odpowiedzią: jedno zatwierdzenie na kod. Zatwierdza edycja Wprowadzania danych, reszta
- * widzi propozycję i stan.
+ * Pytanie pod odpowiedzią asystenta: „Dopiąć kod?”, przy kilku propozycjach z wyborem artykułu. „Tak, dopnij” zapisuje
+ * zlecenie i od razu zleca makro na komputer sklepu; potem w tym miejscu jest stan dopięcia. Zatwierdza edycja
+ * Wprowadzania danych, reszta widzi pytanie i stan.
  */
 export function CodeProposals({ storeId, proposals }: { storeId: string; proposals: CodeProposal[] }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
-  const { create, cancel, done } = useCodeLinkActions(storeId)
-  const busy = create.isPending || cancel.isPending || done.isPending
-
+  const byEan = new Map<string, CodeProposal[]>()
+  proposals.forEach((proposal) => byEan.set(proposal.ean, [...(byEan.get(proposal.ean) ?? []), proposal]))
   return (
-    <section
-      aria-label="Propozycje dopięcia kodu"
-      className="overflow-hidden rounded-xl border bg-background dark:bg-input/20"
-    >
-      <ul className="divide-y">
-        {proposals.map((proposal) => {
-          const own = proposal.link?.itm8 === proposal.itm8 ? proposal.link : null
-          return (
-            <li
-              key={`${proposal.ean}-${proposal.itm8}`}
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 p-4"
+    <>
+      {[...byEan.entries()].map(([ean, group]) => (
+        <CodeQuestion key={ean} storeId={storeId} ean={ean} proposals={group} />
+      ))}
+    </>
+  )
+}
+
+function CodeQuestion({ storeId, ean, proposals }: { storeId: string; ean: string; proposals: CodeProposal[] }) {
+  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const actions = useCodeLinkActions(storeId)
+  const [chosen, setChosen] = useState(proposals[0].itm8)
+  const link = proposals.find((proposal) => proposal.link)?.link ?? null
+  const noDeposit = proposals.some((proposal) => proposal.noDeposit)
+
+  if (link) {
+    const own = proposals.find((proposal) => proposal.itm8 === link.itm8)
+    return (
+      <section aria-label={`Dopięcie kodu ${ean}`} className={TILE}>
+        <CodeLine ean={ean} noDeposit={link.noDeposit} />
+        {own ? (
+          <ArticleLine article={own} className="mt-2" />
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">Kod zlecony do innego artykułu: {link.name}</p>
+        )}
+        <LinkState storeId={storeId} link={link} actions={actions} canEdit={canEdit} className="mt-3" />
+      </section>
+    )
+  }
+
+  const several = proposals.length > 1
+  const picked = proposals.find((proposal) => proposal.itm8 === chosen) ?? proposals[0]
+  return (
+    <section aria-label={`Dopięcie kodu ${ean}`} className={TILE}>
+      <h3 className="font-medium text-pretty">{several ? 'Do którego artykułu dopiąć kod?' : 'Dopiąć kod?'}</h3>
+      <CodeLine ean={ean} noDeposit={noDeposit} className="mt-1" />
+      {several ? (
+        <RadioGroup
+          value={chosen}
+          onValueChange={(value) => setChosen(String(value))}
+          aria-label="Artykuł"
+          className="mt-3 gap-0 divide-y overflow-hidden rounded-lg border"
+        >
+          {proposals.map((proposal) => (
+            <label
+              key={proposal.itm8}
+              className="flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/60 has-data-checked:bg-muted"
             >
-              <div className="min-w-0 flex-1 basis-60">
-                <p className="flex items-center gap-1.5 text-sm tabular-nums">
-                  <BarcodeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                  {proposal.ean}
-                </p>
-                <p className="mt-1 flex items-center gap-1 font-medium">
-                  <span className="min-w-0 break-words">
-                    {proposal.name ?? proposal.itm8}
-                    {proposal.brand && <> - {proposal.brand}</>}
-                  </span>
-                  <ArticleStatsButton article={proposal} />
-                </p>
-                <p className="text-xs text-muted-foreground tabular-nums">ITM8 {proposal.itm8}</p>
-              </div>
-              {own ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <LinkStatus link={own} />
-                  {canEdit && own.status === 'WAITING' && (
-                    <>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => done.mutate({ id: own.id, value: true })}
-                      >
-                        Dopięte w Mercalys
-                      </Button>
-                      <Button variant="ghost" size="sm" disabled={busy} onClick={() => cancel.mutate(own)}>
-                        Anuluj
-                      </Button>
-                    </>
-                  )}
-                </div>
-              ) : proposal.link ? (
-                <p className="text-sm text-muted-foreground">Kod zlecony do: {proposal.link.name}</p>
-              ) : canEdit ? (
-                <Button
-                  loading={create.isPending && create.variables.itm8 === proposal.itm8}
-                  disabled={busy}
-                  onClick={() => create.mutate({ itm8: proposal.itm8, ean: proposal.ean })}
-                >
-                  <LinkIcon data-icon="inline-start" />
-                  Dopnij kod
-                </Button>
-              ) : (
-                <p className="max-w-56 text-sm text-muted-foreground">Kod dopina osoba z edycją Wprowadzania danych.</p>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+              <RadioGroupItem value={proposal.itm8} disabled={!canEdit} />
+              <ArticleLine article={proposal} />
+            </label>
+          ))}
+        </RadioGroup>
+      ) : (
+        <ArticleLine article={picked} className="mt-2" />
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {canEdit ? (
+          <Button
+            loading={actions.create.isPending}
+            onClick={() => actions.create.mutate({ itm8: picked.itm8, ean, noDeposit })}
+          >
+            Tak, dopnij
+          </Button>
+        ) : (
+          <p className="text-sm text-muted-foreground">Kod dopina osoba z edycją Wprowadzania danych.</p>
+        )}
+        <p className="max-w-md text-xs text-muted-foreground">
+          Komputer sklepu dopisze kod w Mercalys, wydrukuje oczekujące etykiety i wyśle ceny na kasy.
+        </p>
+      </div>
     </section>
   )
 }
 
+const TILE = 'rounded-xl border bg-background p-4 dark:bg-input/20'
+
+function CodeLine({ ean, noDeposit, className }: { ean: string; noDeposit: boolean; className?: string }) {
+  return (
+    <p className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm tabular-nums', className)}>
+      <BarcodeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      {ean}
+      {noDeposit && (
+        <span className="rounded-full bg-sky-200 px-2 py-0.5 text-xs font-medium text-sky-950 dark:bg-sky-900/70 dark:text-sky-100">
+          bez kaucji
+        </span>
+      )}
+    </p>
+  )
+}
+
+function ArticleLine({
+  article,
+  className,
+}: {
+  article: { itm8: string; name: string | null; brand?: string | null }
+  className?: string
+}) {
+  return (
+    <div className={cn('min-w-0', className)}>
+      <p className="flex items-center gap-1 font-medium">
+        <span className="min-w-0 break-words">
+          {article.name ?? article.itm8}
+          {article.brand && <> - {article.brand}</>}
+        </span>
+        <ArticleStatsButton article={article} />
+      </p>
+      <p className="text-xs text-muted-foreground tabular-nums">ITM8 {article.itm8}</p>
+    </div>
+  )
+}
+
+type Tone = 'waiting' | 'working' | 'failed' | 'done'
+
+const TONES: Record<Tone, string> = {
+  waiting: 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100',
+  working: 'bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100',
+  failed: 'bg-red-200 text-red-950 dark:bg-red-900/70 dark:text-red-100',
+  done: 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
+}
+
+function statusOf(link: ProductCodeLink): { tone: Tone; icon: LucideIcon; label: string } {
+  switch (link.status) {
+    case 'DONE':
+      return {
+        tone: 'done',
+        icon: CircleCheckIcon,
+        label: link.confirmed ? 'Kod jest przy artykule' : 'Kod dopięty',
+      }
+    case 'FAILED':
+      return { tone: 'failed', icon: CircleAlertIcon, label: 'Nie dopięto' }
+    case 'NO_ARTICLE':
+      return link.articleQueued && !link.failure
+        ? { tone: 'working', icon: LoaderCircleIcon, label: 'Komputer sklepu zakłada artykuł' }
+        : { tone: 'failed', icon: PackagePlusIcon, label: 'Artykułu nie ma w Mercalys' }
+    default:
+      return link.inMacro
+        ? { tone: 'working', icon: LoaderCircleIcon, label: 'Komputer sklepu dopina kod' }
+        : { tone: 'waiting', icon: ClockIcon, label: 'Czeka na dopięcie' }
+  }
+}
+
 function LinkStatus({ link }: { link: ProductCodeLink }) {
-  const waiting = link.status === 'WAITING'
-  const Icon = waiting ? ClockIcon : CircleCheckIcon
+  const { tone, icon: Icon, label } = statusOf(link)
   return (
     <span
       className={cn(
         'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap',
-        waiting
-          ? 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100'
-          : 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
+        TONES[tone],
       )}
     >
-      <Icon aria-hidden className="size-3.5" />
-      {waiting ? 'Czeka na dopięcie' : link.confirmed ? 'Kod jest przy artykule' : 'Oznaczony jako dopięty'}
+      <Icon aria-hidden className={cn('size-3.5', tone === 'working' && 'animate-spin')} />
+      {label}
     </span>
   )
 }
 
-/** Wszystkie zatwierdzone kody sklepu, najpierw czekające: lista do przepisania w Mercalys. */
+/** Stan zlecenia z powodem porażki i tym, co można z nim zrobić. */
+function LinkState({
+  storeId,
+  link,
+  actions,
+  canEdit,
+  className,
+}: {
+  storeId: string
+  link: ProductCodeLink
+  actions: ReturnType<typeof useCodeLinkActions>
+  canEdit: boolean
+  className?: string
+}) {
+  const [articleOpen, setArticleOpen] = useState(false)
+  const { retry, cancel, done } = actions
+  const busy = retry.isPending || cancel.isPending || done.isPending
+  const needsArticle = link.status === 'NO_ARTICLE' && (!link.articleQueued || link.failure !== null)
+  return (
+    <div className={cn('grid gap-2', className)}>
+      <div className="flex flex-wrap items-center gap-2">
+        <LinkStatus link={link} />
+        {canEdit && needsArticle && (
+          <Button size="sm" onClick={() => setArticleOpen(true)}>
+            Załóż artykuł
+          </Button>
+        )}
+        {canEdit && link.status === 'FAILED' && (
+          <Button
+            size="sm"
+            variant="outline"
+            loading={retry.isPending}
+            disabled={busy}
+            onClick={() => retry.mutate(link.id)}
+          >
+            Ponów
+          </Button>
+        )}
+        {canEdit && (link.status === 'FAILED' || link.status === 'WAITING') && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => done.mutate({ id: link.id, value: true })}>
+            Dopięte ręcznie
+          </Button>
+        )}
+        {canEdit && link.status === 'DONE' && !link.confirmed && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => done.mutate({ id: link.id, value: false })}>
+            Cofnij oznaczenie
+          </Button>
+        )}
+        {canEdit && link.status !== 'DONE' && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => cancel.mutate(link)}>
+            Anuluj
+          </Button>
+        )}
+      </div>
+      {link.status === 'NO_ARTICLE' && !link.failure && !link.articleQueued && (
+        <p className="text-sm text-muted-foreground">
+          Karta artykułu w Mercalys jest pusta. Załóż artykuł, a komputer sklepu od razu dopnie kod.
+        </p>
+      )}
+      {link.failure && <p className="text-sm text-destructive">{link.failure}</p>}
+      {needsArticle && (
+        <CodeLinkArticleDialog storeId={storeId} link={link} open={articleOpen} onOpenChange={setArticleOpen} />
+      )}
+    </div>
+  )
+}
+
+/** Wszystkie zatwierdzone kody sklepu, najpierw czekające. */
 export function CodeLinksDialog({
   storeId,
   open,
@@ -182,8 +349,7 @@ export function CodeLinksDialog({
 }) {
   const links = useCodeLinks(storeId, open)
   const canEdit = useCan('DATA_ENTRY', 'EDIT')
-  const { cancel, done } = useCodeLinkActions(storeId)
-  const busy = cancel.isPending || done.isPending
+  const actions = useCodeLinkActions(storeId)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -191,8 +357,8 @@ export function CodeLinksDialog({
         <DialogHeader>
           <DialogTitle>Kody do dopięcia</DialogTitle>
           <DialogDescription>
-            Dopisz kod w Mercalys na karcie artykułu („Kod EAN13”) i oznacz go jako dopięty. Kod, który przyjdzie z
-            raportem multikodów, oznaczy się sam.
+            Kod dopina w Mercalys komputer sklepu zaraz po zatwierdzeniu. Kod, który przyjdzie z raportem multikodów,
+            oznaczy się jako będący przy artykule.
           </DialogDescription>
         </DialogHeader>
         {links.isPending ? (
@@ -211,8 +377,8 @@ export function CodeLinksDialog({
         ) : (
           <ul className="divide-y border-y">
             {links.data.map((link) => (
-              <li key={link.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
-                <div className="min-w-0 flex-1 basis-60">
+              <li key={link.id} className="grid gap-2 py-3">
+                <div className="min-w-0">
                   <p className="flex items-center gap-1 font-medium">
                     <span className="min-w-0 break-words">{link.name ?? link.itm8}</span>
                     <ArticleStatsButton article={link} />
@@ -223,50 +389,13 @@ export function CodeLinksDialog({
                       <CopyButton value={link.ean} label="Kopiuj EAN" />
                     </span>
                     <span>ITM8 {link.itm8}</span>
+                    {link.noDeposit && <span>bez kaucji</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {link.createdBy}, {new Date(link.createdAt).toLocaleDateString('pl-PL')}
                   </p>
                 </div>
-                <div className="flex items-center gap-1">
-                  <LinkStatus link={link} />
-                  {canEdit && link.status === 'WAITING' && (
-                    <>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="Oznacz jako dopięty"
-                        title="Oznacz jako dopięty"
-                        disabled={busy}
-                        onClick={() => done.mutate({ id: link.id, value: true })}
-                      >
-                        <CheckIcon />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="Anuluj dopięcie"
-                        title="Anuluj dopięcie"
-                        disabled={busy}
-                        onClick={() => cancel.mutate(link)}
-                      >
-                        <XIcon />
-                      </Button>
-                    </>
-                  )}
-                  {canEdit && link.status === 'DONE' && !link.confirmed && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Cofnij oznaczenie"
-                      title="Cofnij oznaczenie"
-                      disabled={busy}
-                      onClick={() => done.mutate({ id: link.id, value: false })}
-                    >
-                      <Undo2Icon />
-                    </Button>
-                  )}
-                </div>
+                <LinkState storeId={storeId} link={link} actions={actions} canEdit={canEdit} />
               </li>
             ))}
           </ul>

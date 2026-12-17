@@ -836,8 +836,7 @@ public class DeliveryEntryService {
             }
             Pack known = retailPack(row.invoiceName(), row.invoiceUnit(), row.quantity());
             if (known == null) {
-                known = knownPack(row.unitNet(), draft.product == null ? null : draft.product.purchasePrice(),
-                        row.invoiceName());
+                known = knownPack(row.unitNet(), draft.product, row.invoiceName());
             }
             if (known != null) {
                 draft.pack = known.size();
@@ -976,7 +975,7 @@ public class DeliveryEntryService {
             draft.ean = blank(product.catalogEan()) ? product.ean() : product.catalogEan();
             draft.linkCode = DataEntryLinkService.code(newEan);
             if ("AI".equals(draft.packSource) || draft.pack == null) {
-                Pack known = knownPack(draft.row.unitNet(), product.purchasePrice(), draft.row.invoiceName());
+                Pack known = knownPack(draft.row.unitNet(), product, draft.row.invoiceName());
                 if (known != null) {
                     draft.pack = known.size();
                     draft.packSource = known.source();
@@ -2101,9 +2100,8 @@ public class DeliveryEntryService {
                 if (blank(product.getEan())) {
                     throw ApiException.badRequest("Artykuł nie ma EAN-u, więc nie trafi do pliku faktury");
                 }
-                catalog = dataEntry.lookup(storeId, List.of(product.getEan())).stream()
-                        .filter(found -> product.getItm8().equals(found.itm8())).findFirst()
-                        .orElseThrow(() -> ApiException.conflict("Pod EAN-em artykułu w kartotece jest inny artykuł"));
+                catalog = DataEntryLinkService.ownProduct(product,
+                        dataEntry.lookup(storeId, List.of(product.getEan())));
                 articleEan = blank(catalog.ean()) ? product.getEan() : catalog.ean();
                 depositCode = product.getDepositCode();
             } else {
@@ -2141,7 +2139,7 @@ public class DeliveryEntryService {
             Integer pack = pieceOrKg(line.invoiceUnit()) ? Integer.valueOf(1) : null;
             String packSource = null;
             if (pack == null) {
-                Pack known = knownPack(line.invoiceUnitNet(), catalog.purchasePrice(), line.invoiceName());
+                Pack known = knownPack(line.invoiceUnitNet(), catalog, line.invoiceName());
                 if (known != null) {
                     pack = known.size();
                     packSource = known.source();
@@ -2254,7 +2252,7 @@ public class DeliveryEntryService {
         Integer pack = pieceOrKg(line.invoiceUnit()) ? Integer.valueOf(1) : null;
         String packSource = null;
         if (pack == null) {
-            Pack known = knownPack(line.invoiceUnitNet(), null, line.invoiceName());
+            Pack known = knownPack(line.invoiceUnitNet(), (BigDecimal) null, line.invoiceName());
             if (known != null) {
                 pack = known.size();
                 packSource = known.source();
@@ -2435,6 +2433,37 @@ public class DeliveryEntryService {
 
     /** Sztuk w opakowaniu bez modelu, skąd ta liczba i uwaga, gdy nazwa i kartoteka podają różne. */
     public record Pack(int size, String source, String flag) {
+    }
+
+    /** Jak {@link #knownPack(BigDecimal, BigDecimal, String)}, a artykuł na wagę najpierw z wagi w nazwie. */
+    private static Pack knownPack(BigDecimal unitNet, CatalogProduct product, String invoiceName) {
+        Pack weight = product == null ? null
+                : weightPack(invoiceName, product.name(), product.unit(), product.netContent());
+        return weight != null ? weight
+                : knownPack(unitNet, product == null ? null : product.purchasePrice(), invoiceName);
+    }
+
+    /**
+     * Kilogramów w opakowaniu artykułu sprzedawanego na wagę (kg, waga 1), gdy nazwa z faktury podaje wagę ponad 1 kg:
+     * „Papryka czerwona kl.I -5kg” za 73,33 zł/op to 5 kg. Cena zakupu warzyw w kartotece zmienia się co kilka dni
+     * (7,90 zł dawało 9 kg), więc liczy się nazwa. Niepełne kilogramy są do sprawdzenia, bo dzielimy przez liczbę
+     * całkowitą. {@code null}: artykuł nie jest na wagę (też z własną wagą w nazwie), opis kartonu albo brak wagi.
+     */
+    public static Pack weightPack(String invoiceName, String articleName, String unit, BigDecimal netContent) {
+        if (!Measure.KG.equals(Measure.normalizeUnit(unit)) || netContent == null
+                || netContent.compareTo(BigDecimal.ONE) != 0 || Measure.parse(articleName) != null
+                || PackCount.cartonFromName(invoiceName) != null) {
+            return null;
+        }
+        Measure weight = Measure.parse(invoiceName);
+        if (weight == null || !Measure.KG.equals(weight.unit())
+                || weight.netContent().compareTo(BigDecimal.ONE) <= 0) {
+            return null;
+        }
+        int size = weight.netContent().setScale(0, RoundingMode.HALF_UP).intValue();
+        boolean whole = weight.netContent().compareTo(BigDecimal.valueOf(size)) == 0;
+        return new Pack(size, "Z wagi w nazwie pozycji", whole ? null
+                : "Sztuk w opakowaniu: nazwa pozycji podaje " + weight.label() + ", a liczba musi być całkowita: sprawdź");
     }
 
     /**

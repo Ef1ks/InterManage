@@ -57,4 +57,25 @@ public interface ProductCodeLinkRepository extends JpaRepository<ProductCodeLink
     List<ProductCodeLink> findActiveByEans(UUID storeId, Collection<String> eans);
 
     Optional<ProductCodeLink> findByIdAndStoreId(UUID id, UUID storeId);
+
+    /** Kody, które dopina to makro. */
+    List<ProductCodeLink> findByJobId(UUID jobId);
+
+    /**
+     * Kody sklepu gotowe do makra: czekające, bez trwającego makra, bez porażki i z artykułem w Mercalys. Nieudane
+     * wracają do makra tylko przez „Ponów”.
+     */
+    @Query("""
+            select l from ProductCodeLink l
+            where l.storeId = :storeId and l.cancelledAt is null and l.doneAt is null and l.jobId is null
+              and l.noArticleAt is null and l.failure is null
+            order by l.createdAt, l.id""")
+    List<ProductCodeLink> findStartable(UUID storeId);
+
+    /** Kody, których artykuł zakłada plik wczytywany przez to makro nowych artykułów. */
+    @Query(value = """
+            select l.id from product_code_links l join store_file_queue q on q.id = l.file_item_id
+            where q.macro_job_id = :jobId and l.no_article_at is not null and l.cancelled_at is null""",
+            nativeQuery = true)
+    List<UUID> findIdsByFileJob(UUID jobId);
 }

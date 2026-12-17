@@ -228,6 +228,30 @@ class StaffIntegrationTests {
     }
 
     @Test
+    void accountUnlinksFromEmployeeAndLinksAgain() throws Exception {
+        String surname = surname();
+        String json = invite("Iza " + surname, cashier).andReturn().getResponse().getContentAsString();
+        String employee = JsonPath.read(json, "$.id");
+        String userId = JsonPath.read(json, "$.userId");
+
+        send(owner, delete(path("/employees/" + employee + "/account")), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(employee))
+                .andExpect(jsonPath("$.hasAccount").value(false))
+                .andExpect(jsonPath("$.userId").isEmpty())
+                .andExpect(jsonPath("$.displayName").value("Iza " + surname));
+        send(owner, delete(path("/employees/" + employee + "/account")), null)
+                .andExpect(status().isConflict());
+
+        // Konto wraca na listę kont bez stanowiska i da się je podpiąć z powrotem.
+        mvc.perform(get(path("/accounts")).cookie(owner))
+                .andExpect(jsonPath("$[?(@.id == '" + userId + "')]").isNotEmpty());
+        send(owner, post(path("/employees/" + employee + "/account")), "{\"userId\":\"" + userId + "\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(userId));
+    }
+
+    @Test
     void employeeWithoutAccountHasOnlyNameAndPosition() throws Exception {
         String surname = surname();
         String employee = id(send(owner, post(path("/employees/without-account")),

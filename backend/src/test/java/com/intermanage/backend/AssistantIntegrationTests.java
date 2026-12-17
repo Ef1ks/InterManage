@@ -352,7 +352,8 @@ class AssistantIntegrationTests {
         Cookie clerk = employee("{\"ASSISTANT\":\"VIEW\",\"DATA_ENTRY\":\"VIEW\"}");
         mvc.perform(get(url("/photos/" + photoId)).cookie(clerk)).andExpect(status().isNotFound());
 
-        // Zatwierdza edycja Wprowadzania danych, drugie zlecenie tego samego kodu odpada.
+        // Zatwierdza edycja Wprowadzania danych, drugie zlecenie tego samego kodu odpada. Makro dopięcia czeka
+        // w kolejce sklepu na komputer.
         String body = "{\"itm8\":\"" + mix + "\",\"ean\":\"5900398100038\"}";
         mvc.perform(post(links("")).cookie(clerk).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
@@ -360,6 +361,7 @@ class AssistantIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("WAITING"))
+                .andExpect(jsonPath("$.inMacro").value(true))
                 .andReturn().getResponse().getContentAsString(), "$.id");
         mvc.perform(post(links("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict());

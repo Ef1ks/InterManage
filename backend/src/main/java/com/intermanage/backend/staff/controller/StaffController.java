@@ -176,6 +176,13 @@ public class StaffController {
         return employees.linkAccount(storeId, id, request, principal.getId());
     }
 
+    @DeleteMapping("/employees/{id}/account")
+    @PreAuthorize(EXISTING_ACCOUNT)
+    public EmployeeResponse unlinkAccount(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return employees.unlinkAccount(storeId, id, principal.getId());
+    }
+
     @PostMapping("/employees/{id}/account/invite")
     @PreAuthorize(ACCOUNTS)
     public EmployeeResponse inviteAccount(@PathVariable UUID storeId, @PathVariable UUID id,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { MailIcon, ShieldIcon, UserMinusIcon, UserXIcon } from 'lucide-react'
+import { MailIcon, ShieldIcon, UnlinkIcon, UserMinusIcon, UserXIcon } from 'lucide-react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -94,7 +94,8 @@ function EmployeeFormBody({
     : MODES.filter((option) => option.value !== 'invite' || canCreateAccounts)
   // Nowy pracownik powstaje w wybranym sklepie, a zmiany przechodzą przez bieżący, bo serwer widzi całą firmę.
   const [targetStoreId, setTargetStoreId] = useState(storeId)
-  const { invite, createWithoutAccount, assign, update, end, restore } = useEmployeeActions(targetStoreId)
+  const { invite, createWithoutAccount, assign, update, end, restore, linkAccount, unlinkAccount } =
+    useEmployeeActions(targetStoreId)
   const [mode, setMode] = useState<Mode>(accountOnly ? 'invite' : 'plain')
   const [formError, setFormError] = useState<string | null>(null)
   const [loginEdited, setLoginEdited] = useState(false)
@@ -242,6 +243,32 @@ function EmployeeFormBody({
       },
       onError: (error) => setFormError(error instanceof ApiError ? error.message : 'Nie udało się zapisać zmiany'),
     })
+
+  const unlink = (target: StaffEmployee) => {
+    const userId = target.userId
+    unlinkAccount.mutate(target.id, {
+      onSuccess: () => {
+        toast.success(`${target.displayName}: odpięto konto ${target.username}`, {
+          description: 'Pracownik zostaje bez konta, a konto można podpiąć innej osobie.',
+          action: userId
+            ? {
+                label: 'Przywróć',
+                onClick: () =>
+                  linkAccount.mutate(
+                    { id: target.id, userId },
+                    {
+                      onError: (error) =>
+                        toast.error(error instanceof ApiError ? error.message : 'Nie udało się przywrócić'),
+                    },
+                  ),
+              }
+            : undefined,
+        })
+        onDone()
+      },
+      onError: (error) => setFormError(error instanceof ApiError ? error.message : 'Nie udało się zapisać zmiany'),
+    })
+  }
 
   return (
     <Form onSubmit={onSubmit} error={formError}>
@@ -412,6 +439,19 @@ function EmployeeFormBody({
       )}
 
       <FormActions className="sm:items-center">
+        {employee?.hasAccount && employee.userId !== me.id && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            loading={unlinkAccount.isPending}
+            onClick={() => unlink(employee)}
+            className="text-muted-foreground"
+          >
+            <UnlinkIcon />
+            Odepnij konto
+          </Button>
+        )}
         {employee && (!employee.hasAccount || employee.userId !== me.id) && (
           <Button
             type="button"
