@@ -226,7 +226,9 @@ public class AssistantTools {
                                 + "marki i gramatury). Przy wątpliwości osobne wywołanie dla każdego z najwyżej "
                                 + PROPOSAL_LIMIT + " możliwych artykułów, najlepszy najpierw.",
                         object(Map.of("itm8", string("ITM8 artykułu naszego sklepu"),
-                                "ean", string("Kod EAN z opakowania")), "itm8", "ean"),
+                                "ean", string("Kod EAN z opakowania"),
+                                "without_deposit", bool("Osoba napisała, że ten towar jest bez kaucji (kod dostanie "
+                                        + "pustą kaucję, także przy artykule z kaucją)")), "itm8", "ean"),
                         STORE, this::proposeCodeLink),
                 new Tool("propose_new_article",
                         "Pokazuje pod odpowiedzią propozycję założenia kartoteki towaru, którego nasz sklep nie ma, "
@@ -447,7 +449,7 @@ public class AssistantTools {
         }
         ProductCodeLinkResponse link = codeLinks.byEans(call.storeId(), List.of(ean)).get(ean);
         return fields("ean", ean, "assignedTo", owners, "waitingLink",
-                link == null || link.status() != ProductCodeLinkResponse.Status.WAITING ? null
+                link == null || link.status() == ProductCodeLinkResponse.Status.DONE ? null
                         : fields("itm8", link.itm8(), "name", link.name()),
                 "otherStores", elsewhere,
                 "similarCodes", owners.isEmpty() ? codeLinks.similar(call.storeId(), ean) : null);
@@ -456,6 +458,8 @@ public class AssistantTools {
     private Object proposeCodeLink(Call call) {
         String ean = ProductCodeLinkService.normalize(call.required("ean"));
         Product product = codeLinks.check(call.storeId(), itm8(call), ean);
+        boolean noDeposit = call.flag("without_deposit");
+        boolean hasDeposit = product.getDepositCode() != null && product.getDepositCode() > 0;
         List<AssistantCodeProposal> proposals = call.context.proposals;
         boolean repeated = proposals.stream()
                 .anyMatch(proposal -> proposal.itm8().equals(product.getItm8()) && proposal.ean().equals(ean));
@@ -464,11 +468,13 @@ public class AssistantTools {
                 throw new ToolError("Jest już " + PROPOSAL_LIMIT + " propozycji, więcej nie pokazujemy");
             }
             proposals.add(new AssistantCodeProposal(product.getItm8(), product.getName(), product.getBrand(), ean,
-                    null));
+                    noDeposit, null));
             call.context.calls.add(new AssistantToolCall("propose_code_link",
-                    "Propozycja: kod " + ean + " do artykułu " + product.getName()));
+                    "Propozycja: kod " + ean + " do artykułu " + product.getName()
+                            + (noDeposit ? " (bez kaucji)" : "")));
         }
-        return fields("shown", true, "itm8", product.getItm8(), "name", product.getName(), "ean", ean);
+        return fields("shown", true, "itm8", product.getItm8(), "name", product.getName(), "ean", ean,
+                "articleHasDeposit", hasDeposit, "withoutDeposit", noDeposit);
     }
 
     private Object proposeNewArticle(Call call) {

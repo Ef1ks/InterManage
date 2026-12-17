@@ -38,6 +38,10 @@ public final class PendingLabelsMacro {
      */
     public static final String TILLS_LINE = "WEBTILLS|Mercalys|SEND|" + TILLS_TIMEOUT_MS;
 
+    /** Wydruk oczekujących etykiet, też na końcu makr, po których Mercalys dodaje artykuły do oczekujących. */
+    public static final String LABELS_LINE = "WEBLABELS|" + WINDOW + "|" + DIALOG + "|" + MAX_PAGES + "|PRINT|" + ENDS
+            + "|" + PDF_TIMEOUT_MS;
+
     private PendingLabelsMacro() {
     }
 
@@ -45,7 +49,7 @@ public final class PendingLabelsMacro {
         return String.join("\r\n", List.of(
                 "# " + TITLE,
                 ReportSaveMacro.OPEN_LINE,
-                "WEBLABELS|" + WINDOW + "|" + DIALOG + "|" + MAX_PAGES + "|PRINT|" + ENDS + "|" + PDF_TIMEOUT_MS,
+                LABELS_LINE,
                 TILLS_LINE,
                 "WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW)) + "\r\n";
     }

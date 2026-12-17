@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -20,6 +21,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,6 +77,13 @@ public class ProduceOrderService {
     /** Tyle jednostek musiało się nie sprzedać, żeby cisza była brakiem towaru, a nie przypadkiem. */
     private static final double SILENT_QUANTITY = 2;
     private static final double RARE_WEEKLY = 2;
+    /**
+     * Linia protokołu warta co najmniej tyle (zakup netto) i większa niż sprzedaż rodzaju z miesiąca to pomyłka przy
+     * wpisywaniu (9405 włoszczyzn zamiast 9), cofana potem inną linią: bez tego jeden błąd zmieniałby zamówienia
+     * przez dwa miesiące.
+     */
+    private static final double TYPO_VALUE = 1000;
+    private static final double TYPO_DAYS = 28;
 
     private final ProduceKindRepository kinds;
     private final ProduceKindNameRepository names;
@@ -101,8 +110,9 @@ public class ProduceOrderService {
         this.mapper = mapper;
     }
 
-    /** Artykuły sklepu z rodzajem (po ITM8) i ich sprzedaż. */
-    private record StoreData(Map<String, ProduceArticle> articles, Map<String, Key> keys, StoreSales sales) {
+    /** Artykuły sklepu z rodzajem (po ITM8), ich sprzedaż i dni promocji rodzajów z gazetek wgranych w sklepie. */
+    private record StoreData(Map<String, ProduceArticle> articles, Map<String, Key> keys, StoreSales sales,
+            Map<String, Set<LocalDate>> leaflets) {
     }
 
     /** Okres ostatniej sprzedaży (z dniami zamówienia, do sprawdzenia prognozy) i odpowiadający mu rok temu. */
@@ -163,6 +173,7 @@ public class ProduceOrderService {
         List<StoreData> others = stores.findActiveOrdered().stream().map(Store::getId)
                 .filter(id -> !id.equals(storeId))
                 .map(id -> load(id, range, kindOfName, name -> { })).toList();
+        shareLeaflets(Stream.concat(Stream.of(own), others.stream()).toList());
 
         Calculation calculation = new Calculation(storeId, own, others, active, asOf, deliveryDate, coverDays,
                 stockUsed ? stockDate.toLocalDate() : null, lastSale);
@@ -235,6 +246,7 @@ public class ProduceOrderService {
         NavigableMap<LocalDate, Double> department = new TreeMap<>();
         Map<Key, NavigableMap<LocalDate, Double>> byKind = new HashMap<>();
         Map<String, Set<LocalDate>> promotions = new HashMap<>();
+        Map<String, Set<LocalDate>> leaflets = new HashMap<>();
         if (!articles.isEmpty()) {
             List<ProduceArticle> list = List.copyOf(articles.values());
             String[] itm8s = itm8s(list);
@@ -254,12 +266,26 @@ public class ProduceOrderService {
                 LocalDate from = max(promo.getDateFrom(), range.historyFrom());
                 LocalDate to = min(promo.getDateTo(), range.to());
                 if (!from.isAfter(to)) {
-                    promotions.computeIfAbsent(keys.get(promo.getItm8()).kindId(), kind -> new HashSet<>())
+                    (promo.getLeaflet() ? leaflets : promotions)
+                            .computeIfAbsent(keys.get(promo.getItm8()).kindId(), kind -> new HashSet<>())
                             .addAll(from.datesUntil(to.plusDays(1)).toList());
                 }
             }
         }
-        return new StoreData(articles, keys, new StoreSales(department, byKind, promotions));
+        return new StoreData(articles, keys, new StoreSales(department, byKind, promotions), leaflets);
+    }
+
+    /**
+     * Gazetka jest krajowa, a każdy sklep wgrywa ją sam, zwykle dopiero tuż przed startem. Dzień promocji rodzaju znany w
+     * jednym sklepie liczy się więc w każdym: inaczej zamówienie na pierwsze dni promocji byłoby za małe.
+     */
+    private static void shareLeaflets(List<StoreData> all) {
+        for (StoreData from : all) {
+            for (StoreData to : all) {
+                from.leaflets().forEach((kind, days) -> to.sales().promotions()
+                        .computeIfAbsent(kind, any -> new HashSet<>()).addAll(days));
+            }
+        }
     }
 
     private static LocalDate max(LocalDate a, LocalDate b) {
@@ -307,6 +333,8 @@ public class ProduceOrderService {
         private final ProduceDemand demand;
         private final Map<String, ProduceSalesRepository.ArticleSales> articleSales;
         private final Map<String, Loss> losses = new HashMap<>();
+        /** Wydania wewnętrzne rodzajów dzień po dniu, razem z dniami zamówienia, jeśli już minęły. */
+        private final Map<Key, NavigableMap<LocalDate, Double>> used = new HashMap<>();
         /** Z ilu dni znamy straty; sprzedaż do procentu strat bierzemy z tych samych dni. */
         private final int lossDays;
         private final Set<String> promoted;
@@ -338,12 +366,31 @@ public class ProduceOrderService {
             this.articleSales = sales.findArticleSales(storeId, itm8s, factors(articles), from, asOf,
                     lossFrom == null ? asOf.plusDays(1) : lossFrom).stream()
                     .collect(Collectors.toMap(ProduceSalesRepository.ArticleSales::getItm8, Function.identity()));
-            for (ProduceSalesRepository.ArticleLoss loss : sales.findLosses(storeId, itm8s, from, asOf)) {
-                losses.put(loss.getItm8(), new Loss(Math.max(loss.getQuantity().doubleValue(), 0)
-                        * own.articles().get(loss.getItm8()).factor().doubleValue(), loss.getValue().doubleValue()));
-            }
+            loadIssues(sales.findIssues(storeId, itm8s, from, max(asOf, coverDays.getLast())));
             this.promoted = sales.findPromotions(storeId, itm8s, coverDays.getFirst(), coverDays.getLast()).stream()
                     .map(ProduceSalesRepository.PromoPeriod::getItm8).collect(Collectors.toSet());
+        }
+
+        private void loadIssues(List<ProduceSalesRepository.ArticleIssue> issues) {
+            Map<Key, Double> monthly = new HashMap<>();
+            articleSales.forEach((itm8, row) -> monthly.merge(own.keys().get(itm8),
+                    row.getQuantity().doubleValue() * TYPO_DAYS / ProduceDemand.RECENT_DAYS, Double::sum));
+            for (ProduceSalesRepository.ArticleIssue issue : issues) {
+                Key key = own.keys().get(issue.getItm8());
+                double quantity = issue.getQuantity().doubleValue()
+                        * own.articles().get(issue.getItm8()).factor().doubleValue();
+                double value = issue.getValue().doubleValue();
+                if (Math.abs(value) >= TYPO_VALUE && Math.abs(quantity) > monthly.getOrDefault(key, 0d)) {
+                    continue;
+                }
+                if (!issue.getLoss()) {
+                    used.computeIfAbsent(key, any -> new TreeMap<>()).merge(issue.getDay(), quantity, Double::sum);
+                } else if (!issue.getDay().isAfter(asOf)) {
+                    losses.merge(issue.getItm8(), new Loss(quantity, value),
+                            (a, b) -> new Loss(a.quantity() + b.quantity(), a.value() + b.value()));
+                }
+            }
+            losses.replaceAll((itm8, loss) -> new Loss(Math.max(loss.quantity(), 0), loss.value()));
         }
 
         double lossValue() {
@@ -408,10 +455,16 @@ public class ProduceOrderService {
             }
             sold = Math.max(sold, 0);
             soldWithLosses = Math.max(soldWithLosses, 0);
-            double lossShare = lossQuantity > 0 ? lossQuantity / (soldWithLosses + lossQuantity) : 0;
+            NavigableMap<LocalDate, Double> issued = used.getOrDefault(key, new TreeMap<>());
+            double usedWithLosses = lossDays == 0 ? 0 : Math.max(issued.subMap(asOf.minusDays(lossDays - 1L), true, asOf,
+                    true).values().stream().mapToDouble(Double::doubleValue).sum(), 0);
+            double lossShare = lossQuantity > 0 ? lossQuantity / (soldWithLosses + usedWithLosses + lossQuantity) : 0;
             double unitCost = sold > 0 && cost > 0 ? cost / sold : 0;
             double expected = forecast.sum(coverDays);
-            double lossFactor = OrderQuantity.lossFactor(lossShare);
+            double dailyUse = demand.dailyUse(issued);
+            // Tylko informacja: kuchnia składa własne zamówienie, które sklep dokłada do tego, więc średnia liczyłaby ją drugi raz.
+            double ownUse = dailyUse * coverDays.size();
+            double lossFactor = stockDay == null ? OrderQuantity.lossFactor(lossShare) : 1;
             double quantity = expected * lossFactor;
 
             Double stock = null;
@@ -420,22 +473,24 @@ public class ProduceOrderService {
             if (stockDay != null) {
                 stock = articles.stream().filter(article -> article.stock() != null)
                         .mapToDouble(article -> article.stock().multiply(article.factor()).doubleValue()).sum();
-                atDelivery = Math.max(Math.max(stock, 0) - soldBeforeDelivery(key, kind), 0);
+                atDelivery = Math.max(Math.max(stock, 0) - soldBeforeDelivery(key, kind)
+                        - dailyUse * beforeDays.size(), 0);
                 buffer = OrderQuantity.buffer(forecast.deviation(), coverDays.size(),
-                        sold > 0 ? (net - cost) / sold : 0, unitCost, kind.getShelfLifeDays(), lossShare);
+                        sold > 0 ? (net - cost) / sold : 0, unitCost, lossShare);
                 quantity += buffer - atDelivery;
             }
             BigDecimal order = OrderQuantity.round(quantity, key.kilograms());
             return new ProduceOrderProposal.Item(kind.getId(), kind.getName(), kind.getCategory(), key.kilograms(),
-                    forecast.basis(), order, scaled(expected, 2),
+                    forecast.basis(), order, scaled(expected, 2), scaled(ownUse, 2),
                     coverDays.stream().map(day -> scaled(forecast.days().get(day), 2)).toList(),
                     forecast.basis() == Basis.RECENT ? scaled(forecast.dailyNow(), 2) : null,
                     scaled(forecast.seasonFactor(), 2), scaled(forecast.promoFactor(), 2),
-                    soldWithLosses + lossQuantity > 0 ? percent(lossShare) : null, scaled(lossQuantity, 2),
+                    soldWithLosses + usedWithLosses + lossQuantity > 0 ? percent(lossShare) : null, scaled(lossQuantity, 2),
                     scaled(lossValue, 2), scaled(lossFactor, 3), buffer == null ? null : scaled(buffer, 2),
                     stock == null ? null : scaled(stock, 2), atDelivery == null ? null : scaled(atDelivery, 2),
                     unitCost > 0 ? scaled(order.doubleValue() * unitCost, 2) : null,
-                    finished ? scaled(actual(key, coverDays), 2) : null, kind.getShelfLifeDays(), kind.getNote(),
+                    finished ? scaled(actual(key, coverDays), 2) : null,
+                    finished ? scaled(sum(issued, coverDays), 2) : null, kind.getShelfLifeDays(), kind.getNote(),
                     forecast.sellingStores(), List.copyOf(flags(kind, forecast, lossShare, stock)),
                     articles(articles, order));
         }
@@ -449,7 +504,11 @@ public class ProduceOrderService {
 
         private double actual(Key key, List<LocalDate> days) {
             NavigableMap<LocalDate, Double> sold = own.sales().kinds().get(key);
-            return sold == null ? 0 : days.stream().mapToDouble(day -> sold.getOrDefault(day, 0d)).sum();
+            return sold == null ? 0 : sum(sold, days);
+        }
+
+        private static double sum(NavigableMap<LocalDate, Double> quantities, List<LocalDate> days) {
+            return days.stream().mapToDouble(day -> quantities.getOrDefault(day, 0d)).sum();
         }
 
         private Set<Flag> flags(ProduceKind kind, Forecast forecast, double lossShare, Double stock) {
@@ -487,31 +546,71 @@ public class ProduceOrderService {
             return flags;
         }
 
-        /** Artykuły rodzaju sprzedawane, wyrzucane albo na stanie, z podziałem zamówienia według sprzedaży z 14 dni. */
+        /**
+         * Artykuły rodzaju sprzedawane, wyrzucane albo na stanie, z podziałem zamówienia według sprzedaży z 14 dni.
+         * Artykuły rodzaju z tym samym EAN-em to jeden towar pod nowym kodem (np. lokalny ITM8 zamiast centralnego):
+         * idą jednym wierszem z danymi aktywnego, ostatnio sprzedawanego, a sprzedaż i straty się sumują. Tylko w obrębie
+         * rodzaju, bo krótkie kody sklepu bywają oddawane innym towarom.
+         */
         private List<ProduceOrderProposal.Article> articles(List<ProduceArticle> articles, BigDecimal order) {
             double total = articles.stream().mapToDouble(this::recentQuantity).sum();
-            List<ProduceOrderProposal.Article> result = new ArrayList<>();
+            Map<String, List<ProduceArticle>> groups = new LinkedHashMap<>();
             for (ProduceArticle article : articles) {
-                ProduceSalesRepository.ArticleSales row = articleSales.get(article.itm8());
-                Loss loss = losses.getOrDefault(article.itm8(), Loss.NONE);
-                boolean inStock = article.active() && article.stock() != null && article.stock().signum() != 0;
-                if (row == null && loss.quantity() == 0 && !inStock) {
+                groups.computeIfAbsent(article.ean() != null ? "e" + article.ean() : "i" + article.itm8(),
+                        any -> new ArrayList<>()).add(article);
+            }
+            List<ProduceOrderProposal.Article> result = new ArrayList<>();
+            for (List<ProduceArticle> group : groups.values()) {
+                ProduceArticle article = group.stream().min(Comparator.comparing(ProduceArticle::active).reversed()
+                        .thenComparing(this::lastSale, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(ProduceArticle::itm8)).orElseThrow();
+                double recent = 0;
+                double sold = 0;
+                double lossQuantity = 0;
+                LocalDate lastSale = null;
+                BigDecimal stock = null;
+                boolean promotion = false;
+                boolean anySales = false;
+                for (ProduceArticle member : group) {
+                    ProduceSalesRepository.ArticleSales row = articleSales.get(member.itm8());
+                    if (row != null) {
+                        anySales = true;
+                        sold += row.getLossPeriodQuantity().doubleValue();
+                        lastSale = lastSale == null || row.getLastSale().isAfter(lastSale) ? row.getLastSale()
+                                : lastSale;
+                    }
+                    recent += recentQuantity(member);
+                    lossQuantity += losses.getOrDefault(member.itm8(), Loss.NONE).quantity();
+                    if (member.stock() != null) {
+                        BigDecimal units = member.stock().multiply(member.factor())
+                                .divide(article.factor(), 3, RoundingMode.HALF_UP);
+                        stock = stock == null ? units : stock.add(units);
+                    }
+                    promotion |= promoted.contains(member.itm8());
+                }
+                boolean inStock = group.stream()
+                        .anyMatch(member -> member.active() && member.stock() != null && member.stock().signum() != 0);
+                if (!anySales && lossQuantity == 0 && !inStock) {
                     continue;
                 }
+                sold = Math.max(sold, 0);
                 double factor = article.factor().doubleValue();
-                double share = total > 0 ? recentQuantity(article) / total : 0;
-                double sold = row == null ? 0 : Math.max(row.getLossPeriodQuantity().doubleValue(), 0);
+                double share = total > 0 ? recent / total : 0;
                 result.add(new ProduceOrderProposal.Article(article.itm8(), article.name(), article.brand(),
                         article.weighed(), article.kilograms() && !article.weighed() ? article.factor() : null,
                         total > 0 ? OrderQuantity.round(order.doubleValue() * share / factor, article.weighed()) : null,
-                        percent(share), row == null ? null : row.getLastSale(), article.stock(),
-                        scaled(loss.quantity() / factor, article.weighed() ? 2 : 0),
-                        sold + loss.quantity() > 0 ? percent(loss.quantity() / (sold + loss.quantity())) : null,
-                        promoted.contains(article.itm8())));
+                        percent(share), lastSale, group.size() == 1 ? article.stock() : stock,
+                        scaled(lossQuantity / factor, article.weighed() ? 2 : 0),
+                        sold + lossQuantity > 0 ? percent(lossQuantity / (sold + lossQuantity)) : null, promotion));
             }
             result.sort(Comparator.comparing(ProduceOrderProposal.Article::share).reversed()
                     .thenComparing(ProduceOrderProposal.Article::name));
             return result;
+        }
+
+        private LocalDate lastSale(ProduceArticle article) {
+            ProduceSalesRepository.ArticleSales row = articleSales.get(article.itm8());
+            return row == null ? null : row.getLastSale();
         }
 
         private double recentQuantity(ProduceArticle article) {

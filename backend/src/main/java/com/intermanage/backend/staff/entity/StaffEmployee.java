@@ -152,6 +152,18 @@ public class StaffEmployee {
         this.fullName = null;
     }
 
+    /**
+     * Odpina konto: pracownik zostaje (grafik, kadry, czas pracy) jako osoba bez konta z imieniem i nazwiskiem z konta,
+     * a konto wraca na listę kont bez stanowiska.
+     */
+    public void unlinkAccount() {
+        if (user == null) {
+            throw new IllegalStateException("Pracownik nie ma konta");
+        }
+        this.fullName = user.getDisplayName();
+        this.user = null;
+    }
+
     public void setFullName(String fullName) {
         if (user != null) {
             throw new IllegalStateException("Pracownik z kontem ma imię i nazwisko w koncie");

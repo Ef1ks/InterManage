@@ -858,7 +858,7 @@ public class StaffScheduleService {
 
     private static boolean mandate(StaffFile file, LocalDate day) {
         return file.contracts().stream()
-                .anyMatch(contract -> contract.getKind() == ContractKind.MANDATE && contract.activeOn(day));
+                .anyMatch(contract -> contract.getKind().isMandateLike() && contract.activeOn(day));
     }
 
     private ScheduleResponse.Row editorRow(StaffEmployee employee, UUID groupId, Store store, StaffDepartment department,
@@ -1101,7 +1101,11 @@ public class StaffScheduleService {
             return null;
         }
         if (contract.getKind() != ContractKind.EMPLOYMENT) {
-            return contract.getKind() == ContractKind.B2B ? "B2B" : "zlecenie";
+            return switch (contract.getKind()) {
+                case B2B -> "B2B";
+                case AGENCY -> "agencyjna";
+                default -> "zlecenie";
+            };
         }
         LocalDate day = contract.activeOn(last) ? last : first;
         StaffFile.Fte fte = file.fteOn(contract, day);
@@ -1287,8 +1291,8 @@ public class StaffScheduleService {
         UUID employeeId = change.employeeId();
         LocalDate day = change.date();
         if (change.isCivil() && contracts.findActive(List.of(employeeId)).stream()
-                .noneMatch(contract -> contract.getKind() == ContractKind.MANDATE && contract.activeOn(day))) {
-            throw ApiException.badRequest("Ten pracownik nie ma " + day.format(DATE) + " umowy zlecenia w Kadrach");
+                .noneMatch(contract -> contract.getKind().isMandateLike() && contract.activeOn(day))) {
+            throw ApiException.badRequest("Ten pracownik nie ma " + day.format(DATE) + " umowy zlecenia ani agencyjnej w Kadrach");
         }
         StaffScheduleEntry other = change.isCivil() ? current(employeeId, day) : currentCivil(employeeId, day);
         if (other != null && overlaps(start, end, other.getStart(), other.getEnd())) {

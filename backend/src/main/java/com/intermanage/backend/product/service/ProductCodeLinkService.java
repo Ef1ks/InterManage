@@ -33,8 +33,8 @@ import com.intermanage.backend.product.repository.ProductSearch;
 /**
  * Kody EAN do dopięcia artykułom w Mercalys: kod z opakowania, którego kasa nie czyta, bo nie ma go przy artykule
  * (zwykle nowy smak w artykule MIX). Sprawdza, czyj jest kod, podpowiada artykuły z podobnymi kodami tego producenta
- * i trzyma zatwierdzone zlecenia. Samo dopięcie robi się w Mercalys; zlecenie kończy się, gdy kod przyjdzie przy
- * artykule z multikodami albo kartoteką, lub gdy osoba oznaczy je jako zrobione.
+ * i trzyma zatwierdzone zlecenia. Kod dopina w Mercalys makro ({@code ProductCodeLinkMacroService}); zlecenie kończy
+ * się po makrze, gdy kod przyjdzie przy artykule z multikodami albo kartoteką, lub gdy osoba oznaczy je jako zrobione.
  */
 @Service
 public class ProductCodeLinkService {
@@ -173,20 +173,27 @@ public class ProductCodeLinkService {
         return result;
     }
 
+    /** Zlecenie dopięcia; makro rusza osobno ({@code ProductCodeLinkMacroService.start}). */
     @Transactional
-    public ProductCodeLinkResponse create(UUID storeId, String itm8, String rawEan, UUID userId) {
+    public ProductCodeLink create(UUID storeId, String itm8, String rawEan, boolean noDeposit, UUID userId) {
         String ean = normalize(rawEan);
         Product product = check(storeId, itm8, ean);
         requireFree(storeId, ean, null);
-        ProductCodeLink link = links.saveAndFlush(new ProductCodeLink(storeId, product.getItm8(), ean,
-                product.getName(), users.getReferenceById(userId)));
-        return response(storeId, link);
+        return links.saveAndFlush(new ProductCodeLink(storeId, product.getItm8(), ean, product.getName(), noDeposit,
+                users.getReferenceById(userId)));
+    }
+
+    @Transactional(readOnly = true)
+    public ProductCodeLinkResponse get(UUID storeId, UUID id) {
+        return response(storeId, find(storeId, id));
     }
 
     /** Osoba dopisała kod w Mercalys; raport multikodów potwierdzi to później. */
     @Transactional
     public ProductCodeLinkResponse markDone(UUID storeId, UUID id, UUID userId) {
         ProductCodeLink link = active(storeId, id);
+        // Makro, które czeka w kolejce albo trwa, już tego kodu nie rozlicza.
+        link.queued(null);
         link.done(users.getReferenceById(userId));
         return response(storeId, link);
     }
@@ -201,7 +208,9 @@ public class ProductCodeLinkService {
 
     @Transactional
     public void cancel(UUID storeId, UUID id, UUID userId) {
-        find(storeId, id).cancel(users.getReferenceById(userId));
+        ProductCodeLink link = find(storeId, id);
+        link.queued(null);
+        link.cancel(users.getReferenceById(userId));
     }
 
     @Transactional
@@ -238,10 +247,19 @@ public class ProductCodeLinkService {
         List<ProductCodeLinkResponse> result = new ArrayList<>();
         for (ProductCodeLink link : found) {
             boolean confirmed = confirmed(link, owners);
-            result.add(mapper.toResponse(link, confirmed || link.getDoneAt() != null ? Status.DONE : Status.WAITING,
-                    confirmed));
+            result.add(mapper.toResponse(link, status(link, confirmed), confirmed));
         }
         return result;
+    }
+
+    private static Status status(ProductCodeLink link, boolean confirmed) {
+        if (confirmed || link.getDoneAt() != null) {
+            return Status.DONE;
+        }
+        if (link.getNoArticleAt() != null) {
+            return Status.NO_ARTICLE;
+        }
+        return link.getFailure() != null && link.getJobId() == null ? Status.FAILED : Status.WAITING;
     }
 
     private ProductCodeLinkResponse response(UUID storeId, ProductCodeLink link) {

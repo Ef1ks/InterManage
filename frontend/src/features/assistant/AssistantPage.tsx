@@ -25,6 +25,7 @@ import { ArticleSalesPanel } from '@/features/sales/SalesChartDialog'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { formatMoney, formatPercent, formatPrice, formatQuantity } from '@/features/documents/format'
 import { ApiError } from '@/lib/api'
+import { isScannerLineFeed } from '@/lib/use-block-scanner-shortcuts'
 import { addDays, formatShortDate, todayIso } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 
@@ -52,6 +53,10 @@ const EXAMPLES = [
 
 /** Limit zdjęć przy pytaniu jak na serwerze (`AssistantPhotos.LIMIT`). */
 const MAX_PHOTOS = 4
+/** Skaner wpisuje znaki co kilka–kilkanaście ms, człowiek dużo wolniej. */
+const SCANNER_KEY_GAP_MS = 35
+/** Najkrótszy kod ze skanera (EAN-8). */
+const SCANNER_MIN_LENGTH = 8
 /** Bez HEIC: z tą listą iPhone sam oddaje zdjęcie jako JPEG. */
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp'
 const NO_PHOTOS: File[] = []
@@ -295,6 +300,8 @@ function ChatPanel({
   const picker = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  // Seria szybko wpisanych znaków: tak pisze skaner kodów, który kończy kod Enterem.
+  const burst = useRef({ count: 0, last: 0 })
   const messages = conversation.data?.messages ?? []
 
   useLayoutEffect(() => {
@@ -505,10 +512,27 @@ function ChatPanel({
             }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault()
-                send(text)
+              const now = event.timeStamp
+              if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                const fast = now - burst.current.last < SCANNER_KEY_GAP_MS
+                burst.current = { count: fast ? burst.current.count + 1 : 1, last: now }
+                return
               }
+              const enter = (event.key === 'Enter' && !event.shiftKey) || isScannerLineFeed(event)
+              if (!enter) return
+              event.preventDefault()
+              const scanned =
+                burst.current.count >= SCANNER_MIN_LENGTH && now - burst.current.last < SCANNER_KEY_GAP_MS * 3
+              burst.current = { count: 0, last: 0 }
+              if (scanned) {
+                // Zeskanowany kod zostaje w polu, pytanie wysyła dopiero osoba.
+                const field = event.currentTarget
+                if (field.selectionStart === field.value.length && !field.value.endsWith(' ')) {
+                  setText(field.value + ' ')
+                }
+                return
+              }
+              if (event.key === 'Enter') send(text)
             }}
             className="max-h-40 min-h-10 flex-1 resize-none field-sizing-content overflow-y-auto rounded-2xl border border-input bg-background px-4 py-2.5 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 dark:bg-input/30"
           />

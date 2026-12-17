@@ -1,5 +1,5 @@
 import { ApiError } from '@/lib/api'
-import { addDays } from '@/lib/dates'
+import { addDays, parseIsoDate } from '@/lib/dates'
 import { holidayName } from '@/lib/holidays'
 import type { ProduceCategory, ProduceOrderFlag } from '@/lib/types'
 
@@ -32,7 +32,7 @@ export const MONTHS = [
 export const FLAGS: Record<ProduceOrderFlag, { label: string; hint: string; className: string }> = {
   HIGH_LOSS: {
     label: 'duże straty',
-    hint: 'Straty powyżej 5%, dlatego propozycja jest mniejsza od prognozy.',
+    hint: 'Straty powyżej 5%, dlatego propozycja jest pomniejszona.',
     className: 'bg-red-300 text-red-950 dark:bg-red-500/35 dark:text-red-50',
   },
   OUT_OF_STOCK: {
@@ -78,9 +78,12 @@ const tenths = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 })
 export const amount = (value: number, kilograms: boolean) => `${tenths.format(value)} ${unit(kilograms)}`
 export const errorText = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback)
 
-/** Najbliższy dzień od podanego, który nie jest świętem. */
-export function nextOpenDay(date: string): string {
+/**
+ * Najbliższy dzień od podanego, w którym przyjeżdżają dostawy: bez świąt i niedziel. Z niedzielą sobotnia dostawa byłaby
+ * liczona tylko na sobotę.
+ */
+export function nextDeliveryDay(date: string): string {
   let day = date
-  while (holidayName(day)) day = addDays(day, 1)
+  while (holidayName(day) || parseIsoDate(day).getDay() === 0) day = addDays(day, 1)
   return day
 }

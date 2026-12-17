@@ -149,9 +149,20 @@ public class DataEntryLinkService {
     }
 
     private CatalogProduct catalogProduct(UUID storeId, Product product) {
-        return dataEntry.lookup(storeId, List.of(product.getEan())).stream()
-                .filter(found -> product.getItm8().equals(found.itm8())).findFirst()
-                .orElseThrow(() -> ApiException.conflict("Pod EAN-em artykułu w kartotece jest inny artykuł"));
+        return ownProduct(product, dataEntry.lookup(storeId, List.of(product.getEan())));
+    }
+
+    /**
+     * Artykuł {@code product} z wyniku szukania po jego EAN-ie. EAN prowadzi do innego artykułu, gdy wybrana karta jest
+     * nieaktualna (system sklepu przeniósł kod na inny ITM8); wtedy 409 z nazwą artykułu, który trzeba wybrać.
+     */
+    public static CatalogProduct ownProduct(Product product, List<CatalogProduct> found) {
+        return found.stream().filter(item -> product.getItm8().equals(item.itm8())).findFirst()
+                .orElseThrow(() -> ApiException.conflict(found.isEmpty() || found.getFirst().itm8() == null
+                        ? "Pod EAN-em artykułu w kartotece jest inny artykuł"
+                        : "To nieaktualna karta: jej EAN " + product.getEan().replaceFirst("^0+(?=\\d)", "")
+                                + " ma teraz artykuł " + found.getFirst().name() + " (ITM8 "
+                                + found.getFirst().itm8().replaceFirst("^0+(?=\\d)", "") + "). Wybierz ten artykuł"));
     }
 
     /** Kod pozycji jako klucz przypięcia: wielkie litery bez polskich znaków, pojedyncze spacje. */

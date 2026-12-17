@@ -108,6 +108,11 @@ export function useLiveEvents() {
         const invalidate = (...key: string[]) =>
           void queryClient.invalidateQueries({ queryKey: ['stores', messageStore, ...key] })
         switch (message.topic) {
+          case 'product-code-links':
+            // Makro dopięcia kodu ruszyło albo skończyło: lista kodów i pytanie pod odpowiedzią asystenta.
+            invalidate('product-code-links')
+            invalidate('assistant')
+            break
           case 'new-articles':
             // Zakładana kartoteka ruszyła dalej: lista i propozycja pod odpowiedzią asystenta.
             invalidate('new-articles')

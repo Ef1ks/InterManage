@@ -346,7 +346,7 @@ export type StaffEmployee = {
   extraPositionIds: string[]
 }
 
-export type ContractKind = 'EMPLOYMENT' | 'MANDATE' | 'B2B'
+export type ContractKind = 'EMPLOYMENT' | 'MANDATE' | 'AGENCY' | 'B2B'
 export type EmploymentType = 'TRIAL' | 'FIXED' | 'INDEFINITE'
 export type DisabilityDegree = 'LIGHT' | 'MODERATE' | 'SEVERE'
 export type WorkPeriodKind = 'EMPLOYMENT' | 'MANDATE' | 'BUSINESS' | 'ABROAD'
@@ -6735,6 +6735,7 @@ export type AgentMacroJob = {
     | 'REGULAR_PRICE'
     | 'PROTOCOL'
     | 'MARKDOWN'
+    | 'CODE_LINK'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'
@@ -7472,6 +7473,8 @@ export type ProduceOrderItem = {
   basis: 'RECENT' | 'OTHER_STORES' | 'LAST_YEAR'
   quantity: number
   forecast: number
+  /** Ile w tyle dni bierze zwykle kuchnia; nie wchodzi do `quantity`, bo kuchnia zamawia osobno. */
+  ownUse: number
   days: number[]
   dailyNow: number | null
   seasonFactor: number
@@ -7486,6 +7489,8 @@ export type ProduceOrderItem = {
   value: number | null
   /** Prawdziwa sprzedaż, gdy te dni już minęły. */
   sold: number | null
+  /** Prawdziwe wydania wewnętrzne z tych dni. */
+  used: number | null
   shelfLifeDays: number | null
   note: string | null
   sellingStores: number

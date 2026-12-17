@@ -65,6 +65,25 @@ class DeliveryEntryAutomationTests {
     }
 
     @Test
+    void weighedArticleTakesKilogramsFromInvoiceName() {
+        // Faktura Karbo FAS/0577/12/26: cena zakupu z kartoteki (7,90 i 11,70 zł) dawała 9 i 8 kg.
+        assertThat(DeliveryEntryService.weightPack("Papryka czerwona kl.I -5kg (Hiszpania)",
+                "PAPRYKA CZERWONA LUZ KL1", "kg", new BigDecimal("1.000")).size()).isEqualTo(5);
+        DeliveryEntryService.Pack yellow = DeliveryEntryService.weightPack("Papryka żółta kl.I -5kg/op [Holandia]",
+                "PAPRYKA ZOLTA LUZ KL1", "kg", new BigDecimal("1.000"));
+        assertThat(yellow.size()).isEqualTo(5);
+        assertThat(yellow.flag()).isNull();
+        assertThat(DeliveryEntryService.weightPack("Pieczarka 2,5kg/op", "PIECZARKA LUZ", "kg", BigDecimal.ONE).flag())
+                .contains("2,5KG");
+        // Artykuł na sztuki, z własną wagą w nazwie, karton albo nazwa bez wagi: zasady jak dotąd.
+        assertThat(DeliveryEntryService.weightPack("Ziemniaki 5kg", "ZIEMNIAKI WOREK", "szt.", BigDecimal.ONE)).isNull();
+        assertThat(DeliveryEntryService.weightPack("Ser blok 2,3kg", "SER HAVARTI OK 2.3KG", "A.Wa", BigDecimal.ONE))
+                .isNull();
+        assertThat(DeliveryEntryService.weightPack("Kaszanka /10/ 2kg", "KASZANKA", "kg", BigDecimal.ONE)).isNull();
+        assertThat(DeliveryEntryService.weightPack("Papryka czerwona", "PAPRYKA LUZ", "kg", BigDecimal.ONE)).isNull();
+    }
+
+    @Test
     void retailPackFromCartonIsSoldWhole() {
         // Faktury JORGE 69/03/2026/12 (10 opk) i 12/03/2026/12 (20 opk): przyjęte po cenie opakowania, bez dzielenia.
         assertThat(DeliveryEntryService.retailPack("M33 10/8 (CE)", "opk", new BigDecimal("10.00")).size()).isEqualTo(1);

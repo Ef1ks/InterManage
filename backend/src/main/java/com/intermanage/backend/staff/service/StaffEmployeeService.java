@@ -174,6 +174,26 @@ public class StaffEmployeeService {
         return response(employee);
     }
 
+    /**
+     * Odpina konto od pracownika (np. podpięte do złej osoby). Pracownik zostaje bez konta, a konto z dostępem do sklepu
+     * i rangą bez zmian wraca na listę kont do podpięcia; cofnięcie to ponowne podpięcie tego konta.
+     */
+    @Transactional
+    public EmployeeResponse unlinkAccount(UUID storeId, UUID id, UUID actorId) {
+        StaffEmployee employee = activeEmployee(storeId, id, actorId);
+        AppUser user = employee.getUser();
+        if (user == null) {
+            throw ApiException.conflict(employee.getDisplayName() + " nie ma konta w aplikacji");
+        }
+        if (user.getId().equals(actorId)) {
+            throw ApiException.conflict("Nie można odpiąć własnego konta");
+        }
+        grants.requireManageable(actorId, employee.getStore().getId(), user);
+        employee.unlinkAccount();
+        employees.flush();
+        return response(employee);
+    }
+
     private void attach(StaffEmployee employee, AppUser user, UUID actorId) {
         employee.linkAccount(user);
         if (!user.isOwner()) {

@@ -31,6 +31,7 @@ public final class ProduceSeason {
         }
     }
 
+    private static final Span CHRISTMAS = new Span(MonthDay.of(12, 14), MonthDay.of(12, 31));
     /** Okolice świąt ze stałą datą: majówka, 15 sierpnia, Wszystkich Świętych, 11 listopada, Boże Narodzenie i Nowy Rok. */
     private static final List<Span> FIXED = List.of(
             new Span(MonthDay.of(1, 1), MonthDay.of(1, 2)),
@@ -38,7 +39,7 @@ public final class ProduceSeason {
             new Span(MonthDay.of(8, 12), MonthDay.of(8, 16)),
             new Span(MonthDay.of(10, 28), MonthDay.of(11, 2)),
             new Span(MonthDay.of(11, 8), MonthDay.of(11, 12)),
-            new Span(MonthDay.of(12, 14), MonthDay.of(12, 31)));
+            CHRISTMAS);
 
     private ProduceSeason() {
     }
@@ -46,6 +47,11 @@ public final class ProduceSeason {
     /** Czy dzień leży przy święcie, które zmienia zakupy warzyw. */
     public static boolean isHolidaySeason(LocalDate day) {
         return nearEaster(day) || nearFixedHoliday(day);
+    }
+
+    /** Czy dzień leży przy Bożym Narodzeniu albo Wielkanocy: zakupy zmieniają się wtedy co roku mocno i tak samo. */
+    public static boolean isFeastSeason(LocalDate day) {
+        return nearEaster(day) || CHRISTMAS.contains(day);
     }
 
     private static boolean nearFixedHoliday(LocalDate day) {

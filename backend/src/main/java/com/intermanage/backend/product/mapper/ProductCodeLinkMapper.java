@@ -10,6 +10,8 @@ import com.intermanage.backend.product.entity.ProductCodeLink;
 public interface ProductCodeLinkMapper {
 
     @Mapping(target = "createdBy", source = "link.createdBy.displayName")
+    @Mapping(target = "inMacro", expression = "java(link.getJobId() != null)")
+    @Mapping(target = "articleQueued", expression = "java(link.getNoArticleAt() != null && link.getFileItemId() != null)")
     ProductCodeLinkResponse toResponse(ProductCodeLink link, ProductCodeLinkResponse.Status status,
             boolean confirmed);
 }

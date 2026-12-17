@@ -1,0 +1,358 @@
+package com.intermanage.backend.product.service;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Limit;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.intermanage.backend.agent.dto.AgentMacroApi;
+import com.intermanage.backend.agent.entity.AgentMacroJob;
+import com.intermanage.backend.agent.entity.AgentMacroKind;
+import com.intermanage.backend.agent.entity.AgentMacroStatus;
+import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
+import com.intermanage.backend.agent.service.AgentMacroService;
+import com.intermanage.backend.agent.service.StoreAgentService;
+import com.intermanage.backend.common.component.LiveEvents;
+import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.dataentry.dto.ProductFileRequest;
+import com.intermanage.backend.dataentry.service.DataEntryProductFileService;
+import com.intermanage.backend.dataentry.service.DataEntryService;
+import com.intermanage.backend.product.component.ProductCodeLinkMacro;
+import com.intermanage.backend.product.dto.CodeLinkArticleDraft;
+import com.intermanage.backend.product.dto.CodeLinkArticleRequest;
+import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
+import com.intermanage.backend.product.entity.Product;
+import com.intermanage.backend.product.entity.ProductCodeLink;
+import com.intermanage.backend.product.repository.ProductCodeLinkRepository;
+import com.intermanage.backend.product.repository.ProductImportRepository;
+import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.store.component.DefaultFolders;
+import com.intermanage.backend.store.service.StoreFileQueueService;
+import com.intermanage.backend.supplier.entity.Supplier;
+import com.intermanage.backend.supplier.repository.SupplierRepository;
+
+/**
+ * Makro dopięcia kodów ({@link ProductCodeLinkMacro}, {@code CODE_LINK}): rusza od razu po zatwierdzeniu kodu i zabiera
+ * wszystkie czekające kody sklepu, po kilka kodów na artykuł. Po makrze każdy kod jest dopięty, nieudany z powodem
+ * („Ponów” zleca go jeszcze raz) albo czeka na artykuł, którego karty w Mercalys nie było: ten zakłada plik CADBEZP na
+ * dostawcę {@value #ARTICLE_SUPPLIER} z cenami od pracownika, a po jego wczytaniu makro dopina kod jeszcze raz.
+ */
+@Service
+public class ProductCodeLinkMacroService {
+
+    private static final Logger log = LoggerFactory.getLogger(ProductCodeLinkMacroService.class);
+    /** Dostawca artykułów zakładanych bez faktury (jak nowe artykuły spożywcze z dostawy z bazy). */
+    static final String ARTICLE_SUPPLIER = "539";
+    private static final String FILE_LABEL = "Nowe i zmienione artykuły";
+    private static final int SIBLING_LIMIT = 12;
+    private static final int EAN_LENGTH = 13;
+    private static final int SHORT_EAN_LENGTH = 8;
+    private static final String TOPIC = "product-code-links";
+    /** Kod stawki VAT w Mercalys ({@code products.vat_code}) i jej wysokość. */
+    private static final Map<Integer, BigDecimal> VAT_BY_CODE = Map.of(1, BigDecimal.valueOf(23), 2,
+            BigDecimal.valueOf(8), 6, BigDecimal.valueOf(5));
+
+    private final ProductCodeLinkRepository links;
+    private final ProductCodeLinkService codeLinks;
+    private final ProductRepository products;
+    private final ProductImportRepository imports;
+    private final SupplierRepository suppliers;
+    private final AgentMacroService macros;
+    private final AgentMacroJobRepository jobs;
+    private final StoreAgentService agents;
+    private final DataEntryProductFileService productFiles;
+    private final StoreFileQueueService fileQueue;
+    private final LiveEvents live;
+    private final TransactionTemplate transaction;
+
+    public ProductCodeLinkMacroService(ProductCodeLinkRepository links, ProductCodeLinkService codeLinks,
+            ProductRepository products, ProductImportRepository imports, SupplierRepository suppliers,
+            AgentMacroService macros, AgentMacroJobRepository jobs, StoreAgentService agents,
+            DataEntryProductFileService productFiles, StoreFileQueueService fileQueue, LiveEvents live,
+            TransactionTemplate transaction) {
+        this.links = links;
+        this.codeLinks = codeLinks;
+        this.products = products;
+        this.imports = imports;
+        this.suppliers = suppliers;
+        this.macros = macros;
+        this.jobs = jobs;
+        this.agents = agents;
+        this.productFiles = productFiles;
+        this.fileQueue = fileQueue;
+        this.live = live;
+        this.transaction = transaction;
+    }
+
+    /** „Tak” w czacie: zlecenie i od razu makro (makro, które nie ruszy, zostawia zlecenie z powodem). */
+    public ProductCodeLinkResponse create(UUID storeId, String itm8, String ean, boolean noDeposit, UUID userId) {
+        UUID id = transaction.execute(status -> codeLinks.create(storeId, itm8, ean, noDeposit, userId).getId());
+        start(storeId, userId);
+        return codeLinks.get(storeId, id);
+    }
+
+    /** „Ponów”: nieudany kod jeszcze raz do makra. */
+    public ProductCodeLinkResponse retry(UUID storeId, UUID id, UUID userId) {
+        transaction.executeWithoutResult(status -> {
+            ProductCodeLink link = active(storeId, id);
+            if (link.getJobId() != null) {
+                throw ApiException.conflict("Makro właśnie dopina ten kod");
+            }
+            if (link.getDoneAt() != null || link.getNoArticleAt() != null || link.getFailure() == null) {
+                throw ApiException.conflict("Ten kod nie czeka na ponowienie");
+            }
+            link.queued(null);
+        });
+        start(storeId, userId);
+        return codeLinks.get(storeId, id);
+    }
+
+    /**
+     * Makro dla wszystkich kodów sklepu gotowych do dopięcia. Osobna transakcja: zlecenie, którego kolejka makr nie
+     * przyjmie (wyłączone makra z przeglądarki, brak agenta), zostaje z powodem do „Ponów”.
+     */
+    public void start(UUID storeId, UUID userId) {
+        try {
+            transaction.executeWithoutResult(status -> {
+                // Dwa „Tak” naraz nie zlecą tego samego kodu dwa razy.
+                products.lockForImport("code-link:" + storeId);
+                List<ProductCodeLink> ready = links.findStartable(storeId);
+                if (ready.isEmpty()) {
+                    return;
+                }
+                Map<String, Product> byItm8 = products.findByStoreIdAndItm8In(storeId,
+                        ready.stream().map(ProductCodeLink::getItm8).distinct().toList()).stream()
+                        .collect(Collectors.toMap(Product::getItm8, Function.identity()));
+                Map<String, List<ProductCodeLink>> grouped = new LinkedHashMap<>();
+                for (ProductCodeLink link : ready) {
+                    Product product = byItm8.get(link.getItm8());
+                    if (product == null || product.getEan() == null || product.getEan().isBlank()) {
+                        link.failed("Artykułu " + ProductCodeLinkMacro.key(link.getItm8())
+                                + " nie ma w kartotece z EAN-em, po którym makro otworzy jego kartę");
+                    } else {
+                        grouped.computeIfAbsent(link.getItm8(), key -> new ArrayList<>()).add(link);
+                    }
+                }
+                if (grouped.isEmpty()) {
+                    return;
+                }
+                List<ProductCodeLinkMacro.Item> items = grouped.entrySet().stream().map(entry -> {
+                    Product product = byItm8.get(entry.getKey());
+                    return new ProductCodeLinkMacro.Item(product.getItm8(), product.getEan(), product.getName(),
+                            entry.getValue().stream().map(link -> new ProductCodeLinkMacro.Code(link.getEan(),
+                                    link.isNoDeposit())).toList());
+                }).toList();
+                int count = grouped.values().stream().mapToInt(List::size).sum();
+                AgentMacroApi.Job job = macros.codeLinks(storeId, title(grouped.values()), ProductCodeLinkMacro
+                        .build(items), count, userId);
+                grouped.values().forEach(group -> group.forEach(link -> link.queued(job.id())));
+            });
+        } catch (ApiException e) {
+            transaction.executeWithoutResult(status -> links.findStartable(storeId)
+                    .forEach(link -> link.failed("Makro nie ruszyło: " + e.getMessage())));
+        }
+        live.publish(storeId, TOPIC, Map.of());
+    }
+
+    private static String title(Collection<List<ProductCodeLink>> groups) {
+        List<ProductCodeLink> all = groups.stream().flatMap(List::stream).toList();
+        return all.size() == 1 ? ProductCodeLinkMacro.TITLE + ": " + ProductCodeLinkMacro.key(all.getFirst().getEan())
+                + " → " + all.getFirst().getName()
+                : ProductCodeLinkMacro.TITLE + " (" + all.size() + ")";
+    }
+
+    /** Koniec makra dopięcia albo pliku z artykułem, którego w Mercalys nie było. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void afterMacro(AgentMacroService.MacroEnded event) {
+        if (event.kind() != AgentMacroKind.CODE_LINK && event.kind() != AgentMacroKind.PRODUCT_FILES) {
+            return;
+        }
+        Thread.ofVirtual().name("code-link-" + event.jobId()).start(() -> {
+            try {
+                if (event.kind() == AgentMacroKind.CODE_LINK) {
+                    settle(event);
+                } else {
+                    afterFile(event);
+                }
+            } catch (RuntimeException e) {
+                log.warn("Dopięcie kodów po makrze {}", event.jobId(), e);
+            }
+        });
+    }
+
+    /** Wynik każdego kodu z podsumowania makra; kod, o którym makro nic nie napisało, czeka na „Ponów”. */
+    void settle(AgentMacroService.MacroEnded event) {
+        boolean changed = Boolean.TRUE.equals(transaction.execute(status -> {
+            List<ProductCodeLink> found = links.findByJobId(event.jobId());
+            if (found.isEmpty()) {
+                return false;
+            }
+            String message = jobs.findById(event.jobId()).map(AgentMacroJob::getResultMessage).orElse(null);
+            Map<String, ProductCodeLinkMacro.Result> outcomes = ProductCodeLinkMacro.outcomes(message);
+            for (ProductCodeLink link : found) {
+                ProductCodeLinkMacro.Result result = outcomes.get(ProductCodeLinkMacro.key(link.getEan()));
+                if (result == null) {
+                    link.released(unfinished(event.status()));
+                } else {
+                    switch (result.outcome()) {
+                        case LINKED -> link.linked();
+                        case NO_ARTICLE -> link.noArticle();
+                        case SKIPPED -> link.failed(result.reason() == null ? "Makro pominęło ten kod"
+                                : result.reason());
+                    }
+                }
+            }
+            return true;
+        }));
+        if (changed) {
+            live.publish(event.storeId(), TOPIC, Map.of());
+        }
+    }
+
+    private static String unfinished(AgentMacroStatus status) {
+        return switch (status) {
+            case CANCELLED -> "Makro anulowane przed tym kodem";
+            case NO_COMPUTER -> "Żaden komputer sklepu nie był wolny";
+            case DONE -> "Makro skończyło się bez tego kodu";
+            default -> "Makro przerwane przed tym kodem (protokół w Agencie sklepu)";
+        };
+    }
+
+    private void afterFile(AgentMacroService.MacroEnded event) {
+        List<UUID> ids = links.findIdsByFileJob(event.jobId());
+        if (ids.isEmpty()) {
+            return;
+        }
+        UUID userId = transaction.execute(status -> {
+            UUID by = null;
+            for (ProductCodeLink link : links.findAllById(ids)) {
+                if (event.status() == AgentMacroStatus.DONE) {
+                    link.articleLoaded();
+                    by = link.getCreatedBy() == null ? by : link.getCreatedBy().getId();
+                } else {
+                    link.failed("Makro nowych artykułów nie wczytało artykułu: " + switch (event.status()) {
+                        case CANCELLED -> "anulowane";
+                        case NO_COMPUTER -> "żaden komputer sklepu nie był wolny";
+                        default -> "błąd (protokół w Agencie sklepu)";
+                    });
+                }
+            }
+            return by;
+        });
+        if (event.status() == AgentMacroStatus.DONE) {
+            start(event.storeId(), userId);
+        } else {
+            live.publish(event.storeId(), TOPIC, Map.of());
+        }
+    }
+
+    /** Formularz cen artykułu, którego karta w Mercalys była pusta. */
+    public CodeLinkArticleDraft articleDraft(UUID storeId, UUID id) {
+        return transaction.execute(status -> {
+            ProductCodeLink link = missingArticle(storeId, id);
+            Product product = product(storeId, link);
+            Supplier supplier = supplier(storeId).orElse(null);
+            List<CodeLinkArticleDraft.Sibling> siblings = List.of();
+            UUID newest = imports.findNewestReportIds(storeId, Limit.of(1)).stream().findFirst().orElse(null);
+            if (newest != null && product.getBrand() != null && !product.getBrand().isBlank()) {
+                siblings = products.findBrandSiblings(storeId, product.getBrand().strip(), newest, product.getItm8(),
+                        Limit.of(SIBLING_LIMIT)).stream()
+                        .map(other -> new CodeLinkArticleDraft.Sibling(other.getItm8(), other.getName(),
+                                other.getPurchasePrice(), other.getSalePrice()))
+                        .toList();
+            }
+            return new CodeLinkArticleDraft(product.getItm8(), product.getEan(), product.getName(),
+                    product.getBrand(), vat(product), product.getPurchasePrice(), product.getSalePrice(),
+                    supplier == null ? null : ARTICLE_SUPPLIER, supplier == null ? null : supplier.getName(),
+                    siblings);
+        });
+    }
+
+    /** Plik CADBEZP z artykułem na dostawcę 539 i cenami od pracownika; wczytuje go makro nowych artykułów. */
+    public ProductCodeLinkResponse createArticle(UUID storeId, UUID id, CodeLinkArticleRequest request,
+            UUID userId) {
+        if (!agents.enabled(storeId)) {
+            throw ApiException.conflict("Sklep nie ma włączonego agenta, więc serwer nie zapisze pliku na komputerze "
+                    + "sklepu. Załóż artykuł we Wprowadzaniu danych");
+        }
+        transaction.executeWithoutResult(status -> {
+            ProductCodeLink link = missingArticle(storeId, id);
+            if (link.getFileItemId() != null && link.getFailure() == null) {
+                throw ApiException.conflict("Ten artykuł jest już zakładany");
+            }
+            Product product = product(storeId, link);
+            Supplier supplier = supplier(storeId).orElseThrow(() -> ApiException.conflict("Na liście dostawców "
+                    + "sklepu nie ma dostawcy " + ARTICLE_SUPPLIER + ". Wgraj listę dostawców"));
+            BigDecimal vat = vat(product);
+            if (vat == null) {
+                throw ApiException.conflict("Artykuł ma w kartotece stawkę VAT, której plik nie obsługuje. Załóż go "
+                        + "we Wprowadzaniu danych");
+            }
+            String code = programCode(product.getEan());
+            DataEntryService.ExportFile file = productFiles.file(storeId, new ProductFileRequest(supplier.getId(),
+                    null, null, "DOPIECIE " + ProductCodeLinkMacro.key(code), List.of(new ProductFileRequest.Row(code,
+                            product.getName(), product.getBrand(), product.getUnit(), product.getNetContent(),
+                            request.purchasePrice(), vat, request.salePrice(), product.getSubfamilyCode(), null,
+                            null, null))));
+            UUID item = fileQueue.add(storeId, DefaultFolders.PRODUCT_FILE, FILE_LABEL, "dopiecie-kodu:" + id,
+                    "Artykuł do dopięcia kodu: " + product.getName(), file.fileName(), file.content(), userId).id();
+            link.articleQueued(item, request.purchasePrice(), request.salePrice());
+        });
+        live.publish(storeId, TOPIC, Map.of());
+        return codeLinks.get(storeId, id);
+    }
+
+    private ProductCodeLink missingArticle(UUID storeId, UUID id) {
+        ProductCodeLink link = active(storeId, id);
+        if (link.getNoArticleAt() == null || link.getDoneAt() != null) {
+            throw ApiException.conflict("Ten kod nie czeka na założenie artykułu");
+        }
+        return link;
+    }
+
+    private Product product(UUID storeId, ProductCodeLink link) {
+        return products.findByStoreIdAndItm8(storeId, link.getItm8())
+                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu " + link.getItm8()));
+    }
+
+    private Optional<Supplier> supplier(UUID storeId) {
+        return suppliers.findImported(storeId).stream()
+                .filter(supplier -> supplier.getCode() != null
+                        && ARTICLE_SUPPLIER.equals(supplier.getCode().strip().replaceFirst("^0+(?=.)", "")))
+                .findFirst();
+    }
+
+    private static BigDecimal vat(Product product) {
+        return product.getVatCode() == null ? null : VAT_BY_CODE.get(product.getVatCode().intValue());
+    }
+
+    /** Kod jak na opakowaniu: EAN-8 ma 8 cyfr, dłuższe 13. */
+    private static String programCode(String ean) {
+        String digits = ean.replaceFirst("^0+", "");
+        int length = digits.length() <= SHORT_EAN_LENGTH ? SHORT_EAN_LENGTH : EAN_LENGTH;
+        return "0".repeat(length - digits.length()) + digits;
+    }
+
+    private ProductCodeLink active(UUID storeId, UUID id) {
+        ProductCodeLink link = links.findByIdAndStoreId(id, storeId)
+                .orElseThrow(() -> ApiException.notFound("Nie ma takiego zlecenia dopięcia kodu"));
+        if (link.getCancelledAt() != null) {
+            throw ApiException.conflict("To zlecenie jest anulowane");
+        }
+        return link;
+    }
+}
