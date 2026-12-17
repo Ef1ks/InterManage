@@ -557,6 +557,8 @@ export type ChatMessage = {
   clientId?: string | null
   /** Reakcje emotkami, w kolejności pierwszej reakcji. */
   reactions: ChatReaction[]
+  /** Wysłany kontakt: karta osoby z „Napisz” (odbiorca może napisać także do osoby z innego sklepu). */
+  contact?: ChatPerson | null
 }
 
 /** Reakcja emotką: ile osób, czy jestem wśród nich i kto. */

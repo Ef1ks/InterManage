@@ -1,9 +1,10 @@
+import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Alert, Animated, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { ReplyIcon, SmilePlusIcon } from '@/components/icons'
+import { CopyIcon, ReplyIcon, SmilePlusIcon } from '@/components/icons'
 import { useReduceMotion } from '@/lib/motion'
 import type { Theme } from '@/lib/theme'
 import type { ChatMessage, ChatReaction, ChatReply } from '@/lib/types'
@@ -339,6 +340,18 @@ export function MessageMenu({
           ) : null}
           {canReact ? (
             <MenuItem label="Odpowiedz" theme={t} onPress={action(onReply)} icon={<ReplyIcon color={t.text} />} />
+          ) : null}
+          {canReact && current?.body ? (
+            <MenuItem
+              label="Kopiuj"
+              theme={t}
+              onPress={action((message) => {
+                void Clipboard.setStringAsync(message.body ?? '')
+                  .then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))
+                  .catch(() => Alert.alert('Nie udało się skopiować'))
+              })}
+              icon={<CopyIcon color={t.text} />}
+            />
           ) : null}
           {current?.canRetract ? (
             <MenuItem label="Cofnij dla wszystkich" theme={t} danger onPress={action(onRetract)} />

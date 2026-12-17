@@ -680,6 +680,59 @@ class ChatIntegrationTests {
     }
 
     @Test
+    void sharedContactLetsRecipientWriteToPersonFromAnotherStore() throws Exception {
+        String storeA = store();
+        String storeB = store();
+        Account anna = account(storeA, "EMPLOYEE");
+        Account kasia = account(storeB, "EMPLOYEE");
+        Account stranger = account(store(), "EMPLOYEE");
+        // Marek pracuje w obu sklepach, więc zna Annę i Kasię.
+        Account marek = account(storeA, "MANAGER");
+        jdbc.update("insert into user_stores (user_id, store_id) values (?::uuid, ?::uuid)", marek.id(), storeB);
+        TestRanks.assign(jdbc, marek.id(), storeB, TestRanks.defaultRank(jdbc, storeB, "MANAGER"));
+
+        // Bez karty Anna nie napisze do Kasi ani nie zobaczy jej profilu.
+        mvc.perform(post("/api/chat/direct").cookie(anna.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("userId", kasia.id()))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/chat/profiles/" + kasia.id()).cookie(anna.cookie())).andExpect(status().isNotFound());
+
+        String withAnna = JsonPath.read(mvc.perform(post("/api/chat/direct").cookie(marek.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("userId", anna.id()))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        // Kontakt tylko do osoby z moich sklepów.
+        mvc.perform(post("/api/chat/conversations/" + withAnna + "/messages").cookie(marek.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("contactId", stranger.id()))))
+                .andExpect(status().isBadRequest());
+        String sent = mvc.perform(post("/api/chat/conversations/" + withAnna + "/messages").cookie(marek.cookie())
+                        .with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("contactId", kasia.id()))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(sent, "$.contact.id")).isEqualTo(kasia.id());
+        assertThat(JsonPath.<String>read(sent, "$.body")).isEmpty();
+
+        String list = mvc.perform(get("/api/chat/conversations").cookie(anna.cookie()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(list, "$[?(@.id == '" + withAnna + "')].lastMessage.preview"))
+                .containsExactly("Kontakt: " + jdbc.queryForObject("select display_name from users where id = ?::uuid",
+                        String.class, kasia.id()));
+
+        // Z kartą Anna pisze do Kasi, a Kasia widzi jej profil i odpisuje w tej samej rozmowie.
+        String direct = JsonPath.read(mvc.perform(post("/api/chat/direct").cookie(anna.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("userId", kasia.id()))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(get("/api/chat/profiles/" + anna.id()).cookie(kasia.cookie())).andExpect(status().isOk());
+        String back = JsonPath.read(mvc.perform(post("/api/chat/direct").cookie(kasia.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("userId", anna.id()))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(back).isEqualTo(direct);
+        // Karta nie otwiera nikogo innego.
+        mvc.perform(post("/api/chat/direct").cookie(anna.cookie()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("userId", stranger.id()))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void gifIsSentAsAnimatedImageWithItsSize() throws Exception {
         String storeId = store();
         Account anna = account(storeId, "EMPLOYEE");

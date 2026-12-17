@@ -1,13 +1,14 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg'
 import { Image } from 'expo-image'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActivityIndicator,
   Alert,
   Animated,
   Easing,
   FlatList,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -33,10 +34,12 @@ import {
   SwipeToReply,
 } from '@/components/chat-message-actions'
 import { GifPicker } from '@/components/GifPicker'
+import { ChatContactCard } from '@/components/ChatContactCard'
 import { ConversationIcon } from '@/components/ConversationIcon'
 import { CheckIcon, FileIcon, SendIcon } from '@/components/icons'
 import { ErrorText, Loading } from '@/components/ui'
 import { ApiError, imageSource } from '@/lib/api'
+import { linkParts } from '@/lib/links'
 import { useAuth } from '@/lib/auth'
 import { chatImagePath, sendTyping, useChatActions, useChatInfo, useThread } from '@/lib/chat'
 import {
@@ -622,8 +625,34 @@ const MessageRow = memo(function MessageRow({
                         >
                           {part}
                         </Text>
-                      ))}
+                      )).flatMap<ReactNode>((part, index) =>
+                        typeof part === 'string'
+                          ? linkParts(part).map((piece, at) =>
+                              piece.href && !message.retracted ? (
+                                <Text
+                                  key={`l${index}-${at}`}
+                                  accessibilityRole="link"
+                                  onPress={() => void Linking.openURL(piece.href!).catch(() => undefined)}
+                                  // Przytrzymanie linku otwiera to samo menu co przytrzymanie dymka.
+                                  onLongPress={interactive ? () => onLongPress(message) : undefined}
+                                  style={{
+                                    fontWeight: '600',
+                                    textDecorationLine: 'underline',
+                                    color: mine ? t.primaryText : t.infoText,
+                                  }}
+                                >
+                                  {piece.text}
+                                </Text>
+                              ) : (
+                                piece.text
+                              ),
+                            )
+                          : [part],
+                      )}
                     </Text>
+                  ) : null}
+                  {message.contact && !hidden ? (
+                    <ChatContactCard person={message.contact} mine={mine && !message.retracted} theme={t} />
                   ) : null}
                   {files.map((file) => (
                     <View
@@ -922,9 +951,10 @@ function Composer({
   )
 
   const chooseSource = () =>
-    Alert.alert('Dołącz zdjęcie', undefined, [
-      { text: 'Z galerii', onPress: () => attach('library') },
+    Alert.alert('Dołącz', undefined, [
+      { text: 'Zdjęcie z galerii', onPress: () => attach('library') },
       { text: 'Zrób zdjęcie', onPress: () => attach('camera') },
+      { text: 'Kontakt', onPress: () => router.push({ pathname: '/chat/contact', params: { id: conversationId } }) },
       { text: 'Anuluj', style: 'cancel' },
     ])
 
@@ -1074,7 +1104,7 @@ const styles = StyleSheet.create({
   },
   line: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 2 },
   lineMine: { flexDirection: 'row-reverse' },
-  column: { maxWidth: '78%' },
+  column: { maxWidth: '78%', flexShrink: 1 },
   author: { fontSize: 12, marginBottom: 2, marginHorizontal: 4, marginTop: 2 },
   bubble: { borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7 },
   body: { fontSize: 15, lineHeight: 20 },

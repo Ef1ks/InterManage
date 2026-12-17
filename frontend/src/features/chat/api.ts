@@ -194,11 +194,33 @@ export function useChatActions() {
         json: { userId },
       }),
   })
+  // Kontakt (karta osoby) idzie od razu, bez kolejki: bez sieci pokaże błąd, a nic nie ginie, bo to jedno kliknięcie.
+  const sendContact = useMutation({
+    ...options,
+    mutationFn: ({ conversationId, contactId }: { conversationId: string; contactId: string }) =>
+      api<ChatMessage>(`/chat/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        json: { contactId, clientId: crypto.randomUUID() },
+      }),
+  })
   const read = useMutation({
     ...options,
     mutationFn: (conversationId: string) => api(`/chat/conversations/${conversationId}/read`, { method: 'POST' }),
   })
-  return { retract, restore, react, createGroup, rename, setLogo, removeLogo, restoreLogo, setMembers, direct, read }
+  return {
+    retract,
+    restore,
+    react,
+    createGroup,
+    rename,
+    setLogo,
+    removeLogo,
+    restoreLogo,
+    setMembers,
+    direct,
+    sendContact,
+    read,
+  }
 }
 
 const settingsKey = [...chatKey, 'settings'] as const

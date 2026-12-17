@@ -1,6 +1,7 @@
 package com.intermanage.backend.chat.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,7 +18,7 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, UUID> 
     /** Wiadomości przed chwilą {@code before}, od najnowszej. */
     @Query("""
             select m from ChatMessage m left join fetch m.author left join fetch m.retractedBy
-            left join fetch m.replyTo r left join fetch r.author
+            left join fetch m.replyTo r left join fetch r.author left join fetch m.contactUser
             where m.conversation.id = :conversationId and m.createdAt < :before
             order by m.createdAt desc, m.id desc""")
     List<ChatMessage> findPage(UUID conversationId, Instant before, Limit limit);
@@ -57,4 +58,17 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, UUID> 
     @Query(value = "update chat_messages set body = :body where id = :id and body not like 'enc1:%'",
             nativeQuery = true)
     int sealBody(UUID id, String body);
+
+    /**
+     * Czy {@code userId} dostał kartę osoby {@code contactId} (niecofniętą) w rozmowie, którą widzi: jest jej członkiem
+     * albo to czat sklepu z {@code storeIds}.
+     */
+    @Query(value = """
+            select exists (
+                select 1 from chat_messages m join chat_conversations c on c.id = m.conversation_id
+                where m.contact_user_id = :contactId and m.retracted_at is null and c.deleted_at is null
+                  and ((c.kind = 'STORE' and c.store_id in (:storeIds))
+                    or (c.kind <> 'STORE' and exists (select 1 from chat_members cm where cm.conversation_id = c.id
+                        and cm.user_id = :userId and cm.removed_at is null))))""", nativeQuery = true)
+    boolean isContactSharedWith(UUID contactId, UUID userId, Collection<UUID> storeIds);
 }

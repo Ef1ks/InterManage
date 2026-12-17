@@ -40,9 +40,11 @@ public interface ChatMapper {
     // Odpowiedź też ma „retracted”: bez tego MapStruct brał je z cytowanej wiadomości.
     @Mapping(target = "retracted", source = "retracted")
     @Mapping(target = "clientId", source = "message.clientId")
+    @Mapping(target = "contact", source = "contact")
     ChatDtos.Message toMessage(ChatMessage message, String body, String authorAvatarUrl, boolean retracted,
             List<ChatDtos.Attachment> attachments, List<ChatDtos.Mention> mentions, boolean mentionsMe,
-            boolean canRetract, boolean canRestore, ChatDtos.Reply replyTo, List<ChatDtos.Reaction> reactions);
+            boolean canRetract, boolean canRestore, ChatDtos.Reply replyTo, List<ChatDtos.Reaction> reactions,
+            ChatDtos.Person contact);
 
     ChatDtos.Attachment toAttachment(ChatAttachmentRepository.Summary summary);
 }
