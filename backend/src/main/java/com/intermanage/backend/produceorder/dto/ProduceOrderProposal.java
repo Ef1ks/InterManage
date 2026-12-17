@@ -34,7 +34,7 @@ public record ProduceOrderProposal(boolean calendarReady, int newNames, LocalDat
         /** Popyt rośnie w następnych tygodniach według kalendarza. */
         SEASON_STARTS,
         SEASON_ENDS,
-        /** Straty powyżej progu: zamówienie jest pomniejszone. */
+        /** Straty powyżej progu: zamówienie (a ze stanami zapas) jest pomniejszone. */
         HIGH_LOSS,
         /** Od co najmniej 3 dni otwarcia bez sprzedaży: pewnie zabrakło. */
         OUT_OF_STOCK,
@@ -51,21 +51,24 @@ public record ProduceOrderProposal(boolean calendarReady, int newNames, LocalDat
      * @param quantity     ile zamówić
      * @param forecast     przewidywana sprzedaż od dostawy do następnej dostawy
      * @param days         prognoza na kolejne {@code coverDays}
+     * @param ownUse       ile w tyle dni bierze zwykle kuchnia i sklep na własne potrzeby; nie wchodzi do {@code quantity}, bo
+     *                     kuchnia składa osobne zamówienie
      * @param dailyNow     średnia dzienna sprzedaż teraz; {@code null}, gdy rodzaju teraz nie sprzedajemy
      * @param seasonFactor ile razy sezon i święta zmieniają sprzedaż wobec obecnej
      * @param promoFactor  mnożnik promocji, 1 = bez promocji
-     * @param lossPercent  straty wobec sprzedaży i strat, w ilości
-     * @param lossFactor   mnożnik ze strat
-     * @param buffer       zapas doliczony przy zamawianiu ze stanami (ujemny = mniej niż prognoza)
+     * @param lossPercent  straty wobec sprzedaży, wydań i strat, w ilości
+     * @param lossFactor   mnożnik ze strat (przy zamawianiu ze stanami 1)
+     * @param buffer       zapas doliczony przy zamawianiu ze stanami
      * @param stock        stan teraz, {@code stockAtDelivery} ile z niego doczeka dostawy
      * @param value        wartość zakupu netto zamówienia
      * @param sold         ile naprawdę się sprzedało, gdy te dni już minęły (sprawdzenie prognozy)
+     * @param used         ile naprawdę wydano wewnętrznie w tych dniach
      */
     public record Item(UUID kindId, String name, ProduceCategory category, boolean kilograms,
-            ProduceDemand.Basis basis, BigDecimal quantity, BigDecimal forecast, List<BigDecimal> days,
-            BigDecimal dailyNow, BigDecimal seasonFactor, BigDecimal promoFactor, BigDecimal lossPercent,
+            ProduceDemand.Basis basis, BigDecimal quantity, BigDecimal forecast, BigDecimal ownUse,
+            List<BigDecimal> days, BigDecimal dailyNow, BigDecimal seasonFactor, BigDecimal promoFactor, BigDecimal lossPercent,
             BigDecimal lossQuantity, BigDecimal lossValue, BigDecimal lossFactor, BigDecimal buffer, BigDecimal stock,
-            BigDecimal stockAtDelivery, BigDecimal value, BigDecimal sold, Integer shelfLifeDays, String note,
+            BigDecimal stockAtDelivery, BigDecimal value, BigDecimal sold, BigDecimal used, Integer shelfLifeDays, String note,
             int sellingStores, List<Flag> flags, List<Article> articles) {
     }
 

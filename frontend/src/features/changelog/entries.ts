@@ -36,6 +36,48 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'fixed',
         area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Warzywo, które dostało nowy kod artykułu przy tym samym kodzie kreskowym, jest w propozycji jednym wierszem. Wcześniej sprzedaż, straty i stan rozdzielały się na stary i nowy kod.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'W propozycji zamówienia warzyw po rozwinięciu wiersza widać, ile danego warzywa bierze zwykle kuchnia. Ta ilość nie jest wliczona, bo zamówienie kuchni dokładasz osobno. Przy odejmowaniu stanu propozycja uwzględnia, że kuchnia weźmie część towaru jeszcze przed dostawą.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Po włączeniu „Odejmuj stan magazynowy” propozycja dolicza zapas na lepszą sprzedaż: mniejszy przy warzywach, które często wyrzucamy, większy przy tych, które się nie marnują.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Prognoza warzyw spokojniej reaguje na to, jak sprzedaż zmieniała się rok temu. Przed Bożym Narodzeniem i Wielkanocą nadal uwzględnia cały świąteczny wzrost.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Promocja z gazetki wgranej w jednym sklepie podnosi prognozę warzyw we wszystkich sklepach, także w tych, które jej jeszcze nie wgrały.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Przy sobotniej dostawie warzyw aplikacja podpowiada następną w poniedziałek, a nie w niedzielę, więc zamówienie starcza na cały weekend.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Artykuł usunięty z kartoteki nie zabiera już swojej sprzedaży z prognozy warzyw. Oczywiste pomyłki w protokołach (np. 9405 sztuk zamiast 9) nie zmieniają zamówień.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
         topic: 'Dostawa z bazy',
         text: 'Dostawa z bazy pobrana w nocy czeka teraz na włączenie komputera sklepu. Dopiero wtedy ruszają zmiany cen mięsa, nowe artykuły i reszta wprowadzania, a warzywa trafiają do Kontroli cen zakupów świeżych.',
       },
