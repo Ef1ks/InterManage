@@ -40,11 +40,20 @@ const errorMessage = (error: unknown, fallback: string) => (error instanceof Api
 
 type Filter = 'wszystkie' | 'czeka' | 'wgrane'
 
+const SOURCES: Record<CollectorFile['source'], { label: string; className: string }> = {
+  COLLECTOR: { label: 'Kolektor', className: 'bg-muted text-foreground' },
+  TABLE: { label: 'Tabela', className: 'bg-muted text-foreground' },
+  PRODUCE_RECOUNT: {
+    label: 'Przeliczenie warzyw',
+    className: 'bg-lime-300 text-lime-950 dark:bg-lime-500/35 dark:text-lime-50',
+  },
+}
+
 const PAGES: Record<CollectorFile['kind'], { title: string; empty: string; done: string }> = {
   INVENTORY: {
     title: 'Inwentaryzacje',
     empty:
-      'Inwentaryzację robi się z listy w Danych z kolektorów albo z tabeli wprowadzania danych: od razu albo na przyszłość.',
+      'Inwentaryzację robi się z listy w Danych z kolektorów albo z tabeli wprowadzania danych: od razu albo na przyszłość. Przeliczenia z Zamówienia warzyw zbierają się tu w jednej, która czeka na wgranie.',
     done: 'Inwentaryzacja wgrana do programu sklepu',
   },
   ORDER: {
@@ -125,7 +134,8 @@ function Files({ storeId, kind }: { storeId: string; kind: CollectorFile['kind']
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Z kolektora</TableHead>
+                <TableHead>Utworzono</TableHead>
+                <TableHead>Skąd</TableHead>
                 <TableHead className="text-right">Artykułów</TableHead>
                 <TableHead>Stan</TableHead>
                 <TableHead>Notatka</TableHead>
@@ -198,6 +208,9 @@ function FileRow({ storeId, file }: { storeId: string; file: CollectorFile }) {
           {dateTime.format(new Date(file.createdAt))}
         </span>
         <span className="block text-xs text-muted-foreground">{file.createdBy ?? 'z kolektora'}</span>
+      </TableCell>
+      <TableCell>
+        <Badge className={SOURCES[file.source].className}>{SOURCES[file.source].label}</Badge>
       </TableCell>
       <TableCell className="text-right tabular-nums">{file.lineCount}</TableCell>
       <TableCell>

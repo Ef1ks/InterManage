@@ -1025,6 +1025,8 @@ POST /rules/{id}/restore | Przywrócenie reguły obrotów
 == Zamówienie warzyw | ~/produce-orders
 GET /proposal | Propozycja zamówienia warzyw
 PUT /settings | Ustawienia zamawiania warzyw
+GET /recount | Warzywa do przeliczenia
+POST /recount | Przeliczenie stanu warzyw
 GET /calendar | Kalendarz sezonowości
 POST /calendar/build | Budowanie kalendarza sezonowości przez AI
 PUT /calendar/kinds/{kindId} | Zmiana rodzaju w kalendarzu sezonowości

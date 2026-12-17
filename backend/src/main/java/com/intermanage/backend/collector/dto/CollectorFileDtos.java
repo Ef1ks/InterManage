@@ -17,9 +17,14 @@ public final class CollectorFileDtos {
     private CollectorFileDtos() {
     }
 
+    /** Skąd jest pozycja: z list kolektora, z tabeli (wprowadzanie danych, Protokoły) albo z przeliczeń warzyw. */
+    public enum Source {
+        COLLECTOR, TABLE, PRODUCE_RECOUNT
+    }
+
     /** {@code lineCount}: artykułów w pliku; {@code skipped}: pominiętych przy tworzeniu (bez EAN-u, ujemna ilość). */
-    public record Response(UUID id, CollectorFile.Kind kind, CollectorFile.Status status, String note, String fileName,
-            Instant createdAt, String createdBy, Instant loadedAt, String loadedBy, long lineCount) {
+    public record Response(UUID id, CollectorFile.Kind kind, CollectorFile.Status status, Source source, String note,
+            String fileName, Instant createdAt, String createdBy, Instant loadedAt, String loadedBy, long lineCount) {
     }
 
     public record Created(Response file, int skipped) {

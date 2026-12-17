@@ -6118,6 +6118,8 @@ export type CollectorFile = {
   id: string
   kind: 'INVENTORY' | 'ORDER'
   status: 'WAITING' | 'LOADED'
+  /** Z list kolektora, z tabeli (wprowadzanie danych, Protokoły) albo z przeliczeń warzyw. */
+  source: 'COLLECTOR' | 'TABLE' | 'PRODUCE_RECOUNT'
   note: string | null
   fileName: string | null
   createdAt: string
@@ -7550,4 +7552,55 @@ export type ProduceCalendar = {
   run: ProduceCalendarRun | null
   kinds: ProduceKind[]
   notProduce: ProduceArticleName[]
+}
+
+/** Dlaczego stan wygląda na błędny: ujemny, leży a się nie sprzedaje, więcej niż przyszło w czasie trwałości. */
+export type ProduceRecountReason = 'NEGATIVE' | 'NOT_SELLING' | 'OLDER_THAN_DELIVERIES'
+
+export type ProduceRecountItem = {
+  itm8: string
+  ean: string | null
+  name: string
+  brand: string | null
+  kind: string
+  /** Na wagę: kg, inaczej sztuki. */
+  weighed: boolean
+  stock: number
+  reason: ProduceRecountReason
+  /** Ile stanu jest najpewniej błędne. */
+  suspect: number
+  /** To w cenie zakupu; null = nieznana cena. */
+  value: number | null
+  average: number
+  idleDays: number
+  lastSale: string | null
+  received: number | null
+  shelfDays: number
+}
+
+export type ProduceRecountCounted = {
+  id: string
+  itm8: string
+  name: string
+  weighed: boolean
+  reason: ProduceRecountReason | null
+  stockBefore: number
+  quantity: number
+  /** Policzone minus stan, w cenie zakupu. */
+  difference: number | null
+  countedAt: string
+  countedBy: string | null
+  /** Inwentaryzacja z tym przeliczeniem jest już wgrana do Mercalys. */
+  loaded: boolean
+}
+
+export type ProduceRecountList = {
+  stockDate: string | null
+  salesDate: string | null
+  deliveriesKnown: boolean
+  pauseDays: number
+  /** Inwentaryzacja, w której zbierają się przeliczenia i czeka na wgranie. */
+  waiting: { id: string; createdAt: string; lineCount: number } | null
+  items: ProduceRecountItem[]
+  counted: ProduceRecountCounted[]
 }

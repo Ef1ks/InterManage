@@ -3,13 +3,22 @@ import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { TOOL_ROUTES } from '@/features/tools/categories'
 import { api } from '@/lib/api'
 import { queryClient } from '@/lib/query-client'
-import type { ProduceCalendar, ProduceCalendarRun, ProduceCategory, ProduceOrderProposal } from '@/lib/types'
+import type {
+  ProduceCalendar,
+  ProduceCalendarRun,
+  ProduceCategory,
+  ProduceOrderProposal,
+  ProduceRecountCounted,
+  ProduceRecountList,
+  ProduceRecountReason,
+} from '@/lib/types'
 
 const base = TOOL_ROUTES.ORDERS.path
 
 export const produceOrderPaths = {
   proposal: base,
   calendar: `${base}/kalendarz`,
+  recount: `${base}/przeliczenie`,
 }
 
 const path = (storeId: string) => `/stores/${storeId}/produce-orders`
@@ -81,5 +90,22 @@ export function useMoveProduceName(storeId: string) {
   return useMutation({
     mutationFn: (change: { nameKey: string; kindId: string | null }) =>
       api<void>(`${path(storeId)}/calendar/names`, { method: 'PUT', json: change }),
+  })
+}
+
+export function useProduceRecount(storeId: string) {
+  return useQuery({
+    queryKey: [...key(storeId), 'recount'],
+    queryFn: () => api<ProduceRecountList>(`${path(storeId)}/recount`),
+  })
+}
+
+export type ProduceRecountInput = { itm8: string; quantity: number; reason: ProduceRecountReason | null }
+
+/** Zapis przeliczenia wysyła od razu plik inwentaryzacji do programu sklepu. */
+export function useCountProduce(storeId: string) {
+  return useMutation({
+    mutationFn: (input: ProduceRecountInput) =>
+      api<ProduceRecountCounted>(`${path(storeId)}/recount`, { method: 'POST', json: input }),
   })
 }

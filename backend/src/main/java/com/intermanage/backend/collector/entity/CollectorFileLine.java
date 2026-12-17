@@ -37,7 +37,8 @@ public class CollectorFileLine {
     @Column(updatable = false)
     private String brand;
 
-    @Column(nullable = false, updatable = false, precision = 14, scale = 3)
+    /** Zmienia się tylko w czekającej inwentaryzacji z przeliczeń: ponowne przeliczenie podmienia ilość. */
+    @Column(nullable = false, precision = 14, scale = 3)
     private BigDecimal quantity;
 
     protected CollectorFileLine() {
@@ -51,6 +52,10 @@ public class CollectorFileLine {
         this.ean = ean;
         this.name = name;
         this.brand = brand;
+        this.quantity = quantity;
+    }
+
+    public void recount(BigDecimal quantity) {
         this.quantity = quantity;
     }
 
