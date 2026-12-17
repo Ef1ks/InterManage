@@ -36,6 +36,18 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Nowa zakładka „Do przeliczenia”: codziennie kilka warzyw i owoców, których stan w systemie wygląda na błędny (stan ujemny, towar leży, a od kilku dni się nie sprzedaje, albo na stanie więcej, niż przyszło), od największej kwoty. Policz towar na stoisku i w magazynie, wpisz ilość i „Zapisz stan”. Przeliczone artykuły zbierają się w jednej inwentaryzacji, która czeka na wgranie w Kolektory → Inwentaryzacje, a artykuł znika z listy na 3 dni.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Kolektory',
+        text: 'W Inwentaryzacjach nowa kolumna „Skąd”: z kolektora, z tabeli albo z przeliczenia warzyw.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
         topic: 'Raporty kilku sklepów',
         text: 'Ten sam towar, który w każdym sklepie ma inny kod (np. garmaż), połączysz teraz ikoną ogniwa przy artykule także w Sprzedaży za okres, w Porównaniu sprzedaży ze sklepem i w Topach. Po połączeniu jest w jednym wierszu, również na wydruku i w Excelu. Połączenie robi się raz, działa we wszystkich raportach i można je cofnąć.',
       },

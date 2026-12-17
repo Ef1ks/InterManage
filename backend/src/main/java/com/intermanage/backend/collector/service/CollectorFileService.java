@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -69,7 +70,10 @@ public class CollectorFileService {
                 : files.countLines(found.stream().map(CollectorFile::getId).toList()).stream().collect(
                         Collectors.toMap(CollectorFileRepository.LineCount::getFileId,
                                 CollectorFileRepository.LineCount::getLines));
-        return found.stream().map(file -> response(file, counts.getOrDefault(file.getId(), 0L))).toList();
+        Set<UUID> fromCollector = found.isEmpty() ? Set.of()
+                : files.findWithSources(found.stream().map(CollectorFile::getId).toList());
+        return found.stream().map(file -> response(file, counts.getOrDefault(file.getId(), 0L),
+                fromCollector.contains(file.getId()))).toList();
     }
 
     @Transactional(readOnly = true)
@@ -142,7 +146,7 @@ public class CollectorFileService {
                     ? CollectorListOutput.INVENTORY : CollectorListOutput.ORDER;
             lists.markSaved(storeId, output, listIds, "Historia: " + DAY.format(file.getCreatedAt()), actorId);
         }
-        return new CollectorFileDtos.Created(response(file, items.size()), skipped);
+        return new CollectorFileDtos.Created(response(file, items.size(), fromLists), skipped);
     }
 
     /**
@@ -176,7 +180,7 @@ public class CollectorFileService {
             throw ApiException.badRequest(kind == CollectorFile.Kind.INVENTORY
                     ? "Na liście nie ma artykułów z EAN-em do inwentaryzacji" : "Zamówienie nie ma artykułów");
         }
-        CollectorFile file = files.saveAndFlush(new CollectorFile(storeId, kind, null, null));
+        CollectorFile file = files.saveAndFlush(new CollectorFile(storeId, kind, (String) null, null));
         int position = 1;
         for (CollectorListService.Item item : items) {
             lines.save(new CollectorFileLine(file.getId(), position++, blankToNull(item.itm8()), item.ean(),
@@ -192,6 +196,46 @@ public class CollectorFileService {
         lists.published(context, listId, output);
     }
 
+    /**
+     * Przeliczenie warzyw dopisuje artykuł do czekającej inwentaryzacji sklepu z przeliczeń (bez niej zaczyna nową):
+     * kilka przeliczeń idzie jednym plikiem, gdy ktoś wgra ją w Kolektory → Inwentaryzacje. Ten sam artykuł przeliczony
+     * jeszcze raz podmienia ilość. Zwraca id inwentaryzacji.
+     */
+    @Transactional
+    public UUID addToRecount(UUID storeId, CollectorFileDtos.Item item, UUID actorId) {
+        String ean = PriceControlFile.ean(item.ean());
+        if (ean == null || item.quantity().signum() < 0 || item.quantity().compareTo(InventoryFile.MAX_QUANTITY) > 0) {
+            throw ApiException.badRequest("Artykułu " + item.name() + " nie da się dopisać do inwentaryzacji");
+        }
+        CollectorFile file = files.findOpen(storeId, CollectorFile.Origin.PRODUCE_RECOUNT).orElseGet(() ->
+                files.saveAndFlush(new CollectorFile(storeId, CollectorFile.Kind.INVENTORY,
+                        CollectorFile.Origin.PRODUCE_RECOUNT, users.getReferenceById(actorId))));
+        List<CollectorFileLine> found = files.findLines(file.getId());
+        CollectorFileLine same = found.stream().filter(line -> ean.equals(line.getEan())).findFirst().orElse(null);
+        if (same != null) {
+            same.recount(item.quantity());
+        } else {
+            lines.save(new CollectorFileLine(file.getId(), found.size() + 1, blankToNull(item.itm8()), ean,
+                    cut(item.name(), 200), item.brand() == null ? null : cut(item.brand(), 100), item.quantity()));
+        }
+        lines.flush();
+        return file.getId();
+    }
+
+    /** Czekająca inwentaryzacja z przeliczeń warzyw: id i liczba artykułów, albo {@code null}. */
+    @Transactional(readOnly = true)
+    public CollectorFileDtos.Response openRecount(UUID storeId) {
+        return files.findOpen(storeId, CollectorFile.Origin.PRODUCE_RECOUNT)
+                .map(file -> response(file, files.findLines(file.getId()).size(), false)).orElse(null);
+    }
+
+    /** Które z inwentaryzacji są już wgrane do Mercalys. */
+    @Transactional(readOnly = true)
+    public Set<UUID> loaded(Collection<UUID> ids) {
+        return ids.isEmpty() ? Set.of() : files.findAllById(ids).stream()
+                .filter(file -> file.getStatus() == CollectorFile.Status.LOADED).map(CollectorFile::getId)
+                .collect(Collectors.toSet());
+    }
     /** Plik dla programu sklepu z artykułów z historii; nazwa z chwili pobrania. */
     @Transactional(readOnly = true)
     public StoredFile file(UUID storeId, UUID id, String username) {
@@ -211,7 +255,7 @@ public class CollectorFileService {
         CollectorFile file = find(storeId, id);
         file.loaded(fileName.strip(), users.getReferenceById(actorId));
         files.flush();
-        return response(file, files.findLines(id).size());
+        return response(file, files.findLines(id).size(), files.countSources(id) > 0);
     }
 
     @Transactional(readOnly = true)
@@ -248,7 +292,9 @@ public class CollectorFileService {
 
     /** „27.11.2026 09:41 z kolektora” albo „… z tabeli”, gdy pozycja nie powstała z list kolektora. */
     private String made(CollectorFile file) {
-        return DAY.format(file.getCreatedAt()) + (files.countSources(file.getId()) > 0 ? " z kolektora" : " z tabeli")
+        String from = file.getOrigin() == CollectorFile.Origin.PRODUCE_RECOUNT ? " z przeliczenia warzyw"
+                : files.countSources(file.getId()) > 0 ? " z kolektora" : " z tabeli";
+        return DAY.format(file.getCreatedAt()) + from
                 + (file.getCreatedBy() == null ? "" : ", " + file.getCreatedBy().getDisplayName());
     }
 
@@ -267,9 +313,14 @@ public class CollectorFileService {
 
     @Transactional
     public void restore(UUID storeId, UUID id) {
-        files.findById(id).filter(file -> file.getStoreId().equals(storeId) && file.getDeletedAt() != null)
-                .orElseThrow(() -> ApiException.notFound("Nie znaleziono pozycji historii"))
-                .restore();
+        CollectorFile file = files.findById(id)
+                .filter(found -> found.getStoreId().equals(storeId) && found.getDeletedAt() != null)
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono pozycji historii"));
+        if (file.getOrigin() != null && file.getStatus() == CollectorFile.Status.WAITING
+                && files.findOpen(storeId, file.getOrigin()).isPresent()) {
+            throw ApiException.conflict("Przeliczenia warzyw zbierają się już w innej czekającej inwentaryzacji");
+        }
+        file.restore();
     }
 
     private static String title(CollectorFile file) {
@@ -281,8 +332,11 @@ public class CollectorFileService {
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono pozycji historii"));
     }
 
-    private static CollectorFileDtos.Response response(CollectorFile file, long lineCount) {
-        return new CollectorFileDtos.Response(file.getId(), file.getKind(), file.getStatus(), file.getNote(),
+    private static CollectorFileDtos.Response response(CollectorFile file, long lineCount, boolean fromCollector) {
+        CollectorFileDtos.Source source = file.getOrigin() == CollectorFile.Origin.PRODUCE_RECOUNT
+                ? CollectorFileDtos.Source.PRODUCE_RECOUNT
+                : fromCollector ? CollectorFileDtos.Source.COLLECTOR : CollectorFileDtos.Source.TABLE;
+        return new CollectorFileDtos.Response(file.getId(), file.getKind(), file.getStatus(), source, file.getNote(),
                 file.getFileName(), file.getCreatedAt(),
                 file.getCreatedBy() == null ? null : file.getCreatedBy().getDisplayName(), file.getLoadedAt(),
                 file.getLoadedBy() == null ? null : file.getLoadedBy().getDisplayName(), lineCount);

@@ -2,6 +2,8 @@ package com.intermanage.backend.collector.repository;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.domain.Limit;
@@ -23,6 +25,16 @@ public interface CollectorFileRepository extends JpaRepository<CollectorFile, UU
             select count(f) from CollectorFile f
             where f.storeId = :storeId and f.deletedAt is null and f.status = 'WAITING' and f.kind = :kind""")
     long countWaiting(UUID storeId, CollectorFile.Kind kind);
+
+    /** Czekająca pozycja, do której dopisują się kolejne artykuły (przeliczenia warzyw); najwyżej jedna na sklep. */
+    @Query("""
+            select f from CollectorFile f
+            where f.storeId = :storeId and f.origin = :origin and f.status = 'WAITING' and f.deletedAt is null""")
+    Optional<CollectorFile> findOpen(UUID storeId, CollectorFile.Origin origin);
+
+    /** Które z pozycji powstały z list kolektora. */
+    @Query(value = "select distinct file_id from collector_file_sources where file_id in (:ids)", nativeQuery = true)
+    Set<UUID> findWithSources(Collection<UUID> ids);
 
     @Query("select l from CollectorFileLine l where l.fileId = :fileId order by l.position")
     List<CollectorFileLine> findLines(UUID fileId);
