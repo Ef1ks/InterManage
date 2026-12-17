@@ -921,6 +921,7 @@ POST /basket/preview | Koszyk: podgląd
 POST /basket/xlsx | Koszyk w Excelu
 POST /table/xlsx | Tabela raportu w Excelu
 POST /table/pdf | Wydruk tabeli raportu
+GET /link-options | Łączenie artykułów sklepów: z czym połączyć
 GET /counter/stores | Raport lady: sklepy do porównania
 GET /counter | Raport lady
 GET /counter/pdf | Wydruk raportu lady

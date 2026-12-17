@@ -5,6 +5,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import com.intermanage.backend.product.dto.ArticleLinkSource;
+
 /**
  * Topy sprzedażowe. Grupy są w kolejności kodów nomenklatury, wiersze od najlepszego. {@code rankStoreId} to sklep,
  * z którego jest ranking; {@code stores} ma go na początku, dalej porównywane sklepy. {@code brands}: marki do wyboru
@@ -31,10 +33,13 @@ public record TopSalesReport(LocalDate from, LocalDate to, TopSalesMetric metric
             BigDecimal marginValue, BigDecimal marginPercent, List<Row> rows) {
     }
 
-    /** {@code others}: ten sam artykuł w porównywanych sklepach, gdy tam też jest w rankingu. */
+    /**
+     * {@code others}: ten sam artykuł (krajowy ITM8 albo połączony ręcznie) w porównywanych sklepach, gdy tam też jest
+     * w rankingu. {@code link}: do okna łączenia, bez porównania {@code null}.
+     */
     public record Row(int rank, String itm8, String ean, String name, String brand, BigDecimal quantity,
             BigDecimal saleValueGross, BigDecimal saleValueNet, BigDecimal marginValue, BigDecimal marginPercent,
-            List<OtherStore> others) {
+            List<OtherStore> others, ArticleLinkSource link) {
     }
 
     /** {@code rank}: miejsce w tej samej pozycji nomenklatury w tamtym sklepie. */

@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -37,9 +38,13 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.document.repository.DocumentLineRepository.LastSupplier;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
+import com.intermanage.backend.product.dto.ArticleLinkSource;
+import com.intermanage.backend.product.dto.ArticleLinks;
 import com.intermanage.backend.product.service.ArticleStoreLinkService;
 import com.intermanage.backend.sales.component.JoinedSales;
 import com.intermanage.backend.sales.component.JoinedSales.JoinedArticle;
+import com.intermanage.backend.sales.component.LinkedSales;
+import com.intermanage.backend.sales.component.LinkedSales.LinkedArticle;
 import com.intermanage.backend.sales.component.PeriodSalesPdf;
 import com.intermanage.backend.sales.component.PeriodSalesPdf.Section;
 import com.intermanage.backend.sales.component.PeriodSlices;
@@ -102,11 +107,13 @@ public class PeriodSalesService {
     private final XlsxWriter xlsx;
     private final CounterReportService counterReports;
     private final ArticleStoreLinkService articleLinks;
+    private final LinkedSales linkedSales;
 
     public PeriodSalesService(SaleRepository sales, NomenclatureRepository nomenclatures,
             DocumentLineRepository lines, StoreRepository stores, SupplierRepository supplierList,
             AppUserRepository users, PeriodSalesPdf reportPdf, XlsxWriter xlsx, CounterReportService counterReports,
-            ArticleStoreLinkService articleLinks) {
+            ArticleStoreLinkService articleLinks, LinkedSales linkedSales) {
+        this.linkedSales = linkedSales;
         this.sales = sales;
         this.nomenclatures = nomenclatures;
         this.lines = lines;
@@ -142,7 +149,10 @@ public class PeriodSalesService {
             return new StoreSales(id, store.getNumber(), store.getName(), sales.findCoverage(id).getLastDate(), 0,
                     null);
         }).toList();
-        return new Scope(ids, other, names, joined, new JoinedSales(ids, articleLinks.between(ids)));
+        List<UUID> paired = other == null ? ids : List.of(storeId, other);
+        ArticleLinks links = articleLinks.between(paired);
+        String otherNumber = other == null ? null : stores.findById(other).orElseThrow().getNumber();
+        return new Scope(ids, other, otherNumber, names, joined, links, new JoinedSales(paired, links));
     }
 
     /** Bieżący sklep i złączone z nim (bez powtórzeń); sklep spoza listy porównań to 403. */
@@ -212,7 +222,14 @@ public class PeriodSalesService {
                     .filter(article -> subfamilyOf(article).equals(key)).toList(), List.of(), false);
         }
         List<ArticleSales> ours = groupArticles(storeId, request, parent, unassigned);
-        List<ArticleSales> theirs = other == null ? List.of() : groupArticles(other, request, parent, unassigned);
+        List<ArticleSales> theirs = List.of();
+        if (other != null && scope.links().isEmpty()) {
+            theirs = groupArticles(other, request, parent, unassigned);
+        } else if (other != null) {
+            // Połączony artykuł stoi w naszej podrodzinie, więc grupę wybieramy dopiero po opisaniu go.
+            String key = unassigned ? UNASSIGNED : parent;
+            theirs = theirs(scope, request).stream().filter(article -> subfamilyOf(article).equals(key)).toList();
+        }
         return merged(scope, ours, theirs, false);
     }
 
@@ -226,8 +243,8 @@ public class PeriodSalesService {
     }
 
     /**
-     * Nasze artykuły z dołożoną sprzedażą drugiego sklepu (ten sam ITM8), a artykuły sprzedane tylko u niego z zerami
-     * u nas. {@code byName}: alfabetycznie, inaczej od naszej największej sprzedaży, potem od jego.
+     * Nasze artykuły z dołożoną sprzedażą drugiego sklepu (ten sam krajowy ITM8 albo artykuł połączony ręcznie, jak
+     * w {@link JoinedSales}), a artykuły sprzedane tylko u niego z zerami u nas. {@code byName}: alfabetycznie, inaczej od naszej największej sprzedaży, potem od jego.
      */
     private static List<Article> merged(Scope scope, List<ArticleSales> ours, List<ArticleSales> theirs,
             boolean byName) {
@@ -235,14 +252,12 @@ public class PeriodSalesService {
             return ours.stream().sorted(byName ? BY_NAME : BY_SALE).map(article -> article(scope, article, null))
                     .toList();
         }
-        Map<String, ArticleSales> theirByItm8 = theirs.stream()
-                .collect(Collectors.toMap(ArticleSales::getItm8, Function.identity(), (first, second) -> first));
-        Set<String> ourItm8s = ours.stream().map(ArticleSales::getItm8).collect(Collectors.toSet());
+        Map<Object, List<ArticleSales>> theirsByKey = theirs.stream().collect(Collectors.groupingBy(
+                article -> scope.join().key(1, article.getItm8()), LinkedHashMap::new, Collectors.toList()));
         List<Article> result = new ArrayList<>();
-        ours.forEach(article -> result.add(article(scope, article, theirByItm8.get(article.getItm8()))));
-        theirs.stream().filter(article -> !ourItm8s.contains(article.getItm8()))
-                .forEach(article -> result.add(new Article(article.getItm8(), article.getEan(), article.getName(),
-                        article.getBrand(), figures(List.of()), figures(List.of(article)), null)));
+        ours.forEach(article -> result.add(article(scope, article,
+                theirsByKey.remove(scope.join().key(0, article.getItm8())))));
+        theirsByKey.values().forEach(sold -> result.add(onlyTheirs(scope, sold)));
         Comparator<Article> order = byName ? ARTICLE_BY_NAME
                 : Comparator.comparing((Article article) -> article.figures().saleValueGross()).reversed()
                         .thenComparing(article -> article.other().saleValueGross(), Comparator.reverseOrder())
@@ -517,7 +532,7 @@ public class PeriodSalesService {
                 .map(entry -> new Brand(entry.getKey(), entry.getValue())).toList();
         List<ArticleSales> articles = sold.articles();
         boolean compare = other != null;
-        List<ArticleSales> theirs = compare ? filtered(other, inNomenclature(other, request), request) : List.of();
+        List<ArticleSales> theirs = compare ? theirs(scope, request) : List.of();
 
         Map<String, String> names = scope.names();
         Map<String, List<ArticleSales>> ours = bySubfamily(articles);
@@ -590,6 +605,13 @@ public class PeriodSalesService {
                     filtered.get(store).size(), figures(filtered.get(store)));
         }).toList();
         return new Ours(List.copyOf(inNomenclature), List.copyOf(join.join(all, filtered)), totals);
+    }
+
+    /** Sprzedaż sklepu porównania z tymi samymi filtrami; artykuł połączony z naszym ma nasz opis i podrodzinę. */
+    private List<ArticleSales> theirs(Scope scope, PeriodSalesRequest request) {
+        List<String> codes = present(request.nomenclatures());
+        return filtered(scope.other(), linkedSales.sumArticles(scope.ids().getFirst(), scope.other(), request.from(),
+                request.to(), scope.links()).stream().filter(article -> inCodes(article, codes)).toList(), request);
     }
 
     /** Sprzedaż artykułów sklepu w okresie, tylko z wybranej nomenklatury (początek kodu podrodziny). */
@@ -692,12 +714,32 @@ public class PeriodSalesService {
         return code == null || code.length() != SUBFAMILY_LENGTH ? UNASSIGNED : code;
     }
 
-    /** Artykuł z naszą sprzedażą; {@code theirs} to ten sam ITM8 w drugim sklepie ({@code null} bez porównania). */
-    private static Article article(Scope scope, ArticleSales article, ArticleSales theirs) {
-        UUID local = article instanceof JoinedArticle joined ? joined.foreignStore() : null;
+    /** Artykuł z naszą sprzedażą; {@code theirs}: ten sam towar w drugim sklepie, {@code null} = nie sprzedał go. */
+    private static Article article(Scope scope, ArticleSales article, List<ArticleSales> theirs) {
+        UUID local = null;
+        ArticleLinkSource link = null;
+        if (article instanceof JoinedArticle joined) {
+            local = joined.foreignStore();
+            link = joined.link();
+        } else if (scope.other() != null) {
+            UUID storeId = scope.ids().getFirst();
+            link = new ArticleLinkSource(storeId, article.getItm8(),
+                    scope.links().linkId(storeId, article.getItm8()) != null, theirs == null);
+        }
         return new Article(article.getItm8(), article.getEan(), article.getName(), article.getBrand(),
-                figures(List.of(article)), theirs == null ? null : figures(List.of(theirs)),
-                local == null ? null : scope.numberOf(local));
+                figures(List.of(article)), theirs == null ? null : figures(theirs),
+                local == null ? null : scope.numberOf(local), link);
+    }
+
+    /** Artykuł sprzedany tylko w sklepie porównania; połączony z naszym pokazuje nasz ITM8. */
+    private static Article onlyTheirs(Scope scope, List<ArticleSales> sold) {
+        ArticleSales article = sold.getFirst();
+        String ourItm8 = article instanceof LinkedArticle linked ? linked.ourItm8() : null;
+        String itm8 = ourItm8 != null ? ourItm8 : article.getItm8();
+        return new Article(itm8, article.getEan(), article.getName(), article.getBrand(), figures(List.of()),
+                figures(sold), ourItm8 == null && JoinedSales.isLocal(itm8) ? scope.otherNumber() : null,
+                new ArticleLinkSource(ourItm8 != null ? scope.ids().getFirst() : scope.other(), itm8,
+                        ourItm8 != null, ourItm8 == null));
     }
 
     private static Figures figures(List<ArticleSales> articles) {
@@ -760,10 +802,11 @@ public class PeriodSalesService {
 
     /**
      * {@code ids}: bieżący sklep i złączone, {@code other}: sklep porównania, {@code names}: nazwy nomenklatury,
-     * {@code joined}: opisy złączonych sklepów bez liczb (puste bez złączenia).
+     * {@code joined}: opisy złączonych sklepów bez liczb (puste bez złączenia), {@code links} i {@code join}:
+     * połączenia artykułów złączonych sklepów albo naszego (0) i sklepu porównania (1).
      */
-    private record Scope(List<UUID> ids, UUID other, Map<String, String> names, List<StoreSales> joined,
-            JoinedSales join) {
+    private record Scope(List<UUID> ids, UUID other, String otherNumber, Map<String, String> names,
+            List<StoreSales> joined, ArticleLinks links, JoinedSales join) {
 
         boolean isJoined() {
             return ids.size() > 1;

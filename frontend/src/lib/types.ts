@@ -1590,6 +1590,8 @@ export type SalesComparisonRow = {
   leaflets: ArticleLeafletMark[]
   /** Stan, rotacja i ostatnia dostawa artykułu z kartoteki (przy nomenklaturze i spoza kartoteki null). */
   stock?: ComparisonArticleStock | null
+  /** Artykuł do okna łączenia przy porównaniu ze sklepem; jego sklep inny niż bieżący = kod tamtego sklepu. */
+  link?: ArticleLinkSource | null
 }
 
 export type ComparisonArticleStock = {
@@ -1649,6 +1651,38 @@ export type NomenclatureOption = {
   level: Exclude<SalesComparisonLevel, 'PRODUCT'>
 }
 
+/** Artykuł wiersza raportu kilku sklepów do okna łączenia: `itm8` w sklepie `storeId`. */
+export type ArticleLinkSource = {
+  storeId: string
+  itm8: string
+  /** Połączony ręcznie z artykułem innego sklepu. */
+  linked: boolean
+  /** Któryś sklep raportu nie ma w wierszu swojego artykułu. */
+  missing: boolean
+}
+
+type ArticleLinkOptionStore = { id: string; number: string; name: string }
+type ArticleLinkOptionItem = {
+  itm8: string
+  name: string | null
+  brand: string | null
+  nomenclature: string | null
+  hint: string | null
+}
+
+export type ArticleLinkOptions = {
+  store: ArticleLinkOptionStore
+  item: Omit<ArticleLinkOptionItem, 'hint'>
+  targets: {
+    store: ArticleLinkOptionStore
+    linked: Omit<ArticleLinkOptionItem, 'hint'> | null
+    linkId: string | null
+    /** Ten sam krajowy ITM8, który raporty łączą bez ręcznego połączenia. */
+    same: Omit<ArticleLinkOptionItem, 'hint'> | null
+    candidates: ArticleLinkOptionItem[]
+  }[]
+}
+
 export type TopSalesMetric = 'QUANTITY' | 'MARGIN' | 'MARGIN_PERCENT'
 export type TopSalesLevel = 'STORE' | 'REGION' | 'FAMILY' | 'SUBFAMILY'
 
@@ -1675,6 +1709,8 @@ export type TopSalesRow = {
   marginValue: number
   marginPercent: number | null
   others: TopSalesOtherStore[]
+  /** Do okna łączenia; bez porównania `null`. */
+  link: ArticleLinkSource | null
 }
 
 export type TopSalesGroup = {
@@ -1719,10 +1755,12 @@ export type PeriodSalesArticle = {
   name: string | null
   brand: string | null
   figures: PeriodSalesFigures
-  /** Ten sam ITM8 w sklepie porównania; `null` bez porównania. */
+  /** Ten sam krajowy ITM8 albo połączony artykuł w sklepie porównania; `null` bez porównania. */
   other: PeriodSalesFigures | null
   /** Numer innego złączonego sklepu, gdy to jego lokalny ITM8 (u nas ten kod to inny towar). */
   localStore: string | null
+  /** Do okna łączenia; w raporcie jednego sklepu `null`. */
+  link: ArticleLinkSource | null
 }
 
 /** Sklep w złączonej sprzedaży; `lastSaleDate`: do kiedy ma wgraną sprzedaż. */

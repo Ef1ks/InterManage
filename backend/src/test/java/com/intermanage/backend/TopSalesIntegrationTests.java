@@ -156,6 +156,33 @@ class TopSalesIntegrationTests {
                 .andExpect(status().isForbidden());
     }
 
+    /** Artykuł o innym kodzie w sklepie zaprzyjaźnionym stoi w topie obok naszego dopiero po połączeniu. */
+    @Test
+    void linkedArticleOfFriendlyStoreStandsNextToOurs() throws Exception {
+        String ours = "0000099000001";
+        String theirs = "0000099000002";
+        String friend = createStore();
+        jdbc.update("""
+                insert into store_partners (store_id, partner_store_id, invited_at, accepted_at)
+                values (?::uuid, ?::uuid, now(), now())""", friend, store);
+        sale(store, salesImport, ours, "2026-10-05", 10, "5.00", "10.00");
+        sale(friend, salesImport(friend), theirs, "2026-10-05", 20, "5.00", "10.00");
+        String top = url("metric=QUANTITY&level=STORE&compareStores=" + friend);
+
+        mvc.perform(get(top).cookie(owner))
+                .andExpect(jsonPath("$.groups[0].rows[0].others", hasSize(0)))
+                .andExpect(jsonPath("$.groups[0].rows[0].link.missing").value(true));
+        jdbc.update("""
+                insert into article_store_links (id, store_id, itm8, linked_store_id, linked_itm8, created_at)
+                values (gen_random_uuid(), ?::uuid, ?, ?::uuid, ?, now())""", store, ours, friend, theirs);
+        mvc.perform(get(top).cookie(owner))
+                .andExpect(jsonPath("$.groups[0].rows[0].others[0].quantity").value(20.0))
+                .andExpect(jsonPath("$.groups[0].rows[0].link.linked").value(true))
+                .andExpect(jsonPath("$.groups[0].rows[0].link.missing").value(false));
+        mvc.perform(get(url("metric=QUANTITY&level=STORE")).cookie(owner))
+                .andExpect(jsonPath("$.groups[0].rows[0].link").doesNotExist());
+    }
+
     @Test
     void skipsRegionsThatAreNotGoods() throws Exception {
         sale(store, salesImport, BEST, "2026-10-05", 10, "5.00", "10.00");

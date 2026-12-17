@@ -30,6 +30,10 @@ import com.intermanage.backend.document.repository.DocumentLineRepository.LastSu
 import com.intermanage.backend.nomenclature.entity.Nomenclature;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.promotion.service.PromotionReportService;
+import com.intermanage.backend.product.dto.ArticleLinkSource;
+import com.intermanage.backend.product.dto.ArticleLinks;
+import com.intermanage.backend.product.service.ArticleStoreLinkService;
+import com.intermanage.backend.sales.component.JoinedSales;
 import com.intermanage.backend.sales.component.RegionGroups;
 import com.intermanage.backend.sales.component.TopSalesPdf;
 import com.intermanage.backend.sales.dto.TopSalesLevel;
@@ -81,11 +85,13 @@ public class TopSalesService {
     private final SupplierRepository supplierList;
     private final AppUserRepository users;
     private final TopSalesPdf reportPdf;
+    private final ArticleStoreLinkService articleLinks;
 
     public TopSalesService(SaleRepository sales, PromotionReportService promotions,
             NomenclatureRepository nomenclatures, StoreRepository stores, StorePartnerRepository partners,
             DocumentLineRepository lines, SupplierRepository supplierList, AppUserRepository users,
-            TopSalesPdf reportPdf) {
+            TopSalesPdf reportPdf, ArticleStoreLinkService articleLinks) {
+        this.articleLinks = articleLinks;
         this.lines = lines;
         this.supplierList = supplierList;
         this.users = users;
@@ -152,10 +158,16 @@ public class TopSalesService {
 
         Map<String, String> names = nomenclatures.findAllByStore(ranked).stream()
                 .collect(Collectors.toMap(Nomenclature::getCode, Nomenclature::getName));
-        Map<UUID, Standing> others = new HashMap<>(standings);
-        others.remove(ranked);
+        List<UUID> order = new ArrayList<>(List.of(ranked));
+        storeIds.stream().filter(id -> !id.equals(ranked)).forEach(order::add);
+        ArticleLinks links = articleLinks.between(order);
+        JoinedSales join = new JoinedSales(order, links);
+        List<Elsewhere> others = new ArrayList<>();
+        for (int store = 1; store < order.size(); store++) {
+            others.add(new Elsewhere(order.get(store), standings.get(order.get(store)).places(join, store)));
+        }
         List<Group> groups = standings.get(ranked).groups.entrySet().stream()
-                .map(entry -> group(entry.getKey(), entry.getValue(), names, limit, others))
+                .map(entry -> group(entry.getKey(), entry.getValue(), names, limit, others, join, links, ranked))
                 .toList();
         return new TopSalesReport(from, to, metric, level, limit, minQuantity, MAX_PROMOTION_MARGIN_PERCENT, ranked,
                 shown, groups, standings.get(ranked).brands);
@@ -328,17 +340,20 @@ public class TopSalesService {
     }
 
     private static Group group(String code, List<ArticleSales> articles, Map<String, String> names, int limit,
-            Map<UUID, Standing> others) {
+            List<Elsewhere> others, JoinedSales join, ArticleLinks links, UUID ranked) {
         List<Row> rows = new ArrayList<>();
         for (ArticleSales article : articles.subList(0, Math.min(limit, articles.size()))) {
-            List<OtherStore> elsewhere = others.entrySet().stream()
-                    .map(entry -> entry.getValue().find(entry.getKey(), article.getItm8()))
+            Object key = join.key(0, article.getItm8());
+            List<OtherStore> elsewhere = others.stream()
+                    .map(other -> other.find(key))
                     .filter(Objects::nonNull)
                     .toList();
             BigDecimal net = article.getSaleValueNet();
             rows.add(new Row(rows.size() + 1, article.getItm8(), article.getEan(), article.getName(),
                     article.getBrand(), article.getQuantity(), article.getSaleValueGross(), net,
-                    article.getMarginValue(), Percent.of(article.getMarginValue(), article.getSaleValueGross()), elsewhere));
+                    article.getMarginValue(), Percent.of(article.getMarginValue(), article.getSaleValueGross()),
+                    elsewhere, others.isEmpty() ? null : new ArticleLinkSource(ranked, article.getItm8(),
+                            links.linkId(ranked, article.getItm8()) != null, elsewhere.size() < others.size())));
         }
         BigDecimal net = sum(articles, ArticleSales::getSaleValueNet);
         BigDecimal margin = sum(articles, ArticleSales::getMarginValue);
@@ -374,8 +389,20 @@ public class TopSalesService {
             return places.size();
         }
 
-        OtherStore find(UUID storeId, String itm8) {
-            OtherPlace place = places.get(itm8);
+        /** Miejsca po kluczu wspólnym dla połączonych artykułów; przy dwóch artykułach z jednym kluczem lepsze. */
+        Map<Object, OtherPlace> places(JoinedSales join, int store) {
+            Map<Object, OtherPlace> result = new HashMap<>();
+            places.forEach((itm8, place) -> result.merge(join.key(store, itm8), place,
+                    (first, second) -> first.rank <= second.rank ? first : second));
+            return result;
+        }
+    }
+
+    /** Ranking porównywanego sklepu po kluczu artykułu ({@link JoinedSales#key}). */
+    private record Elsewhere(UUID storeId, Map<Object, OtherPlace> places) {
+
+        OtherStore find(Object key) {
+            OtherPlace place = places.get(key);
             if (place == null) {
                 return null;
             }

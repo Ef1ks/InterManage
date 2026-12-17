@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,9 +32,15 @@ import com.intermanage.backend.sales.dto.ComparisonChange;
 import com.intermanage.backend.sales.dto.SalesScope;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.pricecheck.repository.CadencierImportRepository;
+import com.intermanage.backend.product.dto.ArticleLinkSource;
+import com.intermanage.backend.product.dto.ArticleLinks;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ArticleMergeRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.product.service.ArticleStoreLinkService;
+import com.intermanage.backend.sales.component.JoinedSales;
+import com.intermanage.backend.sales.component.LinkedSales;
+import com.intermanage.backend.sales.component.LinkedSales.LinkedArticle;
 import com.intermanage.backend.promotion.repository.PromotionSetupRepository;
 import com.intermanage.backend.promotion.service.PromotionReportService;
 import com.intermanage.backend.mea.entity.MeaDocument;
@@ -93,15 +100,20 @@ public class SalesReportService {
     private final CadPriceService cadPrices;
     private final PromotionSetupRepository promotionPrices;
     private final DataEntryCatalogRepository catalog;
+    private final ArticleStoreLinkService articleLinks;
+    private final LinkedSales linkedSales;
 
     public SalesReportService(SaleRepository sales, SalesImportRepository imports, ProductRepository products,
             NomenclatureRepository nomenclatures, SalesMapper salesMapper, NomenclatureMapper nomenclatureMapper,
             DocumentLineRepository documentLines, CadencierImportRepository cadencier,
             CounterReportService counterReports, MeaDocumentRepository meaDocuments, ArticleMergeRepository merges,
-            CadPriceService cadPrices, PromotionSetupRepository promotionPrices, DataEntryCatalogRepository catalog) {
+            CadPriceService cadPrices, PromotionSetupRepository promotionPrices, DataEntryCatalogRepository catalog,
+            ArticleStoreLinkService articleLinks, LinkedSales linkedSales) {
         this.cadPrices = cadPrices;
         this.catalog = catalog;
         this.promotionPrices = promotionPrices;
+        this.articleLinks = articleLinks;
+        this.linkedSales = linkedSales;
         this.meaDocuments = meaDocuments;
         this.merges = merges;
         this.cadencier = cadencier;
@@ -134,7 +146,7 @@ public class SalesReportService {
 
     /**
      * Jak wyżej, a z {@code otherStoreId} każdy wiersz dostaje sprzedaż drugiego sklepu w aktualnym okresie (ten sam
-     * kod nomenklatury albo ITM8). Pozycje, które sprzedał tylko drugi sklep, dochodzą z zerami u nas. Drugi sklep
+     * kod nomenklatury, krajowy ITM8 albo artykuł połączony ręcznie). Pozycje, które sprzedał tylko drugi sklep, dochodzą z zerami u nas. Drugi sklep
      * musi być dostępny użytkownikowi albo zaprzyjaźniony (jak w raporcie lady), inaczej 403. {@code scope} zostawia
      * w wierszach tylko sprzedaż z dni promocji albo całość bez niej (bez porównania z innym sklepem); filtr zmiany
      * liczy się z całej sprzedaży artykułu.
@@ -160,19 +172,27 @@ public class SalesReportService {
         SalesFigures otherTotal = null;
         if (withOther) {
             // Drugi sklep tylko w aktualnym okresie: poprzedni to jeden dzień bez sprzedaży, więc nic nie czyta.
-            List<SalesComparisonRow> theirs = query(otherStoreId, NO_SALES_DAY, NO_SALES_DAY, currentFrom, currentTo,
-                    code, unassigned, codes, ComparisonChange.ALL.name()).stream().map(SalesReportService::toRow)
-                    .toList();
+            ArticleLinks links = articleLinks.between(List.of(storeId, otherStoreId));
+            List<SalesComparisonRow> theirs = links.isEmpty()
+                    ? query(otherStoreId, NO_SALES_DAY, NO_SALES_DAY, currentFrom, currentTo, code, unassigned, codes,
+                            ComparisonChange.ALL.name()).stream().map(SalesReportService::toRow).toList()
+                    : linkedRows(storeId, otherStoreId, currentFrom, currentTo, links, level, code, unassigned, codes);
             // Z filtrem zmiany zostają tylko nasze pozycje: to, co sprzedał tylko drugi sklep, nie spadło ani nie wzrosło.
-            rows = withOther(rows, theirs, level, ComparisonChange.ALL.name().equals(changeName));
+            rows = withOther(storeId, otherStoreId, rows, theirs, level, links,
+                    ComparisonChange.ALL.name().equals(changeName));
             otherTotal = rows.stream().map(SalesComparisonRow::other).reduce(SalesFigures.ZERO, SalesFigures::plus);
         } else if (scope != null && scope != SalesScope.ALL) {
             rows = withScope(storeId, rows, scope, level, code, unassigned, codes, previousFrom, previousTo,
                     currentFrom, currentTo);
         }
         if (level == Level.PRODUCT) {
-            rows = withLeaflets(storeId, rows, previousFrom, previousTo, currentFrom, currentTo);
-            rows = withStock(storeId, rows);
+            // Lokalny kod drugiego sklepu to u nas inny towar, więc nie dostaje naszych gazetek ani stanu.
+            Map<Boolean, List<SalesComparisonRow>> foreign = rows.stream()
+                    .collect(Collectors.partitioningBy(row -> row.link() != null
+                            && !row.link().storeId().equals(storeId) && JoinedSales.isLocal(row.code())));
+            List<SalesComparisonRow> known = withLeaflets(storeId, foreign.get(false), previousFrom, previousTo,
+                    currentFrom, currentTo);
+            rows = Stream.concat(withStock(storeId, known).stream(), foreign.get(true).stream()).toList();
         }
         SalesFigures previousTotal = rows.stream().map(SalesComparisonRow::previous)
                 .reduce(SalesFigures.ZERO, SalesFigures::plus);
@@ -400,22 +420,80 @@ public class SalesReportService {
     }
 
     /**
-     * Nasze wiersze z aktualną sprzedażą drugiego sklepu (po kodzie nomenklatury albo ITM8). To, co sprzedał tylko
-     * drugi sklep, dochodzi z zerami u nas: pozycje nomenklatury na swoje miejsce wg kodu, artykuły na koniec.
+     * Poziom drugiego sklepu, gdy są połączone artykuły: połączony liczy się w naszej podrodzinie i pod naszym ITM8
+     * ({@link LinkedSales}), więc zamiast zapytania o poziom sumujemy artykuły w pamięci.
      */
-    static List<SalesComparisonRow> withOther(List<SalesComparisonRow> ours, List<SalesComparisonRow> theirs,
-            Level level, boolean addTheirsOnly) {
-        Map<String, SalesComparisonRow> byCode = new LinkedHashMap<>();
-        theirs.forEach(row -> byCode.put(row.code(), row));
+    private List<SalesComparisonRow> linkedRows(UUID storeId, UUID otherStoreId, LocalDate from, LocalDate to,
+            ArticleLinks links, Level level, String code, boolean unassigned, String[] filter) {
+        Map<String, String> names = new HashMap<>();
+        if (level != Level.PRODUCT) {
+            nomenclatures.findAllByStore(otherStoreId).forEach(item -> names.put(item.getCode(), item.getName()));
+        }
+        Map<Object, SalesComparisonRow> rows = new LinkedHashMap<>();
+        linkedSales.sumArticles(storeId, otherStoreId, from, to, links).stream()
+                .filter(article -> inGroup(article.getSubfamilyCode(), code, unassigned, filter))
+                .sorted(Comparator.comparing(SaleRepository.ArticleSales::getSaleValueGross).reversed()
+                        .thenComparing(SaleRepository.ArticleSales::getItm8))
+                .forEach(article -> {
+                    SalesFigures figures = new SalesFigures(article.getQuantity(), article.getCostValue(),
+                            article.getSaleValueGross(), article.getSaleValueNet(), article.getMarginValue());
+                    SalesComparisonRow row = level == Level.PRODUCT ? linkedRow(storeId, article, figures)
+                            : groupRow(article.getSubfamilyCode(), code.length() + 2, names, figures);
+                    rows.merge(pairKey(row, level, otherStoreId), row, (first, second) -> first
+                            .withFigures(first.previous(), first.current().plus(second.current())));
+                });
+        return List.copyOf(rows.values());
+    }
+
+    private static SalesComparisonRow linkedRow(UUID storeId, SaleRepository.ArticleSales article,
+            SalesFigures figures) {
+        String ourItm8 = article instanceof LinkedArticle linked ? linked.ourItm8() : null;
+        return new SalesComparisonRow(ourItm8 != null ? ourItm8 : article.getItm8(), article.getName(),
+                article.getEan(), article.getBrand(), SalesFigures.ZERO, figures)
+                .withOther(null, ourItm8 == null ? null : new ArticleLinkSource(storeId, ourItm8, true, false));
+    }
+
+    private static SalesComparisonRow groupRow(String subfamily, int length, Map<String, String> names,
+            SalesFigures figures) {
+        String code = subfamily == null ? "" : subfamily.substring(0, Math.min(subfamily.length(), length));
+        return new SalesComparisonRow(code, names.get(code), null, null, SalesFigures.ZERO, figures);
+    }
+
+    private static boolean inGroup(String subfamily, String code, boolean unassigned, String[] filter) {
+        if (filter.length > 0 && (subfamily == null || Arrays.stream(filter).noneMatch(subfamily::startsWith))) {
+            return false;
+        }
+        return unassigned ? subfamily == null : code.isEmpty() || (subfamily != null && subfamily.startsWith(code));
+    }
+
+    /**
+     * Klucz, po którym wiersz drugiego sklepu trafia do naszego: kod nomenklatury, krajowy ITM8 albo nasz ITM8
+     * połączonego artykułu. Niepołączony lokalny ITM8 drugiego sklepu to inny towar niż nasz z tym samym kodem.
+     */
+    private static Object pairKey(SalesComparisonRow row, Level level, UUID otherStoreId) {
+        return level == Level.PRODUCT && row.link() == null && JoinedSales.isLocal(row.code())
+                ? List.of(row.code(), otherStoreId) : row.code();
+    }
+
+    /**
+     * Nasze wiersze z aktualną sprzedażą drugiego sklepu ({@link #pairKey}). To, co sprzedał tylko drugi sklep,
+     * dochodzi z zerami u nas: pozycje nomenklatury na swoje miejsce wg kodu, artykuły na koniec.
+     */
+    private static List<SalesComparisonRow> withOther(UUID storeId, UUID otherStoreId, List<SalesComparisonRow> ours,
+            List<SalesComparisonRow> theirs, Level level, ArticleLinks links, boolean addTheirsOnly) {
+        Map<Object, SalesComparisonRow> byKey = new LinkedHashMap<>();
+        theirs.forEach(row -> byKey.put(pairKey(row, level, otherStoreId), row));
         List<SalesComparisonRow> result = new ArrayList<>();
         for (SalesComparisonRow row : ours) {
-            SalesComparisonRow other = byCode.remove(row.code());
-            result.add(new SalesComparisonRow(row.code(), row.name(), row.ean(), row.brand(), row.previous(),
-                    row.current(), other == null ? SalesFigures.ZERO : other.current()));
+            SalesComparisonRow other = byKey.remove(row.code());
+            result.add(row.withOther(other == null ? SalesFigures.ZERO : other.current(),
+                    level != Level.PRODUCT ? null : new ArticleLinkSource(storeId, row.code(),
+                            links.linkId(storeId, row.code()) != null, other == null)));
         }
         if (addTheirsOnly) {
-            byCode.values().forEach(row -> result.add(new SalesComparisonRow(row.code(), row.name(), row.ean(),
-                    row.brand(), SalesFigures.ZERO, SalesFigures.ZERO, row.current())));
+            byKey.values().forEach(row -> result.add(row.withFigures(SalesFigures.ZERO, SalesFigures.ZERO)
+                    .withOther(row.current(), level != Level.PRODUCT || row.link() != null ? row.link()
+                            : new ArticleLinkSource(otherStoreId, row.code(), false, true))));
         }
         if (level != Level.PRODUCT) {
             // Pusty kod (sprzedaż bez nomenklatury) zawsze na końcu.

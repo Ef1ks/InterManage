@@ -12,6 +12,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ArticleLinkButton, ReportArticleLinks } from '@/features/article-links/ReportArticleLinks'
 import { formatMoney, formatQuantity } from '@/features/documents/format'
 import {
   type PeriodSalesPrint,
@@ -169,6 +170,9 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
       .slice(0, MAX_JOINED)
   }, [params, storeOptions.data])
   const joined = joinStores.length > 0
+  const linkStores = (storeOptions.data ?? []).filter((option) =>
+    joined ? joinStores.includes(option.id) : option.id === params.get('sklep'),
+  )
   const otherStore = joined ? null : (storeOptions.data?.find((option) => option.id === params.get('sklep')) ?? null)
 
   const lastSaleDate = lastCompleteDay(overview.data?.lastSaleDate)
@@ -503,6 +507,13 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
               : 'Okresy widać niżej na stronie. Wydruk i Excel mają najpierw zestawienie okresów, potem tabelę każdego okresu ze sprzedażą (udział w okresie).'}
             {otherStore && <> Wydruk PDF ma tylko nasz sklep, Excel ma też kolumny sklepu {otherStore.number}.</>}
             {joined && <> Liczby to suma wybranych sklepów, a wykres artykułu pokazuje tylko ten sklep.</>}
+            {linkStores.length > 0 && (
+              <>
+                {' '}
+                Ten sam towar z różnymi kodami w sklepach (garmaż, mięso, pieczywo) połączysz ikoną ogniwa przy
+                artykule: będzie w jednym wierszu tutaj, na wydruku i w Excelu.
+              </>
+            )}
             {tooManySlices && (
               <span className="text-amber-700 dark:text-amber-300">
                 {' '}
@@ -545,19 +556,23 @@ export function PeriodSalesReport({ storeId }: { storeId: string }) {
           ) : !table.data ? (
             <LoadingPanel className="h-72 rounded-xl" />
           ) : (
-            <Results
-              key={depth}
-              depth={depth}
-              storeId={storeId}
-              query={focusQuery}
-              regions={table.data.regions}
-              total={table.data.total}
-              compare={otherStore && table.data.otherTotal ? { store: otherStore, total: table.data.otherTotal } : null}
-              groupCharts={!articleFilters && !joined}
-              filter={filter}
-              lastSaleDate={lastSaleDate}
-              refreshing={table.isFetching}
-            />
+            <ReportArticleLinks storeId={storeId} stores={linkStores} range={range}>
+              <Results
+                key={depth}
+                depth={depth}
+                storeId={storeId}
+                query={focusQuery}
+                regions={table.data.regions}
+                total={table.data.total}
+                compare={
+                  otherStore && table.data.otherTotal ? { store: otherStore, total: table.data.otherTotal } : null
+                }
+                groupCharts={!articleFilters && !joined}
+                filter={filter}
+                lastSaleDate={lastSaleDate}
+                refreshing={table.isFetching}
+              />
+            </ReportArticleLinks>
           )}
         </>
       )}
@@ -1008,7 +1023,7 @@ function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; f
   }
   const rows = (visible ?? []).map((article, index) => (
     <Fragment key={`${article.itm8} ${article.localStore ?? ''}`}>
-      <TableRow className={cn('bg-card hover:bg-muted', index % 2 === 1 && 'bg-muted/40')}>
+      <TableRow className={cn('group bg-card hover:bg-muted', index % 2 === 1 && 'bg-muted/40')}>
         <TableCell
           className="sticky left-0 z-10 bg-inherit py-2 pr-4 whitespace-normal"
           style={{ paddingLeft: indent(depth) }}
@@ -1029,6 +1044,7 @@ function ArticleRows({ parent, depth, flat }: { parent: string; depth: number; f
                   .join(' · ')}
               </span>
             </span>
+            <ArticleLinkButton link={article.link} name={article.name} />
             {openChart && !article.localStore && (
               <ChartButton
                 onClick={() =>

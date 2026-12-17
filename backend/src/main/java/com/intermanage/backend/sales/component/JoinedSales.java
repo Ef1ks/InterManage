@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
+import com.intermanage.backend.product.dto.ArticleLinkSource;
 import com.intermanage.backend.product.dto.ArticleLinks;
 import com.intermanage.backend.sales.repository.SaleRepository.ArticleSales;
 
@@ -34,10 +35,17 @@ public final class JoinedSales {
     private record Key(String itm8, UUID owner) {
     }
 
-    /** Artykuł z sumą sklepów. {@code foreignStore}: sklep lokalnego ITM8, gdy to nie bieżący, inaczej {@code null}. */
+    private record Sold(UUID store, ArticleSales article) {
+    }
+
+    /**
+     * Artykuł z sumą sklepów. {@code foreignStore}: sklep lokalnego ITM8, gdy to nie bieżący, inaczej {@code null}.
+     * {@code link}: artykuł pierwszego sklepu, który go sprzedał, do okna łączenia.
+     */
     public record JoinedArticle(String getItm8, UUID foreignStore, String getSubfamilyCode, String getName,
             String getEan, String getBrand, BigDecimal getQuantity, BigDecimal getCostValue,
-            BigDecimal getSaleValueGross, BigDecimal getSaleValueNet, BigDecimal getMarginValue)
+            BigDecimal getSaleValueGross, BigDecimal getSaleValueNet, BigDecimal getMarginValue,
+            ArticleLinkSource link)
             implements ArticleSales {
     }
 
@@ -57,27 +65,35 @@ public final class JoinedSales {
      * żeby po filtrze dostawcy artykuł nie zmienił podrodziny.
      */
     public List<JoinedArticle> join(List<List<ArticleSales>> all, List<List<ArticleSales>> summed) {
-        Map<Key, List<ArticleSales>> details = grouped(all);
+        Map<Key, List<Sold>> details = grouped(all);
         List<JoinedArticle> result = new ArrayList<>();
-        grouped(summed).forEach((key, sales) -> {
-            List<ArticleSales> described = details.get(key);
+        grouped(summed).forEach((key, sold) -> {
+            List<ArticleSales> sales = sold.stream().map(Sold::article).toList();
+            List<ArticleSales> described = details.get(key).stream().map(Sold::article).toList();
             result.add(new JoinedArticle(key.itm8(),
                     key.owner() == null || key.owner().equals(stores.getFirst()) ? null : key.owner(),
                     first(described, ArticleSales::getSubfamilyCode), first(described, ArticleSales::getName),
                     first(described, ArticleSales::getEan), first(described, ArticleSales::getBrand),
                     sum(sales, ArticleSales::getQuantity), sum(sales, ArticleSales::getCostValue),
                     sum(sales, ArticleSales::getSaleValueGross), sum(sales, ArticleSales::getSaleValueNet),
-                    sum(sales, ArticleSales::getMarginValue)));
+                    sum(sales, ArticleSales::getMarginValue), link(details.get(key))));
         });
         return result;
     }
 
-    private Map<Key, List<ArticleSales>> grouped(List<List<ArticleSales>> perStore) {
-        Map<Key, List<ArticleSales>> result = new LinkedHashMap<>();
+    private ArticleLinkSource link(List<Sold> sold) {
+        Sold first = sold.getFirst();
+        return new ArticleLinkSource(first.store(), first.article().getItm8(),
+                sold.stream().anyMatch(item -> links.linkId(item.store(), item.article().getItm8()) != null),
+                sold.stream().map(Sold::store).distinct().count() < stores.size());
+    }
+
+    private Map<Key, List<Sold>> grouped(List<List<ArticleSales>> perStore) {
+        Map<Key, List<Sold>> result = new LinkedHashMap<>();
         for (int store = 0; store < perStore.size(); store++) {
             for (ArticleSales article : perStore.get(store)) {
                 result.computeIfAbsent(keyOf(stores.get(store), article.getItm8()), key -> new ArrayList<>(1))
-                        .add(article);
+                        .add(new Sold(stores.get(store), article));
             }
         }
         return result;
@@ -88,15 +104,13 @@ public final class JoinedSales {
         if (!isLocal(linked)) {
             return new Key(linked, null);
         }
-        if (links.linkId(store, itm8) == null) {
-            return new Key(linked, store);
-        }
-        // Połączenie samych lokalnych kodów: właścicielem jest pierwszy sklep, od którego grupa ma klucz.
-        return new Key(linked, stores.stream().filter(id -> linked.equals(links.member(linked, id))).findFirst()
-                .orElse(store));
+        // Lokalny kod należy do sklepu, od którego grupa ma klucz: w innym sklepie ten sam kod to inny towar.
+        UUID owner = links.keyStore(store, itm8);
+        return new Key(linked, owner == null ? store : owner);
     }
 
-    private static boolean isLocal(String itm8) {
+    /** Kod nadany w sklepie ({@code 99…}): w każdym sklepie to inny towar. */
+    public static boolean isLocal(String itm8) {
         return itm8.replaceFirst("^0+", "").startsWith(LOCAL_PREFIX);
     }
 
