@@ -455,7 +455,7 @@ public class ChatService {
             throw ApiException.badRequest("Wybierz inną osobę");
         }
         AppUser me = user(userId);
-        AppUser other = byId(candidates(me, null)).get(otherId);
+        AppUser other = reachable(me, otherId);
         if (other == null) {
             throw ApiException.badRequest("Z tą osobą nie porozmawiasz: nie pracuje w żadnym z Twoich sklepów");
         }
@@ -533,7 +533,7 @@ public class ChatService {
      */
     @Transactional
     public ChatDtos.Message send(UUID userId, UUID conversationId, String body, List<MultipartFile> files,
-            List<String> mentionTokens, UUID replyToId, UUID clientId) {
+            List<String> mentionTokens, UUID replyToId, UUID clientId, UUID contactId) {
         AppUser me = user(userId);
         ChatConversation conversation = visible(me, conversationId);
         if (clientId != null) {
@@ -554,7 +554,13 @@ public class ChatService {
         List<Resolved> resolved = resolveMentions(conversation, me, people, mentionTokens);
         String text = body == null ? "" : body.strip();
         List<MultipartFile> parts = files == null ? List.of() : files.stream().filter(file -> !file.isEmpty()).toList();
-        if (text.isEmpty() && parts.isEmpty()) {
+        // Kontakt: osoba z moich sklepów (albo ja), dalej niż sklepy karta nie wychodzi.
+        AppUser contact = contactId == null ? null
+                : contactId.equals(userId) ? me : byId(candidates(me, null)).get(contactId);
+        if (contactId != null && contact == null) {
+            throw ApiException.badRequest("Wyślesz kontakt tylko do osoby z Twoich sklepów");
+        }
+        if (text.isEmpty() && parts.isEmpty() && contact == null) {
             throw ApiException.badRequest("Napisz wiadomość albo dołącz plik");
         }
         if (text.length() > MAX_BODY) {
@@ -567,7 +573,7 @@ public class ChatService {
             throw ApiException.badRequest("Pliki jednej wiadomości mogą mieć razem najwyżej 10 MB");
         }
         ChatMessage message = messages.save(new ChatMessage(conversation, me, crypto.sealText(text), replyTo)
-                .withClientId(clientId));
+                .withClientId(clientId).withContact(contact));
         int images = 0;
         int gifs = 0;
         for (MultipartFile file : parts) {
@@ -613,7 +619,9 @@ public class ChatService {
         fields.put("authorId", userId);
         fields.put("authorName", me.getDisplayName());
         fields.put("mentioned", List.copyOf(mentioned));
-        fields.put("preview", notificationPreview(text, parts.size(), images, gifs));
+        String preview = contact != null && text.isEmpty() && parts.isEmpty()
+                ? "Kontakt: " + contact.getDisplayName() : notificationPreview(text, parts.size(), images, gifs);
+        fields.put("preview", preview);
         fields.put("kind", conversation.getKind().name());
         String title = notificationTitle(conversation);
         if (title != null) {
@@ -624,11 +632,31 @@ public class ChatService {
         }
         announce(conversation, audience, "message", fields);
         pushMessage(conversation, me, audience, mentioned,
-                replyTo != null && replyTo.getAuthor() != null ? replyTo.getAuthor().getId() : null,
-                notificationPreview(text, parts.size(), images, gifs));
+                replyTo != null && replyTo.getAuthor() != null ? replyTo.getAuthor().getId() : null, preview);
         messages.flush();
         boolean moderator = moderates(conversation, me);
         return toMessages(List.of(message), me, moderator, avatarUrls(List.of(userId))).getFirst();
+    }
+
+    /**
+     * Osoba, do której mogę napisać i której profil widzę: z moich sklepów, z karty kontaktu, którą dostałem w widocznej
+     * rozmowie, albo z rozmowy dwóch osób, którą już mamy (osoba z karty odpisuje, choć nie mamy wspólnego sklepu).
+     * Konto wyłączone odpada. {@code null} = nie.
+     */
+    private AppUser reachable(AppUser me, UUID otherId) {
+        AppUser other = byId(candidates(me, null)).get(otherId);
+        if (other != null) {
+            return other;
+        }
+        List<UUID> storeIds = myStores(me).stream().map(Store::getId).toList();
+        boolean shared = messages.isContactSharedWith(otherId, me.getId(),
+                storeIds.isEmpty() ? List.of(new UUID(0, 0)) : storeIds);
+        if (!shared && conversations.findDirect(ChatConversation.directKey(me.getId(), otherId))
+                .filter(found -> found.getDeletedAt() == null)
+                .filter(found -> members.isMember(found.getId(), me.getId())).isEmpty()) {
+            return null;
+        }
+        return users.findWithRoleById(otherId).filter(AppUser::isEnabled).orElse(null);
     }
 
     /** Cofnięcie dla wszystkich: tylko autor (zarządzający czatem też nie cofa cudzych). */
@@ -721,7 +749,7 @@ public class ChatService {
     @Transactional(readOnly = true)
     public ChatDtos.Profile profile(UUID userId, UUID otherId, UUID currentStoreId) {
         AppUser me = user(userId);
-        AppUser other = userId.equals(otherId) ? me : byId(candidates(me, null)).get(otherId);
+        AppUser other = userId.equals(otherId) ? me : reachable(me, otherId);
         if (other == null) {
             throw ApiException.notFound("Nie ma takiej osoby w Twoich sklepach");
         }
@@ -1432,6 +1460,9 @@ public class ChatService {
         }
         boolean retracted = last.getRetractedAt() != null;
         String body = retracted ? null : crypto.openText(last.getBody());
+        if (body != null && body.isEmpty() && last.getContactName() != null) {
+            body = "Kontakt: " + last.getContactName();
+        }
         if (body != null && body.length() > PREVIEW) {
             body = body.substring(0, PREVIEW) + "…";
         }
@@ -1460,6 +1491,8 @@ public class ChatService {
                 : attachments.findOfMessages(replyIds).stream().collect(Collectors.groupingBy(
                         ChatAttachmentRepository.Summary::getMessageId, Collectors.counting()));
         Map<UUID, List<ChatDtos.Reaction>> reactionsOf = reactionsOf(messageIds, me.getId());
+        Map<UUID, String> contactPhotos = avatarUrls(list.stream().map(ChatMessage::getContactUser)
+                .filter(Objects::nonNull).map(AppUser::getId).distinct().toList());
         return list.stream().map(message -> {
             boolean retracted = message.getRetractedAt() != null;
             boolean hidden = retracted && !moderator;
@@ -1471,7 +1504,9 @@ public class ChatService {
                     !retracted && mentioningMe.contains(message.getId()),
                     !retracted && mine(message, me), retracted && canRestore(message, me),
                     hidden ? null : reply(message.getReplyTo(), replyFiles),
-                    retracted ? List.of() : reactionsOf.getOrDefault(message.getId(), List.of()));
+                    retracted ? List.of() : reactionsOf.getOrDefault(message.getId(), List.of()),
+                    hidden || message.getContactUser() == null ? null : mapper.toPerson(message.getContactUser(),
+                            contactPhotos.get(message.getContactUser().getId())));
         }).toList();
     }
 
@@ -1497,6 +1532,9 @@ public class ChatService {
         }
         boolean retracted = original.getRetractedAt() != null;
         String body = retracted ? null : crypto.openText(original.getStoredBody());
+        if (body != null && body.isEmpty() && original.getContactUser() != null) {
+            body = "Kontakt: " + original.getContactUser().getDisplayName();
+        }
         if (body != null && body.length() > PREVIEW) {
             body = body.substring(0, PREVIEW) + "…";
         }

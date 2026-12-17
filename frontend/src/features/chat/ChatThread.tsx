@@ -85,6 +85,7 @@ import {
   messageTime,
 } from './format'
 import { ProfileTrigger } from './profile'
+import { ContactCard, ContactPickerButton } from './contacts'
 import { EmojiGifPicker, ReactionPicker } from './EmojiGifPicker'
 import { clipboardFiles, isChatImage, prepareChatFiles } from './image-files'
 import { LocalImages, MessageImages, PendingImage } from './images'
@@ -791,6 +792,7 @@ function Bubble({
     !message.replyTo &&
     message.attachments.length === 0 &&
     message.mentions.length === 0 &&
+    !message.contact &&
     !outbox?.files.length &&
     emojiOnly(message.body)
 
@@ -817,7 +819,7 @@ function Bubble({
           )}
         </div>
       )}
-      <div className={cn('flex max-w-[min(36rem,78%)] flex-col', mine ? 'items-end' : 'items-start')}>
+      <div className={cn('flex max-w-[min(36rem,78%)] min-w-0 flex-col', mine ? 'items-end' : 'items-start')}>
         {showAuthor && (
           <ProfileTrigger
             userId={message.authorId}
@@ -828,7 +830,7 @@ function Bubble({
         )}
         <div
           className={cn(
-            'chat-bubble rounded-2xl px-3 py-1.5 text-[0.9rem] leading-snug break-words whitespace-pre-wrap',
+            'chat-bubble max-w-full rounded-2xl px-3 py-1.5 text-[0.9rem] leading-snug wrap-anywhere whitespace-pre-wrap',
             mine ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground',
             // Wiadomość, która mnie oznacza, odróżnia się od reszty jak w Slacku.
             message.mentionsMe &&
@@ -865,6 +867,11 @@ function Bubble({
               {message.body && (
                 <span>
                   <MentionText body={message.body} mentions={message.mentions} mine={mine} />
+                </span>
+              )}
+              {message.contact && (
+                <span className={cn('block', message.body && 'mt-1.5')}>
+                  <ContactCard person={message.contact} mine={mine && !message.retracted} meId={meId} />
                 </span>
               )}
               {queuedDocuments.length > 0 && (
@@ -1419,6 +1426,7 @@ function Composer({
         >
           <PaperclipIcon />
         </Button>
+        <ContactPickerButton conversationId={conversationId} />
         <EmojiGifPicker anchor={row} returnFocus={input} onEmoji={insertEmoji} onGif={sendGif} />
         <textarea
           ref={input}

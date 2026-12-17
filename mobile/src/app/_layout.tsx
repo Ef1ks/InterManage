@@ -140,6 +140,7 @@ function Navigator() {
             <Stack.Screen name="chat/[id]" options={{ title: 'Rozmowa' }} />
             <Stack.Screen name="chat/info" options={{ title: 'Informacje' }} />
             <Stack.Screen name="chat/group" options={{ title: 'Grupa' }} />
+            <Stack.Screen name="chat/contact" options={{ title: 'Wyślij kontakt' }} />
             <Stack.Screen name="store-results" options={{ title: 'Wyniki sklepów' }} />
             <Stack.Screen name="ending-promotions" options={{ title: 'Kończące się promocje' }} />
             <Stack.Screen name="plu-card" options={{ title: 'Karta PLU ze zdjęcia' }} />

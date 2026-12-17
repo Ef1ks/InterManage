@@ -1,4 +1,4 @@
-import Svg, { Circle, Path, Polyline } from 'react-native-svg'
+import Svg, { Circle, Path, Polyline, Rect } from 'react-native-svg'
 
 // Ikony w stylu Lucide (jak w aplikacji w przeglądarce), rysowane react-native-svg, bo w projekcie nie ma biblioteki ikon.
 
@@ -209,6 +209,15 @@ export function MessageIcon(props: IconProps) {
   return (
     <Icon {...props}>
       <Path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </Icon>
+  )
+}
+
+export function CopyIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <Rect x="8" y="8" width="14" height="14" rx="2" ry="2" />
+      <Path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
     </Icon>
   )
 }

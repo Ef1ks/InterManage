@@ -51,13 +51,14 @@ public final class ChatDtos {
     }
 
     /**
-     * Wiadomość. Cofnięta: inni dostają {@code body} puste i bez załączników („Wiadomość cofnięta”), moderator
+     * Wiadomość. {@code contact}: wysłana karta osoby (odbiorca może do niej napisać, patrz {@code ChatService.reachable}).
+     * Cofnięta: inni dostają {@code body} puste i bez załączników („Wiadomość cofnięta”), moderator
      * (zarządzający czatem) treść, którą pokazuje na szaro.
      */
     public record Message(UUID id, UUID authorId, String authorName, String authorAvatarUrl, String body,
             Instant createdAt, boolean retracted, Instant retractedAt, String retractedByName,
             List<Attachment> attachments, List<Mention> mentions, boolean mentionsMe, boolean canRetract,
-            boolean canRestore, Reply replyTo, UUID clientId, List<Reaction> reactions) {
+            boolean canRestore, Reply replyTo, UUID clientId, List<Reaction> reactions, Person contact) {
     }
 
     /** Reakcja emotką pod wiadomością: ile osób, czy jest wśród nich bieżące konto i kto (do podpowiedzi). */
@@ -209,8 +210,11 @@ public final class ChatDtos {
     public record MembersRequest(@NotNull List<UUID> userIds) {
     }
 
-    /** {@code mentions}: {@code user:<id>}, {@code department:<id>}, {@code all}. */
-    public record TextRequest(String body, List<String> mentions, UUID replyToId, UUID clientId) {
+    /**
+     * {@code mentions}: {@code user:<id>}, {@code department:<id>}, {@code all}. {@code contactId}: wysyłany kontakt
+     * (osoba z moich sklepów), wtedy treść może być pusta.
+     */
+    public record TextRequest(String body, List<String> mentions, UUID replyToId, UUID clientId, UUID contactId) {
     }
 
     public record DirectRequest(@NotNull UUID userId) {

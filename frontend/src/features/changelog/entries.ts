@@ -36,6 +36,30 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Linki w wiadomościach są klikalne i otwierają się w nowej karcie, a numer telefonu w treści otwiera dzwonienie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Wysyłanie kontaktu: przycisk z osobą przy polu wiadomości wysyła kartę wybranej osoby. Kto ją dostanie, może z karty napisać do tej osoby, także z innego sklepu, i zobaczyć jej profil.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Czat',
+        text: 'Długa wiadomość bez spacji, np. długi link, zawija się w dymku i nie wychodzi już poza ekran.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Czat',
+        text: 'Linki w wiadomościach są klikalne, a numer telefonu dzwoni. Po przytrzymaniu wiadomości jest „Kopiuj”, a pod „+” przy polu wiadomości „Kontakt”, który wysyła kartę osoby z przyciskiem „Napisz”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
         topic: 'Logowanie',
         text: 'Polityka prywatności pod adresem retilo.app/polityka-prywatnosci, dostępna bez logowania. Link jest pod formularzem logowania.',
       },

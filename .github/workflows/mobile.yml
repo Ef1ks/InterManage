@@ -1,0 +1,59 @@
+# Push na main ze zmianą w mobile/: build aplikacji mobilnej na EAS (Expo), profil production (Android .aab, numer
+# builda rośnie sam po stronie EAS), a po buildzie EAS wysyła go do Google Play na testy wewnętrzne (eas.json,
+# submit.production: track internal). Workflow tylko zleca build i nie czeka; postęp jest na expo.dev.
+# Wysyłka wymaga klucza konta usługi Google Play w EAS (Credentials → Android → Google Service Account Key for Play Store
+# Submissions).
+# Sekret repozytorium: EXPO_TOKEN (expo.dev → Account settings → Access tokens). Opis: mobile/README.md, „Budowanie”.
+name: Mobile
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Platforma'
+        type: choice
+        options: [android, ios, all]
+        default: android
+      submit:
+        description: 'Po buildzie wyślij do sklepu (Google Play: testy wewnętrzne, iOS: TestFlight)'
+        type: boolean
+        default: true
+
+# Kolejny push w trakcie zlecania anuluje poprzednie zlecenie (sam build na EAS już zleconym nie jest przerywany).
+concurrency:
+  group: mobile-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      # EAS czyta konfigurację aplikacji przez pakiet expo, więc zależności muszą być zainstalowane.
+      - run: npm ci
+      - name: Build na EAS
+        run: >-
+          eas build
+          --platform ${{ inputs.platform || 'android' }}
+          --profile production
+          --non-interactive
+          --no-wait
+          ${{ (github.event_name == 'push' || inputs.submit) && '--auto-submit' || '' }}
+          --message "${{ github.sha }}"

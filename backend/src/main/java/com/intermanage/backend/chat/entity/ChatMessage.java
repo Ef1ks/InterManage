@@ -54,6 +54,11 @@ public class ChatMessage {
     @Column(name = "client_id", updatable = false)
     private UUID clientId;
 
+    /** Wysłany kontakt: karta tej osoby z „Napisz” i „Profil”. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "contact_user_id", updatable = false)
+    private AppUser contactUser;
+
     protected ChatMessage() {
     }
 
@@ -69,6 +74,15 @@ public class ChatMessage {
     public ChatMessage withClientId(UUID clientId) {
         this.clientId = clientId;
         return this;
+    }
+
+    public ChatMessage withContact(AppUser contactUser) {
+        this.contactUser = contactUser;
+        return this;
+    }
+
+    public AppUser getContactUser() {
+        return contactUser;
     }
 
     public UUID getClientId() {

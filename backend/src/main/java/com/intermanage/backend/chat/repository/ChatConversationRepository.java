@@ -124,6 +124,9 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
         int getImageCount();
 
         int getGifCount();
+
+        /** Wysłany kontakt: podgląd „Kontakt: …”, gdy wiadomość nie ma treści. */
+        String getContactName();
     }
 
     @Query(value = """
@@ -134,8 +137,10 @@ public interface ChatConversationRepository extends JpaRepository<ChatConversati
                    (select count(*) from chat_attachments a where a.message_id = m.id and a.kind = 'IMAGE')::int
                        as imageCount,
                    (select count(*) from chat_attachments a where a.message_id = m.id and a.kind = 'IMAGE'
-                       and a.content_type = 'image/gif')::int as gifCount
+                       and a.content_type = 'image/gif')::int as gifCount,
+                   cu.display_name as contactName
             from chat_messages m left join users u on u.id = m.author_id
+            left join users cu on cu.id = m.contact_user_id
             where m.conversation_id in (:conversationIds)
             order by m.conversation_id, m.created_at desc, m.id desc""", nativeQuery = true)
     List<LastMessage> findLastMessages(Collection<UUID> conversationIds);

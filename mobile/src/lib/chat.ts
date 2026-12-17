@@ -3,6 +3,7 @@ import { AppState } from 'react-native'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, filePart } from './api'
+import { newClientId } from './chat-outbox'
 import { isLiveConnected } from './live'
 import type {
   ChatConversation,
@@ -128,6 +129,15 @@ export function useChatActions() {
       mutationFn: ({ messageId, emoji }: { messageId: string; emoji: string }) =>
         api<ChatMessage>(`/chat/messages/${messageId}/reactions`, { method: 'POST', json: { emoji } }),
       onSuccess: () => queryClient.invalidateQueries({ queryKey: [...KEY, 'thread'] }),
+    }),
+    // Kontakt (karta osoby) idzie od razu, bez kolejki wysyłki.
+    sendContact: useMutation({
+      mutationFn: ({ conversationId, contactId }: { conversationId: string; contactId: string }) =>
+        api<ChatMessage>(`/chat/conversations/${conversationId}/messages`, {
+          method: 'POST',
+          json: { contactId, clientId: newClientId() },
+        }),
+      onSuccess,
     }),
     direct: useMutation({
       mutationFn: ({ userId, storeId }: { userId: string; storeId: string | undefined }) =>

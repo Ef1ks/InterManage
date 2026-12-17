@@ -185,7 +185,7 @@ public class ChatController {
 
     /**
      * Multipart: {@code body}, {@code files} (razem do 10 MB, najwyżej 10) i {@code mentions} ({@code user:<id>},
-     * {@code department:<id>}, {@code all}, powtarzane).
+     * {@code department:<id>}, {@code all}, powtarzane), {@code contactId} = wysyłany kontakt (karta osoby).
      */
     @PostMapping(path = "/api/chat/conversations/{id}/messages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
@@ -193,8 +193,8 @@ public class ChatController {
             @RequestParam(name = "files", required = false) List<MultipartFile> files,
             @RequestParam(name = "mentions", required = false) List<String> mentions,
             @RequestParam(required = false) UUID replyToId, @RequestParam(required = false) UUID clientId,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.send(principal.getId(), id, body, files, mentions, replyToId, clientId);
+            @RequestParam(required = false) UUID contactId, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.send(principal.getId(), id, body, files, mentions, replyToId, clientId, contactId);
     }
 
     /** Sam tekst jako JSON {@code {body}} (aplikacja mobilna). */
@@ -203,7 +203,7 @@ public class ChatController {
     public ChatDtos.Message sendText(@PathVariable UUID id, @RequestBody ChatDtos.TextRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.send(principal.getId(), id, request.body(), List.of(), request.mentions(), request.replyToId(),
-                request.clientId());
+                request.clientId(), request.contactId());
     }
 
     /** Ustawienia czatu konta: potwierdzenia odczytu, dźwięk i wyciszone osoby i rozmowy. */
