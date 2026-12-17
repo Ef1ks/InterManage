@@ -4007,6 +4007,7 @@ export type AiFeature =
   | 'DELIVERY_INVOICE_PICK'
   | 'LEAFLET_NAME_CHECK'
   | 'ASSISTANT'
+  | 'PRODUCE_CALENDAR'
 
 export type AiUsageFigures = {
   requests: number
@@ -7377,4 +7378,119 @@ export type LoyaltyStatus = {
   /** Zakup DDD bez kategorii pliku obrotów (w wersji z kategoriami się nie liczy). */
   uncategorized: number
   targets: { code: string; name: string }[]
+}
+
+export type ProduceCategory = 'VEGETABLE' | 'FRUIT' | 'HERB' | 'MUSHROOM' | 'OTHER'
+
+export type ProduceOrderFlag =
+  | 'PROMOTION'
+  | 'SEASON_STARTS'
+  | 'SEASON_ENDS'
+  | 'HIGH_LOSS'
+  | 'OUT_OF_STOCK'
+  | 'RARE'
+  | 'NEGATIVE_STOCK'
+  | 'NO_HISTORY'
+
+/** Artykuł rodzaju; ilości w jego jednostce sprzedaży (opakowania albo kg). */
+export type ProduceOrderArticle = {
+  itm8: string
+  name: string
+  brand: string | null
+  weighed: boolean
+  packKilograms: number | null
+  quantity: number | null
+  share: number
+  lastSale: string | null
+  stock: number | null
+  lossQuantity: number
+  lossPercent: number | null
+  promotion: boolean
+}
+
+/** Rodzaj warzywa lub owocu do zamówienia; ilości w kg albo w sztukach (`kilograms`). */
+export type ProduceOrderItem = {
+  kindId: string
+  name: string
+  category: ProduceCategory
+  kilograms: boolean
+  /** Skąd poziom sprzedaży: ostatnie tygodnie, inne sklepy (u nas go nie ma) albo rok temu. */
+  basis: 'RECENT' | 'OTHER_STORES' | 'LAST_YEAR'
+  quantity: number
+  forecast: number
+  days: number[]
+  dailyNow: number | null
+  seasonFactor: number
+  promoFactor: number
+  lossPercent: number | null
+  lossQuantity: number
+  lossValue: number
+  lossFactor: number
+  buffer: number | null
+  stock: number | null
+  stockAtDelivery: number | null
+  value: number | null
+  /** Prawdziwa sprzedaż, gdy te dni już minęły. */
+  sold: number | null
+  shelfLifeDays: number | null
+  note: string | null
+  sellingStores: number
+  flags: ProduceOrderFlag[]
+  articles: ProduceOrderArticle[]
+}
+
+export type ProduceOrderProposal = {
+  calendarReady: boolean
+  newNames: number
+  orderDate: string
+  deliveryDate: string
+  nextDeliveryDate: string
+  lastSaleDate: string | null
+  useStock: boolean
+  stockUsed: boolean
+  stockDate: string | null
+  coverDays: string[]
+  lossDays: number
+  departmentLoss: number
+  departmentLossPercent: number | null
+  items: ProduceOrderItem[]
+  missing: { kindId: string; name: string; category: ProduceCategory; note: string | null }[]
+}
+
+export type ProduceCalendarRun = {
+  id: string
+  status: 'RUNNING' | 'DONE' | 'FAILED'
+  stage: 'KINDS' | 'NAMES' | 'SEASONS'
+  doneCount: number
+  totalCount: number
+  message: string | null
+  startedAt: string
+  finishedAt: string | null
+}
+
+export type ProduceArticleName = { nameKey: string; name: string }
+
+export type ProduceKind = {
+  id: string
+  name: string
+  category: ProduceCategory
+  core: boolean
+  /** Popyt 0-100 od stycznia; puste, póki sezon nie jest opisany. */
+  monthDemand: number[] | null
+  /** 12 znaków od stycznia: P = polski, I = z importu, - = brak. */
+  monthOrigins: string | null
+  shelfLifeDays: number | null
+  note: string | null
+  editedAt: string | null
+  articles: ProduceArticleName[]
+}
+
+/** Kalendarz sezonowości, jeden dla wszystkich sklepów. */
+export type ProduceCalendar = {
+  aiAvailable: boolean
+  newNames: number
+  undescribed: number
+  run: ProduceCalendarRun | null
+  kinds: ProduceKind[]
+  notProduce: ProduceArticleName[]
 }

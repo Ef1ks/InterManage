@@ -34,6 +34,24 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-16',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'W Zakupach jest propozycja zamówienia warzyw i owoców: wybierasz dzień zamówienia i dostawy, a aplikacja liczy ilości ze sprzedaży, sezonu, promocji i strat. Gdy dużo trafia do strat, proponuje mniej. Różne gramatury, np. borówka 125 g i 250 g, liczą się razem. Stany magazynowe można włączyć, gdy będą się zgadzać. Kalendarz sezonowości jest wspólny dla wszystkich sklepów i można go poprawiać.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Raport protokołów',
+        text: 'Raport nie zacina się już po rozwinięciu dużej pozycji. Artykuły pokazują się po 100 i dochodzą przy przewijaniu, a zaznaczanie działa od razu także na długiej liście. Sumy, wydruk i Excel dalej obejmują wszystkie artykuły.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Artykuły w sklepach',
+        text: 'Raport domyślnie pomija zakupy w bazie i porównuje ceny od lokalnych dostawców. Zakupy w bazie pokazuje wybór „Wszyscy” w filtrze Dostawcy.',
+      },
+      {
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'Nowe artykuły w Mercalys',

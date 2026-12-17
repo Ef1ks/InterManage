@@ -102,19 +102,26 @@ const errorText = (error: unknown) =>
 
 /**
  * Menu przypisania artykułów do dostawców do kontroli: zaznaczony = wszystkie artykuły są u tego dostawcy. Klik
- * podpina albo odpina, z „Cofnij” w komunikacie.
+ * podpina albo odpina, z „Cofnij” w komunikacie. Z własnym `trigger` albo sterowane (`anchor`, `open`): jedno menu
+ * dla całej tabeli zamiast osobnego w każdym wierszu.
  */
 export function ControlGroupMenu({
   storeId,
   groups,
   itm8s,
   trigger,
+  anchor,
+  open,
+  onOpenChange,
   onCreate,
 }: {
   storeId: string
   groups: LossControlGroup[]
   itm8s: string[]
-  trigger: ReactElement
+  trigger?: ReactElement
+  anchor?: HTMLElement
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   onCreate: (itm8s: string[]) => void
 }) {
   const change = useChangeLossControlGroups(storeId)
@@ -139,9 +146,15 @@ export function ControlGroupMenu({
     )
   }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={trigger} />
-      <DropdownMenuContent align="start" className="min-w-60" onClick={(event) => event.stopPropagation()}>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      {trigger && <DropdownMenuTrigger render={trigger} />}
+      <DropdownMenuContent
+        align="start"
+        anchor={anchor}
+        finalFocus={anchor && (() => anchor)}
+        className="min-w-60"
+        onClick={(event) => event.stopPropagation()}
+      >
         <DropdownMenuGroup>
           <DropdownMenuLabel>Dostawca do kontroli ({count})</DropdownMenuLabel>
           {groups.map((group) => {
@@ -174,23 +187,22 @@ export function ControlGroupMenu({
   )
 }
 
-/** Przycisk przy artykule otwierający `ControlGroupMenu`. */
-export function ControlGroupButton(props: Omit<Parameters<typeof ControlGroupMenu>[0], 'trigger'>) {
+/** Przycisk przy artykule; menu jest jedno na tabelę i staje przy klikniętym przycisku (`anchor`). */
+export function ControlGroupButton({ onOpen }: { onOpen: (anchor: HTMLElement) => void }) {
   return (
-    <ControlGroupMenu
-      {...props}
-      trigger={
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Przypisz do dostawcy do kontroli"
-          title="Przypisz do dostawcy do kontroli"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <TagIcon />
-        </Button>
-      }
-    />
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-haspopup="menu"
+      aria-label="Przypisz do dostawcy do kontroli"
+      title="Przypisz do dostawcy do kontroli"
+      onClick={(event) => {
+        event.stopPropagation()
+        onOpen(event.currentTarget)
+      }}
+    >
+      <TagIcon />
+    </Button>
   )
 }
 

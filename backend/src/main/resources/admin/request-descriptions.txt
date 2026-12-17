@@ -1021,6 +1021,16 @@ GET /rules | Reguły obrotów
 DELETE /rules/{id} | Usunięcie reguły obrotów
 POST /rules/{id}/restore | Przywrócenie reguły obrotów
 
+== Zamówienie warzyw | ~/produce-orders
+GET /proposal | Propozycja zamówienia warzyw
+PUT /settings | Ustawienia zamawiania warzyw
+GET /calendar | Kalendarz sezonowości
+POST /calendar/build | Budowanie kalendarza sezonowości przez AI
+PUT /calendar/kinds/{kindId} | Zmiana rodzaju w kalendarzu sezonowości
+DELETE /calendar/kinds/{kindId} | Usunięcie rodzaju z kalendarza sezonowości
+POST /calendar/kinds/{kindId}/restore | Przywrócenie rodzaju w kalendarzu sezonowości
+PUT /calendar/names | Przeniesienie artykułu do innego rodzaju
+
 == Kontrola cen zakupów świeżych | ~/produce
 GET | Ceny świeżych
 POST /prices | Zmiana cen
