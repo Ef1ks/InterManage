@@ -1,0 +1,574 @@
+package com.intermanage.backend.produceorder.component;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.NavigableSet;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.ToDoubleFunction;
+
+/**
+ * Prognoza sprzedaży rodzaju warzyw i owoców, dzień po dniu:
+ *
+ * <pre>poziom × dzień tygodnia × kształt sezonu × promocja</pre>
+ *
+ * <ul>
+ * <li><b>Poziom</b>: ile rodzaju schodzi teraz, ze sprzedaży ostatnich {@link #RECENT_DAYS} dni podzielonej przez
+ * pozostałe czynniki; nowsze dni ważą więcej (połowa po {@link #HALF_LIFE} dniach). Dzień, w którym towaru najpewniej nie
+ * było, i dzień promocji nie liczą się, bo nie mówią o zwykłym popycie.</li>
+ * <li><b>Dzień tygodnia</b>: udział dnia u rodzaju, dociągnięty do całego stoiska, gdy rodzaj ma mało sprzedaży.</li>
+ * <li><b>Kształt sezonu</b>: jak zmieniała się sprzedaż między odpowiadającymi dniami rok temu we wszystkich sklepach
+ * ({@link ProduceSeason#yearAgo}). Przy małej ilości danych dociągnięty do kalendarza sezonowości. Tylko kształt: poziom
+ * jest zawsze tegoroczny, więc sezon, który przyszedł wcześniej niż rok temu, poprawia się sam po kilku dniach.</li>
+ * <li><b>Promocja</b>: ile razy więcej rodzaju schodziło w jego promocjach, dociągnięte do {@link #PROMO_PRIOR}.</li>
+ * </ul>
+ */
+public final class ProduceDemand {
+
+    public static final int RECENT_DAYS = 56;
+
+    /** Bez sprzedaży w tylu ostatnich dniach otwarcia rodzaju nie ma teraz w ofercie. */
+    private static final int ACTIVE_DAYS = 14;
+    private static final double HALF_LIFE = 10;
+    /** Po takiej przerwie rodzaj wrócił do oferty: zera sprzed powrotu nie mówią o popycie. */
+    private static final int RETURN_GAP = 7;
+    /** Brak towaru uzupełnia się w kilka dni; dłuższa cisza to już mniejszy popyt albo wycofanie i liczy się jak zero. */
+    private static final int MAX_MISSING_DAYS = 3;
+    /**
+     * Dni pominięte jako brak towaru liczą się jednak trochę: poziom ze wszystkich dni wchodzi z wagą tylu dni. Przy
+     * towarze codziennym nic to nie zmienia, a rzadki, sprzedany kilka razy, nie udaje codziennego.
+     */
+    private static final double FULL_RANGE_DAYS = 5;
+    private static final double DAILY_SELLER = 0.85;
+    private static final double FREQUENT_SELLER = 0.6;
+
+    private static final double WEEKDAY_PRIOR_DAYS = 30;
+    private static final double HISTORY_PRIOR_DAYS = 20;
+    /** Kalendarz z AI podaje popyt z grubsza, więc jego wahania liczą się słabiej. */
+    private static final double CALENDAR_POWER = 0.7;
+    private static final double CALENDAR_FLOOR = 5;
+    /** Dolna granica sprzedaży rok temu (część szczytu), żeby początek sezonu nie dał nieskończonego wzrostu. */
+    private static final double HISTORY_FLOOR = 0.05;
+    private static final double MIN_SHAPE = 0.2;
+    private static final double MAX_SHAPE = 5;
+    private static final int SMOOTHING = 5;
+    private static final int HOLIDAY_SMOOTHING = 1;
+    private static final double OWN_STORE_WEIGHT = 2;
+    /** Część dni zeszłorocznego okresu, które sklep musi mieć w bazie, żeby jego historia się liczyła. */
+    private static final double HISTORY_COVERAGE = 0.6;
+
+    private static final double PROMO_PRIOR = 1.25;
+    private static final double PROMO_PRIOR_DAYS = 7;
+    private static final double MAX_PROMO = 4;
+    private static final int MIN_REGULAR_DAYS = 7;
+    /** Pojedynczy dzień ponad tyle razy większy od typowego w okolicy (zakup firmy, pomyłka na kasie) jest przycinany. */
+    private static final double SPIKE = 3;
+    private static final int SPIKE_WINDOW = 10;
+    private static final int SPIKE_MIN_DAYS = 5;
+    /** Rzadko kupowany rodzaj nie ma tylu dni w okolicy: typowy dzień liczy się wtedy ze wszystkich ostatnich tygodni. */
+    private static final int SPIKE_FEW_DAYS = 3;
+
+    /**
+     * Rodzaj (id) w kilogramach i w sztukach to dwie osobne prognozy. Opakowania o znanej wadze (borówka 125 g i 250 g)
+     * są przeliczone na kilogramy, więc sztuki zostają tylko tam, gdzie wagi nie ma (sałata, pęczek).
+     */
+    public record Key(String kindId, boolean kilograms) {
+    }
+
+    /**
+     * Sprzedaż sklepu: {@code department} to wartość całego stoiska w dniach otwarcia, {@code kinds} ilości rodzajów
+     * (dni bez sprzedaży nie mają wpisu), {@code promotions} dni promocji rodzajów (po id).
+     */
+    public record StoreSales(NavigableMap<LocalDate, Double> department,
+            Map<Key, NavigableMap<LocalDate, Double>> kinds, Map<String, Set<LocalDate>> promotions) {
+
+        NavigableMap<LocalDate, Double> of(Key key) {
+            return kinds.getOrDefault(key, Collections.emptyNavigableMap());
+        }
+
+        Set<LocalDate> promotionDays(Key key) {
+            return promotions.getOrDefault(key.kindId(), Set.of());
+        }
+    }
+
+    /** Skąd wziął się poziom sprzedaży. */
+    public enum Basis {
+        /** Własna sprzedaż z ostatnich tygodni. */
+        RECENT,
+        /** Rodzaju teraz nie sprzedajemy, sprzedają go inne sklepy: ich sprzedaż przeliczona na wielkość stoiska. */
+        OTHER_STORES,
+        /** Rodzaju teraz nie sprzedajemy, ale rok temu o tej porze był. */
+        LAST_YEAR
+    }
+
+    /**
+     * @param days         prognoza na dni, o które pytano
+     * @param dailyNow     średnia dzienna sprzedaż teraz (zwykły dzień bez promocji)
+     * @param seasonFactor ile razy zwykła sprzedaż w prognozowanych dniach różni się od obecnej
+     * @param promoFactor  mnożnik promocji, 1 = w prognozowanych dniach jej nie ma
+     * @param deviation    odchylenie standardowe sprzedaży dnia od prognozy
+     * @param silentDays   dni otwarcia od ostatniej sprzedaży
+     * @param observedDays dni, z których policzono poziom
+     * @param yearAgoDays  dni ze sprzedażą rodzaju rok temu (wszystkie sklepy)
+     * @param sellingStores ile innych sklepów sprzedaje rodzaj teraz
+     */
+    public record Forecast(Basis basis, NavigableMap<LocalDate, Double> days, double dailyNow, double seasonFactor,
+            double promoFactor, double deviation, int silentDays, int observedDays, int yearAgoDays,
+            int sellingStores) {
+
+        public double sum(Collection<LocalDate> of) {
+            return of.stream().mapToDouble(day -> days.getOrDefault(day, 0d)).sum();
+        }
+    }
+
+    private final StoreSales own;
+    private final List<StoreSales> others;
+    private final LocalDate asOf;
+    /** Dni otwarcia z ostatnich tygodni. */
+    private final NavigableSet<LocalDate> recent;
+    private final double[] departmentWeekday;
+    /** Sklepy z wystarczającą historią zeszłego roku. */
+    private final List<StoreSales> withHistory = new ArrayList<>();
+    private final boolean ownHistory;
+    private final LocalDate historyFrom;
+    private final LocalDate historyTo;
+    /** Liczone dla każdego rodzaju i dnia od nowa trwałyby sekundy. */
+    private final Map<LocalDate, Boolean> holidaySeason = new HashMap<>();
+    private final Map<StoreSales, Double> yearAgoScale = new IdentityHashMap<>();
+
+    /**
+     * @param asOf       ostatni dzień sprzedaży, który wolno znać (nowszej prognoza nie czyta)
+     * @param horizonEnd ostatni dzień, o który będzie pytanie
+     */
+    public ProduceDemand(StoreSales own, List<StoreSales> others, LocalDate asOf, LocalDate horizonEnd) {
+        this.own = own;
+        this.others = List.copyOf(others);
+        this.asOf = asOf;
+        LocalDate recentFrom = asOf.minusDays(RECENT_DAYS - 1L);
+        this.recent = new TreeSet<>(own.department().subMap(recentFrom, true, asOf, true).keySet());
+        this.departmentWeekday = weekdayShares(recent, own.department());
+        this.historyFrom = ProduceSeason.yearAgo(recentFrom);
+        this.historyTo = ProduceSeason.yearAgo(horizonEnd);
+        long length = historyTo.toEpochDay() - historyFrom.toEpochDay() + 1;
+        this.ownHistory = hasHistory(own, length);
+        if (ownHistory) {
+            withHistory.add(own);
+        }
+        this.others.stream().filter(store -> hasHistory(store, length))
+                .forEach(withHistory::add);
+        withHistory.forEach(store -> yearAgoScale.put(store, yearAgo(store.department()).values().stream()
+                .mapToDouble(Double::doubleValue).average().orElse(0)));
+    }
+
+    private boolean hasHistory(StoreSales store, long length) {
+        return length > 0 && yearAgo(store.department()).size() >= HISTORY_COVERAGE * length;
+    }
+
+    /** Część sprzedaży z okresu rok temu, odpowiadającego ostatnim tygodniom i prognozie. */
+    private NavigableMap<LocalDate, Double> yearAgo(NavigableMap<LocalDate, Double> sales) {
+        return sales.subMap(historyFrom, true, historyTo, true);
+    }
+
+    /**
+     * Prognoza rodzaju na dni {@code days}, albo {@code null}, gdy nie ma z czego jej policzyć.
+     *
+     * @param monthDemand popyt w miesiącach z kalendarza sezonowości albo {@code null}
+     */
+    public Forecast forecast(Key key, int[] monthDemand, List<LocalDate> days) {
+        if (recent.isEmpty() || days.isEmpty()) {
+            return null;
+        }
+        Set<LocalDate> promoDays = own.promotionDays(key);
+        NavigableMap<LocalDate, Double> sales = withoutSpikes(own.of(key), promoDays);
+        NavigableSet<LocalDate> observed = observed(sales);
+        NavigableSet<LocalDate> regular = new TreeSet<>(observed);
+        regular.removeAll(promoDays);
+        double[] weekday = weekday(sales, regular);
+        int yearAgoDays = withHistory.stream().mapToInt(store -> yearAgo(store.of(key)).size()).sum();
+        Shape shape = new Shape(key, weekday, ProduceSeason.isComplete(monthDemand) ? monthDemand : null, yearAgoDays,
+                days);
+        int sellingStores = (int) others.stream().filter(store -> recentShare(store, key) > 0).count();
+        int silentDays = silentDays(sales);
+
+        double level;
+        double deviation = 0;
+        double promo = PROMO_PRIOR;
+        Basis basis;
+        if (silentDays < ACTIVE_DAYS) {
+            basis = Basis.RECENT;
+            NavigableSet<LocalDate> used = regular.size() >= MIN_REGULAR_DAYS ? regular : observed;
+            Map<LocalDate, Double> expected = new HashMap<>();
+            for (LocalDate day : used) {
+                expected.put(day, weekday[index(day)] * shape.of(day) * (promoDays.contains(day) ? PROMO_PRIOR : 1));
+            }
+            Map<LocalDate, Double> everyDay = new HashMap<>();
+            for (LocalDate day : recent) {
+                if (used == regular && promoDays.contains(day)) {
+                    continue;
+                }
+                everyDay.put(day, weekday[index(day)] * shape.of(day) * (promoDays.contains(day) ? PROMO_PRIOR : 1));
+            }
+            level = level(sales, expected, level(sales, everyDay, 0, 0), FULL_RANGE_DAYS);
+            deviation = deviation(sales, expected, level);
+            promo = promoFactor(sales, observed, promoDays, weekday, shape, level);
+        } else if (sellingStores > 0) {
+            basis = Basis.OTHER_STORES;
+            level = others.stream().mapToDouble(store -> recentShare(store, key)).filter(share -> share > 0).average()
+                    .orElse(0) * recentDepartment(own) / average(tail(ACTIVE_DAYS), shape::of);
+        } else {
+            basis = Basis.LAST_YEAR;
+            level = lastYearDaily(key, weekday, days) / average(days, shape::of);
+        }
+        if (!(level > 0)) {
+            return null;
+        }
+
+        NavigableMap<LocalDate, Double> forecast = new TreeMap<>();
+        boolean promoted = false;
+        for (LocalDate day : days) {
+            boolean promoDay = promoDays.contains(day);
+            promoted |= promoDay;
+            forecast.put(day, level * weekday[index(day)] * shape.of(day) * (promoDay ? promo : 1));
+        }
+        double lately = average(tail(ACTIVE_DAYS), shape::of);
+        return new Forecast(basis, forecast, basis == Basis.RECENT ? level * lately : 0,
+                average(days, shape::of) / lately, promoted ? promo : 1, deviation, silentDays, observed.size(),
+                yearAgoDays, sellingStores);
+    }
+
+    /**
+     * Ostatnia sprzedaż z dniami przyciętymi do {@link #SPIKE} × mediana dni ze sprzedażą w okolicy. Okolica, a nie całe
+     * okno, bo na początku sezonu sprzedaż w kilka tygodni rośnie kilka razy. Dni promocji zostają.
+     */
+    private NavigableMap<LocalDate, Double> withoutSpikes(NavigableMap<LocalDate, Double> sales,
+            Set<LocalDate> promoDays) {
+        NavigableMap<LocalDate, Double> result = new TreeMap<>();
+        double[] all = recent.stream().filter(day -> !promoDays.contains(day))
+                .mapToDouble(day -> sales.getOrDefault(day, 0d)).filter(quantity -> quantity > 0).sorted().toArray();
+        double usual = all.length >= SPIKE_FEW_DAYS ? all[(all.length - 1) / 2] : 0;
+        for (LocalDate day : recent) {
+            double quantity = sales.getOrDefault(day, 0d);
+            if (quantity <= 0) {
+                continue;
+            }
+            double[] around = sales.subMap(day.minusDays(SPIKE_WINDOW), true, min(day.plusDays(SPIKE_WINDOW), asOf), true)
+                    .entrySet().stream().filter(entry -> !promoDays.contains(entry.getKey()))
+                    .mapToDouble(Map.Entry::getValue).sorted().toArray();
+            double typical = around.length >= SPIKE_MIN_DAYS ? around[around.length / 2] : usual;
+            boolean capped = typical > 0 && !promoDays.contains(day);
+            result.put(day, capped ? Math.min(quantity, typical * SPIKE) : quantity);
+        }
+        return result;
+    }
+
+    private static LocalDate min(LocalDate a, LocalDate b) {
+        return a.isBefore(b) ? a : b;
+    }
+
+    /**
+     * Dni, z których liczymy popyt: bez dni sprzed powrotu do oferty i bez dni, w których rodzaju najpewniej zabrakło.
+     * O braku świadczy zero przy rodzaju sprzedawanym codziennie, a przy sprzedawanym często dopiero zero dwa dni z
+     * rzędu.
+     */
+    private NavigableSet<LocalDate> observed(NavigableMap<LocalDate, Double> sales) {
+        List<LocalDate> open = new ArrayList<>(recent);
+        int start = 0;
+        int zeros = 0;
+        for (int i = 0; i < open.size(); i++) {
+            if (!sold(sales, open.get(i))) {
+                zeros++;
+                continue;
+            }
+            if (zeros >= RETURN_GAP && sellingShare(sales, open.subList(i, open.size())) >= FREQUENT_SELLER) {
+                start = i;
+            }
+            zeros = 0;
+        }
+        List<LocalDate> window = open.subList(start, open.size());
+        double share = sellingShare(sales, window);
+        NavigableSet<LocalDate> observed = new TreeSet<>();
+        int silence = 0;
+        for (int i = 0; i < window.size(); i++) {
+            silence = sold(sales, window.get(i)) ? 0 : silence + 1;
+            boolean missing = silence > 0 && silence <= MAX_MISSING_DAYS && (share >= DAILY_SELLER || (share >= FREQUENT_SELLER
+                    && ((i > 0 && !sold(sales, window.get(i - 1)))
+                            || (i + 1 < window.size() && !sold(sales, window.get(i + 1))))));
+            if (!missing) {
+                observed.add(window.get(i));
+            }
+        }
+        return observed;
+    }
+
+    /** Część dni ze sprzedażą, bez ciszy na końcu: ta nie zmienia tego, jak często rodzaj się sprzedawał. */
+    private static double sellingShare(NavigableMap<LocalDate, Double> sales, List<LocalDate> days) {
+        int end = days.size();
+        while (end > 0 && !sold(sales, days.get(end - 1))) {
+            end--;
+        }
+        return end == 0 ? 0 : (double) days.subList(0, end).stream().filter(day -> sold(sales, day)).count() / end;
+    }
+
+    private static boolean sold(NavigableMap<LocalDate, Double> sales, LocalDate day) {
+        return sales.getOrDefault(day, 0d) > 0;
+    }
+
+    private int silentDays(NavigableMap<LocalDate, Double> sales) {
+        int silent = 0;
+        for (LocalDate day : recent.descendingSet()) {
+            if (sold(sales, day)) {
+                return silent;
+            }
+            silent++;
+        }
+        return Math.max(silent, ACTIVE_DAYS);
+    }
+
+    /**
+     * Średnia ważona sprzedaży wobec oczekiwanej przy poziomie 1, z dołożonymi {@code priorDays} dniami o poziomie
+     * {@code prior}.
+     */
+    private double level(NavigableMap<LocalDate, Double> sales, Map<LocalDate, Double> expected, double prior,
+            double priorDays) {
+        double sum = prior * priorDays;
+        double weights = priorDays;
+        for (Map.Entry<LocalDate, Double> entry : expected.entrySet()) {
+            double weight = recency(entry.getKey());
+            sum += weight * sales.getOrDefault(entry.getKey(), 0d);
+            weights += weight * entry.getValue();
+        }
+        return weights > 0 ? sum / weights : 0;
+    }
+
+    private double deviation(NavigableMap<LocalDate, Double> sales, Map<LocalDate, Double> expected, double level) {
+        double sum = 0;
+        double weights = 0;
+        for (Map.Entry<LocalDate, Double> entry : expected.entrySet()) {
+            double weight = recency(entry.getKey());
+            double error = sales.getOrDefault(entry.getKey(), 0d) - level * entry.getValue();
+            sum += weight * error * error;
+            weights += weight;
+        }
+        return weights > 0 ? Math.sqrt(sum / weights) : 0;
+    }
+
+    private static double promoFactor(NavigableMap<LocalDate, Double> sales, Set<LocalDate> observed,
+            Set<LocalDate> promoDays, double[] weekday, Shape shape, double level) {
+        double sold = PROMO_PRIOR * PROMO_PRIOR_DAYS;
+        double expected = PROMO_PRIOR_DAYS;
+        if (level > 0) {
+            for (LocalDate day : observed) {
+                if (promoDays.contains(day)) {
+                    sold += sales.getOrDefault(day, 0d) / level;
+                    expected += weekday[index(day)] * shape.of(day);
+                }
+            }
+        }
+        return Math.clamp(sold / expected, 1, MAX_PROMO);
+    }
+
+    private double recency(LocalDate day) {
+        return Math.pow(0.5, (asOf.toEpochDay() - day.toEpochDay()) / HALF_LIFE);
+    }
+
+    private double[] weekday(NavigableMap<LocalDate, Double> sales, NavigableSet<LocalDate> days) {
+        double[] shares = weekdayShares(days, sales);
+        long selling = days.stream().filter(day -> sold(sales, day)).count();
+        double trust = selling / (selling + WEEKDAY_PRIOR_DAYS);
+        double[] result = new double[shares.length];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = trust * shares[i] + (1 - trust) * departmentWeekday[i];
+        }
+        return result;
+    }
+
+    /** Sprzedaż dnia tygodnia wobec średniego dnia; dzień tygodnia bez danych ma 1. */
+    private static double[] weekdayShares(Set<LocalDate> days, NavigableMap<LocalDate, Double> sales) {
+        double[] sums = new double[DayOfWeek.values().length];
+        int[] counts = new int[sums.length];
+        for (LocalDate day : days) {
+            // W dni przy świętach kupuje się pod święto, więc zepsułyby zwykły tydzień.
+            if (!ProduceSeason.isHolidaySeason(day)) {
+                sums[index(day)] += Math.max(sales.getOrDefault(day, 0d), 0);
+                counts[index(day)]++;
+            }
+        }
+        double[] shares = new double[sums.length];
+        double mean = 0;
+        int known = 0;
+        for (int i = 0; i < sums.length; i++) {
+            if (counts[i] > 0) {
+                shares[i] = sums[i] / counts[i];
+                mean += shares[i];
+                known++;
+            }
+        }
+        mean = known > 0 ? mean / known : 0;
+        for (int i = 0; i < sums.length; i++) {
+            shares[i] = counts[i] > 0 && mean > 0 ? shares[i] / mean : 1;
+        }
+        return shares;
+    }
+
+    private static int index(LocalDate day) {
+        return day.getDayOfWeek().ordinal();
+    }
+
+    /** Ostatnia sprzedaż rodzaju na złotówkę stoiska sklepu, żeby sklepy różnej wielkości dało się porównać. */
+    private double recentShare(StoreSales store, Key key) {
+        LocalDate from = asOf.minusDays(ACTIVE_DAYS - 1L);
+        double department = sum(store.department().subMap(from, true, asOf, true).values());
+        double sold = sum(store.of(key).subMap(from, true, asOf, true).values());
+        return department > 0 ? Math.max(sold, 0) / department : 0;
+    }
+
+    private double recentDepartment(StoreSales store) {
+        return store.department().subMap(asOf.minusDays(ACTIVE_DAYS - 1L), true, asOf, true).values().stream()
+                .mapToDouble(Double::doubleValue).average().orElse(0);
+    }
+
+    /** Średni dzień rodzaju rok temu wokół tych samych dni, powiększony o zmianę sprzedaży całego stoiska. */
+    private double lastYearDaily(Key key, double[] weekday, List<LocalDate> days) {
+        if (!ownHistory) {
+            return 0;
+        }
+        double sold = average(days, day -> {
+            double[] window = window(own, key, ProduceSeason.yearAgo(day), weekday);
+            return window[1] > 0 ? window[0] / window[1] : 0;
+        });
+        double before = recent.stream().map(ProduceSeason::yearAgo).filter(own.department()::containsKey)
+                .mapToDouble(own.department()::get).average().orElse(0);
+        double now = recent.stream().mapToDouble(own.department()::get).average().orElse(0);
+        return before > 0 ? sold * now / before : sold;
+    }
+
+    private boolean isHolidaySeason(LocalDate day) {
+        return holidaySeason.computeIfAbsent(day, ProduceSeason::isHolidaySeason);
+    }
+
+    /**
+     * Sprzedaż i liczba dni (w przeliczeniu na średni dzień tygodnia) wokół dnia {@code center} rok temu. Dzień promocji
+     * liczy się podzielony przez {@link #PROMO_PRIOR}, żeby zeszłoroczna gazetka nie udawała sezonu.
+     */
+    private double[] window(StoreSales store, Key key, LocalDate center, double[] weekday) {
+        NavigableMap<LocalDate, Double> sales = store.of(key);
+        Set<LocalDate> promoDays = store.promotionDays(key);
+        boolean holiday = isHolidaySeason(center);
+        int radius = holiday ? HOLIDAY_SMOOTHING : SMOOTHING;
+        double sold = 0;
+        double length = 0;
+        for (int offset = -radius; offset <= radius; offset++) {
+            LocalDate day = center.plusDays(offset);
+            // Dzień bez sprzedaży całego stoiska jest zamknięty albo bez danych; świąteczne nie psują zwykłych.
+            if (!day.isBefore(recent.first()) || !store.department().containsKey(day)
+                    || (!holiday && isHolidaySeason(day))) {
+                continue;
+            }
+            double weight = radius + 1 - Math.abs(offset);
+            double quantity = Math.max(sales.getOrDefault(day, 0d), 0);
+            sold += weight * (promoDays.contains(day) ? quantity / PROMO_PRIOR : quantity);
+            length += weight * weekday[index(day)];
+        }
+        return new double[] {sold, length};
+    }
+
+    private static double sum(Collection<Double> values) {
+        return values.stream().mapToDouble(Double::doubleValue).sum();
+    }
+
+    private static double average(Collection<LocalDate> days, ToDoubleFunction<LocalDate> value) {
+        return days.stream().mapToDouble(value).average().orElse(1);
+    }
+
+    private List<LocalDate> tail(int count) {
+        return recent.descendingSet().stream().limit(count).toList();
+    }
+
+    /** Kształt sezonu rodzaju: zwykła sprzedaż dnia wobec średniej z ostatnich tygodni, bez wpływu dnia tygodnia. */
+    private final class Shape {
+
+        private final Key key;
+        private final double[] weekday;
+        private final int[] monthDemand;
+        /** Ile wierzymy zeszłemu rokowi (0-1), reszta to kalendarz. */
+        private final double trust;
+        private final double historyFloor;
+        private final double historyBase;
+        private final double calendarBase;
+        private final Map<LocalDate, Double> cache = new HashMap<>();
+
+        Shape(Key key, double[] weekday, int[] monthDemand, int yearAgoDays, List<LocalDate> days) {
+            this.key = key;
+            this.weekday = weekday;
+            this.monthDemand = monthDemand;
+            double[] target = days.stream().mapToDouble(this::history).filter(value -> value >= 0).toArray();
+            double top = Math.max(Arrays.stream(target).max().orElse(0),
+                    recent.stream().mapToDouble(this::history).max().orElse(0));
+            boolean known = top > 0 && target.length == days.size();
+            this.trust = known ? yearAgoDays / (yearAgoDays + HISTORY_PRIOR_DAYS) : 0;
+            this.historyFloor = Math.max(top, 0) * HISTORY_FLOOR;
+            this.historyBase = weightedRecent(day -> Math.max(history(day), 0)) + historyFloor;
+            this.calendarBase = monthDemand == null ? 1
+                    : weightedRecent(day -> ProduceSeason.demand(monthDemand, day)) + CALENDAR_FLOOR;
+        }
+
+        double of(LocalDate day) {
+            Double known = cache.get(day);
+            if (known == null) {
+                known = compute(day);
+                cache.put(day, known);
+            }
+            return known;
+        }
+
+        private double compute(LocalDate day) {
+            double calendar = monthDemand == null ? 0 : CALENDAR_POWER
+                    * Math.log((ProduceSeason.demand(monthDemand, day) + CALENDAR_FLOOR) / calendarBase);
+            double value = trust > 0 ? history(day) : -1;
+            double shape = value < 0 ? calendar
+                    : trust * Math.log((value + historyFloor) / historyBase) + (1 - trust) * calendar;
+            return Math.clamp(Math.exp(shape), MIN_SHAPE, MAX_SHAPE);
+        }
+
+        private double weightedRecent(ToDoubleFunction<LocalDate> value) {
+            double sum = 0;
+            double weights = 0;
+            for (LocalDate day : recent) {
+                double weight = recency(day);
+                sum += weight * value.applyAsDouble(day);
+                weights += weight;
+            }
+            return sum / weights;
+        }
+
+        /**
+         * Sprzedaż wokół odpowiednika dnia rok temu ze wszystkich sklepów z historią, każdy wobec wielkości swojego
+         * stoiska; −1 = brak danych.
+         */
+        private double history(LocalDate day) {
+            LocalDate center = ProduceSeason.yearAgo(day);
+            double sold = 0;
+            double weights = 0;
+            for (StoreSales store : withHistory) {
+                double[] window = window(store, key, center, weekday);
+                double scale = yearAgoScale.get(store);
+                if (window[1] > 0 && scale > 0) {
+                    double weight = store == own ? OWN_STORE_WEIGHT : 1;
+                    sold += weight * window[0] / window[1] / scale;
+                    weights += weight;
+                }
+            }
+            return weights > 0 ? sold / weights : -1;
+        }
+    }
+}

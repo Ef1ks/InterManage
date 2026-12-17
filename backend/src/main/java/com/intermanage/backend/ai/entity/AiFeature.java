@@ -23,5 +23,7 @@ public enum AiFeature {
     /** Opracowanie gazetki: czy artykuł z kartoteki znaleziony po EAN-ie to towar z gazetki (porównanie nazw). */
     LEAFLET_NAME_CHECK,
     /** Asystent AI: odpowiedzi na pytania o sprzedaż, zakupy i marżę przez narzędzia aplikacji. */
-    ASSISTANT
+    ASSISTANT,
+    /** Kalendarz sezonowości warzyw i owoców: rodzaje z całej gamy, ich sezon i trwałość. */
+    PRODUCE_CALENDAR
 }

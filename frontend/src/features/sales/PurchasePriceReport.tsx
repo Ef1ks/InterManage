@@ -80,12 +80,14 @@ const CADENCIER: { value: PurchasePriceCadencier; param: string | null; label: s
 ]
 
 /**
- * „Bez różnic z bazy”: pomija towary, przy których każdy sklep kupił najtaniej od bazy (538, 88110), tylko w innym
- * dniu, więc różnica to zmiana ceny bazy w okresie (promocja, cennik), a nie droższy zakup.
+ * Domyślnie bez zakupów w bazie (SCAPR): różnice cen bazy to zwykle wyprzedaże i zmiany cennika, a raport ma pokazać
+ * zakupy u lokalnych dostawców. „Bez różnic z bazy”: wszyscy dostawcy, ale pomija towary, przy których każdy sklep
+ * kupił najtaniej od bazy (538, 88110), tylko w innym dniu, więc różnica to zmiana ceny bazy w okresie (promocja,
+ * cennik), a nie droższy zakup.
  */
 const SUPPLIERS: { value: PurchasePriceSuppliers; param: string | null; label: string }[] = [
-  { value: 'ALL', param: null, label: 'Wszyscy' },
-  { value: 'WITHOUT_SCAPR', param: 'bez-scapr', label: 'Bez SCAPR' },
+  { value: 'WITHOUT_SCAPR', param: null, label: 'Bez bazy' },
+  { value: 'ALL', param: 'wszyscy', label: 'Wszyscy' },
   { value: 'WITHOUT_BASE_DIFFERENCES', param: 'bez-roznic-bazy', label: 'Bez różnic z bazy' },
 ]
 
@@ -142,7 +144,7 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
   const view = VIEWS.find((item) => item.param === params.get('widok'))?.value ?? 'DIFFERENT'
   const sort = SORTS.find((item) => item.param === params.get('sortuj'))?.value ?? 'NAME'
   const cadencier = CADENCIER.find((item) => item.param === params.get('cad'))?.value ?? 'ALL'
-  const suppliers = SUPPLIERS.find((item) => item.param === params.get('dostawcy'))?.value ?? 'ALL'
+  const suppliers = SUPPLIERS.find((item) => item.param === params.get('dostawcy'))?.value ?? 'WITHOUT_SCAPR'
   // Sklepy kolumn raportu (bez wyboru wszystkie), a z nich sklep widoku „Tylko w jednym sklepie”: domyślnie bieżący.
   const reportStores = (me.data?.stores ?? []).filter((store) => stores.length === 0 || stores.includes(store.id))
   const onlyParam = params.get('tylko')
@@ -190,8 +192,9 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
         promocji z gazetki). Towary w tych samych cenach są pominięte, a kupione tylko w jednym sklepie pokazuje widok
         „Tylko w jednym sklepie”. Różne ceny z okresu stoją pod sobą od najniższej; kliknij cenę, żeby rozwinąć dostawy
         wszystkich sklepów z fakturą i bonem. Towar na wagę ma w każdym sklepie inny kod, więc połącz go w widoku
-        „Wagowe do połączenia”. „Bez różnic z bazy” pomija towary, które wszystkie sklepy kupiły najtaniej z bazy (538,
-        88110), tylko w dniach z inną ceną bazy.
+        „Wagowe do połączenia”. Zakupy w bazie (SCAPR) są domyślnie pominięte, a pokazuje je wybór „Wszyscy” w
+        Dostawcach. „Bez różnic z bazy” pomija towary, które wszystkie sklepy kupiły najtaniej z bazy (538, 88110),
+        tylko w dniach z inną ceną bazy.
       </ReportHeader>
 
       <ReportFilters
@@ -317,6 +320,11 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
             title: 'Artykuły w sklepach',
             notes: [
               `${formatRange(period.range)} · cena zakupu netto z przyjęć PZ, cena sprzedaży brutto z dziś (promocja bez gazetki)`,
+              suppliers === 'WITHOUT_SCAPR'
+                ? 'Bez zakupów w bazie (SCAPR)'
+                : suppliers === 'WITHOUT_BASE_DIFFERENCES'
+                  ? 'Bez różnic wynikających tylko z ceny bazy'
+                  : null,
               first && rows.length < first.total
                 ? `Wczytane towary: ${rows.length} z ${first.total} (przewiń listę, żeby dołączyć resztę)`
                 : null,
@@ -382,6 +390,11 @@ export function PurchasePriceReport({ storeId }: { storeId: string }) {
                     ? 'Wybierz co najmniej dwa sklepy, żeby porównać ceny zakupu.'
                     : 'W tym okresie wszystkie sklepy kupiły pasujące towary w tych samych cenach.'}
           </p>
+          {suppliers === 'WITHOUT_SCAPR' && (
+            <p className="max-w-sm text-sm text-muted-foreground">
+              Zakupy w bazie są pominięte. Pokaże je „Wszyscy” w Dostawcach.
+            </p>
+          )}
         </Card>
       ) : (
         <div className={cn('transition-opacity duration-150', report.isPlaceholderData && 'opacity-60')}>

@@ -21,6 +21,7 @@
 - Raporty sprzedaży: `docs/moduly/raporty-sprzedazy.md`
 - Magazyn i inwentura (Magazyn i produkty, Weryfikacja inwentury): `docs/moduly/magazyn.md`
 - Zakup mięsa: `docs/moduly/zakup-miesa.md`
+- Zamówienie warzyw (propozycja ilości, kalendarz sezonowości z AI, liczenie strat): `docs/moduly/zamowienie-warzyw.md`
 - Produkcja (garmaż, rzeźnia, kalkulator cen) (Karty produkcji garmażu, Karty HACCP rzeźni, Receptury rzeźni, Kalkulator cen garmażu (Receptury kuchni)): `docs/moduly/produkcja.md`
 - Faktury KSeF: `docs/moduly/ksef.md`
 - Wprowadzanie danych: `docs/moduly/wprowadzanie-danych.md`

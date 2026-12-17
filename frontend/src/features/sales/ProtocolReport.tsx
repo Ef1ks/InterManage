@@ -1,4 +1,4 @@
-import { type ComponentProps, Fragment, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ComponentProps, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChartColumnIcon,
   ChevronRightIcon,
@@ -173,7 +173,7 @@ const signedPercent = new Intl.NumberFormat('pl-PL', {
   signDisplay: 'exceptZero',
 })
 
-/** Wiersze rysujemy po 100: przy grupowaniu po artykule bywa ich kilka tysięcy. */
+/** Wiersze rysujemy po 100, licząc pozycje i artykuły rozwiniętych pozycji: bywa ich kilka tysięcy. */
 const PAGE = 100
 
 const find = <T extends { param: string }>(options: T[], param: string | null) =>
@@ -604,9 +604,28 @@ function Report({
       }
       return next
     })
-  const toggleGroup = (group: ProtocolReportGroup) => setArticles(group, group.articles, groupState(group) !== 'all')
-  const toggleArticle = (group: ProtocolReportGroup, article: ProtocolReportArticle) =>
-    setArticles(group, [article], !selected.has(selectionKey(group, article)))
+  // Stałe funkcje dla wierszy w `memo`: stan biorą z aktualizacji, nie z domknięcia.
+  const toggleGroup = useCallback(
+    (group: ProtocolReportGroup) =>
+      setSelected((current) => {
+        const keys = group.articles.map((article) => selectionKey(group, article))
+        const next = new Set(current)
+        if (keys.every((key) => current.has(key))) for (const key of keys) next.delete(key)
+        else for (const key of keys) next.add(key)
+        return next
+      }),
+    [],
+  )
+  const toggleArticle = useCallback(
+    (group: ProtocolReportGroup, article: ProtocolReportArticle) =>
+      setSelected((current) => {
+        const key = selectionKey(group, article)
+        const next = new Set(current)
+        if (!next.delete(key)) next.add(key)
+        return next
+      }),
+    [],
+  )
   const unselectedIn = (group: ProtocolReportGroup, articles: ProtocolReportArticle[]) =>
     articles.filter((article) => !selected.has(selectionKey(group, article)))
   // Wyszukane po artykule zaznaczają tylko znalezione artykuły, wyszukane po pozycji całą pozycję.
@@ -642,8 +661,13 @@ function Report({
     toast.error(error instanceof ApiError ? error.message : 'Nie udało się przygotować wydruku')
   const printLabel =
     selection.length > 0 ? ` zaznaczone (${selectedLabel})` : controlFiltered ? ' dostawców z filtra' : ' wszystko'
-  // Artykuł w kilku grupach bierze kolor pierwszej (kropki przy nazwie pokazują resztę).
-  const rowTint = (itm8: string) => tintStyle(controlByItm8.get(itm8)?.[0]?.color)
+  // Jedno menu dostawców do kontroli dla wszystkich wierszy, otwierane przy klikniętym przycisku.
+  const [assign, setAssign] = useState<{ itm8: string; anchor: HTMLElement; open: boolean } | null>(null)
+  const openAssign = useCallback((itm8: string, anchor: HTMLElement) => setAssign({ itm8, anchor, open: true }), [])
+  // Odpięcie artykułu przy filtrze dostawców zabiera jego wiersz, więc menu nie ma już przy czym stać.
+  if (assign?.open && !groups.some((row) => row.shownArticles.some((article) => article.itm8 === assign.itm8))) {
+    setAssign({ ...assign, open: false })
+  }
   const assignProps = {
     storeId,
     groups: controlGroups,
@@ -652,22 +676,49 @@ function Report({
   const columnCount = 2 + METRICS.length * (compare ? 3 : 1)
 
   const sorting = { sort, onSort: (column: SortKey) => setSort(nextSort(sort, column)) }
-  const loadMore = useLoadMore<HTMLDivElement>(() => setShown((count) => count + PAGE), shown < groups.length, shown)
+  // Limit obejmuje też artykuły rozwiniętych pozycji: bez tego jedna duża pozycja rysowała się cała naraz.
+  const isOpen = (row: (typeof groups)[number]) =>
+    !byArticle && (expanded.has(row.group.key) || row.viaArticles || controlFiltered)
+  const rowCount = (row: (typeof groups)[number]) => 1 + (isOpen(row) ? row.shownArticles.length : 0)
+  const totalRows = groups.reduce((sum, row) => sum + rowCount(row), 0)
+  const visibleRows: { row: (typeof groups)[number]; open: boolean; shownArticles: ProtocolReportArticle[] }[] = []
+  for (let index = 0, left = shown; index < groups.length && left > 0; index++) {
+    const row = groups[index]
+    const open = isOpen(row)
+    visibleRows.push({ row, open, shownArticles: open ? row.shownArticles.slice(0, left - 1) : [] })
+    left -= rowCount(row)
+  }
+  const loadMore = useLoadMore<HTMLDivElement>(() => setShown((count) => count + PAGE), shown < totalRows, shown)
   const share = (value: number) =>
     report.total.purchaseValue === 0 ? '–' : `${percentFormat.format((value / report.total.purchaseValue) * 100)}%`
-  const toggle = (key: string) =>
+  const toggle = (key: string) => {
     setExpanded((current) => {
       const next = new Set(current)
       if (next.has(key)) next.delete(key)
       else next.add(key)
       return next
     })
+    // Od klikniętej pozycji w dół znowu najwyżej 100 wierszy, także po wcześniejszym przewinięciu długiej listy.
+    const before = groups.slice(
+      0,
+      groups.findIndex((row) => row.group.key === key),
+    )
+    setShown(before.reduce((sum, row) => sum + rowCount(row), 1) + PAGE)
+  }
+  const latestToggle = useRef(toggle)
+  useEffect(() => {
+    latestToggle.current = toggle
+  })
+  const onToggle = useCallback((key: string) => latestToggle.current(key), [])
   const groupColumn =
     report.grouping === 'NOMENCLATURE'
       ? (LEVELS.find((level) => level.value === report.level)?.label ?? 'Nomenklatura')
       : GROUPINGS.find((item) => item.value === report.grouping)!.column
-  const openChart = (article: ProtocolReportArticle) =>
-    setChart({ kind: 'article', itm8: article.itm8, name: article.name, ean: article.ean, brand: article.brand })
+  const openChart = useCallback(
+    (article: ProtocolReportArticle) =>
+      setChart({ kind: 'article', itm8: article.itm8, name: article.name, ean: article.ean, brand: article.brand }),
+    [],
+  )
 
   const warning =
     (!report.documentsCoveredUntil || report.to > report.documentsCoveredUntil) &&
@@ -886,83 +937,25 @@ function Report({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {groups.slice(0, shown).map(({ group, articles, shownArticles, viaArticles }) => {
-                    const open = !byArticle && (expanded.has(group.key) || viaArticles || controlFiltered)
-                    const article = byArticle ? group.articles[0] : null
-                    const state = groupState(group)
+                  {visibleRows.map(({ row, open, shownArticles: visibleArticles }) => {
+                    const { group, articles, shownArticles } = row
                     const groupQuery = groupQueries[group.key] ?? ''
-                    const toSelect = unselectedIn(group, shownArticles)
+                    const toSelect = open ? unselectedIn(group, shownArticles) : []
                     return (
                       <Fragment key={group.key}>
-                        <TableRow
-                          className={cn(!byArticle && 'cursor-pointer', open && 'bg-muted/60')}
-                          style={article ? rowTint(article.itm8) : undefined}
-                          onClick={byArticle ? undefined : () => toggle(group.key)}
-                        >
-                          <TableCell
-                            className={cn('sticky left-0 z-10 max-w-96 bg-card pl-4', open && 'bg-muted')}
-                            style={article ? rowTint(article.itm8) : undefined}
-                          >
-                            <div className="flex items-center gap-2">
-                              <SelectBox
-                                label={`Zaznacz do sumy i wydruku: ${group.name ?? group.key}`}
-                                checked={state === 'all'}
-                                indeterminate={state === 'some'}
-                                onChange={() => toggleGroup(group)}
-                              />
-                              {article ? (
-                                <div className="min-w-0 flex-1">
-                                  <ArticleName
-                                    article={article}
-                                    onChart={() => openChart(article)}
-                                    controls={controlByItm8.get(article.itm8)}
-                                    assign={canAssign && <ControlGroupButton {...assignProps} itm8s={[article.itm8]} />}
-                                  />
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  aria-expanded={open}
-                                  className="flex w-full items-center gap-2 text-left outline-none focus-visible:underline"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    toggle(group.key)
-                                  }}
-                                >
-                                  <ChevronRightIcon
-                                    aria-hidden
-                                    className={cn(
-                                      'size-4 shrink-0 text-muted-foreground transition-transform duration-150',
-                                      open && 'rotate-90',
-                                    )}
-                                  />
-                                  <span className="min-w-0">
-                                    <span className="block truncate font-medium">
-                                      {group.code && (
-                                        <span className="mr-1.5 text-muted-foreground">
-                                          {report.grouping === 'NOMENCLATURE' ? displayCode(group.code) : group.code}
-                                        </span>
-                                      )}
-                                      {groupName(group, report.grouping)}
-                                    </span>
-                                    <span className="block text-xs text-muted-foreground">
-                                      {articlesLabel(group.articles.length)}
-                                    </span>
-                                  </span>
-                                </button>
-                              )}
-                            </div>
-                          </TableCell>
-                          <Figures
-                            current={group.current}
-                            previous={group.previous}
-                            compare={compare}
-                            strong={!byArticle}
-                          />
-                          <TableCell className={cn('pr-4 text-right text-muted-foreground', compare && 'border-l')}>
-                            {share(group.current.purchaseValue)}
-                          </TableCell>
-                        </TableRow>
+                        <GroupRow
+                          group={group}
+                          grouping={report.grouping}
+                          state={groupState(group)}
+                          open={open}
+                          compare={compare}
+                          share={share(group.current.purchaseValue)}
+                          controls={byArticle ? controlByItm8.get(group.articles[0].itm8) : undefined}
+                          onToggle={onToggle}
+                          onSelect={toggleGroup}
+                          onChart={openChart}
+                          onAssign={canAssign ? openAssign : undefined}
+                        />
                         {open && (
                           <TableRow className="hover:bg-transparent">
                             <TableCell colSpan={columnCount} className="py-1.5">
@@ -994,40 +987,20 @@ function Report({
                             </TableCell>
                           </TableRow>
                         )}
-                        {open &&
-                          shownArticles.map((item) => (
-                            <TableRow
-                              key={item.itm8}
-                              className="cursor-pointer"
-                              style={rowTint(item.itm8)}
-                              onClick={() => toggleArticle(group, item)}
-                            >
-                              <TableCell
-                                className="sticky left-0 z-10 max-w-96 bg-card pl-10"
-                                style={rowTint(item.itm8)}
-                              >
-                                <div className="flex items-center gap-2">
-                                  <SelectBox
-                                    label={`Zaznacz artykuł do sumy i wydruku: ${item.name ?? item.itm8}`}
-                                    checked={selected.has(selectionKey(group, item))}
-                                    onChange={() => toggleArticle(group, item)}
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <ArticleName
-                                      article={item}
-                                      onChart={() => openChart(item)}
-                                      controls={controlByItm8.get(item.itm8)}
-                                      assign={canAssign && <ControlGroupButton {...assignProps} itm8s={[item.itm8]} />}
-                                    />
-                                  </div>
-                                </div>
-                              </TableCell>
-                              <Figures current={item.current} previous={item.previous} compare={compare} />
-                              <TableCell className={cn('pr-4 text-right text-muted-foreground', compare && 'border-l')}>
-                                {share(item.current.purchaseValue)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
+                        {visibleArticles.map((item) => (
+                          <ArticleRow
+                            key={item.itm8}
+                            group={group}
+                            article={item}
+                            selected={selected.has(selectionKey(group, item))}
+                            compare={compare}
+                            share={share(item.current.purchaseValue)}
+                            controls={controlByItm8.get(item.itm8)}
+                            onSelect={toggleArticle}
+                            onChart={openChart}
+                            onAssign={canAssign ? openAssign : undefined}
+                          />
+                        ))}
                       </Fragment>
                     )
                   })}
@@ -1159,6 +1132,15 @@ function Report({
         </>
       )}
 
+      {assign && (
+        <ControlGroupMenu
+          {...assignProps}
+          itm8s={[assign.itm8]}
+          anchor={assign.anchor}
+          open={assign.open}
+          onOpenChange={(open) => setAssign((current) => current && { ...current, open })}
+        />
+      )}
       <ControlGroupEditor storeId={storeId} groups={controlGroups} state={editor} onClose={() => setEditor(null)} />
       <SalesChartDialog
         storeId={storeId}
@@ -1235,16 +1217,147 @@ function SelectBox({
   )
 }
 
+type RowActions = {
+  onChart: (article: ProtocolReportArticle) => void
+  /** Otwiera wspólne menu dostawców do kontroli przy klikniętym przycisku; brak = bez przycisku. */
+  onAssign?: (itm8: string, anchor: HTMLElement) => void
+}
+
+/**
+ * Wiersz pozycji (w grupowaniu po artykule: sam artykuł). `memo` i stałe funkcje z raportu: zaznaczenie jednego
+ * wiersza nie przerysowuje pozostałych, bo przy setkach wierszy każde kliknięcie zacinało tabelę.
+ */
+const GroupRow = memo(function GroupRow({
+  group,
+  grouping,
+  state,
+  open,
+  compare,
+  share,
+  controls,
+  onToggle,
+  onSelect,
+  onChart,
+  onAssign,
+}: RowActions & {
+  group: ProtocolReportGroup
+  grouping: ProtocolReportGrouping
+  state: 'none' | 'some' | 'all'
+  open: boolean
+  compare: boolean
+  share: string
+  controls?: LossControlGroup[]
+  onToggle: (key: string) => void
+  onSelect: (group: ProtocolReportGroup) => void
+}) {
+  const article = grouping === 'ARTICLE' ? group.articles[0] : null
+  // Artykuł w kilku grupach bierze kolor pierwszej (kropki przy nazwie pokazują resztę).
+  const tint = tintStyle(controls?.[0]?.color)
+  return (
+    <TableRow
+      className={cn(!article && 'cursor-pointer', open && 'bg-muted/60')}
+      style={tint}
+      onClick={article ? undefined : () => onToggle(group.key)}
+    >
+      <TableCell className={cn('sticky left-0 z-10 max-w-96 bg-card pl-4', open && 'bg-muted')} style={tint}>
+        <div className="flex items-center gap-2">
+          <SelectBox
+            label={`Zaznacz do sumy i wydruku: ${group.name ?? group.key}`}
+            checked={state === 'all'}
+            indeterminate={state === 'some'}
+            onChange={() => onSelect(group)}
+          />
+          {article ? (
+            <div className="min-w-0 flex-1">
+              <ArticleName article={article} controls={controls} onChart={onChart} onAssign={onAssign} />
+            </div>
+          ) : (
+            <button
+              type="button"
+              aria-expanded={open}
+              className="flex w-full items-center gap-2 text-left outline-none focus-visible:underline"
+              onClick={(event) => {
+                event.stopPropagation()
+                onToggle(group.key)
+              }}
+            >
+              <ChevronRightIcon
+                aria-hidden
+                className={cn(
+                  'size-4 shrink-0 text-muted-foreground transition-transform duration-150',
+                  open && 'rotate-90',
+                )}
+              />
+              <span className="min-w-0">
+                <span className="block truncate font-medium">
+                  {group.code && (
+                    <span className="mr-1.5 text-muted-foreground">
+                      {grouping === 'NOMENCLATURE' ? displayCode(group.code) : group.code}
+                    </span>
+                  )}
+                  {groupName(group, grouping)}
+                </span>
+                <span className="block text-xs text-muted-foreground">{articlesLabel(group.articles.length)}</span>
+              </span>
+            </button>
+          )}
+        </div>
+      </TableCell>
+      <Figures current={group.current} previous={group.previous} compare={compare} strong={!article} />
+      <TableCell className={cn('pr-4 text-right text-muted-foreground', compare && 'border-l')}>{share}</TableCell>
+    </TableRow>
+  )
+})
+
+/** Artykuł rozwiniętej pozycji; `memo` z tego samego powodu co w `GroupRow`. */
+const ArticleRow = memo(function ArticleRow({
+  group,
+  article,
+  selected,
+  compare,
+  share,
+  controls,
+  onSelect,
+  onChart,
+  onAssign,
+}: RowActions & {
+  group: ProtocolReportGroup
+  article: ProtocolReportArticle
+  selected: boolean
+  compare: boolean
+  share: string
+  controls?: LossControlGroup[]
+  onSelect: (group: ProtocolReportGroup, article: ProtocolReportArticle) => void
+}) {
+  const tint = tintStyle(controls?.[0]?.color)
+  return (
+    <TableRow className="cursor-pointer" style={tint} onClick={() => onSelect(group, article)}>
+      <TableCell className="sticky left-0 z-10 max-w-96 bg-card pl-10" style={tint}>
+        <div className="flex items-center gap-2">
+          <SelectBox
+            label={`Zaznacz artykuł do sumy i wydruku: ${article.name ?? article.itm8}`}
+            checked={selected}
+            onChange={() => onSelect(group, article)}
+          />
+          <div className="min-w-0 flex-1">
+            <ArticleName article={article} controls={controls} onChart={onChart} onAssign={onAssign} />
+          </div>
+        </div>
+      </TableCell>
+      <Figures current={article.current} previous={article.previous} compare={compare} />
+      <TableCell className={cn('pr-4 text-right text-muted-foreground', compare && 'border-l')}>{share}</TableCell>
+    </TableRow>
+  )
+})
+
 function ArticleName({
   article,
-  onChart,
   controls,
-  assign,
-}: {
+  onChart,
+  onAssign,
+}: RowActions & {
   article: ProtocolReportArticle
-  onChart: () => void
   controls?: LossControlGroup[]
-  assign?: ReactNode
 }) {
   return (
     <div className="flex items-center gap-2">
@@ -1257,7 +1370,7 @@ function ArticleName({
           {[article.itm8.replace(/^0+/, ''), article.ean, article.brand].filter(Boolean).join(' · ')}
         </span>
       </div>
-      {assign}
+      {onAssign && <ControlGroupButton onOpen={(anchor) => onAssign(article.itm8, anchor)} />}
       <Button
         variant="ghost"
         size="icon-sm"
@@ -1265,7 +1378,7 @@ function ArticleName({
         title="Wykres sprzedaży artykułu"
         onClick={(event) => {
           event.stopPropagation()
-          onChart()
+          onChart(article)
         }}
       >
         <ChartColumnIcon />

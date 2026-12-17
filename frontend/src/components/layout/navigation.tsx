@@ -129,7 +129,6 @@ const COMPANY_SCOPE = 'Firma'
 /**
  * Kolejność grup i narzędzi w menu; kolejne narzędzie dopisujemy do pasującej grupy.
  * Klucze grup są zapisane w kolejności menu sklepu (`store_sidebar_settings`), więc istniejących nie zmieniamy.
- * Zamówienia do dostawców (`ORDERS`) nie mają jeszcze modułu, więc nie stoją w menu.
  */
 const GROUPS: GroupSpec[] = [
   {
@@ -180,9 +179,15 @@ const GROUPS: GroupSpec[] = [
     key: 'purchases',
     path: '/zakupy',
     label: 'Zakupy',
-    description: 'Przyjęcie towaru z faktur i z bazy, faktury KSeF, weryfikacja zakupów i dostawcy.',
+    description: 'Zamówienie warzyw, przyjęcie towaru z faktur i z bazy, faktury KSeF, weryfikacja zakupów i dostawcy.',
     icon: PackageIcon,
     items: [
+      {
+        category: 'ORDERS',
+        section: ORDERS,
+        label: 'Zamówienie warzyw',
+        description: 'Ile warzyw i owoców zamówić: ze sprzedaży, sezonu, promocji i strat.',
+      },
       { category: 'DELIVERY_INTAKE', section: RECEIVING, testOnly: true },
       { category: 'DATA_ENTRY', section: RECEIVING, badge: () => <PriceControlPendingBadge /> },
       {

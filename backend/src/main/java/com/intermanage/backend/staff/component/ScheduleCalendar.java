@@ -99,8 +99,8 @@ public final class ScheduleCalendar {
         return holiday(day) != null && !isSunday(day) ? work - FULL_DAY_MINUTES : work;
     }
 
-    /** Algorytm Meeusa/Jonesa/Butchera. */
-    private static LocalDate easter(int year) {
+    /** Niedziela wielkanocna, algorytm Meeusa/Jonesa/Butchera. */
+    public static LocalDate easter(int year) {
         int a = year % 19;
         int b = year / 100;
         int c = year % 100;

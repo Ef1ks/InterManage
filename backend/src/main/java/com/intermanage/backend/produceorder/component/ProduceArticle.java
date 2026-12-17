@@ -1,0 +1,49 @@
+package com.intermanage.backend.produceorder.component;
+
+import java.math.BigDecimal;
+
+import com.intermanage.backend.dataentry.component.Measure;
+import com.intermanage.backend.produceorder.repository.ProduceSalesRepository;
+
+/**
+ * Jednostka artykułu w zamówieniu warzyw. Opakowania o znanej wadze liczą się w kilogramach ({@code factor} = waga
+ * opakowania), żeby borówka 125 g i 250 g dały się dodać; bez wagi zostają sztuki.
+ *
+ * @param weighed   sprzedawany na wagę
+ * @param kilograms czy ilości rodzaju są w kg
+ * @param factor    ile tej jednostki jest w sprzedanej jednostce artykułu
+ */
+public record ProduceArticle(String itm8, String name, String brand, BigDecimal stock, boolean active,
+        boolean weighed, boolean kilograms, BigDecimal factor) {
+
+    private static final BigDecimal MIN_PACK = new BigDecimal("0.010");
+    private static final BigDecimal MAX_PACK = new BigDecimal("30");
+
+    public static ProduceArticle of(ProduceSalesRepository.Article row) {
+        boolean weighed = row.getFractional() != null ? row.getFractional()
+                : isScaleCode(row.getEan()) && Measure.KG.equals(Measure.normalizeUnit(row.getUnit()));
+        BigDecimal pack = weighed ? BigDecimal.ONE : pack(row);
+        return new ProduceArticle(row.getItm8(), row.getName(), row.getBrand(), row.getStock(),
+                Boolean.TRUE.equals(row.getActive()), weighed, pack != null, pack != null ? pack : BigDecimal.ONE);
+    }
+
+    /** Waga opakowania z nazwy, a bez niej z kartoteki; 1 kg z kartoteki to zwykle wartość domyślna, nie waga. */
+    private static BigDecimal pack(ProduceSalesRepository.Article row) {
+        Measure named = Measure.parse(row.getName());
+        if (named != null) {
+            return Measure.KG.equals(named.unit()) ? sensible(named.netContent()) : null;
+        }
+        Measure catalog = Measure.of(row.getUnit(), row.getNetContent());
+        return catalog != null && Measure.KG.equals(catalog.unit())
+                && catalog.netContent().compareTo(BigDecimal.ONE) != 0 ? sensible(catalog.netContent()) : null;
+    }
+
+    private static BigDecimal sensible(BigDecimal kilograms) {
+        return kilograms.compareTo(MIN_PACK) >= 0 && kilograms.compareTo(MAX_PACK) <= 0 ? kilograms : null;
+    }
+
+    /** Kod z etykiety wagi (21-29), też krótki z zerami z przodu. */
+    private static boolean isScaleCode(String ean) {
+        return ean != null && ean.replaceFirst("^0+", "").matches("2[1-9][0-9]+");
+    }
+}

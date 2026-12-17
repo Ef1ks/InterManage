@@ -1,0 +1,218 @@
+package com.intermanage.backend.produceorder.component;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Random;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.ToDoubleFunction;
+
+import org.junit.jupiter.api.Test;
+
+import com.intermanage.backend.produceorder.component.ProduceDemand.Basis;
+import com.intermanage.backend.produceorder.component.ProduceDemand.Forecast;
+import com.intermanage.backend.produceorder.component.ProduceDemand.Key;
+import com.intermanage.backend.produceorder.component.ProduceDemand.StoreSales;
+
+/** Prognoza warzyw: poziom, dzień tygodnia, sezon, braki towaru, promocje i święta, na sprzedaży bez bazy. */
+class ProduceDemandTests {
+
+    private static final Key KIND = new Key("borowka", true);
+    /** Niedziela z dala od świąt. */
+    private static final LocalDate LAST = LocalDate.of(2026, 9, 27);
+    private static final List<LocalDate> WEEK = LAST.plusDays(1).datesUntil(LAST.plusDays(8)).toList();
+
+    private static NavigableMap<LocalDate, Double> days(LocalDate from, LocalDate to,
+            ToDoubleFunction<LocalDate> value) {
+        NavigableMap<LocalDate, Double> result = new TreeMap<>();
+        from.datesUntil(to.plusDays(1)).forEach(day -> {
+            double quantity = value.applyAsDouble(day);
+            if (quantity > 0) {
+                result.put(day, quantity);
+            }
+        });
+        return result;
+    }
+
+    private static StoreSales store(ToDoubleFunction<LocalDate> kind, Set<LocalDate> promotions) {
+        Map<Key, NavigableMap<LocalDate, Double>> kinds = new HashMap<>();
+        kinds.put(KIND, days(LAST.minusDays(450), LAST, kind));
+        return new StoreSales(days(LAST.minusDays(450), LAST, day -> 1000), kinds, Map.of(KIND.kindId(), promotions));
+    }
+
+    private static Forecast forecast(StoreSales own, List<StoreSales> others, int[] calendar) {
+        return new ProduceDemand(own, others, LAST, WEEK.getLast()).forecast(KIND, calendar, WEEK);
+    }
+
+    private static boolean thisYear(LocalDate day) {
+        return day.isAfter(LAST.minusDays(100));
+    }
+
+    @Test
+    void steadySalesKeepTheirWeekdays() {
+        Forecast forecast = forecast(store(day -> day.getDayOfWeek() == DayOfWeek.SATURDAY ? 20 : 10, Set.of()),
+                List.of(), null);
+        assertThat(forecast.basis()).isEqualTo(Basis.RECENT);
+        assertThat(forecast.sum(WEEK)).isCloseTo(80, within(4d));
+        assertThat(forecast.days().get(WEEK.get(5))).isGreaterThan(1.4 * forecast.days().get(WEEK.get(1)));
+    }
+
+    @Test
+    void shapeOfLastYearMovesThisYearsLevel() {
+        // Rok temu w tym tygodniu sprzedaż skoczyła 3 razy (wygładzona, więc widać mniej); teraz poziom jest dwa razy wyższy.
+        LocalDate change = WEEK.getFirst().minusDays(364 + 5);
+        StoreSales own = store(day -> thisYear(day) ? 20 : day.isBefore(change) ? 10 : 30, Set.of());
+        Forecast forecast = forecast(own, List.of(), null);
+        assertThat(forecast.seasonFactor()).isBetween(1.5, 3.1);
+        assertThat(forecast.sum(WEEK)).isBetween(7 * 20 * 1.4, 7 * 20 * 3.1);
+    }
+
+    @Test
+    void calendarLeadsWhenThereIsNoHistory() {
+        int[] ending = {0, 0, 0, 0, 0, 50, 100, 100, 100, 20, 0, 0};
+        StoreSales own = store(day -> thisYear(day) ? 10 : 0, Set.of());
+        Forecast forecast = forecast(own, List.of(), ending);
+        assertThat(forecast.yearAgoDays()).isZero();
+        assertThat(forecast.seasonFactor()).isBetween(0.5, 0.95);
+    }
+
+    @Test
+    void emptyShelfIsNotLowDemand() {
+        Set<LocalDate> missing = Set.copyOf(LAST.minusDays(9).datesUntil(LAST.minusDays(6)).toList());
+        Forecast forecast = forecast(store(day -> missing.contains(day) ? 0 : 10, Set.of()), List.of(), null);
+        assertThat(forecast.sum(WEEK)).isBetween(63d, 71d);
+        // Dłuższa cisza to już po części mniejszy popyt, ale nie zero.
+        Set<LocalDate> longer = Set.copyOf(LAST.minusDays(9).datesUntil(LAST.minusDays(4)).toList());
+        forecast = forecast(store(day -> longer.contains(day) ? 0 : 10, Set.of()), List.of(), null);
+        assertThat(forecast.sum(WEEK)).isBetween(55d, 65d);
+    }
+
+    @Test
+    void articleBackInOfferCountsFromItsReturn() {
+        LocalDate back = LAST.minusDays(7);
+        Forecast forecast = forecast(store(day -> day.isBefore(back) ? 0 : 10, Set.of()), List.of(), null);
+        // Osiem dni to za mało, żeby od razu zamawiać całość; przed powrotem było zero, więc średnia dałaby około 10.
+        assertThat(forecast.sum(WEEK)).isBetween(45d, 70d);
+    }
+
+    @Test
+    void rareSalesStayRare() {
+        Forecast forecast = forecast(store(day -> day.toEpochDay() % 7 == 0 ? 1 : 0, Set.of()), List.of(), null);
+        assertThat(forecast.sum(WEEK)).isBetween(0.6, 1.5);
+    }
+
+    /** Kilka sprzedaży i cisza (bakalie po świętach): to nie jest brak codziennego towaru. */
+    @Test
+    void shortBurstIsNotDailyDemand() {
+        Set<LocalDate> burst = Set.copyOf(LAST.minusDays(16).datesUntil(LAST.minusDays(11)).toList());
+        Forecast forecast = forecast(store(day -> burst.contains(day) ? 10 : 0, Set.of()), List.of(), null);
+        assertThat(forecast.sum(WEEK)).isLessThan(70 * 0.4);
+    }
+
+    @Test
+    void promotionRaisesOnlyItsDays() {
+        Set<LocalDate> past = Set.copyOf(LAST.minusDays(13).datesUntil(LAST.minusDays(6)).toList());
+        StoreSales regular = store(day -> past.contains(day) ? 30 : 10, past);
+        Forecast without = forecast(regular, List.of(), null);
+        assertThat(without.sum(WEEK)).isCloseTo(70, within(4d));
+        assertThat(without.promoFactor()).isEqualTo(1);
+
+        Set<LocalDate> both = new java.util.HashSet<>(past);
+        both.addAll(WEEK);
+        Forecast promoted = forecast(store(day -> past.contains(day) ? 30 : 10, both), List.of(), null);
+        // 7 dni po 3× dociągnięte do 1,25× z 7 dni.
+        assertThat(promoted.promoFactor()).isCloseTo(2.12, within(0.15));
+        assertThat(promoted.sum(WEEK)).isCloseTo(70 * 2.12, within(12d));
+    }
+
+    @Test
+    void singleHugePurchaseDoesNotRaiseTheOrder() {
+        LocalDate company = LAST.minusDays(2);
+        Forecast forecast = forecast(store(day -> day.equals(company) ? 400 : 10, Set.of()), List.of(), null);
+        assertThat(forecast.sum(WEEK)).isLessThan(95);
+    }
+
+    @Test
+    void otherStoresSuggestWhatWeDoNotSell() {
+        StoreSales other = store(day -> 10, Set.of());
+        // Nasze stoisko jest dwa razy mniejsze.
+        StoreSales own = new StoreSales(days(LAST.minusDays(450), LAST, day -> 500), Map.of(), Map.of());
+        Forecast forecast = forecast(own, List.of(other), null);
+        assertThat(forecast.basis()).isEqualTo(Basis.OTHER_STORES);
+        assertThat(forecast.sellingStores()).isEqualTo(1);
+        assertThat(forecast.sum(WEEK)).isCloseTo(35, within(3d));
+        assertThat(forecast(own, List.of(), null)).isNull();
+    }
+
+    @Test
+    void doesNotReadSalesAfterOrder() {
+        StoreSales known = store(day -> 10, Set.of());
+        StoreSales withFuture = store(day -> 10, Set.of());
+        WEEK.forEach(day -> {
+            withFuture.department().put(day, 9000d);
+            withFuture.kinds().get(KIND).put(day, 500d);
+        });
+        assertThat(forecast(withFuture, List.of(), null).sum(WEEK))
+                .isEqualTo(forecast(known, List.of(), null).sum(WEEK));
+    }
+
+    @Test
+    void easterMovesWithTheCalendar() {
+        // Wielkanoc 2026: 5 kwietnia, 2025: 20 kwietnia.
+        assertThat(ProduceSeason.yearAgo(LocalDate.of(2026, 4, 3))).isEqualTo(LocalDate.of(2025, 4, 18));
+        assertThat(ProduceSeason.yearAgo(LocalDate.of(2026, 12, 23))).isEqualTo(LocalDate.of(2025, 12, 23));
+        assertThat(ProduceSeason.yearAgo(LocalDate.of(2026, 9, 23))).isEqualTo(LocalDate.of(2025, 9, 24));
+        int[] months = {0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        assertThat(ProduceSeason.demand(months, LocalDate.of(2026, 2, 15))).isEqualTo(100);
+        assertThat(ProduceSeason.demand(months, LocalDate.of(2026, 3, 1))).isCloseTo(50, within(1d));
+    }
+
+    /** Sezon jak w życiu (fala roczna, tydzień, szum, inny poziom niż rok temu): lepiej niż średnia z 4 tygodni. */
+    @Test
+    void beatsFourWeekAverageOnSeasonalSales() {
+        double modelError = 0;
+        double averageError = 0;
+        for (int seed = 0; seed < 30; seed++) {
+            Random random = new Random(seed);
+            double phase = random.nextDouble() * 365;
+            Map<LocalDate, Double> truth = new HashMap<>();
+            LAST.minusDays(450).datesUntil(WEEK.getLast().plusDays(1)).forEach(day -> {
+                double season = 1 + 0.8 * Math.sin(2 * Math.PI * (day.getDayOfYear() - phase) / 365);
+                double weekday = day.getDayOfWeek().getValue() >= 5 ? 1.5 : 0.8;
+                truth.put(day, (thisYear(day) ? 30 : 22) * season * weekday * (0.75 + random.nextDouble() * 0.5));
+            });
+            double sold = WEEK.stream().mapToDouble(truth::get).sum();
+            modelError += Math.abs(forecast(store(truth::get, Set.of()), List.of(), null).sum(WEEK) - sold);
+            averageError += Math.abs(
+                    LAST.minusDays(27).datesUntil(LAST.plusDays(1)).mapToDouble(truth::get).sum() / 4 - sold);
+        }
+        assertThat(modelError).isLessThan(averageError * 0.7);
+    }
+
+    @Test
+    void lossesLowerTheOrder() {
+        assertThat(OrderQuantity.lossFactor(0)).isEqualTo(1);
+        assertThat(OrderQuantity.lossFactor(0.04)).isCloseTo(1.02, within(0.001));
+        assertThat(OrderQuantity.lossFactor(0.15)).isCloseTo(0.95, within(0.001));
+        assertThat(OrderQuantity.lossFactor(0.9)).isCloseTo(0.85, within(0.001));
+    }
+
+    @Test
+    void bufferDependsOnMarginAndShelfLife() {
+        double potatoes = OrderQuantity.buffer(5, 2, 1, 2, 21, 0);
+        double raspberries = OrderQuantity.buffer(5, 2, 1, 5, 2, 0);
+        assertThat(potatoes).isPositive();
+        assertThat(raspberries).isNegative();
+        assertThat(OrderQuantity.buffer(5, 2, 1, 2, 21, 0.2)).isZero();
+        assertThat(OrderQuantity.round(3.46, true)).isEqualByComparingTo("3.5");
+        assertThat(OrderQuantity.round(13.46, true)).isEqualByComparingTo("13");
+        assertThat(OrderQuantity.round(-2, false)).isEqualByComparingTo("0");
+    }
+}
