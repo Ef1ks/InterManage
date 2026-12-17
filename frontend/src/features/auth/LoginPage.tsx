@@ -10,6 +10,7 @@ import { playLoginIntro } from '@/lib/login-intro'
 import { TwoFactorCodeForm } from '@/features/auth/TwoFactorCodeForm'
 import { isTwoFactorChallenge, useLogin, useLoginTwoFactor, useMe, useSwitchAccounts } from '@/features/auth/api'
 import { requestPriceFolderAccess } from '@/features/data-entry/price-files'
+import { privacyPolicyPath } from '@/features/legal/paths'
 import { ApiError } from '@/lib/api'
 import type { Me, SwitchAccount, TwoFactorChallenge } from '@/lib/types'
 
@@ -92,9 +93,14 @@ export function LoginPage() {
       title="Zaloguj się"
       description="Panel zarządzania sklepem."
       footer={
-        <Link to="/nie-pamietam-hasla" className="font-medium text-foreground underline-offset-4 hover:underline">
-          Nie pamiętasz hasła?
-        </Link>
+        <div className="grid gap-3">
+          <Link to="/nie-pamietam-hasla" className="font-medium text-foreground underline-offset-4 hover:underline">
+            Nie pamiętasz hasła?
+          </Link>
+          <Link to={privacyPolicyPath} className="text-xs underline-offset-4 hover:underline">
+            Polityka prywatności
+          </Link>
+        </div>
       }
     >
       <BackgroundAccounts selectedId={selectedId} onSelectedIdChange={setChosenId} onSwitched={enter} />

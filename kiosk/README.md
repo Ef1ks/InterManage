@@ -1,4 +1,4 @@
-# Intermanage Kiosk
+# retilo kiosk
 
 Aplikacja na tablet przy wejściu (Expo SDK 58, Expo Router, Android): pracownicy odbijają kartą wejście i wyjście,
 a kierownik przypisuje i programuje karty NFC. Nic więcej.
@@ -17,7 +17,7 @@ npx eas-cli@latest build -p android --profile preview   # albo .apk z chmury do 
 npx tsc --noEmit && npx expo lint
 ```
 
-Identyfikator: `pl.intermanage.kiosk`. Foldery `android/` i `ios/` generuje `npx expo prebuild`, nie trzymamy ich
+Identyfikator: `app.retilo.kiosk`. Foldery `android/` i `ios/` generuje `npx expo prebuild`, nie trzymamy ich
 w repozytorium. Prettier: `npx prettier --config ../frontend/.prettierrc.json --write <pliki>`.
 
 ## Pierwsze uruchomienie
@@ -26,7 +26,7 @@ w repozytorium. Prettier: `npx prettier --config ../frontend/.prettierrc.json --
    tylko raz.
 2. W kiosku: adres serwera i klucz → „Sprawdź i zapisz” (`GET /api/time-clock/reader`). Kiosk zapamiętuje sklep
    i startuje też bez internetu.
-3. Tryb kiosku: Ustawienia Androida → Bezpieczeństwo → Przypinanie aplikacji, potem przypiąć Intermanage Kiosk.
+3. Tryb kiosku: Ustawienia Androida → Bezpieczeństwo → Przypinanie aplikacji, potem przypiąć retilo kiosk.
 
 ## Odbijanie
 

@@ -1,15 +1,18 @@
 import Constants from 'expo-constants'
 import { useState, type ReactNode } from 'react'
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Avatar } from '@/components/Avatar'
-import { CheckIcon, LogOutIcon, ServerIcon } from '@/components/icons'
+import { CheckIcon, ChevronRightIcon, FileIcon, LogOutIcon, ServerIcon } from '@/components/icons'
 import { currentServer } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useDashboardSettings, useSaveDashboardSettings } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 import { METRICS } from '@/lib/week'
+
+// Zawsze produkcja, także przy innym serwerze w aplikacji: ten adres jest podany w Sklepie Play.
+const PRIVACY_POLICY_URL = 'https://retilo.app/polityka-prywatnosci'
 
 /** Panel konta (arkusz z dołu): kto jest zalogowany, wybór sklepu, serwer i wylogowanie. */
 export default function AccountScreen() {
@@ -80,6 +83,11 @@ export default function AccountScreen() {
             {currentServer().replace(/^https?:\/\//, '')}
           </Text>
           <Text style={{ color: t.mutedText, fontSize: 14 }}>wersja {Constants.expoConfig?.version ?? '-'}</Text>
+        </GroupRow>
+        <GroupRow onPress={() => Linking.openURL(PRIVACY_POLICY_URL)}>
+          <FileIcon color={t.mutedText} size={18} />
+          <Text style={{ color: t.text, fontSize: 16, flex: 1 }}>Polityka prywatności</Text>
+          <ChevronRightIcon color={t.mutedText} size={18} />
         </GroupRow>
       </Group>
 

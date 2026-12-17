@@ -31,7 +31,7 @@ npx eas-cli@latest init                                             # raz: zapis
 npx eas-cli@latest build -p ios --profile production --auto-submit  # build + wysyłka do TestFlight
 npx eas-cli@latest build -p android --profile preview               # .apk na Androida
 ```
-Identyfikator aplikacji: `pl.intermanage.mobile`. Foldery `android/` i `ios/` generuje `npx expo prebuild`,
+Identyfikator aplikacji: `app.retilo.mobile` (Android i iOS). Foldery `android/` i `ios/` generuje `npx expo prebuild`,
 nie trzymamy ich w repozytorium.
 
 ## Logowanie
@@ -48,7 +48,7 @@ czasu aplikacja działa bez nich: różnice i wnioski widać na ekranie Wnioski,
 
 1. Projekt EAS: `npx eas init` w `mobile/` dopisze `extra.eas.projectId` w `app.json`. Bez niego aplikacja w ogóle
    nie prosi o token.
-2. Android: projekt Firebase z aplikacją `pl.intermanage.mobile`, plik `google-services.json` w `mobile/` i
+2. Android: projekt Firebase z aplikacją `app.retilo.mobile`, plik `google-services.json` w `mobile/` i
    `"googleServicesFile": "./google-services.json"` w `android` w `app.json`; w EAS (credentials, Android) klucz
    konta usługi FCM V1 z Firebase.
 3. iOS: klucz APNs w EAS (`npx eas credentials`, zrobi go sam przy pierwszym buildzie).
