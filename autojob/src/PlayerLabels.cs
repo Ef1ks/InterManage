@@ -31,8 +31,9 @@ sealed partial class Player
     const string LabelsFormat = "lstZ05_Format_TxtBox";
     /** Nazwa formatu, którą Mercalys wpisuje, gdy znajdzie kod z pola Format (np. „28E PI”). */
     const string LabelsFormatName = "lstZ05_Format_Lib";
-    /** Szukanie formatu po kodzie i Enterze potrafi trwać kilkanaście sekund. */
-    const int LabelsFormatMs = 60000;
+    /** Wczytanie ekranu etykiet (po kodzie formatu, Wpisz, Drukuj): rano w sklepie potrafi trwać grubo ponad minutę. */
+    const int LabelsLoadMs = 300000;
+    const string LabelsEmptyList = "lista Format pusta, nic więcej nie czeka";
     const string LabelsEnter = "btnB2_Saisir_LnkBouton";
     const string LabelsPrint = "btnB5_Imprimer_LnkBouton";
     const string LabelsBack = "btnB1_Retour_LnkBouton";
@@ -303,7 +304,7 @@ sealed partial class Player
     /// <summary>
     /// Czeka na ekran z dwoma elementami albo na komunikat Mercalys (BoiteAlerte, zamykany i zwracany w alert).
     /// </summary>
-    string LabelsScreen(LabelsRun run, string first, string second, out string alert, int timeoutMs = LabelsPageMs)
+    string LabelsScreen(LabelsRun run, string first, string second, out string alert, int timeoutMs = LabelsLoadMs)
     {
         alert = "";
         var deadline = Tick + timeoutMs;
@@ -355,6 +356,8 @@ sealed partial class Player
             problem = LabelFormatOptions(run.Title, out var options, out var how);
             if (problem != "")
                 return problem;
+            if (options.Count == 0)
+                line.Append(' ').Append(LabelsEmptyList).Append(';');
             if (handled.Count == 0 && !run.Print)
                 line.Append(" formaty na liście (").Append(how).Append("): ").Append(options.Count == 0 ? "brak" : string.Join(", ", options)).Append(';');
             var next = options.Where(code => !handled.Contains(code) && (only == null || only.Contains(code))).OrderBy(code => code).ToList();
@@ -362,12 +365,11 @@ sealed partial class Player
                 break;
             var format = next[0];
             handled.Add(format);
-            problem = ChooseLabelFormat(run, format);
+            problem = ChooseLabelFormat(run, format, out alert);
+            if (problem == "" && alert == "")
+                problem = LabelsScreen(run, LabelsPrint, "", out alert);
             if (problem != "")
-                return problem;
-            problem = LabelsScreen(run, LabelsPrint, "", out alert);
-            if (problem != "")
-                return problem;
+                return LabelsFlush(run, name, line, problem);
             if (alert != "")
             {
                 line.Append(" format ").Append(format).Append(": komunikat ").Append(alert).Append(';');
@@ -470,7 +472,12 @@ sealed partial class Player
         if (problem != "")
             return LockOr(run, problem, out locked);
         // Zwykle ekran liczby etykiet z Zatwierdź; bez niego od razu PDF albo komunikat.
-        problem = LabelsScreen(run, LabelsRemaining, LabelsApprove, out var alert, 30000);
+        // Ekran potrafi się długo ładować, a bez Zatwierdź PDF by nie przyszedł.
+        var loaded = Tick + LabelsLoadMs;
+        string alert;
+        while ((problem = LabelsScreen(run, LabelsRemaining, LabelsApprove, out alert, 0)) != ""
+            && !PdfNewOpen(pdfs) && Tick < loaded)
+            Pause(300);
         if (IsMercalysLock(alert))
         {
             run.LastLock = alert;
@@ -496,7 +503,7 @@ sealed partial class Player
             return LockOr(run, problem, out locked);
         run.Printed++;
         // Po „Tak” Mercalys wraca do tabeli albo pokazuje komunikat o blokadzie (inny użytkownik w etykietach).
-        var deadline = Tick + LabelsPageMs;
+        var deadline = Tick + LabelsLoadMs;
         while (WebWait(run.Title, LabelsPrint, "", 0) != "")
         {
             if (CloseMercalysLock(out alert))
@@ -722,7 +729,12 @@ sealed partial class Player
                     how = "lista: " + Ahk.Left(string.Join(" ; ", rows), 300);
                     if (codes.Count > 0)
                         return "";
-                    // Pusta lista też zatrzymuje: bez pewności nie mówimy, że nie ma czego drukować.
+                    // Wydrukowane wszystko: pusta lista to pusta lista (decyzja użytkownika 17.12.2026). DropDownRows czeka na pozycje 8 s.
+                    if (rows.Count == 0 && !scan.StartsWith(UiNode.NoArrow, StringComparison.Ordinal))
+                    {
+                        how = LabelsEmptyList;
+                        return "";
+                    }
                     UiTrace.Scan = scan;
                     return "Nie odczytałem pozycji listy Format (opis okna z otwartą listą jest w Schowku).";
                 }
@@ -735,6 +747,12 @@ sealed partial class Player
                     {
                         codes = fromPopup.ToList();
                         how = "okienko listy: " + Ahk.Left(Ahk.Collapse(System.Net.WebUtility.HtmlDecode(Regex.Replace(PopupMarkup(popup), "<[^>]+>", " "))), 300);
+                        return "";
+                    }
+                    // Okienko listy otwarte (ma swój skrypt), ale bez pozycji: nic już nie czeka.
+                    if (!popup.StartsWith("ERR", StringComparison.Ordinal) && Ahk.Has(popup, "setChoice"))
+                    {
+                        how = LabelsEmptyList;
                         return "";
                     }
                     var zone = Html.ById(doc, prefix + "_ZoneClickable");
@@ -807,8 +825,8 @@ sealed partial class Player
     /// <summary>
     /// Kody z HTML okienka listy: wywołania setChoice('10', …) w wierszach (okienko Mercalys zaczyna się skryptem z
     /// definicją setChoice(code, libelle), 0.96 brało go za listę bez pozycji), potem opcje selecta, potem komórki
-    /// tabeli z samym numerem albo zaczynające się numerem. null = nic nie odczytane (też pusta lista: bez pewności,
-    /// że nic nie czeka, makro staje ze Schowkiem zamiast uznać, że nie ma czego drukować).
+    /// tabeli z samym numerem albo zaczynające się numerem. null = żadnej pozycji; czy lista jest pusta,
+    /// czy nieodczytana, rozstrzyga LabelFormatOptions.
     /// </summary>
     static SortedSet<int>? PopupCodes(string html)
     {
@@ -851,77 +869,67 @@ sealed partial class Player
     /// Format jak Kryterium w Zakupie: kod i Enter. Gdy Enter sam otwiera listę etykiet, Wpisz już nie trzeba;
     /// inaczej pole musi pokazać kod, Mercalys musi go znaleźć (nazwa formatu w lstZ05_Format_Lib) i dopiero wtedy Wpisz.
     /// Sklep 10023 (10.12): sam kod w polu to za mało, Mercalys jeszcze szukał formatu, a Wpisz poszło za wcześnie.
+    /// 17.12.2026: strona ładowała się dłużej niż stałe 13 s i pola nie było; teraz czekamy do LabelsLoadMs na to, co
+    /// przyjdzie pierwsze: listę etykiet, komunikat (alert, zamknięty) albo pole z kodem i nazwą. Brak pola = wczytywanie.
     /// </summary>
-    string ChooseLabelFormat(LabelsRun run, int format)
+    string ChooseLabelFormat(LabelsRun run, int format, out string alert)
     {
+        alert = "";
         var code = format.ToString(CultureInfo.InvariantCulture);
         var problem = WebKey(run.Title, LabelsFormat, "^a" + code + "{Enter}", 10000);
         if (problem != "")
             return problem;
-        if (WebWait(run.Title, LabelsPrint, "", 3000) == "")
-            return "";
-        problem = WebValue(run.Title, LabelsFormat, "^0*" + code + "$", 10000, out _);
-        if (problem != "")
-            return problem;
-        problem = WaitLabelFormatName(run.Title, LabelsFormatMs);
-        if (problem != "")
-            return problem;
-        // Wczytywanie mogło się skończyć samo listą etykiet.
-        if (WebWait(run.Title, LabelsPrint, "", 0) == "")
-            return "";
-        // Mercalys po znalezieniu formatu jeszcze dopisuje stronę: chwila spokoju przed Wpisz.
-        Pause(700);
-        problem = WebValue(run.Title, LabelsFormat, "^0*" + code + "$", 5000, out _);
-        return problem != "" ? problem : WebClick(run.Title, LabelsEnter, 10000);
-    }
-
-    /// <summary>
-    /// Czeka, aż Mercalys znajdzie wpisany format: pole z nazwą (lstZ05_Format_Lib, np. „28E PI”) ma tekst, a strona jest
-    /// wczytana. Pola z nazwą na stronie może nie być (inna wersja ekranu): wtedy wystarcza wczytana strona przez 1 s.
-    /// </summary>
-    string WaitLabelFormatName(string title, int timeoutMs)
-    {
-        var deadline = Tick + timeoutMs;
-        var nameField = false;
-        long calmSince = 0;
+        var deadline = Tick + LabelsLoadMs;
+        long readySince = 0;
+        long wrongSince = 0;
         while (true)
         {
-            var loaded = true;
-            var named = false;
-            foreach (var hwnd in Win.List(title))
-            {
-                foreach (var doc in Html.Documents(hwnd))
-                {
-                    if (Html.ById(doc, LabelsFormat) == null)
-                        continue;
-                    if (!Html.PageLoaded(doc))
-                        loaded = false;
-                    var lib = Html.ById(doc, LabelsFormatName);
-                    if (lib == null)
-                        continue;
-                    nameField = true;
-                    var text = Com.Str(lib, "value").Trim();
-                    if (text == "")
-                        text = Com.Str(lib, "innerText").Trim();
-                    if (text != "")
-                        named = true;
-                }
-            }
-            if (loaded && named)
+            // LabelsScreen z limitem 0: jedno sprawdzenie listy etykiet i komunikatów.
+            if (LabelsScreen(run, LabelsPrint, "", out alert, 0) == "")
                 return "";
-            if (loaded && !nameField)
-            {
-                if (calmSince == 0)
-                    calmSince = Tick;
-                else if (Tick - calmSince >= 1000)
-                    return "";
-            }
-            else
-                calmSince = 0;
+            var state = LabelFormatField(run.Title, code, out var shown);
+            readySince = state != FormatField.Ready ? 0 : readySince == 0 ? Tick : readySince;
+            wrongSince = state != FormatField.Other ? 0 : wrongSince == 0 ? Tick : wrongSince;
+            // Mercalys po znalezieniu formatu jeszcze dopisuje stronę: chwila spokoju przed Wpisz.
+            if (readySince != 0 && Tick - readySince >= 1000)
+                break;
+            if (wrongSince != 0 && Tick - wrongSince >= 10000)
+                return "Pole Format ma wartość \"" + shown + "\", a miało mieć " + code + ".";
             if (Tick >= deadline)
-                return "Mercalys nie znalazł formatu w " + timeoutMs / 1000 + " s (pole \"" + LabelsFormatName + "\" puste"
-                    + (loaded ? "" : ", strona dalej się wczytuje") + ").";
+                return "Po wpisaniu formatu " + code + " Mercalys przez " + LabelsLoadMs / 60000 + " min nie "
+                    + (state == FormatField.Searching ? "znalazł formatu (pole z nazwą puste)." : "wczytał strony.");
             Pause(200);
         }
+        problem = WebClick(run.Title, LabelsEnter, 10000);
+        // Lista etykiet mogła otworzyć się sama tuż przed kliknięciem.
+        return problem != "" && WebWait(run.Title, LabelsPrint, "", LabelsPageMs) == "" ? "" : problem;
+    }
+
+    enum FormatField { Loading, Searching, Other, Ready }
+
+    /// <summary>
+    /// Pole Format po wpisaniu kodu: Loading = nie ma go na wczytanej stronie, Other = inna wartość (shown),
+    /// Searching = kod jest, a nazwa formatu (lstZ05_Format_Lib, np. „28E PI”) jeszcze pusta, Ready = można dać Wpisz.
+    /// Pola z nazwą na stronie może nie być (inna wersja ekranu): wtedy wystarcza kod.
+    /// </summary>
+    static FormatField LabelFormatField(string title, string code, out string shown)
+    {
+        shown = "";
+        foreach (var hwnd in Win.List(title))
+        {
+            foreach (var doc in Html.Documents(hwnd))
+            {
+                var field = Html.ById(doc, LabelsFormat);
+                if (field == null || !Html.PageLoaded(doc) || !Html.IsShown(field))
+                    continue;
+                shown = Com.Str(field, "value").Trim();
+                if (!Regex.IsMatch(shown, "^0*" + code + "$"))
+                    return FormatField.Other;
+                var name = Html.ById(doc, LabelsFormatName);
+                return name == null || Com.Str(name, "value").Trim() != "" || Com.Str(name, "innerText").Trim() != ""
+                    ? FormatField.Ready : FormatField.Searching;
+            }
+        }
+        return FormatField.Loading;
     }
 }

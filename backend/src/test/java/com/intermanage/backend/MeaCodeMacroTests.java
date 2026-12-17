@@ -16,6 +16,13 @@ class MeaCodeMacroTests {
         assertThat(MeaCodeMacro.codes(MeaCodeMacro.build(List.of("52817", "60001")))).containsExactly("52817", "60001");
     }
 
+    /** 17.12.2026: 30 s na ekran i 2 min na integrację to było za mało, gdy Mercalys wolno pracował. */
+    @Test
+    void waitsLongEnoughForSlowMercalys() {
+        assertThat(MeaCodeMacro.build(List.of("52817")).lines().filter(line -> line.startsWith("WEBWAIT|")))
+                .isNotEmpty().allMatch(line -> Integer.parseInt(line.substring(line.lastIndexOf('|') + 1)) >= 300_000);
+    }
+
     @Test
     void doneMacroEntersCodesWithFilesOrWithoutSummaryLine() {
         String message = "52817: obsłużone pliki: 2 (0 wierszy)\n60001: obsłużone pliki: 0";

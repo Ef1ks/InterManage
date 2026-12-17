@@ -1039,6 +1039,10 @@ sealed partial class Player
         return seen;
     }
 
+    /// <summary>Czy jest już otwarty nowy PDF (spoza seen).</summary>
+    static bool PdfNewOpen(HashSet<string> seen) =>
+        PdfWindows().Any(hwnd => PdfHasDocument(Win.Title(hwnd)) && !seen.Contains(hwnd.ToInt64() + ":" + Win.Title(hwnd)));
+
     /// <summary>Nowe okno PDF (spoza seen) zamknięte, gdy się wczyta. Zwraca "" albo opis problemu.</summary>
     string PdfCloseNew(int timeoutMs, HashSet<string> seen)
     {

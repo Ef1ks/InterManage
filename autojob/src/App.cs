@@ -21,7 +21,7 @@ namespace Intermanage.AutoJob;
 sealed class App : ApplicationContext
 {
     public const string Product = "RetiloDo";
-    public const string Version = "1.33";
+    public const string Version = "1.35";
 
     public static readonly string RemoteFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");

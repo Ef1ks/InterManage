@@ -35,7 +35,10 @@ public class PeriodSalesController {
         this.service = service;
     }
 
-    /** {@code compareStore}: drugi sklep (swój albo zaprzyjaźniony) z tymi samymi filtrami obok naszego. */
+    /**
+     * {@code compareStore}: drugi sklep (swój albo zaprzyjaźniony) z tymi samymi filtrami obok naszego.
+     * {@code joinStores}: sklepy, których sprzedaż jest zsumowana z naszą.
+     */
     @GetMapping
     public PeriodSalesReport report(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -51,14 +54,16 @@ public class PeriodSalesController {
 
     /** Sumy okresów podziału ({@code breakdown}, {@code weekStart}) z tymi samymi filtrami, do podglądu na ekranie. */
     @GetMapping("/periods")
-    public List<PeriodSalesSlice> periods(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request) {
-        return service.periods(storeId, request);
+    public List<PeriodSalesSlice> periods(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.periods(storeId, request, principal.getId());
     }
 
     /** EAN-y wszystkich artykułów raportu (te same filtry) do pliku .lst, od największej sprzedaży. */
     @GetMapping("/eans")
-    public List<String> eans(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request) {
-        return service.eans(storeId, request);
+    public List<String> eans(@PathVariable UUID storeId, @ModelAttribute PeriodSalesRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.eans(storeId, request, principal.getId());
     }
 
     /**

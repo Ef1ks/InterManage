@@ -74,7 +74,8 @@ import tools.jackson.databind.json.JsonMapper;
  * „Wprowadź dostawę” („Wznów” powtarza makro etapu, na którym przebieg stanął).
  * <p>
  * Automat ({@link AgentFeature#BASE_DELIVERY_MACRO}): bon pobrany w tle czeka w kolejce sklepu i startuje sam, gdy
- * w sklepie nie trwa żaden przebieg; kolejny bon rusza po końcu poprzedniego (także zatrzymanego na różnicach).
+ * w sklepie nie trwa żaden przebieg i pracuje jakiś komputer z agentem (bon z nocy rusza rano, po włączeniu komputera,
+ * z cenami i kartoteką z tej chwili); kolejny bon rusza po końcu poprzedniego (także zatrzymanego na różnicach).
  */
 @Service
 public class BaseDeliveryRunService {
@@ -221,6 +222,12 @@ public class BaseDeliveryRunService {
         startNextLater(event.storeId());
     }
 
+    /** Komputer sklepu się włączył albo zwolnił: bony pobrane, gdy żaden nie pracował, mogą ruszyć. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onComputerFree(AgentMacroService.ComputerFree event) {
+        startNextLater(event.storeId());
+    }
+
     private void startNextLater(UUID storeId) {
         Thread.ofVirtual().name("base-run-next-" + storeId).start(() -> {
             try {
@@ -232,7 +239,8 @@ public class BaseDeliveryRunService {
     }
 
     /**
-     * Następny bon z kolejki automatu, gdy w sklepie nie trwa żaden przebieg. Bon, którego nie da się zacząć (np. już
+     * Następny bon z kolejki automatu, gdy w sklepie nie trwa żaden przebieg i pracuje jakiś komputer (bez niego bon
+     * czeka w kolejce do {@link AgentMacroService.ComputerFree}). Bon, którego nie da się zacząć (np. już
      * zakończony w Mercalys), wypada z kolejki z opisem, a automat bierze kolejny. Zwraca, czy coś ruszyło.
      */
     public boolean startNext(UUID storeId) {
@@ -240,7 +248,7 @@ public class BaseDeliveryRunService {
         synchronized (starting.computeIfAbsent(storeId, id -> new Object())) {
             while (true) {
                 BasePortalFetch next = transaction.execute(status -> features.isOn(storeId,
-                        AgentFeature.BASE_DELIVERY_MACRO)
+                        AgentFeature.BASE_DELIVERY_MACRO) && macros.anyComputerOn(storeId)
                         && !runs.existsByStoreIdAndStatus(storeId, BaseDeliveryRun.Status.RUNNING)
                                 ? fetches.findNextAutoRun(storeId).orElse(null) : null);
                 if (next == null) {

@@ -1084,6 +1084,8 @@ export type PeriodSalesQuery = {
   query: string
   /** Sklep porównania (swój albo zaprzyjaźniony); jego sprzedaż z tymi samymi filtrami stoi obok naszej. */
   compareStore: string | null
+  /** Sklepy zsumowane z bieżącym; nie razem z `compareStore`. */
+  joinStores: string[]
 }
 
 const periodSalesParams = (query: PeriodSalesQuery) => {
@@ -1093,6 +1095,7 @@ const periodSalesParams = (query: PeriodSalesQuery) => {
   query.suppliers.forEach((supplier) => params.append('suppliers', supplier))
   if (query.query.trim()) params.set('query', query.query.trim())
   if (query.compareStore) params.set('compareStore', query.compareStore)
+  query.joinStores.forEach((store) => params.append('joinStores', store))
   return params
 }
 

@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,6 +19,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
@@ -35,6 +37,9 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.document.repository.DocumentLineRepository.LastSupplier;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
+import com.intermanage.backend.product.service.ArticleStoreLinkService;
+import com.intermanage.backend.sales.component.JoinedSales;
+import com.intermanage.backend.sales.component.JoinedSales.JoinedArticle;
 import com.intermanage.backend.sales.component.PeriodSalesPdf;
 import com.intermanage.backend.sales.component.PeriodSalesPdf.Section;
 import com.intermanage.backend.sales.component.PeriodSlices;
@@ -46,6 +51,7 @@ import com.intermanage.backend.sales.dto.PeriodSalesReport.Article;
 import com.intermanage.backend.sales.dto.PeriodSalesReport.Brand;
 import com.intermanage.backend.sales.dto.PeriodSalesReport.Figures;
 import com.intermanage.backend.sales.dto.PeriodSalesReport.Node;
+import com.intermanage.backend.sales.dto.PeriodSalesReport.StoreSales;
 import com.intermanage.backend.sales.dto.PeriodSalesRequest;
 import com.intermanage.backend.sales.dto.PeriodSalesSlice;
 import com.intermanage.backend.sales.repository.SaleRepository;
@@ -63,6 +69,8 @@ import com.intermanage.backend.supplier.repository.SupplierRepository;
  * <p>
  * Pozycja „Bez nomenklatury” zbiera sprzedaż artykułów spoza kartoteki i bez podrodziny. Marka jak w topach: z
  * kartoteki, bez wielkości liter i nadmiarowych spacji; dostawca to dostawca ostatniego przyjęcia PZ artykułu.
+ * <p>
+ * Z {@code joinStores} raport sumuje sprzedaż kilku sklepów ({@link JoinedSales}), też w podziale, wydruku i Excelu.
  */
 @Service
 public class PeriodSalesService {
@@ -78,6 +86,8 @@ public class PeriodSalesService {
      * liczą się z sum miesięcznych, więc dłuższy okres to niewiele więcej wierszy.
      */
     public static final int MAX_DAYS = 1827;
+    /** Najwięcej sklepów złączonych w jednym raporcie, razem z bieżącym. */
+    public static final int MAX_JOINED_STORES = 10;
     private static final String UNASSIGNED = "";
     private static final int SUBFAMILY_LENGTH = 6;
     private static final int SUPPLIER_BATCH = 5000;
@@ -91,10 +101,12 @@ public class PeriodSalesService {
     private final PeriodSalesPdf reportPdf;
     private final XlsxWriter xlsx;
     private final CounterReportService counterReports;
+    private final ArticleStoreLinkService articleLinks;
 
     public PeriodSalesService(SaleRepository sales, NomenclatureRepository nomenclatures,
             DocumentLineRepository lines, StoreRepository stores, SupplierRepository supplierList,
-            AppUserRepository users, PeriodSalesPdf reportPdf, XlsxWriter xlsx, CounterReportService counterReports) {
+            AppUserRepository users, PeriodSalesPdf reportPdf, XlsxWriter xlsx, CounterReportService counterReports,
+            ArticleStoreLinkService articleLinks) {
         this.sales = sales;
         this.nomenclatures = nomenclatures;
         this.lines = lines;
@@ -104,12 +116,52 @@ public class PeriodSalesService {
         this.reportPdf = reportPdf;
         this.xlsx = xlsx;
         this.counterReports = counterReports;
+        this.articleLinks = articleLinks;
     }
 
     /** Raport, z porównaniem ze sklepem {@code compareStore} (tylko swoim albo zaprzyjaźnionym, inaczej 403). */
     @Transactional(readOnly = true)
     public PeriodSalesReport report(UUID storeId, PeriodSalesRequest request, UUID userId) {
-        return compute(storeId, request, otherStore(storeId, request, userId)).report();
+        return compute(scope(storeId, request, userId), request).report();
+    }
+
+    /** Sklepy raportu z nazwami nomenklatury, czytane raz także przy podziale na wiele okresów. */
+    private Scope scope(UUID storeId, PeriodSalesRequest request, UUID userId) {
+        check(request);
+        UUID other = otherStore(storeId, request, userId);
+        List<UUID> ids = joinedStores(storeId, request, userId);
+        if (other != null && ids.size() > 1) {
+            throw ApiException.badRequest("Wybierz porównanie ze sklepem albo złączenie sklepów, nie oba naraz");
+        }
+        Map<String, String> names = new HashMap<>();
+        Stream.concat(ids.stream(), Stream.ofNullable(other))
+                .flatMap(id -> nomenclatures.findAllByStore(id).stream())
+                .forEach(nomenclature -> names.putIfAbsent(nomenclature.getCode(), nomenclature.getName()));
+        List<StoreSales> joined = ids.size() < 2 ? List.of() : ids.stream().map(id -> {
+            Store store = stores.findById(id).orElseThrow();
+            return new StoreSales(id, store.getNumber(), store.getName(), sales.findCoverage(id).getLastDate(), 0,
+                    null);
+        }).toList();
+        return new Scope(ids, other, names, joined, new JoinedSales(ids, articleLinks.between(ids)));
+    }
+
+    /** Bieżący sklep i złączone z nim (bez powtórzeń); sklep spoza listy porównań to 403. */
+    private List<UUID> joinedStores(UUID storeId, PeriodSalesRequest request, UUID userId) {
+        Set<UUID> ids = new LinkedHashSet<>(List.of(storeId));
+        if (request.joinStores() != null) {
+            request.joinStores().stream().filter(id -> id != null).forEach(ids::add);
+        }
+        if (ids.size() > MAX_JOINED_STORES) {
+            throw ApiException.badRequest("Złączyć można najwyżej " + MAX_JOINED_STORES + " sklepów naraz");
+        }
+        if (ids.size() > 1) {
+            Set<UUID> allowed = userId == null ? Set.of() : counterReports.options(storeId, userId).stream()
+                    .map(option -> option.id()).collect(Collectors.toSet());
+            if (ids.stream().skip(1).anyMatch(id -> !allowed.contains(id))) {
+                throw ApiException.forbidden("Złączyć można tylko swoje sklepy i sklepy zaprzyjaźnione");
+            }
+        }
+        return List.copyOf(ids);
     }
 
     /** Drugi sklep porównania albo {@code null}; sklep spoza listy porównań (jak w raporcie lady) to 403. */
@@ -130,8 +182,8 @@ public class PeriodSalesService {
      * artykułów bez kodu: do pliku .lst (lista EAN-ów jak we wprowadzaniu danych).
      */
     @Transactional(readOnly = true)
-    public List<String> eans(UUID storeId, PeriodSalesRequest request) {
-        return compute(storeId, request, null).articles().stream().sorted(BY_SALE).map(ArticleSales::getEan)
+    public List<String> eans(UUID storeId, PeriodSalesRequest request, UUID userId) {
+        return compute(scope(storeId, request.withoutCompare(), userId), request).articles().stream().sorted(BY_SALE).map(ArticleSales::getEan)
                 .filter(ean -> ean != null && ean.matches("\\d{1,14}")).distinct().toList();
     }
 
@@ -141,21 +193,27 @@ public class PeriodSalesService {
      */
     @Transactional(readOnly = true)
     public List<Article> articles(UUID storeId, PeriodSalesRequest request, UUID userId) {
-        check(request);
-        UUID other = otherStore(storeId, request, userId);
+        Scope scope = scope(storeId, request, userId);
+        UUID other = scope.other();
         String parent = request.parent() == null ? "" : request.parent().trim();
         if (ALL_PARENT.equals(parent)) {
-            Computed computed = compute(storeId, request, other);
-            return merged(computed.articles(), computed.otherArticles(), other != null, true);
+            Computed computed = compute(scope, request);
+            return merged(scope, computed.articles(), computed.otherArticles(), true);
         }
         boolean unassigned = UNASSIGNED_PARENT.equals(parent);
         if (!unassigned && !parent.matches("\\d{" + SUBFAMILY_LENGTH + "}")) {
             throw ApiException.badRequest("Podaj podrodzinę do rozwinięcia");
         }
         sales.tuneForReport();
+        if (scope.isJoined()) {
+            // Podrodzina złączonego artykułu bywa z innego sklepu, więc grupę wybieramy dopiero po złączeniu.
+            String key = unassigned ? UNASSIGNED : parent;
+            return merged(scope, ours(scope, request).articles().stream()
+                    .filter(article -> subfamilyOf(article).equals(key)).toList(), List.of(), false);
+        }
         List<ArticleSales> ours = groupArticles(storeId, request, parent, unassigned);
         List<ArticleSales> theirs = other == null ? List.of() : groupArticles(other, request, parent, unassigned);
-        return merged(ours, theirs, other != null, false);
+        return merged(scope, ours, theirs, false);
     }
 
     private List<ArticleSales> groupArticles(UUID storeId, PeriodSalesRequest request, String parent,
@@ -171,19 +229,20 @@ public class PeriodSalesService {
      * Nasze artykuły z dołożoną sprzedażą drugiego sklepu (ten sam ITM8), a artykuły sprzedane tylko u niego z zerami
      * u nas. {@code byName}: alfabetycznie, inaczej od naszej największej sprzedaży, potem od jego.
      */
-    private static List<Article> merged(List<ArticleSales> ours, List<ArticleSales> theirs, boolean compare,
+    private static List<Article> merged(Scope scope, List<ArticleSales> ours, List<ArticleSales> theirs,
             boolean byName) {
-        if (!compare) {
-            return ours.stream().sorted(byName ? BY_NAME : BY_SALE).map(article -> article(article, null)).toList();
+        if (scope.other() == null) {
+            return ours.stream().sorted(byName ? BY_NAME : BY_SALE).map(article -> article(scope, article, null))
+                    .toList();
         }
         Map<String, ArticleSales> theirByItm8 = theirs.stream()
                 .collect(Collectors.toMap(ArticleSales::getItm8, Function.identity(), (first, second) -> first));
         Set<String> ourItm8s = ours.stream().map(ArticleSales::getItm8).collect(Collectors.toSet());
         List<Article> result = new ArrayList<>();
-        ours.forEach(article -> result.add(article(article, theirByItm8.get(article.getItm8()))));
+        ours.forEach(article -> result.add(article(scope, article, theirByItm8.get(article.getItm8()))));
         theirs.stream().filter(article -> !ourItm8s.contains(article.getItm8()))
                 .forEach(article -> result.add(new Article(article.getItm8(), article.getEan(), article.getName(),
-                        article.getBrand(), figures(List.of()), figures(List.of(article)))));
+                        article.getBrand(), figures(List.of()), figures(List.of(article)), null)));
         Comparator<Article> order = byName ? ARTICLE_BY_NAME
                 : Comparator.comparing((Article article) -> article.figures().saleValueGross()).reversed()
                         .thenComparing(article -> article.other().saleValueGross(), Comparator.reverseOrder())
@@ -193,32 +252,35 @@ public class PeriodSalesService {
 
     /** Sumy każdego okresu podziału na ekranie (ten sam podział i filtry co wydruk). Bez podziału pusta lista. */
     @Transactional(readOnly = true)
-    public List<PeriodSalesSlice> periods(UUID storeId, PeriodSalesRequest request) {
+    public List<PeriodSalesSlice> periods(UUID storeId, PeriodSalesRequest request, UUID userId) {
         check(request);
         List<Slice> slices = slices(request);
         if (slices.getFirst().label() == null) {
             return List.of();
         }
+        Scope scope = scope(storeId, request.withoutCompare(), userId);
         return slices.stream().map(slice -> {
-            PeriodSalesReport part = compute(storeId, request.withRange(slice.from(), slice.to()), null).report();
+            PeriodSalesReport part = compute(scope, request.withRange(slice.from(), slice.to())).report();
             return new PeriodSalesSlice(slice.label(), slice.from(), slice.to(), part.articleCount(), part.total());
         }).toList();
     }
 
     @Transactional(readOnly = true)
     public ExportFile pdf(UUID storeId, PeriodSalesRequest request, UUID userId) {
-        Computed computed = compute(storeId, request, null);
+        Scope scope = scope(storeId, request.withoutCompare(), userId);
+        Computed computed = compute(scope, request);
         if (computed.articles().isEmpty()) {
             throw ApiException.badRequest("Brak sprzedaży do wydruku");
         }
         PeriodSalesDepth depth = depthOf(request);
-        List<Section> sections = sections(storeId, request, computed, depth, null);
+        List<Section> sections = sections(scope, request, computed, depth);
         Store store = stores.findById(storeId).orElseThrow();
         String printedBy = userId != null ? users.findById(userId).map(AppUser::getDisplayName).orElse(null) : null;
-        byte[] content = reportPdf.pdf(store.getNumber(), store.getName(), computed.report(), depth, sections,
+        byte[] content = reportPdf.pdf(storesLabel(scope, store), scope.isJoined() ? "" : " · " + store.getName(),
+                computed.report(), depth, sections,
                 PeriodSlices.describe(request.breakdown(), request.weekStart()),
-                filterNotes(storeId, request, computed.names()), printedBy);
-        return new ExportFile("sprzedaz-" + store.getNumber() + "-" + request.from() + "-" + request.to() + ".pdf",
+                filterNotes(storeId, request, scope.names()), printedBy);
+        return new ExportFile("sprzedaz-" + fileLabel(scope, store) + "-" + request.from() + "-" + request.to() + ".pdf",
                 "application/pdf", content);
     }
 
@@ -228,13 +290,14 @@ public class PeriodSalesService {
      */
     @Transactional(readOnly = true)
     public ExportFile xlsx(UUID storeId, PeriodSalesRequest request, UUID userId) {
-        UUID other = otherStore(storeId, request, userId);
-        Computed computed = compute(storeId, request, other);
+        Scope scope = scope(storeId, request, userId);
+        UUID other = scope.other();
+        Computed computed = compute(scope, request);
         if (computed.articles().isEmpty() && computed.otherArticles().isEmpty()) {
             throw ApiException.badRequest("Brak sprzedaży do eksportu");
         }
         PeriodSalesDepth depth = depthOf(request);
-        List<Section> sections = sections(storeId, request, computed, depth, other);
+        List<Section> sections = sections(scope, request, computed, depth);
         boolean split = sections.getFirst().title() != null;
         boolean compare = other != null;
         List<Row> rows = new ArrayList<>();
@@ -250,18 +313,24 @@ public class PeriodSalesService {
             rows.add(withPeriod(Cell.bold("Cały okres"), figuresRow(Cell.bold("Razem"), null, Cell.bold("Razem"),
                     null, null, null, report.total(), report.otherTotal(), report.total().saleValueGross(), true)));
         }
+        // Na końcu udział każdego złączonego sklepu w całym okresie.
+        for (StoreSales joined : computed.report().stores()) {
+            Row row = figuresRow("Sklep", joined.number(), PeriodSalesPdf.storeLabel(joined, request.to()), null, null,
+                    null, joined.figures(), null, computed.report().total().saleValueGross(), false);
+            rows.add(split ? withPeriod("Cały okres", row) : row);
+        }
         Store store = stores.findById(storeId).orElseThrow();
         String otherNumber = compare ? stores.findById(other).map(Store::getNumber).orElse("") : null;
         List<Row> intro = new ArrayList<>();
-        intro.add(Row.of(Cell.bold("Sprzedaż za okres · sklep " + store.getNumber() + " · " + request.from() + " – "
+        intro.add(Row.of(Cell.bold("Sprzedaż za okres · " + storesLabel(scope, store) + " · " + request.from() + " – "
                 + request.to() + " · artykułów: " + computed.report().articleCount()
                 + (compare ? " · porównanie ze sklepem " + otherNumber + " (artykułów: "
                         + computed.report().otherArticleCount() + ")" : ""))));
-        List<String> notes = filterNotes(storeId, request, computed.names());
+        List<String> notes = filterNotes(storeId, request, scope.names());
         String breakdown = PeriodSlices.describe(request.breakdown(), request.weekStart());
         intro.add(Row.of((breakdown != null ? "Podział: " + breakdown + ", udział w okresie. " : "")
                 + "Marża od sprzedaży brutto, zakup w cenach FIFO. "
-                + (notes.isEmpty() ? "Cała sprzedaż sklepu." : "Filtry: " + String.join(" · ", notes))));
+                + (notes.isEmpty() ? scope.isJoined() ? "Cała sprzedaż sklepów." : "Cała sprzedaż sklepu." : "Filtry: " + String.join(" · ", notes))));
         List<Column> columns = new ArrayList<>(split ? PERIOD_XLSX_COLUMNS : XLSX_COLUMNS);
         if (compare) {
             columns.add(new Column("Ilość · sklep " + otherNumber, 13));
@@ -270,8 +339,18 @@ public class PeriodSalesService {
             columns.add(new Column("Marża % · sklep " + otherNumber, 12));
         }
         byte[] content = xlsx.writeRows("Sprzedaż", intro, columns, rows);
-        return new ExportFile("sprzedaz-" + store.getNumber() + "-" + request.from() + "-" + request.to() + ".xlsx",
+        return new ExportFile("sprzedaz-" + fileLabel(scope, store) + "-" + request.from() + "-" + request.to() + ".xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", content);
+    }
+
+    /** „sklep 10025” albo „sklepy 10025, 9575 łącznie”. */
+    private static String storesLabel(Scope scope, Store store) {
+        return scope.isJoined() ? "sklepy " + scope.joined().stream().map(StoreSales::number)
+                .collect(Collectors.joining(", ")) + " łącznie" : "sklep " + store.getNumber();
+    }
+
+    private static String fileLabel(Scope scope, Store store) {
+        return scope.isJoined() ? "lacznie-" + scope.ids().size() + "-sklepow" : store.getNumber();
     }
 
     private static PeriodSalesDepth depthOf(PeriodSalesRequest request) {
@@ -282,16 +361,16 @@ public class PeriodSalesService {
      * Bez podziału jedna sekcja z policzonego raportu, z podziałem każdy okres liczony osobno z tymi samymi filtrami.
      * Za dużo okresów (np. dni z kilku lat) to błąd, bo każdy okres to osobne zapytanie i kilka stron wydruku.
      */
-    private List<Section> sections(UUID storeId, PeriodSalesRequest request, Computed computed,
-            PeriodSalesDepth depth, UUID other) {
+    private List<Section> sections(Scope scope, PeriodSalesRequest request, Computed computed,
+            PeriodSalesDepth depth) {
         List<Slice> slices = slices(request);
         if (slices.getFirst().label() == null) {
-            return List.of(new Section(null, computed.report(), articlesBySubfamily(computed, depth)));
+            return List.of(new Section(null, computed.report(), articlesBySubfamily(scope, computed, depth)));
         }
         List<Section> sections = new ArrayList<>();
         for (Slice slice : slices) {
-            Computed part = compute(storeId, request.withRange(slice.from(), slice.to()), other);
-            sections.add(new Section(slice.label(), part.report(), articlesBySubfamily(part, depth)));
+            Computed part = compute(scope, request.withRange(slice.from(), slice.to()));
+            sections.add(new Section(slice.label(), part.report(), articlesBySubfamily(scope, part, depth)));
         }
         return sections;
     }
@@ -306,11 +385,11 @@ public class PeriodSalesService {
         return slices;
     }
 
-    private static Map<String, List<Article>> articlesBySubfamily(Computed computed, PeriodSalesDepth depth) {
+    private static Map<String, List<Article>> articlesBySubfamily(Scope scope, Computed computed,
+            PeriodSalesDepth depth) {
         Map<String, List<Article>> articles = new HashMap<>();
         if (depth == PeriodSalesDepth.ARTICLE) {
-            articles.put(ALL_ARTICLES, merged(computed.articles(), computed.otherArticles(),
-                    computed.report().otherTotal() != null, true));
+            articles.put(ALL_ARTICLES, merged(scope, computed.articles(), computed.otherArticles(), true));
         }
         return articles;
     }
@@ -388,10 +467,15 @@ public class PeriodSalesService {
             return;
         }
         for (Article article : articles) {
-            rows.add(figuresRow("Artykuł", null, article.name() != null ? article.name() : "Brak w kartotece",
+            rows.add(figuresRow("Artykuł", null, articleName(article),
                     article.itm8().replaceFirst("^0+", ""), article.ean(), article.brand(), article.figures(),
                     article.other(), total, false));
         }
+    }
+
+    private static String articleName(Article article) {
+        return (article.name() != null ? article.name() : "Brak w kartotece")
+                + (article.localStore() != null ? " (sklep " + article.localStore() + ")" : "");
     }
 
     /** Wiersz Excela; {@code other} (sprzedaż drugiego sklepu) dokłada cztery kolumny na końcu. */
@@ -421,23 +505,21 @@ public class PeriodSalesService {
      * Drzewo raportu z naszych artykułów; z drugim sklepem ({@code other}) drzewo obejmuje też pozycje sprzedane tylko
      * u niego (u nas zera), a każda pozycja dostaje jego sumy z tymi samymi filtrami.
      */
-    private Computed compute(UUID storeId, PeriodSalesRequest request, UUID other) {
+    private Computed compute(Scope scope, PeriodSalesRequest request) {
         check(request);
         sales.tuneForReport();
-        List<ArticleSales> inNomenclature = inNomenclature(storeId, request);
+        UUID other = scope.other();
+        Ours sold = ours(scope, request);
         Map<String, Integer> brandCounts = new TreeMap<>();
-        inNomenclature.stream().map(article -> TopSalesService.brandKey(article.getBrand()))
+        sold.inNomenclature().stream().map(article -> TopSalesService.brandKey(article.getBrand()))
                 .filter(key -> !key.isEmpty()).forEach(key -> brandCounts.merge(key, 1, Integer::sum));
         List<Brand> brands = brandCounts.entrySet().stream()
                 .map(entry -> new Brand(entry.getKey(), entry.getValue())).toList();
-        List<ArticleSales> articles = filtered(storeId, inNomenclature, request);
+        List<ArticleSales> articles = sold.articles();
         boolean compare = other != null;
         List<ArticleSales> theirs = compare ? filtered(other, inNomenclature(other, request), request) : List.of();
 
-        Map<String, String> names = new HashMap<>();
-        Stream.concat(Stream.of(storeId), compare ? Stream.of(other) : Stream.empty())
-                .flatMap(id -> nomenclatures.findAllByStore(id).stream())
-                .forEach(nomenclature -> names.putIfAbsent(nomenclature.getCode(), nomenclature.getName()));
+        Map<String, String> names = scope.names();
         Map<String, List<ArticleSales>> ours = bySubfamily(articles);
         Map<String, List<ArticleSales>> their = bySubfamily(theirs);
         Map<String, Map<String, Set<String>>> tree = new TreeMap<>(CODE_ORDER);
@@ -474,17 +556,53 @@ public class PeriodSalesService {
                     region.isEmpty() ? List.of() : familyNodes));
         });
         PeriodSalesReport report = new PeriodSalesReport(request.from(), request.to(), figures(articles),
-                articles.size(), brands, regions, compare ? figures(theirs) : null, compare ? theirs.size() : null);
-        return new Computed(report, articles, theirs, names);
+                articles.size(), brands, regions, compare ? figures(theirs) : null, compare ? theirs.size() : null,
+                sold.stores());
+        return new Computed(report, articles, theirs);
+    }
+
+    /**
+     * Nasza sprzedaż z filtrami, a przy złączeniu suma sklepów. Nomenklatura, marka i wyszukiwanie działają na
+     * złączonym artykule, więc sprzedaż artykułu wchodzi ze wszystkich sklepów albo z żadnego; dostawca jest
+     * sprawdzany w każdym sklepie osobno, z jego przyjęć.
+     */
+    private Ours ours(Scope scope, PeriodSalesRequest request) {
+        if (!scope.isJoined()) {
+            UUID storeId = scope.ids().getFirst();
+            List<ArticleSales> inNomenclature = inNomenclature(storeId, request);
+            return new Ours(inNomenclature, filtered(storeId, inNomenclature, request), List.of());
+        }
+        sales.tuneForReport();
+        JoinedSales join = scope.join();
+        List<List<ArticleSales>> all = scope.ids().stream()
+                .map(id -> sales.sumArticles(id, request.from(), request.to())).toList();
+        List<String> codes = present(request.nomenclatures());
+        List<JoinedArticle> inNomenclature = join.join(all, all).stream()
+                .filter(article -> inCodes(article, codes)).toList();
+        Set<Object> shown = matching(inNomenclature, request).stream().map(join::key).collect(Collectors.toSet());
+        List<List<ArticleSales>> filtered = IntStream.range(0, all.size())
+                .mapToObj(store -> supplied(scope.ids().get(store), all.get(store).stream()
+                        .filter(article -> shown.contains(join.key(store, article.getItm8()))).toList(), request))
+                .toList();
+        List<StoreSales> totals = IntStream.range(0, all.size()).mapToObj(store -> {
+            StoreSales info = scope.joined().get(store);
+            return new StoreSales(info.id(), info.number(), info.name(), info.lastSaleDate(),
+                    filtered.get(store).size(), figures(filtered.get(store)));
+        }).toList();
+        return new Ours(List.copyOf(inNomenclature), List.copyOf(join.join(all, filtered)), totals);
     }
 
     /** Sprzedaż artykułów sklepu w okresie, tylko z wybranej nomenklatury (początek kodu podrodziny). */
     private List<ArticleSales> inNomenclature(UUID storeId, PeriodSalesRequest request) {
         List<String> codes = present(request.nomenclatures());
         return sales.sumArticles(storeId, request.from(), request.to()).stream()
-                .filter(article -> codes.isEmpty() || (article.getSubfamilyCode() != null
-                        && codes.stream().anyMatch(article.getSubfamilyCode()::startsWith)))
+                .filter(article -> inCodes(article, codes))
                 .toList();
+    }
+
+    private static boolean inCodes(ArticleSales article, List<String> codes) {
+        return codes.isEmpty() || (article.getSubfamilyCode() != null
+                && codes.stream().anyMatch(article.getSubfamilyCode()::startsWith));
     }
 
     private static Map<String, List<ArticleSales>> bySubfamily(List<ArticleSales> articles) {
@@ -496,14 +614,23 @@ public class PeriodSalesService {
 
     /** Filtry marki, dostawcy i wyszukiwania; nomenklatura jest sprawdzana osobno. */
     private List<ArticleSales> filtered(UUID storeId, List<ArticleSales> articles, PeriodSalesRequest request) {
+        return supplied(storeId, matching(articles, request), request);
+    }
+
+    /** Filtry marki i wyszukiwania. */
+    private static <T extends ArticleSales> List<T> matching(List<T> articles, PeriodSalesRequest request) {
         Set<String> brands = present(request.brands()).stream().map(TopSalesService::brandKey)
                 .filter(key -> !key.isEmpty()).collect(Collectors.toSet());
         List<String> words = request.query() == null ? List.of()
                 : List.of(normalize(request.query()).split("\\s+")).stream().filter(word -> !word.isEmpty()).toList();
-        List<ArticleSales> result = articles.stream()
+        return articles.stream()
                 .filter(article -> brands.isEmpty() || brands.contains(TopSalesService.brandKey(article.getBrand())))
                 .filter(article -> words.isEmpty() || matches(article, words))
                 .toList();
+    }
+
+    /** Filtr ostatniego dostawcy z przyjęć PZ tego sklepu. */
+    private List<ArticleSales> supplied(UUID storeId, List<ArticleSales> result, PeriodSalesRequest request) {
         Set<String> suppliers = present(request.suppliers()).stream().map(String::trim).collect(Collectors.toSet());
         if (suppliers.isEmpty() || result.isEmpty()) {
             return result;
@@ -566,9 +693,11 @@ public class PeriodSalesService {
     }
 
     /** Artykuł z naszą sprzedażą; {@code theirs} to ten sam ITM8 w drugim sklepie ({@code null} bez porównania). */
-    private static Article article(ArticleSales article, ArticleSales theirs) {
+    private static Article article(Scope scope, ArticleSales article, ArticleSales theirs) {
+        UUID local = article instanceof JoinedArticle joined ? joined.foreignStore() : null;
         return new Article(article.getItm8(), article.getEan(), article.getName(), article.getBrand(),
-                figures(List.of(article)), theirs == null ? null : figures(List.of(theirs)));
+                figures(List.of(article)), theirs == null ? null : figures(List.of(theirs)),
+                local == null ? null : scope.numberOf(local));
     }
 
     private static Figures figures(List<ArticleSales> articles) {
@@ -622,7 +751,27 @@ public class PeriodSalesService {
             .thenComparing(Article::itm8);
 
     /** {@code otherArticles}: artykuły drugiego sklepu z tymi samymi filtrami, bez porównania pusta lista. */
-    private record Computed(PeriodSalesReport report, List<ArticleSales> articles, List<ArticleSales> otherArticles,
-            Map<String, String> names) {
+    private record Computed(PeriodSalesReport report, List<ArticleSales> articles, List<ArticleSales> otherArticles) {
+    }
+
+    /** {@code inNomenclature}: po samym filtrze nomenklatury (lista marek), {@code stores}: udział złączonych sklepów. */
+    private record Ours(List<ArticleSales> inNomenclature, List<ArticleSales> articles, List<StoreSales> stores) {
+    }
+
+    /**
+     * {@code ids}: bieżący sklep i złączone, {@code other}: sklep porównania, {@code names}: nazwy nomenklatury,
+     * {@code joined}: opisy złączonych sklepów bez liczb (puste bez złączenia).
+     */
+    private record Scope(List<UUID> ids, UUID other, Map<String, String> names, List<StoreSales> joined,
+            JoinedSales join) {
+
+        boolean isJoined() {
+            return ids.size() > 1;
+        }
+
+        String numberOf(UUID storeId) {
+            return joined.stream().filter(store -> store.id().equals(storeId)).map(StoreSales::number).findFirst()
+                    .orElse(null);
+        }
     }
 }

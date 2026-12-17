@@ -161,6 +161,13 @@ public class AgentMacroService {
     public record MacroEnded(UUID storeId, UUID jobId, AgentMacroKind kind, AgentMacroStatus status) {
     }
 
+    /**
+     * Komputer sklepu właśnie może wziąć makro: włączony, odblokowany, z odtwarzaczem i bez makra, a przed chwilą nie
+     * mógł. Na to zdarzenie czekają automaty, którym brakowało komputera (w nocy wszystkie są wyłączone).
+     */
+    public record ComputerFree(UUID storeId) {
+    }
+
     private static final String PAUSED = "wyłączony w Ustawieniach sklepu";
 
     private final AgentMacroJobRepository jobs;
@@ -430,14 +437,30 @@ public class AgentMacroService {
         return create(storeId, AgentMacroKind.PROTOCOL, title, macro, reference, itemCount, agentId, userId);
     }
 
-    /** Czy któryś komputer sklepu może teraz dostać makro serwera (trwające makro sklepu odrzuci samo zlecenie). */
+    /**
+     * Czy któryś komputer sklepu może teraz dostać makro serwera: także bez makra, które właśnie odlicza albo trwa
+     * (samotne makro sklepu odrzuci dopiero zlecenie).
+     */
     @Transactional(readOnly = true)
     public boolean canRun(UUID storeId, AgentMacroKind kind) {
         Instant now = Instant.now();
         UUID chosen = macroComputers.chosen(storeId, kind).orElse(null);
+        Set<UUID> taken = jobs.findBusyAgentIds(storeId);
         return eligible(storeId, chosen == null).stream()
                 .filter(agent -> chosen == null || chosen.equals(agent.getId()))
+                .filter(agent -> !taken.contains(agent.getId()))
                 .anyMatch(agent -> unavailable(states.get(agent.getId()).orElse(null), now, kind) == null);
+    }
+
+    /**
+     * Czy w sklepie pracuje jakiś komputer, który wykonuje makra (może być zajęty innym makrem): włączony, odblokowany
+     * i z działającym odtwarzaczem.
+     */
+    @Transactional(readOnly = true)
+    public boolean anyComputerOn(UUID storeId) {
+        Instant now = Instant.now();
+        return eligible(storeId, false).stream().anyMatch(agent -> states.get(agent.getId())
+                .filter(state -> state.fresh(now) && state.playerRunning() && !state.locked()).isPresent());
     }
 
     /**
@@ -698,6 +721,9 @@ public class AgentMacroService {
             jobs.flush();
         }
         dispatch(event.storeId(), now);
+        if (!event.paused()) {
+            events.publishEvent(new ComputerFree(event.storeId()));
+        }
     }
 
     /** Powód, dla którego zlecenie musi poczekać na trwające makra sklepu, albo {@code null}. */
@@ -736,10 +762,15 @@ public class AgentMacroService {
             String stripped = version.strip();
             agents.updatePlayerVersion(agent.agentId(), stripped.length() > 20 ? stripped.substring(0, 20) : stripped);
         }
-        states.report(agent.agentId(), request.idleSeconds() == null ? 0 : request.idleSeconds(),
+        AgentMachineStates.State before = states.report(agent.agentId(),
+                request.idleSeconds() == null ? 0 : request.idleSeconds(),
                 Boolean.TRUE.equals(request.locked()), Boolean.TRUE.equals(request.playerRunning()),
                 Boolean.TRUE.equals(request.busy()), request.playerVersion(), now, validFor);
         sweep(agent.storeId(), now);
+        if (unavailable(before, now, null) != null
+                && unavailable(states.get(agent.agentId()).orElse(null), now, null) == null) {
+            events.publishEvent(new ComputerFree(agent.storeId()));
+        }
         return offered(agent);
     }
 

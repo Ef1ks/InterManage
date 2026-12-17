@@ -1721,6 +1721,18 @@ export type PeriodSalesArticle = {
   figures: PeriodSalesFigures
   /** Ten sam ITM8 w sklepie porównania; `null` bez porównania. */
   other: PeriodSalesFigures | null
+  /** Numer innego złączonego sklepu, gdy to jego lokalny ITM8 (u nas ten kod to inny towar). */
+  localStore: string | null
+}
+
+/** Sklep w złączonej sprzedaży; `lastSaleDate`: do kiedy ma wgraną sprzedaż. */
+export type PeriodSalesStore = {
+  id: string
+  number: string
+  name: string
+  lastSaleDate: string | null
+  articleCount: number
+  figures: PeriodSalesFigures
 }
 
 export type PeriodSalesReport = {
@@ -1733,6 +1745,8 @@ export type PeriodSalesReport = {
   /** Suma sklepu porównania (`compareStore`); `null` bez porównania. */
   otherTotal: PeriodSalesFigures | null
   otherArticleCount: number | null
+  /** Udział każdego sklepu przy złączeniu (`joinStores`), bieżący pierwszy; bez złączenia puste. */
+  stores: PeriodSalesStore[]
 }
 
 export type PeriodSalesDepth = 'REGION' | 'FAMILY' | 'SUBFAMILY' | 'ARTICLE'

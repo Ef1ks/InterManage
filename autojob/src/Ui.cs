@@ -641,7 +641,7 @@ sealed class UiNode : IPageObject
             ?? field.All.FirstOrDefault(node => Ahk.Eq(node.Id, prefix + "_Image1"));
         if (arrow == null)
         {
-            scan = "Nie ma strzałki " + prefix + "_ZoneClickable.\n" + Html.ScanWindow(window, App.Version);
+            scan = NoArrow + prefix + "_ZoneClickable.\n" + Html.ScanWindow(window, App.Version);
             return new List<string>();
         }
         try { arrow.Click(); }
@@ -665,6 +665,9 @@ sealed class UiNode : IPageObject
             UiTrace.Add("lista " + prefix + " została otwarta");
         return rows;
     }
+
+    /// <summary>Początek scan z DropDownRows, gdy pole nie ma strzałki (pusty wynik nic wtedy nie mówi o liście).</summary>
+    public const string NoArrow = "Nie ma strzałki ";
 
     static List<string> NewRows(List<UiNode> pages, HashSet<string> before, string field)
     {

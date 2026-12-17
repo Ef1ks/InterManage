@@ -31,6 +31,7 @@ import {
   resumeLabel,
   resumeMacro,
   retryMacro,
+  runPendingLabels,
   useAgentActivity,
   useAgentComputers,
 } from './api'
@@ -183,7 +184,8 @@ function JobRow({
     (job.kind === 'PRODUCT_FILES' ||
       job.kind === 'PRICE_CONTROL' ||
       job.kind === 'PROMO_ENTRY' ||
-      job.kind === 'PROTOCOL')
+      job.kind === 'PROTOCOL' ||
+      job.kind === 'PENDING_LABELS')
   // Makro z krokami (kody MEA, ITM8, karty, pliki nowych artykułów): od kroku, na którym stanęło, zamiast od początku.
   const canResume = failed(job) && job.resumable
   return (
@@ -300,7 +302,13 @@ function JobRow({
             </Button>
           )}
           {canRetry && !canResume && canEdit && (
-            <Button size="sm" loading={busy} onClick={() => act(() => retryMacro(storeId, job.id))}>
+            <Button
+              size="sm"
+              loading={busy}
+              onClick={() =>
+                act(() => (job.kind === 'PENDING_LABELS' ? runPendingLabels(storeId) : retryMacro(storeId, job.id)))
+              }
+            >
               Spróbuj ponownie
             </Button>
           )}

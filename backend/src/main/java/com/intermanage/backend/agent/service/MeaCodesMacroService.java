@@ -36,8 +36,9 @@ import com.intermanage.backend.common.exception.ApiException;
  * <li>koniec każdego makra kodów MEA (z przeglądarki i z automatu) potwierdza kody, które makro wpisało
  * ({@link MeaCodeMacro#entered}), w imieniu osoby, która je zleciła; kod bez pliku w Mercalys zostaje na liście;</li>
  * <li>nowe kody przychodzą tylko z bonem z bazy albo gazetką, więc automat nie sprawdza sklepów co chwilę: po wgraniu
- * dokumentu ({@link MeaCodeService.NewDocument}) i po końcu innego makra w sklepie (komputer właśnie się zwolnił, a kod
- * bez pliku mógł go już dostać), gdy sklep ma niepotwierdzone kody i włączony {@link AgentFeature#MEA_CODES_MACRO}
+ * dokumentu ({@link MeaCodeService.NewDocument}), po końcu innego makra w sklepie (kod bez pliku mógł go już dostać)
+ * i gdy komputer sklepu się włączył albo zwolnił ({@link AgentMacroService.ComputerFree}: bon przychodzi w nocy, a przy
+ * jednym komputerze na koniec makra jest on jeszcze zajęty), gdy sklep ma niepotwierdzone kody i włączony {@link AgentFeature#MEA_CODES_MACRO}
  * (domyślnie włączony), zleca ich wpisanie na wolnym komputerze, bez osoby. Kod, który udane makro sprawdziło
  * w ostatnich {@link #TRIED_PAUSE} (nie miał pliku w Mercalys), czeka do następnej próby, bo plik cadencier
  * przychodzi później. Po zleceniu z automatu (także
@@ -52,6 +53,8 @@ public class MeaCodesMacroService {
     static final Duration TRIED_PAUSE = Duration.ofHours(3);
     static final Duration RETRY_AFTER = Duration.ofMinutes(20);
     static final int MAX_FAILURES = 2;
+    /** Wolny komputer najpierw biorą makra, które na niego czekały (np. kolejny etap dostawy z bazy). */
+    static final Duration AFTER_FREE = Duration.ofSeconds(5);
     /** Najwięcej kodów w jednym makrze (jak limit zlecenia z przeglądarki). */
     static final int MAX_CODES = 200;
 
@@ -89,6 +92,21 @@ public class MeaCodesMacroService {
         }
     }
 
+    /** Komputer się włączył, odblokował albo skończył makro: kody, które na niego czekały, mogą ruszyć. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onComputerFree(AgentMacroService.ComputerFree event) {
+        if (enabled) {
+            Thread.ofVirtual().name("mea-codes-" + event.storeId()).start(() -> {
+                try {
+                    Thread.sleep(AFTER_FREE);
+                    tryDispatch(event.storeId());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
+    }
+
     private void dispatchLater(UUID storeId) {
         if (enabled) {
             Thread.ofVirtual().name("mea-codes-" + storeId).start(() -> tryDispatch(storeId));
@@ -111,7 +129,10 @@ public class MeaCodesMacroService {
         Instant now = Instant.now();
         if (!features.isOn(storeId, AgentFeature.MEA_CODES_MACRO) || jobs.existsActive(storeId, AgentMacroKind.MEA_CODES)
                 || jobs.findFirstByStoreIdAndKindAndCreatedByIsNullOrderByCreatedAtDesc(storeId, AgentMacroKind.MEA_CODES)
-                        .filter(last -> last.getCreatedAt().isAfter(now.minus(RETRY_AFTER))).isPresent()
+                        .filter(last -> last.getCreatedAt().isAfter(now.minus(RETRY_AFTER)))
+                        // Zlecenie, którego żaden komputer nie zobaczył (zajęty w ostatniej chwili), nie wstrzymuje.
+                        .filter(last -> last.getStatus() != AgentMacroStatus.NO_COMPUTER
+                                || !last.getDeclinedAgentIds().isEmpty()).isPresent()
                 || jobs.countByStoreIdAndKindAndStatusAndCreatedByIsNullAndCreatedAtAfter(storeId,
                         AgentMacroKind.MEA_CODES, AgentMacroStatus.FAILED,
                         LocalDate.now(StoreTime.ZONE).atStartOfDay(StoreTime.ZONE).toInstant()) >= MAX_FAILURES) {
