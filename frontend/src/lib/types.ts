@@ -7471,6 +7471,8 @@ export type ProduceOrderItem = {
   basis: 'RECENT' | 'OTHER_STORES' | 'LAST_YEAR'
   quantity: number
   forecast: number
+  /** Ile w tyle dni bierze zwykle kuchnia; nie wchodzi do `quantity`, bo kuchnia zamawia osobno. */
+  ownUse: number
   days: number[]
   dailyNow: number | null
   seasonFactor: number
@@ -7485,6 +7487,8 @@ export type ProduceOrderItem = {
   value: number | null
   /** Prawdziwa sprzedaż, gdy te dni już minęły. */
   sold: number | null
+  /** Prawdziwe wydania wewnętrzne z tych dni. */
+  used: number | null
   shelfLifeDays: number | null
   note: string | null
   sellingStores: number
