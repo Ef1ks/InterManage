@@ -303,7 +303,7 @@ public class StaffTimeService {
 
     private static boolean hasMandateIn(List<StaffContract> contracts, LocalDate from, LocalDate to) {
         return contracts.stream()
-                .anyMatch(contract -> contract.getKind() == ContractKind.MANDATE && overlaps(contract, from, to));
+                .anyMatch(contract -> contract.getKind().isMandateLike() && overlaps(contract, from, to));
     }
 
     /**
@@ -353,6 +353,9 @@ public class StaffTimeService {
         List<StaffContract> inPeriod = contracts.stream().filter(contract -> overlaps(contract, from, to)).toList();
         if (inPeriod.stream().anyMatch(contract -> contract.getKind() == ContractKind.MANDATE)) {
             return "umowa zlecenie";
+        }
+        if (inPeriod.stream().anyMatch(contract -> contract.getKind() == ContractKind.AGENCY)) {
+            return "umowa agencyjna";
         }
         if (inPeriod.stream().anyMatch(contract -> contract.getKind() == ContractKind.B2B)) {
             return "B2B";

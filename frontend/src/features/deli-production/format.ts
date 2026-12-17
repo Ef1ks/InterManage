@@ -1,5 +1,5 @@
 import { addDays } from '@/lib/dates'
-import type { ProductionArticle, ProductionSchema } from '@/lib/types'
+import type { ProductionArticle, ProductionSchema, ProductListItem } from '@/lib/types'
 
 export const quantityFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 3 })
 
@@ -50,6 +50,20 @@ export function findByCode(articles: ProductionArticle[], scanned: string) {
   return null
 }
 
+/** Kod bez zer wiodących: kartoteka dopełnia krótkie kody zerami do 13 znaków, a w bazie kart są krótkie. */
+export function plainCode(code: string) {
+  return code.replace(/^0+(?=.)/, '')
+}
+
+/** Pola artykułu bazy z kartoteki: kod bez zer wiodących, nomenklatura jak w bazie („36 60 02”). */
+export function catalogArticle(product: ProductListItem) {
+  return {
+    code: plainCode(product.ean),
+    name: product.name ?? '',
+    nomenclature: product.subfamilyCode?.match(/\d{1,2}/g)?.join(' ') ?? '',
+  }
+}
+
 /** Wyszukiwanie po nazwie: każde słowo jako fragment nazwy, bez polskich znaków. */
 export function matchesName(article: ProductionArticle, query: string) {
   const name = plain(article.name)
@@ -60,9 +74,5 @@ export function matchesName(article: ProductionArticle, query: string) {
 }
 
 function plain(value: string) {
-  return value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/ł/g, 'l')
+  return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/g, 'l')
 }

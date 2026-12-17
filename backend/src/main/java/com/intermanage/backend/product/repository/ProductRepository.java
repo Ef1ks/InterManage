@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
@@ -31,6 +32,14 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
     List<Product> findByStoreIdAndEanIn(UUID storeId, Collection<String> eans);
 
     List<Product> findByStoreIdAndItm8In(UUID storeId, Collection<String> itm8s);
+
+    /** Inne artykuły tej marki z raportu kartoteki (podpowiedź cen przy zakładaniu odmiany). */
+    @Query("""
+            select p from Product p
+            where p.store.id = :storeId and lower(p.brand) = lower(:brand) and p.lastSeenImport.id = :importId
+              and p.itm8 <> :itm8
+            order by p.name""")
+    List<Product> findBrandSiblings(UUID storeId, String brand, UUID importId, String itm8, Limit limit);
 
     /**
      * ITM8 artykułów, których kod bez zer wiodących zaczyna się od {@code from} ({@code to} = {@code from} jako liczba

@@ -17,13 +17,19 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.product.dto.CodeLinkArticleDraft;
+import com.intermanage.backend.product.dto.CodeLinkArticleRequest;
 import com.intermanage.backend.product.dto.ProductCodeLinkRequest;
 import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
+import com.intermanage.backend.product.service.ProductCodeLinkMacroService;
 import com.intermanage.backend.product.service.ProductCodeLinkService;
 
 import jakarta.validation.Valid;
 
-/** Kody EAN do dopięcia artykułom w Mercalys: lista, zatwierdzenie, oznaczenie jako dopięte, anulowanie. */
+/**
+ * Kody EAN do dopięcia artykułom w Mercalys: lista, zatwierdzenie (od razu makro dopięcia), ponowienie, oznaczenie jako
+ * dopięte, anulowanie i założenie artykułu, którego karty w Mercalys nie było.
+ */
 @RestController
 @RequestMapping("/api/stores/{storeId}/product-code-links")
 public class ProductCodeLinkController {
@@ -32,9 +38,11 @@ public class ProductCodeLinkController {
     private static final String EDIT = "hasAuthority('DATA_ENTRY:EDIT') and " + Access.STORE;
 
     private final ProductCodeLinkService service;
+    private final ProductCodeLinkMacroService macro;
 
-    public ProductCodeLinkController(ProductCodeLinkService service) {
+    public ProductCodeLinkController(ProductCodeLinkService service, ProductCodeLinkMacroService macro) {
         this.service = service;
+        this.macro = macro;
     }
 
     @GetMapping
@@ -48,7 +56,28 @@ public class ProductCodeLinkController {
     @ResponseStatus(HttpStatus.CREATED)
     public ProductCodeLinkResponse create(@PathVariable UUID storeId,
             @Valid @RequestBody ProductCodeLinkRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.create(storeId, request.itm8(), request.ean(), principal.getId());
+        return macro.create(storeId, request.itm8(), request.ean(), Boolean.TRUE.equals(request.noDeposit()),
+                principal.getId());
+    }
+
+    @PostMapping("/{id}/retry")
+    @PreAuthorize(EDIT)
+    public ProductCodeLinkResponse retry(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macro.retry(storeId, id, principal.getId());
+    }
+
+    @GetMapping("/{id}/article")
+    @PreAuthorize(EDIT)
+    public CodeLinkArticleDraft articleDraft(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return macro.articleDraft(storeId, id);
+    }
+
+    @PostMapping("/{id}/article")
+    @PreAuthorize(EDIT)
+    public ProductCodeLinkResponse createArticle(@PathVariable UUID storeId, @PathVariable UUID id,
+            @Valid @RequestBody CodeLinkArticleRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macro.createArticle(storeId, id, request, principal.getId());
     }
 
     @PostMapping("/{id}/done")

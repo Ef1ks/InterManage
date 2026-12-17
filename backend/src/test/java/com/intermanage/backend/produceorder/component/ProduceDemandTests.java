@@ -66,12 +66,13 @@ class ProduceDemandTests {
 
     @Test
     void shapeOfLastYearMovesThisYearsLevel() {
-        // Rok temu w tym tygodniu sprzedaż skoczyła 3 razy (wygładzona, więc widać mniej); teraz poziom jest dwa razy wyższy.
+        // Rok temu w tym tygodniu sprzedaż skoczyła 3 razy (wygładzona i liczona w części, więc widać mniej); teraz poziom jest
+        // dwa razy wyższy.
         LocalDate change = WEEK.getFirst().minusDays(364 + 5);
         StoreSales own = store(day -> thisYear(day) ? 20 : day.isBefore(change) ? 10 : 30, Set.of());
         Forecast forecast = forecast(own, List.of(), null);
-        assertThat(forecast.seasonFactor()).isBetween(1.5, 3.1);
-        assertThat(forecast.sum(WEEK)).isBetween(7 * 20 * 1.4, 7 * 20 * 3.1);
+        assertThat(forecast.seasonFactor()).isBetween(1.2, 1.8);
+        assertThat(forecast.sum(WEEK)).isBetween(7 * 20 * 1.2, 7 * 20 * 1.8);
     }
 
     @Test
@@ -205,12 +206,14 @@ class ProduceDemandTests {
     }
 
     @Test
-    void bufferDependsOnMarginAndShelfLife() {
-        double potatoes = OrderQuantity.buffer(5, 2, 1, 2, 21, 0);
-        double raspberries = OrderQuantity.buffer(5, 2, 1, 5, 2, 0);
-        assertThat(potatoes).isPositive();
-        assertThat(raspberries).isNegative();
-        assertThat(OrderQuantity.buffer(5, 2, 1, 2, 21, 0.2)).isZero();
+    void bufferDependsOnMarginAndLosses() {
+        double potatoes = OrderQuantity.buffer(5, 2, 1, 2, 0);
+        double raspberries = OrderQuantity.buffer(5, 2, 1, 5, 0.3);
+        // Najwięcej 2,5 odchylenia z trzech dni: dwóch do następnej dostawy i jednego na błąd stanu przy dostawie.
+        assertThat(potatoes).isCloseTo(2.5 * 5 * Math.sqrt(3), within(0.001));
+        assertThat(raspberries).isPositive().isLessThan(potatoes * 0.7);
+        assertThat(OrderQuantity.buffer(5, 2, 2, 5, 0.3)).isGreaterThan(raspberries);
+        assertThat(OrderQuantity.buffer(5, 2, 0, 5, 1)).isZero();
         assertThat(OrderQuantity.round(3.46, true)).isEqualByComparingTo("3.5");
         assertThat(OrderQuantity.round(13.46, true)).isEqualByComparingTo("13");
         assertThat(OrderQuantity.round(-2, false)).isEqualByComparingTo("0");

@@ -24,7 +24,7 @@ import {
   CATEGORY_LABELS,
   errorText,
   FLAGS,
-  nextOpenDay,
+  nextDeliveryDay,
   unit,
 } from '@/features/produce-orders/format'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
@@ -69,13 +69,13 @@ const factor = (value: number) => `× ${formatQuantity(value)}`
 
 /**
  * Daty z adresu. Zmiana zamówienia albo dostawy zdejmuje późniejsze daty, więc wracają one do domyślnych: dostawa
- * nazajutrz i następna dzień po niej, z pominięciem świąt.
+ * nazajutrz i następna dzień po niej, z pominięciem świąt i niedziel.
  */
 function useOrderDates() {
   const { params, update } = useReportParams()
   const orderDate = params.get('zamowienie') ?? todayIso()
-  const deliveryDate = params.get('dostawa') ?? nextOpenDay(addDays(orderDate, 1))
-  const nextDeliveryDate = params.get('nastepna') ?? nextOpenDay(addDays(deliveryDate, 1))
+  const deliveryDate = params.get('dostawa') ?? nextDeliveryDay(addDays(orderDate, 1))
+  const nextDeliveryDate = params.get('nastepna') ?? nextDeliveryDay(addDays(deliveryDate, 1))
   const dates: ProduceOrderDates = { orderDate, deliveryDate, nextDeliveryDate }
   return {
     dates,
@@ -102,7 +102,7 @@ export function ProduceProposal({ storeId }: { storeId: string }) {
           data.lastSaleDate && (
             <>
               Ma starczyć na {data.coverDays.map(formatShortDate).join(', ')}. Liczone ze sprzedaży do{' '}
-              {formatDocumentDate(data.lastSaleDate)}.
+              {formatDocumentDate(data.lastSaleDate)}. Zamówienie kuchni dołóż osobno.
               {orderDate < today && ' Data z przeszłości: obok propozycji zobaczysz, ile naprawdę się sprzedało.'}
             </>
           )
@@ -152,7 +152,7 @@ export function ProduceProposal({ storeId }: { storeId: string }) {
           <div className="border-t pt-4">
             <FilterSwitch
               label="Odejmuj stan magazynowy"
-              description="Ustawienie całego sklepu. Włącz dopiero, gdy stany warzyw się zgadzają. Wyłączone: propozycja obejmuje całą przewidywaną sprzedaż."
+              description="Ustawienie całego sklepu. Włącz dopiero, gdy stany warzyw się zgadzają. Propozycja odejmie wtedy towar, który doczeka dostawy, i doliczy zapas na lepszą sprzedaż: mniejszy przy rodzajach, które często wyrzucamy."
               checked={settings.isPending ? settings.variables : data.useStock}
               onCheckedChange={(checked) =>
                 settings.mutate(checked, {
@@ -445,6 +445,9 @@ function Results({ storeId, data }: { storeId: string; data: ProduceOrderProposa
                         {showSold && (
                           <TableCell className="text-right tabular-nums">
                             {item.sold == null ? '–' : amount(item.sold, item.kilograms)}
+                            {item.used != null && item.used >= 0.1 && (
+                              <Issues quantity={item.used} kilograms={item.kilograms} />
+                            )}
                           </TableCell>
                         )}
                         {showStock && (
@@ -514,6 +517,18 @@ function Results({ storeId, data }: { storeId: string; data: ProduceOrderProposa
   )
 }
 
+/** Prawdziwe wydania na kuchnię pod ilością sprzedaży. */
+function Issues({ quantity, kilograms }: { quantity: number; kilograms: boolean }) {
+  return (
+    <div
+      title="Wydane na kuchnię i potrzeby sklepu, z protokołów"
+      className="text-xs whitespace-nowrap text-muted-foreground"
+    >
+      + {amount(quantity, kilograms)} kuchnia
+    </div>
+  )
+}
+
 /** Skąd wzięła się ilość rodzaju i jak rozkłada się na artykuły (gramatury). */
 function Details({
   item,
@@ -532,9 +547,7 @@ function Details({
         <p className="tabular-nums">
           Prognoza {amount(item.forecast, item.kilograms)}
           {item.lossFactor !== 1 && ` ${factor(item.lossFactor)} za straty`}
-          {item.buffer != null &&
-            item.buffer !== 0 &&
-            ` ${item.buffer > 0 ? '+' : '−'} ${amount(Math.abs(item.buffer), item.kilograms)} ${item.buffer > 0 ? 'zapasu' : 'ostrożniej'}`}
+          {item.buffer != null && item.buffer > 0 && ` + ${amount(item.buffer, item.kilograms)} zapasu`}
           {item.stockAtDelivery != null && ` − ${amount(item.stockAtDelivery, item.kilograms)} na stanie`}
           {' = '}
           <span className="font-semibold">{amount(item.quantity, item.kilograms)}</span>
@@ -546,6 +559,12 @@ function Details({
           {item.promoFactor > 1 && ` · promocja ${factor(item.promoFactor)}`}
           {item.shelfLifeDays != null && ` · trwałość ok. ${item.shelfLifeDays} dni`}
         </p>
+        {item.ownUse >= 0.1 && (
+          <p className="text-muted-foreground tabular-nums">
+            Kuchnia bierze zwykle {amount(item.ownUse, item.kilograms)} na tyle dni. Tego tu nie ma, dołóż jej
+            zamówienie.
+          </p>
+        )}
         {item.note && <p className="max-w-prose text-pretty text-muted-foreground">{item.note}</p>}
       </div>
       {item.articles.length === 0 ? (

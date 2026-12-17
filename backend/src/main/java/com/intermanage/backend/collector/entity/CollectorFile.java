@@ -33,6 +33,11 @@ public class CollectorFile {
         WAITING, LOADED
     }
 
+    /** Skąd jest pozycja spoza kolektora i tabeli: przeliczenia warzyw zbierają się w jednej, dopóki czeka. */
+    public enum Origin {
+        PRODUCE_RECOUNT
+    }
+
     @Id
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
     private UUID id;
@@ -49,6 +54,10 @@ public class CollectorFile {
     private Status status = Status.WAITING;
 
     private String note;
+
+    @Enumerated(EnumType.STRING)
+    @Column(updatable = false, length = 20)
+    private Origin origin;
 
     @Column(name = "file_name")
     private String fileName;
@@ -83,6 +92,11 @@ public class CollectorFile {
         this.note = note;
         this.createdBy = createdBy;
         this.createdAt = Instant.now();
+    }
+
+    public CollectorFile(UUID storeId, Kind kind, Origin origin, AppUser createdBy) {
+        this(storeId, kind, (String) null, createdBy);
+        this.origin = origin;
     }
 
     /** Plik zapisany dla programu sklepu (także ponownie, wtedy z nową nazwą). */
@@ -121,6 +135,10 @@ public class CollectorFile {
 
     public String getNote() {
         return note;
+    }
+
+    public Origin getOrigin() {
+        return origin;
     }
 
     public String getFileName() {

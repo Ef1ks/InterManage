@@ -65,5 +65,10 @@ public enum AgentMacroKind {
      * Przecena z karty artykułu (taryfa sprzedaży z okresem i Promo, potem ceny na kasy); zleca ją osoba z okna
      * „Przeceń” ({@code reference} = ITM8).
      */
-    MARKDOWN
+    MARKDOWN,
+    /**
+     * Kody EAN z opakowania dopięte do artykułów (Karta EAN, jednostka i kaucja jak na kodzie priorytetowym), potem
+     * oczekujące etykiety i ceny na kasy; zleca je osoba „Tak” w czacie asystenta albo serwer po założeniu artykułu.
+     */
+    CODE_LINK
 }

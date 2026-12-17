@@ -1,5 +1,6 @@
 package com.intermanage.backend.product.entity;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -16,8 +17,10 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * Zatwierdzone dopięcie kodu EAN do artykułu w Mercalys (V278). Wpis mówi tylko, że to zlecono: czy kod jest już przy
- * artykule, widać w kartotece i multikodach albo po oznaczeniu jako zrobione ręcznie. Anulowanie to znacznik.
+ * Zatwierdzone dopięcie kodu EAN do artykułu w Mercalys (V278, makro V282). Wpis mówi, że to zlecono: kod dopina makro
+ * {@code CODE_LINK} ({@code jobId}), a czy kod jest już przy artykule, widać w kartotece i multikodach albo po oznaczeniu
+ * jako zrobione. {@code failure}: powód, dla którego makro kodu nie dopięło. {@code noArticleAt}: karta artykułu
+ * w Mercalys była pusta, artykuł zakłada plik CADBEZP ({@code fileItemId}). Anulowanie to znacznik.
  */
 @Entity
 @Table(name = "product_code_links")
@@ -60,16 +63,84 @@ public class ProductCodeLink {
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
 
+    @Column(name = "no_deposit", nullable = false, updatable = false)
+    private boolean noDeposit;
+
+    @Column(name = "job_id")
+    private UUID jobId;
+
+    private String failure;
+
+    @Column(name = "no_article_at")
+    private Instant noArticleAt;
+
+    @Column(name = "file_item_id")
+    private UUID fileItemId;
+
+    @Column(name = "purchase_price", precision = 12, scale = 2)
+    private BigDecimal purchasePrice;
+
+    @Column(name = "sale_price", precision = 12, scale = 2)
+    private BigDecimal salePrice;
+
     protected ProductCodeLink() {
     }
 
-    public ProductCodeLink(UUID storeId, String itm8, String ean, String name, AppUser by) {
+    public ProductCodeLink(UUID storeId, String itm8, String ean, String name, boolean noDeposit, AppUser by) {
         this.storeId = storeId;
         this.itm8 = itm8;
         this.ean = ean;
         this.name = name;
+        this.noDeposit = noDeposit;
         this.createdBy = by;
         this.createdAt = Instant.now();
+    }
+
+    /** Kod poszedł do makra: wcześniejszy powód porażki już nie obowiązuje. */
+    public void queued(UUID job) {
+        jobId = job;
+        failure = null;
+    }
+
+    /** Makro nie ruszyło albo nie dopięło kodu. */
+    public void failed(String reason) {
+        jobId = null;
+        failure = reason;
+    }
+
+    /** Makro dopięło kod; potwierdzi to później raport multikodów. */
+    public void linked() {
+        jobId = null;
+        failure = null;
+        noArticleAt = null;
+        done(null);
+    }
+
+    /** Karta artykułu w Mercalys była pusta: kod czeka na założenie artykułu. */
+    public void noArticle() {
+        jobId = null;
+        failure = null;
+        noArticleAt = Instant.now();
+    }
+
+    /** Makro skończyło się, a o tym kodzie nic nie powiedziało (przerwane przed nim): kod czeka dalej. */
+    public void released(String reason) {
+        jobId = null;
+        failure = reason;
+    }
+
+    /** Plik CADBEZP z artykułem i cenami od pracownika poszedł do kolejki plików. */
+    public void articleQueued(UUID fileItem, BigDecimal purchase, BigDecimal sale) {
+        fileItemId = fileItem;
+        purchasePrice = purchase;
+        salePrice = sale;
+        failure = null;
+    }
+
+    /** Artykuł z pliku jest w Mercalys: kod czeka na makro dopięcia. */
+    public void articleLoaded() {
+        noArticleAt = null;
+        failure = null;
     }
 
     /** {@code by} puste: dopięcie potwierdził raport z kodem, a nie osoba. */
@@ -127,5 +198,37 @@ public class ProductCodeLink {
 
     public Instant getCancelledAt() {
         return cancelledAt;
+    }
+
+    public UUID getStoreId() {
+        return storeId;
+    }
+
+    public boolean isNoDeposit() {
+        return noDeposit;
+    }
+
+    public UUID getJobId() {
+        return jobId;
+    }
+
+    public String getFailure() {
+        return failure;
+    }
+
+    public Instant getNoArticleAt() {
+        return noArticleAt;
+    }
+
+    public UUID getFileItemId() {
+        return fileItemId;
+    }
+
+    public BigDecimal getPurchasePrice() {
+        return purchasePrice;
+    }
+
+    public BigDecimal getSalePrice() {
+        return salePrice;
     }
 }

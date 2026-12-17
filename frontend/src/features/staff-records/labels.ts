@@ -12,6 +12,7 @@ import type {
 export const CONTRACT_KINDS: { value: ContractKind; label: string }[] = [
   { value: 'EMPLOYMENT', label: 'Umowa o pracę' },
   { value: 'MANDATE', label: 'Umowa zlecenie' },
+  { value: 'AGENCY', label: 'Umowa agencyjna' },
   { value: 'B2B', label: 'B2B' },
 ]
 

@@ -9,11 +9,12 @@ import com.intermanage.backend.produceorder.repository.ProduceSalesRepository;
  * Jednostka artykułu w zamówieniu warzyw. Opakowania o znanej wadze liczą się w kilogramach ({@code factor} = waga
  * opakowania), żeby borówka 125 g i 250 g dały się dodać; bez wagi zostają sztuki.
  *
+ * @param ean       kod bez zer z przodu albo {@code null}
  * @param weighed   sprzedawany na wagę
  * @param kilograms czy ilości rodzaju są w kg
  * @param factor    ile tej jednostki jest w sprzedanej jednostce artykułu
  */
-public record ProduceArticle(String itm8, String name, String brand, BigDecimal stock, boolean active,
+public record ProduceArticle(String itm8, String ean, String name, String brand, BigDecimal stock, boolean active,
         boolean weighed, boolean kilograms, BigDecimal factor) {
 
     private static final BigDecimal MIN_PACK = new BigDecimal("0.010");
@@ -23,7 +24,9 @@ public record ProduceArticle(String itm8, String name, String brand, BigDecimal 
         boolean weighed = row.getFractional() != null ? row.getFractional()
                 : isScaleCode(row.getEan()) && Measure.KG.equals(Measure.normalizeUnit(row.getUnit()));
         BigDecimal pack = weighed ? BigDecimal.ONE : pack(row);
-        return new ProduceArticle(row.getItm8(), row.getName(), row.getBrand(), row.getStock(),
+        String ean = row.getEan() == null ? "" : row.getEan().strip().replaceFirst("^0+", "");
+        return new ProduceArticle(row.getItm8(), ean.isEmpty() ? null : ean, row.getName(), row.getBrand(),
+                row.getStock(),
                 Boolean.TRUE.equals(row.getActive()), weighed, pack != null, pack != null ? pack : BigDecimal.ONE);
     }
 

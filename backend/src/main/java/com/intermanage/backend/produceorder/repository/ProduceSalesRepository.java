@@ -13,7 +13,7 @@ import org.springframework.data.repository.Repository;
 import com.intermanage.backend.leaflet.repository.PromoLeafletRepository;
 import com.intermanage.backend.sales.entity.Sale;
 
-/** Dane propozycji zamówienia warzyw: artykuły stoiska, ich sprzedaż, promocje i likwidacje. */
+/** Dane propozycji zamówienia warzyw: artykuły stoiska, ich sprzedaż, promocje, likwidacje i wydania. */
 public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
 
     /** Rodzina nomenklatury „owoce i warzywa”. */
@@ -88,7 +88,8 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
 
     /**
      * Artykuły z rodzajem ({@code art}), przekazane jako tablice: {@code factor} to kilogramy w sprzedanej sztuce.
-     * Sprzedaż z poprzedniego wcielenia kodu (innego towaru pod tym samym ITM8) nie wchodzi.
+     * Sprzedaż innego towaru, który miał dawniej ten sam ITM8, nie wchodzi. Artykuł tylko usunięty z kartoteki (kod wolny)
+     * zostaje: klienci dalej kupują ten rodzaj, zwykle już pod nowym ITM8.
      */
     String KIND_SALES = """
             with art as (
@@ -101,8 +102,9 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
                 from art a
                 join sales s on s.store_id = :storeId and s.itm8 = a.itm8
                 where (s.sale_date between :from and :to or s.sale_date between :historyFrom and :historyTo)
-                  and (not exists (select 1 from article_epochs e where e.store_id = :storeId and e.itm8 = a.itm8)
-                       or article_line_epoch(:storeId, s.itm8, s.ean, s.sale_date) = date 'infinity')
+                  and not exists (select 1 from article_epochs e
+                                  where e.store_id = :storeId and e.itm8 = a.itm8 and e.next_from is not null
+                                    and e.until_day = article_line_epoch(:storeId, s.itm8, s.ean, s.sale_date))
             )
             """;
 
@@ -169,32 +171,37 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
             nativeQuery = true)
     Optional<LocalDate> findFirstLossDate(UUID storeId);
 
-    interface ArticleLoss {
+    interface ArticleIssue {
         String getItm8();
 
-        /** W jednostce artykułu, na plus. */
+        LocalDate getDay();
+
+        /** Likwidacja, inaczej wydanie na potrzeby sklepu. */
+        Boolean getLoss();
+
+        /** W jednostce artykułu, na plus; cofnięcie na minus. */
         BigDecimal getQuantity();
 
+        /** Zakup netto, na plus. */
         BigDecimal getValue();
     }
 
     /**
-     * Likwidacje (PL) artykułów w okresie: ilość i wartość zakupu netto. W protokole ilość jest dodatnia, a wartość
-     * ujemna, więc o kierunku mówi wartość: dodatnia to cofnięcie likwidacji.
+     * Linie likwidacji (PL) i wydań wewnętrznych (reklama, reprezentacja, darowizny, potrzeby sklepu) artykułów w
+     * okresie. W protokole ilość jest dodatnia, a wartość ujemna, więc o kierunku mówi wartość: dodatnia to cofnięcie.
      */
     @Query(value = """
-            select l.itm8,
-                   sum(case when l.purchase_value > 0 then -abs(l.quantity) else abs(l.quantity) end) as quantity,
-                   coalesce(-sum(l.purchase_value), 0) as value
+            select l.itm8, cast(d.document_date as date) as day, d.type = 'PL' as loss,
+                   case when l.purchase_value > 0 then -abs(l.quantity) else abs(l.quantity) end as quantity,
+                   coalesce(-l.purchase_value, 0) as value
             from document_lines l
             join documents d on d.id = l.document_id and d.error_marked_at is null
-            where d.store_id = :storeId and d.type = 'PL'
+            where d.store_id = :storeId and d.type in ('PL', 'RWREK', 'RWREP', 'RWDA', 'RWPO')
               and d.document_date >= cast(:from as timestamp)
               and d.document_date < cast(:to as timestamp) + interval '1 day'
               and l.itm8 = any (cast(:itm8s as varchar[]))
-            group by l.itm8
             """, nativeQuery = true)
-    List<ArticleLoss> findLosses(UUID storeId, String[] itm8s, LocalDate from, LocalDate to);
+    List<ArticleIssue> findIssues(UUID storeId, String[] itm8s, LocalDate from, LocalDate to);
 
     interface PromoPeriod {
         String getItm8();
@@ -202,14 +209,17 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
         LocalDate getDateFrom();
 
         LocalDate getDateTo();
+
+        /** Z gazetki: ta sama obowiązuje we wszystkich sklepach, lista promocji tylko w swoim. */
+        Boolean getLeaflet();
     }
 
     /** Promocje z gazetek i z listy promocji nachodzące na okres (też przyszłe). */
     @Query(value = "with leaflet as (" + PromoLeafletRepository.ARTICLE_PERIODS + """
             )
-            select itm8, date_from, date_to from leaflet where itm8 = any (cast(:itm8s as varchar[]))
+            select itm8, date_from, date_to, true as leaflet from leaflet where itm8 = any (cast(:itm8s as varchar[]))
             union
-            select p.itm8, p.start_date, p.effective_end
+            select p.itm8, p.start_date, p.effective_end, false
             from promotions p
             where p.store_id = :storeId and p.itm8 = any (cast(:itm8s as varchar[]))
               and p.effective_end >= cast(:dataFrom as date) and p.start_date <= cast(:dataTo as date)

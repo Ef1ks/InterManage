@@ -142,7 +142,7 @@ public class NewArticleService {
                     + ")");
         });
         ProductCodeLinkResponse link = codeLinks.byEans(storeId, List.of(ean)).get(ean);
-        if (link != null && link.status() == ProductCodeLinkResponse.Status.WAITING) {
+        if (link != null && link.status() != ProductCodeLinkResponse.Status.DONE) {
             throw ApiException.conflict("Kod " + ean + " czeka na dopięcie do artykułu " + link.name());
         }
         articles.findOpenByEan(storeId, ean).stream().filter(open -> !open.getId().equals(except)).findFirst()

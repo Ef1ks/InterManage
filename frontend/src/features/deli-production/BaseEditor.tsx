@@ -14,10 +14,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
 import { useBaseMutations, useProductionBase, type ArticleForm, type SchemaForm } from '@/features/deli-production/api'
-import { matchesName, schemaSummary } from '@/features/deli-production/format'
+import { CatalogSearchField } from '@/features/deli-production/CatalogSearchField'
+import { catalogArticle, matchesName, plainCode, schemaSummary } from '@/features/deli-production/format'
 import { ApiError } from '@/lib/api'
 import { applyServerErrors } from '@/lib/form-errors'
-import type { ProductionArticle, ProductionBase, ProductionSchema, StoreSummary } from '@/lib/types'
+import type { ProductionArticle, ProductionBase, ProductionSchema, ProductListItem, StoreSummary } from '@/lib/types'
 
 const ALL = 'all'
 
@@ -97,7 +98,9 @@ export function BaseEditor({ store }: { store: StoreSummary }) {
         <DialogContent className="gap-5 p-6 sm:max-w-lg">
           {articleDialog && base && (
             <ArticleFormBody
+              storeId={store.id}
               article={articleDialog.article}
+              articles={base.articles}
               schemas={base.schemas}
               onSubmit={(form) => mutations.saveArticle.mutateAsync({ id: articleDialog.article?.id, form })}
               onDone={() => setArticleDialog(null)}
@@ -650,12 +653,17 @@ function SchemaFormBody({
 }
 
 function ArticleFormBody({
+  storeId,
   article,
+  articles,
   schemas,
   onSubmit,
   onDone,
 }: {
+  storeId: string
   article?: ProductionArticle
+  /** Cała baza: artykułu z kartoteki, który już w niej jest, nie dodaje się drugi raz. */
+  articles: ProductionArticle[]
   schemas: ProductionSchema[]
   onSubmit: (form: ArticleForm) => Promise<unknown>
   onDone: () => void
@@ -666,6 +674,8 @@ function ArticleFormBody({
     control,
     handleSubmit,
     setError,
+    setValue,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<{ code: string; name: string; nomenclature: string; schemaId: string }>({
     defaultValues: {
@@ -675,6 +685,19 @@ function ArticleFormBody({
       schemaId: article?.schemaId ?? '',
     },
   })
+
+  const codes = useMemo(
+    () => new Set(articles.flatMap((item) => (item.code ? [plainCode(item.code)] : []))),
+    [articles],
+  )
+
+  const fillFromCatalog = (product: ProductListItem) => {
+    const { code, name, nomenclature } = catalogArticle(product)
+    setValue('name', name)
+    setValue('code', code)
+    setValue('nomenclature', nomenclature)
+    clearErrors(['name', 'code', 'nomenclature'])
+  }
 
   const submit = handleSubmit(async (values) => {
     setFormError(null)
@@ -696,12 +719,23 @@ function ArticleFormBody({
     <Form onSubmit={submit} error={formError}>
       <DialogHeader>
         <DialogTitle className="text-lg">{article ? 'Zmień artykuł' : 'Nowy artykuł'}</DialogTitle>
-        <DialogDescription>Kod drukuje się na formularzu i jest skanowany przy wpisywaniu karty.</DialogDescription>
+        <DialogDescription>
+          {article
+            ? 'Kod drukuje się na formularzu i jest skanowany przy wpisywaniu karty.'
+            : 'Znajdź artykuł w kartotece, a nazwa, kod i nomenklatura wypełnią się same. Potem wybierz schemat.'}
+        </DialogDescription>
       </DialogHeader>
+      {!article && (
+        <CatalogSearchField
+          storeId={storeId}
+          isAdded={(product) => codes.has(plainCode(product.ean)) || codes.has(plainCode(product.itm8))}
+          onPick={fillFromCatalog}
+        />
+      )}
       <TextField
         label="Nazwa na karcie"
         autoComplete="off"
-        autoFocus
+        autoFocus={article != null}
         error={errors.name?.message}
         {...register('name', {
           validate: (value) => value.trim() !== '' || 'Wpisz nazwę',

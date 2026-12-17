@@ -344,6 +344,27 @@ public interface DataEntryCatalogRepository extends Repository<Product, UUID> {
     List<LastDelivery> findLastDeliveries(UUID storeId, Collection<String> itm8s);
 
     /**
+     * Warunek na artykuł {@code p}: odpada karta spoza najnowszego raportu kartoteki, której EAN należy dziś do innego
+     * artykułu (bieżący EAN z raportu albo multikod). {@link #findByEans} prowadzi ten EAN do tamtego artykułu, więc
+     * starej karty nie da się przypiąć, a w propozycjach wygląda jak drugi taki sam towar.
+     */
+    String EAN_NOT_TAKEN = """
+            not (p.last_seen_import_id <> (select i.id from product_imports i where i.store_id = :storeId
+                                           order by i.report_generated_at desc limit 1)
+                and (exists (
+                        select 1 from products o
+                        where o.store_id = :storeId and ltrim(o.ean, '0') = ltrim(p.ean, '0') and o.id <> p.id
+                            and o.last_seen_import_id = (select i.id from product_imports i
+                                                         where i.store_id = :storeId
+                                                         order by i.report_generated_at desc limit 1))
+                    or exists (
+                        select 1 from product_codes pc
+                        join products o on o.store_id = pc.store_id and o.itm8 = pc.itm8
+                        where pc.store_id = :storeId and pc.current and ltrim(pc.ean, '0') = ltrim(p.ean, '0')
+                            and pc.itm8 <> p.itm8)))
+            """;
+
+    /**
      * Propozycje artykułów do przypięcia pozycji faktury bez EAN-u ({@code text}: nazwa po normalizacji, wielkie
      * litery bez polskich znaków). Kandydat ma nazwę podobną w pg_trgm ({@code <%} z progiem z
      * {@link #useSimilarityThreshold()} albo {@code %}) albo słowa zaczynające się od co najmniej {@code needed}
@@ -379,7 +400,8 @@ public interface DataEntryCatalogRepository extends Repository<Product, UUID> {
             join products p on p.id = sc.id
             cross join q
             left join nomenclatures n on n.store_id = p.store_id and n.code = p.subfamily_code
-            where sc.hits >= :needed or p.name <% q.t or p.name % q.t
+            where (sc.hits >= :needed or p.name <% q.t or p.name % q.t) and
+            """ + EAN_NOT_TAKEN + """
             order by sc.sim * 0.5 + sc.hits * 0.5 / greatest(cardinality(cast(:prefixes as text[])), 1)
                 + case when p.supplier in (
                     select s.name from suppliers s
@@ -423,7 +445,8 @@ public interface DataEntryCatalogRepository extends Repository<Product, UUID> {
             join products p on p.id = o.id
             cross join q
             left join nomenclatures n on n.store_id = p.store_id and n.code = p.subfamily_code
-            where p.ean <> ''
+            where p.ean <> '' and
+            """ + EAN_NOT_TAKEN + """
             order by greatest(word_similarity(p.name, q.t), word_similarity(q.t, p.name)) desc, p.name
             limit :limit""", nativeQuery = true)
     List<CatalogListItem> findSupplierCandidates(UUID storeId, String text, String nip, String supplierCode,

@@ -10,8 +10,8 @@ import java.math.RoundingMode;
  * <li>Przy większych stratach zamawiamy mniej, niż wynosi prognoza ({@link #lossFactor}). Nie kręci to sprzedażą w dół:
  * dopóki towar jest wyrzucany, nie brakuje go na półce, a gdy straty spadną, cięcie znika samo.</li>
  * <li>Bez stanów nie ma zapasu bezpieczeństwa, bo nie wiadomo, ile z niego zostało: doliczany do każdego zamówienia
- * rósłby w magazynie bez końca. Ze stanami zapas zależy od tego, co kosztuje więcej: brak towaru (utracona marża) czy
- * nadmiar (wyrzucony zakup).</li>
+ * rósłby w magazynie bez końca. Ze stanami nie ma cięcia za straty, bo to, co zostało, i tak się odejmuje, a zapas
+ * ({@link #buffer}) jest tym mniejszy, im więcej rodzaju się wyrzuca.</li>
  * </ul>
  */
 public final class OrderQuantity {
@@ -23,16 +23,20 @@ public final class OrderQuantity {
     private static final double LOSS_CUT = 0.5;
     private static final double MAX_LOSS_CUT = 0.15;
 
-    private static final double MIN_WASTE_RISK = 0.1;
-    private static final double MIN_BUFFER = -0.5;
-    private static final double MAX_BUFFER = 1.3;
-    private static final int DEFAULT_SHELF_LIFE = 5;
+    /** Tyle dni sprzedaży leży zwykle na stoisku, więc tyle dni zbierają się na jedną sprzedaną sztukę straty. */
+    private static final double STOCK_DAYS = 5;
+    /** Część nadmiaru, która przepada do następnej dostawy nawet przy towarze bez strat. */
+    private static final double MIN_WASTE_RISK = 0.005;
+    /** Pusta półka kosztuje więcej niż marża z jednego towaru: klient idzie z całym koszykiem gdzie indziej. */
+    private static final double MISSING_COST = 4;
+    private static final double MIN_MARGIN = 0.1;
+    private static final double MAX_BUFFER = 2.5;
     private static final double WHOLE_KILOGRAMS_FROM = 10;
 
     private OrderQuantity() {
     }
 
-    /** Mnożnik prognozy ze strat ({@code lossShare} = straty / (sprzedaż + straty), 0-1). */
+    /** Mnożnik prognozy ze strat ({@code lossShare} = straty / (sprzedaż, wydania i straty), 0-1). */
     public static double lossFactor(double lossShare) {
         if (lossShare <= ACCEPTED_LOSS) {
             return 1 / (1 - Math.clamp(lossShare, 0, MAX_SHRINKAGE));
@@ -41,24 +45,22 @@ public final class OrderQuantity {
     }
 
     /**
-     * Zapas bezpieczeństwa (ujemny przy towarze, który psuje się szybko i ma małą marżę). Przy stratach powyżej
-     * {@link #ACCEPTED_LOSS} nigdy dodatni.
+     * Zapas bezpieczeństwa: ile doliczyć, żeby brak towaru i wyrzucony nadmiar kosztowały razem najmniej. Ryzyko
+     * wyrzucenia bierze się z prawdziwych strat rodzaju, nie z szacowanej trwałości.
      *
-     * @param deviation     odchylenie standardowe jednego dnia
-     * @param days          dni do następnej dostawy
-     * @param unitMargin    marża netto na jednostce, {@code unitCost} jej zakup
-     * @param shelfLifeDays ile dni towar wytrzymuje w sklepie, {@code null} = nie wiadomo
+     * @param deviation  odchylenie standardowe jednego dnia
+     * @param days       dni do następnej dostawy
+     * @param unitMargin marża netto na jednostce, {@code unitCost} jej zakup
+     * @param lossShare  straty / (sprzedaż, wydania i straty), 0-1
      */
-    public static double buffer(double deviation, int days, double unitMargin, double unitCost, Integer shelfLifeDays,
-            double lossShare) {
-        int shelfLife = shelfLifeDays != null && shelfLifeDays > 0 ? shelfLifeDays : DEFAULT_SHELF_LIFE;
-        double missing = Math.max(unitMargin, 0);
-        double wasted = Math.max(unitCost, 0) * Math.clamp((double) days / shelfLife, MIN_WASTE_RISK, 1);
+    public static double buffer(double deviation, int days, double unitMargin, double unitCost, double lossShare) {
+        double missing = Math.max(unitMargin, MIN_MARGIN * unitCost) * MISSING_COST;
+        double wasted = unitCost * Math.clamp(lossShare * days / STOCK_DAYS, MIN_WASTE_RISK, 1);
         double service = missing + wasted > 0 ? missing / (missing + wasted) : 0.5;
         // Przybliżenie kwantyla rozkładu normalnego (Tukey).
         double quantile = 4.91 * (Math.pow(service, 0.14) - Math.pow(1 - service, 0.14));
-        double most = lossShare > ACCEPTED_LOSS ? 0 : MAX_BUFFER;
-        return Math.clamp(quantile, MIN_BUFFER, most) * deviation * Math.sqrt(days);
+        // Jeden dzień więcej: stan przy dostawie też jest prognozą.
+        return Math.clamp(quantile, 0, MAX_BUFFER) * deviation * Math.sqrt(days + 1);
     }
 
     /** Sztuki i od 10 kg kilogramy całe, mniejsza waga do 0,1 kg. Bez zaokrąglania do opakowania. */

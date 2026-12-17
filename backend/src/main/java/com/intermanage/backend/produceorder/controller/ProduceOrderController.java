@@ -21,12 +21,18 @@ import com.intermanage.backend.produceorder.dto.ProduceKindRequest;
 import com.intermanage.backend.produceorder.dto.ProduceNameMoveRequest;
 import com.intermanage.backend.produceorder.dto.ProduceOrderProposal;
 import com.intermanage.backend.produceorder.dto.ProduceOrderSettingsRequest;
+import com.intermanage.backend.produceorder.dto.ProduceRecountList;
+import com.intermanage.backend.produceorder.dto.ProduceRecountRequest;
 import com.intermanage.backend.produceorder.service.ProduceCalendarService;
 import com.intermanage.backend.produceorder.service.ProduceOrderService;
+import com.intermanage.backend.produceorder.service.ProduceRecountService;
 
 import jakarta.validation.Valid;
 
-/** Zamówienie warzyw i owoców: propozycja ilości i wspólny dla sklepów kalendarz sezonowości. */
+/**
+ * Zamówienie warzyw i owoców: propozycja ilości, wspólny dla sklepów kalendarz sezonowości i lista artykułów do
+ * przeliczenia.
+ */
 @RestController
 @RequestMapping("/api/stores/{storeId}/produce-orders")
 public class ProduceOrderController {
@@ -38,10 +44,13 @@ public class ProduceOrderController {
 
     private final ProduceOrderService orders;
     private final ProduceCalendarService calendar;
+    private final ProduceRecountService recounts;
 
-    public ProduceOrderController(ProduceOrderService orders, ProduceCalendarService calendar) {
+    public ProduceOrderController(ProduceOrderService orders, ProduceCalendarService calendar,
+            ProduceRecountService recounts) {
         this.orders = orders;
         this.calendar = calendar;
+        this.recounts = recounts;
     }
 
     @GetMapping("/proposal")
@@ -56,6 +65,20 @@ public class ProduceOrderController {
     public void changeSettings(@PathVariable UUID storeId, @Valid @RequestBody ProduceOrderSettingsRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         orders.changeSettings(storeId, request.useStock(), principal.getId());
+    }
+
+    @GetMapping("/recount")
+    @PreAuthorize(VIEW)
+    public ProduceRecountList recount(@PathVariable UUID storeId) {
+        return recounts.list(storeId);
+    }
+
+    /** Przeliczenie to praca pracownika na stoisku, więc VIEW, jak inwentaryzacja z kolektora. */
+    @PostMapping("/recount")
+    @PreAuthorize(VIEW)
+    public ProduceRecountList.Counted count(@PathVariable UUID storeId,
+            @Valid @RequestBody ProduceRecountRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return recounts.count(storeId, request, principal.getId());
     }
 
     @GetMapping("/calendar")

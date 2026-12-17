@@ -589,6 +589,40 @@ class DataEntryIntegrationTests {
                 Integer.class)).isPositive();
     }
 
+    /** System sklepu przeniósł EAN na nowy ITM8: starej karty spoza raportu nie ma w propozycjach i nie da się przypiąć. */
+    @Test
+    void oldCardWhoseEanBelongsToOtherArticleIsNotSuggested() throws Exception {
+        String insertImport = """
+                insert into product_imports (store_id, file_name, report_generated_at, total_rows, created_count,
+                    updated_count, unchanged_count, missing_count)
+                values (?::uuid, 'test.xlsx', now() + ?::interval, 2, 2, 0, 0, 0) returning id""";
+        // Importy testów bez daty raportu byłyby przy sortowaniu malejącym najnowsze.
+        jdbc.update("update product_imports set report_generated_at = now() where store_id = ?::uuid "
+                + "and report_generated_at is null", storeId);
+        String before = jdbc.queryForObject(insertImport, String.class, storeId, "1 day");
+        String latest = jdbc.queryForObject(insertImport, String.class, storeId, "2 days");
+        insertProduct(before, "0000000000611", "5906666000011", "PAPRYKA CZERWONA", "SWIEZE", "kg", "1", "9.99",
+                "25 42 01");
+        insertProduct(before, "0000000000613", "5906666000013", "PAPRYKA CZERWONA LUZ", "SWIEZE", "kg", "1", "9.99",
+                "25 42 01");
+        insertProduct(latest, "0000000000612", "5906666000011", "PAPRYKA CZERWONA 5KG", "SWIEZE", "kg", "1", "9.99",
+                "25 42 01");
+
+        String found = mvc.perform(get(url("/link-suggestions")).param("text", "Papryka czerwona 5kg")
+                        .param("sellerNip", SELLER_NIP).cookie(owner))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        // Karta spoza raportu z EAN-em, którego nikt nie przejął, zostaje.
+        assertThat(JsonPath.<List<String>>read(found, "$[*].itm8")).contains("0000000000612", "0000000000613")
+                .doesNotContain("0000000000611");
+
+        mvc.perform(post(url("/links")).with(csrf()).cookie(owner).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sellerNip":"%s","code":"PAPRYKA","itm8":"0000000000611"}""".formatted(SELLER_NIP)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        "PAPRYKA CZERWONA 5KG (ITM8 612)")));
+    }
+
     @Test
     void productNameInsteadOfEanIsLinkedToArticleForSupplier() throws Exception {
         // Nazwa zamiast EAN-u: w kolumnie nazwa także przy kodzie z kartoteki, artykuł dopiero po powiązaniu.

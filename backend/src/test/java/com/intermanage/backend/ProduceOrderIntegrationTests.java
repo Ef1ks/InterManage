@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
@@ -154,8 +155,12 @@ class ProduceOrderIntegrationTests {
                 storeId, day, itm8, itm8, quantity, imported);
     }
 
-    /** Jak w raporcie ze sklepu: ilość dodatnia, wartość ujemna. */
     private void loss(LocalDate day, String itm8, String quantity) {
+        issue("PL", day, itm8, quantity, "-50");
+    }
+
+    /** Jak w raporcie ze sklepu: ilość dodatnia, wartość ujemna. */
+    private void issue(String type, LocalDate day, String itm8, String quantity, String value) {
         String imported = jdbc.queryForObject("""
                 insert into document_imports (store_id, file_name, total_lines, saved_lines, created_count,
                     updated_count, skipped_lines)
@@ -163,11 +168,11 @@ class ProduceOrderIntegrationTests {
         String document = jdbc.queryForObject("""
                 insert into documents (store_id, type, number, document_date, line_count, purchase_value,
                     sale_value_gross, first_import_id, last_import_id)
-                values (?::uuid, 'PL', ?, ?::timestamp, 1, -50, 0, ?::uuid, ?::uuid) returning id""",
-                String.class, store, "PL" + itm8, day.toString(), imported, imported);
+                values (?::uuid, ?, ?, ?::timestamp, 1, ?::numeric, 0, ?::uuid, ?::uuid) returning id""",
+                String.class, store, type, type + day + itm8, day.toString(), value, imported, imported);
         jdbc.update("""
                 insert into document_lines (document_id, line_number, itm8, quantity, purchase_value)
-                values (?::uuid, 1, ?, ?::numeric, -50)""", document, itm8, quantity);
+                values (?::uuid, 1, ?, ?::numeric, ?::numeric)""", document, itm8, quantity, value);
     }
 
     @Test
@@ -247,6 +252,90 @@ class ProduceOrderIntegrationTests {
         loss(last.minusDays(9), SMALL, "40");
         mvc.perform(proposal()).andExpect(jsonPath("$.lossDays").value(10))
                 .andExpect(jsonPath(BLUEBERRY + ".lossPercent", contains(20.0)));
+    }
+
+    /** Kuchnia bierze borówkę codziennie na „reklamę” i zamawia ją sama: pokazujemy ile, ale nie doliczamy drugi raz. */
+    @Test
+    void ownUseIsShownButNotOrdered() throws Exception {
+        build();
+        for (int day = 0; day < 56; day++) {
+            issue("RWREK", last.minusDays(day), SMALL, "4", "-6");
+        }
+        mvc.perform(proposal())
+                .andExpect(jsonPath(BLUEBERRY + ".forecast", contains(4.0)))
+                .andExpect(jsonPath(BLUEBERRY + ".ownUse", contains(1.0)))
+                .andExpect(jsonPath(BLUEBERRY + ".lossPercent", contains(nullValue())))
+                .andExpect(jsonPath(BLUEBERRY + ".quantity", contains(4.0)));
+    }
+
+    /** 9405 wpisane zamiast 9, cofnięte miesiąc później: ani pomyłka, ani cofnięcie nie liczą się do strat. */
+    @Test
+    void typoInProtocolIsIgnored() throws Exception {
+        build();
+        issue("PL", last.minusDays(20), SMALL, "9405", "-47025");
+        issue("PL", last.minusDays(2), SMALL, "9405", "47025");
+        loss(last.minusDays(55), POT, "1");
+        loss(last.minusDays(3), SMALL, "224");
+        mvc.perform(proposal())
+                .andExpect(jsonPath(BLUEBERRY + ".lossPercent", contains(20.0)))
+                .andExpect(jsonPath("$.departmentLoss").value(50.0));
+    }
+
+    /** Kod usunięty z kartoteki zostawia sprzedaż w prognozie; sprzedaż innego towaru spod tego samego kodu nie. */
+    @Test
+    void removedArticleKeepsItsSales() throws Exception {
+        build();
+        jdbc.update("""
+                insert into article_epochs (store_id, itm8, until_day, next_from, eans, name)
+                values (?::uuid, ?, ?, null, array[ltrim(?, '0')], 'BOROWKA 125G')""", store, SMALL, last, SMALL);
+        mvc.perform(proposal()).andExpect(jsonPath(BLUEBERRY + ".quantity", contains(4.0)));
+        jdbc.update("update article_epochs set next_from = ? where itm8 = ?", last.plusDays(1), SMALL);
+        mvc.perform(proposal()).andExpect(jsonPath(BLUEBERRY + ".quantity", contains(2.0)));
+    }
+
+    /** Sklep założył marchwi lokalny ITM8 z tym samym EAN-em: to dalej jeden towar, nie dwa wiersze z podzieloną sprzedażą. */
+    @Test
+    void newCodeWithSameEanIsOneArticle() throws Exception {
+        String newCarrot = "0000000000806";
+        String imported = jdbc.queryForObject("select id from product_imports where store_id = ?::uuid limit 1",
+                String.class, store);
+        String saleImport = jdbc.queryForObject("select id from sales_imports where store_id = ?::uuid limit 1",
+                String.class, store);
+        jdbc.update("""
+                insert into products (store_id, itm8, ean, name, nomenclature, stock, purchase_price, active,
+                    first_seen_import_id, last_seen_import_id)
+                values (?::uuid, ?, '05900000000803', 'MARCHEW LUZ KL1', '14 01 01', 30, 1, true, ?::uuid, ?::uuid)""",
+                store, newCarrot, imported, imported);
+        jdbc.update("update products set active = false, stock = null where store_id = ?::uuid and itm8 = ?", store,
+                CARROT);
+        sale(store, saleImport, last.minusDays(1), newCarrot, "0.5");
+        sale(store, saleImport, last, newCarrot, "0.5");
+        loss(last.minusDays(5), CARROT, "2");
+        build();
+        String carrot = "$.items[?(@.name == 'Marchew')]";
+        mvc.perform(proposal())
+                .andExpect(jsonPath(carrot + ".articles[*]", hasSize(1)))
+                .andExpect(jsonPath(carrot + ".articles[0].itm8", contains(newCarrot)))
+                .andExpect(jsonPath(carrot + ".articles[0].share", contains(100.0)))
+                .andExpect(jsonPath(carrot + ".articles[0].stock", contains(30.0)))
+                .andExpect(jsonPath(carrot + ".articles[0].lastSale", contains(last.toString())))
+                .andExpect(jsonPath(carrot + ".articles[0].lossQuantity", contains(2.0)));
+    }
+
+    /** Gazetka jest krajowa, a wgrał ją na razie tylko sąsiad. */
+    @Test
+    void leafletFromNeighbourRaisesForecast() throws Exception {
+        build();
+        String leaflet = jdbc.queryForObject("""
+                insert into promo_leaflets (store_id, year, week, file_name, line_count)
+                values (?::uuid, 2026, 1, 'gazetka.xlsx', 1) returning id""", String.class, neighbour);
+        jdbc.update("""
+                insert into promo_leaflet_lines (leaflet_id, line_no, date_from, date_to, itm8, ean, name)
+                values (?::uuid, 1, ?, ?, '801', '590000000801', 'BORÓWKA')""",
+                leaflet, last.plusDays(2), last.plusDays(8));
+        mvc.perform(proposal())
+                .andExpect(jsonPath(BLUEBERRY + ".flags[*]", hasItem("PROMOTION")))
+                .andExpect(jsonPath(BLUEBERRY + ".quantity", contains(5.0)));
     }
 
     @Test

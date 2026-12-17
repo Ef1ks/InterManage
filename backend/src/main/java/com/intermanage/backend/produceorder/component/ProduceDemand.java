@@ -59,6 +59,11 @@ public final class ProduceDemand {
     private static final double CALENDAR_FLOOR = 5;
     /** Dolna granica sprzedaży rok temu (część szczytu), żeby początek sezonu nie dał nieskończonego wzrostu. */
     private static final double HISTORY_FLOOR = 0.05;
+    /**
+     * Zeszłoroczna zmiana powtarza się tylko w części: jej reszta to przypadek, ceny i pogoda tamtego roku. Boże
+     * Narodzenie i Wielkanoc wracają co roku tak samo, więc liczą się w całości.
+     */
+    private static final double SEASON_POWER = 0.5;
     private static final double MIN_SHAPE = 0.2;
     private static final double MAX_SHAPE = 5;
     private static final int SMOOTHING = 5;
@@ -244,6 +249,21 @@ public final class ProduceDemand {
         return new Forecast(basis, forecast, basis == Basis.RECENT ? level * lately : 0,
                 average(days, shape::of) / lately, promoted ? promo : 1, deviation, silentDays, observed.size(),
                 yearAgoDays, sellingStores);
+    }
+
+    /**
+     * Wydania wewnętrzne (głównie surowce dla kuchni) z ostatnich tygodni na dzień otwarcia. Idą nierówno, raz dziennie
+     * albo co kilka dni, więc liczy się tylko średnia, bez dnia tygodnia i sezonu.
+     */
+    public double dailyUse(NavigableMap<LocalDate, Double> used) {
+        double sum = 0;
+        double weights = 0;
+        for (LocalDate day : recent) {
+            double weight = recency(day);
+            sum += weight * used.getOrDefault(day, 0d);
+            weights += weight;
+        }
+        return weights > 0 ? Math.max(sum / weights, 0) : 0;
     }
 
     /**
@@ -537,7 +557,8 @@ public final class ProduceDemand {
             double value = trust > 0 ? history(day) : -1;
             double shape = value < 0 ? calendar
                     : trust * Math.log((value + historyFloor) / historyBase) + (1 - trust) * calendar;
-            return Math.clamp(Math.exp(shape), MIN_SHAPE, MAX_SHAPE);
+            double power = ProduceSeason.isFeastSeason(day) ? 1 : SEASON_POWER;
+            return Math.clamp(Math.exp(power * shape), MIN_SHAPE, MAX_SHAPE);
         }
 
         private double weightedRecent(ToDoubleFunction<LocalDate> value) {

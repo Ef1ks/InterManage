@@ -103,6 +103,10 @@ export function useEmployeeActions(storeId: string) {
     mutationFn: ({ id, userId }: { id: string; userId: string }) =>
       api<StaffEmployee>(path(storeId, `/employees/${id}/account`), { method: 'POST', json: { userId } }),
   })
+  /** Odpina konto: pracownik zostaje bez konta, konto wraca do podpięcia; cofnięcie = `linkAccount` z tym kontem. */
+  const unlinkAccount = useMutation({
+    mutationFn: (id: string) => api<StaffEmployee>(path(storeId, `/employees/${id}/account`), { method: 'DELETE' }),
+  })
   const inviteAccount = useMutation({
     mutationFn: ({ id, email, username }: { id: string; email: string; username: string }) =>
       api<StaffEmployee>(path(storeId, `/employees/${id}/account/invite`), {
@@ -142,6 +146,7 @@ export function useEmployeeActions(storeId: string) {
     invite,
     createWithoutAccount,
     linkAccount,
+    unlinkAccount,
     inviteAccount,
     assign,
     update,

@@ -112,7 +112,7 @@ public class AgentMacroService {
     private static final int BASE_PLAYER_MINOR = 67;
     /** Makra, które na końcu wysyłają ceny na kasy ({@code WEBTILLS}, odtwarzacz jak oczekujące etykiety). */
     private static final Set<AgentMacroKind> TILLS_KINDS = Set.of(AgentMacroKind.PRICE_CONTROL,
-            AgentMacroKind.REGULAR_PRICE, AgentMacroKind.MARKDOWN);
+            AgentMacroKind.REGULAR_PRICE, AgentMacroKind.MARKDOWN, AgentMacroKind.CODE_LINK);
     /**
      * Makra zlecane z kolektora (bez osoby): czekają w kolejce jak zlecenia z przeglądarki i wymagają włączonych makr
      * z przeglądarki.
@@ -435,6 +435,15 @@ public class AgentMacroService {
     public AgentMacroApi.Job protocol(UUID storeId, String title, String macro, String reference, int itemCount,
             UUID agentId, UUID userId) {
         return create(storeId, AgentMacroKind.PROTOCOL, title, macro, reference, itemCount, agentId, userId);
+    }
+
+    /**
+     * Dopięcie kodów EAN ({@code ProductCodeLinkMacro}); czeka w kolejce jak zlecenie z przeglądarki, także zlecone
+     * przez serwer po założeniu artykułu w imieniu osoby, która zatwierdziła kod.
+     */
+    @Transactional
+    public AgentMacroApi.Job codeLinks(UUID storeId, String title, String macro, int itemCount, UUID userId) {
+        return create(storeId, AgentMacroKind.CODE_LINK, title, macro, null, itemCount, null, userId);
     }
 
     /**
