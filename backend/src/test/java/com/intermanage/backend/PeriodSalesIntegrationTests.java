@@ -269,6 +269,131 @@ class PeriodSalesIntegrationTests {
         }
     }
 
+    /**
+     * Ten sam garmaż pod innym lokalnym kodem w każdym sklepie: po połączeniu jeden wiersz w złączeniu (też na
+     * wydruku) i w porównaniu, a inny towar z tym samym kodem w drugim sklepie zostaje osobno.
+     */
+    @Test
+    void linkedArticlesOfStoresAreOneRow() throws Exception {
+        String ours = "0000099000001";
+        String theirs = "0000099000002";
+        String thirds = "0000099000003";
+        String second = createStore();
+        String secondImport = salesImport(second);
+        String third = createStore();
+        String thirdImport = salesImport(third);
+        product(ours, "360101", "GARMAZ");
+        product(second, theirs, "360202", "KUCHNIA");
+        // W drugim sklepie nasz kod to inny towar.
+        product(second, ours, "360101", "INNY");
+        product(third, thirds, "360101", "GARMAZ");
+        sale(ours, "2026-10-08", 1, "1.00", "3.00");
+        sale(second, secondImport, theirs, "2026-10-08", 2, "2.00", "6.00");
+        sale(second, secondImport, ours, "2026-10-08", 7, "7.00", "70.00");
+        sale(third, thirdImport, thirds, "2026-10-08", 4, "4.00", "12.00");
+        String reports = "/api/stores/" + store + "/reports";
+        String join = "&nomenclatures=36&joinStores=" + second + "&joinStores=" + third;
+        String joined = reports + "/period-sales/articles?" + PERIOD + "&parent=wszystkie" + join;
+        String compared = reports + "/period-sales/articles?" + PERIOD + "&parent=360101&compareStore=" + second;
+
+        mvc.perform(get(joined).cookie(owner))
+                .andExpect(jsonPath("$", hasSize(4)))
+                .andExpect(jsonPath("$[?(@.link.storeId == '" + store + "')].link.missing", contains(true)));
+        // Bez połączenia ten sam lokalny kod w dwóch sklepach to dwa artykuły.
+        mvc.perform(get(compared).cookie(owner))
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].other").doesNotExist());
+
+        String options = reports + "/link-options?" + PERIOD + "&source=" + store + "&itm8=99000001&stores=" + store
+                + "&stores=" + second + "&stores=" + third;
+        mvc.perform(get(options).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.item.itm8").value(ours))
+                .andExpect(jsonPath("$.targets[*].store.id", contains(second, third)))
+                .andExpect(jsonPath("$.targets[0].linked").doesNotExist())
+                .andExpect(jsonPath("$.targets[0].candidates[*].itm8", contains(ours, theirs)))
+                .andExpect(jsonPath("$.targets[1].candidates[*].itm8", contains(thirds)));
+        String secondLink = link(ours, second, theirs);
+        link(ours, third, thirds);
+        mvc.perform(get(options).cookie(owner))
+                .andExpect(jsonPath("$.targets[0].linked.itm8").value(theirs))
+                .andExpect(jsonPath("$.targets[0].linkId").value(secondLink))
+                .andExpect(jsonPath("$.targets[1].linked.itm8").value(thirds));
+
+        mvc.perform(get(joined).cookie(owner))
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[?(@.link.linked == true)].figures.quantity", contains(7.0)))
+                .andExpect(jsonPath("$[?(@.link.linked == true)].figures.saleValueGross", contains(21.00)))
+                .andExpect(jsonPath("$[?(@.link.linked == true)].link.missing", contains(false)))
+                .andExpect(jsonPath("$[?(@.link.linked == false)].figures.quantity", contains(7.0)));
+        // W porównaniu połączony artykuł stoi w naszej podrodzinie, choć u niego ma inną.
+        mvc.perform(get(compared).cookie(owner))
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].itm8").value(ours))
+                .andExpect(jsonPath("$[0].other.quantity").value(2))
+                .andExpect(jsonPath("$[0].localStore").doesNotExist())
+                .andExpect(jsonPath("$[1].other.quantity").value(7))
+                .andExpect(jsonPath("$[1].localStore").exists());
+        mvc.perform(get(url("&nomenclatures=36&compareStore=" + second)).cookie(owner))
+                .andExpect(jsonPath("$.otherTotal.saleValueGross").value(76.00))
+                .andExpect(jsonPath("$.regions[0].children[*].code", contains("3601")));
+
+        // Porównanie sprzedaży ze sklepem: te same połączenia na każdym poziomie.
+        String comparison = reports + "/sales-comparison?previousFrom=2026-09-01&previousTo=2026-09-30"
+                + "&currentFrom=2026-10-01&currentTo=2026-10-31&compareStore=" + second + "&parent=";
+        mvc.perform(get(comparison + "36").cookie(owner))
+                .andExpect(jsonPath("$.rows[*].code", contains("3601")))
+                .andExpect(jsonPath("$.rows[0].other.quantity").value(9));
+        mvc.perform(get(comparison + "360101").cookie(owner))
+                .andExpect(jsonPath("$.rows", hasSize(2)))
+                .andExpect(jsonPath("$.rows[0].code").value(ours))
+                .andExpect(jsonPath("$.rows[0].other.quantity").value(2))
+                .andExpect(jsonPath("$.rows[0].link.linked").value(true))
+                .andExpect(jsonPath("$.rows[1].current.quantity").value(0))
+                .andExpect(jsonPath("$.rows[1].other.quantity").value(7))
+                .andExpect(jsonPath("$.rows[1].link.storeId").value(second));
+        mvc.perform(get(comparison).cookie(owner))
+                .andExpect(jsonPath("$.otherTotal.quantity").value(9));
+
+        mvc.perform(get(reports + "/link-options?" + PERIOD + "&source=" + store + "&itm8=1&stores="
+                        + UUID.randomUUID()).cookie(owner))
+                .andExpect(status().isForbidden());
+    }
+
+    /** Dwie grupy połączeń z tym samym lokalnym kodem w różnych sklepach to dalej dwa różne towary. */
+    @Test
+    void linkedGroupsWithSameLocalCodeStaySeparate() throws Exception {
+        String code = "0000099000001";
+        String otherCode = "0000099000002";
+        String second = createStore();
+        String secondImport = salesImport(second);
+        String third = createStore();
+        String thirdImport = salesImport(third);
+        sale(code, "2026-10-08", 1, "1.00", "3.00");
+        sale(second, secondImport, otherCode, "2026-10-08", 2, "2.00", "6.00");
+        sale(second, secondImport, code, "2026-10-08", 10, "10.00", "30.00");
+        sale(third, thirdImport, otherCode, "2026-10-08", 20, "20.00", "60.00");
+        link(store, code, second, otherCode);
+        link(second, code, third, otherCode);
+
+        mvc.perform(get("/api/stores/" + store + "/reports/period-sales/articles?" + PERIOD + "&parent=brak&query=99"
+                        + "&joinStores=" + second + "&joinStores=" + third).cookie(owner))
+                .andExpect(jsonPath("$[*].figures.quantity", contains(30.0, 3.0)));
+    }
+
+    private String link(String itm8, String other, String otherItm8) throws Exception {
+        return link(store, itm8, other, otherItm8);
+    }
+
+    private String link(String from, String itm8, String other, String otherItm8) throws Exception {
+        return JsonPath.read(mvc.perform(post("/api/stores/" + store + "/article-links").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"storeId\":\"" + from + "\",\"itm8\":\"" + itm8 + "\",\"linkedStoreId\":\""
+                                + other + "\",\"linkedItm8\":\"" + otherItm8 + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+    }
+
     /** Okres dłuższy niż rok (do 5 lat), w przeciwieństwie do innych raportów sprzedaży. */
     @Test
     void periodCanSpanUpToFiveYears() throws Exception {

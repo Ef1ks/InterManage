@@ -5,6 +5,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import com.intermanage.backend.product.dto.ArticleLinkSource;
+
 /**
  * Sprzedaż za okres po nomenklaturze, tylko z artykułów spełniających filtry. {@code regions}: drzewo rejon → rodzina
  * → podrodzina w kolejności kodów, na końcu „Bez nomenklatury” (kod pusty). Artykuły podrodziny są osobnym
@@ -27,9 +29,12 @@ public record PeriodSalesReport(LocalDate from, LocalDate to, Figures total, int
             List<Node> children) {
     }
 
-    /** {@code localStore}: numer innego sklepu, gdy to jego lokalny ITM8 (u nas ten kod to inny towar). */
+    /**
+     * {@code localStore}: numer innego sklepu, gdy to jego lokalny ITM8 (u nas ten kod to inny towar). {@code link}:
+     * do okna łączenia, w raporcie jednego sklepu {@code null}.
+     */
     public record Article(String itm8, String ean, String name, String brand, Figures figures, Figures other,
-            String localStore) {
+            String localStore, ArticleLinkSource link) {
     }
 
     /** Sklep w złączonej sprzedaży; {@code lastSaleDate}: do kiedy ma wgraną sprzedaż. */

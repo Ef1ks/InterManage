@@ -72,6 +72,9 @@ export function ArticleLinkDialog({
   targets,
   canEdit,
   loading = false,
+  error,
+  same = [],
+  keepOpen = false,
 }: {
   storeId: string
   open: boolean
@@ -82,6 +85,12 @@ export function ArticleLinkDialog({
   canEdit: boolean
   /** Kandydaci jeszcze się wczytują (raport ze stronami pobiera ich z serwera po otwarciu okna). */
   loading?: boolean
+  /** Kandydaci się nie wczytali: ponowienie. */
+  error?: () => void
+  /** Sklepy z tym samym krajowym kodem: raporty łączą je same, więc nie ma czego łączyć. */
+  same?: { store: LinkStore; item: LinkItem }[]
+  /** Okno wczytuje połączenia samo, więc po połączeniu z jednym z kilku sklepów zostaje na następny. */
+  keepOpen?: boolean
 }) {
   const links = useArticleLinks(storeId)
   const [targetId, setTargetId] = useState<string | null>(null)
@@ -137,6 +146,13 @@ export function ArticleLinkDialog({
   }, [target, search, sourceWords, sourceBrands, brand])
 
   const close = () => onOpenChange(false)
+  const afterLink = () => {
+    const next = targets.find((item) => item.store.id !== target?.store.id)
+    if (!keepOpen || !next) return close()
+    setTargetId(next.store.id)
+    setSearch('')
+    setChosenBrand(null)
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -164,7 +180,13 @@ export function ArticleLinkDialog({
                       size="sm"
                       className="ml-auto shrink-0"
                       disabled={links.pending}
-                      onClick={() => links.unlink(entry.linkId, entry.item.name ?? shortItm8(entry.item.itm8), close)}
+                      onClick={() =>
+                        links.unlink(
+                          entry.linkId,
+                          entry.item.name ?? shortItm8(entry.item.itm8),
+                          keepOpen ? undefined : close,
+                        )
+                      }
                     >
                       <Unlink2Icon />
                       Odłącz
@@ -174,6 +196,28 @@ export function ArticleLinkDialog({
               ))}
             </ul>
           </section>
+        )}
+
+        {same.length > 0 && (
+          <section className="space-y-2">
+            <h3 className="text-sm font-medium">Ten sam kod, raport łączy go sam</h3>
+            <ul className="divide-y rounded-lg border">
+              {same.map((entry) => (
+                <li key={entry.store.id} className="px-3 py-2">
+                  <ArticleLine store={entry.store} item={entry.item} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {error && (
+          <div className="rounded-lg bg-muted px-3 py-6 text-center text-sm">
+            <p>Nie udało się wczytać artykułów sklepów.</p>
+            <Button variant="outline" size="sm" className="mt-3" onClick={error}>
+              Spróbuj ponownie
+            </Button>
+          </div>
         )}
 
         {canEdit && loading && <LoadingPanel className="h-48 rounded-lg" />}
@@ -266,7 +310,7 @@ export function ArticleLinkDialog({
                             linkedItm8: item.itm8,
                           },
                           `${source.item.name ?? shortItm8(source.item.itm8)} = ${item.name ?? shortItm8(item.itm8)} (${target.store.number})`,
-                          close,
+                          afterLink,
                         )
                       }
                     >

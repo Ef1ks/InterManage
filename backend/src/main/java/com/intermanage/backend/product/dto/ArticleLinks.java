@@ -15,7 +15,8 @@ import com.intermanage.backend.product.entity.ArticleStoreLink;
  */
 public final class ArticleLinks {
 
-    private static final ArticleLinks NONE = new ArticleLinks(Map.of(), Map.of(), Map.of());
+    private static final ArticleLinks NONE = new ArticleLinks(Map.of(), Map.of(), Map.of(), Map.of(),
+            Map.of());
 
     /** Członek grupy ("sklep|ITM8") → klucz grupy. */
     private final Map<String, String> keys;
@@ -23,8 +24,15 @@ public final class ArticleLinks {
     private final Map<String, String> members;
     /** Członek grupy → id połączenia, które go do niej dołącza (do odłączenia). */
     private final Map<String, UUID> linkIds;
+    /** Członek grupy → członek, od którego grupa ma klucz (ze sklepem, bo lokalne kody sklepów się powtarzają). */
+    private final Map<String, String> groups;
+    /** "członek z kluczem|sklep" → ITM8 członka grupy w tym sklepie. */
+    private final Map<String, String> groupMembers;
 
-    private ArticleLinks(Map<String, String> keys, Map<String, String> members, Map<String, UUID> linkIds) {
+    private ArticleLinks(Map<String, String> keys, Map<String, String> members, Map<String, UUID> linkIds,
+            Map<String, String> groups, Map<String, String> groupMembers) {
+        this.groups = groups;
+        this.groupMembers = groupMembers;
         this.keys = keys;
         this.members = members;
         this.linkIds = linkIds;
@@ -60,12 +68,17 @@ public final class ArticleLinks {
         }
         Map<String, String> keys = new HashMap<>();
         Map<String, String> members = new HashMap<>();
-        for (String node : parent.keySet()) {
-            String key = itm8Of(best.get(find(parent, node)));
+        Map<String, String> groups = new HashMap<>();
+        Map<String, String> groupMembers = new HashMap<>();
+        for (String node : List.copyOf(parent.keySet())) {
+            String group = best.get(find(parent, node));
+            groups.put(node, group);
+            groupMembers.putIfAbsent(group + "|" + storeOf(node), itm8Of(node));
+            String key = itm8Of(group);
             keys.put(node, key);
             members.putIfAbsent(key + "|" + storeOf(node), itm8Of(node));
         }
-        return new ArticleLinks(keys, members, linkIds);
+        return new ArticleLinks(keys, members, linkIds, groups, groupMembers);
     }
 
     /** Klucz wiersza raportu dla artykułu sklepu. */
@@ -84,6 +97,22 @@ public final class ArticleLinks {
     /** Połączenie, które dołącza artykuł sklepu do wiersza; bez połączenia {@code null}. */
     public UUID linkId(UUID storeId, String itm8) {
         return itm8 == null ? null : linkIds.get(node(storeId, itm8));
+    }
+
+    public boolean isEmpty() {
+        return groups.isEmpty();
+    }
+
+    /** Sklep, od którego grupa artykułu ma klucz; bez połączenia {@code null}. */
+    public UUID keyStore(UUID storeId, String itm8) {
+        String group = itm8 == null ? null : groups.get(node(storeId, itm8));
+        return group == null ? null : UUID.fromString(storeOf(group));
+    }
+
+    /** ITM8 artykułu sklepu {@code other} połączonego z artykułem {@code itm8} sklepu; bez połączenia {@code null}. */
+    public String counterpart(UUID storeId, String itm8, UUID other) {
+        String group = itm8 == null ? null : groups.get(node(storeId, itm8));
+        return group == null ? null : groupMembers.get(group + "|" + other);
     }
 
     private static boolean before(String node, String other, List<UUID> stores) {

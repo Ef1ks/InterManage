@@ -1,8 +1,8 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { api, ApiError } from '@/lib/api'
-import type { ArticleLinkRequest } from '@/lib/types'
+import type { ArticleLinkOptions, ArticleLinkRequest } from '@/lib/types'
 
 /** `api()` sam dokłada `/api`. */
 const linksPath = (storeId: string) => `/stores/${storeId}/article-links`
@@ -55,4 +55,24 @@ export function useArticleLinks(storeId: string) {
         },
       }),
   }
+}
+
+/** Z czym artykuł jest połączony w sklepach raportu i co w nich można z nim połączyć (sprzedane w okresie raportu). */
+export function useArticleLinkOptions(
+  storeId: string,
+  query: { source: string; itm8: string; stores: string[]; range: { from: string; to: string } },
+) {
+  return useQuery({
+    queryKey: ['article-link-options', storeId, query],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        source: query.source,
+        itm8: query.itm8,
+        from: query.range.from,
+        to: query.range.to,
+      })
+      query.stores.forEach((store) => params.append('stores', store))
+      return api<ArticleLinkOptions>(`/stores/${storeId}/reports/link-options?${params}`)
+    },
+  })
 }

@@ -23,7 +23,7 @@ import com.intermanage.backend.store.service.StoreService;
 
 /**
  * Połączenia tego samego towaru w różnych sklepach (każdy sklep ma własne kody), wspólne dla raportów porównujących
- * sklepy: raportu lady i porównania cen mięsa. Połączyć można artykuły sklepów, do których użytkownik ma dostęp, i
+ * sklepy (lada, marża, ceny zakupu, mięso, sprzedaż za okres, porównanie sprzedaży, topy). Połączyć można artykuły sklepów, do których użytkownik ma dostęp, i
  * sklepów zaprzyjaźnionych z bieżącym; artykuł ma najwyżej jedno połączenie z każdym innym sklepem.
  */
 @Service
@@ -49,6 +49,12 @@ public class ArticleStoreLinkService {
             return ArticleLinks.none();
         }
         return ArticleLinks.of(links.findActiveBetween(stores), stores);
+    }
+
+    /** Aktywne połączenia między sklepami, żeby wskazać to, które łączy dwa konkretne artykuły (odłączanie). */
+    @Transactional(readOnly = true)
+    public List<ArticleStoreLink> activeBetween(List<UUID> stores) {
+        return stores.size() < 2 ? List.of() : links.findActiveBetween(stores);
     }
 
     @Transactional

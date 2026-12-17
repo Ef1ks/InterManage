@@ -34,6 +34,18 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-17',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raporty kilku sklepów',
+        text: 'Ten sam towar, który w każdym sklepie ma inny kod (np. garmaż), połączysz teraz ikoną ogniwa przy artykule także w Sprzedaży za okres, w Porównaniu sprzedaży ze sklepem i w Topach. Po połączeniu jest w jednym wierszu, również na wydruku i w Excelu. Połączenie robi się raz, działa we wszystkich raportach i można je cofnąć.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Raporty kilku sklepów',
+        text: 'Sprzedaż za okres, Porównanie sprzedaży ze sklepem i Topy nie zestawiają już ze sobą różnych towarów tylko dlatego, że w dwóch sklepach mają ten sam kod lokalny (zaczynający się od 99).',
+      },
+      {
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'Dostawa z bazy',
@@ -61,7 +73,7 @@ export const CHANGELOG: Release[] = [
         kind: 'fixed',
         area: 'RetiloDo',
         topic: 'Oczekujące etykiety',
-        text: 'RetiloDo 1.35: druk oczekujących etykiet nie kończy się już błędem, gdy Mercalys długo ładuje stronę po wybraniu formatu albo po kliknięciu Drukuj. Program czeka do 5 minut i idzie dalej, gdy tylko pojawi się lista etykiet. Gdy wszystko jest już wydrukowane i lista formatów jest pusta, makro nie zgłasza błędu, tylko wysyła ceny na kasy.',
+        text: 'RetiloDo 1.36: druk oczekujących etykiet nie kończy się już błędem, gdy Mercalys długo ładuje stronę po wybraniu formatu albo po kliknięciu Drukuj. Program czeka do 5 minut i idzie dalej, gdy tylko pojawi się lista etykiet. Gdy wszystko jest już wydrukowane i lista formatów jest pusta, makro nie zgłasza błędu, tylko wysyła ceny na kasy.',
       },
       {
         kind: 'added',

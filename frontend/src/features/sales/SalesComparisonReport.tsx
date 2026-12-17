@@ -20,6 +20,8 @@ import { ReportFreshness } from '@/components/ReportFreshness'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { isLocalItm8 } from '@/features/article-links/format'
+import { ArticleLinkButton, ReportArticleLinks } from '@/features/article-links/ReportArticleLinks'
 import { useCan } from '@/features/auth/api'
 import { formatMoney, formatQuantity } from '@/features/documents/format'
 import {
@@ -412,20 +414,22 @@ export function SalesComparisonReport({ storeId, kind = 'sales' }: { storeId: st
         />
       )}
       {valid && !overview.isPending && !marginGap && (
-        <Comparison
-          storeId={storeId}
-          kind={kind}
-          periods={periods}
-          filter={filter}
-          compare={compare}
-          basis={basis}
-          view={view}
-          changeFilter={changeFilter}
-          scope={scope}
-          lastSaleDate={lastSaleDate}
-          targetsSlot={showTargets ? targetsSlot : null}
-          tilesSlot={showTargets ? tilesSlot : null}
-        />
+        <ReportArticleLinks storeId={storeId} stores={otherStore ? [otherStore] : []} range={periods.current}>
+          <Comparison
+            storeId={storeId}
+            kind={kind}
+            periods={periods}
+            filter={filter}
+            compare={compare}
+            basis={basis}
+            view={view}
+            changeFilter={changeFilter}
+            scope={scope}
+            lastSaleDate={lastSaleDate}
+            targetsSlot={showTargets ? targetsSlot : null}
+            tilesSlot={showTargets ? tilesSlot : null}
+          />
+        </ReportArticleLinks>
       )}
       {!deli && <BasketButton storeId={storeId} />}
     </>
@@ -560,7 +564,11 @@ const percentFormat = new Intl.NumberFormat('pl-PL', {
 const UNASSIGNED_KEY = 'brak'
 
 const rowKey = (row: SalesComparisonRow, level: SalesComparisonLevel) =>
-  level === 'REGION' && row.code === '' ? UNASSIGNED_KEY : row.code
+  level === 'REGION' && row.code === ''
+    ? UNASSIGNED_KEY
+    : level === 'PRODUCT' && row.link
+      ? `${row.code}@${row.link.storeId}`
+      : row.code
 
 /** Rozwinięta pozycja, której wiersz trzyma poziom wyżej: rodzic rodziny to rejon, rejonu - cały sklep. */
 const parentOf = (key: string) => (key === UNASSIGNED_KEY || key.length === 2 ? '' : key.slice(0, -2))
@@ -1366,6 +1374,8 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
     const expandable = level !== 'PRODUCT'
     const open = expandable && expanded.has(key)
     const style = level === 'PRODUCT' ? null : LEVEL_STYLES[level]
+    // Lokalny kod drugiego sklepu to u nas inny towar, więc bez koszyka i wykresu naszego artykułu.
+    const foreign = level === 'PRODUCT' && row.link != null && row.link.storeId !== storeId && isLocalItm8(row.code)
     const lagging = style != null && laggingQuantity(row, storeQuantityChange)
     const rowStyle = lagging ? LAGGING_ROW : style
     return (
@@ -1374,7 +1384,7 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
           data-key={expandable ? key : undefined}
           data-ancestors={ancestors.join(',')}
           className={cn(
-            expandable && 'cursor-pointer',
+            expandable ? 'cursor-pointer' : 'group',
             rowStyle ? (open ? rowStyle.open : rowStyle.row) : 'bg-card hover:bg-muted',
           )}
           title={lagging ? LAGGING_TITLE : undefined}
@@ -1424,11 +1434,12 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
                 </button>
               ) : (
                 <div className="min-w-0 flex-1 pl-5.5">
-                  <RowLabel row={row} level={level} />
+                  <RowLabel row={row} level={level} localStore={foreign ? view.other?.number : undefined} />
                 </div>
               )}
               {level === 'PRODUCT' && row.stock && <ArticleStockInfo stock={row.stock} />}
-              {level === 'PRODUCT' && addToBasket && (
+              {level === 'PRODUCT' && <ArticleLinkButton link={row.link} name={row.name} />}
+              {level === 'PRODUCT' && addToBasket && !foreign && (
                 <Button
                   variant="ghost"
                   size="icon-xs"
@@ -1444,7 +1455,7 @@ function LevelRows({ parent, unassigned = false, ancestors }: LevelProps) {
                   <ShoppingBasketIcon />
                 </Button>
               )}
-              <ChartButton onClick={() => openChart(chartTarget(row, level, key))} />
+              {!foreign && <ChartButton onClick={() => openChart(chartTarget(row, level, key))} />}
             </div>
           </TableCell>
           <FigureCells
@@ -1666,9 +1677,25 @@ function ArticleStockInfo({ stock }: { stock: ComparisonArticleStock }) {
   )
 }
 
-function RowLabel({ row, level }: { row: SalesComparisonRow; level: SalesComparisonLevel }) {
+function RowLabel({
+  row,
+  level,
+  localStore,
+}: {
+  row: SalesComparisonRow
+  level: SalesComparisonLevel
+  /** Numer drugiego sklepu, gdy artykuł ma tylko jego lokalny kod. */
+  localStore?: string
+}) {
   if (level === 'PRODUCT') {
-    const details = [`ITM8 ${row.code}`, row.ean && `EAN ${row.ean}`, row.brand].filter(Boolean).join(' · ')
+    const details = [
+      `ITM8 ${row.code}`,
+      row.ean && `EAN ${row.ean}`,
+      row.brand,
+      localStore && `tylko sklep ${localStore}`,
+    ]
+      .filter(Boolean)
+      .join(' · ')
     return (
       <span className="min-w-0">
         <span className={cn('block', !row.name && 'text-muted-foreground')}>{row.name ?? 'Brak w kartotece'}</span>

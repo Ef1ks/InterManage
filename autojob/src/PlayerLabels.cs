@@ -97,8 +97,12 @@ sealed partial class Player
         return list;
     }
 
+    /** W tym makrze odczytano już jakąś listę Format z okienka, więc otwieranie działa. */
+    bool labelListRead;
+
     string WebLabelsRun(LabelsRun run, List<LabelsEnd> ends)
     {
+        labelListRead = false;
         // 1. Wszystkie formaty po ITM8: małe do druku, duże czekają na nomenklaturę.
         var problem = OpenLabelsBox(run, LabelsByItm, LabelsItmField, out var empty);
         if (problem != "")
@@ -352,10 +356,10 @@ sealed partial class Player
             if (problem == "NONE")
                 break;
             if (problem != "")
-                return problem;
+                return LabelsFlush(run, name, line, problem);
             problem = LabelFormatOptions(run.Title, out var options, out var how);
             if (problem != "")
-                return problem;
+                return LabelsFlush(run, name, line, problem);
             if (options.Count == 0)
                 line.Append(' ').Append(LabelsEmptyList).Append(';');
             if (handled.Count == 0 && !run.Print)
@@ -745,12 +749,14 @@ sealed partial class Player
                     var fromPopup = PopupCodes(popup);
                     if (fromPopup != null)
                     {
+                        labelListRead = true;
                         codes = fromPopup.ToList();
                         how = "okienko listy: " + Ahk.Left(Ahk.Collapse(System.Net.WebUtility.HtmlDecode(Regex.Replace(PopupMarkup(popup), "<[^>]+>", " "))), 300);
                         return "";
                     }
-                    // Okienko listy otwarte (ma swój skrypt), ale bez pozycji: nic już nie czeka.
-                    if (!popup.StartsWith("ERR", StringComparison.Ordinal) && Ahk.Has(popup, "setChoice"))
+                    // Okienko bez pozycji albo wcale nieotwarte: pusta lista (decyzja użytkownika 17.12.2026). Błąd
+                    // skryptu zatrzymuje tylko, gdy w tym makrze nie udało się jeszcze odczytać żadnej listy.
+                    if (labelListRead || !popup.StartsWith("ERR", StringComparison.Ordinal))
                     {
                         how = LabelsEmptyList;
                         return "";
@@ -760,7 +766,7 @@ sealed partial class Player
                     App.SetClipboard("Odtwarzacz w wersji " + App.Version + "\n\nOkienko listy:\n" + Ahk.Left(popup, 6000)
                         + "\n\nZoneClickable:\n" + Ahk.Left(zone == null ? "(brak)" : Com.Str(zone, "outerHTML"), 3000)
                         + "\n\nPole:\n" + html);
-                    return "Nie odczytałem pozycji listy Format (okienko listy i HTML pola skopiowane do Schowka).";
+                    return "Nie odczytałem pozycji listy Format: " + Ahk.Left(popup, 200) + " (okienko listy i HTML pola skopiowane do Schowka).";
                 }
                 var found = new SortedSet<int>();
                 foreach (var select in selects)
@@ -800,14 +806,14 @@ sealed partial class Player
                 + "champ2='lstZ05_Format_Lib';try{calcCoordinate(t)}catch(e){};__CancelPopup=false;"
                 + "document.all['lstZ05_Format_ZoneClickable'].fireEvent('onclick')}"
                 + "catch(e){document.body.setAttribute('macroPopup','ERR open '+e.message)}", 0, "JScript");
-            var deadline = Tick + 8000;
+            var deadline = Tick + 15000;
             while (Tick < deadline)
             {
                 Pause(500);
                 // Okienko czytane, gdy ma już pozycje (setChoice z kodem albo option); przed końcem limitu takie, jakie jest.
                 var last = Tick + 1500 >= deadline ? "true" : "false";
                 Com.Call(window, "setTimeout",
-                    "try{if(!document.body.getAttribute('macroPopup')&&oPopup&&oPopup.isOpen){"
+                    "try{if(!document.body.getAttribute('macroPopup')&&typeof oPopup!='undefined'&&oPopup&&oPopup.isOpen){"
                     + "var h=oPopup.document.body.innerHTML;if(" + last + "||/setChoice\\(\\s*(&quot;|['\\x22])?\\s*\\d|<option/i.test(h)){"
                     + "document.body.setAttribute('macroPopup',h);oPopup.hide()}}}"
                     + "catch(e){document.body.setAttribute('macroPopup','ERR read '+e.message)}", 0, "JScript");

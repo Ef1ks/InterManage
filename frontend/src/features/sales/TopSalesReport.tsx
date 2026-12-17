@@ -15,6 +15,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { LoadingPanel } from '@/components/LoadingPanel'
+import { ArticleLinkButton, ReportArticleLinks } from '@/features/article-links/ReportArticleLinks'
 import { formatMoney, formatQuantity } from '@/features/documents/format'
 import {
   type SalesChartTarget,
@@ -304,14 +305,20 @@ export function TopSalesReport({ storeId }: { storeId: string }) {
       ) : !report.data ? (
         <LoadingPanel className="h-96 rounded-xl" label="Liczę topy…" />
       ) : (
-        <Results
-          key={`${level}:${report.data.rankStoreId}`}
+        <ReportArticleLinks
           storeId={storeId}
-          report={report.data}
-          query={query}
-          lastSaleDate={lastSaleDate}
-          refreshing={report.isFetching}
-        />
+          stores={report.data.stores.filter((store) => store.id !== storeId)}
+          range={range}
+        >
+          <Results
+            key={`${level}:${report.data.rankStoreId}`}
+            storeId={storeId}
+            report={report.data}
+            query={query}
+            lastSaleDate={lastSaleDate}
+            refreshing={report.isFetching}
+          />
+        </ReportArticleLinks>
       )}
     </>
   )
@@ -683,15 +690,20 @@ function Tile({
             </thead>
             <tbody>
               {group.rows.map((row) => (
-                <tr key={row.itm8} className="border-b last:border-b-0">
+                <tr key={row.itm8} className="group border-b last:border-b-0">
                   <td className="py-2 pr-2 pl-4 text-right font-medium text-muted-foreground">{row.rank}</td>
                   <td className="px-3 py-2">
-                    <span className={cn('block', !row.name && 'text-muted-foreground')}>
-                      {row.name ?? 'Brak w kartotece'}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      {[`ITM8 ${row.itm8}`, row.ean && `EAN ${row.ean}`, row.brand].filter(Boolean).join(' · ')}
-                    </span>
+                    <div className="flex items-start gap-1">
+                      <span className="min-w-0 flex-1">
+                        <span className={cn('block', !row.name && 'text-muted-foreground')}>
+                          {row.name ?? 'Brak w kartotece'}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {[`ITM8 ${row.itm8}`, row.ean && `EAN ${row.ean}`, row.brand].filter(Boolean).join(' · ')}
+                        </span>
+                      </span>
+                      <ArticleLinkButton link={row.link} name={row.name} />
+                    </div>
                   </td>
                   <NumberCell strong={report.metric === 'QUANTITY'}>{formatQuantity(row.quantity)}</NumberCell>
                   <NumberCell>{money(row.saleValueGross)}</NumberCell>
