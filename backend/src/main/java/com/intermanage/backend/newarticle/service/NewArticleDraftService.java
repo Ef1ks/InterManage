@@ -43,9 +43,10 @@ import com.intermanage.backend.supplier.entity.Supplier;
 import com.intermanage.backend.supplier.repository.SupplierRepository;
 
 /**
- * Formularz nowej kartoteki wypełniony z danych firmy: ostatnia faktura KSeF z tym EAN-em (dostawca, cena zakupu, VAT),
- * kartoteka innego sklepu osoby z tym samym EAN-em (nazwa, marka, podrodzina), a bez niej propozycja AI jak we
- * Wprowadzaniu danych. Zlecenia nie zapisuje; każdą wartość sprawdza i poprawia osoba.
+ * Formularz nowej kartoteki: nazwa, marka, miara i podrodzina zawsze z tych samych zasad co nowy artykuł we
+ * Wprowadzaniu danych ({@link DataEntrySuggestionService}), dostawca, cena zakupu i VAT z ostatniej faktury KSeF z tym
+ * EAN-em. Kartoteka innego sklepu osoby tylko uzupełnia to, czego brakuje (gramatura, kolejna propozycja podrodziny, VAT,
+ * cena zakupu), bo jej nazwy bywają niezgodne z zasadami. Zlecenia nie zapisuje; każdą wartość sprawdza i poprawia osoba.
  */
 @Service
 public class NewArticleDraftService {
@@ -65,9 +66,9 @@ public class NewArticleDraftService {
     private record OtherStore(StoreSummary store, CatalogProduct product, boolean cardVisible) {
     }
 
-    /** Opis towaru do formularza: z kartoteki innego sklepu albo od AI. */
+    /** Opis towaru do formularza; {@code suggested}: nazwa od AI, inaczej złożona bez niej. */
     private record Description(String name, String brand, String unit, BigDecimal netContent, String subfamily,
-            List<String> proposals, boolean deposit) {
+            List<String> proposals, boolean deposit, boolean suggested) {
     }
 
     private final NewArticleService newArticles;
@@ -121,6 +122,9 @@ public class NewArticleDraftService {
                     + other.product().name() + (other.product().salePrice() == null ? ""
                             : ", cena " + zloty(other.product().salePrice())));
         }
+        if (!about.suggested()) {
+            notes.add("AI nie podało nazwy, sprawdź nazwę, markę i podrodzinę");
+        }
         Supplier supplier = null;
         BigDecimal purchase = null;
         BigDecimal vat = null;
@@ -163,7 +167,8 @@ public class NewArticleDraftService {
                         kind.getName(), kind.getValue())).toList());
         UUID supplierId = supplier == null ? null : supplier.getId();
         return new NewArticleDraft(ean,
-                ArticleName.fit(Measure.plain(ArticleName.withoutDots(about.name())), Measure.parse(text), NAME_LENGTH),
+                ArticleName.fit(Measure.plain(ArticleName.withoutDots(about.name())), Measure.parse(about.name()),
+                        NAME_LENGTH),
                 about.brand(), about.unit(), about.netContent(), about.subfamily(), about.proposals(), vat, purchase,
                 price(storeId, supplierId, about.subfamily(), purchase, vat), supplierId, about.deposit(), depositCode,
                 request.weighed(), notes);
@@ -175,40 +180,59 @@ public class NewArticleDraftService {
                 : deliveryEntry.suggestedPrice(storeId, supplierId, subfamily, null, unitNet, vat);
     }
 
-    /** Pełna kartoteka z innego sklepu wystarcza; bez niej (albo bez jej podrodziny u nas) pytamy AI. */
+    /** Opis jak we Wprowadzaniu danych; kartoteka innego sklepu dokłada tylko to, czego brakuje. */
     private Description describe(UUID storeId, String ean, String text, NewArticleDraftRequest request,
             InvoiceMatch invoice, OtherStore other, UUID userId) {
-        boolean deposit = request.deposit() || ArticleName.mentionsDeposit(text);
-        String unit;
-        BigDecimal content;
-        Description found;
         CatalogProduct known = other == null ? null : other.product();
-        if (known != null && known.name() != null && subfamilyExists(storeId, known.subfamilyCode())) {
-            unit = known.unit();
-            content = known.netContent();
-            found = new Description(known.name(), known.brand(), null, null, known.subfamilyCode(), List.of(), deposit);
-        } else {
-            DataEntryLine line = invoice == null ? null : invoice.line();
-            SuggestionResponse.Suggestion answer = suggestions.suggest(storeId, new SuggestionRequest(null,
-                    invoice == null ? null : invoice.invoice().sellerNip(),
-                    invoice == null ? null : invoice.invoice().sellerName(), List.of(),
-                    List.of(new SuggestionRequest.Item("1", ean, text,
-                            request.weighed() ? Measure.KG : line == null ? null : line.invoiceUnit(),
-                            line == null ? null : line.quantity(), line == null ? null : line.unitNet()))), userId)
-                    .items().getFirst();
-            unit = answer.unit();
-            content = answer.netContent();
-            found = new Description(answer.name() != null ? answer.name() : text,
-                    answer.brand() != null ? answer.brand() : request.brand(), null, null, answer.subfamilyCode(),
-                    answer.proposals() == null ? List.of()
-                            : answer.proposals().stream().map(SuggestionResponse.Proposal::code).toList(),
-                    deposit || answer.deposit());
-        }
+        DataEntryLine line = invoice == null ? null : invoice.line();
+        String source = sourceName(text, request, line, known);
+        SuggestionResponse.Suggestion answer = suggestions.suggest(storeId, new SuggestionRequest(null,
+                invoice == null ? null : invoice.invoice().sellerNip(),
+                invoice == null ? null : invoice.invoice().sellerName(), List.of(),
+                List.of(new SuggestionRequest.Item("1", ean, source,
+                        request.weighed() ? Measure.KG : line == null ? null : line.invoiceUnit(),
+                        line == null ? null : line.quantity(), line == null ? null : line.unitNet()))), userId)
+                .items().getFirst();
+
         // Towar na wagę sprzedaje się na kilogramy, bez względu na miarę z opakowania.
-        boolean measured = !request.weighed() && unit != null && content != null && content.signum() > 0;
-        return new Description(found.name(), found.brand(),
-                request.weighed() ? Measure.KG : measured ? unit : Measure.PIECE, measured ? content : BigDecimal.ONE,
-                found.subfamily(), found.proposals(), found.deposit());
+        Measure measure = request.weighed() ? null : Measure.of(answer.unit(), answer.netContent());
+        String brand = Stream.of(answer.brand(), request.brand(), known == null ? null : known.brand())
+                .filter(found -> found != null && !found.isBlank()).findFirst().orElse(null);
+        // Bez AI nazwa z faktury albo z opakowania, oczyszczona tak samo (bez marki i kaucji, miara na końcu).
+        String name = answer.name() != null ? answer.name()
+                : ArticleName.clean(source, brand, measure == null ? Measure.piece() : measure);
+        List<String> proposals = Stream.concat(
+                answer.proposals() == null ? Stream.<String>empty()
+                        : answer.proposals().stream().map(SuggestionResponse.Proposal::code),
+                known != null && subfamilyExists(storeId, known.subfamilyCode()) ? Stream.of(known.subfamilyCode())
+                        : Stream.<String>empty()).distinct().toList();
+        return new Description(name, brand,
+                request.weighed() ? Measure.KG : measure == null ? Measure.PIECE : measure.unit(),
+                measure == null ? BigDecimal.ONE : measure.netContent(), answer.subfamilyCode(), proposals,
+                request.deposit() || ArticleName.mentionsDeposit(text) || answer.deposit(), answer.name() != null);
+    }
+
+    /**
+     * Nazwa do opisania jak nazwa pozycji we Wprowadzaniu danych: z faktury, a bez niej z opakowania. Gdy nie ma w niej
+     * gramatury, dokłada ją z rozmowy albo z kartoteki innego sklepu.
+     */
+    private static String sourceName(String text, NewArticleDraftRequest request, DataEntryLine line,
+            CatalogProduct known) {
+        String name = line != null && line.invoiceName() != null && !line.invoiceName().isBlank()
+                ? line.invoiceName().strip() : text;
+        if (request.weighed() || Measure.parse(name) != null) {
+            return name;
+        }
+        if (Measure.parse(request.size()) != null) {
+            return name + " " + request.size().strip();
+        }
+        Measure measure = known == null ? null : Measure.parse(known.name());
+        // Waga 1 to najczęściej towar na wagę, a nie opakowanie.
+        if (measure == null && known != null && known.netContent() != null
+                && known.netContent().compareTo(BigDecimal.ONE) != 0) {
+            measure = Measure.of(known.unit(), known.netContent());
+        }
+        return measure == null ? name : (name + " " + measure.label()).strip();
     }
 
     /** Kod z opakowania; kod wagi lub sklepu nie wskazuje towaru, więc się nie liczy. */

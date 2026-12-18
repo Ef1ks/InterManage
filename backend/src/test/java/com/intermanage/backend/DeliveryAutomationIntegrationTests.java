@@ -1150,6 +1150,70 @@ class DeliveryAutomationIntegrationTests {
     }
 
     @Test
+    void packagedArticleInvoicedInKilogramsIsEnteredInPieces() throws Exception {
+        String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        product(productImport, "33333333", SOUP_EAN, "SER SMAZONY 200G", "5.6700", "7.99");
+        jdbc.update("update products set unit = 'kg', net_content = 0.200 where store_id = ?::uuid "
+                + "and itm8 = '33333333'", storeId);
+        String line = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>Ser smaż.200g paletka</P_7><GTIN>" + SOUP_EAN
+                + "</GTIN><P_8A>kg</P_8A><P_8B>2.400</P_8B><P_9A>28.35</P_9A><P_11>68.04</P_11><P_12>5</P_12>"
+                + "</FaWiersz>";
+        String id = enteredPreview(NUMBER, line, "95.54");
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.flags.length()").value(0))
+                .andExpect(jsonPath("$.lines[2].itm8").value("33333333"))
+                .andExpect(jsonPath("$.lines[2].quantity").value(12))
+                .andExpect(jsonPath("$.lines[2].unitNet").value(5.67))
+                .andExpect(jsonPath("$.lines[2].invoiceUnit").value("szt"))
+                .andExpect(jsonPath("$.lines[2].flags.length()").value(0))
+                .andReturn().getResponse().getContentAsString();
+        List<String> notes = JsonPath.read(proposal, "$.lines[2].notes");
+        assertThat(notes).contains("Faktura w kg: 2,4 kg po 28,35 zł/kg to 12 szt. po 200 g");
+    }
+
+    @Test
+    void sameArticleInTwoInvoiceLinesIsOneLineWithAveragePrice() throws Exception {
+        // 10 szt. po 2,00 zł i 2 szt. tego samego chleba po 0,01 zł.
+        String line = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>CHLEB KR 350G</P_7><GTIN>" + BREAD_EAN + "</GTIN>"
+                + "<P_8A>SZT</P_8A><P_8B>2</P_8B><P_9A>0.01</P_9A><P_11>0.02</P_11><P_12>5</P_12></FaWiersz>";
+        String id = enteredPreview(NUMBER, line, "27.52");
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines.length()").value(2))
+                .andExpect(jsonPath("$.flags.length()").value(0))
+                .andExpect(jsonPath("$.lines[0].ean").value(BREAD_EAN))
+                .andExpect(jsonPath("$.lines[0].quantity").value(12))
+                .andExpect(jsonPath("$.lines[0].unitNet").value(1.66833333))
+                .andExpect(jsonPath("$.lines[0].lineNet").value(20.02))
+                .andReturn().getResponse().getContentAsString();
+        List<String> notes = JsonPath.read(proposal, "$.lines[0].notes");
+        assertThat(notes).contains("Połączone pozycje faktury: 10 × 2,00 zł + 2 × 0,01 zł, cena zakupu średnia");
+    }
+
+    @Test
+    void lineAssignedToArticleOfOtherLineIsMergedOnAccept() throws Exception {
+        String line = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>CHLEB DOMOWY GRATIS</P_7>"
+                + "<P_8A>SZT</P_8A><P_8B>2</P_8B><P_9A>2.60</P_9A><P_11>5.20</P_11><P_12>5</P_12></FaWiersz>";
+        String id = enteredPreview(NUMBER, line, "32.70");
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(put(path("/" + id + "/entry/lines/3/article")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"itm8\":\"11111111\"}"))
+                .andExpect(status().isOk());
+        // W podglądzie osobno, żeby dało się zmienić artykuł; do programu sklepu idzie jedna pozycja.
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner)).andExpect(jsonPath("$.lines.length()").value(3));
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines.length()").value(2))
+                .andExpect(jsonPath("$.lines[0].quantity").value(12))
+                .andExpect(jsonPath("$.lines[0].unitNet").value(2.1));
+    }
+
+    @Test
     void lineWithoutEanGetsArticleFromSupplierAssortmentByModel() throws Exception {
         soupOfSupplier();
         when(assistant.available()).thenReturn(true);

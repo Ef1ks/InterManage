@@ -98,7 +98,10 @@ function statusOf(article: NewArticle) {
       return 'Wczytaj w Mercalys'
     case 'CARD':
       return article.weighed ? 'Nadaję kod PLU' : 'Ustawiam kaucję'
+    case 'PRICES':
+      return 'Wysyłam ceny na kasy'
     case 'FAILED':
+      if (article.cardReady) return 'Bez cen na kasach'
       return article.articleLoaded ? (article.weighed ? 'Bez kodu PLU' : 'Bez kaucji') : 'Nie założono'
     case 'DONE':
       return 'Kartoteka założona'
@@ -178,7 +181,8 @@ export function NewArticlesDialog({
         <DialogHeader>
           <DialogTitle>Nowe kartoteki</DialogTitle>
           <DialogDescription>
-            Artykuły założone z propozycji asystenta. Najpierw powstaje artykuł, potem kaucja albo kod PLU.
+            Artykuły założone z propozycji asystenta. Najpierw powstaje artykuł, potem kaucja albo kod PLU, na końcu
+            etykiety i ceny na kasy.
           </DialogDescription>
         </DialogHeader>
         {articles.isPending ? (

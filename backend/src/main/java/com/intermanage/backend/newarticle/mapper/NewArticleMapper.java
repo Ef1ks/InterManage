@@ -12,5 +12,6 @@ public interface NewArticleMapper {
     @Mapping(target = "createdBy", source = "article.createdBy.displayName")
     @Mapping(target = "supplier", source = "article.supplier.name")
     @Mapping(target = "articleLoaded", expression = "java(article.getStage() != com.intermanage.backend.newarticle.entity.NewArticleStage.ARTICLE)")
+    @Mapping(target = "cardReady", expression = "java(article.getStage() == com.intermanage.backend.newarticle.entity.NewArticleStage.PRICES || article.getStage() == com.intermanage.backend.newarticle.entity.NewArticleStage.DONE)")
     NewArticleResponse toResponse(NewArticle article, NewArticleResponse.Status status);
 }

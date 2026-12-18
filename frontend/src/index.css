@@ -590,7 +590,7 @@
 }
 /*
  * Długie komunikaty (błędy makr, ścieżki plików, nazwy bez spacji): tekst się zawija w każdym miejscu, nowe linie
- * z komunikatu zostają, a bardzo długi opis kończy się po 10 liniach (całość jest w „Komputerach sklepu” w nagłówku).
+ * z komunikatu zostają, a bardzo długi opis przewija się w toaście, więc przyciski pod nim zostają na ekranie.
  */
 [data-sonner-toaster] [data-sonner-toast][data-styled='true'] :is([data-title], [data-description]) {
   overflow-wrap: anywhere;
@@ -603,10 +603,10 @@
 }
 [data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-description] {
   white-space: pre-line;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 10;
-  overflow: hidden;
+  max-height: min(45vh, 20rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 /* Toast z opisem albo z dwoma przyciskami: przyciski schodzą pod tekst, zamiast ściskać go do wąskiej kolumny. */
 [data-sonner-toaster]

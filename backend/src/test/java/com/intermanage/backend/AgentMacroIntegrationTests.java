@@ -1425,6 +1425,21 @@ class AgentMacroIntegrationTests {
                 .andExpect(jsonPath("$.itemCount").value(2))
                 .andExpect(jsonPath("$.computer").value("Kasa"))
                 .andReturn().getResponse().getContentAsString(), "$.id");
+        agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + job + "/finish", "{\"ok\":false,\"message\":\"Integracja zajęta\"}")
+                .andExpect(status().isNoContent());
+        mvc.perform(get(base() + "/" + job).cookie(owner)).andExpect(jsonPath("$.resumable").value(true));
+
+        // Po błędzie te same faktury jeszcze raz od początku, ale nieudane makro wznawia się tylko raz.
+        String failed = job;
+        job = JsonPath.read(resume(failed).andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("INVOICE_CLOSE"))
+                .andExpect(jsonPath("$.itemCount").value(2))
+                .andExpect(jsonPath("$.computer").value("Kasa"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        resume(failed).andExpect(status().isConflict());
+        mvc.perform(get(base() + "/" + failed).cookie(owner)).andExpect(jsonPath("$.resumable").value(false));
+
         String macro = JsonPath.read(agentPost(kasa, "/macro-jobs/" + job + "/start", "")
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(), "$.macro");
@@ -1875,6 +1890,16 @@ class AgentMacroIntegrationTests {
         mvc.perform(post(newArticles("/" + colaId + "/retry")).cookie(owner).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CARD"));
         run(kasa, awaitCardJob(colaId, depositJob), true);
+        // Po kaucji etykiety i ceny na kasy; nieudane można ponowić.
+        awaitStatus(colaId, "PRICES");
+        String pricesJob = awaitPricesJob(colaId, null);
+        assertThat(run(kasa, pricesJob, false)).contains("WEBLABELS|").contains("WEBTILLS|");
+        awaitStatus(colaId, "FAILED");
+        poll(kasa, "1.14");
+        mvc.perform(post(newArticles("/" + colaId + "/retry")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PRICES"))
+                .andExpect(jsonPath("$.cardReady").value(true));
+        run(kasa, awaitPricesJob(colaId, pricesJob), true);
         awaitStatus(colaId, "DONE");
         mvc.perform(delete(newArticles("/" + colaId)).cookie(owner).with(csrf())).andExpect(status().isConflict());
 
@@ -1897,6 +1922,7 @@ class AgentMacroIntegrationTests {
         String pluJob = awaitCardJob(cheeseId, null);
         mvc.perform(get(base() + "/" + pluJob).cookie(owner)).andExpect(jsonPath("$.kind").value("PLU_CODES"));
         run(kasa, pluJob, true);
+        run(kasa, awaitPricesJob(cheeseId, null), true);
         awaitStatus(cheeseId, "DONE");
     }
 
@@ -1918,8 +1944,10 @@ class AgentMacroIntegrationTests {
         savedByAgent(kasa, id);
         awaitStatus(id, "LOAD_BY_HAND");
         mvc.perform(post(newArticles("/" + id + "/confirm")).cookie(owner).with(csrf()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PRICES"));
         assertThat(drafts()).isEqualTo(1);
+        run(kasa, awaitPricesJob(id, null), true);
+        awaitStatus(id, "DONE");
         // Założony, ale jeszcze bez raportu kartoteki: drugi raz nie.
         newArticle(articleJson(supplierId, "5900398100038", "BATON", false, null)).andExpect(status().isConflict());
     }
@@ -2000,10 +2028,18 @@ class AgentMacroIntegrationTests {
     }
 
     private String awaitCardJob(String articleId, String previous) throws Exception {
+        return awaitJob("card_job_id", articleId, previous);
+    }
+
+    private String awaitPricesJob(String articleId, String previous) throws Exception {
+        return awaitJob("prices_job_id", articleId, previous);
+    }
+
+    private String awaitJob(String column, String articleId, String previous) throws Exception {
         String job = null;
         for (int i = 0; i < 50 && (job == null || job.equals(previous)); i++) {
             Thread.sleep(100);
-            job = jdbc.queryForObject("select card_job_id::text from new_articles where id = ?::uuid", String.class,
+            job = jdbc.queryForObject("select " + column + "::text from new_articles where id = ?::uuid", String.class,
                     articleId);
         }
         assertThat(job).isNotNull().isNotEqualTo(previous);

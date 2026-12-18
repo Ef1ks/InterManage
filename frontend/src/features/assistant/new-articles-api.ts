@@ -6,9 +6,9 @@ import type { SaleUnit } from '@/lib/types'
 
 /**
  * `LOADING`: plik czeka na komputer sklepu albo makro, `LOAD_BY_HAND`: plik trzeba wczytać w Mercalys ręcznie,
- * `CARD`: artykuł już jest, ustawia się kaucja albo PLU.
+ * `CARD`: artykuł już jest, ustawia się kaucja albo PLU, `PRICES`: gotowy, drukują się etykiety i idą ceny na kasy.
  */
-export type NewArticleStatus = 'LOADING' | 'LOAD_BY_HAND' | 'CARD' | 'FAILED' | 'DONE'
+export type NewArticleStatus = 'LOADING' | 'LOAD_BY_HAND' | 'CARD' | 'PRICES' | 'FAILED' | 'DONE'
 
 /** Zakładana kartoteka. */
 export type NewArticle = {
@@ -22,6 +22,8 @@ export type NewArticle = {
   weighed: boolean
   status: NewArticleStatus
   articleLoaded: boolean
+  /** Kaucja albo PLU gotowe: zostały tylko ceny na kasy. */
+  cardReady: boolean
   error: string | null
   createdBy: string | null
   createdAt: string

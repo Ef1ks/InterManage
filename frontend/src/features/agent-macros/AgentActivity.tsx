@@ -97,7 +97,7 @@ export function AgentActivity() {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={12} className="z-50">
-          <Popover.Popup className="grid max-h-[70vh] w-96 max-w-[calc(100vw-2rem)] origin-(--transform-origin) gap-2 overflow-auto rounded-xl glass-float p-3 text-sm text-popover-foreground outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none">
+          <Popover.Popup className="grid max-h-[75vh] w-[28rem] max-w-[calc(100vw-2rem)] origin-(--transform-origin) gap-2 overflow-auto rounded-xl glass-float p-3 text-sm text-popover-foreground outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none">
             <Popover.Title className="px-1 font-semibold">Komputery sklepu</Popover.Title>
             {data.update && (
               <div className="flex items-start gap-2 rounded-lg bg-sky-200 px-3 py-2 text-sky-950 dark:bg-sky-950 dark:text-sky-100">
@@ -211,7 +211,7 @@ function JobRow({
             <p className="mt-0.5 text-xs break-words text-muted-foreground">Czeka: {job.waitReason}</p>
           )}
           {failed(job) && job.message && (
-            <p className="mt-1 max-h-24 overflow-auto text-xs break-words whitespace-pre-line">{job.message}</p>
+            <p className="mt-1 text-xs wrap-anywhere whitespace-pre-line">{job.message}</p>
           )}
           {failed(job) && job.stepsDone !== null && job.stepsTotal > 0 && (
             <p className="mt-0.5 text-xs text-muted-foreground">

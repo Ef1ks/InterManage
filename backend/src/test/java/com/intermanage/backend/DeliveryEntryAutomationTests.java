@@ -15,6 +15,7 @@ import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.intake.component.PackCount;
 import com.intermanage.backend.intake.component.WeighedGoods;
+import com.intermanage.backend.intake.component.WeightInvoiced;
 import com.intermanage.backend.intake.service.DeliveryEntryService;
 
 /**
@@ -288,6 +289,47 @@ class DeliveryEntryAutomationTests {
         // 0,50 zł mają i puszka, i PET: rodzaju nie da się ustalić z kwoty.
         DepositCheck.Result ambiguous = DepositCheck.check(glass, KINDS, new BigDecimal("10.00"));
         assertThat(ambiguous.problem()).contains("wybierz kod kaucji");
+    }
+
+    @Test
+    void slicedMeatAndCannedFoodHaveNoDeposit() {
+        // „PLASTRY” to nie plastikowa butelka, a puszka z jedzeniem nie ma kaucji.
+        for (String name : List.of("420 GSI MORTADELA PISTACJE PLASTRY 250G MORTADELA PISTACJE PLAST 250G",
+                "SZYNKA PLASTRY", "GROSZEK KONSERWOWY PUSZKA 400 G")) {
+            DepositCheck.Result result = DepositCheck.check(List.of(
+                    new DepositCheck.Item(1, false, null, BigDecimal.TEN, name, false)), KINDS, BigDecimal.ZERO);
+            assertThat(result.toSet()).as(name).isEmpty();
+            assertThat(result.problem()).as(name).isNull();
+        }
+        assertThat(DepositCheck.guess("WODA BUTELKA PLASTIKOWA 1,5L", KINDS)).isEqualTo((short) 80);
+        assertThat(DepositCheck.guess("NAPÓJ BUT. PLAST 1L", KINDS)).isEqualTo((short) 80);
+    }
+
+    @Test
+    void packagedGoodsInvoicedByWeightBecomePieces() {
+        // OSM Śrem FV-T/H/26/12/879: waga i cena za kg, a w sklepie paczki.
+        assertPieces("2.400", "28.35", "68.04", "0.200", "5.67", "12", "5.67");
+        assertPieces("3.000", "17.65", "52.95", "0.250", "4.69", "12", "4.4125");
+        assertPieces("1.000", "13.00", "13.00", "0.250", "3.25", "4", "3.25");
+        assertPieces("2.000", "15.50", "31.00", "0.250", "4.10", "8", "3.875");
+        // Cena z faktury jest już ceną paczki (jednostka „kg” przez pomyłkę).
+        assertThat(WeightInvoiced.pieces(new BigDecimal("12"), new BigDecimal("5.67"), new BigDecimal("68.04"),
+                new BigDecimal("0.200"), new BigDecimal("5.67"))).isNull();
+        // Waga nie dzieli się na całe paczki: towar na wagę.
+        assertThat(WeightInvoiced.pieces(new BigDecimal("1.859"), new BigDecimal("15.30"), new BigDecimal("28.44"),
+                new BigDecimal("0.250"), null)).isNull();
+        // Bez ceny odniesienia przeliczenie jest do sprawdzenia.
+        assertThat(WeightInvoiced.pieces(new BigDecimal("2.4"), new BigDecimal("28.35"), null,
+                new BigDecimal("0.2"), null).confirmed()).isFalse();
+    }
+
+    private static void assertPieces(String kilograms, String price, String net, String content, String reference,
+            String quantity, String unitNet) {
+        WeightInvoiced.Pieces pieces = WeightInvoiced.pieces(new BigDecimal(kilograms), new BigDecimal(price),
+                new BigDecimal(net), new BigDecimal(content), new BigDecimal(reference));
+        assertThat(pieces.quantity()).isEqualByComparingTo(quantity);
+        assertThat(pieces.unitNet()).isEqualByComparingTo(unitNet);
+        assertThat(pieces.confirmed()).isTrue();
     }
 
     @Test

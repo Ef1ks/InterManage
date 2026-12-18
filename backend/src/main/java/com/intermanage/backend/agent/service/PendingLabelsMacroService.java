@@ -240,6 +240,16 @@ public class PendingLabelsMacroService {
     }
 
     /**
+     * Etykiety i ceny na kasy po założeniu artykułu, w transakcji zlecającego: makro czekające w kolejce wyśle też ten
+     * artykuł, a trwające mogło już przejść etap etykiet, więc nowe czeka na jego koniec. Zwraca id makra.
+     */
+    public UUID runForNewArticle(UUID storeId, UUID userId) {
+        return jobs.findFirstByStoreIdAndKindOrderByCreatedAtDesc(storeId, AgentMacroKind.PENDING_LABELS)
+                .filter(job -> job.getStatus() == AgentMacroStatus.QUEUED).map(AgentMacroJob::getId)
+                .orElseGet(() -> macros.pendingLabels(storeId, null, userId).id());
+    }
+
+    /**
      * Stan dla przypiętego wiersza w powiadomieniach: czy funkcja jest włączona, czy makro trwa i kiedy automat ruszy
      * następnym razem (może później, gdy komputer będzie zajęty).
      */

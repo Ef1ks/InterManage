@@ -109,8 +109,8 @@ export function NewArticleDialog({ storeId, proposal, draft, open, onOpenChange 
         <DialogHeader>
           <DialogTitle>Załóż kartotekę</DialogTitle>
           <DialogDescription>
-            Sprawdź dane przed zapisaniem. Komputer sklepu założy artykuł w Mercalys, a potem od razu ustawi kaucję albo
-            kod PLU.
+            Sprawdź dane przed zapisaniem. Komputer sklepu założy artykuł w Mercalys, ustawi kaucję albo kod PLU i wyśle
+            ceny na kasy.
           </DialogDescription>
         </DialogHeader>
         {draft.isError ? (

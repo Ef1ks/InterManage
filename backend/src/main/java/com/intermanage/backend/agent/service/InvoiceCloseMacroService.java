@@ -47,4 +47,10 @@ public class InvoiceCloseMacroService {
         closings.markGenerated(storeId, request.ids(), userId);
         return job;
     }
+
+    /** Nieudane zamknięcie jeszcze raz, z tymi samymi fakturami i wydrukiem; zatwierdzone już przy zleceniu. */
+    @Transactional
+    public AgentMacroApi.Job resume(UUID storeId, UUID jobId, UUID userId) {
+        return macros.repeat(storeId, jobId, userId, InvoiceCloseMacro::again);
+    }
 }

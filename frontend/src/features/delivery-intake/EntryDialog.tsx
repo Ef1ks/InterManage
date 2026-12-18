@@ -22,9 +22,11 @@ import {
   useAcceptEntry,
   useEntryAction,
   useEntryProposal,
+  useIntakeSettings,
   useNewEntryArticle,
   usePickEntryArticle,
 } from '@/features/delivery-intake/api'
+import { HIGH_MARGIN_FLAG, liveFlags, liveHeader } from '@/features/delivery-intake/entry-live'
 import { formatPrice, formatQuantity } from '@/features/documents/format'
 import { useSalesNomenclatures } from '@/features/sales/api'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
@@ -102,6 +104,7 @@ export function EntryDialog({
   const nomenclatures = useSalesNomenclatures(storeId)
   const reset = useEntryAction(storeId)
   const depositKinds = useDepositKinds(storeId, true)
+  const priceDrop = useIntakeSettings(storeId).data?.priceDropPercent
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
   const [onlyFlagged, setOnlyFlagged] = useState(false)
   const data = proposal.data
@@ -118,11 +121,27 @@ export function EntryDialog({
 
   const lines = useMemo(() => {
     if (!data) return []
-    return data.lines.map((line) => withDraft(line, drafts[line.no]))
-  }, [data, drafts])
+    return data.lines.map((line) => withDraft(line, drafts[line.no], data.fresh, priceDrop))
+  }, [data, drafts, priceDrop])
+  // Nagłówek liczy się z pozycji po zmianach, nie ze stanu z chwili utworzenia podglądu.
+  const header = useMemo(
+    () =>
+      data
+        ? liveHeader(
+            data,
+            lines.map((line) => ({ ...line, depositCode: drafts[line.no]?.depositCode ?? line.depositCode })),
+            depositKinds.data,
+            Object.values(drafts).some((draft) => draft.depositCode !== undefined || draft.packSize !== undefined),
+          )
+        : null,
+    [data, lines, drafts, depositKinds.data],
+  )
 
   const flagged = lines.filter((line) => line.flags.length > 0 || line.manual).length
-  const shown = onlyFlagged ? lines.filter((line) => line.flags.length > 0 || line.manual) : lines
+  // Filtr patrzy też na uwagi z serwera: poprawiana pozycja nie znika w trakcie wpisywania.
+  const shown = onlyFlagged
+    ? lines.filter((line) => line.flags.length > 0 || line.serverFlags.length > 0 || line.manual)
+    : lines
   const invalid = lines.some((line) => line.invalid)
   const tableEans = useMemo(
     () => new Set(lines.map((line) => line.ean?.replace(/^0+/, '') ?? '').filter(Boolean)),
@@ -254,11 +273,11 @@ export function EntryDialog({
 
         {proposal.isPending && <LoadingPanel className="h-96 rounded-xl" />}
         {proposal.isError && <p className="text-sm text-destructive">Nie udało się wczytać podglądu.</p>}
-        {data && (
+        {data && header && (
           <div className="flex min-h-0 flex-1 flex-col gap-3">
-            {(data.flags.length > 0 || data.skippedDeposits > 0) && (
+            {(header.flags.length > 0 || data.skippedDeposits > 0) && (
               <ul className="space-y-1 rounded-lg bg-amber-200 px-3 py-2 text-sm text-amber-950 dark:bg-amber-900/70 dark:text-amber-100">
-                {data.flags.map((flag) => (
+                {header.flags.map((flag) => (
                   <li key={flag} className="flex gap-2">
                     <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
                     {flag}
@@ -277,10 +296,10 @@ export function EntryDialog({
               <span>Z uwagami: {flagged}</span>
               <span>Zmiany cen: {priceChanges}</span>
               {data.invoiceNet !== null && <span>Netto faktury: {formatPrice(data.invoiceNet)} zł</span>}
-              {data.invoiceDeposit !== null && (data.invoiceDeposit !== 0 || data.expectedDeposit !== 0) && (
+              {data.invoiceDeposit !== null && (data.invoiceDeposit !== 0 || header.expectedDeposit !== 0) && (
                 <span>
                   Kaucja: faktura {formatPrice(data.invoiceDeposit)} zł · karty artykułów{' '}
-                  {formatPrice(data.expectedDeposit)} zł
+                  {formatPrice(header.expectedDeposit)} zł
                 </span>
               )}
               <label className="ml-auto flex items-center gap-2 text-foreground">
@@ -619,9 +638,10 @@ function isPieceOrKg(unit: string) {
   return PIECE_OR_KG.has(unit.trim().toLowerCase().replace(/\.$/, ''))
 }
 
-function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
+function withDraft(line: EntryProposalLine, draft: Draft | undefined, fresh: boolean, priceDrop: number | undefined) {
   let { quantity, unitNet, salePrice, packSize, subfamilyCode } = line
   let invalid = false
+  let packInvalid = false
   if (draft?.packSize !== undefined) {
     const pack = parseNumber(draft.packSize)
     if (typeof pack === 'number' && pack >= 1 && line.invoiceQuantity !== null && line.invoiceUnitNet !== null) {
@@ -630,6 +650,7 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
       unitNet = line.invoiceUnitNet / packSize
     } else {
       invalid = true
+      packInvalid = true
     }
   }
   if (draft?.salePrice !== undefined) {
@@ -652,8 +673,24 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     line.flags.some((flag) => flag.startsWith(HIGH_MARGIN_FLAG)) &&
     liveMargin !== null &&
     (line.margin === null || liveMargin >= line.margin - 0.01)
+  const flags = liveFlags(
+    line,
+    {
+      packSize: draft?.packSize !== undefined && !packInvalid,
+      subfamily: draft?.subfamilyCode !== undefined,
+      unitNet,
+      salePrice,
+      subfamilyCode,
+      margin: liveMargin,
+      highMargin,
+      keepsPrice: isVegetable(line, fresh),
+    },
+    priceDrop,
+  )
   return {
     ...line,
+    flags,
+    serverFlags: line.flags,
     quantity,
     unitNet,
     salePrice,
@@ -667,9 +704,6 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined) {
     nameInvalid,
   }
 }
-
-/** Początek uwagi serwera o za wysokiej marży ({@code DeliveryEntryService.highMargin}). */
-const HIGH_MARGIN_FLAG = 'Za wysoka marża'
 
 /**
  * Warzywa (rejon 14) i mięso z lady (24, 46) z kartoteki, a u dostawcy „z faktur” (`fresh`, piekarnia) każdy artykuł

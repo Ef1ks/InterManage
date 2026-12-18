@@ -418,10 +418,11 @@ public class AssistantService {
                 Towar na opakowaniu wymaga pełnego kodu EAN: gdy go nie ma, poproś o zdjęcie kodu kreskowego. Towar \
                 sprzedawany na wagę (ser, wędlina, sałatka z lady, owoce i warzywa luzem) zgłoś z weighed = true, \
                 bez kodu: dostanie kod wagi i PLU. Napój w puszce albo butelce ze znakiem kaucji lub w systemie \
-                kaucyjnym zgłoś z deposit = true. Gdy nie wiesz, czy towar jest na wagę, zapytaj. Nie proponuj nowej \
+                kaucyjnym zgłoś z deposit = true. Nazwę, markę i gramaturę bierz z opakowania i od osoby, \
+                a nazwę z innego sklepu tylko wtedy, gdy nic więcej nie wiadomo. Gdy nie wiesz, czy towar jest na wagę, zapytaj. Nie proponuj nowej \
                 kartoteki, gdy pasuje istniejący artykuł: wtedy dopina się kod.
                 - Kartotekę zakłada osoba przyciskiem „Załóż kartotekę” pod odpowiedzią: sprawdza tam nazwę, dostawcę i \
-                ceny, a kaucja albo PLU ustawią się od razu po założeniu. Nie pisz, że kartoteka jest założona.
+                ceny, a kaucja albo PLU ustawią się od razu po założeniu i ceny pójdą na kasy. Nie pisz, że kartoteka jest założona.
                 - Dopięcie kodu zatwierdza osoba w pytaniu „Dopiąć kod?” pod odpowiedzią (przy kilku propozycjach \
                 wybiera artykuł), a potem kod w Mercalys dopina makro na komputerze sklepu. Sam niczego nie \
                 zapisujesz: nie pisz, że kod jest dopięty. Na „tak, dopnij” wywołaj propose_code_link jeszcze raz i \

@@ -5,10 +5,10 @@ import java.util.UUID;
 
 /**
  * Zakładana kartoteka. {@code depositCode}: kaucja do ustawienia, {@code weighed}: z kodem PLU. {@code error}: na czym
- * stanął etap z {@code status} FAILED.
+ * stanął etap z {@code status} FAILED; {@code cardReady}: kartoteka gotowa, zostały tylko ceny na kasy.
  */
 public record NewArticleResponse(UUID id, UUID proposalId, String ean, String name, String brand, String supplier,
-        Short depositCode, boolean weighed, Status status, boolean articleLoaded, String error, String createdBy,
+        Short depositCode, boolean weighed, Status status, boolean articleLoaded, boolean cardReady, String error, String createdBy,
         Instant createdAt, Instant doneAt) {
 
     public enum Status {
@@ -18,6 +18,8 @@ public record NewArticleResponse(UUID id, UUID proposalId, String ean, String na
         LOAD_BY_HAND,
         /** Artykuł jest w Mercalys, makro ustawia kaucję albo kod PLU. */
         CARD,
+        /** Kartoteka gotowa, makro drukuje oczekujące etykiety i wysyła ceny na kasy. */
+        PRICES,
         FAILED,
         DONE
     }
