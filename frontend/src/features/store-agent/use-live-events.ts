@@ -113,6 +113,10 @@ export function useLiveEvents() {
             invalidate('product-code-links')
             invalidate('assistant')
             break
+          case 'plu-codes':
+            // Kod PLU z asystenta: dopięty kod 24, makro ruszyło albo skończyło.
+            invalidate('assistant')
+            break
           case 'new-articles':
             // Zakładana kartoteka ruszyła dalej: lista i propozycja pod odpowiedzią asystenta.
             invalidate('new-articles')

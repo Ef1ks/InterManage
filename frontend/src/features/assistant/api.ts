@@ -5,6 +5,7 @@ import type { AiUsageSummary } from '@/lib/types'
 
 import type { CodeProposal } from './code-links'
 import type { ArticleProposal } from './new-articles-api'
+import type { PluProposal } from './plu-codes'
 
 /** Artykuł, o który pytano: dane z karty artykułu z chwili odpowiedzi. */
 export type AssistantArticle = {
@@ -49,6 +50,7 @@ export type AssistantMessage = {
   articles: AssistantArticle[]
   codeProposals: CodeProposal[]
   articleProposals: ArticleProposal[]
+  pluProposals: PluProposal[]
   toolCalls: AssistantToolCall[]
   totalTokens: number | null
   createdAt: string

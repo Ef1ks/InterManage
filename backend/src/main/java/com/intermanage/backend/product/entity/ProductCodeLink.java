@@ -20,7 +20,8 @@ import jakarta.persistence.Table;
  * Zatwierdzone dopięcie kodu EAN do artykułu w Mercalys (V278, makro V282). Wpis mówi, że to zlecono: kod dopina makro
  * {@code CODE_LINK} ({@code jobId}), a czy kod jest już przy artykule, widać w kartotece i multikodach albo po oznaczeniu
  * jako zrobione. {@code failure}: powód, dla którego makro kodu nie dopięło. {@code noArticleAt}: karta artykułu
- * w Mercalys była pusta, artykuł zakłada plik CADBEZP ({@code fileItemId}). Anulowanie to znacznik.
+ * w Mercalys była pusta, artykuł zakłada plik CADBEZP ({@code fileItemId}). Anulowanie to znacznik. V286: opakowanie
+ * ({@code salePack}) i współczynnik ceny kodu promocyjnego ({@code priceFactor}).
  */
 @Entity
 @Table(name = "product_code_links")
@@ -83,15 +84,32 @@ public class ProductCodeLink {
     @Column(name = "sale_price", precision = 12, scale = 2)
     private BigDecimal salePrice;
 
+    @Column(name = "sale_pack", precision = 12, scale = 3, updatable = false)
+    private BigDecimal salePack;
+
+    @Column(name = "price_factor", precision = 10, scale = 3, updatable = false)
+    private BigDecimal priceFactor;
+
     protected ProductCodeLink() {
     }
 
     public ProductCodeLink(UUID storeId, String itm8, String ean, String name, boolean noDeposit, AppUser by) {
+        this(storeId, itm8, ean, name, noDeposit, null, null, by);
+    }
+
+    /**
+     * {@code salePack}: opakowanie kodu („Opak. sprzedaż”), {@code priceFactor}: współczynnik ceny kodu promocyjnego;
+     * puste = makro zostawia wartość, którą wstawia Mercalys.
+     */
+    public ProductCodeLink(UUID storeId, String itm8, String ean, String name, boolean noDeposit, BigDecimal salePack,
+            BigDecimal priceFactor, AppUser by) {
         this.storeId = storeId;
         this.itm8 = itm8;
         this.ean = ean;
         this.name = name;
         this.noDeposit = noDeposit;
+        this.salePack = salePack;
+        this.priceFactor = priceFactor;
         this.createdBy = by;
         this.createdAt = Instant.now();
     }
@@ -230,5 +248,13 @@ public class ProductCodeLink {
 
     public BigDecimal getSalePrice() {
         return salePrice;
+    }
+
+    public BigDecimal getSalePack() {
+        return salePack;
+    }
+
+    public BigDecimal getPriceFactor() {
+        return priceFactor;
     }
 }

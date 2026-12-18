@@ -75,4 +75,14 @@ class PluCardMacroTests {
                 "1", "83"));
         assertThat(other).doesNotContain("WEBSET|Mercalys|txtZ15").doesNotContain("WEBSET|Mercalys|txtZ16").doesNotContain("txtZ10_DateLimiteConso_TxtBox");
     }
+
+    @Test
+    void additionalScaleCodeOpensCardByCatalogEanAndChecksItm8() {
+        String macro = PluCardMacro.build(new PluCardMacro.Card("2400010000000", "TWAROG", null, null, null, null, "1",
+                "83", "5903154000078", "0000099006878"));
+        assertThat(macro).contains("WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a5903154000078{Enter}\r\n")
+                .contains("WEBVALUE|Mercalys|txtZ1_CodeITM_TxtBox|^0*99006878$")
+                .contains("WEBDBLROW|Mercalys|dgDetail|2400010000000|30000\r\n")
+                .doesNotContain("WEBVALUE|Mercalys|txtZ4_CodeEAN_TxtBox|^2400010000000$");
+    }
 }

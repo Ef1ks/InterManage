@@ -34,6 +34,66 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-18',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Napisz asystentowi „dodaj kod PLU do” i nazwę albo EAN artykułu: po „Tak, załóż” komputer sklepu dopnie artykułowi wolny kod 24 (jeśli go nie ma), założy w Mercalys kod PLU i pokaże jego numer, a potem zapyta o cenówkę. Gdy dołączysz zdjęcie etykiety, wpisze też skład, producenta i przechowywanie, tak jak Karta PLU w telefonie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent dopina kody wagi producenta, np. 29… z etykiety twarogu. Wcześniej odmawiał i odsyłał do kodu 24.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Towar na wagę z kodem producenta, którego jeszcze nie ma w kartotece (np. twaróg 2962528… przy znanym 2962526…), trafia do istniejącego artykułu po pierwszych 6 cyfrach albo po nazwie, zamiast dostać nowy kod i nową kartotekę. Po zatwierdzeniu dostawy komputer sklepu dopina ten kod w Mercalys, a artykułowi bez kodu 24 dokłada też wolny kod 24.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Dostawa zgłoszona drugi raz nie czeka już bez końca na fakturę, którą ma pierwsze zgłoszenie, także gdy numer zapisano inaczej (bez „(S)” albo „FS” z przodu, albo pierwszy raz podano numer zamówienia). Karta pokazuje „Zgłoszona drugi raz”, kto i kiedy zgłosił tamtą dostawę i czy jest już wprowadzona.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Gdy AI waha się między kilkoma podrodzinami nowego artykułu, dostaje drugie pytanie z podobnymi artykułami ze sklepu i ich cenami, i samo wybiera jedną. Na czas testów taki artykuł jest zawsze oznaczony do sprawdzenia, z powodem wyboru.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Liczba sztuk w opakowaniu najpierw porównuje cenę z faktury z ceną z ostatnich przyjęć artykułu. Jaja „10 szt”, „6 szt” czy przepiórcze „18 szt” przyjmowane dotąd po cenie całego opakowania nie są już dzielone na pojedyncze jajka (18 opakowań zamiast 180 sztuk). Zestaw promocyjny kilku takich samych opakowań, np. „Zestaw promo (3 op.)” jaj przepiórczych z własnym kodem, przyjmuje się jako 3 sztuki znanego artykułu zamiast nowego artykułu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zakup mięsa',
+        text: 'Zeskanowany dokument WZ od zakładu mięsnego trafia też do Przyjęcia dostaw jako dostawa do potwierdzenia, z zakładem jako dostawcą. Fakturę z bazy przypina do niej tak samo jak przy Krainie Ciast, gdy zakład ma kod z bazy. Ten sam WZ zeskanowany drugi raz albo zgłoszony już telefonem nie tworzy drugiej dostawy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Napisz asystentowi „dodaj kody promocyjne dla” i EAN artykułu: pokaże kody przeceny 30, 50 i 70% (kasa liczy 0,7, 0,5 i 0,3 ceny), a na prośbę także inne procenty. Kody, które artykuł już ma, pomija, a kaucję bierze z kodu priorytetowego. Po „Tak, dodaj” komputer sklepu dopisze kody w Mercalys, wydrukuje oczekujące etykiety, wyśle ceny na kasy i pobierze multikody, więc kolektor zna nowe kody bez dodatkowej aktualizacji.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Gdy kody artykułu mają różne opakowania (np. cały 4-pak i pojedyncza puszka), asystent pyta, dla którego dopiąć kod, a komputer sklepu wpisuje w Mercalys właściwe opakowanie. Kod do towaru, którego asystent nie potwierdził w danych (inny producent, inna marka), może dopiąć tylko kierownik i wyżej; pracownik dostaje odmowę.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Po dopięciu kodów komputer sklepu od razu pobiera multikody z Mercalys, więc kody szybciej oznaczają się jako będące przy artykule.',
+      },
+      {
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'Asystent AI',

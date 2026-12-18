@@ -861,6 +861,13 @@ PUT /{id} | Zatwierdzenie karty PLU
 POST /{id}/cancel | Anulowanie karty PLU
 POST /{id}/restore | Przywrócenie karty PLU
 
+== Kod PLU z asystenta | ~/plu-codes
+GET /{id} | Zlecenie kodu PLU
+POST | Założenie kodu PLU
+POST /{id}/retry | Ponowienie kodu PLU
+POST /{id}/cancel | Anulowanie kodu PLU
+POST /{id}/restore | Przywrócenie kodu PLU
+
 == Priorytety PLU | ~/plu-priorities
 GET | Raport priorytetów PLU
 PUT /automatic | Automatyczne priorytety PLU

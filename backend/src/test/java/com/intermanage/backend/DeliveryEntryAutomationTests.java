@@ -65,6 +65,33 @@ class DeliveryEntryAutomationTests {
     }
 
     @Test
+    void recentDeliveriesWinOverRetailPackContentInName() {
+        // Faktura Czachorowskiego FS 1505/MAG/12/2026: „10 szt” to zawartość opakowania jaj, nie karton.
+        DeliveryEntryService.Pack eggs = DeliveryEntryService.knownPack(new BigDecimal("8.50"), new BigDecimal("8.80"),
+                new BigDecimal("8.99"), "Jaja z wolnego wybiegu z kurnika  L 10 szt");
+        assertThat(eggs.size()).isEqualTo(1);
+        assertThat(eggs.flag()).isNull();
+        assertThat(DeliveryEntryService.knownPack(new BigDecimal("7.99"), new BigDecimal("6.99"),
+                new BigDecimal("7.99"), "Jaja przepiórcze ZŁOTY PTAK, 18 szt. (PLASTIK)").size()).isEqualTo(1);
+        assertThat(DeliveryEntryService.knownPack(new BigDecimal("9.75"), new BigDecimal("8.47"),
+                new BigDecimal("9.75"), "Jaja ekologiczne PREMIUM 10 szt kl M").size()).isEqualTo(1);
+        // Karton papierosów: przyjęcia po cenie paczki, więc dalej 10 (też przy cenie z kartoteki za karton).
+        assertThat(DeliveryEntryService.knownPack(new BigDecimal("204.60"), new BigDecimal("204.60"),
+                new BigDecimal("20.10"), "P.Ld Blue Super Line /10/ (26.50) TTT JTI B26").size()).isEqualTo(10);
+        // Zestaw promocyjny 3 opakowań tych samych jaj (nowy EAN): 3 sztuki artykułu z kartoteki, cena za zestaw niższa.
+        String set = "Zestaw promo (3 op.) Jaja przep. ZŁOTY PTAK";
+        assertThat(PackCount.cartonFromName(set)).isEqualTo(3);
+        assertThat(DeliveryEntryService.knownPack(new BigDecimal("21.99"), null, null, set).size()).isEqualTo(3);
+        assertThat(DeliveryEntryService.knownPack(new BigDecimal("21.99"), new BigDecimal("6.99"),
+                new BigDecimal("7.99"), set).size()).isEqualTo(3);
+        assertThat(PackCount.fromName("WORKI NA SMIECI OPAK 60L")).isNull();
+        assertThat(PackCount.fromName("Jaja przepiórcze ZŁOTY PTAK, 18 szt. (PLASTIK)")).isEqualTo(18);
+        // Bez przyjęć jak dotąd: nazwa przed kartoteką, z uwagą.
+        assertThat(DeliveryEntryService.knownPack(new BigDecimal("8.50"), new BigDecimal("8.80"), null,
+                "Jaja L 10 szt").flag()).contains("podaje 10");
+    }
+
+    @Test
     void weighedArticleTakesKilogramsFromInvoiceName() {
         // Faktura Karbo FAS/0577/12/26: cena zakupu z kartoteki (7,90 i 11,70 zł) dawała 9 i 8 kg.
         assertThat(DeliveryEntryService.weightPack("Papryka czerwona kl.I -5kg (Hiszpania)",

@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -30,6 +31,7 @@ import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.product.service.ProductCodeLinkMacroService;
+import com.intermanage.backend.product.service.ProductCodeLinkService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -61,6 +63,9 @@ class ProductCodeLinkMacroIntegrationTests {
 
     @Autowired
     ProductCodeLinkMacroService macroService;
+
+    @Autowired
+    ProductCodeLinkService codeLinks;
 
     private Cookie owner;
     private String storeId;
@@ -223,6 +228,92 @@ class ProductCodeLinkMacroIntegrationTests {
         await(() -> jdbc.queryForObject("select job_id is not null and no_article_at is null from product_code_links "
                 + "where id = ?::uuid", Boolean.class, linkId));
         assertThat(jobOf(linkId)).isNotEqualTo(job);
+    }
+
+    @Test
+    void promoCodesSkipExistingAndCarryPackAndFactor() throws Exception {
+        String codes = codeImport();
+        code(codes, MIX, MIX_EAN, true, "1", "1");
+        // Kod -30% już jest: zostają -50% i -70%.
+        code(codes, MIX, "3000398100013", false, "1", "0.7");
+
+        ProductCodeLinkService.PromoPlan plan = codeLinks.promoPlan(UUID.fromString(storeId), MIX_EAN, List.of(),
+                null);
+        assertThat(plan.product().getItm8()).isEqualTo(MIX);
+        assertThat(plan.packs()).isEmpty();
+        assertThat(plan.codes()).extracting(ProductCodeLinkService.PromoCode::ean)
+                .containsExactly("3000398100013", "5000398100011", "7000398100019");
+        assertThat(plan.codes()).extracting(ProductCodeLinkService.PromoCode::state).containsExactly(
+                ProductCodeLinkService.PromoState.PRESENT, ProductCodeLinkService.PromoState.NEW,
+                ProductCodeLinkService.PromoState.NEW);
+        assertThat(plan.codes().get(2).priceFactor()).isEqualByComparingTo("0.3");
+
+        // Współczynnik niezgodny z początkiem kodu (50… = 0,5).
+        mvc.perform(post(links("/batch")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codes\":[{\"itm8\":\"" + MIX + "\",\"ean\":\"5000398100011\","
+                                + "\"salePack\":1,\"priceFactor\":0.7}]}"))
+                .andExpect(status().isBadRequest());
+        String body = mvc.perform(post(links("/batch")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codes\":[{\"itm8\":\"" + MIX + "\",\"ean\":\"5000398100011\","
+                                + "\"salePack\":1,\"priceFactor\":0.5},{\"itm8\":\"" + MIX + "\","
+                                + "\"ean\":\"7000398100019\",\"salePack\":1,\"priceFactor\":0.3}]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].priceFactor").value(0.5))
+                .andExpect(jsonPath("$[1].salePack").value(1))
+                .andReturn().getResponse().getContentAsString();
+        String job = jobOf(JsonPath.read(body, "$[0].id"));
+        String macro = jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class,
+                job);
+        assertThat(macro).contains("WEBKEY|Mercalys|txnZ08_Conditionnement_TxtBox|^a1{Tab}")
+                .contains("WEBKEY|Mercalys|txnZ09_Coefficient_TxtBox|^a0,5{Tab}")
+                .contains("WEBVALUE|Mercalys|txnZ09_Coefficient_TxtBox|^\\s*0*[,.]50*\\s*$|")
+                .contains("WEBKEY|Mercalys|txnZ09_Coefficient_TxtBox|^a0,3{Tab}")
+                // Kaucja zawsze z kodu priorytetowego.
+                .contains("^a%KAUCJA%");
+
+        // Po dopięciu: multikody z Mercalys, żeby kolektor i zlecenia dostały nowe kody.
+        agentPost(agent, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+        agentPost(agent, "/macro-jobs/" + job + "/finish",
+                "{\"ok\":true,\"message\":\"Dopięto 5000398100011\\nDopięto 7000398100019\"}")
+                .andExpect(status().isNoContent());
+        await(() -> jdbc.queryForObject("select count(*) = 1 from agent_macro_jobs where store_id = ?::uuid "
+                + "and kind = 'DATA_UPDATE' and title = 'Multikody po dopięciu kodów'", Boolean.class, storeId));
+    }
+
+    @Test
+    void promoCodesAskWhichPackWhenCodesDiffer() {
+        String codes = codeImport();
+        code(codes, MIX, MIX_EAN, true, "1", "1");
+        code(codes, MIX, "5900398100205", false, "0.25", "1");
+        UUID store = UUID.fromString(storeId);
+
+        ProductCodeLinkService.PromoPlan choice = codeLinks.promoPlan(store, MIX, List.of(30), null);
+        assertThat(choice.codes()).isEmpty();
+        assertThat(choice.packs()).extracting(ProductCodeLinkService.PackOption::ean)
+                .containsExactly(MIX_EAN, "5900398100205");
+
+        ProductCodeLinkService.PromoPlan single = codeLinks.promoPlan(store, MIX, List.of(30),
+                new BigDecimal("0.25"));
+        assertThat(single.baseEan()).isEqualTo("5900398100205");
+        assertThat(single.pack()).isEqualByComparingTo("0.25");
+        assertThat(single.codes().getFirst().ean()).startsWith("300039810020");
+    }
+
+    private String codeImport() {
+        return jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, report_generated_at, total_rows, created_count,
+                    updated_count, missing_count)
+                values (?::uuid, 'multikody.xlsx', now(), 1, 1, 0, 0) returning id::text""", String.class, storeId);
+    }
+
+    private void code(String codeImport, String itm8, String ean, boolean prio, String pack, String factor) {
+        jdbc.update("""
+                insert into product_codes (store_id, itm8, ean, name, prio, sale_pack, price_factor, deposit_code,
+                    first_import_id, last_import_id)
+                values (?::uuid, ?, ?, 'WODKA', ?, ?::numeric, ?::numeric, 30, ?::uuid, ?::uuid)""",
+                storeId, itm8, ean, prio, pack, factor, codeImport, codeImport);
     }
 
     private String create(String ean) throws Exception {

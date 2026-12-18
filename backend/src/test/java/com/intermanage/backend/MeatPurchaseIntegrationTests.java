@@ -313,6 +313,43 @@ class MeatPurchaseIntegrationTests {
                 .andExpect(jsonPath("$[1].name").value("KMINEK MIELONY"));
     }
 
+    @Test
+    void scannedDocumentWaitsForConfirmationInDeliveryIntake() throws Exception {
+        jdbc.update("update stores set test_mode = true where id = ?::uuid", storeA);
+        when(reader.read(any(), anyString(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(
+                "WALDI ZAKŁADY MIĘSNE", "7880012512", null, null, 0, "WZ 18070/10/2026", LocalDate.of(2026, 10, 27),
+                LocalDate.of(2026, 10, 28), List.of(new MeatScanReader.Line("Filet z kurczaka-luz *A", null,
+                        new BigDecimal("13.49"), false, null, 0))));
+        String scan = mvc.perform(multipart(url(storeA, "/scan")).file(jpg()).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String scanId = JsonPath.read(scan, "$.scanId");
+
+        // Dostawa do potwierdzenia: zakład mięsny jako dostawca (fakturę przypnie refaktura bazy z jego kodem).
+        mvc.perform(get("/api/stores/" + storeA + "/deliveries/" + scanId).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NEW"))
+                .andExpect(jsonPath("$.kind").value("DOCUMENT"))
+                .andExpect(jsonPath("$.supplier.id").value(waldiA))
+                .andExpect(jsonPath("$.documentNumber").value("WZ 18070/10/2026"))
+                .andExpect(jsonPath("$.documentDate").value("2026-10-28"))
+                .andExpect(jsonPath("$.photos", hasSize(1)));
+
+        // Ten sam WZ zeskanowany drugi raz (też jako PDF) nie robi drugiej dostawy.
+        mvc.perform(multipart(url(storeA, "/scan")).file(pdf()).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        // Sklep bez trybu testowego nie ma przyjęcia dostaw.
+        mvc.perform(multipart(url(storeB, "/scan")).file(jpg()).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select count(*) from deliveries where store_id in (?::uuid, ?::uuid)",
+                Integer.class, storeA, storeB)).isEqualTo(1);
+    }
+
+    private static MockMultipartFile jpg() {
+        return new MockMultipartFile("file", "wz.jpg", "image/jpeg",
+                new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10});
+    }
+
     private static MockMultipartFile pdf() {
         return new MockMultipartFile("file", "Scan_0004.pdf", "application/pdf", PDF);
     }

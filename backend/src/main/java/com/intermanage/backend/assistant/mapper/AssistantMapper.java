@@ -14,6 +14,7 @@ import com.intermanage.backend.assistant.dto.AssistantCodeProposal;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
 import com.intermanage.backend.assistant.dto.AssistantMessageResponse;
+import com.intermanage.backend.assistant.dto.AssistantPluProposal;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
 import com.intermanage.backend.assistant.entity.AssistantConversation;
 import com.intermanage.backend.assistant.entity.AssistantMessage;
@@ -40,9 +41,10 @@ public interface AssistantMapper {
     @Mapping(target = "photos", source = "photos")
     @Mapping(target = "codeProposals", source = "codeProposals")
     @Mapping(target = "articleProposals", source = "articleProposals")
+    @Mapping(target = "pluProposals", source = "pluProposals")
     AssistantMessageResponse toMessage(AssistantMessage message, List<UUID> photos, List<AssistantArticle> articles,
             List<AssistantCodeProposal> codeProposals, List<AssistantArticleProposal> articleProposals,
-            List<AssistantToolCall> toolCalls);
+            List<AssistantPluProposal> pluProposals, List<AssistantToolCall> toolCalls);
 
     @Mapping(target = "itm8", source = "article.itm8")
     @Mapping(target = "ean", source = "article.ean")

@@ -228,6 +228,62 @@ public class DeliveryIntakeService {
         return response(saved, attached, principal);
     }
 
+    /** WZ zeskanowany w Zakupie mięsa: id skanu, plik i odczyt (dostawca z listy albo nazwa i NIP z dokumentu). */
+    public record ScannedDocument(UUID id, UUID storeId, byte[] content, String contentType, UUID supplierId,
+            String supplierName, String supplierNip, String documentNumber, LocalDate documentDate, UUID userId) {
+    }
+
+    /**
+     * Dostawa „Do potwierdzenia” z WZ zeskanowanego w Zakupie mięsa (2026-12-18), tylko w sklepie w trybie testowym.
+     * Id dostawy = id skanu. Zakład mięsny jest dostawcą, a fakturę wystawia baza SCA PR, więc fakturę przypina
+     * refaktura bazy z kodem zakładu (okno „Kody z bazy”), jak u Krainy Ciast. Bez dostawcy i nazwy albo gdy ten
+     * dokument tego dostawcy jest już zgłoszony (skan drugi raz, zgłoszenie z telefonu) dostawa nie powstaje.
+     * Zdjęcie idzie do dostawy, PDF nie (dostawa ma tylko zdjęcia).
+     */
+    public void fromScannedDocument(ScannedDocument scan) {
+        Store store = stores.findById(scan.storeId()).orElse(null);
+        if (store == null || !store.isTestMode()) {
+            return;
+        }
+        transaction.executeWithoutResult(status -> {
+            if (deliveries.existsById(scan.id())) {
+                return;
+            }
+            Supplier supplier = scan.supplierId() == null ? null
+                    : suppliers.findInStore(scan.storeId(), scan.supplierId()).orElse(null);
+            String name = supplier != null ? null : blankToNull(scan.supplierName());
+            String nip = supplier != null ? null : DeliveryInvoiceService.nip(scan.supplierNip());
+            String number = blankToNull(scan.documentNumber());
+            if (supplier == null && name == null || reported(scan.storeId(), supplier, nip, number)) {
+                return;
+            }
+            Delivery delivery = new Delivery(scan.id(), scan.storeId(), DeliveryKind.DOCUMENT,
+                    users.getReferenceById(scan.userId()));
+            delivery.supplier(supplier, name, nip, supplier != null);
+            delivery.document(number, scan.documentDate());
+            Delivery saved = deliveries.saveAndFlush(delivery);
+            if (scan.contentType() != null && scan.contentType().startsWith("image/")) {
+                UUID photoId = save(scan.storeId(), DeliveryPhotoKind.DOCUMENT, scan.contentType(), scan.content(),
+                        scan.userId());
+                photos.findById(photoId).orElseThrow().attach(saved);
+            }
+        });
+    }
+
+    /** Ten numer dokumentu tego sprzedawcy zgłoszony w ostatnich 14 dniach (bez anulowanych). */
+    private boolean reported(UUID storeId, Supplier supplier, String nip, String number) {
+        if (number == null) {
+            return false;
+        }
+        String sellerNip = supplier != null ? DeliveryInvoiceService.nip(supplier.getNip()) : nip;
+        Instant now = Instant.now();
+        return deliveries.findNumberedBetween(storeId, now.minus(Duration.ofDays(14)), now.plusSeconds(60)).stream()
+                .filter(other -> supplier != null && other.getSupplier() != null
+                        && other.getSupplier().getId().equals(supplier.getId())
+                        || sellerNip != null && sellerNip.equals(DeliveryInvoiceService.sellerNip(other)))
+                .anyMatch(other -> DeliveryInvoiceService.sameNumber(number, other.getDocumentNumber()));
+    }
+
     @Transactional(readOnly = true)
     public List<DeliveryResponse> list(UUID storeId, Integer days, AppUserPrincipal principal) {
         testStore(storeId);

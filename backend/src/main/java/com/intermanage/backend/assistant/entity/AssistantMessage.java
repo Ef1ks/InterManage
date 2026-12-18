@@ -47,6 +47,10 @@ public class AssistantMessage {
     @Column(name = "article_proposals", updatable = false, columnDefinition = "text")
     private String articleProposals;
 
+    /** Propozycje kodu PLU (JSON, V287). */
+    @Column(name = "plu_proposals", updatable = false, columnDefinition = "text")
+    private String pluProposals;
+
     @Column(name = "total_tokens", updatable = false)
     private Integer totalTokens;
 
@@ -57,7 +61,8 @@ public class AssistantMessage {
     }
 
     public AssistantMessage(UUID conversationId, AssistantRole role, String content, String articles,
-            String toolCalls, String codeProposals, String articleProposals, Integer totalTokens) {
+            String toolCalls, String codeProposals, String articleProposals, String pluProposals,
+            Integer totalTokens) {
         this.conversationId = conversationId;
         this.role = role;
         this.content = content;
@@ -65,6 +70,7 @@ public class AssistantMessage {
         this.toolCalls = toolCalls;
         this.codeProposals = codeProposals;
         this.articleProposals = articleProposals;
+        this.pluProposals = pluProposals;
         this.totalTokens = totalTokens;
         this.createdAt = Instant.now();
     }
@@ -95,6 +101,10 @@ public class AssistantMessage {
 
     public String getCodeProposals() {
         return codeProposals;
+    }
+
+    public String getPluProposals() {
+        return pluProposals;
     }
 
     public String getArticleProposals() {

@@ -35,7 +35,12 @@ public interface DeliveryEntryAssistant {
         }
     }
 
-    record LinkQuestion(int no, String invoiceName, String code, BigDecimal unitNet, List<Candidate> candidates) {
+    /**
+     * {@code pack}: ile jednakowych opakowań jest w jednostce z faktury (zestaw, karton), gdy wiadomo; {@code unitNet}
+     * to wtedy cena jednego.
+     */
+    record LinkQuestion(int no, String invoiceName, String code, BigDecimal unitNet, Integer pack,
+            List<Candidate> candidates) {
     }
 
     /** Pozycja → ITM8 wybranego kandydata; brak klucza = żaden nie pasuje na pewno. */
@@ -61,4 +66,31 @@ public interface DeliveryEntryAssistant {
      * Pozycja → krótki powód; brak klucza = artykuł pasuje albo model nie jest pewny.
      */
     Map<Integer, String> mismatches(String supplierName, List<CheckQuestion> questions);
+
+    /**
+     * Propozycja podrodziny nowego artykułu: kod, ścieżka nomenklatury („01 DELIKATESY > 0101 … > 010101 …”), skąd
+     * propozycja (MODEL, NAMES, PRODUCER), ile artykułów tego dostawcy w niej jest i przykładowe artykuły z ceną.
+     */
+    record SubfamilyOption(String code, String path, List<String> sources, int supplierArticles,
+            List<String> examples) {
+    }
+
+    /**
+     * Nowy artykuł, dla którego pierwsze zapytanie dało kilka podrodzin bez pewnej. {@code unitNet}: cena zakupu
+     * sztuki (po opakowaniu zbiorczym), {@code name} i {@code brand}: propozycja nazwy i marki.
+     */
+    record SubfamilyQuestion(int no, String invoiceName, String ean, String invoiceUnit, BigDecimal unitNet,
+            String name, String brand, List<SubfamilyOption> options) {
+    }
+
+    record SubfamilyChoice(String code, String reason) {
+    }
+
+    /**
+     * Drugie zapytanie: wybór jednej z {@code options} z pełnym kontekstem. Pozycja → wybrana podrodzina (tylko kod
+     * z opcji) z krótkim powodem; brak klucza = model nie jest pewny.
+     */
+    default Map<Integer, SubfamilyChoice> subfamilies(String supplierName, List<SubfamilyQuestion> questions) {
+        return Map.of();
+    }
 }

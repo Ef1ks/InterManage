@@ -205,7 +205,9 @@ public class DeliveryProgressService {
      * {@link #DUPLICATE_WINDOW}, która ma fakturę albo wprowadzanie, a gdy obie czekają, zgłoszona wcześniej. Dostawy
      * znanych, różnych sprzedawców (NIP) nie są duplikatem. Przykład: Specjał F6826C/21303 zgłoszony dwa razy w minutę,
      * raz z dostawcą wpisanym ręcznie bez NIP-u; druga dostała fakturę, a pierwsza wisiała „czeka na fakturę”.
-     * Wynik: id dostawy → tamta dostawa.
+     * Liczy się też numer faktury przypiętej już do innej dostawy (2026-12-18, Adkonis: pierwsze zgłoszenie z numerem
+     * zamówienia „Zk 420/12/2026” dostało FS 263/MAG/12/2026, drugie podało „263/MAG/12/2026”). Wynik: id dostawy →
+     * tamta dostawa.
      */
     private Map<UUID, Delivery> duplicates(UUID storeId, Collection<Delivery> found) {
         List<Delivery> waiting = found.stream().filter(DeliveryProgressService::waitingForInvoice)
@@ -228,7 +230,39 @@ public class DeliveryProgressService {
                             .thenComparing(Delivery::getCreatedAt))
                     .ifPresent(other -> result.put(delivery.getId(), other));
         }
+        addByInvoiceNumber(storeId, waiting, from, to, result);
         return result;
+    }
+
+    /** Dostawa zgłoszona drugi raz (patrz {@link #duplicates}): nie bierze faktury po dacie ani przez AI. */
+    @Transactional(readOnly = true)
+    public boolean reportedAgain(Delivery delivery) {
+        return !duplicates(delivery.getStoreId(), List.of(delivery)).isEmpty();
+    }
+
+    /** Numer z samych cyfr pomijamy: bywa numerem WZ, a nie tej faktury (Berthold: FS 90 za WZ 89). */
+    private void addByInvoiceNumber(UUID storeId, List<Delivery> waiting, Instant from, Instant to,
+            Map<UUID, Delivery> result) {
+        List<Delivery> left = waiting.stream().filter(delivery -> !result.containsKey(delivery.getId()))
+                .filter(delivery -> certainNote(delivery) && sellerNip(delivery) != null).toList();
+        if (left.isEmpty()) {
+            return;
+        }
+        List<DeliveryRepository.LinkedInvoice> linked = deliveries.findLinkedInvoices(storeId,
+                left.stream().map(DeliveryProgressService::sellerNip).collect(Collectors.toSet()), from, to);
+        Map<UUID, UUID> otherOf = new HashMap<>();
+        for (Delivery delivery : left) {
+            linked.stream().filter(row -> row.getSellerNip().equals(sellerNip(delivery)))
+                    .filter(row -> DeliveryInvoiceService.isInvoiceNumber(row.getInvoiceNumber(),
+                            delivery.getDocumentNumber()))
+                    .findFirst().ifPresent(row -> otherOf.put(delivery.getId(), row.getDeliveryId()));
+        }
+        if (otherOf.isEmpty()) {
+            return;
+        }
+        Map<UUID, Delivery> others = deliveries.findAllById(Set.copyOf(otherOf.values())).stream()
+                .collect(Collectors.toMap(Delivery::getId, Function.identity()));
+        otherOf.forEach((id, other) -> result.put(id, others.get(other)));
     }
 
     static boolean isDuplicateOf(Delivery delivery, Delivery other) {
@@ -263,12 +297,15 @@ public class DeliveryProgressService {
         return digits.isEmpty() ? null : digits;
     }
 
-    /** Numer dokumentu do porównania: same litery i cyfry, wielkie; {@code null} dla krótszego niż 4 znaki. */
+    /**
+     * Numer dokumentu do porównania: same litery i cyfry, wielkie, bez przedrostka w nawiasie („(S)FS-330946” i
+     * „FS-330946” to ten sam dokument); {@code null} dla krótszego niż 4 znaki.
+     */
     static String numberKey(String number) {
         if (number == null) {
             return null;
         }
-        String key = number.replaceAll("[^\\p{L}\\p{N}]", "").toUpperCase(Locale.ROOT);
+        String key = DeliveryInvoiceService.withoutPrefix(number).replaceAll("[^\\p{L}\\p{N}]", "").toUpperCase(Locale.ROOT);
         return key.length() < DUPLICATE_MIN_LENGTH ? null : key;
     }
 

@@ -43,6 +43,7 @@ import {
 import { CodeLinksDialog, CodeProposals, useCodeLinks } from './code-links'
 import { NewArticleProposals, NewArticlesDialog } from './new-articles'
 import { useNewArticles } from './new-articles-api'
+import { PluProposals } from './plu-codes'
 
 const EXAMPLES = [
   'Ile sprzedało się wódki Ogiński od 1 do 30 listopada?',
@@ -639,6 +640,7 @@ function AnswerBlock({
       {message.articleProposals.length > 0 && (
         <NewArticleProposals storeId={storeId} proposals={message.articleProposals} />
       )}
+      {message.pluProposals.length > 0 && <PluProposals storeId={storeId} proposals={message.pluProposals} />}
       {message.articles.map((article) => (
         // Karta po prawej działa w sklepie rozmowy, więc artykuł z innego sklepu jej nie otwiera.
         <ArticleFacts

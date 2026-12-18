@@ -8,7 +8,7 @@ import com.intermanage.backend.assistant.entity.AssistantRole;
 
 /**
  * Wiadomość rozmowy; przy pytaniu id zdjęć, przy odpowiedzi artykuły, o które pytano, propozycje dopięcia kodu
- * i założenia kartoteki oraz sprawdzone dane.
+ * i założenia kartoteki, propozycje kodu PLU oraz sprawdzone dane.
  */
 public record AssistantMessageResponse(
         UUID id,
@@ -18,6 +18,7 @@ public record AssistantMessageResponse(
         List<AssistantArticle> articles,
         List<AssistantCodeProposal> codeProposals,
         List<AssistantArticleProposal> articleProposals,
+        List<AssistantPluProposal> pluProposals,
         List<AssistantToolCall> toolCalls,
         Integer totalTokens,
         Instant createdAt) {

@@ -1,6 +1,9 @@
 package com.intermanage.backend.product.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -10,12 +13,14 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.PairEan;
+import com.intermanage.backend.common.component.ScaleCode;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.plucard.component.LabelBarcodes;
 import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
@@ -48,9 +53,46 @@ public class ProductCodeLinkService {
     private static final int MIN_SHARED_DIGITS = 8;
     /** Początek kodu wspólny dla tylu artykułów nic nie mówi (duży producent). */
     private static final int MAX_SHARED_ARTICLES = 60;
+    /** Najkrótszy prefiks firmy GS1 w Polsce: 590 i 4 cyfry. */
+    private static final int PRODUCER_DIGITS = 7;
+
+    /** Najmniejszy i największy procent obniżki kodu promocyjnego (prefiks kodu). */
+    public static final int MIN_PERCENT = 10;
+    public static final int MAX_PERCENT = 95;
+    /** Domyślne kody promocyjne: obniżka o 30, 50 i 70%. */
+    public static final List<Integer> DEFAULT_PERCENTS = List.of(30, 50, 70);
 
     /** Artykuł, który ma teraz ten kod. */
     public record CodeOwner(String itm8, String name) {
+    }
+
+    /** Opakowanie, w którym artykuł ma kody: wartość „Opak. sprzedaż”, przykładowy kod i jego nazwa. */
+    public record PackOption(BigDecimal pack, String ean, String name) {
+    }
+
+    /** Stan kodu promocyjnego: nowy (do dopięcia), już przy artykule, przy innym artykule albo czeka na dopięcie. */
+    public enum PromoState {
+        NEW, PRESENT, OTHER_ARTICLE, WAITING
+    }
+
+    /** Kod promocyjny: kod, procent obniżki, współczynnik ceny, stan i artykuł, który go ma (inny artykuł). */
+    public record PromoCode(String ean, int percent, BigDecimal priceFactor, PromoState state, String owner) {
+    }
+
+    /**
+     * Kody promocyjne artykułu. {@code packs} niepuste: kody artykułu mają różne opakowania, a osoba nie wybrała, z
+     * którego robić kody (wtedy {@code codes} puste). {@code baseEan}: kod, z którego powstały kody, {@code pack}: jego
+     * opakowanie (puste = nieznane).
+     */
+    public record PromoPlan(Product product, String baseEan, BigDecimal pack, List<PackOption> packs,
+            List<PromoCode> codes) {
+    }
+
+    /**
+     * Kody rozliczone po makrze dopięcia albo oznaczone jako dopięte ręcznie: {@code linked} dopięte, {@code failed}
+     * niedopięte z powodem (pominięte, makro przerwane, pusta karta artykułu).
+     */
+    public record Settled(UUID storeId, List<UUID> linked, Map<UUID, String> failed) {
     }
 
     /** Artykuł z kodem tego samego producenta: wspólne pierwsze cyfry i liczba kodów artykułu (dużo = MIX). */
@@ -63,10 +105,12 @@ public class ProductCodeLinkService {
     private final ProductImportRepository imports;
     private final AppUserRepository users;
     private final ProductCodeLinkMapper mapper;
+    private final ApplicationEventPublisher events;
 
     public ProductCodeLinkService(ProductCodeLinkRepository links, ProductRepository products,
             ProductCodeRepository productCodes, ProductImportRepository imports, AppUserRepository users,
-            ProductCodeLinkMapper mapper) {
+            ProductCodeLinkMapper mapper, ApplicationEventPublisher events) {
+        this.events = events;
         this.links = links;
         this.products = products;
         this.productCodes = productCodes;
@@ -89,6 +133,60 @@ public class ProductCodeLinkService {
     /** Kod sklepu albo wagi (od 2) jest w każdym sklepie inny i nie należy do jednego towaru. */
     public static boolean isOfficial(String ean) {
         return PairEan.of(ean) != null;
+    }
+
+    /**
+     * Kod do dopięcia z kodu podanego przez osobę: kod wagi producenta z etykiety (z wagą w środku) jako jego wzór
+     * ({@link ScaleCode#producerTemplate}, Mercalys przyjmuje go bez pytania o cyfrę kontrolną), inny jak
+     * {@link #normalize}.
+     */
+    public static String linkCode(String raw) {
+        String template = ScaleCode.producerTemplate(raw == null ? null : raw.replaceAll("\\s", ""));
+        return template != null ? template : normalize(raw);
+    }
+
+    /** Artykuł z kodem wagi tego samego towaru producenta (wspólne pierwsze 6 cyfr wzoru) i te jego kody. */
+    public record ScaleMatch(String itm8, String name, String brand, List<String> codes) {
+    }
+
+    /**
+     * Artykuły najnowszego raportu z wzorem kodu wagi producenta o tym samym początku co {@code template} (6 cyfr):
+     * producent zmienia czasem ostatnią cyfrę wzoru, a towar zostaje ten sam.
+     */
+    @Transactional(readOnly = true)
+    public List<ScaleMatch> sameScaleFamily(UUID storeId, String template) {
+        if (!ScaleCode.isProducerTemplate(template)) {
+            return List.of();
+        }
+        String family = ScaleCode.family(template.replaceFirst("^0+", ""));
+        UUID newestReport = newestReport(storeId);
+        List<String> itm8s = products.findItm8sByCodePrefix(storeId, family, ProductSearch.codeRangeEnd(family));
+        if (newestReport == null || itm8s.isEmpty() || itm8s.size() > MAX_SHARED_ARTICLES) {
+            return List.of();
+        }
+        Map<String, Product> inReport = new LinkedHashMap<>();
+        Map<String, List<String>> codes = new LinkedHashMap<>();
+        for (Product product : products.findByStoreIdAndItm8In(storeId, itm8s)) {
+            if (inReport(product, newestReport)) {
+                inReport.put(product.getItm8(), product);
+                codes.computeIfAbsent(product.getItm8(), key -> new ArrayList<>()).add(product.getEan());
+            }
+        }
+        if (inReport.isEmpty()) {
+            return List.of();
+        }
+        productCodes.findCurrentByItm8s(storeId, List.copyOf(inReport.keySet()))
+                .forEach(code -> codes.computeIfAbsent(code.getItm8(), key -> new ArrayList<>()).add(code.getEan()));
+        List<ScaleMatch> result = new ArrayList<>();
+        inReport.forEach((itm8, product) -> {
+            List<String> same = codes.getOrDefault(itm8, List.of()).stream().filter(code -> code != null)
+                    .map(code -> code.strip().replaceFirst("^0+", "")).distinct()
+                    .filter(code -> ScaleCode.isProducerTemplate(code) && code.startsWith(family)).sorted().toList();
+            if (!same.isEmpty()) {
+                result.add(new ScaleMatch(itm8, product.getName(), product.getBrand(), same));
+            }
+        });
+        return result;
     }
 
     /** Artykuły, które mają ten kod teraz (kartoteka i multikody). */
@@ -132,10 +230,48 @@ public class ProductCodeLinkService {
         return List.copyOf(found.values());
     }
 
-    /** Czy kod można dopiąć do artykułu; zwraca artykuł, a przeszkoda to wyjątek z powodem po polsku. */
+    /**
+     * Czy kod ma ten sam początek (prefiks firmy GS1, co najmniej {@value #PRODUCER_DIGITS} cyfr) co któryś kod
+     * artykułu: kod tego samego producenta.
+     */
+    @Transactional(readOnly = true)
+    public boolean sameProducer(UUID storeId, Product product, String ean) {
+        if (ScaleCode.isProducerTemplate(ean)) {
+            return sameScaleFamily(storeId, ean.strip().replaceFirst("^0+", "")).stream()
+                    .anyMatch(match -> match.itm8().equals(product.getItm8()));
+        }
+        String key = thirteen(ean);
+        if (key.length() != EAN_LENGTH) {
+            return false;
+        }
+        List<String> codes = new ArrayList<>();
+        if (product.getEan() != null) {
+            codes.add(product.getEan());
+        }
+        productCodes.findCurrentByItm8s(storeId, List.of(product.getItm8())).forEach(code -> codes.add(code.getEan()));
+        return codes.stream().map(ProductCodeLinkService::thirteen)
+                .anyMatch(code -> code.length() == EAN_LENGTH && isOfficial(code)
+                        && code.regionMatches(0, key, 0, PRODUCER_DIGITS));
+    }
+
+    private static String thirteen(String code) {
+        String digits = code == null ? "" : code.replaceAll("\\D", "");
+        return digits.length() < EAN_LENGTH ? "0".repeat(EAN_LENGTH - digits.length()) + digits
+                : digits.replaceFirst("^0+(?=\\d{13}$)", "");
+    }
+
+    /**
+     * Czy kod można dopiąć do artykułu; zwraca artykuł, a przeszkoda to wyjątek z powodem po polsku. Kod wagi
+     * producenta tylko jako wzór (7 cyfr i zera).
+     */
     @Transactional(readOnly = true)
     public Product check(UUID storeId, String itm8, String ean) {
-        if (!isOfficial(ean)) {
+        return check(storeId, itm8, ean, false);
+    }
+
+    /** {@code storeCode}: wolny kod 24 sklepu, który serwer sam dopina do artykułu na prośbę o kod PLU. */
+    private Product check(UUID storeId, String itm8, String ean, boolean storeCode) {
+        if (!isOfficial(ean) && !ScaleCode.isProducerTemplate(ean) && !(storeCode && ScaleCode.isStoreCode(ean))) {
             throw ApiException.badRequest("Kod " + ean + " to kod wagi albo sklepu (zaczyna się od 2). "
                     + "Takiego kodu nie dopina się do artykułu");
         }
@@ -176,11 +312,173 @@ public class ProductCodeLinkService {
     /** Zlecenie dopięcia; makro rusza osobno ({@code ProductCodeLinkMacroService.start}). */
     @Transactional
     public ProductCodeLink create(UUID storeId, String itm8, String rawEan, boolean noDeposit, UUID userId) {
-        String ean = normalize(rawEan);
+        return create(storeId, itm8, rawEan, noDeposit, null, null, userId);
+    }
+
+    /**
+     * Zlecenie z opakowaniem ({@code salePack}) i współczynnikiem ceny kodu promocyjnego ({@code priceFactor}); kod
+     * promocyjny musi mieć współczynnik zgodny ze swoim początkiem (30… = 0,7).
+     */
+    @Transactional
+    public ProductCodeLink create(UUID storeId, String itm8, String rawEan, boolean noDeposit, BigDecimal salePack,
+            BigDecimal priceFactor, UUID userId) {
+        String ean = linkCode(rawEan);
         Product product = check(storeId, itm8, ean);
+        BigDecimal factor = priceFactor == null || priceFactor.compareTo(BigDecimal.ONE) >= 0 ? null
+                : priceFactor.setScale(3, RoundingMode.HALF_UP);
+        if (factor != null && factor.compareTo(factor(Integer.parseInt(ean.substring(0, 2)))) != 0) {
+            throw ApiException.badRequest("Kod promocyjny " + ean + " ma współczynnik ceny "
+                    + factor(Integer.parseInt(ean.substring(0, 2))).stripTrailingZeros().toPlainString()
+                    + " (obniżka o " + ean.substring(0, 2) + "%), a nie " + factor.stripTrailingZeros().toPlainString());
+        }
         requireFree(storeId, ean, null);
         return links.saveAndFlush(new ProductCodeLink(storeId, product.getItm8(), ean, product.getName(), noDeposit,
+                salePack == null ? null : salePack.setScale(3, RoundingMode.HALF_UP), factor,
                 users.getReferenceById(userId)));
+    }
+
+    /**
+     * Wolny kod 24 sklepu do dopięcia artykułowi, który ma dostać kod PLU, a kodu 24 nie ma. Opakowanie 1 i kaucja
+     * kodu priorytetowego jak przy każdym dopięciu.
+     */
+    @Transactional
+    public ProductCodeLink createStoreCode(UUID storeId, String itm8, String ean, UUID userId) {
+        String code = "0".repeat(Math.max(0, EAN_LENGTH - ean.strip().length())) + ean.strip();
+        Product product = check(storeId, itm8, code, true);
+        requireFree(storeId, code, null);
+        return links.saveAndFlush(new ProductCodeLink(storeId, product.getItm8(), code, product.getName(), false, null,
+                null, users.getReferenceById(userId)));
+    }
+
+    /** Współczynnik ceny kodu promocyjnego: obniżka o {@code percent}% (30 → 0,7). */
+    public static BigDecimal factor(int percent) {
+        return BigDecimal.valueOf(100 - percent).movePointLeft(2).setScale(3, RoundingMode.UNNECESSARY);
+    }
+
+    /** Kod promocyjny: dwie pierwsze cyfry to procent obniżki, potem cyfry 3-12 kodu bazowego i nowa cyfra kontrolna. */
+    public static String promoCode(String baseEan, int percent) {
+        if (percent < MIN_PERCENT || percent > MAX_PERCENT || percent / 10 == 2) {
+            throw ApiException.badRequest("Kod promocyjny może mieć obniżkę od " + MIN_PERCENT + " do " + MAX_PERCENT
+                    + "%, bez 20-29% (kod zaczynałby się od 2 jak kod wagi albo sklepu)");
+        }
+        String body = "%02d".formatted(percent) + baseEan.substring(2, EAN_LENGTH - 1);
+        return body + checkDigit(body);
+    }
+
+    /** Cyfra kontrolna EAN-13 dla 12 cyfr. */
+    static int checkDigit(String twelve) {
+        int sum = 0;
+        for (int i = 0; i < twelve.length(); i++) {
+            sum += (twelve.charAt(i) - '0') * (i % 2 == 0 ? 1 : 3);
+        }
+        return (10 - sum % 10) % 10;
+    }
+
+    /**
+     * Opakowania kodów artykułu (bez kodów promocyjnych), od kodu priorytetowego; jedno albo żadne = nie ma wyboru.
+     * Brak opakowania w multikodach liczy się jak 1.
+     */
+    @Transactional(readOnly = true)
+    public List<PackOption> packs(UUID storeId, String itm8) {
+        Map<BigDecimal, PackOption> result = new LinkedHashMap<>();
+        for (ProductCode code : baseCodes(storeId, itm8)) {
+            result.putIfAbsent(pack(code), new PackOption(pack(code), code.getEan(), code.getName()));
+        }
+        return List.copyOf(result.values());
+    }
+
+    /**
+     * Kody promocyjne artykułu o kodzie {@code rawCode} (EAN artykułu albo ITM8) dla obniżek {@code percents}. Gdy kody
+     * artykułu mają różne opakowania, {@code pack} wybiera kod, z którego powstają (bez niego plan ma tylko opcje).
+     */
+    @Transactional(readOnly = true)
+    public PromoPlan promoPlan(UUID storeId, String rawCode, List<Integer> percents, BigDecimal pack) {
+        Product product = article(storeId, rawCode);
+        if (!inReport(product, newestReport(storeId))) {
+            throw ApiException.conflict("Artykułu " + product.getName()
+                    + " nie ma w najnowszym raporcie kartoteki (usunięty w Mercalys)");
+        }
+        List<ProductCode> codes = baseCodes(storeId, product.getItm8());
+        List<PackOption> packs = packs(storeId, product.getItm8());
+        ProductCode base;
+        if (pack == null) {
+            if (packs.size() > 1) {
+                return new PromoPlan(product, null, null, packs, List.of());
+            }
+            base = codes.isEmpty() ? null : codes.getFirst();
+        } else {
+            base = codes.stream().filter(code -> pack(code).compareTo(pack) == 0).findFirst()
+                    .orElseThrow(() -> ApiException.badRequest("Artykuł " + product.getName()
+                            + " nie ma kodu z opakowaniem " + pack.stripTrailingZeros().toPlainString()));
+        }
+        String baseEan = base != null ? base.getEan() : product.getEan();
+        String digits = baseEan == null ? "" : baseEan.strip().replaceFirst("^0+(?=\\d{13}$)", "");
+        if (digits.length() != EAN_LENGTH || !isOfficial(digits)) {
+            throw ApiException.conflict("Kod " + (baseEan == null ? "artykułu" : baseEan.strip()) + " artykułu "
+                    + product.getName() + " nie jest 13-cyfrowym EAN-em, więc nie powstaną z niego kody promocyjne");
+        }
+        List<Integer> asked = percents == null || percents.isEmpty() ? DEFAULT_PERCENTS
+                : percents.stream().distinct().sorted().toList();
+        List<String> eans = asked.stream().map(percent -> promoCode(digits, percent)).toList();
+        Map<String, List<CodeOwner>> owners = owners(storeId, eans);
+        Map<String, ProductCodeLinkResponse> waiting = byEans(storeId, eans);
+        List<PromoCode> result = new ArrayList<>();
+        for (int i = 0; i < asked.size(); i++) {
+            String ean = eans.get(i);
+            List<CodeOwner> found = owners.getOrDefault(key(ean), List.of());
+            ProductCodeLinkResponse link = waiting.get(ean);
+            PromoState state;
+            String owner = null;
+            if (found.stream().anyMatch(other -> other.itm8().equals(product.getItm8()))) {
+                state = PromoState.PRESENT;
+            } else if (!found.isEmpty()) {
+                state = PromoState.OTHER_ARTICLE;
+                owner = found.getFirst().name() + " (ITM8 " + found.getFirst().itm8() + ")";
+            } else if (link != null && link.status() != Status.DONE) {
+                state = PromoState.WAITING;
+                owner = link.name();
+            } else {
+                state = PromoState.NEW;
+            }
+            result.add(new PromoCode(ean, asked.get(i), factor(asked.get(i)), state, owner));
+        }
+        return new PromoPlan(product, digits, base == null ? null : pack(base), List.of(), result);
+    }
+
+    /** Artykuł po kodzie z kartoteki albo multikodów, a bez takiego kodu po ITM8. */
+    private Product article(UUID storeId, String rawCode) {
+        String code = rawCode == null ? "" : rawCode.replaceAll("\\s", "");
+        if (!code.matches("\\d{1,14}")) {
+            throw ApiException.badRequest("Podaj EAN albo ITM8 artykułu (same cyfry)");
+        }
+        List<String> valid = LabelBarcodes.valid(List.of(code));
+        if (!valid.isEmpty()) {
+            List<CodeOwner> found = owners(storeId, List.of(code)).getOrDefault(key(code), List.of());
+            if (found.size() > 1) {
+                throw ApiException.conflict("Kod " + code + " ma kilka artykułów: " + found.stream()
+                        .map(owner -> owner.name() + " (ITM8 " + owner.itm8() + ")").collect(Collectors.joining(", "))
+                        + ". Podaj ITM8");
+            }
+            if (found.size() == 1) {
+                return products.findByStoreIdAndItm8(storeId, found.getFirst().itm8()).orElseThrow();
+            }
+        }
+        String padded = code.length() < ITM8_LENGTH ? "0".repeat(ITM8_LENGTH - code.length()) + code : code;
+        return products.findByStoreIdAndItm8(storeId, padded)
+                .orElseThrow(() -> ApiException.notFound("Kodu " + code + " nie ma przy żadnym artykule sklepu"));
+    }
+
+    /** Kody artykułu, z których mogą powstać kody promocyjne: bez kodów promocyjnych, kod priorytetowy pierwszy. */
+    private List<ProductCode> baseCodes(UUID storeId, String itm8) {
+        return productCodes.findCurrentByItm8s(storeId, List.of(itm8)).stream()
+                .filter(code -> code.getPriceFactor() == null || code.getPriceFactor().compareTo(BigDecimal.ONE) >= 0)
+                .sorted(Comparator.comparing((ProductCode code) -> !code.isPrio()).thenComparing(ProductCode::getEan))
+                .toList();
+    }
+
+    private static BigDecimal pack(ProductCode code) {
+        return code.getSalePack() == null || code.getSalePack().signum() <= 0 ? BigDecimal.ONE.setScale(3)
+                : code.getSalePack().setScale(3, RoundingMode.HALF_UP);
     }
 
     @Transactional(readOnly = true)
@@ -195,6 +493,7 @@ public class ProductCodeLinkService {
         // Makro, które czeka w kolejce albo trwa, już tego kodu nie rozlicza.
         link.queued(null);
         link.done(users.getReferenceById(userId));
+        events.publishEvent(new Settled(storeId, List.of(link.getId()), Map.of()));
         return response(storeId, link);
     }
 

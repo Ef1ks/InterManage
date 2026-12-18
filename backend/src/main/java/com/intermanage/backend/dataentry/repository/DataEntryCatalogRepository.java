@@ -565,6 +565,35 @@ public interface DataEntryCatalogRepository extends Repository<Product, UUID> {
             group by p.subfamily_code""", nativeQuery = true)
     List<CodeCount> countSubfamiliesOfSupplier(UUID storeId, String nip);
 
+    interface SubfamilyExample {
+        String getCode();
+
+        String getName();
+
+        String getBrand();
+
+        BigDecimal getPurchasePrice();
+
+        BigDecimal getSalePrice();
+    }
+
+    /**
+     * Do {@code limit} aktywnych artykułów każdej z podrodzin {@code codes}, najpierw o nazwie najbardziej podobnej do
+     * {@code text} (wielkie litery bez polskich znaków): przykłady dla modelu, który wybiera podrodzinę nowego artykułu.
+     */
+    @Query(value = """
+            select c.code as code, e.name as name, e.brand as brand, e.purchase_price as purchasePrice,
+                e.sale_price as salePrice
+            from unnest(cast(:codes as text[])) as c(code)
+            cross join lateral (
+                select p.name, p.brand, p.purchase_price, p.sale_price
+                from products p
+                where p.store_id = :storeId and p.subfamily_code = c.code and p.active is distinct from false
+                order by word_similarity(upper(p.name), cast(:text as text)) desc, p.name
+                limit :limit) e
+            order by c.code""", nativeQuery = true)
+    List<SubfamilyExample> findSubfamilyExamples(UUID storeId, String[] codes, String text, int limit);
+
     /** Zapisy marek z kartoteki, które po zdjęciu polskich znaków i wielkości liter są równe którejś z podanych. */
     @Query(value = """
             select p.brand as code, count(*) as count
@@ -577,13 +606,16 @@ public interface DataEntryCatalogRepository extends Repository<Product, UUID> {
     /**
      * Zajęte kody artykułów z etykiety wagi z prefiksem 24 (pierwsze 6 cyfr, np. {@code 240029} z
      * {@code 2400290000000}): bieżące EAN-y kartoteki, multikody (też dawne), dawne pary {@code product_eans}
-     * i oczekujące szkice artykułów z CADBEZP. EAN-y bez zer wiodących.
+     * oczekujące szkice artykułów z CADBEZP i kody zleceń dopięcia (wolny kod 24 dopinany do artykułu na prośbę
+     * o kod PLU; też dopięty, zanim przyjdzie w raporcie multikodów). EAN-y bez zer wiodących.
      */
     @Query(value = """
             with eans as (
                 select p.ean from products p where p.store_id = :storeId
                 union all
                 select c.ean from product_codes c where c.store_id = :storeId
+                union all
+                select l.ean from product_code_links l where l.store_id = :storeId and l.cancelled_at is null
                 union all
                 select pe.ean from product_eans pe join products p on p.id = pe.product_id and p.store_id = :storeId
                 union all

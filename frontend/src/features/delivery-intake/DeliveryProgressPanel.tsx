@@ -191,7 +191,7 @@ export function DeliveryProgressPanel({ storeId, delivery }: { storeId: string; 
       )}
       {stage === 'DUPLICATE' && progress.duplicate && (
         <p className="text-sm">
-          Ten sam numer dokumentu: {duplicateText(progress.duplicate).replace(/^ten sam dokument /, '')}.
+          Ten sam dokument: {duplicateText(progress.duplicate).replace(/^ten sam dokument /, '')}.
         </p>
       )}
       {(progress.entryError || info.hint) && (

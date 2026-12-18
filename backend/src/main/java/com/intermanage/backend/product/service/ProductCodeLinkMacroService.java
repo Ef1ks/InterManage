@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -24,6 +25,7 @@ import com.intermanage.backend.agent.entity.AgentMacroJob;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
+import com.intermanage.backend.agent.service.AgentDataUpdateService;
 import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.StoreAgentService;
 import com.intermanage.backend.common.component.LiveEvents;
@@ -77,14 +79,19 @@ public class ProductCodeLinkMacroService {
     private final StoreAgentService agents;
     private final DataEntryProductFileService productFiles;
     private final StoreFileQueueService fileQueue;
+    private final AgentDataUpdateService dataUpdates;
     private final LiveEvents live;
     private final TransactionTemplate transaction;
+    private final ApplicationEventPublisher events;
 
     public ProductCodeLinkMacroService(ProductCodeLinkRepository links, ProductCodeLinkService codeLinks,
             ProductRepository products, ProductImportRepository imports, SupplierRepository suppliers,
             AgentMacroService macros, AgentMacroJobRepository jobs, StoreAgentService agents,
-            DataEntryProductFileService productFiles, StoreFileQueueService fileQueue, LiveEvents live,
-            TransactionTemplate transaction) {
+            DataEntryProductFileService productFiles, StoreFileQueueService fileQueue,
+            AgentDataUpdateService dataUpdates, LiveEvents live, TransactionTemplate transaction,
+            ApplicationEventPublisher events) {
+        this.events = events;
+        this.dataUpdates = dataUpdates;
         this.links = links;
         this.codeLinks = codeLinks;
         this.products = products;
@@ -113,7 +120,7 @@ public class ProductCodeLinkMacroService {
     public List<ProductCodeLinkResponse> createAll(UUID storeId, List<ProductCodeLinkRequest> codes, UUID userId) {
         List<UUID> ids = transaction.execute(status -> codes.stream()
                 .map(code -> codeLinks.create(storeId, code.itm8(), code.ean(), Boolean.TRUE.equals(code.noDeposit()),
-                        userId).getId())
+                        code.salePack(), code.priceFactor(), userId).getId())
                 .toList());
         start(storeId, userId);
         return ids.stream().map(id -> codeLinks.get(storeId, id)).toList();
@@ -168,7 +175,7 @@ public class ProductCodeLinkMacroService {
                     Product product = byItm8.get(entry.getKey());
                     return new ProductCodeLinkMacro.Item(product.getItm8(), product.getEan(), product.getName(),
                             entry.getValue().stream().map(link -> new ProductCodeLinkMacro.Code(link.getEan(),
-                                    link.isNoDeposit())).toList());
+                                    link.isNoDeposit(), link.getSalePack(), link.getPriceFactor())).toList());
                 }).toList();
                 int count = grouped.values().stream().mapToInt(List::size).sum();
                 AgentMacroApi.Job job = macros.codeLinks(storeId, title(grouped.values()), ProductCodeLinkMacro
@@ -211,8 +218,15 @@ public class ProductCodeLinkMacroService {
         });
     }
 
-    /** Wynik każdego kodu z podsumowania makra; kod, o którym makro nic nie napisało, czeka na „Ponów”. */
+    /**
+     * Wynik każdego kodu z podsumowania makra; kod, o którym makro nic nie napisało, czeka na „Ponów”. Po dopięciu
+     * choć jednego kodu serwer zleca pobranie multikodów z Mercalys: zlecenia potwierdzą się same, a kolektor pobierze
+     * nową bazę z nowymi kodami (wersja jego danych to skrót ostatnich importów).
+     */
     void settle(AgentMacroService.MacroEnded event) {
+        boolean[] linked = {false};
+        List<UUID> linkedIds = new ArrayList<>();
+        Map<UUID, String> failedIds = new LinkedHashMap<>();
         boolean changed = Boolean.TRUE.equals(transaction.execute(status -> {
             List<ProductCodeLink> found = links.findByJobId(event.jobId());
             if (found.isEmpty()) {
@@ -224,12 +238,22 @@ public class ProductCodeLinkMacroService {
                 ProductCodeLinkMacro.Result result = outcomes.get(ProductCodeLinkMacro.key(link.getEan()));
                 if (result == null) {
                     link.released(unfinished(event.status()));
+                    failedIds.put(link.getId(), link.getFailure());
                 } else {
                     switch (result.outcome()) {
-                        case LINKED -> link.linked();
-                        case NO_ARTICLE -> link.noArticle();
-                        case SKIPPED -> link.failed(result.reason() == null ? "Makro pominęło ten kod"
-                                : result.reason());
+                        case LINKED -> {
+                            link.linked();
+                            linked[0] = true;
+                            linkedIds.add(link.getId());
+                        }
+                        case NO_ARTICLE -> {
+                            link.noArticle();
+                            failedIds.put(link.getId(), "Karta artykułu w Mercalys była pusta");
+                        }
+                        case SKIPPED -> {
+                            link.failed(result.reason() == null ? "Makro pominęło ten kod" : result.reason());
+                            failedIds.put(link.getId(), link.getFailure());
+                        }
                     }
                 }
             }
@@ -237,6 +261,14 @@ public class ProductCodeLinkMacroService {
         }));
         if (changed) {
             live.publish(event.storeId(), TOPIC, Map.of());
+            events.publishEvent(new ProductCodeLinkService.Settled(event.storeId(), linkedIds, failedIds));
+        }
+        if (linked[0]) {
+            try {
+                dataUpdates.productCodes(event.storeId());
+            } catch (ApiException e) {
+                log.info("Multikody po dopięciu kodów w sklepie {} nie ruszyły: {}", event.storeId(), e.getMessage());
+            }
         }
     }
 
