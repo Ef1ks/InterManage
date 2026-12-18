@@ -82,6 +82,22 @@ public class AgentDataUpdateService {
         return macros.dataUpdate(storeId, title, macro.macro(), macro.reports().size(), request.agentId(), userId);
     }
 
+    /**
+     * Codzienna aktualizacja zlecona przez serwer ({@link DailyDataUpdateService}): raporty {@code kinds}, bez osoby.
+     * Pusta odpowiedź = raporty nie mają ustawień makra.
+     */
+    @Transactional
+    public Optional<AgentMacroApi.Job> daily(UUID storeId, List<ImportReportKind> kinds) {
+        int mercalys = mercalys(storeId);
+        ReportMacroResponse macro = reportMacros.build(storeId, kinds, mercalys);
+        if (macro.reports().isEmpty()) {
+            return Optional.empty();
+        }
+        String title = "Codzienna aktualizacja danych (" + macro.reports().size()
+                + (mercalys > 1 ? ", " + mercalys + " Mercalys" : "") + ")";
+        return Optional.of(macros.dataUpdate(storeId, title, macro.macro(), macro.reports().size(), null, null));
+    }
+
     /** Liczba Mercalys naraz dla aktualizacji ze strony: ustawienie sklepu, bez niego 1. */
     private int mercalys(UUID storeId) {
         return imposedMercalys(storeId).orElse(1);

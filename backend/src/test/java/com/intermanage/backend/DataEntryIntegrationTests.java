@@ -991,6 +991,24 @@ class DataEntryIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].generatedAt").exists());
+        // Ta sama faktura zapisana znowu po zamknięciu i usunięciu z listy: wraca do kolejki z nowym plikiem.
+        mvc.perform(post(url("/invoice-closings/delete")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(closingIds))
+                .andExpect(status().isOk());
+        String thirdExportId = mvc.perform(post(url("/export/xml")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(table))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getHeader("X-Xml-Export-Id");
+        mvc.perform(post(url("/xml-history/" + thirdExportId + "/saved")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(table))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(url("/invoice-closings")).cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(closingId))
+                .andExpect(jsonPath("$[0].generatedAt").doesNotExist());
+        assertThat(jdbc.queryForObject(
+                "select export_id::text from data_entry_invoice_closings where id = ?::uuid", String.class, closingId))
+                .isEqualTo(thirdExportId);
 
         mvc.perform(get(url("/xml-history/" + exportId + "/file")).cookie(owner))
                 .andExpect(status().isOk())
@@ -1037,7 +1055,7 @@ class DataEntryIntegrationTests {
                 .andExpect(jsonPath("$.length()").value(10))
                 .andExpect(jsonPath("$[0].id").value(newest));
         // Zapisy tymczasowe nie są w historii zapisanych na dysku.
-        mvc.perform(get(url("/xml-history")).cookie(owner)).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get(url("/xml-history")).cookie(owner)).andExpect(jsonPath("$.length()").value(3));
 
         // Plik z dysku: faktura z KSeF po NIP-ie i numerze; plik innego sklepu jest oznaczony.
         mvc.perform(multipart(url("/xml-documents"))

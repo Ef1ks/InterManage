@@ -56,8 +56,9 @@ const GROUPS: { title: string; items: Item[] }[] = [
       },
       {
         key: 'DATA_UPDATE',
-        title: 'Aktualizacja danych przy starcie komputera',
-        description: 'Wyłączone: raporty z Mercalys uruchamiasz z menu agenta.',
+        title: 'Aktualizacja danych przy starcie komputera i o 6:15',
+        description:
+          'O 6:15 aktualizuje brakujące raporty komputer, który był włączony przez noc. Wyłączone: raporty z Mercalys uruchamiasz z menu agenta.',
       },
     ],
   },

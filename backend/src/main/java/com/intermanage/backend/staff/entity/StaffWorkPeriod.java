@@ -50,6 +50,14 @@ public class StaffWorkPeriod extends StaffRecordEntry {
         this.documented = documented;
     }
 
+    /**
+     * Zatrudnienie u innego pracodawcy, także za granicą: przy nim nie ma pierwszej pracy w życiu (art. 153 § 1 KP).
+     * Zlecenie i działalność nie są stosunkiem pracy, więc pierwszej pracy nie wykluczają.
+     */
+    public boolean isEarlierJob() {
+        return kind == WorkPeriodKind.EMPLOYMENT || kind == WorkPeriodKind.ABROAD;
+    }
+
     public WorkPeriodKind getKind() {
         return kind;
     }

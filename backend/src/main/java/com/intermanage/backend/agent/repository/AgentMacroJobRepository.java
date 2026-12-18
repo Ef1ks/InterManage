@@ -87,6 +87,14 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
     List<AgentMacroJob> findByStoreIdAndKindAndStatusAndCreatedAtAfter(UUID storeId, AgentMacroKind kind,
             AgentMacroStatus status, Instant after);
 
+    /** Makra sklepu tego rodzaju w kilku stanach zlecone po chwili (np. kody MEA już sprawdzone). */
+    List<AgentMacroJob> findByStoreIdAndKindAndStatusInAndCreatedAtAfter(UUID storeId, AgentMacroKind kind,
+            Collection<AgentMacroStatus> statuses, Instant after);
+
+    /** Makra automatu (bez osoby) tego rodzaju zlecone po chwili, np. dzisiejsze aktualizacje danych z serwera. */
+    List<AgentMacroJob> findByStoreIdAndKindAndCreatedByIsNullAndCreatedAtAfter(UUID storeId, AgentMacroKind kind,
+            Instant after);
+
     long countByStoreIdAndKindAndStatusAndCreatedByIsNullAndCreatedAtAfter(UUID storeId, AgentMacroKind kind,
             AgentMacroStatus status, Instant after);
 

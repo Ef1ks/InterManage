@@ -77,8 +77,7 @@ public final class LeaveCalculator {
         LocalDate lastDay = lastEmploymentDay(contracts, yearEnd);
         int full = Seniority.forLeave(file, lastDay).years() >= Seniority.HIGHER_LEAVE_YEARS ? HIGHER_DAYS : BASE_DAYS;
 
-        boolean firstJobYear = file.profile() != null && file.profile().isFirstJob()
-                && contracts.getFirst().getStartDate().getYear() == year;
+        boolean firstJobYear = file.firstJob() && contracts.getFirst().getStartDate().getYear() == year;
         int annual = firstJobYear ? firstJobDays(file, contracts.getFirst(), full, lastDay, today)
                 : Math.min(full, proportional(full, months));
         return new Entitlement(full, annual, Math.min(ADDITIONAL_DAYS, additional(file, year, months, yearEnd)));

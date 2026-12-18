@@ -34,7 +34,7 @@ export function PriceMarkdownButton({ storeId, article }: { storeId: string; art
         Przeceń
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="gap-5 p-6 sm:max-w-md">
+        <DialogContent className="gap-5 p-6 sm:max-w-xl">
           <MarkdownForm storeId={storeId} article={article} onDone={() => setOpen(false)} />
         </DialogContent>
       </Dialog>

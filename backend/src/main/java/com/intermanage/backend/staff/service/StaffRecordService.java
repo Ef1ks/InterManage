@@ -46,7 +46,6 @@ import com.intermanage.backend.staff.entity.StaffProfile;
 import com.intermanage.backend.staff.entity.StaffRecordEntry;
 import com.intermanage.backend.staff.entity.StaffShift;
 import com.intermanage.backend.staff.entity.StaffWorkPeriod;
-import com.intermanage.backend.staff.entity.WorkPeriodKind;
 import com.intermanage.backend.staff.mapper.StaffRecordMapper;
 import com.intermanage.backend.staff.repository.StaffContractChangeRepository;
 import com.intermanage.backend.staff.repository.StaffContractRepository;
@@ -120,11 +119,14 @@ public class StaffRecordService {
     public StaffRecordResponse saveProfile(UUID storeId, UUID id, StaffProfileRequest request, UUID actorId) {
         StaffEmployee employee = employeeService.employeeInCompany(storeId, id, actorId);
         StaffProfile profile = profiles.findById(id).orElseGet(() -> new StaffProfile(id));
-        if (request.firstJob() && workPeriods.findActive(List.of(id)).stream().anyMatch(StaffRecordService::earlierJob)) {
+        boolean earlierJob = workPeriods.findActive(List.of(id)).stream().anyMatch(StaffWorkPeriod::isEarlierJob);
+        if (Boolean.TRUE.equals(request.firstJob()) && earlierJob) {
             throw ApiException.conflict("Pracownik ma wpisane wcześniejsze zatrudnienie, więc to nie jest pierwsza praca "
-                    + "w życiu. Usuń ten okres albo nie zaznaczaj pierwszej pracy.");
+                    + "w życiu. Usuń ten okres ze stażu, a pierwsza praca wróci sama.");
         }
-        profile.update(request.birthDate(), request.educationLevel(), request.educationEndDate(), request.firstJob(),
+        // Przy wcześniejszym zatrudnieniu wybór jest zablokowany i zostaje zapisany jak był.
+        boolean firstJob = request.firstJob() == null || earlierJob ? profile.isFirstJob() : request.firstJob();
+        profile.update(request.birthDate(), request.educationLevel(), request.educationEndDate(), firstJob,
                 request.medicalExamUntil(), request.bhpTrainingUntil(), request.sanitaryUntil(), actor(actorId));
         // Puste pole podatkowe = bez zmian, żeby starszy formularz nie wyzerował ustawień.
         profile.updateTax(orElse(request.pit2(), profile.isPit2()), orElse(request.higherCosts(), profile.isHigherCosts()),
@@ -218,9 +220,6 @@ public class StaffRecordService {
         requireOrder(request.startDate(), request.endDate());
         StaffWorkPeriod period = periodId == null ? new StaffWorkPeriod(employee, actor(actorId))
                 : entry(workPeriods, id, periodId, "okresu");
-        if (WorkPeriodKind.EMPLOYMENT == request.kind() || WorkPeriodKind.ABROAD == request.kind()) {
-            requireNotFirstJob(id);
-        }
         String employer = request.employer() == null || request.employer().isBlank() ? null : request.employer().strip();
         period.update(request.kind(), employer, request.startDate(), request.endDate(), request.documented());
         workPeriods.saveAndFlush(period);
@@ -297,7 +296,17 @@ public class StaffRecordService {
 
     @Transactional
     public StaffRecordResponse removeWorkPeriod(UUID storeId, UUID id, UUID entryId, UUID actorId) {
-        return remove(workPeriods, storeId, id, entryId, actorId);
+        StaffEmployee employee = employeeService.employeeInCompany(storeId, id, actorId);
+        entry(workPeriods, id, entryId, "wpisu").markDeleted(actor(actorId));
+        workPeriods.flush();
+        // Staż bez wcześniejszego zatrudnienia: pierwsza praca w życiu wraca zaznaczona.
+        if (workPeriods.findActive(List.of(id)).stream().noneMatch(StaffWorkPeriod::isEarlierJob)) {
+            profiles.findById(id).ifPresent(profile -> {
+                profile.markFirstJob();
+                profiles.flush();
+            });
+        }
+        return response(employee, null);
     }
 
     @Transactional
@@ -317,23 +326,7 @@ public class StaffRecordService {
 
     @Transactional
     public StaffRecordResponse restoreWorkPeriod(UUID storeId, UUID id, UUID entryId, UUID actorId) {
-        workPeriods.findById(entryId).filter(StaffRecordService::earlierJob).ifPresent(period -> requireNotFirstJob(id));
         return restore(workPeriods, storeId, id, entryId, actorId);
-    }
-
-    /**
-     * Zatrudnienie u innego pracodawcy, także za granicą: przy nim nie ma pierwszej pracy w życiu (art. 153 § 1 KP).
-     * Zlecenie i działalność nie są stosunkiem pracy, więc pierwszej pracy nie wykluczają.
-     */
-    private static boolean earlierJob(StaffWorkPeriod period) {
-        return period.getKind() == WorkPeriodKind.EMPLOYMENT || period.getKind() == WorkPeriodKind.ABROAD;
-    }
-
-    private void requireNotFirstJob(UUID id) {
-        if (profiles.findById(id).map(StaffProfile::isFirstJob).orElse(false)) {
-            throw ApiException.conflict("Pracownik ma zaznaczoną pierwszą pracę w życiu, więc nie mógł być wcześniej "
-                    + "zatrudniony. Odznacz ją w danych pracownika, zanim dodasz ten okres.");
-        }
     }
 
     @Transactional
@@ -421,7 +414,7 @@ public class StaffRecordService {
                 file.opening() == null ? null : mapper.toOpening(file.opening()),
                 new StaffRecordResponse.SeniorityInfo(Seniority.work(file, seniorityDay),
                         Seniority.inCompany(file, seniorityDay), Seniority.forLeave(file, seniorityDay),
-                        Seniority.higherLeaveFrom(file, seniorityDay)),
+                        Seniority.higherLeaveFrom(file, seniorityDay), file.firstJob(), file.hasEarlierJob()),
                 LeaveCalculator.forYear(file, year, today), b2bLeave(file, year, today), warnings,
                 StaffCompliance.rights(file, today));
     }

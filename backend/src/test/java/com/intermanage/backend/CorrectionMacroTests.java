@@ -49,6 +49,50 @@ class CorrectionMacroTests {
     }
 
     @Test
+    void returnProtocolHasSupplierAndNoBonNumbers() {
+        String macro = CorrectionMacro.build(List.of(
+                new CorrectionMacro.Item("1076600", "0000012345678", new BigDecimal("3"), new BigDecimal("2.49"),
+                        true)),
+                LocalDate.of(2026, 12, 18), "10", "06713", false);
+        List<String> lines = macro.lines().toList();
+        assertThat(lines).contains("WEBKEY|Mercalys|lstZ2_TypeProtocole_TxtBox|^a10{Enter}",
+                "WEBKEY|Mercalys|lstZ8_Fournisseur_TxtBox|^a06713{Enter}",
+                "WEBVALUE|Mercalys|lstZ8_Fournisseur_TxtBox|^0*6713$",
+                "WEBKEY|Mercalys|txtZ6_CodeArticle_TxtBox|^a0000012345678{Enter}", "SLEEP|800",
+                "WEBKEY|Mercalys|txnZ9_Quantite_TxtBox|^a3{Enter}",
+                "WEBKEY|Mercalys|txpZ16_PAUnitaireHT_TxtBox|^a2,49");
+        assertThat(lines).noneMatch(line -> line.startsWith("WEBKEY|Mercalys|txtZ19_NumBL_TxtBox"));
+        assertThat(lines.indexOf("WEBKEY|Mercalys|lstZ8_Fournisseur_TxtBox|^a06713{Enter}"))
+                .isLessThan(lines.indexOf("WEBCLICK|Mercalys|btnB4_Valider_LnkBouton"));
+        assertThatThrownBy(() -> CorrectionMacro.build(List.of(new CorrectionMacro.Item("12", "5900000000002",
+                BigDecimal.ONE, BigDecimal.ONE, true)), LocalDate.of(2026, 1, 2), "10", null, false))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void bonOlderThanEighteenMonthsGoesByReturnProtocol() {
+        LocalDate today = LocalDate.of(2026, 12, 18);
+        assertThat(CorrectionMacro.isReturnBon(LocalDate.of(2025, 6, 17), today)).isTrue();
+        assertThat(CorrectionMacro.isReturnBon(LocalDate.of(2025, 6, 18), today)).isFalse();
+        assertThat(CorrectionMacro.isReturnBon(null, today)).isFalse();
+    }
+
+    @Test
+    void returnsTakeReturnedQuantityAndBonPriceAndSkipPriceOnlyChanges() {
+        CorrectionPlan.Item lessDelivered = new CorrectionPlan.Item("55", "5900000000001", "0000012345678", "MLEKO",
+                new BigDecimal("10"), new BigDecimal("2.49"), new BigDecimal("7"), new BigDecimal("2.39"), false,
+                false);
+        CorrectionPlan.Item cheaper = new CorrectionPlan.Item("55", "5900000000002", null, "SER", new BigDecimal("4"),
+                new BigDecimal("9.99"), new BigDecimal("4"), new BigDecimal("8.99"), false, false);
+        CorrectionPlan.Returns returns = CorrectionPlan.returns(List.of(lessDelivered, cheaper));
+        assertThat(returns.items()).singleElement().satisfies(item -> {
+            assertThat(item.quantity()).isEqualByComparingTo("3");
+            assertThat(item.price()).isEqualByComparingTo("2.49");
+        });
+        assertThat(returns.skipped()).containsExactly(cheaper);
+    }
+
+    @Test
     void refusesValuesThatWouldBreakTheMacro() {
         assertThat(CorrectionMacro.problem(new CorrectionMacro.Item("12|WINOPEN", "5900000000002", BigDecimal.ONE,
                 BigDecimal.ONE, true))).startsWith("Niedozwolony numer bonu");

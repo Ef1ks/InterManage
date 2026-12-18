@@ -38,6 +38,19 @@ public record StaffFile(StaffProfile profile, List<StaffContract> contracts, Lis
                 .toList();
     }
 
+    /**
+     * Pierwsza praca w życiu (art. 153 § 1 KP): staż bez wcześniejszego zatrudnienia, chyba że w Kadrach ją odznaczono.
+     * Bez profilu też tak, bo pusty staż oznacza pierwszą pracę.
+     */
+    public boolean firstJob() {
+        return !hasEarlierJob() && (profile == null || profile.isFirstJob());
+    }
+
+    /** Wpisane wcześniejsze zatrudnienie: pierwszej pracy w życiu wtedy nie ma i nie da się jej zaznaczyć. */
+    public boolean hasEarlierJob() {
+        return workPeriods.stream().anyMatch(StaffWorkPeriod::isEarlierJob);
+    }
+
     public StaffContract currentContract(LocalDate day) {
         return contracts.stream().filter(contract -> contract.activeOn(day))
                 .max(Comparator.comparing((StaffContract contract) -> contract.isEmployment())

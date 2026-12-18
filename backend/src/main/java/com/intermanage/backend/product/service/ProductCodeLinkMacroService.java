@@ -34,6 +34,7 @@ import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.product.component.ProductCodeLinkMacro;
 import com.intermanage.backend.product.dto.CodeLinkArticleDraft;
 import com.intermanage.backend.product.dto.CodeLinkArticleRequest;
+import com.intermanage.backend.product.dto.ProductCodeLinkRequest;
 import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.entity.ProductCodeLink;
@@ -105,6 +106,19 @@ public class ProductCodeLinkMacroService {
         return codeLinks.get(storeId, id);
     }
 
+    /**
+     * Jedno „Tak” na kilka kodów z odpowiedzi asystenta: wszystkie zlecenia albo żadne i jedno makro, w którym kody
+     * jednego artykułu dopinają się na jednej karcie.
+     */
+    public List<ProductCodeLinkResponse> createAll(UUID storeId, List<ProductCodeLinkRequest> codes, UUID userId) {
+        List<UUID> ids = transaction.execute(status -> codes.stream()
+                .map(code -> codeLinks.create(storeId, code.itm8(), code.ean(), Boolean.TRUE.equals(code.noDeposit()),
+                        userId).getId())
+                .toList());
+        start(storeId, userId);
+        return ids.stream().map(id -> codeLinks.get(storeId, id)).toList();
+    }
+
     /** „Ponów”: nieudany kod jeszcze raz do makra. */
     public ProductCodeLinkResponse retry(UUID storeId, UUID id, UUID userId) {
         transaction.executeWithoutResult(status -> {
@@ -170,8 +184,11 @@ public class ProductCodeLinkMacroService {
 
     private static String title(Collection<List<ProductCodeLink>> groups) {
         List<ProductCodeLink> all = groups.stream().flatMap(List::stream).toList();
-        return all.size() == 1 ? ProductCodeLinkMacro.TITLE + ": " + ProductCodeLinkMacro.key(all.getFirst().getEan())
-                + " → " + all.getFirst().getName()
+        if (all.size() == 1) {
+            return ProductCodeLinkMacro.TITLE + ": " + ProductCodeLinkMacro.key(all.getFirst().getEan()) + " → "
+                    + all.getFirst().getName();
+        }
+        return groups.size() == 1 ? ProductCodeLinkMacro.TITLE + " (" + all.size() + ") → " + all.getFirst().getName()
                 : ProductCodeLinkMacro.TITLE + " (" + all.size() + ")";
     }
 

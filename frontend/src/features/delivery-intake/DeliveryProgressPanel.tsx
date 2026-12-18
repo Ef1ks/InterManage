@@ -417,6 +417,7 @@ function InvoiceLinkDialog({
                       <span className="block text-xs text-muted-foreground">
                         {shortDate.format(new Date(invoice.issueDate))}
                         {invoice.correction && ' · korekta'}
+                        {invoice.baseSupplierInvoice && ` · refaktura bazy za fa ${invoice.baseSupplierInvoice}`}
                         {invoice.numberMatches && ' · numer jak na dokumencie'}
                         {invoice.entered && ' · już wprowadzona w sklepie'}
                         {invoice.takenBy && ` · dostawa z ${shortDate.format(new Date(invoice.takenBy))}`}

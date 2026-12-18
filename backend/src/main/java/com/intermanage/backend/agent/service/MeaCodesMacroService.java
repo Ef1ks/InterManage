@@ -39,9 +39,11 @@ import com.intermanage.backend.common.exception.ApiException;
  * dokumentu ({@link MeaCodeService.NewDocument}), po końcu innego makra w sklepie (kod bez pliku mógł go już dostać)
  * i gdy komputer sklepu się włączył albo zwolnił ({@link AgentMacroService.ComputerFree}: bon przychodzi w nocy, a przy
  * jednym komputerze na koniec makra jest on jeszcze zajęty), gdy sklep ma niepotwierdzone kody i włączony {@link AgentFeature#MEA_CODES_MACRO}
- * (domyślnie włączony), zleca ich wpisanie na wolnym komputerze, bez osoby. Kod, który udane makro sprawdziło
- * w ostatnich {@link #TRIED_PAUSE} (nie miał pliku w Mercalys), czeka do następnej próby, bo plik cadencier
- * przychodzi później. Po zleceniu z automatu (także
+ * (domyślnie włączony), zleca ich wpisanie na wolnym komputerze, bez osoby. Kod, który makro już sprawdziło
+ * (udane makro albo krok skończony przed błędem, w ostatnich {@link #TRIED_WINDOW}) i nie miał pliku w Mercalys,
+ * automat pomija: zostaje na liście do wpisania ręcznie (wcześniej próbował go co 3 godziny, 59 kodów w 06713
+ * w nocy 17/18.12.2026). Rano automat czeka na codzienną aktualizację danych ({@link DailyDataUpdateService#due}).
+ * Po zleceniu z automatu (także
  * anulowanym przy komputerze) kolejne nie wcześniej niż po {@link #RETRY_AFTER}, a po {@link #MAX_FAILURES} błędach
  * makra automat czeka do następnego dnia.</li>
  * </ul>
@@ -50,7 +52,8 @@ import com.intermanage.backend.common.exception.ApiException;
 public class MeaCodesMacroService {
 
     private static final Logger log = LoggerFactory.getLogger(MeaCodesMacroService.class);
-    static final Duration TRIED_PAUSE = Duration.ofHours(3);
+    /** Tak długo wstecz automat pamięta kody sprawdzone przez makra (lista kodów do wpisania jest krótsza). */
+    static final Duration TRIED_WINDOW = Duration.ofDays(60);
     static final Duration RETRY_AFTER = Duration.ofMinutes(20);
     static final int MAX_FAILURES = 2;
     /** Wolny komputer najpierw biorą makra, które na niego czekały (np. kolejny etap dostawy z bazy). */
@@ -62,17 +65,20 @@ public class MeaCodesMacroService {
     private final AgentMacroJobRepository jobs;
     private final StoreAgentFeatureService features;
     private final MeaCodeService meaCodes;
+    private final DailyDataUpdateService dailyUpdate;
     private final LiveEvents live;
     private final TransactionTemplate transaction;
     /** Nie {@code final}: testy włączają automat tylko na swój czas. */
     private volatile boolean enabled;
 
-    public MeaCodesMacroService(AgentMacroService macros, AgentMacroJobRepository jobs, StoreAgentFeatureService features, MeaCodeService meaCodes, LiveEvents live,
+    public MeaCodesMacroService(AgentMacroService macros, AgentMacroJobRepository jobs, StoreAgentFeatureService features, MeaCodeService meaCodes,
+            DailyDataUpdateService dailyUpdate, LiveEvents live,
             TransactionTemplate transaction, @Value("${app.agent.mea-codes-macro.enabled:true}") boolean enabled) {
         this.macros = macros;
         this.jobs = jobs;
         this.features = features;
         this.meaCodes = meaCodes;
+        this.dailyUpdate = dailyUpdate;
         this.live = live;
         this.transaction = transaction;
         this.enabled = enabled;
@@ -139,14 +145,25 @@ public class MeaCodesMacroService {
             return;
         }
         Set<String> tried = new HashSet<>();
-        jobs.findByStoreIdAndKindAndStatusAndCreatedAtAfter(storeId, AgentMacroKind.MEA_CODES, AgentMacroStatus.DONE,
-                now.minus(TRIED_PAUSE)).forEach(job -> tried.addAll(MeaCodeMacro.codes(job.getMacro())));
+        jobs.findByStoreIdAndKindAndStatusInAndCreatedAtAfter(storeId, AgentMacroKind.MEA_CODES,
+                List.of(AgentMacroStatus.DONE, AgentMacroStatus.FAILED), now.minus(TRIED_WINDOW))
+                .forEach(job -> tried.addAll(tried(job)));
         List<String> codes = meaCodes.overview(storeId).pending().stream().map(MeaOverview.PendingCode::code)
                 .filter(MeaCodeMacro::isCode).filter(code -> !tried.contains(code)).limit(MAX_CODES).toList();
-        if (codes.isEmpty() || !macros.canRun(storeId, AgentMacroKind.MEA_CODES)) {
+        if (codes.isEmpty() || !macros.canRun(storeId, AgentMacroKind.MEA_CODES) || dailyUpdate.due(storeId)) {
             return;
         }
         macros.meaCodes(storeId, new AgentMacroApi.MeaCodesRequest(codes, null), null);
+    }
+
+    /** Kody, które makro sprawdziło: udane wszystkie, przerwane te z kroków skończonych przed błędem. */
+    private static List<String> tried(AgentMacroJob job) {
+        List<String> codes = MeaCodeMacro.codes(job.getMacro());
+        if (job.getStatus() == AgentMacroStatus.DONE) {
+            return codes;
+        }
+        int done = job.getStepsDone() == null ? 0 : Math.min(job.getStepsDone(), codes.size());
+        return codes.subList(0, done);
     }
 
     /** Koniec makra kodów MEA: wpisane kody są potwierdzone. */

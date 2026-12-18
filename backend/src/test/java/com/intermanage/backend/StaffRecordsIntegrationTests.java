@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -261,17 +262,32 @@ class StaffRecordsIntegrationTests {
     }
 
     @Test
-    void firstJobExcludesEarlierEmployment() throws Exception {
-        send(owner, put(records("/profile")), "{\"firstJob\":true}").andExpect(status().isOk());
-        send(owner, post(records("/work-periods")), "{\"kind\":\"EMPLOYMENT\",\"startDate\":\"2015-01-01\","
-                + "\"endDate\":\"2016-12-31\",\"documented\":true}").andExpect(status().isConflict());
+    void firstJobFollowsEarlierEmployment() throws Exception {
+        // Pusty staż = pierwsza praca, także bez zapisanego profilu.
+        mvc.perform(get(records("")).cookie(owner)).andExpect(jsonPath("$.seniority.firstJob").value(true))
+                .andExpect(jsonPath("$.seniority.firstJobLocked").value(false));
+        send(owner, put(records("/profile")), "{\"firstJob\":false}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.seniority.firstJob").value(false));
+        send(owner, put(records("/profile")), "{\"firstJob\":true}").andExpect(jsonPath("$.seniority.firstJob").value(true));
+        // Zlecenie pierwszej pracy nie wyklucza.
         send(owner, post(records("/work-periods")), "{\"kind\":\"MANDATE\",\"startDate\":\"2015-01-01\","
-                + "\"endDate\":\"2016-12-31\",\"documented\":true}").andExpect(status().isOk());
+                + "\"endDate\":\"2016-12-31\",\"documented\":true}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.seniority.firstJob").value(true));
 
-        send(owner, put(records("/profile")), "{\"firstJob\":false}").andExpect(status().isOk());
-        send(owner, post(records("/work-periods")), "{\"kind\":\"ABROAD\",\"startDate\":\"2017-01-01\","
-                + "\"endDate\":\"2017-12-31\",\"documented\":true}").andExpect(status().isOk());
+        // Wcześniejsze zatrudnienie odznacza ją i blokuje.
+        send(owner, post(records("/work-periods")), "{\"kind\":\"EMPLOYMENT\",\"startDate\":\"2017-01-01\","
+                + "\"endDate\":\"2017-12-31\",\"documented\":true}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.seniority.firstJob").value(false))
+                .andExpect(jsonPath("$.seniority.firstJobLocked").value(true));
         send(owner, put(records("/profile")), "{\"firstJob\":true}").andExpect(status().isConflict());
+        send(owner, put(records("/profile")), "{\"firstJob\":false}").andExpect(status().isOk());
+
+        // Po usunięciu okresu wraca zaznaczona.
+        List<String> ids = JsonPath.read(mvc.perform(get(records("")).cookie(owner)).andReturn().getResponse()
+                .getContentAsString(), "$.workPeriods[?(@.kind == 'EMPLOYMENT')].id");
+        send(owner, delete(records("/work-periods/" + ids.getFirst())), null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.seniority.firstJob").value(true))
+                .andExpect(jsonPath("$.seniority.firstJobLocked").value(false));
     }
 
     @Test

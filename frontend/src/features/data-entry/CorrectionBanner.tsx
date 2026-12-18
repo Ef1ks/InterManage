@@ -21,7 +21,16 @@ import { cn } from '@/lib/utils'
 import type { DraftCorrection, DraftDelivery, DraftInvoice } from '@/store/dataEntryDraftSlice'
 
 import { useCorrectionBons, useCorrectionDeliveries } from './api'
-import { buildCorrectionMacro, isBaseProtocol, planCorrectionMacro, readPrint, savePrint } from './correction-macro'
+import {
+  buildCorrectionMacro,
+  isBaseProtocol,
+  isReturnBon,
+  planCorrectionMacro,
+  readPrint,
+  savePrint,
+  toReturnItems,
+} from './correction-macro'
+import { RETURN_PROTOCOL } from './mercalys-macro'
 import { RemoteCorrectionButton, RemoteCorrectionStatus, useRemoteCorrection } from './RemoteCorrection'
 import { type DataEntryRow, serviceKind } from './rows'
 import { LoadingPanel } from '@/components/LoadingPanel'
@@ -222,6 +231,7 @@ export function CorrectionBanner({
           hasBeforeRows={correction.hasBeforeRows}
           toZero={toZero}
           baseProtocol={isBaseProtocol(delivery.supplierCode, invoice.sellerNip)}
+          returnSupplier={isReturnBon(delivery.date, todayIso()) ? (delivery.supplierCode ?? null) : null}
           print={print}
           onPrintChange={changePrint}
           rows={rows}
@@ -376,6 +386,7 @@ function MacroDialog({
   hasBeforeRows,
   toZero,
   baseProtocol,
+  returnSupplier,
   print,
   onPrintChange,
   rows,
@@ -390,6 +401,11 @@ function MacroDialog({
   toZero: boolean
   /** Bon dostawcy bazy (538, 88110): protokół typu 9 zamiast 8. */
   baseProtocol: boolean
+  /**
+   * Dostawca bonu starszego niż półtora roku: protokół typu 10 (zwrot) z tym numerem dostawcy, bez numeru bonu i tylko
+   * zwracane ilości. `null`: zwykły protokół (bon młodszy albo wpisany ręcznie, bez daty i dostawcy).
+   */
+  returnSupplier: string | null
   /** Po zakończeniu PDF korekty idzie do drukarki domyślnej. */
   print: boolean
   onPrintChange: (print: boolean) => void
@@ -410,25 +426,30 @@ function MacroDialog({
     [waiting, articles, hasBeforeRows, lines.bons],
   )
   const remote = useRemoteCorrection(storeId, invoiceId, open)
+  // Bon starszy niż półtora roku: protokół 10, makro wpisuje tylko to, co wraca do dostawcy.
+  const returns = useMemo(() => (plan && returnSupplier ? toReturnItems(plan.items) : null), [plan, returnSupplier])
+  const items = returns?.items ?? plan?.items ?? []
+  const skippedCount = (plan?.problems.length ?? 0) + (returns?.skipped.length ?? 0)
+  const protocol = returnSupplier ? RETURN_PROTOCOL : baseProtocol ? '9' : '8'
 
   const runRemotely = async (agentId?: string) => {
-    if (!plan || plan.items.length === 0) return
-    const job = await remote.run(plan.items, baseProtocol ? '9' : '8', print, agentId)
-    if (job?.status === 'DONE') toast.success(`Korekta wprowadzona: ${plan.items.length} poz.`)
+    if (items.length === 0) return
+    const job = await remote.run(items, protocol, print, agentId, returnSupplier)
+    if (job?.status === 'DONE') toast.success(`Korekta wprowadzona: ${items.length} poz.`)
   }
 
   const copy = async () => {
     if (!plan) return
     try {
-      await navigator.clipboard.writeText(buildCorrectionMacro(plan.items, todayIso(), baseProtocol, print))
+      await navigator.clipboard.writeText(buildCorrectionMacro(items, todayIso(), protocol, print, returnSupplier))
     } catch {
       toast.error('Nie udało się skopiować makra do schowka')
       return
     }
-    toast.success(`Makro w schowku: ${plan.items.length} poz.`, {
+    toast.success(`Makro w schowku: ${items.length} poz.`, {
       description: `Naciśnij Alt+E, a odtwarzacz sam otworzy Mercalys i zapyta przed zakończeniem.${
         print ? ' Po zakończeniu wydrukuje PDF.' : ''
-      }${plan.problems.length > 0 ? ` Pominięte: ${plan.problems.length}.` : ''}`,
+      }${skippedCount > 0 ? ` Pominięte: ${skippedCount}.` : ''}`,
     })
     onOpenChange(false)
   }
@@ -446,10 +467,21 @@ function MacroDialog({
               : hasBeforeRows
                 ? 'Korekta podaje stan po zmianie: ilości i ceny są z faktury.'
                 : 'Korekta podaje różnice: ilość to stan bonu po doliczeniu różnicy, cena jest z bonu.'}{' '}
-            Makro samo założy protokół w Mercalys (typ {baseProtocol ? '9, korekta dostawy z bazy' : '8, błąd dostawcy'}
+            Makro samo założy protokół w Mercalys (typ{' '}
+            {returnSupplier
+              ? `10, zwrot do dostawcy ${returnSupplier}`
+              : baseProtocol
+                ? '9, korekta dostawy z bazy'
+                : '8, błąd dostawcy'}
             ), wpisze pozycje i zapyta przed zakończeniem; na komputerze sklepu zakończy korektę bez pytania. Każde
             uruchomienie to nowy protokół.
           </DialogDescription>
+          {returnSupplier && (
+            <p className="rounded-lg bg-sky-200 px-3 py-2 text-sm text-pretty text-sky-950 dark:bg-sky-900 dark:text-sky-50">
+              Bon jest starszy niż półtora roku, więc korekta idzie zwrotem: bez numeru bonu, z ilością, która wraca do
+              dostawcy, i ceną z bonu. Zmian samej ceny makro nie wpisze.
+            </p>
+          )}
         </DialogHeader>
 
         {lines.error ? (
@@ -458,19 +490,21 @@ function MacroDialog({
           <LoadingPanel className="h-24 rounded-lg" />
         ) : (
           <div className="grid gap-3 text-sm">
-            {plan.items.length > 0 && (
+            {items.length > 0 && (
               <div className="max-h-[45svh] overflow-y-auto rounded-xl border">
                 <table className="w-full text-left">
                   <thead className="sticky top-0 bg-popover text-xs text-muted-foreground">
                     <tr>
                       <th className="w-full px-3 py-2 font-medium">Artykuł</th>
                       <th className="px-3 py-2 text-right font-medium">Na bonie</th>
-                      <th className="px-3 py-2 text-right font-medium">Ilość poprawna</th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        {returnSupplier ? 'Zwracana ilość' : 'Ilość poprawna'}
+                      </th>
                       <th className="px-3 py-2 text-right font-medium">Cena zakupu</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {plan.items.map((item) => (
+                    {items.map((item) => (
                       <tr key={item.key}>
                         <td className="max-w-0 px-3 py-1.5">
                           <span className="block truncate font-medium">{item.name}</span>
@@ -509,17 +543,25 @@ function MacroDialog({
               </div>
             )}
 
-            {plan.items.some((item) => item.bonDiffers) && (
+            {items.some((item) => item.bonDiffers) && (
               <p className="rounded-lg bg-amber-200 px-3 py-2 text-amber-950 dark:bg-amber-900 dark:text-amber-50">
                 Zaznaczone ilości z bonu różnią się od faktury przed korektą. Sprawdź jednostkę (karton, sztuka) i czy
                 bon nie był już poprawiany.
               </p>
             )}
 
-            {plan.problems.length > 0 && (
+            {skippedCount > 0 && (
               <div className="rounded-lg bg-amber-200 px-3 py-2 text-amber-950 dark:bg-amber-900 dark:text-amber-50">
-                <p className="font-medium">Makro pominie ({plan.problems.length}), wpisz je ręcznie albo popraw:</p>
+                <p className="font-medium">Makro pominie ({skippedCount}), wpisz je ręcznie albo popraw:</p>
                 <ul className="mt-1 grid gap-1">
+                  {returns?.skipped.map((item) => (
+                    <li key={item.key} className="text-xs">
+                      <span className="font-medium">{item.name}</span> ·{' '}
+                      {item.bonQuantity === null
+                        ? 'brak ilości z bonu'
+                        : 'nic nie wraca do dostawcy, a protokół 10 przyjmuje tylko zwroty ilości'}
+                    </li>
+                  ))}
                   {plan.problems.map(({ row, reason, canLink }) => (
                     <li key={row.id} className="flex items-center gap-3 text-xs">
                       <span className="min-w-0 flex-1">
@@ -546,7 +588,7 @@ function MacroDialog({
             {plan.unchanged > 0 && (
               <p className="text-xs text-muted-foreground">Bez zmian, makro je pomija: {plan.unchanged}.</p>
             )}
-            {plan.items.length === 0 && plan.problems.length === 0 && (
+            {items.length === 0 && skippedCount === 0 && (
               <p className="text-muted-foreground">
                 {articles.length === 0
                   ? 'Korekta nie ma pozycji, więc makro nie ma czego wpisać.'
@@ -576,7 +618,7 @@ function MacroDialog({
           </Button>
           <Button
             variant={remote.ready ? 'outline' : 'default'}
-            disabled={!plan || plan.items.length === 0}
+            disabled={items.length === 0}
             onClick={() => void copy()}
           >
             <ClipboardCopyIcon />
@@ -584,7 +626,7 @@ function MacroDialog({
           </Button>
           <RemoteCorrectionButton
             remote={remote}
-            disabled={!plan || plan.items.length === 0}
+            disabled={items.length === 0}
             onRun={(agentId) => void runRemotely(agentId)}
           />
         </DialogFooter>

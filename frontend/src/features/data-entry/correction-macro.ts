@@ -6,6 +6,7 @@ import {
   correctionBonLine,
   correctionFinishLines,
   correctionStartLines,
+  RETURN_PROTOCOL,
   type CorrectionProtocolType,
 } from './mercalys-macro'
 import type { DataEntryRow } from './rows'
@@ -409,19 +410,59 @@ const BASE_SUPPLIER_CODES = new Set(['538', '88110'])
 export const isBaseProtocol = (supplierCode: string | null | undefined, sellerNip: string | null | undefined) =>
   supplierCode ? BASE_SUPPLIER_CODES.has(supplierCode.replace(/^0+/, '')) : isBaseSeller(sellerNip)
 
+/** Bonu starszego niż półtora roku Mercalys nie koryguje protokołem 8 ani 9, tylko zwrotem (typ 10). */
+export const RETURN_PROTOCOL_AFTER_MONTHS = 18
+
+const pad = (value: number) => String(value).padStart(2, '0')
+
+/**
+ * Czy bon z tą datą (RRRR-MM-DD) idzie protokołem typu 10: starszy niż {@link RETURN_PROTOCOL_AFTER_MONTHS} miesięcy
+ * przed `today`. Koniec miesiąca jak `LocalDate.minusMonths` na serwerze (31.08 → 28.02).
+ */
+export function isReturnBon(bonDate: string | null | undefined, today: string) {
+  if (!bonDate) return false
+  const [year, month, day] = today.split('-').map(Number)
+  const months = year * 12 + month - 1 - RETURN_PROTOCOL_AFTER_MONTHS
+  const limitYear = Math.floor(months / 12)
+  const limitMonth = (months % 12) + 1
+  const lastDay = new Date(Date.UTC(limitYear, limitMonth, 0)).getUTCDate()
+  return bonDate.slice(0, 10) < `${limitYear}-${pad(limitMonth)}-${pad(Math.min(day, lastDay))}`
+}
+
+/**
+ * Pozycje protokołu typu 10 z planu (jak `CorrectionPlan.returns` na serwerze): ilość to to, co wraca do dostawcy
+ * (stan bonu minus stan po korekcie), cena z bonu. Wpisujemy tylko zwroty ilości: korekta ceny, dosłanie towaru
+ * i artykuł bez stanu z bonu idą do `skipped`.
+ */
+export function toReturnItems(items: CorrectionMacroItem[]) {
+  const returned: CorrectionMacroItem[] = []
+  const skipped: CorrectionMacroItem[] = []
+  for (const item of items) {
+    const quantity = item.bonQuantity === null ? null : round(item.bonQuantity - item.quantity, 3)
+    if (quantity === null || quantity <= 0.0005) {
+      skipped.push(item)
+      continue
+    }
+    returned.push({ ...item, quantity, price: item.bonPrice !== null ? round(item.bonPrice, 4) : item.price })
+  }
+  return { items: returned, skipped }
+}
+
 /**
  * Skrypt makra: nowy protokół, numer bonu pozycji i kroki osobno dla każdej pozycji (pozycje różnych bonów w jednym
  * protokole), po potwierdzeniu pracownika zakończenie; linie z `#` odtwarzacz pomija. `today`: termin płatności,
- * RRRR-MM-DD. `baseProtocol`: protokół typu 9 (albo podany typ), `print`: wydruk PDF-a po zakończeniu. CRLF jak
- * w Windows.
+ * RRRR-MM-DD. `baseProtocol`: protokół typu 9 (albo podany typ), `print`: wydruk PDF-a po zakończeniu. Typ 10 (zwrot
+ * z bonu starszego niż półtora roku) dostaje `supplierCode`, a pozycje idą bez numeru bonu. CRLF jak w Windows.
  */
 export function buildCorrectionMacro(
   items: CorrectionMacroItem[],
   today: string,
   baseProtocol: boolean | CorrectionProtocolType = false,
   print = false,
+  supplierCode: string | null = null,
 ) {
   const bonNumbers = [...new Set(items.map((item) => item.bonNumber))].join(', ')
+  const returned = baseProtocol === RETURN_PROTOCOL
   const c = CORRECTION_MACRO_CONFIG
   const out: string[] = []
   // Odtwarzacz sam czeka 50 ms po każdej linii, więc przerwa 0 to brak linii SLEEP.
@@ -430,15 +471,17 @@ export function buildCorrectionMacro(
     if (sleep > 0) out.push(`SLEEP|${sleep}`)
   }
 
-  out.push(`# Korekta bonu ${bonNumbers}: ${items.length} poz.`, ...correctionStartLines(today, baseProtocol))
+  out.push(
+    `# ${returned ? `Zwrot do dostawcy ${supplierCode} z bonu` : 'Korekta bonu'} ${bonNumbers}: ${items.length} poz.`,
+    ...correctionStartLines(today, baseProtocol, supplierCode),
+  )
   for (const item of items) {
     const code = correctionArticleCode(item)
-    out.push(
-      `# ${code === item.ean ? 'EAN' : 'ITM8'} ${code}, bon ${item.bonNumber}`,
-      correctionBonLine(item.bonNumber),
-      `SLEEP|${c.afterBon}`,
-    )
-    key('{Enter}', c.afterBonSkip)
+    out.push(`# ${code === item.ean ? 'EAN' : 'ITM8'} ${code}, bon ${item.bonNumber}`)
+    if (!returned) {
+      out.push(correctionBonLine(item.bonNumber), `SLEEP|${c.afterBon}`)
+      key('{Enter}', c.afterBonSkip)
+    }
     out.push(
       ...correctionArticleLines(
         {
@@ -446,8 +489,9 @@ export function buildCorrectionMacro(
           quantity: round(item.quantity, 3),
           quantityText: formatMacroQuantity(item.quantity),
           priceText: formatMacroPrice(item.price),
-          // Bon spoza raportów (cena nieznana) też ma linię w Mercalys, więc czekamy; artykuł dopisany nie ma.
-          waitForPrice: !item.added && item.bonPrice !== 0,
+          // Bon spoza raportów (cena nieznana) też ma linię w Mercalys, więc czekamy; artykuł dopisany nie ma, a bez
+          // numeru bonu (zwrot) Mercalys nie ma skąd wpisać ceny.
+          waitForPrice: !returned && !item.added && item.bonPrice !== 0,
         },
         { load: c.load, afterEan: c.afterEan, afterQuantity: c.afterQuantity },
       ),

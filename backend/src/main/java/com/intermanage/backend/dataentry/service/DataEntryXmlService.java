@@ -1,6 +1,7 @@
 package com.intermanage.backend.dataentry.service;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -15,6 +16,7 @@ import com.intermanage.backend.dataentry.component.InvoiceXml;
 import com.intermanage.backend.dataentry.dto.ExportRequest;
 import com.intermanage.backend.dataentry.dto.XmlDocument;
 import com.intermanage.backend.dataentry.dto.XmlExportItem;
+import com.intermanage.backend.dataentry.entity.DataEntryInvoiceClosing;
 import com.intermanage.backend.dataentry.entity.DataEntryXmlExport;
 import com.intermanage.backend.dataentry.entity.XmlExportKind;
 import com.intermanage.backend.dataentry.mapper.DataEntryXmlExportMapper;
@@ -101,6 +103,18 @@ public class DataEntryXmlService {
             events.publishEvent(new XmlSaved(storeId, export.getId(), export.getDocumentNumber(),
                     export.getDocumentDate(), export.getSupplierName(), request, userId));
         }
+    }
+
+    /**
+     * Wpis kolejki zamknięć dla zapisanego już pliku XML: ten sam plik albo, gdy kolejka wskazuje inny plik tej faktury
+     * (starszy zapis), usunięty lub już zamykany wpis, wpis wraca do kolejki z tym plikiem. Pusty, gdy plik nie był
+     * zapisany na dysku (dostawa przed zapisem przez agenta).
+     */
+    @Transactional
+    public Optional<DataEntryInvoiceClosing> closingFor(UUID storeId, UUID exportId) {
+        return exports.findByIdAndStoreId(exportId, storeId)
+                .filter(found -> found.getKind() == XmlExportKind.SAVED && found.getSavedAt() != null)
+                .flatMap(export -> closings.register(export, null));
     }
 
     /** Zapis tymczasowy tabeli (plik XML i cała tabela z przeglądarki); ponad 10 najstarsze dostają znacznik. */

@@ -71,7 +71,9 @@ export type MacroRequest =
   | {
       macro: 'correction'
       invoiceId: string | null
-      protocolType: '7' | '8' | '9'
+      protocolType: '7' | '8' | '9' | '10'
+      /** Dostawca protokołu typu 10 (zwrot z bonu starszego niż półtora roku). */
+      supplierCode?: string | null
       print: boolean
       confirmed: true
       items: { bonNumber: string; code: string; quantity: number; price: number; waitForPrice: boolean }[]

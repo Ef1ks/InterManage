@@ -2,6 +2,7 @@ package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
@@ -352,6 +353,46 @@ class DeliveryAutomationIntegrationTests {
         invoiceMatching.matchAll();
         waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid"
                 + " and supplier_nip = '7220002329'", second, other);
+    }
+
+    @Test
+    void supplierWithBaseCodeGetsRebilledInvoiceOfBase() throws Exception {
+        // Baza SCA PR fakturuje towar dostawcy: jego kod u siebie i numer jego faktury ucięty do 10 znaków.
+        String rebilled = invoice("FB/9001/12/2026");
+        jdbc.update("""
+                update ksef_invoices set seller_nip = '5260001111', seller_name = 'SCA PR POLSKA',
+                    base_supplier_code = '09295', base_supplier_invoice = '1505/MAG/1' where id = ?::uuid""", rebilled);
+        String id = confirmedDelivery("1505/MAG/12/2026");
+        invoiceMatching.matchAll();
+        assertThat(jdbc.queryForObject("select ksef_invoice_id from deliveries where id = ?::uuid", String.class,
+                id)).isNull();
+
+        // Kod z bazy przypisany do dostawcy (po NIP-ie) w oknie „Kody z bazy” Wprowadzania danych.
+        jdbc.update("""
+                insert into ksef_base_supplier_codes (id, nip, code, name, supplier_nip, supplier_id, created_at)
+                values (gen_random_uuid(), ?, '9295', 'Piekarnia Sikora', ?, ?::uuid, now())""",
+                nip, SELLER_NIP, supplierId);
+        invoiceMatching.matchAll();
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, rebilled);
+        mvc.perform(get(path("/" + id + "/invoice-candidates")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(rebilled))
+                .andExpect(jsonPath("$[0].numberMatches").value(true))
+                .andExpect(jsonPath("$[0].baseSupplierInvoice").value("1505/MAG/1"));
+    }
+
+    @Test
+    void manualSearchIgnoresMisreadDocumentDate() throws Exception {
+        String invoiceId = invoice("FS 1505/MAG/12/2026");
+        String id = confirmedDelivery("WZ 1/2026");
+        jdbc.update("update deliveries set document_date = '2020-12-14' where id = ?::uuid", id);
+        mvc.perform(get(path("/" + id + "/invoice-candidates")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(invoiceId));
+        jdbc.update("update ksef_invoices set issue_date = '2025-01-10' where id = ?::uuid", invoiceId);
+        mvc.perform(get(path("/" + id + "/invoice-candidates")).param("q", "1505/MAG").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(invoiceId));
     }
 
     private void note(String invoiceId, String number) {
@@ -760,6 +801,52 @@ class DeliveryAutomationIntegrationTests {
         assertThat(jdbc.queryForObject("""
                 select new_articles_confirmed_at is not null from data_entry_invoice_closings where id = ?::uuid""",
                 Boolean.class, closing)).isTrue();
+    }
+
+    @Test
+    void closeTakesQueueEntryOfSameInvoiceWithOlderFile() throws Exception {
+        String invoiceId = invoice(NUMBER);
+        String id = confirmedDelivery(NUMBER);
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", id, invoiceId);
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        UUID xmlItem = jdbc.queryForObject("select xml_queue_item_id from deliveries where id = ?::uuid", UUID.class,
+                id);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new StoreFileQueueService.FileSavedByAgent(UUID.fromString(storeId), xmlItem, "data-entry-xml")));
+        waitFor("select count(*) from deliveries where id = ?::uuid and close_queued_at is not null", id);
+        jdbc.update("update data_entry_price_control_files set loaded_at = now() where store_id = ?::uuid", storeId);
+        // Kolejka jak po wcześniejszym zapisie tej faktury we Wprowadzaniu danych: inny plik, już zamykany i usunięty.
+        String closing = jdbc.queryForObject("""
+                select id::text from data_entry_invoice_closings where store_id = ?::uuid and document_number = ?""",
+                String.class, storeId, NUMBER);
+        String deliveryExport = jdbc.queryForObject(
+                "select export_id::text from data_entry_invoice_closings where id = ?::uuid", String.class, closing);
+        String olderExport = jdbc.queryForObject("""
+                insert into data_entry_xml_exports (id, store_id, invoice_id, file_name, document_number,
+                    document_date, supplier_name, supplier_nip, line_count, net_value, content, created_by,
+                    created_at, kind, saved_at)
+                select gen_random_uuid(), store_id, invoice_id, file_name, document_number, document_date,
+                    supplier_name, supplier_nip, line_count, net_value, content, created_by, created_at - interval '1 day',
+                    kind, saved_at - interval '1 day'
+                from data_entry_xml_exports where id = ?::uuid returning id::text""", String.class, deliveryExport);
+        jdbc.update("""
+                update data_entry_invoice_closings set export_id = ?::uuid, generated_at = now(), deleted_at = now()
+                where id = ?::uuid""", olderExport, closing);
+
+        // Godzinne makro bierze ten wpis: wraca do kolejki z plikiem dostawy zamiast „Faktury nie ma w kolejce”.
+        entries.closeQueued();
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progress.entryError").value(not(containsString("kolejce zamknięć"))));
+        assertThat(jdbc.queryForObject("""
+                select export_id::text from data_entry_invoice_closings where id = ?::uuid and deleted_at is null""",
+                String.class, closing)).isEqualTo(deliveryExport);
     }
 
     @Test

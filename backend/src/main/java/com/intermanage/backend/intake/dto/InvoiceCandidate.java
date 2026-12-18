@@ -10,5 +10,5 @@ import java.util.UUID;
  */
 public record InvoiceCandidate(UUID id, String invoiceNumber, LocalDate issueDate, String sellerName,
         String sellerNip, BigDecimal netAmount, BigDecimal grossAmount, boolean correction, boolean numberMatches,
-        LocalDate takenBy, boolean entered) {
+        LocalDate takenBy, boolean entered, String baseSupplierInvoice) {
 }

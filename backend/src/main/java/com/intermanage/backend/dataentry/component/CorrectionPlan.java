@@ -63,7 +63,33 @@ public final class CorrectionPlan {
     public record Result(List<Item> items, List<Problem> problems, int unchanged) {
     }
 
+    /** Pozycje protokołu typu 10 i te, których zwrotem wpisać się nie da. */
+    public record Returns(List<Item> items, List<Item> skipped) {
+    }
+
     private CorrectionPlan() {
+    }
+
+    /**
+     * Plan dla protokołu typu 10 (bon starszy niż półtora roku, jak {@code toReturnItems} we froncie): ilość to to, co
+     * wraca do dostawcy (stan bonu minus stan po korekcie), cena z bonu. Wpisujemy tylko zwroty ilości: korekta ceny,
+     * dosłanie towaru i artykuł bez stanu z bonu zostają dla człowieka.
+     */
+    public static Returns returns(List<Item> items) {
+        List<Item> returned = new ArrayList<>();
+        List<Item> skipped = new ArrayList<>();
+        for (Item item : items) {
+            BigDecimal quantity = item.bonQuantity() == null ? null
+                    : round(item.bonQuantity().subtract(item.quantity()), 3);
+            if (quantity == null || quantity.compareTo(TOLERANCE) <= 0) {
+                skipped.add(item);
+                continue;
+            }
+            BigDecimal price = item.bonPrice() != null ? round(item.bonPrice(), 4) : item.price();
+            returned.add(new Item(item.bonNumber(), item.ean(), item.itm8(), item.name(), item.bonQuantity(),
+                    item.bonPrice(), quantity, price, item.bonDiffers(), item.added()));
+        }
+        return new Returns(returned, skipped);
     }
 
     /**

@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -44,22 +45,26 @@ public class DataEntryInvoiceClosingService {
         this.users = users;
     }
 
-    /** Plik zapisany na dysku: nowa faktura trafia do kolejki, a ta sama faktura nie daje drugiego wpisu. */
+    /**
+     * Plik zapisany na dysku: nowa faktura trafia do kolejki, a ta sama faktura nie daje drugiego wpisu, tylko wraca do
+     * kolejki z nowym plikiem (też po zamknięciu i usunięciu z listy).
+     */
     @Transactional
-    public void register(DataEntryXmlExport export, UUID userId) {
+    public Optional<DataEntryInvoiceClosing> register(DataEntryXmlExport export, UUID userId) {
         String number = export.getDocumentNumber();
         if (number == null || number.isBlank()) {
-            return;
+            return Optional.empty();
         }
         String code = supplierCode(export.getFileName());
-        closings.findByStoreIdAndSupplierCodeAndDocumentNumber(export.getStoreId(), code, number)
-                .ifPresentOrElse(existing -> {
-                    if (existing.getGeneratedAt() == null) {
-                        existing.refresh(export.getId(), export.getSupplierName(), export.getDocumentDate(),
-                                export.getNetValue());
-                    }
-                }, () -> closings.save(new DataEntryInvoiceClosing(export.getStoreId(), export.getId(), code, number,
-                        export.getSupplierName(), export.getDocumentDate(), export.getNetValue(), user(userId))));
+        Optional<DataEntryInvoiceClosing> existing = closings.findByStoreIdAndSupplierCodeAndDocumentNumber(
+                export.getStoreId(), code, number);
+        if (existing.isPresent()) {
+            existing.get().refresh(export.getId(), export.getSupplierName(), export.getDocumentDate(),
+                    export.getNetValue());
+            return existing;
+        }
+        return Optional.of(closings.save(new DataEntryInvoiceClosing(export.getStoreId(), export.getId(), code,
+                number, export.getSupplierName(), export.getDocumentDate(), export.getNetValue(), user(userId))));
     }
 
     @Transactional(readOnly = true)

@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { useCan } from '@/features/auth/api'
+import { plural } from '@/features/dashboard/plural'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError, api } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -56,7 +57,11 @@ export type CodeProposal = {
   link: ProductCodeLink | null
 }
 
+type CodeToLink = { itm8: string; ean: string; noDeposit: boolean }
+
 const path = (storeId: string) => `/stores/${storeId}/product-code-links`
+
+const codeCount = (count: number) => `${count} ${plural(count, 'kod', 'kody', 'kodów')}`
 
 export function useCodeLinks(storeId: string, enabled: boolean) {
   return useQuery({
@@ -70,13 +75,22 @@ const showError = (error: Error) =>
   toast.error(error instanceof ApiError ? error.message : 'Nie udało się zapisać zmiany')
 
 function useCodeLinkActions(storeId: string) {
+  // Kilka kodów naraz idzie jednym żądaniem, żeby serwer zlecił jedno makro (kody artykułu na jednej karcie).
   const create = useMutation({
-    mutationFn: (body: { itm8: string; ean: string; noDeposit: boolean }) =>
-      api<ProductCodeLink>(path(storeId), { method: 'POST', json: body }),
-    onSuccess: (link) =>
-      link.status === 'FAILED'
-        ? toast.error('Kod zapisany, ale makro nie ruszyło', { description: link.failure ?? undefined })
-        : toast.success('Komputer sklepu dopina kod', { description: `${link.ean} → ${link.name}` }),
+    mutationFn: (codes: CodeToLink[]) =>
+      api<ProductCodeLink[]>(`${path(storeId)}/batch`, { method: 'POST', json: { codes } }),
+    onSuccess: (links) => {
+      const failed = links.find((link) => link.status === 'FAILED')
+      if (failed) {
+        toast.error(links.length > 1 ? 'Kody zapisane, ale makro nie ruszyło' : 'Kod zapisany, ale makro nie ruszyło', {
+          description: failed.failure ?? undefined,
+        })
+      } else if (links.length === 1) {
+        toast.success('Komputer sklepu dopina kod', { description: `${links[0].ean} → ${links[0].name}` })
+      } else {
+        toast.success(`Komputer sklepu dopina ${codeCount(links.length)} jednym makrem`)
+      }
+    },
     onError: showError,
   })
   const retry = useMutation({
@@ -105,83 +119,147 @@ function useCodeLinkActions(storeId: string) {
 }
 
 /**
- * Pytanie pod odpowiedzią asystenta: „Dopiąć kod?”, przy kilku propozycjach z wyborem artykułu. „Tak, dopnij” zapisuje
- * zlecenie i od razu zleca makro na komputer sklepu; potem w tym miejscu jest stan dopięcia. Zatwierdza edycja
+ * Pytania pod odpowiedzią asystenta. Kody jeszcze niezatwierdzone są w jednym kafelku „Dopiąć kod?” (przy kilku
+ * propozycjach tego samego kodu z wyborem artykułu) z jednym „Tak, dopnij”: zapisuje zlecenia wszystkich kodów i od razu
+ * zleca jedno makro na komputer sklepu. Zatwierdzone kody mają swój kafelek ze stanem dopięcia. Zatwierdza edycja
  * Wprowadzania danych, reszta widzi pytanie i stan.
  */
 export function CodeProposals({ storeId, proposals }: { storeId: string; proposals: CodeProposal[] }) {
   const byEan = new Map<string, CodeProposal[]>()
   proposals.forEach((proposal) => byEan.set(proposal.ean, [...(byEan.get(proposal.ean) ?? []), proposal]))
+  const groups = [...byEan.entries()].map(([ean, group]) => ({
+    ean,
+    proposals: group,
+    link: group.find((proposal) => proposal.link)?.link ?? null,
+  }))
+  const pending = groups.filter((group) => !group.link)
   return (
     <>
-      {[...byEan.entries()].map(([ean, group]) => (
-        <CodeQuestion key={ean} storeId={storeId} ean={ean} proposals={group} />
-      ))}
+      {groups.map((group) =>
+        group.link ? (
+          <LinkedCode key={group.ean} storeId={storeId} ean={group.ean} proposals={group.proposals} link={group.link} />
+        ) : null,
+      )}
+      {pending.length > 0 && <CodeQuestion storeId={storeId} groups={pending} />}
     </>
   )
 }
 
-function CodeQuestion({ storeId, ean, proposals }: { storeId: string; ean: string; proposals: CodeProposal[] }) {
+function LinkedCode({
+  storeId,
+  ean,
+  proposals,
+  link,
+}: {
+  storeId: string
+  ean: string
+  proposals: CodeProposal[]
+  link: ProductCodeLink
+}) {
   const canEdit = useCan('DATA_ENTRY', 'EDIT')
   const actions = useCodeLinkActions(storeId)
-  const [chosen, setChosen] = useState(proposals[0].itm8)
-  const link = proposals.find((proposal) => proposal.link)?.link ?? null
-  const noDeposit = proposals.some((proposal) => proposal.noDeposit)
-
-  if (link) {
-    const own = proposals.find((proposal) => proposal.itm8 === link.itm8)
-    return (
-      <section aria-label={`Dopięcie kodu ${ean}`} className={TILE}>
-        <CodeLine ean={ean} noDeposit={link.noDeposit} />
-        {own ? (
-          <ArticleLine article={own} className="mt-2" />
-        ) : (
-          <p className="mt-2 text-sm text-muted-foreground">Kod zlecony do innego artykułu: {link.name}</p>
-        )}
-        <LinkState storeId={storeId} link={link} actions={actions} canEdit={canEdit} className="mt-3" />
-      </section>
-    )
-  }
-
-  const several = proposals.length > 1
-  const picked = proposals.find((proposal) => proposal.itm8 === chosen) ?? proposals[0]
+  const own = proposals.find((proposal) => proposal.itm8 === link.itm8)
   return (
     <section aria-label={`Dopięcie kodu ${ean}`} className={TILE}>
-      <h3 className="font-medium text-pretty">{several ? 'Do którego artykułu dopiąć kod?' : 'Dopiąć kod?'}</h3>
-      <CodeLine ean={ean} noDeposit={noDeposit} className="mt-1" />
-      {several ? (
-        <RadioGroup
-          value={chosen}
-          onValueChange={(value) => setChosen(String(value))}
-          aria-label="Artykuł"
-          className="mt-3 gap-0 divide-y overflow-hidden rounded-lg border"
-        >
-          {proposals.map((proposal) => (
-            <label
-              key={proposal.itm8}
-              className="flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/60 has-data-checked:bg-muted"
-            >
-              <RadioGroupItem value={proposal.itm8} disabled={!canEdit} />
-              <ArticleLine article={proposal} />
-            </label>
-          ))}
-        </RadioGroup>
+      <CodeLine ean={ean} noDeposit={link.noDeposit} />
+      {own ? (
+        <ArticleLine article={own} className="mt-2" />
       ) : (
-        <ArticleLine article={picked} className="mt-2" />
+        <p className="mt-2 text-sm text-muted-foreground">Kod zlecony do innego artykułu: {link.name}</p>
+      )}
+      <LinkState storeId={storeId} link={link} actions={actions} canEdit={canEdit} className="mt-3" />
+    </section>
+  )
+}
+
+type PendingCode = { ean: string; proposals: CodeProposal[] }
+
+function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCode[] }) {
+  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const actions = useCodeLinkActions(storeId)
+  const [chosen, setChosen] = useState<Record<string, string>>({})
+  const pick = (group: PendingCode) =>
+    group.proposals.find((proposal) => proposal.itm8 === chosen[group.ean]) ?? group.proposals[0]
+  const noDeposit = (group: PendingCode) => group.proposals.some((proposal) => proposal.noDeposit)
+
+  const many = groups.length > 1
+  const choice = groups.some((group) => group.proposals.length > 1)
+  // Wszystkie kody do jednego artykułu: artykuł raz, pod nim lista kodów.
+  const article = groups.every(
+    (group) => group.proposals.length === 1 && group.proposals[0].itm8 === groups[0].proposals[0].itm8,
+  )
+    ? groups[0].proposals[0]
+    : null
+  const title = choice
+    ? many
+      ? 'Do których artykułów dopiąć kody?'
+      : 'Do którego artykułu dopiąć kod?'
+    : many
+      ? `Dopiąć ${codeCount(groups.length)}?`
+      : 'Dopiąć kod?'
+
+  return (
+    <section aria-label={many ? 'Dopięcie kodów' : `Dopięcie kodu ${groups[0].ean}`} className={TILE}>
+      <h3 className="font-medium text-pretty">{title}</h3>
+      {article ? (
+        <>
+          <div className="mt-1 grid gap-1">
+            {groups.map((group) => (
+              <CodeLine key={group.ean} ean={group.ean} noDeposit={noDeposit(group)} />
+            ))}
+          </div>
+          <ArticleLine article={article} className="mt-2" />
+        </>
+      ) : (
+        <div className={cn(many && 'mt-3 divide-y rounded-lg border')}>
+          {groups.map((group) => (
+            <div key={group.ean} className={cn(many ? 'px-3 py-2.5' : 'mt-1')}>
+              <CodeLine ean={group.ean} noDeposit={noDeposit(group)} />
+              {group.proposals.length > 1 ? (
+                <RadioGroup
+                  value={pick(group).itm8}
+                  onValueChange={(value) => setChosen((current) => ({ ...current, [group.ean]: String(value) }))}
+                  aria-label={`Artykuł dla kodu ${group.ean}`}
+                  className="mt-2 gap-0 divide-y overflow-hidden rounded-lg border"
+                >
+                  {group.proposals.map((proposal) => (
+                    <label
+                      key={proposal.itm8}
+                      className="flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/60 has-data-checked:bg-muted"
+                    >
+                      <RadioGroupItem value={proposal.itm8} disabled={!canEdit} />
+                      <ArticleLine article={proposal} />
+                    </label>
+                  ))}
+                </RadioGroup>
+              ) : (
+                <ArticleLine article={group.proposals[0]} className="mt-2" />
+              )}
+            </div>
+          ))}
+        </div>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         {canEdit ? (
           <Button
             loading={actions.create.isPending}
-            onClick={() => actions.create.mutate({ itm8: picked.itm8, ean, noDeposit })}
+            onClick={() =>
+              actions.create.mutate(
+                groups.map((group) => ({ itm8: pick(group).itm8, ean: group.ean, noDeposit: noDeposit(group) })),
+              )
+            }
           >
-            Tak, dopnij
+            {many ? 'Tak, dopnij wszystkie' : 'Tak, dopnij'}
           </Button>
         ) : (
-          <p className="text-sm text-muted-foreground">Kod dopina osoba z edycją Wprowadzania danych.</p>
+          <p className="text-sm text-muted-foreground">
+            {many ? 'Kody dopina' : 'Kod dopina'} osoba z edycją Wprowadzania danych.
+          </p>
         )}
         <p className="max-w-md text-xs text-muted-foreground">
-          Komputer sklepu dopisze kod w Mercalys, wydrukuje oczekujące etykiety i wyśle ceny na kasy.
+          {many
+            ? 'Komputer sklepu dopisze wszystkie kody w Mercalys jednym makrem, wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
+            : 'Komputer sklepu dopisze kod w Mercalys, wydrukuje oczekujące etykiety i wyśle ceny na kasy.'}
         </p>
       </div>
     </section>

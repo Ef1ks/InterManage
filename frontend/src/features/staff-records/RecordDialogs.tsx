@@ -11,7 +11,6 @@ import {
   CONTRACT_KINDS,
   DEGREES,
   EDUCATION_LEVELS,
-  EARLIER_JOB_KINDS,
   EMPLOYMENT_TYPES,
   LEAVE_KINDS,
   WORK_PERIOD_KINDS,
@@ -46,27 +45,23 @@ type Props = {
   employeeId: string
   editor: RecordEditor | null
   profile: StaffProfile | null
-  /** Wpisane wcześniejsze zatrudnienie: pierwszej pracy w życiu nie da się wtedy zaznaczyć. */
-  earlierJob?: boolean
   year: number
   onClose: () => void
 }
 
-export function RecordDialog({ storeId, employeeId, editor, profile, earlierJob = false, year, onClose }: Props) {
+export function RecordDialog({ storeId, employeeId, editor, profile, year, onClose }: Props) {
   const shared = { storeId, employeeId, onDone: onClose }
   return (
     <Dialog open={editor !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-5 p-6 sm:max-w-md">
         {editor?.type === 'contract' && <ContractForm {...shared} entry={editor.entry} />}
         {editor?.type === 'contract-change' && <ContractChangeForm {...shared} contract={editor.contract} />}
-        {editor?.type === 'period' && (
-          <PeriodForm {...shared} entry={editor.entry} firstJob={profile?.firstJob ?? false} />
-        )}
+        {editor?.type === 'period' && <PeriodForm {...shared} entry={editor.entry} />}
         {editor?.type === 'disability' && <DisabilityForm {...shared} entry={editor.entry} />}
         {editor?.type === 'leave' && (
           <LeaveForm {...shared} entry={editor.entry} date={editor.date} kind={editor.kind} />
         )}
-        {editor?.type === 'profile' && <ProfileForm {...shared} profile={profile} earlierJob={earlierJob} />}
+        {editor?.type === 'profile' && <ProfileForm {...shared} profile={profile} />}
         {editor?.type === 'opening' && <OpeningForm {...shared} year={year} />}
       </DialogContent>
     </Dialog>
@@ -431,15 +426,11 @@ type PeriodValues = {
   documented: boolean
 }
 
-function PeriodForm({ entry, firstJob, ...props }: FormProps & { entry?: StaffWorkPeriod; firstJob: boolean }) {
-  // Przy pierwszej pracy w życiu wcześniejszego zatrudnienia nie było; zostaje tylko zlecenie i działalność.
-  const kinds = firstJob
-    ? WORK_PERIOD_KINDS.filter((option) => !EARLIER_JOB_KINDS.includes(option.value) || option.value === entry?.kind)
-    : WORK_PERIOD_KINDS
+function PeriodForm({ entry, ...props }: FormProps & { entry?: StaffWorkPeriod }) {
   const { save, error, pending } = useEntrySave(props, 'work-periods', entry?.id)
   const { control, register, handleSubmit } = useForm<PeriodValues>({
     defaultValues: {
-      kind: entry?.kind ?? kinds[0].value,
+      kind: entry?.kind ?? WORK_PERIOD_KINDS[0].value,
       employer: entry?.employer ?? '',
       startDate: entry?.startDate ?? '',
       endDate: entry?.endDate ?? '',
@@ -451,11 +442,7 @@ function PeriodForm({ entry, firstJob, ...props }: FormProps & { entry?: StaffWo
   return (
     <Shell
       title={entry ? 'Okres pracy' : 'Wcześniejszy okres pracy'}
-      description={
-        firstJob
-          ? 'Okresy poza tą firmą liczone do stażu. Pracownik ma zaznaczoną pierwszą pracę w życiu, więc można dodać tylko zlecenie albo działalność.'
-          : 'Okresy poza tą firmą liczone do stażu. Nakładające się liczą się raz.'
-      }
+      description="Okresy poza tą firmą liczone do stażu. Nakładające się liczą się raz. Wcześniejsze zatrudnienie odznacza pierwszą pracę w życiu."
       error={error}
       pending={pending}
       onCancel={props.onDone}
@@ -463,7 +450,7 @@ function PeriodForm({ entry, firstJob, ...props }: FormProps & { entry?: StaffWo
         save({ ...values, documented: values.documented || values.kind === 'EMPLOYMENT' }),
       )}
     >
-      <Choice control={control} name="kind" label="Rodzaj" options={kinds} required="Wybierz rodzaj" />
+      <Choice control={control} name="kind" label="Rodzaj" options={WORK_PERIOD_KINDS} required="Wybierz rodzaj" />
       <TextField label="Pracodawca lub zleceniodawca (opcjonalnie)" autoComplete="off" {...register('employer')} />
       <DateInput control={control} name="startDate" label="Początek" required="Podaj początek" />
       <DateInput control={control} name="endDate" label="Koniec" required="Podaj koniec" />
@@ -580,7 +567,6 @@ type ProfileValues = {
   birthDate: string
   educationLevel: EducationLevel | ''
   educationEndDate: string
-  firstJob: boolean
   medicalExamUntil: string
   bhpTrainingUntil: string
   sanitaryUntil: string
@@ -591,11 +577,8 @@ type ProfileValues = {
   voluntarySickness: boolean
 }
 
-function ProfileForm({
-  profile,
-  earlierJob,
-  ...props
-}: FormProps & { profile: StaffProfile | null; earlierJob: boolean }) {
+/** Bez pierwszej pracy w życiu: ta jest w karcie stażu, a pominięte pole zapis zostawia bez zmian. */
+function ProfileForm({ profile, ...props }: FormProps & { profile: StaffProfile | null }) {
   const { saveProfile } = useRecordActions(props.storeId, props.employeeId)
   const [error, setError] = useState<string | null>(null)
   const { control, handleSubmit } = useForm<ProfileValues>({
@@ -603,7 +586,6 @@ function ProfileForm({
       birthDate: profile?.birthDate ?? '',
       educationLevel: profile?.educationLevel ?? '',
       educationEndDate: profile?.educationEndDate ?? '',
-      firstJob: profile?.firstJob ?? false,
       medicalExamUntil: profile?.medicalExamUntil ?? '',
       bhpTrainingUntil: profile?.bhpTrainingUntil ?? '',
       sanitaryUntil: profile?.sanitaryUntil ?? '',
@@ -628,7 +610,6 @@ function ProfileForm({
             birthDate: orNull(values.birthDate),
             educationLevel: orNull(values.educationLevel),
             educationEndDate: orNull(values.educationEndDate),
-            firstJob: values.firstJob,
             medicalExamUntil: orNull(values.medicalExamUntil),
             bhpTrainingUntil: orNull(values.bhpTrainingUntil),
             sanitaryUntil: orNull(values.sanitaryUntil),
@@ -645,17 +626,6 @@ function ProfileForm({
       <DateInput control={control} name="birthDate" label="Data urodzenia" optional="Wyczyść" />
       <Choice control={control} name="educationLevel" label="Ukończona szkoła" options={EDUCATION_LEVELS} />
       <DateInput control={control} name="educationEndDate" label="Data ukończenia szkoły" optional="Wyczyść" />
-      <Toggle
-        control={control}
-        name="firstJob"
-        label="Pierwsza praca w życiu"
-        description={
-          earlierJob && !profile?.firstJob
-            ? 'Niedostępne: w kartotece jest wcześniejsze zatrudnienie.'
-            : 'W pierwszym roku urlop rośnie co miesiąc po 1/12 (art. 153 § 1 KP).'
-        }
-        disabled={earlierJob && !profile?.firstJob}
-      />
       <DateInput control={control} name="medicalExamUntil" label="Badania lekarskie ważne do" optional="Wyczyść" />
       <DateInput control={control} name="bhpTrainingUntil" label="Szkolenie BHP ważne do" optional="Wyczyść" />
       <DateInput control={control} name="sanitaryUntil" label="Badania sanitarne ważne do" optional="Wyczyść" />
