@@ -40,6 +40,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.intermanage.backend.agent.component.AgentMachineStates;
 import com.intermanage.backend.agent.service.AgentMacroWaitService;
+import com.intermanage.backend.agent.service.DailyDataUpdateService;
 import com.intermanage.backend.agent.service.MeaCodesMacroService;
 import com.intermanage.backend.basedelivery.service.BaseDeliveryRunService;
 import com.intermanage.backend.agent.service.PendingLabelsMacroService;
@@ -99,6 +100,9 @@ class AgentMacroIntegrationTests {
 
     @Autowired
     MeaCodesMacroService meaCodesMacros;
+
+    @Autowired
+    DailyDataUpdateService dailyUpdate;
 
     @Autowired
     BaseDeliveryRunService baseRuns;
@@ -322,6 +326,11 @@ class AgentMacroIntegrationTests {
                     job);
             meaCodesMacros.tryDispatch(UUID.fromString(storeId));
             assertThat(meaJobCount()).isEqualTo(1);
+            // Także po kilku godzinach: sprawdzony kod bez pliku automat pomija, zostaje do wpisania ręcznie.
+            jdbc.update("update agent_macro_jobs set created_at = created_at - interval '5 hours' where id = ?::uuid",
+                    job);
+            meaCodesMacros.tryDispatch(UUID.fromString(storeId));
+            assertThat(meaJobCount()).isEqualTo(1);
         } finally {
             ReflectionTestUtils.setField(meaCodesMacros, "enabled", false);
         }
@@ -360,6 +369,59 @@ class AgentMacroIntegrationTests {
             Thread.sleep(100);
         }
         throw new AssertionError("Automat nie zlecił makra kodów MEA");
+    }
+
+    /**
+     * Komputer włączony przez noc: agent nie zaczyna aktualizacji (robi ją przy starcie), więc od 6:15 zleca ją serwer,
+     * z raportami, których sklep dziś nie wgrał, raz dziennie; w tym czasie kody MEA czekają.
+     */
+    @Test
+    void dailyDataUpdateRunsOnComputerLeftOnOvernight() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/stores/" + storeId + "/file-locations").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"locations\":{\"import:SALES:path\":\"P:\\\\IMPORT\\\\SPRZEDAZ.xlsx\"}}"))
+                .andExpect(status().isOk());
+        jdbc.update("""
+                insert into sales_imports (store_id, file_name, report_generated_at, period_from, period_to,
+                    total_rows, created_count, existing_count, conflict_count, imported_at)
+                values (?::uuid, 'sprzedaz.xlsx', now(), current_date - 3, current_date - 2, 0, 0, 0, 0,
+                    now() - interval '2 days')""", storeId);
+        String kasa = addAgent("Kasa");
+        poll(kasa, "0.80");
+        UUID store = UUID.fromString(storeId);
+        ReflectionTestUtils.setField(dailyUpdate, "from", java.time.LocalTime.MIN);
+        ReflectionTestUtils.setField(dailyUpdate, "enabled", true);
+        try {
+            assertThat(dailyUpdate.due(store)).isTrue();
+            dailyUpdate.tryDispatch(store);
+            List<String> ids = jdbc.queryForList("select id::text from agent_macro_jobs where store_id = ?::uuid "
+                    + "and kind = 'DATA_UPDATE'", String.class, storeId);
+            assertThat(ids).hasSize(1);
+            String job = ids.getFirst();
+            mvc.perform(get(base() + "/" + job).cookie(owner))
+                    .andExpect(jsonPath("$.title").value("Codzienna aktualizacja danych (1)"))
+                    .andExpect(jsonPath("$.computer").value("Kasa"));
+            assertThat(dailyUpdate.due(store)).isTrue();
+            agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+            agentPost(kasa, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"Zapisano\"}")
+                    .andExpect(status().isNoContent());
+
+            // Raz dziennie: po udanej nawet z brakującym raportem już nie rusza.
+            dailyUpdate.tryDispatch(store);
+            assertThat(dailyUpdate.due(store)).isFalse();
+            assertThat(jdbc.queryForObject("select count(*) from agent_macro_jobs where store_id = ?::uuid "
+                    + "and kind = 'DATA_UPDATE'", Long.class, storeId)).isEqualTo(1);
+
+            // Komputer, który dziś sam zaczął aktualizację (start komputera), nie dostaje drugiej.
+            jdbc.update("delete from agent_macro_jobs where store_id = ?::uuid", storeId);
+            agentPost(kasa, "/report-macro", "{\"kinds\":[\"SALES\"],\"automatic\":false}")
+                    .andExpect(status().isOk());
+            assertThat(dailyUpdate.due(store)).isFalse();
+        } finally {
+            ReflectionTestUtils.setField(dailyUpdate, "enabled", false);
+            ReflectionTestUtils.setField(dailyUpdate, "from", java.time.LocalTime.of(6, 15));
+        }
     }
 
     private long meaJobCount() {

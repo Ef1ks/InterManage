@@ -141,4 +141,10 @@ public interface KsefInvoiceRepository extends JpaRepository<KsefInvoice, UUID>,
             select i from KsefInvoice i where i.nip = :nip and i.sellerNip = :sellerNip
             and i.issueDate between :from and :to order by i.issueDate desc""")
     List<KsefInvoice> findOfSeller(String nip, String sellerNip, java.time.LocalDate from, java.time.LocalDate to);
+
+    /** Refaktury bazy firmy z okresu (z kodem dostawcy z XML, tak jak w XML, z zerami wiodącymi). */
+    @Query("""
+            select i from KsefInvoice i where i.nip = :nip and i.baseSupplierCode is not null
+            and i.issueDate between :from and :to order by i.issueDate desc""")
+    List<KsefInvoice> findBaseRebilled(String nip, java.time.LocalDate from, java.time.LocalDate to);
 }

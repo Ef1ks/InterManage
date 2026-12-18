@@ -34,8 +34,10 @@ import com.intermanage.backend.intake.entity.IntakeStoreSettings;
 import com.intermanage.backend.intake.mapper.DeliveryMapper;
 import com.intermanage.backend.intake.repository.DeliveryRepository;
 import com.intermanage.backend.intake.repository.IntakeStoreSettingsRepository;
+import com.intermanage.backend.ksef.entity.KsefBaseSupplierCode;
 import com.intermanage.backend.ksef.entity.KsefConnection;
 import com.intermanage.backend.ksef.entity.KsefInvoice;
+import com.intermanage.backend.ksef.repository.KsefBaseSupplierCodeRepository;
 import com.intermanage.backend.ksef.repository.KsefConnectionRepository;
 import com.intermanage.backend.ksef.repository.KsefInvoiceRepository;
 import com.intermanage.backend.ksef.repository.KsefInvoiceSearch;
@@ -64,6 +66,11 @@ public class DeliveryInvoiceService {
     private static final int NUMBER_DAYS_AFTER = 31;
     /** Bez numeru dokumentu: jedyna faktura sprzedawcy w tylu dniach od dostawy. */
     private static final int DAYS_CLOSE = 2;
+    /** Data dokumentu dalej od dnia zgłoszenia dostawy jest źle odczytana, liczy się dzień zgłoszenia. */
+    private static final int DOCUMENT_DAYS_BEFORE = 60;
+    private static final int DOCUMENT_DAYS_AFTER = 7;
+    /** Tyle znaków numeru faktury dostawcy podaje refaktura bazy ({@code DDDNrFaDostawcy}). */
+    private static final int BASE_INVOICE_CUT = 10;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d.MM HH:mm");
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     private static final Pattern DATE_SUFFIX =
@@ -75,6 +82,7 @@ public class DeliveryInvoiceService {
     private final DeliveryRepository deliveries;
     private final KsefInvoiceRepository invoices;
     private final KsefConnectionRepository connections;
+    private final KsefBaseSupplierCodeRepository baseSupplierCodes;
     private final KsefInvoiceService ksefInvoices;
     private final DeliveryProgressService progress;
     private final IntakeStoreSettingsRepository storeSettings;
@@ -86,12 +94,13 @@ public class DeliveryInvoiceService {
     private final TransactionTemplate transaction;
 
     public DeliveryInvoiceService(DeliveryRepository deliveries, KsefInvoiceRepository invoices,
-            KsefConnectionRepository connections, KsefInvoiceService ksefInvoices, DeliveryProgressService progress,
-            IntakeStoreSettingsRepository storeSettings, StoreRepository stores, SupplierRepository suppliers,
-            AppUserRepository users, PushService push, DeliveryMapper mapper, TransactionTemplate transaction) {
+            KsefConnectionRepository connections, KsefBaseSupplierCodeRepository baseSupplierCodes,
+            KsefInvoiceService ksefInvoices, DeliveryProgressService progress, IntakeStoreSettingsRepository storeSettings,
+            StoreRepository stores, SupplierRepository suppliers, AppUserRepository users, PushService push, DeliveryMapper mapper, TransactionTemplate transaction) {
         this.deliveries = deliveries;
         this.invoices = invoices;
         this.connections = connections;
+        this.baseSupplierCodes = baseSupplierCodes;
         this.ksefInvoices = ksefInvoices;
         this.progress = progress;
         this.storeSettings = storeSettings;
@@ -292,7 +301,8 @@ public class DeliveryInvoiceService {
     }
 
     /**
-     * Faktury do ręcznego przypięcia: z {@code query} wyszukiwarka faktur sklepu (numer, sprzedawca, NIP), bez niego
+     * Faktury do ręcznego przypięcia: z {@code query} wyszukiwarka faktur sklepu (numer, sprzedawca, NIP) bez
+     * ograniczenia dat, bo data dokumentu bywa źle odczytana albo faktura przychodzi dużo później; bez niego
      * faktury sprzedawcy dostawy z miesiąca wokół dostawy.
      */
     @Transactional(readOnly = true)
@@ -302,7 +312,7 @@ public class DeliveryInvoiceService {
         LocalDate day = day(delivery);
         if (query != null && !query.isBlank()) {
             List<UUID> ids = ksefInvoices.ids(storeId, new KsefInvoiceSearch.Filter(query.strip(),
-                    day.minusDays(60), day.plusDays(30), KsefInvoiceSearch.Entered.ALL, KsefInvoiceSearch.Kind.ALL,
+                    null, null, KsefInvoiceSearch.Entered.ALL, KsefInvoiceSearch.Kind.ALL,
                     null, true), null, 30);
             Map<UUID, KsefInvoice> byId = invoices.findAllById(ids).stream()
                     .collect(Collectors.toMap(KsefInvoice::getId, invoice -> invoice));
@@ -480,7 +490,21 @@ public class DeliveryInvoiceService {
     /** Numer faktury tylko dokładnie: „2039/10/2026/FA” i WZ „2039/10/2026/WZ” to różne dokumenty. */
     private static boolean invoiceNumberMatches(KsefInvoice invoice, String documentNumber) {
         return hasNumber(documentNumber) && (plain(documentNumber).equals(plain(invoice.getInvoiceNumber()))
-                || plain(withoutPrefix(documentNumber)).equals(plain(withoutPrefix(invoice.getInvoiceNumber()))));
+                || plain(withoutPrefix(documentNumber)).equals(plain(withoutPrefix(invoice.getInvoiceNumber())))
+                || baseInvoiceMatches(invoice.getBaseSupplierInvoice(), documentNumber));
+    }
+
+    /**
+     * Refaktura bazy podaje numer faktury dostawcy ucięty do 10 znaków („1505/MAG/1” za „1505/MAG/12/2026”), więc
+     * numer z telefonu ma się od niego zaczynać; krótszy numer tylko dokładnie.
+     */
+    static boolean baseInvoiceMatches(String baseSupplierInvoice, String documentNumber) {
+        String base = plain(withoutPrefix(baseSupplierInvoice));
+        String number = plain(withoutPrefix(documentNumber));
+        if (base.length() < 4 || number.length() < base.length()) {
+            return false;
+        }
+        return baseSupplierInvoice.strip().length() >= BASE_INVOICE_CUT ? number.startsWith(base) : number.equals(base);
     }
 
     /** Numer WZ z faktury; „FS 90/12/2026” to numer faktury, nie „WZ 90/12/2026”. */
@@ -597,7 +621,20 @@ public class DeliveryInvoiceService {
      * faktury”).
      */
     List<KsefInvoice> ofSeller(UUID storeId, String companyNip, String sellerNip, LocalDate from, LocalDate to) {
-        return ksefInvoices.visibleInStore(storeId, invoices.findOfSeller(companyNip, sellerNip, from, to));
+        List<KsefInvoice> found = new ArrayList<>(invoices.findOfSeller(companyNip, sellerNip, from, to));
+        // Towar dostawcy fakturowany przez bazę (refaktura SCA PR z jego kodem, przypisanym do NIP-u dostawcy w oknie
+        // „Kody z bazy” Wprowadzania danych; 2026-12-18, Kraina Ciast): faktura jest od bazy, nie od dostawcy.
+        Set<String> codes = baseSupplierCodes.findByNipAndDeletedAtIsNull(companyNip).stream()
+                .filter(code -> sellerNip.equals(nip(code.getSupplierNip())))
+                .map(KsefBaseSupplierCode::getCode).collect(Collectors.toSet());
+        if (!codes.isEmpty()) {
+            invoices.findBaseRebilled(companyNip, from, to).stream()
+                    .filter(invoice -> codes.contains(KsefBaseSupplierCode.normalize(invoice.getBaseSupplierCode())))
+                    .filter(invoice -> !found.contains(invoice))
+                    .forEach(found::add);
+            found.sort(Comparator.comparing(KsefInvoice::getIssueDate).reversed());
+        }
+        return ksefInvoices.visibleInStore(storeId, found);
     }
 
     static String sellerNip(Delivery delivery) {
@@ -611,9 +648,16 @@ public class DeliveryInvoiceService {
         return digits.length() == 10 ? digits : null;
     }
 
+    /**
+     * Dzień dostawy do szukania faktur: data dokumentu, a gdy jej nie ma albo jest daleko od dnia zgłoszenia (AI źle
+     * odczytało rok, np. 2020 zamiast 2026), dzień zgłoszenia dostawy.
+     */
     static LocalDate day(Delivery delivery) {
-        return delivery.getDocumentDate() != null ? delivery.getDocumentDate()
-                : delivery.getCreatedAt().atZone(StoreTime.ZONE).toLocalDate();
+        LocalDate created = delivery.getCreatedAt().atZone(StoreTime.ZONE).toLocalDate();
+        LocalDate document = delivery.getDocumentDate();
+        boolean plausible = document != null && !document.isBefore(created.minusDays(DOCUMENT_DAYS_BEFORE))
+                && !document.isAfter(created.plusDays(DOCUMENT_DAYS_AFTER));
+        return plausible ? document : created;
     }
 
     private Delivery load(UUID storeId, UUID id) {

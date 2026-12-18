@@ -34,7 +34,10 @@ public record StaffRecordResponse(Person person, Profile profile, List<Contract>
             Integer rcpNumber) {
     }
 
-    /** Pola podatkowe ({@code pit2} … {@code voluntarySickness}) służą szacunkowi wypłaty netto w grafiku. */
+    /**
+     * Pola podatkowe ({@code pit2} … {@code voluntarySickness}) służą szacunkowi wypłaty netto w grafiku. {@code firstJob}
+     * to zapisany wybór; obowiązującą pierwszą pracę podaje {@code SeniorityInfo.firstJob}.
+     */
     public record Profile(LocalDate birthDate, EducationLevel educationLevel, LocalDate educationEndDate,
             boolean firstJob, LocalDate medicalExamUntil, LocalDate bhpTrainingUntil, LocalDate sanitaryUntil,
             boolean pit2, boolean higherCosts, boolean youthReliefWaived, boolean student, boolean voluntarySickness) {
@@ -63,7 +66,12 @@ public record StaffRecordResponse(Person person, Profile profile, List<Contract>
     public record Opening(int year, int days) {
     }
 
-    /** {@code higherLeaveFrom}: dzień 10 lat stażu urlopowego; pusty bez trwającej umowy o pracę. */
-    public record SeniorityInfo(Length work, Length inCompany, Length forLeave, LocalDate higherLeaveFrom) {
+    /**
+     * {@code higherLeaveFrom}: dzień 10 lat stażu urlopowego; pusty bez trwającej umowy o pracę. {@code firstJob}: pierwsza
+     * praca w życiu, jak liczy ją urlop; {@code firstJobLocked}: wpisane wcześniejsze zatrudnienie, więc nie da się jej
+     * zaznaczyć.
+     */
+    public record SeniorityInfo(Length work, Length inCompany, Length forLeave, LocalDate higherLeaveFrom,
+            boolean firstJob, boolean firstJobLocked) {
     }
 }

@@ -430,8 +430,12 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
   const copyResumeMacro = async (tile: PromoTile, from: number) => {
     const items = macroItems(tile)
     const code = tileTariff(draft, tile)
+    const today = todayIso()
+    const start = macroStartOf(tile, today)
     try {
-      await navigator.clipboard.writeText(buildPromoResumeMacro({ code, items, from }))
+      await navigator.clipboard.writeText(
+        buildPromoResumeMacro({ code, items, from, start: start > today ? start : today }),
+      )
     } catch {
       toast.error('Nie udało się skopiować makra do schowka')
       return

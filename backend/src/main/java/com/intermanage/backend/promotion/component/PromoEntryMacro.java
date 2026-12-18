@@ -18,7 +18,7 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  *
  * <p>Taryfa → Wprowadzanie promocji (ar-e072), kod i nazwa operacji (istniejąca operacja z tym kodem jest usuwana), typ 1,
  * początek (gdy po dziś), koniec = najpóźniejszy koniec artykułów, Zatwierdź, Tak, Wpisz (ar-e074); dla każdego artykułu
- * EAN, kod stawki VAT, gdy Mercalys go wyzeruje (okno o kodzie CN), koniec sprzedaży, cena z Enterem, Tak przy sprzedaży
+ * EAN, kod stawki VAT, gdy Mercalys go wyzeruje (okno o kodzie CN), początek zakupu, gdy został pusty, koniec sprzedaży, cena z Enterem, Tak przy sprzedaży
  * ze stratą (tylko czasem) i Tak przy „Utworzyć zapis ?”. Na końcu Powrót i Mercalys na pasek zadań. Odtwarzacz od 0.50.
  */
 public final class PromoEntryMacro {
@@ -40,6 +40,11 @@ public final class PromoEntryMacro {
     private static final String APPROVE_BUTTON = "btnB6_Valider_LnkBouton";
     private static final String ENTER_BUTTON = "btnB2_Saisir_LnkBouton";
     private static final String ARTICLE_FIELD = "txtZ8_CodeArticle_TxtBox";
+    /**
+     * Początek zakupu artykułu: Mercalys podpowiada go po EAN-ie, ale przy lagach zostawał pusty i zapis artykułu kończył
+     * się błędem (18.12.2026). Makro wpisuje wtedy początek operacji.
+     */
+    private static final String PURCHASE_START_FIELD = "txdZ9_DebutAchat_TxtBox";
     private static final String SALE_END_FIELD = "txdZ12_FinVentePDV_TxtBox";
     private static final String PRICE_FIELD = "txpZ25_PrixPromoPDV_TxtBox";
     private static final String CREATE_TEXT = "Utworzy";
@@ -83,6 +88,8 @@ public final class PromoEntryMacro {
     private static final int CN_DIALOG = 1000;
     /** Tyle makro czeka po EAN-ie na kod stawki w polu VAT; zwykle jest od razu. */
     private static final int VAT_LOAD = 2000;
+    /** Tyle makro czeka na podpowiedziany początek zakupu, zanim wpisze go samo; wypełnione pole = bez czekania. */
+    private static final int PURCHASE_START_LOAD = 1000;
     private static final Pattern CODE_LINE = Pattern.compile(
             Pattern.quote("WEBKEY|" + WINDOW + "|" + CODE_FIELD + "|^a") + "(\\d{1,10})" + Pattern.quote("{Tab}"));
 
@@ -127,8 +134,10 @@ public final class PromoEntryMacro {
         out.add("# Wprowadzanie promocji " + code + ": " + items.size() + " art." + (start != null ? ", od " + start : ""));
         out.add(ReportSaveMacro.OPEN_LINE);
         header(out, code, name, start, end, "");
+        // Bez podanego początku operacja zaczyna się dziś (podpowiedź Mercalys).
+        LocalDate purchaseStart = start != null ? start : LocalDate.now();
         for (int index = 0; index < items.size(); index++) {
-            article(out, items.get(index), index, items.size());
+            article(out, items.get(index), purchaseStart, index, items.size());
         }
         out.add(MacroSteps.END);
         out.add(lateQuestion());
@@ -203,10 +212,12 @@ public final class PromoEntryMacro {
         out.add("WEBKEY|" + WINDOW + "|" + END_FIELD + "|^a" + mercalysDate(end) + "{Tab}");
     }
 
-    private static void article(List<String> out, Item item, int index, int count) {
+    private static void article(List<String> out, Item item, LocalDate purchaseStart, int index, int count) {
         String price = item.price().setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',');
         String vatLabel = "VAT_OK_" + (index + 1);
         String fixLabel = "VAT_FIX_" + (index + 1);
+        String purchaseLabel = "ZAKUP_OK_" + (index + 1);
+        String purchaseFixLabel = "ZAKUP_FIX_" + (index + 1);
         out.add(MacroSteps.step("EAN " + item.ean() + ", " + price + " zł do " + item.dateTo()));
         out.add("# Artykuł " + (index + 1) + "/" + count + ", EAN " + item.ean() + ": " + price + " do " + item.dateTo());
         out.add(lateQuestion());
@@ -226,6 +237,14 @@ public final class PromoEntryMacro {
         out.add("LABEL|" + vatLabel);
         // Komunikat przy stawce w polu („VAT … nie jest już dozwolony”): sprawdzenie bez czekania.
         out.add("WEBDIALOG|" + DIALOG + "|" + CN_TEXT + "|" + CN_CLOSE_BUTTON + "|0");
+        // Pusty początek zakupu (rzadko, przy lagach): makro wpisuje początek operacji. Wypełnione pole = od razu dalej.
+        out.add("WEBIFVALUE|" + WINDOW + "|" + PURCHASE_START_FIELD + "|\\d|" + purchaseFixLabel + "|"
+                + PURCHASE_START_LOAD);
+        out.add(jump(purchaseLabel));
+        out.add("LABEL|" + purchaseFixLabel);
+        out.add("WEBKEY|" + WINDOW + "|" + PURCHASE_START_FIELD + "|^a" + mercalysDate(purchaseStart) + "{Tab}");
+        out.add("WEBVALUE|" + WINDOW + "|" + PURCHASE_START_FIELD + "|" + datePattern(purchaseStart));
+        out.add("LABEL|" + purchaseLabel);
         out.add("WEBKEY|" + WINDOW + "|" + SALE_END_FIELD + "|^a" + mercalysDate(item.dateTo()) + "{Tab}");
         out.add("WEBVALUE|" + WINDOW + "|" + SALE_END_FIELD + "|" + datePattern(item.dateTo()));
         out.add("WEBKEY|" + WINDOW + "|" + PRICE_FIELD + "|^a" + price + "{Enter}");

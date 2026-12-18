@@ -1322,6 +1322,7 @@ POST /conversations/{conversationId}/restore | Przywrócenie rozmowy z asystente
 == Kody do dopięcia | ~/product-code-links
 GET | Kody EAN do dopięcia
 POST | Zatwierdzenie dopięcia kodu EAN (makro dopięcia na komputerze sklepu)
+POST /batch | Zatwierdzenie dopięcia kilku kodów EAN jednym makrem
 POST /{id}/retry | Ponowienie makra dopięcia kodu EAN
 GET /{id}/article | Formularz założenia artykułu do dopięcia kodu
 POST /{id}/article | Założenie artykułu do dopięcia kodu (plik CADBEZP na dostawcę 539)

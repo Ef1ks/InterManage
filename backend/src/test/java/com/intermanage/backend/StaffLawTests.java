@@ -97,6 +97,7 @@ class StaffLawTests {
     @Test
     void partOfYearCountsCalendarMonthsRoundedUp() {
         employment("2026-03-15", null, 1, 1);
+        profile("notFirstJob");
         assertThat(year(2026).annualDays()).isEqualTo(17);
     }
 
@@ -111,6 +112,20 @@ class StaffLawTests {
         employment("2026-08-01", null, 1, 1);
         profile("firstJob");
         assertThat(year(2026).annualDays()).isEqualTo(5);
+    }
+
+    @Test
+    void emptySeniorityMeansFirstJobUntilEarlierEmployment() {
+        employment("2026-08-01", null, 1, 1);
+        assertThat(file().firstJob()).isTrue();
+        assertThat(year(2026).annualDays()).isEqualTo(5);
+
+        profile("firstJob");
+        periods.add(period(WorkPeriodKind.MANDATE, "2020-01-01", "2020-12-31", true));
+        assertThat(file().firstJob()).isTrue();
+        periods.add(period(WorkPeriodKind.EMPLOYMENT, "2021-01-01", "2021-12-31", true));
+        assertThat(file().firstJob()).isFalse();
+        assertThat(year(2026).annualDays()).isEqualTo(9);
     }
 
     @Test

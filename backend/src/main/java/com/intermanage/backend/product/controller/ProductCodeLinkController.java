@@ -19,6 +19,7 @@ import com.intermanage.backend.auth.security.Access;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.product.dto.CodeLinkArticleDraft;
 import com.intermanage.backend.product.dto.CodeLinkArticleRequest;
+import com.intermanage.backend.product.dto.ProductCodeLinkBatchRequest;
 import com.intermanage.backend.product.dto.ProductCodeLinkRequest;
 import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
 import com.intermanage.backend.product.service.ProductCodeLinkMacroService;
@@ -58,6 +59,15 @@ public class ProductCodeLinkController {
             @Valid @RequestBody ProductCodeLinkRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         return macro.create(storeId, request.itm8(), request.ean(), Boolean.TRUE.equals(request.noDeposit()),
                 principal.getId());
+    }
+
+    @PostMapping("/batch")
+    @PreAuthorize(EDIT)
+    @ResponseStatus(HttpStatus.CREATED)
+    public List<ProductCodeLinkResponse> createAll(@PathVariable UUID storeId,
+            @Valid @RequestBody ProductCodeLinkBatchRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macro.createAll(storeId, request.codes(), principal.getId());
     }
 
     @PostMapping("/{id}/retry")

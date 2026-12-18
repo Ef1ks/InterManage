@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -1920,7 +1921,13 @@ public class DeliveryEntryService {
                 EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
                 DataEntryInvoiceClosing closing = closings.findByStoreIdAndDocumentNumberAndDeletedAtIsNull(storeId,
                         proposal.invoiceNumber().strip()).stream()
-                        .filter(item -> proposal.exportId().equals(item.getExportId())).findFirst().orElse(null);
+                        .filter(item -> proposal.exportId().equals(item.getExportId())).findFirst()
+                        // Kolejka wskazuje starszy plik tej faktury (zapis z Wprowadzania danych) albo wpis usunięty
+                        // lub już zamykany: plik dostawy był zapisany, więc wpis wraca do kolejki z nim (2026-12-18,
+                        // KARBO FAS/0577/12/26: wpis z 17.12, dostawa z 18.12 dostawała „Faktury nie ma w kolejce”).
+                        .or(() -> delivery.getXmlSavedAt() == null ? Optional.empty()
+                                : xml.closingFor(storeId, proposal.exportId()))
+                        .orElse(null);
                 if (closing == null) {
                     delivery.failed("Faktury nie ma w kolejce zamknięć (Wprowadzanie danych → Zamknij faktury)");
                 } else {

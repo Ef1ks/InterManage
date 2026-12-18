@@ -97,12 +97,21 @@ public class DataEntryInvoiceClosing {
         createdAt = Instant.now();
     }
 
-    /** Ta sama faktura zapisana ponownie, zanim poszła do skryptu: lista pokazuje dane z ostatniego pliku. */
+    /**
+     * Ta sama faktura zapisana ponownie: wpis wskazuje ostatni plik i znowu czeka na zamknięcie, także po skrypcie albo
+     * makrze zamknięcia i po usunięciu z listy (nowy zapis to nowe podejście do faktury, której zamknięcie się nie udało;
+     * 2026-12-18, GREKOS FS 1453/2026: cztery ponowne zapisy i żaden nie wrócił do kolejki, a dostawa nie znajdowała
+     * swojego pliku w kolejce).
+     */
     public void refresh(UUID exportId, String supplierName, LocalDate documentDate, BigDecimal netValue) {
         this.exportId = exportId;
         this.supplierName = supplierName;
         this.documentDate = documentDate;
         this.netValue = netValue;
+        this.generatedAt = null;
+        this.generatedBy = null;
+        this.deletedAt = null;
+        this.deletedBy = null;
     }
 
     /** Plik XML tej faktury wygenerowany ponownie (dostawa po błędzie zamknięcia): wpis wskazuje nowy plik. */

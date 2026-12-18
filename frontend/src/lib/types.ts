@@ -474,6 +474,10 @@ export type StaffRecord = {
     forLeave: SeniorityLength
     /** Dzień 10 lat stażu urlopowego; pusty bez trwającej umowy o pracę. */
     higherLeaveFrom: string | null
+    /** Pierwsza praca w życiu, jak liczy ją urlop: pusty staż = tak. */
+    firstJob: boolean
+    /** Wpisane wcześniejsze zatrudnienie: pierwsza praca odznaczona i zablokowana. */
+    firstJobLocked: boolean
   }
   leaveYear: {
     year: number
@@ -7155,6 +7159,8 @@ export type DeliveryInvoiceCandidate = {
   /** Data innej dostawy, która ma tę fakturę. */
   takenBy: string | null
   entered: boolean
+  /** Refaktura bazy: numer faktury dostawcy (ucięty do 10 znaków), za którego towar baza fakturuje. */
+  baseSupplierInvoice: string | null
 }
 
 /** Cena pozycji podglądu po zmianie podrodziny albo opakowania: sugerowana i do ustawienia (wyższa obecna zostaje). */

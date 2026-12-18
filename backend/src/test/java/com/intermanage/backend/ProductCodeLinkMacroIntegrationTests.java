@@ -133,6 +133,28 @@ class ProductCodeLinkMacroIntegrationTests {
     }
 
     @Test
+    void severalCodesOfOneArticleGoToOneMacro() throws Exception {
+        String body = mvc.perform(post(links("/batch")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codes\":[{\"itm8\":\"" + MIX + "\",\"ean\":\"" + CHERRY + "\"},"
+                                + "{\"itm8\":\"" + MIX + "\",\"ean\":\"" + LEMON + "\"}]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].inMacro").value(true))
+                .andExpect(jsonPath("$[1].inMacro").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String job = jobOf(JsonPath.read(body, "$[0].id"));
+        assertThat(jobOf(JsonPath.read(body, "$[1].id"))).isEqualTo(job);
+        String macro = jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class,
+                job);
+        // Jedna karta artykułu, oba kody na niej.
+        assertThat(macro.split("txtZ4_CodeEAN_TxtBox\\|\\^a", -1)).hasSize(2);
+        assertThat(macro).contains("^a" + CHERRY + "{Tab}").contains("^a" + LEMON + "{Tab}");
+        assertThat(jdbc.queryForObject("select title from agent_macro_jobs where id = ?::uuid", String.class, job))
+                .isEqualTo("Dopięcie kodów (2) → WODKA SMAKOWA MIX 0,5L");
+    }
+
+    @Test
     void skippedCodeWaitsForRetryWithReason() throws Exception {
         String linkId = create(CHERRY);
         String job = jobOf(linkId);

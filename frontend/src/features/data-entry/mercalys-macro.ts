@@ -1,3 +1,4 @@
+import { todayIso } from '@/lib/dates'
 import { mercalysOpenLine } from '@/lib/mercalys-login'
 
 /** Okna i ekrany Mercalys: identyfikatory z kodu stron, poprawiamy je tylko tutaj. */
@@ -575,6 +576,8 @@ const PROMO_SCREEN = {
   approveButton: 'btnB6_Valider_LnkBouton',
   enterButton: 'btnB2_Saisir_LnkBouton',
   articleField: 'txtZ8_CodeArticle_TxtBox',
+  /** Początek zakupu: Mercalys podpowiada go po EAN-ie, ale przy lagach zostawał pusty i zapis kończył się błędem. */
+  purchaseStartField: 'txdZ9_DebutAchat_TxtBox',
   saleEndField: 'txdZ12_FinVentePDV_TxtBox',
   priceField: 'txpZ25_PrixPromoPDV_TxtBox',
   createText: 'Utworzy',
@@ -633,6 +636,8 @@ export const PROMO_MACRO_CONFIG = {
   cnDialog: 1000,
   /** Tyle makro czeka po EAN-ie na kod stawki w polu VAT; zwykle jest od razu, a puste albo 0 = okno o kodzie CN. */
   vatLoad: 2000,
+  /** Tyle makro czeka na podpowiedziany początek zakupu, zanim wpisze go samo; wypełnione pole = bez czekania. */
+  purchaseStartLoad: 1000,
 } as const
 
 /** {@code vatCode}: kod stawki w Mercalys ({@link mercalysVatCode}), wpisywany, gdy Mercalys wyzeruje VAT. */
@@ -666,7 +671,7 @@ export function buildPromoEntryMacro({
     `# Wprowadzanie promocji ${code}: ${items.length} art.${start ? `, od ${start}` : ''}`,
     mercalysOpenLine(PROGRAM_WINDOW),
     ...promoHeaderLines({ code, name, start, end, label: screen.freeCodeLabel }),
-    ...promoArticleLines(items, 0),
+    ...promoArticleLines(items, 0, start ?? todayIso()),
     ...promoEndLines(),
   ]
   return out.join('\r\n') + '\r\n'
@@ -888,17 +893,28 @@ export function buildProImportMacro(files: ProImportFile[], today: string) {
  * Wznowienie makra promocji po błędzie: Mercalys stoi na wpisywaniu artykułów tej operacji, więc makro nie zakłada jej
  * od nowa, tylko wraca do programu i wpisuje artykuły od {@code from} (numer od 0, jak w pełnym makrze).
  */
-export function buildPromoResumeMacro({ code, items, from }: { code: string; items: PromoMacroItem[]; from: number }) {
+export function buildPromoResumeMacro({
+  code,
+  items,
+  from,
+  start,
+}: {
+  code: string
+  items: PromoMacroItem[]
+  from: number
+  /** Początek operacji: wpisywany jako początek zakupu, gdy Mercalys zostawi go pusty. */
+  start: string
+}) {
   const out = [
     `# Wznowienie promocji ${code}: od artykułu ${from + 1} z ${items.length}`,
     mercalysOpenLine(PROGRAM_WINDOW),
-    ...promoArticleLines(items, from),
+    ...promoArticleLines(items, from, start),
     ...promoEndLines(),
   ]
   return out.join('\r\n') + '\r\n'
 }
 
-function promoArticleLines(items: PromoMacroItem[], from: number) {
+function promoArticleLines(items: PromoMacroItem[], from: number, start: string) {
   const screen = PROMO_SCREEN
   const c = PROMO_MACRO_CONFIG
   const out: string[] = []
@@ -907,6 +923,8 @@ function promoArticleLines(items: PromoMacroItem[], from: number) {
     const price = item.price.toFixed(2).replace('.', ',')
     const vatLabel = `VAT_OK_${index + 1}`
     const fixLabel = `VAT_FIX_${index + 1}`
+    const purchaseLabel = `ZAKUP_OK_${index + 1}`
+    const purchaseFixLabel = `ZAKUP_FIX_${index + 1}`
     out.push(
       `# Artykuł ${index + 1}/${items.length}, EAN ${item.ean}: ${price} do ${item.dateTo}`,
       promoQuestion(0),
@@ -927,6 +945,13 @@ function promoArticleLines(items: PromoMacroItem[], from: number) {
       `LABEL|${vatLabel}`,
       // Komunikat przy stawce w polu: sprawdzenie bez czekania.
       `WEBDIALOG|${DIALOG}|${screen.cnText}|${screen.cnCloseButton}|0`,
+      // Pusty początek zakupu (rzadko, przy lagach): makro wpisuje początek operacji. Wypełnione pole = od razu dalej.
+      `WEBIFVALUE|${WINDOW}|${screen.purchaseStartField}|\\d|${purchaseFixLabel}|${c.purchaseStartLoad}`,
+      `WEBIFVALUE|${WINDOW}|brak-pola|^$|${purchaseLabel}|0`,
+      `LABEL|${purchaseFixLabel}`,
+      `WEBKEY|${WINDOW}|${screen.purchaseStartField}|^a${mercalysDate(start)}{Tab}`,
+      `WEBVALUE|${WINDOW}|${screen.purchaseStartField}|${datePattern(start)}`,
+      `LABEL|${purchaseLabel}`,
       `WEBKEY|${WINDOW}|${screen.saleEndField}|^a${mercalysDate(item.dateTo)}{Tab}`,
       `WEBVALUE|${WINDOW}|${screen.saleEndField}|${datePattern(item.dateTo)}`,
       `WEBKEY|${WINDOW}|${screen.priceField}|^a${price}{Enter}`,
@@ -1080,6 +1105,9 @@ const CORRECTION_SCREEN = {
   supplierErrorType: '8',
   /** 9 = korekta dostawy z bazy (bon dostawcy 538 albo 88110; refaktura 16538 to typ 8). */
   baseErrorType: '9',
+  /** 10 = zwrot do dostawcy: bon starszy niż półtora roku, z numerem dostawcy, pozycje bez numeru bonu. */
+  returnType: '10',
+  supplierField: 'lstZ8_Fournisseur_TxtBox',
   dueDateField: 'txdZ6_DateEcheance_TxtBox',
   approveButton: 'btnB4_Valider_LnkBouton',
   createText: 'Utworzy',
@@ -1105,13 +1133,26 @@ const CORRECTION_SCREEN = {
 const BETWEEN_CLOSE_DIALOGS_MS = 2000
 
 /** Nowy protokół z dzisiejszym terminem płatności; po zapisie szczegół otwiera się sam albo przyciskiem. */
-/** Typ protokołu korekty w Mercalys: 7 błąd sklepu, 8 błąd dostawcy, 9 korekta dostawy z bazy. */
-export type CorrectionProtocolType = '7' | '8' | '9'
+/**
+ * Typ protokołu korekty w Mercalys: 7 błąd sklepu, 8 błąd dostawcy, 9 korekta dostawy z bazy, 10 zwrot do dostawcy
+ * (bon starszy niż półtora roku).
+ */
+export type CorrectionProtocolType = '7' | '8' | '9' | '10'
 
-/** `protocol`: typ protokołu albo `true` = korekta z bazy (9), `false` = błąd dostawcy (8). */
-export function correctionStartLines(today: string, protocol: boolean | CorrectionProtocolType = false) {
+export const RETURN_PROTOCOL: CorrectionProtocolType = CORRECTION_SCREEN.returnType
+
+/**
+ * `protocol`: typ protokołu albo `true` = korekta z bazy (9), `false` = błąd dostawcy (8). `supplierCode`: numer
+ * dostawcy protokołu typu 10, przy innych pomijany.
+ */
+export function correctionStartLines(
+  today: string,
+  protocol: boolean | CorrectionProtocolType = false,
+  supplierCode: string | null = null,
+) {
   const screen = CORRECTION_SCREEN
   const type = typeof protocol === 'string' ? protocol : protocol ? screen.baseErrorType : screen.supplierErrorType
+  const supplier = type === screen.returnType ? supplierCode : null
   return [
     mercalysOpenLine(PROGRAM_WINDOW),
     `WEBENSURE|${WINDOW}|${screen.protocolMenuItem}|${screen.stockTab}`,
@@ -1119,8 +1160,12 @@ export function correctionStartLines(today: string, protocol: boolean | Correcti
     `WEBWAIT|${WINDOW}|${screen.typeField}||${PAGE_TIMEOUT_MS}`,
     `WEBKEY|${WINDOW}|${screen.typeField}|^a${type}{Enter}`,
     `SLEEP|${AFTER_CONFIRM_SLEEP_MS}`,
+    ...(supplier
+      ? [`WEBKEY|${WINDOW}|${screen.supplierField}|^a${supplier}{Enter}`, `SLEEP|${AFTER_CONFIRM_SLEEP_MS}`]
+      : []),
     `WEBKEY|${WINDOW}|${screen.dueDateField}|^a${mercalysDate(today)}{Tab}`,
     `WEBVALUE|${WINDOW}|${screen.typeField}|^0*${type}$`,
+    ...(supplier ? [`WEBVALUE|${WINDOW}|${screen.supplierField}|^0*${withoutLeadingZeros(supplier)}$`] : []),
     `WEBVALUE|${WINDOW}|${screen.dueDateField}|${datePattern(today)}`,
     `WEBCLICK|${WINDOW}|${screen.approveButton}`,
     `WEBWAIT|${DIALOG}|Oui|${screen.createText}|${PAGE_TIMEOUT_MS}`,

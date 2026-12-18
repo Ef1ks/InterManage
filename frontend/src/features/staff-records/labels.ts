@@ -35,9 +35,6 @@ export const WORK_PERIOD_KINDS: { value: WorkPeriodKind; label: string }[] = [
   { value: 'ABROAD', label: 'Praca za granicą' },
 ]
 
-/** Wcześniejsze zatrudnienie wyklucza pierwszą pracę w życiu (art. 153 § 1 KP); zlecenie i działalność nie. */
-export const EARLIER_JOB_KINDS: WorkPeriodKind[] = ['EMPLOYMENT', 'ABROAD']
-
 /** Lata szkoły liczone do stażu urlopowego (art. 155 § 1 KP). */
 export const EDUCATION_LEVELS: { value: EducationLevel; label: string }[] = [
   { value: 'NONE', label: 'Podstawowe lub bez wliczanej szkoły' },

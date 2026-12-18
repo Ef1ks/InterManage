@@ -134,7 +134,12 @@ public class CorrectionMacroService {
             throw ApiException.badRequest("Potwierdź wykonanie korekty");
         }
         if (!CorrectionMacro.PROTOCOL_TYPES.contains(request.protocolType())) {
-            throw ApiException.badRequest("Typ protokołu korekty to 7, 8 albo 9");
+            throw ApiException.badRequest("Typ protokołu korekty to 7, 8, 9 albo 10");
+        }
+        boolean returned = CorrectionMacro.RETURN_TYPE.equals(request.protocolType());
+        String supplierCode = returned && request.supplierCode() != null ? request.supplierCode().strip() : null;
+        if (returned && CorrectionMacro.supplierProblem(supplierCode) != null) {
+            throw ApiException.badRequest("Protokół 10 wymaga numeru dostawcy bonu");
         }
         if (request.invoiceId() != null) {
             // Faktura sklepu: inaczej 404.
@@ -157,17 +162,18 @@ public class CorrectionMacroService {
             }
         }
         String macro = CorrectionMacro.build(items, LocalDate.now(StoreTime.ZONE), request.protocolType(),
-                request.print());
-        return macros.correction(storeId, shortened(title(items)), macro,
+                supplierCode, request.print());
+        return macros.correction(storeId, shortened(title(items, returned)), macro,
                 request.invoiceId() == null ? null : request.invoiceId().toString(), items.size(), request.agentId(),
                 userId);
     }
 
-    private static String title(List<CorrectionMacro.Item> items) {
+    private static String title(List<CorrectionMacro.Item> items, boolean returned) {
         Set<String> bons = new LinkedHashSet<>();
         items.forEach(item -> bons.add(item.bonNumber()));
-        return (bons.size() > 1 ? "Korekta bonów " : "Korekta bonu ") + String.join(", ", bons) + " ("
-                + items.size() + " poz.)";
+        String what = returned ? (bons.size() > 1 ? "Zwrot z bonów " : "Zwrot z bonu ")
+                : bons.size() > 1 ? "Korekta bonów " : "Korekta bonu ";
+        return what + String.join(", ", bons) + (returned ? ", protokół 10" : "") + " (" + items.size() + " poz.)";
     }
 
     /** Tytuł zlecenia ma w bazie najwyżej 200 znaków (korekta wielu bonów bazy). */
@@ -228,10 +234,11 @@ public class CorrectionMacroService {
             }
             if (prepared != null && prepared.isPresent()) {
                 Prepared value = prepared.get();
+                boolean returned = CorrectionMacro.RETURN_TYPE.equals(value.protocolType());
                 transaction.executeWithoutResult(status -> macros.correction(storeId,
-                        shortened(title(value.items()) + " · automat · " + value.invoiceNumber()),
+                        shortened(title(value.items(), returned) + " · automat · " + value.invoiceNumber()),
                         CorrectionMacro.build(value.items(), LocalDate.now(StoreTime.ZONE), value.protocolType(),
-                                print),
+                                value.supplierCode(), print),
                         invoiceId.toString(), value.items().size(), null, null));
                 return;
             }
@@ -265,7 +272,9 @@ public class CorrectionMacroService {
                 .map(last -> !last.plus(RETRY_AFTER).isAfter(now)).orElse(true);
     }
 
-    public record Prepared(String invoiceNumber, String protocolType, List<CorrectionMacro.Item> items) {
+    /** {@code supplierCode}: dostawca protokołu typu 10, przy innych {@code null}. */
+    public record Prepared(String invoiceNumber, String protocolType, String supplierCode,
+            List<CorrectionMacro.Item> items) {
     }
 
     /** Makro korekty, gdy wszystko się zgadza; pusty, gdy korektę musi sprawdzić człowiek. */
@@ -293,13 +302,33 @@ public class CorrectionMacroService {
                 || plan.items().stream().anyMatch(item -> item.bonDiffers() || item.added())) {
             return Optional.empty();
         }
-        List<CorrectionMacro.Item> items = plan.items().stream().map(CorrectionPlan.Item::macroItem).toList();
-        if (items.stream().anyMatch(item -> CorrectionMacro.problem(item) != null)) {
-            return Optional.empty();
-        }
         String supplier = picked.getFirst().supplierCode();
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        long old = picked.stream().filter(delivery -> delivery.documentDate() != null
+                && CorrectionMacro.isReturnBon(delivery.documentDate().toLocalDate(), today)).count();
+        if (old > 0) {
+            // Bon starszy niż półtora roku: protokół 10 z dostawcą bonu, tylko zwroty ilości. Bony z różnych okresów
+            // albo od różnych dostawców to dwa różne protokoły, więc taka korekta czeka na człowieka.
+            boolean oneSupplier = picked.stream().map(CorrectionDelivery::supplierCode).distinct().count() == 1;
+            if (old < picked.size() || !oneSupplier || CorrectionMacro.supplierProblem(supplier) != null) {
+                return Optional.empty();
+            }
+            CorrectionPlan.Returns returns = CorrectionPlan.returns(plan.items());
+            if (!returns.skipped().isEmpty()) {
+                return Optional.empty();
+            }
+            return macroItems(returns.items()).map(items -> new Prepared(invoice.invoiceNumber(),
+                    CorrectionMacro.RETURN_TYPE, supplier, items));
+        }
         String type = supplier != null && BASE_SUPPLIER_CODES.contains(supplier.replaceFirst("^0+", "")) ? "9" : "8";
-        return Optional.of(new Prepared(invoice.invoiceNumber(), type, items));
+        return macroItems(plan.items()).map(items -> new Prepared(invoice.invoiceNumber(), type, null, items));
+    }
+
+    /** Pozycje makra; puste, gdy którejś makro nie wpisze. */
+    private static Optional<List<CorrectionMacro.Item>> macroItems(List<CorrectionPlan.Item> planned) {
+        List<CorrectionMacro.Item> items = planned.stream().map(CorrectionPlan.Item::macroItem).toList();
+        return items.isEmpty() || items.stream().anyMatch(item -> CorrectionMacro.problem(item) != null)
+                ? Optional.empty() : Optional.of(items);
     }
 
     // --- Po makrze ---

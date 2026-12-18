@@ -18,11 +18,19 @@ export function useRemoteCorrection(storeId: string, invoiceId: string | null, o
   })
   const ready = canRun && computers.length > 0
 
-  const run = (items: CorrectionMacroItem[], protocolType: CorrectionProtocolType, print: boolean, agentId?: string) =>
+  /** `supplierCode`: dostawca protokołu typu 10 (zwrot z bonu starszego niż półtora roku). */
+  const run = (
+    items: CorrectionMacroItem[],
+    protocolType: CorrectionProtocolType,
+    print: boolean,
+    agentId?: string,
+    supplierCode: string | null = null,
+  ) =>
     remote.run({
       macro: 'correction',
       invoiceId,
       protocolType,
+      supplierCode,
       print,
       confirmed: true,
       items: items.map((item) => ({

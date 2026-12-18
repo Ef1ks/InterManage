@@ -177,11 +177,12 @@ public final class AgentMacroApi {
     /**
      * Korekta bonu z okna makra korekty, zatwierdzona na stronie ({@code confirmed}), bo zakończenia protokołu nie da
      * się cofnąć. {@code invoiceId}: faktura korygująca z KSeF (pusta przy korekcie bonu bez faktury),
-     * {@code protocolType}: 7, 8 albo 9, {@code print}: PDF korekty do drukarki domyślnej komputera sklepu.
+     * {@code protocolType}: 7, 8, 9 albo 10 (zwrot do dostawcy z bonu starszego niż półtora roku, wtedy z
+     * {@code supplierCode} i ilościami zwracanymi), {@code print}: PDF korekty do drukarki domyślnej komputera sklepu.
      */
     public record CorrectionRequest(UUID invoiceId, @NotNull String protocolType, boolean print, boolean confirmed,
             @NotNull @Size(min = 1, max = 300, message = "Korekta ma od 1 do 300 pozycji")
-            List<@NotNull @Valid CorrectionItem> items, UUID agentId) {
+            List<@NotNull @Valid CorrectionItem> items, UUID agentId, String supplierCode) {
     }
 
     /**

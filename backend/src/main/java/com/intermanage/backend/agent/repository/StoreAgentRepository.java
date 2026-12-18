@@ -113,6 +113,12 @@ public interface StoreAgentRepository extends JpaRepository<StoreAgent, UUID> {
                              and update_started_at >= now() - interval '4 hours')""")
     boolean isUpdating(UUID storeId);
 
+    /** Czy któryś komputer sklepu zaczął aktualizację danych z Mercalys po chwili {@code since} (np. dziś). */
+    @Query(nativeQuery = true, value = """
+            select exists (select 1 from store_agent_leaders
+                           where store_id = :storeId and update_started_at >= :since)""")
+    boolean updateStartedSince(UUID storeId, Instant since);
+
     interface RunningUpdate {
         String getName();
 

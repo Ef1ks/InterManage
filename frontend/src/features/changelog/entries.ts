@@ -31,6 +31,83 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-18',
+    changes: [
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Kilka kodów do dopięcia z jednej odpowiedzi asystenta zatwierdza się jednym „Tak, dopnij wszystkie”, a komputer sklepu dopisuje je w Mercalys jednym makrem: kody tego samego artykułu na jednej karcie. Wcześniej każdy kod szedł osobnym makrem.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: 'Faktura zapisana ponownie do programu sklepu wraca na listę „Zamknij faktury” i do zamknięcia, także gdy wcześniej była już zamykana albo usunięta z listy. Wcześniej taka faktura po nieudanym zamknięciu wisiała jako niewprowadzona.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Dostawa, której faktura była już wcześniej zapisana we Wprowadzaniu danych, zamyka się normalnie. Wcześniej kończyła się błędem „Faktury nie ma w kolejce zamknięć”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Agent sklepu',
+        text: 'Komputer, który był włączony przez noc, o 6:15 sam aktualizuje dane z Mercalys (tylko raporty, których dziś jeszcze nie ma). Wcześniej aktualizacja ruszała tylko po włączeniu komputera.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Kody MEA',
+        text: 'Kod MEA, który nie ma jeszcze pliku w Mercalys, komputer sprawdza sam tylko raz, a potem zostaje na liście do wpisania ręcznie. Wcześniej te same kody szły co 3 godziny, także w nocy. Rano kody MEA czekają na aktualizację danych.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Korekty faktur',
+        text: 'Korekta bonu starszego niż półtora roku idzie w Mercalys protokołem 10 (zwrot do dostawcy) z numerem dostawcy, bez numeru bonu: makro wpisuje kod, zwracaną ilość i cenę z bonu. Automat korekt robi to samo, a korekty samej ceny takiego bonu zostawia do wpisania ręcznie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Ustaw promocje',
+        text: 'Makro wprowadzania promocji wpisuje początek zakupu artykułu, gdy Mercalys zostawi to pole puste (zdarzało się przy wolnym działaniu programu). Wcześniej makro stawało na błędzie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Gdy data dokumentu odczytana ze zdjęcia jest zła (np. rok 2020 zamiast 2026), faktury z KSeF są szukane od dnia zgłoszenia dostawy. Wcześniej taka dostawa nie dostawała faktury sama, a okno „Przypnij fakturę” było puste.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Wyszukiwarka w oknie „Przypnij fakturę” znajduje fakturę po numerze, sprzedawcy albo NIP-ie niezależnie od daty dokumentu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Dostawca, któremu we Wprowadzaniu danych przypisano kod z bazy (np. Kraina Ciast), dostaje też fakturę bazy wystawioną za jego towar. Dopasowanie idzie po numerze jego faktury, a w oknie „Przypnij fakturę” taka faktura ma dopisek „refaktura bazy za fa …”.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Karta artykułu',
+        text: 'Okno „Przeceń” jest szersze, ceny, marże i przyciski mieszczą się bez ścisku.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Kadry',
+        text: 'Pierwsza praca w życiu jest teraz w karcie „Staż pracy” i przy pustym stażu jest zaznaczona sama. Dodanie wcześniejszego zatrudnienia ją odznacza i blokuje, a po usunięciu tego okresu wraca zaznaczona.',
+      },
+    ],
+  },
+  {
     date: '2026-12-17',
     changes: [
       {

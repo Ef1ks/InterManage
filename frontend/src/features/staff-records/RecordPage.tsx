@@ -13,6 +13,7 @@ import { useParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { BackLink } from '@/components/BackLink'
+import { SwitchField } from '@/components/form'
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -22,7 +23,6 @@ import { recordPaths, useRecordActions, useStaffRecord, type RecordEntryPath } f
 import {
   CONTRACT_KINDS,
   dateRange,
-  EARLIER_JOB_KINDS,
   daysWord,
   DEGREES,
   EDUCATION_LEVELS,
@@ -102,7 +102,6 @@ export function RecordPage({ storeId }: { storeId: string }) {
         employeeId={id}
         editor={editor}
         profile={record.profile}
-        earlierJob={record.workPeriods.some((period) => EARLIER_JOB_KINDS.includes(period.kind))}
         year={year}
         onClose={() => setEditor(null)}
       />
@@ -348,7 +347,9 @@ function SeniorityCard({ record, canEdit, storeId, onEdit }: CardProps) {
           <Fact label="26 dni urlopu od roku">{seniority.higherLeaveFrom.slice(0, 4)}</Fact>
         )}
         {leaveYear.fullDays === 26 && <Fact label="Wymiar">26 dni (10 lat stażu)</Fact>}
+        {!canEdit && <Fact label="Pierwsza praca w życiu">{seniority.firstJob ? 'tak' : 'nie'}</Fact>}
       </dl>
+      {canEdit && <FirstJob record={record} storeId={storeId} />}
       {record.workPeriods.length > 0 && (
         <ul className="mt-1 grid gap-2.5 border-t pt-2.5">
           {record.workPeriods.map((period) => {
@@ -376,6 +377,36 @@ function SeniorityCard({ record, canEdit, storeId, onEdit }: CardProps) {
         </ul>
       )}
     </Section>
+  )
+}
+
+/**
+ * Pierwsza praca w życiu: pusty staż = tak. Wcześniejsze zatrudnienie w stażu odznacza ją i blokuje, a po jego
+ * usunięciu wraca zaznaczona.
+ */
+function FirstJob({ record, storeId }: { record: StaffRecord; storeId: string }) {
+  const { saveProfile } = useRecordActions(storeId, record.person.employeeId)
+  const { firstJob, firstJobLocked } = record.seniority
+  return (
+    <SwitchField
+      label="Pierwsza praca w życiu"
+      description={
+        firstJobLocked
+          ? 'Odznaczona, bo w stażu jest wcześniejsze zatrudnienie. Po jego usunięciu wróci.'
+          : 'W pierwszym roku urlop rośnie co miesiąc po 1/12 (art. 153 § 1 KP).'
+      }
+      checked={firstJob}
+      disabled={firstJobLocked || saveProfile.isPending}
+      onCheckedChange={(checked) =>
+        // Profil zapisuje się w całości, więc reszta pól idzie bez zmian.
+        saveProfile.mutate(
+          { ...record.profile, firstJob: checked },
+          {
+            onError: (error) => toast.error(error instanceof ApiError ? error.message : 'Nie udało się zapisać zmiany'),
+          },
+        )
+      }
+    />
   )
 }
 

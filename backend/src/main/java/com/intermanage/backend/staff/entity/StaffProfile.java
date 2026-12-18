@@ -38,9 +38,12 @@ public class StaffProfile {
     @Column(name = "education_end_date")
     private LocalDate educationEndDate;
 
-    /** Pierwsza praca w życiu: w pierwszym roku urlop rośnie co miesiąc (art. 153 par. 1 KP). */
+    /**
+     * Pierwsza praca w życiu: w pierwszym roku urlop rośnie co miesiąc (art. 153 par. 1 KP). Domyślnie tak, a liczy się
+     * tylko przy stażu bez wcześniejszego zatrudnienia ({@code StaffFile.firstJob}).
+     */
     @Column(name = "first_job", nullable = false)
-    private boolean firstJob;
+    private boolean firstJob = true;
 
     @Column(name = "medical_exam_until")
     private LocalDate medicalExamUntil;
@@ -137,6 +140,11 @@ public class StaffProfile {
 
     public LocalDate getEducationEndDate() {
         return educationEndDate;
+    }
+
+    /** Staż znów bez wcześniejszego zatrudnienia: pierwsza praca wraca do domyślnego „tak”. */
+    public void markFirstJob() {
+        this.firstJob = true;
     }
 
     public boolean isFirstJob() {

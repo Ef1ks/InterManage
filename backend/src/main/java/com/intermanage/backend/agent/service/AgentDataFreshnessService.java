@@ -55,6 +55,25 @@ public class AgentDataFreshnessService {
         return value;
     }
 
+    /**
+     * Codzienne raporty z makra, które sklep wgrywa (wgrane w ostatnich {@link #USED_WITHIN_DAYS} dniach), a dziś
+     * (czas sklepu) jeszcze ich nie wgrał.
+     */
+    @Transactional(readOnly = true)
+    public List<ImportReportKind> missingToday(UUID storeId, Instant now) {
+        LocalDate today = now.atZone(StoreTime.ZONE).toLocalDate();
+        Instant usedSince = today.minusDays(USED_WITHIN_DAYS).atStartOfDay(StoreTime.ZONE).toInstant();
+        List<ImportReportKind> missing = new ArrayList<>();
+        for (ImportReportKind kind : ReportSaveMacro.MACRO_REPORTS) {
+            List<ImportHistoryService.ImportedFile> latest = history.recent(storeId, kind, 1);
+            if (!latest.isEmpty() && !latest.getFirst().importedAt().isBefore(usedSince)
+                    && latest.getFirst().importedAt().atZone(StoreTime.ZONE).toLocalDate().isBefore(today)) {
+                missing.add(kind);
+            }
+        }
+        return missing;
+    }
+
     /** Stan danych sklepu w chwili {@code now}, bez pamięci podręcznej. */
     @Transactional(readOnly = true)
     public AgentApi.DataUpdate compute(UUID storeId, Instant now) {
