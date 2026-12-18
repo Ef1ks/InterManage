@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -101,7 +102,7 @@ public class AgentMacroService {
     /** Po „Anuluj” na wszystkich komputerach zlecenie z kolejki wraca do nich dopiero po tym czasie. */
     public static final Duration DECLINED_RETRY = Duration.ofMinutes(10);
     /** Tyle wyniku makra idzie w powiadomieniu na żywo; całość jest przy makrze. */
-    private static final int MESSAGE_LENGTH = 600;
+    private static final int MESSAGE_LENGTH = 2000;
     private static final String WAITS_FOR_EARLIER = "czeka na wcześniejsze makro sklepu";
     /** Zgłoszenie „wolny” liczy się jako koniec makra dopiero tyle po starcie (zgłoszenie sprzed startu w drodze). */
     private static final Duration RESULT_GRACE = Duration.ofSeconds(30);
@@ -142,8 +143,8 @@ public class AgentMacroService {
      * Makra, które po błędzie wznawia się od pierwszego nieskończonego kroku ({@code #STEP}): pozycje są od siebie
      * niezależne, a każda zaczyna od swojego ekranu. Promocje z kolektora wznawiają się w tej samej operacji
      * ({@code PromoEntryMacro.resume}). Zmiany cen ponawia {@code retry} (tylko niewczytane przez program sklepu),
-     * dostawa z bazy wie sama, co już zrobiono, a zamknięcie faktur i dostaw ma etapy zależne od siebie (numery
-     * zamówień z wcześniejszego etapu).
+     * dostawa z bazy wie sama, co już zrobiono, a zamknięcie faktur ma etapy zależne od siebie (numery zamówień
+     * z wcześniejszego etapu), więc rusza od początku ({@link #repeat}).
      */
     private static final Set<AgentMacroKind> RESUMABLE_KINDS = Set.of(AgentMacroKind.MEA_CODES,
             AgentMacroKind.ITM8_APPLY, AgentMacroKind.CAD_PRIORITY, AgentMacroKind.PRODUCT_FILES,
@@ -155,6 +156,10 @@ public class AgentMacroService {
 
     /** Makro zaproponowane komputerowi (budzi agenta, który na nie czeka). */
     public record MacroOffered(UUID agentId) {
+    }
+
+    /** Nieudane makro ruszyło od początku jako nowe zlecenie: powiązania przechodzą na nowe. */
+    public record MacroRepeated(UUID storeId, UUID previousId, UUID jobId) {
     }
 
     /** Makro sklepu się skończyło (wynik, błąd, anulowanie, brak komputera): może ruszyć następne. */
@@ -753,6 +758,11 @@ public class AgentMacroService {
         if (EXCLUSIVE_KINDS.contains(job.getKind())) {
             return WAITS_FOR_EXCLUSIVE;
         }
+        // Dwa wydruki oczekujących etykiet naraz blokowałyby się w Mercalys.
+        if (job.getKind() == AgentMacroKind.PENDING_LABELS
+                && others.stream().anyMatch(other -> other.getKind() == AgentMacroKind.PENDING_LABELS)) {
+            return WAITS_FOR_EARLIER;
+        }
         return others.stream().anyMatch(other -> EXCLUSIVE_KINDS.contains(other.getKind())) ? WAITS_FOR_EARLIER
                 : null;
     }
@@ -1115,8 +1125,11 @@ public class AgentMacroService {
         }
         // Powiadomienie o błędzie dostaje „Wznów od kroku”.
         if (resumable(job)) {
-            fields.put("resumeFrom", job.getStepsDone() + 1);
-            fields.put("stepsTotal", job.getStepsTotal());
+            fields.put("resumable", true);
+            if (job.getStepsDone() != null && job.getStepsTotal() > 0) {
+                fields.put("resumeFrom", job.getStepsDone() + 1);
+                fields.put("stepsTotal", job.getStepsTotal());
+            }
         }
         live.publish(job.getStore().getId(), "agent-macro", fields);
         if (job.getStatus().ended()) {
@@ -1152,6 +1165,9 @@ public class AgentMacroService {
      */
     private static boolean resumable(AgentMacroKind kind, AgentMacroStatus status, boolean byPerson, int total,
             Integer done, Instant resumedAt) {
+        if (kind == AgentMacroKind.INVOICE_CLOSE) {
+            return resumedAt == null && (status == AgentMacroStatus.FAILED || status == AgentMacroStatus.NO_COMPUTER);
+        }
         return RESUMABLE_KINDS.contains(kind) && status == AgentMacroStatus.FAILED && done != null && done < total
                 && resumedAt == null
                 && (byPerson || kind != AgentMacroKind.CAD_PRIORITY && kind != AgentMacroKind.PLU_PRIORITY);
@@ -1164,6 +1180,33 @@ public class AgentMacroService {
     @Transactional
     public AgentMacroApi.Job resume(UUID storeId, UUID id, UUID userId) {
         return resume(storeId, id, userId, MacroSteps::remaining);
+    }
+
+    /**
+     * Zamknięcie faktur po błędzie: to samo zlecenie od początku (makro pomija to, co już zrobiono), raz na nieudane
+     * makro. Dostawy czekające na wynik przechodzą na nowe zlecenie ({@link MacroRepeated}).
+     */
+    @Transactional
+    public AgentMacroApi.Job repeat(UUID storeId, UUID id, UUID userId, UnaryOperator<String> rebuild) {
+        AgentMacroJob previous = job(storeId, id);
+        if (previous.getResumedAt() != null) {
+            throw ApiException.conflict("To makro już wznowiono");
+        }
+        if (previous.getKind() != AgentMacroKind.INVOICE_CLOSE || !resumable(previous)) {
+            throw ApiException.conflict("Tego makra nie da się wznowić");
+        }
+        previous.resumed(Instant.now());
+        AgentMacroApi.Job next = create(storeId, previous.getKind(), previous.getTitle(),
+                rebuild.apply(previous.getMacro()), previous.getReference(), previous.getItemCount(),
+                availableTarget(previous), userId);
+        events.publishEvent(new MacroRepeated(storeId, id, next.id()));
+        return next;
+    }
+
+    /** Komputer wybrany dla nieudanego makra; wyłączony od czasu błędu: wznowienie idzie tam, gdzie wybierze serwer. */
+    private UUID availableTarget(AgentMacroJob previous) {
+        return previous.getTargetAgentId() == null ? null : agents.findById(previous.getTargetAgentId())
+                .filter(agent -> agent.getDeletedAt() == null && !agent.isPaused()).map(StoreAgent::getId).orElse(null);
     }
 
     /** {@code rebuild}: makro wznowienia z treści nieudanego i liczby skończonych kroków. */
@@ -1181,9 +1224,7 @@ public class AgentMacroService {
         int done = previous.getStepsDone();
         int total = previous.getStepsTotal();
         previous.resumed(Instant.now());
-        // Komputer wyłączony od czasu błędu: wznowienie idzie tam, gdzie wybierze serwer.
-        UUID target = previous.getTargetAgentId() == null ? null : agents.findById(previous.getTargetAgentId())
-                .filter(agent -> !agent.isPaused()).map(StoreAgent::getId).orElse(null);
+        UUID target = availableTarget(previous);
         String title = RESUMED_TITLE.matcher(previous.getTitle()).replaceFirst("") + " · wznowione, krok "
                 + (done + 1) + " z " + total;
         return create(storeId, previous.getKind(), title, rebuild.apply(previous.getMacro(), done),

@@ -177,9 +177,9 @@ export const runPendingLabels = (storeId: string, agentId?: string) =>
 export const resumeMacro = (storeId: string, id: string) =>
   api<AgentMacroJob>(`${path(storeId)}/${id}/resume`, { method: 'POST' })
 
-/** Napis przycisku wznowienia, np. „Wznów od kroku 4 z 10”. */
+/** Napis przycisku wznowienia, np. „Wznów od kroku 4 z 10”; makro bez kroków (zamknięcie faktur) to samo „Wznów”. */
 export const resumeLabel = (job: Pick<AgentMacroJob, 'stepsDone' | 'stepsTotal'>) =>
-  `Wznów od kroku ${(job.stepsDone ?? 0) + 1} z ${job.stepsTotal}`
+  job.stepsTotal > 0 ? `Wznów od kroku ${(job.stepsDone ?? 0) + 1} z ${job.stepsTotal}` : 'Wznów'
 
 /** Pliki nieudanego makra wczytał człowiek: nowe artykuły trafiają do bazy jak po udanym makrze. */
 export const markLoadedByHand = (storeId: string, id: string) =>

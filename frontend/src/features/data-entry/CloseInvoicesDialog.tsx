@@ -358,7 +358,14 @@ export function CloseInvoicesDialog({ storeId, open, onOpenChange }: Props) {
           </span>
         </label>
 
-        {remote.job && <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />}
+        {remote.job && (
+          <RemoteMacroStatus
+            job={remote.job}
+            onCancel={remote.cancel}
+            onClose={remote.close}
+            onResume={canRunRemotely ? remote.resume : undefined}
+          />
+        )}
 
         <section aria-label="Do zamknięcia" className="flex flex-col gap-2">
           <SectionHeader label="Do zamknięcia" items={pending} isChecked={isChecked} onChange={setChecked} />

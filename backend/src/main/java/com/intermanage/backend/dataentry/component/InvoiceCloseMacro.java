@@ -41,9 +41,15 @@ public final class InvoiceCloseMacro {
     private static final String INTEGRATION_CONFIRM_TEXT = "interacj";
     private static final String INTEGRATION_RESULT_PAGE = "na-e015";
     private static final String INTEGRATION_RESULT = "btnB1_Retour_LnkBouton";
-    private static final String INTEGRATION_EMPTY_WINDOW = "ahk_class Internet Explorer_TridentDlgFrame";
+    /** Okno komunikatu Mercalys (bez tytułu) na ekranie integracji: brak plików albo zajęta operacja. */
+    private static final String INTEGRATION_ALERT_WINDOW = "ahk_class Internet Explorer_TridentDlgFrame";
     private static final String INTEGRATION_EMPTY_TEXT = "brak PZ";
-    private static final String INTEGRATION_EMPTY_BUTTON = "Fermer";
+    /** „Operacja na-e014 zabroniona: … w trakcie przetwarzania przez użytkownika …”: integruje już ktoś inny. */
+    private static final String INTEGRATION_BUSY_TEXT = "trakcie przetwarzania";
+    private static final String INTEGRATION_ALERT_BUTTON = "Fermer";
+    /** Zajęta integracja: następna próba po minucie, razem ok. pół godziny (makro sklepu może trwać najwyżej 2 h). */
+    private static final int INTEGRATION_ATTEMPTS = 30;
+    private static final int INTEGRATION_BUSY_PAUSE_MS = 60000;
 
     private static final int BL_ORDER_COLUMN = 10;
     private static final String BL_CREATE_CODE = "btnB4_CreationCommande_LnkBouton";
@@ -99,17 +105,9 @@ public final class InvoiceCloseMacro {
             out.add("WEBLIST|" + (document.supplierCode() == null ? "" : document.supplierCode()) + "|"
                     + document.number());
         }
+        out.add(ReportSaveMacro.OPEN_LINE);
+        out.addAll(integrate());
         out.addAll(List.of(
-                ReportSaveMacro.OPEN_LINE,
-                "WEBENSURE|" + WINDOW + "|" + DIRECT_DELIVERIES + "|" + PURCHASES_TAB,
-                "WEBOPEN|" + WINDOW + "|" + DIRECT_DELIVERIES + "|" + INTEGRATION,
-                "WEBWAIT|" + DIALOG + "|Oui|" + INTEGRATION_CONFIRM_TEXT + "|" + PAGE_TIMEOUT_MS,
-                "WEBCLICK|" + DIALOG + "|Oui",
-                "WEBPAGE|" + WINDOW + "|" + INTEGRATION_RESULT_PAGE + "|" + INTEGRATION_RESULT + "|"
-                        + INTEGRATION_TIMEOUT_MS + "|" + INTEGRATION_EMPTY_WINDOW + "|" + INTEGRATION_EMPTY_TEXT + "|"
-                        + INTEGRATION_EMPTY_BUTTON + "|bez-integracji",
-                "WEBCLICK|" + WINDOW + "|" + INTEGRATION_RESULT,
-                "LABEL|bez-integracji",
                 "SLEEP|" + AFTER_RESULT_BACK_MS,
                 // Po integracji strona potrafi się wczytywać dłużej niż 10 s klików w menu („Nie ma przycisku”).
                 "WEBWAIT|" + WINDOW + "|" + PURCHASES_TAB + "||" + PAGE_TIMEOUT_MS));
@@ -135,6 +133,58 @@ public final class InvoiceCloseMacro {
                 "WEBCLICK|" + WINDOW + "|" + ARTICLE_TAB,
                 "WINMIN|" + PROGRAM_WINDOW));
         return String.join("\r\n", out) + "\r\n";
+    }
+
+    /**
+     * To samo zamknięcie jeszcze raz, po błędzie: faktury i wydruk z nieudanego makra, ekrany aktualne. Bezpieczne od
+     * początku, bo makro pomija nagłówki już wpisane i dostawy już zamknięte.
+     */
+    public static String again(String macro) {
+        List<Document> documents = new ArrayList<>();
+        boolean print = false;
+        for (String line : macro.split("\\R")) {
+            String[] parts = line.split("\\|", -1);
+            if (parts[0].equals("WEBLIST")) {
+                documents.add(new Document(parts[2], parts[1]));
+            }
+            print |= parts[0].equals("PDFPRINTALL");
+        }
+        return build(documents, print);
+    }
+
+    /**
+     * Integracja plików PZ. Gdy robi ją już ktoś inny, Mercalys pokazuje „w trakcie przetwarzania przez użytkownika”
+     * (zwykle zaraz po kliku w menu): komunikat jest zamykany, a wejście powtarzane co minutę. Przeskoki odtwarzacza idą
+     * tylko w dół, więc próby są rozwinięte; po ostatniej makro staje z opisem.
+     */
+    static List<String> integrate() {
+        List<String> out = new ArrayList<>();
+        for (int attempt = 1; attempt <= INTEGRATION_ATTEMPTS; attempt++) {
+            String busyLabel = "integracja-zajeta-" + attempt;
+            String busy = "|" + INTEGRATION_ALERT_WINDOW + "|" + INTEGRATION_BUSY_TEXT + "|" + INTEGRATION_ALERT_BUTTON
+                    + "|" + busyLabel;
+            out.add("WEBENSURE|" + WINDOW + "|" + DIRECT_DELIVERIES + "|" + PURCHASES_TAB);
+            out.add("WEBOPEN|" + WINDOW + "|" + DIRECT_DELIVERIES + "|" + INTEGRATION);
+            out.add("WEBPAGE|" + DIALOG + "|.aspx|Oui|" + PAGE_TIMEOUT_MS + busy);
+            out.add("WEBWAIT|" + DIALOG + "|Oui|" + INTEGRATION_CONFIRM_TEXT + "|" + PAGE_TIMEOUT_MS);
+            out.add("WEBCLICK|" + DIALOG + "|Oui");
+            out.add("WEBPAGE|" + WINDOW + "|" + INTEGRATION_RESULT_PAGE + "|" + INTEGRATION_RESULT + "|"
+                    + INTEGRATION_TIMEOUT_MS + "|" + INTEGRATION_ALERT_WINDOW + "|" + INTEGRATION_EMPTY_TEXT + "|"
+                    + INTEGRATION_ALERT_BUTTON + "|bez-integracji" + busy);
+            out.add("WEBCLICK|" + WINDOW + "|" + INTEGRATION_RESULT);
+            out.add("WEBGOTO|bez-integracji");
+            out.add("LABEL|" + busyLabel);
+            if (attempt < INTEGRATION_ATTEMPTS) {
+                out.add("SLEEP|" + INTEGRATION_BUSY_PAUSE_MS);
+            }
+        }
+        // Okna pytania tu nie ma: pierwsza linia dopisuje powód do raportu, druga zatrzymuje makro z tym raportem.
+        out.add("WEBIFSEEN|" + DIALOG + "|Oui|integracja-stop|1000|Integracja plików PZ jest zajęta przez innego "
+                + "użytkownika Mercalys (" + INTEGRATION_ATTEMPTS + " prób co minutę). Wznów, gdy się skończy.");
+        out.add("LABEL|integracja-stop");
+        out.add("WEBPAGE|" + DIALOG + "|.aspx|Oui|1000");
+        out.add("LABEL|bez-integracji");
+        return out;
     }
 
     /**

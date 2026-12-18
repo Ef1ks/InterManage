@@ -58,6 +58,10 @@ public interface NewArticleRepository extends JpaRepository<NewArticle, UUID> {
     @Query("select a.id from NewArticle a where a.cardJobId = :jobId and a.doneAt is null and a.cancelledAt is null")
     List<UUID> findIdsByCardJob(UUID jobId);
 
+    /** Jedno makro wysyła ceny wszystkich artykułów, które na nie czekały. */
+    @Query("select a.id from NewArticle a where a.pricesJobId = :jobId and a.doneAt is null and a.cancelledAt is null")
+    List<UUID> findIdsByPricesJob(UUID jobId);
+
     @Query(value = """
             select q.id as itemId, q.saved_at is not null as saved, q.macro_requested_at is not null as macroRequested,
                 q.macro_job_id as jobId

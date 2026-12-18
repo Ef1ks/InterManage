@@ -95,6 +95,10 @@ public class NewArticle {
     @Column(name = "card_job_id")
     private UUID cardJobId;
 
+    /** Makro oczekujących etykiet i cen na kasy. */
+    @Column(name = "prices_job_id")
+    private UUID pricesJobId;
+
     /** Na czym stanął bieżący etap. */
     @Column(length = ERROR_LENGTH)
     private String error;
@@ -147,14 +151,25 @@ public class NewArticle {
         fileItemId = itemId;
     }
 
-    /** Artykuł jest w programie sklepu: zostaje karta (kaucja, PLU) albo nic. */
+    /** Artykuł jest w programie sklepu: zostaje karta (kaucja, PLU) albo od razu ceny na kasy. */
     public void articleLoaded() {
-        stage = NewArticleStage.CARD;
+        stage = needsCard() ? NewArticleStage.CARD : NewArticleStage.PRICES;
         error = null;
     }
 
     public void cardQueued(UUID jobId) {
         cardJobId = jobId;
+        error = null;
+    }
+
+    /** Kaucja albo PLU ustawione: zostają ceny na kasy. */
+    public void cardReady() {
+        stage = NewArticleStage.PRICES;
+        error = null;
+    }
+
+    public void pricesQueued(UUID jobId) {
+        pricesJobId = jobId;
         error = null;
     }
 
@@ -275,6 +290,10 @@ public class NewArticle {
 
     public UUID getCardJobId() {
         return cardJobId;
+    }
+
+    public UUID getPricesJobId() {
+        return pricesJobId;
     }
 
     public String getError() {

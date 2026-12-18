@@ -371,11 +371,11 @@ function notifyMacro(storeId: string, message: LiveMessage, resumes: boolean) {
   }
 }
 
-/** „Wznów od kroku N z M” w powiadomieniu o błędzie makra, które serwer pozwala wznowić. */
+/** „Wznów” albo „Wznów od kroku N z M” w powiadomieniu o błędzie makra, które serwer pozwala wznowić. */
 function resumeAction(storeId: string, message: LiveMessage) {
-  const from = Number(message.resumeFrom)
-  const total = Number(message.stepsTotal)
-  if (!from || !total) return undefined
+  if (message.resumable !== true) return undefined
+  const from = Number(message.resumeFrom) || 1
+  const total = Number(message.stepsTotal) || 0
   return {
     label: resumeLabel({ stepsDone: from - 1, stepsTotal: total }),
     onClick: () => {

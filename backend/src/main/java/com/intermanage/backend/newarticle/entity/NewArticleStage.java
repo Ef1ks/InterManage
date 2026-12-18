@@ -6,5 +6,7 @@ public enum NewArticleStage {
     ARTICLE,
     /** Artykuł jest w programie sklepu, makro ustawia na karcie kaucję albo kod PLU. */
     CARD,
+    /** Karta gotowa, makro drukuje oczekujące etykiety i wysyła ceny na kasy. */
+    PRICES,
     DONE
 }

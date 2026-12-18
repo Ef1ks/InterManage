@@ -539,14 +539,28 @@ class AssistantIntegrationTests {
         mvc.perform(post(newArticles + "/draft").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content(draftRequest))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.brand").value("MARKA"))
-                .andExpect(jsonPath("$.subfamilyCode").value("660101"))
+                // Bez AI: nazwa z opakowania, nie z innego sklepu; jego podrodzina to tylko propozycja.
+                .andExpect(jsonPath("$.name").value("NAPOJ ENER MANGO PUSZKA 500ML"))
+                .andExpect(jsonPath("$.brand").value("Marka"))
+                .andExpect(jsonPath("$.unit").value("L"))
+                .andExpect(jsonPath("$.netContent").value(0.5))
+                .andExpect(jsonPath("$.subfamilyCode").doesNotExist())
+                .andExpect(jsonPath("$.subfamilyProposals[0]").value("660101"))
                 .andExpect(jsonPath("$.purchasePrice").value(5))
                 .andExpect(jsonPath("$.deposit").value(true))
                 .andExpect(jsonPath("$.notes[0]").value(org.hamcrest.Matchers.containsString("ma ten towar")));
-        // Bez innego sklepu i faktury opisuje towar AI, a na wagę zawsze kilogram.
+        // Towar z innego sklepu opisuje AI jak we Wprowadzaniu danych.
         when(suggestionModel.available()).thenReturn(true);
         when(suggestionModel.name()).thenReturn("test");
+        when(suggestionModel.namingModel()).thenReturn("test");
+        when(suggestionModel.suggest(any(), any())).thenReturn(List.of(new SuggestionModel.Answer(0,
+                "Napój mango Marka", "Marka", "660101", List.of(), 0.9, "L", new java.math.BigDecimal("0.5"), true)));
+        mvc.perform(post(newArticles + "/draft").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(draftRequest))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("MARKA NAPOJ MANGO 500ML"))
+                .andExpect(jsonPath("$.brand").value("MARKA"));
+        // Na wagę zawsze kilogram.
         when(suggestionModel.suggest(any(), any())).thenReturn(List.of(new SuggestionModel.Answer(0, "Ser Gouda",
                 "Mlekovita", "660101", List.of(), 0.9, "kg", new java.math.BigDecimal("2.5"), false)));
         mvc.perform(post(newArticles + "/draft").cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)

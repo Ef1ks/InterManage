@@ -33,10 +33,13 @@ export function depositItems(rows: DepositRow[]): DepositItem[] {
   return [...all.filter((item) => item.ai), ...all.filter((item) => !item.ai)]
 }
 
+/** Towar na gramy albo kilogramy (wędlina „PLASTRY 250G”, groszek w puszce): kaucję mają tylko napoje. */
+const WEIGHT = /\d\s*(?:G|GR|KG)\b/
+
 /** Słowa w nazwie z faktury i nazwie rodzaju kaucji z listy opakowań zwrotnych. */
 const KIND_WORDS: { item: RegExp; kind: RegExp }[] = [
-  { item: /PUSZ|\bCAN\b|\bPSZ\b/, kind: /PUSZ/ },
-  { item: /\bPET\b|PLAST|\bBUT\.?\s*PL/, kind: /PET|PLAST/ },
+  { item: /PUSZ(?!YST)|\bCAN\b|\bPSZ\b/, kind: /PUSZ/ },
+  { item: /\bPET\b|PLASTIK|\bBUT(?:ELKA)?\.?\s*PL/, kind: /PET|PLAST/ },
   { item: /SZK[ŁL]|\bSZKL|\bBUT\.?\s*SZ|\bBZW\b|ZWROTN/, kind: /SZK[ŁL]|BUTELKA/ },
 ]
 
@@ -46,6 +49,7 @@ const KIND_WORDS: { item: RegExp; kind: RegExp }[] = [
  */
 export function guessDeposit(item: DepositItem, kinds: DepositKind[], fallback: number | null): number | null {
   const name = `${item.invoiceName ?? ''} ${item.name}`.toUpperCase()
+  if (WEIGHT.test(name)) return fallback
   for (const words of KIND_WORDS) {
     if (!words.item.test(name)) continue
     const kind = kinds.find((candidate) => words.kind.test(candidate.name.toUpperCase()) && candidate.value > 0)

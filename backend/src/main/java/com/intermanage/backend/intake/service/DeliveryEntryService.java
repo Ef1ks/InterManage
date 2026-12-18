@@ -75,9 +75,11 @@ import com.intermanage.backend.intake.component.DeliveryEntryAssistant;
 import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.intake.component.PackCount;
+import com.intermanage.backend.intake.component.SameArticle;
 import com.intermanage.backend.intake.component.PurchaseHistory;
 import com.intermanage.backend.intake.component.SubfamilyResolver;
 import com.intermanage.backend.intake.component.WeighedGoods;
+import com.intermanage.backend.intake.component.WeightInvoiced;
 import com.intermanage.backend.intake.dto.EntryAcceptRequest;
 import com.intermanage.backend.intake.dto.EntryPriceResponse;
 import com.intermanage.backend.intake.dto.EntryProposal;
@@ -298,7 +300,10 @@ public class DeliveryEntryService {
     private static final class Draft {
         final int no;
         final DataEntryService.InvoiceLine line;
-        final DataEntryLine row;
+        /** Po połączeniu pozycji z tym samym artykułem ({@link #mergeSame}): suma ilości i średnia cena. */
+        DataEntryLine row;
+        /** Wartość netto z faktury (po połączeniu suma). */
+        BigDecimal net;
         final List<String> otherEans;
         String ean;
         CatalogProduct product;
@@ -325,6 +330,7 @@ public class DeliveryEntryService {
             this.no = no;
             this.line = line;
             this.row = line.row();
+            this.net = line.source() == null ? null : line.source().net();
             this.otherEans = otherEans;
             this.ean = blank(row.ean()) ? null : row.ean();
             this.product = row.product();
@@ -336,8 +342,7 @@ public class DeliveryEntryService {
 
         /** Cena zakupu sztuki po opakowaniu zbiorczym (bez opakowania: cena z faktury). */
         BigDecimal pieceNet() {
-            return row.unitNet() == null ? null : pack == null || pack <= 1 ? row.unitNet()
-                    : row.unitNet().divide(BigDecimal.valueOf(pack), 4, RoundingMode.HALF_UP);
+            return perPiece(row.unitNet(), pack);
         }
     }
 
@@ -386,9 +391,11 @@ public class DeliveryEntryService {
         linkWithoutEan(storeId, start, invoice, drafts);
         drafts.stream().filter(Draft::isNew).forEach(draft -> draft.candidates = links.suggestions(storeId,
                 draft.row.invoiceName(), invoice.sellerNip()).stream().limit(LINK_CANDIDATES).toList());
+        weightInvoiced(storeId, drafts);
         packs(storeId, drafts);
         sameProducts(storeId, drafts);
         weighed(storeId, drafts);
+        mergeSame(drafts);
         Map<String, SuggestionResponse.Suggestion> suggested = newArticles(storeId, start, invoice, drafts, userId,
                 flags);
         // Kilka podrodzin bez pewnej: drugie zapytanie z pełnym kontekstem; wybór i tak do sprawdzenia.
@@ -436,15 +443,14 @@ public class DeliveryEntryService {
             }
             int divisor = pack == null ? 1 : pack;
             BigDecimal quantity = row.quantity() == null ? null : row.quantity().multiply(BigDecimal.valueOf(divisor));
-            BigDecimal unitNet = row.unitNet() == null ? null
-                    : row.unitNet().divide(BigDecimal.valueOf(divisor), 4, RoundingMode.HALF_UP);
+            BigDecimal unitNet = perPiece(row.unitNet(), divisor);
             BigDecimal vat = row.vatPercent() != null ? row.vatPercent() : known ? product.catalogVat() : null;
             BigDecimal catalogVat = known ? product.catalogVat() : null;
             List<EntryProposal.RecentPurchase> recent = known && product.itm8() != null
                     ? history.getOrDefault(product.itm8(), List.of()) : List.of();
             BigDecimal previous = known ? previous(recent, product.purchasePrice()) : null;
             BigDecimal current = known ? product.salePrice() : null;
-            BigDecimal net = draft.line.source() == null ? null : draft.line.source().net();
+            BigDecimal net = draft.net;
 
             if (row.quantity() != null && row.unitNet() != null && net != null) {
                 BigDecimal computed = row.quantity().multiply(row.unitNet()).setScale(2, RoundingMode.HALF_UP);
@@ -582,6 +588,193 @@ public class DeliveryEntryService {
         }
         return kinds.stream().anyMatch(kind -> kind.value() != null && kind.value().signum() > 0
                 && row.unitNet().abs().subtract(kind.value()).abs().compareTo(new BigDecimal("0.005")) <= 0);
+    }
+
+    /**
+     * Towar paczkowany zafakturowany na kilogramy ({@link WeightInvoiced}): pozycja przechodzi na sztuki, zanim policzą
+     * się opakowania, ceny i uwagi. Towar na wagę (kod wagi, waga 1 kg w kartotece) zostaje w kilogramach.
+     */
+    private void weightInvoiced(UUID storeId, List<Draft> drafts) {
+        List<Draft> found = drafts.stream().filter(draft -> LooseGoods.invoicedPerKg(draft.row.invoiceUnit())
+                && packWeight(draft.product, draft.ean, draft.row.invoiceName()) != null).toList();
+        if (found.isEmpty()) {
+            return;
+        }
+        Map<String, List<EntryProposal.RecentPurchase>> history = purchaseHistory.recent(storeId, found.stream()
+                .map(draft -> draft.product).filter(java.util.Objects::nonNull).map(CatalogProduct::itm8)
+                .filter(java.util.Objects::nonNull).distinct().toList());
+        for (Draft draft : found) {
+            DataEntryLine row = draft.row;
+            BigDecimal content = packWeight(draft.product, draft.ean, row.invoiceName());
+            WeightInvoiced.Pieces pieces = WeightInvoiced.pieces(row.quantity(), row.unitNet(), draft.net, content,
+                    draft.product == null ? null
+                            : previous(recent(history, draft.product), draft.product.purchasePrice()));
+            if (pieces == null) {
+                continue;
+            }
+            draft.row = new DataEntryLine(row.number(), row.ean(), row.eanSource(), row.fallbackCode(),
+                    row.fallbackSource(), pieces.quantity(), pieces.unitNet(), row.invoiceName(), "szt",
+                    row.vatPercent(), row.product(), row.unit(), row.netContent(), row.linkId(), row.linkedCode(),
+                    row.supplierCode(), row.cn(), row.beforeQuantity(), row.beforeUnitNet());
+            (pieces.confirmed() ? draft.notes : draft.flags)
+                    .add(weightText(row.quantity(), row.unitNet(), content, pieces));
+        }
+    }
+
+    /**
+     * Waga paczki w kg: z kartoteki, a dla nowego artykułu z prawdziwym EAN-em z nazwy na fakturze (poniżej 1 kg);
+     * {@code null} = towar na wagę albo nie wiadomo.
+     */
+    private static BigDecimal packWeight(CatalogProduct product, String ean, String invoiceName) {
+        String code = product != null && !blank(product.ean()) ? product.ean() : ean;
+        if (blank(code) || eanKey(code).matches("2\\d{11,12}")) {
+            return null;
+        }
+        if (product != null) {
+            return Measure.KG.equalsIgnoreCase(product.unit()) && product.netContent() != null
+                    && product.netContent().signum() > 0 && product.netContent().compareTo(BigDecimal.ONE) != 0
+                            ? product.netContent() : null;
+        }
+        Measure measure = invoiceName == null ? null : Measure.parse(invoiceName);
+        return measure != null && Measure.KG.equalsIgnoreCase(measure.unit()) && measure.packCount() == 1
+                && measure.netContent().compareTo(BigDecimal.ONE) < 0 ? measure.netContent() : null;
+    }
+
+    private static String weightText(BigDecimal kilograms, BigDecimal pricePerKg, BigDecimal content,
+            WeightInvoiced.Pieces pieces) {
+        return WEIGHT_INVOICED + kilograms.stripTrailingZeros().toPlainString().replace('.', ',') + " kg po "
+                + money(pricePerKg) + " zł/kg to " + pieces.quantity().toPlainString() + " szt. po "
+                + content.multiply(new BigDecimal("1000")).stripTrailingZeros().toPlainString() + " g"
+                + (pieces.confirmed() ? "" : ": sprawdź ilość");
+    }
+
+    /** Początek uwagi i notatki o przeliczeniu kilogramów na sztuki. */
+    private static final String WEIGHT_INVOICED = "Faktura w kg: ";
+
+    /** Cena zakupu sztuki: cena z faktury, a przy opakowaniu zbiorczym podzielona do 4 miejsc. */
+    private static BigDecimal perPiece(BigDecimal unitNet, Integer pack) {
+        return unitNet == null || pack == null || pack <= 1 ? unitNet
+                : unitNet.divide(BigDecimal.valueOf(pack), 4, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Ten sam artykuł w kilku pozycjach faktury (np. część w cenie 0,01 zł) to jedna pozycja: suma ilości i cena
+     * średnia ważona, od której liczą się uwagi i cena sprzedaży. Łączy tylko pozycje z tym samym EAN-em, stawką VAT i
+     * kodem przypięcia: pozycja połączona przez AI zostaje osobno, żeby dało się jej zmienić artykuł (te łączy dopiero
+     * {@link #mergeLines} przy zatwierdzeniu).
+     */
+    private static void mergeSame(List<Draft> drafts) {
+        Map<List<String>, List<Draft>> groups = new LinkedHashMap<>();
+        for (Draft draft : drafts) {
+            String ean = draft.product != null && !blank(draft.product.ean()) ? draft.product.ean() : draft.ean;
+            if (!blank(ean)) {
+                // Arrays.asList, bo kod przypięcia i nowy EAN bywają puste.
+                groups.computeIfAbsent(java.util.Arrays.asList(eanKey(ean), vatKey(draft.row.vatPercent()),
+                        String.valueOf(LooseGoods.invoicedPerKg(draft.row.invoiceUnit())), draft.linkCode,
+                        draft.extraEan), key -> new ArrayList<>()).add(draft);
+            }
+        }
+        groups.values().stream().filter(group -> group.size() > 1).forEach(group -> mergeGroup(group, drafts));
+    }
+
+    private static void mergeGroup(List<Draft> group, List<Draft> drafts) {
+        Draft first = group.getFirst();
+        // Różne jednostki (sztuki i kartony): łączymy w sztukach, o ile każde opakowanie ma znaną liczbę.
+        boolean pieces = !group.stream().allMatch(draft -> unitKey(draft).equals(unitKey(first)));
+        if (pieces && group.stream().anyMatch(draft -> draft.pack == null && !pieceOrKg(draft.row.invoiceUnit()))) {
+            return;
+        }
+        List<SameArticle.Part> parts = group.stream().map(draft -> new SameArticle.Part(
+                pieces && draft.pack != null && draft.row.quantity() != null
+                        ? draft.row.quantity().multiply(BigDecimal.valueOf(draft.pack)) : draft.row.quantity(),
+                pieces ? draft.pieceNet() : draft.row.unitNet())).toList();
+        SameArticle.Part merged = SameArticle.merge(parts);
+        if (merged == null) {
+            return;
+        }
+        // Z ceny 0,01 zł nie wyjdzie liczba sztuk w kartonie, więc bierzemy ją z pozycji o najwyższej cenie.
+        Draft packed = pieces ? null : group.stream().filter(draft -> draft.pack != null)
+                .max(Comparator.comparing(draft -> draft.row.unitNet())).orElse(null);
+        DataEntryLine row = first.row;
+        first.row = new DataEntryLine(row.number(), row.ean(), row.eanSource(), row.fallbackCode(),
+                row.fallbackSource(), merged.quantity(), merged.unitNet(), row.invoiceName(),
+                pieces ? "szt" : row.invoiceUnit(), row.vatPercent(), row.product(), row.unit(), row.netContent(),
+                row.linkId(), row.linkedCode(), row.supplierCode(), row.cn(), row.beforeQuantity(),
+                row.beforeUnitNet());
+        first.net = group.stream().anyMatch(draft -> draft.net == null) ? null
+                : group.stream().map(draft -> draft.net).reduce(BigDecimal.ZERO, BigDecimal::add);
+        first.pack = packed == null ? null : packed.pack;
+        first.packSource = packed == null ? null : packed.packSource;
+        for (Draft other : group.subList(1, group.size())) {
+            other.flags.stream().filter(flag -> !first.flags.contains(flag)).forEach(first.flags::add);
+            other.notes.stream().filter(note -> !first.notes.contains(note)).forEach(first.notes::add);
+            drafts.remove(other);
+        }
+        first.notes.add(SameArticle.note(parts));
+    }
+
+    private static String unitKey(Draft draft) {
+        String unit = draft.row.invoiceUnit();
+        return pieceOrKg(unit) ? "" : unit.strip().toLowerCase(Locale.ROOT).replaceAll("\\.$", "");
+    }
+
+    private static String eanKey(String ean) {
+        return ean.strip().replaceFirst("^0+", "");
+    }
+
+    private static String vatKey(BigDecimal vat) {
+        return vat == null ? "" : vat.stripTrailingZeros().toPlainString();
+    }
+
+    /**
+     * Przy zatwierdzeniu: pozycje, które po decyzjach w podglądzie mają ten sam artykuł (np. przypisana ręcznie i druga
+     * z EAN-em), idą do programu sklepu jako jedna, z sumą ilości i średnią ceną zakupu. Cena sprzedaży i dane artykułu
+     * są z pozycji o największej wartości.
+     */
+    private static List<EntryProposal.Line> mergeLines(List<EntryProposal.Line> lines) {
+        Map<List<String>, List<EntryProposal.Line>> groups = new LinkedHashMap<>();
+        for (EntryProposal.Line line : lines) {
+            groups.computeIfAbsent(blank(line.ean()) ? List.of("#" + line.no())
+                    : List.of(eanKey(line.ean()), vatKey(line.vatPercent()),
+                            String.valueOf(LooseGoods.invoicedPerKg(line.invoiceUnit()))),
+                    key -> new ArrayList<>()).add(line);
+        }
+        List<EntryProposal.Line> result = new ArrayList<>();
+        for (List<EntryProposal.Line> group : groups.values()) {
+            List<SameArticle.Part> parts = group.stream()
+                    .map(line -> new SameArticle.Part(line.quantity(), line.unitNet())).toList();
+            SameArticle.Part merged = group.size() < 2 ? null : SameArticle.merge(parts);
+            if (merged == null) {
+                result.addAll(group);
+            } else {
+                result.add(mergedLine(group, parts, merged));
+            }
+        }
+        return result;
+    }
+
+    private static EntryProposal.Line mergedLine(List<EntryProposal.Line> group, List<SameArticle.Part> parts,
+            SameArticle.Part merged) {
+        EntryProposal.Line main = group.stream()
+                .max(Comparator.comparing(line -> line.quantity().multiply(line.unitNet()))).orElseThrow();
+        List<String> notes = new ArrayList<>(main.notes() == null ? List.of() : main.notes());
+        notes.add(SameArticle.note(parts));
+        BigDecimal net = group.stream().anyMatch(line -> line.lineNet() == null) ? null
+                : group.stream().map(EntryProposal.Line::lineNet).reduce(BigDecimal.ZERO, BigDecimal::add);
+        Short deposit = group.stream().map(EntryProposal.Line::depositCode).filter(java.util.Objects::nonNull)
+                .findFirst().orElse(null);
+        BigDecimal margin = main.salePrice() != null && main.vatPercent() != null
+                ? Margin.percent(main.salePrice(), main.vatPercent(), merged.unitNet(), 2) : main.margin();
+        // Ilość i cena są już w sztukach, więc połączona pozycja nie ma opakowania zbiorczego.
+        boolean packed = main.packSize() != null && main.packSize() > 1;
+        return new EntryProposal.Line(main.no(), main.invoiceName(), packed ? "szt" : main.invoiceUnit(), main.ean(),
+                main.itm8(), main.name(), main.brand(), main.known(), main.linkCode(), merged.quantity(),
+                merged.unitNet(), 1, null, merged.quantity(), merged.unitNet(), net, main.vatPercent(),
+                main.catalogVat(), main.previousPurchase(), main.currentSalePrice(), main.cadencierPrice(),
+                main.suggestedPrice(), main.salePrice(), main.priceSource(), margin, main.subfamilyCode(),
+                main.subfamilyProposals(), main.unit(), main.netContent(), main.suggestionStatus(),
+                main.suggestionId(), main.supplierCode(), main.cn(), main.flags(), main.manual(),
+                main.catalogDepositCode(), deposit, main.extraEan(), notes, main.picked(), main.recentPurchases());
     }
 
     /** Nowy artykuł może mieć tylko EAN z poprawną cyfrą kontrolną albo kod z etykiety wagi (2 + cyfra 1-9). */
@@ -1198,6 +1391,18 @@ public class DeliveryEntryService {
                 + String.join("; ", missing) + ". Przypisz je w podglądzie";
     }
 
+    /** Pozycja z kilogramów na sztuki ({@link WeightInvoiced}). */
+    private static EntryProposal.Line inPieces(EntryProposal.Line line, WeightInvoiced.Pieces pieces) {
+        return new EntryProposal.Line(line.no(), line.invoiceName(), "szt", line.ean(), line.itm8(), line.name(),
+                line.brand(), line.known(), line.linkCode(), pieces.quantity(), pieces.unitNet(), 1, null,
+                pieces.quantity(), pieces.unitNet(), line.lineNet(), line.vatPercent(), line.catalogVat(),
+                line.previousPurchase(), line.currentSalePrice(), line.cadencierPrice(), line.suggestedPrice(),
+                line.salePrice(), line.priceSource(), line.margin(), line.subfamilyCode(), line.subfamilyProposals(),
+                line.unit(), line.netContent(), line.suggestionStatus(), line.suggestionId(), line.supplierCode(),
+                line.cn(), line.flags(), line.manual(), line.catalogDepositCode(), line.depositCode(),
+                line.extraEan(), line.notes(), line.picked(), line.recentPurchases());
+    }
+
     private static EntryProposal.Line withDeposit(EntryProposal.Line line, Short code) {
         return new EntryProposal.Line(line.no(), line.invoiceName(), line.invoiceUnit(), line.ean(), line.itm8(),
                 line.name(), line.brand(), line.known(), line.linkCode(), line.invoiceQuantity(),
@@ -1518,6 +1723,7 @@ public class DeliveryEntryService {
                     producerCodes.put(line.extraEan(), line.itm8());
                 }
             }
+            lines = mergeLines(lines);
             String group = "dostawa:" + deliveryId;
             String groupLabel = "Dostawa " + (proposal.sellerName() == null ? "" : proposal.sellerName() + " ")
                     + proposal.invoiceNumber();
@@ -1566,7 +1772,7 @@ public class DeliveryEntryService {
         BigDecimal unitNet = line.unitNet();
         if (edit.packSize() != null && line.invoiceQuantity() != null && line.invoiceUnitNet() != null) {
             quantity = line.invoiceQuantity().multiply(BigDecimal.valueOf(pack));
-            unitNet = line.invoiceUnitNet().divide(BigDecimal.valueOf(pack), 4, RoundingMode.HALF_UP);
+            unitNet = perPiece(line.invoiceUnitNet(), pack);
         }
         BigDecimal salePrice = edit.salePrice() != null ? edit.salePrice() : line.salePrice();
         String subfamily = !blank(edit.subfamilyCode()) ? edit.subfamilyCode().strip() : line.subfamilyCode();
@@ -2013,6 +2219,14 @@ public class DeliveryEntryService {
         return count == null ? 0 : count;
     }
 
+    /** Wznowione zamknięcie: dostawy nieudanego makra czekają na wynik nowego. */
+    @EventListener
+    public void closeRepeated(AgentMacroService.MacroRepeated event) {
+        deliveries.findByCloseJobId(event.previousId()).stream()
+                .filter(delivery -> delivery.getEntryState() == EntryState.FAILED)
+                .forEach(delivery -> delivery.closing(event.jobId()));
+    }
+
     private void closed(AgentMacroService.MacroEnded event) {
         transaction.executeWithoutResult(status -> deliveries.findByCloseJobId(event.jobId()).forEach(delivery -> {
             if (delivery.getEntryState() == EntryState.ENTERED) {
@@ -2205,10 +2419,11 @@ public class DeliveryEntryService {
     private static List<String> keptFlags(EntryProposal.Line line) {
         return new ArrayList<>(line.flags().stream()
                 .filter(flag -> !flag.contains("artykułu w kartotece") && !flag.startsWith("Anomalia")
-                        && !flag.startsWith("Nowy artykuł")
+                        && !flag.startsWith("Nowy artykuł") && !flag.startsWith(WEIGHT_INVOICED)
                         && !flag.startsWith("Nowy EAN") && !flag.startsWith("Cena zakupu")
                         && !flag.startsWith("Stawka VAT") && !flag.startsWith("Brak ceny")
-                        && !flag.startsWith("Cena sprzedaży poniżej") && !flag.startsWith("Sztuk w opakowaniu")
+                        && !flag.startsWith("Cena sprzedaży poniżej") && !flag.startsWith("Za wysoka marża")
+                        && !flag.startsWith("Sztuk w opakowaniu")
                         && !flag.startsWith("Jednostka"))
                 .toList());
     }
@@ -2288,6 +2503,20 @@ public class DeliveryEntryService {
             }
             List<EntryProposal.RecentPurchase> recent = catalog.itm8() == null ? List.of()
                     : purchaseHistory.recent(storeId, List.of(catalog.itm8())).getOrDefault(catalog.itm8(), List.of());
+            String weightNote = null;
+            BigDecimal content = LooseGoods.invoicedPerKg(line.invoiceUnit())
+                    ? packWeight(catalog, articleEan, line.invoiceName()) : null;
+            WeightInvoiced.Pieces pieces = content == null ? null : WeightInvoiced.pieces(line.invoiceQuantity(),
+                    line.invoiceUnitNet(), line.lineNet(), content, previous(recent, catalog.purchasePrice()));
+            if (pieces != null) {
+                String text = weightText(line.invoiceQuantity(), line.invoiceUnitNet(), content, pieces);
+                if (pieces.confirmed()) {
+                    weightNote = text;
+                } else {
+                    flags.add(text);
+                }
+                line = inPieces(line, pieces);
+            }
             Integer pack = pieceOrKg(line.invoiceUnit()) ? Integer.valueOf(1) : null;
             String packSource = null;
             if (pack == null) {
@@ -2311,8 +2540,7 @@ public class DeliveryEntryService {
             int divisor = pack == null ? 1 : pack;
             BigDecimal quantity = line.invoiceQuantity() == null ? null
                     : line.invoiceQuantity().multiply(BigDecimal.valueOf(divisor));
-            BigDecimal unitNet = line.invoiceUnitNet() == null ? null
-                    : line.invoiceUnitNet().divide(BigDecimal.valueOf(divisor), 4, RoundingMode.HALF_UP);
+            BigDecimal unitNet = perPiece(line.invoiceUnitNet(), divisor);
             BigDecimal vat = line.vatPercent() != null ? line.vatPercent() : catalog.catalogVat();
             BigDecimal previous = previous(recent, catalog.purchasePrice());
             catalogFlags(previous, !recent.isEmpty(), unitNet, vat, catalog.catalogVat(), drop, flags);
@@ -2329,11 +2557,22 @@ public class DeliveryEntryService {
             if (margin != null && margin.signum() < 0 && !vegetable) {
                 flags.add("Cena sprzedaży poniżej ceny zakupu");
             }
+            boolean promotion = catalog.promoPrice() != null && catalog.promoTo() != null
+                    && !catalog.promoTo().isBefore(LocalDate.now(StoreTime.ZONE));
+            String high = vegetable || price.source() != null && price.source().startsWith("Cena z banderoli") ? null
+                    : highMargin(margin, requiredMargin(catalog.subfamilyCode(),
+                            pricing(storeId, proposal.supplierId())), promotion);
+            if (high != null) {
+                flags.add(high);
+            }
             List<String> notes = new ArrayList<>(line.notes() == null ? List.of() : line.notes().stream()
                     .filter(note -> !note.startsWith("Bez EAN-u") && !note.startsWith("Nazwa")
                             && !note.startsWith("Artykuł wybrany") && !note.startsWith("Nowy artykuł dodany")
                             && !note.startsWith("Kod 24") && !note.startsWith("Towar na wagę"))
                     .toList());
+            if (weightNote != null) {
+                notes.add(weightNote);
+            }
             notes.add(pending ? "Artykuł wybrany ręcznie spośród wprowadzonych, które czekają na raport kartoteki"
                     : "Artykuł wybrany ręcznie; przypięcie kodu zapisze się po zatwierdzeniu");
             EntryProposal.Line picked = new EntryProposal.Line(line.no(), line.invoiceName(), line.invoiceUnit(),
@@ -2413,8 +2652,7 @@ public class DeliveryEntryService {
         int divisor = pack == null ? 1 : pack;
         BigDecimal quantity = line.invoiceQuantity() == null ? null
                 : line.invoiceQuantity().multiply(BigDecimal.valueOf(divisor));
-        BigDecimal unitNet = line.invoiceUnitNet() == null ? null
-                : line.invoiceUnitNet().divide(BigDecimal.valueOf(divisor), 4, RoundingMode.HALF_UP);
+        BigDecimal unitNet = perPiece(line.invoiceUnitNet(), divisor);
         BigDecimal vat = line.vatPercent();
 
         String subfamily = suggestion == null ? null : suggestion.subfamilyCode();
@@ -2466,6 +2704,11 @@ public class DeliveryEntryService {
         }
         if (clearance != null) {
             flags.add(clearance.flag());
+        } else if (price.source() == null || !price.source().startsWith("Cena z banderoli")) {
+            String high = highMargin(margin, requiredMargin(subfamily, pricing), false);
+            if (high != null) {
+                flags.add(high);
+            }
         }
         notes.add("Nowy artykuł dodany ręcznie z EAN-em " + ean);
         if (scale) {

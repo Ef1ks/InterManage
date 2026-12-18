@@ -34,9 +34,11 @@ const INTEGRATION_SCREEN = {
   /** „Powrót” na wyniku integracji; dopiero po nim idziemy do Obsługi BL. */
   result: 'btnB1_Retour_LnkBouton',
   /** Bez plików do integracji zamiast tabeli przychodzi okienko (BoiteAlerte.aspx) bez tytułu, z przyciskiem Zamknij. */
-  emptyWindow: 'ahk_class Internet Explorer_TridentDlgFrame',
+  alertWindow: 'ahk_class Internet Explorer_TridentDlgFrame',
   emptyText: 'brak PZ',
-  emptyButton: 'Fermer',
+  /** „Operacja na-e014 zabroniona: … w trakcie przetwarzania przez użytkownika …”: integruje już ktoś inny. */
+  busyText: 'trakcie przetwarzania',
+  alertButton: 'Fermer',
 } as const
 
 /** Po Powrót z wyniku integracji strona się przeładowuje: klik w menu w tym czasie by przepadł. */
@@ -114,6 +116,45 @@ function openBlScreenLines() {
   return lines
 }
 
+/** Zajęta integracja: następna próba po minucie, razem ok. pół godziny. */
+const INTEGRATION_ATTEMPTS = 30
+const INTEGRATION_BUSY_PAUSE_MS = 60000
+
+/**
+ * Integracja plików PZ, jak `InvoiceCloseMacro.integrate`. Powrót ma też ekran sprzed integracji, więc czekamy na stronę
+ * z podsumowaniem (na-e015), a nie na sam przycisk. Gdy nie ma czego integrować, przychodzi „brak PZ bezpośrednich do
+ * integracji”: Zamknij i od razu Obsługa BL. Gdy integruje ktoś inny („w trakcie przetwarzania”, zwykle zaraz po kliku
+ * w menu), komunikat jest zamykany, a wejście powtarzane co minutę; przeskoki idą tylko w dół, więc próby są rozwinięte.
+ */
+function integrationLines() {
+  const screen = INTEGRATION_SCREEN
+  const lines: string[] = []
+  for (let attempt = 1; attempt <= INTEGRATION_ATTEMPTS; attempt++) {
+    const busyLabel = `integracja-zajeta-${attempt}`
+    const busy = `|${screen.alertWindow}|${screen.busyText}|${screen.alertButton}|${busyLabel}`
+    lines.push(
+      `WEBENSURE|${WINDOW}|${MENU.directDeliveries}|${MENU.purchasesTab}`,
+      `WEBOPEN|${WINDOW}|${MENU.directDeliveries}|${MENU.integration}`,
+      `WEBPAGE|${DIALOG}|.aspx|Oui|${PAGE_TIMEOUT_MS}${busy}`,
+      `WEBWAIT|${DIALOG}|Oui|${screen.confirmText}|${PAGE_TIMEOUT_MS}`,
+      `WEBCLICK|${DIALOG}|Oui`,
+      `WEBPAGE|${WINDOW}|${screen.resultPage}|${screen.result}|${INTEGRATION_TIMEOUT_MS}|${screen.alertWindow}|${screen.emptyText}|${screen.alertButton}|bez-integracji${busy}`,
+      `WEBCLICK|${WINDOW}|${screen.result}`,
+      'WEBGOTO|bez-integracji',
+      `LABEL|${busyLabel}`,
+    )
+    if (attempt < INTEGRATION_ATTEMPTS) lines.push(`SLEEP|${INTEGRATION_BUSY_PAUSE_MS}`)
+  }
+  lines.push(
+    // Okna pytania tu nie ma: pierwsza linia dopisuje powód do raportu, druga zatrzymuje makro z tym raportem.
+    `WEBIFSEEN|${DIALOG}|Oui|integracja-stop|1000|Integracja plików PZ jest zajęta przez innego użytkownika Mercalys (${INTEGRATION_ATTEMPTS} prób co minutę). Wznów, gdy się skończy.`,
+    'LABEL|integracja-stop',
+    `WEBPAGE|${DIALOG}|.aspx|Oui|1000`,
+    'LABEL|bez-integracji',
+  )
+  return lines
+}
+
 export function buildDeliveryMacro(documents: MacroDocument[], print = false) {
   const bl = BL_SCREEN
   const order = ORDER_SCREEN
@@ -122,17 +163,7 @@ export function buildDeliveryMacro(documents: MacroDocument[], print = false) {
       `# Zamknięcie faktur: ${documents.length}`,
       ...documents.map((document) => `WEBLIST|${document.supplierCode}|${document.number}`),
       mercalysOpenLine(PROGRAM_WINDOW),
-      `WEBENSURE|${WINDOW}|${MENU.directDeliveries}|${MENU.purchasesTab}`,
-      `WEBOPEN|${WINDOW}|${MENU.directDeliveries}|${MENU.integration}`,
-      `WEBWAIT|${DIALOG}|Oui|${INTEGRATION_SCREEN.confirmText}|${PAGE_TIMEOUT_MS}`,
-      `WEBCLICK|${DIALOG}|Oui`,
-      // Tabela z podsumowaniem (na-e015). Powrót ma też ekran sprzed integracji, więc czekamy na tę stronę, a nie na sam
-      // przycisk: inaczej Powrót padał w trakcie integracji. Potem Powrót i Obsługa BL (klik w menu ponawiany, gdyby przepadł).
-      // Gdy nie ma czego integrować, zamiast tabeli jest „brak PZ bezpośrednich do integracji”: Zamknij i od razu Obsługa BL
-      // (odtwarzacz od wersji 0.53).
-      `WEBPAGE|${WINDOW}|${INTEGRATION_SCREEN.resultPage}|${INTEGRATION_SCREEN.result}|${INTEGRATION_TIMEOUT_MS}|${INTEGRATION_SCREEN.emptyWindow}|${INTEGRATION_SCREEN.emptyText}|${INTEGRATION_SCREEN.emptyButton}|bez-integracji`,
-      `WEBCLICK|${WINDOW}|${INTEGRATION_SCREEN.result}`,
-      `LABEL|bez-integracji`,
+      ...integrationLines(),
       `SLEEP|${AFTER_RESULT_BACK_MS}`,
       // Po integracji strona potrafi się wczytywać dłużej niż 10 s klików w menu („Nie ma przycisku”).
       `WEBWAIT|${WINDOW}|${MENU.purchasesTab}||${PAGE_TIMEOUT_MS}`,

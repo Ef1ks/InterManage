@@ -24,6 +24,7 @@ import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.agent.service.AgentMacroService;
+import com.intermanage.backend.agent.service.PendingLabelsMacroService;
 import com.intermanage.backend.agent.service.ProductFileMacroService;
 import com.intermanage.backend.agent.service.StoreAgentService;
 import com.intermanage.backend.auth.repository.AppUserRepository;
@@ -57,8 +58,8 @@ import com.intermanage.backend.supplier.repository.SupplierRepository;
 /**
  * Założenie kartoteki jednego towaru bez faktury, razem z kaucją albo kodem PLU. Droga jak przy Przyjęciu dostaw: plik
  * nowych artykułów przez agenta do folderu sklepu, makro {@code PRODUCT_FILES} wczytuje go do Mercalys, a po nim idzie
- * makro karty: {@code PLU_CODES} (towar na wagę, też z kaucją) albo {@code DEPOSIT}. Towar bez kaucji i wagi kończy się
- * na pliku. Etap, który się nie udał, można ponowić albo potwierdzić jako zrobiony ręcznie.
+ * makro karty: {@code PLU_CODES} (towar na wagę, też z kaucją) albo {@code DEPOSIT}. Na końcu, także bez kaucji i wagi,
+ * makro {@code PENDING_LABELS} drukuje oczekujące etykiety i wysyła ceny na kasy. Etap, który się nie udał, można ponowić albo potwierdzić jako zrobiony ręcznie.
  */
 @Service
 public class NewArticleService {
@@ -73,6 +74,7 @@ public class NewArticleService {
     static final Set<Integer> VAT_RATES = Set.of(5, 8, 23);
     /** Typ PLU na wagę. */
     private static final String WEIGHED_PLU = "2";
+    private static final String PRICES_MACRO = "Makro etykiet i cen na kasy: ";
 
     private final NewArticleRepository articles;
     private final NewArticleMapper mapper;
@@ -89,6 +91,7 @@ public class NewArticleService {
     private final StoreAgentService agents;
     private final AgentMacroService macros;
     private final ProductFileMacroService productFileMacros;
+    private final PendingLabelsMacroService pendingLabels;
     private final LiveEvents live;
     private final TransactionTemplate transaction;
 
@@ -97,7 +100,8 @@ public class NewArticleService {
             DepositKindRepository depositKinds, AppUserRepository users, DataEntryService dataEntry,
             DataEntryProductFileService productFiles, StoreFileQueueService fileQueue,
             StoreFileQueueRepository fileItems, StoreAgentService agents, AgentMacroService macros,
-            ProductFileMacroService productFileMacros, LiveEvents live, TransactionTemplate transaction) {
+            ProductFileMacroService productFileMacros, PendingLabelsMacroService pendingLabels, LiveEvents live,
+            TransactionTemplate transaction) {
         this.articles = articles;
         this.mapper = mapper;
         this.codeLinks = codeLinks;
@@ -113,6 +117,7 @@ public class NewArticleService {
         this.agents = agents;
         this.macros = macros;
         this.productFileMacros = productFileMacros;
+        this.pendingLabels = pendingLabels;
         this.live = live;
         this.transaction = transaction;
     }
@@ -232,17 +237,19 @@ public class NewArticleService {
         return "0".repeat(length - digits.length()) + digits;
     }
 
-    /** Koniec makra sklepu: artykuł wczytany → kaucja albo PLU → gotowe. */
+    /** Koniec makra sklepu: artykuł wczytany → kaucja albo PLU → ceny na kasy → gotowe. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void afterMacro(AgentMacroService.MacroEnded event) {
         if (event.kind() != AgentMacroKind.PRODUCT_FILES && event.kind() != AgentMacroKind.DEPOSIT
-                && event.kind() != AgentMacroKind.PLU_CODES) {
+                && event.kind() != AgentMacroKind.PLU_CODES && event.kind() != AgentMacroKind.PENDING_LABELS) {
             return;
         }
         Thread.ofVirtual().name("new-article-" + event.jobId()).start(() -> {
             try {
                 if (event.kind() == AgentMacroKind.PRODUCT_FILES) {
                     afterFile(event);
+                } else if (event.kind() == AgentMacroKind.PENDING_LABELS) {
+                    afterPrices(event);
                 } else {
                     afterCard(event);
                 }
@@ -267,9 +274,22 @@ public class NewArticleService {
         for (UUID id : articles.findIdsByCardJob(event.jobId())) {
             update(event.storeId(), id, article -> {
                 if (event.status() == AgentMacroStatus.DONE) {
-                    article.done();
+                    article.cardReady();
                 } else {
                     article.failed(cardMacro(article) + reason(event.status()));
+                }
+            });
+            startPrices(event.storeId(), id);
+        }
+    }
+
+    private void afterPrices(AgentMacroService.MacroEnded event) {
+        for (UUID id : articles.findIdsByPricesJob(event.jobId())) {
+            update(event.storeId(), id, article -> {
+                if (event.status() == AgentMacroStatus.DONE) {
+                    article.done();
+                } else {
+                    article.failed(PRICES_MACRO + reason(event.status()));
                 }
             });
         }
@@ -287,15 +307,11 @@ public class NewArticleService {
         };
     }
 
-    /** Artykuł jest w programie sklepu: od razu makro karty, a towar bez kaucji i wagi jest gotowy. */
+    /** Artykuł jest w programie sklepu: od razu makro karty, a bez kaucji i wagi ceny na kasy. */
     private void loaded(UUID storeId, UUID id) {
-        update(storeId, id, article -> {
-            article.articleLoaded();
-            if (!article.needsCard()) {
-                article.done();
-            }
-        });
+        update(storeId, id, NewArticle::articleLoaded);
         startCard(storeId, id);
+        startPrices(storeId, id);
     }
 
     /** Osobna transakcja: zlecenie, którego kolejka makr nie przyjmie, nie cofa wczytania artykułu. */
@@ -319,7 +335,22 @@ public class NewArticleService {
         }
     }
 
-    /** Nieudany etap jeszcze raz: plik wczytuje ponownie makro nowych artykułów, kartę makro kaucji albo PLU. */
+    /** Gotowa kartoteka: oczekujące etykiety i ceny na kasy; kilka artykułów naraz wysyła jedno makro z kolejki. */
+    private void startPrices(UUID storeId, UUID id) {
+        try {
+            update(storeId, id, article -> {
+                if (article.getStage() != NewArticleStage.PRICES || article.getError() != null) {
+                    return;
+                }
+                articles.lock("new-article-prices:" + storeId);
+                article.pricesQueued(pendingLabels.runForNewArticle(storeId, article.getCreatedBy().getId()));
+            });
+        } catch (ApiException e) {
+            update(storeId, id, article -> article.failed(PRICES_MACRO + e.getMessage()));
+        }
+    }
+
+    /** Nieudany etap jeszcze raz: plik wczytuje ponownie makro nowych artykułów, dalsze etapy ich własne makra. */
     public NewArticleResponse retry(UUID storeId, UUID id, UUID userId) {
         NewArticle article = transaction.execute(status -> active(storeId, id));
         if (article.getError() == null) {
@@ -327,6 +358,9 @@ public class NewArticleService {
         }
         if (article.getStage() == NewArticleStage.CARD) {
             startCard(storeId, id);
+        } else if (article.getStage() == NewArticleStage.PRICES) {
+            update(storeId, id, NewArticle::retried);
+            startPrices(storeId, id);
         } else {
             UUID jobId = articles.findFileStates(List.of(article.getFileItemId())).getFirst().getJobId();
             productFileMacros.retry(storeId, jobId, userId);
@@ -336,7 +370,8 @@ public class NewArticleService {
     }
 
     /**
-     * „Zrobione ręcznie”: pracownik wczytał plik w Mercalys (dalej idzie makro karty) albo sam ustawił kaucję lub PLU.
+     * „Zrobione ręcznie”: pracownik wczytał plik w Mercalys (dalej idzie makro karty) sam ustawił kaucję lub PLU
+     * (dalej idą ceny na kasy) albo sam wysłał ceny.
      * Pliku, który wczyta makro, nie potwierdza się, bo artykuł poszedłby dwa razy.
      */
     public NewArticleResponse confirm(UUID storeId, UUID id, UUID userId) {
@@ -348,8 +383,13 @@ public class NewArticleService {
         if (current != Status.FAILED && current != Status.LOAD_BY_HAND) {
             throw ApiException.conflict("Komputer sklepu jeszcze nad tym pracuje. Poczekaj na koniec makra");
         }
-        if (article.getStage() == NewArticleStage.CARD) {
+        if (article.getStage() == NewArticleStage.PRICES) {
             update(storeId, id, NewArticle::done);
+            return get(storeId, id);
+        }
+        if (article.getStage() == NewArticleStage.CARD) {
+            update(storeId, id, NewArticle::cardReady);
+            startPrices(storeId, id);
             return get(storeId, id);
         }
         // Jak koniec makra nowych artykułów: artykuł z pliku zostaje szkicem do raportu kartoteki.
@@ -449,6 +489,9 @@ public class NewArticleService {
         }
         if (article.getStage() == NewArticleStage.CARD) {
             return Status.CARD;
+        }
+        if (article.getStage() == NewArticleStage.PRICES) {
+            return Status.PRICES;
         }
         return file != null && file.getSaved() && !file.getMacroRequested() ? Status.LOAD_BY_HAND : Status.LOADING;
     }

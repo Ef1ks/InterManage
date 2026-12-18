@@ -72,7 +72,8 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/{id}/cancel       anuluje przed startem na komputerze
  * POST /api/stores/{storeId}/agent-macros/{id}/retry        ponawia makro nowych artykułów, zmian cen, promocji albo protokołu
  *                                                       z kolektora
- * POST /api/stores/{storeId}/agent-macros/{id}/resume       nieudane makro z krokami od kroku, na którym stanęło
+ * POST /api/stores/{storeId}/agent-macros/{id}/resume       nieudane makro z krokami od kroku, na którym stanęło,
+ *                                                       a zamknięcie faktur od początku (pomija zrobione)
  * POST /api/stores/{storeId}/agent-macros/{id}/loaded       pliki nieudanego makra wczytał człowiek
  * GET  /api/stores/{storeId}/agent-macros/product-file?fileName=  czy zapisany plik wczyta komputer sklepu
  * </pre>
@@ -356,6 +357,9 @@ public class AgentMacroController {
         }
         if (kind.equals(AgentMacroKind.PROMO_ENTRY.name())) {
             return collectorPromotions.resumeMacro(storeId, id, principal.getId());
+        }
+        if (kind.equals(AgentMacroKind.INVOICE_CLOSE.name())) {
+            return invoiceClose.resume(storeId, id, principal.getId());
         }
         return macros.resume(storeId, id, principal.getId());
     }

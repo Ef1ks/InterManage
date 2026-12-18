@@ -275,7 +275,7 @@ export function RemoteMacroStatus({
           <p>Wcześniej anulowane albo bez odpowiedzi: {job.declined.join(', ')}</p>
         )}
         {(failed || (done && SHOWN_RESULTS.includes(job.kind))) && job.message && (
-          <p className="max-h-32 overflow-auto break-words whitespace-pre-line">{job.message}</p>
+          <p className="max-h-[40vh] overflow-auto wrap-anywhere whitespace-pre-line">{job.message}</p>
         )}
         {failed && job.stepsDone !== null && job.stepsTotal > 0 && (
           <p>

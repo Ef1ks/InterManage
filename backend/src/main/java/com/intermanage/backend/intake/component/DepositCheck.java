@@ -45,17 +45,22 @@ public final class DepositCheck {
     }
 
     private static final List<Words> KIND_WORDS = List.of(
-            new Words(Pattern.compile("PUSZ|\\bCAN\\b|\\bPSZ\\b"), Pattern.compile("PUSZ")),
-            new Words(Pattern.compile("\\bPET\\b|PLAST|\\bBUT\\.?\\s*PL"), Pattern.compile("PET|PLAST")),
+            new Words(Pattern.compile("PUSZ(?!YST)|\\bCAN\\b|\\bPSZ\\b"), Pattern.compile("PUSZ")),
+            new Words(Pattern.compile("\\bPET\\b|PLASTIK|\\bBUT(?:ELKA)?\\.?\\s*PL"), Pattern.compile("PET|PLAST")),
             new Words(Pattern.compile("SZKL|\\bBUT\\.?\\s*SZ|\\bBZW\\b|ZWROTN"), Pattern.compile("SZKL|BUTELKA")));
+    /** Towar na gramy albo kilogramy (wędlina „PLASTRY 250G”, groszek w puszce): kaucję mają tylko napoje. */
+    private static final Pattern WEIGHT = Pattern.compile("\\d\\s*(?:G|GR|KG)\\b");
     public static final BigDecimal TOLERANCE = new BigDecimal("0.02");
 
     private DepositCheck() {
     }
 
-    /** Kod rodzaju kaucji z nazwy artykułu; {@code null}, gdy nazwa nie wskazuje opakowania. */
+    /** Kod rodzaju kaucji z nazwy artykułu; {@code null}, gdy nazwa nie wskazuje opakowania albo podaje wagę. */
     public static Short guess(String text, List<Kind> kinds) {
         String name = Measure.plain(text == null ? "" : text);
+        if (WEIGHT.matcher(name).find()) {
+            return null;
+        }
         for (Words words : KIND_WORDS) {
             if (!words.item().matcher(name).find()) {
                 continue;
