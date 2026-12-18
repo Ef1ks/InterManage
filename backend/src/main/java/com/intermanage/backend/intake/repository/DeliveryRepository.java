@@ -203,6 +203,22 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
         String getNote();
     }
 
+    /** Numery faktur przypiętych do dostaw sklepu zgłoszonych w okresie (drugie zgłoszenie z numerem faktury). */
+    @Query("""
+            select d.id as deliveryId, i.sellerNip as sellerNip, i.invoiceNumber as invoiceNumber
+            from Delivery d join KsefInvoice i on i.id = d.ksefInvoiceId
+            where d.storeId = :storeId and d.cancelledAt is null and i.sellerNip in :sellerNips
+            and d.createdAt >= :from and d.createdAt < :to""")
+    List<LinkedInvoice> findLinkedInvoices(UUID storeId, Collection<String> sellerNips, Instant from, Instant to);
+
+    interface LinkedInvoice {
+        UUID getDeliveryId();
+
+        String getSellerNip();
+
+        String getInvoiceNumber();
+    }
+
     /** Dostawy (bez anulowanych) z tą fakturą albo korektą, do blokady podwójnego przypięcia. */
     @Query("""
             select d from Delivery d where d.cancelledAt is null

@@ -12,8 +12,8 @@ import com.intermanage.backend.dataentry.component.Measure;
 
 /**
  * Sztuk w opakowaniu zbiorczym z nazwy pozycji faktury, bez modelu: „12SZT”, „A'6”, „X24” (bez miary za liczbą),
- * „12X500G” (wielopak), „/12/” (opis kartonu). Służy do sprawdzenia odpowiedzi modelu: liczba z nazwy jest pewna, gdy
- * nazwa podaje dokładnie jedną. Opis kartonu (wszystko poza wielopakiem) jest pewniejszy niż cena zakupu w kartotece,
+ * „12X500G” (wielopak), „/12/” (opis kartonu), „(3 op.)” (zestaw opakowań). Służy do sprawdzenia odpowiedzi modelu:
+ * liczba z nazwy jest pewna, gdy nazwa podaje dokładnie jedną. Opis kartonu (wszystko poza wielopakiem) jest pewniejszy niż cena zakupu w kartotece,
  * bo ta bywa nieaktualna (papierosy „/10/” z ceną sprzed podwyżki dawały 12-13 paczek w kartonie).
  */
 public final class PackCount {
@@ -23,7 +23,9 @@ public final class PackCount {
             Pattern.compile("(?<![\\d,])(\\d{1,4})\\s*SZT(?![A-Z])"),
             Pattern.compile("(?<![A-Z0-9])A\\s*['`’]\\s*(\\d{1,4})(?![\\d,])"),
             Pattern.compile("(?<![A-Z0-9,])[X×*]\\s*(\\d{1,4})(?![\\d,])(?!\\s*[.,]?\\d*\\s*" + UNIT + ")"),
-            Pattern.compile("/\\s*(\\d{1,4})\\s*(?:SZT)?\\s*/"));
+            Pattern.compile("/\\s*(\\d{1,4})\\s*(?:SZT)?\\s*/"),
+            // Zestaw kilku opakowań: „Zestaw promo (3 op.) Jaja przep.” (Czachorowski FS 1505/MAG/12/2026).
+            Pattern.compile("(?<![\\d,])(\\d{1,4})\\s*OP(?:AK[A-Z]*)?(?![A-Z])"));
     /** Wielopak „12X500G”: może to być też jedna sztuka z kartoteki (zgrzewka jogurtów), więc słabszy od kartonu. */
     private static final Pattern MULTIPACK = Pattern
             .compile("(?<![\\d,])(\\d{1,4})\\s*[X×*]\\s*\\d+(?:[.,]\\d+)?\\s*" + UNIT);

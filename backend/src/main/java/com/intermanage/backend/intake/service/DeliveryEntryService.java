@@ -36,6 +36,7 @@ import com.intermanage.backend.agent.service.StoreAgentService;
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.Margin;
+import com.intermanage.backend.common.component.ScaleCode;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.ArticleName;
@@ -75,6 +76,7 @@ import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.intake.component.PackCount;
 import com.intermanage.backend.intake.component.PurchaseHistory;
+import com.intermanage.backend.intake.component.SubfamilyResolver;
 import com.intermanage.backend.intake.component.WeighedGoods;
 import com.intermanage.backend.intake.dto.EntryAcceptRequest;
 import com.intermanage.backend.intake.dto.EntryPriceResponse;
@@ -94,9 +96,11 @@ import com.intermanage.backend.nomenclature.entity.NomenclatureLevel;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.ksef.component.KsefInvoiceReader;
 import com.intermanage.backend.nomenclature.service.NomenclatureMarginService;
+import com.intermanage.backend.plucard.service.ScaleCodeService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.DepositKindRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
+import com.intermanage.backend.product.service.ProductCodeLinkService;
 import com.intermanage.backend.push.service.PushService;
 import com.intermanage.backend.store.component.DefaultFolders;
 import com.intermanage.backend.store.repository.StoreFileQueueRepository;
@@ -159,6 +163,7 @@ public class DeliveryEntryService {
     private final StoreAgentService agents;
     private final InvoiceCloseMacroService closeMacro;
     private final ProductRepository products;
+    private final ScaleCodeService scaleCodes;
     private final AppUserRepository users;
     private final PushService push;
     private final DeliveryEntryAssistant assistant;
@@ -170,6 +175,7 @@ public class DeliveryEntryService {
     private final DataEntryInvoiceService invoiceMarks;
     private final DataEntryPriceControlFileRepository priceFiles;
     private final PurchaseHistory purchaseHistory;
+    private final SubfamilyResolver subfamilyResolver;
 
     public DeliveryEntryService(DeliveryRepository deliveries, IntakeStoreSettingsRepository storeSettings,
             IntakeSupplierSettingsRepository supplierSettings,
@@ -184,7 +190,9 @@ public class DeliveryEntryService {
             InvoiceCloseMacroService closeMacro,
             ProductRepository products, AppUserRepository users, PushService push, DeliveryEntryAssistant assistant,
             AgentMacroService macros, DepositKindRepository depositKinds, NomenclatureRepository nomenclatures,
-            PurchaseHistory purchaseHistory, JsonMapper json, TransactionTemplate transaction) {
+            PurchaseHistory purchaseHistory, SubfamilyResolver subfamilyResolver, ScaleCodeService scaleCodes,
+            JsonMapper json, TransactionTemplate transaction) {
+        this.scaleCodes = scaleCodes;
         this.deliveries = deliveries;
         this.storeSettings = storeSettings;
         this.supplierSettings = supplierSettings;
@@ -218,6 +226,7 @@ public class DeliveryEntryService {
         this.json = json;
         this.transaction = transaction;
         this.purchaseHistory = purchaseHistory;
+        this.subfamilyResolver = subfamilyResolver;
     }
 
     // ---------- podgląd
@@ -296,6 +305,8 @@ public class DeliveryEntryService {
         String linkCode;
         String badEan;
         String extraEan;
+        /** Wzór kodu wagi producenta z faktury, którego nie ma żaden artykuł (7 cyfr i zera, {@link ScaleCode}). */
+        String scaleTemplate;
         Integer pack;
         String packSource;
         List<CatalogListItem> candidates = List.of();
@@ -371,14 +382,27 @@ public class DeliveryEntryService {
 
         fixEans(storeId, drafts);
         anomalies(storeId, invoice, drafts);
+        producerScaleCodes(storeId, drafts);
         linkWithoutEan(storeId, start, invoice, drafts);
         drafts.stream().filter(Draft::isNew).forEach(draft -> draft.candidates = links.suggestions(storeId,
                 draft.row.invoiceName(), invoice.sellerNip()).stream().limit(LINK_CANDIDATES).toList());
-        packs(drafts);
+        packs(storeId, drafts);
         sameProducts(storeId, drafts);
         weighed(storeId, drafts);
         Map<String, SuggestionResponse.Suggestion> suggested = newArticles(storeId, start, invoice, drafts, userId,
                 flags);
+        // Kilka podrodzin bez pewnej: drugie zapytanie z pełnym kontekstem; wybór i tak do sprawdzenia.
+        Map<Integer, DeliveryEntryAssistant.SubfamilyChoice> resolved = subfamilyResolver.resolve(storeId,
+                invoice.sellerName(), invoice.sellerNip(), drafts.stream()
+                        .filter(draft -> draft.isNew() && draft.scaleRegion == null)
+                        .map(draft -> {
+                            SuggestionResponse.Suggestion suggestion = suggested.get(String.valueOf(draft.no));
+                            return suggestion == null || !blank(suggestion.subfamilyCode()) ? null
+                                    : new SubfamilyResolver.Item(draft.no, draft.row.invoiceName(), draft.ean,
+                                            draft.row.invoiceUnit(), draft.pieceNet(), suggestion.name(),
+                                            suggestion.brand(), suggestion.proposals());
+                        })
+                        .filter(java.util.Objects::nonNull).toList());
 
         Map<String, Short> catalogDeposits = new HashMap<>();
         List<String> itm8s = drafts.stream().map(draft -> draft.product).filter(java.util.Objects::nonNull)
@@ -438,6 +462,11 @@ public class DeliveryEntryService {
             boolean scale = !known && draft.scaleRegion != null;
             if (scale) {
                 subfamily = weighedSubfamily(draft.scaleRegion, subfamily, proposals, draft.candidates);
+            }
+            DeliveryEntryAssistant.SubfamilyChoice choice = known ? null : resolved.get(no);
+            if (choice != null && blank(subfamily)) {
+                subfamily = choice.code();
+                lineFlags.add(resolvedSubfamilyFlag(choice, proposals.size()));
             }
             if (!known && !manual && blank(subfamily)) {
                 lineFlags.add("Nowy artykuł: wybierz podrodzinę");
@@ -597,9 +626,75 @@ public class DeliveryEntryService {
      * inny kod z faktury albo nazwa.
      */
     private static String linkCode(Draft draft) {
+        if (draft.scaleTemplate != null) {
+            return stableCode(draft.row.supplierCode(), draft.row.invoiceName());
+        }
         return DataEntryLinkService.code(draft.badEan != null ? draft.badEan
                 : draft.wrongCode != null ? draft.wrongCode
                 : draft.row.fallbackCode() != null ? draft.row.fallbackCode() : draft.row.invoiceName());
+    }
+
+    /**
+     * Stały kod przypięcia pozycji z kodem wagi producenta: indeks dostawcy albo nazwa z faktury. Sam kod ma w środku
+     * wagę paczki, więc w następnej dostawie jest inny.
+     */
+    private static String stableCode(String supplierCode, String invoiceName) {
+        return DataEntryLinkService.code(blank(supplierCode) ? invoiceName : supplierCode);
+    }
+
+    /**
+     * Kod wagi producenta bez artykułu (ustalenie z 18.12.2026, twaróg OSM Śrem: kartoteka 2962526, faktura 2962528):
+     * producent zmienia ostatnią cyfrę wzoru, więc jedyny artykuł z kodem o tych samych 6 cyfrach i podobnej cenie
+     * zakupu to ten sam towar. Przy kilku artykułach, innej cenie albo nowym kodzie pozycja idzie jak bez EAN-u: model
+     * wybiera po nazwie ({@link #linkWithoutEan}).
+     */
+    private void producerScaleCodes(UUID storeId, List<Draft> drafts) {
+        for (Draft draft : drafts) {
+            // Sam wzór z zerami na fakturze ma złą cyfrę kontrolną, więc bywa już odłożony jako błędny EAN.
+            String template = draft.product == null && draft.anomaly == null
+                    ? ScaleCode.producerTemplate(draft.ean != null ? draft.ean : draft.badEan) : null;
+            if (template == null) {
+                continue;
+            }
+            draft.scaleTemplate = template;
+            List<ProductCodeLinkService.ScaleMatch> family = scaleCodes.family(storeId, template);
+            if (family.size() != 1) {
+                continue;
+            }
+            ProductCodeLinkService.ScaleMatch match = family.getFirst();
+            CatalogProduct product = dataEntry.lookup(storeId, match.codes()).stream()
+                    .filter(found -> match.itm8().equals(found.itm8())).findFirst().orElse(null);
+            if (product == null || product.purchasePrice() != null && product.purchasePrice().signum() > 0
+                    && !withinRatio(draft.pieceNet(), product.purchasePrice(), new BigDecimal("1.5"))) {
+                continue;
+            }
+            draft.product = product;
+            draft.linkCode = linkCode(draft);
+            draft.notes.add("Artykuł po początku kodu wagi producenta " + ScaleCode.family(template)
+                    + " (kartoteka: " + String.join(", ", match.codes()) + ")");
+        }
+    }
+
+    /** Pozycja z kodem wagi producenta znalazła artykuł: jego EAN do pliku, a wzór kodu jako nowy kod artykułu. */
+    private static void producerCodeOf(Draft draft) {
+        draft.extraEan = draft.scaleTemplate;
+        draft.ean = blank(draft.product.catalogEan()) ? draft.product.ean() : draft.product.catalogEan();
+        draft.notes.replaceAll(note -> note.replaceFirst("^Bez EAN-u: ", "Kod wagi producenta bez artykułu: "));
+        draft.flags.add(producerCodeFlag(draft.scaleTemplate, draft.product));
+    }
+
+    private static String producerCodeFlag(String template, CatalogProduct product) {
+        return "Nowy EAN " + template + " (kod wagi producenta) to artykuł " + product.name() + " (ITM8 "
+                + product.itm8() + "): sprawdź, po zatwierdzeniu makro dopnie ten kod w Mercalys";
+    }
+
+    /** Wzór kodu wagi producenta, z którym pozycja przyszła na fakturze, albo {@code null}. */
+    private static String producerTemplate(EntryProposal.Line line) {
+        String template = ScaleCode.producerTemplate(line.extraEan());
+        if (template == null) {
+            template = ScaleCode.producerTemplate(line.linkCode());
+        }
+        return template != null || line.known() ? template : ScaleCode.producerTemplate(line.ean());
     }
 
     /**
@@ -675,7 +770,7 @@ public class DeliveryEntryService {
         Map<Integer, Draft> byNo = new HashMap<>();
         for (Draft draft : drafts) {
             byNo.put(draft.no, draft);
-            if (draft.product != null || draft.ean != null) {
+            if (draft.product != null || draft.ean != null && draft.scaleTemplate == null) {
                 continue;
             }
             String code = linkCode(draft);
@@ -684,6 +779,10 @@ public class DeliveryEntryService {
             }
             Map<String, CatalogListItem> pool = new LinkedHashMap<>();
             Map<String, String> sources = new HashMap<>();
+            draft.candidates.forEach(item -> {
+                pool.putIfAbsent(item.itm8(), item);
+                sources.put(item.itm8(), "supplier");
+            });
             try {
                 links.supplierArticles(storeId, draft.row.invoiceName(), invoice.sellerNip(), start.supplierCode(),
                         SUPPLIER_CANDIDATES).stream()
@@ -708,7 +807,7 @@ public class DeliveryEntryService {
             sourcesOf.put(draft.no, sources);
             questions.add(new DeliveryEntryAssistant.LinkQuestion(draft.no, draft.row.invoiceName(),
                     draft.badEan != null ? draft.badEan : draft.wrongCode != null ? draft.wrongCode
-                            : draft.row.fallbackCode(), draft.pieceNet(),
+                            : draft.row.fallbackCode(), draft.pieceNet(), null,
                     pool.values().stream().map(item -> new DeliveryEntryAssistant.Candidate(item.itm8(), item.name(),
                             item.brand(), item.purchasePrice(), sources.get(item.itm8()))).toList()));
         }
@@ -742,6 +841,8 @@ public class DeliveryEntryService {
             }
         }
         weighedByName(storeId, drafts, candidatesOf, sourcesOf);
+        drafts.stream().filter(draft -> draft.scaleTemplate != null && draft.product != null)
+                .forEach(DeliveryEntryService::producerCodeOf);
         for (Draft draft : drafts) {
             if (draft.anomaly != null && draft.product != null) {
                 draft.flags.add(draft.anomaly + ". Automat przypisał zamiast niego „" + draft.product.name()
@@ -770,7 +871,7 @@ public class DeliveryEntryService {
     private void weighedByName(UUID storeId, List<Draft> drafts, Map<Integer, Map<String, CatalogListItem>> candidatesOf,
             Map<Integer, Map<String, String>> sourcesOf) {
         for (Draft draft : drafts) {
-            if (draft.product != null || draft.ean != null || draft.anomaly != null
+            if (draft.product != null || draft.ean != null && draft.scaleTemplate == null || draft.anomaly != null
                     || !WeighedGoods.fractional(draft.row.quantity())
                     || WeighedGoods.region(draft.row.invoiceName()) == null || linkCode(draft).isEmpty()) {
                 continue;
@@ -826,9 +927,12 @@ public class DeliveryEntryService {
      * Liczba od modelu dla nowego artykułu jest pewna tylko, gdy cena sztuki wychodzi podobna do cen zakupu podobnych
      * artykułów z kartoteki; inaczej pozycja jest do sprawdzenia.
      */
-    private void packs(List<Draft> drafts) {
+    private void packs(UUID storeId, List<Draft> drafts) {
         List<DeliveryEntryAssistant.PackQuestion> questions = new ArrayList<>();
         Map<Integer, Draft> byNo = new HashMap<>();
+        Map<String, List<EntryProposal.RecentPurchase>> history = purchaseHistory.recent(storeId, drafts.stream()
+                .filter(draft -> !pieceOrKg(draft.row.invoiceUnit()) && draft.product != null)
+                .map(draft -> draft.product.itm8()).filter(java.util.Objects::nonNull).distinct().toList());
         for (Draft draft : drafts) {
             byNo.put(draft.no, draft);
             DataEntryLine row = draft.row;
@@ -837,7 +941,7 @@ public class DeliveryEntryService {
             }
             Pack known = retailPack(row.invoiceName(), row.invoiceUnit(), row.quantity());
             if (known == null) {
-                known = knownPack(row.unitNet(), draft.product, row.invoiceName());
+                known = knownPack(row.unitNet(), draft.product, recent(history, draft.product), row.invoiceName());
             }
             if (known != null) {
                 draft.pack = known.size();
@@ -896,7 +1000,8 @@ public class DeliveryEntryService {
                 return;
             }
             String original = draft.ean;
-            draft.linkCode = original != null ? DataEntryLinkService.code(original) : linkCode(draft);
+            draft.linkCode = original != null && draft.scaleTemplate == null ? DataEntryLinkService.code(original)
+                    : linkCode(draft);
             draft.ean = free.next();
             draft.scaleRegion = WeighedGoods.region(draft.row.invoiceName());
             String piece = WeighedGoods.pieceWarning(draft.row.invoiceName(), draft.scaleRegion);
@@ -939,10 +1044,11 @@ public class DeliveryEntryService {
         List<DeliveryEntryAssistant.LinkQuestion> questions = new ArrayList<>();
         Map<Integer, Draft> byNo = new HashMap<>();
         for (Draft draft : drafts) {
-            if (draft.isNew() && !draft.candidates.isEmpty()) {
+            // Kod wagi producenta model już porównał z asortymentem dostawcy i podobnymi nazwami.
+            if (draft.isNew() && draft.scaleTemplate == null && !draft.candidates.isEmpty()) {
                 byNo.put(draft.no, draft);
                 questions.add(new DeliveryEntryAssistant.LinkQuestion(draft.no, draft.row.invoiceName(), draft.ean,
-                        draft.pieceNet(), candidates(draft.candidates)));
+                        draft.pieceNet(), draft.pack, candidates(draft.candidates)));
             }
         }
         if (questions.isEmpty() || !assistant.available()) {
@@ -976,7 +1082,9 @@ public class DeliveryEntryService {
             draft.ean = blank(product.catalogEan()) ? product.ean() : product.catalogEan();
             draft.linkCode = DataEntryLinkService.code(newEan);
             if ("AI".equals(draft.packSource) || draft.pack == null) {
-                Pack known = knownPack(draft.row.unitNet(), product, draft.row.invoiceName());
+                Pack known = knownPack(draft.row.unitNet(), product, product.itm8() == null ? List.of()
+                        : purchaseHistory.recent(storeId, List.of(product.itm8())).getOrDefault(product.itm8(),
+                                List.of()), draft.row.invoiceName());
                 if (known != null) {
                     draft.pack = known.size();
                     draft.packSource = known.source();
@@ -986,8 +1094,13 @@ public class DeliveryEntryService {
                     }
                 }
             }
-            draft.flags.add("Nowy EAN " + newEan + " to według AI artykuł " + product.name() + " (ITM8 "
-                    + product.itm8() + "): dopisz ten kod do artykułu w Mercalys (Kod EAN13 na karcie)");
+            draft.flags.add(draft.pack != null && draft.pack > 1
+                    ? "Nowy EAN " + newEan + " to według AI zestaw " + draft.pack + " opakowań artykułu "
+                            + product.name() + " (ITM8 " + product.itm8() + "): przyjęty jako " + draft.pack
+                            + " sztuk tego artykułu; jeśli zestaw idzie na sprzedaż w całości, dopisz ten kod"
+                            + " w Mercalys z opakowaniem " + draft.pack
+                    : "Nowy EAN " + newEan + " to według AI artykuł " + product.name() + " (ITM8 "
+                            + product.itm8() + "): dopisz ten kod do artykułu w Mercalys (Kod EAN13 na karcie)");
         });
     }
 
@@ -1040,6 +1153,11 @@ public class DeliveryEntryService {
     private static List<DeliveryEntryAssistant.Candidate> candidates(List<CatalogListItem> found) {
         return found.stream().map(item -> new DeliveryEntryAssistant.Candidate(item.itm8(), item.name(), item.brand(),
                 item.purchasePrice())).toList();
+    }
+
+    private static List<EntryProposal.RecentPurchase> recent(Map<String, List<EntryProposal.RecentPurchase>> history,
+            CatalogProduct product) {
+        return product == null || product.itm8() == null ? List.of() : history.getOrDefault(product.itm8(), List.of());
     }
 
     /** Cena zakupu do porównania: z ostatnich przyjęć ({@link PurchaseHistory#reference}), bez nich z kartoteki. */
@@ -1248,6 +1366,15 @@ public class DeliveryEntryService {
     }
 
     /**
+     * Uwaga przy podrodzinie z drugiego zapytania ({@link SubfamilyResolver}): w okresie testów każdy taki wybór
+     * sprawdza człowiek, żeby było widać, czy model wybiera dobrze.
+     */
+    static String resolvedSubfamilyFlag(DeliveryEntryAssistant.SubfamilyChoice choice, int options) {
+        return "Nowy artykuł: podrodzinę " + choice.code() + " wybrało AI z " + options + " propozycji"
+                + (blank(choice.reason()) ? "" : " (" + choice.reason() + ")") + ": sprawdź";
+    }
+
+    /**
      * Uwaga o za wysokiej marży ({@link Margin#isTooHigh}): zwykle zła cena zakupu (sztuka zamiast opakowania) albo
      * zakup z promocji. Artykuł w trwającej promocji z kasy jest w porządku, więc bez uwagi.
      */
@@ -1328,6 +1455,7 @@ public class DeliveryEntryService {
      * zmiana cen do pliku CTRLPRIX (z niej cenówki), a przy warzywach i mięsie pozycje do ustawienia cen.
      */
     public void accept(UUID storeId, UUID deliveryId, EntryAcceptRequest request, UUID userId, boolean auto) {
+        Map<String, String> producerCodes = new LinkedHashMap<>();
         if (!agents.enabled(storeId)) {
             throw ApiException.conflict("Sklep nie ma włączonego agenta, więc serwer nie zapisze pliku na komputerze "
                     + "sklepu. Wprowadź fakturę we Wprowadzaniu danych");
@@ -1386,6 +1514,9 @@ public class DeliveryEntryService {
                     links.link(storeId, new ProductLinkRequest(proposal.sellerNip(), line.linkCode(), line.itm8()),
                             userId);
                 }
+                if (line.itm8() != null && ScaleCode.isProducerTemplate(line.extraEan())) {
+                    producerCodes.put(line.extraEan(), line.itm8());
+                }
             }
             String group = "dostawa:" + deliveryId;
             String groupLabel = "Dostawa " + (proposal.sellerName() == null ? "" : proposal.sellerName() + " ")
@@ -1419,6 +1550,14 @@ public class DeliveryEntryService {
             // Status „wczytana” w oknie wczytywania faktur, jak po „Wczytaj do tabeli” we Wprowadzaniu danych.
             invoiceMarks.markLoaded(storeId, proposal.invoiceId(), userId);
         });
+        if (!producerCodes.isEmpty()) {
+            try {
+                scaleCodes.linkFromDelivery(storeId, producerCodes, userId);
+            } catch (RuntimeException e) {
+                // Dostawa jest już zatwierdzona: kod da się dopiąć później przez asystenta.
+                log.warn("Kody wagi producenta z dostawy {}", deliveryId, e);
+            }
+        }
     }
 
     private static EntryProposal.Line edited(EntryProposal.Line line, EntryAcceptRequest.LineEdit edit) {
@@ -2124,8 +2263,10 @@ public class DeliveryEntryService {
                         .map(Product::getDepositCode).orElse(null);
             }
             boolean pending = catalog.itm8() == null;
-            String invoiceEan = invoiceEan(line);
-            String code = invoiceEan != null ? DataEntryLinkService.code(invoiceEan)
+            String template = producerTemplate(line);
+            String invoiceEan = template != null ? template : invoiceEan(line);
+            String code = template != null ? stableCode(line.supplierCode(), line.invoiceName())
+                    : invoiceEan != null ? DataEntryLinkService.code(invoiceEan)
                     : line.linkCode() != null ? line.linkCode()
                             : DataEntryLinkService.code(line.supplierCode() != null ? line.supplierCode()
                                     : line.invoiceName());
@@ -2139,14 +2280,18 @@ public class DeliveryEntryService {
             List<String> flags = keptFlags(line);
             String extraEan = invoiceEan != null && !invoiceEan.equals(catalog.ean())
                     && !invoiceEan.equals(articleEan) ? invoiceEan : null;
-            if (extraEan != null) {
+            if (extraEan != null && template != null) {
+                flags.add(producerCodeFlag(template, catalog));
+            } else if (extraEan != null) {
                 flags.add("Nowy EAN " + extraEan + " to artykuł " + catalog.name() + " (ITM8 " + catalog.itm8()
                         + "): dopisz ten kod do artykułu w Mercalys (Kod EAN13 na karcie)");
             }
+            List<EntryProposal.RecentPurchase> recent = catalog.itm8() == null ? List.of()
+                    : purchaseHistory.recent(storeId, List.of(catalog.itm8())).getOrDefault(catalog.itm8(), List.of());
             Integer pack = pieceOrKg(line.invoiceUnit()) ? Integer.valueOf(1) : null;
             String packSource = null;
             if (pack == null) {
-                Pack known = knownPack(line.invoiceUnitNet(), catalog, line.invoiceName());
+                Pack known = knownPack(line.invoiceUnitNet(), catalog, recent, line.invoiceName());
                 if (known != null) {
                     pack = known.size();
                     packSource = known.source();
@@ -2169,8 +2314,6 @@ public class DeliveryEntryService {
             BigDecimal unitNet = line.invoiceUnitNet() == null ? null
                     : line.invoiceUnitNet().divide(BigDecimal.valueOf(divisor), 4, RoundingMode.HALF_UP);
             BigDecimal vat = line.vatPercent() != null ? line.vatPercent() : catalog.catalogVat();
-            List<EntryProposal.RecentPurchase> recent = catalog.itm8() == null ? List.of()
-                    : purchaseHistory.recent(storeId, List.of(catalog.itm8())).getOrDefault(catalog.itm8(), List.of());
             BigDecimal previous = previous(recent, catalog.purchasePrice());
             catalogFlags(previous, !recent.isEmpty(), unitNet, vat, catalog.catalogVat(), drop, flags);
             boolean vegetable = proposal.fresh() || vegetable(catalog.subfamilyCode());
@@ -2330,7 +2473,8 @@ public class DeliveryEntryService {
                     + "(rejony 32/33) po raporcie kartoteki, w innych rejonach załóż je w Mercalys");
         }
         // Kod przypięcia pozycji bez EAN-u zostaje: po „Zmień artykuł” znowu przypnie się ten sam kod dostawcy.
-        String code = line.extraEan() != null ? DataEntryLinkService.code(line.extraEan())
+        String code = producerTemplate(line) != null ? stableCode(line.supplierCode(), line.invoiceName())
+                : line.extraEan() != null ? DataEntryLinkService.code(line.extraEan())
                 : invoiceEan(line) != null ? null : line.linkCode();
         EntryProposal.Line created = new EntryProposal.Line(line.no(), line.invoiceName(), line.invoiceUnit(), ean,
                 null, name, suggestion != null ? suggestion.brand() : null, false, code, line.invoiceQuantity(),
@@ -2442,12 +2586,22 @@ public class DeliveryEntryService {
     public record Pack(int size, String source, String flag) {
     }
 
-    /** Jak {@link #knownPack(BigDecimal, BigDecimal, String)}, a artykuł na wagę najpierw z wagi w nazwie. */
-    private static Pack knownPack(BigDecimal unitNet, CatalogProduct product, String invoiceName) {
+    /**
+     * Jak {@link #knownPack(BigDecimal, BigDecimal, BigDecimal, String)}, a artykuł na wagę najpierw z wagi w nazwie.
+     * {@code recent}: ostatnie przyjęcia PZ artykułu.
+     */
+    private static Pack knownPack(BigDecimal unitNet, CatalogProduct product,
+            List<EntryProposal.RecentPurchase> recent, String invoiceName) {
         Pack weight = product == null ? null
                 : weightPack(invoiceName, product.name(), product.unit(), product.netContent());
         return weight != null ? weight
-                : knownPack(unitNet, product == null ? null : product.purchasePrice(), invoiceName);
+                : knownPack(unitNet, product == null ? null : product.purchasePrice(),
+                        PurchaseHistory.reference(recent), invoiceName);
+    }
+
+    /** Jak {@link #knownPack(BigDecimal, BigDecimal, BigDecimal, String)} bez ostatnich przyjęć. */
+    public static Pack knownPack(BigDecimal unitNet, BigDecimal catalogPurchase, String invoiceName) {
+        return knownPack(unitNet, catalogPurchase, null, invoiceName);
     }
 
     /**
@@ -2478,8 +2632,18 @@ public class DeliveryEntryService {
      * nieaktualna albo wpisana za karton (papierosy po podwyżce: 185,24 zł za karton /10/ i 14,81 zł w kartotece dawały
      * 13 paczek). Gdy obie liczby są i się różnią, pozycja jest do sprawdzenia. Wielopak z nazwy („12X150G”) dopiero po
      * kartotece, bo w kartotece bywa jedną sztuką. {@code null}: model.
+     * <p>
+     * Najpierw jednak cena z ostatnich przyjęć PZ ({@code recentPurchase}, {@link PackCount#fromPrices}): to cena
+     * jednostki, w której sklep naprawdę przyjmuje towar, a nazwa sama myli, bo podaje też zawartość opakowania
+     * sprzedawanego w całości (faktura Czachorowskiego FS 1505/MAG/12/2026: „Jaja … L 10 szt” po 8,50 zł za op. przy
+     * przyjęciach po 8,99 zł dawały 180 sztuk po 0,85 zł zamiast 18 opakowań).
      */
-    public static Pack knownPack(BigDecimal unitNet, BigDecimal catalogPurchase, String invoiceName) {
+    public static Pack knownPack(BigDecimal unitNet, BigDecimal catalogPurchase, BigDecimal recentPurchase,
+            String invoiceName) {
+        Integer byPrice = PackCount.fromPrices(unitNet, recentPurchase, invoiceName);
+        if (byPrice != null) {
+            return new Pack(byPrice, "Z ceny ostatnich przyjęć", null);
+        }
         Integer fromCatalog = packFromCatalog(unitNet, catalogPurchase);
         Integer carton = PackCount.cartonFromName(invoiceName);
         if (carton != null) {

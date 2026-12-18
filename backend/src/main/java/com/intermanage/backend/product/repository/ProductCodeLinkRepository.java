@@ -56,6 +56,13 @@ public interface ProductCodeLinkRepository extends JpaRepository<ProductCodeLink
             order by l.createdAt desc, l.id desc""")
     List<ProductCodeLink> findActiveByEans(UUID storeId, Collection<String> eans);
 
+    /** Nieanulowane zlecenia artykułu, od najnowszego. */
+    @Query("""
+            select l from ProductCodeLink l
+            where l.storeId = :storeId and l.itm8 = :itm8 and l.cancelledAt is null
+            order by l.createdAt desc, l.id desc""")
+    List<ProductCodeLink> findActiveByItm8(UUID storeId, String itm8);
+
     Optional<ProductCodeLink> findByIdAndStoreId(UUID id, UUID storeId);
 
     /** Kody, które dopina to makro. */

@@ -214,7 +214,7 @@ public class DeliveryInvoiceService {
                 chosen = shortened.getFirst();
             }
         }
-        if (chosen == null && byDateAllowed(delivery, sellerNip, found, day)) {
+        if (chosen == null && !progress.reportedAgain(delivery) && byDateAllowed(delivery, sellerNip, found, day)) {
             boolean withNumber = hasNumber(delivery.getDocumentNumber());
             List<KsefInvoice> close = free.stream()
                     .filter(invoice -> Math.abs(invoice.getIssueDate().toEpochDay() - day.toEpochDay()) <= DAYS_CLOSE)
@@ -273,9 +273,13 @@ public class DeliveryInvoiceService {
         }
     }
 
-    /** WZ dostawy jest na pewno na fakturze innej dostawy albo weszła razem z nią: nie ma o co pytać AI. */
+    /**
+     * Dostawa zgłoszona drugi raz, jej WZ jest na pewno na fakturze innej dostawy albo weszła razem z nią: nie ma o co
+     * pytać AI.
+     */
     boolean onInvoiceOfOther(Delivery delivery) {
-        return delivery.getEntryState() == EntryState.ENTERED || DeliveryProgressService.certainNote(delivery)
+        return delivery.getEntryState() == EntryState.ENTERED || progress.reportedAgain(delivery)
+                || DeliveryProgressService.certainNote(delivery)
                 && !progress.sharedInvoices(delivery.getStoreId(), List.of(delivery)).isEmpty();
     }
 
@@ -518,17 +522,26 @@ public class DeliveryInvoiceService {
         return bareNumber(invoice.getInvoiceNumber(), documentNumber);
     }
 
+    /** Numer z telefonu to ten numer faktury: bez przedrostka w nawiasie albo bez liter z przodu. */
+    static boolean isInvoiceNumber(String invoiceNumber, String documentNumber) {
+        return hasNumber(documentNumber)
+                && plain(withoutPrefix(documentNumber)).equals(plain(withoutPrefix(invoiceNumber)))
+                || bareNumber(invoiceNumber, documentNumber);
+    }
+
     /**
-     * Numer z telefonu to numer faktury bez liter z przodu: „90/12/2026” i „FS 90/12/2026”. Tylko numer z samych cyfr
-     * z co najmniej dwiema liczbami; litery dalej w numerze faktury („/MAG/”) to już inny numer.
+     * Numer z telefonu to numer faktury bez liter z przodu: „90/12/2026” i „FS 90/12/2026”. Co najmniej dwie liczby;
+     * litery dalej w numerze muszą być w obu („263/MAG/12/2026” i „FS 263/MAG/12/2026”, Adkonis 2026-12-18), bo
+     * „25401/12/2026” to nie „FS 25401/12/MAG/2026”.
      */
     public static boolean bareNumber(String invoiceNumber, String documentNumber) {
-        if (invoiceNumber == null || documentNumber == null || !plain(documentNumber).matches("\\d{4,}")) {
+        if (invoiceNumber == null || documentNumber == null || !plain(documentNumber).matches("\\d[A-Z0-9]{3,}")) {
             return false;
         }
         String rest = LETTERS_FIRST.matcher(withoutPrefix(invoiceNumber)).replaceFirst("");
         List<String> groups = numberGroups(documentNumber);
-        return groups.size() >= 2 && plain(rest).matches("\\d+") && groups.equals(numberGroups(rest));
+        return groups.size() >= 2 && groups.equals(numberGroups(rest))
+                && plain(rest).replaceAll("\\d", "").equals(plain(documentNumber).replaceAll("\\d", ""));
     }
 
     /** Numer zaczyna się jak numer faktury: FS, FV, FA, F/…, „Faktura …”. */

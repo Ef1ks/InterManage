@@ -537,6 +537,15 @@ public class AgentMacroService {
         return response(job(storeId, id));
     }
 
+    /**
+     * Stan makra do samego odczytu, bez porządkowania kolejki ({@link #get} blokuje wiersze i zapisuje, więc w
+     * transakcji tylko do odczytu, np. przy otwarciu rozmowy z asystentem, kończy się błędem bazy).
+     */
+    @Transactional(readOnly = true)
+    public AgentMacroApi.Job peek(UUID storeId, UUID id) {
+        return response(job(storeId, id));
+    }
+
     /** Zlecający (albo inna osoba z prawem zlecania) anuluje makro przed startem na komputerze. */
     @Transactional
     public AgentMacroApi.Job cancel(UUID storeId, UUID id, UUID userId) {

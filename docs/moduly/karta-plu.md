@@ -12,6 +12,8 @@
 - **Stan** (`PluCardResponse.status`, telefon odświeża co 3-4 s, póki coś trwa): `TO_CONFIRM`, `WAITING` (kolejka albo odliczanie, z powodem), `RUNNING`, `FAILED` (wynik makra), `LABELS`, `DONE`, `LABELS_FAILED`, `CANCELLED`. `POST .../{id}/cancel` anuluje też makro, które nie ruszyło (działające: 409), `POST .../{id}/restore` przywraca kartę i jej makro do kolejki. `GET ...` = ostatnie 20 kart sklepu.
 - Testy: `PluCardMacroTests` (tekst, makro), `PluCardIntegrationTests` (pewny odczyt → makro → etykiety, niepewny → wybór, anulowanie, kod z etykiety przed propozycjami AI, kod producenta z multikodów, wyszukiwarka po kodzie; odczyt AI podmieniony).
 
+Kod PLU na prośbę w asystencie (`PluCodeService`, wolny kod 24 i to samo makro Karty PLU) opisuje `asystent-ai.md`.
+
 ## PLU na kodach priorytetowych (rejony 32 i 33)
 
 - Moduł `plucard` (V249: `plu_priority_runs`, zlecenia jak w „ITM8 z cadencier”, cofnięcie to znacznik), `PluPriorityService`, `PluPriorityController` (`/api/stores/{storeId}/plu-priorities`, `DATA_ENTRY:VIEW`, przełącznik automatu `EDIT`), `component/PluPriorityMacro`, `agent/service/PluPriorityMacroService` (rodzaj makra `PLU_PRIORITY`, funkcja agenta `PLU_PRIORITY_MACRO`, domyślnie wyłączona); front `features/plu-priority`, `/plu-priorytetowe`, menu Zakupy → Weryfikacja zakupów. Ustalenia z użytkownikiem z 9.12.2026 (zmiana ustalenia z 4.12: PLU na kodzie, który nie jest priorytetowy, już nie zostaje).

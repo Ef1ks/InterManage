@@ -38,6 +38,10 @@ export type ProductCodeLink = {
   status: 'WAITING' | 'FAILED' | 'NO_ARTICLE' | 'DONE'
   confirmed: boolean
   noDeposit: boolean
+  /** Opakowanie kodu („Opak. sprzedaż”, np. 0,25 dla puszki z czteropaka); puste = bez zmiany. */
+  salePack: number | null
+  /** Współczynnik ceny kodu promocyjnego (kod 30… = obniżka o 30% = 0,7); puste = zwykły kod. */
+  priceFactor: number | null
   inMacro: boolean
   failure: string | null
   articleQueued: boolean
@@ -54,10 +58,27 @@ export type CodeProposal = {
   ean: string
   /** Osoba napisała, że towar jest bez kaucji (puste w starszych rozmowach). */
   noDeposit: boolean | null
+  salePack: number | null
+  priceFactor: number | null
+  /** Artykuł wskazała osoba z rangą kierownika, a nie znalazł go asystent. */
+  manual: boolean | null
   link: ProductCodeLink | null
 }
 
-type CodeToLink = { itm8: string; ean: string; noDeposit: boolean }
+type CodeToLink = {
+  itm8: string
+  ean: string
+  noDeposit: boolean
+  salePack: number | null
+  priceFactor: number | null
+}
+
+/** Opis kodu: obniżka kodu promocyjnego, opakowanie inne niż 1, brak kaucji, artykuł wskazany ręcznie. */
+type CodeTraits = { noDeposit: boolean; salePack?: number | null; priceFactor?: number | null; manual?: boolean | null }
+
+const discount = (factor: number) => Math.round((1 - factor) * 100)
+
+const packLabel = (pack: number) => pack.toLocaleString('pl-PL', { maximumFractionDigits: 3 })
 
 const path = (storeId: string) => `/stores/${storeId}/product-code-links`
 
@@ -161,7 +182,7 @@ function LinkedCode({
   const own = proposals.find((proposal) => proposal.itm8 === link.itm8)
   return (
     <section aria-label={`Dopięcie kodu ${ean}`} className={TILE}>
-      <CodeLine ean={ean} noDeposit={link.noDeposit} />
+      <CodeLine ean={ean} traits={{ ...link, manual: own?.manual }} />
       {own ? (
         <ArticleLine article={own} className="mt-2" />
       ) : (
@@ -181,6 +202,8 @@ function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCod
   const pick = (group: PendingCode) =>
     group.proposals.find((proposal) => proposal.itm8 === chosen[group.ean]) ?? group.proposals[0]
   const noDeposit = (group: PendingCode) => group.proposals.some((proposal) => proposal.noDeposit)
+  const traits = (group: PendingCode): CodeTraits => ({ ...pick(group), noDeposit: noDeposit(group) })
+  const promo = groups.every((group) => group.proposals.every((proposal) => proposal.priceFactor !== null))
 
   const many = groups.length > 1
   const choice = groups.some((group) => group.proposals.length > 1)
@@ -190,13 +213,17 @@ function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCod
   )
     ? groups[0].proposals[0]
     : null
-  const title = choice
+  const title = promo
     ? many
-      ? 'Do których artykułów dopiąć kody?'
-      : 'Do którego artykułu dopiąć kod?'
-    : many
-      ? `Dopiąć ${codeCount(groups.length)}?`
-      : 'Dopiąć kod?'
+      ? `Dodać ${codeCount(groups.length)} ${plural(groups.length, 'promocyjny', 'promocyjne', 'promocyjnych')}?`
+      : 'Dodać kod promocyjny?'
+    : choice
+      ? many
+        ? 'Do których artykułów dopiąć kody?'
+        : 'Do którego artykułu dopiąć kod?'
+      : many
+        ? `Dopiąć ${codeCount(groups.length)}?`
+        : 'Dopiąć kod?'
 
   return (
     <section aria-label={many ? 'Dopięcie kodów' : `Dopięcie kodu ${groups[0].ean}`} className={TILE}>
@@ -205,7 +232,7 @@ function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCod
         <>
           <div className="mt-1 grid gap-1">
             {groups.map((group) => (
-              <CodeLine key={group.ean} ean={group.ean} noDeposit={noDeposit(group)} />
+              <CodeLine key={group.ean} ean={group.ean} traits={traits(group)} />
             ))}
           </div>
           <ArticleLine article={article} className="mt-2" />
@@ -214,7 +241,7 @@ function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCod
         <div className={cn(many && 'mt-3 divide-y rounded-lg border')}>
           {groups.map((group) => (
             <div key={group.ean} className={cn(many ? 'px-3 py-2.5' : 'mt-1')}>
-              <CodeLine ean={group.ean} noDeposit={noDeposit(group)} />
+              <CodeLine ean={group.ean} traits={traits(group)} />
               {group.proposals.length > 1 ? (
                 <RadioGroup
                   value={pick(group).itm8}
@@ -245,21 +272,27 @@ function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCod
             loading={actions.create.isPending}
             onClick={() =>
               actions.create.mutate(
-                groups.map((group) => ({ itm8: pick(group).itm8, ean: group.ean, noDeposit: noDeposit(group) })),
+                groups.map((group) => ({
+                  itm8: pick(group).itm8,
+                  ean: group.ean,
+                  noDeposit: noDeposit(group),
+                  salePack: pick(group).salePack,
+                  priceFactor: pick(group).priceFactor,
+                })),
               )
             }
           >
-            {many ? 'Tak, dopnij wszystkie' : 'Tak, dopnij'}
+            {promo ? (many ? 'Tak, dodaj wszystkie' : 'Tak, dodaj') : many ? 'Tak, dopnij wszystkie' : 'Tak, dopnij'}
           </Button>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {many ? 'Kody dopina' : 'Kod dopina'} osoba z edycją Wprowadzania danych.
+            {many ? 'Kody' : 'Kod'} {promo ? 'dodaje' : 'dopina'} osoba z edycją Wprowadzania danych.
           </p>
         )}
         <p className="max-w-md text-xs text-muted-foreground">
           {many
-            ? 'Komputer sklepu dopisze wszystkie kody w Mercalys jednym makrem, wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
-            : 'Komputer sklepu dopisze kod w Mercalys, wydrukuje oczekujące etykiety i wyśle ceny na kasy.'}
+            ? 'Komputer sklepu dopisze wszystkie kody w Mercalys jednym makrem, wydrukuje oczekujące etykiety, wyśle ceny na kasy i pobierze multikody.'
+            : 'Komputer sklepu dopisze kod w Mercalys, wydrukuje oczekujące etykiety, wyśle ceny na kasy i pobierze multikody.'}
         </p>
       </div>
     </section>
@@ -268,21 +301,45 @@ function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCod
 
 const TILE = 'rounded-xl border bg-background p-4 dark:bg-input/20'
 
-function CodeLine({ ean, noDeposit, className }: { ean: string; noDeposit: boolean; className?: string }) {
+/** Wzór kodu wagi producenta (zera w miejscu wagi): kasa czyta po nim każdą paczkę. Kody 20 i 24 nadaje sklep. */
+const producerWeightCode = (ean: string) => /^2[1-35-9]\d{5}0{6}$/.test(ean)
+
+const BADGE = 'rounded-full px-2 py-0.5 text-xs font-medium'
+
+function CodeLine({ ean, traits, className }: { ean: string; traits: CodeTraits; className?: string }) {
+  const { noDeposit, salePack, priceFactor, manual } = traits
   return (
     <p className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm tabular-nums', className)}>
       <BarcodeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       {ean}
+      {producerWeightCode(ean) && (
+        <span className={cn(BADGE, 'bg-violet-200 text-violet-950 dark:bg-violet-900/70 dark:text-violet-100')}>
+          kod wagi producenta
+        </span>
+      )}
+      {priceFactor != null && (
+        <span className={cn(BADGE, 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100')}>
+          −{discount(priceFactor)}% (cena × {packLabel(priceFactor)})
+        </span>
+      )}
+      {salePack != null && salePack !== 1 && (
+        <span className={cn(BADGE, 'bg-violet-200 text-violet-950 dark:bg-violet-900/70 dark:text-violet-100')}>
+          opakowanie {packLabel(salePack)}
+        </span>
+      )}
       {noDeposit && (
-        <span className="rounded-full bg-sky-200 px-2 py-0.5 text-xs font-medium text-sky-950 dark:bg-sky-900/70 dark:text-sky-100">
-          bez kaucji
+        <span className={cn(BADGE, 'bg-sky-200 text-sky-950 dark:bg-sky-900/70 dark:text-sky-100')}>bez kaucji</span>
+      )}
+      {manual && (
+        <span className={cn(BADGE, 'bg-amber-200 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100')}>
+          artykuł wskazany przez kierownika
         </span>
       )}
     </p>
   )
 }
 
-function ArticleLine({
+export function ArticleLine({
   article,
   className,
 }: {
@@ -467,6 +524,8 @@ export function CodeLinksDialog({
                       <CopyButton value={link.ean} label="Kopiuj EAN" />
                     </span>
                     <span>ITM8 {link.itm8}</span>
+                    {link.priceFactor != null && <span>−{discount(link.priceFactor)}%</span>}
+                    {link.salePack != null && link.salePack !== 1 && <span>opakowanie {packLabel(link.salePack)}</span>}
                     {link.noDeposit && <span>bez kaucji</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">

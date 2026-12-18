@@ -45,8 +45,11 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             sklepu. Zwykle to nowy towar, ale bywa, że producent zmienił kod albo opakowanie ma inny kod, a towar jest już
             w kartotece. Dla każdej pozycji wybierz z listy candidates artykuł, który jest DOKŁADNIE tym samym towarem
             (ta sama marka, rodzaj, smak, wariant i gramatura; podobna cena zakupu purchasePrice do unitNet). Inny smak,
-            inna gramatura, inny wariant albo wielopak zamiast sztuki to NIE jest ten sam towar. Gdy nie masz pewności,
-            pomiń pozycję: wtedy powstanie nowy artykuł. Pomyłka kosztuje więcej niż brak odpowiedzi.""";
+            inna gramatura, inny wariant albo wielopak zamiast sztuki to NIE jest ten sam towar. Wyjątek: pozycja
+            z packOf to zestaw (karton) packOf jednakowych opakowań, a unitNet to cena jednego; gdy jedno takie
+            opakowanie to dokładnie artykuł z kartoteki (np. "Zestaw promo (3 op.) Jaja przep. ZŁOTY PTAK" to 3 razy
+            "JAJA PRZEPIORCZE 18SZT"), wybierz ten artykuł. Gdy nie masz pewności, pomiń pozycję: wtedy powstanie nowy
+            artykuł. Pomyłka kosztuje więcej niż brak odpowiedzi.""";
     static final String CHECK_INSTRUCTION = """
             Sklep spożywczy Intermarché wprowadza fakturę dostawcy (supplier). Każda pozycja ma artykuł z kartoteki
             sklepu znaleziony po kodzie z faktury (code: EAN, kod wagi z nazwy albo kod dostawcy przypięty wcześniej).
@@ -57,6 +60,19 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             sprzedaje (zakłady mięsne a kosmetyk). Skróty nazw, inna kolejność słów, inna gramatura, smak, wariant albo
             marka tego samego rodzaju towaru to same=true. Przy same=false w reason krótko po polsku, czym się różnią
             (np. "na fakturze ogony wieprzowe, w kartotece przekąska rybna"). Gdy nie masz pewności, same=true.""";
+
+    static final String SUBFAMILY_INSTRUCTION = """
+            Sklep spożywczy Intermarché zakłada nowy artykuł z faktury dostawcy (supplier). Pierwsze rozpoznanie dało
+            kilka możliwych podrodzin nomenklatury sklepu (options), żadnej pewnej. Dla każdej pozycji wybierz jedną
+            podrodzinę, do której ten towar należy w tym sklepie. Masz: nazwę z faktury (invoiceName), proponowaną
+            nazwę i markę, EAN, jednostkę i cenę zakupu sztuki netto (unitNet). Każda opcja ma ścieżkę nomenklatury
+            (rejon > rodzina > podrodzina), źródła propozycji (MODEL = pierwsze zapytanie, NAMES = podobne nazwy
+            w kartotece, PRODUCER = inne produkty tego producenta po prefiksie EAN), liczbę artykułów tego dostawcy
+            w tej podrodzinie i przykładowe artykuły z kartoteki z ceną zakupu i sprzedaży. Decyduje rodzaj towaru
+            (czym jest i gdzie stoi w sklepie), potem to, gdzie sklep trzyma podobne artykuły (przykłady) i ten sam
+            producent; cena pomaga odróżnić np. wersję premium, ekologiczną czy zestaw. W reason krótko po polsku
+            napisz, dlaczego ta podrodzina, a nie pozostałe. Gdy dwie opcje pasują tak samo albo żadna nie pasuje,
+            pomiń pozycję: wybierze człowiek. Pomyłka kosztuje więcej niż brak odpowiedzi.""";
 
     private static final Map<String, Object> INTEGER = Map.of("type", "INTEGER");
     private static final Map<String, Object> STRING = Map.of("type", "STRING");
@@ -112,7 +128,11 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
         for (LinkQuestion q : questions) {
             text.append("no=").append(q.no()).append("; invoiceName=").append(q.invoiceName())
                     .append("; code=").append(q.code() == null ? "" : q.code())
-                    .append("; unitNet=").append(plain(q.unitNet())).append("\n  candidates:\n");
+                    .append("; unitNet=").append(plain(q.unitNet()));
+            if (q.pack() != null && q.pack() > 1) {
+                text.append("; packOf=").append(q.pack());
+            }
+            text.append("\n  candidates:\n");
             for (Candidate c : q.candidates()) {
                 text.append("  - itm8=").append(c.itm8()).append("; name=").append(c.name())
                         .append("; brand=").append(c.brand() == null ? "" : c.brand())
@@ -172,7 +192,50 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
         return result;
     }
 
+    @Override
+    public Map<Integer, SubfamilyChoice> subfamilies(String supplierName, List<SubfamilyQuestion> questions) {
+        if (questions.isEmpty()) {
+            return Map.of();
+        }
+        StringBuilder text = new StringBuilder("supplier=").append(supplierName == null ? "" : supplierName)
+                .append('\n');
+        for (SubfamilyQuestion q : questions) {
+            text.append("no=").append(q.no()).append("; invoiceName=").append(q.invoiceName())
+                    .append("; name=").append(q.name() == null ? "" : q.name())
+                    .append("; brand=").append(q.brand() == null ? "" : q.brand())
+                    .append("; ean=").append(q.ean() == null ? "" : q.ean())
+                    .append("; invoiceUnit=").append(q.invoiceUnit() == null ? "" : q.invoiceUnit())
+                    .append("; unitNet=").append(plain(q.unitNet())).append("\n  options:\n");
+            for (SubfamilyOption o : q.options()) {
+                text.append("  - code=").append(o.code()).append("; path=").append(o.path())
+                        .append("; sources=").append(String.join(",", o.sources()))
+                        .append("; supplierArticles=").append(o.supplierArticles()).append('\n');
+                o.examples().forEach(example -> text.append("      * ").append(example).append('\n'));
+            }
+        }
+        JsonNode node = gemini.generate(AiFeature.DELIVERY_ENTRY, body(SUBFAMILY_INSTRUCTION, text.toString(),
+                Map.of("no", INTEGER, "code", STRING, "reason", STRING), "high"));
+        Map<Integer, Set<String>> allowed = new HashMap<>();
+        questions.forEach(q -> allowed.put(q.no(),
+                new HashSet<>(q.options().stream().map(SubfamilyOption::code).toList())));
+        Map<Integer, SubfamilyChoice> result = new HashMap<>();
+        for (JsonNode item : node.path("items")) {
+            int no = item.path("no").asInt(-1);
+            String code = item.path("code").isString() ? item.path("code").asString().strip() : "";
+            if (allowed.getOrDefault(no, Set.of()).contains(code)) {
+                String reason = item.path("reason").isString() ? item.path("reason").asString().strip() : "";
+                result.put(no, new SubfamilyChoice(code, reason.length() > 200 ? reason.substring(0, 200) : reason));
+            }
+        }
+        return result;
+    }
+
     private static Map<String, Object> body(String instruction, String text, Map<String, Object> itemProperties) {
+        return body(instruction, text, itemProperties, "low");
+    }
+
+    private static Map<String, Object> body(String instruction, String text, Map<String, Object> itemProperties,
+            String thinking) {
         Map<String, Object> schema = Map.of("type", "OBJECT", "properties", Map.of("items", Map.of(
                 "type", "ARRAY", "items", Map.of("type", "OBJECT", "properties", itemProperties))));
         return Map.of(
@@ -181,7 +244,7 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
                 "generationConfig", Map.of(
                         "responseMimeType", "application/json",
                         "responseSchema", schema,
-                        "thinkingConfig", Map.of("thinkingLevel", "low")));
+                        "thinkingConfig", Map.of("thinkingLevel", thinking)));
     }
 
     private static String plain(BigDecimal value) {

@@ -98,6 +98,19 @@ public class AgentDataUpdateService {
         return Optional.of(macros.dataUpdate(storeId, title, macro.macro(), macro.reports().size(), null, null));
     }
 
+    /**
+     * Same multikody po dopięciu kodów w Mercalys (makro {@code CODE_LINK}), bez osoby. Pusta odpowiedź = raport nie ma
+     * ustawień makra.
+     */
+    @Transactional
+    public Optional<AgentMacroApi.Job> productCodes(UUID storeId) {
+        ReportMacroResponse macro = reportMacros.build(storeId, List.of(ImportReportKind.PRODUCT_CODES), 1);
+        if (macro.reports().isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(macros.dataUpdate(storeId, "Multikody po dopięciu kodów", macro.macro(), 1, null, null));
+    }
+
     /** Liczba Mercalys naraz dla aktualizacji ze strony: ustawienie sklepu, bez niego 1. */
     private int mercalys(UUID storeId) {
         return imposedMercalys(storeId).orElse(1);

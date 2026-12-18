@@ -16,6 +16,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -35,6 +37,7 @@ import com.intermanage.backend.dataentry.service.DataEntryLinkService;
 import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.ksef.service.KsefInvoiceService;
 import com.intermanage.backend.document.service.DocumentService;
+import com.intermanage.backend.intake.service.DeliveryIntakeService;
 import com.intermanage.backend.meat.component.MeatScanReader;
 import com.intermanage.backend.meat.dto.MeatArticle;
 import com.intermanage.backend.meat.dto.MeatDeliveryRequest;
@@ -71,6 +74,7 @@ import com.intermanage.backend.supplier.repository.SupplierRepository;
 @Service
 public class MeatDeliveryService {
 
+    private static final Logger log = LoggerFactory.getLogger(MeatDeliveryService.class);
     private static final ZoneId ZONE = ZoneId.of("Europe/Warsaw");
     private static final int LIST_DAYS = 366;
     /** SCA PR (fakturuje) i odbiorca TRYTOMA: nigdy nie są dostawcą mięsa. */
@@ -94,12 +98,15 @@ public class MeatDeliveryService {
     private final DataEntryService dataEntry;
     private final KsefInvoiceService ksefInvoices;
     private final ProductRepository products;
+    private final DeliveryIntakeService intake;
 
     public MeatDeliveryService(MeatDeliveryRepository deliveries, MeatDeliveryScanRepository scans,
             MeatSupplierMarkRepository marks, MeatProductLinkRepository links, MeatCatalogRepository catalog,
             SupplierRepository suppliers, StoreRepository stores, AppUserRepository users, MeatScanReader reader,
             MeatMapper mapper, PlatformTransactionManager transactionManager, MeatSupplierNumberRepository numbers,
-            DataEntryService dataEntry, KsefInvoiceService ksefInvoices, ProductRepository products) {
+            DataEntryService dataEntry, KsefInvoiceService ksefInvoices, ProductRepository products,
+            DeliveryIntakeService intake) {
+        this.intake = intake;
         this.numbers = numbers;
         this.dataEntry = dataEntry;
         this.ksefInvoices = ksefInvoices;
@@ -322,11 +329,32 @@ public class MeatDeliveryService {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
-        return transaction.execute(status -> {
+        MeatScanResult result = transaction.execute(status -> {
             MeatDeliveryScan scan = scans.save(new MeatDeliveryScan(storeId, ScanFiles.fileName(file, contentType),
                     contentType, content, users.getReferenceById(userId)));
             return result(storeId, scan, reading, usage.summary(), lists);
         });
+        toIntake(storeId, result, content, reading, userId);
+        return result;
+    }
+
+    /**
+     * Zeskanowany WZ trafia też do Przyjęcia dostaw jako dostawa do potwierdzenia (sklep w trybie testowym). Dokument
+     * już wprowadzony w Zakupie mięsa nie. Błąd tu nie psuje odczytu skanu.
+     */
+    private void toIntake(UUID storeId, MeatScanResult result, byte[] content, MeatScanReader.Reading reading,
+            UUID userId) {
+        if (result.duplicateId() != null) {
+            return;
+        }
+        LocalDate date = reading.shipDate() != null ? reading.shipDate() : reading.issueDate();
+        try {
+            intake.fromScannedDocument(new DeliveryIntakeService.ScannedDocument(result.scanId(), storeId, content,
+                    result.contentType(), result.supplier() == null ? null : result.supplier().id(),
+                    result.readSupplierName(), result.readNip(), result.documentNumber(), date, userId));
+        } catch (RuntimeException e) {
+            log.warn("Nie udało się dodać WZ mięsa {} do przyjęcia dostaw", result.scanId(), e);
+        }
     }
 
     @Transactional(readOnly = true)

@@ -1,5 +1,6 @@
 package com.intermanage.backend.product.entity;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 import org.hibernate.annotations.Immutable;
@@ -33,6 +34,20 @@ public class ProductCode {
     @Column(name = "current", nullable = false)
     private boolean current;
 
+    @Column(name = "prio", nullable = false)
+    private boolean prio;
+
+    @Column(length = 100)
+    private String name;
+
+    /** „Opak.sprzedaż”: ile opakowań artykułu sprzedaje kod (puszka z czteropaka 0,25). */
+    @Column(name = "sale_pack", precision = 12, scale = 3)
+    private BigDecimal salePack;
+
+    /** „Współcz. ceny”: mnożnik ceny kodu (kod promocyjny 30… = 0,7). */
+    @Column(name = "price_factor", precision = 10, scale = 3)
+    private BigDecimal priceFactor;
+
     protected ProductCode() {
     }
 
@@ -54,5 +69,21 @@ public class ProductCode {
 
     public boolean isCurrent() {
         return current;
+    }
+
+    public boolean isPrio() {
+        return prio;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public BigDecimal getSalePack() {
+        return salePack;
+    }
+
+    public BigDecimal getPriceFactor() {
+        return priceFactor;
     }
 }

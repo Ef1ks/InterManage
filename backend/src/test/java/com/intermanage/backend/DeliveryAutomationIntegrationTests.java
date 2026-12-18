@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -53,6 +54,10 @@ import com.intermanage.backend.intake.component.DeliveryDocumentReader;
 import com.intermanage.backend.intake.component.DeliveryEntryAssistant;
 import com.intermanage.backend.intake.component.DeliveryInvoicePicker;
 import com.intermanage.backend.dataentry.dto.ExportRequest;
+import com.intermanage.backend.dataentry.dto.SuggestionRequest;
+import com.intermanage.backend.dataentry.dto.SuggestionResponse;
+import com.intermanage.backend.dataentry.entity.SuggestionStatus;
+import com.intermanage.backend.dataentry.service.DataEntrySuggestionService;
 import com.intermanage.backend.dataentry.service.DataEntryXmlService;
 import com.intermanage.backend.document.service.DocumentService;
 import com.intermanage.backend.intake.service.DeliveryEntryService;
@@ -87,6 +92,11 @@ class DeliveryAutomationIntegrationTests {
     /** Pozycja bez EAN-u: w kartotece ten towar ma skróconą nazwę, której wyszukiwarka po nazwie nie widzi. */
     private static final String SOUP_LINE = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>ZUREK DOMOWY 500 ML</P_7>"
             + "<P_8A>SZT</P_8A><P_8B>6</P_8B><P_9A>3.00</P_9A><P_11>18.00</P_11><P_12>5</P_12></FaWiersz>";
+
+    /** Kod wagi producenta z wagą paczki w środku; w kartotece jest inna ostatnia cyfra wzoru. */
+    private static final String CURD_LINE = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>SER TW.POLT.KRAJ.PR</P_7>"
+            + "<GTIN>2962528006361</GTIN><P_8A>KG</P_8A><P_8B>1.859</P_8B><P_9A>15.30</P_9A><P_11>28.44</P_11>"
+            + "<P_12>5</P_12></FaWiersz>";
 
     @Autowired
     MockMvc mvc;
@@ -123,6 +133,9 @@ class DeliveryAutomationIntegrationTests {
 
     @MockitoSpyBean
     LiveEvents liveEvents;
+
+    @MockitoSpyBean
+    DataEntrySuggestionService suggestionService;
 
     private Cookie owner;
     private String storeId;
@@ -303,6 +316,36 @@ class DeliveryAutomationIntegrationTests {
         // Z brakiem w towarze ktoś musi sprawdzić, czy korekta obejmuje tę WZ.
         mvc.perform(get(path("/" + withShortage)).cookie(owner))
                 .andExpect(jsonPath("$.progress.stage").value("SHARED_INVOICE"));
+    }
+
+    /**
+     * Ta sama faktura zgłoszona drugi raz innym zapisem numeru: bez „(S)” (Gniezno) i z numerem faktury, gdy pierwsze
+     * zgłoszenie miało numer zamówienia (Adkonis). Obie czekałyby na fakturę, którą ma już pierwsza dostawa.
+     */
+    @Test
+    void invoiceReportedAgainUnderOtherNumberIsDuplicate() throws Exception {
+        String gniezno = invoice("(S)FS-330946/26/01SP");
+        String first = confirmedDelivery("(S)FS-330946/26/01SP");
+        waitFor("select count(*) from deliveries where id = ?::uuid and ksef_invoice_id = ?::uuid", first, gniezno);
+        jdbc.update("update deliveries set entry_state = 'ENTERED', entered_at = now() where id = ?::uuid", first);
+        String again = confirmedDelivery("FS-330946/26/01SP");
+
+        String adkonis = invoice("FS 263/MAG/12/2026");
+        String order = confirmedDelivery("Zk 420/12/2026");
+        jdbc.update("update deliveries set ksef_invoice_id = ?::uuid where id = ?::uuid", adkonis, order);
+        String byInvoice = confirmedDelivery("263/MAG/12/2026");
+        // Wolna faktura z tego samego dnia nie może trafić do drugiego zgłoszenia.
+        invoice("FS 999/MAG/12/2026");
+        invoiceMatching.matchAll();
+
+        mvc.perform(get(path("/" + again)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("DUPLICATE"))
+                .andExpect(jsonPath("$.progress.duplicate.id").value(first))
+                .andExpect(jsonPath("$.progress.duplicate.entered").value(true));
+        mvc.perform(get(path("/" + byInvoice)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("DUPLICATE"))
+                .andExpect(jsonPath("$.progress.duplicate.id").value(order))
+                .andExpect(jsonPath("$.progress.duplicate.invoiceNumber").value("FS 263/MAG/12/2026"));
     }
 
     @Test
@@ -1010,6 +1053,67 @@ class DeliveryAutomationIntegrationTests {
     }
 
     @Test
+    void uncertainSubfamilyGoesToSecondQuestionAndStaysToCheck() throws Exception {
+        String nomenclatureImport = jdbc.queryForObject("""
+                insert into nomenclature_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    missing_count)
+                values (?::uuid, 'nomenklatury.pdf', 4, 4, 0, 0) returning id""", String.class, storeId);
+        for (String[] item : new String[][] {{"30", "REGION", "30_NAPOJE"}, {"3001", "FAMILY", "PIWO"},
+                {"300101", "SUBFAMILY", "PIWO JASNE"}, {"300102", "SUBFAMILY", "PIWO SMAKOWE"}}) {
+            jdbc.update("""
+                    insert into nomenclatures (store_id, code, level, name, last_import_id, parent_id)
+                    values (?::uuid, ?, ?, ?, ?::uuid, (select n.id from nomenclatures n
+                        where n.store_id = ?::uuid and n.code = left(?, length(?) - 2)))""",
+                    storeId, item[0], item[1], item[2], nomenclatureImport, storeId, item[0], item[0]);
+        }
+        String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        product(productImport, "44444451", "5900000000451", "PIWO JASNE PUSZKA A 0,5L", "2.00", "3.99");
+        product(productImport, "44444452", "5900000000452", "PIWO JASNE PUSZKA B 0,5L", "2.10", "4.29");
+        jdbc.update("update products set nomenclature = '30 01 01' where store_id = ?::uuid and itm8 = '44444451'",
+                storeId);
+        jdbc.update("update products set nomenclature = '30 01 02' where store_id = ?::uuid and itm8 = '44444452'",
+                storeId);
+        // Pierwsze zapytanie niepewne: dwie podrodziny bez wybranej.
+        doAnswer(call -> {
+            SuggestionRequest request = call.getArgument(1);
+            return new SuggestionResponse(true, null, request.items().stream()
+                    .map(item -> new SuggestionResponse.Suggestion(item.key(), null, "PIWO JASNE PUSZKA 500ML", null,
+                            "L", new BigDecimal("0.500"), false, null, SuggestionStatus.TO_CHECK,
+                            new BigDecimal("0.5"), List.of(
+                                    new SuggestionResponse.Proposal("300101",
+                                            List.of(SuggestionResponse.Source.MODEL)),
+                                    new SuggestionResponse.Proposal("300102",
+                                            List.of(SuggestionResponse.Source.NAMES))),
+                            true))
+                    .toList(), null);
+        }).when(suggestionService).suggest(any(), any(), any());
+        when(assistant.available()).thenReturn(true);
+        List<DeliveryEntryAssistant.SubfamilyQuestion> asked = new java.util.ArrayList<>();
+        when(assistant.subfamilies(any(), any())).thenAnswer(call -> {
+            List<DeliveryEntryAssistant.SubfamilyQuestion> questions = call.getArgument(1);
+            asked.addAll(questions);
+            return Map.of(questions.getFirst().no(),
+                    new DeliveryEntryAssistant.SubfamilyChoice("300102", "smak w nazwie"));
+        });
+        String beer = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>PIWO JASNE PUSZKA 0,5L</P_7><GTIN>5901234123457"
+                + "</GTIN><P_8A>SZT</P_8A><P_8B>24</P_8B><P_9A>2.00</P_9A><P_11>48.00</P_11><P_12>23</P_12></FaWiersz>";
+        String id = enteredPreview(NUMBER, beer, "75.50");
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[2].known").value(false))
+                .andExpect(jsonPath("$.lines[2].subfamilyCode").value("300102"))
+                .andReturn().getResponse().getContentAsString();
+        List<String> flags = JsonPath.read(proposal, "$.lines[2].flags");
+        assertThat(flags).anyMatch(flag -> flag.startsWith("Nowy artykuł: podrodzinę 300102 wybrało AI z 2 propozycji"));
+        assertThat(flags).noneMatch(flag -> flag.equals("Nowy artykuł: wybierz podrodzinę"));
+        assertThat(asked).hasSize(1);
+        assertThat(asked.getFirst().options()).extracting(DeliveryEntryAssistant.SubfamilyOption::path)
+                .contains("30 30_NAPOJE > 3001 PIWO > 300102 PIWO SMAKOWE");
+        assertThat(asked.getFirst().options()).allMatch(option -> !option.examples().isEmpty());
+    }
+
+    @Test
     void newCanArticleGetsDepositAndInvoiceNameWithoutModel() throws Exception {
         String can = "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>PIWO JASNE PUSZKA 0,5L</P_7><GTIN>5901234123457"
                 + "</GTIN><P_8A>SZT</P_8A><P_8B>24</P_8B><P_9A>2.00</P_9A><P_11>48.00</P_11><P_12>23</P_12></FaWiersz>"
@@ -1210,6 +1314,54 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(jsonPath("$.lines[2].itm8").value(nullValue()))
                 .andExpect(jsonPath("$.lines[2].ean").value("5901234123457"))
                 .andExpect(jsonPath("$.lines[2].name").value("ZUREK WIEJSKI 0,5L"));
+    }
+
+    @Test
+    void producerWeightCodeFindsArticleByFirstSixDigitsAndLinksCodesOnAccept() throws Exception {
+        curd("2962526000000", "12.7800");
+        String id = enteredPreview(NUMBER, CURD_LINE, "45.50");
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(true))
+                .andExpect(jsonPath("$.lines[2].itm8").value("0000099006878"))
+                .andExpect(jsonPath("$.lines[2].extraEan").value("2962528000000"))
+                .andExpect(jsonPath("$.lines[2].linkCode").value("SER TW.POLT.KRAJ.PR"))
+                .andReturn().getResponse().getContentAsString();
+        List<String> flags = JsonPath.read(proposal, "$.lines[2].flags");
+        assertThat(flags).anyMatch(flag -> flag.contains("2962528000000") && flag.contains("makro dopnie"));
+
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        // Wzór kodu producenta i dodatkowo wolny kod 24, bo artykuł żadnego nie miał.
+        assertThat(jdbc.queryForList("select ean from product_code_links where store_id = ?::uuid and "
+                + "itm8 = '0000099006878' order by ean", String.class, storeId))
+                .containsExactly("2400010000000", "2962528000000");
+    }
+
+    @Test
+    void producerWeightCodeOfOtherFamilyFindsArticleByName() throws Exception {
+        curd("2711110000000", "12.7800");
+        when(assistant.available()).thenReturn(true);
+        when(assistant.pickProducts(any())).thenAnswer(call -> {
+            List<DeliveryEntryAssistant.LinkQuestion> questions = call.getArgument(0);
+            return Map.of(questions.getFirst().no(), "0000099006878");
+        });
+        String id = enteredPreview(NUMBER, CURD_LINE, "45.50");
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(true))
+                .andExpect(jsonPath("$.lines[2].itm8").value("0000099006878"))
+                .andExpect(jsonPath("$.lines[2].extraEan").value("2962528000000"));
+    }
+
+    /** Twaróg na wagę dostawcy faktury z jednym kodem wagi producenta w kartotece. */
+    private void curd(String ean, String purchase) {
+        String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        product(productImport, "0000099006878", ean, "SER TWAROGOWY POLTLUSTY KRAJ", purchase, "19.99");
+        jdbc.update("update products set unit = 'KG', supplier = 'Piekarnia Sikora' where store_id = ?::uuid "
+                + "and itm8 = '0000099006878'", storeId);
     }
 
     /** Żurek w kartotece z dostawcą z listy dostawców (asortyment dostawcy faktury). */

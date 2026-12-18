@@ -62,9 +62,19 @@ public final class PluCardMacro {
     private static final String KEEP_TEXT = "zachowa";
     private static final String CARD_CONFIRM_TEXT = "zachowa;Utworzy";
 
-    /** Co wpisać: teksty już oczyszczone ({@link PluText}); {@code null} = pole bez zmian. */
+    /**
+     * Co wpisać: teksty już oczyszczone ({@link PluText}); {@code null} = pole bez zmian. {@code ean}: kod wagi, na
+     * którego wierszu powstaje PLU. {@code cardEan} i {@code itm8}: gdy kod wagi jest dodatkowym kodem artykułu (kod
+     * PLU na prośbę z asystenta), karta otwiera się po EAN-ie z kartoteki i sprawdza po ITM8, bo karta otwarta po
+     * dodatkowym kodzie pokazuje kod priorytetowy; puste = karta po {@code ean}.
+     */
     public record Card(String ean, String name, String composition, String producer, String storage,
-            Integer shelfLifeDays, String section, String labelFormat) {
+            Integer shelfLifeDays, String section, String labelFormat, String cardEan, String itm8) {
+
+        public Card(String ean, String name, String composition, String producer, String storage,
+                Integer shelfLifeDays, String section, String labelFormat) {
+            this(ean, name, composition, producer, storage, shelfLifeDays, section, labelFormat, null, null);
+        }
     }
 
     private PluCardMacro() {
@@ -73,15 +83,19 @@ public final class PluCardMacro {
     public static String build(Card card) {
         String ean = card.ean();
         String eanValue = "^0*" + ean.replaceFirst("^0+", "") + "$";
+        String open = card.cardEan() == null ? ean : card.cardEan();
+        // Karta po dodatkowym kodzie: sprawdzana po ITM8 artykułu, a nie po EAN-ie w polu.
+        String cardCheck = card.itm8() == null ? web("WEBVALUE", EAN_FIELD, eanValue)
+                : web("WEBVALUE", ITM8_FIELD, "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$");
         List<String> out = new ArrayList<>(List.of(
                 "# Karta PLU: " + card.name() + " (" + ean + ")",
                 ReportSaveMacro.OPEN_LINE,
                 web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
                 web("WEBCLICK", ARTICLE_MENU),
                 web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS),
-                web("WEBKEY", EAN_FIELD, "^a" + ean + "{Enter}"),
+                web("WEBKEY", EAN_FIELD, "^a" + open + "{Enter}"),
                 web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS),
-                web("WEBVALUE", EAN_FIELD, eanValue),
+                cardCheck,
                 // Jednostka miary karty inna niż kg: kg i zapis karty, zanim makro wejdzie w EAN-y.
                 web("WEBIFVALUE", CARD_UNIT, "^(?!\\s*0*" + KG_UNIT + "\\s*$)", "jednostka-kg", 500),
                 web("WEBKEY", CARD_UNIT, "^a" + KG_UNIT + "{Tab}"),
@@ -124,7 +138,9 @@ public final class PluCardMacro {
                 "SLEEP|" + AFTER_CONFIRM_MS,
                 web("WEBCLICK", BACK),
                 web("WEBWAIT", LABEL_FORMAT, "", PAGE_TIMEOUT_MS),
-                web("WEBVALUE", EAN_FIELD, "^" + ean + "$", PAGE_TIMEOUT_MS),
+                card.itm8() == null ? web("WEBVALUE", EAN_FIELD, "^" + ean + "$", PAGE_TIMEOUT_MS)
+                        : web("WEBVALUE", ITM8_FIELD, "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$",
+                                PAGE_TIMEOUT_MS),
                 web("WEBKEY", LABEL_FORMAT, "^a" + card.labelFormat() + "{Tab}"),
                 web("WEBVALUE", LABEL_FORMAT, "^" + card.labelFormat() + "$"),
                 web("WEBCLICK", CARD_APPROVE),

@@ -16,7 +16,7 @@ export function sharedInvoiceText(shared: DeliveryDuplicate) {
 /** Opis drugiego zgłoszenia tego samego dokumentu: kto i kiedy, i jak daleko jest tamta dostawa. */
 export function duplicateText(duplicate: DeliveryDuplicate) {
   const state = duplicate.entered
-    ? 'jest już wprowadzona'
+    ? `jest już wprowadzona${duplicate.invoiceNumber ? ` z fakturą ${duplicate.invoiceNumber}` : ''}`
     : duplicate.invoiceNumber
       ? `ma fakturę ${duplicate.invoiceNumber}`
       : 'zgłoszona wcześniej'

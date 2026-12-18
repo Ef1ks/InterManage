@@ -289,7 +289,8 @@ class AssistantIntegrationTests {
         verify(model, atLeastOnce()).generate(bodies.capture());
         JsonNode tools = json.valueToTree(bodies.getValue()).path("tools").path(0).path("functionDeclarations");
         assertThat(tools.findValuesAsString("name")).containsExactlyInAnyOrder("find_articles", "find_nomenclature",
-                "find_in_other_stores", "check_code", "propose_code_link", "propose_new_article");
+                "find_in_other_stores", "check_code", "propose_code_link", "propose_promo_codes",
+                "propose_new_article", "propose_plu_code");
 
         // Rozmowa innej osoby jest niewidoczna.
         String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
@@ -298,6 +299,48 @@ class AssistantIntegrationTests {
         String conversationId = JsonPath.read(reply, "$.conversation.id");
         mvc.perform(get(url("/conversations/" + conversationId)).cookie(onlyAssistant))
                 .andExpect(status().isNotFound());
+    }
+
+    /**
+     * „Dodaj kody promocyjne”: trzy kody 30/50/70 z kodu artykułu ze współczynnikami 0,7/0,5/0,3. Kod innego producenta
+     * wskazany przez pracownika: odmowa; kierownik (tu właściciel) może, propozycja jest oznaczona jako wskazana.
+     */
+    @Test
+    void promoCodesAndLinkToUnconfirmedArticleNeedsManager() throws Exception {
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[{"functionCall":{"name":"propose_promo_codes","args":{
+                          "code":"5900398023634"}}}]}"""),
+                response("""
+                        {"role":"model","parts":[{"text":"Pokazuję trzy kody."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Dodaj kody promocyjne dla 5900398023634\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.codeProposals", hasSize(3)))
+                .andExpect(jsonPath("$.answer.codeProposals[0].ean").value("3000398023633"))
+                .andExpect(jsonPath("$.answer.codeProposals[0].priceFactor").value(0.7))
+                .andExpect(jsonPath("$.answer.codeProposals[1].ean").value(org.hamcrest.Matchers.startsWith("50")))
+                .andExpect(jsonPath("$.answer.codeProposals[2].priceFactor").value(0.3));
+
+        String foreign = """
+                {"role":"model","parts":[{"functionCall":{"name":"propose_code_link","args":{
+                  "itm8":"%s","ean":"4006381333931"}}}]}""".formatted(ITM8);
+        when(model.generate(any())).thenReturn(response(foreign), response("""
+                {"role":"model","parts":[{"text":"Nie masz do tego dostępu."}]}"""));
+        Cookie clerk = employee("{\"ASSISTANT\":\"VIEW\",\"DATA_ENTRY\":\"EDIT\"}");
+        mvc.perform(post(url("/ask")).cookie(clerk).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Dopnij 4006381333931 do wódki\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.codeProposals", hasSize(0)));
+        assertThat(toolResponse(lastContents(), 2, 0).path("error").asString()).contains("nie ma dostępu");
+
+        when(model.generate(any())).thenReturn(response(foreign), response("""
+                {"role":"model","parts":[{"text":"Pokazuję propozycję."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Dopnij 4006381333931 do wódki\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.codeProposals[0].ean").value("4006381333931"))
+                .andExpect(jsonPath("$.answer.codeProposals[0].manual").value(true));
     }
 
     /**

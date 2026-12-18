@@ -1,5 +1,6 @@
 package com.intermanage.backend.product.component;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,9 +22,9 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * Karta bez kodu CN („Kody CN, GTU i Split Payment są wymagane”) dostaje kod {@value #CN} jak w makrze ITM8
  * z cadencier. Potem „Kod EAN13” (ar-e005): dwuklik w wiersz kodu priorytetowego i odczyt jego jednostki sprzedaży
  * i kaucji, a dla każdego kodu artykułu po kolei: kod w „Kod EAN13” z Tab, ta sama jednostka, ta sama kaucja (towar
- * bez kaucji: pusta), Zatwierdź i Tak przy „Utworzyć zapis?”. Kod, który już jest na liście kodów, nie jest wpisywany
- * drugi raz. Inne pytanie niż „Utworzyć zapis?” (np. „Czy zachować wpis?”, czyli zmiana istniejącego kodu) kończy
- * artykuł bez zapisu.
+ * bez kaucji: pusta), opakowanie i współczynnik ceny, gdy są podane (kod promocyjny 30… = 0,7), Zatwierdź i Tak przy
+ * „Utworzyć zapis?”. Kod, który już jest na liście kodów, nie jest wpisywany drugi raz. Inne pytanie niż „Utworzyć
+ * zapis?” (np. „Czy zachować wpis?”, czyli zmiana istniejącego kodu) kończy artykuł bez zapisu.
  *
  * <p>Na końcu oczekujące etykiety i wysłanie cen na kasy (jak {@link PendingLabelsMacro}), żeby kasa czytała nowy kod
  * od razu. Wynik każdego kodu to linia w podsumowaniu ({@link #outcomes}).
@@ -70,6 +71,9 @@ public final class ProductCodeLinkMacro {
     private static final String EAN_DETAIL = "txtZ02_CodeEAN_TxtBox";
     private static final String EAN_UNIT = "lstZ05_Unite_TxtBox";
     private static final String EAN_DEPOSIT = "lstZ06_Consigne_TxtBox";
+    /** „Opak. sprzedaż” i „Współcz. ceny” (pola z przecinkiem, np. 1,000). */
+    private static final String EAN_PACK = "txnZ08_Conditionnement_TxtBox";
+    private static final String EAN_FACTOR = "txnZ09_Coefficient_TxtBox";
     private static final String EAN_APPROVE = "btnB4_Valider_LnkBouton";
     private static final String CREATE_QUESTION = "Utworzy";
     private static final String KEEP_QUESTION = "zachowa";
@@ -86,8 +90,15 @@ public final class ProductCodeLinkMacro {
             "^(" + LINKED.strip() + "|" + SKIPPED.strip() + "|" + NO_ARTICLE.strip() + ") (\\d+)(?:: (.+))?$",
             Pattern.MULTILINE);
 
-    /** Kod do dopięcia; {@code noDeposit}: towar bez kaucji, kod dostaje pustą kaucję. */
-    public record Code(String ean, boolean noDeposit) {
+    /**
+     * Kod do dopięcia; {@code noDeposit}: towar bez kaucji, kod dostaje pustą kaucję. {@code pack}: „Opak. sprzedaż”
+     * kodu, {@code factor}: „Współcz. ceny” kodu promocyjnego; puste = wartość, którą wstawia Mercalys.
+     */
+    public record Code(String ean, boolean noDeposit, BigDecimal pack, BigDecimal factor) {
+
+        public Code(String ean, boolean noDeposit) {
+            this(ean, noDeposit, null, null);
+        }
     }
 
     /** Artykuł z EAN-em priorytetowym, po którym otwiera się jego karta, i kody do dopięcia. */
@@ -235,7 +246,9 @@ public final class ProductCodeLinkMacro {
         String next = "dalej-" + card + "-" + ean;
         List<String> rest = codes.subList(index, codes.size());
         List<String> out = new ArrayList<>();
-        out.add("# Kod " + ean + (code.noDeposit() ? " (bez kaucji)" : ""));
+        out.add("# Kod " + ean + (code.noDeposit() ? " (bez kaucji)" : "")
+                + (code.pack() == null ? "" : ", opakowanie " + decimal(code.pack()))
+                + (code.factor() == null ? "" : ", współczynnik ceny " + decimal(code.factor())));
         // Kod już jest przy artykule (np. dopięty ręcznie): nic do zapisania.
         out.add(web("WEBIFDBLROW", GRID, ean, absent, 500));
         out.add(jump(next, LINKED + ean));
@@ -257,6 +270,14 @@ public final class ProductCodeLinkMacro {
         } else {
             out.add(web("WEBKEY", EAN_DEPOSIT, "^a%" + DEPOSIT_VAR + "%{Tab}"));
             out.add(web("WEBVALUE", EAN_DEPOSIT, "^\\s*0*%" + DEPOSIT_VAR + "%\\s*$", LOAD_TIMEOUT_MS));
+        }
+        if (code.pack() != null) {
+            out.add(web("WEBKEY", EAN_PACK, "^a" + decimal(code.pack()) + "{Tab}"));
+            out.add(web("WEBVALUE", EAN_PACK, decimalPattern(code.pack()), LOAD_TIMEOUT_MS));
+        }
+        if (code.factor() != null) {
+            out.add(web("WEBKEY", EAN_FACTOR, "^a" + decimal(code.factor()) + "{Tab}"));
+            out.add(web("WEBVALUE", EAN_FACTOR, decimalPattern(code.factor()), LOAD_TIMEOUT_MS));
         }
         out.add(web("WEBVALUE", EAN_DETAIL, "^0*" + ean + "$"));
         out.add(web("WEBCLICK", EAN_APPROVE));
@@ -312,6 +333,20 @@ public final class ProductCodeLinkMacro {
             out.add("LABEL|" + after);
         }
         return out;
+    }
+
+    /** Liczba jak w polu Mercalys: przecinek dziesiętny, bez zbędnych zer (0,7; 0,25; 1). */
+    static String decimal(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString().replace('.', ',');
+    }
+
+    /** Wartość pola po wpisaniu: Mercalys dopisuje zera („0,700”), część całkowita 0 bywa pusta. */
+    static String decimalPattern(BigDecimal value) {
+        String plain = value.stripTrailingZeros().toPlainString();
+        int dot = plain.indexOf('.');
+        String whole = (dot < 0 ? plain : plain.substring(0, dot)).replaceFirst("^0+", "");
+        String fraction = dot < 0 ? "" : plain.substring(dot + 1);
+        return "^\\s*0*" + whole + (fraction.isEmpty() ? "([,.]0*)?" : "[,.]" + fraction + "0*") + "\\s*$";
     }
 
     /** Wyniki kodów z podsumowania makra (klucz: EAN bez zer wiodących); ostatni wpis kodu wygrywa. */
