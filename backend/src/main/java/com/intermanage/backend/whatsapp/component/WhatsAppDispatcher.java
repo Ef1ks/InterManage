@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.intermanage.backend.intake.component.DeliveryPhotoContent;
 import com.intermanage.backend.intake.entity.Delivery;
 import com.intermanage.backend.intake.entity.DeliveryPhoto;
+import com.intermanage.backend.intake.entity.DeliveryPhotoKind;
 import com.intermanage.backend.intake.repository.DeliveryPhotoRepository;
 import com.intermanage.backend.intake.repository.DeliveryRepository;
 import com.intermanage.backend.whatsapp.entity.WhatsAppDeliveryMessage;
@@ -31,8 +32,8 @@ import com.intermanage.backend.whatsapp.repository.WhatsAppStoreSettingsReposito
 
 /**
  * Wysyła przyjęte dostawy z kolejki na grupę WhatsApp: od razu po zgłoszeniu ({@link #wakeUp()}), a zaległe co
- * {@code app.whatsapp.retry-interval}. Najpierw opis, potem zdjęcia po kolei; po błędzie następna próba zaczyna od
- * części, która nie doszła. Po ostatnim odstępie z {@code app.whatsapp.retry-delays} wiadomość jest porzucana.
+ * {@code app.whatsapp.retry-interval}. Najpierw opis, potem zdjęcia towaru po kolei (bez zdjęć faktur i WZ: ceny
+ * zakupu nie idą na grupę); po błędzie następna próba zaczyna od części, która nie doszła. Po ostatnim odstępie z {@code app.whatsapp.retry-delays} wiadomość jest porzucana.
  */
 @Component
 public class WhatsAppDispatcher {
@@ -136,7 +137,8 @@ public class WhatsAppDispatcher {
             return new Plan("Dostawa anulowana przed wysyłką", null, null, List.of());
         }
         return new Plan(null, store.getGroupId(), DeliveryMessageText.of(delivery),
-                photos.findByDeliveries(List.of(delivery.getId())));
+                photos.findByDeliveries(List.of(delivery.getId())).stream()
+                        .filter(photo -> photo.getKind() != DeliveryPhotoKind.DOCUMENT).toList());
     }
 
     /** Część 0 to opis, dalej zdjęcia. */

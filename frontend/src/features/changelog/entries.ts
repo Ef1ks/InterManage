@@ -37,7 +37,7 @@ export const CHANGELOG: Release[] = [
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Nowe dostawy',
-        text: 'Przyjęte dostawy na grupie WhatsApp: zaraz po zgłoszeniu telefonem przychodzi opis (dostawca, dokument, niezgodności, temperatura) i wszystkie zdjęcia. Numer sklepu łączysz kodem QR w ustawieniach Nowych dostaw i tam wybierasz grupę.',
+        text: 'Przyjęte dostawy na grupie WhatsApp: zaraz po zgłoszeniu telefonem przychodzi opis (dostawca, dokument, niezgodności, temperatura) i zdjęcia palety, bez zdjęć faktur i WZ. Numer sklepu łączysz kodem QR w ustawieniach Nowych dostaw i tam wybierasz grupę.',
       },
     ],
   },

@@ -128,7 +128,7 @@ Zdjęcia z czatu (wysłane, wklejone Ctrl+V, przeciągnięte) idą do osobnego b
 
 ## 4c. Dostawy na grupę WhatsApp
 
-Usługa `whatsapp` (folder `whatsapp/`, Node + Baileys) łączy się z WhatsApp jak WhatsApp Web i wysyła przyjęte dostawy na grupę sklepu. To nieoficjalne połączenie, wbrew regulaminowi WhatsApp: konto może zostać zablokowane, dlatego używamy osobnego numeru sklepu, nie prywatnego.
+Usługa `whatsapp` (folder `whatsapp/`, Node + Baileys) łączy się z WhatsApp jak WhatsApp Web i wysyła przyjęte dostawy (opis i zdjęcia palety, bez dokumentów) na grupę sklepu. To nieoficjalne połączenie, wbrew regulaminowi WhatsApp: konto może zostać zablokowane, dlatego używamy osobnego numeru sklepu, nie prywatnego.
 
 1. W `/opt/intermanage/.env` dopisz `WHATSAPP_TOKEN=` z wynikiem `openssl rand -hex 32`, potem `docker compose up -d`.
 2. Numer sklepu dodaj do grupy w WhatsApp.

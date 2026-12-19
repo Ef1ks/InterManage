@@ -42,7 +42,7 @@ export function WhatsAppSettings({ storeId }: { storeId: string }) {
         <h2 className="text-base font-semibold">WhatsApp</h2>
         <p className="text-sm text-muted-foreground">
           Każda dostawa zgłoszona telefonem trafia od razu na grupę: dostawca, dokument, niezgodności, temperatura i
-          wszystkie zdjęcia.
+          zdjęcia palety. Zdjęcia faktur i WZ nie są wysyłane.
         </p>
       </div>
 

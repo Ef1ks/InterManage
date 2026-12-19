@@ -61,6 +61,7 @@ import jakarta.servlet.http.Cookie;
 class WhatsAppDeliveryIntegrationTests {
 
     private static final byte[] PHOTO = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10};
+    private static final byte[] DOCUMENT = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x20};
     private static final String GROUP = "120363000000000001@g.us";
 
     @Autowired
@@ -123,6 +124,7 @@ class WhatsAppDeliveryIntegrationTests {
         verify(client, times(1)).sendText(any(), anyString(), anyString(), anyString());
         ArgumentCaptor<String> ids = ArgumentCaptor.forClass(String.class);
         verify(client, times(3)).sendImage(any(), eq(GROUP), ids.capture(), eq(PHOTO), anyInt());
+        verify(client, never()).sendImage(any(), anyString(), anyString(), eq(DOCUMENT), anyInt());
         assertThat(ids.getAllValues().get(0)).isEqualTo(ids.getAllValues().get(1)).matches("3EB0[0-9A-F]{18}")
                 .isNotEqualTo(ids.getAllValues().get(2));
         assertThat(message(id)).containsEntry("parts_sent", 3).containsEntry("last_error", null);
@@ -192,14 +194,15 @@ class WhatsAppDeliveryIntegrationTests {
                 .andExpect(status().is(expected));
     }
 
-    /** Dostawa z dwoma zdjęciami wysłana dwa razy (ponowienie z kolejki telefonu). */
+    /** Dostawa ze zdjęciem dokumentu (nie idzie na grupę) i dwoma palety, wysłana dwa razy (ponowienie z kolejki telefonu). */
     private String submit() throws Exception {
         String id = UUID.randomUUID().toString();
         String body = """
                 {"id":"%s","kind":"DOCUMENT","supplierName":"Hurtownia Owoc","documentNumber":"WZ 12/2026",
                  "documentDate":"2026-12-07","quantitiesMatch":false,"discrepancyNote":"Brak 2 skrzynek",
                  "discrepancyResolution":"CORRECTION","chilledTemperature":9.3,"frozenTemperature":-20,
-                 "photoIds":["%s","%s"]}""".formatted(id, photo(), photo());
+                 "photoIds":["%s","%s","%s"]}""".formatted(id, photo("DOCUMENT", DOCUMENT), photo("PALLET", PHOTO),
+                photo("PALLET", PHOTO));
         for (int i = 0; i < 2; i++) {
             mvc.perform(post("/api/stores/" + storeId + "/deliveries").cookie(owner).with(csrf())
                     .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
@@ -207,9 +210,9 @@ class WhatsAppDeliveryIntegrationTests {
         return id;
     }
 
-    private String photo() throws Exception {
+    private String photo(String kind, byte[] content) throws Exception {
         return JsonPath.read(mvc.perform(multipart("/api/stores/" + storeId + "/deliveries/photos")
-                        .file(new MockMultipartFile("file", "paleta.jpg", "image/jpeg", PHOTO)).param("kind", "PALLET")
+                        .file(new MockMultipartFile("file", "paleta.jpg", "image/jpeg", content)).param("kind", kind)
                         .cookie(owner).with(csrf()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.photoId");
     }
