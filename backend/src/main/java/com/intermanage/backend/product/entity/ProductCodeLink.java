@@ -90,6 +90,14 @@ public class ProductCodeLink {
     @Column(name = "price_factor", precision = 10, scale = 3, updatable = false)
     private BigDecimal priceFactor;
 
+    /** Artykuł, z którego makro najpierw usuwa ten kod (V300). */
+    @Column(name = "moved_from_itm8", length = 13, updatable = false)
+    private String movedFromItm8;
+
+    /** EAN artykułu spoza raportu kartoteki (świeżo założony); {@link #itm8} ma wtedy ten sam EAN (V300). */
+    @Column(name = "article_ean", length = 13, updatable = false)
+    private String articleEan;
+
     protected ProductCodeLink() {
     }
 
@@ -112,6 +120,14 @@ public class ProductCodeLink {
         this.priceFactor = priceFactor;
         this.createdBy = by;
         this.createdAt = Instant.now();
+    }
+
+    /** Dopięcie z przeniesieniem z innego artykułu albo do świeżo założonego; puste = nie dotyczy. */
+    public ProductCodeLink(UUID storeId, String itm8, String ean, String name, boolean noDeposit, BigDecimal salePack,
+            BigDecimal priceFactor, String movedFromItm8, String articleEan, AppUser by) {
+        this(storeId, itm8, ean, name, noDeposit, salePack, priceFactor, by);
+        this.movedFromItm8 = movedFromItm8;
+        this.articleEan = articleEan;
     }
 
     /** Kod poszedł do makra: wcześniejszy powód porażki już nie obowiązuje. */
@@ -256,5 +272,13 @@ public class ProductCodeLink {
 
     public BigDecimal getPriceFactor() {
         return priceFactor;
+    }
+
+    public String getMovedFromItm8() {
+        return movedFromItm8;
+    }
+
+    public String getArticleEan() {
+        return articleEan;
     }
 }

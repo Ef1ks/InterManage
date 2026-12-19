@@ -42,6 +42,7 @@ import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.entity.ProductCodeLink;
 import com.intermanage.backend.product.repository.ProductCodeLinkRepository;
+import com.intermanage.backend.product.repository.ProductCodeRepository;
 import com.intermanage.backend.product.repository.ProductImportRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.store.component.DefaultFolders;
@@ -63,6 +64,8 @@ public class ProductCodeLinkMacroService {
     static final String ARTICLE_SUPPLIER = "538";
     private static final String FILE_LABEL = "Nowe i zmienione artykuły";
     private static final int SIBLING_LIMIT = 12;
+    /** Ile kodów starego artykułu makro próbuje po kolei, szukając nowego kodu priorytetowego. */
+    private static final int OTHER_CODES_LIMIT = 20;
     private static final int EAN_LENGTH = 13;
     private static final int SHORT_EAN_LENGTH = 8;
     private static final String TOPIC = "product-code-links";
@@ -73,6 +76,7 @@ public class ProductCodeLinkMacroService {
     private final ProductCodeLinkRepository links;
     private final ProductCodeLinkService codeLinks;
     private final ProductRepository products;
+    private final ProductCodeRepository productCodes;
     private final ProductImportRepository imports;
     private final SupplierRepository suppliers;
     private final AgentMacroService macros;
@@ -86,7 +90,7 @@ public class ProductCodeLinkMacroService {
     private final ApplicationEventPublisher events;
 
     public ProductCodeLinkMacroService(ProductCodeLinkRepository links, ProductCodeLinkService codeLinks,
-            ProductRepository products, ProductImportRepository imports, SupplierRepository suppliers,
+            ProductRepository products, ProductCodeRepository productCodes, ProductImportRepository imports, SupplierRepository suppliers,
             AgentMacroService macros, AgentMacroJobRepository jobs, StoreAgentService agents,
             DataEntryProductFileService productFiles, StoreFileQueueService fileQueue,
             AgentDataUpdateService dataUpdates, LiveEvents live, TransactionTemplate transaction,
@@ -96,6 +100,7 @@ public class ProductCodeLinkMacroService {
         this.links = links;
         this.codeLinks = codeLinks;
         this.products = products;
+        this.productCodes = productCodes;
         this.imports = imports;
         this.suppliers = suppliers;
         this.macros = macros;
@@ -121,7 +126,7 @@ public class ProductCodeLinkMacroService {
     public List<ProductCodeLinkResponse> createAll(UUID storeId, List<ProductCodeLinkRequest> codes, UUID userId) {
         List<UUID> ids = transaction.execute(status -> codes.stream()
                 .map(code -> codeLinks.create(storeId, code.itm8(), code.ean(), Boolean.TRUE.equals(code.noDeposit()),
-                        code.salePack(), code.priceFactor(), userId).getId())
+                        code.salePack(), code.priceFactor(), Boolean.TRUE.equals(code.moved()), userId).getId())
                 .toList());
         start(storeId, userId);
         return ids.stream().map(id -> codeLinks.get(storeId, id)).toList();
@@ -132,6 +137,14 @@ public class ProductCodeLinkMacroService {
         requeue(storeId, id);
         start(storeId, userId);
         return codeLinks.get(storeId, id);
+    }
+
+    /** „Ponów wszystkie”: nieudane kody razem do jednego makra; wszystkie albo żaden. */
+    public List<ProductCodeLinkResponse> retryAll(UUID storeId, List<UUID> ids, UUID userId) {
+        List<UUID> distinct = ids.stream().distinct().toList();
+        transaction.executeWithoutResult(status -> distinct.forEach(id -> requeue(storeId, id)));
+        start(storeId, userId);
+        return distinct.stream().map(id -> codeLinks.get(storeId, id)).toList();
     }
 
     /** Nieudany kod wraca do czekających, bez zlecania makra ({@link #start}); 409, gdy nie czeka na ponowienie. */
@@ -173,24 +186,37 @@ public class ProductCodeLinkMacroService {
                         ready.stream().map(ProductCodeLink::getItm8).distinct().toList()).stream()
                         .collect(Collectors.toMap(Product::getItm8, Function.identity()));
                 Map<String, List<ProductCodeLink>> grouped = new LinkedHashMap<>();
+                List<ProductCodeLinkMacro.Item> moves = new ArrayList<>();
+                List<ProductCodeLink> moved = new ArrayList<>();
                 for (ProductCodeLink link : ready) {
-                    Product product = byItm8.get(link.getItm8());
-                    if (product == null || product.getEan() == null || product.getEan().isBlank()) {
+                    Product product = link.getArticleEan() == null ? byItm8.get(link.getItm8())
+                            : reported(storeId, link.getArticleEan());
+                    boolean created = link.getArticleEan() != null && product == null;
+                    if (created || link.getMovedFromItm8() != null && product != null && product.getEan() != null
+                            && !product.getEan().isBlank()) {
+                        // Przenoszony kod ma własny krok: gdy nie da się go usunąć ze starego artykułu, odpada tylko on.
+                        moves.add(new ProductCodeLinkMacro.Item(created ? link.getItm8() : product.getItm8(),
+                                created ? link.getArticleEan() : product.getEan(), link.getName(),
+                                List.of(code(link)), created, release(storeId, link)));
+                        moved.add(link);
+                    } else if (product == null || product.getEan() == null || product.getEan().isBlank()) {
                         link.failed("Artykułu " + ProductCodeLinkMacro.key(link.getItm8())
                                 + " nie ma w kartotece z EAN-em, po którym makro otworzy jego kartę");
                     } else {
-                        grouped.computeIfAbsent(link.getItm8(), key -> new ArrayList<>()).add(link);
+                        byItm8.putIfAbsent(product.getItm8(), product);
+                        grouped.computeIfAbsent(product.getItm8(), key -> new ArrayList<>()).add(link);
                     }
                 }
-                if (grouped.isEmpty()) {
+                if (grouped.isEmpty() && moves.isEmpty()) {
                     return;
                 }
-                List<ProductCodeLinkMacro.Item> items = grouped.entrySet().stream().map(entry -> {
+                List<ProductCodeLinkMacro.Item> items = new ArrayList<>(grouped.entrySet().stream().map(entry -> {
                     Product product = byItm8.get(entry.getKey());
                     return new ProductCodeLinkMacro.Item(product.getItm8(), product.getEan(), product.getName(),
-                            entry.getValue().stream().map(link -> new ProductCodeLinkMacro.Code(link.getEan(),
-                                    link.isNoDeposit(), link.getSalePack(), link.getPriceFactor())).toList());
-                }).toList();
+                            entry.getValue().stream().map(ProductCodeLinkMacroService::code).toList());
+                }).toList());
+                items.addAll(moves);
+                moved.forEach(link -> grouped.put(link.getId().toString(), List.of(link)));
                 int count = grouped.values().stream().mapToInt(List::size).sum();
                 boolean sendPrices = grouped.values().stream().flatMap(List::stream)
                         .anyMatch(link -> !pricesLater.contains(link.getId()));
@@ -205,13 +231,47 @@ public class ProductCodeLinkMacroService {
         live.publish(storeId, TOPIC, Map.of());
     }
 
+    private static ProductCodeLinkMacro.Code code(ProductCodeLink link) {
+        return new ProductCodeLinkMacro.Code(link.getEan(), link.isNoDeposit(), link.getSalePack(),
+                link.getPriceFactor());
+    }
+
+    /** Świeżo założony artykuł, gdy raport kartoteki już go ma; {@code null}, gdy jeszcze nie. */
+    private Product reported(UUID storeId, String articleEan) {
+        List<ProductCodeLinkService.CodeOwner> owners = codeLinks.owners(storeId, articleEan);
+        return owners.size() != 1 ? null
+                : products.findByStoreIdAndItm8(storeId, owners.getFirst().itm8()).orElse(null);
+    }
+
+    /**
+     * Usunięcie kodu ze starego artykułu: jego inne zwykłe kody (priorytet, gdy przenoszony kod go ma; bez kodów
+     * promocyjnych, bo mają obniżkę) i wolny losowy EAN, gdy innego kodu nie ma.
+     */
+    private ProductCodeLinkMacro.Release release(UUID storeId, ProductCodeLink link) {
+        String from = link.getMovedFromItm8();
+        if (from == null) {
+            return null;
+        }
+        String moved = ProductCodeLinkMacro.key(link.getEan());
+        List<String> others = productCodes.findCurrentByItm8s(storeId, List.of(from)).stream()
+                .filter(code -> code.getPriceFactor() == null || code.getPriceFactor().compareTo(BigDecimal.ONE) >= 0)
+                .map(code -> ProductCodeLinkMacro.key(code.getEan())).filter(code -> !code.equals(moved)).distinct()
+                .limit(OTHER_CODES_LIMIT).toList();
+        String spare;
+        do {
+            spare = ProductCodeLinkService.spareCode();
+        } while (!codeLinks.owners(storeId, spare).isEmpty());
+        String name = products.findByStoreIdAndItm8(storeId, from).map(Product::getName).orElse(from);
+        return new ProductCodeLinkMacro.Release(from, name, others, spare);
+    }
+
     private static String title(Collection<List<ProductCodeLink>> groups) {
         List<ProductCodeLink> all = groups.stream().flatMap(List::stream).toList();
         if (all.size() == 1) {
             return ProductCodeLinkMacro.TITLE + ": " + ProductCodeLinkMacro.key(all.getFirst().getEan()) + " → "
                     + all.getFirst().getName();
         }
-        return groups.size() == 1 ? ProductCodeLinkMacro.TITLE + " (" + all.size() + ") → " + all.getFirst().getName()
+        return all.stream().map(ProductCodeLink::getItm8).distinct().count() == 1 ? ProductCodeLinkMacro.TITLE + " (" + all.size() + ") → " + all.getFirst().getName()
                 : ProductCodeLinkMacro.TITLE + " (" + all.size() + ")";
     }
 
@@ -263,6 +323,11 @@ public class ProductCodeLinkMacroService {
                             linkedIds.add(link.getId());
                         }
                         case NO_ARTICLE -> {
+                            if (link.getArticleEan() != null) {
+                                link.failed("Nowego artykułu nie ma jeszcze w Mercalys. Ponów, gdy się założy");
+                                failedIds.put(link.getId(), link.getFailure());
+                                break;
+                            }
                             link.noArticle();
                             failedIds.put(link.getId(), "Karta artykułu w Mercalys była pusta");
                         }

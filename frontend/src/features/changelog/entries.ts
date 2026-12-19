@@ -34,6 +34,36 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-19',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Gdy dopinanie kilku kodów EAN się nie uda albo makro zostanie przerwane, wszystkie nieudane kody ponawia jeden przycisk „Ponów wszystkie”. Asystent nie każe już klikać każdego kodu osobno.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Nieudane dopięcia kilku kodów EAN można ponowić jednym przyciskiem „Ponów wszystkie”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent przenosi kod EAN między artykułami: po zatwierdzeniu komputer sklepu usuwa kod ze starego artykułu w Mercalys i dopina go do właściwego. Gdy kod usunięto już ręcznie, tylko go dopina.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Gdy asystent zmienia towar na wagę, komputer sklepu ustawia kg także w multikodach, przy każdym kodzie artykułu. Wcześniej poprawiał tylko kartę i na kasie towar mógł dalej czytać się na sztuki.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Kody EAN i promocyjne można dopiąć do nowego artykułu od razu po założeniu, bez czekania na nowy raport kartoteki.',
+      },
+      {
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'Komputery sklepu',

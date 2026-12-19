@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +34,8 @@ import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.plucard.dto.ArticlePlu;
 import com.intermanage.backend.plucard.service.PluCodeService;
 import com.intermanage.backend.product.entity.Product;
+import com.intermanage.backend.product.entity.ProductCode;
+import com.intermanage.backend.product.repository.ProductCodeRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.promotion.dto.PromotionSetupArticle;
 import com.intermanage.backend.promotion.service.PromotionSetupService;
@@ -81,6 +84,7 @@ public class SaleFixService {
     private final SaleFixLineRepository lines;
     private final PromotionSetupService articles;
     private final ProductRepository products;
+    private final ProductCodeRepository codes;
     private final NomenclatureRepository nomenclatures;
     private final SalesReportService sales;
     private final PluCodeService pluCodes;
@@ -91,13 +95,14 @@ public class SaleFixService {
     private final TransactionTemplate transaction;
 
     public SaleFixService(SaleFixRepository fixes, SaleFixLineRepository lines, PromotionSetupService articles,
-            ProductRepository products, NomenclatureRepository nomenclatures, SalesReportService sales,
+            ProductRepository products, ProductCodeRepository codes, NomenclatureRepository nomenclatures, SalesReportService sales,
             PluCodeService pluCodes, AgentMacroService macros, AppUserRepository users, SaleFixMapper mapper,
             LiveEvents live, TransactionTemplate transaction) {
         this.fixes = fixes;
         this.lines = lines;
         this.articles = articles;
         this.products = products;
+        this.codes = codes;
         this.nomenclatures = nomenclatures;
         this.sales = sales;
         this.pluCodes = pluCodes;
@@ -279,11 +284,28 @@ public class SaleFixService {
         if (previous != null && previous.finishedAt() == null) {
             return;
         }
-        List<SaleFixMacro.Item> items = lines.findBySaleFixIdOrderByPosition(id).stream().map(mapper::toItem).toList();
+        List<SaleFixLine> found = lines.findBySaleFixIdOrderByPosition(id);
+        Map<String, List<ProductCode>> byArticle = codes
+                .findCurrentByItm8s(storeId, found.stream().map(SaleFixLine::getItm8).toList()).stream()
+                .collect(Collectors.groupingBy(ProductCode::getItm8));
+        List<SaleFixMacro.Item> items = found.stream()
+                .map(line -> mapper.toItem(line, unitCodes(line, byArticle.getOrDefault(line.getItm8(), List.of()))))
+                .toList();
         String title = items.size() == 1 ? "Naprawa karty: " + items.getFirst().name()
                 : "Naprawa kart artykułów (" + items.size() + ")";
         fix.sent(macros.saleFix(storeId, title, SaleFixMacro.build(items), items.size(), userId).id());
         fixes.flush();
+    }
+
+    /**
+     * Kody, których jednostkę sprzedaży makro sprawdza w multikodach. Bez kodów producenta z innym opakowaniem niż 1:
+     * to gotowa paczka o stałej wadze, a nie towar ważony.
+     */
+    private static List<String> unitCodes(SaleFixLine line, List<ProductCode> found) {
+        return Stream.concat(Stream.of(line.getEan()), found.stream()
+                .filter(code -> code.getEan().startsWith("2") || code.getSalePack() == null
+                        || code.getSalePack().compareTo(BigDecimal.ONE) == 0)
+                .map(ProductCode::getEan).sorted()).distinct().toList();
     }
 
     /** „Ponów”: całe makro od nowa, bo karty już poprawione tylko sprawdza. */

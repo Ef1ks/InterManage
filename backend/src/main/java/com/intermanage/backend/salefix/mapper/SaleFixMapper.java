@@ -28,5 +28,6 @@ public interface SaleFixMapper {
 
     SaleFixResponse.Result toResult(String itm8, SaleFixMacro.Outcome outcome);
 
-    SaleFixMacro.Item toItem(SaleFixLine line);
+    @Mapping(target = "codes", source = "codes")
+    SaleFixMacro.Item toItem(SaleFixLine line, List<String> codes);
 }

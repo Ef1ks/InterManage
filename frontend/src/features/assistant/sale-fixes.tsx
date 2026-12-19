@@ -133,6 +133,7 @@ function FixFields({ fix }: { fix: SaleFixDraft }) {
           <Field label="Rodzaj sprz." from={saleType(fix.currentSaleType)} to={saleType(fix.saleType)} />
         )}
         <Field label="Jednostka miary" from={fix.currentUnit} to={fix.unit} />
+        {fix.weighed && fix.unit === 'kg' && <Field label="Multikody" from={null} to="kg przy każdym kodzie" />}
         <Field
           label="Przejście na kasy"
           from={fix.currentTillCode === null ? null : till(fix.currentTillCode)}
@@ -187,7 +188,7 @@ export function SaleFixQuestion({
       }
       note={
         canEdit
-          ? 'Komputer sklepu zmieni tylko to, co na karcie się nie zgadza, potem wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
+          ? 'Komputer sklepu zmieni tylko to, co na karcie i w multikodach się nie zgadza, potem wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
           : 'Karty poprawia osoba z edycją Wprowadzania danych.'
       }
     >

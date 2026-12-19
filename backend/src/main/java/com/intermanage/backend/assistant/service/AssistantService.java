@@ -315,7 +315,7 @@ public class AssistantService {
         }
         StringBuilder text = new StringBuilder(message.getContent());
         Set<AssistantQuestionKind> answered = message.getAnswered();
-        for (AssistantCodeProposal proposal : withLinks(storeId, proposals(message))) {
+        for (AssistantCodeProposal proposal : withLinks(storeId, message)) {
             String pack = proposal.salePack() == null ? ""
                     : ", opakowanie " + proposal.salePack().stripTrailingZeros().toPlainString();
             text.append(proposal.priceFactor() != null
@@ -653,7 +653,8 @@ public class AssistantService {
                 ze wszystkimi artykułami naraz. sold_by = jak towar ma się sprzedawać według osoby („na szt zamiast \
                 kg” = weight); gdy tego nie powiedziała, puste. Po zatwierdzeniu makro sprawdza kartę na żywo, poprawia \
                 w Mercalys jednostkę miary, Rodzaj sprz. (towar na wagę ma mieć tradycyjny, także cukierki luz), Przejście \
-                na kasy i VAT 0, drukuje oczekujące etykiety i wysyła ceny na \
+                na kasy, VAT 0 i jednostkę sprzedaży w multikodach (towar na wagę ma mieć kg przy każdym kodzie, bo z multikodu \
+                bierze ją kasa), drukuje oczekujące etykiety i wysyła ceny na \
                 kasy. Napisz krótko, co wygląda źle (kartoteka jest z ostatniego raportu). Przy blocked zapytaj przez \
                 ask_choice, czy na pewno odblokować sprzedaż, i po potwierdzeniu wywołaj z unblock = true. Przy \
                 vatUnknown zapytaj o stawkę VAT przez ask_choice (5%%, 8%%, 23%%) i wywołaj jeszcze raz z vat_percent; \
@@ -698,6 +699,20 @@ public class AssistantService {
                 wybiera artykuł), a potem kod w Mercalys dopina makro na komputerze sklepu. Sam niczego nie \
                 zapisujesz: nie pisz, że kod jest dopięty. Na „tak, dopnij” wywołaj propose_code_link jeszcze raz i \
                 poproś o kliknięcie „Tak, dopnij”.
+                - Kilka kodów zawsze zatwierdza się razem: nowe jednym „Tak, dopnij wszystkie” nad polem tekstu, a \
+                nieudane (makro przerwane albo anulowane) jednym „Ponów wszystkie” pod kafelkami kodów. Na „spróbuj \
+                jeszcze raz”, „wszystkie jednym przyciskiem” wywołaj w jednym kroku propose_code_link dla każdego kodu, \
+                też nieudanego, i wskaż właściwy przycisk. Nigdy nie pisz, że kody trzeba klikać pojedynczo albo \
+                dopinać ręcznie w Mercalys, nawet jeśli tak było wcześniej w rozmowie.
+                - „Przenieś kod”, „usuń kod z tamtego i przypnij do tego”, „już usunąłem, przypnij”: od razu wywołaj \
+                propose_code_link dla właściwego artykułu z move = true. Komputer sklepu usunie kod ze starego artykułu \
+                w Mercalys (jeśli jeszcze tam jest) i dopnie go do właściwego. Nasze dane pokazują zmiany z Mercalys \
+                dopiero po pobraniu multikodów, więc gdy osoba pisze, że kod usunęła, uwierz jej. Nie odmawiaj i nie \
+                każ czekać na dane ani robić tego ręcznie. Samego usunięcia, bez nowego artykułu, nie robisz.
+                - Artykuł założony przed chwilą może nie mieć jeszcze ITM8 (newArticles w find_articles, newArticle w \
+                check_code). To prawdziwy artykuł: kody EAN i promocyjne dopinaj do niego od razu, podając jego EAN \
+                zamiast ITM8. Nie każ czekać na raport kartoteki. Kod PLU, promocję i poprawę karty zlecisz dopiero, \
+                gdy artykuł będzie w kartotece: wtedy powiedz to wprost.
                 - Gdy narzędzie zwróci packChoice, kody artykułu mają różne opakowania (np. 1 = cały 4-pak, 0,25 = \
                 pojedyncza puszka). Zapytaj osobę, czy kod jest dla całego opakowania, czy pojedynczej sztuki (podaj \
                 opcje z nazwami kodów), i dopiero po odpowiedzi wywołaj narzędzie jeszcze raz z pack.
@@ -762,7 +777,7 @@ public class AssistantService {
         List<AssistantToolCall> calls = message.getToolCalls() == null ? List.of()
                 : json.readValue(message.getToolCalls(), CALLS);
         return mapper.toMessage(message, photoIds, cards,
-                withLinks(storeId, proposals(message)),
+                withLinks(storeId, message),
                 withOrders(storeId, newArticles(message)), withRequests(storeId, pluCodes(message)),
                 withPromotions(storeId, promotions(message)),
                 withSaleFixes(storeId, saleFixProposals(message)),
@@ -770,10 +785,20 @@ public class AssistantService {
                 reports(message), tables(message), calls);
     }
 
-    private List<AssistantCodeProposal> withLinks(UUID storeId, List<AssistantCodeProposal> proposals) {
+    /**
+     * Zlecenie kodu zakończone przed propozycją i do innego artykułu jej nie dotyczy: kod przenosi się teraz gdzie
+     * indziej, więc pytanie ma dalej czekać na odpowiedź.
+     */
+    private List<AssistantCodeProposal> withLinks(UUID storeId, AssistantMessage message) {
+        List<AssistantCodeProposal> proposals = proposals(message);
         Map<String, ProductCodeLinkResponse> links = codeLinks.byEans(storeId,
                 proposals.stream().map(AssistantCodeProposal::ean).distinct().toList());
-        return proposals.stream().map(proposal -> proposal.withLink(links.get(proposal.ean()))).toList();
+        return proposals.stream().map(proposal -> {
+            ProductCodeLinkResponse link = links.get(proposal.ean());
+            boolean earlier = link != null && link.status() == ProductCodeLinkResponse.Status.DONE
+                    && !link.itm8().equals(proposal.itm8()) && link.createdAt().isBefore(message.getCreatedAt());
+            return proposal.withLink(earlier ? null : link);
+        }).toList();
     }
 
     private List<AssistantPluProposal> withRequests(UUID storeId, List<AssistantPluProposal> proposals) {

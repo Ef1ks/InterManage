@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -29,9 +30,11 @@ import com.intermanage.backend.product.dto.ProductCodeLinkResponse.Status;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.entity.ProductCode;
 import com.intermanage.backend.product.entity.ProductCodeLink;
+import com.intermanage.backend.product.entity.ProductDraft;
 import com.intermanage.backend.product.mapper.ProductCodeLinkMapper;
 import com.intermanage.backend.product.repository.ProductCodeLinkRepository;
 import com.intermanage.backend.product.repository.ProductCodeRepository;
+import com.intermanage.backend.product.repository.ProductDraftRepository;
 import com.intermanage.backend.product.repository.ProductImportRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.repository.ProductSearch;
@@ -75,6 +78,28 @@ public class ProductCodeLinkService {
     public record CodeOwner(String itm8, String name) {
     }
 
+    /**
+     * Artykuł, do którego dopina się kody. Świeżo założony ({@code product} puste) nie ma jeszcze ITM8: do raportu
+     * kartoteki zastępuje go {@code articleEan}, także w polu {@code itm8}.
+     */
+    public record Target(String itm8, String name, String brand, Short depositCode, String articleEan,
+            Product product) {
+
+        static Target of(Product product) {
+            return new Target(product.getItm8(), product.getName(), product.getBrand(), product.getDepositCode(), null,
+                    product);
+        }
+
+        static Target of(ProductDraft draft) {
+            String ean = thirteen(draft.getEan());
+            return new Target(ean, draft.getName(), draft.getBrand(), null, ean, null);
+        }
+
+        public boolean isNew() {
+            return product == null;
+        }
+    }
+
     /** Opakowanie, w którym artykuł ma kody: wartość „Opak. sprzedaż”, przykładowy kod i jego nazwa. */
     public record PackOption(BigDecimal pack, String ean, String name) {
     }
@@ -93,7 +118,7 @@ public class ProductCodeLinkService {
      * którego robić kody (wtedy {@code codes} puste). {@code baseEan}: kod, z którego powstały kody, {@code pack}: jego
      * opakowanie (puste = nieznane).
      */
-    public record PromoPlan(Product product, String baseEan, BigDecimal pack, List<PackOption> packs,
+    public record PromoPlan(Target product, String baseEan, BigDecimal pack, List<PackOption> packs,
             List<PromoCode> codes) {
     }
 
@@ -120,15 +145,18 @@ public class ProductCodeLinkService {
     private final ProductRepository products;
     private final ProductCodeRepository productCodes;
     private final ProductImportRepository imports;
+    private final ProductDraftRepository drafts;
     private final AppUserRepository users;
     private final StoreRepository stores;
     private final ProductCodeLinkMapper mapper;
     private final ApplicationEventPublisher events;
 
     public ProductCodeLinkService(ProductCodeLinkRepository links, ProductRepository products,
-            ProductCodeRepository productCodes, ProductImportRepository imports, AppUserRepository users,
+            ProductCodeRepository productCodes, ProductImportRepository imports, ProductDraftRepository drafts,
+            AppUserRepository users,
             StoreRepository stores, ProductCodeLinkMapper mapper, ApplicationEventPublisher events) {
         this.events = events;
+        this.drafts = drafts;
         this.stores = stores;
         this.links = links;
         this.products = products;
@@ -445,30 +473,84 @@ public class ProductCodeLinkService {
      * producenta tylko jako wzór (7 cyfr i zera).
      */
     @Transactional(readOnly = true)
-    public Product check(UUID storeId, String itm8, String ean) {
-        return check(storeId, itm8, ean, false);
+    public Target check(UUID storeId, String itm8, String ean) {
+        return check(storeId, itm8, ean, false, false);
+    }
+
+    /**
+     * {@code moved}: kod przenosi się z innego artykułu, więc tamten nie blokuje dopięcia. Makro najpierw usuwa go
+     * tam w Mercalys, a gdy osoba już to zrobiła (dane sklepu są sprzed tej zmiany), tylko dopina.
+     */
+    @Transactional(readOnly = true)
+    public Target check(UUID storeId, String itm8, String ean, boolean moved) {
+        return check(storeId, itm8, ean, false, moved);
     }
 
     /** {@code storeCode}: wolny kod 24 sklepu, który serwer sam dopina do artykułu na prośbę o kod PLU. */
-    private Product check(UUID storeId, String itm8, String ean, boolean storeCode) {
+    private Target check(UUID storeId, String itm8, String ean, boolean storeCode, boolean moved) {
         if (!isOfficial(ean) && !ScaleCode.isProducerTemplate(ean) && !(storeCode && ScaleCode.isStoreCode(ean))) {
             throw ApiException.badRequest("Kod " + ean + " to kod wagi albo sklepu (zaczyna się od 2). "
                     + "Takiego kodu nie dopina się do artykułu");
         }
         String code = itm8.strip();
         String padded = code.length() < ITM8_LENGTH ? "0".repeat(ITM8_LENGTH - code.length()) + code : code;
-        Product product = products.findByStoreIdAndItm8(storeId, padded)
-                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu " + code));
-        if (!inReport(product, newestReport(storeId))) {
+        Product product = products.findByStoreIdAndItm8(storeId, padded).orElse(null);
+        Target target = product != null ? Target.of(product) : storeCode ? null : newArticle(storeId, code);
+        if (target == null) {
+            throw ApiException.notFound("W kartotece nie ma artykułu " + code);
+        }
+        if (product != null && !inReport(product, newestReport(storeId))) {
             throw ApiException.conflict("Artykułu " + product.getName()
                     + " nie ma w najnowszym raporcie kartoteki (usunięty w Mercalys)");
         }
+        if (!storeCode) {
+            drafts.findPendingByEans(storeId, List.of(key(ean))).stream().findFirst().ifPresent(draft -> {
+                throw ApiException.conflict("Kod " + ean + " jest głównym kodem świeżo założonego artykułu "
+                        + draft.getName());
+            });
+        }
         for (CodeOwner owner : owners(storeId, ean)) {
-            throw ApiException.conflict(owner.itm8().equals(padded)
+            boolean own = owner.itm8().equals(padded);
+            if (moved && !own) {
+                continue;
+            }
+            throw ApiException.conflict(own
                     ? "Kod " + ean + " jest już przy artykule " + owner.name()
                     : "Kod " + ean + " ma już inny artykuł: " + owner.name() + " (ITM8 " + owner.itm8() + ")");
         }
-        return product;
+        return target;
+    }
+
+    /** Artykuł założony po ostatnim raporcie kartoteki, po swoim EAN-ie; {@code null}, gdy takiego nie ma. */
+    @Transactional(readOnly = true)
+    public Target newArticle(UUID storeId, String ean) {
+        String digits = ean == null ? "" : ean.replaceAll("\\D", "");
+        return digits.isEmpty() ? null : drafts.findPendingByEans(storeId, List.of(key(digits))).stream().findFirst()
+                .map(Target::of).orElse(null);
+    }
+
+    /**
+     * Artykuły założone w Mercalys, których nie ma jeszcze w raporcie kartoteki, pasujące do zapytania: EAN albo
+     * wszystkie słowa w nazwie i marce.
+     */
+    @Transactional(readOnly = true)
+    public List<Target> newArticles(UUID storeId, String query) {
+        String text = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
+        if (text.isEmpty()) {
+            return List.of();
+        }
+        List<String> words = List.of(text.split("\\s+"));
+        return drafts.findPending(storeId).stream().filter(draft -> {
+            String name = ((draft.getName() == null ? "" : draft.getName()) + " "
+                    + (draft.getBrand() == null ? "" : draft.getBrand())).toLowerCase(Locale.ROOT);
+            return key(draft.getEan()).equals(key(text)) || words.stream().allMatch(name::contains);
+        }).limit(SIMILAR_LIMIT).map(Target::of).toList();
+    }
+
+    /** Artykuł, który ma kod teraz, inny niż {@code itm8}; {@code null}, gdy żaden. */
+    @Transactional(readOnly = true)
+    public CodeOwner otherOwner(UUID storeId, String itm8, String ean) {
+        return owners(storeId, ean).stream().filter(owner -> !owner.itm8().equals(itm8)).findFirst().orElse(null);
     }
 
     /** Zlecenia sklepu: najpierw czekające, potem dopięte. */
@@ -492,18 +574,18 @@ public class ProductCodeLinkService {
     /** Zlecenie dopięcia; makro rusza osobno ({@code ProductCodeLinkMacroService.start}). */
     @Transactional
     public ProductCodeLink create(UUID storeId, String itm8, String rawEan, boolean noDeposit, UUID userId) {
-        return create(storeId, itm8, rawEan, noDeposit, null, null, userId);
+        return create(storeId, itm8, rawEan, noDeposit, null, null, false, userId);
     }
 
     /**
      * Zlecenie z opakowaniem ({@code salePack}) i współczynnikiem ceny kodu promocyjnego ({@code priceFactor}); kod
-     * promocyjny musi mieć współczynnik zgodny ze swoim początkiem (30… = 0,7).
+     * promocyjny musi mieć współczynnik zgodny ze swoim początkiem (30… = 0,7). {@code moved}: jak w {@link #check}.
      */
     @Transactional
     public ProductCodeLink create(UUID storeId, String itm8, String rawEan, boolean noDeposit, BigDecimal salePack,
-            BigDecimal priceFactor, UUID userId) {
+            BigDecimal priceFactor, boolean moved, UUID userId) {
         String ean = linkCode(rawEan);
-        Product product = check(storeId, itm8, ean);
+        Target product = check(storeId, itm8, ean, moved);
         BigDecimal factor = priceFactor == null || priceFactor.compareTo(BigDecimal.ONE) >= 0 ? null
                 : priceFactor.setScale(3, RoundingMode.HALF_UP);
         if (factor != null && factor.compareTo(factor(Integer.parseInt(ean.substring(0, 2)))) != 0) {
@@ -512,9 +594,10 @@ public class ProductCodeLinkService {
                     + " (obniżka o " + ean.substring(0, 2) + "%), a nie " + factor.stripTrailingZeros().toPlainString());
         }
         requireFree(storeId, ean, null);
-        return links.saveAndFlush(new ProductCodeLink(storeId, product.getItm8(), ean, product.getName(), noDeposit,
+        CodeOwner owner = moved ? otherOwner(storeId, product.itm8(), ean) : null;
+        return links.saveAndFlush(new ProductCodeLink(storeId, product.itm8(), ean, product.name(), noDeposit,
                 salePack == null ? null : salePack.setScale(3, RoundingMode.HALF_UP), factor,
-                users.getReferenceById(userId)));
+                owner == null ? null : owner.itm8(), product.articleEan(), users.getReferenceById(userId)));
     }
 
     /**
@@ -524,9 +607,9 @@ public class ProductCodeLinkService {
     @Transactional
     public ProductCodeLink createStoreCode(UUID storeId, String itm8, String ean, UUID userId) {
         String code = "0".repeat(Math.max(0, EAN_LENGTH - ean.strip().length())) + ean.strip();
-        Product product = check(storeId, itm8, code, true);
+        Target product = check(storeId, itm8, code, true, false);
         requireFree(storeId, code, null);
-        return links.saveAndFlush(new ProductCodeLink(storeId, product.getItm8(), code, product.getName(), false, null,
+        return links.saveAndFlush(new ProductCodeLink(storeId, product.itm8(), code, product.name(), false, null,
                 null, users.getReferenceById(userId)));
     }
 
@@ -542,6 +625,15 @@ public class ProductCodeLinkService {
                     + "%, bez 20-29% (kod zaczynałby się od 2 jak kod wagi albo sklepu)");
         }
         String body = "%02d".formatted(percent) + baseEan.substring(2, EAN_LENGTH - 1);
+        return body + checkDigit(body);
+    }
+
+    /**
+     * Losowy poprawny EAN-13 dla artykułu, któremu zabiera się jedyny kod. Początek 17 nie jest przydzielony żadnemu
+     * krajowi GS1, więc takiego kodu nie ma na żadnym opakowaniu.
+     */
+    static String spareCode() {
+        String body = "17" + "%010d".formatted(ThreadLocalRandom.current().nextLong(10_000_000_000L));
         return body + checkDigit(body);
     }
 
@@ -573,13 +665,13 @@ public class ProductCodeLinkService {
      */
     @Transactional(readOnly = true)
     public PromoPlan promoPlan(UUID storeId, String rawCode, List<Integer> percents, BigDecimal pack) {
-        Product product = article(storeId, rawCode);
-        if (!inReport(product, newestReport(storeId))) {
-            throw ApiException.conflict("Artykułu " + product.getName()
+        Target product = article(storeId, rawCode);
+        if (!product.isNew() && !inReport(product.product(), newestReport(storeId))) {
+            throw ApiException.conflict("Artykułu " + product.name()
                     + " nie ma w najnowszym raporcie kartoteki (usunięty w Mercalys)");
         }
-        List<ProductCode> codes = baseCodes(storeId, product.getItm8());
-        List<PackOption> packs = packs(storeId, product.getItm8());
+        List<ProductCode> codes = baseCodes(storeId, product.itm8());
+        List<PackOption> packs = packs(storeId, product.itm8());
         ProductCode base;
         if (pack == null) {
             if (packs.size() > 1) {
@@ -588,14 +680,15 @@ public class ProductCodeLinkService {
             base = codes.isEmpty() ? null : codes.getFirst();
         } else {
             base = codes.stream().filter(code -> pack(code).compareTo(pack) == 0).findFirst()
-                    .orElseThrow(() -> ApiException.badRequest("Artykuł " + product.getName()
+                    .orElseThrow(() -> ApiException.badRequest("Artykuł " + product.name()
                             + " nie ma kodu z opakowaniem " + pack.stripTrailingZeros().toPlainString()));
         }
-        String baseEan = base != null ? base.getEan() : product.getEan();
+        String baseEan = base != null ? base.getEan()
+                : product.isNew() ? product.articleEan() : product.product().getEan();
         String digits = baseEan == null ? "" : baseEan.strip().replaceFirst("^0+(?=\\d{13}$)", "");
         if (digits.length() != EAN_LENGTH || !isOfficial(digits)) {
             throw ApiException.conflict("Kod " + (baseEan == null ? "artykułu" : baseEan.strip()) + " artykułu "
-                    + product.getName() + " nie jest 13-cyfrowym EAN-em, więc nie powstaną z niego kody promocyjne");
+                    + product.name() + " nie jest 13-cyfrowym EAN-em, więc nie powstaną z niego kody promocyjne");
         }
         List<Integer> asked = percents == null || percents.isEmpty() ? DEFAULT_PERCENTS
                 : percents.stream().distinct().sorted().toList();
@@ -609,7 +702,7 @@ public class ProductCodeLinkService {
             ProductCodeLinkResponse link = waiting.get(ean);
             PromoState state;
             String owner = null;
-            if (found.stream().anyMatch(other -> other.itm8().equals(product.getItm8()))) {
+            if (found.stream().anyMatch(other -> other.itm8().equals(product.itm8()))) {
                 state = PromoState.PRESENT;
             } else if (!found.isEmpty()) {
                 state = PromoState.OTHER_ARTICLE;
@@ -626,7 +719,7 @@ public class ProductCodeLinkService {
     }
 
     /** Artykuł po kodzie z kartoteki albo multikodów, a bez takiego kodu po ITM8. */
-    private Product article(UUID storeId, String rawCode) {
+    private Target article(UUID storeId, String rawCode) {
         String code = rawCode == null ? "" : rawCode.replaceAll("\\s", "");
         if (!code.matches("\\d{1,14}")) {
             throw ApiException.badRequest("Podaj EAN albo ITM8 artykułu (same cyfry)");
@@ -640,11 +733,15 @@ public class ProductCodeLinkService {
                         + ". Podaj ITM8");
             }
             if (found.size() == 1) {
-                return products.findByStoreIdAndItm8(storeId, found.getFirst().itm8()).orElseThrow();
+                return Target.of(products.findByStoreIdAndItm8(storeId, found.getFirst().itm8()).orElseThrow());
+            }
+            Target created = newArticle(storeId, code);
+            if (created != null) {
+                return created;
             }
         }
         String padded = code.length() < ITM8_LENGTH ? "0".repeat(ITM8_LENGTH - code.length()) + code : code;
-        return products.findByStoreIdAndItm8(storeId, padded)
+        return products.findByStoreIdAndItm8(storeId, padded).map(Target::of)
                 .orElseThrow(() -> ApiException.notFound("Kodu " + code + " nie ma przy żadnym artykule sklepu"));
     }
 
@@ -747,7 +844,9 @@ public class ProductCodeLinkService {
 
     private static boolean confirmed(ProductCodeLink link, Map<String, List<CodeOwner>> owners) {
         return owners.getOrDefault(key(link.getEan()), List.of()).stream()
-                .anyMatch(owner -> owner.itm8().equals(link.getItm8()));
+                // Nowy artykuł dostał ITM8 dopiero w raporcie: kod był wolny, więc ma go teraz właśnie on.
+                .anyMatch(owner -> link.getArticleEan() != null ? !owner.itm8().equals(link.getMovedFromItm8())
+                        : owner.itm8().equals(link.getItm8()));
     }
 
     private Map<String, List<CodeOwner>> owners(UUID storeId, Collection<String> eans) {

@@ -106,6 +106,10 @@ public class SaleFixLine {
         return name;
     }
 
+    public boolean isWeighed() {
+        return weighed;
+    }
+
     public Integer getSaleType() {
         return saleType == null ? null : saleType.intValue();
     }

@@ -22,6 +22,7 @@ import com.intermanage.backend.product.dto.CodeLinkArticleRequest;
 import com.intermanage.backend.product.dto.ProductCodeLinkBatchRequest;
 import com.intermanage.backend.product.dto.ProductCodeLinkRequest;
 import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
+import com.intermanage.backend.product.dto.ProductCodeLinkRetryRequest;
 import com.intermanage.backend.product.service.ProductCodeLinkMacroService;
 import com.intermanage.backend.product.service.ProductCodeLinkService;
 
@@ -68,6 +69,14 @@ public class ProductCodeLinkController {
             @Valid @RequestBody ProductCodeLinkBatchRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return macro.createAll(storeId, request.codes(), principal.getId());
+    }
+
+    @PostMapping("/retry")
+    @PreAuthorize(EDIT)
+    public List<ProductCodeLinkResponse> retryAll(@PathVariable UUID storeId,
+            @Valid @RequestBody ProductCodeLinkRetryRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macro.retryAll(storeId, request.ids(), principal.getId());
     }
 
     @PostMapping("/{id}/retry")
