@@ -49,14 +49,18 @@ function Title({ children }: { children: ReactNode }) {
   return <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{children}</Text>
 }
 
-function ArticleName({ article }: { article: { itm8: string; name: string | null; brand?: string | null } }) {
+function ArticleName({
+  article,
+}: {
+  article: { itm8: string; name: string | null; brand?: string | null; newArticle?: boolean | null }
+}) {
   const t = useTheme()
   return (
     <View style={{ flexShrink: 1, gap: 1 }}>
       <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>
         {[article.name ?? article.itm8, article.brand].filter(Boolean).join(' - ')}
       </Text>
-      <Muted>ITM8 {article.itm8}</Muted>
+      <Muted>{article.newArticle ? `Nowy artykuł, EAN ${article.itm8}` : `ITM8 ${article.itm8}`}</Muted>
     </View>
   )
 }
@@ -108,6 +112,7 @@ type CodeGroup = { ean: string; proposals: CodeProposal[]; link: CodeLink | null
 
 /** Kody z odpowiedzi: zatwierdzone ze stanem makra, pozostałe w jednym pytaniu z jednym „Tak”. */
 export function CodeProposals({ proposals }: { proposals: CodeProposal[] }) {
+  const { storeId, canEdit, busy, run } = useProposals()
   const byEan = new Map<string, CodeProposal[]>()
   for (const proposal of proposals) byEan.set(proposal.ean, [...(byEan.get(proposal.ean) ?? []), proposal])
   const groups: CodeGroup[] = [...byEan].map(([ean, group]) => ({
@@ -116,9 +121,19 @@ export function CodeProposals({ proposals }: { proposals: CodeProposal[] }) {
     link: group.find((proposal) => proposal.link)?.link ?? null,
   }))
   const pending = groups.filter((group) => !group.link)
+  const failed = groups.flatMap(({ link }) => (link?.status === 'FAILED' ? [link.id] : []))
+  const retryKey = `kody-ponow:${failed[0] ?? ''}`
   return (
     <>
       {groups.map((group) => (group.link ? <LinkedCode key={group.ean} group={group} link={group.link} /> : null))}
+      {canEdit && failed.length > 1 ? (
+        <Button
+          title={`Ponów wszystkie (${failed.length})`}
+          loading={busy === retryKey}
+          disabled={busy !== null && busy !== retryKey}
+          onPress={() => run(retryKey, () => proposalApi.retryLinks(storeId, failed))}
+        />
+      ) : null}
       {pending.length > 0 ? <CodeQuestion groups={pending} /> : null}
     </>
   )
@@ -199,6 +214,11 @@ function CodeQuestion({ groups }: { groups: CodeGroup[] }) {
           ) : (
             <ArticleName article={group.proposals[0]} />
           )}
+          {pick(group).movedFrom ? (
+            <Text style={{ color: t.text, fontSize: 14, lineHeight: 19 }}>
+              Komputer sklepu usunie ten kod z artykułu {pick(group).movedFrom} i dopnie go tutaj.
+            </Text>
+          ) : null}
         </View>
       ))}
       {canEdit ? (
@@ -218,6 +238,7 @@ function CodeQuestion({ groups }: { groups: CodeGroup[] }) {
                   noDeposit: noDeposit(group),
                   salePack: pick(group).salePack,
                   priceFactor: pick(group).priceFactor,
+                  moved: !!pick(group).movedFrom,
                 })),
               ),
             )

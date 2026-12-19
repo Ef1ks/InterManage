@@ -57,6 +57,10 @@ export type CodeProposal = {
   /** Współczynnik ceny kodu promocyjnego (kod 30… = obniżka o 30% = 0,7); puste = zwykły kod. */
   priceFactor: number | null
   manual: boolean | null
+  /** Artykuł, z którego kod się przenosi. */
+  movedFrom: string | null
+  /** Artykuł założony po ostatnim raporcie kartoteki: `itm8` to na razie jego EAN. */
+  newArticle: boolean | null
   link: CodeLink | null
 }
 
@@ -331,10 +335,13 @@ export const proposalApi = {
       noDeposit: boolean
       salePack: number | null
       priceFactor: number | null
+      moved: boolean
     }[],
   ) => api<CodeLink[]>(`/stores/${storeId}/product-code-links/batch`, { method: 'POST', json: { codes } }),
   retryLink: (storeId: string, id: string) =>
     api<CodeLink>(`/stores/${storeId}/product-code-links/${id}/retry`, { method: 'POST' }),
+  retryLinks: (storeId: string, ids: string[]) =>
+    api<CodeLink[]>(`/stores/${storeId}/product-code-links/retry`, { method: 'POST', json: { ids } }),
   markLinked: (storeId: string, id: string, done: boolean) =>
     api<CodeLink>(`/stores/${storeId}/product-code-links/${id}/done`, { method: done ? 'POST' : 'DELETE' }),
   cancelLink: (storeId: string, id: string) =>

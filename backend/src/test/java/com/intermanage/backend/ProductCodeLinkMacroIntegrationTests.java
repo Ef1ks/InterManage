@@ -159,6 +159,42 @@ class ProductCodeLinkMacroIntegrationTests {
                 .isEqualTo("Dopięcie kodów (2) → WODKA SMAKOWA MIX 0,5L");
     }
 
+    /** Przeniesienie: makro usuwa kod ze starego artykułu, a dopiero potem dopina do właściwego. */
+    @Test
+    void movedCodeIsRemovedFromOldArticleFirst() throws Exception {
+        String other = "5900398100106";
+        String body = mvc.perform(post(links("/batch")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codes\":[{\"itm8\":\"" + MIX + "\",\"ean\":\"" + other + "\",\"moved\":true}]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].inMacro").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String macro = jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class,
+                jobOf(JsonPath.read(body, "$[0].id")));
+        assertThat(macro).containsSubsequence(
+                "WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a" + other + "{Enter}",
+                "WEBIFVALUE|Mercalys|txtZ1_CodeITM_TxtBox|^0*61000002$|",
+                "WEBIFVALUE|Mercalys|chkZ04_Prioritaire_CheckBox1|^tak$|",
+                "WEBKEY|Mercalys|txtZ02_CodeEAN_TxtBox|^a17",
+                "WEBCLICK|Mercalys|btnB2_Supprimer_LnkBouton",
+                "IFDIALOG|Les Mousquetaires|usun|Oui|",
+                "WEBKEY|Mercalys|txtZ4_CodeEAN_TxtBox|^a" + MIX_EAN + "{Enter}",
+                "WEBKEY|Mercalys|txtZ02_CodeEAN_TxtBox|^a" + other + "{Tab}");
+        // Każdy przeskok ma swoją etykietę dalej w makrze.
+        String[] lines = macro.split("\r\n");
+        for (int i = 0; i < lines.length; i++) {
+            String[] parts = lines[i].split("\\|", -1);
+            String label = switch (parts[0]) {
+                case "WEBIFSEEN" -> parts[3];
+                case "WEBIFVALUE", "IFDIALOG", "WEBIFDBLROW" -> parts[4];
+                default -> null;
+            };
+            if (label != null) {
+                assertThat(java.util.List.of(lines).subList(i, lines.length)).contains("LABEL|" + label);
+            }
+        }
+    }
+
     @Test
     void skippedCodeWaitsForRetryWithReason() throws Exception {
         String linkId = create(CHERRY);
@@ -181,6 +217,38 @@ class ProductCodeLinkMacroIntegrationTests {
                 .andExpect(jsonPath("$.status").value("WAITING"))
                 .andExpect(jsonPath("$.inMacro").value(true));
         assertThat(jobOf(linkId)).isNotEqualTo(job);
+    }
+
+    /** Przerwane makro kilku kodów: „Ponów wszystkie” zleca je razem jednym makrem. */
+    @Test
+    void interruptedCodesRetryTogether() throws Exception {
+        String body = mvc.perform(post(links("/batch")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codes\":[{\"itm8\":\"" + MIX + "\",\"ean\":\"" + CHERRY + "\"},"
+                                + "{\"itm8\":\"" + MIX + "\",\"ean\":\"" + LEMON + "\"}]}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String first = JsonPath.read(body, "$[0].id");
+        String second = JsonPath.read(body, "$[1].id");
+        String job = jobOf(first);
+        String ids = "{\"ids\":[\"" + first + "\",\"" + second + "\"]}";
+        // Makro jeszcze trwa: nie ma czego ponawiać.
+        mvc.perform(post(links("/retry")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(ids)).andExpect(status().isConflict());
+
+        agentPost(agent, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+        agentPost(agent, "/macro-jobs/" + job + "/finish", "{\"ok\":false,\"message\":\"Przerwane\"}")
+                .andExpect(status().isNoContent());
+        await(() -> jdbc.queryForObject("select count(*) = 2 from product_code_links where store_id = ?::uuid "
+                + "and failure is not null and job_id is null", Boolean.class, storeId));
+
+        poll(agent);
+        mvc.perform(post(links("/retry")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(ids))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].inMacro").value(true))
+                .andExpect(jsonPath("$[1].inMacro").value(true));
+        assertThat(jobOf(first)).isEqualTo(jobOf(second)).isNotEqualTo(job);
     }
 
     @Test
@@ -239,7 +307,7 @@ class ProductCodeLinkMacroIntegrationTests {
 
         ProductCodeLinkService.PromoPlan plan = codeLinks.promoPlan(UUID.fromString(storeId), MIX_EAN, List.of(),
                 null);
-        assertThat(plan.product().getItm8()).isEqualTo(MIX);
+        assertThat(plan.product().itm8()).isEqualTo(MIX);
         assertThat(plan.packs()).isEmpty();
         assertThat(plan.codes()).extracting(ProductCodeLinkService.PromoCode::ean)
                 .containsExactly("3000398100013", "5000398100011", "7000398100019");

@@ -102,6 +102,8 @@ class SaleFixIntegrationTests {
 
     @Test
     void weighedArticleGetsKilogramsAndScaleAndOneYesMakesOneMacro() throws Exception {
+        multicode(HERRING, "3001752110088", "1");
+        multicode(HERRING, "5901752110999", "0.2");
         String reply = propose("{\"code\":\"5901752110083\",\"sold_by\":\"weight\"}", "{\"code\":\"61462143\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer.saleFixProposals", hasSize(2)))
@@ -132,6 +134,12 @@ class SaleFixIntegrationTests {
         // Po zmianie rodzaju sprzedaży pytanie Mercalys dostaje „Tak”, zanim makro ruszy dalej.
         assertThat(macro).contains("lstZ12_TypeVente_TxtBox|^a2{Tab}\r\n"
                 + "WEBDIALOG|Les Mousquetaires|modyfikacja typu|Oui|5000\r\nWEBVALUE|Mercalys|lstZ12_TypeVente_TxtBox");
+        // Kasa bierze jednostkę z multikodu: kg na kodzie priorytetowym i na kodzie promocyjnym, nie na stałej paczce.
+        assertThat(macro).containsSubsequence("WEBCLICK|Mercalys|lnkZ4_CodeEAN_LnkAviso",
+                "WEBIFDBLROW|Mercalys|dgDetail|%PRIO%|", "WEBKEY|Mercalys|lstZ05_Unite_TxtBox|^a2{Tab}",
+                "IFDIALOG|Les Mousquetaires|zachowa|Oui|", "WEBIFDBLROW|Mercalys|dgDetail|3001752110088|",
+                "WEBKEY|Mercalys|lstZ05_Unite_TxtBox|^a2{Tab}", "WEBLABELS")
+                .doesNotContain("dgDetail|5901752110999|");
         assertThat(macro.indexOf("WEBLABELS")).isLessThan(macro.indexOf("WEBTILLS"));
         assertRunnable(macro);
 
@@ -199,7 +207,8 @@ class SaleFixIntegrationTests {
                 .andExpect(jsonPath(FIX + "vatCode").value(6)).andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(create(owner, "[" + ordered(reply, 0) + "]").andReturn().getResponse()
                 .getContentAsString(), "$.id");
-        assertThat(macro(id)).contains("txnZ26_PoidsVolume_TxtBox|^a0,2{Tab}", "lstZ43_PassageCaisse_TxtBox|^a2{Tab}");
+        assertThat(macro(id)).contains("txnZ26_PoidsVolume_TxtBox|^a0,2{Tab}", "lstZ43_PassageCaisse_TxtBox|^a2{Tab}",
+                "ustaw mu sztuki ręcznie").doesNotContain("WEBKEY|Mercalys|lstZ05_Unite_TxtBox");
 
         // Z rotacją i sprzedażą blokada to pomyłka: bez pytania.
         jdbc.update("update products set rotation = 4 where store_id = ?::uuid and itm8 = ?", storeId, BUTTER);
@@ -292,6 +301,17 @@ class SaleFixIntegrationTests {
                     last_seen_import_id)
                 values (?::uuid, ?, ?, ?, '15 75 01', ?, ?, ?, ?, ?, ?, 7, 19.99, true, ?::uuid, ?::uuid)""",
                 storeId, itm8, ean, name, vat, unit, netContent, saleUnit, till, rotation, imported, imported);
+    }
+
+    private void multicode(String itm8, String ean, String pack) {
+        String imported = jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, total_rows)
+                values (?::uuid, 'multikody.xlsx', 1) returning id::text""", String.class, storeId);
+        jdbc.update("""
+                insert into product_codes (store_id, itm8, ean, prio, sale_unit, sale_pack, first_import_id,
+                    last_import_id)
+                values (?::uuid, ?, ?, false, 'Szt', ?::numeric, ?::uuid, ?::uuid)""", storeId, itm8, ean, pack,
+                imported, imported);
     }
 
     private void sale(String itm8) {

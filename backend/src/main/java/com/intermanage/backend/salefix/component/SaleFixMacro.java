@@ -21,7 +21,8 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * z ceną z karty, stawka VAT, Zatwierdź i ponowne wczytanie karty. Potem Rodzaj sprz. (towar na wagę: 2 = tradycyjny,
  * z „Tak” na pytanie o zmianę typu sprzedaży), jednostka miary (kg albo L z wagą) i Przejście
  * na kasy (2 = podać cenę, 4 = waga), wpisywane tylko, gdy na karcie jest coś innego, Zatwierdź i sprawdzenie na
- * wczytanej od nowa karcie. Przejście 1 (blokada) zmienia się tylko przy {@link Item#unblock()}. Makro sprawdza pola
+ * wczytanej od nowa karcie. Na końcu „Kod EAN13” ({@link #multicodes}): kasa bierze jednostkę sprzedaży z multikodu,
+ * więc towar na wagę ma tam mieć kg przy każdym kodzie. Przejście 1 (blokada) zmienia się tylko przy {@link Item#unblock()}. Makro sprawdza pola
  * przed zmianą, więc puszczone drugi raz niczego nie psuje. Na końcu oczekujące etykiety i ceny na kasy.
  *
  * <p>Każdy artykuł zostawia w podsumowaniu linie {@code Ustawiono}, {@code Pominięto} albo {@code Bez zmian}
@@ -54,8 +55,17 @@ public final class SaleFixMacro {
     private static final String CARD_PRICE = "txmZ25_PrixVente_TxtBox";
     private static final String CARD_APPROVE = "btnB6_Valider_LnkBouton";
     private static final String SALES_TARIFFS = "BanniereTarifVente_LnkAviso";
+    private static final String EAN_CODES = "lnkZ4_CodeEAN_LnkAviso";
     private static final String RESET = "btnB2_RAZ_LnkBouton";
     private static final String BACK = "btnB1_Retour_LnkBouton";
+    // Karta EAN (ar-e005): szczegóły są puste, dopóki nie wybierze się kodu z listy.
+    private static final String EAN_GRID = "dgDetail";
+    private static final String EAN_DETAIL = "txtZ02_CodeEAN_TxtBox";
+    private static final String EAN_UNIT = "lstZ05_Unite_TxtBox";
+    private static final String EAN_APPROVE = "btnB4_Valider_LnkBouton";
+    private static final String KEEP_QUESTION = "zachowa";
+    private static final String PRIORITY_VAR = "PRIO";
+    private static final int KG = 2;
     // Taryfy Sprzed. (ar-e003): pola są puste, dopóki nie wybierze się taryfy z listy.
     private static final String TARIFF_GRID = "dgDetail";
     private static final String TARIFF_FROM = "txdZ3_DateDebut_TxtBox";
@@ -82,10 +92,12 @@ public final class SaleFixMacro {
     /**
      * Artykuł do naprawy. {@code saleType}: Rodzaj sprz. (2 = tradycyjny; pusty = nie sprawdzać). {@code unitCode}: jednostka miary karty (2 = kg, 3 = L; pusta = nie sprawdzać)
      * z {@code netContent}; {@code tillCode}: przejście do wpisania, gdy na karcie nie ma żadnego
-     * z {@code tillAllowed}; {@code vatCode}: stawka na wypadek VAT-u 0 (pusta = nieznana).
+     * z {@code tillAllowed}; {@code vatCode}: stawka na wypadek VAT-u 0 (pusta = nieznana). {@code weighed}: na wagę,
+     * inaczej na sztuki; {@code codes}: kody z multikodów, których jednostkę sprzedaży makro sprawdza.
      */
-    public record Item(String itm8, String ean, String name, Integer saleType, Integer unitCode,
-            BigDecimal netContent, int tillCode, List<Integer> tillAllowed, Integer vatCode, boolean unblock) {
+    public record Item(String itm8, String ean, String name, boolean weighed, Integer saleType, Integer unitCode,
+            BigDecimal netContent, int tillCode, List<Integer> tillAllowed, Integer vatCode, boolean unblock,
+            List<String> codes) {
     }
 
     /** Wynik artykułu: co makro ustawiło i czego nie zrobiło; oba puste = karta była dobra. */
@@ -118,6 +130,7 @@ public final class SaleFixMacro {
         String edit = "zmiana-" + card;
         String notSaved = "nie-zapisana-" + card;
         String noCard = "brak-karty-" + card;
+        String multicodes = "multikody-" + card;
         String clear = "czysc-" + card;
         String till = "0*[" + item.tillAllowed().stream().map(String::valueOf).collect(Collectors.joining()) + "]";
         String unit = item.unitCode() == null ? null : "0*" + item.unitCode();
@@ -144,7 +157,7 @@ public final class SaleFixMacro {
             out.add(web("WEBIFVALUE", CARD_UNIT, is(unit), edit, CHECK_MS));
         }
         out.add(web("WEBIFVALUE", CARD_TILL, is(till), edit, CHECK_MS));
-        out.add(jump(clear, SAME + card));
+        out.add(jump(multicodes, SAME + card));
         out.add("LABEL|" + edit);
         if (!item.unblock()) {
             String open = "bez-blokady-" + card;
@@ -194,13 +207,85 @@ public final class SaleFixMacro {
             out.add(web("WEBIFVALUE", CARD_UNIT, is(unit), notSaved, FIELD_MS));
         }
         out.add(web("WEBIFVALUE", CARD_TILL, is(till), notSaved, FIELD_MS));
-        out.add(jump(clear, SET + card + ": " + described(item)));
+        out.add(jump(multicodes, SET + card + ": " + described(item)));
         out.add("LABEL|" + notSaved);
         out.add(jump(clear, SKIPPED + card + ": Mercalys nie zapisał zmian na karcie, popraw ją ręcznie"));
         out.add("LABEL|" + noCard);
         out.add(jump(clear, SKIPPED + card + ": po kodzie " + key(item.ean()) + " nie otworzyła się karta artykułu"));
+        out.add("LABEL|" + multicodes);
+        out.addAll(multicodes(item, card, clear));
         out.add("LABEL|" + clear);
         out.addAll(clearCard("d-" + card));
+        return out;
+    }
+
+    /**
+     * Jednostka sprzedaży kodów na Karcie EAN: najpierw kod priorytetowy z karty, potem kody z multikodów (kodu, którego
+     * na liście nie ma, makro nie rusza). Towar na wagę dostaje kg; na sztuki makro tylko zgłasza kod na kg, bo numeru
+     * sztuk w Mercalys nie znamy. Towar w litrach zostaje bez sprawdzania.
+     */
+    private static List<String> multicodes(Item item, String card, String clear) {
+        if (item.weighed() && (item.unitCode() == null || item.unitCode() != KG)) {
+            return List.of();
+        }
+        String noList = "brak-kodow-" + card;
+        List<String> out = new ArrayList<>();
+        out.add("# Jednostka sprzedaży w multikodach");
+        out.add(web("WEBREAD", CARD_EAN, PRIORITY_VAR, "^\\s*\\d{8,14}\\s*$", FIELD_MS));
+        out.add(web("WEBCLICK", EAN_CODES));
+        out.add(closeAlert());
+        out.add(web("WEBIFVALUE", EAN_DETAIL, "^\\s*\\d*\\s*$", noList, LOAD_TIMEOUT_MS));
+        out.addAll(codeUnit(item, card, "%" + PRIORITY_VAR + "%", "prio", LOAD_TIMEOUT_MS));
+        for (String code : item.codes().stream().map(SaleFixMacro::key).distinct().toList()) {
+            out.addAll(codeUnit(item, card, code, code, AFTER_CONFIRM_MS));
+        }
+        out.add(web("WEBCLICK", BACK));
+        out.add(dialog("WEBDIALOG", LEAVE_QUESTIONS, "Non", AFTER_CONFIRM_MS));
+        out.add(web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS));
+        out.add(jump(clear, ""));
+        out.add("LABEL|" + noList);
+        out.add(jump(clear, SKIPPED + card + ": nie otworzyła się lista kodów EAN, sprawdź jednostkę sprzedaży "
+                + "w multikodach ręcznie"));
+        return out;
+    }
+
+    /** Jeden kod z listy; zapis potwierdza wiersz otwarty jeszcze raz. */
+    private static List<String> codeUnit(Item item, String card, String ean, String id, int rowTimeoutMs) {
+        String suffix = card + "-" + id;
+        String next = "kod-dalej-" + suffix;
+        String failed = "kod-zle-" + suffix;
+        String detail = is("0*" + ean);
+        String kg = "0*" + KG;
+        List<String> out = new ArrayList<>();
+        out.add(web("WEBIFDBLROW", EAN_GRID, ean, next, rowTimeoutMs));
+        out.add(web("WEBIFVALUE", EAN_DETAIL, detail, failed, LOAD_TIMEOUT_MS));
+        if (!item.weighed()) {
+            out.add(web("WEBIFVALUE", EAN_UNIT, is(kg), next, CHECK_MS));
+            out.add("LABEL|" + failed);
+            out.add(jump(next, SKIPPED + card + ": kod " + ean + " ma w multikodach jednostkę kg albo nie dał się "
+                    + "otworzyć, ustaw mu sztuki ręcznie"));
+            out.add("LABEL|" + next);
+            return out;
+        }
+        out.add(web("WEBIFVALUE", EAN_UNIT, isNot(kg), next, CHECK_MS));
+        out.add(web("WEBKEY", EAN_UNIT, "^a" + KG + "{Tab}"));
+        out.add(web("WEBIFVALUE", EAN_UNIT, is(kg), failed, FIELD_MS));
+        out.add(web("WEBIFVALUE", EAN_DETAIL, detail, failed, CHECK_MS));
+        out.add(web("WEBCLICK", EAN_APPROVE));
+        // Tylko zmiana istniejącego kodu; „Utworzyć zapis?” znaczyłoby, że to nie ten wiersz.
+        out.add("IFDIALOG|" + DIALOG + "|" + KEEP_QUESTION + "|Oui|" + failed + "|" + LOAD_TIMEOUT_MS);
+        out.add("SLEEP|" + AFTER_CONFIRM_MS);
+        out.add(closeAlert());
+        out.add(web("WEBIFDBLROW", EAN_GRID, ean, failed, LOAD_TIMEOUT_MS));
+        out.add("SLEEP|" + AFTER_CONFIRM_MS);
+        out.add(web("WEBIFVALUE", EAN_DETAIL, detail, failed, LOAD_TIMEOUT_MS));
+        out.add(web("WEBIFVALUE", EAN_UNIT, is(kg), failed, FIELD_MS));
+        out.add(jump(next, SET + card + ": kod " + ean + " na kg w multikodach"));
+        out.add("LABEL|" + failed);
+        out.add(closeAlert());
+        out.add(dialog("WEBDIALOG", LEAVE_QUESTIONS + ";Utworzy", "Non", CHECK_MS));
+        out.add(jump(next, SKIPPED + card + ": kod " + ean + " nie zmienił się w multikodach na kg, popraw go ręcznie"));
+        out.add("LABEL|" + next);
         return out;
     }
 
@@ -305,8 +390,11 @@ public final class SaleFixMacro {
             Outcome outcome = result.computeIfAbsent(matcher.group(2),
                     key -> new Outcome(new ArrayList<>(), new ArrayList<>()));
             if (matcher.group(3) != null) {
-                (matcher.group(1).equals(SKIPPED.strip()) ? outcome.problems() : outcome.changes())
-                        .add(matcher.group(3).strip());
+                List<String> found = matcher.group(1).equals(SKIPPED.strip()) ? outcome.problems() : outcome.changes();
+                // Kod priorytetowy makro sprawdza dwa razy: z karty i z listy multikodów.
+                if (!found.contains(matcher.group(3).strip())) {
+                    found.add(matcher.group(3).strip());
+                }
             }
         }
         return result;
@@ -343,7 +431,7 @@ public final class SaleFixMacro {
 
     /** Bezwarunkowy przeskok z wpisem do podsumowania: okna o takim numerze nigdy nie ma. */
     private static String jump(String label, String note) {
-        return "WEBIFSEEN|ahk_id 1|brak|" + label + "|0|" + note;
+        return "WEBIFSEEN|ahk_id 1|brak|" + label + "|0" + (note.isEmpty() ? "" : "|" + note);
     }
 
     private static String web(String command, Object... args) {
