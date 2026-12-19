@@ -16,5 +16,8 @@ public record BaseDeliverySummary(
         /** Pobrany w tle z portalu. */
         boolean autoFetched,
         /** Pierwsze wczytanie do tabeli; pobrany w tle bez niego czeka na pracownika. */
-        Instant openedAt) {
+        Instant openedAt,
+        Instant completedAt,
+        /** Kto oznaczył jako zakończony ({@code null} przy {@code completedAt} = makro zamknęło zamówienia). */
+        String completedBy) {
 }

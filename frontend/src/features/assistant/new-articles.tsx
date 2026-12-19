@@ -8,6 +8,7 @@ import { useCan } from '@/features/auth/api'
 import { cn } from '@/lib/utils'
 
 import { NewArticleDialog } from './NewArticleDialog'
+import { QuestionPanel } from './question-panel'
 import {
   type ArticleProposal,
   type NewArticle,
@@ -16,22 +17,46 @@ import {
   useNewArticles,
 } from './new-articles-api'
 
-/**
- * Towar, którego sklep nie ma: propozycja założenia kartoteki pod odpowiedzią. Zakłada edycja Wprowadzania danych,
- * reszta widzi propozycję i stan.
- */
-export function NewArticleProposals({ storeId, proposals }: { storeId: string; proposals: ArticleProposal[] }) {
+/** Zlecone kartoteki w rozmowie ze stanem; pytanie o niezałożone jest nad polem tekstu. */
+export function NewArticleTiles({ storeId, proposals }: { storeId: string; proposals: ArticleProposal[] }) {
+  const ordered = proposals.filter((proposal) => proposal.order)
+  if (ordered.length === 0) return null
   return (
     <section
-      aria-label="Propozycje nowych kartotek"
+      aria-label="Zakładane kartoteki"
       className="overflow-hidden rounded-xl border bg-background dark:bg-input/20"
     >
       <ul className="divide-y">
-        {proposals.map((proposal) => (
+        {ordered.map((proposal) => (
           <ProposalRow key={proposal.id} storeId={storeId} proposal={proposal} />
         ))}
       </ul>
     </section>
+  )
+}
+
+/** Towar, którego sklep nie ma: kartotekę zakłada edycja Wprowadzania danych w formularzu przy każdym artykule. */
+export function NewArticleQuestion({
+  storeId,
+  proposals,
+  onDecline,
+}: {
+  storeId: string
+  proposals: ArticleProposal[]
+  onDecline: () => void
+}) {
+  return (
+    <QuestionPanel
+      title={proposals.length > 1 ? 'Założyć nowe kartoteki?' : 'Założyć nową kartotekę?'}
+      onDecline={onDecline}
+      actions={null}
+    >
+      <ul className="divide-y rounded-lg border bg-background dark:bg-input/20">
+        {proposals.map((proposal) => (
+          <ProposalRow key={proposal.id} storeId={storeId} proposal={proposal} />
+        ))}
+      </ul>
+    </QuestionPanel>
   )
 }
 
@@ -80,13 +105,16 @@ function ProposalRow({ storeId, proposal }: { storeId: string; proposal: Article
       ) : (
         <p className="max-w-56 text-sm text-muted-foreground">Kartotekę zakłada osoba z edycją Wprowadzania danych.</p>
       )}
-      <NewArticleDialog storeId={storeId} proposal={proposal} draft={draft} open={open} onOpenChange={setOpen} />
+      <NewArticleDialog storeId={storeId} source={{ proposal }} draft={draft} open={open} onOpenChange={setOpen} />
     </li>
   )
 }
 
 const cardText = (article: NewArticle) =>
-  [article.weighed && 'z kodem PLU', article.depositCode !== null && `z kaucją ${article.depositCode}`]
+  [
+    article.weighed && (article.byPiece ? 'z kodem PLU na sztuki' : 'z kodem PLU'),
+    article.depositCode !== null && `z kaucją ${article.depositCode}`,
+  ]
     .filter(Boolean)
     .join(', ') || 'bez kaucji'
 
@@ -109,8 +137,18 @@ function statusOf(article: NewArticle) {
 }
 
 /** Stan zakładania i to, co można z nim zrobić. */
-function NewArticleState({ storeId, article }: { storeId: string; article: NewArticle }) {
-  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+export function NewArticleState({
+  storeId,
+  article,
+  allowed = false,
+}: {
+  storeId: string
+  article: NewArticle
+  /** Uprawnienie miejsca, z którego pochodzi zlecenie (kalkulator cen), zamiast Wprowadzania danych. */
+  allowed?: boolean
+}) {
+  const canEnterData = useCan('DATA_ENTRY', 'EDIT')
+  const canEdit = allowed || canEnterData
   const { retry, confirm, cancel, busy } = useNewArticleActions(storeId)
   const { status } = article
   const failed = status === 'FAILED'
@@ -181,8 +219,8 @@ export function NewArticlesDialog({
         <DialogHeader>
           <DialogTitle>Nowe kartoteki</DialogTitle>
           <DialogDescription>
-            Artykuły założone z propozycji asystenta. Najpierw powstaje artykuł, potem kaucja albo kod PLU, na końcu
-            etykiety i ceny na kasy.
+            Artykuły założone z propozycji asystenta i z kalkulatora cen. Najpierw powstaje artykuł, potem kaucja albo
+            kod PLU, na końcu etykiety i ceny na kasy.
           </DialogDescription>
         </DialogHeader>
         {articles.isPending ? (

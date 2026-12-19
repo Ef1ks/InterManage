@@ -31,6 +31,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCan } from '@/features/auth/api'
+import { useChangeEffect } from '@/lib/use-change-effect'
 import { cn } from '@/lib/utils'
 
 import {
@@ -760,7 +761,7 @@ function NumberField({
   suffix?: string
 }) {
   const [text, setText] = useState(String(value))
-  useEffect(() => setText(String(value)), [value])
+  useChangeEffect(() => setText(String(value)), [value])
   const commit = () => {
     const number = Number(text.replace(',', '.'))
     if (!Number.isFinite(number)) return setText(String(value))
@@ -806,7 +807,7 @@ function Inspector({
   onArrange: (gap: number | null) => void
 }) {
   const [name, setName] = useState(element.name)
-  useEffect(() => setName(element.name), [element.id, element.name])
+  useChangeEffect(() => setName(element.name), [element.id, element.name])
   const aisles = draft.elements.filter((candidate) => candidate.kind === 'AISLE')
   const aisleSegments = draft.segments
     .filter((segment) => segment.aisleId === (element.kind === 'AISLE' ? element.id : element.aisleId))
@@ -1080,7 +1081,7 @@ function SegmentsEditor({
 
 function SegmentName({ value, onCommit }: { value: string; onCommit: (name: string) => void }) {
   const [text, setText] = useState(value)
-  useEffect(() => setText(value), [value])
+  useChangeEffect(() => setText(value), [value])
   return (
     <input
       value={text}

@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useSalesNomenclatures } from '@/features/sales/api'
+import { useChangeEffect } from '@/lib/use-change-effect'
 import { cn } from '@/lib/utils'
 
 import {
@@ -76,7 +77,7 @@ export function ShelfPanel({
   const [swapOpen, setSwapOpen] = useState(false)
   const swap = useSwapActions(storeId)
 
-  useEffect(() => setSelected(new Set()), [shelfId])
+  useChangeEffect(() => setSelected(new Set()), [shelfId])
 
   const items = useMemo(() => products.data?.items ?? [], [products.data])
   const visible = useMemo(() => {

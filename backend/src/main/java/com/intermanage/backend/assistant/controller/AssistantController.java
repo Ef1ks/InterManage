@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.intermanage.backend.assistant.component.AssistantPhotos;
+import com.intermanage.backend.assistant.dto.AssistantAnsweredRequest;
 import com.intermanage.backend.assistant.dto.AssistantAskRequest;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
@@ -75,6 +77,16 @@ public class AssistantController {
             @RequestParam(defaultValue = "") String question, @RequestParam(required = false) UUID conversationId,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.ask(storeId, principal, question, conversationId, files);
+    }
+
+    /** „Nie” na pytanie nad polem tekstu (też cofnięcie); dotyczy własnej rozmowy, więc wystarcza VIEW. */
+    @PutMapping("/conversations/{conversationId}/messages/{messageId}/answered")
+    @PreAuthorize(VIEW)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void answered(@PathVariable UUID storeId, @PathVariable UUID conversationId, @PathVariable UUID messageId,
+            @Valid @RequestBody AssistantAnsweredRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        service.answered(storeId, principal.getId(), conversationId, messageId, request);
     }
 
     /** Zdjęcie z własnej rozmowy: z prywatnego R2 przekierowanie na podpisany adres, z bazy sam obraz. */

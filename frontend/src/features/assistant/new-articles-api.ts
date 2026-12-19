@@ -20,6 +20,8 @@ export type NewArticle = {
   supplier: string | null
   depositCode: number | null
   weighed: boolean
+  /** Kod PLU na sztuki (wyrób z kalkulacji na sztuki). */
+  byPiece: boolean
   status: NewArticleStatus
   articleLoaded: boolean
   /** Kaucja albo PLU gotowe: zostały tylko ceny na kasy. */
@@ -58,11 +60,13 @@ export type NewArticleDraft = {
   deposit: boolean
   depositCode: number | null
   weighed: boolean
+  byPiece: boolean
   notes: string[]
 }
 
 export type NewArticleRequest = {
-  proposalId: string
+  proposalId: string | null
+  calculationId: string | null
   ean: string | null
   name: string
   brand: string | null
@@ -90,13 +94,42 @@ export function useNewArticles(storeId: string, enabled: boolean) {
   })
 }
 
+/** Zlecenie kartoteki z kalkulacji nowego wyrobu; puste, dopóki nikt jej nie założył. */
+export function useCalculationArticle(storeId: string, calculationId: string | undefined) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'new-articles', 'calculation', calculationId],
+    queryFn: () => api<NewArticle[]>(`${path(storeId)}?calculationId=${calculationId}`),
+    enabled: calculationId !== undefined,
+    select: (orders): NewArticle | null => orders[0] ?? null,
+  })
+}
+
+/** Co wiadomo o towarze: propozycja asystenta albo kalkulacja nowego wyrobu. */
+export type NewArticleDraftInput = Omit<ArticleProposal, 'id' | 'order'> & { calculationId?: string }
+
+/** Skąd zakładany jest artykuł: propozycja asystenta albo kalkulacja nowego wyrobu. */
+export type NewArticleSource = { proposal: ArticleProposal } | { calculation: { id: string; name: string } }
+
+export const draftInput = (source: NewArticleSource): NewArticleDraftInput =>
+  'calculation' in source
+    ? {
+        ean: null,
+        name: source.calculation.name,
+        brand: null,
+        size: null,
+        weighed: true,
+        deposit: false,
+        calculationId: source.calculation.id,
+      }
+    : source.proposal
+
 /** Wypełnienie formularza: mutacja, bo propozycja AI kosztuje i nie może się sama odświeżyć. */
 export function useNewArticleDraft(storeId: string) {
   return useMutation({
-    mutationFn: ({ ean, name, brand, size, weighed, deposit }: ArticleProposal) =>
+    mutationFn: ({ ean, name, brand, size, weighed, deposit, calculationId }: NewArticleDraftInput) =>
       api<NewArticleDraft>(`${path(storeId)}/draft`, {
         method: 'POST',
-        json: { ean, name, brand, size, weighed, deposit },
+        json: { ean, name, brand, size, weighed, deposit, calculationId },
       }),
     meta: { invalidates: false },
   })

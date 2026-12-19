@@ -444,6 +444,55 @@ class PriceCalculationIntegrationTests {
     }
 
     @Test
+    void pieceProductHasCostAndPriceOfPieceAndAverageWeight() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        String path = url(storeId, "");
+        String flour = insertProduct(storeId, "MAKA TORTOWA 1KG", "01 02 03", "kg", "1.000", "10.00");
+        String roll = insertProduct(storeId, "PASZTECIK", "36 60 01", "szt.", "1.000", "1.00");
+
+        // Cały przepis: 40 zł, 3 kg, 20 sztuk = 2 zł i 150 g na sztukę; 2 * 1,05 / (1 - 0,6 * 1,05) = 5,68 -> 5,99.
+        String json = send(owner, post(path), """
+                {"productId":"%s","mode":"PER_BATCH","batchYield":3,"pieceCount":20,"vatRate":5,
+                 "items":[{"productId":"%s","quantity":4}]}""".formatted(roll, flour))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pieceWeight").value(0.15))
+                .andExpect(jsonPath("$.unitCost").value(2.0))
+                .andExpect(jsonPath("$.costPerKg").value(13.33))
+                .andExpect(jsonPath("$.salePrice").value(5.99))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get(url(storeId, "/cadbezp")).cookie(owner))
+                .andExpect(jsonPath("$[0].purchasePrice").value(2.0));
+
+        // Skład na 1 kg: 10 zł i 4 sztuki z kilograma = 2,50 zł i 250 g.
+        send(owner, put(url(storeId, "/" + JsonPath.read(json, "$.id"))), """
+                {"productId":"%s","mode":"PER_KG","pieceCount":4,"vatRate":5,
+                 "items":[{"productId":"%s","quantity":1}]}""".formatted(roll, flour))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pieceWeight").value(0.25))
+                .andExpect(jsonPath("$.unitCost").value(2.5));
+    }
+
+    @Test
+    void ingredientSearchStartsFromLastDelivered() throws Exception {
+        Cookie owner = login();
+        String storeId = createStore(owner);
+        insertProduct(storeId, "MAKA A BEZ DOSTAWY", "01 02 03", "kg", "1.000", "1.00");
+        String older = insertProduct(storeId, "MAKA B", "01 02 03", "kg", "1.000", "1.00");
+        String newer = insertProduct(storeId, "MAKA C", "01 02 03", "kg", "1.000", "1.00");
+        insertDelivery(storeId, "PZ1", LocalDateTime.of(2026, 10, 20, 0, 0), itm8(older), "2.50");
+        insertDelivery(storeId, "PZ2", LocalDateTime.of(2026, 10, 23, 0, 0), itm8(newer), "2.60");
+
+        for (String nomenclature : new String[] {"", "010203"}) {
+            mvc.perform(get(url(storeId, "/products")).param("query", "maka").param("nomenclatures", nomenclature)
+                            .cookie(owner))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[*].name").value(Matchers.contains("MAKA C", "MAKA B",
+                            "MAKA A BEZ DOSTAWY")));
+        }
+    }
+
+    @Test
     void partnerStorePricesAreLinkedToOwnArticlesAndExported() throws Exception {
         Cookie owner = login();
         String mine = createStore(owner);

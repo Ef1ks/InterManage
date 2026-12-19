@@ -78,6 +78,13 @@ public class PriceCalculation {
     @Column(name = "batch_yield", precision = 12, scale = 3)
     private BigDecimal batchYield;
 
+    /**
+     * Wyrób na sztuki: ile sztuk wychodzi z 1 kg ({@link CalculationMode#PER_KG}) albo z całego przepisu; pusta = na
+     * wagę. Koszt jednostki i ceny (wyliczona, własna, z półki) dotyczą wtedy sztuki.
+     */
+    @Column(name = "piece_count", precision = 12, scale = 3)
+    private BigDecimal pieceCount;
+
     @Column(name = "vat_rate", nullable = false)
     private short vatRate = DEFAULT_VAT_RATE;
 
@@ -193,11 +200,22 @@ public class PriceCalculation {
         updatedAt = Instant.now();
     }
 
+    /** Nowy wyrób dostał artykuł w kartotece: skład i ceny zostają. */
+    public void linkProduct(Product product) {
+        this.product = product;
+        this.name = product.getName() != null ? product.getName() : "ITM8 " + product.getItm8();
+        this.updatedAt = Instant.now();
+    }
+
     /** Koszt pracy: czas i stawka razem albo nic. */
     public void setLabor(Integer minutes, BigDecimal rate) {
         boolean both = minutes != null && minutes > 0 && rate != null && rate.signum() > 0;
         this.laborMinutes = both ? minutes : null;
         this.laborRate = both ? rate : null;
+    }
+
+    public void setPieceCount(BigDecimal pieceCount) {
+        this.pieceCount = pieceCount;
     }
 
     public void setRecipeId(UUID recipeId) {
@@ -239,7 +257,19 @@ public class PriceCalculation {
         return perKg == null ? null : perKg.setScale(2, RoundingMode.HALF_UP);
     }
 
-    /** Cena sprzedaży 1 kg do eksportu: własna, a bez niej wyliczona; wyrób bez przepisu zostaje przy cenie z półki. */
+    /** Koszt sprzedawanej jednostki: sztuki, gdy wyrób jest na sztuki, inaczej 1 kg. */
+    public BigDecimal getUnitCost() {
+        BigDecimal cost = perUnit(rawTotal());
+        return cost == null ? null : cost.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** Średnia waga sztuki w kg; pusta przy wyrobie na wagę. */
+    public BigDecimal getPieceWeight() {
+        BigDecimal weight = mode == CalculationMode.PER_BATCH ? batchYield : BigDecimal.ONE;
+        return pieceCount == null || weight == null ? null : weight.divide(pieceCount, 3, RoundingMode.HALF_UP);
+    }
+
+    /** Cena sprzedaży 1 kg (wyrób na sztuki: sztuki) do eksportu: własna, a bez niej wyliczona; wyrób bez przepisu zostaje przy cenie z półki. */
     public BigDecimal getSalePrice() {
         if (manualPrice != null) {
             return manualPrice;
@@ -248,12 +278,12 @@ public class PriceCalculation {
     }
 
     /**
-     * Wyliczona cena sprzedaży brutto 1 kg: cena, przy której koszt daje marżę {@link #getMarkupPercent()} liczoną od
+     * Wyliczona cena sprzedaży brutto 1 kg (wyrób na sztuki: sztuki): cena, przy której koszt daje marżę {@link #getMarkupPercent()} liczoną od
      * sprzedaży brutto (jak w całym programie, {@link Margin#salePrice}), zaokrąglona w górę
      * do ,99 zł (15,40 -> 15,99; 16,00 -> 16,99). Pusta, gdy nie ma kosztu.
      */
     public BigDecimal getCalculatedPrice() {
-        return calculatedPrice(rawCostPerKg());
+        return calculatedPrice(perUnit(rawTotal()));
     }
 
     /** Wyliczona cena, gdyby składniki miały podane ceny - podgląd "Odśwież ceny" bez zmiany kalkulacji. */
@@ -265,15 +295,15 @@ public class PriceCalculation {
                 })
                 .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        return calculatedPrice(perKg(total.add(laborCost())));
+        return calculatedPrice(perUnit(total.add(laborCost())));
     }
 
-    private BigDecimal calculatedPrice(BigDecimal perKg) {
-        if (perKg == null || perKg.signum() <= 0) {
+    private BigDecimal calculatedPrice(BigDecimal unitCost) {
+        if (unitCost == null || unitCost.signum() <= 0) {
             return null;
         }
         // Marża jak w całym programie: od ceny sprzedaży brutto (Margin), nie narzut na koszt.
-        BigDecimal gross = Margin.salePrice(perKg, BigDecimal.valueOf(vatRate), getMarkupPercent(), 6,
+        BigDecimal gross = Margin.salePrice(unitCost, BigDecimal.valueOf(vatRate), getMarkupPercent(), 6,
                 RoundingMode.HALF_UP);
         if (gross == null) {
             return null;
@@ -289,6 +319,10 @@ public class PriceCalculation {
 
     private BigDecimal rawCostPerKg() {
         return perKg(rawTotal());
+    }
+
+    private BigDecimal perUnit(BigDecimal total) {
+        return pieceCount == null ? perKg(total) : total.divide(pieceCount, 6, RoundingMode.HALF_UP);
     }
 
     private BigDecimal perKg(BigDecimal total) {
@@ -363,6 +397,10 @@ public class PriceCalculation {
 
     public BigDecimal getBatchYield() {
         return batchYield;
+    }
+
+    public BigDecimal getPieceCount() {
+        return pieceCount;
     }
 
     public short getVatRate() {

@@ -191,6 +191,43 @@ public class BaseDeliveryService {
         }
     }
 
+    /** Ręczne „Oznacz jako zakończoną”: bon wprowadzono i zamknięto w Mercalys poza makrem. Zamówień nie zmienia. */
+    @Transactional
+    public BaseDeliverySummary complete(UUID storeId, UUID id, UUID userId) {
+        BaseDelivery delivery = delivery(storeId, id);
+        if (delivery.complete(users.getReferenceById(userId))) {
+            publishCompletion(storeId, id);
+        }
+        return mapper.toSummary(delivery);
+    }
+
+    /** Cofnięcie ręcznego oznaczenia; dostawy zamkniętej w Mercalys przez makro nie da się otworzyć. */
+    @Transactional
+    public BaseDeliverySummary reopen(UUID storeId, UUID id) {
+        BaseDelivery delivery = delivery(storeId, id);
+        if (delivery.getCompletedAt() != null) {
+            if (delivery.getCompletedBy() == null) {
+                throw ApiException.conflict("Dostawę " + delivery.getNumber() + " zakończyło makro w Mercalys, tego nie "
+                        + "da się cofnąć");
+            }
+            delivery.reopen();
+            publishCompletion(storeId, id);
+        }
+        return mapper.toSummary(delivery);
+    }
+
+    /** Makro zamknęło wszystkie zamówienia bonu. */
+    @Transactional
+    public void completedByMacro(UUID storeId, String number) {
+        deliveries.findByStoreIdAndNumberAndReplacedAtIsNull(storeId, number)
+                .filter(delivery -> delivery.complete(null))
+                .ifPresent(delivery -> publishCompletion(storeId, delivery.getId()));
+    }
+
+    private void publishCompletion(UUID storeId, UUID id) {
+        live.publish(storeId, "base-delivery", Map.of("action", "completed", "id", id.toString()));
+    }
+
     /** Numery bonów, które sklep ma już wgrane (aktywne), do oznaczenia na liście z portalu. */
     @Transactional(readOnly = true)
     public Set<String> loadedNumbers(UUID storeId, Collection<String> numbers) {
@@ -222,6 +259,7 @@ public class BaseDeliveryService {
         if (automatic) {
             delivery.markAutoFetched();
         }
+        replaced.ifPresent(delivery::completedLike);
         int lineNo = 1;
         for (BaseDeliveryRow row : parsed.rows()) {
             delivery.addLine(new BaseDeliveryLine(delivery, lineNo++, row));

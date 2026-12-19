@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.Collator;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -67,6 +68,8 @@ public class PriceCalculationService {
     public static final String IMPORT_NOMENCLATURE = "36";
     private static final Set<Short> VAT_RATES = Set.of((short) 0, (short) 5, (short) 8, (short) 23);
     private static final int SEARCH_LIMIT = 30;
+    /** Ile trafień ustawia się po dacie dostawy przed ucięciem listy do {@link #SEARCH_LIMIT}. */
+    private static final int SORTED_MATCHES = 200;
     /** Z wybraną nomenklaturą lista bywa przeglądana bez zapytania, więc pokazujemy więcej pozycji. */
     private static final int NOMENCLATURE_SEARCH_LIMIT = 200;
     private static final Pattern NOMENCLATURE_CODE = Pattern.compile("\\d{2}|\\d{4}|\\d{6}");
@@ -295,7 +298,10 @@ public class PriceCalculationService {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", content);
     }
 
-    /** Składniki z kartoteki sklepu z aktualną ceną (ostatnia dostawa albo kartoteka). */
+    /**
+     * Składniki z kartoteki sklepu z aktualną ceną (ostatnia dostawa albo kartoteka): od ostatnio dostarczonych, potem
+     * bez dostaw, aktywne i po nazwie.
+     */
     @Transactional(readOnly = true)
     public List<PriceProductResponse> searchProducts(UUID storeId, String query, List<String> nomenclatures) {
         List<String> words = ProductSearch.words(query);
@@ -311,11 +317,19 @@ public class PriceCalculationService {
         if (!codes.isEmpty()) {
             spec = spec.and(ProductSearch.inNomenclatures(codes));
         }
-        List<Product> found = products.findBy(spec,
-                q -> q.sortBy(ProductSearch.ORDER).limit(codes.isEmpty() ? SEARCH_LIMIT : NOMENCLATURE_SEARCH_LIMIT)
-                        .all());
+        // Kolejność z bazy zna tylko dostawy po ITM8; cena trafia też po EAN-ie, więc ostatecznie sortuje jej data.
+        List<Product> found = products.findBy(spec.and(ProductSearch.lastDeliveredFirst()),
+                q -> q.limit(SORTED_MATCHES).all());
         Map<UUID, IngredientPrice> prices = pricing.current(storeId, found);
-        return found.stream().map(product -> mapper.toSearchResult(product, prices.get(product.getId()))).toList();
+        return found.stream()
+                .sorted(Comparator.comparing((Product product) -> deliveredAt(prices.get(product.getId())),
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .limit(codes.isEmpty() ? SEARCH_LIMIT : NOMENCLATURE_SEARCH_LIMIT)
+                .map(product -> mapper.toSearchResult(product, prices.get(product.getId()))).toList();
+    }
+
+    private static LocalDateTime deliveredAt(IngredientPrice price) {
+        return price.document() == null ? null : price.document().getDocumentDate();
     }
 
     private List<PriceCalculation> selected(UUID storeId, UUID calculationId, CalculationScope scope) {
@@ -429,6 +443,7 @@ public class PriceCalculationService {
         BigDecimal batchYield = request.mode() == CalculationMode.PER_BATCH ? request.batchYield() : null;
         calculation.update(finished, newName, request.mode(), batchYield, request.vatRate(), ingredients, prices,
                 user);
+        calculation.setPieceCount(request.pieceCount());
         calculation.setTargetMarkup(request.targetMarkup());
         calculation.setManualPrice(request.manualPrice(), user);
         calculation.setLabor(request.laborMinutes(), request.laborRate());

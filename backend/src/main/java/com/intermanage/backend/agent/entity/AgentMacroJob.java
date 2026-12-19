@@ -63,7 +63,7 @@ public class AgentMacroJob {
     @Column(nullable = false, length = 20)
     private AgentMacroStatus status;
 
-    @Column(name = "target_agent_id", updatable = false)
+    @Column(name = "target_agent_id")
     private UUID targetAgentId;
 
     @Column(name = "agent_id")
@@ -120,6 +120,19 @@ public class AgentMacroJob {
     /** Wznowione od następnego kroku (nowym zleceniem): drugi raz już się nie da. */
     @Column(name = "resumed_at")
     private Instant resumedAt;
+
+    /** Makro zmienia dostawców bazy na Pochodz. 2 (chwila startu). */
+    @Column(name = "origin_changed_at")
+    private Instant originChangedAt;
+
+    /** Potwierdzony powrót na Pochodz. 1; puste przy {@link #originChangedAt} wstrzymuje makra sklepu. */
+    @Column(name = "origin_restored_at")
+    private Instant originRestoredAt;
+
+    /** Osoba, która potwierdziła powrót na 1 ręcznie (puste: zrobiło to makro). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "origin_restored_by")
+    private AppUser originRestoredBy;
 
     protected AgentMacroJob() {
     }
@@ -213,6 +226,19 @@ public class AgentMacroJob {
         resultCodes = new ArrayList<>(codes);
         stepsDone = done == null || stepsTotal == 0 ? null : Math.min(Math.max(done, 0), stepsTotal);
         finishedAt = now;
+    }
+
+    public void originChanged(Instant now) {
+        originChangedAt = now;
+    }
+
+    public void originRestored(AppUser by, Instant now) {
+        originRestoredAt = now;
+        originRestoredBy = by;
+    }
+
+    public Instant getOriginChangedAt() {
+        return originChangedAt;
     }
 
     public void resumed(Instant now) {

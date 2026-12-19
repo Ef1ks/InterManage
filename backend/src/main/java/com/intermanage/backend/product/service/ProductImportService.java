@@ -19,6 +19,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,6 +76,10 @@ public class ProductImportService {
     static final int CHUNK_SIZE = 2000;
     /** Klucz blokady to ten przedrostek + id sklepu: importy do różnych sklepów nie czekają na siebie. */
     static final String IMPORT_LOCK_PREFIX = "product-import:";
+    /** Raport kartoteki sklepu jest wczytany i zapisany. */
+    public record CatalogImported(UUID storeId) {
+    }
+
     private static final DateTimeFormatter REPORT_DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
 
     private final TransactionTemplate transaction;
@@ -91,16 +96,18 @@ public class ProductImportService {
     private final ProductPriceChangeRepository priceChanges;
     private final ProductDraftService drafts;
     private final ArticleMergeRepository merges;
+    private final ApplicationEventPublisher events;
 
     public ProductImportService(TransactionTemplate transaction, EntityManager entityManager, ProductImportJobs jobs,
             ProductReportParser reportParser, ProductImportMapper productImportMapper, ProductImportRepository imports,
             ProductRepository products, ProductEanRepository productEans, ProductEanChangeRepository eanChanges,
             AppUserRepository users, StoreRepository stores, ProductPriceChangeRepository priceChanges,
-            ProductDraftService drafts, ArticleMergeRepository merges) {
+            ProductDraftService drafts, ArticleMergeRepository merges, ApplicationEventPublisher events) {
         this.transaction = transaction;
         this.entityManager = entityManager;
         this.jobs = jobs;
         this.merges = merges;
+        this.events = events;
         this.priceChanges = priceChanges;
         this.drafts = drafts;
         this.reportParser = reportParser;
@@ -198,6 +205,7 @@ public class ProductImportService {
                 result.unchangedCount(), result.missingCount(), result.eanChangedCount(), result.eanMovedCount(),
                 result.draftsMatchedCount(), result.draftsRemovedCount(), (parsed - start) / 1_000_000_000,
                 (System.nanoTime() - parsed) / 1_000_000_000);
+        events.publishEvent(new CatalogImported(storeId));
         return result;
     }
 

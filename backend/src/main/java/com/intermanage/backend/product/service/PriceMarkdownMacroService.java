@@ -16,7 +16,8 @@ import com.intermanage.backend.product.repository.ProductRepository;
 
 /**
  * Przecena z karty artykułu zlecona na komputer sklepu (zamiast makra w schowku): artykuł trafia na listę cenówek jak
- * przy kopiowaniu makra, a makro {@code MARKDOWN} wpisuje taryfę z okresem i wysyła ceny na kasy.
+ * przy kopiowaniu makra, a makro {@code MARKDOWN} wpisuje taryfę z okresem, drukuje oczekujące etykiety
+ * i wysyła ceny na kasy.
  */
 @Service
 public class PriceMarkdownMacroService {

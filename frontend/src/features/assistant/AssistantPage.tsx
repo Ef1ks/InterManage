@@ -4,6 +4,7 @@ import {
   BarcodeIcon,
   CameraIcon,
   ChevronDownIcon,
+  ListPlusIcon,
   MessageSquarePlusIcon,
   PackagePlusIcon,
   PanelRightOpenIcon,
@@ -40,16 +41,24 @@ import {
   useDeleteAssistantConversation,
   useRestoreAssistantConversation,
 } from './api'
-import { CodeLinksDialog, CodeProposals, useCodeLinks } from './code-links'
-import { NewArticleProposals, NewArticlesDialog } from './new-articles'
+import { AnswerTable, ReportTiles } from './answer-data'
+import { CodeLinksDialog, CodeTiles, useCodeLinks } from './code-links'
+import { CodeTable } from './CodeTable'
+import { NewArticlesDialog, NewArticleTiles } from './new-articles'
 import { useNewArticles } from './new-articles-api'
-import { PluProposals } from './plu-codes'
+import { pendingQuestions } from './pending-questions'
+import { PluTiles } from './plu-codes'
+import { PromoTiles } from './promotions'
+import { codesFrom, isCodeColumn, MAX_CODES, splitCodes, withCodes } from './question-text'
+import { DeclinedQuestions, QuestionDock } from './QuestionDock'
+import { ReportPanel } from './ReportPanel'
+import { SaleFixTiles } from './sale-fixes'
 
 const EXAMPLES = [
   'Ile sprzedało się wódki Ogiński od 1 do 30 listopada?',
   'Ile kupiliśmy mleka Łaciate w tym miesiącu i po jakiej cenie?',
   'Jaka była marża nabiału w poprzednim tygodniu?',
-  'Które artykuły z pieczywa sprzedały się najlepiej w ostatnich 7 dniach?',
+  'Pokaż raport najlepiej sprzedających się artykułów z pieczywa w ostatnich 7 dniach',
 ]
 
 /** Limit zdjęć przy pytaniu jak na serwerze (`AssistantPhotos.LIMIT`). */
@@ -61,6 +70,13 @@ const SCANNER_MIN_LENGTH = 8
 /** Bez HEIC: z tą listą iPhone sam oddaje zdjęcie jako JPEG. */
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp'
 const NO_PHOTOS: File[] = []
+const NO_CODES: string[] = []
+/** Zamknięta tabela kodów zostaje zamknięta (na wąskim ekranie otwiera ją dopiero przycisk). */
+const CODES_CLOSED_KEY = 'intermanage.assistantCodesClosed'
+
+const wideScreen = () => window.matchMedia('(min-width: 1024px)').matches
+
+const codesOpenAtStart = () => wideScreen() && localStorage.getItem(CODES_CLOSED_KEY) === null
 
 const isPhoto = (file: File) => PHOTO_TYPES.split(',').includes(file.type)
 
@@ -78,28 +94,34 @@ function AssistantView({ storeId }: { storeId: string }) {
   const [params, setParams] = useSearchParams()
   const conversationId = params.get('rozmowa')
   const articleItm8 = params.get('artykul')
+  const reportUrl = params.get('raport')
   const status = useAssistantStatus(storeId)
   const canSeeArticles = useCanSeeArticleStats()
+  const canSeeReports = useCan('SALES')
+  const reportOpen = reportUrl !== null && canSeeReports
 
-  const setParam = (name: string, value: string | null) =>
+  const update = (changes: Record<string, string | null>) =>
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
-        if (value) next.set(name, value)
-        else next.delete(name)
+        Object.entries(changes).forEach(([name, value]) => {
+          if (value) next.set(name, value)
+          else next.delete(name)
+        })
         return next
       },
-      { replace: name === 'artykul' },
+      { replace: !('rozmowa' in changes) },
     )
+  const setParam = (name: string, value: string | null) => update({ [name]: value })
 
   const lastSaleDate = status.data?.lastSaleDate ?? addDays(todayIso(), -1)
   const conversations = status.data?.conversations ?? []
 
   return (
     <div data-wide-page data-fit-page className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-[calc(100svh-5.5rem)] min-h-0 flex-1 gap-4 lg:h-auto">
+      <div className="flex h-[calc(100svh-5.5rem)] min-h-0 flex-none gap-4 lg:h-auto lg:flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border bg-card">
-          <aside className="hidden w-60 shrink-0 flex-col border-r lg:flex">
+          <aside className={cn('hidden w-60 shrink-0 flex-col border-r', reportOpen ? 'min-[120rem]:flex' : 'lg:flex')}>
             <div className="flex items-center gap-2 px-3 pt-3 pb-2">
               <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold">
                 <SparklesIcon aria-hidden className="size-4.5 text-muted-foreground" />
@@ -141,11 +163,21 @@ function AssistantView({ storeId }: { storeId: string }) {
             lastSaleDate={status.data?.lastSaleDate ?? null}
             canOpenArticles={canSeeArticles}
             openArticle={articleItm8}
-            onConversation={(id) => setParam('rozmowa', id)}
-            onOpenArticle={(itm8) => setParam('artykul', itm8)}
+            openReport={reportOpen ? reportUrl : null}
+            onConversation={(id, report) => update({ rozmowa: id, ...(report && { raport: report, artykul: null }) })}
+            onOpenArticle={(itm8) => update({ artykul: itm8, raport: null })}
+            onOpenReport={canSeeReports ? (path) => update({ raport: path, artykul: null }) : undefined}
           />
         </div>
-        {articleItm8 && canSeeArticles && (
+        {reportOpen && (
+          <ReportPanel
+            storeId={storeId}
+            url={reportUrl}
+            onChange={(url) => setParam('raport', url)}
+            onClose={() => setParam('raport', null)}
+          />
+        )}
+        {articleItm8 && !reportOpen && canSeeArticles && (
           <ArticlePanel
             storeId={storeId}
             itm8={articleItm8}
@@ -275,8 +307,10 @@ function ChatPanel({
   lastSaleDate,
   canOpenArticles,
   openArticle,
+  openReport,
   onConversation,
   onOpenArticle,
+  onOpenReport,
 }: {
   storeId: string
   conversationId: string | null
@@ -285,13 +319,20 @@ function ChatPanel({
   lastSaleDate: string | null
   canOpenArticles: boolean
   openArticle: string | null
-  onConversation: (id: string | null) => void
+  /** Raport otwarty obok; czat jest wtedy wąski, więc lista rozmów przechodzi do jego nagłówka. */
+  openReport: string | null
+  /** `report`: raport, który ma się otworzyć razem z rozmową. */
+  onConversation: (id: string | null, report?: string) => void
   onOpenArticle: (itm8: string) => void
+  /** Puste = osoba bez dostępu do Raportów. */
+  onOpenReport?: (path: string) => void
 }) {
   const conversation = useAssistantConversation(storeId, conversationId)
   const ask = useAskAssistant(storeId)
   const [text, setText] = useState('')
   const [photos, setPhotos] = useState<File[]>(NO_PHOTOS)
+  const [codes, setCodes] = useState<string[]>(NO_CODES)
+  const [codesOpen, setCodesOpen] = useState(() => openReport === null && codesOpenAtStart())
   const [preparing, setPreparing] = useState(false)
   const [dragging, setDragging] = useState(false)
   // Pytanie widać od razu, zanim przyjdzie odpowiedź.
@@ -304,11 +345,13 @@ function ChatPanel({
   // Seria szybko wpisanych znaków: tak pisze skaner kodów, który kończy kod Enterem.
   const burst = useRef({ count: 0, last: 0 })
   const messages = conversation.data?.messages ?? []
+  // W trakcie pytania poprzedni wybór jest nieaktualny: odpowiedź już poszła.
+  const questions = pending ? [] : pendingQuestions(messages)
 
   useLayoutEffect(() => {
     const element = scroller.current
     if (element) element.scrollTop = element.scrollHeight
-  }, [messages.length, pending])
+  }, [messages.length, pending, questions.length])
 
   useEffect(() => {
     input.current?.focus()
@@ -329,25 +372,51 @@ function ChatPanel({
     }
   }
 
-  const send = (question: string) => {
-    const trimmed = question.trim()
-    if ((!trimmed && photos.length === 0) || ask.isPending || preparing) return
-    const sent = photos
+  /** Raport obok zwęża czat: pusta tabela kodów chowa się, żeby było widać odpowiedź. */
+  const showReport = (path: string) => {
+    if (codes.length === 0) setCodesOpen(false)
+    onOpenReport?.(path)
+  }
+
+  const toggleCodes = (open: boolean) => {
+    setCodesOpen(open)
+    if (open) localStorage.removeItem(CODES_CLOSED_KEY)
+    else localStorage.setItem(CODES_CLOSED_KEY, '1')
+  }
+
+  /** Pytanie z pola tekstu; `clicked`: odpowiedź z przycisku, która nie rusza niewysłanego tekstu, zdjęć i kodów. */
+  const send = (typed: string, clicked = false) => {
+    const question = typed.trim()
+    const sent = clicked ? NO_PHOTOS : photos
+    const sentCodes = clicked ? NO_CODES : codes
+    if ((!question && sent.length === 0 && sentCodes.length === 0) || ask.isPending || preparing) return
+    const trimmed = withCodes(question, sentCodes)
     setPending({ text: trimmed, photos: sent })
-    setText('')
-    setPhotos(NO_PHOTOS)
+    if (!clicked) {
+      setText('')
+      setPhotos(NO_PHOTOS)
+      setCodes(NO_CODES)
+    }
+    if (sentCodes.length > 0 && !wideScreen()) setCodesOpen(false)
     ask.mutate(
       { question: trimmed, conversationId, photos: sent },
       {
         onSuccess: (reply) => {
           setPending(null)
-          if (reply.conversation.id !== conversationId) onConversation(reply.conversation.id)
+          // Raport otwiera się sam tylko obok rozmowy; na telefonie zasłoniłby odpowiedź, więc czeka w kafelku.
+          const report = onOpenReport && wideScreen() ? reply.answer.reports[0]?.path : undefined
+          if (reply.conversation.id !== conversationId) onConversation(reply.conversation.id, report)
+          else if (report) showReport(report)
         },
         onError: (error) => {
           setPending(null)
-          // To, co osoba zdążyła dopisać w trakcie, zostaje; pytanie wraca przed tym.
-          setText((current) => [trimmed, current].filter(Boolean).join('\n'))
-          setPhotos((current) => [...sent, ...current].slice(0, MAX_PHOTOS))
+          if (!clicked) {
+            // To, co osoba zdążyła dopisać w trakcie, zostaje; pytanie wraca przed tym.
+            setText((current) => [question, current].filter(Boolean).join('\n'))
+            setCodes((current) => [...new Set([...sentCodes, ...current])].slice(0, MAX_CODES))
+            if (sentCodes.length > 0) setCodesOpen(true)
+            setPhotos((current) => [...sent, ...current].slice(0, MAX_PHOTOS))
+          }
           toast.error(error instanceof ApiError ? error.message : 'Asystent nie odpowiedział')
         },
       },
@@ -379,7 +448,9 @@ function ChatPanel({
           Upuść zdjęcie produktu
         </div>
       )}
-      <header className="flex items-center gap-2 border-b px-4 py-2.5 lg:hidden">
+      <header
+        className={cn('flex items-center gap-2 border-b px-4 py-2.5', openReport ? 'min-[120rem]:hidden' : 'lg:hidden')}
+      >
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" className="-ml-2 min-w-0 flex-1 justify-start" />}>
             <SparklesIcon data-icon="inline-start" />
@@ -401,154 +472,222 @@ function ChatPanel({
         <CodeLinksButton storeId={storeId} className="shrink-0" />
         <NewArticlesButton storeId={storeId} className="-mr-2 shrink-0" />
       </header>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-        {conversationId && conversation.isPending ? (
-          <LoadingPanel className="h-64 rounded-xl" />
-        ) : messages.length === 0 && !pending ? (
-          <EmptyState configured={configured} lastSaleDate={lastSaleDate} onPick={send} />
-        ) : (
-          <div className="mx-auto flex max-w-3xl flex-col gap-5">
-            {messages.map((message) =>
-              message.role === 'USER' ? (
-                <UserBubble key={message.id} photos={message.photos.map((id) => assistantPhotoUrl(storeId, id))}>
-                  {message.content}
-                </UserBubble>
-              ) : (
-                <AnswerBlock
-                  key={message.id}
-                  storeId={storeId}
-                  message={message}
-                  canOpenArticles={canOpenArticles}
-                  openArticle={openArticle}
-                  onOpenArticle={onOpenArticle}
-                />
-              ),
-            )}
-            {pending && (
-              <>
-                <UserBubble photos={pendingUrls}>{pending.text}</UserBubble>
-                <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                  <Spinner iconClassName="size-4" />
-                  {pending.photos.length > 0 ? 'Odczytuję zdjęcie i sprawdzam kartotekę…' : 'Sprawdzam dane sklepu…'}
-                </div>
-              </>
+      {/* Tabela kodów stoi z boku czatu, a gdy czat jest wąski (telefon, otwarta karta artykułu), nad polem tekstu. */}
+      <div className="@container flex min-h-0 flex-1 flex-col">
+        <div
+          className={cn(
+            'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto_auto]',
+            codesOpen && '@3xl:grid-cols-[minmax(0,1fr)_17rem] @3xl:grid-rows-[minmax(0,1fr)_auto]',
+          )}
+        >
+          <div ref={scroller} className="col-start-1 row-start-1 min-h-0 overflow-y-auto px-4 py-5 sm:px-6">
+            {conversationId && conversation.isPending ? (
+              <LoadingPanel className="h-64 rounded-xl" />
+            ) : messages.length === 0 && !pending ? (
+              <EmptyState configured={configured} lastSaleDate={lastSaleDate} onPick={send} />
+            ) : (
+              <div className="mx-auto flex max-w-3xl flex-col gap-5">
+                {messages.map((message) =>
+                  message.role === 'USER' ? (
+                    <UserBubble key={message.id} photos={message.photos.map((id) => assistantPhotoUrl(storeId, id))}>
+                      {message.content}
+                    </UserBubble>
+                  ) : (
+                    <AnswerBlock
+                      key={message.id}
+                      storeId={storeId}
+                      conversationId={conversationId ?? ''}
+                      message={message}
+                      asking={questions.some(({ kind, messageId }) => kind === 'CHOICE' && messageId === message.id)}
+                      canOpenArticles={canOpenArticles}
+                      openArticle={openArticle}
+                      openReport={openReport}
+                      onOpenArticle={onOpenArticle}
+                      onOpenReport={onOpenReport && showReport}
+                    />
+                  ),
+                )}
+                {pending && (
+                  <>
+                    <UserBubble photos={pendingUrls}>{pending.text}</UserBubble>
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+                      <Spinner iconClassName="size-4" />
+                      {pending.photos.length > 0
+                        ? 'Odczytuję zdjęcie i sprawdzam kartotekę…'
+                        : 'Sprawdzam dane sklepu…'}
+                    </div>
+                  </>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
-      <form
-        className="border-t px-4 py-3 sm:px-6"
-        onSubmit={(event) => {
-          event.preventDefault()
-          send(text)
-        }}
-      >
-        {photos.length > 0 && (
-          <ul className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-2">
-            {photos.map((photo, index) => (
-              <li key={`${photo.name}-${index}`} className="relative">
-                {photoUrls[index] && (
-                  <img
-                    src={photoUrls[index]}
-                    alt={`Zdjęcie ${index + 1}`}
-                    className="size-18 rounded-lg border object-cover"
-                  />
-                )}
+          {codesOpen && (
+            <CodeTable
+              storeId={storeId}
+              codes={codes}
+              onChange={setCodes}
+              onClose={() => toggleCodes(false)}
+              className="col-start-1 row-start-2 max-h-[34svh] border-t @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1 @3xl:max-h-none @3xl:border-t-0 @3xl:border-l"
+            />
+          )}
+          <div className={cn('col-start-1 row-start-3', codesOpen && '@3xl:row-start-2')}>
+            {conversationId && (
+              // W wąskim czacie tabela z kodami zajmuje miejsce pytania do czasu wysłania.
+              <div className={cn(codesOpen && codes.length > 0 && '@max-3xl:hidden')}>
+                <QuestionDock
+                  storeId={storeId}
+                  conversationId={conversationId}
+                  questions={questions}
+                  onAnswer={(answer) => send(answer, true)}
+                />
+              </div>
+            )}
+            <form
+              className="border-t px-4 py-3 sm:px-6"
+              onSubmit={(event) => {
+                event.preventDefault()
+                send(text)
+              }}
+            >
+              {photos.length > 0 && (
+                <ul className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-2">
+                  {photos.map((photo, index) => (
+                    <li key={`${photo.name}-${index}`} className="relative">
+                      {photoUrls[index] && (
+                        <img
+                          src={photoUrls[index]}
+                          alt={`Zdjęcie ${index + 1}`}
+                          className="size-18 rounded-lg border object-cover"
+                        />
+                      )}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="icon-xs"
+                        className="absolute -top-1.5 -right-1.5 rounded-full border shadow-sm"
+                        aria-label={`Usuń zdjęcie ${index + 1}`}
+                        title="Usuń zdjęcie"
+                        onClick={() => setPhotos((current) => current.filter((item) => item !== photo))}
+                      >
+                        <XIcon />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mx-auto flex max-w-3xl items-end gap-2">
+                <input
+                  ref={picker}
+                  type="file"
+                  accept={PHOTO_TYPES}
+                  multiple
+                  hidden
+                  onChange={(event) => {
+                    const files = Array.from(event.target.files ?? [])
+                    // Ten sam plik można wybrać jeszcze raz.
+                    event.target.value = ''
+                    void addPhotos(files)
+                  }}
+                />
                 <Button
                   type="button"
-                  variant="secondary"
-                  size="icon-xs"
-                  className="absolute -top-1.5 -right-1.5 rounded-full border shadow-sm"
-                  aria-label={`Usuń zdjęcie ${index + 1}`}
-                  title="Usuń zdjęcie"
-                  onClick={() => setPhotos((current) => current.filter((item) => item !== photo))}
+                  variant="ghost"
+                  size="icon-lg"
+                  className="size-10 rounded-full"
+                  aria-label="Dodaj zdjęcie produktu"
+                  title="Dodaj zdjęcie produktu"
+                  loading={preparing}
+                  disabled={!configured || photos.length >= MAX_PHOTOS}
+                  onClick={() => picker.current?.click()}
                 >
-                  <XIcon />
+                  <CameraIcon />
                 </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="mx-auto flex max-w-3xl items-end gap-2">
-          <input
-            ref={picker}
-            type="file"
-            accept={PHOTO_TYPES}
-            multiple
-            hidden
-            onChange={(event) => {
-              const files = Array.from(event.target.files ?? [])
-              // Ten sam plik można wybrać jeszcze raz.
-              event.target.value = ''
-              void addPhotos(files)
-            }}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-lg"
-            className="size-10 rounded-full"
-            aria-label="Dodaj zdjęcie produktu"
-            title="Dodaj zdjęcie produktu"
-            loading={preparing}
-            disabled={!configured || photos.length >= MAX_PHOTOS}
-            onClick={() => picker.current?.click()}
-          >
-            <CameraIcon />
-          </Button>
-          <textarea
-            ref={input}
-            rows={1}
-            value={text}
-            maxLength={2000}
-            disabled={!configured}
-            placeholder="Zapytaj o dane albo opisz produkt"
-            aria-label="Pytanie do asystenta"
-            onChange={(event) => setText(event.target.value)}
-            onPaste={(event) => {
-              const files = clipboardFiles(event.clipboardData)
-              if (files.length === 0) return
-              event.preventDefault()
-              void addPhotos(files)
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return
-              const now = event.timeStamp
-              if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-                const fast = now - burst.current.last < SCANNER_KEY_GAP_MS
-                burst.current = { count: fast ? burst.current.count + 1 : 1, last: now }
-                return
-              }
-              const enter = (event.key === 'Enter' && !event.shiftKey) || isScannerLineFeed(event)
-              if (!enter) return
-              event.preventDefault()
-              const scanned =
-                burst.current.count >= SCANNER_MIN_LENGTH && now - burst.current.last < SCANNER_KEY_GAP_MS * 3
-              burst.current = { count: 0, last: 0 }
-              if (scanned) {
-                // Zeskanowany kod zostaje w polu, pytanie wysyła dopiero osoba.
-                const field = event.currentTarget
-                if (field.selectionStart === field.value.length && !field.value.endsWith(' ')) {
-                  setText(field.value + ' ')
-                }
-                return
-              }
-              if (event.key === 'Enter') send(text)
-            }}
-            className="max-h-40 min-h-10 flex-1 resize-none field-sizing-content overflow-y-auto rounded-2xl border border-input bg-background px-4 py-2.5 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 dark:bg-input/30"
-          />
-          <Button
-            type="submit"
-            size="icon-lg"
-            className="size-10 rounded-full"
-            aria-label="Wyślij pytanie"
-            loading={ask.isPending}
-            disabled={!configured || preparing || (!text.trim() && photos.length === 0)}
-          >
-            <SendHorizonalIcon />
-          </Button>
+                <Button
+                  type="button"
+                  variant={codesOpen ? 'secondary' : 'ghost'}
+                  size="icon-lg"
+                  className="relative size-10 rounded-full"
+                  aria-label="Tabela kodów EAN"
+                  title="Tabela kodów EAN"
+                  aria-pressed={codesOpen}
+                  disabled={!configured}
+                  onClick={() => toggleCodes(!codesOpen)}
+                >
+                  <ListPlusIcon />
+                  {!codesOpen && codes.length > 0 && (
+                    <span className="absolute -top-1 -right-1 rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">
+                      {codes.length}
+                    </span>
+                  )}
+                </Button>
+                <textarea
+                  ref={input}
+                  rows={1}
+                  value={text}
+                  maxLength={2000}
+                  disabled={!configured}
+                  placeholder={codes.length > 0 ? 'Co zrobić z tymi kodami?' : 'Zapytaj o dane albo opisz produkt'}
+                  aria-label="Pytanie do asystenta"
+                  onChange={(event) => setText(event.target.value)}
+                  onPaste={(event) => {
+                    const files = clipboardFiles(event.clipboardData)
+                    const pasted = event.clipboardData.getData('text')
+                    if (isCodeColumn(pasted)) {
+                      // Kolumna kodów z Excela: do tabeli, a w polu zostaje miejsce na to, co z nimi zrobić.
+                      event.preventDefault()
+                      const next = [...new Set([...codes, ...codesFrom(pasted)])]
+                      if (next.length > MAX_CODES) {
+                        toast.error(`W tabeli mieści się ${MAX_CODES} kodów, reszta została pominięta`)
+                      }
+                      setCodes(next.slice(0, MAX_CODES))
+                      toggleCodes(true)
+                      return
+                    }
+                    if (files.length === 0) return
+                    event.preventDefault()
+                    void addPhotos(files)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return
+                    const now = event.timeStamp
+                    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                      const fast = now - burst.current.last < SCANNER_KEY_GAP_MS
+                      burst.current = { count: fast ? burst.current.count + 1 : 1, last: now }
+                      return
+                    }
+                    const enter = (event.key === 'Enter' && !event.shiftKey) || isScannerLineFeed(event)
+                    if (!enter) return
+                    event.preventDefault()
+                    const scanned =
+                      burst.current.count >= SCANNER_MIN_LENGTH && now - burst.current.last < SCANNER_KEY_GAP_MS * 3
+                    burst.current = { count: 0, last: 0 }
+                    if (scanned) {
+                      // Zeskanowany kod zostaje w polu, pytanie wysyła dopiero osoba.
+                      const field = event.currentTarget
+                      if (field.selectionStart === field.value.length && !field.value.endsWith(' ')) {
+                        setText(field.value + ' ')
+                      }
+                      return
+                    }
+                    if (event.key === 'Enter') send(text)
+                  }}
+                  className="max-h-40 min-h-10 flex-1 resize-none field-sizing-content overflow-y-auto rounded-2xl border border-input bg-background px-4 py-2.5 text-[0.9rem] leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 dark:bg-input/30"
+                />
+                <Button
+                  type="submit"
+                  size="icon-lg"
+                  className="size-10 rounded-full"
+                  aria-label="Wyślij pytanie"
+                  loading={ask.isPending}
+                  disabled={!configured || preparing || (!text.trim() && photos.length === 0 && codes.length === 0)}
+                >
+                  <SendHorizonalIcon />
+                </Button>
+              </div>
+            </form>
+          </div>
         </div>
-      </form>
+      </div>
     </section>
   )
 }
@@ -568,7 +707,8 @@ function EmptyState({
         <h2 className="text-xl font-semibold tracking-tight">O co chcesz zapytać?</h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
           Asystent sprawdza sprzedaż, zakupy z przyjęć i marżę w danych sklepu, a przy artykule pokazuje jego kartę.
-          Towar znajdzie też po zdjęciu, nazwie albo kodzie EAN, a kod, który się nie czyta, pomoże dopiąć do artykułu.
+          Poproszony o listę albo zestawienie, otworzy gotowy raport z filtrami. Towar znajdzie też po zdjęciu, nazwie
+          albo kodzie EAN, a kod, który się nie czyta, pomoże dopiąć do artykułu.
           {lastSaleDate && <> Sprzedaż jest wgrana do {formatShortDate(lastSaleDate)}.</>}
         </p>
       </div>
@@ -596,6 +736,7 @@ function EmptyState({
 
 /** Pytanie osoby: zdjęcia nad tekstem, klik otwiera pełny rozmiar w nowej karcie. */
 function UserBubble({ photos = [], children }: { photos?: string[]; children: string }) {
+  const { text, codes } = splitCodes(children)
   return (
     <div className="ml-auto flex max-w-[85%] flex-col items-end gap-2">
       {photos.some(Boolean) && (
@@ -611,10 +752,20 @@ function UserBubble({ photos = [], children }: { photos?: string[]; children: st
           ))}
         </div>
       )}
-      {children && (
+      {text && (
         <div className="rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-[0.9rem] break-words whitespace-pre-wrap text-primary-foreground">
-          {children}
+          {text}
         </div>
+      )}
+      {codes.length > 0 && (
+        <details className="rounded-xl border bg-background px-3 py-1.5 text-sm dark:bg-input/30">
+          <summary className="cursor-pointer select-none">Kody ({codes.length})</summary>
+          <ol className="mt-1 list-decimal pb-1 pl-6 tabular-nums">
+            {codes.map((code) => (
+              <li key={code}>{code}</li>
+            ))}
+          </ol>
+        </details>
       )}
     </div>
   )
@@ -622,25 +773,41 @@ function UserBubble({ photos = [], children }: { photos?: string[]; children: st
 
 function AnswerBlock({
   storeId,
+  conversationId,
   message,
+  asking,
   canOpenArticles,
   openArticle,
+  openReport,
   onOpenArticle,
+  onOpenReport,
 }: {
   storeId: string
+  conversationId: string
   message: AssistantMessage
+  /** Pytanie z wyborem stoi teraz nad polem tekstu, więc w rozmowie go nie powtarzamy. */
+  asking: boolean
   canOpenArticles: boolean
   openArticle: string | null
+  openReport: string | null
   onOpenArticle: (itm8: string) => void
+  onOpenReport?: (path: string) => void
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <RichText text={message.content} />
-      {message.codeProposals.length > 0 && <CodeProposals storeId={storeId} proposals={message.codeProposals} />}
-      {message.articleProposals.length > 0 && (
-        <NewArticleProposals storeId={storeId} proposals={message.articleProposals} />
-      )}
-      {message.pluProposals.length > 0 && <PluProposals storeId={storeId} proposals={message.pluProposals} />}
+      {message.content && <RichText text={message.content} />}
+      {onOpenReport && <ReportTiles reports={message.reports} openReport={openReport} onOpen={onOpenReport} />}
+      {message.tables.map((table) => (
+        <AnswerTable key={table.title} table={table} />
+      ))}
+      {message.choice && !asking && <p className="text-[0.9rem] leading-relaxed">{message.choice.question}</p>}
+      {/* Tu tylko to, co już zatwierdzone; pytania czekają nad polem tekstu (QuestionDock). */}
+      <CodeTiles storeId={storeId} proposals={message.codeProposals} />
+      <NewArticleTiles storeId={storeId} proposals={message.articleProposals} />
+      <PluTiles storeId={storeId} proposals={message.pluProposals} />
+      <PromoTiles storeId={storeId} proposals={message.promoProposals} />
+      <SaleFixTiles storeId={storeId} proposals={message.saleFixProposals} />
+      <DeclinedQuestions storeId={storeId} conversationId={conversationId} message={message} />
       {message.articles.map((article) => (
         // Karta po prawej działa w sklepie rozmowy, więc artykuł z innego sklepu jej nie otwiera.
         <ArticleFacts
@@ -729,6 +896,7 @@ function ArticleFacts({ article, open, onOpen }: { article: AssistantArticle; op
           <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
             ITM8 {article.itm8}
             {article.ean && <> · EAN {article.ean}</>}
+            {article.scaleCode && article.scaleCode !== article.ean && <> · Kod wagi {article.scaleCode}</>}
           </p>
           {article.store && (
             <p className="mt-1.5 w-fit rounded bg-sky-200 px-1.5 py-0.5 text-xs font-medium text-sky-950 dark:bg-sky-900/70 dark:text-sky-100">
@@ -744,6 +912,7 @@ function ArticleFacts({ article, open, onOpen }: { article: AssistantArticle; op
         )}
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+        {article.pluCode && <Fact label="Kod PLU">{article.pluCode}</Fact>}
         {article.stock != null && <Fact label="Stan">{formatQuantity(article.stock)}</Fact>}
         {promo ? (
           <Fact label="Cena (promocja)">

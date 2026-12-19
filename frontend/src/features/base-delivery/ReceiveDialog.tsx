@@ -32,6 +32,7 @@ import type { BaseDelivery, BaseReceivingSupplier } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { useBaseReceiving, useEnterBaseOrder } from './api'
+import { CompleteDeliveryButton, CompletedNote } from './CompleteDelivery'
 import { findDifferences } from './differences'
 import { DifferencesView } from './DifferencesView'
 
@@ -72,6 +73,7 @@ export function ReceiveDialog({ storeId, delivery, rows, missingCarriers, open, 
   const staleNotes = withOrder.filter(isStale)
   const result = notes.length > 0 ? findDifferences(rows, notes) : null
   const differences = result?.differences.length ?? 0
+  const completed = Boolean(delivery?.completedAt)
   const ready = canRun && computers.length > 0
 
   const receive = async (agentId?: string) => {
@@ -102,6 +104,7 @@ export function ReceiveDialog({ storeId, delivery, rows, missingCarriers, open, 
           </DialogDescription>
         </DialogHeader>
 
+        {delivery && <CompletedNote delivery={delivery} />}
         {remote.job && <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />}
 
         {!ready && (
@@ -115,7 +118,7 @@ export function ReceiveDialog({ storeId, delivery, rows, missingCarriers, open, 
         <section className="grid gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-sm font-semibold">1. Wprowadzenie do Mercalys</h3>
-            {ready && (
+            {ready && !completed && (
               <RemoteMacroButton
                 computers={computers}
                 label={withOrder.length > 0 ? 'Dokończ albo pobierz bony ponownie' : 'Wprowadź na wolnym komputerze'}
@@ -147,7 +150,7 @@ export function ReceiveDialog({ storeId, delivery, rows, missingCarriers, open, 
                       storeId={storeId}
                       deliveryId={delivery?.id ?? ''}
                       supplier={supplier}
-                      canEdit={canRun && !remote.busy}
+                      canEdit={canRun && !remote.busy && !completed}
                     />
                   ))}
                 </tbody>
@@ -188,7 +191,8 @@ export function ReceiveDialog({ storeId, delivery, rows, missingCarriers, open, 
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Zamknij
           </Button>
-          {ready && (
+          {delivery && <CompleteDeliveryButton storeId={storeId} delivery={delivery} disabled={remote.busy} />}
+          {ready && !completed && (
             <RemoteMacroButton
               size="xl"
               computers={computers}

@@ -75,8 +75,8 @@ export function DifferencesDialog({ storeId, rows, open, onOpenChange }: Props) 
         <DialogHeader>
           <DialogTitle>Znajdź różnice</DialogTitle>
           <DialogDescription>
-            Porównuje tabelę ({rows.length} wierszy) z tym, co jest w programie sklepu: wgraj tymczasowe bony dostawy z
-            Mercalys, osobno dla spożywki (538) i alkoholu (88110). Artykuły z ilością 0, których nie ma w programie,
+            Porównuje tabelę ({rows.length} wierszy) z tym, co jest w Mercalys: wgraj tymczasowe bony dostawy z
+            Mercalys, osobno dla spożywki (538) i alkoholu (88110). Artykuły z ilością 0, których nie ma w Mercalys,
             pomijamy.
           </DialogDescription>
         </DialogHeader>

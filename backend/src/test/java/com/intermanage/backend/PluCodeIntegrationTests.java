@@ -5,6 +5,8 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,11 +18,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -38,6 +43,7 @@ import com.intermanage.backend.assistant.component.AssistantPhotoReader;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.plucard.component.PluLabelReader;
 import com.intermanage.backend.plucard.entity.PluProductType;
+import com.intermanage.backend.plucard.service.PluCodeService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -70,6 +76,9 @@ class PluCodeIntegrationTests {
 
     @Autowired
     JsonMapper json;
+
+    @Autowired
+    PluCodeService pluCodes;
 
     @MockitoBean
     AssistantModel model;
@@ -194,6 +203,142 @@ class PluCodeIntegrationTests {
         mvc.perform(get(assistant("/conversations/" + JsonPath.read(reply, "$.conversation.id"))).cookie(owner))
                 .andExpect(jsonPath("$.messages[1].pluProposals[0].request.pluCode").value("137"))
                 .andExpect(jsonPath("$.messages[1].pluProposals[0].request.scaleEan").value("2400010000000"));
+
+        // Pytanie o numer: jest w historii, w wyszukiwaniu i na karcie, zanim przyjdzie w raporcie kartoteki.
+        String details = """
+                {"role":"model","parts":[
+                  {"functionCall":{"name":"find_articles","args":{"query":"TWAROGOWY"}}},
+                  {"functionCall":{"name":"article_details","args":{"itm8":"99006878"}}}]}""";
+        String text = "{\"role\":\"model\",\"parts\":[{\"text\":\"PLU 137\"}]}";
+        when(model.generate(any())).thenReturn(response(details), response(text));
+        String next = "{\"question\":\"Jaki numer?\",\"conversationId\":\""
+                + JsonPath.read(reply, "$.conversation.id") + "\"}";
+        mvc.perform(post(assistant("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(next)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.articles[0].pluCode").value("137"))
+                .andExpect(jsonPath("$.answer.articles[0].scaleCode").value("2400010000000"));
+        JsonNode contents = lastContents();
+        assertThat(contents.path(1).toString()).contains("stan: założony, numer PLU 137, kod 24: 2400010000000");
+        JsonNode results = contents.path(contents.size() - 1).path("parts");
+        assertThat(results.path(0).toString()).contains("\"pluCode\":\"137\"");
+        assertThat(results.path(1).toString()).contains("\"pluCode\":\"137\"");
+
+        // Nowszy raport z innym numerem wygrywa, pusty niczego nie kasuje.
+        jdbc.update("""
+                update product_imports set report_generated_at = localtimestamp + interval '2 days'
+                where store_id = ?::uuid""", storeId);
+        jdbc.update("update products set plu = '' where store_id = ?::uuid and itm8 = ?", storeId, CURD);
+        assertThat(pluCodes.forArticles(UUID.fromString(storeId), List.of(CURD)).get(CURD).pluCode()).isEqualTo("137");
+        jdbc.update("update products set plu = '0205' where store_id = ?::uuid and itm8 = ?", storeId, CURD);
+        assertThat(pluCodes.forArticles(UUID.fromString(storeId), List.of(CURD)).get(CURD).pluCode()).isEqualTo("205");
+        jdbc.update("update products set plu = '' where store_id = ?::uuid and itm8 = ?", storeId, HAM);
+        assertThat(pluCodes.forArticles(UUID.fromString(storeId), List.of(HAM)).get(HAM).state()).isEqualTo("NONE");
+    }
+
+    /**
+     * Pięć artykułów jednym „Tak”: wolne kody 24 jednym makrem bez cen, potem jedno makro PLU z cenami na końcu. Makro
+     * staje na trzecim: gotowe są gotowe i dostają ceny, a resztę ponawia jedno makro.
+     */
+    @Test
+    void severalArticlesGoTogetherAndPricesGoOnceAtTheEnd() throws Exception {
+        String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        product(productImport, "0000099000001", "5903154000108", "SER EDAMSKI");
+        product(productImport, "0000099000002", "5903154000115", "SER GOUDA");
+        product(productImport, "0000099000003", "5903154000122", "SER SALAMI");
+        List<String> itm8 = List.of(CURD, HAM, "0000099000001", "0000099000002", "0000099000003");
+        List<String> calls = itm8.stream().map(code -> """
+                {"functionCall":{"name":"propose_plu_code","args":{"itm8":"%s"}}}""".formatted(code)).toList();
+        when(model.generate(any())).thenReturn(
+                response("{\"role\":\"model\",\"parts\":[" + String.join(",", calls) + "]}"),
+                response("{\"role\":\"model\",\"parts\":[{\"text\":\"Pokazuję propozycje.\"}]}"));
+        ask("Załóż PLU dla tych pięciu").andExpect(jsonPath("$.answer.pluProposals", hasSize(5)));
+
+        String items = String.join(",", itm8.stream().map(code -> "{\"itm8\":\"" + code + "\"}").toList());
+        String created = batch("/batch", "{\"items\":[" + items + "]}").andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(5)))
+                .andExpect(jsonPath("$[?(@.status != 'LINKING')]", hasSize(0)))
+                .andReturn().getResponse().getContentAsString();
+        List<String> ids = JsonPath.read(created, "$[*].id");
+        List<String> codes = JsonPath.read(created, "$[*].scaleEan");
+        batch("/batch", "{\"items\":[" + items + "]}").andExpect(status().isConflict());
+
+        List<String> linkJobs = jdbc.queryForList("""
+                select distinct job_id::text from product_code_links where store_id = ?::uuid""", String.class,
+                storeId);
+        assertThat(linkJobs).hasSize(1);
+        assertThat(macro(linkJobs.getFirst())).contains("^a" + codes.get(0) + "{Tab}", "^a" + codes.get(4) + "{Tab}")
+                .doesNotContain("WEBLABELS", "WEBTILLS");
+        // Kod czwartego artykułu się nie dopiął: reszta idzie bez niego.
+        finish(linkJobs.getFirst(), "{\"ok\":true,\"message\":\"Dopięto " + codes.get(0) + "\\nDopięto "
+                + codes.get(2) + "\\nPominięto " + codes.get(3) + ": powód\\nDopięto " + codes.get(4) + "\"}");
+        await(() -> macroJob(ids.get(0)) != null);
+        String job = macroJob(ids.get(0));
+        assertThat(List.of(macroJob(ids.get(1)), macroJob(ids.get(2)), macroJob(ids.get(4)))).containsOnly(job);
+        assertThat(macroJob(ids.get(3))).isNull();
+        assertThat(macro(job).split("WEBTILLS\\|", -1)).hasSize(2);
+        assertThat(macro(job).indexOf("WEBLABELS|")).isGreaterThan(macro(job).lastIndexOf("dgDetail"));
+
+        // Pierwszy ma linię podsumowania, drugi sam skończony krok.
+        takeTurn(job);
+        finish(job, "{\"ok\":false,\"message\":\"#DONE|2\\nKod PLU " + codes.get(0) + ": 137\\nbłąd\"}");
+        await(() -> jdbc.queryForObject("select failure is not null from plu_code_requests where id = ?::uuid",
+                Boolean.class, ids.get(4)));
+        mvc.perform(get(plu("/" + ids.get(0))).cookie(owner)).andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.pluCode").value("137"));
+        mvc.perform(get(plu("/" + ids.get(1))).cookie(owner)).andExpect(jsonPath("$.status").value("DONE"));
+        mvc.perform(get(plu("/" + ids.get(2))).cookie(owner)).andExpect(jsonPath("$.status").value("FAILED"));
+        await(() -> jdbc.queryForObject("""
+                select count(*) = 1 from agent_macro_jobs where store_id = ?::uuid and kind = 'PENDING_LABELS'""",
+                Boolean.class, storeId));
+
+        batch("/retry", "{\"ids\":[\"" + ids.get(0) + "\"]}").andExpect(status().isConflict());
+        batch("/retry", "{\"ids\":[\"" + ids.get(2) + "\",\"" + ids.get(4) + "\"]}").andExpect(status().isOk());
+        String again = macroJob(ids.get(2));
+        assertThat(again).isNotNull().isNotEqualTo(job).isEqualTo(macroJob(ids.get(4)));
+        assertThat(macro(again)).doesNotContain(codes.get(0));
+
+        // Anulowanie jednego nie zatrzymuje drugiego z tego samego makra.
+        if ("QUEUED".equals(jobStatus(again)) || "OFFERED".equals(jobStatus(again))) {
+            batch("/" + ids.get(2) + "/cancel", "").andExpect(jsonPath("$.status").value("CANCELLED"));
+            String last = macroJob(ids.get(4));
+            assertThat(last).isNotNull().isNotEqualTo(again);
+            assertThat(macro(last)).contains(codes.get(4)).doesNotContain(codes.get(2));
+        }
+    }
+
+    private String macro(String job) {
+        return jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class, job);
+    }
+
+    private String jobStatus(String job) {
+        return jdbc.queryForObject("select status from agent_macro_jobs where id = ?::uuid", String.class, job);
+    }
+
+    private ResultActions batch(String path, String body) throws Exception {
+        return mvc.perform(post(plu(path)).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    @Test
+    void cakeIsReplacedInItsOwnScaleSection() throws Exception {
+        jdbc.update("""
+                update products set plu = '205', nomenclature = '35 01 02', name = 'SERNIK'
+                where store_id = ?::uuid and itm8 = ?""", storeId, HAM);
+        when(model.generate(any())).thenReturn(response("""
+                {"role":"model","parts":[{"functionCall":{"name":"propose_plu_code",
+                  "args":{"itm8":"99045866","replace":true}}}]}"""),
+                response("{\"role\":\"model\",\"parts\":[{\"text\":\"Pokazuję.\"}]}"));
+        ask("Usuń PLU sernika i załóż od nowa").andExpect(jsonPath("$.answer.pluProposals", hasSize(1)))
+                .andExpect(jsonPath("$.answer.pluProposals[0].replacedPlu").value("205"))
+                .andExpect(jsonPath("$.answer.pluProposals[0].section").value("2"));
+
+        create("{\"itm8\":\"" + HAM + "\"}").andExpect(status().isConflict());
+        create("{\"itm8\":\"" + CURD + "\",\"replace\":true}").andExpect(status().isConflict());
+        String id = JsonPath.read(create("{\"itm8\":\"" + HAM + "\",\"replace\":true}").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(macro(macroJob(id))).contains("btnB7_SupprimerPLU_LnkBouton",
+                "lstZ11_SectionPLUCode_TxtBox|^a2{Tab}").doesNotContain("lstZ11_SectionPLUCode_TxtBox|^a1{Tab}");
     }
 
     @Test
@@ -234,6 +379,13 @@ class PluCodeIntegrationTests {
         mvc.perform(post(plu("/" + id + "/retry")).cookie(owner).with(csrf())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("WAITING"));
         assertThat(macroJob(id)).isNotEqualTo(job);
+    }
+
+    private JsonNode lastContents() {
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> bodies = ArgumentCaptor.forClass(Map.class);
+        verify(model, atLeastOnce()).generate(bodies.capture());
+        return json.valueToTree(bodies.getValue()).path("contents");
     }
 
     private String macroJob(String id) {

@@ -245,10 +245,10 @@ public final class AgentMacroApi {
     }
 
     /** Co robią komputery sklepu: trwające i ostatnie makra (od najnowszego) i trwająca aktualizacja danych. */
-    public record Activity(List<Job> jobs, Update update, WaitingFiles waitingFiles) {
+    public record Activity(List<Job> jobs, Update update, WaitingFiles waitingFiles, SupplierOrigin supplierOrigin) {
 
         public Activity withWaitingFiles(WaitingFiles files) {
-            return new Activity(jobs, update, files);
+            return new Activity(jobs, update, files, supplierOrigin);
         }
     }
 
@@ -257,6 +257,13 @@ public final class AgentMacroApi {
      * jeszcze nie zlecenie makra, więc nie ma go wśród {@code jobs}; {@code null} = nic nie czeka.
      */
     public record WaitingFiles(int count, Instant since, String requestedBy, List<String> fileNames) {
+    }
+
+    /**
+     * Makro nowych artykułów stanęło i dostawcy bazy ({@code suppliers}) mogą mieć jeszcze Pochodz. 2: inne makra sklepu
+     * czekają. {@code restoring}: makro przywracające czeka albo działa; {@code null} = nic nie jest wstrzymane.
+     */
+    public record SupplierOrigin(List<String> suppliers, Instant since, boolean restoring) {
     }
 
     public record Update(String computer, Instant startedAt) {

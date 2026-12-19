@@ -12,6 +12,7 @@ import type { BaseDelivery, BaseDeliveryRun } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { useBaseDeliveryRun, useStartBaseDeliveryRun } from './api'
+import { CompleteDeliveryButton, CompletedNote } from './CompleteDelivery'
 import type { Difference } from './differences'
 import { DifferencesView } from './DifferencesView'
 
@@ -23,7 +24,7 @@ type Props = {
 }
 
 const STAGES: { key: Exclude<BaseDeliveryRun['stage'], 'DONE' | 'NOTE_FILE'>; label: string }[] = [
-  { key: 'ARTICLES', label: 'Nowe artykuły (CADBEZP na 539 i 88110)' },
+  { key: 'ARTICLES', label: 'Nowe artykuły (CADBEZP na 538 i 88110)' },
   { key: 'COLLECT', label: 'Zbieranie brakujących ITM8 (bez bonu w Obsłudze BL bazy: plik dostawy)' },
   { key: 'APPLY', label: 'Uzupełnianie ITM8' },
   { key: 'RECEIVE', label: 'Integracja bonów i zapis różnic' },
@@ -47,6 +48,7 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
   const current = run.data ?? null
   const remote = useRemoteMacro(storeId, { matches: (job) => job.id === current?.jobId })
   const running = current?.status === 'RUNNING'
+  const completed = Boolean(delivery?.completedAt)
   const ready = canRun && computers.length > 0
 
   const begin = () =>
@@ -75,7 +77,7 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
 
   return (
     <Dialog open={open && delivery !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-5 p-6 sm:max-w-4xl">
+      <DialogContent className="flex flex-col gap-5 p-6 sm:max-w-6xl">
         <DialogHeader>
           <DialogTitle>Wprowadź całą dostawę · bon {delivery?.number}</DialogTitle>
           <DialogDescription>
@@ -89,6 +91,7 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
           <LoadingPanel className="h-48 rounded-xl" />
         ) : (
           <>
+            {delivery && <CompletedNote delivery={delivery} />}
             <ol className="grid gap-1.5" aria-label="Etapy">
               {STAGES.map((stage) => (
                 <StageRow key={stage.key} label={stage.label} state={stageState(current, stage.key)} />
@@ -100,7 +103,7 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
                 {current.message && (
                   <p
                     className={cn(
-                      'rounded-lg px-3 py-2 font-medium',
+                      'max-h-[30vh] overflow-y-auto rounded-lg px-3 py-2 font-medium wrap-anywhere whitespace-pre-line',
                       current.status === 'DONE' &&
                         'bg-emerald-200 text-emerald-950 dark:bg-emerald-900 dark:text-emerald-50',
                       current.status === 'RUNNING' && 'bg-sky-200 text-sky-950 dark:bg-sky-900 dark:text-sky-50',
@@ -129,7 +132,7 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
               <DifferencesView result={{ differences, compared: 0 }} />
             )}
 
-            {!ready && current?.status !== 'DONE' && (
+            {!ready && !completed && current?.status !== 'DONE' && (
               <p className="rounded-lg bg-amber-200 px-3 py-2 text-sm text-amber-950 dark:bg-amber-900 dark:text-amber-50">
                 {canRun
                   ? 'Sklep nie ma komputera z agentem, więc makr nie ma gdzie uruchomić.'
@@ -137,17 +140,22 @@ export function FullDeliveryDialog({ storeId, delivery, open, onOpenChange }: Pr
               </p>
             )}
 
-            {current?.status !== 'DONE' && (
+            {(completed || current?.status !== 'DONE') && (
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {current && !running && (
+                {current && !running && !completed && (
                   <span className="mr-auto text-sm text-muted-foreground">
                     Po poprawkach w Mercalys wznów: przebieg ruszy od etapu, na którym stanął.
                   </span>
                 )}
-                <Button size="xl" disabled={!ready || running} loading={start.isPending} onClick={begin}>
-                  {current ? <RotateCcwIcon /> : <PlayIcon />}
-                  {current ? 'Wznów' : 'Wprowadź całą dostawę'}
-                </Button>
+                {delivery && (
+                  <CompleteDeliveryButton storeId={storeId} delivery={delivery} size="xl" disabled={running} />
+                )}
+                {!completed && (
+                  <Button size="xl" disabled={!ready || running} loading={start.isPending} onClick={begin}>
+                    {current ? <RotateCcwIcon /> : <PlayIcon />}
+                    {current ? 'Wznów' : 'Wprowadź całą dostawę'}
+                  </Button>
+                )}
               </div>
             )}
           </>

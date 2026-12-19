@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { PlusIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { meQueryKey, useCan, useCurrentUser } from '@/features/auth/api'
 import { useSalesNomenclatures } from '@/features/sales/api'
+import { useChangeEffect } from '@/lib/use-change-effect'
 import { cn } from '@/lib/utils'
 
 import { showError } from './format'
@@ -64,7 +65,7 @@ function AlertDays({ storeId }: { storeId: string }) {
   const [itm8, setItm8] = useState('')
   const [ruleDays, setRuleDays] = useState('')
   const [askLegacy, setAskLegacy] = useState(false)
-  useEffect(() => {
+  useChangeEffect(() => {
     if (rules.data) setDays(String(rules.data.defaultDays))
   }, [rules.data])
 

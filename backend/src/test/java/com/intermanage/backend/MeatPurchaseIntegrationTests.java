@@ -17,12 +17,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
+import javax.imageio.ImageIO;
+
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +48,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.meat.component.MeatScanReader;
+import com.intermanage.backend.meat.service.MeatScanPhotoService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -61,6 +72,9 @@ class MeatPurchaseIntegrationTests {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    MeatScanPhotoService scanPhotos;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -343,6 +357,54 @@ class MeatPurchaseIntegrationTests {
                 .andExpect(status().isOk());
         assertThat(jdbc.queryForObject("select count(*) from deliveries where store_id in (?::uuid, ?::uuid)",
                 Integer.class, storeA, storeB)).isEqualTo(1);
+    }
+
+    @Test
+    void scannedPdfPagesBecomeDeliveryPhotos() throws Exception {
+        jdbc.update("update stores set test_mode = true where id = ?::uuid", storeA);
+        when(reader.read(any(), anyString(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(
+                "WALDI ZAKŁADY MIĘSNE", "7880012512", null, null, 0, "WZ 18071/10/2026", LocalDate.of(2026, 10, 27),
+                LocalDate.of(2026, 10, 28), List.of()));
+        String scan = mvc.perform(multipart(url(storeA, "/scan"))
+                        .file(new MockMultipartFile("file", "wz.pdf", "application/pdf", twoPagePdf()))
+                        .cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String scanId = JsonPath.read(scan, "$.scanId");
+        String delivery = "/api/stores/" + storeA + "/deliveries/" + scanId;
+        String saved = mvc.perform(get(delivery).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.photos", hasSize(2)))
+                .andExpect(jsonPath("$.photos[0].kind").value("DOCUMENT"))
+                .andReturn().getResponse().getContentAsString();
+        byte[] photo = mvc.perform(get(JsonPath.<String>read(saved, "$.photos[0].path")).cookie(owner))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        BufferedImage first = ImageIO.read(new ByteArrayInputStream(photo));
+        assertThat(first.getHeight()).isBetween(2399, 2401);
+        // Pierwsza strona ma czarny prostokąt w środku, więc nie jest pusta.
+        assertThat(first.getRGB(first.getWidth() / 2, first.getHeight() / 2) & 0xFF).isLessThan(40);
+
+        // Dostawa sprzed zmiany (bez zdjęć) dostaje strony skanu, a drugi przebieg nic nie dodaje.
+        jdbc.update("delete from delivery_photos where delivery_id = ?::uuid", scanId);
+        assertThat(scanPhotos.fillMissing()).isEqualTo(1);
+        assertThat(scanPhotos.fillMissing()).isZero();
+        mvc.perform(get(delivery).cookie(owner)).andExpect(jsonPath("$.photos", hasSize(2)));
+    }
+
+    private static byte[] twoPagePdf() throws IOException {
+        try (PDDocument document = new PDDocument()) {
+            PDPage first = new PDPage(PDRectangle.A4);
+            document.addPage(first);
+            document.addPage(new PDPage(PDRectangle.A4));
+            try (PDPageContentStream content = new PDPageContentStream(document, first)) {
+                content.addRect(200, 300, 200, 250);
+                content.fill();
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.save(out);
+            return out.toByteArray();
+        }
     }
 
     private static MockMultipartFile jpg() {

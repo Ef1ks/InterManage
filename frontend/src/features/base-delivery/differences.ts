@@ -28,8 +28,8 @@ export type Difference = {
 }
 
 export const DIFFERENCE_LABELS: Record<DifferenceKind, string> = {
-  missing: 'Brak w programie',
-  extra: 'Tylko w programie',
+  missing: 'Brak w Mercalys',
+  extra: 'Tylko w Mercalys',
   quantity: 'Inna ilość',
   price: 'Inna cena',
 }

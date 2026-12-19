@@ -10,6 +10,9 @@ namespace Intermanage.Collector
     /// <summary>Powierzchnia rysowana z bufora (bez migania). Nie bierze fokusu: klawisze obsługuje okno.</summary>
     internal abstract class Surface : Control
     {
+        /// <summary>Znacznik artykułu z cadencier w listach.</summary>
+        protected const string CadencierMark = "CADENCIER";
+
         private Bitmap buffer;
 
         protected abstract void Draw(Graphics g, int width, int height);
@@ -366,6 +369,14 @@ namespace Intermanage.Collector
                 ? Theme.Quantity(ProtocolLine.Number(line.Entered)) + (line.Numerator == 1 ? " szt." : "") + " × "
                     + Theme.Ratio(line.Numerator, line.Denominator) + "  " + line.Code
                 : line.Code;
+            if (line.Cadencier)
+            {
+                // Z prawej, pod nazwą: przy „1/skan” okno ilości się nie otwiera, więc znacznik musi być też na liście.
+                int badge = TextWidth(g, CadencierMark, Theme.Bold) + 8;
+                Fill(g, Theme.Cadencier, 4 + room - badge, y + Theme.S(21), badge, Theme.S(18));
+                Write(g, CadencierMark, Theme.Bold, Color.White, 8 + room - badge, y + Theme.S(22));
+                room -= badge + 4;
+            }
             Write(g, Cut(g, note, Theme.Text, room), Theme.Text, line.Converted ? Theme.Warning : Theme.Muted, 4, y + Theme.S(22));
         }
     }
@@ -411,12 +422,28 @@ namespace Intermanage.Collector
         protected override void Draw(Graphics g, int width, int height)
         {
             int y = 4;
-            List<string> lines = Wrap(g, Title, Theme.Title, width - 8);
-            for (int i = 0; i < lines.Count && i < 2; i++)
+            int titleLines = 2;
+            int titleHeight = LineHeight(g, Theme.Title);
+            if (article != null && article.Cadencier)
             {
-                Write(g, i == 1 && lines.Count > 2 ? Cut(g, lines[i] + "…", Theme.Title, width - 8) : lines[i], Theme.Title,
+                // Pasek na całą szerokość (od 1.19.0). Przy powiększonym tekście nazwa ma wtedy jedną linię, żeby nie
+                // weszła na pole ilości albo pasek wielopaku.
+                int band = LineHeight(g, Theme.Input) + 2;
+                Fill(g, Theme.Cadencier, 0, 0, width, band);
+                Write(g, CadencierMark, Theme.Input, Color.White, (width - TextWidth(g, CadencierMark, Theme.Input)) / 2, 1);
+                y = band + 1;
+                int limit = InputTop - (numerator != denominator ? 26 : 0);
+                if (y + 2 * titleHeight + 1 + LineHeight(g, Theme.Text) > limit)
+                {
+                    titleLines = 1;
+                }
+            }
+            List<string> lines = Wrap(g, Title, Theme.Title, width - 8);
+            for (int i = 0; i < lines.Count && i < titleLines; i++)
+            {
+                Write(g, i == titleLines - 1 && lines.Count > titleLines ? Cut(g, lines[i] + "…", Theme.Title, width - 8) : lines[i], Theme.Title,
                     Theme.Ink, 4, y);
-                y += LineHeight(g, Theme.Title);
+                y += titleHeight;
             }
             string details = Brand;
             if (article != null)

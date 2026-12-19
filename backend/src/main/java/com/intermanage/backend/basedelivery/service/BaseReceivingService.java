@@ -138,6 +138,9 @@ public class BaseReceivingService {
     public void closed(UUID storeId, String bonNumber, String orderNumber) {
         openOrders(storeId, bonNumber).stream().filter(order -> order.getOrderNumber().equals(orderNumber))
                 .forEach(BaseDeliveryOrder::close);
+        if (openOrders(storeId, bonNumber).isEmpty()) {
+            deliveries.completedByMacro(storeId, bonNumber);
+        }
     }
 
     /** Tymczasowy bon dostawy zapisany przez makro (agent wysyła go po makrze, także spakowany gzipem). */

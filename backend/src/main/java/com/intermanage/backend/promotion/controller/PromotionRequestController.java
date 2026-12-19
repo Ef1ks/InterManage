@@ -1,0 +1,59 @@
+package com.intermanage.backend.promotion.controller;
+
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.promotion.dto.PromotionCreateRequest;
+import com.intermanage.backend.promotion.dto.PromotionRequestResponse;
+import com.intermanage.backend.promotion.service.PromotionRequestService;
+
+import jakarta.validation.Valid;
+
+/**
+ * Promocje zakładane z asystenta AI. Poza {@code DATA_ENTRY:EDIT} serwis wymaga rangi Kierownik albo wyższej. Stan
+ * zlecenia jest przy propozycji w rozmowie, więc osobnego odczytu nie ma.
+ */
+@RestController
+@RequestMapping("/api/stores/{storeId}/promotion-requests")
+@PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+public class PromotionRequestController {
+
+    private final PromotionRequestService service;
+
+    public PromotionRequestController(PromotionRequestService service) {
+        this.service = service;
+    }
+
+    @PostMapping
+    public List<PromotionRequestResponse> create(@PathVariable UUID storeId,
+            @Valid @RequestBody PromotionCreateRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.create(storeId, request, principal.getId());
+    }
+
+    @PostMapping("/{id}/retry")
+    public PromotionRequestResponse retry(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.retry(storeId, id, principal.getId());
+    }
+
+    @PostMapping("/{id}/cancel")
+    public PromotionRequestResponse cancel(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.cancel(storeId, id, principal.getId());
+    }
+
+    @PostMapping("/{id}/restore")
+    public PromotionRequestResponse restore(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.restore(storeId, id, principal.getId());
+    }
+}

@@ -77,6 +77,14 @@ public class BaseDelivery {
     @JoinColumn(name = "opened_by")
     private AppUser openedBy;
 
+    /** Dostawa zakończona: oznaczona przez osobę albo (bez osoby) makrem, które zamknęło wszystkie jej zamówienia. */
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "completed_by")
+    private AppUser completedBy;
+
     @OneToMany(mappedBy = "delivery", cascade = CascadeType.PERSIST)
     @OrderBy("lineNo")
     private List<BaseDeliveryLine> lines = new ArrayList<>();
@@ -119,6 +127,35 @@ public class BaseDelivery {
         openedAt = Instant.now();
         openedBy = by;
         return true;
+    }
+
+    /** Pierwsze oznaczenie zostaje; {@code by = null}: makro. */
+    public boolean complete(AppUser by) {
+        if (completedAt != null) {
+            return false;
+        }
+        completedAt = Instant.now();
+        completedBy = by;
+        return true;
+    }
+
+    public void reopen() {
+        completedAt = null;
+        completedBy = null;
+    }
+
+    /** Ponowne wgranie bonu nie cofa zakończenia poprzedniego wpisu. */
+    public void completedLike(BaseDelivery previous) {
+        completedAt = previous.completedAt;
+        completedBy = previous.completedBy;
+    }
+
+    public Instant getCompletedAt() {
+        return completedAt;
+    }
+
+    public AppUser getCompletedBy() {
+        return completedBy;
     }
 
     public boolean isAutoFetched() {

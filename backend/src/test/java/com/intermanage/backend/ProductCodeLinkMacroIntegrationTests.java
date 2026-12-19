@@ -38,7 +38,7 @@ import jakarta.servlet.http.Cookie;
 
 /**
  * Makro dopięcia kodu: „Tak” w czacie zleca je od razu na komputer sklepu, wynik każdego kodu wraca z podsumowania
- * makra, a pusta karta artykułu w Mercalys kończy się plikiem CADBEZP na dostawcę 539 i kolejnym makrem dopięcia.
+ * makra, a pusta karta artykułu w Mercalys kończy się plikiem CADBEZP na dostawcę 538 i kolejnym makrem dopięcia.
  */
 @SpringBootTest(properties = {
         "app.bootstrap.owner-username=wlasciciel",
@@ -194,7 +194,7 @@ class ProductCodeLinkMacroIntegrationTests {
                 + "where id = ?::uuid", Boolean.class, linkId));
         mvc.perform(get(links("")).cookie(owner)).andExpect(jsonPath("$[0].status").value("NO_ARTICLE"));
 
-        // Bez dostawcy 539 pliku nie ma na kogo zrobić; podpowiedź cen z innej odmiany tej marki.
+        // Bez dostawcy 538 pliku nie ma na kogo zrobić; podpowiedź cen z innej odmiany tej marki.
         mvc.perform(get(links("/" + linkId + "/article")).cookie(owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ean").value(MIX_EAN))
@@ -207,7 +207,7 @@ class ProductCodeLinkMacroIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content(prices))
                 .andExpect(status().isConflict());
         jdbc.update("""
-                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '539',
+                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '538',
                     'SCAPR BAZA', '5252248481')""", storeId);
         mvc.perform(post(links("/" + linkId + "/article")).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(prices))
@@ -280,6 +280,51 @@ class ProductCodeLinkMacroIntegrationTests {
                 .andExpect(status().isNoContent());
         await(() -> jdbc.queryForObject("select count(*) = 1 from agent_macro_jobs where store_id = ?::uuid "
                 + "and kind = 'DATA_UPDATE' and title = 'Multikody po dopięciu kodów'", Boolean.class, storeId));
+    }
+
+    /** Komputer po makrze ma jeszcze zgłoszony stan „zajęty”: multikody idą na niego, a nie na dłużej wolną kasę. */
+    @Test
+    void productCodesRunOnComputerThatLinkedCodes() throws Exception {
+        String job = jobOf(create(CHERRY));
+        String kasa = addAgent("Kasa");
+        agentPost(agent, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+        report(agent, 0, true);
+        report(kasa, 3000, false);
+        agentPost(agent, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"Dopięto 5900398100038\"}")
+                .andExpect(status().isNoContent());
+        await(() -> productCodesJob() != null);
+        assertThat(productCodesJob()).isEqualTo("OFFERED Biuro");
+    }
+
+    /** Między wynikiem a zleceniem multikodów ten komputer dostał następne makro: multikody czekają na niego. */
+    @Test
+    void productCodesWaitInQueueForBusyComputer() throws Exception {
+        String first = jobOf(create(CHERRY));
+        agentPost(agent, "/macro-jobs/" + first + "/start", "").andExpect(status().isOk());
+        report(agent, 0, true);
+        String second = jobOf(create(LEMON));
+        agentPost(agent, "/macro-jobs/" + first + "/finish",
+                "{\"ok\":true,\"message\":\"Dopięto 5900398100038\"}").andExpect(status().isNoContent());
+        await(() -> productCodesJob() != null);
+        assertThat(productCodesJob()).isEqualTo("QUEUED -");
+
+        agentPost(agent, "/macro-jobs/" + second + "/start", "").andExpect(status().isOk());
+        agentPost(agent, "/macro-jobs/" + second + "/finish",
+                "{\"ok\":true,\"message\":\"Dopięto 5900398100045\"}").andExpect(status().isNoContent());
+        await(() -> "OFFERED Biuro".equals(productCodesJob()));
+    }
+
+    /** Stan i komputer zlecenia multikodów; {@code null} = jeszcze go nie ma. */
+    private String productCodesJob() {
+        return jdbc.queryForList("select j.status || ' ' || coalesce(a.name, '-') from agent_macro_jobs j "
+                + "left join store_agents a on a.id = j.agent_id where j.store_id = ?::uuid "
+                + "and j.kind = 'DATA_UPDATE' order by j.created_at", String.class, storeId)
+                .stream().findFirst().orElse(null);
+    }
+
+    private void report(String key, int idle, boolean busy) throws Exception {
+        agentPost(key, "/macro-jobs/poll", ("{\"idleSeconds\":%d,\"locked\":false,\"playerRunning\":true,"
+                + "\"busy\":%s,\"playerVersion\":\"1.05\"}").formatted(idle, busy)).andExpect(status().isOk());
     }
 
     @Test

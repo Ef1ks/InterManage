@@ -1,7 +1,8 @@
-import { useCallback } from 'react'
+import { useCallback, useContext } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, ApiError } from '@/lib/api'
+import { WindowStoreContext } from '@/lib/window-store'
 import { useAppSelector } from '@/store'
 import type {
   AutoLogout,
@@ -39,7 +40,8 @@ export function inStore(me: Me, storeId: string | null): Me {
 
 /** Zalogowany użytkownik albo null, gdy brak sesji. */
 export function useMe() {
-  const storeId = useAppSelector((state) => state.ui.currentStoreId)
+  const appStoreId = useAppSelector((state) => state.ui.currentStoreId)
+  const storeId = useContext(WindowStoreContext) ?? appStoreId
   const select = useCallback((me: Me | null) => (me ? inStore(me, storeId) : me), [storeId])
   return useQuery({
     select,

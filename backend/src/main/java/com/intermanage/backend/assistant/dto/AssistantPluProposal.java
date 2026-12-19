@@ -9,13 +9,15 @@ import com.intermanage.backend.plucard.dto.PluCodeResponse;
  * który artykuł już ma; pusty = dostanie pierwszy wolny kod 24. {@code composition}, {@code producer}, {@code storage}:
  * teksty Karty PLU z odczytu zdjęcia etykiety (już oczyszczone, puste = bez zmian), {@code shelfLifeDays}: termin
  * spożycia z rodzaju towaru. {@code request}: najnowsze zlecenie z tej propozycji, dołączane przy odczycie, w zapisie
- * puste.
+ * puste. {@code replacedPlu}: numer PLU, który zostanie usunięty i założony od nowa (puste = zwykłe założenie),
+ * {@code section}: sekcja wagi.
  */
 public record AssistantPluProposal(UUID id, String itm8, String name, String brand, String scaleEan,
-        String composition, String producer, String storage, Integer shelfLifeDays, PluCodeResponse request) {
+        String composition, String producer, String storage, Integer shelfLifeDays, PluCodeResponse request,
+        String replacedPlu, String section) {
 
     public AssistantPluProposal withRequest(PluCodeResponse current) {
         return new AssistantPluProposal(id, itm8, name, brand, scaleEan, composition, producer, storage, shelfLifeDays,
-                current);
+                current, replacedPlu, section);
     }
 }

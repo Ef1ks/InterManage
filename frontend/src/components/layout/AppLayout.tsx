@@ -11,7 +11,7 @@ import {
   SunIcon,
   UsersRoundIcon,
 } from 'lucide-react'
-import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router'
+import { Link, ScrollRestoration, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import { BrandMark } from '@/components/BrandMark'
@@ -51,6 +51,9 @@ import { usePriceFileWatcher } from '@/features/data-entry/price-files'
 import { DownloadUpdatesBanner } from '@/features/downloads/DownloadUpdatesBanner'
 import { useCurrentStore, useStoreFromAddress } from '@/features/stores/current-store'
 import { AppWindowsBar } from '@/features/windows/AppWindows'
+import { useAppWindows } from '@/features/windows/use-app-windows'
+import { useWindowScroll } from '@/features/windows/use-window-scroll'
+import { WindowPages } from '@/features/windows/WindowPages'
 import { QuickTaskButton } from '@/features/tasks/QuickTaskButton'
 import { FeedbackButton } from '@/features/feedback/FeedbackButton'
 import { ToastHistoryButton } from './ToastHistoryButton'
@@ -68,7 +71,12 @@ import { useAppDispatch, useAppSelector } from '@/store'
 // Czas animacji menu, ten sam co duration-200 w klasach <aside>.
 const SIDEBAR_TRANSITION_MS = 200
 
+/** Klucz = konto: po zmianie konta nie zostaje żadna otwarta strona poprzedniego (karty też są jego). */
 export function AppLayout() {
+  return <AccountLayout key={useCurrentUser().id} />
+}
+
+function AccountLayout() {
   // Ceny z kasy (pliki TRACEART) sprawdzane w tle na każdej stronie aplikacji.
   usePriceFileWatcher()
   usePriceControlWatcher()
@@ -112,7 +120,6 @@ export function AppLayout() {
 
   // Tytuł karty: numer bieżącego sklepu, żeby przy kilku kartach było widać, która jest którym sklepem.
   const currentStore = useCurrentStore()
-  const me = useCurrentUser()
   // Nieprzeczytane wiadomości czatu: liczba w tytule i kropka na ikonie, widoczne też z innej karty i programu.
   const chatUnread = useChatUnread().data?.total ?? 0
   useEffect(() => {
@@ -148,6 +155,8 @@ export function AppLayout() {
   useCheckboxDragSelect()
   // Skaner kończący kod znakiem LF (Ctrl+J) nie otwiera okna pobranych przeglądarki.
   useBlockScannerShortcuts()
+  const appWindows = useAppWindows()
+  useWindowScroll(appWindows.activeId)
   // Odnośnik z `?w_sklepie=` (np. miejsce zlecenia zadania) przełącza na swój sklep.
   useStoreFromAddress()
   // Okienko czatu w prawym dolnym rogu pływa nad stroną; przyciski przyklejone do tego rogu stoją obok (--chat-dock).
@@ -210,9 +219,8 @@ export function AppLayout() {
               <MenuIcon />
             </Button>
             <BackButton />
-            {/* Karty okien w torze; klucz = konto, bo po przełączeniu konta są jego okna. */}
             <div className="min-w-0 flex-1">
-              <AppWindowsBar key={me.id} favoritesSlot={favoritesSlot} />
+              <AppWindowsBar controller={appWindows} favoritesSlot={favoritesSlot} />
             </div>
             <div className="header-actions ml-auto flex shrink-0 items-center gap-2">
               <HeaderSearch />
@@ -232,9 +240,10 @@ export function AppLayout() {
         {/* Strony z data-fit-page (od lg) mają wysokość okna pod nagłówkiem z kartami (3,5rem) i ulubionymi
             i przewijają się w środku, nie całe.
             flex-none, bo flex-1 w kolumnie bez wysokości bierze wysokość treści i wygrywa z h-[…]. */}
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6 has-[[data-wide-page]]:max-w-none lg:has-[[data-fit-page]]:flex lg:has-[[data-fit-page]]:h-[calc(100svh-3.5rem-var(--favorites-bar,0rem))] lg:has-[[data-fit-page]]:flex-none lg:has-[[data-fit-page]]:flex-col lg:has-[[data-fit-page]]:overflow-y-auto">
-          <Outlet />
-        </main>
+        <WindowPages
+          controller={appWindows}
+          className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6 has-[[data-wide-page]]:max-w-none lg:has-[[data-fit-page]]:flex lg:has-[[data-fit-page]]:h-[calc(100svh-3.5rem-var(--favorites-bar,0rem))] lg:has-[[data-fit-page]]:flex-none lg:has-[[data-fit-page]]:flex-col lg:has-[[data-fit-page]]:overflow-y-auto"
+        />
         {/* Przewinięcie zapamiętane per ścieżka: powrót na listę wraca w to samo miejsce, a zmiana filtrów
             w adresie (ta sama ścieżka) nie przerzuca strony na górę. */}
         <ScrollRestoration getKey={(location) => location.pathname} />

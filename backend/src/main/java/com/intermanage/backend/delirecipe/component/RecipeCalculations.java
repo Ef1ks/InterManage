@@ -163,6 +163,7 @@ public class RecipeCalculations {
                         .filter(product -> !known.containsKey(product.getId())).toList()));
         calculation.update(finished, CalculationMode.PER_BATCH, recipe.getBatchYield(), recipe.getVatRate(),
                 ingredients, prices, by);
+        calculation.setPieceCount(null);
         calculation.setTargetMarkup(recipe.getTargetMarkup());
         calculation.setManualPrice(recipe.getManualPrice(), by);
         calculation.setLabor(recipe.getLaborMinutes(), recipe.getLaborRate());

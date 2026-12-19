@@ -31,7 +31,7 @@ public record PriceCalculationRequest(
         /** Marża docelowa w procentach od sprzedaży brutto; {@code null} = standardowa. */
         @DecimalMin(value = "0", inclusive = false, message = "Marża musi być większa od zera")
         @Digits(integer = 3, fraction = 2, message = "Najwyżej 3 cyfry i 2 miejsca po przecinku") BigDecimal targetMarkup,
-        /** Własna cena sprzedaży 1 kg zamiast wyliczonej; {@code null} = cena wyliczona. */
+        /** Własna cena sprzedaży 1 kg (wyrób na sztuki: sztuki) zamiast wyliczonej; {@code null} = cena wyliczona. */
         @DecimalMin(value = "0", inclusive = false, message = "Cena musi być większa od zera")
         @Digits(integer = 8, fraction = 2, message = "Najwyżej 2 miejsca po przecinku") BigDecimal manualPrice,
         @NotNull @Size(max = 200, message = "Najwyżej 200 składników") List<@Valid Item> items,
@@ -39,7 +39,10 @@ public record PriceCalculationRequest(
         @Min(value = 1, message = "Czas pracy co najmniej 1 minuta")
         @Max(value = 100000, message = "Za długi czas pracy") Integer laborMinutes,
         @DecimalMin(value = "0", inclusive = false, message = "Stawka musi być większa od zera")
-        @Digits(integer = 8, fraction = 2, message = "Najwyżej 2 miejsca po przecinku") BigDecimal laborRate) {
+        @Digits(integer = 8, fraction = 2, message = "Najwyżej 2 miejsca po przecinku") BigDecimal laborRate,
+        /** Wyrób na sztuki: ile sztuk wychodzi z 1 kg albo z całego przepisu; {@code null} = na wagę. */
+        @DecimalMin(value = "0", inclusive = false, message = "Podaj, ile sztuk wychodzi")
+        @Digits(integer = 9, fraction = 3, message = "Najwyżej 3 miejsca po przecinku") BigDecimal pieceCount) {
 
     public record Item(
             @NotNull UUID productId,

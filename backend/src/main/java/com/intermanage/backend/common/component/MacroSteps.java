@@ -41,6 +41,12 @@ public final class MacroSteps {
         return names;
     }
 
+    /** Nazwy pierwszych {@code done} kroków, czyli skończonych przed błędem ({@code null} = nie wiadomo). */
+    public static List<String> finished(String macro, Integer done) {
+        List<String> names = names(macro);
+        return done == null ? List.of() : names.subList(0, Math.clamp(done, 0, names.size()));
+    }
+
     /** Opis wyniku bez linii {@code #DONE} i liczba skończonych kroków z niej ({@code null}, gdy jej nie było). */
     public record Result(String message, Integer done) {
     }

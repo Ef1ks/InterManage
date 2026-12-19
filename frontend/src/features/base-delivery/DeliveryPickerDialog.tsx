@@ -10,6 +10,7 @@ import type { BaseDelivery } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import { useBaseDeliveries, useUploadBaseDelivery } from './api'
+import { CompleteDeliveryButton } from './CompleteDelivery'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
 type Props = {
@@ -49,7 +50,7 @@ export function DeliveryPickerDialog({ storeId, open, onOpenChange, onOpen }: Pr
         onOpenChange(next)
       }}
     >
-      <DialogContent className="gap-5 p-6 sm:max-w-2xl">
+      <DialogContent className="gap-5 p-6 sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Dokumenty z bazy</DialogTitle>
           <DialogDescription>
@@ -86,19 +87,24 @@ export function DeliveryPickerDialog({ storeId, open, onOpenChange, onOpen }: Pr
           ) : list.data && list.data.length > 0 ? (
             <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border">
               {list.data.map((delivery) => (
-                <li key={delivery.id}>
+                <li key={delivery.id} className="flex items-center gap-2 pr-2">
                   <button
                     type="button"
                     disabled={opening !== null}
                     onClick={() => void openExisting(delivery.id)}
                     className={cn(
-                      'flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-60',
+                      'flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-60',
                       opening === delivery.id && 'bg-accent',
                     )}
                   >
                     <span className="font-medium tabular-nums">{delivery.number}</span>
                     <span className="text-muted-foreground">{formatDocumentDate(delivery.deliveryDate)}</span>
-                    {delivery.autoFetched && !delivery.openedAt && (
+                    {delivery.completedAt && (
+                      <span className="rounded-full bg-emerald-300 px-2 py-0.5 text-xs font-medium text-emerald-950 dark:bg-emerald-800 dark:text-emerald-50">
+                        zakończony
+                      </span>
+                    )}
+                    {delivery.autoFetched && !delivery.openedAt && !delivery.completedAt && (
                       <span className="rounded-full bg-sky-200 px-2 py-0.5 text-xs font-medium text-sky-950 dark:bg-sky-900 dark:text-sky-100">
                         nowy z portalu
                       </span>
@@ -114,6 +120,13 @@ export function DeliveryPickerDialog({ storeId, open, onOpenChange, onOpen }: Pr
                       })}
                     </span>
                   </button>
+                  <CompleteDeliveryButton
+                    storeId={storeId}
+                    delivery={delivery}
+                    size="sm"
+                    variant="ghost"
+                    disabled={opening !== null}
+                  />
                 </li>
               ))}
             </ul>

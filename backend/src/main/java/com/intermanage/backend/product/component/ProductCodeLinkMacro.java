@@ -117,6 +117,11 @@ public final class ProductCodeLinkMacro {
     }
 
     public static String build(List<Item> items) {
+        return build(items, true);
+    }
+
+    /** {@code sendPrices}: etykiety i kasy na końcu; bez nich, gdy zaraz po tym makrze idzie makro PLU, które je robi. */
+    public static String build(List<Item> items, boolean sendPrices) {
         List<String> out = new ArrayList<>();
         out.add("# " + TITLE + ": " + items.stream().mapToInt(item -> item.codes().size()).sum());
         out.add(ReportSaveMacro.OPEN_LINE);
@@ -126,8 +131,10 @@ public final class ProductCodeLinkMacro {
         }
         out.add(MacroSteps.END);
         // Mercalys sam dodaje artykuł z nowym kodem do oczekujących etykiet; kasy dostają kod od razu.
-        out.add(PendingLabelsMacro.LABELS_LINE);
-        out.add(PendingLabelsMacro.TILLS_LINE);
+        if (sendPrices) {
+            out.add(PendingLabelsMacro.LABELS_LINE);
+            out.add(PendingLabelsMacro.TILLS_LINE);
+        }
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

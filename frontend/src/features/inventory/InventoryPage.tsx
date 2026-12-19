@@ -23,6 +23,7 @@ import { useSalesReportsOverview } from '@/features/sales/api'
 import { ArticleSalesPanel } from '@/features/sales/SalesChartDialog'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import { addDays, todayIso } from '@/lib/dates'
+import { useChangeEffect } from '@/lib/use-change-effect'
 import { useDebouncedValue } from '@/lib/use-debounced-value'
 import { useLoadMore } from '@/lib/use-load-more'
 import { useSearchParamText } from '@/lib/use-search-param-text'
@@ -139,7 +140,7 @@ function StoreInventory({ store }: { store: StoreSummary }) {
 
   // Od lg karta artykułu przewija się w swoim panelu: kolejny artykuł zaczyna się od góry.
   const articlePane = useRef<HTMLElement>(null)
-  useEffect(() => {
+  useChangeEffect(() => {
     articlePane.current?.scrollTo({ top: 0 })
   }, [selected])
 
@@ -371,7 +372,7 @@ function ProductList({
   )
 
   // Nowe wyszukiwanie albo filtry zaczynają od góry listy.
-  useEffect(() => {
+  useChangeEffect(() => {
     scroller.current?.scrollTo({ top: 0 })
   }, [debouncedQuery, debouncedFilters])
 

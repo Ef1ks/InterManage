@@ -13,7 +13,6 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -37,6 +36,7 @@ import com.intermanage.backend.common.component.ScanFiles;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.plucard.component.LabelBarcodes;
 import com.intermanage.backend.plucard.component.PluCardMacro;
+import com.intermanage.backend.plucard.component.PluSections;
 import com.intermanage.backend.plucard.component.PluLabelReader;
 import com.intermanage.backend.plucard.component.PluText;
 import com.intermanage.backend.plucard.dto.PluCardResponse;
@@ -73,14 +73,12 @@ public class PluCardService {
     private final PendingLabelsMacroService pendingLabels;
     private final AppUserRepository users;
     private final TransactionTemplate transaction;
-    private final String section;
-    private final String labelFormat;
+    private final PluSections sections;
 
     public PluCardService(PluCardRequestRepository requests, PluCardCatalogRepository catalog, PluLabelReader reader,
             PluCardMapper mapper, AgentMacroService macros, AgentMacroJobRepository jobs,
             PendingLabelsMacroService pendingLabels, AppUserRepository users, TransactionTemplate transaction,
-            @Value("${app.plu-card.section:1}") String section,
-            @Value("${app.plu-card.label-format:83}") String labelFormat) {
+            PluSections sections) {
         this.requests = requests;
         this.catalog = catalog;
         this.reader = reader;
@@ -90,8 +88,7 @@ public class PluCardService {
         this.pendingLabels = pendingLabels;
         this.users = users;
         this.transaction = transaction;
-        this.section = section;
-        this.labelFormat = labelFormat;
+        this.sections = sections;
     }
 
     /**
@@ -299,9 +296,10 @@ public class PluCardService {
         if (product == null) {
             throw ApiException.badRequest("Wybierz artykuł z kartoteki");
         }
+        PluSections.Section section = sections.of(product);
         String macro = PluCardMacro.build(new PluCardMacro.Card(product.getEan(), product.getName(),
                 request.getComposition(), request.getProducer(), request.getStorage(), request.getShelfLifeDays(),
-                section, labelFormat));
+                section.number(), section.labelFormat()));
         AgentMacroApi.Job job = macros.pluCard(request.getStoreId(), "Karta PLU · " + product.getName(), macro,
                 product.getEan(), userId);
         request.sent(job.id(), Instant.now());

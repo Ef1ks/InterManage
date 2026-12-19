@@ -33,6 +33,8 @@ import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.cadtop.dto.CadPriorityRequest;
 import com.intermanage.backend.plucard.dto.PluPriorityRequest;
 import com.intermanage.backend.collector.service.CollectorPromotionService;
+import com.intermanage.backend.promotion.service.PromotionRequestService;
+import com.intermanage.backend.salefix.service.SaleFixService;
 
 import jakarta.validation.Valid;
 
@@ -75,6 +77,9 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/{id}/resume       nieudane makro z krokami od kroku, na którym stanęło,
  *                                                       a zamknięcie faktur od początku (pomija zrobione)
  * POST /api/stores/{storeId}/agent-macros/{id}/loaded       pliki nieudanego makra wczytał człowiek
+ * POST /api/stores/{storeId}/agent-macros/supplier-origin/restore   jeszcze raz Pochodz. 1 u dostawców bazy, gdy makro
+ *                                                       nowych artykułów stanęło (do tego czasu inne makra czekają)
+ * POST /api/stores/{storeId}/agent-macros/supplier-origin/confirm   osoba sprawdziła w Mercalys, że mają 1
  * GET  /api/stores/{storeId}/agent-macros/product-file?fileName=  czy zapisany plik wczyta komputer sklepu
  * </pre>
  */
@@ -103,6 +108,8 @@ public class AgentMacroController {
     private final AgentDataUpdateService dataUpdates;
 
     private final CollectorPromotionService collectorPromotions;
+    private final PromotionRequestService assistantPromotions;
+    private final SaleFixService saleFixes;
 
     private final PendingLabelsMacroService pendingLabels;
 
@@ -115,7 +122,9 @@ public class AgentMacroController {
     public AgentMacroController(AgentMacroService macros, ProductFileMacroService productFiles,
             PriceControlMacroService priceControl, CadPriorityMacroService cadPriorities,
             InvoiceCloseMacroService invoiceClose, AgentDataUpdateService dataUpdates,
-            CollectorPromotionService collectorPromotions, PendingLabelsMacroService pendingLabels,
+            CollectorPromotionService collectorPromotions, PromotionRequestService assistantPromotions,
+            SaleFixService saleFixes,
+            PendingLabelsMacroService pendingLabels,
             CorrectionMacroService corrections, PluPriorityMacroService pluPriorities,
             ProtocolMacroService protocols) {
         this.protocols = protocols;
@@ -123,6 +132,8 @@ public class AgentMacroController {
         this.corrections = corrections;
         this.pendingLabels = pendingLabels;
         this.collectorPromotions = collectorPromotions;
+        this.assistantPromotions = assistantPromotions;
+        this.saleFixes = saleFixes;
         this.dataUpdates = dataUpdates;
         this.invoiceClose = invoiceClose;
         this.cadPriorities = cadPriorities;
@@ -309,6 +320,20 @@ public class AgentMacroController {
         return macros.restore(storeId, id);
     }
 
+    @PostMapping("/supplier-origin/restore")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job restoreSuppliers(@PathVariable UUID storeId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macros.restoreSuppliers(storeId, principal.getId());
+    }
+
+    @PostMapping("/supplier-origin/confirm")
+    @PreAuthorize(EDIT)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void suppliersRestored(@PathVariable UUID storeId, @AuthenticationPrincipal AppUserPrincipal principal) {
+        macros.suppliersRestoredByHand(storeId, principal.getId());
+    }
+
     @GetMapping("/product-file")
     @PreAuthorize(VIEW)
     public AgentMacroApi.ProductFileExpected productFile(@PathVariable UUID storeId, @RequestParam String fileName) {
@@ -332,10 +357,15 @@ public class AgentMacroController {
             return priceControl.retry(storeId, id, principal.getId());
         }
         if (kind.equals(AgentMacroKind.PROMO_ENTRY.name())) {
-            return collectorPromotions.retryMacro(storeId, id, principal.getId());
+            return assistantPromotions.owns(storeId, id)
+                    ? assistantPromotions.retryMacro(storeId, id, principal.getId())
+                    : collectorPromotions.retryMacro(storeId, id, principal.getId());
         }
         if (kind.equals(AgentMacroKind.PROTOCOL.name())) {
             return protocols.retry(storeId, id, principal.getId());
+        }
+        if (kind.equals(AgentMacroKind.SALE_FIX.name())) {
+            return saleFixes.retryMacro(storeId, id, principal.getId());
         }
         return productFiles.retry(storeId, id, principal.getId());
     }
@@ -356,7 +386,9 @@ public class AgentMacroController {
             return pluPriorities.resume(storeId, id, principal.getId());
         }
         if (kind.equals(AgentMacroKind.PROMO_ENTRY.name())) {
-            return collectorPromotions.resumeMacro(storeId, id, principal.getId());
+            return assistantPromotions.owns(storeId, id)
+                    ? assistantPromotions.retryMacro(storeId, id, principal.getId())
+                    : collectorPromotions.resumeMacro(storeId, id, principal.getId());
         }
         if (kind.equals(AgentMacroKind.INVOICE_CLOSE.name())) {
             return invoiceClose.resume(storeId, id, principal.getId());

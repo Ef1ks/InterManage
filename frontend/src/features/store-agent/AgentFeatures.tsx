@@ -113,7 +113,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
         key: 'BASE_DELIVERY_MACRO',
         title: 'Dostawy z bazy',
         description:
-          'Bon z bazy pobrany z portalu wprowadza się sam, po jednym naraz: ceny mięsa z BL, warzywa do Kontroli cen zakupów świeżych, nowe artykuły (spożywka na dostawcę 539, alkohol na 88110), ITM8, a gdy w Obsłudze BL bazy nie ma bonu, plik dostawy dla programu sklepu. Bez różnic dostawa kończy się sama, a różnice czekają w oknie „Wprowadź całą dostawę”. Kolejny bon rusza po końcu poprzedniego. Bony pobrane przed włączeniem wprowadzasz jak dotąd.',
+          'Bon z bazy pobrany z portalu wprowadza się sam, po jednym naraz: ceny mięsa z BL, warzywa do Kontroli cen zakupów świeżych, nowe artykuły (spożywka na dostawcę 538, alkohol na 88110), ITM8, a gdy w Obsłudze BL bazy nie ma bonu, plik dostawy dla programu sklepu. Bez różnic dostawa kończy się sama, a różnice czekają w oknie „Wprowadź całą dostawę”. Kolejny bon rusza po końcu poprzedniego. Bony pobrane przed włączeniem wprowadzasz jak dotąd.',
       },
       {
         key: 'REMOTE_MACROS',

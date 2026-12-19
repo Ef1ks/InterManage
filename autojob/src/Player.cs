@@ -1344,7 +1344,7 @@ sealed partial class Player
                         return "";
                     }
                     problem = WebOrderPick(parts.P(2), parts.P(3).Split(','), parts.P(4), parts.P(5), parts.P(6), parts.P(7),
-                        parts.I(9, 30000), out var order, out var note);
+                        orders.TryGetValue(parts.P(4), out var earlier) ? earlier : "", parts.I(9, 30000), out var order, out var note);
                     if (note != "")
                         report += note + "\n";
                     if (problem == "NONE")
@@ -1375,6 +1375,9 @@ sealed partial class Player
                         MacroBox(report + problem + "\n\nMakro zatrzymane na linii " + index + ".", "Błąd makra", MessageBoxIcon.Warning);
                         return "";
                     }
+                    if (orders.TryGetValue(parts.P(4), out var replaced) && replaced != order)
+                        report += "UWAGA: dostawca " + parts.P(4) + " ma w tym bonie dwa zamówienia: " + replaced + " i " + order
+                            + ". Zamówienie " + replaced + " sprawdź i zakończ ręcznie.\n";
                     orders[parts.P(4)] = order;
                     vars["ORDER" + parts.P(4)] = order;
                     lock (MacroCollected)
@@ -1425,13 +1428,37 @@ sealed partial class Player
                 }
                 case "WEBERRORS":
                 {
-                    // WEBERRORS|okno|element strony|dozwolone (po średniku)|limit w ms: każdy błąd pobrania musi być dozwolony
+                    // WEBERRORS|okno|element strony|dozwolone (po średniku)|limit w ms: każdy błąd pobrania musi być dozwolony.
+                    // Dalej (od 1.39, starsze pomijają) błąd artykułu niezamówionego i jego obsługa: |tekst błędu|przycisk
+                    // Przetw. ano.|pole zamówienia|Tworzenie kodu|Zatwierdź|dostawca|nazwa|pochodzenie (po średniku)|pole kodu
+                    // dostawcy|lista dostawców|Zatwierdź dostawcy|okno pytania|tekst|odpowiedź
                     if (parts.Count < 4)
                     {
                         MacroBox(report + "Linia WEBERRORS wymaga okna, elementu i dozwolonych błędów.", "Błąd makra", MessageBoxIcon.Warning);
                         return "";
                     }
-                    problem = WebErrors(parts.P(2), parts.P(3), parts.P(4).Split(';'), parts.I(5, 30000), out var summary);
+                    var unorderedStep = parts.Count >= 19 && IsNewWindow(parts.P(2)) ? new UnorderedStep
+                    {
+                        Text = parts.P(6), Handle = parts.P(7), Field = parts.P(8), Create = parts.P(9), Approve = parts.P(10),
+                        Supplier = parts.P(11), SupplierName = parts.P(12), Origins = parts.P(13), SupplierField = parts.P(14),
+                        SupplierGrid = parts.P(15), SupplierApprove = parts.P(16), Dialog = parts.P(17), DialogText = parts.P(18), DialogButton = parts.P(19)
+                    } : null;
+                    problem = WebErrors(parts.P(2), parts.P(3), parts.P(4).Split(';'), unorderedStep?.Text ?? "", parts.I(5, 30000), out var summary, out var unordered);
+                    if (problem == "" && unorderedStep != null && unordered.Count > 0)
+                    {
+                        var target = orders.TryGetValue(unorderedStep.Supplier, out var current) ? current : "";
+                        problem = HandleUnordered(parts.P(2), parts.P(3), unorderedStep, unordered, ref target, out var assigned);
+                        // Numer także po błędzie: część artykułów mogła już wejść na to zamówienie.
+                        if (target != "" && target != current)
+                        {
+                            orders[unorderedStep.Supplier] = target;
+                            vars["ORDER" + unorderedStep.Supplier] = target;
+                            lock (MacroCollected)
+                                MacroCollected.Codes.Add(unorderedStep.Supplier + "=" + target);
+                        }
+                        if (assigned > 0)
+                            report += "Artykuły niezamówione dopisane do zamówienia " + target + " dostawcy " + unorderedStep.Supplier + ": " + assigned + "\n";
+                    }
                     if (problem != "")
                     {
                         MacroBox(report + problem + "\n\nMakro zatrzymane na linii " + index + ".", "Błąd makra", MessageBoxIcon.Warning);

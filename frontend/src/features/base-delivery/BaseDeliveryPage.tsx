@@ -1118,7 +1118,7 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
                   variant="outline"
                   disabled={rows.length === 0}
                   onClick={() => setDifferencesOpen(true)}
-                  title="Porównaj tabelę z tymczasowymi bonami dostawy z Mercalys (538, 88110): czego brakuje w programie albo co się różni"
+                  title="Porównaj tabelę z tymczasowymi bonami dostawy z Mercalys (538, 88110): czego brakuje w Mercalys albo co się różni"
                 >
                   <FileSearchIcon />
                   Znajdź różnice

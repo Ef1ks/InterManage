@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -59,6 +60,10 @@ public class ProductCodeLinkService {
     private static final int NEAR_DIGITS = 3;
     /** Najkrótszy prefiks firmy GS1 w Polsce: 590 i 4 cyfry. */
     private static final int PRODUCER_DIGITS = 7;
+    /** Tyle artykułów marki z początkiem kodu potwierdza, że to numeracja tej marki. */
+    private static final int MIN_BRAND_SIBLINGS = 3;
+    /** Krótsza „marka” w kartotece to zwykle nie marka (0, UE, POL). */
+    private static final int MIN_BRAND_LETTERS = 4;
 
     /** Najmniejszy i największy procent obniżki kodu promocyjnego (prefiks kodu). */
     public static final int MIN_PERCENT = 10;
@@ -391,6 +396,42 @@ public class ProductCodeLinkService {
         return codes.stream().map(ProductCodeLinkService::thirteen)
                 .anyMatch(code -> code.length() == EAN_LENGTH && isOfficial(code)
                         && code.regionMatches(0, key, 0, PRODUCER_DIGITS));
+    }
+
+    /**
+     * Czy kod ma początek, którego używa marka artykułu: producent po zmianie numeracji ma nowy prefiks, więc
+     * {@link #sameProducer} go nie pozna. Potwierdzają to inne artykuły tej marki z najnowszego raportu: co najmniej
+     * {@value #MIN_BRAND_SIBLINGS} i co najmniej połowa artykułów z tym początkiem kodu.
+     */
+    @Transactional(readOnly = true)
+    public boolean brandProducer(UUID storeId, Product product, String ean) {
+        String key = thirteen(ean);
+        String brand = realBrand(product.getBrand());
+        UUID newestReport = newestReport(storeId);
+        if (brand == null || newestReport == null || key.length() != EAN_LENGTH || !isOfficial(key)) {
+            return false;
+        }
+        String prefix = key.substring(0, PRODUCER_DIGITS);
+        // Kod krótszy niż 13 cyfr jest w bazie bez zer, więc ten początek nie trafi w żaden artykuł.
+        List<String> itm8s = products.findItm8sByCodePrefix(storeId, prefix, ProductSearch.codeRangeEnd(prefix));
+        if (itm8s.size() < MIN_BRAND_SIBLINGS) {
+            return false;
+        }
+        List<Product> siblings = products.findByStoreIdAndItm8In(storeId, itm8s).stream()
+                .filter(other -> inReport(other, newestReport) && !other.getItm8().equals(product.getItm8()))
+                .toList();
+        long sameBrand = siblings.stream().map(other -> realBrand(other.getBrand()))
+                .filter(other -> other != null && (other.startsWith(brand) || brand.startsWith(other))).count();
+        return sameBrand >= MIN_BRAND_SIBLINGS && 2 * sameBrand >= siblings.size();
+    }
+
+    /**
+     * Marka z kartoteki małymi literami, bez gwiazdek z początku („**KINGA PI”); puste, gdy pole ma coś innego niż
+     * markę: numer gazetki („10 KAT”, „48 GAZ”), komplet („KOMPL”, „PZKOMPLEME”) albo skrót.
+     */
+    private static String realBrand(String raw) {
+        String brand = raw == null ? "" : raw.replaceFirst("^[*\\s]+", "").strip().toLowerCase(Locale.ROOT);
+        return brand.length() < MIN_BRAND_LETTERS || brand.matches("\\d.*|(pz)?kompl.*") ? null : brand;
     }
 
     private static String thirteen(String code) {

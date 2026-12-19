@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,6 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -47,6 +49,7 @@ import com.intermanage.backend.agent.service.PendingLabelsMacroService;
 import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.XlsWriter;
+import com.intermanage.backend.product.service.ProductImportService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -76,6 +79,9 @@ class AgentMacroIntegrationTests {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    ApplicationEventPublisher events;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -445,7 +451,7 @@ class AgentMacroIntegrationTests {
 
     /**
      * Bony pobrane w tle przy włączonym automacie wprowadzają się same, po jednym w sklepie: nowe artykuły (CADBEZP na
-     * 539) wczytane makrem, zbieranie ITM8, a bez bonu w Obsłudze BL bazy plik dostawy i zbieranie jeszcze raz.
+     * 538) wczytane makrem, zbieranie ITM8, a bez bonu w Obsłudze BL bazy plik dostawy i zbieranie jeszcze raz.
      */
     @Test
     void fetchedBaseDeliveriesAreEnteredAutomaticallyOneByOne() throws Exception {
@@ -456,7 +462,7 @@ class AgentMacroIntegrationTests {
         String kasa = addAgent("Kasa");
         poll(kasa, "0.68");
         jdbc.update("""
-                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '539',
+                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '538',
                     'SCAPR BAZA', '5252248481')""", storeId);
         String first = uploadDelivery("09516050082");
         String second = uploadDelivery("09516050083");
@@ -479,14 +485,14 @@ class AgentMacroIntegrationTests {
         assertThat(jdbc.queryForObject("select auto from base_delivery_runs where delivery_id = ?::uuid",
                 Boolean.class, first)).isTrue();
 
-        // CADBEZP nowego artykułu (7 UP) na dostawcę 539 zapisuje agent, a makro go wczytuje.
+        // CADBEZP nowego artykułu (7 UP) na dostawcę 538 zapisuje agent, a makro go wczytuje.
         String articles = jdbc.queryForObject("""
                 select id::text from store_file_queue
                 where store_id = ?::uuid and folder_key = 'data-entry-product-file'""", String.class, storeId);
         agentSaved(kasa, articles);
         String productJob = awaitProductJob(0);
         agentPost(kasa, "/macro-jobs/" + productJob + "/start", "").andExpect(status().isOk())
-                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("|^a539{Enter}")));
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("|^a538{Enter}")));
         agentPost(kasa, "/macro-jobs/" + productJob + "/finish", "{\"ok\":true,\"message\":\"\"}")
                 .andExpect(status().isNoContent());
         String collect = awaitRunJob(first, "ITM8_COLLECT", 0);
@@ -541,7 +547,7 @@ class AgentMacroIntegrationTests {
                 update store_agents set player_version = case when player_version is null then '0.68' else '0.50' end
                 where store_id = ?::uuid""", storeId);
         jdbc.update("""
-                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '539',
+                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '538',
                     'SCAPR BAZA', '5252248481')""", storeId);
         String delivery = uploadDelivery("09516050082");
         jdbc.update("""
@@ -683,7 +689,10 @@ class AgentMacroIntegrationTests {
                         + "SCAPR POLSKA SP.Z.O.O.|Base;Baza|")
                 .contains("WEBPICKRE|Mercalys|dgDetail|(?<!\\d)0*88110(?!\\d)|5000|zatwierdz-dostawce-88110\r\n"
                         + "LABEL|zatwierdz-dostawce-88110\r\nWEBCLICK|Mercalys|btnB2_Valider_LnkBouton\r\n")
-                .contains("WEBERRORS|Mercalys|btnB2_Supprimer_LnkBouton|niezgodne jednost;nieistniej;art.ju;doręczone|30000")
+                .contains("WEBERRORS|Mercalys|btnB2_Supprimer_LnkBouton|niezgodne jednost;nieistniej;art.ju;doręczone|30000"
+                        + "|art. dostarczony nie wybrany|btnB3_TraiterAnomalie_LnkBouton|lstZ04_NumLivraison_TxtBox"
+                        + "|btnB2_CreationCde_LnkBouton|btnB3_Valider_LnkBouton|88110|SCAPR CNUF88110|Base;Baza"
+                        + "|txeZ1_Code_TxtBox|dgDetail|btnB2_Valider_LnkBouton|Les Mousquetaires|puste|Oui\r\n")
                 .contains("|Les Mousquetaires|Te linie nie;integracj;anomalie|Oui|pytanie-88110|")
                 .contains("|Les Mousquetaires|Te linie nie;integracj;anomalie|Oui|pytanie-3-88110|")
                 .contains("EXCELSAVE|P:\\Production\\INTERMANAGE\\EXCEL\\BON_9516050082_88110.xlsx|180000")
@@ -779,6 +788,8 @@ class AgentMacroIntegrationTests {
                 .contains("WEBRESULT|11240|88110|09516050082\r\n")
                 .contains("WEBHEADERS|Mercalys|dgDetail|1|12|")
                 .contains("|txtZ13_dateLivrEstimee_TxtBox|")
+                .contains("#PDFAUTOCLOSE|ahk_class AcrobatSDIWindow\r\n"
+                        + "#PDFBATCH|WINCLOSEALL|ahk_class AcrobatSDIWindow|1\r\n")
                 .contains("WEBCLOSE|Mercalys|dgDetail|1|12|");
         agentPost(kasa, "/macro-jobs/" + close + "/finish",
                 "{\"ok\":false,\"message\":\"Błąd\",\"codes\":[\"zamkniete=11233\"]}")
@@ -786,6 +797,34 @@ class AgentMacroIntegrationTests {
         mvc.perform(get(receiving).cookie(owner))
                 .andExpect(jsonPath("$.suppliers[0].order.closedAt").isNotEmpty())
                 .andExpect(jsonPath("$.suppliers[1].order.closedAt").value(org.hamcrest.Matchers.nullValue()));
+
+        // Ręczne oznaczenie zatrzymuje makra, a cofnięte przywraca dostawę z otwartym zamówieniem.
+        String deliveriesPath = "/api/stores/" + storeId + "/base-deliveries";
+        String completed = deliveriesPath + "/" + deliveryId + "/completed";
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(completed).cookie(owner)
+                        .with(csrf())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.completedAt").isNotEmpty())
+                .andExpect(jsonPath("$.completedBy").isNotEmpty());
+        base("base-close", deliveryId).andExpect(status().isConflict());
+        base("base-receive", deliveryId).andExpect(status().isConflict());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(completed).cookie(owner)
+                        .with(csrf())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.completedAt").value(org.hamcrest.Matchers.nullValue()));
+
+        // Zamówienia nie ma już na liście Mercalys: makro kończy się bez kodu, a dostawa i tak jest zakończona.
+        poll(kasa, "0.67");
+        String rest = JsonPath.read(base("base-close", deliveryId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.itemCount").value(1)).andReturn().getResponse().getContentAsString(), "$.id");
+        agentPost(kasa, "/macro-jobs/" + rest + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + rest + "/finish", "{\"ok\":true,\"message\":\"\",\"codes\":[]}")
+                .andExpect(status().isNoContent());
+        mvc.perform(get(receiving).cookie(owner))
+                .andExpect(jsonPath("$.suppliers[1].order.closedAt").isNotEmpty());
+        mvc.perform(get(deliveriesPath + "/" + deliveryId).cookie(owner))
+                .andExpect(jsonPath("$.completedAt").isNotEmpty())
+                .andExpect(jsonPath("$.completedBy").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(completed).cookie(owner)
+                        .with(csrf())).andExpect(status().isConflict());
     }
 
     /** Plik nowych artykułów zapisany przez agenta sam zleca makro; w trakcie innego makra czeka na jego koniec. */
@@ -1263,6 +1302,93 @@ class AgentMacroIntegrationTests {
                         .put("/api/stores/" + storeId + "/agents/features/" + name).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":" + value + "}"))
                 .andExpect(status().isOk());
+    }
+
+    /**
+     * Makro nowych artykułów bazy stanęło: serwer od razu przywraca Pochodz. 1, a do tego czasu inne makra sklepu
+     * czekają. Nieudane przywracanie ponawia osoba albo potwierdza, że sprawdziła dostawców w Mercalys.
+     */
+    @Test
+    void storeMacrosWaitUntilBaseSuppliersAreRestored() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String kasa = addAgent("Kasa");
+        poll(kasa, "0.68");
+        jdbc.update("""
+                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '538',
+                    'GOBARTO', '5252344078')""", storeId);
+        String delivery = uploadDelivery("09516050082");
+        String origin = base() + "/supplier-origin";
+        mvc.perform(post(origin + "/restore").cookie(owner).with(csrf())).andExpect(status().isConflict());
+
+        // Błąd w trakcie: przywracanie rusza przed zleceniem, które czekało w kolejce.
+        saveFile(kasa, "data-entry-product-file", "1");
+        String files = awaitProductJob(0);
+        agentPost(kasa, "/macro-jobs/" + files + "/start", "").andExpect(status().isOk());
+        String waiting = JsonPath.read(base("itm8-collect", delivery).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(get(base() + "/recent").cookie(owner))
+                .andExpect(jsonPath("$.supplierOrigin").value(org.hamcrest.Matchers.nullValue()));
+        // Wszystkie pliki wczytane, stanęło na powrocie dostawcy.
+        agentPost(kasa, "/macro-jobs/" + files + "/finish", "{\"ok\":false,\"message\":\"#DONE|1\\nPochodz.\"}")
+                .andExpect(status().isNoContent());
+        String restore = originJobs().getFirst();
+        mvc.perform(get(base() + "/" + restore).cookie(owner)).andExpect(jsonPath("$.status").value("OFFERED"));
+        mvc.perform(get(base() + "/" + waiting).cookie(owner)).andExpect(jsonPath("$.status").value("QUEUED"))
+                .andExpect(jsonPath("$.waitReason").value(org.hamcrest.Matchers.containsString("Pochodz. 2")));
+        mvc.perform(get(base() + "/recent").cookie(owner))
+                .andExpect(jsonPath("$.supplierOrigin.suppliers[0]").value("538"))
+                .andExpect(jsonPath("$.supplierOrigin.restoring").value(true));
+
+        // Przywracanie też stanęło: dalej nic nie rusza, kolejną próbę zleca osoba.
+        agentPost(kasa, "/macro-jobs/" + restore + "/start", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers
+                        .containsString("WEBKEY|Mercalys|lstZ02_Origine_TxtBox|^a1{Tab}")));
+        agentPost(kasa, "/macro-jobs/" + restore + "/finish", "{\"ok\":false,\"message\":\"Brak pola\"}")
+                .andExpect(status().isNoContent());
+        poll(kasa, "0.68");
+        assertThat(originJobs()).hasSize(1);
+        mvc.perform(get(base() + "/" + waiting).cookie(owner)).andExpect(jsonPath("$.status").value("QUEUED"));
+        mvc.perform(post(base() + "/" + files + "/retry").cookie(owner).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post(origin + "/confirm").cookie(employee("{\"DATA_ENTRY\":\"VIEW\"}")).with(csrf()))
+                .andExpect(status().isForbidden());
+        assertThat(drafts()).isZero();
+        String again = JsonPath.read(mvc.perform(post(origin + "/restore").cookie(owner).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        agentPost(kasa, "/macro-jobs/" + again + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + again + "/finish", "{\"ok\":true,\"message\":\"\"}")
+                .andExpect(status().isNoContent());
+        mvc.perform(get(base() + "/" + waiting).cookie(owner)).andExpect(jsonPath("$.status").value("OFFERED"));
+        mvc.perform(get(base() + "/recent").cookie(owner))
+                .andExpect(jsonPath("$.supplierOrigin").value(org.hamcrest.Matchers.nullValue()));
+        // Pliki były wczytane, więc nowe artykuły trafiają do bazy.
+        for (int i = 0; i < 50 && drafts() == 0; i++) {
+            Thread.sleep(100);
+        }
+        assertThat(drafts()).isEqualTo(1);
+        agentPost(kasa, "/macro-jobs/" + waiting + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + waiting + "/finish", "{\"ok\":true,\"message\":\"\"}")
+                .andExpect(status().isNoContent());
+
+        // Osoba sprawdziła dostawcę w Mercalys: czekające przywracanie jest zbędne.
+        saveFile(kasa, "data-entry-product-file", "2");
+        String second = awaitProductJob(1);
+        agentPost(kasa, "/macro-jobs/" + second + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + second + "/finish", "{\"ok\":false,\"message\":\"#DONE|0\\nBłąd\"}")
+                .andExpect(status().isNoContent());
+        mvc.perform(post(origin + "/confirm").cookie(owner).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(base() + "/" + originJobs().getLast()).cookie(owner))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+        mvc.perform(get(base() + "/recent").cookie(owner))
+                .andExpect(jsonPath("$.supplierOrigin").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    private List<String> originJobs() {
+        return jdbc.queryForList("""
+                select id::text from agent_macro_jobs where store_id = ?::uuid and kind = 'SUPPLIER_ORIGIN'
+                order by created_at""", String.class, storeId);
     }
 
     private void saveFile(String key, String folderKey, String invoice) throws Exception {
@@ -2077,6 +2203,91 @@ class AgentMacroIntegrationTests {
         run(kasa, pluJob, true);
         run(kasa, awaitPricesJob(cheeseId, null), true);
         awaitStatus(cheeseId, "DONE");
+    }
+
+    /** Nowy wyrób z kalkulatora cen: artykuł na sztuki z kodem PLU, a po raporcie kartoteki łączy się z kalkulacją. */
+    @Test
+    void newArticleFromCalculationIsLinkedAfterCatalogImport() throws Exception {
+        String supplierId = newArticleStore();
+        jdbc.update("update nomenclatures set code = '36' || substr(code, 3) where store_id = ?::uuid", storeId);
+        String kasa = addAgent("Kasa");
+        poll(kasa, "1.14");
+        String calculation = jdbc.queryForObject("""
+                insert into price_calculations (id, store_id, name, mode, vat_rate, piece_count, created_at, updated_at)
+                values (gen_random_uuid(), ?::uuid, 'Pasztecik', 'PER_KG', 5, 4, now(), now()) returning id::text""",
+                String.class, storeId);
+        String body = articleJson(supplierId, null, "PASZTECIK", true, null)
+                .replaceFirst("\\{", "{\"calculationId\":\"" + calculation + "\",");
+        newArticle(body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.subfamilyCode").exists());
+        body = body.replace("660101", "360101");
+        String created = newArticle(body).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.byPiece").value(true)).andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$.id");
+        String ean = JsonPath.read(created, "$.ean");
+        newArticle(body).andExpect(status().isConflict());
+        mvc.perform(get(newArticles("")).param("calculationId", calculation).cookie(owner))
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(id));
+
+        savedByAgent(kasa, id);
+        run(kasa, awaitProductJob(0), true);
+        assertThat(run(kasa, awaitCardJob(id, null), true)).contains("lstZ16_TypePLU_TxtBox|^a1{Tab}")
+                .doesNotContain("lstZ28_Unite_TxtBox");
+        run(kasa, awaitPricesJob(id, null), true);
+        awaitStatus(id, "DONE");
+
+        String imported = jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    unchanged_count, missing_count)
+                values (?::uuid, 'test.xlsx', 1, 1, 0, 0, 0) returning id::text""", String.class, storeId);
+        jdbc.update("""
+                insert into products (store_id, itm8, ean, name, nomenclature, unit, net_content, active,
+                    first_seen_import_id, last_seen_import_id)
+                values (?::uuid, '0000099000111', ?, 'PASZTECIK', '36 01 01', 'szt.', 1, true, ?::uuid, ?::uuid)""",
+                storeId, ean, imported, imported);
+        events.publishEvent(new ProductImportService.CatalogImported(UUID.fromString(storeId)));
+        assertThat(jdbc.queryForObject("""
+                select p.ean from price_calculations c join products p on p.id = c.product_id
+                where c.id = ?::uuid""", String.class, calculation)).isEqualTo(ean);
+        mvc.perform(get(newArticles("")).param("calculationId", calculation).cookie(owner))
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    /** Kilka kartotek z jednego makra plików: jedno makro PLU, jedno kaucji i ceny raz, po ostatniej karcie. */
+    @Test
+    void newArticlesLoadedTogetherShareMacrosAndPricesGoLast() throws Exception {
+        String supplierId = newArticleStore();
+        String kasa = addAgent("Kasa");
+        poll(kasa, "1.14");
+        List<String> ids = new ArrayList<>();
+        for (String article : List.of(articleJson(supplierId, "5900398100038", "BATON", false, null),
+                articleJson(supplierId, "5900398100045", "NAPOJ", false, "70"),
+                articleJson(supplierId, null, "SER GOUDA", true, null),
+                articleJson(supplierId, null, "SER EDAM", true, null))) {
+            ids.add(JsonPath.read(newArticle(article).andExpect(status().isCreated()).andReturn().getResponse()
+                    .getContentAsString(), "$.id"));
+        }
+        // Jedno pobranie oddaje agentowi wszystkie pliki naraz.
+        savedByAgent(kasa, ids.getFirst());
+        for (String id : ids.subList(1, ids.size())) {
+            agentPost(kasa, "/file-queue/" + jdbc.queryForObject("select file_item_id::text from new_articles "
+                    + "where id = ?::uuid", String.class, id) + "/saved", "").andExpect(status().isNoContent());
+        }
+        run(kasa, awaitProductJob(0), true);
+        String deposit = awaitCardJob(ids.get(1), null);
+        String plu = awaitCardJob(ids.get(2), null);
+        assertThat(awaitCardJob(ids.get(3), null)).isEqualTo(plu);
+        run(kasa, deposit, true);
+        awaitStatus(ids.get(1), "PRICES");
+        assertThat(jdbc.queryForObject("select count(prices_job_id) from new_articles where store_id = ?::uuid",
+                Integer.class, storeId)).isZero();
+        run(kasa, plu, true);
+        String prices = awaitPricesJob(ids.get(3), null);
+        assertThat(jdbc.queryForList("select distinct prices_job_id::text from new_articles where store_id = ?::uuid",
+                String.class, storeId)).containsExactly(prices);
+        run(kasa, prices, true);
+        for (String id : ids) {
+            awaitStatus(id, "DONE");
+        }
     }
 
     /** Plik, którego automat nie wczyta, wczytuje człowiek; niezapisany plik znika przy anulowaniu i wraca. */

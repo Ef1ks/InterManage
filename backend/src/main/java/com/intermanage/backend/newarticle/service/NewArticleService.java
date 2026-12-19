@@ -1,7 +1,9 @@
 package com.intermanage.backend.newarticle.service;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -21,14 +23,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.intermanage.backend.agent.component.ProductFileMacro;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
+import com.intermanage.backend.agent.entity.AgentMacroJob;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
+import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
 import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.agent.service.PendingLabelsMacroService;
 import com.intermanage.backend.agent.service.ProductFileMacroService;
 import com.intermanage.backend.agent.service.StoreAgentService;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.LiveEvents;
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.dataentry.component.ArticleName;
 import com.intermanage.backend.dataentry.component.Measure;
@@ -44,6 +49,7 @@ import com.intermanage.backend.newarticle.mapper.NewArticleMapper;
 import com.intermanage.backend.newarticle.repository.NewArticleRepository;
 import com.intermanage.backend.newarticle.repository.NewArticleRepository.FileState;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
+import com.intermanage.backend.plucard.component.PluCodesMacro;
 import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
 import com.intermanage.backend.product.repository.DepositKindRepository;
 import com.intermanage.backend.product.repository.ProductDraftRepository;
@@ -59,7 +65,9 @@ import com.intermanage.backend.supplier.repository.SupplierRepository;
  * Założenie kartoteki jednego towaru bez faktury, razem z kaucją albo kodem PLU. Droga jak przy Przyjęciu dostaw: plik
  * nowych artykułów przez agenta do folderu sklepu, makro {@code PRODUCT_FILES} wczytuje go do Mercalys, a po nim idzie
  * makro karty: {@code PLU_CODES} (towar na wagę, też z kaucją) albo {@code DEPOSIT}. Na końcu, także bez kaucji i wagi,
- * makro {@code PENDING_LABELS} drukuje oczekujące etykiety i wysyła ceny na kasy. Etap, który się nie udał, można ponowić albo potwierdzić jako zrobiony ręcznie.
+ * makro {@code PENDING_LABELS} drukuje oczekujące etykiety i wysyła ceny na kasy. Artykuły wczytane jednym makrem idą
+ * dalej razem: jedno makro kaucji, jedno makro PLU na każde ustawienie wagi i ceny raz, po ostatniej karcie. Etap,
+ * który się nie udał, można ponowić albo potwierdzić jako zrobiony ręcznie.
  */
 @Service
 public class NewArticleService {
@@ -74,9 +82,11 @@ public class NewArticleService {
     static final Set<Integer> VAT_RATES = Set.of(5, 8, 23);
     /** Typ PLU na wagę. */
     private static final String WEIGHED_PLU = "2";
+    private static final String PIECE_PLU = "1";
     private static final String PRICES_MACRO = "Makro etykiet i cen na kasy: ";
 
     private final NewArticleRepository articles;
+    private final NewArticleCalculationService calculations;
     private final NewArticleMapper mapper;
     private final ProductCodeLinkService codeLinks;
     private final ProductDraftRepository drafts;
@@ -90,19 +100,22 @@ public class NewArticleService {
     private final StoreFileQueueRepository fileItems;
     private final StoreAgentService agents;
     private final AgentMacroService macros;
+    private final AgentMacroJobRepository jobs;
     private final ProductFileMacroService productFileMacros;
     private final PendingLabelsMacroService pendingLabels;
     private final LiveEvents live;
     private final TransactionTemplate transaction;
 
-    public NewArticleService(NewArticleRepository articles, NewArticleMapper mapper, ProductCodeLinkService codeLinks,
-            ProductDraftRepository drafts, NomenclatureRepository nomenclatures, SupplierRepository suppliers,
+    public NewArticleService(NewArticleRepository articles, NewArticleCalculationService calculations,
+            NewArticleMapper mapper, ProductCodeLinkService codeLinks, ProductDraftRepository drafts,
+            NomenclatureRepository nomenclatures, SupplierRepository suppliers,
             DepositKindRepository depositKinds, AppUserRepository users, DataEntryService dataEntry,
             DataEntryProductFileService productFiles, StoreFileQueueService fileQueue,
             StoreFileQueueRepository fileItems, StoreAgentService agents, AgentMacroService macros,
-            ProductFileMacroService productFileMacros, PendingLabelsMacroService pendingLabels, LiveEvents live,
+            AgentMacroJobRepository jobs, ProductFileMacroService productFileMacros, PendingLabelsMacroService pendingLabels, LiveEvents live,
             TransactionTemplate transaction) {
         this.articles = articles;
+        this.calculations = calculations;
         this.mapper = mapper;
         this.codeLinks = codeLinks;
         this.drafts = drafts;
@@ -116,6 +129,7 @@ public class NewArticleService {
         this.fileItems = fileItems;
         this.agents = agents;
         this.macros = macros;
+        this.jobs = jobs;
         this.productFileMacros = productFileMacros;
         this.pendingLabels = pendingLabels;
         this.live = live;
@@ -125,6 +139,16 @@ public class NewArticleService {
     /** Zakładane i ostatnio założone kartoteki sklepu, najpierw niedokończone. */
     public List<NewArticleResponse> list(UUID storeId) {
         return transaction.execute(status -> responses(articles.findActive(storeId, Limit.of(LIST_LIMIT))));
+    }
+
+    /** Zlecenie kalkulacji z kalkulatora cen, dopóki nie dostanie ona założonego artykułu; najwyżej jedno. */
+    public List<NewArticleResponse> forCalculation(UUID storeId, UUID calculationId) {
+        return transaction.execute(status -> responses(articles.findForCalculation(storeId, calculationId)));
+    }
+
+    /** Czy zlecenie powstało z kalkulacji: wtedy wystarcza uprawnienie kalkulatora cen (@PreAuthorize). */
+    public boolean fromCalculation(UUID storeId, UUID id) {
+        return articles.existsByIdAndStoreIdAndCalculationIdIsNotNull(id, storeId);
     }
 
     /** Zlecenia do propozycji asystenta: po propozycji albo EAN-ie (ten sam towar z innej rozmowy), od najnowszego. */
@@ -174,6 +198,17 @@ public class NewArticleService {
         }
         return transaction.execute(status -> {
             articles.lock("new-article:" + storeId);
+            boolean byPiece = false;
+            if (request.calculationId() != null) {
+                byPiece = calculations.requireNew(storeId, request.calculationId()).getPieceCount() != null;
+                if (!request.weighed() || request.depositCode() != null) {
+                    throw ApiException.badRequest("Wyrób z kalkulacji zakłada się z kodem PLU i bez kaucji");
+                }
+                if (!NewArticleCalculationService.isFinished(request.subfamilyCode())) {
+                    String message = "Wybierz podrodzinę z działu 24, 36 albo 46";
+                    throw ApiException.badRequest(message).withProperty("errors", Map.of("subfamilyCode", message));
+                }
+            }
             Supplier supplier = suppliers.findInStore(storeId, request.supplierId())
                     .orElseThrow(() -> ApiException.badRequest("Nie znaleziono dostawcy w tym sklepie"));
             if (ProductFileMacro.supplierCode(supplier.getCode()) == null) {
@@ -190,7 +225,7 @@ public class NewArticleService {
                         + " nie ma na liście opakowań zwrotnych");
             }
             String ean = request.weighed() ? freeScaleCode(storeId) : packageCode(storeId, request.ean());
-            NewArticle article = articles.saveAndFlush(new NewArticle(storeId, ean, name, request, supplier,
+            NewArticle article = articles.saveAndFlush(new NewArticle(storeId, ean, name, request, byPiece, supplier,
                     users.getReferenceById(userId)));
             queueFile(article, userId);
             articles.flush();
@@ -260,27 +295,34 @@ public class NewArticleService {
     }
 
     private void afterFile(AgentMacroService.MacroEnded event) {
-        for (UUID id : articles.findIdsByFileJob(event.jobId())) {
-            if (event.status() == AgentMacroStatus.DONE) {
-                loaded(event.storeId(), id);
-            } else {
-                update(event.storeId(), id, article -> article.failed("Makro nowych artykułów: "
-                        + reason(event.status())));
-            }
+        List<UUID> ids = articles.findIdsByFileJob(event.jobId());
+        if (event.status() == AgentMacroStatus.DONE) {
+            loaded(event.storeId(), ids);
+            return;
         }
+        ids.forEach(id -> update(event.storeId(), id, article -> article.failed("Makro nowych artykułów: "
+                + reason(event.status()))));
     }
 
     private void afterCard(AgentMacroService.MacroEnded event) {
-        for (UUID id : articles.findIdsByCardJob(event.jobId())) {
+        List<UUID> ids = articles.findIdsByCardJob(event.jobId());
+        if (ids.isEmpty()) {
+            return;
+        }
+        AgentMacroJob job = jobs.findById(event.jobId()).orElseThrow();
+        // Makro, które stanęło na jednym artykule, wcześniejsze już skończyło.
+        Set<String> finished = Set.copyOf(MacroSteps.finished(job.getMacro(), job.getStepsDone()));
+        for (UUID id : ids) {
             update(event.storeId(), id, article -> {
-                if (event.status() == AgentMacroStatus.DONE) {
+                if (event.status() == AgentMacroStatus.DONE
+                        || finished.contains(PluCodesMacro.step(programCode(article.getEan())))) {
                     article.cardReady();
                 } else {
                     article.failed(cardMacro(article) + reason(event.status()));
                 }
             });
-            startPrices(event.storeId(), id);
         }
+        startPrices(event.storeId());
     }
 
     private void afterPrices(AgentMacroService.MacroEnded event) {
@@ -307,46 +349,72 @@ public class NewArticleService {
         };
     }
 
-    /** Artykuł jest w programie sklepu: od razu makro karty, a bez kaucji i wagi ceny na kasy. */
-    private void loaded(UUID storeId, UUID id) {
-        update(storeId, id, NewArticle::articleLoaded);
-        startCard(storeId, id);
-        startPrices(storeId, id);
+    /** Artykuły są w programie sklepu: od razu makra kart, a bez kaucji i wagi ceny na kasy. */
+    private void loaded(UUID storeId, List<UUID> ids) {
+        ids.forEach(id -> update(storeId, id, NewArticle::articleLoaded));
+        startCards(storeId, ids);
+        startPrices(storeId);
     }
 
-    /** Osobna transakcja: zlecenie, którego kolejka makr nie przyjmie, nie cofa wczytania artykułu. */
-    private void startCard(UUID storeId, UUID id) {
+    /** Makro karty: kaucje ({@code weighed} = false) albo PLU z ustawieniami, które makro ma jedne dla wszystkich. */
+    private record CardGroup(boolean weighed, boolean byPiece, String section, String labelFormat, Integer shelfLifeDays) {
+    }
+
+    /** Jedno makro kaucji i jedno makro PLU na każde ustawienie wagi, a nie osobne na artykuł. */
+    private void startCards(UUID storeId, List<UUID> ids) {
+        Map<CardGroup, List<UUID>> groups = new LinkedHashMap<>();
+        transaction.executeWithoutResult(status -> ids.stream().map(id -> find(storeId, id))
+                .filter(article -> article.getStage() == NewArticleStage.CARD)
+                .forEach(article -> groups.computeIfAbsent(new CardGroup(article.isWeighed(), article.isByPiece(),
+                        article.getPluSection(),
+                        article.getLabelFormat(), article.getShelfLifeDays()), key -> new ArrayList<>())
+                        .add(article.getId())));
+        groups.forEach((group, members) -> startCardMacro(storeId, group, members));
+    }
+
+    /** Osobna transakcja: zlecenie, którego kolejka makr nie przyjmie, nie cofa wczytania artykułów. */
+    private void startCardMacro(UUID storeId, CardGroup group, List<UUID> ids) {
         try {
-            update(storeId, id, article -> {
-                if (article.getStage() != NewArticleStage.CARD) {
-                    return;
-                }
-                List<AgentMacroApi.EanDeposit> items = List.of(
-                        new AgentMacroApi.EanDeposit(programCode(article.getEan()), article.getDepositCode()));
-                UUID userId = article.getCreatedBy().getId();
-                AgentMacroApi.Job job = article.isWeighed()
-                        ? macros.pluCodes(storeId, new AgentMacroApi.PluCodesRequest(items, article.getPluSection(),
-                                article.getLabelFormat(), WEIGHED_PLU, article.getShelfLifeDays(), null), userId)
+            transaction.executeWithoutResult(status -> {
+                List<NewArticle> members = ids.stream().map(id -> find(storeId, id)).toList();
+                List<AgentMacroApi.EanDeposit> items = members.stream().map(article -> new AgentMacroApi.EanDeposit(
+                        programCode(article.getEan()), article.getDepositCode())).toList();
+                UUID userId = members.getFirst().getCreatedBy().getId();
+                AgentMacroApi.Job job = group.weighed()
+                        ? macros.pluCodes(storeId, new AgentMacroApi.PluCodesRequest(items, group.section(),
+                                group.labelFormat(), group.byPiece() ? PIECE_PLU : WEIGHED_PLU, group.shelfLifeDays(),
+                                null), group.byPiece(), userId)
                         : macros.deposits(storeId, new AgentMacroApi.DepositsRequest(items, null), userId);
-                article.cardQueued(job.id());
+                members.forEach(article -> article.cardQueued(job.id()));
+                publish(storeId);
             });
         } catch (ApiException e) {
-            update(storeId, id, article -> article.failed(cardMacro(article) + e.getMessage()));
+            ids.forEach(id -> update(storeId, id, article -> article.failed(cardMacro(article) + e.getMessage())));
         }
     }
 
-    /** Gotowa kartoteka: oczekujące etykiety i ceny na kasy; kilka artykułów naraz wysyła jedno makro z kolejki. */
-    private void startPrices(UUID storeId, UUID id) {
+    /**
+     * Oczekujące etykiety i ceny na kasy jednym makrem dla wszystkich gotowych kartotek. Dopóki trwa makro kaucji albo
+     * PLU innej kartoteki, ceny czekają i idą po nim.
+     */
+    private void startPrices(UUID storeId) {
         try {
-            update(storeId, id, article -> {
-                if (article.getStage() != NewArticleStage.PRICES || article.getError() != null) {
+            transaction.executeWithoutResult(status -> {
+                articles.lock("new-article-prices:" + storeId);
+                List<NewArticle> ready = articles.findWaitingForPrices(storeId);
+                if (ready.isEmpty() || articles.countCardsInMacro(storeId) > 0) {
                     return;
                 }
-                articles.lock("new-article-prices:" + storeId);
-                article.pricesQueued(pendingLabels.runForNewArticle(storeId, article.getCreatedBy().getId()));
+                UUID job = pendingLabels.runForNewArticle(storeId, ready.getFirst().getCreatedBy().getId());
+                ready.forEach(article -> article.pricesQueued(job));
+                publish(storeId);
             });
         } catch (ApiException e) {
-            update(storeId, id, article -> article.failed(PRICES_MACRO + e.getMessage()));
+            transaction.executeWithoutResult(status -> {
+                articles.findWaitingForPrices(storeId)
+                        .forEach(article -> article.failed(PRICES_MACRO + e.getMessage()));
+                publish(storeId);
+            });
         }
     }
 
@@ -357,10 +425,10 @@ public class NewArticleService {
             throw ApiException.conflict("Ten artykuł nie czeka na ponowienie");
         }
         if (article.getStage() == NewArticleStage.CARD) {
-            startCard(storeId, id);
+            startCards(storeId, List.of(id));
         } else if (article.getStage() == NewArticleStage.PRICES) {
             update(storeId, id, NewArticle::retried);
-            startPrices(storeId, id);
+            startPrices(storeId);
         } else {
             UUID jobId = articles.findFileStates(List.of(article.getFileItemId())).getFirst().getJobId();
             productFileMacros.retry(storeId, jobId, userId);
@@ -389,7 +457,7 @@ public class NewArticleService {
         }
         if (article.getStage() == NewArticleStage.CARD) {
             update(storeId, id, NewArticle::cardReady);
-            startPrices(storeId, id);
+            startPrices(storeId);
             return get(storeId, id);
         }
         // Jak koniec makra nowych artykułów: artykuł z pliku zostaje szkicem do raportu kartoteki.
@@ -398,7 +466,7 @@ public class NewArticleService {
             productFiles.exported(storeId, item.getFileName(), item.getContent())
                     .ifPresent(export -> productFiles.confirm(storeId, export, userId));
         });
-        loaded(storeId, id);
+        loaded(storeId, List.of(id));
         return get(storeId, id);
     }
 
@@ -426,6 +494,9 @@ public class NewArticleService {
             if (!article.isActive()) {
                 if (article.getStage() == NewArticleStage.ARTICLE) {
                     check(storeId, article.getEan(), id);
+                }
+                if (article.getCalculationId() != null) {
+                    calculations.requireNoOrder(storeId, article.getCalculationId());
                 }
                 article.restore();
                 StoreFileQueueItem item = fileItems.findById(article.getFileItemId()).orElseThrow();

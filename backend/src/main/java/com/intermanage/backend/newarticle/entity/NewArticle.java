@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.hibernate.annotations.UuidGenerator;
 
 import com.intermanage.backend.auth.entity.AppUser;
+import com.intermanage.backend.dataentry.component.Measure;
 import com.intermanage.backend.newarticle.dto.NewArticleRequest;
 import com.intermanage.backend.supplier.entity.Supplier;
 
@@ -36,6 +37,14 @@ public class NewArticle {
 
     @Column(name = "proposal_id", updatable = false)
     private UUID proposalId;
+
+    /** Kalkulacja nowego wyrobu, z której powstaje kartoteka. */
+    @Column(name = "calculation_id", updatable = false)
+    private UUID calculationId;
+
+    /** Kiedy kalkulacja dostała założony artykuł (po raporcie kartoteki); od tej chwili zlecenie jej nie dotyczy. */
+    @Column(name = "calculation_linked_at")
+    private Instant calculationLinkedAt;
 
     @Column(nullable = false, length = 13, updatable = false)
     private String ean;
@@ -73,6 +82,10 @@ public class NewArticle {
 
     @Column(nullable = false, updatable = false)
     private boolean weighed;
+
+    /** Kod 24 i kod PLU jak przy wadze, ale artykuł i PLU na sztuki (wyrób z kalkulacji na sztuki). */
+    @Column(name = "by_piece", nullable = false, updatable = false)
+    private boolean byPiece;
 
     @Column(name = "plu_section", length = 1, updatable = false)
     private String pluSection;
@@ -123,14 +136,19 @@ public class NewArticle {
     protected NewArticle() {
     }
 
-    /** {@code ean} i {@code name} już sprawdzone; towar na wagę zawsze jest na kilogramy. */
-    public NewArticle(UUID storeId, String ean, String name, NewArticleRequest request, Supplier supplier, AppUser by) {
+    /**
+     * {@code ean} i {@code name} już sprawdzone; towar na wagę zawsze jest na kilogramy, chyba że {@code byPiece}:
+     * wyrób z kodem PLU na sztuki.
+     */
+    public NewArticle(UUID storeId, String ean, String name, NewArticleRequest request, boolean byPiece,
+            Supplier supplier, AppUser by) {
         this.storeId = storeId;
         this.proposalId = request.proposalId();
+        this.calculationId = request.calculationId();
         this.ean = ean;
         this.name = name;
         this.brand = request.brand() == null || request.brand().isBlank() ? null : request.brand().strip();
-        this.unit = request.weighed() ? "kg" : request.unit();
+        this.unit = byPiece ? Measure.PIECE : request.weighed() ? Measure.KG : request.unit();
         this.netContent = request.weighed() ? BigDecimal.ONE : request.netContent();
         this.subfamilyCode = request.subfamilyCode();
         this.vatPercent = request.vatPercent();
@@ -139,6 +157,7 @@ public class NewArticle {
         this.supplier = supplier;
         this.depositCode = request.depositCode();
         this.weighed = request.weighed();
+        this.byPiece = byPiece;
         this.pluSection = request.weighed() ? request.pluSection() : null;
         this.labelFormat = request.weighed() ? request.labelFormat() : null;
         this.shelfLifeDays = request.weighed() ? request.shelfLifeDays() : null;
@@ -149,6 +168,10 @@ public class NewArticle {
 
     public void fileQueued(UUID itemId) {
         fileItemId = itemId;
+    }
+
+    public void calculationLinked() {
+        calculationLinkedAt = Instant.now();
     }
 
     /** Artykuł jest w programie sklepu: zostaje karta (kaucja, PLU) albo od razu ceny na kasy. */
@@ -183,8 +206,10 @@ public class NewArticle {
         error = message.length() > ERROR_LENGTH ? message.substring(0, ERROR_LENGTH) : message;
     }
 
+    /** „Ponów”: ceny na kasy pójdą nowym makrem. */
     public void retried() {
         error = null;
+        pricesJobId = null;
     }
 
     public void cancel(AppUser by) {
@@ -218,6 +243,10 @@ public class NewArticle {
 
     public UUID getProposalId() {
         return proposalId;
+    }
+
+    public UUID getCalculationId() {
+        return calculationId;
     }
 
     public String getEan() {
@@ -266,6 +295,10 @@ public class NewArticle {
 
     public boolean isWeighed() {
         return weighed;
+    }
+
+    public boolean isByPiece() {
+        return byPiece;
     }
 
     public String getPluSection() {

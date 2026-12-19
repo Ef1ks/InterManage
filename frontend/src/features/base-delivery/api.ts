@@ -140,6 +140,14 @@ export function useStartBaseDeliveryRun(storeId: string, id: string) {
   })
 }
 
+/** Oznaczenie dostawy jako zakończonej (wprowadzonej poza makrem) i jego cofnięcie. */
+export function useCompleteBaseDelivery(storeId: string) {
+  return useMutation({
+    mutationFn: ({ id, completed }: { id: string; completed: boolean }) =>
+      api<BaseDeliverySummary>(`${path(storeId)}/${id}/completed`, { method: completed ? 'PUT' : 'DELETE' }),
+  })
+}
+
 export const shortDatesPdfPath = (storeId: string, id: string) => `${path(storeId)}/${id}/short-dates/pdf`
 
 export function useMeaOverview(storeId: string) {

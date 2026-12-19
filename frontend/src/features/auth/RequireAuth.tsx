@@ -24,7 +24,8 @@ export function RequireAuth({ children, ownerOnly, permission, anyCategory, allo
   if (isPending) {
     return <FullPageMessage title="Ładowanie…" />
   }
-  if (isError) {
+  // Nieudane odświeżenie konta (chwilowy brak sieci) nie zamyka otwartej strony z wpisanymi danymi.
+  if (isError && !me) {
     return (
       <FullPageMessage
         title="Brak połączenia z serwerem"

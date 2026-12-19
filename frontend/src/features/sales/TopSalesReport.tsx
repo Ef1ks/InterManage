@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDownIcon,
   ChevronsDownUpIcon,
@@ -28,6 +28,7 @@ import {
   useTopSalesPdf,
   useTurnoverSuppliers,
 } from '@/features/sales/api'
+import { EmbeddedReportContext } from '@/features/sales/embedded-report'
 import { displayCode } from '@/features/sales/nomenclature-levels'
 import { NomenclatureNav, type NomenclatureNavItem } from '@/features/sales/NomenclatureNav'
 import { ReportExportButtons } from '@/features/sales/report-export'
@@ -337,6 +338,8 @@ function Results({
   lastSaleDate: string
   refreshing: boolean
 }) {
+  /** W wąskim panelu obok rozmowy spis nomenklatur zabierałby miejsce tabeli. */
+  const embedded = useContext(EmbeddedReportContext)
   const { level } = report
   const searchField = useSearchParamText('szukaj')
   const search = searchField.debounced
@@ -532,7 +535,7 @@ function Results({
             : 'W tym okresie żaden artykuł nie spełnia warunków raportu.'}
         </ReportEmpty>
       ) : (
-        <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_16rem] xl:items-start xl:gap-4">
+        <div className={cn(!embedded && 'xl:grid xl:grid-cols-[minmax(0,1fr)_16rem] xl:items-start xl:gap-4')}>
           <div className="space-y-3">
             {groups.map((group) => {
               const key = groupKey(group)
@@ -561,7 +564,7 @@ function Results({
               )
             })}
           </div>
-          <NomenclatureNav items={navItems} current={current} onJump={jump} />
+          {!embedded && <NomenclatureNav items={navItems} current={current} onJump={jump} />}
         </div>
       )}
 

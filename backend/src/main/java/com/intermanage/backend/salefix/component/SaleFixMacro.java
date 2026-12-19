@@ -1,0 +1,364 @@
+package com.intermanage.backend.salefix.component;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import com.intermanage.backend.agent.component.PendingLabelsMacro;
+import com.intermanage.backend.common.component.MacroSteps;
+import com.intermanage.backend.importguide.component.ReportSaveMacro;
+
+/**
+ * Naprawa karty artykułu w Mercalys, składana przez serwer (makro {@code SALE_FIX}): towar czyta się na sztuki zamiast
+ * na wagę albo nie przechodzi przez kasę.
+ *
+ * <p>Każdy artykuł: Karta Artykułu po EAN-ie (karta musi mieć jego ITM8). Kod VAT 0: Taryfy Sprzed., dwuklik w taryfę
+ * z ceną z karty, stawka VAT, Zatwierdź i ponowne wczytanie karty. Potem Rodzaj sprz. (towar na wagę: 2 = tradycyjny,
+ * z „Tak” na pytanie o zmianę typu sprzedaży), jednostka miary (kg albo L z wagą) i Przejście
+ * na kasy (2 = podać cenę, 4 = waga), wpisywane tylko, gdy na karcie jest coś innego, Zatwierdź i sprawdzenie na
+ * wczytanej od nowa karcie. Przejście 1 (blokada) zmienia się tylko przy {@link Item#unblock()}. Makro sprawdza pola
+ * przed zmianą, więc puszczone drugi raz niczego nie psuje. Na końcu oczekujące etykiety i ceny na kasy.
+ *
+ * <p>Każdy artykuł zostawia w podsumowaniu linie {@code Ustawiono}, {@code Pominięto} albo {@code Bez zmian}
+ * ({@link #outcomes}). Wyrażenia i opisy nie mogą mieć kreski {@code |}: rozdziela pola linii makra.
+ */
+public final class SaleFixMacro {
+
+    private static final String WINDOW = "Mercalys";
+    private static final String DIALOG = "Les Mousquetaires";
+    /** Tylko okna komunikatów (DialogAlert z „Fermer”). */
+    private static final String ALERT = "okno dialogowe strony";
+    private static final int PAGE_TIMEOUT_MS = 30_000;
+    private static final int LOAD_TIMEOUT_MS = 15_000;
+    private static final int CHECK_MS = 500;
+    private static final int FIELD_MS = 5_000;
+    private static final int AFTER_CONFIRM_MS = 1_500;
+    private static final int OPTIONAL_DIALOG_MS = 3_000;
+
+    // Karta Artykułu (ar-e001).
+    private static final String ARTICLE_TAB = "mnTp_ARTICLE";
+    private static final String ARTICLE_MENU = "mnTv_ARTICLE_ar-e001_FicheArticle";
+    private static final String CARD_EAN = "txtZ4_CodeEAN_TxtBox";
+    private static final String CARD_ITM8 = "txtZ1_CodeITM_TxtBox";
+    private static final String CARD_NAME = "txtZ6_Libelle_TxtBox";
+    private static final String CARD_SALE_TYPE = "lstZ12_TypeVente_TxtBox";
+    private static final String CARD_UNIT = "lstZ28_Unite_TxtBox";
+    private static final String CARD_WEIGHT = "txnZ26_PoidsVolume_TxtBox";
+    private static final String CARD_TILL = "lstZ43_PassageCaisse_TxtBox";
+    private static final String CARD_VAT = "lstZ22_CodeTVA_TxtBox";
+    private static final String CARD_PRICE = "txmZ25_PrixVente_TxtBox";
+    private static final String CARD_APPROVE = "btnB6_Valider_LnkBouton";
+    private static final String SALES_TARIFFS = "BanniereTarifVente_LnkAviso";
+    private static final String RESET = "btnB2_RAZ_LnkBouton";
+    private static final String BACK = "btnB1_Retour_LnkBouton";
+    // Taryfy Sprzed. (ar-e003): pola są puste, dopóki nie wybierze się taryfy z listy.
+    private static final String TARIFF_GRID = "dgDetail";
+    private static final String TARIFF_FROM = "txdZ3_DateDebut_TxtBox";
+    private static final String TARIFF_VAT = "lstZ5_TVA_TxtBox";
+    private static final String TARIFF_PRICE = "txmZ20_PdvPrixVente_TxtBox";
+    private static final String TARIFF_APPROVE = "btnB4_Valider_LnkBouton";
+
+    private static final String HISTORY_QUESTION = "historii";
+    /** „Uwaga, modyfikacja typu sprzedaży ma wpływ na sposób…”: wyskakuje zaraz po zmianie pola. */
+    private static final String SALE_TYPE_QUESTION = "modyfikacja typu";
+    private static final String SAVE_QUESTIONS = "zachowa;Utworzy;stratami;" + SALE_TYPE_QUESTION;
+    private static final String PRICE_QUESTIONS = "Minimalna cena;ze strat;stawki promocyjnej";
+    private static final String LEAVE_QUESTIONS = "zachowa;zapis";
+    private static final String PRICE_VAR = "CENA";
+    private static final String ZERO = "^\\s*0*\\s*$";
+    private static final int BLOCKED = 1;
+
+    private static final String SET = "Ustawiono ";
+    private static final String SKIPPED = "Pominięto ";
+    private static final String SAME = "Bez zmian ";
+    private static final Pattern OUTCOME_LINE = Pattern.compile("^(Ustawiono|Pominięto|Bez zmian) (\\d+)(?:: (.+))?$",
+            Pattern.MULTILINE);
+
+    /**
+     * Artykuł do naprawy. {@code saleType}: Rodzaj sprz. (2 = tradycyjny; pusty = nie sprawdzać). {@code unitCode}: jednostka miary karty (2 = kg, 3 = L; pusta = nie sprawdzać)
+     * z {@code netContent}; {@code tillCode}: przejście do wpisania, gdy na karcie nie ma żadnego
+     * z {@code tillAllowed}; {@code vatCode}: stawka na wypadek VAT-u 0 (pusta = nieznana).
+     */
+    public record Item(String itm8, String ean, String name, Integer saleType, Integer unitCode,
+            BigDecimal netContent, int tillCode, List<Integer> tillAllowed, Integer vatCode, boolean unblock) {
+    }
+
+    /** Wynik artykułu: co makro ustawiło i czego nie zrobiło; oba puste = karta była dobra. */
+    public record Outcome(List<String> changes, List<String> problems) {
+    }
+
+    private SaleFixMacro() {
+    }
+
+    public static String build(List<Item> items) {
+        List<String> out = new ArrayList<>();
+        out.add("# Naprawa kart artykułów: " + items.size());
+        out.add(ReportSaveMacro.OPEN_LINE);
+        out.add(web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB));
+        out.add(web("WEBCLICK", ARTICLE_MENU));
+        out.add("SLEEP|" + AFTER_CONFIRM_MS);
+        for (int index = 0; index < items.size(); index++) {
+            out.addAll(steps(items.get(index), index + 1, items.size()));
+        }
+        out.add(MacroSteps.END);
+        out.add(PendingLabelsMacro.LABELS_LINE);
+        out.add(PendingLabelsMacro.TILLS_LINE);
+        out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
+        return String.join("\r\n", out) + "\r\n";
+    }
+
+    private static List<String> steps(Item item, int number, int count) {
+        String card = key(item.itm8());
+        String vatReady = "vat-jest-" + card;
+        String edit = "zmiana-" + card;
+        String notSaved = "nie-zapisana-" + card;
+        String noCard = "brak-karty-" + card;
+        String clear = "czysc-" + card;
+        String till = "0*[" + item.tillAllowed().stream().map(String::valueOf).collect(Collectors.joining()) + "]";
+        String unit = item.unitCode() == null ? null : "0*" + item.unitCode();
+        String type = item.saleType() == null ? null : "0*" + item.saleType();
+        List<String> out = new ArrayList<>();
+        out.add(MacroSteps.step("karta " + card));
+        out.add("# " + number + "/" + count + ": " + item.name() + " (ITM8 " + card + ")");
+        out.addAll(openCard(item, "a-" + card, noCard));
+
+        // VAT przed zapisem karty: z VAT-em 0 Mercalys może jej nie przyjąć.
+        out.add(web("WEBIFVALUE", CARD_VAT, ZERO, vatReady, CHECK_MS));
+        if (item.vatCode() == null) {
+            out.add(jump(vatReady, SKIPPED + card
+                    + ": kod VAT na karcie to 0, a stawki nie znamy, wpisz ją w taryfie sprzedaży"));
+        } else {
+            out.addAll(tariffVat(item, card, vatReady, noCard));
+        }
+        out.add("LABEL|" + vatReady);
+
+        if (type != null) {
+            out.add(web("WEBIFVALUE", CARD_SALE_TYPE, is(type), edit, CHECK_MS));
+        }
+        if (unit != null) {
+            out.add(web("WEBIFVALUE", CARD_UNIT, is(unit), edit, CHECK_MS));
+        }
+        out.add(web("WEBIFVALUE", CARD_TILL, is(till), edit, CHECK_MS));
+        out.add(jump(clear, SAME + card));
+        out.add("LABEL|" + edit);
+        if (!item.unblock()) {
+            String open = "bez-blokady-" + card;
+            out.add(web("WEBIFVALUE", CARD_TILL, is("0*" + BLOCKED), open, CHECK_MS));
+            out.add(jump(clear, SKIPPED + card
+                    + ": Przejście na kasy to 1 (blokada), a artykuł nie ma rotacji i sprzedaży"));
+            out.add("LABEL|" + open);
+        }
+        // Rodzaj sprzedaży pierwszy: Mercalys może po nim zmienić inne pola, a te makro sprawdza dopiero niżej.
+        if (type != null) {
+            String typeReady = "rodzaj-jest-" + card;
+            out.add(web("WEBIFVALUE", CARD_SALE_TYPE, isNot(type), typeReady, CHECK_MS));
+            out.add(web("WEBKEY", CARD_SALE_TYPE, "^a" + item.saleType() + "{Tab}"));
+            out.add(dialog("WEBDIALOG", SALE_TYPE_QUESTION, "Oui", FIELD_MS));
+            out.add(web("WEBVALUE", CARD_SALE_TYPE, is(type), FIELD_MS));
+            out.add("LABEL|" + typeReady);
+        }
+        if (unit != null) {
+            String unitReady = "jednostka-jest-" + card;
+            out.add(web("WEBIFVALUE", CARD_UNIT, isNot(unit), unitReady, CHECK_MS));
+            out.add(web("WEBKEY", CARD_UNIT, "^a" + item.unitCode() + "{Tab}"));
+            out.add(web("WEBVALUE", CARD_UNIT, is(unit), FIELD_MS));
+            out.add(web("WEBKEY", CARD_WEIGHT, "^a" + decimal(item.netContent()) + "{Tab}"));
+            out.add(web("WEBVALUE", CARD_WEIGHT, decimalPattern(item.netContent()), FIELD_MS));
+            out.add("LABEL|" + unitReady);
+        }
+        String tillReady = "przejscie-jest-" + card;
+        out.add(web("WEBIFVALUE", CARD_TILL, isNot(till), tillReady, CHECK_MS));
+        out.add(web("WEBKEY", CARD_TILL, "^a" + item.tillCode() + "{Tab}"));
+        out.add(web("WEBVALUE", CARD_TILL, is("0*" + item.tillCode()), FIELD_MS));
+        out.add("LABEL|" + tillReady);
+        out.add(web("WEBVALUE", CARD_ITM8, is("0*" + card)));
+        out.add(web("WEBCLICK", CARD_APPROVE));
+        out.add(closeAlert());
+        out.add(dialog("WEBDIALOG", SAVE_QUESTIONS, "Oui", OPTIONAL_DIALOG_MS));
+        out.add(dialog("WEBDIALOG", SAVE_QUESTIONS, "Oui", AFTER_CONFIRM_MS));
+        out.add(closeAlert());
+        out.add("SLEEP|" + AFTER_CONFIRM_MS);
+
+        // O zapisie świadczy dopiero karta wczytana od nowa.
+        out.addAll(clearCard("b-" + card));
+        out.addAll(openCard(item, "c-" + card, noCard));
+        if (type != null) {
+            out.add(web("WEBIFVALUE", CARD_SALE_TYPE, is(type), notSaved, FIELD_MS));
+        }
+        if (unit != null) {
+            out.add(web("WEBIFVALUE", CARD_UNIT, is(unit), notSaved, FIELD_MS));
+        }
+        out.add(web("WEBIFVALUE", CARD_TILL, is(till), notSaved, FIELD_MS));
+        out.add(jump(clear, SET + card + ": " + described(item)));
+        out.add("LABEL|" + notSaved);
+        out.add(jump(clear, SKIPPED + card + ": Mercalys nie zapisał zmian na karcie, popraw ją ręcznie"));
+        out.add("LABEL|" + noCard);
+        out.add(jump(clear, SKIPPED + card + ": po kodzie " + key(item.ean()) + " nie otworzyła się karta artykułu"));
+        out.add("LABEL|" + clear);
+        out.addAll(clearCard("d-" + card));
+        return out;
+    }
+
+    /** EAN i Enter; karta bez nazwy albo z innym ITM8 = {@code noCard}. Komunikaty przy otwarciu są zamykane. */
+    private static List<String> openCard(Item item, String suffix, String noCard) {
+        String loaded = "wczytana-" + suffix;
+        return List.of(
+                web("WEBWAIT", CARD_EAN, "", PAGE_TIMEOUT_MS),
+                web("WEBKEY", CARD_EAN, "^a" + key(item.ean()) + "{Enter}"),
+                // Pytanie o historię albo komunikat (kody CN, VAT) wstrzymują wczytanie karty.
+                web("WEBIFVALUE", CARD_NAME, "\\S", loaded, LOAD_TIMEOUT_MS),
+                "LABEL|" + loaded,
+                dialog("WEBDIALOG", HISTORY_QUESTION, "Non", CHECK_MS),
+                closeAlert(),
+                closeAlert(),
+                web("WEBIFVALUE", CARD_NAME, "\\S", noCard, FIELD_MS),
+                web("WEBIFVALUE", CARD_ITM8, is("0*" + key(item.itm8())), noCard, FIELD_MS));
+    }
+
+    /** ZER. (na pustej karcie jest wyłączony). */
+    private static List<String> clearCard(String suffix) {
+        String empty = "pusta-" + suffix;
+        return List.of(
+                web("WEBIFVALUE", CARD_NAME, "\\S", empty, CHECK_MS),
+                web("WEBCLICK", RESET),
+                dialog("WEBDIALOG", LEAVE_QUESTIONS, "Non", CHECK_MS),
+                web("WEBVALUE", CARD_NAME, "^\\s*$", PAGE_TIMEOUT_MS),
+                "LABEL|" + empty);
+    }
+
+    /**
+     * Taryfy Sprzed.: dwuklik w wiersz z ceną z karty (obowiązująca taryfa), stawka tylko, gdy taryfa ma VAT 0 i tę
+     * samą cenę, Zatwierdź, Powrót i karta wczytana od nowa, bo dopiero ona pokazuje, czy VAT się zapisał.
+     */
+    private static List<String> tariffVat(Item item, String card, String vatReady, String noCard) {
+        String noPrice = "vat-bez-ceny-" + card;
+        String wrongRow = "vat-inna-taryfa-" + card;
+        String stillZero = "vat-dalej-zero-" + card;
+        String back = "vat-powrot-" + card;
+        String vat = is("0*" + item.vatCode());
+        String price = is("%" + PRICE_VAR + "%");
+        List<String> out = new ArrayList<>();
+        out.add(web("WEBIFVALUE", CARD_PRICE, "^\\s*(?!0+,0+\\s*$)\\d+,\\d{2}\\s*$", noPrice, CHECK_MS));
+        out.add(web("WEBREAD", CARD_PRICE, PRICE_VAR, "^\\s*\\d+,\\d{2}\\s*$", FIELD_MS));
+        out.add(web("WEBCLICK", SALES_TARIFFS));
+        out.add(web("WEBWAIT", TARIFF_VAT, "", PAGE_TIMEOUT_MS));
+        out.add(web("WEBIFDBLROW", TARIFF_GRID, "%" + PRICE_VAR + "%", wrongRow, LOAD_TIMEOUT_MS));
+        out.add(web("WEBIFVALUE", TARIFF_PRICE, price, wrongRow, LOAD_TIMEOUT_MS));
+        out.add(web("WEBIFVALUE", TARIFF_FROM, "\\d", wrongRow, FIELD_MS));
+        out.add(web("WEBIFVALUE", TARIFF_VAT, ZERO, wrongRow, CHECK_MS));
+        out.add(web("WEBKEY", TARIFF_VAT, "^a" + item.vatCode() + "{Tab}"));
+        out.add(web("WEBIFVALUE", TARIFF_VAT, vat, wrongRow, FIELD_MS));
+        // Stawka nie może przeliczyć ceny.
+        out.add(web("WEBIFVALUE", TARIFF_PRICE, price, wrongRow, FIELD_MS));
+        out.add(web("WEBCLICK", TARIFF_APPROVE));
+        out.add(dialog("WEBDIALOG", PRICE_QUESTIONS, "Oui", OPTIONAL_DIALOG_MS));
+        out.add(dialog("WEBDIALOG", SAVE_QUESTIONS, "Oui", LOAD_TIMEOUT_MS));
+        out.add("SLEEP|" + AFTER_CONFIRM_MS);
+        out.add(closeAlert());
+        out.addAll(leaveTariffs());
+        out.addAll(clearCard("e-" + card));
+        out.addAll(openCard(item, "f-" + card, noCard));
+        out.add(web("WEBIFVALUE", CARD_VAT, vat, stillZero, FIELD_MS));
+        out.add(jump(vatReady, SET + card + ": kod VAT " + item.vatCode() + " w taryfie sprzedaży"));
+        out.add("LABEL|" + stillZero);
+        out.add(jump(vatReady, SKIPPED + card + ": po zapisie taryfy kod VAT na karcie jest inny niż "
+                + item.vatCode() + ", sprawdź go ręcznie"));
+        out.add("LABEL|" + noPrice);
+        out.add(jump(vatReady, SKIPPED + card + ": kod VAT na karcie to 0, ale artykuł nie ma ceny sprzedaży"));
+
+        out.add("LABEL|" + wrongRow);
+        out.add(jump(back, SKIPPED + card + ": kod VAT na karcie to 0, a makro nie znalazło taryfy z ceną z karty "
+                + "i VAT-em 0"));
+        out.add("LABEL|" + back);
+        out.addAll(leaveTariffs());
+        out.addAll(clearCard("g-" + card));
+        out.addAll(openCard(item, "h-" + card, noCard));
+        return out;
+    }
+
+    private static List<String> leaveTariffs() {
+        return List.of(
+                web("WEBCLICK", BACK),
+                dialog("WEBDIALOG", LEAVE_QUESTIONS, "Non", AFTER_CONFIRM_MS),
+                web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS));
+    }
+
+    /** Co po zapisie jest na karcie; przy kilku dobrych przejściach makro mogło zostawić dotychczasowe. */
+    private static String described(Item item) {
+        String till = item.tillAllowed().size() > 1 ? "Przejście na kasy dobre"
+                : "Przejście na kasy " + item.tillCode();
+        String type = item.saleType() == null ? "" : "Rodzaj sprz. tradycyjny, ";
+        return item.unitCode() == null ? type + "Przejście na kasy " + item.tillCode()
+                : type + "jednostka " + (item.unitCode() == 2 ? "kg" : "L") + ", " + till;
+    }
+
+    /** Wyniki artykułów z podsumowania makra (klucz: ITM8 bez zer wiodących). */
+    public static Map<String, Outcome> outcomes(String message) {
+        Map<String, Outcome> result = new LinkedHashMap<>();
+        Matcher matcher = OUTCOME_LINE.matcher(message == null ? "" : message.replace("\r", ""));
+        while (matcher.find()) {
+            Outcome outcome = result.computeIfAbsent(matcher.group(2),
+                    key -> new Outcome(new ArrayList<>(), new ArrayList<>()));
+            if (matcher.group(3) != null) {
+                (matcher.group(1).equals(SKIPPED.strip()) ? outcome.problems() : outcome.changes())
+                        .add(matcher.group(3).strip());
+            }
+        }
+        return result;
+    }
+
+    /** Kod bez znaków spoza cyfr i bez zer wiodących. */
+    public static String key(String code) {
+        return code == null ? "" : code.replaceAll("\\D", "").replaceFirst("^0+", "");
+    }
+
+    private static String is(String value) {
+        return "^\\s*" + value + "\\s*$";
+    }
+
+    private static String isNot(String value) {
+        return "^(?!\\s*" + value + "\\s*$)";
+    }
+
+    /** Liczba jak w polu Mercalys: przecinek dziesiętny, bez zbędnych zer. */
+    private static String decimal(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString().replace('.', ',');
+    }
+
+    /** Po wyjściu z pola Mercalys dopisuje zera („0,750”). */
+    private static String decimalPattern(BigDecimal value) {
+        String[] parts = value.stripTrailingZeros().toPlainString().split("\\.");
+        return is("0*" + parts[0].replaceFirst("^0+", "")
+                + (parts.length == 1 ? "([,.]0*)?" : "[,.]" + parts[1] + "0*"));
+    }
+
+    private static String closeAlert() {
+        return "WEBDIALOG|" + ALERT + "|*|Fermer|" + CHECK_MS;
+    }
+
+    /** Bezwarunkowy przeskok z wpisem do podsumowania: okna o takim numerze nigdy nie ma. */
+    private static String jump(String label, String note) {
+        return "WEBIFSEEN|ahk_id 1|brak|" + label + "|0|" + note;
+    }
+
+    private static String web(String command, Object... args) {
+        return line(command, WINDOW, args);
+    }
+
+    private static String dialog(String command, Object... args) {
+        return line(command, DIALOG, args);
+    }
+
+    private static String line(String command, String window, Object... args) {
+        StringBuilder line = new StringBuilder(command).append('|').append(window);
+        for (Object arg : args) {
+            line.append('|').append(arg);
+        }
+        return line.toString();
+    }
+}

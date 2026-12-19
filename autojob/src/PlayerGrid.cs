@@ -1000,7 +1000,7 @@ sealed partial class Player
     static string DescribeOrders(List<OrderInfo> list) => string.Join(", ", list.Select(info => info.Number + " (" + info.Date + ")"));
 
     /// <summary>"" = zamówienie przeniesione do wybranych, "NONE" = dostawca nie ma takiego zamówienia, inaczej opis problemu.</summary>
-    string WebOrderPick(string title, string[] arrows, string code, string name, string origins, string today, int timeoutMs, out string order, out string note)
+    string WebOrderPick(string title, string[] arrows, string code, string name, string origins, string today, string known, int timeoutMs, out string order, out string note)
     {
         order = "";
         note = "";
@@ -1039,6 +1039,8 @@ sealed partial class Player
                 best = info;
         }
         best ??= later;
+        // Zamówienie tego dostawcy założone już w tym bonie (np. dla artykułów niezamówionych): cały bon na jedno.
+        best = page.Waiting.FirstOrDefault(info => known != "" && info.Named && info.Number == known) ?? best;
         if (best == null)
         {
             note = "Dostawca " + code + ": brak zamówienia z bazy (zamówień na liście: " + page.Waiting.Count + ")";
@@ -1137,10 +1139,14 @@ sealed partial class Player
         return "Nie ma zamówienia " + order + " na liście zamówień oczekujących na dostawę.";
     }
 
-    /// <summary>Lista błędów pobrania: "" = każdy wiersz to dozwolony błąd, inaczej opis z niedozwolonymi.</summary>
-    string WebErrors(string title, string element, string[] allowed, int timeoutMs, out string summary)
+    /// <summary>
+    /// Lista błędów pobrania: "" = każdy wiersz to dozwolony błąd, inaczej opis z niedozwolonymi. Wiersze z tekstem
+    /// unorderedText (artykuł dostarczony, a niezamówiony) trafiają do unordered: obsługuje je HandleUnordered.
+    /// </summary>
+    string WebErrors(string title, string element, string[] allowed, string unorderedText, int timeoutMs, out string summary, out List<string> unordered)
     {
         summary = "";
+        unordered = new List<string>();
         var deadline = Tick + timeoutMs;
         var previous = -1;
         List<string> texts;
@@ -1192,6 +1198,11 @@ sealed partial class Player
         var count = 0;
         foreach (var text in texts)
         {
+            if (Ahk.Has(text, unorderedText))
+            {
+                unordered.Add(text);
+                continue;
+            }
             var matched = allowed.Any(piece => piece.Trim() != "" && Ahk.Has(text, piece.Trim()));
             if (!matched)
             {
@@ -1202,7 +1213,7 @@ sealed partial class Player
         }
         if (count > 0)
             return "Lista błędów pobrania ma inne błędy niż dozwolone (" + count + " z " + texts.Count + "), sprawdź je w Mercalys:" + bad;
-        summary = "Błędy pobrania (tylko dozwolone): " + texts.Count;
+        summary = "Błędy pobrania (tylko dozwolone): " + (texts.Count - unordered.Count);
         return "";
     }
 

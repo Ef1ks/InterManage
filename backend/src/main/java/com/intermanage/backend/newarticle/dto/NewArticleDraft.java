@@ -6,9 +6,10 @@ import java.util.UUID;
 
 /**
  * Wypełniony formularz kartoteki do sprawdzenia przez osobę; czego serwer nie znalazł, jest puste. {@code notes}: skąd
- * są dane. {@code deposit}: towar ma kaucję ({@code depositCode} pusty = rodzaj trzeba wybrać).
+ * są dane. {@code deposit}: towar ma kaucję ({@code depositCode} pusty = rodzaj trzeba wybrać). {@code byPiece}: kod PLU na sztuki, ceny za sztukę.
  */
 public record NewArticleDraft(String ean, String name, String brand, String unit, BigDecimal netContent,
         String subfamilyCode, List<String> subfamilyProposals, BigDecimal vatPercent, BigDecimal purchasePrice,
-        BigDecimal salePrice, UUID supplierId, boolean deposit, Short depositCode, boolean weighed, List<String> notes) {
+        BigDecimal salePrice, UUID supplierId, boolean deposit, Short depositCode, boolean weighed,
+        boolean byPiece, List<String> notes) {
 }

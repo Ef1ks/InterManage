@@ -2286,6 +2286,11 @@ export type PriceCalculationSummary = {
   totalCost: number
   /** Pusty, gdy przy całym przepisie brakuje wydajności. */
   costPerKg: number | null
+  /** Wyrób na sztuki: ile sztuk z 1 kg albo z przepisu i średnia waga sztuki w kg; puste = na wagę. */
+  pieceCount: number | null
+  pieceWeight: number | null
+  /** Koszt sprzedawanej jednostki (sztuki albo 1 kg); tej samej jednostki dotyczą ceny. */
+  unitCost: number | null
   /** Cena do eksportu: własna, a bez niej wyliczona. */
   salePrice: number | null
   /** Koszt + marża + VAT, w górę do ,99 zł. */
@@ -2412,6 +2417,8 @@ export type PriceCalculationRequest = {
   /** Czas pracy w minutach i stawka zł/h; bez któregoś nie ma kosztu pracy. */
   laborMinutes: number | null
   laborRate: number | null
+  /** Wyrób na sztuki: ile sztuk wychodzi z 1 kg albo z całego przepisu; {@code null} - na wagę. */
+  pieceCount: number | null
 }
 
 /**
@@ -4595,6 +4602,9 @@ export type BaseDeliverySummary = {
   autoFetched: boolean
   /** Pierwsze wczytanie do tabeli; pobrany w tle bez niego czeka na pracownika. */
   openedAt: string | null
+  completedAt: string | null
+  /** Kto oznaczył jako zakończony; null przy `completedAt` = makro zamknęło zamówienia w Mercalys. */
+  completedBy: string | null
 }
 
 /** Bon dostawy z bazy na liście z portalu Grupy Muszkieterów; `loaded` = sklep ma go już wgranego. */
@@ -4737,6 +4747,9 @@ export type BaseDelivery = {
   fileName: string
   uploadedAt: string
   uploadedBy: string | null
+  completedAt: string | null
+  /** Kto oznaczył jako zakończony; null przy `completedAt` = makro zamknęło zamówienia w Mercalys. */
+  completedBy: string | null
   carriers: { number: string; lineCount: number; netValue: number }[]
   lines: BaseDeliveryLine[]
 }
@@ -6742,6 +6755,8 @@ export type AgentMacroJob = {
     | 'PROTOCOL'
     | 'MARKDOWN'
     | 'CODE_LINK'
+    | 'SALE_FIX'
+    | 'SUPPLIER_ORIGIN'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'
@@ -6789,6 +6804,11 @@ export type AgentActivity = {
   update: { computer: string; startedAt: string } | null
   /** Pliki nowych artykułów czekające na makro (jeszcze bez zlecenia, np. trwa inne makro); `null` = nic nie czeka. */
   waitingFiles: { count: number; since: string; requestedBy: string; fileNames: string[] } | null
+  /**
+   * Makro nowych artykułów stanęło i dostawcy z bazy mogą mieć jeszcze Pochodz. 2: inne makra sklepu czekają.
+   * `restoring`: makro przywracające czeka albo działa; `null` = nic nie jest wstrzymane.
+   */
+  supplierOrigin: { suppliers: string[]; since: string; restoring: boolean } | null
 }
 
 /** Grupa listy artykułów: {@code level} 1 rejon, 2 rodzina, 3 podrodzina; pusty kod = bez nomenklatury. */

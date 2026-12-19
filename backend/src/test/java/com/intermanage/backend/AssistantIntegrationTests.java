@@ -1,6 +1,7 @@
 package com.intermanage.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.intermanage.backend.assistant.component.AssistantModel;
 import com.intermanage.backend.assistant.component.AssistantPhotoReader;
+import com.intermanage.backend.assistant.component.AssistantReports;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.dataentry.component.SuggestionModel;
 import com.jayway.jsonpath.JsonPath;
@@ -73,6 +76,9 @@ class AssistantIntegrationTests {
 
     @Autowired
     JsonMapper json;
+
+    @Autowired
+    AssistantReports reports;
 
     @MockitoBean
     AssistantModel model;
@@ -181,6 +187,84 @@ class AssistantIntegrationTests {
      * Model szuka bez końca: po kilku rundach wyszukiwarka odmawia, a na końcu idzie zapytanie bez narzędzi, więc osoba
      * dostaje odpowiedź z zebranych danych. Pusta odpowiedź modelu jest powtarzana.
      */
+    @Test
+    void reportOpensWithFiltersAndTableComesFromToolResult() throws Exception {
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[
+                          {"functionCall":{"name":"open_report","args":{"report":"top_sales","from":"%1$s",
+                            "to":"%2$s","measure":"margin","limit":5}}},
+                          {"functionCall":{"name":"article_sales","args":{"itm8":"61462142","from":"%1$s","to":"%2$s",
+                            "group_by":"day","show_table":true}}},
+                          {"functionCall":{"name":"top_articles","args":{"from":"%1$s","to":"%2$s"}}}]}"""
+                        .formatted(day, day.plusDays(1))),
+                response("""
+                        {"role":"model","parts":[{"text":"Najwięcej zarobiła wódka Ogiński."}]}"""));
+        String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Pokaż raport topów\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.reports", hasSize(1)))
+                .andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(reply, "$.answer.reports[0].path"))
+                .isEqualTo("/raporty/topy?okres=wlasny&od=" + day + "&do=" + day.plusDays(1)
+                        + "&top=marza&poziom=sklep&ile=5");
+
+        // Tabela tylko tam, gdzie model o nią poprosił (top_articles bez show_table); tak samo po ponownym otwarciu.
+        String conversationId = JsonPath.read(reply, "$.conversation.id");
+        mvc.perform(get(url("/conversations/" + conversationId)).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages[0].reports", hasSize(0)))
+                .andExpect(jsonPath("$.messages[1].reports[0].title").value("Topy sprzedażowe"))
+                .andExpect(jsonPath("$.messages[1].tables", hasSize(1)))
+                .andExpect(jsonPath("$.messages[1].tables[0].columns[0].kind").value("DATE"))
+                .andExpect(jsonPath("$.messages[1].tables[0].rows", hasSize(2)))
+                .andExpect(jsonPath("$.messages[1].tables[0].rows[0].cells[0]").value(day.toString()))
+                .andExpect(jsonPath("$.messages[1].tables[0].rows[0].cells[2]").value(79.98))
+                .andExpect(jsonPath("$.messages[1].tables[0].total[2]").value(159.96));
+
+        // Model dostaje podsumowanie z raportu.
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> bodies = ArgumentCaptor.forClass(Map.class);
+        verify(model, atLeastOnce()).generate(bodies.capture());
+        JsonNode result = json.valueToTree(bodies.getAllValues().getLast()).path("contents").path(2).path("parts")
+                .path(0).path("functionResponse").path("response").path("result");
+        assertThat(result.path("shown").asBoolean()).isTrue();
+        assertThat(result.path("top").path(0).path("itm8").asString()).isEqualTo(ITM8);
+        assertThat(result.path("top").path(0).path("marginValue").decimalValue()).isEqualByComparingTo("28.08");
+    }
+
+    @Test
+    void everyReportHasAddressAndSummary() {
+        UUID store = UUID.fromString(storeId);
+        Map<AssistantReports.Kind, String> expected = Map.of(
+                AssistantReports.Kind.PERIOD_SALES, "/raporty/sprzedaz-okresu?okres=wlasny&od=" + day + "&do="
+                        + day.plusDays(1) + "&podzial=tygodnie",
+                AssistantReports.Kind.NEGATIVE_STOCK, "/raporty/ujemne-stany?dostawy=wszystkie",
+                AssistantReports.Kind.SLOW_MOVING, "/raporty/niesprzedajace-sie?okres=wlasny&od=" + day + "&do="
+                        + day.plusDays(1),
+                AssistantReports.Kind.DELIVERY_CHECK, "/raporty/za-niskie-marze?okres=7&anomalia=drozej",
+                AssistantReports.Kind.PROTOCOLS, "/raporty/protokoly?okres=wlasny&od=" + day + "&do="
+                        + day.plusDays(1) + "&protokol=likwidacje&grupuj=artykul");
+        expected.forEach((kind, path) -> {
+            AssistantReports.Opened opened = reports.open(store, request(kind));
+            assertThat(opened.report().path()).isEqualTo(path);
+            assertThat(opened.report().details()).isNotBlank();
+            assertThat(opened.summary()).isNotEmpty();
+        });
+        assertThat(reports.open(store, request(AssistantReports.Kind.PERIOD_SALES)).summary())
+                .containsEntry("saleGross", new BigDecimal("159.96"));
+        // Bez listy cadencier i bez takiego dostawcy model dostaje powód, a nie pusty raport.
+        assertThatThrownBy(() -> reports.open(store, request(AssistantReports.Kind.ZERO_STOCK)))
+                .hasMessageContaining("cadencier");
+        assertThatThrownBy(() -> reports.open(store, request(AssistantReports.Kind.SUPPLIER_TURNOVER)))
+                .hasMessageContaining("nie ma dostawcy");
+    }
+
+    private AssistantReports.Request request(AssistantReports.Kind kind) {
+        return new AssistantReports.Request(kind, day, day.plusDays(1), List.of(), null, null, "week", null,
+                "nieznany", "overpaid");
+    }
+
     @Test
     void endlessSearchEndsWithAnswerFromCollectedData() throws Exception {
         JsonNode search = response("""
@@ -322,7 +406,8 @@ class AssistantIntegrationTests {
         JsonNode tools = json.valueToTree(bodies.getValue()).path("tools").path(0).path("functionDeclarations");
         assertThat(tools.findValuesAsString("name")).containsExactlyInAnyOrder("find_articles", "find_nomenclature",
                 "find_in_other_stores", "check_code", "propose_code_link", "propose_promo_codes",
-                "propose_new_article", "propose_plu_code");
+                "propose_new_article", "propose_plu_code", "propose_promotions", "propose_sale_fix",
+                "ask_choice");
 
         // Rozmowa innej osoby jest niewidoczna.
         String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
@@ -520,6 +605,54 @@ class AssistantIntegrationTests {
         for (String text : List.of(reply, contents.toString())) {
             assertThat(text).doesNotContain("UKRYTY", hiddenNumber, "99000555", other);
         }
+    }
+
+    /**
+     * Producent zmienił numerację (Kinga: 5901268… na 5908456…), a marka w kartotece jest ucięta: pracownik dopina kod,
+     * gdy pada pierwsze słowo marki albo gdy inne artykuły marki mają już ten początek kodu. Pole marki bez marki
+     * („KOMPL”) niczego nie potwierdza.
+     */
+    @Test
+    void newProducerPrefixIsConfirmedByBrand() throws Exception {
+        String tonic = "0000099019207";
+        addProduct(storeId, tonic, "5901268006115", "KINGA PIEN.WODA TONIC 250ML");
+        brand(tonic, "KINGA PIEN");
+        Cookie clerk = employee("{\"ASSISTANT\":\"VIEW\",\"DATA_ENTRY\":\"EDIT\"}");
+
+        askForTonic(clerk, "kinga tonic water250ml", 1);
+        askForTonic(clerk, "tonic 250 ml", 0);
+        askForTonic(clerk, "tonic kingala 250 ml", 0);
+
+        List<String> siblings = List.of("0000099035101", "0000099035102", "0000099033685");
+        List<String> eans = List.of("5908456334029", "5908456334036", "5908456334173");
+        for (int i = 0; i < siblings.size(); i++) {
+            addProduct(storeId, siblings.get(i), eans.get(i), "WODA " + i);
+            brand(siblings.get(i), i == 0 ? "**KINGA PI" : "KINGA PIEN");
+        }
+        askForTonic(clerk, "tonic 250 ml", 1);
+
+        for (String itm8 : List.of(tonic, siblings.get(0), siblings.get(1), siblings.get(2))) {
+            brand(itm8, "KOMPL");
+        }
+        askForTonic(clerk, "tonic 250 ml", 0);
+    }
+
+    private void askForTonic(Cookie user, String question, int proposals) throws Exception {
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[{"functionCall":{"name":"propose_code_link","args":{
+                          "itm8":"99019207","ean":"5908456336115"}}}]}"""),
+                response("""
+                        {"role":"model","parts":[{"text":"Gotowe."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(user).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"" + question + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.codeProposals", hasSize(proposals)))
+                .andExpect(jsonPath("$.answer.codeProposals[0].manual").doesNotExist());
+    }
+
+    private void brand(String itm8, String brand) {
+        jdbc.update("update products set brand = ? where store_id = ?::uuid and itm8 = ?", brand, storeId, itm8);
     }
 
     private static String ean13(String twelve) {

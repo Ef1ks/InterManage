@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useCan } from '@/features/auth/api'
+import { CalculationArticle } from '@/features/deli-prices/CalculationArticle'
 import { useDeleteCalculation, useSaveCalculation } from '@/features/deli-prices/api'
 import {
   cleanName,
@@ -62,11 +63,13 @@ import { ApiError } from '@/lib/api'
 import { recipePaths } from '@/features/deli-recipes/api'
 import type { CalculationMode, FinishedProduct, PriceCalculation, PriceProduct } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { isSwitchingWindow } from '@/lib/window-switch'
 
 /** {@code pieceWeight}: średnia waga 1 sztuki w kg, tylko dla składników na sztuki (pusty tekst = nieznana). */
 type Row = { product: PriceProduct; quantity: string; pieceWeight: string }
 
 type ProductSource = 'CATALOG' | 'NEW'
+type SaleUnitChoice = 'KG' | 'PIECE'
 
 /** Wyrób z kartoteki albo nowy, którego jeszcze w niej nie ma (kalkulacja powstaje przed założeniem artykułu). */
 const PRODUCT_SOURCES: { value: ProductSource; label: string }[] = [
@@ -77,6 +80,11 @@ const PRODUCT_SOURCES: { value: ProductSource; label: string }[] = [
 const MODES: { value: CalculationMode; label: string }[] = [
   { value: 'PER_KG', label: 'Skład na 1 kg' },
   { value: 'PER_BATCH', label: 'Skład na cały przepis' },
+]
+
+const SALE_UNITS: { value: SaleUnitChoice; label: string }[] = [
+  { value: 'KG', label: 'Na wagę' },
+  { value: 'PIECE', label: 'Na sztuki' },
 ]
 
 const VAT_OPTIONS = VAT_RATES.map((rate) => ({ value: String(rate), label: `${rate}%` }))
@@ -91,7 +99,16 @@ const MARKUP_OPTIONS = [
  * przeliczają się na bieżąco tym samym wzorem co na serwerze; zamiast wyliczonej można ustawić własną cenę.
  * Ceny składników zostają takie, jak przy dodaniu, dopóki ktoś nie kliknie "Odśwież ceny".
  */
-export function CalculationEditor({ storeId, calculation }: { storeId: string; calculation?: PriceCalculation }) {
+export function CalculationEditor({
+  storeId,
+  calculation,
+  onCreateArticle,
+}: {
+  storeId: string
+  calculation?: PriceCalculation
+  /** Założenie artykułu nowego wyrobu z zapisanej kalkulacji (okno nad kreatorem). */
+  onCreateArticle: (calculation: PriceCalculation) => void
+}) {
   const canChange = useCan('DELI_PRICES', 'EDIT')
   // Kalkulacja z receptury rzeźni zmienia się w recepturze, tu jest do podglądu (ceny odświeża się jak zwykle).
   const fromRecipe = calculation?.recipeId ?? null
@@ -112,6 +129,10 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
   const product = source === 'CATALOG' ? catalogProduct : null
   const [mode, setMode] = useState<CalculationMode>(calculation?.mode ?? 'PER_KG')
   const [batchYield, setBatchYield] = useState(toInputValue(calculation?.batchYield))
+  const [soldBy, setSoldBy] = useState<SaleUnitChoice>(calculation?.pieceCount != null ? 'PIECE' : 'KG')
+  const [pieceCount, setPieceCount] = useState(toInputValue(calculation?.pieceCount))
+  const byPiece = soldBy === 'PIECE'
+  const unitName = byPiece ? '1\u00a0szt.' : '1\u00a0kg'
   const [vatRate, setVatRate] = useState(calculation?.vatRate ?? DEFAULT_VAT_RATE)
   const [ownMarkup, setOwnMarkup] = useState(calculation?.targetMarkup != null)
   const [targetMarkup, setTargetMarkup] = useState(toInputValue(calculation?.targetMarkup))
@@ -147,12 +168,13 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
     rows,
     laborHours,
     laborRate,
+    byPiece ? pieceCount : null,
   )
   const [initial] = useState(current)
   const dirty = canEdit && current !== initial
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname,
+      dirty && !leaving.current && !isSwitchingWindow() && currentLocation.pathname !== nextLocation.pathname,
   )
 
   useEffect(() => {
@@ -189,9 +211,13 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
   const costTotal = totals.total + labor
   const costPerKg =
     mode === 'PER_KG' ? costTotal : yieldParsed.value !== undefined ? costTotal / yieldParsed.value : null
+  const piecesParsed = parseQuantity(pieceCount)
+  const productWeight = mode === 'PER_KG' ? 1 : yieldParsed.value
+  const averagePiece = byPiece && productWeight && piecesParsed.value ? productWeight / piecesParsed.value : null
+  const unitCost = byPiece ? (piecesParsed.value ? costTotal / piecesParsed.value : null) : costPerKg
   const markupParsed = parseMarkup(targetMarkup, vatRate)
   const markupPercent = ownMarkup ? (markupParsed.value ?? DEFAULT_MARKUP_PERCENT) : DEFAULT_MARKUP_PERCENT
-  const calculatedPrice = salePrice(costPerKg, markupPercent, vatRate)
+  const calculatedPrice = salePrice(unitCost, markupPercent, vatRate)
   // Z 3 kg surowców wychodzi np. 1 kg wyrobu (33%); liczymy tylko, gdy znamy wagę wszystkich składników.
   const batchYieldPercent =
     yieldParsed.value !== undefined && totals.weight > 0 && totals.unweighed === 0
@@ -219,10 +245,11 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
       : undefined
   const nameError = submitted && source === 'NEW' && !newName.trim() ? 'Wpisz nazwę nowego wyrobu' : undefined
   const yieldError = submitted && mode === 'PER_BATCH' ? yieldParsed.error : undefined
+  const piecesError = submitted && byPiece ? piecesParsed.error : undefined
   const markupError = submitted && ownMarkup ? markupParsed.error : undefined
   const priceError = hasManualPrice && (submitted || !editingPrice) ? manualParsed.error : undefined
 
-  const submit = () => {
+  const submit = (after?: (saved: PriceCalculation) => void) => {
     setSubmitted(true)
     setFormError(null)
     const quantities = rows.map((row) => parseQuantity(row.quantity))
@@ -232,6 +259,7 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
     if (
       (source === 'CATALOG' ? !product : !newName.trim()) ||
       (mode === 'PER_BATCH' && yieldParsed.error) ||
+      (byPiece && piecesParsed.error) ||
       (ownMarkup && markupParsed.error) ||
       (hasManualPrice && manualParsed.error) ||
       quantities.some((q) => q.error) ||
@@ -264,6 +292,7 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
           })),
           laborMinutes: laborHoursParsed.value ?? null,
           laborRate: laborRateParsed.value ?? null,
+          pieceCount: byPiece ? (piecesParsed.value ?? null) : null,
         },
       },
       {
@@ -274,11 +303,15 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
             leaving.current = true
             navigate(pricePaths.calculation(saved.id), { replace: true })
           }
+          after?.(saved)
         },
         onError: (error) => setFormError(error instanceof ApiError ? error.message : 'Nie udało się zapisać'),
       },
     )
   }
+
+  // Artykuł powstaje z zapisanych cen, więc niezapisane zmiany najpierw się zapisują.
+  const createArticle = () => (calculation && !dirty ? onCreateArticle(calculation) : submit(onCreateArticle))
 
   const deleteCalculation = () => {
     if (!calculation) return
@@ -308,13 +341,13 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
         <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1 tabular-nums">
           <div>
             <dt className="text-xs text-muted-foreground">
-              {hasManualPrice ? 'Twoja cena 1 kg' : 'Cena sprzedaży 1 kg'}
+              {hasManualPrice ? `Twoja cena ${unitName}` : `Cena sprzedaży ${unitName}`}
             </dt>
             <dd className="flex items-center gap-2">
               {editingPrice ? (
                 <NumberInput
                   ref={(element) => element?.focus()}
-                  label="Własna cena sprzedaży 1 kg"
+                  label={`Własna cena sprzedaży ${unitName}`}
                   unit="zł"
                   value={manualPrice}
                   onChange={setManualPrice}
@@ -367,6 +400,20 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
             <dt className="text-xs text-muted-foreground">Koszt 1 kg</dt>
             <dd className="font-medium">{formatMoney(costPerKg)}</dd>
           </div>
+          {byPiece && (
+            <>
+              <div>
+                <dt className="text-xs text-muted-foreground">Koszt 1 szt.</dt>
+                <dd className="font-medium">{formatMoney(unitCost)}</dd>
+              </div>
+              {averagePiece !== null && (
+                <div>
+                  <dt className="text-xs text-muted-foreground">Średnia waga 1 szt.</dt>
+                  <dd className="font-medium">{pieceWeightText(averagePiece)}</dd>
+                </div>
+              )}
+            </>
+          )}
           {mode === 'PER_BATCH' && (
             <div>
               <dt className="text-xs text-muted-foreground">Koszt przepisu</dt>
@@ -402,7 +449,12 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
           )}
         </dl>
         {canEdit && (
-          <Button size="xl" loading={save.isPending} disabled={!dirty && calculation !== undefined} onClick={submit}>
+          <Button
+            size="xl"
+            loading={save.isPending}
+            disabled={!dirty && calculation !== undefined}
+            onClick={() => submit()}
+          >
             {calculation ? 'Zapisz zmiany' : 'Zapisz kalkulację'}
           </Button>
         )}
@@ -413,7 +465,7 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
         ) : hasManualPrice ? (
           'Do eksportu idzie Twoja cena. Przy odświeżaniu cen zapytamy, czy ją zostawić, gdy wyliczona się zmieni.'
         ) : (
-          `Cena z ${formatQuantity(markupPercent)}% marży${ownMarkup ? ' docelowej' : ''} od sprzedaży brutto (VAT ${vatRate}%) przy koszcie 1 kg, zaokrąglona w górę do ,99 zł.${ownMarkup ? ' Marża zostaje przy odświeżaniu cen.' : ''}`
+          `Cena z ${formatQuantity(markupPercent)}% marży${ownMarkup ? ' docelowej' : ''} od sprzedaży brutto (VAT ${vatRate}%) przy koszcie ${unitName}, zaokrąglona w górę do ,99 zł.${ownMarkup ? ' Marża zostaje przy odświeżaniu cen.' : ''}`
         )}
       </p>
       {totals.unweighed > 0 && totals.weight > 0 && (
@@ -483,13 +535,13 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
             <>
               Wybierz <strong className="font-semibold text-foreground">wyrób z kartoteki</strong> (działy 24, 36, 46) -
               jego EAN trafi do eksportu. Wyrób, którego jeszcze nie ma w kartotece, policzysz jako{' '}
-              <strong className="font-semibold text-foreground">nowy wyrób</strong> z samą nazwą, a po założeniu
-              artykułu wybierzesz go tutaj.
+              <strong className="font-semibold text-foreground">nowy wyrób</strong> z samą nazwą i od razu założysz mu
+              artykuł z kodem PLU.
             </>,
             <>
               Zdecyduj, czy wpisujesz skład <strong className="font-semibold text-foreground">na 1 kg</strong>, czy{' '}
               <strong className="font-semibold text-foreground">na cały przepis</strong> - wtedy podaj, ile kg z niego
-              wychodzi.
+              wychodzi. Przy wyrobie na sztuki wpisz też liczbę sztuk, a policzymy koszt i średnią wagę jednej.
             </>,
             <>
               Dodaj składniki z panelu po prawej i wpisz ich ilości. Cena każdego jest z ostatniej dostawy, a gdy go nie
@@ -497,9 +549,9 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
               surowców.
             </>,
             <>
-              Cena sprzedaży daje z kosztu 1 kg marżę {formatQuantity(markupPercent)}% liczoną od sprzedaży brutto, jak
-              w całym programie (na wyrobie możesz ustawić docelową), w górę do ,99 zł. Później zaktualizujesz ją
-              przyciskiem „Odśwież ceny”, z tą samą marżą.
+              Cena sprzedaży daje z kosztu 1 kg albo sztuki marżę {formatQuantity(markupPercent)}% liczoną od sprzedaży
+              brutto, jak w całym programie (na wyrobie możesz ustawić docelową), w górę do ,99 zł. Później
+              zaktualizujesz ją przyciskiem „Odśwież ceny”, z tą samą marżą.
             </>,
           ]}
         />
@@ -531,7 +583,16 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
                   maxLength={150}
                   onChange={(event) => setNewName(event.target.value)}
                   error={nameError}
-                  hint="Wyrobu nie ma jeszcze w kartotece, więc cena nie trafi do eksportu ani do tabeli. Gdy założysz artykuł, wybierz go „Z kartoteki”."
+                  hint="Dopóki wyrobu nie ma w kartotece, cena nie trafi do eksportu ani do tabeli."
+                />
+              )}
+              {source === 'NEW' && !fromRecipe && (
+                <CalculationArticle
+                  storeId={storeId}
+                  calculationId={calculation?.id}
+                  canEdit={canEdit}
+                  saving={save.isPending}
+                  onCreate={createArticle}
                 />
               )}
               {!canEdit && !product && calculation && (
@@ -577,6 +638,38 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
                 : 'Wpisz ilości na cały przepis i wagę gotowego wyrobu (po upieczeniu, ugotowaniu).'}
               {yieldError && <span className="ml-1 text-destructive">{yieldError}.</span>}
             </p>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-muted-foreground">Sprzedaż</span>
+              <SegmentedField
+                label="Jak sprzedajesz wyrób"
+                options={SALE_UNITS}
+                value={soldBy}
+                onChange={canEdit ? setSoldBy : () => {}}
+              />
+              {byPiece && (
+                <>
+                  <span className="text-muted-foreground">
+                    {mode === 'PER_KG' ? 'Z 1 kg wychodzi' : 'Z całości wychodzi'}
+                  </span>
+                  <NumberInput
+                    label={
+                      mode === 'PER_KG' ? 'Ile sztuk wychodzi z 1 kg wyrobu' : 'Ile sztuk wychodzi z całego przepisu'
+                    }
+                    unit="szt."
+                    value={pieceCount}
+                    onChange={setPieceCount}
+                    invalid={piecesError !== undefined}
+                    disabled={!canEdit}
+                  />
+                  {averagePiece !== null && (
+                    <span className="tabular-nums">
+                      1 szt. waży średnio <span className="font-medium">{pieceWeightText(averagePiece)}</span>
+                    </span>
+                  )}
+                  {piecesError && <span className="text-destructive">{piecesError}.</span>}
+                </>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span className="text-muted-foreground">VAT</span>
               <SegmentedField
@@ -689,6 +782,10 @@ export function CalculationEditor({ storeId, calculation }: { storeId: string; c
   )
 }
 
+/** Średnia waga sztuki: poniżej kilograma w gramach. */
+const pieceWeightText = (kg: number) =>
+  kg < 1 ? `${formatQuantity(Math.round(kg * 1000))} g` : `${formatQuantity(kg)} kg`
+
 /** Stan kreatora do porównania z zapisanym (czy są niezapisane zmiany). */
 function snapshot(
   productId: string | null,
@@ -700,6 +797,8 @@ function snapshot(
   rows: Row[],
   laborHours: string,
   laborRate: string,
+  /** {@code null}: wyrób na wagę. */
+  pieceCount: string | null,
 ) {
   return JSON.stringify([
     productId,
@@ -711,6 +810,7 @@ function snapshot(
     rows.map((row) => [row.product.productId, row.quantity.trim(), row.pieceWeight.trim()]),
     laborHours.trim(),
     laborRate.trim(),
+    pieceCount?.trim() ?? null,
   ])
 }
 

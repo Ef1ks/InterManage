@@ -104,6 +104,13 @@ public class NomenclatureMarginService {
         return result;
     }
 
+    /** Marża wymagana artykułu z tym kodem nomenklatury ("570101" albo "57 01 01"); {@code null} = bez progu. */
+    @Transactional(readOnly = true)
+    public BigDecimal effective(UUID storeId, String nomenclatureCode) {
+        return nomenclatureCode == null ? null
+                : effective(ownMargins(byCode(storeId)), nomenclatureCode.replaceAll("\\D", ""));
+    }
+
     /** Zapisuje podane pozycje (pusta wartość czyści próg); pozostałe zostają bez zmian. */
     @Transactional
     public List<NomenclatureMarginResponse> save(UUID storeId, NomenclatureMarginsRequest request, UUID userId) {

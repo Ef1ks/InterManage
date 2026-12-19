@@ -5,10 +5,14 @@ import java.math.RoundingMode;
 import java.text.Normalizer;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -23,8 +27,13 @@ import org.springframework.stereotype.Component;
 import com.intermanage.backend.assistant.dto.AssistantArticle;
 import com.intermanage.backend.assistant.dto.AssistantArticleProposal;
 import com.intermanage.backend.ai.component.GeminiJsonClient;
+import com.intermanage.backend.assistant.dto.AssistantChoice;
 import com.intermanage.backend.assistant.dto.AssistantCodeProposal;
 import com.intermanage.backend.assistant.dto.AssistantPluProposal;
+import com.intermanage.backend.assistant.dto.AssistantPromoProposal;
+import com.intermanage.backend.assistant.dto.AssistantReport;
+import com.intermanage.backend.assistant.dto.AssistantSaleFixProposal;
+import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.auth.service.StoreRankCheck;
@@ -37,6 +46,7 @@ import com.intermanage.backend.newarticle.service.NewArticleService;
 import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.plucard.component.PluLabelReader;
 import com.intermanage.backend.plucard.component.PluText;
+import com.intermanage.backend.plucard.dto.ArticlePlu;
 import com.intermanage.backend.plucard.service.PluCodeService;
 import com.intermanage.backend.product.dto.ProductCodeLinkResponse;
 import com.intermanage.backend.product.dto.ProductListItem;
@@ -46,6 +56,10 @@ import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.service.ProductCatalogService;
 import com.intermanage.backend.product.service.ProductCodeLinkService;
+import com.intermanage.backend.promotion.dto.PromotionDraft;
+import com.intermanage.backend.promotion.service.PromotionRequestService;
+import com.intermanage.backend.salefix.dto.SaleFixDraft;
+import com.intermanage.backend.salefix.service.SaleFixService;
 import com.intermanage.backend.sales.dto.ArticleDeliveryResponse;
 import com.intermanage.backend.sales.dto.ArticleRowsPage;
 import com.intermanage.backend.sales.dto.SalesArticleResponse;
@@ -72,19 +86,37 @@ public class AssistantTools {
 
     /** Najwięcej trafień wyszukiwarki kartoteki i nomenklatury podanych modelowi. */
     static final int SEARCH_LIMIT = 10;
+    /** Najwięcej promocji w jednej odpowiedzi (jak w zatwierdzeniu). */
+    static final int PROMOTION_LIMIT = 50;
+    /** Najwięcej odpowiedzi do kliknięcia przy jednym pytaniu. */
+    static final int CHOICE_LIMIT = 6;
+    /** Stany zlecenia PLU, przy których drugie odpada. */
+    private static final Set<String> PLU_IN_PROGRESS = Set.of("LINKING", "WAITING", "RUNNING");
     /** Najwięcej artykułów w zestawieniu najlepiej i najsłabiej sprzedających się. */
     static final int TOP_LIMIT = 30;
+    /** Najwięcej raportów i najwięcej tabel przy jednej odpowiedzi. */
+    static final int VIEW_LIMIT = 3;
+    private static final String SHOW_TABLE = "true = pod odpowiedzią stanie tabela z tymi danymi (gdy osoba chce "
+            + "listę, zestawienie albo rozbicie). Wtedy nie wypisuj jej wierszy w tekście.";
     /** Najwięcej wierszy rozbicia sprzedaży (dni, tygodnie, miesiące) i listy dostaw. */
     static final int ROWS_LIMIT = 62;
     /** Najwięcej trafień z jednego innego sklepu. */
     static final int OTHER_STORE_LIMIT = 5;
-    /** Najwięcej propozycji dopięcia kodu przy jednej odpowiedzi. */
+    /** Najwięcej artykułów do wyboru przy jednym dopinanym kodzie. */
     static final int PROPOSAL_LIMIT = 4;
-    /** Najwięcej kodów promocyjnych przy jednej odpowiedzi. */
-    static final int PROMO_LIMIT = 9;
+    /** Najwięcej artykułów w jednym zadaniu (kody do dopięcia, kody PLU, nowe kartoteki) przy jednej odpowiedzi. */
+    static final int BATCH_LIMIT = 20;
+    /** Najwięcej kodów promocyjnych przy jednej odpowiedzi: po 3 na artykuł. */
+    static final int PROMO_LIMIT = 45;
     /** Najkrótsza marka, którą porównujemy z tekstem rozmowy (krótsza trafiałaby przypadkiem). */
     private static final int MIN_BRAND_LENGTH = 3;
+    /** Kartoteka ucina markę do tylu znaków: wtedy w rozmowie wystarczy jej pierwsze słowo. */
+    private static final int CUT_BRAND_LENGTH = 10;
+    private static final int MIN_BRAND_WORD_LENGTH = 4;
     private static final int ITM8_LENGTH = 13;
+    private static final DateTimeFormatter TABLE_DAY = DateTimeFormatter.ofPattern("d.MM.yyyy");
+    private static final String[] REPORT_KINDS = Arrays.stream(AssistantReports.Kind.values())
+            .map(kind -> kind.name().toLowerCase(Locale.ROOT)).toArray(String[]::new);
     private static final int DELIVERY_PAGE = 100;
     private static final int DELIVERY_PAGES = 20;
 
@@ -106,8 +138,15 @@ public class AssistantTools {
         private final List<AssistantCodeProposal> proposals = new ArrayList<>();
         private final List<AssistantArticleProposal> newArticles = new ArrayList<>();
         private final List<AssistantPluProposal> pluCodes = new ArrayList<>();
+        private final List<AssistantPromoProposal> promotions = new ArrayList<>();
+        private final List<AssistantSaleFixProposal> saleFixes = new ArrayList<>();
         private final List<AssistantToolCall> calls = new ArrayList<>();
+        private final List<AssistantReport> reports = new ArrayList<>();
+        private final List<AssistantTable> tables = new ArrayList<>();
+        private AssistantChoice choice;
         private List<AssistantPhotoReader.Photo> photos = List.of();
+        /** Zdjęcia, z których artykuł dostał już skład (to samo zdjęcie, nie takie samo). */
+        private final Set<AssistantPhotoReader.Photo> usedLabels = Collections.newSetFromMap(new IdentityHashMap<>());
         private List<StoreSummary> otherStores;
         private String evidence = "";
         private Boolean manager;
@@ -136,6 +175,31 @@ public class AssistantTools {
         /** Propozycje założenia kodu PLU do zatwierdzenia przez osobę. */
         public List<AssistantPluProposal> pluCodes() {
             return pluCodes;
+        }
+
+        /** Propozycje promocji do zatwierdzenia przez osobę. */
+        public List<AssistantPromoProposal> promotions() {
+            return promotions;
+        }
+
+        /** Propozycje naprawy kart do zatwierdzenia przez osobę. */
+        public List<AssistantSaleFixProposal> saleFixes() {
+            return saleFixes;
+        }
+
+        /** Raporty aplikacji do otwarcia przy odpowiedzi. */
+        public List<AssistantReport> reports() {
+            return reports;
+        }
+
+        /** Tabele pod odpowiedzią. */
+        public List<AssistantTable> tables() {
+            return tables;
+        }
+
+        /** Pytanie z odpowiedziami do kliknięcia; {@code null} = bez pytania. */
+        public AssistantChoice choice() {
+            return choice;
         }
 
         /** Zdjęcia z tego pytania: etykieta, z której Karta PLU dostaje skład. */
@@ -227,12 +291,19 @@ public class AssistantTools {
     private final StoreRankCheck ranks;
     private final PluCodeService pluCodes;
     private final PluLabelReader labelReader;
+    private final PromotionRequestService promotions;
+    private final SaleFixService saleFixes;
+    private final AssistantReports reports;
     private final List<Tool> tools;
 
     public AssistantTools(ProductCatalogService catalog, ProductRepository products, SalesReportService salesReports,
             AssistantQueries queries, AssistantArticles articles, ProductCodeLinkService codeLinks,
             NewArticleService newArticles, StoreRankCheck ranks, PluCodeService pluCodes,
-            PluLabelReader labelReader) {
+            PluLabelReader labelReader, PromotionRequestService promotions, AssistantReports reports,
+            SaleFixService saleFixes) {
+        this.saleFixes = saleFixes;
+        this.promotions = promotions;
+        this.reports = reports;
         this.pluCodes = pluCodes;
         this.labelReader = labelReader;
         this.ranks = ranks;
@@ -250,7 +321,7 @@ public class AssistantTools {
                                 + "polskich znaków, np. \"MLEKO LOWICKIE UHT 3.2 1L\", \"BATON TWAR.MLEKO SKON.40G\": "
                                 + "szukaj 1-3 charakterystycznymi słowami (marka, rodzaj). Gdy nic nie pasuje, narzędzie "
                                 + "samo próbuje bez jednego słowa (pole searched). Zwraca do " + SEARCH_LIMIT
-                                + " trafień (najpierw aktywne) i liczbę wszystkich.",
+                                + " trafień (najpierw aktywne) z kodem PLU wagi (pluCode) i liczbę wszystkich.",
                         object(Map.of("query", string("1-3 słowa z nazwy, marka, ITM8 albo kod EAN")), "query"),
                         STORE, this::findArticles),
                 new Tool("find_in_other_stores",
@@ -273,7 +344,7 @@ public class AssistantTools {
                         object(Map.of("ean", string("Kod EAN, same cyfry")), "ean"),
                         STORE, this::checkCode),
                 new Tool("propose_code_link",
-                        "Pokazuje pod odpowiedzią propozycję dopięcia kodu EAN z opakowania do artykułu naszego sklepu, "
+                        "Pokazuje nad polem tekstu propozycję dopięcia kodu EAN z opakowania do artykułu naszego sklepu, "
                                 + "z przyciskiem zatwierdzenia. Niczego nie zapisuje. Wywołaj, gdy osoba zgłasza, że "
                                 + "towar się nie czyta, kod nie jest nigdzie przypisany, a artykuł pasuje (też MIX tej "
                                 + "marki i gramatury). Przy wątpliwości osobne wywołanie dla każdego z najwyżej "
@@ -286,7 +357,7 @@ public class AssistantTools {
                                         + "(np. 1 = cały 4-pak, 0.25 = pojedyncza sztuka)")), "itm8", "ean"),
                         STORE, this::proposeCodeLink),
                 new Tool("propose_promo_codes",
-                        "Pokazuje pod odpowiedzią propozycję dodania artykułowi kodów promocyjnych (multikodów "
+                        "Pokazuje nad polem tekstu propozycję dodania artykułowi kodów promocyjnych (multikodów "
                                 + "przeceny) z przyciskiem zatwierdzenia. Niczego nie zapisuje. Kod promocyjny to kod "
                                 + "artykułu z dwiema pierwszymi cyframi zamienionymi na procent obniżki (30… = cena "
                                 + "-30%, współczynnik 0,7). Domyślnie 30, 50 i 70%; inne procenty tylko na prośbę osoby. "
@@ -298,7 +369,7 @@ public class AssistantTools {
                                 "code"),
                         STORE, this::proposePromoCodes),
                 new Tool("propose_new_article",
-                        "Pokazuje pod odpowiedzią propozycję założenia kartoteki towaru, którego nasz sklep nie ma, "
+                        "Pokazuje nad polem tekstu propozycję założenia kartoteki towaru, którego nasz sklep nie ma, "
                                 + "z przyciskiem otwierającym wypełniony formularz (kaucja albo PLU od razu). Niczego nie "
                                 + "zapisuje. Wywołaj dopiero, gdy check_code i find_articles nic nie dały i żaden MIX nie "
                                 + "pasuje. Wymaga kodu EAN z opakowania albo weighed = true.",
@@ -311,18 +382,68 @@ public class AssistantTools {
                                 "deposit", bool("Opakowanie z kaucją")), "product"),
                         STORE, this::proposeNewArticle),
                 new Tool("propose_plu_code",
-                        "Pokazuje pod odpowiedzią propozycję założenia artykułowi kodu PLU wagi (z przyciskiem "
+                        "Pokazuje nad polem tekstu propozycję założenia artykułowi kodu PLU wagi (z przyciskiem "
                                 + "zatwierdzenia). Niczego nie zapisuje. Artykuł bez kodu 24 dostanie wolny kod 24, a "
                                 + "potem kod PLU; ze zdjęciem etykiety w tym pytaniu skład, producent i przechowywanie "
                                 + "trafią do Karty PLU. Wywołaj na prośbę o kod PLU albo towar na wadze. Gdy artykuł "
                                 + "jest na sztuki, najpierw zapytaj osobę i dopiero po potwierdzeniu wywołaj z "
-                                + "weighed_confirmed = true.",
+                                + "weighed_confirmed = true. Przy kilku artykułach wywołaj dla każdego, wszystkie "
+                                + "wywołania w jednym kroku: osoba zatwierdza je jednym przyciskiem. Z replace = true "
+                                + "usuwa obecny kod PLU i zakłada nowy, a skład przenosi. Sekcję wagi wybiera program: "
+                                + "ciasta 2, reszta 1.",
                         object(Map.of("itm8", string("ITM8 artykułu naszego sklepu (z find_articles) albo EAN"),
+                                "replace", bool("Osoba chce usunąć obecny kod PLU i założyć go od nowa"),
                                 "weighed_confirmed", bool("Osoba potwierdziła, że towar na sztuki ma być na wagę"),
-                                "without_photo", bool("Osoba nie chce składu ze zdjęcia z tego pytania")), "itm8"),
+                                "photo", number("Numer zdjęcia z etykietą tego artykułu, gdy w pytaniu jest kilka zdjęć"),
+                                "without_photo", bool("Osoba nie chce składu ze zdjęcia z tego pytania albo żadne "
+                                        + "zdjęcie nie pokazuje tego artykułu")), "itm8"),
                         STORE, this::proposePluCode),
+                new Tool("propose_promotions",
+                        "Pokazuje nad polem tekstu propozycję założenia promocji cenowych w Mercalys (cena promocyjna "
+                                + "brutto od-do), do zatwierdzenia jednym przyciskiem. Niczego nie zapisuje. Podaj "
+                                + "wszystkie artykuły w jednym wywołaniu, każdy ze swoją ceną i końcem. Wynik ma marżę od "
+                                + "ostatniego zakupu, marżę wymaganą sklepu (requiredMarginPercent) i warning (LOW_MARGIN, UNKNOWN_MARGIN, NOT_CHEAPER): aplikacja sama "
+                                + "zapyta wtedy osobę, czy na pewno. Tylko dla Kierownika i wyższych rang.",
+                        object(Map.of("items", Map.of("type", "array", "description", "Artykuły promocji", "items",
+                                object(Map.of("code", string("EAN albo ITM8 artykułu naszego sklepu"),
+                                        "price", number("Cena promocyjna brutto w zł, np. 5.99"),
+                                        "to", string("Ostatni dzień promocji włącznie, RRRR-MM-DD"),
+                                        "from", string("Pierwszy dzień, RRRR-MM-DD; puste = od dziś")),
+                                        "code", "price", "to"))), "items"),
+                        STORE, this::proposePromotions),
+                new Tool("propose_sale_fix",
+                        "Pokazuje nad polem tekstu propozycję naprawy kart artykułów, które źle się sprzedają: czytają "
+                                + "się na sztuki zamiast na wagę (albo odwrotnie), nie przechodzą przez kasę albo mają "
+                                + "VAT 0. Niczego nie zapisuje. Po zatwierdzeniu makro sprawdza w Mercalys jednostkę "
+                                + "miary, Rodzaj sprz. (2 = tradycyjny, 1 = samoobsługa), Przejście na kasy (2 = podać "
+                                + "cenę, 4 = waga, 1 = blokada) i VAT, poprawia złe, "
+                                + "drukuje oczekujące etykiety i wysyła ceny na kasy. Wszystkie artykuły w jednym "
+                                + "wywołaniu. Wynik: current* = dane z kartoteki, pozostałe = co będzie na karcie, doubt "
+                                + "= co w kartotece przeczy zgłoszeniu.",
+                        object(Map.of("items", Map.of("type", "array", "description", "Artykuły", "items",
+                                object(Map.of("code", string("EAN albo ITM8 artykułu naszego sklepu"),
+                                        "sold_by", enumOf("Jak towar ma się sprzedawać według osoby; puste = według "
+                                                + "kartoteki", "weight", "piece"),
+                                        "vat_percent", Map.of("type", "integer", "description",
+                                                "Stawka VAT podana przez osobę: 5, 8 albo 23"),
+                                        "unblock", bool("Osoba potwierdziła odblokowanie sprzedaży artykułu"),
+                                        "till_scale", bool("Osoba powiedziała, że towar z kodem 24 waży kasjer")),
+                                        "code"))), "items"),
+                        STORE, this::proposeSaleFix),
+                new Tool("ask_choice",
+                        "Zadaje osobie pytanie z odpowiedziami do kliknięcia nad polem tekstu (Tak / Nie albo wybór "
+                                + "z kilku). Wywołaj zawsze, gdy Twoje pytanie ma 2-" + CHOICE_LIMIT + " znanych "
+                                + "odpowiedzi, np. czy towar ma być na wagę, który z artykułów, całe opakowanie czy "
+                                + "sztuka. Jedno pytanie na odpowiedź. Nie używaj do zatwierdzania propozycji z "
+                                + "pozostałych narzędzi (one mają własne przyciski) ani gdy osoba ma wpisać liczbę, datę "
+                                + "albo kod.",
+                        object(Map.of("question", string("Krótkie pytanie"),
+                                "options", Map.of("type", "array", "items", Map.of("type", "string"), "description",
+                                        "Odpowiedzi w brzmieniu zrozumiałym bez pytania, np. \"Tak, na wagę\"; przy "
+                                                + "artykułach nazwa z ITM8")), "question", "options"),
+                        STORE, this::askChoice),
                 new Tool("article_details",
-                        "Karta artykułu z kartoteki: nazwa, EAN, marka, stan, rotacja, cena sprzedaży brutto, cena "
+                        "Karta artykułu z kartoteki: nazwa, EAN, kod PLU wagi, kod 24, marka, stan, rotacja, cena sprzedaży brutto, cena "
                                 + "zakupu netto, VAT, marża z cen, trwająca promocja, karton, nomenklatura, do tego "
                                 + AssistantArticles.SUPPLIERS + " ostatnich dostawców, ostatnia gazetka i ostatnia "
                                 + "promocja z kasy. Brak pola = brak takiej informacji. Z parametrem store karta "
@@ -339,15 +460,16 @@ public class AssistantTools {
                         object(Map.of("itm8", string("ITM8 artykułu albo EAN"),
                                 "from", string("Pierwszy dzień, RRRR-MM-DD"),
                                 "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
-                                "group_by", enumOf("Rozbicie okresu (domyślnie none)", "none", "day", "week", "month")),
-                                "itm8", "from", "to"),
+                                "group_by", enumOf("Rozbicie okresu (domyślnie none)", "none", "day", "week", "month"),
+                                "show_table", bool(SHOW_TABLE)), "itm8", "from", "to"),
                         ARTICLE_STATS, this::articleSales),
                 new Tool("article_purchases",
                         "Zakupy artykułu w okresie z przyjęć PZ (po korektach): liczba dostaw, ilość, wartość zakupu "
                                 + "netto, średnia cena zakupu i lista dostaw (data, numer, dostawca, ilość, cena).",
                         object(Map.of("itm8", string("ITM8 artykułu albo EAN"),
                                 "from", string("Pierwszy dzień, RRRR-MM-DD"),
-                                "to", string("Ostatni dzień włącznie, RRRR-MM-DD")), "itm8", "from", "to"),
+                                "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
+                                "show_table", bool(SHOW_TABLE)), "itm8", "from", "to"),
                         ARTICLE_STATS, this::articlePurchases),
                 new Tool("find_nomenclature",
                         "Szuka pozycji nomenklatury sklepu (rejon = 2 cyfry, rodzina = 4, podrodzina = 6) po nazwie "
@@ -361,8 +483,8 @@ public class AssistantTools {
                         object(Map.of("nomenclature", string("Kod rejonu, rodziny albo podrodziny; puste = cały sklep"),
                                 "from", string("Pierwszy dzień, RRRR-MM-DD"),
                                 "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
-                                "group_by", enumOf("Rozbicie okresu (domyślnie none)", "none", "day", "week", "month")),
-                                "from", "to"),
+                                "group_by", enumOf("Rozbicie okresu (domyślnie none)", "none", "day", "week", "month"),
+                                "show_table", bool(SHOW_TABLE)), "from", "to"),
                         SALES, this::groupSales),
                 new Tool("top_articles",
                         "Artykuły z największą (albo najmniejszą) sprzedażą w okresie w całym sklepie albo pozycji "
@@ -373,9 +495,37 @@ public class AssistantTools {
                                 "measure", enumOf("Miara (domyślnie gross)", "gross", "quantity", "margin",
                                         "margin_percent"),
                                 "order", enumOf("desc = największe (domyślnie), asc = najmniejsze", "desc", "asc"),
-                                "limit", Map.of("type", "integer", "description", "Ile artykułów, 1-" + TOP_LIMIT)),
-                                "from", "to"),
-                        SALES, this::topArticles));
+                                "limit", Map.of("type", "integer", "description", "Ile artykułów, 1-" + TOP_LIMIT),
+                                "show_table", bool(SHOW_TABLE)), "from", "to"),
+                        SALES, this::topArticles),
+                new Tool("open_report",
+                        "Otwiera osobie obok rozmowy prawdziwy raport aplikacji z ustawionymi filtrami (tabela, "
+                                + "sortowanie, Excel, wydruk) i zwraca jego podsumowanie z najważniejszymi pozycjami. "
+                                + "Wywołaj, gdy osoba chce raport, listę albo zestawienie. Raporty: top_sales = "
+                                + "najlepiej sprzedające się artykuły (measure, limit); period_sales = sprzedaż i marża "
+                                + "okresu po nomenklaturze (breakdown = podział na dni, tygodnie, miesiące); zero_stock = "
+                                + "zerówki, artykuły z cadencier ze stanem 0; negative_stock = ujemne stany; slow_moving "
+                                + "= niesprzedające się artykuły na stanie; delivery_check = weryfikacja przyjęć: za "
+                                + "niska marża, przepłacone, poza bazą (anomaly, okres liczony do dziś); protocols = "
+                                + "straty (likwidacje) i inne protokoły po artykułach (protocol); supplier_turnover = "
+                                + "zakupy od dostawcy po miesiącach (supplier). from i to są wymagane w top_sales, "
+                                + "period_sales, protocols i supplier_turnover.",
+                        object(Map.of("report", enumOf("Który raport", REPORT_KINDS),
+                                "from", string("Pierwszy dzień, RRRR-MM-DD"),
+                                "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
+                                "nomenclatures", Map.of("type", "array", "items", Map.of("type", "string"),
+                                        "description", "Kody działów z find_nomenclature; puste = cały sklep"),
+                                "measure", enumOf("top_sales: miara (domyślnie quantity)", "quantity", "margin",
+                                        "margin_percent"),
+                                "limit", Map.of("type", "integer", "description", "top_sales: ile artykułów"),
+                                "breakdown", enumOf("period_sales: podział okresu", "none", "day", "week", "month"),
+                                "protocol", enumOf("protocols: rodzaj (domyślnie losses = likwidacje, straty)", "losses",
+                                        "store_needs", "advertising", "donation", "representation", "transfer"),
+                                "supplier", string("supplier_turnover: nazwa albo kod dostawcy"),
+                                "anomaly", enumOf("delivery_check: rodzaj (domyślnie all)", "all", "low_margin",
+                                        "high_margin", "overpaid", "outside_base")),
+                                "report"),
+                        SALES, this::openReport));
     }
 
     /** Opisy narzędzi dla modelu (format {@code functionDeclarations}), tylko dostępne osobie. */
@@ -417,8 +567,14 @@ public class AssistantTools {
         String query = call.required("query");
         call.context.calls.add(new AssistantToolCall("find_articles", "Szukanie w kartotece: „" + query + "”"));
         Found found = searchRelaxed(call.storeId(), catalogQuery(query));
-        List<Map<String, Object>> items = found.page().items().stream().limit(SEARCH_LIMIT)
-                .map(AssistantTools::listItem).toList();
+        List<ProductListItem> shown = found.page().items().stream().limit(SEARCH_LIMIT).toList();
+        Map<String, ArticlePlu> plu = pluCodes.forArticles(call.storeId(),
+                shown.stream().map(ProductListItem::itm8).toList());
+        List<Map<String, Object>> items = shown.stream().map(item -> {
+            Map<String, Object> fields = new LinkedHashMap<>(listItem(item));
+            fields.putAll(pluFields(plu.get(item.itm8())));
+            return fields;
+        }).toList();
         return fields("searched", found.searched(), "total", found.page().total(), "items", items);
     }
 
@@ -620,9 +776,11 @@ public class AssistantTools {
         boolean repeated = proposals.stream()
                 .anyMatch(proposal -> proposal.itm8().equals(product.getItm8()) && proposal.ean().equals(ean));
         if (!repeated) {
-            if (proposals.stream().filter(proposal -> proposal.priceFactor() == null).count() >= PROPOSAL_LIMIT) {
-                throw new ToolError("Jest już " + PROPOSAL_LIMIT + " propozycji, więcej nie pokazujemy");
+            if (proposals.stream().filter(proposal -> proposal.ean().equals(ean)).count() >= PROPOSAL_LIMIT) {
+                throw new ToolError("Ten kod ma już " + PROPOSAL_LIMIT + " propozycje, więcej nie pokazujemy");
             }
+            limit(proposals.stream().filter(proposal -> proposal.priceFactor() == null)
+                    .map(AssistantCodeProposal::ean).filter(other -> !other.equals(ean)).distinct().count());
             proposals.add(new AssistantCodeProposal(product.getItm8(), product.getName(), product.getBrand(), ean,
                     noDeposit, pack, null, manual ? true : null, null));
             call.context.calls.add(new AssistantToolCall("propose_code_link",
@@ -677,6 +835,103 @@ public class AssistantTools {
                         + "innego artykułu" : null);
     }
 
+    /**
+     * Promocje do zatwierdzenia: każda sprawdzona z kartoteką (artykuł, okres, marża od ostatniego zakupu). Błąd jednego
+     * artykułu nie zatrzymuje pozostałych; ten sam artykuł podany drugi raz zastępuje poprzedni.
+     */
+    private Object proposePromotions(Call call) {
+        if (!call.context.principal.isOwner() && !call.context.principal.has("DATA_ENTRY:EDIT")
+                || !promotions.allowed(call.storeId(), call.context.principal.getId())) {
+            throw new ToolError("Promocje zakłada Kierownik albo wyższa ranga z edycją Wprowadzania danych. Ta osoba nie "
+                    + "ma do tego dostępu");
+        }
+        JsonNode items = call.args.path("items");
+        if (!items.isArray() || items.isEmpty()) {
+            throw new ToolError("Brak artykułów (items)");
+        }
+        List<AssistantPromoProposal> proposals = call.context.promotions;
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (JsonNode node : items) {
+            Call item = new Call(node, call.context);
+            try {
+                if (!node.path("price").isNumber()) {
+                    throw new ToolError("Brak ceny promocyjnej");
+                }
+                PromotionDraft draft = promotions.draft(call.storeId(), item.required("code"),
+                        node.path("price").decimalValue(), item.text("from") == null || item.text("from").isEmpty()
+                                ? null : item.date("from"), item.date("to"));
+                proposals.removeIf(other -> other.promotion().itm8().equals(draft.itm8()));
+                if (proposals.size() >= PROMOTION_LIMIT) {
+                    throw new ToolError("Jest już " + PROMOTION_LIMIT + " promocji w jednej odpowiedzi");
+                }
+                proposals.add(new AssistantPromoProposal(UUID.randomUUID(), draft, null));
+                results.add(fields("itm8", draft.itm8(), "ean", draft.ean(), "name", draft.name(), "price", draft.price(),
+                        "from", draft.dateFrom(), "to", draft.dateTo(), "regularPrice", draft.regularPrice(),
+                        "lastPurchasePriceNet", draft.lastPurchasePrice(), "marginPercent", draft.marginPercent(),
+                        "requiredMarginPercent", draft.requiredMargin(), "warning", draft.warning()));
+            } catch (ToolError | ApiException e) {
+                results.add(fields("code", item.text("code"), "error", e.getMessage()));
+            }
+        }
+        call.context.calls.add(new AssistantToolCall("propose_promotions", "Promocje: " + proposals.size() + " art."));
+        return fields("shown", !proposals.isEmpty(), "items", results);
+    }
+
+    private Object proposeSaleFix(Call call) {
+        JsonNode items = call.args.path("items");
+        if (!items.isArray() || items.isEmpty()) {
+            throw new ToolError("Brak artykułów (items)");
+        }
+        List<AssistantSaleFixProposal> proposals = call.context.saleFixes;
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (JsonNode node : items) {
+            Call item = new Call(node, call.context);
+            try {
+                String soldBy = item.text("sold_by");
+                SaleFixDraft draft = saleFixes.draft(call.storeId(), item.required("code"),
+                        soldBy == null || soldBy.isEmpty() ? null : soldBy.equals("weight"),
+                        node.path("vat_percent").isNumber() ? node.path("vat_percent").intValue() : null,
+                        item.flag("unblock"), item.flag("till_scale"));
+                boolean blocked = SaleFixService.blocked(draft);
+                proposals.removeIf(other -> other.fix().itm8().equals(draft.itm8()));
+                if (!blocked) {
+                    limit(proposals.size());
+                    proposals.add(new AssistantSaleFixProposal(UUID.randomUUID(), draft, null));
+                }
+                results.add(fields("shown", !blocked, "itm8", draft.itm8(), "ean", draft.ean(), "name", draft.name(),
+                        "soldBy", draft.weighed() ? "weight" : "piece", "currentUnit", draft.currentUnit(),
+                        "unit", draft.unit(), "currentTillCode", draft.currentTillCode(), "tillCode",
+                        draft.tillCode(), "allowedTillCodes", draft.tillAllowed(), "currentVatCode",
+                        draft.currentVatCode(), "vatPercentIfZero", draft.vatPercent(), "vatUnknown",
+                        draft.vatCode() == null ? true : null, "scaleCode", draft.scaleCode(), "noPluCode",
+                        Boolean.TRUE.equals(draft.pluMissing()) ? true : null, "currentSaleType",
+                        draft.currentSaleType(), "saleType", draft.saleType(), "doubt",
+                        draft.doubt(), "blocked", blocked ? "Przejście na kasy to 1 (blokada), a artykuł nie ma "
+                                + "rotacji i sprzedaży. Bez potwierdzenia osoby go nie odblokowujemy" : null));
+            } catch (ToolError | ApiException e) {
+                results.add(fields("code", item.text("code"), "error", e.getMessage()));
+            }
+        }
+        call.context.calls.add(new AssistantToolCall("propose_sale_fix", "Naprawa kart: " + proposals.size() + " art."));
+        return fields("items", results);
+    }
+
+    private Object askChoice(Call call) {
+        List<String> options = new ArrayList<>();
+        call.args.path("options").forEach(option -> {
+            String text = option.asString("").strip();
+            if (!text.isEmpty() && !options.contains(text)) {
+                options.add(text);
+            }
+        });
+        if (options.size() < 2 || options.size() > CHOICE_LIMIT) {
+            throw new ToolError("Pytanie musi mieć 2-" + CHOICE_LIMIT + " różnych odpowiedzi");
+        }
+        call.context.choice = new AssistantChoice(call.required("question"), List.copyOf(options));
+        return fields("shown", true, "info", "Pytanie z przyciskami jest nad polem tekstu. W odpowiedzi go nie powtarzaj: "
+                + "napisz tylko, co już ustaliłeś.");
+    }
+
     /** Kody artykułu mają różne opakowania: osoba wybiera, z którego robić kod. */
     private static Map<String, Object> packChoice(Product product, List<ProductCodeLinkService.PackOption> packs) {
         return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "packChoice",
@@ -703,16 +958,17 @@ public class AssistantTools {
     }
 
     /**
-     * Czy artykuł potwierdzają dane: kod tego samego producenta co kody artykułu, ten sam kod w innym sklepie osoby
-     * przy tym samym artykule albo marka artykułu w tekście rozmowy (pytanie, odczyt zdjęcia).
+     * Czy artykuł potwierdzają dane: kod tego samego producenta co kody artykułu albo innych artykułów jego marki,
+     * ten sam kod w innym sklepie osoby przy tym samym artykule albo marka artykułu w tekście rozmowy (pytanie, odczyt
+     * zdjęcia).
      */
     private boolean found(Call call, Product product, String ean) {
-        if (codeLinks.sameProducer(call.storeId(), product, ean) || chain(call, ean).exact().stream()
-                .anyMatch(match -> match.itm8().equals(product.getItm8()))) {
+        if (codeLinks.sameProducer(call.storeId(), product, ean)
+                || codeLinks.brandProducer(call.storeId(), product, ean) || chain(call, ean).exact().stream()
+                        .anyMatch(match -> match.itm8().equals(product.getItm8()))) {
             return true;
         }
-        String brand = product.getBrand() == null ? "" : plain(product.getBrand());
-        if (brand.length() >= MIN_BRAND_LENGTH && plain(call.context.evidence).contains(brand)) {
+        if (brandMentioned(product.getBrand(), call.context.evidence)) {
             return true;
         }
         for (StoreSummary store : otherStores(call)) {
@@ -723,6 +979,21 @@ public class AssistantTools {
             }
         }
         return false;
+    }
+
+    /** Marka w tekście rozmowy: cała, a ucięta w kartotece („KINGA PIEN”) także samym pierwszym słowem („kinga”). */
+    private static boolean brandMentioned(String raw, String evidence) {
+        String brand = raw == null ? "" : plain(raw);
+        String text = plain(evidence);
+        if (brand.length() >= MIN_BRAND_LENGTH && text.contains(brand)) {
+            return true;
+        }
+        if (brand.length() < CUT_BRAND_LENGTH) {
+            return false;
+        }
+        String first = brand.replaceFirst("^\\*+", "").strip().split("\\s+")[0];
+        return first.length() >= MIN_BRAND_WORD_LENGTH && first.chars().allMatch(Character::isLetter)
+                && List.of(text.split("[^\\p{L}\\p{N}]+")).contains(first);
     }
 
     private boolean manager(Call call) {
@@ -749,9 +1020,7 @@ public class AssistantTools {
         List<AssistantArticleProposal> proposals = call.context.newArticles;
         if (proposals.stream().noneMatch(proposal -> ean != null ? ean.equals(proposal.ean())
                 : proposal.name().equalsIgnoreCase(name))) {
-            if (proposals.size() >= PROPOSAL_LIMIT) {
-                throw new ToolError("Jest już " + PROPOSAL_LIMIT + " propozycji, więcej nie pokazujemy");
-            }
+            limit(proposals.size());
             proposals.add(new AssistantArticleProposal(UUID.randomUUID(), ean, name, cut(call.text("brand"), 100),
                     cut(call.text("size"), 100), weighed, call.flag("deposit"), null));
             call.context.calls.add(new AssistantToolCall("propose_new_article", "Propozycja nowej kartoteki: " + name));
@@ -767,15 +1036,30 @@ public class AssistantTools {
         Product product = products.findByStoreIdAndItm8(call.storeId(), itm8(call))
                 .orElseThrow(() -> new ToolError("W kartotece nie ma tego artykułu"));
         String scale = pluCodes.scaleCode(call.storeId(), product);
-        String plu = product.getPlu() == null ? "" : product.getPlu().strip().replaceFirst("^0+", "");
-        boolean withPhoto = !call.context.photos.isEmpty() && !call.flag("without_photo");
-        if (!plu.isEmpty() && scale != null && !withPhoto) {
+        ArticlePlu current = pluCodes.article(call.storeId(), product);
+        String plu = current == null || current.pluCode() == null ? "" : current.pluCode();
+        if (current != null && PLU_IN_PROGRESS.contains(current.state())) {
+            Map<String, Object> result = new LinkedHashMap<>(fields("shown", false, "itm8", product.getItm8(),
+                    "name", product.getName(), "info", "Kod PLU tego artykułu jest już zakładany."));
+            result.putAll(pluFields(current));
+            return result;
+        }
+        AssistantPhotoReader.Photo photo = labelPhoto(call);
+        boolean withPhoto = photo != null;
+        boolean replace = call.flag("replace");
+        if (replace && (plu.isEmpty() || scale == null)) {
+            return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "info",
+                    "Nie ma czego usuwać: artykuł nie ma u nas kodu PLU na kodzie 24. Gdy osoba chce go założyć, "
+                            + "wywołaj bez replace.");
+        }
+        if (!plu.isEmpty() && scale != null && !withPhoto && !replace) {
             return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "pluCode", plu,
-                    "scaleCode", scale, "info", "Artykuł ma już kod PLU " + plu + ". Nowy nie jest potrzebny; skład z "
+                    "scaleCode", scale, "info", "Artykuł ma już kod PLU " + plu + ". Nowy nie jest potrzebny; gdy osoba chce go usunąć "
+                            + "i założyć od nowa (np. zła sekcja wagi), wywołaj z replace = true. Skład z "
                             + "etykiety wpisze się, gdy osoba wyśle zdjęcie etykiety razem z prośbą.");
         }
         String unit = product.getUnit() == null ? "" : product.getUnit().strip().toLowerCase(Locale.ROOT);
-        if (!unit.isEmpty() && !unit.equals("kg") && !call.flag("weighed_confirmed")) {
+        if (!unit.isEmpty() && !unit.equals("kg") && !replace && !call.flag("weighed_confirmed")) {
             return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "unit",
                     product.getUnit(), "info", "Artykuł jest sprzedawany na " + product.getUnit() + ". Kod PLU "
                             + "przestawi jego kartę na kg. Zapytaj osobę, czy towar ma być na wagę, i po "
@@ -786,17 +1070,19 @@ public class AssistantTools {
                 .filter(other -> other.itm8().equals(product.getItm8())).findFirst().orElse(null);
         String note = null;
         if (proposal == null) {
-            if (proposals.size() >= PROPOSAL_LIMIT) {
-                throw new ToolError("Jest już " + PROPOSAL_LIMIT + " propozycji, więcej nie pokazujemy");
-            }
+            limit(proposals.size());
             String composition = null;
             String producer = null;
             String storage = null;
             Integer shelfLife = null;
             if (withPhoto) {
+                if (!call.context.usedLabels.add(photo)) {
+                    throw new ToolError("Skład z tego zdjęcia dostał już inny artykuł. Wywołaj jeszcze raz z "
+                            + "without_photo = true albo z numerem zdjęcia etykiety tego artykułu");
+                }
                 try {
-                    PluLabelReader.Reading reading = labelReader.read(call.context.photos.getFirst().content(),
-                            call.context.photos.getFirst().contentType(), List.of(String.join(" | ",
+                    PluLabelReader.Reading reading = labelReader.read(photo.content(),
+                            photo.contentType(), List.of(String.join(" | ",
                                     product.getName() == null ? "" : product.getName(),
                                     product.getBrand() == null ? "" : product.getBrand(),
                                     product.getNomenclature() == null ? "" : product.getNomenclature())));
@@ -814,7 +1100,8 @@ public class AssistantTools {
                 }
             }
             proposal = new AssistantPluProposal(UUID.randomUUID(), product.getItm8(), product.getName(),
-                    product.getBrand(), scale, composition, producer, storage, shelfLife, null);
+                    product.getBrand(), scale, composition, producer, storage, shelfLife, null,
+                    replace ? plu : null, pluCodes.section(product));
             proposals.add(proposal);
             call.context.calls.add(new AssistantToolCall("propose_plu_code", "Propozycja: kod PLU dla artykułu "
                     + product.getName() + (scale == null ? ", najpierw wolny kod 24" : "")
@@ -822,7 +1109,36 @@ public class AssistantTools {
         }
         return fields("shown", true, "itm8", product.getItm8(), "name", product.getName(), "scaleCode",
                 scale == null ? "wolny kod 24 dopnie się najpierw" : scale, "compositionFromPhoto",
-                proposal.composition() != null, "info", note);
+                proposal.composition() != null, "scaleSection", proposal.section(), "deletesPlu",
+                proposal.replacedPlu(), "info", note);
+    }
+
+    private static void limit(long shown) {
+        if (shown >= BATCH_LIMIT) {
+            throw new ToolError("Jest już " + BATCH_LIMIT + " artykułów w jednej odpowiedzi, więcej nie pokazujemy. "
+                    + "Powiedz osobie, których brakuje, żeby poprosiła o nie w następnym pytaniu.");
+        }
+    }
+
+    /**
+     * Zdjęcie etykiety tego artykułu: {@code photo} = numer zdjęcia, bez niego jedyne. Jedno zdjęcie to etykieta jednego
+     * artykułu, więc skład nie trafi do dwóch. Puste = Karta PLU bez tekstów.
+     */
+    private static AssistantPhotoReader.Photo labelPhoto(Call call) {
+        List<AssistantPhotoReader.Photo> photos = call.context.photos;
+        if (photos.isEmpty() || call.flag("without_photo")) {
+            return null;
+        }
+        JsonNode number = call.args.path("photo");
+        if (!number.isNumber() && photos.size() > 1) {
+            throw new ToolError("W pytaniu jest " + photos.size() + " zdjęć: podaj w photo numer zdjęcia z etykietą tego "
+                    + "artykułu albo without_photo = true, gdy żadne go nie pokazuje");
+        }
+        int index = number.isNumber() ? number.asInt() : 1;
+        if (index < 1 || index > photos.size()) {
+            throw new ToolError("Nie ma zdjęcia " + index + ", w pytaniu jest ich " + photos.size());
+        }
+        return photos.get(index - 1);
     }
 
     /** Pusty tekst = brak. */
@@ -854,6 +1170,20 @@ public class AssistantTools {
         return plain(query).toUpperCase(Locale.ROOT).replaceAll("(\\d),(\\d)", "$1.$2").replaceAll("\\s+", " ");
     }
 
+    /** Numer PLU wagi, kod 24 i stan zakładania, słowami dla modelu. */
+    private static Map<String, Object> pluFields(ArticlePlu plu) {
+        if (plu == null) {
+            return Map.of();
+        }
+        return fields("pluCode", plu.pluCode(), "scaleCode", plu.scaleEan(), "pluState", switch (plu.state()) {
+            case "DONE" -> plu.pluCode() == null ? "założony, numeru nie udało się odczytać" : null;
+            case "NONE" -> "brak kodu PLU";
+            case "UNKNOWN" -> "nie wiadomo (raport kartoteki bez PLU)";
+            case "FAILED" -> "zakładanie nieudane" + (plu.failure() == null ? "" : ": " + plu.failure());
+            default -> "w trakcie zakładania na komputerze sklepu";
+        });
+    }
+
     private static Map<String, Object> listItem(ProductListItem item) {
         return fields("itm8", item.itm8(), "ean", item.ean(), "name", item.name(), "brand", item.brand(),
                 "stock", item.stock(), "salePrice", item.salePrice(), "promoPrice", item.promoPrice(),
@@ -875,7 +1205,7 @@ public class AssistantTools {
                 + (other == null ? "" : " w sklepie " + label(other))));
         String nomenclature = String.join(" › ", article.nomenclaturePath().stream()
                 .map(option -> option.code() + " " + option.name()).toList());
-        return fields("store", other == null ? null : label(other),
+        Map<String, Object> result = new LinkedHashMap<>(fields("store", other == null ? null : label(other),
                 "itm8", article.itm8(), "ean", article.ean(), "name", article.name(), "brand", article.brand(),
                 "unit", article.unit(), "active", article.active(),
                 "stock", article.stock(), "rotation", article.rotation(), "caseSize", facts.caseSize(),
@@ -886,7 +1216,9 @@ public class AssistantTools {
                 "lastSuppliers", facts.suppliers().isEmpty() ? null : facts.suppliers(),
                 "lastLeafletPromotion", facts.leafletPromotion(), "lastTillPromotion", facts.tillPromotion(),
                 "cadencier", article.cadencier(), "nomenclature", nomenclature,
-                "catalogReportFrom", article.reportGeneratedAt());
+                "catalogReportFrom", article.reportGeneratedAt()));
+        result.putAll(pluFields(facts.plu()));
+        return result;
     }
 
     /** Inny sklep z argumentu {@code store}; pusty = sklep rozmowy. Karta wymaga w nim uprawnienia do kart. */
@@ -927,7 +1259,10 @@ public class AssistantTools {
             result.put("averagePriceGross",
                     history.total().saleValueGross().divide(quantity, 2, RoundingMode.HALF_UP));
         }
-        breakdown(history, groupBy).ifPresent(rows -> result.put("breakdown", rows));
+        breakdown(history, groupBy).ifPresent(rows -> {
+            result.put("breakdown", rows);
+            breakdownTable(call, "Sprzedaż: " + name(call, itm8), groupBy, rows, history);
+        });
         return result;
     }
 
@@ -973,8 +1308,24 @@ public class AssistantTools {
                         "purchasePriceNet", delivery.purchasePrice(), "valueNet", delivery.purchaseValue(),
                         "corrected", delivery.corrected()))
                 .toList());
-        if (found.size() > ROWS_LIMIT) {
+        boolean truncated = found.size() > ROWS_LIMIT;
+        if (truncated) {
             result.put("listTruncated", true);
+        }
+        if (!found.isEmpty()) {
+            table(call, new AssistantTable("Dostawy: " + name(call, itm8) + ", " + tablePeriod(from, to)
+                    + (truncated ? " (ostatnie " + ROWS_LIMIT + " z " + found.size() + ")" : ""),
+                    List.of(column("Data", AssistantTable.Kind.DATE), column("Dostawca", AssistantTable.Kind.TEXT),
+                            column("Dokument", AssistantTable.Kind.TEXT),
+                            column("Ilość", AssistantTable.Kind.QUANTITY),
+                            column("Cena netto", AssistantTable.Kind.PRICE),
+                            column("Wartość netto", AssistantTable.Kind.MONEY)),
+                    found.stream().limit(ROWS_LIMIT).map(delivery -> new AssistantTable.Row(null,
+                            Arrays.<Object>asList(delivery.documentDate().toLocalDate().toString(),
+                                    delivery.supplierName(), delivery.documentNumber(), delivery.quantity(),
+                                    delivery.purchasePrice(), money(delivery.purchaseValue())))).toList(),
+                    Arrays.<Object>asList(truncated ? "Cały okres" : "Razem", null, null, quantity, null,
+                            money(value))));
         }
         return result;
     }
@@ -1009,7 +1360,11 @@ public class AssistantTools {
         Map<String, Object> result = figures(history.total(), history.lossValue());
         result.put("from", from);
         result.put("to", to);
-        breakdown(history, call.text("group_by")).ifPresent(rows -> result.put("breakdown", rows));
+        breakdown(history, call.text("group_by")).ifPresent(rows -> {
+            result.put("breakdown", rows);
+            breakdownTable(call, code == null ? "Sprzedaż sklepu" : "Sprzedaż: " + nomenclatureName(call, code),
+                    call.text("group_by"), rows, history);
+        });
         return result;
     }
 
@@ -1034,11 +1389,21 @@ public class AssistantTools {
                         + period(from, to)));
         List<SaleRepository.ArticleSales> rows = queries.articleSales(call.storeId(), from, to,
                 code == null ? "" : code);
-        return rows.stream()
+        List<SaleRepository.ArticleSales> shown = rows.stream()
                 // Marża % tylko ze sprzedażą: przy zerze procent nic nie mówi.
                 .filter(row -> !"margin_percent".equals(measure) || row.getSaleValueGross().signum() > 0)
                 .sorted(ascending ? order : Comparator.nullsLast(order.reversed()))
                 .limit(limit)
+                .toList();
+        if (!shown.isEmpty()) {
+            table(call, topTable(shown, (ascending ? "Najsłabsze" : "Najlepsze") + " wg " + switch (measure) {
+                case "quantity" -> "ilości";
+                case "margin" -> "marży zł";
+                case "margin_percent" -> "marży %";
+                default -> "sprzedaży brutto";
+            } + ": " + (code == null ? "cały sklep" : nomenclatureName(call, code)) + ", " + tablePeriod(from, to)));
+        }
+        return shown.stream()
                 .map(row -> {
                     Map<String, Object> item = fields("itm8", row.getItm8(), "name", row.getName(),
                             "ean", row.getEan(), "brand", row.getBrand());
@@ -1049,7 +1414,101 @@ public class AssistantTools {
                 .toList();
     }
 
+    /** Raport aplikacji obok rozmowy; ten sam adres drugi raz niczego nie dodaje. */
+    private Object openReport(Call call) {
+        String wanted = call.required("report").toUpperCase(Locale.ROOT);
+        AssistantReports.Kind kind = Arrays.stream(AssistantReports.Kind.values())
+                .filter(one -> one.name().equals(wanted)).findFirst()
+                .orElseThrow(() -> new ToolError("Nie ma raportu " + wanted.toLowerCase(Locale.ROOT)));
+        List<String> codes = new ArrayList<>();
+        for (JsonNode code : call.args.path("nomenclatures")) {
+            codes.add(code.asString("").replaceAll("\\s", ""));
+        }
+        JsonNode limit = call.args.path("limit");
+        AssistantReports.Opened opened = reports.open(call.storeId(), new AssistantReports.Request(kind,
+                optionalDate(call, "from"), optionalDate(call, "to"),
+                codes.stream().filter(code -> !code.isEmpty()).distinct().sorted().toList(), call.text("measure"),
+                limit.isNumber() ? limit.asInt() : null, call.text("breakdown"), call.text("protocol"),
+                call.text("supplier"), call.text("anomaly")));
+        AssistantReport report = opened.report();
+        List<AssistantReport> shown = call.context.reports;
+        if (shown.stream().noneMatch(other -> other.path().equals(report.path()))) {
+            if (shown.size() >= VIEW_LIMIT) {
+                throw new ToolError("Przy odpowiedzi są już " + VIEW_LIMIT + " raporty, więcej nie pokazujemy");
+            }
+            shown.add(report);
+            call.context.calls.add(new AssistantToolCall("open_report",
+                    "Raport: " + report.title() + ", " + report.details()));
+        }
+        Map<String, Object> result = fields("shown", true, "title", report.title(), "filters", report.details());
+        result.putAll(opened.summary());
+        return result;
+    }
+
+    private static LocalDate optionalDate(Call call, String name) {
+        String value = call.text(name);
+        return value == null || value.isEmpty() ? null : call.date(name);
+    }
+
     // --- pomocnicze ---
+
+    /** Tabela pod odpowiedzią, gdy model o nią poprosił. */
+    private static void table(Call call, AssistantTable table) {
+        List<AssistantTable> tables = call.context.tables;
+        if (call.flag("show_table") && tables.size() < VIEW_LIMIT
+                && tables.stream().noneMatch(other -> other.title().equals(table.title()))) {
+            tables.add(table);
+        }
+    }
+
+    private static AssistantTable.Column column(String label, AssistantTable.Kind kind) {
+        return new AssistantTable.Column(label, kind);
+    }
+
+    private static AssistantTable topTable(List<SaleRepository.ArticleSales> rows, String title) {
+        return new AssistantTable(title,
+                List.of(column("Artykuł", AssistantTable.Kind.TEXT), column("Ilość", AssistantTable.Kind.QUANTITY),
+                        column("Sprzedaż brutto", AssistantTable.Kind.MONEY),
+                        column("Marża zł", AssistantTable.Kind.MONEY), column("Marża %", AssistantTable.Kind.PERCENT)),
+                rows.stream().map(row -> {
+                    String name = row.getName() == null ? row.getItm8() : row.getName();
+                    String brand = row.getBrand() == null || row.getBrand().isBlank() ? "" : " - " + row.getBrand();
+                    return new AssistantTable.Row(row.getItm8(), Arrays.<Object>asList(name + brand,
+                            row.getQuantity(), money(row.getSaleValueGross()), money(row.getMarginValue()),
+                            Percent.of(row.getMarginValue(), row.getSaleValueGross())));
+                }).toList(), null);
+    }
+
+    private static void breakdownTable(Call call, String subject, String groupBy, List<Map<String, Object>> rows,
+            SalesHistoryResponse history) {
+        boolean month = "month".equals(groupBy);
+        SalesFigures total = history.total();
+        // Rozbicie ma najwyżej ROWS_LIMIT wierszy, a suma jest zawsze z całego okresu.
+        boolean truncated = rows.size() >= ROWS_LIMIT;
+        table(call, new AssistantTable(subject + ", " + tablePeriod(history.from(), history.to())
+                + (truncated ? " (pierwsze " + ROWS_LIMIT + ")" : ""),
+                List.of(column(month ? "Miesiąc" : "week".equals(groupBy) ? "Tydzień od" : "Dzień",
+                        month ? AssistantTable.Kind.MONTH : AssistantTable.Kind.DATE),
+                        column("Ilość", AssistantTable.Kind.QUANTITY),
+                        column("Sprzedaż brutto", AssistantTable.Kind.MONEY),
+                        column("Marża zł", AssistantTable.Kind.MONEY), column("Marża %", AssistantTable.Kind.PERCENT),
+                        column("Straty", AssistantTable.Kind.MONEY)),
+                rows.stream().map(row -> new AssistantTable.Row(null, Arrays.<Object>asList(
+                        row.get("periodStart").toString(), row.get("quantity"), row.get("saleGross"),
+                        row.get("marginValue"), row.get("marginPercent"), row.get("lossesPurchaseValue")))).toList(),
+                Arrays.<Object>asList(truncated ? "Cały okres" : "Razem", total.quantity(),
+                        money(total.saleValueGross()), money(total.marginValue()),
+                        Percent.of(total.marginValue(), total.saleValueGross()), money(history.lossValue()))));
+    }
+
+    private String nomenclatureName(Call call, String code) {
+        return salesReports.nomenclatures(call.storeId()).stream().filter(option -> option.code().equals(code))
+                .map(option -> AssistantReports.cleanName(option.name())).findFirst().orElse(code);
+    }
+
+    private static String tablePeriod(LocalDate from, LocalDate to) {
+        return from.equals(to) ? TABLE_DAY.format(from) : TABLE_DAY.format(from) + " – " + TABLE_DAY.format(to);
+    }
 
     private SalesHistoryResponse history(Call call, LocalDate from, LocalDate to, String itm8, String code) {
         check(from, to);

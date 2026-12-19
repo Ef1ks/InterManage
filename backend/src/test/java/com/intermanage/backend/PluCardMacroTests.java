@@ -43,6 +43,20 @@ class PluCardMacroTests {
     }
 
     @Test
+    void severalCardsEndWithOneSendToTillsAndReportEachPlu() {
+        String macro = PluCardMacro.buildAll(java.util.List.of(
+                new PluCardMacro.Card("2405760000000", "SALATKA", null, null, null, null, "1", "83"),
+                new PluCardMacro.Card("2405770000000", "SZYNKA", "mieso", null, null, 10, "1", "83")));
+        assertThat(macro.lines().filter(line -> line.startsWith("#STEP|")).toList())
+                .containsExactly("#STEP|kod PLU 2405760000000", "#STEP|kod PLU 2405770000000");
+        assertThat(macro.split("WINOPEN\\|", -1)).hasSize(2);
+        assertThat(macro).contains("|wpis-2|0|Kod PLU 2405770000000: %PLU%\r\nLABEL|wpis-2\r\n#ENDSTEPS\r\nWEBLABELS|");
+        assertThat(macro.split("WEBTILLS\\|", -1)).hasSize(2);
+        assertThat(PluCardMacro.outcomes("Kod PLU 2405760000000: 0137\r\nKod PLU 2405770000000: \r\ninne"))
+                .containsEntry("2405760000000", "137").containsEntry("2405770000000", "").hasSize(2);
+    }
+
+    @Test
     void macroFillsPluCardAndCreatesMissingPlu() {
         String macro = PluCardMacro.build(new PluCardMacro.Card("2405760000000", "SALATKA SLEDZIOWA BIALA",
                 "sledz 45%, majonez", "Zaklad | Testowy", null, 10, "1", "83"));
@@ -84,5 +98,26 @@ class PluCardMacroTests {
                 .contains("WEBVALUE|Mercalys|txtZ1_CodeITM_TxtBox|^0*99006878$")
                 .contains("WEBDBLROW|Mercalys|dgDetail|2400010000000|30000\r\n")
                 .doesNotContain("WEBVALUE|Mercalys|txtZ4_CodeEAN_TxtBox|^2400010000000$");
+    }
+
+    @Test
+    void replacingDeletesOldPluAndCopiesItsCard() {
+        String macro = PluCardMacro.build(new PluCardMacro.Card("2400010000000", "SERNIK", null, "Nowy producent", null,
+                null, "2", "", null, null, true));
+        int read = macro.indexOf("WEBREAD|Mercalys|txtZ15_Composition_TxtBox|SKLAD|");
+        int delete = macro.indexOf("WEBCLICK|Mercalys|btnB7_SupprimerPLU_LnkBouton\r\n"
+                + "WEBWAIT|Les Mousquetaires|Oui|Usuni|30000\r\nWEBCLICK|Les Mousquetaires|Oui\r\n");
+        int section = macro.indexOf("WEBKEY|Mercalys|lstZ11_SectionPLUCode_TxtBox|^a2{Tab}");
+        int copied = macro.indexOf("WEBSET|Mercalys|txtZ15_Composition_TxtBox|%SKLAD%|");
+        assertThat(read).isPositive().isLessThan(delete);
+        assertThat(delete).isLessThan(section);
+        assertThat(section).isLessThan(copied);
+        assertThat(copied).isLessThan(macro.indexOf("WEBGOTO|koniec"));
+        assertThat(macro.indexOf("WEBGOTO|koniec")).isLessThan(macro.indexOf("LABEL|bez-starego-plu"));
+        // Nowy tekst ma pierwszeństwo, a bez starego kodu nie ma czego przenosić.
+        assertThat(macro).contains("txtZ16_Fabricant_TxtBox|Nowy producent|").doesNotContain("%PRODUCENT%");
+        assertThat(macro.split("%SKLAD%", -1)).hasSize(2);
+        // Nieznany format etykiety zostaje z karty.
+        assertThat(macro).doesNotContain("WEBKEY|Mercalys|lstZ37_FormatEtiq_TxtBox");
     }
 }

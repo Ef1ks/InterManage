@@ -23,6 +23,11 @@ public record PriceCalculationSummary(
         int itemCount,
         BigDecimal totalCost,
         BigDecimal costPerKg,
+        /** Wyrób na sztuki: ile sztuk z 1 kg albo z przepisu i średnia waga sztuki w kg; puste = na wagę. */
+        BigDecimal pieceCount,
+        BigDecimal pieceWeight,
+        /** Koszt sprzedawanej jednostki (sztuki albo 1 kg); tej samej jednostki dotyczą ceny. */
+        BigDecimal unitCost,
         /** Cena do eksportu: własna, a bez niej wyliczona. */
         BigDecimal salePrice,
         BigDecimal calculatedPrice,

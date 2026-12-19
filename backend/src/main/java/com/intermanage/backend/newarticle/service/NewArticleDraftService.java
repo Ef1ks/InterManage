@@ -23,8 +23,10 @@ import com.intermanage.backend.dataentry.dto.CatalogProduct;
 import com.intermanage.backend.dataentry.dto.DataEntryLine;
 import com.intermanage.backend.dataentry.dto.SuggestionRequest;
 import com.intermanage.backend.dataentry.dto.SuggestionResponse;
+import com.intermanage.backend.dataentry.service.DataEntryLinkService;
 import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.dataentry.service.DataEntrySuggestionService;
+import com.intermanage.backend.deliprice.entity.PriceCalculation;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.service.DeliveryEntryService;
@@ -58,6 +60,8 @@ public class NewArticleDraftService {
     /** Ile artykułów z podobnym kodem pytamy o dostawcę. */
     private static final int SIMILAR = 3;
     private static final int NAME_LENGTH = 30;
+    /** Nazwa dostawcy w kartotece jest ucinana do 30 znaków. */
+    private static final int CATALOG_NAME_CUT = 30;
 
     private record InvoiceMatch(KsefInvoiceSummary invoice, DataEntryLine line) {
     }
@@ -72,6 +76,7 @@ public class NewArticleDraftService {
     }
 
     private final NewArticleService newArticles;
+    private final NewArticleCalculationService calculations;
     private final NewArticleRepository repository;
     private final PromotionInvoiceService invoiceSearch;
     private final KsefInvoiceService invoices;
@@ -85,12 +90,13 @@ public class NewArticleDraftService {
     private final DepositKindRepository depositKinds;
     private final DeliveryEntryService deliveryEntry;
 
-    public NewArticleDraftService(NewArticleService newArticles, NewArticleRepository repository,
-            PromotionInvoiceService invoiceSearch, KsefInvoiceService invoices, DataEntryService dataEntry,
+    public NewArticleDraftService(NewArticleService newArticles, NewArticleCalculationService calculations,
+            NewArticleRepository repository, PromotionInvoiceService invoiceSearch, KsefInvoiceService invoices, DataEntryService dataEntry,
             DataEntrySuggestionService suggestions, AssistantQueries queries, ProductCodeLinkService codeLinks,
             DocumentLineRepository documentLines, SupplierRepository suppliers, NomenclatureRepository nomenclatures,
             DepositKindRepository depositKinds, DeliveryEntryService deliveryEntry) {
         this.newArticles = newArticles;
+        this.calculations = calculations;
         this.repository = repository;
         this.invoiceSearch = invoiceSearch;
         this.invoices = invoices;
@@ -106,6 +112,9 @@ public class NewArticleDraftService {
     }
 
     public NewArticleDraft draft(UUID storeId, AppUserPrincipal principal, NewArticleDraftRequest request) {
+        if (request.calculationId() != null) {
+            return calculationDraft(storeId, principal.getId(), request.calculationId());
+        }
         String ean = packageCode(request.ean());
         if (ean != null) {
             newArticles.requireNew(storeId, ean);
@@ -171,7 +180,61 @@ public class NewArticleDraftService {
                         NAME_LENGTH),
                 about.brand(), about.unit(), about.netContent(), about.subfamily(), about.proposals(), vat, purchase,
                 price(storeId, supplierId, about.subfamily(), purchase, vat), supplierId, about.deposit(), depositCode,
-                request.weighed(), notes);
+                request.weighed(), false, notes);
+    }
+
+    /**
+     * Nowy wyrób z kalkulatora cen: nazwa i podrodzina z tych samych zasad, a cena zakupu (koszt 1 kg albo sztuki), sprzedaży i VAT
+     * z kalkulacji. Dostawca i marka jak najczęściej przy wyrobach, które mają już kalkulację.
+     */
+    private NewArticleDraft calculationDraft(UUID storeId, UUID userId, UUID calculationId) {
+        PriceCalculation calculation = calculations.requireNew(storeId, calculationId);
+        String text = calculation.getName();
+        Description about = describe(storeId, null, text,
+                new NewArticleDraftRequest(null, text, null, null, true, false, calculationId), null, null, userId);
+        List<String> notes = new ArrayList<>();
+        if (!about.suggested()) {
+            notes.add("AI nie podało nazwy, sprawdź nazwę i podrodzinę");
+        }
+        boolean byPiece = calculation.getPieceCount() != null;
+        BigDecimal cost = calculation.getUnitCost();
+        BigDecimal purchase = cost == null || cost.signum() <= 0 ? null : cost;
+        if (purchase != null) {
+            notes.add("Cena zakupu to koszt " + (byPiece ? "sztuki" : "1 kg") + " z kalkulacji: " + zloty(purchase));
+        }
+        if (calculation.getMissingPriceCount() > 0) {
+            notes.add("Nie wszystkie składniki mają cenę, więc koszt jest zaniżony");
+        }
+        BigDecimal vat = BigDecimal.valueOf(calculation.getVatRate());
+        if (!NewArticleService.VAT_RATES.contains(vat.intValue())) {
+            vat = null;
+            notes.add("Stawki VAT z kalkulacji nie da się ustawić makrem, wybierz 5, 8 albo 23%");
+        }
+        List<NewArticleRepository.UsualMaker> makers = repository.findUsualMakers(storeId);
+        String brand = about.brand() != null ? about.brand() : makers.stream()
+                .map(NewArticleRepository.UsualMaker::getBrand).filter(found -> found != null && !found.isBlank())
+                .findFirst().orElse(null);
+        Supplier supplier = makers.isEmpty() ? null : supplierNamed(storeId, makers.getFirst().getSupplier());
+        if (supplier != null) {
+            notes.add("Dostawca jak przy innych wyrobach z kalkulacjami: " + supplier.getName());
+        }
+        String subfamily = NewArticleCalculationService.isFinished(about.subfamily()) ? about.subfamily() : null;
+        return new NewArticleDraft(null,
+                ArticleName.fit(Measure.plain(ArticleName.withoutDots(about.name())), Measure.parse(about.name()),
+                        NAME_LENGTH),
+                brand, byPiece ? Measure.PIECE : Measure.KG, BigDecimal.ONE, subfamily,
+                about.proposals().stream().filter(NewArticleCalculationService::isFinished).toList(), vat, purchase,
+                calculation.getSalePrice(), supplier == null ? null : supplier.getId(), false, null, true, byPiece, notes);
+    }
+
+    /** Dostawca z numerem o nazwie z kartoteki, która bywa ucięta; niejednoznaczny zostaje do wyboru. */
+    private Supplier supplierNamed(UUID storeId, String catalogName) {
+        String name = DataEntryLinkService.code(catalogName);
+        List<Supplier> found = suppliers.findImported(storeId).stream().filter(supplier -> {
+            String known = DataEntryLinkService.code(supplier.getName());
+            return known.equals(name) || name.length() >= CATALOG_NAME_CUT && known.startsWith(name);
+        }).toList();
+        return found.size() == 1 ? found.getFirst() : null;
     }
 
     /** Cena sugerowana brutto jak przy nowym artykule z faktury; bez kompletu danych albo marży {@code null}. */

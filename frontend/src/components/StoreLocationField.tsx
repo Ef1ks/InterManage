@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { TextField } from '@/components/form'
 import { ApiError } from '@/lib/api'
 import { useSaveStoreLocations, useStoreLocations } from '@/lib/store-locations'
+import { useChangeEffect } from '@/lib/use-change-effect'
 
 /**
  * Pole jednej ścieżki sklepu (wspólnej dla wszystkich komputerów sklepu). Wpisaną wartość zapisuje po wyjściu z pola
@@ -39,10 +40,9 @@ export function StoreLocationField({
   const [value, setValue] = useState(saved)
 
   // Zapis z innego pola albo innego komputera (po odświeżeniu) wraca do pola, o ile nikt w nim nie pisze.
-  useEffect(() => {
+  useChangeEffect(() => {
     setValue(saved)
     onDraftChange?.(saved)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved])
 
   const commit = () => {

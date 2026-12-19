@@ -6,6 +6,8 @@ import type { AiUsageSummary } from '@/lib/types'
 import type { CodeProposal } from './code-links'
 import type { ArticleProposal } from './new-articles-api'
 import type { PluProposal } from './plu-codes'
+import type { PromoProposal } from './promotions'
+import type { SaleFixProposal } from './sale-fixes'
 
 /** Artykuł, o który pytano: dane z karty artykułu z chwili odpowiedzi. */
 export type AssistantArticle = {
@@ -37,6 +39,34 @@ export type AssistantArticle = {
   losses: { from: string; to: string; value: number; percent: number | null }[]
   /** Inny sklep, z którego są dane; brak = sklep rozmowy. */
   store?: { number: string; name: string } | null
+  /** Numer PLU wagi i kod 24; karty zapisane wcześniej ich nie mają. */
+  pluCode?: string | null
+  scaleCode?: string | null
+}
+
+/** Pytanie asystenta z odpowiedziami do kliknięcia. */
+export type AssistantChoice = { question: string; options: string[] }
+
+/** Rodzaj pytania nad polem tekstu; `LABELS`: cenówki z założonymi kodami PLU. */
+export type QuestionKind = 'CODES' | 'ARTICLES' | 'PLU' | 'PROMOTIONS' | 'SALE_FIX' | 'LABELS' | 'CHOICE'
+
+/** Raport aplikacji przy odpowiedzi: adres z filtrami i filtry słowami. */
+export type AssistantReport = { path: string; title: string; details: string }
+
+/** Komórka tabeli: tekst, liczba, dzień RRRR-MM-DD (DATE, MONTH) albo brak. */
+export type AssistantCell = string | number | null
+
+export type AssistantColumn = {
+  label: string
+  kind: 'TEXT' | 'DATE' | 'MONTH' | 'MONEY' | 'PRICE' | 'QUANTITY' | 'PERCENT'
+}
+
+/** Tabela z wyniku narzędzia; `itm8` wiersza, gdy wiersz jest artykułem. */
+export type AssistantTable = {
+  title: string
+  columns: AssistantColumn[]
+  rows: { itm8: string | null; cells: AssistantCell[] }[]
+  total: AssistantCell[] | null
 }
 
 export type AssistantToolCall = { name: string; summary: string }
@@ -51,6 +81,13 @@ export type AssistantMessage = {
   codeProposals: CodeProposal[]
   articleProposals: ArticleProposal[]
   pluProposals: PluProposal[]
+  promoProposals: PromoProposal[]
+  saleFixProposals: SaleFixProposal[]
+  choice: AssistantChoice | null
+  /** Pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła. */
+  answered: QuestionKind[]
+  reports: AssistantReport[]
+  tables: AssistantTable[]
   toolCalls: AssistantToolCall[]
   totalTokens: number | null
   createdAt: string
@@ -116,6 +153,17 @@ export function useAskAssistant(storeId: string) {
         messages: [...(current?.messages ?? []), reply.question, reply.answer],
       }))
     },
+  })
+}
+
+/** „Nie” na pytanie nad polem tekstu albo jego cofnięcie (`answered` = false). */
+export function useAnswerQuestion(storeId: string, conversationId: string) {
+  return useMutation({
+    mutationFn: ({ messageId, ...body }: { messageId: string; kind: QuestionKind; answered: boolean }) =>
+      api<void>(`/stores/${storeId}/assistant/conversations/${conversationId}/messages/${messageId}/answered`, {
+        method: 'PUT',
+        json: body,
+      }),
   })
 }
 
