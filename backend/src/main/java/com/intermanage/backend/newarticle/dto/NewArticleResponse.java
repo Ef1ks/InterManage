@@ -4,11 +4,12 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Zakładana kartoteka. {@code depositCode}: kaucja do ustawienia, {@code weighed}: z kodem PLU. {@code error}: na czym
+ * Zakładana kartoteka. {@code depositCode}: kaucja do ustawienia, {@code weighed}: z kodem PLU,
+ * {@code byPiece}: na sztuki. {@code error}: na czym
  * stanął etap z {@code status} FAILED; {@code cardReady}: kartoteka gotowa, zostały tylko ceny na kasy.
  */
 public record NewArticleResponse(UUID id, UUID proposalId, String ean, String name, String brand, String supplier,
-        Short depositCode, boolean weighed, Status status, boolean articleLoaded, boolean cardReady, String error, String createdBy,
+        Short depositCode, boolean weighed, boolean byPiece, Status status, boolean articleLoaded, boolean cardReady, String error, String createdBy,
         Instant createdAt, Instant doneAt) {
 
     public enum Status {

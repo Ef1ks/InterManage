@@ -1,6 +1,7 @@
 package com.intermanage.backend.product.repository;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -14,12 +15,16 @@ import java.util.regex.Pattern;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
+import com.intermanage.backend.document.entity.Document;
+import com.intermanage.backend.document.entity.DocumentLine;
+import com.intermanage.backend.document.entity.DocumentType;
 import com.intermanage.backend.pricecheck.entity.CadencierItem;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.entity.ProductCode;
 
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Nulls;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -63,6 +68,27 @@ public final class ProductSearch {
                 cb.equal(root.get("store").get("id"), storeId),
                 cb.or(prefixes.stream().map(prefix -> cb.like(root.get("nomenclature"), prefix + "%"))
                         .toArray(Predicate[]::new)));
+    }
+
+    /**
+     * Kolejność zamiast warunku: od ostatniego przyjęcia PZ artykułu w jego sklepie (linie z ceną, bez dokumentów
+     * oznaczonych jako błędne), potem jak {@link #ORDER}. Zapytanie nie może mieć własnego sortowania.
+     */
+    public static Specification<Product> lastDeliveredFirst() {
+        return (root, query, cb) -> {
+            Subquery<LocalDateTime> last = query.subquery(LocalDateTime.class);
+            Root<DocumentLine> line = last.from(DocumentLine.class);
+            Path<Document> document = line.get("document");
+            last.select(cb.greatest(document.<LocalDateTime>get("documentDate"))).where(
+                    cb.equal(line.get("itm8"), root.get("itm8")),
+                    cb.equal(document.get("store"), root.get("store")),
+                    cb.equal(document.get("type"), DocumentType.PZ),
+                    cb.isNull(document.get("errorMarkedAt")),
+                    cb.greaterThan(line.<BigDecimal>get("purchasePrice"), BigDecimal.ZERO),
+                    cb.greaterThan(line.<BigDecimal>get("quantity"), BigDecimal.ZERO));
+            query.orderBy(cb.desc(last, Nulls.LAST), cb.desc(root.get("active"), Nulls.LAST), cb.asc(root.get("name")));
+            return cb.conjunction();
+        };
     }
 
     /** Produkty sklepu aktywne w kartotece. */

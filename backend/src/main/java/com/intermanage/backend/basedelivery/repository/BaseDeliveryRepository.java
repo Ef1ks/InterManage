@@ -15,17 +15,18 @@ public interface BaseDeliveryRepository extends JpaRepository<BaseDelivery, UUID
 
     Optional<BaseDelivery> findByStoreIdAndNumberAndReplacedAtIsNull(UUID storeId, String number);
 
-    @EntityGraph(attributePaths = "uploadedBy")
+    @EntityGraph(attributePaths = { "uploadedBy", "completedBy" })
     List<BaseDelivery> findTop30ByStoreIdAndReplacedAtIsNullOrderByDeliveryDateDescUploadedAtDesc(UUID storeId);
 
     /** Bony pobrane w tle, których nikt jeszcze nie wczytał. */
     @Query("""
             select d from BaseDelivery d
             where d.store.id = :storeId and d.autoFetched = true and d.openedAt is null and d.replacedAt is null
+                and d.completedAt is null
             order by d.deliveryDate desc, d.uploadedAt desc""")
     List<BaseDelivery> findUnopened(UUID storeId);
 
-    @EntityGraph(attributePaths = { "uploadedBy", "lines" })
+    @EntityGraph(attributePaths = { "uploadedBy", "completedBy", "lines" })
     Optional<BaseDelivery> findByIdAndStoreIdAndReplacedAtIsNull(UUID id, UUID storeId);
 
     @Query("""

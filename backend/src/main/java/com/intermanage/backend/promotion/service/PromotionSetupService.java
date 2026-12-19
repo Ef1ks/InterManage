@@ -61,6 +61,7 @@ public class PromotionSetupService {
         return new PromotionSetupArticle(product.ean(), product.itm8(), product.catalogEan(), product.name(),
                 product.brand(), product.vatPercent(), prices != null ? prices.getRegularPrice() : product.salePrice(),
                 delivered ? prices.getLastPurchasePrice() : product.purchasePrice(),
-                delivered ? prices.getLastPurchaseDate().toLocalDate() : null, product.draft());
+                delivered ? prices.getLastPurchaseDate().toLocalDate() : null, product.subfamilyCode(),
+                product.draft());
     }
 }

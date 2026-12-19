@@ -15,7 +15,8 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * <ul>
  * <li>{@link #receive}: plik bonu każdego dostawcy (538, 88110) z Obsługi BL bazy → Integracja → zamówienie z bazy
  * tego dostawcy z datą dostawy dziś, najbliższą wcześniejszą albo późniejszą, bez niego pusty kod → pobranie → błędy (tylko
- * „Niezgodne jednostki”, „art. nieistniejący” i „art. już doręczone”, inne zatrzymują makro) → wyczyszczenie błędów; na końcu Obsługa BL nie
+ * „Niezgodne jednostki”, „art. nieistniejący” i „art. już doręczone”; „art. dostarczony nie wybrany” idzie na zamówienie
+ * 88110, inne zatrzymują makro) → wyczyszczenie błędów; na końcu Obsługa BL nie
  * może mieć pliku tego bonu, a każde zamówienie daje „Bon dostawy Excel” do folderu, skąd agent wysyła go na serwer;
  * <li>{@link #close}: po sprawdzeniu różnic Nr BL i dzisiejsza data dostawy w nagłówku zamówień i zakończenie dostaw, jak przy fakturach
  * ({@code buildDeliveryMacro} w {@code mercalys-macro.ts}).
@@ -101,6 +102,15 @@ public final class BaseReceiveMacro {
     private static final String ERRORS_BACK = "btnB1_Retour_LnkBouton";
     private static final String ALLOWED_ERRORS = "niezgodne jednost;nieistniej;art.ju;doręczone";
     private static final String CLEAR_ERRORS_TEXT = "wyczy";
+    /**
+     * Artykuł dostarczony, a niezamówiony (RetiloDo 1.39, tylko nowe okno Mercalys): Przetw. ano. (ac-e054) przypisuje go do
+     * zamówienia {@link BaseSupplier#ALCOHOL}, a gdy go nie ma, „Tworzenie kodu” zakłada puste.
+     */
+    private static final String UNORDERED_ERROR = "art. dostarczony nie wybrany";
+    private static final String UNORDERED_HANDLE = "btnB3_TraiterAnomalie_LnkBouton";
+    private static final String UNORDERED_ORDER = "lstZ04_NumLivraison_TxtBox";
+    private static final String UNORDERED_CREATE = "btnB2_CreationCde_LnkBouton";
+    private static final String UNORDERED_APPROVE = "btnB3_Valider_LnkBouton";
 
     // Wprowadzanie zamówień (ac-e011): wydruki, nagłówek i zakończenie.
     private static final String CRITERION = "lstZ1_Critere_TxtBox";
@@ -160,6 +170,8 @@ public final class BaseReceiveMacro {
                 "WEBOPEN|" + WINDOW + "|" + DELIVERIES + "|" + BL_MENU_ITEM + "|" + BL_SELECTION,
                 "SLEEP|" + RELOAD_MS,
                 "WEBWAIT|" + WINDOW + "|" + BL_SELECTION + "|" + BL_FILES_HEADING + "|" + PAGE_TIMEOUT_MS);
+        String unordered = suppliers.stream().filter(supplier -> supplier.code().equals(BaseSupplier.ALCOHOL)).findFirst()
+                .map(BaseReceiveMacro::unorderedFields).orElse("");
         List<String> out = new ArrayList<>();
         out.add("# Wprowadź dostawę z bazy: bon " + bonNumber);
         // RetiloDo 1.12: bony PDF zamykane też w trakcie czekania na strony, bo Mercalys otwiera po imporcie 2-3 bony
@@ -182,6 +194,7 @@ public final class BaseReceiveMacro {
             String done = "koniec-" + code;
             String afterImport = "po-imporcie-" + code;
             String home = "start-" + code;
+            String clear = "wyczysc-" + code;
             out.add("# Plik bonu " + bonNumber + " od dostawcy " + code);
             out.add("WEBPICKRE|" + WINDOW + "|" + GRID + "|" + fileRow(bon, code) + "|" + PAGE_TIMEOUT_MS + "|" + none);
             out.add("WEBCLICK|" + WINDOW + "|" + BL_SELECTION + "|" + PAGE_TIMEOUT_MS);
@@ -271,10 +284,13 @@ public final class BaseReceiveMacro {
             out.add("WINCLOSEALL|" + PDF_WINDOW + "|" + PDF_TIMEOUT_MS);
             out.add("WEBPAGE|" + WINDOW + "|" + ERRORS_PAGE + "|" + ERRORS_DELETE + "|" + BL_TIMEOUT_MS);
             out.add("WINCLOSEALL|" + PDF_WINDOW + "|" + LATE_PDF_MS);
-            out.add("WEBERRORS|" + WINDOW + "|" + ERRORS_DELETE + "|" + ALLOWED_ERRORS + "|" + PAGE_TIMEOUT_MS);
+            out.add("WEBERRORS|" + WINDOW + "|" + ERRORS_DELETE + "|" + ALLOWED_ERRORS + "|" + PAGE_TIMEOUT_MS
+                    + unordered);
             out.add("WEBCLICK|" + WINDOW + "|" + ERRORS_BACK);
-            out.add("WEBWAIT|" + DIALOG + "|Oui|" + CLEAR_ERRORS_TEXT + "|" + PAGE_TIMEOUT_MS);
-            out.add("WEBCLICK|" + DIALOG + "|Oui");
+            // Pytanie o wyczyszczenie błędów; lista opróżniona przez „Przetw. ano.” może go nie dać.
+            out.add("WEBPAGE|" + WINDOW + "|" + ANY_PAGE + "|" + BL_SELECTION + "|" + IMPORT_TIMEOUT_MS + "|" + DIALOG + "|"
+                    + CLEAR_ERRORS_TEXT + "|Oui|" + clear);
+            out.add("LABEL|" + clear);
             out.add("SLEEP|" + AFTER_CLEAR_MS);
             out.add("LABEL|" + done);
             out.addAll(openFiles);
@@ -309,6 +325,10 @@ public final class BaseReceiveMacro {
     public static String close(String bonNumber, List<Order> orders, LocalDate today) {
         List<String> out = new ArrayList<>();
         out.add("# Zakończ dostawę z bazy: bon " + bonNumber);
+        // Bon PDF zamknięcia zamykany od razu po każdej dostawie, a spóźniony w trakcie czekania: Mercalys stoi, póki
+        // działa program PDF.
+        out.add("#PDFAUTOCLOSE|" + PDF_WINDOW);
+        out.add("#PDFBATCH|WINCLOSEALL|" + PDF_WINDOW + "|1");
         out.add(ReportSaveMacro.OPEN_LINE);
         orders.forEach(order -> out.add("WEBRESULT|" + order.orderNumber() + "|" + order.supplierCode() + "|"
                 + bonNumber));
@@ -320,7 +340,7 @@ public final class BaseReceiveMacro {
         out.add("WEBCLOSE|" + WINDOW + "|" + GRID + "|" + NUMBER_COLUMN + "|" + IDENTIFICATION_COLUMN + "|" + CLOSE
                 + "|" + DIALOG + "|" + CLOSE_TEXT + "|Oui|" + CLOSE_PRINT + "|" + CLOSE_APPROVE + "|" + FIRST_PAGE + "|"
                 + NEXT_PAGE);
-        out.add("WINCLOSEALL|" + PDF_WINDOW + "|20000");
+        out.add("WINCLOSEALL|" + PDF_WINDOW + "|" + LATE_PDF_MS);
         // Wyjście z Wprowadzania zamówień, jak po zamknięciu faktur. Mercalys po zamknięciu bonów jeszcze pracuje i po
         // cichu odrzuca klik w menu (14.12.2026: zostawał w Zamówieniach), więc klik powtarzany, aż widać menu Artykułu;
         // bez niego makro i tak kończy się bez błędu, bo dostawy są już zakończone.
@@ -344,6 +364,13 @@ public final class BaseReceiveMacro {
     static String notePath(String folder, String bonNumber, String supplierCode) {
         return folder.strip().replaceAll("\\\\+$", "") + "\\BON_" + Itm8Macro.key(bonNumber) + "_" + supplierCode
                 + ".xlsx";
+    }
+
+    /** Pola WEBERRORS dla artykułów niezamówionych; starsze odtwarzacze je pomijają i zatrzymują się na tym błędzie. */
+    private static String unorderedFields(Supplier supplier) {
+        return "|" + String.join("|", UNORDERED_ERROR, UNORDERED_HANDLE, UNORDERED_ORDER, UNORDERED_CREATE,
+                UNORDERED_APPROVE, supplier.code(), supplier.macroName(), ORIGIN, SUPPLIER_CODE, GRID, SUPPLIER_APPROVE,
+                DIALOG, EMPTY_ORDER_TEXT, "Oui");
     }
 
     /** Wiersz pliku bonu dostawcy: nazwa {@code 095_<nr bonu>_00538}, jak w {@link Itm8Macro#collect}. */

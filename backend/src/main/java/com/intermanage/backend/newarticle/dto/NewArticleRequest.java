@@ -16,9 +16,12 @@ import jakarta.validation.constraints.Size;
 /**
  * Kartoteka do założenia. {@code weighed}: towar na wagę, serwer nadaje mu wolny kod 24 ({@code ean} się nie liczy)
  * i zakłada kod PLU w sekcji wagi. {@code depositCode}: kod z listy opakowań zwrotnych, pusty = bez kaucji.
+ * {@code calculationId}: nowy wyrób z kalkulatora cen, zawsze z kodem PLU (na wagę
+ * albo na sztuki, zależnie od kalkulacji).
  */
 public record NewArticleRequest(
         UUID proposalId,
+        UUID calculationId,
         @Size(max = 20) String ean,
         @NotBlank(message = "Podaj nazwę") @Size(max = 30, message = "Nazwa może mieć najwyżej 30 znaków") String name,
         @Size(max = 100, message = "Marka może mieć najwyżej 100 znaków") String brand,

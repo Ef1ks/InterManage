@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useContext, useState } from 'react'
+import { SlidersHorizontalIcon } from 'lucide-react'
 
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
+import { EmbeddedReportContext } from '@/features/sales/embedded-report'
 import { salesPaths } from '@/features/sales/paths'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -39,17 +41,18 @@ export function ReportHeader({
   /** Opis raportu: co liczy i skąd bierze dane. */
   children?: ReactNode
 }) {
+  const embedded = useContext(EmbeddedReportContext)
   return (
     <>
       <span data-wide-page hidden />
-      <BackLink to={back.to}>{back.label}</BackLink>
+      {!embedded && <BackLink to={back.to}>{back.label}</BackLink>}
       <header className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="max-w-3xl min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
             {freshness}
           </div>
-          {children && <p className="text-sm text-pretty text-muted-foreground">{children}</p>}
+          {children && !embedded && <p className="text-sm text-pretty text-muted-foreground">{children}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </header>
@@ -57,7 +60,10 @@ export function ReportHeader({
   )
 }
 
-/** Karta filtrów raportu; {@code hint} to podpowiedź do wybranych filtrów pod nimi. */
+/**
+ * Karta filtrów raportu; {@code hint} to podpowiedź do wybranych filtrów pod nimi. W panelu obok rozmowy z asystentem
+ * filtry są zwinięte: asystent już je ustawił, a osoba czeka na tabelę.
+ */
 export function ReportFilters({
   hint,
   className,
@@ -67,8 +73,27 @@ export function ReportFilters({
   className?: string
   children: ReactNode
 }) {
+  const embedded = useContext(EmbeddedReportContext)
+  const [open, setOpen] = useState(false)
+  if (embedded && !open) {
+    return (
+      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button variant="outline" aria-expanded={false} onClick={() => setOpen(true)}>
+          <SlidersHorizontalIcon data-icon="inline-start" />
+          Zmień filtry
+        </Button>
+        {hint && <div className="min-w-0 flex-1 text-sm text-pretty text-muted-foreground">{hint}</div>}
+      </div>
+    )
+  }
   return (
     <Card className={cn('mb-4 gap-4 p-4', className)}>
+      {embedded && (
+        <Button variant="outline" className="self-start" aria-expanded onClick={() => setOpen(false)}>
+          <SlidersHorizontalIcon data-icon="inline-start" />
+          Zwiń filtry
+        </Button>
+      )}
       {children}
       {hint && <div className="text-sm text-pretty text-muted-foreground">{hint}</div>}
     </Card>

@@ -35,6 +35,7 @@ import com.intermanage.backend.basedelivery.component.BaseDifferences;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryLineResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryResponse;
 import com.intermanage.backend.basedelivery.dto.BaseDeliveryRunResponse;
+import com.intermanage.backend.basedelivery.dto.BaseDeliverySummary;
 import com.intermanage.backend.basedelivery.dto.BaseReceivingResponse;
 import com.intermanage.backend.basedelivery.dto.TemporaryNoteResponse;
 import com.intermanage.backend.basedelivery.entity.BaseDeliveryRun;
@@ -67,7 +68,7 @@ import tools.jackson.databind.json.JsonMapper;
  * „Wprowadź całą dostawę” z bazy bez człowieka. Start: mięso pakowane (rejon {@value #MEAT_REGION}) dostaje ceny
  * z dokumentu (Cena BL, C_Publi) plikiem zmiany cen, który wczytuje makro zmian cen, a artykuły w trwającej promocji
  * makrem ceny zwykłej; warzywa (rejon 14) trafiają do Kontroli cen zakupów świeżych. Potem po kolei: CADBEZP nowych
- * artykułów (spożywka na dostawcę {@value #ARTICLES_SUPPLIER}, alkohol na 88110) wczytany makrem, zbierz brakujące
+ * artykułów (spożywka na dostawcę {@value #BASE_SUPPLIER}, alkohol na 88110) wczytany makrem, zbierz brakujące
  * ITM8 (bez bonu w Obsłudze BL bazy: plik dostawy dla programu sklepu i zbieranie jeszcze raz), uzupełnij ITM8 (gdy
  * były kody), integracja bonów z zapisem bonów Excel; serwer liczy różnice ({@link BaseDifferences}) i bez nich od razu
  * zakańcza dostawy. Różnice, braki bonów albo błąd makra zatrzymują przebieg z opisem: dalej decyduje człowiek w oknie
@@ -83,8 +84,6 @@ public class BaseDeliveryRunService {
     static final String MEAT_REGION = "26";
     private static final String PROTO_LABEL = "Protokoły, zmiany cen, etykiety i zamówienia";
     private static final String BASE_SUPPLIER = "538";
-    /** Dostawca nowych artykułów spożywczych z bazy w CADBEZP (alkohol zostaje na swoim, 88110). */
-    static final String ARTICLES_SUPPLIER = "539";
     private static final String PRODUCT_FILE_LABEL = "Nowe artykuły";
     /** Łączna wartość różnic (zł netto), poniżej której automat kończy dostawę bez zatrzymania. */
     static final BigDecimal SMALL_DIFFERENCES_LIMIT = BigDecimal.ONE;
@@ -164,8 +163,21 @@ public class BaseDeliveryRunService {
         return transaction.execute(status -> response(begin(storeId, deliveryId, user)));
     }
 
+    /** Ręczne „Oznacz jako zakończoną”; w trakcie przebiegu nie, bo jego makra dalej zmieniałyby dostawę. */
+    public BaseDeliverySummary complete(UUID storeId, UUID deliveryId, UUID userId) {
+        return transaction.execute(status -> {
+            if (runs.findFirstByStoreIdAndDeliveryIdOrderByStartedAtDesc(storeId, deliveryId)
+                    .filter(run -> run.getStatus() == BaseDeliveryRun.Status.RUNNING).isPresent()) {
+                throw ApiException.conflict("Dostawa jest teraz wprowadzana na komputerze sklepu. Poczekaj na koniec "
+                        + "albo anuluj makro");
+            }
+            return deliveries.complete(storeId, deliveryId, userId);
+        });
+    }
+
     private BaseDeliveryRun begin(UUID storeId, UUID deliveryId, AppUser user) {
         BaseDeliveryResponse delivery = deliveries.get(storeId, deliveryId);
+        requireOpen(delivery);
         BaseDeliveryRun last = runs.findFirstByStoreIdAndDeliveryIdOrderByStartedAtDesc(storeId, deliveryId)
                 .orElse(null);
         if (last != null && last.getStatus() == BaseDeliveryRun.Status.RUNNING) {
@@ -209,6 +221,13 @@ public class BaseDeliveryRunService {
             run.prices(meat[0], meat[1], vegetables);
         }
         return runs.saveAndFlush(run);
+    }
+
+    /** Dostawy oznaczonej jako zakończona makra nie ruszają, dopóki ktoś nie cofnie oznaczenia. */
+    private static void requireOpen(BaseDeliveryResponse delivery) {
+        if (delivery.completedAt() != null) {
+            throw ApiException.conflict("Dostawa " + delivery.number() + " jest już zakończona");
+        }
     }
 
     // ---------- automat
@@ -349,7 +368,7 @@ public class BaseDeliveryRunService {
     /**
      * Nowe artykuły całego dokumentu (bez artykułu w kartotece i bez szkicu), po jednym na ITM8, jak „Dodaj nowe
      * artykuły” w dostawie z bazy ({@code newArticlesBySupplier} we froncie): osobny CADBEZP na dostawcę, spożywka na
-     * {@value #ARTICLES_SUPPLIER}, alkohol na 88110. Kod wewnętrzny (EAN-13 od 2) i linia bez EAN-u nie są nowe.
+     * {@value #BASE_SUPPLIER}, alkohol na 88110. Kod wewnętrzny (EAN-13 od 2) i linia bez EAN-u nie są nowe.
      */
     private List<ProductFileRequest> newArticles(UUID storeId, BaseDeliveryResponse delivery) {
         Map<String, List<ProductFileRequest.Row>> bySupplier = new LinkedHashMap<>();
@@ -360,8 +379,7 @@ public class BaseDeliveryRunService {
             }
             String supplier = line.supplierCode() == null ? BASE_SUPPLIER
                     : line.supplierCode().strip().replaceFirst("^0+(?=.)", "");
-            bySupplier.computeIfAbsent(BASE_SUPPLIER.equals(supplier) ? ARTICLES_SUPPLIER : supplier,
-                    key -> new ArrayList<>()).add(articleRow(line));
+            bySupplier.computeIfAbsent(supplier, key -> new ArrayList<>()).add(articleRow(line));
         }
         List<ProductFileRequest> requests = new ArrayList<>();
         bySupplier.forEach((code, rows) -> {

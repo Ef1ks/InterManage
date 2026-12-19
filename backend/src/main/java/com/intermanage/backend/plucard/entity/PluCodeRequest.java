@@ -31,6 +31,10 @@ public class PluCodeRequest {
     @Column(name = "proposal_id", updatable = false)
     private UUID proposalId;
 
+    /** Zlecenia z jednego „Tak”: jedno makro PLU, gdy rozliczą się wszystkie ich kody 24. */
+    @Column(name = "batch_id", nullable = false, updatable = false)
+    private UUID batchId;
+
     @Column(nullable = false, length = 13, updatable = false)
     private String itm8;
 
@@ -55,10 +59,21 @@ public class PluCodeRequest {
     @Column(name = "shelf_life_days", updatable = false)
     private Integer shelfLifeDays;
 
+    /** Kod PLU, który już jest na kodzie 24, makro usuwa i zakłada od nowa. */
+    @Column(name = "replace_plu", nullable = false, updatable = false)
+    private boolean replacePlu;
+
     @Column(name = "macro_job_id")
     private UUID macroJobId;
 
     private String failure;
+
+    /** Numer PLU odczytany przez makro; pusty przy gotowym zleceniu = nie udało się go odczytać. */
+    @Column(name = "plu_code", length = 4)
+    private String pluCode;
+
+    @Column(name = "done_at")
+    private Instant doneAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false, updatable = false)
@@ -77,9 +92,11 @@ public class PluCodeRequest {
     protected PluCodeRequest() {
     }
 
-    public PluCodeRequest(UUID storeId, UUID proposalId, String itm8, String name, String scaleEan, UUID codeLinkId,
-            String composition, String producer, String storage, Integer shelfLifeDays, AppUser createdBy) {
+    public PluCodeRequest(UUID storeId, UUID batchId, UUID proposalId, String itm8, String name, String scaleEan,
+            UUID codeLinkId, String composition, String producer, String storage, Integer shelfLifeDays,
+            boolean replacePlu, AppUser createdBy) {
         this.storeId = storeId;
+        this.batchId = batchId;
         this.proposalId = proposalId;
         this.itm8 = itm8;
         this.name = name;
@@ -89,6 +106,7 @@ public class PluCodeRequest {
         this.producer = producer;
         this.storage = storage;
         this.shelfLifeDays = shelfLifeDays;
+        this.replacePlu = replacePlu;
         this.createdBy = createdBy;
     }
 
@@ -106,6 +124,18 @@ public class PluCodeRequest {
     /** Dopięcie kodu 24 albo makro nie wyszło; {@code macroJobId} zostaje (wynik makra przy zleceniu). */
     public void failed(String reason) {
         failure = reason;
+    }
+
+    /** Makro skończyło ten artykuł, także gdy potem stanęło na innym. */
+    public void done(String plu) {
+        pluCode = plu == null || plu.isEmpty() ? null : plu;
+        doneAt = Instant.now();
+        failure = null;
+    }
+
+    /** Makro wycofane z kolejki, zanim ruszyło: zlecenie czeka na nowe. */
+    public void unsent() {
+        macroJobId = null;
     }
 
     /** „Ponów”: zlecenie czeka znowu na dopięcie kodu albo na nowe makro. */
@@ -134,6 +164,10 @@ public class PluCodeRequest {
 
     public UUID getProposalId() {
         return proposalId;
+    }
+
+    public UUID getBatchId() {
+        return batchId;
     }
 
     public String getItm8() {
@@ -168,12 +202,24 @@ public class PluCodeRequest {
         return shelfLifeDays;
     }
 
+    public boolean isReplacePlu() {
+        return replacePlu;
+    }
+
     public UUID getMacroJobId() {
         return macroJobId;
     }
 
     public String getFailure() {
         return failure;
+    }
+
+    public String getPluCode() {
+        return pluCode;
+    }
+
+    public Instant getDoneAt() {
+        return doneAt;
     }
 
     public AppUser getCreatedBy() {

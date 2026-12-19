@@ -171,7 +171,7 @@ export function CalculationsList({ store }: { store: StoreSummary }) {
                   variant={onlyUnlinked ? 'secondary' : 'outline'}
                   aria-pressed={onlyUnlinked}
                   onClick={toggleUnlinked}
-                  title="Wyroby, których nie ma jeszcze w kartotece: wybierz je w kalkulacji, gdy założysz artykuł"
+                  title="Wyroby, których nie ma jeszcze w kartotece: załóż artykuł z kalkulacji albo wybierz go w niej, gdy już jest"
                 >
                   Poza kartoteką ({unlinkedCount})
                 </Button>
@@ -190,7 +190,7 @@ export function CalculationsList({ store }: { store: StoreSummary }) {
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="pl-4">Wyrób</TableHead>
-                  <TableHead className="text-right">Koszt 1 kg</TableHead>
+                  <TableHead className="text-right">Koszt 1 kg / szt.</TableHead>
                   <TableHead className="text-right">Cena sprzedaży</TableHead>
                   <TableHead className="text-right">Na półce</TableHead>
                   <TableHead>Zmieniono</TableHead>
@@ -244,7 +244,10 @@ export function CalculationsList({ store }: { store: StoreSummary }) {
                         <div className="text-xs text-muted-foreground">{describe(calculation)}</div>
                       </TableCell>
                       <TableCell className="text-right">
-                        {formatMoney(isWithoutRecipe(calculation) ? null : calculation.costPerKg)}
+                        {formatMoney(isWithoutRecipe(calculation) ? null : calculation.unitCost)}
+                        {calculation.pieceCount != null && (
+                          <div className="text-xs text-muted-foreground">za sztukę</div>
+                        )}
                         {calculation.missingPriceCount > 0 && (
                           <div className="text-xs text-amber-700 dark:text-amber-400">
                             bez ceny: {calculation.missingPriceCount}
@@ -303,6 +306,7 @@ function describe(calculation: PriceCalculationSummary) {
     calculation.mode === 'PER_BATCH'
       ? `przepis na ${calculation.batchYield != null ? formatQuantity(calculation.batchYield) : '?'} kg`
       : 'skład na 1 kg',
+    calculation.pieceWeight != null && `na sztuki, ok. ${formatQuantity(calculation.pieceWeight)} kg`,
   ]
   return parts.filter(Boolean).join(' · ')
 }

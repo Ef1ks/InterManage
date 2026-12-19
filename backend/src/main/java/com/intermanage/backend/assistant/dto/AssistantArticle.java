@@ -10,7 +10,7 @@ import java.util.List;
  * rejon › rodzina › podrodzina; {@code marginPercent}: marża z ceny sprzedaży i zakupu z kartoteki, od brutto;
  * {@code caseSize}: karton, pusty przy owocach i warzywach (1401); {@code suppliers}: ostatni różni dostawcy z przyjęć;
  * {@code leafletPromotion}, {@code tillPromotion}: ostatnia (też trwająca) gazetka i promocja z kasy; {@code losses}:
- * straty w okresach, o które pytano; {@code store}: inny sklep, z którego są dane, pusty = sklep rozmowy. Czego nie
+ * straty w okresach, o które pytano; {@code pluCode}, {@code scaleCode}: numer PLU wagi i kod 24; {@code store}: inny sklep, z którego są dane, pusty = sklep rozmowy. Czego nie
  * ma, zostaje puste i karta tego nie pokazuje.
  */
 public record AssistantArticle(
@@ -37,7 +37,9 @@ public record AssistantArticle(
         LeafletPromotion leafletPromotion,
         TillPromotion tillPromotion,
         List<Loss> losses,
-        Store store) {
+        Store store,
+        String pluCode,
+        String scaleCode) {
 
     /** Karty zapisane przed dodaniem dostawców i strat nie mają tych list. */
     public AssistantArticle {

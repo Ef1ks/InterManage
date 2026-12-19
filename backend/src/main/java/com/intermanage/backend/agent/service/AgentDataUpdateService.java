@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentMacroJob;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
+import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
 import com.intermanage.backend.agent.repository.StoreAgentRepository;
 import com.intermanage.backend.common.component.StoreTime;
@@ -114,16 +115,21 @@ public class AgentDataUpdateService {
     }
 
     /**
-     * Same multikody po dopięciu kodów w Mercalys (makro {@code CODE_LINK}), bez osoby. Pusta odpowiedź = raport nie ma
-     * ustawień makra.
+     * Same multikody po dopięciu kodów w Mercalys (makro {@code CODE_LINK}, {@code afterJobId}), bez osoby, na tym
+     * samym komputerze. Pusta odpowiedź = raport nie ma ustawień makra albo takie zlecenie już czeka w kolejce
+     * (pobierze też te kody).
      */
     @Transactional
-    public Optional<AgentMacroApi.Job> productCodes(UUID storeId) {
+    public Optional<AgentMacroApi.Job> productCodes(UUID storeId, UUID afterJobId) {
+        if (jobs.findPending(storeId).stream().anyMatch(job -> job.getStatus() == AgentMacroStatus.QUEUED
+                && AgentMacroService.PRODUCT_CODES_REFERENCE.equals(job.getReference()))) {
+            return Optional.empty();
+        }
         ReportMacroResponse macro = reportMacros.build(storeId, List.of(ImportReportKind.PRODUCT_CODES), 1);
         if (macro.reports().isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(macros.dataUpdate(storeId, "Multikody po dopięciu kodów", macro.macro(), 1, null, null));
+        return Optional.of(macros.productCodes(storeId, "Multikody po dopięciu kodów", macro.macro(), afterJobId));
     }
 
     /** Liczba Mercalys naraz dla aktualizacji ze strony: ustawienie sklepu, bez niego 1. */

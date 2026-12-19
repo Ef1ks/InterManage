@@ -8,6 +8,7 @@ import { ApiError, api } from '@/lib/api'
 import type { BaseDelivery } from '@/lib/types'
 
 import { useUnopenedBaseDeliveries } from './api'
+import { CompleteDeliveryButton } from './CompleteDelivery'
 
 type Props = {
   storeId: string
@@ -17,7 +18,7 @@ type Props = {
 
 /**
  * Bony pobrane w tle z portalu, których nikt jeszcze nie wczytał: jeden klik wczytuje bon do tabeli. Bon znika
- * z banera po pierwszym wczytaniu (w każdej przeglądarce sklepu, przez wiadomość na żywo).
+ * z banera po pierwszym wczytaniu albo oznaczeniu jako zakończony (w każdej przeglądarce sklepu, przez wiadomość na żywo).
  */
 export function NewDeliveriesBanner({ storeId, onOpen }: Props) {
   const { data } = useUnopenedBaseDeliveries(storeId)
@@ -46,7 +47,7 @@ export function NewDeliveriesBanner({ storeId, onOpen }: Props) {
       </span>
       <ul className="flex flex-wrap gap-2">
         {data.map((delivery) => (
-          <li key={delivery.id}>
+          <li key={delivery.id} className="flex items-center gap-1">
             <Button
               size="sm"
               loading={opening === delivery.id}
@@ -58,6 +59,13 @@ export function NewDeliveriesBanner({ storeId, onOpen }: Props) {
                 {formatDocumentDate(delivery.deliveryDate)} · {delivery.lineCount} linii
               </span>
             </Button>
+            <CompleteDeliveryButton
+              storeId={storeId}
+              delivery={delivery}
+              size="sm"
+              variant="ghost"
+              disabled={opening !== null}
+            />
           </li>
         ))}
       </ul>

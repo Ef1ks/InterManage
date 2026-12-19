@@ -787,6 +787,7 @@ namespace Intermanage.Collector
             line.Brand = article.Brand;
             line.Region = article.Subfamily.Length >= 2 && Catalog.IsDigits(article.Subfamily.Substring(0, 2))
                 ? article.Subfamily.Substring(0, 2) : "";
+            line.Cadencier = article.Cadencier;
             line.Numerator = match.Numerator;
             line.Denominator = match.Denominator;
             if (line.Code.Length == 0 || line.Ean.Length == 0)

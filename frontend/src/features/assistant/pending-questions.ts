@@ -1,0 +1,92 @@
+import { todayIso } from '@/lib/dates'
+
+import type { AssistantChoice, AssistantMessage, QuestionKind } from './api'
+import type { CodeProposal } from './code-links'
+import type { ArticleProposal } from './new-articles-api'
+import type { PluCode, PluProposal } from './plu-codes'
+import type { PromoProposal } from './promotions'
+import type { SaleFixProposal } from './sale-fixes'
+
+export type PendingQuestion = { messageId: string; kind: QuestionKind } & (
+  | { kind: 'CODES'; proposals: CodeProposal[] }
+  | { kind: 'ARTICLES'; proposals: ArticleProposal[] }
+  | { kind: 'PLU'; proposals: PluProposal[] }
+  | { kind: 'PROMOTIONS'; proposals: PromoProposal[] }
+  | { kind: 'SALE_FIX'; proposals: SaleFixProposal[] }
+  | { kind: 'LABELS'; requests: PluCode[] }
+  | { kind: 'CHOICE'; choice: AssistantChoice }
+)
+
+/** O cenówki pytamy przy świeżo założonych kodach; w starej rozmowie zostaje przycisk w kafelku. */
+const LABELS_WINDOW_MS = 2 * 24 * 60 * 60 * 1000
+
+const IN_PROGRESS = new Set(['LINKING', 'WAITING', 'RUNNING'])
+
+/**
+ * Pytania rozmowy czekające na kliknięcie, od najnowszego. Propozycja powtórzona w nowszej odpowiedzi zastępuje starszą,
+ * a pytanie, na które osoba odpowiedziała „Nie”, nie wraca. Pytanie z odpowiedziami do wyboru żyje do następnej
+ * wiadomości.
+ */
+export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[] {
+  const result: PendingQuestion[] = []
+  const seen = new Set<string>()
+  /** Niezatwierdzone propozycje, których nie ma w nowszej wiadomości (zatwierdzona nowsza też zasłania starszą). */
+  const fresh = <T>(items: T[], key: (item: T) => string, pending: (item: T) => boolean) => {
+    const found = items.filter((item) => pending(item) && !seen.has(key(item)))
+    items.forEach((item) => seen.add(key(item)))
+    return found
+  }
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (message.role !== 'ASSISTANT') continue
+    const messageId = message.id
+    const open = (kind: QuestionKind) => !message.answered.includes(kind)
+
+    if (message.choice && index === messages.length - 1 && open('CHOICE')) {
+      result.push({ messageId, kind: 'CHOICE', choice: message.choice })
+    }
+    const promotions = fresh(
+      message.promoProposals,
+      ({ promotion }) => `promo:${promotion.itm8}`,
+      ({ request, promotion }) => !request && promotion.dateTo >= todayIso(),
+    )
+    if (promotions.length > 0 && open('PROMOTIONS')) {
+      result.push({ messageId, kind: 'PROMOTIONS', proposals: promotions })
+    }
+    const saleFixes = fresh(
+      message.saleFixProposals,
+      ({ fix }) => `fix:${fix.itm8}`,
+      ({ request }) => !request,
+    )
+    if (saleFixes.length > 0 && open('SALE_FIX')) {
+      result.push({ messageId, kind: 'SALE_FIX', proposals: saleFixes })
+    }
+    const codes = fresh(
+      message.codeProposals,
+      (proposal) => `code:${proposal.ean}`,
+      (proposal) => !proposal.link,
+    )
+    if (codes.length > 0 && open('CODES')) result.push({ messageId, kind: 'CODES', proposals: codes })
+    const articles = fresh(
+      message.articleProposals,
+      (proposal) => `article:${proposal.ean ?? `${proposal.name} ${proposal.brand ?? ''}`}`,
+      (proposal) => !proposal.order,
+    )
+    if (articles.length > 0 && open('ARTICLES')) result.push({ messageId, kind: 'ARTICLES', proposals: articles })
+    const plu = fresh(
+      message.pluProposals,
+      (proposal) => `plu:${proposal.itm8}`,
+      (proposal) => !proposal.request,
+    )
+    if (plu.length > 0 && open('PLU')) result.push({ messageId, kind: 'PLU', proposals: plu })
+
+    const requests = message.pluProposals.flatMap(({ request }) => (request ? [request] : []))
+    const done = requests.filter(
+      (request) => request.status === 'DONE' && Date.now() - new Date(request.createdAt).getTime() < LABELS_WINDOW_MS,
+    )
+    if (done.length > 0 && open('LABELS') && !requests.some(({ status }) => IN_PROGRESS.has(status))) {
+      result.push({ messageId, kind: 'LABELS', requests: done })
+    }
+  }
+  return result
+}

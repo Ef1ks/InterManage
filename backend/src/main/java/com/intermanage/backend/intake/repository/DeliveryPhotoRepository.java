@@ -17,7 +17,7 @@ public interface DeliveryPhotoRepository extends JpaRepository<DeliveryPhoto, UU
     @Query("select p from DeliveryPhoto p where p.id = :id and p.storeId = :storeId")
     Optional<DeliveryPhoto> findInStore(UUID storeId, UUID id);
 
-    @Query("select p from DeliveryPhoto p where p.delivery.id in :deliveryIds order by p.createdAt")
+    @Query("select p from DeliveryPhoto p where p.delivery.id in :deliveryIds order by p.createdAt, p.id")
     List<DeliveryPhoto> findByDeliveries(Collection<UUID> deliveryIds);
 
     /** Zdjęcia wysłane, ale nieprzypięte do żadnej dostawy (telefon nie wysłał dostawy) - dane techniczne. */

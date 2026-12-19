@@ -14,6 +14,9 @@ public record BaseDeliveryResponse(
         String fileName,
         Instant uploadedAt,
         String uploadedBy,
+        Instant completedAt,
+        /** Kto oznaczył jako zakończony ({@code null} przy {@code completedAt} = makro zamknęło zamówienia). */
+        String completedBy,
         List<Carrier> carriers,
         List<BaseDeliveryLineResponse> lines) {
 

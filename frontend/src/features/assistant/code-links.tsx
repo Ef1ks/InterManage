@@ -23,6 +23,7 @@ import { ApiError, api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 import { CodeLinkArticleDialog } from './CodeLinkArticleDialog'
+import { QuestionPanel } from './question-panel'
 
 /** Zatwierdzone dopięcie kodu EAN do artykułu; kod w Mercalys dopisuje makro na komputerze sklepu. */
 export type ProductCodeLink = {
@@ -139,31 +140,23 @@ function useCodeLinkActions(storeId: string) {
   return { create, retry, cancel, done }
 }
 
-/**
- * Pytania pod odpowiedzią asystenta. Kody jeszcze niezatwierdzone są w jednym kafelku „Dopiąć kod?” (przy kilku
- * propozycjach tego samego kodu z wyborem artykułu) z jednym „Tak, dopnij”: zapisuje zlecenia wszystkich kodów i od razu
- * zleca jedno makro na komputer sklepu. Zatwierdzone kody mają swój kafelek ze stanem dopięcia. Zatwierdza edycja
- * Wprowadzania danych, reszta widzi pytanie i stan.
- */
-export function CodeProposals({ storeId, proposals }: { storeId: string; proposals: CodeProposal[] }) {
-  const byEan = new Map<string, CodeProposal[]>()
-  proposals.forEach((proposal) => byEan.set(proposal.ean, [...(byEan.get(proposal.ean) ?? []), proposal]))
-  const groups = [...byEan.entries()].map(([ean, group]) => ({
-    ean,
-    proposals: group,
-    link: group.find((proposal) => proposal.link)?.link ?? null,
-  }))
-  const pending = groups.filter((group) => !group.link)
-  return (
-    <>
-      {groups.map((group) =>
-        group.link ? (
-          <LinkedCode key={group.ean} storeId={storeId} ean={group.ean} proposals={group.proposals} link={group.link} />
-        ) : null,
-      )}
-      {pending.length > 0 && <CodeQuestion storeId={storeId} groups={pending} />}
-    </>
-  )
+type CodeGroup = { ean: string; proposals: CodeProposal[] }
+
+/** Propozycje tego samego kodu razem: osoba wybiera z nich jeden artykuł. */
+function byCode(proposals: CodeProposal[]): CodeGroup[] {
+  const groups = new Map<string, CodeProposal[]>()
+  proposals.forEach((proposal) => groups.set(proposal.ean, [...(groups.get(proposal.ean) ?? []), proposal]))
+  return [...groups.entries()].map(([ean, group]) => ({ ean, proposals: group }))
+}
+
+/** Zatwierdzone kody w rozmowie ze stanem dopięcia; pytanie o niezatwierdzone jest nad polem tekstu. */
+export function CodeTiles({ storeId, proposals }: { storeId: string; proposals: CodeProposal[] }) {
+  return byCode(proposals).map((group) => {
+    const link = group.proposals.find((proposal) => proposal.link)?.link
+    return link ? (
+      <LinkedCode key={group.ean} storeId={storeId} ean={group.ean} proposals={group.proposals} link={link} />
+    ) : null
+  })
 }
 
 function LinkedCode({
@@ -193,16 +186,27 @@ function LinkedCode({
   )
 }
 
-type PendingCode = { ean: string; proposals: CodeProposal[] }
-
-function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCode[] }) {
+/**
+ * „Dopiąć kod?” nad polem tekstu: wszystkie kody odpowiedzi razem (przy kilku propozycjach kodu wybór artykułu) i jedno
+ * „Tak, dopnij”, które zleca jedno makro. Zatwierdza edycja Wprowadzania danych.
+ */
+export function CodeQuestion({
+  storeId,
+  proposals,
+  onDecline,
+}: {
+  storeId: string
+  proposals: CodeProposal[]
+  onDecline: () => void
+}) {
+  const groups = byCode(proposals)
   const canEdit = useCan('DATA_ENTRY', 'EDIT')
   const actions = useCodeLinkActions(storeId)
   const [chosen, setChosen] = useState<Record<string, string>>({})
-  const pick = (group: PendingCode) =>
+  const pick = (group: CodeGroup) =>
     group.proposals.find((proposal) => proposal.itm8 === chosen[group.ean]) ?? group.proposals[0]
-  const noDeposit = (group: PendingCode) => group.proposals.some((proposal) => proposal.noDeposit)
-  const traits = (group: PendingCode): CodeTraits => ({ ...pick(group), noDeposit: noDeposit(group) })
+  const noDeposit = (group: CodeGroup) => group.proposals.some((proposal) => proposal.noDeposit)
+  const traits = (group: CodeGroup): CodeTraits => ({ ...pick(group), noDeposit: noDeposit(group) })
   const promo = groups.every((group) => group.proposals.every((proposal) => proposal.priceFactor !== null))
 
   const many = groups.length > 1
@@ -226,11 +230,40 @@ function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCod
         : 'Dopiąć kod?'
 
   return (
-    <section aria-label={many ? 'Dopięcie kodów' : `Dopięcie kodu ${groups[0].ean}`} className={TILE}>
-      <h3 className="font-medium text-pretty">{title}</h3>
+    <QuestionPanel
+      title={title}
+      onDecline={onDecline}
+      actions={
+        canEdit && (
+          <Button
+            loading={actions.create.isPending}
+            onClick={() =>
+              actions.create.mutate(
+                groups.map((group) => ({
+                  itm8: pick(group).itm8,
+                  ean: group.ean,
+                  noDeposit: noDeposit(group),
+                  salePack: pick(group).salePack,
+                  priceFactor: pick(group).priceFactor,
+                })),
+              )
+            }
+          >
+            {promo ? (many ? 'Tak, dodaj wszystkie' : 'Tak, dodaj') : many ? 'Tak, dopnij wszystkie' : 'Tak, dopnij'}
+          </Button>
+        )
+      }
+      note={
+        canEdit
+          ? many
+            ? 'Komputer sklepu dopisze wszystkie kody w Mercalys jednym makrem, wydrukuje oczekujące etykiety, wyśle ceny na kasy i pobierze multikody.'
+            : 'Komputer sklepu dopisze kod w Mercalys, wydrukuje oczekujące etykiety, wyśle ceny na kasy i pobierze multikody.'
+          : `${many ? 'Kody' : 'Kod'} ${promo ? 'dodaje' : 'dopina'} osoba z edycją Wprowadzania danych.`
+      }
+    >
       {article ? (
         <>
-          <div className="mt-1 grid gap-1">
+          <div className="grid gap-1">
             {groups.map((group) => (
               <CodeLine key={group.ean} ean={group.ean} traits={traits(group)} />
             ))}
@@ -238,9 +271,9 @@ function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCod
           <ArticleLine article={article} className="mt-2" />
         </>
       ) : (
-        <div className={cn(many && 'mt-3 divide-y rounded-lg border')}>
+        <div className={cn(many && 'divide-y rounded-lg border bg-background dark:bg-input/20')}>
           {groups.map((group) => (
-            <div key={group.ean} className={cn(many ? 'px-3 py-2.5' : 'mt-1')}>
+            <div key={group.ean} className={cn(many && 'px-3 py-2.5')}>
               <CodeLine ean={group.ean} traits={traits(group)} />
               {group.proposals.length > 1 ? (
                 <RadioGroup
@@ -266,36 +299,7 @@ function CodeQuestion({ storeId, groups }: { storeId: string; groups: PendingCod
           ))}
         </div>
       )}
-      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        {canEdit ? (
-          <Button
-            loading={actions.create.isPending}
-            onClick={() =>
-              actions.create.mutate(
-                groups.map((group) => ({
-                  itm8: pick(group).itm8,
-                  ean: group.ean,
-                  noDeposit: noDeposit(group),
-                  salePack: pick(group).salePack,
-                  priceFactor: pick(group).priceFactor,
-                })),
-              )
-            }
-          >
-            {promo ? (many ? 'Tak, dodaj wszystkie' : 'Tak, dodaj') : many ? 'Tak, dopnij wszystkie' : 'Tak, dopnij'}
-          </Button>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {many ? 'Kody' : 'Kod'} {promo ? 'dodaje' : 'dopina'} osoba z edycją Wprowadzania danych.
-          </p>
-        )}
-        <p className="max-w-md text-xs text-muted-foreground">
-          {many
-            ? 'Komputer sklepu dopisze wszystkie kody w Mercalys jednym makrem, wydrukuje oczekujące etykiety, wyśle ceny na kasy i pobierze multikody.'
-            : 'Komputer sklepu dopisze kod w Mercalys, wydrukuje oczekujące etykiety, wyśle ceny na kasy i pobierze multikody.'}
-        </p>
-      </div>
-    </section>
+    </QuestionPanel>
   )
 }
 

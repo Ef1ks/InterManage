@@ -1,22 +1,24 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useContext, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { useCurrentUser } from '@/features/auth/api'
 import type { StoreSummary } from '@/lib/types'
+import { WindowStoreContext } from '@/lib/window-store'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { persistCurrentStoreId, setCurrentStore } from '@/store/uiSlice'
 
 /**
- * Sklep, na którym teraz pracujemy. Gdy zapamiętany sklep przestał być dostępny (odebrany dostęp, wyłączony),
+ * Sklep, na którym teraz pracujemy (na stronie: sklep jej karty). Gdy zapamiętany sklep przestał być dostępny (odebrany dostęp, wyłączony),
  * wracamy do pierwszego z listy. `null` = użytkownik nie ma dostępu do żadnego sklepu.
  */
 export function useCurrentStore(): StoreSummary | null {
   const me = useCurrentUser()
-  const currentStoreId = useAppSelector((state) => state.ui.currentStoreId)
+  const appStoreId = useAppSelector((state) => state.ui.currentStoreId)
+  const currentStoreId = useContext(WindowStoreContext) ?? appStoreId
   return me.stores.find((store) => store.id === currentStoreId) ?? me.stores[0] ?? null
 }
 
-/** Przełącza sklep bieżącej karty aplikacji (karta zapamiętuje go w `AppWindowsBar`). Stała funkcja, bezpieczna w zależnościach efektów. */
+/** Przełącza sklep bieżącej karty aplikacji (karta zapamiętuje go w `useAppWindows`). Stała funkcja, bezpieczna w zależnościach efektów. */
 export function useSelectStore() {
   const dispatch = useAppDispatch()
   return useCallback(

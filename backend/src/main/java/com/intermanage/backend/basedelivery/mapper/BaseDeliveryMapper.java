@@ -26,9 +26,11 @@ import com.intermanage.backend.dataentry.dto.CatalogProduct;
 public interface BaseDeliveryMapper {
 
     @Mapping(target = "uploadedBy", source = "uploadedBy.displayName")
+    @Mapping(target = "completedBy", source = "completedBy.displayName")
     BaseDeliverySummary toSummary(BaseDelivery delivery);
 
     @Mapping(target = "uploadedBy", source = "delivery.uploadedBy.displayName")
+    @Mapping(target = "completedBy", source = "delivery.completedBy.displayName")
     @Mapping(target = "carriers", source = "carriers")
     @Mapping(target = "lines", source = "lines")
     BaseDeliveryResponse toResponse(BaseDelivery delivery, List<BaseDeliveryResponse.Carrier> carriers,

@@ -155,6 +155,20 @@ public class BaseDeliveryController {
         return runs.start(storeId, id, principal.getId());
     }
 
+    /** Dostawa wprowadzona i zamknięta poza makrem: nie czeka już na wczytanie ani na makra. */
+    @PutMapping("/base-deliveries/{id}/completed")
+    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    public BaseDeliverySummary complete(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return runs.complete(storeId, id, principal.getId());
+    }
+
+    @DeleteMapping("/base-deliveries/{id}/completed")
+    @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")
+    public BaseDeliverySummary reopen(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return deliveries.reopen(storeId, id);
+    }
+
     /** Numer zamówienia wpisany ręcznie; makra zleca {@code DATA_ENTRY:EDIT}, więc numer też. */
     @PutMapping("/base-deliveries/{id}/receiving/order")
     @PreAuthorize("hasAuthority('DATA_ENTRY:EDIT') and @storeAccess.canAccess(authentication, #storeId)")

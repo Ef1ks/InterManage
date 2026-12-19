@@ -175,7 +175,7 @@ function ArticleForm({
         </FormNote>
       ) : (
         <FormNote icon={<TriangleAlertIcon aria-hidden />}>
-          Na liście dostawców sklepu nie ma dostawcy 539, więc pliku nie da się przygotować. Wgraj listę dostawców.
+          Na liście dostawców sklepu nie ma dostawcy 538, więc pliku nie da się przygotować. Wgraj listę dostawców.
         </FormNote>
       )}
 

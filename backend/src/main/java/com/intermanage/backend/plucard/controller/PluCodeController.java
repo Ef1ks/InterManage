@@ -1,5 +1,6 @@
 package com.intermanage.backend.plucard.controller;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -12,8 +13,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.plucard.dto.PluCodeBatchRequest;
 import com.intermanage.backend.plucard.dto.PluCodeCreateRequest;
 import com.intermanage.backend.plucard.dto.PluCodeResponse;
+import com.intermanage.backend.plucard.dto.PluCodeRetryRequest;
 import com.intermanage.backend.plucard.service.PluCodeService;
 
 import jakarta.validation.Valid;
@@ -47,6 +50,20 @@ public class PluCodeController {
     public PluCodeResponse create(@PathVariable UUID storeId, @Valid @RequestBody PluCodeCreateRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.create(storeId, request, principal.getId());
+    }
+
+    @PostMapping("/batch")
+    @PreAuthorize(EDIT)
+    public List<PluCodeResponse> createAll(@PathVariable UUID storeId, @Valid @RequestBody PluCodeBatchRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.createAll(storeId, request.items(), principal.getId());
+    }
+
+    @PostMapping("/retry")
+    @PreAuthorize(EDIT)
+    public List<PluCodeResponse> retryAll(@PathVariable UUID storeId, @Valid @RequestBody PluCodeRetryRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.retryAll(storeId, request.ids(), principal.getId());
     }
 
     @PostMapping("/{id}/retry")

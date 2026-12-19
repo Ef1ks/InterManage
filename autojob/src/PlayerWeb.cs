@@ -71,6 +71,7 @@ sealed partial class Player
         UiNode.WaitAfterInput();
         var deadline = Tick + timeoutMs;
         var windowFound = false;
+        var refused = "";
         while (true)
         {
             foreach (var hwnd in Win.List(title))
@@ -80,7 +81,10 @@ sealed partial class Player
                 {
                     var element = item.Element;
                     if (Com.Truthy(element, "disabled") || !Html.IsShown(element))
+                    {
+                        refused = "jest nieaktywny albo niewidoczny";
                         continue;
+                    }
                     if (onlyTick && Com.Truthy(element, "checked"))
                         return "";
                     Activate(hwnd);
@@ -89,13 +93,18 @@ sealed partial class Player
                         Html.ClickWithoutWaiting(item.Doc, element);
                         return "";
                     }
-                    catch { }
+                    catch (Exception problem) when (problem is not MacroStopped)
+                    {
+                        refused = "nie przyjął kliknięcia: " + problem.Message;
+                    }
                 }
             }
             if (Tick >= deadline)
                 break;
             Pause(100);
         }
+        if (refused != "")
+            return "Przycisk \"" + button + "\" w oknie \"" + title + "\" " + refused + ".";
         return windowFound
             ? "Nie ma przycisku \"" + button + "\" w oknie \"" + title + "\"."
             : "Nie pojawiło się okno \"" + title + "\".";
@@ -401,6 +410,8 @@ sealed partial class Player
     /// </summary>
     string TickAfterReload(string title, string box, int timeoutMs, bool marked)
     {
+        if (IsNewWindow(title))
+            return TickInNewWindow(title, box, timeoutMs);
         var deadline = Tick + timeoutMs;
         var reloaded = marked && WaitForReload(title, box, 5000);
         var checks = reloaded ? 1 : 4;
@@ -418,6 +429,52 @@ sealed partial class Player
                 return "";
             if (Tick >= deadline)
                 return "Pole \"" + box + "\" nie zostaje zaznaczone.";
+        }
+    }
+
+    /// <summary>
+    /// Zaznaczenie pola panelu w nowym oknie. Spóźniony bon PDF poprzedniej dostawy zatrzymuje stronę (Mercalys czeka na
+    /// koniec programu PDF), więc przy #PDFAUTOCLOSE jest zamykany także tutaj. Klik przez dostępność wysłany do stojącej
+    /// strony czeka w kolejce, dlatego następny dopiero po 3 s bez skutku, a co trzeci idzie prawdziwą myszą. Pole ma zostać
+    /// zaznaczone przez 4 s, bo przeładowanie po otwarciu panelu kasuje zaznaczenie.
+    /// </summary>
+    string TickInNewWindow(string title, string box, int timeoutMs)
+    {
+        var deadline = Tick + timeoutMs;
+        var clicks = 0;
+        var clickedAt = -3000L;
+        var tickedAt = -1L;
+        var last = "";
+        while (true)
+        {
+            deadline += AutoClosePdfs();
+            if (IsTicked(title, box))
+            {
+                if (tickedAt < 0)
+                    tickedAt = Tick;
+                if (Tick - tickedAt >= 4000)
+                    return "";
+            }
+            else
+            {
+                tickedAt = -1;
+                if (Tick - clickedAt >= 3000)
+                {
+                    var mouse = clicks % 3 == 2;
+                    var problem = mouse ? WebMouse(title, box, 0) : WebClick(title, box, 0, true);
+                    if (problem == "")
+                        clickedAt = Tick;
+                    // Nieudany klik też się liczy: pole, które odrzuca dostępność, ma dostać mysz.
+                    if (problem == "" || PagesWith(title, box).Count > 0)
+                        clicks++;
+                    if (problem != last)
+                        UiTrace.Add("pole " + box + (mouse ? " (mysz)" : "") + ": " + (problem == "" ? "kliknięte" : problem));
+                    last = problem;
+                }
+            }
+            if (Tick >= deadline)
+                return "Pole \"" + box + "\" nie zostaje zaznaczone (prób: " + clicks + "). " + last + OpenPages(title);
+            Pause(300);
         }
     }
 
@@ -492,7 +549,10 @@ sealed partial class Player
             if (WebWait(step.Title, step.Close, "", 500) == "" && GridCell(step, order, step.NumberColumn) == "?")
                 return "";
             if (Tick >= deadline)
-                return "Dostawa nie zniknęła z listy po zatwierdzeniu.";
+                return "Dostawa nie zniknęła z listy po zatwierdzeniu." + (!IsNewWindow(step.Title) ? ""
+                    : " Panel zamknięcia " + (PagesWith(step.Title, step.Tick).Count == 0 ? "jest zamknięty."
+                        : "jest dalej otwarty, pole wydruku " + (IsTicked(step.Title, step.Tick) ? "zaznaczone." : "niezaznaczone."))
+                    + OpenPages(step.Title));
             Pause(300);
         }
     }
@@ -790,7 +850,7 @@ sealed partial class Player
                 }
             }
             if (Tick >= deadline)
-                return "Nie pojawiła się strona \"" + address + "\" z elementem \"" + element + "\".";
+                return "Nie pojawiła się strona \"" + address + "\" z elementem \"" + element + "\"." + (timeoutMs > 0 ? OpenPages(title) : "");
             Pause(100);
         }
     }
@@ -820,7 +880,14 @@ sealed partial class Player
         shown = "";
         foreach (var hwnd in Win.List(title))
         {
-            foreach (var item in Html.FindElements(Html.Documents(hwnd), button))
+            var docs = Html.Documents(hwnd);
+            var buttons = Html.FindElements(docs, button);
+            // Nowe okno: komunikat po integracji (zintegrowane i błędy) zatrzymał makro (19.12.2026), więc zwykły
+            // komunikat poznajemy po tym, że nie jest pytaniem, a nie tylko po adresie i napisie przycisku.
+            var alert = Ahk.Eq(button, "Fermer") && UiDialog.Is(hwnd) && !UiDialog.IsQuestion(docs);
+            if (alert && buttons.Count == 0 && UiDialog.CloseButton(docs) is { } close)
+                buttons.Add(close);
+            foreach (var item in buttons)
             {
                 if (!Html.PageLoaded(item.Doc))
                     continue;
@@ -829,7 +896,7 @@ sealed partial class Player
                 // Nowe okno koduje spacje i polskie litery przez %, dawne przez +.
                 var url = Uri.UnescapeDataString(Html.Url(item.Doc).Replace("+", " "));
                 // Komunikat z „Fermer” to w nowym oknie DialogAlert.aspx; makra z serwera pytają o dawną nazwę BoiteAlerte.
-                if (Ahk.Has(url, "DialogAlert.aspx"))
+                if (alert || Ahk.Has(url, "DialogAlert.aspx"))
                     url += " BoiteAlerte.aspx";
                 var matched = false;
                 foreach (var piece in expected.Split(';'))
@@ -860,7 +927,7 @@ sealed partial class Player
             if (problem != "")
                 return problem;
             if (Tick >= deadline)
-                return "Nie pojawiło się okno komunikatu \"" + expected + "\".";
+                return "Nie pojawiło się okno komunikatu \"" + expected + "\"." + OpenPages("Mercalys");
             Pause(100);
         }
     }

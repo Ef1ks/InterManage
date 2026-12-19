@@ -350,6 +350,11 @@ public class Product {
         return depositCode;
     }
 
+    /** JMSP: 1 = na sztuki, 2 = na wagę. */
+    public Short getSaleUnitCode() {
+        return saleUnitCode;
+    }
+
     /** Kod przejścia na kasy z raportu kartoteki (KASA): {@value #TILL_BLOCKED} = brak przejścia do kasy. */
     public Short getTillCode() {
         return tillCode;

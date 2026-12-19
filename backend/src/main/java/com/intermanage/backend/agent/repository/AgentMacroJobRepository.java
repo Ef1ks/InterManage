@@ -69,6 +69,13 @@ public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UU
             order by j.createdAt, j.id""")
     List<AgentMacroJob> findQueuedForUpdate(UUID storeId);
 
+    /** Makra, po których dostawcy bazy mogą mieć jeszcze Pochodz. 2 (także trwające), od najstarszego. */
+    @Query("""
+            select j from AgentMacroJob j
+            where j.store.id = :storeId and j.originChangedAt is not null and j.originRestoredAt is null
+            order by j.originChangedAt""")
+    List<AgentMacroJob> findOriginPending(UUID storeId);
+
     /** Id zleceń w kolejce sklepu po kolei (do miejsca w kolejce). */
     @Query("""
             select j.id from AgentMacroJob j

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -59,7 +60,7 @@ public class ProductCodeLinkMacroService {
 
     private static final Logger log = LoggerFactory.getLogger(ProductCodeLinkMacroService.class);
     /** Dostawca artykułów zakładanych bez faktury (jak nowe artykuły spożywcze z dostawy z bazy). */
-    static final String ARTICLE_SUPPLIER = "539";
+    static final String ARTICLE_SUPPLIER = "538";
     private static final String FILE_LABEL = "Nowe i zmienione artykuły";
     private static final int SIBLING_LIMIT = 12;
     private static final int EAN_LENGTH = 13;
@@ -128,6 +129,13 @@ public class ProductCodeLinkMacroService {
 
     /** „Ponów”: nieudany kod jeszcze raz do makra. */
     public ProductCodeLinkResponse retry(UUID storeId, UUID id, UUID userId) {
+        requeue(storeId, id);
+        start(storeId, userId);
+        return codeLinks.get(storeId, id);
+    }
+
+    /** Nieudany kod wraca do czekających, bez zlecania makra ({@link #start}); 409, gdy nie czeka na ponowienie. */
+    public void requeue(UUID storeId, UUID id) {
         transaction.executeWithoutResult(status -> {
             ProductCodeLink link = active(storeId, id);
             if (link.getJobId() != null) {
@@ -138,8 +146,6 @@ public class ProductCodeLinkMacroService {
             }
             link.queued(null);
         });
-        start(storeId, userId);
-        return codeLinks.get(storeId, id);
     }
 
     /**
@@ -147,6 +153,14 @@ public class ProductCodeLinkMacroService {
      * przyjmie (wyłączone makra z przeglądarki, brak agenta), zostaje z powodem do „Ponów”.
      */
     public void start(UUID storeId, UUID userId) {
+        start(storeId, userId, Set.of());
+    }
+
+    /**
+     * {@code pricesLater}: kody, po których zaraz idzie makro PLU z etykietami i cenami na kasy. Makro samych takich
+     * kodów ich nie wysyła, żeby przy kilku artykułach szły raz, na końcu.
+     */
+    public void start(UUID storeId, UUID userId, Set<UUID> pricesLater) {
         try {
             transaction.executeWithoutResult(status -> {
                 // Dwa „Tak” naraz nie zlecą tego samego kodu dwa razy.
@@ -178,8 +192,10 @@ public class ProductCodeLinkMacroService {
                                     link.isNoDeposit(), link.getSalePack(), link.getPriceFactor())).toList());
                 }).toList();
                 int count = grouped.values().stream().mapToInt(List::size).sum();
+                boolean sendPrices = grouped.values().stream().flatMap(List::stream)
+                        .anyMatch(link -> !pricesLater.contains(link.getId()));
                 AgentMacroApi.Job job = macros.codeLinks(storeId, title(grouped.values()), ProductCodeLinkMacro
-                        .build(items), count, userId);
+                        .build(items, sendPrices), count, userId);
                 grouped.values().forEach(group -> group.forEach(link -> link.queued(job.id())));
             });
         } catch (ApiException e) {
@@ -265,7 +281,7 @@ public class ProductCodeLinkMacroService {
         }
         if (linked[0]) {
             try {
-                dataUpdates.productCodes(event.storeId());
+                dataUpdates.productCodes(event.storeId(), event.jobId());
             } catch (ApiException e) {
                 log.info("Multikody po dopięciu kodów w sklepie {} nie ruszyły: {}", event.storeId(), e.getMessage());
             }
@@ -331,7 +347,7 @@ public class ProductCodeLinkMacroService {
         });
     }
 
-    /** Plik CADBEZP z artykułem na dostawcę 539 i cenami od pracownika; wczytuje go makro nowych artykułów. */
+    /** Plik CADBEZP z artykułem na dostawcę 538 i cenami od pracownika; wczytuje go makro nowych artykułów. */
     public ProductCodeLinkResponse createArticle(UUID storeId, UUID id, CodeLinkArticleRequest request,
             UUID userId) {
         if (!agents.enabled(storeId)) {

@@ -29,13 +29,22 @@ import com.intermanage.backend.newarticle.service.NewArticleService;
 
 import jakarta.validation.Valid;
 
-/** Zakładanie kartoteki towaru bez faktury, z kaucją albo kodem PLU (propozycja asystenta). */
+/**
+ * Zakładanie kartoteki towaru bez faktury, z kaucją albo kodem PLU: z propozycji asystenta (DATA_ENTRY) albo nowego
+ * wyrobu z kalkulatora cen (wystarcza DELI_PRICES, ale tylko do zleceń z kalkulacji).
+ */
 @RestController
 @RequestMapping("/api/stores/{storeId}/new-articles")
 public class NewArticleController {
 
     private static final String VIEW = "hasAuthority('DATA_ENTRY:VIEW') and " + Access.STORE;
-    private static final String EDIT = "hasAuthority('DATA_ENTRY:EDIT') and " + Access.STORE;
+
+    private static final String LIST = "(hasAuthority('DATA_ENTRY:VIEW')"
+            + " or hasAuthority('DELI_PRICES:VIEW') and #calculationId != null) and " + Access.STORE;
+    private static final String EDIT_REQUEST = "(hasAuthority('DATA_ENTRY:EDIT')"
+            + " or hasAuthority('DELI_PRICES:EDIT') and #request.calculationId() != null) and " + Access.STORE;
+    private static final String EDIT_ORDER = "(hasAuthority('DATA_ENTRY:EDIT') or hasAuthority('DELI_PRICES:EDIT')"
+            + " and @newArticleService.fromCalculation(#storeId, #id)) and " + Access.STORE;
 
     private final NewArticleService service;
     private final NewArticleDraftService drafts;
@@ -45,15 +54,17 @@ public class NewArticleController {
         this.drafts = drafts;
     }
 
+    /** {@code calculationId}: tylko zlecenie tej kalkulacji (najwyżej jedno). */
     @GetMapping
-    @PreAuthorize(VIEW)
-    public List<NewArticleResponse> list(@PathVariable UUID storeId) {
-        return service.list(storeId);
+    @PreAuthorize(LIST)
+    public List<NewArticleResponse> list(@PathVariable UUID storeId,
+            @RequestParam(required = false) UUID calculationId) {
+        return calculationId == null ? service.list(storeId) : service.forCalculation(storeId, calculationId);
     }
 
     /** Wypełniony formularz; EDIT, bo propozycja AI kosztuje. */
     @PostMapping("/draft")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_REQUEST)
     public NewArticleDraft draft(@PathVariable UUID storeId, @Valid @RequestBody NewArticleDraftRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return drafts.draft(storeId, principal, request);
@@ -67,7 +78,7 @@ public class NewArticleController {
     }
 
     @PostMapping
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_REQUEST)
     @ResponseStatus(HttpStatus.CREATED)
     public NewArticleResponse create(@PathVariable UUID storeId, @Valid @RequestBody NewArticleRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -75,21 +86,21 @@ public class NewArticleController {
     }
 
     @PostMapping("/{id}/retry")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_ORDER)
     public NewArticleResponse retry(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.retry(storeId, id, principal.getId());
     }
 
     @PostMapping("/{id}/confirm")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_ORDER)
     public NewArticleResponse confirm(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.confirm(storeId, id, principal.getId());
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_ORDER)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancel(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
@@ -97,7 +108,7 @@ public class NewArticleController {
     }
 
     @PostMapping("/{id}/restore")
-    @PreAuthorize(EDIT)
+    @PreAuthorize(EDIT_ORDER)
     public NewArticleResponse restore(@PathVariable UUID storeId, @PathVariable UUID id) {
         return service.restore(storeId, id);
     }

@@ -12,10 +12,10 @@ import {
   StarOffIcon,
   XIcon,
 } from 'lucide-react'
-import { useLocation, useNavigate, useNavigationType } from 'react-router'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
-import { locate, pageKey, useNavGroups } from '@/components/layout/navigation'
+import { locate, useNavGroups } from '@/components/layout/navigation'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import {
   DropdownMenu,
@@ -26,26 +26,19 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { useCurrentUser } from '@/features/auth/api'
-import { STORE_PARAM, storeLabel, useCurrentStore, useSelectStore } from '@/features/stores/current-store'
+import { storeLabel } from '@/features/stores/current-store'
+import {
+  type AppWindow,
+  type AppWindowsController,
+  MAX_WINDOWS,
+  pathOf,
+  save,
+  wideScreen,
+} from '@/features/windows/use-app-windows'
 import { cn } from '@/lib/utils'
-import { recordWindowVisit, setActiveWindow } from '@/lib/window-history'
 
-const MAX_WINDOWS = 10
-/** Karta nieotwierana tak długo zamyka się sama (bieżąca nigdy). */
-const EXPIRE_MS = 2 * 60 * 60 * 1000
-const CHECK_MS = 60 * 1000
-const STORAGE_KEY = 'intermanage.windows'
 const FAVORITES_KEY = 'intermanage.favorites'
 const MAX_FAVORITES = 20
-/** Karty działają od md, tam gdzie widać ich pasek. */
-const WIDE_SCREEN = '(min-width: 48rem)'
-
-/**
- * Karta = jedna strona aplikacji (`page` z `pageKey`) z ostatnim adresem, na którym była (filtry, podstrona), i ze
- * swoim sklepem (`storeId`, `null` = jeszcze nieprzypisany, dostanie bieżący).
- */
-type AppWindow = { id: string; page: string; url: string; seenAt: number; storeId: string | null }
-
 /** Zakładka w pasku ulubionych: adres z filtrami i nazwa (na start nazwa strony, do zmiany). */
 type Favorite = { id: string; url: string; label: string }
 
@@ -67,122 +60,6 @@ function loadFavorites(key: string): Favorite[] {
       .slice(0, MAX_FAVORITES)
   } catch {
     return []
-  }
-}
-
-const pathOf = (url: string) => url.split(/[?#]/)[0]
-
-/** Karty i ta, która jest teraz otwarta (po id, bo jedna strona może mieć kilka kart). */
-type WindowsState = { windows: AppWindow[]; activeId: string | null }
-
-/** Karty nieotwierane od 2 godzin wypadają; bieżąca zostaje zawsze. */
-function withoutExpired(state: WindowsState, now: number): WindowsState {
-  const kept = state.windows.filter((item) => item.id === state.activeId || now - item.seenAt < EXPIRE_MS)
-  return kept.length === state.windows.length ? state : { ...state, windows: kept }
-}
-
-/**
- * Nowa karta z adresem, wstawiona za kartą `afterId` (bez niej na końcu). Gdy kart jest już najwięcej, nowa zajmuje
- * miejsce karty najdawniej oglądanej (nigdy bieżącej).
- */
-function withNewWindow(
-  state: WindowsState,
-  created: AppWindow,
-  { afterId = null, activate }: { afterId?: string | null; activate: boolean },
-): WindowsState {
-  let windows = state.windows
-  if (windows.length >= MAX_WINDOWS) {
-    const candidates = windows.filter((item) => item.id !== state.activeId && item.id !== afterId)
-    if (candidates.length === 0) return state
-    const oldest = candidates.reduce((old, other) => (other.seenAt < old.seenAt ? other : old))
-    windows = windows.filter((item) => item !== oldest)
-  }
-  const index = afterId ? windows.findIndex((item) => item.id === afterId) : -1
-  const next =
-    index < 0 ? [...windows, created] : [...windows.slice(0, index + 1), created, ...windows.slice(index + 1)]
-  return { windows: next, activeId: activate ? created.id : state.activeId }
-}
-
-const newWindow = (url: string, now: number, storeId: string | null = null): AppWindow => ({
-  id: crypto.randomUUID(),
-  page: pageKey(pathOf(url)),
-  url,
-  seenAt: now,
-  storeId,
-})
-
-/** Sklep wskazany w adresie (`?w_sklepie=`), np. odnośnik zadania otwarty w nowej karcie. */
-function storeInUrl(url: string): string | null {
-  const query = url.split('#')[0].split('?')[1]
-  return query ? new URLSearchParams(query).get(STORE_PARAM) : null
-}
-
-/**
- * Karty po przejściu na adres, jak w przeglądarce:
- * - klik w kartę (`targetId`): adres idzie do tej karty;
- * - „Wstecz” / „Dalej” (`pop`, historia jest wspólna dla kart): przełącza na kartę z tym adresem albo tą stroną;
- * - każde inne przejście (lewy klik w menu, link, przycisk): zostaje w bieżącej karcie. Nową kartę otwiera tylko
- *   środkowy przycisk, „Otwórz w nowej karcie” i „+” (`withNewWindow`).
- */
-function visit(
-  state: WindowsState,
-  url: string,
-  now: number,
-  options: { targetId?: string | null; pop?: boolean } = {},
-): WindowsState {
-  const { windows } = state
-  const page = pageKey(pathOf(url))
-  const update = (target: AppWindow): WindowsState => ({
-    windows: windows.map((item) => (item.id === target.id ? { ...item, page, url, seenAt: now } : item)),
-    activeId: target.id,
-  })
-  const target = options.targetId ? windows.find((item) => item.id === options.targetId) : undefined
-  if (target) return update(target)
-  const active = windows.find((item) => item.id === state.activeId)
-  if (options.pop) {
-    if (active?.url === url) return update(active)
-    const exact = windows.find((item) => item.url === url)
-    if (exact) return update(exact)
-    const samePage = windows
-      .filter((item) => item.page === page)
-      .reduce<AppWindow | undefined>((best, item) => (!best || item.seenAt > best.seenAt ? item : best), undefined)
-    if (samePage) return update(samePage)
-  }
-  if (active) return update(active)
-  return withNewWindow(state, newWindow(url, now), { activate: true })
-}
-
-function load(key: string): AppWindow[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown
-    if (!Array.isArray(saved)) return []
-    return (
-      (saved as AppWindow[])
-        .filter(
-          (item) =>
-            typeof item?.id === 'string' &&
-            typeof item.url === 'string' &&
-            item.url.startsWith('/') &&
-            typeof item.seenAt === 'number',
-        )
-        // Karty zapisane przed sklepem w karcie nie mają `storeId`: dostaną bieżący sklep przy otwarciu.
-        .map((item) => ({
-          ...item,
-          page: pageKey(pathOf(item.url)),
-          storeId: typeof item.storeId === 'string' ? item.storeId : null,
-        }))
-        .slice(0, MAX_WINDOWS)
-    )
-  } catch {
-    return []
-  }
-}
-
-function save(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // Bez localStorage karty działają do odświeżenia strony.
   }
 }
 
@@ -211,8 +88,6 @@ function appLinkUrl(target: EventTarget | null): string | null {
   return `${url.pathname}${url.search}`
 }
 
-const wideScreen = () => window.matchMedia(WIDE_SCREEN).matches
-
 const MENU_ITEM =
   'flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm outline-hidden select-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0'
 
@@ -221,145 +96,31 @@ const MENU_ITEM =
  * środkowy przycisk na linku otwiera go w nowej karcie w tle (obok bieżącej, kolejne za nią), a prawy daje menu
  * „Otwórz w nowej karcie” / ulubione. Karta pamięta swój ostatni adres (filtry, otwarty dokument); karty i ulubione
  * przestawia się przeciąganiem. Najwyżej 10 kart: nowa zajmuje miejsce najdawniej oglądanej, a karta nieotwierana
- * od 2 godzin zamyka się sama. Przełączenie to zwykłe przejście na adres karty: strona nie zostaje zamontowana w tle
- * (to kosztowałoby pamięć i zapytania), ale dane z serwera czekają w pamięci zapytań, a przewinięcie przywraca
- * `ScrollRestoration`. Karty są zapamiętane w przeglądarce, osobno dla każdego konta. Każda karta ma swój sklep:
+ * od 2 godzin zamyka się sama. Otwarta strona zostaje w pamięci po przejściu na inną kartę (`WindowPages`): wpisane
+ * dane i przewinięcie czekają, a zapytania stoją. Po odświeżeniu przeglądarki karta zna tylko swój adres. Karty są
+ * zapamiętane w przeglądarce, osobno dla każdego konta. Każda karta ma swój sklep:
  * otwarcie karty przełącza na niego, a zmiana sklepu zapisuje się w bieżącej karcie.
  */
-export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | null }) {
+export function AppWindowsBar({
+  controller,
+  favoritesSlot,
+}: {
+  controller: AppWindowsController
+  favoritesSlot: HTMLElement | null
+}) {
   const me = useCurrentUser()
   const groups = useNavGroups(me)
-  const location = useLocation()
   const navigate = useNavigate()
-  const navigationType = useNavigationType()
-  const url = `${location.pathname}${location.search}`
-  const storageKey = `${STORAGE_KEY}.${me.id}`
+  const { windows, activeId, activeWindow, url, currentStoreId, setWindows, openWindow, openInNew, openInBackground } =
+    controller
   const favoritesKey = `${FAVORITES_KEY}.${me.id}`
-  const [state, setState] = useState(() =>
-    visit({ windows: load(storageKey), activeId: null }, url, Date.now(), { pop: true }),
-  )
-  const { windows, activeId } = state
-  const setWindows = (update: (current: AppWindow[]) => AppWindow[]) =>
-    setState((current) => ({ ...current, windows: update(current.windows) }))
-  // Karta klikniętej zakładki: przejście na jej adres ma trafić do niej, a nie do bieżącej.
-  const targetRef = useRef<string | null>(null)
-  // Karty otwierane w tle z jednej karty stają kolejno za nią (jak w przeglądarce), nie każda tuż obok.
-  const openedFrom = useRef<{ activeId: string | null; lastId: string } | null>(null)
   const [favorites, setFavorites] = useState(() => loadFavorites(favoritesKey))
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [linkMenu, setLinkMenu] = useState<LinkMenu | null>(null)
   const [dragWindowId, setDragWindowId] = useState<string | null>(null)
   const [dragFavoriteId, setDragFavoriteId] = useState<string | null>(null)
 
-  const currentStoreId = useCurrentStore()?.id ?? null
-  const selectStore = useSelectStore()
   const storeById = (storeId: string | null) => me.stores.find((store) => store.id === storeId)
-  /** Sklep nowej karty z linku: wskazany w adresie, a bez niego bieżący. */
-  const linkStore = (target: string) => {
-    const pointed = storeInUrl(target)
-    return pointed && storeById(pointed) ? pointed : currentStoreId
-  }
-
-  // Karta, która była otwarta przy wpisie historii (klucz z react-router): „Wstecz” / „Dalej” wracają do tej karty
-  // i jej sklepu, nawet gdy ten sam adres jest otwarty w kilku kartach różnych sklepów. Tylko w pamięci strony.
-  const historyWindows = useRef(new Map<string, string>())
-
-  /**
-   * Przejście na kartę: jej adres, a efekt niżej wie, która to karta. Sklep karty przełącza się dopiero, gdy adres
-   * się zmieni (efekt „sklep karty”), więc strona, która zatrzyma wyjście (niezapisane zmiany), zostaje w swoim sklepie.
-   */
-  const openWindow = (target: AppWindow) => {
-    targetRef.current = target.id
-    if (target.url === currentUrl())
-      setState((current) => visit(current, target.url, Date.now(), { targetId: target.id }))
-    else navigate(target.url)
-  }
-
-  /** Nowa karta w tle za bieżącą (środkowy przycisk, „Otwórz w nowej karcie”). */
-  const openInBackground = (target: string) => {
-    const created = newWindow(target, Date.now(), linkStore(target))
-    setState((current) => {
-      const chain = openedFrom.current
-      const afterId =
-        chain && chain.activeId === current.activeId && current.windows.some((item) => item.id === chain.lastId)
-          ? chain.lastId
-          : current.activeId
-      openedFrom.current = { activeId: current.activeId, lastId: created.id }
-      return withNewWindow(current, created, { afterId, activate: false })
-    })
-  }
-
-  /** Nowa karta od razu otwarta („+”, „Duplikuj kartę”) w podanym sklepie (`null` = bieżący). */
-  const openInNew = (target: string, afterId: string | null, storeId: string | null) => {
-    const created = newWindow(target, Date.now(), storeId ?? currentStoreId)
-    setState((current) => withNewWindow(current, created, { afterId, activate: true }))
-    targetRef.current = created.id
-    if (target !== currentUrl()) navigate(target)
-  }
-
-  // Każde przejście w aplikacji: patrz `visit`. „Wstecz” / „Dalej” najpierw szukają karty zapamiętanej przy tym wpisie.
-  useEffect(() => {
-    const pop = navigationType === 'POP'
-    const clicked = targetRef.current
-    targetRef.current = null
-    setState((current) => {
-      // Kliknięta karta liczy się tylko, gdy to przejście prowadzi na jej adres. Strona z niezapisanymi zmianami mogła
-      // zatrzymać przejście na kartę, a wtedy następny zwykły link nie może trafić do tamtej karty i jej sklepu.
-      const target = clicked ? current.windows.find((item) => item.id === clicked && item.url === url) : undefined
-      const targetId = target?.id ?? (pop ? (historyWindows.current.get(location.key) ?? null) : null)
-      return visit(current, url, Date.now(), { targetId, pop })
-    })
-  }, [url, navigationType, location.key])
-
-  const activeWindow = windows.find((item) => item.id === activeId) ?? windows[windows.length - 1]
-
-  // Wpis historii należy do karty, która go pokazuje (tylko gdy adres karty to już bieżący adres, nie w trakcie
-  // przechodzenia na inną kartę).
-  useEffect(() => {
-    if (activeWindow && activeWindow.url === url) historyWindows.current.set(location.key, activeWindow.id)
-  }, [activeWindow, url, location.key])
-
-  // Historia każdej karty osobno (`lib/window-history`): strzałki w aplikacji cofają w bieżącej karcie, a nie we
-  // wspólnej historii przeglądarki. Przejście na inną kartę niczego w historii nie zmienia.
-  const lastSeen = useRef<{ windowId: string; url: string } | null>(null)
-  useEffect(() => {
-    if (!activeWindow || activeWindow.url !== url) return
-    const last = lastSeen.current
-    if (last?.windowId === activeWindow.id && last.url === url) return
-    if (last && last.windowId !== activeWindow.id) setActiveWindow(activeWindow.id)
-    else recordWindowVisit(activeWindow.id, last?.url ?? null, url, navigationType)
-    lastSeen.current = { windowId: activeWindow.id, url }
-  }, [activeWindow, url, navigationType])
-
-  // Sklep karty. Otwarcie innej karty przełącza aplikację na jej sklep; zmiana sklepu (przełącznik, odnośnik z
-  // `?w_sklepie=`) w otwartej karcie zapisuje się w tej karcie. Działa dopiero, gdy adres karty jest już bieżącym
-  // adresem, więc zatrzymane wyjście ze strony (niezapisane zmiany) niczego nie przełącza. Bez paska kart (telefon)
-  // sklep jest jeden dla wszystkich kart: karta przejmuje bieżący sklep.
-  const storeSync = useRef<{ windowId: string | null }>({ windowId: null })
-  useEffect(() => {
-    if (!activeWindow || !currentStoreId || activeWindow.url !== url) return
-    const activated = storeSync.current.windowId !== activeWindow.id
-    storeSync.current = { windowId: activeWindow.id }
-    if (activeWindow.storeId === currentStoreId) return
-    const own = activeWindow.storeId
-    if (activated && own && wideScreen() && me.stores.some((store) => store.id === own)) {
-      selectStore(own)
-      return
-    }
-    setState((current) => ({
-      ...current,
-      windows: current.windows.map((item) =>
-        item.id === activeWindow.id ? { ...item, storeId: currentStoreId } : item,
-      ),
-    }))
-  }, [activeWindow, currentStoreId, url, me.stores, selectStore])
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setState((current) => withoutExpired(current, Date.now())), CHECK_MS)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  useEffect(() => save(storageKey, windows), [storageKey, windows])
   useEffect(() => save(favoritesKey, favorites), [favoritesKey, favorites])
 
   // Linki w całej aplikacji: środkowy przycisk = nowa karta w tle, prawy = menu kart. Lewy zostaje bez zmian.
@@ -412,13 +173,12 @@ export function AppWindowsBar({ favoritesSlot }: { favoritesSlot: HTMLElement | 
     const rest = windows.filter((item) => !ids.has(item.id))
     if (targets.length === 0 || rest.length === 0) return
     const before = windows
-    setWindows(() => rest)
     // Jak w przeglądarce: po zamknięciu bieżącej karty otwiera się sąsiednia po prawej, a bez niej po lewej.
     const activeIndex = windows.findIndex((item) => item.id === activeId)
     if (targets.some((item) => item.id === activeId)) {
       const next = windows.slice(activeIndex + 1).find((item) => !ids.has(item.id)) ?? rest[rest.length - 1]
-      openWindow(next)
-    }
+      openWindow(next, ids)
+    } else setWindows(() => rest)
     toast(
       targets.length === 1
         ? `Zamknięto kartę: ${describe(targets[0].url).label}`
@@ -870,6 +630,3 @@ function LinkContextMenu({
     </div>
   )
 }
-
-/** Bieżący adres dla odliczania w tle (poza renderem, więc z `window.location`). */
-const currentUrl = () => `${window.location.pathname}${window.location.search}`

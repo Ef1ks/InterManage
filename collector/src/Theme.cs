@@ -20,6 +20,8 @@ namespace Intermanage.Collector
         public static readonly Color WarningBack = Color.FromArgb(252, 211, 77);
         public static readonly Color Bad = Color.FromArgb(153, 27, 27);
         public static readonly Color BadBack = Color.FromArgb(252, 165, 165);
+        /// <summary>Tło znacznika „CADENCIER” (biały tekst), ten sam kolor co plakietka w przeglądarce.</summary>
+        public static readonly Color Cadencier = Color.FromArgb(67, 56, 202);
 
         /// <summary>
         /// Powiększenie tekstu z ustawień kolektora (większa czcionka dla starszych pracowników); czytane raz przy

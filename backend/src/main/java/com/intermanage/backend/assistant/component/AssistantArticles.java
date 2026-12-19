@@ -17,6 +17,9 @@ import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.document.repository.DocumentLineRepository;
 import com.intermanage.backend.mea.repository.MeaDocumentRepository;
+import com.intermanage.backend.plucard.dto.ArticlePlu;
+import com.intermanage.backend.plucard.service.PluCodeService;
+import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.promotion.repository.PromotionSetupRepository;
 import com.intermanage.backend.sales.dto.SalesArticleResponse;
 import com.intermanage.backend.sales.service.SalesReportService;
@@ -36,21 +39,27 @@ public class AssistantArticles {
 
     /** Dane artykułu spoza kartoteki; {@code caseSize} pusty przy owocach i warzywach. */
     public record Facts(BigDecimal caseSize, List<AssistantArticle.Supplier> suppliers,
-            AssistantArticle.LeafletPromotion leafletPromotion, AssistantArticle.TillPromotion tillPromotion) {
+            AssistantArticle.LeafletPromotion leafletPromotion, AssistantArticle.TillPromotion tillPromotion,
+            ArticlePlu plu) {
     }
 
     private final SalesReportService salesReports;
     private final DocumentLineRepository documentLines;
     private final MeaDocumentRepository leaflets;
     private final PromotionSetupRepository promotions;
+    private final ProductRepository products;
+    private final PluCodeService pluCodes;
     private final AssistantMapper mapper;
 
     public AssistantArticles(SalesReportService salesReports, DocumentLineRepository documentLines,
-            MeaDocumentRepository leaflets, PromotionSetupRepository promotions, AssistantMapper mapper) {
+            MeaDocumentRepository leaflets, PromotionSetupRepository promotions, ProductRepository products,
+            PluCodeService pluCodes, AssistantMapper mapper) {
         this.salesReports = salesReports;
         this.documentLines = documentLines;
         this.leaflets = leaflets;
         this.promotions = promotions;
+        this.products = products;
+        this.pluCodes = pluCodes;
         this.mapper = mapper;
     }
 
@@ -82,7 +91,7 @@ public class AssistantArticles {
         return result;
     }
 
-    /** Ostatni dostawcy, ostatnia gazetka i ostatnia promocja z kasy (trwająca albo zakończona, bez przyszłych). */
+    /** Kod PLU, ostatni dostawcy, ostatnia gazetka i ostatnia promocja z kasy (trwająca albo zakończona, bez przyszłych). */
     Facts facts(UUID storeId, SalesArticleResponse article) {
         LocalDate today = LocalDate.now(StoreTime.ZONE);
         boolean produce = article.nomenclaturePath().stream().anyMatch(option -> PRODUCE.equals(option.code()));
@@ -106,7 +115,9 @@ public class AssistantArticles {
                 .map(row -> new AssistantArticle.TillPromotion(row.getPromoPrice(), row.getRegularPrice(),
                         row.getPromoFrom(), row.getPromoTo()))
                 .orElse(null);
-        return new Facts(produce ? null : article.caseSize(), suppliers, leaflet, till);
+        ArticlePlu plu = products.findByStoreIdAndItm8(storeId, article.itm8())
+                .map(product -> pluCodes.article(storeId, product)).orElse(null);
+        return new Facts(produce ? null : article.caseSize(), suppliers, leaflet, till, plu);
     }
 
     /** Marża z ceny regularnej i zakupu z kartoteki, od sprzedaży brutto; bez którejś z danych pusta. */

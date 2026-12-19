@@ -12,7 +12,8 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * Makro wczytujące do Mercalys pliki nowych i zmienionych artykułów (CADBEZP), które agent zapisał w folderze:
  * Cadencier → Cadencier Bezpośredni → Instalacja (dostawca, plik), na „Wszystkie artykuły” poprawka artykułów z błędem
  * (Ano. inne niż N: kod CN {@value #CN} i stawka VAT z pliku), Wybór wszystkich i Integracja zaznaczonych z zamknięciem
- * PDF-a. Polecenia odtwarzacza od 0.68. Niesprawdzone na Mercalys.
+ * PDF-a. Polecenia odtwarzacza od 0.68. Dostawcy bazy z plików (538, 88110) mają na czas wczytywania Pochodz. 2
+ * ({@link SupplierOriginMacro}): zmiana jest przed krokami, a powrót na 1 po nich, więc wznowione makro robi oba.
  */
 public final class ProductFileMacro {
 
@@ -68,10 +69,15 @@ public final class ProductFileMacro {
         List<String> out = new ArrayList<>();
         out.add("# Nowe artykuły, pliki: " + files.size());
         out.add(ReportSaveMacro.OPEN_LINE);
+        List<String> base = SupplierOriginMacro.BASE_SUPPLIERS.stream()
+                .filter(code -> files.stream().anyMatch(file -> code.equals(supplierCode(file.supplierCode()))))
+                .toList();
+        base.forEach(code -> out.addAll(SupplierOriginMacro.toOrdinary(code)));
         for (int i = 0; i < files.size(); i++) {
             steps(out, files.get(i), i + 1);
         }
         out.add(MacroSteps.END);
+        base.forEach(code -> out.addAll(SupplierOriginMacro.toBase(code)));
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

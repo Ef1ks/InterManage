@@ -195,7 +195,8 @@ sealed class UiNode : IPageObject
             node.nodes = new List<UiNode> { node };
             node.Frame = owner;
             if (owner != null)
-                node.DialogKey = owner.root.DialogKey != "" ? owner.root.DialogKey : owner.InDialogFrame ? node.Key : "";
+                node.DialogKey = owner.root.DialogKey != "" ? owner.root.DialogKey
+                    : owner.InDialogFrame || IsDialogAddress(node.Address) ? node.Key : "";
             pages.Add(node);
         }
         else if (owner != null)
@@ -271,6 +272,14 @@ sealed class UiNode : IPageObject
             }
             return false;
         }
+    }
+
+    /// <summary>Strona komunikatu po adresie, gdy Mercalys wstawi ją w ramkę o innym id (BoiteAlerte, BoiteConfirmation, DialogAlert).</summary>
+    static bool IsDialogAddress(string address)
+    {
+        var page = address.Split('?')[0];
+        page = page.Substring(page.LastIndexOf('/') + 1);
+        return Ahk.StartsWith(page, "Boite") || Ahk.StartsWith(page, "DialogAlert");
     }
 
     /// <summary>Krzyżyk ramki komunikatu (przycisk „×” w jej pasku tytułu); null, gdy go nie ma.</summary>
@@ -1095,8 +1104,11 @@ static class UiDialog
         var texts = new List<string>();
         foreach (var page in UiNode.Documents(window))
         {
-            // Pusta ramka dopiero się wczytuje.
-            if (page.DialogKey != page.Key || Ahk.StartsWith(Html.Url(page), "about:") || Html.Url(page) == "")
+            if (page.DialogKey != page.Key)
+                continue;
+            // Pusta ramka dopiero się wczytuje; komunikat wpisany skryptem w ramkę bez adresu ma już treść i przycisk.
+            if ((Ahk.StartsWith(Html.Url(page), "about:") || Html.Url(page) == "")
+                && (Html.BodyText(page).Trim() == "" || Html.ClickableElements(page).Count == 0))
                 continue;
             found.Insert(0, HandleOf(window, page.Key));
             texts.Add(Uri.UnescapeDataString(Html.Url(page)) + " treść: " + Ahk.Collapse(Html.BodyText(page)));
@@ -1145,6 +1157,34 @@ static class UiDialog
         var pages = UiNode.Documents(window);
         return pages.Count == 0 || pages.Any(page => page.DialogKey == key);
     }
+
+    /// <summary>Napis przycisku: tekst, a przy samej ikonie opis obrazka albo id.</summary>
+    public static string Caption(object element)
+    {
+        foreach (var text in new[] { Com.Str(element, "value"), Com.Str(element, "innerText"), Com.Str(element, "title") }
+            .Concat(Html.Tags(element, "img").Select(image => Com.Str(image, "alt"))).Concat(new[] { Com.Str(element, "id") }))
+        {
+            if (text.Trim() != "")
+                return Ahk.Collapse(text.Trim());
+        }
+        return "(bez napisu)";
+    }
+
+    /// <summary>
+    /// Przycisk zamknięcia zwykłego komunikatu, gdy nie nazywa się „Fermer”: Zamknij, OK albo jedyny przycisk. Pytanie
+    /// (Tak / Nie) to nie zwykły komunikat, więc zwraca null.
+    /// </summary>
+    public static Found? CloseButton(List<object> docs)
+    {
+        var buttons = docs.Where(Html.PageLoaded).SelectMany(doc => Html.ClickableElements(doc).Select(element => new Found(doc, element))).ToList();
+        if (IsQuestion(docs))
+            return null;
+        return buttons.FirstOrDefault(item => new[] { "Fermer", "Zamknij", "OK", "Close" }.Any(name => Ahk.Eq(Caption(item.Element), name)))
+            ?? (buttons.Count == 1 ? buttons[0] : null);
+    }
+
+    public static bool IsQuestion(List<object> docs) =>
+        new[] { "Oui", "Non", "Tak", "Nie" }.Any(name => Html.FindElements(docs, name).Count > 0);
 
     /// <summary>Krzyżyk w pasku komunikatu, jak zamknięcie dawnego okna.</summary>
     public static void Close(IntPtr hwnd)

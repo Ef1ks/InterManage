@@ -163,7 +163,9 @@ public class DailyDataUpdateService {
     /** Dzisiejsze zlecenia automatu: po udanym koniec, po błędach i za częstych próbach przerwa. */
     private boolean attemptsLeft(UUID storeId, Instant midnight, Instant now) {
         List<AgentMacroJob> today = jobs.findByStoreIdAndKindAndCreatedByIsNullAndCreatedAtAfter(storeId,
-                AgentMacroKind.DATA_UPDATE, midnight);
+                AgentMacroKind.DATA_UPDATE, midnight).stream()
+                // Same multikody po dopięciu kodów to nie codzienna aktualizacja.
+                .filter(job -> !AgentMacroService.PRODUCT_CODES_REFERENCE.equals(job.getReference())).toList();
         if (today.size() >= MAX_JOBS || today.stream().anyMatch(job -> job.getStatus() == AgentMacroStatus.DONE)
                 || today.stream().filter(job -> job.getStatus() == AgentMacroStatus.FAILED).count() >= MAX_FAILURES) {
             return false;

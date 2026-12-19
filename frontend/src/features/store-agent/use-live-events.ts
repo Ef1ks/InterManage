@@ -117,9 +117,19 @@ export function useLiveEvents() {
             // Kod PLU z asystenta: dopięty kod 24, makro ruszyło albo skończyło.
             invalidate('assistant')
             break
+          case 'promotion-requests':
+            // Promocje z asystenta: makro zlecone, skończone albo anulowane.
+            invalidate('assistant')
+            break
+          case 'sale-fixes':
+            // Naprawa kart z asystenta: makro zlecone, skończone albo anulowane.
+            invalidate('assistant')
+            break
           case 'new-articles':
             // Zakładana kartoteka ruszyła dalej: lista i propozycja pod odpowiedzią asystenta.
             invalidate('new-articles')
+            // Po raporcie kartoteki kalkulacja nowego wyrobu dostaje założony artykuł.
+            invalidate('price-calculations')
             invalidate('assistant')
             break
           case 'file-queue':

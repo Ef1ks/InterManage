@@ -34,7 +34,7 @@ class RegularPriceMacroTests {
     }
 
     @Test
-    void markdownSetsPromoPeriodAndSendsPricesToTills() {
+    void markdownSetsPromoPeriodPrintsLabelsAndSendsPricesToTills() {
         String macro = RegularPriceMacro.markdown("5900000000017", "0000011111111", new BigDecimal("3.49"),
                 LocalDate.of(2026, 12, 11), LocalDate.of(2026, 12, 20), "6");
 
@@ -58,6 +58,7 @@ class RegularPriceMacroTests {
         assertThat(macro.lines().filter(line -> !line.startsWith("#")))
                 .noneMatch(line -> line.contains("lstZ5_TVA_TxtBox"));
         List<String> lines = macro.lines().toList();
+        assertThat(lines.get(lines.size() - 3)).startsWith("WEBLABELS|Mercalys|").contains("|PRINT|");
         assertThat(lines.get(lines.size() - 2)).startsWith("WEBTILLS|Mercalys|SEND|");
         assertThat(lines.getLast()).startsWith("WINMIN|");
     }

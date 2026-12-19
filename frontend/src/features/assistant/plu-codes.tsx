@@ -14,12 +14,14 @@ import { toast } from 'sonner'
 import { CopyButton } from '@/components/CopyButton'
 import { Button } from '@/components/ui/button'
 import { useCan } from '@/features/auth/api'
+import { plural } from '@/features/dashboard/plural'
 import { ApiError, api, fetchPostedFile, saveBlob } from '@/lib/api'
 import { useProtoFolder } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
 import { cn } from '@/lib/utils'
 
 import { ArticleLine } from './code-links'
+import { QuestionPanel } from './question-panel'
 
 /** Zlecenie kodu PLU; kod 24 i PLU zakłada w Mercalys makro na komputerze sklepu. */
 export type PluCode = {
@@ -30,7 +32,7 @@ export type PluCode = {
   scaleEan: string
   /** Kod 24 wzięty z wolnych kodów sklepu. */
   newScaleCode: boolean
-  /** `LINKING`: najpierw dopina się wolny kod 24, potem makro zakłada PLU (`WAITING`, `RUNNING`). */
+  /** `LINKING`: najpierw dopinają się wolne kody 24 (też innych artykułów), potem makro zakłada PLU. */
   status: 'LINKING' | 'WAITING' | 'RUNNING' | 'DONE' | 'FAILED' | 'CANCELLED'
   /** Numer PLU odczytany z Mercalys (po `DONE`). */
   pluCode: string | null
@@ -54,24 +56,41 @@ export type PluProposal = {
   storage: string | null
   shelfLifeDays: number | null
   request: PluCode | null
+  /** Numer PLU do usunięcia i założenia od nowa; pusty = zwykłe założenie. */
+  replacedPlu: string | null
+  /** Sekcja wagi: ciasta 2, reszta 1. */
+  section: string | null
 }
 
 const path = (storeId: string) => `/stores/${storeId}/plu-codes`
+
+const codeCount = (count: number) => `${count} ${plural(count, 'kod', 'kody', 'kodów')} PLU`
 
 const showError = (error: Error) =>
   toast.error(error instanceof ApiError ? error.message : 'Nie udało się zapisać zmiany')
 
 function usePluCodeActions(storeId: string) {
+  // Wszystkie artykuły jednym żądaniem: serwer robi je jednym makrem i dopiero na końcu wysyła ceny na kasy.
   const create = useMutation({
-    mutationFn: ({ id, itm8, composition, producer, storage, shelfLifeDays }: PluProposal) =>
-      api<PluCode>(path(storeId), {
+    mutationFn: (proposals: PluProposal[]) =>
+      api<PluCode[]>(`${path(storeId)}/batch`, {
         method: 'POST',
-        json: { proposalId: id, itm8, composition, producer, storage, shelfLifeDays },
+        json: {
+          items: proposals.map(({ id, itm8, composition, producer, storage, shelfLifeDays, replacedPlu }) => ({
+            proposalId: id,
+            itm8,
+            composition,
+            producer,
+            storage,
+            shelfLifeDays,
+            replace: !!replacedPlu,
+          })),
+        },
       }),
     onError: showError,
   })
   const retry = useMutation({
-    mutationFn: (id: string) => api<PluCode>(`${path(storeId)}/${id}/retry`, { method: 'POST' }),
+    mutationFn: (ids: string[]) => api<PluCode[]>(`${path(storeId)}/retry`, { method: 'POST', json: { ids } }),
     onError: showError,
   })
   const restore = useMutation({
@@ -90,56 +109,192 @@ function usePluCodeActions(storeId: string) {
   return { create, retry, restore, cancel }
 }
 
-/**
- * „Założyć kod PLU?” pod odpowiedzią asystenta: po „Tak, załóż” komputer sklepu dopina wolny kod 24 (gdy artykuł go nie
- * ma), zakłada PLU i wpisuje teksty z etykiety. Gotowy kafelek pokazuje numer PLU i pyta o cenówkę. Zatwierdza edycja
- * Wprowadzania danych, reszta widzi pytanie i stan.
- */
-export function PluProposals({ storeId, proposals }: { storeId: string; proposals: PluProposal[] }) {
-  return proposals.map((proposal) => <PluTile key={proposal.id} storeId={storeId} proposal={proposal} />)
+/** Zatwierdzone kody PLU w rozmowie ze stanem i numerem; pytanie o niezatwierdzone jest nad polem tekstu. */
+export function PluTiles({ storeId, proposals }: { storeId: string; proposals: PluProposal[] }) {
+  const ordered = proposals.flatMap(({ request }) => (request ? [request] : []))
+  return (
+    <>
+      {proposals.map((proposal) =>
+        proposal.request ? (
+          <PluTile key={proposal.id} storeId={storeId} proposal={proposal} request={proposal.request} />
+        ) : null,
+      )}
+      {ordered.length > 1 && <PluGroupActions storeId={storeId} requests={ordered} />}
+    </>
+  )
 }
 
-function PluTile({ storeId, proposal }: { storeId: string; proposal: PluProposal }) {
+const TILE = 'rounded-xl border bg-background p-4 dark:bg-input/20'
+
+function ScaleLine({ ean, newCode }: { ean: string | null; newCode?: boolean }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm tabular-nums">
+      <ScaleIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      {ean ?? 'Wolny kod 24 wybierze program'}
+      {newCode && (
+        <span className="rounded-full bg-violet-200 px-2 py-0.5 text-xs font-medium text-violet-950 dark:bg-violet-900/70 dark:text-violet-100">
+          nowy kod 24
+        </span>
+      )}
+    </p>
+  )
+}
+
+/**
+ * „Założyć kod PLU?” nad polem tekstu, wszystkie artykuły odpowiedzi jednym „Tak”: komputer sklepu dopina im wolne kody
+ * 24 (gdy ich nie mają), zakłada PLU po kolei, wpisuje teksty z etykiet i na końcu raz wysyła ceny na kasy. Zatwierdza
+ * edycja Wprowadzania danych.
+ */
+export function PluQuestion({
+  storeId,
+  proposals,
+  onDecline,
+}: {
+  storeId: string
+  proposals: PluProposal[]
+  onDecline: () => void
+}) {
+  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const { create } = usePluCodeActions(storeId)
+  const many = proposals.length > 1
+  const freeCode = proposals.some((proposal) => !proposal.scaleEan)
+  const onlyReplaced = proposals.every((proposal) => proposal.replacedPlu)
+  return (
+    <QuestionPanel
+      title={
+        onlyReplaced
+          ? `Usunąć ${many ? codeCount(proposals.length) : 'kod PLU'} i założyć od nowa?`
+          : many
+            ? `Założyć ${codeCount(proposals.length)}?`
+            : 'Założyć kod PLU?'
+      }
+      onDecline={onDecline}
+      actions={
+        canEdit && (
+          <Button loading={create.isPending} onClick={() => create.mutate(proposals)}>
+            {onlyReplaced ? 'Tak, usuń i załóż' : many ? 'Tak, załóż wszystkie' : 'Tak, załóż'}
+          </Button>
+        )
+      }
+      note={
+        !canEdit
+          ? `${many ? 'Kody' : 'Kod'} PLU zakłada osoba z edycją Wprowadzania danych.`
+          : onlyReplaced
+            ? 'Komputer sklepu odczyta skład, usunie stary kod PLU, założy nowy z tym samym składem, wydrukuje oczekujące etykiety i wyśle ceny na kasy. Numer może być inny, więc wymień cenówkę.'
+            : many
+              ? `Komputer sklepu ${freeCode ? 'dopnie wolne kody 24, ' : ''}założy kody PLU po kolei, ustawi sprzedaż na kilogramy, a na końcu raz wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
+              : `Komputer sklepu ${freeCode ? 'dopnie artykułowi wolny kod 24, ' : ''}założy kod PLU w Mercalys, ustawi sprzedaż na kilogramy, wydrukuje oczekujące etykiety i wyśle ceny na kasy.`
+      }
+    >
+      <div className={cn(many && 'divide-y rounded-lg border bg-background dark:bg-input/20')}>
+        {proposals.map((proposal) => (
+          <div key={proposal.id} className={cn(many && 'px-3 py-2.5')}>
+            <ScaleLine ean={proposal.scaleEan} />
+            <ArticleLine article={proposal} className="mt-2" />
+            <p className="mt-1 text-sm">
+              {proposal.section && `Sekcja wagi ${proposal.section}`}
+              {proposal.replacedPlu && (
+                <strong className="font-semibold text-amber-900 dark:text-amber-200">
+                  {proposal.section && ' · '}PLU {proposal.replacedPlu} zostanie usunięte
+                </strong>
+              )}
+            </p>
+            <LabelTexts proposal={proposal} />
+          </div>
+        ))}
+      </div>
+    </QuestionPanel>
+  )
+}
+
+/** „Utworzyć cenówki?” po założeniu kodów PLU z jednej odpowiedzi. */
+export function LabelsQuestion({
+  storeId,
+  requests,
+  onDecline,
+  onCreated,
+}: {
+  storeId: string
+  requests: PluCode[]
+  onDecline: () => void
+  onCreated: () => void
+}) {
+  const { saving, create } = useCreateLabels(storeId)
+  const many = requests.length > 1
+  return (
+    <QuestionPanel
+      title={many ? `Kody PLU założone. Utworzyć cenówki (${requests.length})?` : 'Kod PLU założony. Utworzyć cenówkę?'}
+      onDecline={onDecline}
+      actions={
+        <Button
+          loading={saving}
+          onClick={() => void create(requests).then((created) => (created ? onCreated() : undefined))}
+        >
+          <TagsIcon data-icon="inline-start" />
+          Tak, utwórz
+        </Button>
+      }
+    >
+      <ul className="grid gap-1 text-sm">
+        {requests.map((request) => (
+          <li key={request.id} className="flex flex-wrap justify-between gap-x-4">
+            <span className="min-w-0 break-words">{request.name ?? request.itm8}</span>
+            <span className="tabular-nums">
+              {request.pluCode ? (
+                <>
+                  PLU <strong className="font-semibold">{request.pluCode}</strong>
+                </>
+              ) : (
+                request.scaleEan
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </QuestionPanel>
+  )
+}
+
+function PluTile({ storeId, proposal, request }: { storeId: string; proposal: PluProposal; request: PluCode }) {
   const canEdit = useCan('DATA_ENTRY', 'EDIT')
   const actions = usePluCodeActions(storeId)
-  const { request } = proposal
-  const scaleEan = request?.scaleEan ?? proposal.scaleEan
   return (
-    <section
-      aria-label={`Kod PLU: ${proposal.name ?? proposal.itm8}`}
-      className="rounded-xl border bg-background p-4 dark:bg-input/20"
-    >
-      {!request && <h3 className="mb-1 font-medium text-pretty">Założyć kod PLU?</h3>}
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm tabular-nums">
-        <ScaleIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        {scaleEan ?? 'Wolny kod 24 wybierze program'}
-        {request?.newScaleCode && (
-          <span className="rounded-full bg-violet-200 px-2 py-0.5 text-xs font-medium text-violet-950 dark:bg-violet-900/70 dark:text-violet-100">
-            nowy kod 24
-          </span>
-        )}
-      </p>
+    <section aria-label={`Kod PLU: ${proposal.name ?? proposal.itm8}`} className={TILE}>
+      <ScaleLine ean={request.scaleEan} newCode={request.newScaleCode} />
       <ArticleLine article={proposal} className="mt-2" />
       <LabelTexts proposal={proposal} />
-      {request ? (
-        <PluState storeId={storeId} request={request} actions={actions} canEdit={canEdit} />
-      ) : (
-        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-          {canEdit ? (
-            <Button loading={actions.create.isPending} onClick={() => actions.create.mutate(proposal)}>
-              Tak, załóż
-            </Button>
-          ) : (
-            <p className="text-sm text-muted-foreground">Kod PLU zakłada osoba z edycją Wprowadzania danych.</p>
-          )}
-          <p className="max-w-md text-xs text-muted-foreground">
-            {proposal.scaleEan
-              ? 'Komputer sklepu założy kod PLU w Mercalys i ustawi sprzedaż na kilogramy.'
-              : 'Komputer sklepu dopnie artykułowi wolny kod 24, założy na nim kod PLU i ustawi sprzedaż na kilogramy.'}
-          </p>
-        </div>
-      )}
+      <PluState storeId={storeId} request={request} actions={actions} canEdit={canEdit} />
     </section>
+  )
+}
+
+/** Przy kilku artykułach: ponowienie wszystkich nieudanych jednym makrem i wszystkie cenówki w jednym pliku. */
+function PluGroupActions({ storeId, requests }: { storeId: string; requests: PluCode[] }) {
+  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const { retry } = usePluCodeActions(storeId)
+  const labels = useCreateLabels(storeId)
+  const failed = requests.filter((request) => request.status === 'FAILED')
+  const done = requests.filter((request) => request.status === 'DONE')
+  const canRetry = canEdit && failed.length > 1
+  if (!canRetry && done.length < 2) return null
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {canRetry && (
+        <Button
+          variant="outline"
+          loading={retry.isPending}
+          onClick={() => retry.mutate(failed.map((request) => request.id))}
+        >
+          Ponów wszystkie ({failed.length})
+        </Button>
+      )}
+      {done.length > 1 && (
+        <Button variant="outline" loading={labels.saving} onClick={() => void labels.create(done)}>
+          <TagsIcon data-icon="inline-start" />
+          Utwórz cenówki ({done.length})
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -179,7 +334,7 @@ const TONES: Record<Tone, string> = {
   done: 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
 }
 
-function statusOf({ status, queuePosition }: PluCode): { tone: Tone; icon: LucideIcon; label: string } {
+function statusOf({ status, queuePosition, newScaleCode }: PluCode): { tone: Tone; icon: LucideIcon; label: string } {
   switch (status) {
     case 'DONE':
       return { tone: 'done', icon: CircleCheckIcon, label: 'Kod PLU założony' }
@@ -188,7 +343,11 @@ function statusOf({ status, queuePosition }: PluCode): { tone: Tone; icon: Lucid
     case 'CANCELLED':
       return { tone: 'waiting', icon: CircleAlertIcon, label: 'Anulowane' }
     case 'LINKING':
-      return { tone: 'working', icon: LoaderCircleIcon, label: 'Komputer sklepu dopina kod 24' }
+      return {
+        tone: 'working',
+        icon: LoaderCircleIcon,
+        label: newScaleCode ? 'Komputer sklepu dopina kod 24' : 'Czeka na kody 24 pozostałych artykułów',
+      }
     case 'RUNNING':
       return { tone: 'working', icon: LoaderCircleIcon, label: 'Komputer sklepu zakłada kod PLU' }
     default:
@@ -235,7 +394,7 @@ function PluState({
             variant="outline"
             loading={retry.isPending}
             disabled={busy}
-            onClick={() => retry.mutate(request.id)}
+            onClick={() => retry.mutate([request.id])}
           >
             Ponów
           </Button>
@@ -263,34 +422,47 @@ function PluState({
   )
 }
 
-/** Numer PLU i pytanie o cenówkę z kodem 24. */
-function PluDone({ storeId, request }: { storeId: string; request: PluCode }) {
+/** Cenówki z kodami 24 w jednym pliku, zapisane w folderze protokołów albo pobrane. */
+function useCreateLabels(storeId: string) {
   const folder = useProtoFolder(storeId)
   const [saving, setSaving] = useState(false)
   const [created, setCreated] = useState(false)
 
-  const createLabels = async () => {
+  const create = async (requests: PluCode[]) => {
     setSaving(true)
     try {
       // Zgoda na zapis w folderze tylko zaraz po kliknięciu, zanim cokolwiek pójdzie do serwera.
       const folderReady = await ensureFolderAccess(folder.key)
       const { fileName, blob } = await fetchPostedFile(
         `/stores/${storeId}/data-entry/export/labels`,
-        { lines: [{ ean: request.scaleEan, count: 1 }], format: null },
+        { lines: requests.map((request) => ({ ean: request.scaleEan, count: 1 })), format: null },
         'ETIQUETTE.traite0',
       )
       if (folderReady) await saveToFolder(folder.key, fileName, blob)
       else saveBlob(blob, fileName)
       setCreated(true)
-      toast.success('Utworzono cenówkę', {
-        description: folderReady ? request.name : 'Pobrana: folder protokołów nie jest wybrany w tej przeglądarce',
+      const many = requests.length > 1
+      toast.success(many ? `Utworzono cenówki (${requests.length})` : 'Utworzono cenówkę', {
+        description: folderReady
+          ? many
+            ? undefined
+            : requests[0].name
+          : `${many ? 'Pobrane' : 'Pobrana'}: folder protokołów nie jest wybrany w tej przeglądarce`,
       })
+      return true
     } catch (error) {
-      toast.error(error instanceof ApiError ? error.message : 'Nie udało się utworzyć cenówki')
+      toast.error(error instanceof ApiError ? error.message : 'Nie udało się utworzyć cenówek')
+      return false
     } finally {
       setSaving(false)
     }
   }
+  return { saving, created, create }
+}
+
+/** Numer PLU i cenówka z kodem 24; pytanie o nią jest też nad polem tekstu. */
+function PluDone({ storeId, request }: { storeId: string; request: PluCode }) {
+  const { saving, created, create } = useCreateLabels(storeId)
 
   return (
     <div className="grid gap-3">
@@ -304,13 +476,16 @@ function PluDone({ storeId, request }: { storeId: string; request: PluCode }) {
           'Numeru PLU nie udało się odczytać, sprawdź go na karcie artykułu w Mercalys.'
         )}
       </p>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <p className="text-sm">{created ? 'Cenówka utworzona.' : 'Utworzyć cenówkę z tym kodem?'}</p>
-        <Button variant={created ? 'outline' : 'default'} loading={saving} onClick={() => void createLabels()}>
-          <TagsIcon data-icon="inline-start" />
-          {created ? 'Utwórz jeszcze raz' : 'Utwórz cenówki'}
-        </Button>
-      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        className="justify-self-start"
+        loading={saving}
+        onClick={() => void create([request])}
+      >
+        <TagsIcon data-icon="inline-start" />
+        {created ? 'Utwórz cenówkę jeszcze raz' : 'Utwórz cenówkę'}
+      </Button>
     </div>
   )
 }

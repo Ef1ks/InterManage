@@ -77,6 +77,8 @@ namespace Intermanage.Collector
         public string Code = "";
         /// <summary>Rejon nomenklatury (2 cyfry) do nazwy listy; pusty u pozycji sprzed 1.11.0.</summary>
         public string Region = "";
+        /// <summary>Z cadencier w chwili skanu (znacznik na liście, od 1.19.0); nie idzie na serwer.</summary>
+        public bool Cadencier;
         public decimal Entered;
         public decimal Sent;
         public int Numerator = 1;
@@ -115,7 +117,7 @@ namespace Intermanage.Collector
 
         public override string Save()
         {
-            return Text(Entered) + "\t" + Number(Sent) + "\t" + Region;
+            return Text(Entered) + "\t" + Number(Sent) + "\t" + Region + "\t" + (Cadencier ? "1" : "");
         }
 
         public override string Change()
@@ -149,6 +151,7 @@ namespace Intermanage.Collector
             line.Sent = fields.Length > 8 && fields[8].Length > 0
                 ? decimal.Parse(fields[8], CultureInfo.InvariantCulture) : 0;
             line.Region = fields.Length > 9 ? fields[9] : "";
+            line.Cadencier = fields.Length > 10 && fields[10] == "1";
             return line;
         }
 
@@ -947,6 +950,7 @@ namespace Intermanage.Collector
                 else
                 {
                     line.Entered += added.Entered;
+                    line.Cadencier = added.Cadencier;
                     lines.Remove(line);
                 }
                 lines.Insert(0, line);

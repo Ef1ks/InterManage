@@ -80,6 +80,17 @@
             <artifactId>openpdf</artifactId>
             <version>2.0.3</version>
         </dependency>
+        <!-- Strony skanu PDF jako zdjęcia (OpenPDF nie rysuje stron); JBIG2 to format czarno-białych skanów. -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>3.0.8</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>jbig2-imageio</artifactId>
+            <version>3.0.5</version>
+        </dependency>
         <!-- Kod QR weryfikacji faktury KSeF na wydruku (OpenPDF nie ma QR). -->
         <dependency>
             <groupId>com.google.zxing</groupId>

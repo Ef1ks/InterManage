@@ -132,7 +132,9 @@ export function ProductPanel({
     <Card className="gap-3 p-4">
       <div>
         <h2 className="text-base font-semibold">Składniki z kartoteki</h2>
-        <p className="text-sm text-muted-foreground">Cena z ostatniej dostawy, a bez dostawy - z kartoteki.</p>
+        <p className="text-sm text-muted-foreground">
+          Cena z ostatniej dostawy, a bez dostawy - z kartoteki. Najpierw ostatnio dostarczone.
+        </p>
       </div>
       <MultiComboboxField
         label="Szukaj w nomenklaturze"

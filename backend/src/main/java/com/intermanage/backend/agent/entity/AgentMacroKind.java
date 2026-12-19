@@ -62,13 +62,23 @@ public enum AgentMacroKind {
      */
     PROTOCOL,
     /**
-     * Przecena z karty artykułu (taryfa sprzedaży z okresem i Promo, potem ceny na kasy); zleca ją osoba z okna
-     * „Przeceń” ({@code reference} = ITM8).
+     * Przecena z karty artykułu (taryfa sprzedaży z okresem i Promo, potem oczekujące etykiety i ceny na kasy);
+     * zleca ją osoba z okna „Przeceń” ({@code reference} = ITM8).
      */
     MARKDOWN,
     /**
      * Kody EAN z opakowania dopięte do artykułów (Karta EAN, jednostka i kaucja jak na kodzie priorytetowym), potem
      * oczekujące etykiety i ceny na kasy; zleca je osoba „Tak” w czacie asystenta albo serwer po założeniu artykułu.
      */
-    CODE_LINK
+    CODE_LINK,
+    /**
+     * Dostawcy bazy (538, 88110) z powrotem na Pochodz. 1 po makrze nowych artykułów, które stanęło; zleca je serwer
+     * albo osoba. Dopóki się nie uda, inne makra sklepu czekają.
+     */
+    SUPPLIER_ORIGIN,
+    /**
+     * Naprawa kart artykułów (jednostka miary, Przejście na kasy, VAT 0 w taryfie sprzedaży), potem oczekujące etykiety
+     * i ceny na kasy; zleca ją osoba „Tak” w czacie asystenta.
+     */
+    SALE_FIX
 }

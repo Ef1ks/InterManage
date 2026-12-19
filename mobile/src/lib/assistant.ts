@@ -1,0 +1,434 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { api, filePart, readStored, writeStored } from './api'
+import type { PickedImage } from './chat-images'
+
+// Typy jak w frontend/src/features/assistant (api, code-links, plu-codes, new-articles-api), tylko używane w telefonie.
+
+/** Artykuł, o który pytano: dane z karty artykułu z chwili odpowiedzi. */
+export type AssistantArticle = {
+  itm8: string
+  ean: string | null
+  name: string | null
+  brand: string | null
+  active: boolean | null
+  stock: number | null
+  rotation: number | null
+  caseSize: number | null
+  salePrice: number | null
+  purchasePrice: number | null
+  vatPercent: number | null
+  marginPercent: number | null
+  promoPrice: number | null
+  nomenclature: string | null
+  suppliers: { code: string | null; name: string; lastDelivery: string }[]
+  leafletPromotion: { number: string | null; title: string | null; from: string; to: string } | null
+  tillPromotion: { price: number; regularPrice: number | null; from: string; to: string } | null
+  losses: { from: string; to: string; value: number; percent: number | null }[]
+  /** Inny sklep, z którego są dane; brak = sklep rozmowy. */
+  store?: { number: string; name: string } | null
+  pluCode?: string | null
+  scaleCode?: string | null
+}
+
+/** Zatwierdzone dopięcie kodu; kod w Mercalys dopisuje makro na komputerze sklepu. */
+export type CodeLink = {
+  id: string
+  itm8: string
+  name: string | null
+  ean: string
+  status: 'WAITING' | 'FAILED' | 'NO_ARTICLE' | 'DONE'
+  confirmed: boolean
+  noDeposit: boolean
+  salePack: number | null
+  priceFactor: number | null
+  inMacro: boolean
+  failure: string | null
+  articleQueued: boolean
+}
+
+export type CodeProposal = {
+  itm8: string
+  name: string | null
+  brand: string | null
+  ean: string
+  noDeposit: boolean | null
+  salePack: number | null
+  /** Współczynnik ceny kodu promocyjnego (kod 30… = obniżka o 30% = 0,7); puste = zwykły kod. */
+  priceFactor: number | null
+  manual: boolean | null
+  link: CodeLink | null
+}
+
+export type PluCode = {
+  id: string
+  itm8: string
+  name: string | null
+  scaleEan: string
+  newScaleCode: boolean
+  status: 'LINKING' | 'WAITING' | 'RUNNING' | 'DONE' | 'FAILED' | 'CANCELLED'
+  pluCode: string | null
+  failure: string | null
+  queuePosition: number | null
+}
+
+export type PluProposal = {
+  id: string
+  itm8: string
+  name: string | null
+  brand: string | null
+  /** Kod 24, który artykuł już ma; pusty = dostanie wolny kod 24. */
+  scaleEan: string | null
+  composition: string | null
+  producer: string | null
+  storage: string | null
+  shelfLifeDays: number | null
+  request: PluCode | null
+}
+
+export type NewArticle = {
+  id: string
+  ean: string
+  name: string
+  brand: string | null
+  depositCode: number | null
+  weighed: boolean
+  status: 'LOADING' | 'LOAD_BY_HAND' | 'CARD' | 'PRICES' | 'FAILED' | 'DONE'
+  articleLoaded: boolean
+  cardReady: boolean
+  error: string | null
+}
+
+export type ArticleProposal = {
+  id: string
+  ean: string | null
+  name: string
+  brand: string | null
+  size: string | null
+  weighed: boolean
+  deposit: boolean
+  order: NewArticle | null
+}
+
+export type SaleUnit = 'kg' | 'L' | 'szt.'
+
+/** Formularz kartoteki wypełniony przez serwer; czego nie znalazł, jest puste. */
+export type NewArticleDraft = {
+  ean: string | null
+  name: string | null
+  brand: string | null
+  unit: SaleUnit
+  netContent: number
+  subfamilyCode: string | null
+  subfamilyProposals: string[]
+  vatPercent: number | null
+  purchasePrice: number | null
+  salePrice: number | null
+  supplierId: string | null
+  deposit: boolean
+  depositCode: number | null
+  weighed: boolean
+  notes: string[]
+}
+
+export type NewArticleRequest = {
+  proposalId: string
+  ean: string | null
+  name: string
+  brand: string | null
+  unit: SaleUnit
+  netContent: number
+  subfamilyCode: string
+  vatPercent: number
+  purchasePrice: number
+  salePrice: number
+  supplierId: string
+  depositCode: number | null
+  weighed: boolean
+  pluSection: string | null
+  labelFormat: string | null
+  shelfLifeDays: number | null
+}
+
+/** Dane do założenia artykułu, którego karty w Mercalys nie było przy dopinaniu kodu. */
+export type LinkArticleDraft = {
+  itm8: string
+  ean: string
+  name: string
+  brand: string | null
+  vatPercent: number | null
+  lastPurchasePrice: number | null
+  lastSalePrice: number | null
+  supplierCode: string | null
+  supplierName: string | null
+  siblings: { itm8: string; name: string; purchasePrice: number | null; salePrice: number | null }[]
+}
+
+/** Raport aplikacji przy odpowiedzi (adres z filtrami); telefon otwiera go w przeglądarce. */
+export type AssistantReport = { path: string; title: string; details: string }
+
+export type AssistantColumn = {
+  label: string
+  kind: 'TEXT' | 'DATE' | 'MONTH' | 'MONEY' | 'PRICE' | 'QUANTITY' | 'PERCENT'
+}
+
+export type AssistantCell = string | number | null
+
+/** Tabela z wyniku narzędzia; `itm8` wiersza, gdy wiersz jest artykułem. */
+export type AssistantTable = {
+  title: string
+  columns: AssistantColumn[]
+  rows: { itm8: string | null; cells: AssistantCell[] }[]
+  total: AssistantCell[] | null
+}
+
+export type AssistantMessage = {
+  id: string
+  role: 'USER' | 'ASSISTANT'
+  content: string
+  photos: string[]
+  articles: AssistantArticle[]
+  codeProposals: CodeProposal[]
+  articleProposals: ArticleProposal[]
+  pluProposals: PluProposal[]
+  /** Serwer sprzed raportów w rozmowie ich nie wysyła. */
+  reports?: AssistantReport[]
+  tables?: AssistantTable[]
+  toolCalls: { name: string; summary: string }[]
+  createdAt: string
+}
+
+export type AssistantConversationSummary = { id: string; title: string; updatedAt: string }
+export type AssistantConversation = { id: string; title: string; messages: AssistantMessage[] }
+
+type AssistantStatus = {
+  configured: boolean
+  lastSaleDate: string | null
+  conversations: AssistantConversationSummary[]
+}
+
+type AssistantReply = {
+  conversation: AssistantConversationSummary
+  question: AssistantMessage
+  answer: AssistantMessage
+}
+
+/** Limity jak na serwerze. */
+export const MAX_PHOTOS = 4
+export const MAX_QUESTION = 2000
+
+/** Odpowiedź to kilka rund modelu i narzędzi, ze zdjęciami jeszcze odczyt etykiety. */
+const ASK_TIMEOUT_MS = 180_000
+/** Co ile odświeżyć stan zleceń, dopóki komputer sklepu nad nimi pracuje. */
+const ACTIVE_REFRESH_MS = 5_000
+
+const path = (storeId: string) => `/stores/${storeId}/assistant`
+const statusKey = (storeId: string) => ['stores', storeId, 'assistant', 'status'] as const
+export const conversationKey = (storeId: string, id: string) =>
+  ['stores', storeId, 'assistant', 'conversations', id] as const
+
+export const assistantPhotoPath = (storeId: string, id: string) => `/api${path(storeId)}/photos/${id}`
+
+export const codeLinkWorking = (link: CodeLink) =>
+  link.status === 'WAITING' || (link.status === 'NO_ARTICLE' && link.articleQueued && !link.failure)
+export const pluWorking = (request: PluCode) =>
+  request.status === 'LINKING' || request.status === 'WAITING' || request.status === 'RUNNING'
+export const newArticleWorking = (article: NewArticle) =>
+  article.status === 'LOADING' || article.status === 'CARD' || article.status === 'PRICES'
+
+const hasWork = (message: AssistantMessage) =>
+  message.codeProposals.some(({ link }) => link && codeLinkWorking(link)) ||
+  message.pluProposals.some(({ request }) => request && pluWorking(request)) ||
+  message.articleProposals.some(({ order }) => order && newArticleWorking(order))
+
+/** Starszy serwer nie zna wszystkich list; bez nich ekran by się wywrócił. */
+const complete = (message: AssistantMessage): AssistantMessage => ({
+  ...message,
+  photos: message.photos ?? [],
+  articles: message.articles ?? [],
+  codeProposals: message.codeProposals ?? [],
+  articleProposals: message.articleProposals ?? [],
+  pluProposals: message.pluProposals ?? [],
+  toolCalls: message.toolCalls ?? [],
+})
+
+export function useAssistantStatus(storeId: string) {
+  return useQuery({
+    queryKey: statusKey(storeId),
+    queryFn: () => api<AssistantStatus>(path(storeId)),
+    enabled: storeId !== '',
+  })
+}
+
+export function useAssistantConversation(storeId: string, id: string | null) {
+  return useQuery({
+    queryKey: conversationKey(storeId, id ?? ''),
+    queryFn: async () => {
+      const conversation = await api<AssistantConversation>(`${path(storeId)}/conversations/${id}`)
+      return { ...conversation, messages: conversation.messages.map(complete) }
+    },
+    enabled: storeId !== '' && id !== null,
+    // Stan zleceń mógł się zmienić od ostatniego otwarcia rozmowy.
+    staleTime: 30_000,
+    refetchInterval: (query) => (query.state.data?.messages.some(hasWork) ? ACTIVE_REFRESH_MS : false),
+  })
+}
+
+export function useAskAssistant(storeId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ photos, ...body }: { question: string; conversationId: string | null; photos: PickedImage[] }) => {
+      const url = `${path(storeId)}/ask`
+      if (photos.length === 0) {
+        return api<AssistantReply>(url, { method: 'POST', json: body, timeoutMs: ASK_TIMEOUT_MS })
+      }
+      const form = new FormData()
+      form.append('question', body.question)
+      if (body.conversationId) form.append('conversationId', body.conversationId)
+      photos.forEach((photo) => form.append('files', filePart(photo.uri, photo.name, photo.type)))
+      return api<AssistantReply>(url, { method: 'POST', form, timeoutMs: ASK_TIMEOUT_MS })
+    },
+    onSuccess: ({ conversation, question, answer }) => {
+      queryClient.setQueryData<AssistantConversation>(conversationKey(storeId, conversation.id), (current) => ({
+        id: conversation.id,
+        title: conversation.title,
+        messages: [...(current?.messages ?? []), complete(question), complete(answer)],
+      }))
+    },
+    onSettled: (_reply, error, { conversationId }) => {
+      void queryClient.invalidateQueries({ queryKey: statusKey(storeId) })
+      // Zerwane połączenie: serwer mógł odpowiedzieć i zapisać rozmowę mimo błędu w telefonie.
+      if (error && conversationId) {
+        void queryClient.invalidateQueries({ queryKey: conversationKey(storeId, conversationId) })
+      }
+    },
+  })
+}
+
+export function useConversationActions(storeId: string) {
+  const queryClient = useQueryClient()
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: statusKey(storeId) })
+  return {
+    remove: useMutation({
+      mutationFn: (id: string) => api<void>(`${path(storeId)}/conversations/${id}`, { method: 'DELETE' }),
+      onSuccess,
+    }),
+    restore: useMutation({
+      mutationFn: (id: string) =>
+        api<AssistantConversationSummary>(`${path(storeId)}/conversations/${id}/restore`, { method: 'POST' }),
+      onSuccess,
+    }),
+  }
+}
+
+/** Żądania pod przyciskami propozycji; po każdym rozmowa odświeża się i pokazuje nowy stan. */
+export const proposalApi = {
+  linkCodes: (
+    storeId: string,
+    codes: {
+      itm8: string
+      ean: string
+      noDeposit: boolean
+      salePack: number | null
+      priceFactor: number | null
+    }[],
+  ) => api<CodeLink[]>(`/stores/${storeId}/product-code-links/batch`, { method: 'POST', json: { codes } }),
+  retryLink: (storeId: string, id: string) =>
+    api<CodeLink>(`/stores/${storeId}/product-code-links/${id}/retry`, { method: 'POST' }),
+  markLinked: (storeId: string, id: string, done: boolean) =>
+    api<CodeLink>(`/stores/${storeId}/product-code-links/${id}/done`, { method: done ? 'POST' : 'DELETE' }),
+  cancelLink: (storeId: string, id: string) =>
+    api<void>(`/stores/${storeId}/product-code-links/${id}`, { method: 'DELETE' }),
+  restoreLink: (storeId: string, id: string) =>
+    api<CodeLink>(`/stores/${storeId}/product-code-links/${id}/restore`, { method: 'POST' }),
+  linkArticleDraft: (storeId: string, id: string) =>
+    api<LinkArticleDraft>(`/stores/${storeId}/product-code-links/${id}/article`),
+  createLinkArticle: (storeId: string, id: string, prices: { purchasePrice: number; salePrice: number }) =>
+    api<CodeLink>(`/stores/${storeId}/product-code-links/${id}/article`, { method: 'POST', json: prices }),
+
+  createPlu: (storeId: string, proposals: PluProposal[]) =>
+    api<PluCode[]>(`/stores/${storeId}/plu-codes/batch`, {
+      method: 'POST',
+      json: {
+        items: proposals.map(({ id, itm8, composition, producer, storage, shelfLifeDays }) => ({
+          proposalId: id,
+          itm8,
+          composition,
+          producer,
+          storage,
+          shelfLifeDays,
+        })),
+      },
+    }),
+  retryPlu: (storeId: string, ids: string[]) =>
+    api<PluCode[]>(`/stores/${storeId}/plu-codes/retry`, { method: 'POST', json: { ids } }),
+  cancelPlu: (storeId: string, id: string) =>
+    api<PluCode>(`/stores/${storeId}/plu-codes/${id}/cancel`, { method: 'POST' }),
+  restorePlu: (storeId: string, id: string) =>
+    api<PluCode>(`/stores/${storeId}/plu-codes/${id}/restore`, { method: 'POST' }),
+
+  newArticleDraft: (storeId: string, { ean, name, brand, size, weighed, deposit }: ArticleProposal) =>
+    api<NewArticleDraft>(`/stores/${storeId}/new-articles/draft`, {
+      method: 'POST',
+      json: { ean, name, brand, size, weighed, deposit },
+      timeoutMs: 90_000,
+    }),
+  createNewArticle: (storeId: string, request: NewArticleRequest) =>
+    api<NewArticle>(`/stores/${storeId}/new-articles`, { method: 'POST', json: request }),
+  newArticleStep: (storeId: string, id: string, step: 'retry' | 'confirm' | 'restore') =>
+    api<NewArticle>(`/stores/${storeId}/new-articles/${id}/${step}`, { method: 'POST' }),
+  cancelNewArticle: (storeId: string, id: string) =>
+    api<void>(`/stores/${storeId}/new-articles/${id}`, { method: 'DELETE' }),
+}
+
+export type NomenclatureOption = { code: string; name: string; level: 'REGION' | 'FAMILY' | 'SUBFAMILY' }
+
+export function useNomenclatures(storeId: string) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'reports', 'nomenclatures'],
+    queryFn: () => api<NomenclatureOption[]>(`/stores/${storeId}/reports/nomenclatures`),
+  })
+}
+
+export function useDepositKinds(storeId: string) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'deposit-kinds'],
+    queryFn: () => api<{ code: number; name: string; value: number }[]>(`/stores/${storeId}/deposit-kinds`),
+  })
+}
+
+export type PriceInputs = { supplierId: string | null; subfamily: string; unitNet: number; vat: number }
+
+/** Cena sugerowana brutto do danych formularza; bez kompletu nie pyta. */
+export function useSuggestedPrice(storeId: string, inputs: PriceInputs | null) {
+  return useQuery({
+    queryKey: ['stores', storeId, 'new-articles', 'price', inputs],
+    queryFn: () => {
+      const { supplierId, subfamily, unitNet, vat } = inputs!
+      const supplier = supplierId ? `&supplierId=${supplierId}` : ''
+      return api<{ suggested: number | null }>(
+        `/stores/${storeId}/new-articles/price?subfamily=${subfamily}&unitNet=${unitNet}&vat=${vat}${supplier}`,
+      )
+    },
+    enabled: inputs !== null,
+    placeholderData: (previous) => previous,
+  })
+}
+
+/** Sekcja wagi i format etykiety każdej sekcji, zapamiętane w telefonie (jak w przeglądarce na stanowisku). */
+export type PluSettings = { section: '1' | '2'; formats: Record<'1' | '2', string> }
+
+const PLU_SETTINGS_KEY = 'intermanage.plu-settings'
+const DEFAULT_PLU: PluSettings = { section: '1', formats: { '1': '83', '2': '' } }
+
+export async function readPluSettings(): Promise<PluSettings> {
+  try {
+    const saved = JSON.parse((await readStored(PLU_SETTINGS_KEY)) ?? 'null') as Partial<PluSettings> | null
+    if (!saved) return DEFAULT_PLU
+    return { section: saved.section === '2' ? '2' : '1', formats: { ...DEFAULT_PLU.formats, ...saved.formats } }
+  } catch {
+    return DEFAULT_PLU
+  }
+}
+
+export const writePluSettings = (settings: PluSettings) => writeStored(PLU_SETTINGS_KEY, JSON.stringify(settings))

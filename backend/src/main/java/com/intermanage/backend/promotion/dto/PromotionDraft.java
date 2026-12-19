@@ -1,0 +1,23 @@
+package com.intermanage.backend.promotion.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+/**
+ * Promocja artykułu przed zatwierdzeniem: cena brutto, okres i marża od ostatniego zakupu. {@code dateFrom} pusta = od
+ * dnia makra. {@code requiredMargin}: marża wymagana artykułu jak we wprowadzaniu danych (stała marża dostawcy
+ * ostatniego zakupu albo marża z nomenklatury), pusta = bez progu. {@code warning}: o co trzeba zapytać przed założeniem, pusty = nic.
+ */
+public record PromotionDraft(String itm8, String ean, String name, String brand, BigDecimal price,
+        LocalDate dateFrom, LocalDate dateTo, BigDecimal regularPrice, BigDecimal lastPurchasePrice,
+        LocalDate lastPurchaseDate, BigDecimal marginPercent, BigDecimal requiredMargin, Warning warning) {
+
+    public enum Warning {
+        /** Marża od ostatniego zakupu poniżej wymaganej albo sprzedaż ze stratą (też bez marży wymaganej). */
+        LOW_MARGIN,
+        /** Bez ceny zakupu albo stawki VAT marży nie da się policzyć. */
+        UNKNOWN_MARGIN,
+        /** Cena promocji nie jest niższa od zwykłej. */
+        NOT_CHEAPER
+    }
+}

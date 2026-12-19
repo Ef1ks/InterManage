@@ -145,6 +145,10 @@ function Navigator() {
             <Stack.Screen name="ending-promotions" options={{ title: 'Kończące się promocje' }} />
             <Stack.Screen name="plu-card" options={{ title: 'Karta PLU ze zdjęcia' }} />
             <Stack.Screen name="delivery-intake" options={{ title: 'Przyjęcie dostawy' }} />
+            <Stack.Screen name="assistant" options={{ title: 'Asystent AI' }} />
+            <Stack.Screen name="meat/index" options={{ title: 'Zakup mięsa' }} />
+            <Stack.Screen name="meat/document" options={{ title: 'Dokument WZ' }} />
+            <Stack.Screen name="meat/report" options={{ title: 'Porównanie cen mięsa' }} />
             <Stack.Screen name="reports/index" options={{ title: 'Raporty' }} />
             <Stack.Screen name="reports/comparison" options={{ title: 'Porównanie' }} />
             <Stack.Screen name="reports/summary" options={{ title: 'Podsumowanie' }} />

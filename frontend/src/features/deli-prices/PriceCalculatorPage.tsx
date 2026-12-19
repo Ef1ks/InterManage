@@ -1,14 +1,17 @@
+import { useState } from 'react'
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router'
 
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { PageHeader } from '@/components/PageHeader'
+import { NewArticleDialog } from '@/features/assistant/NewArticleDialog'
+import { draftInput, useNewArticleDraft, type NewArticleSource } from '@/features/assistant/new-articles-api'
 import { useCalculation } from '@/features/deli-prices/api'
 import { CalculationEditor } from '@/features/deli-prices/CalculationEditor'
 import { CalculationsList } from '@/features/deli-prices/CalculationsList'
 import { PartnerCalculations } from '@/features/deli-prices/PartnerCalculations'
 import { pricePaths } from '@/features/deli-prices/format'
 import { useCurrentStore } from '@/features/stores/current-store'
-import type { StoreSummary } from '@/lib/types'
+import type { PriceCalculation, StoreSummary } from '@/lib/types'
 import { LoadingPanel } from '@/components/LoadingPanel'
 
 /**
@@ -33,18 +36,42 @@ export function PriceCalculatorPage() {
 }
 
 function StoreCalculator({ store }: { store: StoreSummary }) {
+  // Okno stoi nad kreatorem: zapis kalkulacji przed założeniem artykułu otwiera kreator od nowa, a okno zostaje.
+  const draft = useNewArticleDraft(store.id)
+  const [source, setSource] = useState<NewArticleSource | null>(null)
+  const [open, setOpen] = useState(false)
+  const createArticle = (calculation: PriceCalculation) => {
+    const next = { calculation: { id: calculation.id, name: calculation.name } }
+    setSource(next)
+    setOpen(true)
+    draft.mutate(draftInput(next))
+  }
   return (
-    <Routes>
-      <Route index element={<CalculationsList store={store} />} />
-      <Route path="nowa" element={<CalculationEditor storeId={store.id} />} />
-      <Route path="sklep/:partnerStoreId" element={<PartnerCalculations store={store} />} />
-      <Route path=":calculationId" element={<SavedCalculation storeId={store.id} />} />
-      <Route path="*" element={<Navigate to={pricePaths.list} replace />} />
-    </Routes>
+    <>
+      <Routes>
+        <Route index element={<CalculationsList store={store} />} />
+        <Route path="nowa" element={<CalculationEditor storeId={store.id} onCreateArticle={createArticle} />} />
+        <Route path="sklep/:partnerStoreId" element={<PartnerCalculations store={store} />} />
+        <Route
+          path=":calculationId"
+          element={<SavedCalculation storeId={store.id} onCreateArticle={createArticle} />}
+        />
+        <Route path="*" element={<Navigate to={pricePaths.list} replace />} />
+      </Routes>
+      {source && (
+        <NewArticleDialog storeId={store.id} source={source} draft={draft} open={open} onOpenChange={setOpen} />
+      )}
+    </>
   )
 }
 
-function SavedCalculation({ storeId }: { storeId: string }) {
+function SavedCalculation({
+  storeId,
+  onCreateArticle,
+}: {
+  storeId: string
+  onCreateArticle: (calculation: PriceCalculation) => void
+}) {
   const { calculationId } = useParams()
   const { data: calculation, isPending, isError } = useCalculation(storeId, calculationId)
   const navigate = useNavigate()
@@ -68,6 +95,7 @@ function SavedCalculation({ storeId }: { storeId: string }) {
       key={`${calculation.updatedAt}-${calculation.pricesRefreshedAt}`}
       storeId={storeId}
       calculation={calculation}
+      onCreateArticle={onCreateArticle}
     />
   )
 }

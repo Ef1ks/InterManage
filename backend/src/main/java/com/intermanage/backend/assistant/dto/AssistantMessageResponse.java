@@ -2,13 +2,16 @@ package com.intermanage.backend.assistant.dto;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import com.intermanage.backend.assistant.entity.AssistantRole;
 
 /**
  * Wiadomość rozmowy; przy pytaniu id zdjęć, przy odpowiedzi artykuły, o które pytano, propozycje dopięcia kodu
- * i założenia kartoteki, propozycje kodu PLU oraz sprawdzone dane.
+ * i założenia kartoteki, propozycje kodu PLU, promocji i naprawy karty, pytanie z odpowiedziami do kliknięcia, raporty
+ * i tabele oraz sprawdzone dane.
+ * {@code answered}: pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła.
  */
 public record AssistantMessageResponse(
         UUID id,
@@ -19,6 +22,12 @@ public record AssistantMessageResponse(
         List<AssistantCodeProposal> codeProposals,
         List<AssistantArticleProposal> articleProposals,
         List<AssistantPluProposal> pluProposals,
+        List<AssistantPromoProposal> promoProposals,
+        List<AssistantSaleFixProposal> saleFixProposals,
+        AssistantChoice choice,
+        Set<AssistantQuestionKind> answered,
+        List<AssistantReport> reports,
+        List<AssistantTable> tables,
         List<AssistantToolCall> toolCalls,
         Integer totalTokens,
         Instant createdAt) {

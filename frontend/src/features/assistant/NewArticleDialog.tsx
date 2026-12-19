@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { InfoIcon } from 'lucide-react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -30,8 +30,9 @@ import type { SaleUnit } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import {
-  type ArticleProposal,
+  draftInput,
   type NewArticleDraft,
+  type NewArticleSource,
   useCreateNewArticle,
   type useNewArticleDraft,
   useSuggestedPrice,
@@ -48,6 +49,9 @@ const VAT_RATES = ['5', '8', '23'].map((value) => ({ value, label: `${value}%` }
 const SECTIONS = ['1', '2'].map((value) => ({ value, label: value }))
 /** Zwykły termin spożycia: rejon 32 sery, 33 wędliny. */
 const SHELF_LIFE: Record<string, string> = { '32': '4', '33': '10' }
+
+/** Ciasta (rejon 35) mają swoją sekcję wagi. */
+const isCake = (subfamily: string) => subfamily.startsWith('35')
 
 const shelfLifeOf = (subfamily: string) => SHELF_LIFE[subfamily.slice(0, 2)] ?? ''
 const inputNumber = (value: number | null) => (value === null ? '' : String(value).replace('.', ','))
@@ -92,25 +96,31 @@ const FIELDS = [
   'shelfLifeDays',
 ] as const
 
+const isCalculation = (source: NewArticleSource) => 'calculation' in source
+
+/** Działy wyrobów kalkulatora cen; z innych kalkulacja nie weźmie artykułu. */
+const FINISHED_REGIONS = ['24', '36', '46']
+
 type Props = {
   storeId: string
-  proposal: ArticleProposal
+  /** Propozycja asystenta albo kalkulacja nowego wyrobu (zawsze z kodem PLU, bez kaucji). */
+  source: NewArticleSource
   /** Wypełnianie formularza, uruchomione kliknięciem „Załóż kartotekę”. */
   draft: ReturnType<typeof useNewArticleDraft>
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-/** Założenie kartoteki z propozycji asystenta: wypełniony formularz do sprawdzenia, z kaucją albo kodem PLU od razu. */
-export function NewArticleDialog({ storeId, proposal, draft, open, onOpenChange }: Props) {
+/** Założenie kartoteki z propozycji asystenta albo z kalkulacji: wypełniony formularz do sprawdzenia, z kaucją albo kodem PLU od razu. */
+export function NewArticleDialog({ storeId, source, draft, open, onOpenChange }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Załóż kartotekę</DialogTitle>
+          <DialogTitle>{isCalculation(source) ? 'Załóż artykuł i kod PLU' : 'Załóż kartotekę'}</DialogTitle>
           <DialogDescription>
-            Sprawdź dane przed zapisaniem. Komputer sklepu założy artykuł w Mercalys, ustawi kaucję albo kod PLU i wyśle
-            ceny na kasy.
+            Sprawdź dane przed zapisaniem. Komputer sklepu założy artykuł w Mercalys, ustawi{' '}
+            {isCalculation(source) ? 'kod PLU' : 'kaucję albo kod PLU'} i wyśle ceny na kasy.
           </DialogDescription>
         </DialogHeader>
         {draft.isError ? (
@@ -118,19 +128,21 @@ export function NewArticleDialog({ storeId, proposal, draft, open, onOpenChange 
             <p className="max-w-md">
               {draft.error instanceof ApiError ? draft.error.message : 'Nie udało się przygotować danych artykułu.'}
             </p>
-            <Button variant="outline" onClick={() => draft.mutate(proposal)}>
+            <Button variant="outline" onClick={() => draft.mutate(draftInput(source))}>
               Spróbuj ponownie
             </Button>
           </div>
         ) : draft.data ? (
-          <NewArticleForm
-            storeId={storeId}
-            proposalId={proposal.id}
-            draft={draft.data}
-            onClose={() => onOpenChange(false)}
-          />
+          <NewArticleForm storeId={storeId} source={source} draft={draft.data} onClose={() => onOpenChange(false)} />
         ) : (
-          <LoadingPanel className="h-96 rounded-xl" label="Szukam danych na fakturach i w innych sklepach…" />
+          <LoadingPanel
+            className="h-96 rounded-xl"
+            label={
+              isCalculation(source)
+                ? 'Przygotowuję dane z kalkulacji…'
+                : 'Szukam danych na fakturach i w innych sklepach…'
+            }
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -139,18 +151,26 @@ export function NewArticleDialog({ storeId, proposal, draft, open, onOpenChange 
 
 function NewArticleForm({
   storeId,
-  proposalId,
+  source,
   draft,
   onClose,
 }: {
   storeId: string
-  proposalId: string
+  source: NewArticleSource
   draft: NewArticleDraft
   onClose: () => void
 }) {
+  const fromCalculation = isCalculation(source)
   const nomenclatures = useSalesNomenclatures(storeId)
+  const subfamilies = useMemo(
+    () =>
+      fromCalculation
+        ? nomenclatures.data?.filter((item) => FINISHED_REGIONS.includes(item.code.slice(0, 2)))
+        : nomenclatures.data,
+    [fromCalculation, nomenclatures.data],
+  )
   const suppliers = useSuppliers(storeId)
-  const depositKinds = useDepositKinds(storeId, true)
+  const depositKinds = useDepositKinds(storeId, !fromCalculation)
   const create = useCreateNewArticle(storeId)
   const [plu] = useState(readPluSettings)
   const [formError, setFormError] = useState<string | null>(null)
@@ -169,8 +189,8 @@ function NewArticleForm({
       // Towar z kaucją, której rodzaju serwer nie poznał: trzeba wybrać, „Bez kaucji” nie jest domyślne.
       deposit: draft.depositCode !== null ? String(draft.depositCode) : draft.deposit ? '' : NO_DEPOSIT,
       weighed: draft.weighed,
-      pluSection: plu.section,
-      labelFormat: plu.formats[plu.section],
+      pluSection: isCake(draft.subfamilyCode ?? '') ? '2' : plu.section,
+      labelFormat: plu.formats[isCake(draft.subfamilyCode ?? '') ? '2' : plu.section],
       shelfLifeDays: shelfLifeOf(draft.subfamilyCode ?? ''),
     },
   })
@@ -180,7 +200,8 @@ function NewArticleForm({
   const [purchase, setPurchase] = useState(draft.purchasePrice)
   const suggestedPrice = useSuggestedPrice(
     storeId,
-    values.subfamilyCode && values.vatPercent && purchase
+    // Cenę sprzedaży wyrobu liczy kalkulacja, a nie marża wymagana podrodziny.
+    !fromCalculation && values.subfamilyCode && values.vatPercent && purchase
       ? {
           supplierId: values.supplierId,
           subfamily: values.subfamilyCode,
@@ -209,7 +230,8 @@ function NewArticleForm({
     setFormError(null)
     try {
       const article = await create.mutateAsync({
-        proposalId,
+        proposalId: 'proposal' in source ? source.proposal.id : null,
+        calculationId: 'calculation' in source ? source.calculation.id : null,
         ean: form.weighed ? null : form.ean.trim(),
         name: form.name.trim(),
         brand: form.brand.trim() || null,
@@ -249,18 +271,20 @@ function NewArticleForm({
         </FormNote>
       )}
 
-      <Controller
-        control={control}
-        name="weighed"
-        render={({ field }) => (
-          <SwitchField
-            label="Towar na wagę"
-            description="Dostanie wolny kod wagi i od razu kod PLU"
-            checked={field.value}
-            onCheckedChange={field.onChange}
-          />
-        )}
-      />
+      {!fromCalculation && (
+        <Controller
+          control={control}
+          name="weighed"
+          render={({ field }) => (
+            <SwitchField
+              label="Towar na wagę"
+              description="Dostanie wolny kod wagi i od razu kod PLU"
+              checked={field.value}
+              onCheckedChange={field.onChange}
+            />
+          )}
+        />
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
@@ -310,13 +334,18 @@ function NewArticleForm({
           render={({ field, fieldState }) => (
             <div className="grid content-start gap-1.5">
               <SubfamilyTreePicker
-                options={nomenclatures.data}
+                options={subfamilies}
                 loading={nomenclatures.isPending}
                 value={field.value || null}
                 onChange={(code) => {
                   field.onChange(code)
                   if (!getFieldState('shelfLifeDays').isDirty) {
                     setValue('shelfLifeDays', shelfLifeOf(code))
+                  }
+                  if (!getFieldState('pluSection').isDirty) {
+                    const section = isCake(code) ? '2' : plu.section
+                    setValue('pluSection', section)
+                    setValue('labelFormat', plu.formats[section])
                   }
                 }}
                 proposals={draft.subfamilyProposals}
@@ -351,7 +380,7 @@ function NewArticleForm({
           label="Cena zakupu netto"
           inputMode="decimal"
           error={errors.purchasePrice?.message}
-          hint={values.weighed ? 'Za kilogram' : 'Za sztukę'}
+          hint={values.weighed && !draft.byPiece ? 'Za kilogram' : 'Za sztukę'}
           {...register('purchasePrice', {
             validate: number('Podaj cenę zakupu netto'),
             onBlur: (event: { target: { value: string } }) => setPurchase(positive(event.target.value)),
@@ -393,25 +422,27 @@ function NewArticleForm({
         </p>
       )}
 
-      <Controller
-        control={control}
-        name="deposit"
-        rules={{ required: 'Towar ma kaucję: wybierz rodzaj opakowania' }}
-        render={({ field, fieldState }) => (
-          <SelectField
-            label="Kaucja"
-            options={depositOptions}
-            value={field.value}
-            onChange={field.onChange}
-            error={fieldState.error?.message}
-            hint={
-              depositKinds.data?.length === 0
-                ? 'Sklep nie ma wgranej listy opakowań zwrotnych, więc kaucji nie da się ustawić.'
-                : undefined
-            }
-          />
-        )}
-      />
+      {!fromCalculation && (
+        <Controller
+          control={control}
+          name="deposit"
+          rules={{ required: 'Towar ma kaucję: wybierz rodzaj opakowania' }}
+          render={({ field, fieldState }) => (
+            <SelectField
+              label="Kaucja"
+              options={depositOptions}
+              value={field.value}
+              onChange={field.onChange}
+              error={fieldState.error?.message}
+              hint={
+                depositKinds.data?.length === 0
+                  ? 'Sklep nie ma wgranej listy opakowań zwrotnych, więc kaucji nie da się ustawić.'
+                  : undefined
+              }
+            />
+          )}
+        />
+      )}
 
       {values.weighed && (
         <div className="grid gap-4 sm:grid-cols-3">
@@ -459,7 +490,7 @@ function NewArticleForm({
           Anuluj
         </Button>
         <Button type="submit" size="xl" loading={create.isPending}>
-          Załóż kartotekę
+          {fromCalculation ? 'Załóż artykuł' : 'Załóż kartotekę'}
         </Button>
       </FormActions>
     </Form>

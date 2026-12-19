@@ -66,9 +66,10 @@ public final class PluCodesMacro {
 
     /**
      * Sekcja wagi (1, 2), format etykiety (1-2 cyfry), typ PLU (2 = na wagę, 1 = na sztuki), termin spożycia w dniach
-     * ({@code null} = bez Karty PLU).
+     * ({@code null} = bez Karty PLU). {@code byPiece}: artykuł na sztuki, jednostki z karty i z kodu zostają.
      */
-    public record Settings(String section, String labelFormat, String pluType, Integer shelfLifeDays) {
+    public record Settings(String section, String labelFormat, String pluType, Integer shelfLifeDays,
+            boolean byPiece) {
     }
 
     private PluCodesMacro() {
@@ -92,6 +93,11 @@ public final class PluCodesMacro {
         return String.join("\r\n", out) + "\r\n";
     }
 
+    /** Nazwa kroku artykułu. */
+    public static String step(String ean) {
+        return "EAN " + ean;
+    }
+
     private static void item(List<String> out, Item item, int n, int count, Settings settings) {
         String ean = item.ean();
         String hasPlu = "plu-ma-" + n;
@@ -100,21 +106,21 @@ public final class PluCodesMacro {
         // Kod 12-cyfrowy Mercalys może pokazać jako EAN-13 z zerem z przodu.
         String eanValue = "^0*" + ean.replaceFirst("^0+", "") + "$";
         String type = settings.pluType();
-        out.add(MacroSteps.step("EAN " + ean));
+        out.add(MacroSteps.step(step(ean)));
         out.add("# " + n + "/" + count + ": EAN " + ean + (item.deposit() != null ? ", kaucja " + item.deposit() : ""));
         out.add(web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBKEY", EAN_FIELD, "^a" + ean + "{Enter}"));
         // Wczytany artykuł ma ITM8; po ZER. pole jest puste, więc stara karta nie uda wczytanej.
         out.add(web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS));
         out.add(web("WEBVALUE", EAN_FIELD, eanValue));
-        if (item.deposit() == null) {
+        if (item.deposit() == null && !settings.byPiece()) {
             // Jednostka miary karty inna niż kg: kg i zapis karty, zanim makro wejdzie w EAN-y. Na kg: bez zapisu.
             out.add(web("WEBIFVALUE", CARD_UNIT, "^(?!\\s*0*" + KG_UNIT + "\\s*$)", unitKg, 500));
             out.add(web("WEBKEY", CARD_UNIT, "^a" + KG_UNIT + "{Tab}"));
             out.add(web("WEBVALUE", CARD_UNIT, "^0*" + KG_UNIT + "$"));
             saveCard(out);
             out.add("LABEL|" + unitKg);
-        } else {
+        } else if (item.deposit() != null) {
             // Z kaucją karta jest zapisywana zawsze: jednostka kg i kod kaucji w jednym Zatwierdź.
             out.add(web("WEBKEY", CARD_UNIT, "^a" + KG_UNIT + "{Tab}"));
             out.add(web("WEBVALUE", CARD_UNIT, "^0*" + KG_UNIT + "$"));
@@ -128,8 +134,10 @@ public final class PluCodesMacro {
         openEanRow(out, ean, eanValue);
         // Kod PLU już jest: zapamiętany od razu (po zapisie Mercalys czyści szczegóły wiersza), bez nowej sekcji.
         out.add(web("WEBREAD", PLU_FIELD, "PLU", "^(\\d{1,4})?$", PAGE_TIMEOUT_MS));
-        out.add(web("WEBKEY", EAN_UNIT, "^a" + KG_UNIT + "{Tab}"));
-        out.add(web("WEBVALUE", EAN_UNIT, "^0*" + KG_UNIT + "$"));
+        if (!settings.byPiece()) {
+            out.add(web("WEBKEY", EAN_UNIT, "^a" + KG_UNIT + "{Tab}"));
+            out.add(web("WEBVALUE", EAN_UNIT, "^0*" + KG_UNIT + "$"));
+        }
         out.add(web("WEBIFVALUE", PLU_FIELD, "^0?$", hasPlu, 500));
         // Nowy kod: sekcja wagi (nadaje numer klawisza), kod PLU, dopiero potem typ PLU (typ bez kodu PLU Mercalys
         // odrzuca komunikatem „uzupełnij kod PLU”).
@@ -145,7 +153,9 @@ public final class PluCodesMacro {
         out.add(web("WEBVALUE", PLU_TYPE, "^" + type + "$"));
         out.add("LABEL|" + typeSet);
         // Sekcja wagi odświeża stronę: jednostka i typ sprawdzone jeszcze raz tuż przed zapisem.
-        out.add(web("WEBVALUE", EAN_UNIT, "^0*" + KG_UNIT + "$"));
+        if (!settings.byPiece()) {
+            out.add(web("WEBVALUE", EAN_UNIT, "^0*" + KG_UNIT + "$"));
+        }
         out.add(web("WEBVALUE", PLU_TYPE, "^" + type + "$"));
         out.add(web("WEBCLICK", EAN_APPROVE));
         out.add(dialogWait());

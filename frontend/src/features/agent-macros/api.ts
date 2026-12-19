@@ -112,6 +112,7 @@ export function useAgentActivity(storeId: string | undefined, enabled = true) {
       return {
         update: activity.update,
         waitingFiles: activity.waitingFiles ?? null,
+        supplierOrigin: activity.supplierOrigin ?? null,
         jobs: activity.jobs.map((job): RecentMacro => ({
           ...job,
           fresh: isActive(job) || (job.finishedAt !== null && new Date(job.finishedAt).getTime() > since),
@@ -191,6 +192,14 @@ export const resumeLabel = (job: Pick<AgentMacroJob, 'stepsDone' | 'stepsTotal'>
 /** Pliki nieudanego makra wczytał człowiek: nowe artykuły trafiają do bazy jak po udanym makrze. */
 export const markLoadedByHand = (storeId: string, id: string) =>
   api<void>(`${path(storeId)}/${id}/loaded`, { method: 'POST' })
+
+/** Jeszcze raz makro, które przywraca dostawcom z bazy Pochodz. 1 (do tego czasu inne makra sklepu czekają). */
+export const restoreSuppliers = (storeId: string) =>
+  api<AgentMacroJob>(`${path(storeId)}/supplier-origin/restore`, { method: 'POST' })
+
+/** Osoba sprawdziła w Mercalys, że dostawcy z bazy mają Pochodz. 1: makra sklepu ruszają. */
+export const confirmSuppliersRestored = (storeId: string) =>
+  api<void>(`${path(storeId)}/supplier-origin/confirm`, { method: 'POST' })
 
 /** Czy zapisany przed chwilą plik artykułów wczyta komputer sklepu. */
 export const productFileExpected = (storeId: string, fileName: string) =>

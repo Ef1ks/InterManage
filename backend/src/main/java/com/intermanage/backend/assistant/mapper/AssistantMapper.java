@@ -10,11 +10,16 @@ import org.mapstruct.Mapping;
 import com.intermanage.backend.assistant.component.AssistantArticles;
 import com.intermanage.backend.assistant.dto.AssistantArticle;
 import com.intermanage.backend.assistant.dto.AssistantArticleProposal;
+import com.intermanage.backend.assistant.dto.AssistantChoice;
 import com.intermanage.backend.assistant.dto.AssistantCodeProposal;
 import com.intermanage.backend.assistant.dto.AssistantConversationResponse;
 import com.intermanage.backend.assistant.dto.AssistantConversationSummary;
 import com.intermanage.backend.assistant.dto.AssistantMessageResponse;
 import com.intermanage.backend.assistant.dto.AssistantPluProposal;
+import com.intermanage.backend.assistant.dto.AssistantPromoProposal;
+import com.intermanage.backend.assistant.dto.AssistantReport;
+import com.intermanage.backend.assistant.dto.AssistantSaleFixProposal;
+import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
 import com.intermanage.backend.assistant.entity.AssistantConversation;
 import com.intermanage.backend.assistant.entity.AssistantMessage;
@@ -42,9 +47,18 @@ public interface AssistantMapper {
     @Mapping(target = "codeProposals", source = "codeProposals")
     @Mapping(target = "articleProposals", source = "articleProposals")
     @Mapping(target = "pluProposals", source = "pluProposals")
+    @Mapping(target = "promoProposals", source = "promoProposals")
+    @Mapping(target = "saleFixProposals", source = "saleFixProposals")
+    @Mapping(target = "choice", source = "choice")
+    @Mapping(target = "answered", source = "message.answered")
+    @Mapping(target = "reports", source = "reports")
+    @Mapping(target = "tables", source = "tables")
     AssistantMessageResponse toMessage(AssistantMessage message, List<UUID> photos, List<AssistantArticle> articles,
             List<AssistantCodeProposal> codeProposals, List<AssistantArticleProposal> articleProposals,
-            List<AssistantPluProposal> pluProposals, List<AssistantToolCall> toolCalls);
+            List<AssistantPluProposal> pluProposals, List<AssistantPromoProposal> promoProposals,
+            List<AssistantSaleFixProposal> saleFixProposals,
+            AssistantChoice choice, List<AssistantReport> reports, List<AssistantTable> tables,
+            List<AssistantToolCall> toolCalls);
 
     @Mapping(target = "itm8", source = "article.itm8")
     @Mapping(target = "ean", source = "article.ean")
@@ -70,6 +84,8 @@ public interface AssistantMapper {
     @Mapping(target = "tillPromotion", source = "facts.tillPromotion")
     @Mapping(target = "losses", source = "losses")
     @Mapping(target = "store", source = "store")
+    @Mapping(target = "pluCode", source = "facts.plu.pluCode")
+    @Mapping(target = "scaleCode", source = "facts.plu.scaleEan")
     AssistantArticle toArticle(SalesArticleResponse article, String nomenclature, BigDecimal marginPercent,
             AssistantArticles.Facts facts, List<AssistantArticle.Loss> losses, AssistantArticle.Store store);
 }

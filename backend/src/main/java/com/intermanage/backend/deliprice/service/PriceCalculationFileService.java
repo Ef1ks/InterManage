@@ -71,12 +71,18 @@ public class PriceCalculationFileService {
     }
 
     private static boolean hasCost(PriceCalculation calculation) {
-        BigDecimal cost = calculation.getCostPerKg();
+        BigDecimal cost = calculation.getUnitCost();
         return calculation.getProduct() != null && calculation.getItemCount() > 0 && cost != null && cost.signum() > 0;
     }
 
-    /** Koszt kalkulacji jest na 1 kg, a kartoteka trzyma cenę sprzedawanej sztuki (wiaderko 3 kg to koszt razy 3). */
+    /**
+     * Koszt kalkulacji jest na 1 kg, a kartoteka trzyma cenę sprzedawanej sztuki (wiaderko 3 kg to koszt razy 3).
+     * Wyrób na sztuki ma koszt sztuki wprost.
+     */
     private static BigDecimal purchasePrice(PriceCalculation calculation) {
+        if (calculation.getPieceCount() != null) {
+            return calculation.getUnitCost();
+        }
         return calculation.getProduct().itemCostOf(calculation.getCostPerKg()).setScale(2, RoundingMode.HALF_UP);
     }
 

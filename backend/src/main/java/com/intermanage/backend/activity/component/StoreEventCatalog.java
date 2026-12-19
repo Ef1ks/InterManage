@@ -78,7 +78,7 @@ public final class StoreEventCatalog {
             Map.entry("entered", "Oznaczenie wprowadzenia"), Map.entry("generated", "Wygenerowanie"),
             Map.entry("delete", "Usunięcie"), Map.entry("remove", "Usunięcie"), Map.entry("auto", "Automatyczne"),
             Map.entry("paste", "Wklejenie"), Map.entry("position", "Zmiana kolejności"),
-            Map.entry("loaded", "Oznaczenie wgrania"), Map.entry("invite", "Zaproszenie"),
+            Map.entry("completed", "Oznaczenie zakończenia"), Map.entry("loaded", "Oznaczenie wgrania"), Map.entry("invite", "Zaproszenie"),
             Map.entry("link", "Podłączenie"), Map.entry("share", "Udostępnienie"),
             Map.entry("done", "Oznaczenie wykonania"), Map.entry("undone", "Cofnięcie wykonania"),
             Map.entry("return", "Odesłanie do poprawy"));

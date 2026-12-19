@@ -98,7 +98,7 @@ public final class RegularPriceMacro {
 
     /**
      * Przecena jednego artykułu zlecona na komputer sklepu: taryfa od {@code from} do {@code to} z zaznaczonym Promo,
-     * cena, potem ceny na kasy. {@code vatCode}: kod stawki artykułu, wpisywany w nowym oknie Mercalys, gdy taryfa nie ma
+     * cena, potem wydruk oczekujących etykiet i ceny na kasy. {@code vatCode}: kod stawki artykułu, wpisywany w nowym oknie Mercalys, gdy taryfa nie ma
      * VAT-u (może być pusty).
      */
     public static String markdown(String ean, String itm8, BigDecimal price, LocalDate from, LocalDate to,
@@ -109,6 +109,7 @@ public final class RegularPriceMacro {
                 web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
                 web("WEBCLICK", ARTICLE_MENU)));
         tariff(out, ean, itm8, price, from, to, vatCode);
+        out.add(PendingLabelsMacro.LABELS_LINE);
         out.add(PendingLabelsMacro.TILLS_LINE);
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";

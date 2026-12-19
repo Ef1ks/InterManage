@@ -1,8 +1,14 @@
 package com.intermanage.backend.plucard.component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import com.intermanage.backend.agent.component.PendingLabelsMacro;
+import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
 /**
@@ -15,6 +21,9 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * (tylko sery i wędliny), Zatwierdź, Tak, Powrót, Powrót i ZER. Pole bez tekstu zostaje bez zmian. Polecenia
  * odtwarzacza są dostępne od dawna (WEBDBLROW, WEBREAD, WEBIFVALUE, WEBSET, WEBGOTO), test Karty PLU przeszedł
  * 4.12.2026.
+ *
+ * <p>{@link #buildAll}: kilka artykułów z jednego „Tak” w asystencie. Każdy to krok makra z linią podsumowania
+ * „Kod PLU &lt;kod 24&gt;: &lt;PLU&gt;” ({@link #outcomes}), a etykiety i ceny na kasy idą raz, po ostatnim artykule.
  */
 public final class PluCardMacro {
 
@@ -59,21 +68,41 @@ public final class PluCardMacro {
     private static final String CARD_APPROVE = "btnB6_Valider_LnkBouton";
     private static final String BACK = "btnB1_Retour_LnkBouton";
     private static final String RESET = "btnB2_RAZ_LnkBouton";
+    private static final String DELETE_PLU = "btnB7_SupprimerPLU_LnkBouton";
+    private static final String DELETE_QUESTION = "Usuni";
+    private static final String OLD_PLU = "STAREPLU";
+    // Teksty starej Karty PLU (WEBREAD), wpisywane w nową jako %NAZWA%.
+    private static final String OLD_COMPOSITION = "SKLAD";
+    private static final String OLD_PRODUCER = "PRODUCENT";
+    private static final String OLD_STORAGE = "PRZECHOWYWANIE";
+    private static final String OLD_SHELF_LIFE = "TERMIN";
+    private static final String ANY_TEXT = "^[\\s\\S]*$";
     private static final String KEEP_TEXT = "zachowa";
     private static final String CARD_CONFIRM_TEXT = "zachowa;Utworzy";
+    private static final String OUTCOME = "Kod PLU ";
+    private static final Pattern OUTCOME_LINE = Pattern.compile("^" + OUTCOME + "(\\d+): *(\\d*)[ \\t]*$",
+            Pattern.MULTILINE);
 
     /**
      * Co wpisać: teksty już oczyszczone ({@link PluText}); {@code null} = pole bez zmian. {@code ean}: kod wagi, na
      * którego wierszu powstaje PLU. {@code cardEan} i {@code itm8}: gdy kod wagi jest dodatkowym kodem artykułu (kod
      * PLU na prośbę z asystenta), karta otwiera się po EAN-ie z kartoteki i sprawdza po ITM8, bo karta otwarta po
-     * dodatkowym kodzie pokazuje kod priorytetowy; puste = karta po {@code ean}.
+     * dodatkowym kodzie pokazuje kod priorytetowy; puste = karta po {@code ean}. Pusty {@code labelFormat} = format
+     * etykiety zostaje. {@code replace}: kod PLU, który już jest, makro usuwa i zakłada od nowa, a teksty Karty PLU
+     * przenosi (chyba że są nowe).
      */
     public record Card(String ean, String name, String composition, String producer, String storage,
-            Integer shelfLifeDays, String section, String labelFormat, String cardEan, String itm8) {
+            Integer shelfLifeDays, String section, String labelFormat, String cardEan, String itm8,
+            boolean replace) {
 
         public Card(String ean, String name, String composition, String producer, String storage,
                 Integer shelfLifeDays, String section, String labelFormat) {
             this(ean, name, composition, producer, storage, shelfLifeDays, section, labelFormat, null, null);
+        }
+
+        public Card(String ean, String name, String composition, String producer, String storage,
+                Integer shelfLifeDays, String section, String labelFormat, String cardEan, String itm8) {
+            this(ean, name, composition, producer, storage, shelfLifeDays, section, labelFormat, cardEan, itm8, false);
         }
     }
 
@@ -81,23 +110,79 @@ public final class PluCardMacro {
     }
 
     public static String build(Card card) {
+        List<String> out = new ArrayList<>();
+        out.add("# Karta PLU: " + card.name() + " (" + card.ean() + ")");
+        out.addAll(open());
+        out.addAll(steps(card, ""));
+        out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
+        return String.join("\r\n", out) + "\r\n";
+    }
+
+    /** Artykuły po kolei, każdy od pustej karty; oczekujące etykiety i ceny na kasy dopiero po ostatnim. */
+    public static String buildAll(List<Card> cards) {
+        List<String> out = new ArrayList<>();
+        out.add("# Kody PLU: " + cards.size());
+        out.addAll(open());
+        for (int index = 0; index < cards.size(); index++) {
+            Card card = cards.get(index);
+            String done = "wpis-" + (index + 1);
+            out.add(MacroSteps.step(step(card.ean())));
+            out.add("# " + (index + 1) + "/" + cards.size() + ": " + card.name() + " (" + card.ean() + ")");
+            out.add(web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS));
+            out.addAll(steps(card, "-" + (index + 1)));
+            // Pusta karta: ITM8 tego artykułu nie uda wczytanego następnego.
+            out.add(web("WEBVALUE", ITM8_FIELD, "^0*$", PAGE_TIMEOUT_MS));
+            // Okna o takim numerze nigdy nie ma: sam wpis do podsumowania i przejście do linii niżej.
+            out.add("WEBIFSEEN|ahk_id 1|brak|" + done + "|0|" + OUTCOME + card.ean() + ": " + PLU);
+            out.add("LABEL|" + done);
+        }
+        out.add(MacroSteps.END);
+        out.add(PendingLabelsMacro.LABELS_LINE);
+        out.add(PendingLabelsMacro.TILLS_LINE);
+        out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
+        return String.join("\r\n", out) + "\r\n";
+    }
+
+    /** Nazwa kroku artykułu w {@link #buildAll}. */
+    public static String step(String ean) {
+        return "kod PLU " + ean;
+    }
+
+    /** Gotowe artykuły z podsumowania makra: kod 24 → numer PLU bez zer wiodących (pusty = nieodczytany). */
+    public static Map<String, String> outcomes(String message) {
+        Map<String, String> result = new LinkedHashMap<>();
+        Matcher matcher = OUTCOME_LINE.matcher(message == null ? "" : message.replace("\r", ""));
+        while (matcher.find()) {
+            result.put(matcher.group(1), matcher.group(2).replaceFirst("^0+", ""));
+        }
+        return result;
+    }
+
+    private static List<String> open() {
+        return List.of(
+                ReportSaveMacro.OPEN_LINE,
+                web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
+                web("WEBCLICK", ARTICLE_MENU),
+                web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS));
+    }
+
+    /** Cały artykuł na otwartym ekranie karty, do pustej karty po ZER. ({@code suffix}: końcówka etykiet). */
+    private static List<String> steps(Card card, String suffix) {
         String ean = card.ean();
+        String unitKg = "jednostka-kg" + suffix;
+        String hasPlu = "ma-plu" + suffix;
+        String end = "koniec" + suffix;
         String eanValue = "^0*" + ean.replaceFirst("^0+", "") + "$";
         String open = card.cardEan() == null ? ean : card.cardEan();
         // Karta po dodatkowym kodzie: sprawdzana po ITM8 artykułu, a nie po EAN-ie w polu.
         String cardCheck = card.itm8() == null ? web("WEBVALUE", EAN_FIELD, eanValue)
                 : web("WEBVALUE", ITM8_FIELD, "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$");
         List<String> out = new ArrayList<>(List.of(
-                "# Karta PLU: " + card.name() + " (" + ean + ")",
-                ReportSaveMacro.OPEN_LINE,
-                web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
-                web("WEBCLICK", ARTICLE_MENU),
-                web("WEBWAIT", EAN_FIELD, "", PAGE_TIMEOUT_MS),
                 web("WEBKEY", EAN_FIELD, "^a" + open + "{Enter}"),
                 web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS),
                 cardCheck,
                 // Jednostka miary karty inna niż kg: kg i zapis karty, zanim makro wejdzie w EAN-y.
-                web("WEBIFVALUE", CARD_UNIT, "^(?!\\s*0*" + KG_UNIT + "\\s*$)", "jednostka-kg", 500),
+                web("WEBIFVALUE", CARD_UNIT, "^(?!\\s*0*" + KG_UNIT + "\\s*$)", unitKg, 500),
                 web("WEBKEY", CARD_UNIT, "^a" + KG_UNIT + "{Tab}"),
                 web("WEBVALUE", CARD_UNIT, "^0*" + KG_UNIT + "$"),
                 web("WEBCLICK", CARD_APPROVE),
@@ -105,17 +190,76 @@ public final class PluCardMacro {
                 "SLEEP|" + AFTER_CONFIRM_MS,
                 web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS),
                 web("WEBVALUE", CARD_UNIT, "^0*" + KG_UNIT + "$", PAGE_TIMEOUT_MS),
-                "LABEL|jednostka-kg",
+                "LABEL|" + unitKg,
                 web("WEBWAIT", EAN_CODES, "", PAGE_TIMEOUT_MS),
                 web("WEBCLICK", EAN_CODES)));
         out.addAll(openRow(ean, eanValue));
+        if (card.replace()) {
+            String noOldPlu = "bez-starego-plu" + suffix;
+            out.add(web("WEBIFVALUE", PLU_FIELD, "^0*[1-9]\\d{0,3}$", noOldPlu, 1000));
+            out.addAll(deletePlu(ean, eanValue));
+            out.addAll(newPlu(card, ean, eanValue, true));
+            out.add("WEBGOTO|" + end);
+            // Np. ponowione makro, które zdążyło usunąć stary kod: nowy zakłada się jak zwykle.
+            out.add("LABEL|" + noOldPlu);
+        }
         // Kod PLU zapamiętany od razu: po zapisie Mercalys czyści szczegóły wiersza. REPORT = odczyt wraca w wyniku
         // makra na serwer (telefon pokazuje kod PLU; RetiloDo sprzed 1.05 ignoruje ten argument).
         out.add(web("WEBREAD", PLU_FIELD, "PLU", "^(\\d{1,4})?$", PAGE_TIMEOUT_MS, REPORT));
-        out.add(web("WEBIFVALUE", PLU_FIELD, "^0?$", "ma-plu", 500));
+        out.add(web("WEBIFVALUE", PLU_FIELD, "^0?$", hasPlu, 500));
 
-        // Bez kodu PLU: nowy z sekcji wagi. Sekcja (nadaje numer klawisza wagi), kod PLU, dopiero potem typ PLU
-        // (typ bez kodu PLU Mercalys odrzuca komunikatem „uzupełnij kod PLU”).
+        out.addAll(newPlu(card, ean, eanValue, false));
+        out.add("WEBGOTO|" + end);
+
+        // Kod PLU już jest: zapis jednostki i typu, potem Karta PLU.
+        out.add("LABEL|" + hasPlu);
+        out.addAll(unitAndType());
+        out.addAll(saveEan());
+        out.addAll(pluCard(card, ean, eanValue, false));
+        out.add(web("WEBCLICK", BACK));
+
+        out.addAll(List.of(
+                "LABEL|" + end,
+                web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS),
+                web("WEBCLICK", RESET),
+                web("WEBVALUE", EAN_FIELD, "^$", PAGE_TIMEOUT_MS)));
+        return out;
+    }
+
+    /**
+     * Teksty Karty PLU odczytane, a potem „Usuń PLU” i „Usunięcie kodu PLU waga N. Czy potwierdzasz?” = Tak (jak
+     * w {@link PluPriorityMacro}); pola PLU czyszczą się od razu, bez Zatwierdź.
+     */
+    private static List<String> deletePlu(String ean, String eanValue) {
+        List<String> out = new ArrayList<>();
+        out.add("# Stary kod PLU: teksty i usunięcie");
+        out.add(web("WEBREAD", PLU_FIELD, OLD_PLU, "^\\d{1,4}$", PAGE_TIMEOUT_MS));
+        out.add(web("WEBCLICK", PLU_CARD));
+        out.add(web("WEBWAIT", COMPOSITION, "", PAGE_TIMEOUT_MS));
+        out.add(web("WEBVALUE", PLU_CARD_EAN, eanValue, PAGE_TIMEOUT_MS));
+        out.add(web("WEBREAD", COMPOSITION, OLD_COMPOSITION, ANY_TEXT, PAGE_TIMEOUT_MS));
+        out.add(web("WEBREAD", PRODUCER, OLD_PRODUCER, ANY_TEXT, PAGE_TIMEOUT_MS));
+        out.add(web("WEBREAD", STORAGE, OLD_STORAGE, ANY_TEXT, PAGE_TIMEOUT_MS));
+        out.add(web("WEBREAD", SHELF_LIFE, OLD_SHELF_LIFE, "^\\s*\\d*\\s*$", PAGE_TIMEOUT_MS));
+        out.add(web("WEBCLICK", BACK));
+        out.add("WEBDIALOG|" + DIALOG + "|" + KEEP_TEXT + "|Non|" + AFTER_CONFIRM_MS);
+        out.addAll(openRow(ean, eanValue));
+        out.add(web("WEBVALUE", PLU_FIELD, "^0*%" + OLD_PLU + "%$"));
+        out.add(web("WEBCLICK", DELETE_PLU));
+        out.add(web("WEBWAIT", DIALOG, "Oui", DELETE_QUESTION, PAGE_TIMEOUT_MS));
+        out.add(web("WEBCLICK", DIALOG, "Oui"));
+        out.add("SLEEP|" + AFTER_CONFIRM_MS);
+        out.add(web("WEBVALUE", PLU_FIELD, "^0?$", PAGE_TIMEOUT_MS));
+        // Wiersz jeszcze raz: nowy kod zaczyna od wczytanych szczegółów.
+        out.addAll(openRow(ean, eanValue));
+        return out;
+    }
+
+    /** Nowy kod PLU z sekcji wagi, Karta PLU, tekst dowolny i format etykiety; kończy na karcie artykułu. */
+    private static List<String> newPlu(Card card, String ean, String eanValue, boolean copyCard) {
+        List<String> out = new ArrayList<>();
+        // Sekcja (nadaje numer klawisza wagi), kod PLU, dopiero potem typ PLU (typ bez kodu PLU Mercalys odrzuca
+        // komunikatem „uzupełnij kod PLU”).
         out.add("# Nowy kod PLU, sekcja wagi " + card.section());
         out.addAll(unit());
         out.add(web("WEBKEY", SECTION, "^a" + card.section() + "{Tab}"));
@@ -124,7 +268,7 @@ public final class PluCardMacro {
         out.add(web("WEBVALUE", PLU_FIELD, "^" + PLU + "$"));
         out.addAll(type());
         out.addAll(saveEan());
-        out.addAll(pluCard(card, ean, eanValue));
+        out.addAll(pluCard(card, ean, eanValue, copyCard));
         out.addAll(List.of(
                 web("WEBCLICK", BACK),
                 web("WEBWAIT", FREE_TEXT, "", PAGE_TIMEOUT_MS),
@@ -140,28 +284,16 @@ public final class PluCardMacro {
                 web("WEBWAIT", LABEL_FORMAT, "", PAGE_TIMEOUT_MS),
                 card.itm8() == null ? web("WEBVALUE", EAN_FIELD, "^" + ean + "$", PAGE_TIMEOUT_MS)
                         : web("WEBVALUE", ITM8_FIELD, "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$",
-                                PAGE_TIMEOUT_MS),
-                web("WEBKEY", LABEL_FORMAT, "^a" + card.labelFormat() + "{Tab}"),
-                web("WEBVALUE", LABEL_FORMAT, "^" + card.labelFormat() + "$"),
-                web("WEBCLICK", CARD_APPROVE),
-                "WEBDIALOG|" + DIALOG + "|" + CARD_CONFIRM_TEXT + "|Oui|" + CARD_DIALOG_TIMEOUT_MS,
-                "SLEEP|" + AFTER_CONFIRM_MS,
-                "WEBGOTO|koniec"));
-
-        // Kod PLU już jest: zapis jednostki i typu, potem Karta PLU.
-        out.add("LABEL|ma-plu");
-        out.addAll(unitAndType());
-        out.addAll(saveEan());
-        out.addAll(pluCard(card, ean, eanValue));
-        out.add(web("WEBCLICK", BACK));
-
-        out.addAll(List.of(
-                "LABEL|koniec",
-                web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS),
-                web("WEBCLICK", RESET),
-                web("WEBVALUE", EAN_FIELD, "^$", PAGE_TIMEOUT_MS),
-                "WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW));
-        return String.join("\r\n", out) + "\r\n";
+                                PAGE_TIMEOUT_MS)));
+        if (card.labelFormat() != null && !card.labelFormat().isBlank()) {
+            out.addAll(List.of(
+                    web("WEBKEY", LABEL_FORMAT, "^a" + card.labelFormat() + "{Tab}"),
+                    web("WEBVALUE", LABEL_FORMAT, "^" + card.labelFormat() + "$"),
+                    web("WEBCLICK", CARD_APPROVE),
+                    "WEBDIALOG|" + DIALOG + "|" + CARD_CONFIRM_TEXT + "|Oui|" + CARD_DIALOG_TIMEOUT_MS,
+                    "SLEEP|" + AFTER_CONFIRM_MS));
+        }
+        return out;
     }
 
     private static List<String> openRow(String ean, String eanValue) {
@@ -201,17 +333,19 @@ public final class PluCardMacro {
     }
 
     /** Po zapisie szczegóły wiersza są puste: wiersz jeszcze raz, „Karta PLU”, teksty, Zatwierdź, Tak, Powrót. */
-    private static List<String> pluCard(Card card, String ean, String eanValue) {
+    private static List<String> pluCard(Card card, String ean, String eanValue, boolean copyOld) {
         List<String> out = new ArrayList<>(openRow(ean, eanValue));
         out.add(web("WEBCLICK", PLU_CARD));
         out.add(web("WEBWAIT", COMPOSITION, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBVALUE", PLU_CARD_EAN, eanValue, PAGE_TIMEOUT_MS));
-        set(out, COMPOSITION, card.composition());
-        set(out, PRODUCER, card.producer());
-        set(out, STORAGE, card.storage());
+        set(out, COMPOSITION, card.composition(), copyOld, OLD_COMPOSITION);
+        set(out, PRODUCER, card.producer(), copyOld, OLD_PRODUCER);
+        set(out, STORAGE, card.storage(), copyOld, OLD_STORAGE);
         if (card.shelfLifeDays() != null) {
             out.add(web("WEBKEY", SHELF_LIFE, "^a" + card.shelfLifeDays()));
             out.add(web("WEBVALUE", SHELF_LIFE, "^" + card.shelfLifeDays() + "$"));
+        } else if (copyOld) {
+            out.add(web("WEBSET", SHELF_LIFE, "%" + OLD_SHELF_LIFE + "%", PAGE_TIMEOUT_MS));
         }
         out.addAll(List.of(
                 web("WEBCLICK", PLU_CARD_APPROVE),
@@ -223,9 +357,12 @@ public final class PluCardMacro {
         return out;
     }
 
-    private static void set(List<String> out, String field, String text) {
+    /** Nowy tekst, a bez niego ({@code copyOld}) odczytany ze starej Karty PLU. */
+    private static void set(List<String> out, String field, String text, boolean copyOld, String oldText) {
         if (text != null && !text.isBlank()) {
             out.add(web("WEBSET", field, text.replace("|", " "), PAGE_TIMEOUT_MS));
+        } else if (copyOld) {
+            out.add(web("WEBSET", field, "%" + oldText + "%", PAGE_TIMEOUT_MS));
         }
     }
 

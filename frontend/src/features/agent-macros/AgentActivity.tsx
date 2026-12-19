@@ -1,5 +1,6 @@
 import { Popover } from '@base-ui/react/popover'
 import { CircleCheckIcon, CircleSlashIcon, MonitorPlayIcon, TriangleAlertIcon } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -21,6 +22,7 @@ import { cn } from '@/lib/utils'
 
 import {
   cancelMacro,
+  confirmSuppliersRestored,
   isActive,
   markLoadedByHand,
   moveMacro,
@@ -28,6 +30,7 @@ import {
   type RecentMacro,
   requestDataUpdate,
   restoreMacro,
+  restoreSuppliers,
   resumeLabel,
   resumeMacro,
   retryMacro,
@@ -60,7 +63,8 @@ export function AgentActivity() {
   const canView = useCan('DATA_ENTRY', 'VIEW')
   const canEdit = useCan('DATA_ENTRY', 'EDIT')
   const { data } = useAgentActivity(store?.id, canView)
-  if (!store || !canView || !data || (data.jobs.length === 0 && !data.update && !data.waitingFiles)) return null
+  if (!store || !canView || !data) return null
+  if (data.jobs.length === 0 && !data.update && !data.waitingFiles && !data.supplierOrigin) return null
 
   const active = data.jobs.find((job) => onComputer(job))
   const queued = data.jobs.filter((job) => job.status === 'QUEUED').length + (data.waitingFiles ? 1 : 0)
@@ -70,8 +74,10 @@ export function AgentActivity() {
     : data.update
       ? `Aktualizacja danych · ${data.update.computer}`
       : null
-  const text = current && waiting ? `${current} · ${waiting}` : (current ?? (waiting && `Makra ${waiting}`))
-  const problem = !text && data.jobs[0]?.fresh && failed(data.jobs[0])
+  const held = data.supplierOrigin
+  const status = current && waiting ? `${current} · ${waiting}` : (current ?? (waiting && `Makra ${waiting}`))
+  const text = held ? `Makra wstrzymane: dostawca ${held.suppliers.join(', ')}` : status
+  const problem = !!held || (!text && data.jobs[0]?.fresh && failed(data.jobs[0]))
   return (
     <Popover.Root>
       <Popover.Trigger
@@ -79,17 +85,17 @@ export function AgentActivity() {
         title={text ?? 'Ostatnie makra na komputerach sklepu'}
         className={cn(
           'flex h-8 max-w-64 items-center gap-1.5 rounded-full px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          text
-            ? 'bg-sky-200 text-sky-950 dark:bg-sky-950 dark:text-sky-100'
-            : problem
-              ? 'bg-red-200 text-red-950 dark:bg-red-950 dark:text-red-100'
+          problem
+            ? 'bg-red-200 text-red-950 dark:bg-red-950 dark:text-red-100'
+            : text
+              ? 'bg-sky-200 text-sky-950 dark:bg-sky-950 dark:text-sky-100'
               : 'text-foreground hover:bg-muted',
         )}
       >
-        {text ? (
-          <Spinner className="size-4 shrink-0" />
-        ) : problem ? (
+        {problem ? (
           <TriangleAlertIcon className="size-4 shrink-0" />
+        ) : text ? (
+          <Spinner className="size-4 shrink-0" />
         ) : (
           <MonitorPlayIcon className="size-4 shrink-0" />
         )}
@@ -99,6 +105,7 @@ export function AgentActivity() {
         <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={12} className="z-50">
           <Popover.Popup className="grid max-h-[75vh] w-[28rem] max-w-[calc(100vw-2rem)] origin-(--transform-origin) gap-2 overflow-auto rounded-xl glass-float p-3 text-sm text-popover-foreground outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none">
             <Popover.Title className="px-1 font-semibold">Komputery sklepu</Popover.Title>
+            {held && <SupplierOriginAlert storeId={store.id} origin={held} canEdit={canEdit} />}
             {data.update && (
               <div className="flex items-start gap-2 rounded-lg bg-sky-200 px-3 py-2 text-sky-950 dark:bg-sky-950 dark:text-sky-100">
                 <Spinner className="mt-0.5 size-4 shrink-0" />
@@ -126,6 +133,74 @@ export function AgentActivity() {
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+  )
+}
+
+/** Dostawcy z bazy mogą mieć jeszcze Pochodz. 2 po nieudanym makrze: do powrotu na 1 inne makra sklepu czekają. */
+function SupplierOriginAlert({
+  storeId,
+  origin,
+  canEdit,
+}: {
+  storeId: string
+  origin: NonNullable<Activity['supplierOrigin']>
+  canEdit: boolean
+}) {
+  const queryClient = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const act = async (action: () => Promise<unknown>, done: string) => {
+    setBusy(true)
+    try {
+      await action()
+      toast.success(done)
+      await queryClient.invalidateQueries({ queryKey: ['stores', storeId, 'agent-macros'] })
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : 'Brak połączenia z serwerem')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const suppliers = origin.suppliers.join(', ')
+  return (
+    <div
+      role="alert"
+      className="grid gap-2 rounded-lg bg-red-200 px-3 py-2 text-red-950 dark:bg-red-950 dark:text-red-100"
+    >
+      <div className="flex items-start gap-2">
+        <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
+        <div>
+          <p className="font-medium">Makra sklepu są wstrzymane</p>
+          <p>
+            Makro nowych artykułów stanęło o {time(origin.since)} i dostawca {suppliers} może mieć w Mercalys Pochodz. 2
+            zamiast 1.{' '}
+            {origin.restoring
+              ? 'Komputer sklepu właśnie to przywraca.'
+              : 'Nie przyjmuj dostaw z bazy, dopóki nie wróci na 1 (Obsługa → Dostawcy).'}
+          </p>
+        </div>
+      </div>
+      {canEdit && (
+        <div className="flex flex-wrap gap-2 pl-6">
+          {!origin.restoring && (
+            <Button
+              size="sm"
+              loading={busy}
+              onClick={() => act(() => restoreSuppliers(storeId), 'Komputer sklepu przywraca dostawców')}
+            >
+              Przywróć na komputerze
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => act(() => confirmSuppliersRestored(storeId), 'Makra sklepu znów ruszają')}
+          >
+            Sprawdzone, mają 1
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -185,6 +260,7 @@ function JobRow({
       job.kind === 'PRICE_CONTROL' ||
       job.kind === 'PROMO_ENTRY' ||
       job.kind === 'PROTOCOL' ||
+      job.kind === 'SALE_FIX' ||
       job.kind === 'PENDING_LABELS')
   // Makro z krokami (kody MEA, ITM8, karty, pliki nowych artykułów): od kroku, na którym stanęło, zamiast od początku.
   const canResume = failed(job) && job.resumable

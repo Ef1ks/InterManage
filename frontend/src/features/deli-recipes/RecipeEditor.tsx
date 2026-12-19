@@ -50,6 +50,7 @@ import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError } from '@/lib/api'
 import type { PriceProduct, Recipe, RecipeArticle, RecipeUnit, StoreSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { isSwitchingWindow } from '@/lib/window-switch'
 
 const UNITS: { value: RecipeUnit; label: string }[] = [
   { value: 'kg', label: 'kg' },
@@ -198,7 +199,7 @@ function Editor({ store, recipe }: { store: StoreSummary; recipe: Recipe | undef
   const dirty = canEdit && snapshot(fields, rows) !== initial
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname,
+      dirty && !leaving.current && !isSwitchingWindow() && currentLocation.pathname !== nextLocation.pathname,
   )
   useEffect(() => {
     if (!dirty) return

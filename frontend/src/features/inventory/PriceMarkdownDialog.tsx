@@ -44,7 +44,8 @@ export function PriceMarkdownButton({ storeId, article }: { storeId: string; art
 
 /**
  * Nowa cena i okres: makro idzie do schowka (Alt+E odtwarzacza wpisuje je w taryfach sprzedaży w Mercalys) albo na
- * komputer sklepu, a artykuł trafia na listę cenówek. Makro na końcu wysyła ceny na kasy.
+ * komputer sklepu (ten drukuje też oczekujące etykiety), a artykuł trafia na listę cenówek. Makro na końcu wysyła
+ * ceny na kasy.
  */
 function MarkdownForm({ storeId, article, onDone }: { storeId: string; article: SalesArticle; onDone: () => void }) {
   const create = useCreatePriceMarkdown(storeId)
@@ -114,7 +115,7 @@ function MarkdownForm({ storeId, article, onDone }: { storeId: string; article: 
           })
             .then((done) => {
               if (done.status === 'DONE') {
-                toast.success('Przecena wpisana w Mercalys i wysłana na kasy', {
+                toast.success('Przecena wpisana, etykiety wydrukowane, ceny wysłane na kasy', {
                   id,
                   description: 'Cenówka czeka na liście.',
                 })
@@ -210,7 +211,7 @@ function MarkdownForm({ storeId, article, onDone }: { storeId: string; article: 
           size="lg"
           loading={remote.isPending}
           disabled={!ready || create.isPending}
-          title="Komputer sklepu sam wpisze przecenę w Mercalys i wyśle ceny na kasy"
+          title="Komputer sklepu sam wpisze przecenę w Mercalys, wydrukuje oczekujące etykiety i wyśle ceny na kasy"
           onClick={sendRemote}
         >
           <MonitorPlayIcon />

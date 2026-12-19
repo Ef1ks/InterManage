@@ -1,15 +1,22 @@
 package com.intermanage.backend.plucard.service;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -17,14 +24,21 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.intermanage.backend.agent.dto.AgentMacroApi;
+import com.intermanage.backend.agent.entity.AgentMacroJob;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
+import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
 import com.intermanage.backend.agent.service.AgentMacroService;
+import com.intermanage.backend.agent.service.PendingLabelsMacroService;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.LiveEvents;
+import com.intermanage.backend.common.component.MacroSteps;
+import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.plucard.component.PluCardMacro;
+import com.intermanage.backend.plucard.component.PluSections;
 import com.intermanage.backend.plucard.component.PluText;
+import com.intermanage.backend.plucard.dto.ArticlePlu;
 import com.intermanage.backend.plucard.dto.PluCodeCreateRequest;
 import com.intermanage.backend.plucard.dto.PluCodeResponse;
 import com.intermanage.backend.plucard.entity.PluCodeRequest;
@@ -43,8 +57,11 @@ import com.intermanage.backend.product.service.ProductCodeLinkService;
  * kodu 24 dostaje najpierw pierwszy wolny kod 24 przez makro dopięcia kodów ({@code CODE_LINK}), a dopiero po
  * dopięciu ({@link ProductCodeLinkService.Settled}) rusza makro Karty PLU ({@link PluCardMacro}, rodzaj
  * {@code PLU_CARD}): kod PLU wagi z sekcji, teksty Karty PLU z odczytu etykiety, „KOD: &lt;PLU&gt;” i format etykiety.
- * Kod PLU odczytany przez makro wraca do kafelka pod odpowiedzią, a tam osoba decyduje, czy utworzyć cenówki. Po
- * makrze serwer nie drukuje oczekujących etykiet sam (inaczej niż Karta PLU z telefonu).
+ * Kod PLU odczytany przez makro wraca do kafelka pod odpowiedzią, a tam osoba decyduje, czy utworzyć cenówki.
+ *
+ * <p>Kilka artykułów z jednego „Tak” ({@code batchId}) idzie razem: jedno makro dopina ich kody 24, potem jedno makro
+ * zakłada PLU po kolei, a oczekujące etykiety i ceny na kasy idą raz, na końcu. Makro PLU czeka, aż rozliczą się
+ * wszystkie kody 24 grupy; artykuł, którego kod się nie dopiął, nie zatrzymuje reszty.
  */
 @Service
 public class PluCodeService {
@@ -61,18 +78,19 @@ public class PluCodeService {
     private final ProductCodeLinkRepository links;
     private final ProductCodeLinkMacroService codeLinkMacros;
     private final AgentMacroService macros;
+    private final AgentMacroJobRepository jobs;
+    private final PendingLabelsMacroService pendingLabels;
     private final AppUserRepository users;
     private final PluCodeMapper mapper;
     private final LiveEvents live;
     private final TransactionTemplate transaction;
-    private final String section;
-    private final String labelFormat;
+    private final PluSections sections;
 
     public PluCodeService(PluCodeRequestRepository requests, ProductRepository products,
             ProductImportRepository imports, ScaleCodeService scaleCodes, ProductCodeLinkRepository links,
-            ProductCodeLinkMacroService codeLinkMacros, AgentMacroService macros, AppUserRepository users,
-            PluCodeMapper mapper, LiveEvents live, TransactionTemplate transaction, @Value("${app.plu-card.section:1}") String section,
-            @Value("${app.plu-card.label-format:83}") String labelFormat) {
+            ProductCodeLinkMacroService codeLinkMacros, AgentMacroService macros, AgentMacroJobRepository jobs,
+            PendingLabelsMacroService pendingLabels, AppUserRepository users, PluCodeMapper mapper, LiveEvents live,
+            TransactionTemplate transaction, PluSections sections) {
         this.requests = requests;
         this.products = products;
         this.imports = imports;
@@ -80,12 +98,13 @@ public class PluCodeService {
         this.links = links;
         this.codeLinkMacros = codeLinkMacros;
         this.macros = macros;
+        this.jobs = jobs;
+        this.pendingLabels = pendingLabels;
         this.users = users;
         this.mapper = mapper;
         this.live = live;
         this.transaction = transaction;
-        this.section = section;
-        this.labelFormat = labelFormat;
+        this.sections = sections;
     }
 
     /** Kod 24 artykułu: z kartoteki albo już dopięty przez makro; {@code null} = trzeba dopiąć wolny. */
@@ -98,89 +117,195 @@ public class PluCodeService {
         return ordered != null && ordered.getDoneAt() != null ? ordered.getEan() : null;
     }
 
-    /**
-     * „Tak, załóż”: zlecenie i od razu dopięcie wolnego kodu 24 albo makro Karty PLU. Makro, które nie ruszy (np.
-     * wyłączone makra z przeglądarki), zostawia zlecenie z powodem do „Ponów”.
-     */
+    /** Sekcja wagi, w której powstanie kod PLU artykułu. */
+    public String section(Product product) {
+        return sections.of(product).number();
+    }
+
+    /** „Tak, załóż” dla jednego artykułu. */
     public PluCodeResponse create(UUID storeId, PluCodeCreateRequest body, UUID userId) {
-        UUID id = transaction.execute(status -> {
-            products.lockForImport("plu-code:" + storeId);
-            Product product = article(storeId, body.itm8());
-            if (body.proposalId() != null && requests.findByProposals(storeId, List.of(body.proposalId())).stream()
-                    .anyMatch(other -> other.getCancelledAt() == null)) {
-                throw ApiException.conflict("Ten kod PLU jest już zlecony");
-            }
-            for (PluCodeRequest other : requests.findActiveByItm8(storeId, product.getItm8())) {
-                String state = status(other, job(other));
-                if (!state.equals("DONE") && !state.equals("FAILED")) {
-                    throw ApiException.conflict("Kod PLU dla artykułu " + product.getName() + " jest już zakładany");
+        return createAll(storeId, List.of(body), userId).getFirst();
+    }
+
+    /**
+     * Jedno „Tak” na wszystkie artykuły z odpowiedzi asystenta: wszystkie zlecenia albo żadne, jedno makro dopięcia
+     * wolnych kodów 24 i jedno makro Karty PLU. Makro, które nie ruszy (np. wyłączone makra z przeglądarki), zostawia
+     * zlecenia z powodem do „Ponów”.
+     */
+    public List<PluCodeResponse> createAll(UUID storeId, List<PluCodeCreateRequest> items, UUID userId) {
+        UUID batchId = UUID.randomUUID();
+        Set<UUID> codes = new HashSet<>();
+        List<UUID> ids = transaction.execute(status -> {
+            lock(storeId);
+            return items.stream().map(body -> {
+                PluCodeRequest request = order(storeId, batchId, body, userId);
+                if (request.getCodeLinkId() != null) {
+                    codes.add(request.getCodeLinkId());
                 }
-            }
-            String scale = scaleCode(storeId, product);
-            ProductCodeLink link = null;
-            if (scale == null) {
-                // Kod 24 bywa już zlecony przy dostawie: zlecenie czeka razem z nim.
-                link = scaleCodes.orderedStoreCode(storeId, product.getItm8());
-                if (link == null) {
-                    link = scaleCodes.orderFreeStoreCode(storeId, product.getItm8(), userId);
-                }
-                scale = link.getEan();
-            }
-            return requests.save(new PluCodeRequest(storeId, body.proposalId(), product.getItm8(), product.getName(),
-                    scale, link == null ? null : link.getId(),
-                    blank(PluText.composition(body.composition(), null)),
-                    blank(PluText.clean(body.producer(), PluText.PRODUCER_LENGTH)),
-                    blank(PluText.clean(body.storage(), PluText.STORAGE_LENGTH)), body.shelfLifeDays(),
-                    users.getReferenceById(userId))).getId();
+                return request.getId();
+            }).toList();
         });
-        PluCodeRequest saved = transaction.execute(status -> load(storeId, id));
-        if (saved.getCodeLinkId() != null) {
-            codeLinkMacros.start(storeId, userId);
-            failIfLinkFailed(storeId, id);
-        } else {
-            sendSafely(storeId, id, userId);
+        if (!codes.isEmpty()) {
+            codeLinkMacros.start(storeId, userId, codes);
         }
+        advance(storeId, List.of(batchId));
         live.publish(storeId, TOPIC, Map.of());
-        return get(storeId, id);
+        return ids.stream().map(id -> get(storeId, id)).toList();
     }
 
-    /** Dopięcie kodu 24 nie ruszyło (np. wyłączone makra z przeglądarki): zlecenie dostaje ten sam powód. */
-    private void failIfLinkFailed(UUID storeId, UUID id) {
-        transaction.executeWithoutResult(status -> {
-            PluCodeRequest request = load(storeId, id);
-            links.findById(request.getCodeLinkId())
-                    .filter(link -> link.getFailure() != null && link.getJobId() == null)
-                    .ifPresent(link -> request.failed("Kod 24 nie dopiął się: " + link.getFailure()));
+    private PluCodeRequest order(UUID storeId, UUID batchId, PluCodeCreateRequest body, UUID userId) {
+        Product product = article(storeId, body.itm8());
+        if (body.proposalId() != null && requests.findByProposals(storeId, List.of(body.proposalId())).stream()
+                .anyMatch(other -> other.getCancelledAt() == null)) {
+            throw ApiException.conflict("Ten kod PLU jest już zlecony");
+        }
+        for (PluCodeRequest other : requests.findActiveByItm8(storeId, product.getItm8())) {
+            String state = status(other, job(other));
+            if (!state.equals("DONE") && !state.equals("FAILED")) {
+                throw ApiException.conflict("Kod PLU dla artykułu " + product.getName() + " jest już zakładany");
+            }
+        }
+        String scale = scaleCode(storeId, product);
+        boolean replace = Boolean.TRUE.equals(body.replace());
+        if (replace && scale == null) {
+            throw ApiException.conflict("Artykuł " + product.getName() + " nie ma kodu 24 z kodem PLU do usunięcia");
+        }
+        if (!replace && scale != null && blank(body.composition()) == null && blank(body.producer()) == null
+                && blank(body.storage()) == null && article(storeId, product).pluCode() != null) {
+            // Makro niczego by nie zmieniło; tak samo wygląda „od nowa” zatwierdzone w programie, który go nie zna.
+            throw ApiException.conflict("Artykuł " + product.getName() + " ma już kod PLU. Usunięcie i założenie od "
+                    + "nowa zatwierdź w przeglądarce");
+        }
+        ProductCodeLink link = null;
+        if (scale == null) {
+            // Kod 24 bywa już zlecony przy dostawie: zlecenie czeka razem z nim.
+            link = scaleCodes.orderedStoreCode(storeId, product.getItm8());
+            if (link == null) {
+                link = scaleCodes.orderFreeStoreCode(storeId, product.getItm8(), userId);
+            }
+            scale = link.getEan();
+        }
+        return requests.save(new PluCodeRequest(storeId, batchId, body.proposalId(), product.getItm8(),
+                product.getName(), scale, link == null ? null : link.getId(),
+                blank(PluText.composition(body.composition(), null)),
+                blank(PluText.clean(body.producer(), PluText.PRODUCER_LENGTH)),
+                blank(PluText.clean(body.storage(), PluText.STORAGE_LENGTH)), body.shelfLifeDays(),
+                replace, users.getReferenceById(userId)));
+    }
+
+    /** Zlecenia kodów PLU sklepu po kolei: to samo nie pójdzie do dwóch makr. */
+    private void lock(UUID storeId) {
+        products.lockForImport("plu-code:" + storeId);
+    }
+
+    /**
+     * Makro Karty PLU dla grup, w których rozliczyły się już wszystkie kody 24: jedno dla wszystkich gotowych zleceń.
+     * Zlecenie z niedopiętym kodem dostaje powód i nie zatrzymuje reszty.
+     */
+    private void advance(UUID storeId, Collection<UUID> batchIds) {
+        if (batchIds.isEmpty()) {
+            return;
+        }
+        List<UUID> ready = transaction.execute(status -> {
+            lock(storeId);
+            List<PluCodeRequest> unsent = requests.findUnsent(batchIds);
+            Map<UUID, ProductCodeLink> codes = links.findAllById(unsent.stream().map(PluCodeRequest::getCodeLinkId)
+                    .filter(Objects::nonNull).distinct().toList()).stream()
+                    .collect(Collectors.toMap(ProductCodeLink::getId, Function.identity()));
+            Set<UUID> waiting = new HashSet<>();
+            List<PluCodeRequest> linked = new ArrayList<>();
+            for (PluCodeRequest request : unsent) {
+                ProductCodeLink link = request.getCodeLinkId() == null ? null : codes.get(request.getCodeLinkId());
+                String problem = link == null ? null : notLinked(link);
+                if (problem != null) {
+                    request.failed("Kod 24 nie dopiął się: " + problem);
+                } else if (link != null && link.getDoneAt() == null) {
+                    waiting.add(request.getBatchId());
+                } else {
+                    linked.add(request);
+                }
+            }
+            return linked.stream().filter(request -> !waiting.contains(request.getBatchId()))
+                    .map(PluCodeRequest::getId).toList();
         });
-    }
-
-    /** Makro Karty PLU; nieudane zlecenie makra zostaje przy zleceniu jako powód. */
-    private void sendSafely(UUID storeId, UUID id, UUID userId) {
-        try {
-            transaction.executeWithoutResult(status -> send(load(storeId, id), userId));
-        } catch (ApiException e) {
-            transaction.executeWithoutResult(status -> load(storeId, id).failed("Makro nie ruszyło: "
-                    + e.getMessage()));
-        } catch (RuntimeException e) {
-            // Bez tego zlecenie czekałoby bez końca: nikt go już nie wyśle drugi raz.
-            log.warn("Makro kodu PLU w sklepie {}", storeId, e);
-            transaction.executeWithoutResult(status -> load(storeId, id).failed("Makro nie ruszyło, spróbuj ponownie"));
+        if (!ready.isEmpty()) {
+            sendSafely(storeId, ready);
         }
     }
 
-    private void send(PluCodeRequest request, UUID userId) {
+    /** Dlaczego kod 24 się nie dopnie bez czyjejś pomocy; {@code null} = dopięty albo jeszcze czeka. */
+    private static String notLinked(ProductCodeLink link) {
+        if (link.getDoneAt() != null) {
+            return null;
+        }
+        if (link.getCancelledAt() != null) {
+            return "dopięcie anulowane";
+        }
+        if (link.getNoArticleAt() != null) {
+            return "karta artykułu w Mercalys była pusta";
+        }
+        return link.getFailure();
+    }
+
+    /** Makro Karty PLU; nieudane zlecenie makra zostaje przy zleceniach jako powód. */
+    private void sendSafely(UUID storeId, List<UUID> ids) {
+        String problem;
+        try {
+            transaction.executeWithoutResult(status -> send(storeId, unsent(storeId, ids)));
+            return;
+        } catch (ApiException e) {
+            problem = "Makro nie ruszyło: " + e.getMessage();
+        } catch (RuntimeException e) {
+            // Bez powodu zlecenia czekałyby bez końca: nikt ich już nie wyśle drugi raz.
+            log.warn("Makro kodów PLU w sklepie {}", storeId, e);
+            problem = "Makro nie ruszyło, spróbuj ponownie";
+        }
+        String reason = problem;
+        transaction.executeWithoutResult(status -> unsent(storeId, ids).forEach(request -> request.failed(reason)));
+    }
+
+    private List<PluCodeRequest> unsent(UUID storeId, List<UUID> ids) {
+        lock(storeId);
+        return requests.findAllById(ids).stream()
+                .filter(request -> request.getMacroJobId() == null && request.getCancelledAt() == null
+                        && request.getFailure() == null && request.getDoneAt() == null)
+                .sorted(Comparator.comparing(PluCodeRequest::getCreatedAt).thenComparing(PluCodeRequest::getId))
+                .toList();
+    }
+
+    private void send(UUID storeId, List<PluCodeRequest> waiting) {
+        List<PluCodeRequest> sent = new ArrayList<>();
+        List<PluCardMacro.Card> cards = new ArrayList<>();
+        for (PluCodeRequest request : waiting) {
+            try {
+                cards.add(card(request));
+                sent.add(request);
+            } catch (ApiException e) {
+                // Np. artykuł usunięty z kartoteki: reszta idzie bez niego.
+                request.failed("Makro nie ruszyło: " + e.getMessage());
+            }
+        }
+        if (cards.isEmpty()) {
+            return;
+        }
+        String title = cards.size() == 1 ? "Kod PLU · " + cards.getFirst().name() : "Kody PLU (" + cards.size() + ")";
+        AgentMacroApi.Job job = macros.pluCards(storeId, title, PluCardMacro.buildAll(cards), cards.size(),
+                sent.getFirst().getCreatedBy().getId());
+        sent.forEach(request -> request.sent(job.id()));
+    }
+
+    private PluCardMacro.Card card(PluCodeRequest request) {
         Product product = article(request.getStoreId(), request.getItm8());
         String cardEan = thirteen(product.getEan());
         boolean extraCode = !request.getScaleEan().equals(cardEan);
-        String macro = PluCardMacro.build(new PluCardMacro.Card(request.getScaleEan(), product.getName(),
-                request.getComposition(), request.getProducer(), request.getStorage(), request.getShelfLifeDays(),
-                section, labelFormat, extraCode ? cardEan : null, extraCode ? product.getItm8() : null));
-        AgentMacroApi.Job job = macros.pluCard(request.getStoreId(), "Kod PLU · " + product.getName(), macro,
-                request.getScaleEan(), userId);
-        request.sent(job.id());
+        PluSections.Section section = sections.of(product);
+        return new PluCardMacro.Card(request.getScaleEan(), product.getName(), request.getComposition(),
+                request.getProducer(), request.getStorage(), request.getShelfLifeDays(), section.number(),
+                section.labelFormat(), extraCode ? cardEan : null, extraCode ? product.getItm8() : null,
+                request.isReplacePlu());
     }
 
-    /** Kody 24 rozliczone po makrze dopięcia: dopięty = makro Karty PLU, niedopięty = zlecenie z powodem. */
+    /** Kody 24 rozliczone po makrze dopięcia: grupy, które na nie czekały, mogą ruszyć z makrem Karty PLU. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void afterLinks(ProductCodeLinkService.Settled event) {
         Thread.ofVirtual().name("plu-code-links").start(() -> {
@@ -193,29 +318,20 @@ public class PluCodeService {
     }
 
     void settleLinks(ProductCodeLinkService.Settled event) {
-        java.util.Set<UUID> ids = new java.util.HashSet<>(event.linked());
+        Set<UUID> ids = new HashSet<>(event.linked());
         ids.addAll(event.failed().keySet());
         if (ids.isEmpty()) {
             return;
         }
-        List<PluCodeRequest> waiting = transaction.execute(status -> requests.findWaitingForLinks(ids).stream()
-                .filter(request -> request.getFailure() == null).toList());
-        if (waiting.isEmpty()) {
+        List<UUID> batches = transaction.execute(status -> requests.findBatchIdsByLinks(ids));
+        if (batches.isEmpty()) {
             return;
         }
-        for (PluCodeRequest request : waiting) {
-            if (event.linked().contains(request.getCodeLinkId())) {
-                sendSafely(request.getStoreId(), request.getId(), request.getCreatedBy().getId());
-            } else {
-                String reason = event.failed().get(request.getCodeLinkId());
-                transaction.executeWithoutResult(status -> load(request.getStoreId(), request.getId())
-                        .failed("Kod 24 nie dopiął się: " + (reason == null ? "makro pominęło kod" : reason)));
-            }
-        }
+        advance(event.storeId(), batches);
         live.publish(event.storeId(), TOPIC, Map.of());
     }
 
-    /** Koniec makra Karty PLU zlecenia: błąd zostaje przy zleceniu, kod PLU czyta się z wyniku przy odczycie. */
+    /** Koniec makra Karty PLU: każdy artykuł ma swój wynik, także gdy makro stanęło na jednym z nich. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void afterMacro(AgentMacroService.MacroEnded event) {
         if (event.kind() != AgentMacroKind.PLU_CARD) {
@@ -223,74 +339,135 @@ public class PluCodeService {
         }
         Thread.ofVirtual().name("plu-code-" + event.jobId()).start(() -> {
             try {
-                boolean found = Boolean.TRUE.equals(transaction.execute(status -> requests
-                        .findByMacroJobId(event.jobId()).map(request -> {
-                            if (event.status() != AgentMacroStatus.DONE) {
-                                request.failed(switch (event.status()) {
-                                    case CANCELLED -> "Makro anulowane";
-                                    case NO_COMPUTER -> "Żaden komputer sklepu nie był wolny";
-                                    default -> "Makro przerwane (protokół w Agencie sklepu)";
-                                });
-                            }
-                            return true;
-                        }).orElse(false)));
-                if (found) {
-                    live.publish(event.storeId(), TOPIC, Map.of());
-                }
+                settleMacro(event);
             } catch (RuntimeException e) {
                 log.warn("Kod PLU po makrze {}", event.jobId(), e);
             }
         });
     }
 
-    /** „Ponów”: nieudane dopięcie kodu 24 jeszcze raz do makra dopięcia, inaczej makro Karty PLU jeszcze raz. */
-    public PluCodeResponse retry(UUID storeId, UUID id, UUID userId) {
-        UUID linkToRetry = transaction.execute(status -> {
-            PluCodeRequest request = active(storeId, id);
-            if (!status(request, job(request)).equals("FAILED")) {
-                throw ApiException.conflict("To zlecenie nie czeka na ponowienie");
+    private void settleMacro(AgentMacroService.MacroEnded event) {
+        UUID[] pricesFor = {null};
+        boolean found = Boolean.TRUE.equals(transaction.execute(status -> {
+            List<PluCodeRequest> sent = requests.findByMacroJobIdOrderByCreatedAtAscIdAsc(event.jobId());
+            if (sent.isEmpty()) {
+                return false;
             }
-            request.retried();
-            ProductCodeLink link = request.getCodeLinkId() == null ? null
-                    : links.findById(request.getCodeLinkId()).orElse(null);
-            return link != null && link.getDoneAt() == null && link.getCancelledAt() == null ? link.getId() : null;
-        });
-        if (linkToRetry != null) {
-            try {
-                codeLinkMacros.retry(storeId, linkToRetry, userId);
-                failIfLinkFailed(storeId, id);
-            } catch (ApiException e) {
-                // Kod nie czeka na ponowienie (pusta karta artykułu, już w makrze): powód zostaje przy zleceniu.
-                transaction.executeWithoutResult(status -> load(storeId, id).failed("Kod 24 nie dopiął się: "
-                        + e.getMessage()));
+            AgentMacroJob job = jobs.findById(event.jobId()).orElseThrow();
+            Map<String, String> outcomes = PluCardMacro.outcomes(job.getResultMessage());
+            // Błąd kliknięcia gubi podsumowanie odtwarzacza: wtedy o gotowym artykule mówi liczba skończonych kroków.
+            Set<String> finished = Set.copyOf(MacroSteps.finished(job.getMacro(), job.getStepsDone()));
+            for (PluCodeRequest request : sent) {
+                if (outcomes.containsKey(request.getScaleEan())) {
+                    request.done(outcomes.get(request.getScaleEan()));
+                } else if (finished.contains(PluCardMacro.step(request.getScaleEan()))) {
+                    request.done(null);
+                } else if (event.status() == AgentMacroStatus.DONE && sent.size() == 1) {
+                    request.done(pluCode(macros.peek(event.storeId(), event.jobId())));
+                } else {
+                    request.failed(unfinished(event.status()));
+                }
+                if (request.getDoneAt() != null && event.status() != AgentMacroStatus.DONE) {
+                    pricesFor[0] = request.getCreatedBy().getId();
+                }
             }
-        } else {
-            sendSafely(storeId, id, userId);
+            return true;
+        }));
+        if (!found) {
+            return;
         }
+        live.publish(event.storeId(), TOPIC, Map.of());
+        if (pricesFor[0] != null) {
+            // Makro stanęło, zanim wysłało ceny: gotowe artykuły nie czekają, aż ktoś ponowi resztę.
+            try {
+                transaction.executeWithoutResult(status -> pendingLabels.runForNewArticle(event.storeId(),
+                        pricesFor[0]));
+            } catch (ApiException e) {
+                log.info("Ceny na kasy po kodach PLU w sklepie {} nie ruszyły: {}", event.storeId(), e.getMessage());
+            }
+        }
+    }
+
+    private static String unfinished(AgentMacroStatus status) {
+        return switch (status) {
+            case CANCELLED -> "Makro anulowane";
+            case NO_COMPUTER -> "Żaden komputer sklepu nie był wolny";
+            case DONE -> "Makro skończyło się bez tego artykułu";
+            default -> "Makro przerwane, zanim skończyło ten artykuł (protokół w Agencie sklepu)";
+        };
+    }
+
+    /** „Ponów” jednego zlecenia. */
+    public PluCodeResponse retry(UUID storeId, UUID id, UUID userId) {
+        return retryAll(storeId, List.of(id), userId).getFirst();
+    }
+
+    /**
+     * „Ponów”, też kilku naraz: niedopięte kody 24 jeszcze raz do jednego makra dopięcia, a potem jedno makro Karty PLU.
+     * Wszystkie zlecenia muszą czekać na ponowienie.
+     */
+    public List<PluCodeResponse> retryAll(UUID storeId, List<UUID> ids, UUID userId) {
+        Set<UUID> batches = new LinkedHashSet<>();
+        Set<UUID> codes = new LinkedHashSet<>();
+        transaction.executeWithoutResult(status -> {
+            lock(storeId);
+            for (UUID id : new LinkedHashSet<>(ids)) {
+                PluCodeRequest request = active(storeId, id);
+                if (!status(request, job(request)).equals("FAILED")) {
+                    throw ApiException.conflict("To zlecenie nie czeka na ponowienie");
+                }
+                request.retried();
+                batches.add(request.getBatchId());
+                // Kod, który już czeka na makro albo w nim jest, zlecenie dogoni samo.
+                if (request.getCodeLinkId() != null) {
+                    links.findById(request.getCodeLinkId())
+                            .filter(link -> link.getDoneAt() == null && link.getCancelledAt() == null
+                                    && link.getNoArticleAt() == null && link.getFailure() != null)
+                            .ifPresent(link -> codes.add(link.getId()));
+                }
+            }
+        });
+        if (!codes.isEmpty()) {
+            codes.forEach(link -> codeLinkMacros.requeue(storeId, link));
+            codeLinkMacros.start(storeId, userId, codes);
+        }
+        advance(storeId, batches);
         live.publish(storeId, TOPIC, Map.of());
-        return get(storeId, id);
+        return ids.stream().map(id -> get(storeId, id)).toList();
     }
 
     /**
      * Anulowanie (znacznik): makro, które jeszcze nie ruszyło, też. Kod 24 zostaje zlecony („Kody do dopięcia”), bo
-     * mogła go zlecić dostawa, a sam dodatkowy kod niczego nie zmienia.
+     * mogła go zlecić dostawa, a sam dodatkowy kod niczego nie zmienia. Pozostałe artykuły z tego samego makra idą
+     * dalej nowym makrem.
      */
     public PluCodeResponse cancel(UUID storeId, UUID id, UUID userId) {
+        Set<UUID> batches = new HashSet<>();
         transaction.executeWithoutResult(status -> {
+            lock(storeId);
             PluCodeRequest request = load(storeId, id);
             if (request.getCancelledAt() != null) {
                 return;
             }
+            batches.add(request.getBatchId());
             AgentMacroApi.Job job = job(request);
             if (job != null && AgentMacroStatus.valueOf(job.status()) == AgentMacroStatus.RUNNING) {
                 throw ApiException.conflict("Makro już działa na komputerze sklepu. Zatrzymać je można tylko tam "
                         + "(Esc).");
             }
             if (job != null && QUEUED.contains(AgentMacroStatus.valueOf(job.status()))) {
+                requests.findByMacroJobIdOrderByCreatedAtAscIdAsc(job.id()).stream()
+                        .filter(other -> !other.getId().equals(id) && other.getCancelledAt() == null)
+                        .forEach(other -> {
+                            other.unsent();
+                            batches.add(other.getBatchId());
+                        });
                 macros.cancel(storeId, job.id(), userId);
             }
             request.cancel(users.getReferenceById(userId));
         });
+        // Grupa mogła czekać tylko na kod 24 tego artykułu.
+        advance(storeId, batches);
         live.publish(storeId, TOPIC, Map.of());
         return get(storeId, id);
     }
@@ -338,6 +515,60 @@ public class PluCodeService {
         });
     }
 
+    /** Kod PLU jednego artykułu z kodem 24 z kartoteki; {@code null} = nie ma go w kartotece. */
+    public ArticlePlu article(UUID storeId, Product product) {
+        ArticlePlu plu = forArticles(storeId, List.of(product.getItm8())).get(product.getItm8());
+        String scale = scaleCode(storeId, product);
+        return plu == null || scale == null ? plu
+                : new ArticlePlu(plu.pluCode(), scale, plu.state(), plu.failure());
+    }
+
+    /**
+     * Kody PLU artykułów z kartoteki (klucz: ITM8). Numer założony po ostatnim raporcie kartoteki jest już tutaj,
+     * zanim przyjdzie w raporcie; pusty PLU w raporcie go nie kasuje. Kod 24 tylko ze zleceń.
+     */
+    public Map<String, ArticlePlu> forArticles(UUID storeId, Collection<String> itm8s) {
+        if (itm8s.isEmpty()) {
+            return Map.of();
+        }
+        return transaction.execute(status -> {
+            Map<String, List<PluCodeRequest>> ordered = requests.findActiveByItm8s(storeId, itm8s).stream()
+                    .collect(Collectors.groupingBy(PluCodeRequest::getItm8));
+            Map<String, ArticlePlu> result = new LinkedHashMap<>();
+            for (Product product : products.findByStoreIdAndItm8In(storeId, itm8s)) {
+                result.put(product.getItm8(), plu(product, ordered.getOrDefault(product.getItm8(), List.of())));
+            }
+            return result;
+        });
+    }
+
+    private ArticlePlu plu(Product product, List<PluCodeRequest> ordered) {
+        String reported = product.getPlu() == null ? "" : product.getPlu().strip().replaceFirst("^0+", "");
+        PluCodeResponse latest = ordered.isEmpty() ? null : response(ordered.getFirst());
+        String code = reported.isEmpty() ? null : reported;
+        for (PluCodeRequest request : ordered) {
+            PluCodeResponse made = response(request);
+            if (made.pluCode() != null) {
+                code = code == null || !reportedAfter(product, request) ? made.pluCode() : code;
+                break;
+            }
+        }
+        if (latest != null && !latest.status().equals("DONE")) {
+            return new ArticlePlu(code, latest.scaleEan(), latest.status(), latest.failure());
+        }
+        String state = code != null || latest != null ? "DONE" : product.getPlu() == null ? "UNKNOWN" : "NONE";
+        return new ArticlePlu(code, latest == null ? null : latest.scaleEan(), state, null);
+    }
+
+    /** Raport kartoteki z tym artykułem jest nowszy niż założenie PLU (bez daty: niż samo zlecenie). */
+    private static boolean reportedAfter(Product product, PluCodeRequest request) {
+        if (product.getLastSeenImport() == null || product.getLastSeenImport().getReportGeneratedAt() == null) {
+            return false;
+        }
+        Instant made = request.getDoneAt() != null ? request.getDoneAt() : request.getCreatedAt();
+        return product.getLastSeenImport().getReportGeneratedAt().atZone(StoreTime.ZONE).toInstant().isAfter(made);
+    }
+
     private PluCodeResponse response(PluCodeRequest request) {
         AgentMacroApi.Job job = job(request);
         String status = status(request, job);
@@ -346,7 +577,16 @@ public class PluCodeService {
             // Kod 24 dopina makro dopięcia: jego powód (np. przerwane) widać, zanim ktoś ponowi.
             failure = links.findById(request.getCodeLinkId()).map(ProductCodeLink::getFailure).orElse(null);
         }
-        return mapper.toResponse(request, status, status.equals("DONE") ? pluCode(job) : null, failure, job);
+        return mapper.toResponse(request, status, status.equals("DONE") ? pluCode(request, job) : null, failure, job);
+    }
+
+    /** Numer PLU zapisany przy zleceniu, a tuż po makrze i przy starszych zleceniach z wyniku makra. */
+    private static String pluCode(PluCodeRequest request, AgentMacroApi.Job job) {
+        if (request.getPluCode() != null || job == null) {
+            return request.getPluCode();
+        }
+        String read = PluCardMacro.outcomes(job.message()).get(request.getScaleEan());
+        return read != null ? blank(read) : job.itemCount() == 1 ? pluCode(job) : null;
     }
 
     /** Kod PLU: ostatni odczyt makra (nowy kod = nadany numer klawisza wagi, istniejący = kod z karty). */
@@ -362,11 +602,14 @@ public class PluCodeService {
         if (request.getCancelledAt() != null) {
             return "CANCELLED";
         }
+        if (request.getDoneAt() != null) {
+            return "DONE";
+        }
         if (request.getFailure() != null) {
             return "FAILED";
         }
         if (job == null) {
-            return request.getCodeLinkId() != null ? "LINKING" : "FAILED";
+            return "LINKING";
         }
         AgentMacroStatus status = AgentMacroStatus.valueOf(job.status());
         if (QUEUED.contains(status)) {

@@ -108,13 +108,13 @@ export const VAT_RATES = [0, 5, 8, 23] as const
 export const DEFAULT_VAT_RATE = 5
 
 /**
- * Cena sprzedaży brutto 1 kg jak na serwerze: cena, przy której koszt daje marżę liczoną od sprzedaży brutto
+ * Cena sprzedaży brutto 1 kg (wyrób na sztuki: sztuki) jak na serwerze: cena, przy której koszt daje marżę liczoną od sprzedaży brutto
  * (`salePriceFor`, jak w całym programie), zaokrąglona w górę do ,99 zł (15,40 -> 15,99; 16,00 -> 16,99).
  * Pusta, gdy nie ma kosztu albo marży nie da się osiągnąć przy tym VAT.
  */
-export function salePrice(costPerKg: number | null, markupPercent: number, vatRate: number): number | null {
-  if (costPerKg == null || costPerKg <= 0) return null
-  const gross = salePriceFor(costPerKg, vatRate, markupPercent)
+export function salePrice(unitCost: number | null, markupPercent: number, vatRate: number): number | null {
+  if (unitCost == null || unitCost <= 0) return null
+  const gross = salePriceFor(unitCost, vatRate, markupPercent)
   if (gross == null) return null
   let price = Math.ceil(gross - 1e-9) - 0.01
   if (price + 1e-9 < gross) price += 1

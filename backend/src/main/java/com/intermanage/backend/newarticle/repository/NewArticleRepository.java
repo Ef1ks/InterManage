@@ -39,6 +39,36 @@ public interface NewArticleRepository extends JpaRepository<NewArticle, UUID> {
             order by a.createdAt desc, a.id desc""")
     List<NewArticle> findForProposals(UUID storeId, Collection<UUID> proposalIds, Collection<String> eans);
 
+    /** Zlecenie kalkulacji, która nie dostała jeszcze założonego artykułu. */
+    @EntityGraph(attributePaths = {"createdBy", "supplier"})
+    @Query("""
+            select a from NewArticle a where a.storeId = :storeId and a.calculationId = :calculationId
+            and a.cancelledAt is null and a.calculationLinkedAt is null""")
+    List<NewArticle> findForCalculation(UUID storeId, UUID calculationId);
+
+    /** Kartoteki z kalkulacji założone w Mercalys, które czekają na raport kartoteki. */
+    @Query("""
+            select a from NewArticle a where a.storeId = :storeId and a.calculationId is not null
+            and a.calculationLinkedAt is null and a.cancelledAt is null
+            and a.stage <> com.intermanage.backend.newarticle.entity.NewArticleStage.ARTICLE""")
+    List<NewArticle> findWaitingForCatalog(UUID storeId);
+
+    boolean existsByIdAndStoreIdAndCalculationIdIsNotNull(UUID id, UUID storeId);
+
+    /** Dostawca (nazwa z kartoteki) i marka wyrobów, które mają już kalkulację, od najczęstszych. */
+    interface UsualMaker {
+        String getSupplier();
+
+        String getBrand();
+    }
+
+    @Query(value = """
+            select p.supplier as supplier, p.brand as brand
+            from price_calculations c join products p on p.id = c.product_id
+            where c.store_id = :storeId and c.deleted_at is null and p.supplier is not null
+            group by p.supplier, p.brand order by count(*) desc, p.supplier, p.brand""", nativeQuery = true)
+    List<UsualMaker> findUsualMakers(UUID storeId);
+
     @Query("""
             select a from NewArticle a where a.storeId = :storeId and a.ean = :ean and a.cancelledAt is null
             and a.doneAt is null""")
@@ -52,7 +82,8 @@ public interface NewArticleRepository extends JpaRepository<NewArticle, UUID> {
     /** Artykuły, których pliki wczytywało to makro. */
     @Query(value = """
             select a.id from new_articles a join store_file_queue q on q.id = a.file_item_id
-            where q.macro_job_id = :jobId and a.stage = 'ARTICLE' and a.cancelled_at is null""", nativeQuery = true)
+            where q.macro_job_id = :jobId and a.stage = 'ARTICLE' and a.cancelled_at is null
+            order by a.created_at, a.id""", nativeQuery = true)
     List<UUID> findIdsByFileJob(UUID jobId);
 
     @Query("select a.id from NewArticle a where a.cardJobId = :jobId and a.doneAt is null and a.cancelledAt is null")
@@ -61,6 +92,21 @@ public interface NewArticleRepository extends JpaRepository<NewArticle, UUID> {
     /** Jedno makro wysyła ceny wszystkich artykułów, które na nie czekały. */
     @Query("select a.id from NewArticle a where a.pricesJobId = :jobId and a.doneAt is null and a.cancelledAt is null")
     List<UUID> findIdsByPricesJob(UUID jobId);
+
+    /** Artykuły gotowe do wysłania cen, które jeszcze nie mają makra. */
+    @Query("""
+            select a from NewArticle a
+            where a.storeId = :storeId and a.stage = com.intermanage.backend.newarticle.entity.NewArticleStage.PRICES
+              and a.pricesJobId is null and a.error is null and a.cancelledAt is null
+            order by a.createdAt, a.id""")
+    List<NewArticle> findWaitingForPrices(UUID storeId);
+
+    /** Ile artykułów sklepu ma jeszcze makro karty (kaucja, PLU) w kolejce albo w trakcie. */
+    @Query(value = """
+            select count(*) from new_articles a join agent_macro_jobs j on j.id = a.card_job_id
+            where a.store_id = :storeId and a.stage = 'CARD' and a.error is null and a.cancelled_at is null
+              and j.status in ('QUEUED', 'OFFERED', 'RUNNING')""", nativeQuery = true)
+    long countCardsInMacro(UUID storeId);
 
     @Query(value = """
             select q.id as itemId, q.saved_at is not null as saved, q.macro_requested_at is not null as macroRequested,

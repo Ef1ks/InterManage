@@ -193,6 +193,26 @@ class PermissionRulesIntegrationTests {
                 .andExpect(status().isForbidden());
     }
 
+    /** Kalkulator cen zakłada kartotekę nowego wyrobu bez Wprowadzania danych, ale tylko ze swojej kalkulacji. */
+    @Test
+    void priceCalculatorCreatesArticlesOnlyFromCalculations() throws Exception {
+        Cookie kitchen = employee("{\"DELI_PRICES\":\"EDIT\"}", storeId);
+        String calculation = UUID.randomUUID().toString();
+        mvc.perform(get(store("/new-articles?calculationId=" + calculation)).cookie(kitchen)).andExpect(status().isOk());
+        mvc.perform(get(store("/new-articles")).cookie(kitchen)).andExpect(status().isForbidden());
+        mvc.perform(post(store("/new-articles/draft")).cookie(kitchen).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Sernik\",\"weighed\":true,\"deposit\":false,\"calculationId\":\""
+                                + calculation + "\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(store("/new-articles/draft")).cookie(kitchen).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Sernik\",\"weighed\":true,\"deposit\":false}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(store("/new-articles/" + UUID.randomUUID() + "/retry")).cookie(kitchen).with(csrf()))
+                .andExpect(status().isForbidden());
+    }
+
     private String store(String path) {
         return "/api/stores/" + storeId + path;
     }

@@ -66,6 +66,8 @@ public class AgentMachineStates {
     private final Map<UUID, Instant> seen = new ConcurrentHashMap<>();
     /** Komputery, które połączyły się od nowa i jeszcze nie zgłosiły stanu (stary stan mógł przedłużyć ping). */
     private final Set<UUID> reconnected = ConcurrentHashMap.newKeySet();
+    /** Kiedy komputer oddał wynik ostatniego makra. */
+    private final Map<UUID, Instant> finished = new ConcurrentHashMap<>();
     private final Instant startedAt = Instant.now();
 
     /** Zwraca poprzedni, jeszcze ważny stan ({@code null}: komputer milczał albo właśnie połączył się od nowa). */
@@ -118,5 +120,24 @@ public class AgentMachineStates {
 
     public Optional<State> get(UUID agentId) {
         return Optional.ofNullable(states.get(agentId));
+    }
+
+    /** Komputer oddał wynik makra: zgłoszenie „zajęty” sprzed tej chwili już nie obowiązuje przy przydziale. */
+    public void macroFinished(UUID agentId, Instant now) {
+        finished.put(agentId, now);
+    }
+
+    /**
+     * Stan do przydziału makra. Agent zgłasza „wolny” dopiero do 2 s po wysłaniu wyniku, a makro zlecone zaraz po
+     * poprzednim szło przez to na inny komputer. Automaty ({@code canRun}) dalej czekają na zgłoszenie agenta
+     * ({@link #get}), żeby nie wyprzedzały makr, które idą jedno po drugim.
+     */
+    public Optional<State> forOffer(UUID agentId) {
+        return get(agentId).map(state -> {
+            Instant end = finished.get(agentId);
+            return !state.busy() || end == null || !end.isAfter(state.reportedAt()) ? state
+                    : new State(state.idleSeconds(), state.locked(), state.playerRunning(), false,
+                            state.playerVersion(), state.reportedAt(), state.validUntil());
+        });
     }
 }

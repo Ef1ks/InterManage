@@ -10,7 +10,8 @@ import jakarta.validation.constraints.Size;
 /**
  * „Tak, załóż” pod propozycją kodu PLU z asystenta: artykuł i teksty Karty PLU z odczytu etykiety (puste = pole
  * w Mercalys bez zmian; serwis czyści je jak w Karcie PLU ze zdjęcia). {@code shelfLifeDays}: termin spożycia z
- * rodzaju towaru (ser 4, wędlina 10), puste = bez zmian.
+ * rodzaju towaru (ser 4, wędlina 10), puste = bez zmian. {@code replace}: kod PLU, który już jest,
+ * usunąć i założyć od nowa (puste = nie).
  */
 public record PluCodeCreateRequest(
         UUID proposalId,
@@ -19,5 +20,6 @@ public record PluCodeCreateRequest(
         @Size(max = 500, message = "Producent jest za długi") String producer,
         @Size(max = 500, message = "Przechowywanie jest za długie") String storage,
         @Min(value = 1, message = "Termin spożycia to 1-999 dni")
-        @Max(value = 999, message = "Termin spożycia to 1-999 dni") Integer shelfLifeDays) {
+        @Max(value = 999, message = "Termin spożycia to 1-999 dni") Integer shelfLifeDays,
+        Boolean replace) {
 }

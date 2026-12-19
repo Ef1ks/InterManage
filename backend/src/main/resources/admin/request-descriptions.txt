@@ -59,6 +59,8 @@ GET /{id} | Stan makra
 POST /{id}/cancel | Anulowanie makra
 POST /{id}/move | Makro przeniesione na inny komputer
 POST /{id}/restore | Przywrócenie anulowanego makra
+POST /supplier-origin/restore | Makro: dostawcy z bazy z powrotem na Pochodz. 1
+POST /supplier-origin/confirm | Dostawcy z bazy sprawdzeni ręcznie (Pochodz. 1)
 GET /product-file | Plik artykułów do makra
 POST /{id}/loaded | Makro: plik wczytany
 POST /{id}/retry | Ponowienie makra
@@ -237,6 +239,8 @@ GET /{id} | Bon dostawy
 GET /{id}/receiving | Wprowadzanie bonu do Mercalys
 GET /{id}/run | Wprowadź całą dostawę: stan
 POST /{id}/run | Wprowadź całą dostawę
+PUT /{id}/completed | Dostawa oznaczona jako zakończona
+DELETE /{id}/completed | Cofnięcie oznaczenia zakończonej dostawy
 PUT /{id}/receiving/order | Numer zamówienia wpisany ręcznie
 GET /{id}/short-dates/pdf | Wydruk krótkich dat
 POST /price-differences/pdf | Wydruk różnic cen
@@ -870,6 +874,8 @@ POST /{id}/restore | Przywrócenie karty PLU
 == Kod PLU z asystenta | ~/plu-codes
 GET /{id} | Zlecenie kodu PLU
 POST | Założenie kodu PLU
+POST /batch | Założenie kilku kodów PLU
+POST /retry | Ponowienie kilku kodów PLU
 POST /{id}/retry | Ponowienie kodu PLU
 POST /{id}/cancel | Anulowanie kodu PLU
 POST /{id}/restore | Przywrócenie kodu PLU
@@ -1329,8 +1335,21 @@ GET | Asystent AI: rozmowy
 GET /conversations/{conversationId} | Rozmowa z asystentem AI
 POST /ask | Pytanie do asystenta AI
 GET /photos/{photoId} | Zdjęcie z rozmowy z asystentem AI
+PUT /conversations/{conversationId}/messages/{messageId}/answered | Odpowiedź „Nie” na pytanie asystenta AI
 DELETE /conversations/{conversationId} | Usunięcie rozmowy z asystentem AI
 POST /conversations/{conversationId}/restore | Przywrócenie rozmowy z asystentem AI
+
+== Promocje z asystenta | ~/promotion-requests
+POST | Założenie promocji z asystenta AI (makro na komputerze sklepu)
+POST /{id}/retry | Ponowienie promocji z asystenta
+POST /{id}/cancel | Anulowanie promocji z asystenta
+POST /{id}/restore | Przywrócenie promocji z asystenta
+
+== Naprawa kart z asystenta | ~/sale-fixes
+POST | Naprawa kart artykułów z asystenta AI: jednostka, Przejście na kasy, VAT (makro na komputerze sklepu)
+POST /{id}/retry | Ponowienie naprawy kart z asystenta
+POST /{id}/cancel | Anulowanie naprawy kart z asystenta
+POST /{id}/restore | Przywrócenie naprawy kart z asystenta
 
 == Kody do dopięcia | ~/product-code-links
 GET | Kody EAN do dopięcia

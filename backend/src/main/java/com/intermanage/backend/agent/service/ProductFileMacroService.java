@@ -135,6 +135,29 @@ public class ProductFileMacroService {
         }
     }
 
+    /**
+     * Makro wczytało wszystkie pliki, a stanęło dopiero na powrocie dostawców bazy na Pochodz. 1: po przywróceniu nowe
+     * artykuły trafiają do bazy jak po udanym makrze.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void afterSuppliersRestored(AgentMacroService.SuppliersRestored event) {
+        Thread.ofVirtual().name("product-file-restored-" + event.storeId()).start(() -> {
+            try {
+                transaction.executeWithoutResult(status -> event.jobIds().stream()
+                        .map(id -> jobs.findByIdAndStoreId(id, event.storeId()).orElseThrow())
+                        .filter(job -> job.getStatus() == AgentMacroStatus.FAILED && job.getStepsDone() != null
+                                && job.getStepsDone() == job.getStepsTotal())
+                        .forEach(job -> addDrafts(event.storeId(), job.getId())));
+            } catch (RuntimeException e) {
+                log.warn("Nie udało się dodać do bazy artykułów wczytanych na komputerze sklepu {}", event.storeId(),
+                        e);
+            }
+        });
+        if (enabled) {
+            later(event.storeId());
+        }
+    }
+
     /** Automat wyłączony w sklepie: czekające pliki zostają do wczytania ręcznie. */
     @EventListener
     public void onSwitchedOff(StoreAgentFeatureService.SwitchedOff event) {

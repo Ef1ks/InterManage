@@ -1,9 +1,15 @@
 package com.intermanage.backend.assistant.entity;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.hibernate.annotations.UuidGenerator;
+
+import com.intermanage.backend.assistant.dto.AssistantQuestionKind;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -51,6 +57,30 @@ public class AssistantMessage {
     @Column(name = "plu_proposals", updatable = false, columnDefinition = "text")
     private String pluProposals;
 
+    /** Propozycje promocji (JSON, V294). */
+    @Column(name = "promo_proposals", updatable = false, columnDefinition = "text")
+    private String promoProposals;
+
+    /** Propozycje naprawy karty artykułu (JSON, V296). */
+    @Column(name = "sale_fix_proposals", updatable = false, columnDefinition = "text")
+    private String saleFixProposals;
+
+    /** Pytanie z odpowiedziami do kliknięcia (JSON, V294). */
+    @Column(name = "choice", updatable = false, columnDefinition = "text")
+    private String choice;
+
+    /** Raporty aplikacji przy odpowiedzi (JSON, V295). */
+    @Column(name = "reports", updatable = false, columnDefinition = "text")
+    private String reports;
+
+    /** Tabele z wyników narzędzi (JSON, V295). */
+    @Column(name = "data_tables", updatable = false, columnDefinition = "text")
+    private String dataTables;
+
+    /** Pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła ({@link AssistantQuestionKind}). */
+    @Column(name = "answered", length = 100)
+    private String answered;
+
     @Column(name = "total_tokens", updatable = false)
     private Integer totalTokens;
 
@@ -62,6 +92,7 @@ public class AssistantMessage {
 
     public AssistantMessage(UUID conversationId, AssistantRole role, String content, String articles,
             String toolCalls, String codeProposals, String articleProposals, String pluProposals,
+            String promoProposals, String saleFixProposals, String choice, String reports, String dataTables,
             Integer totalTokens) {
         this.conversationId = conversationId;
         this.role = role;
@@ -71,6 +102,11 @@ public class AssistantMessage {
         this.codeProposals = codeProposals;
         this.articleProposals = articleProposals;
         this.pluProposals = pluProposals;
+        this.promoProposals = promoProposals;
+        this.saleFixProposals = saleFixProposals;
+        this.choice = choice;
+        this.reports = reports;
+        this.dataTables = dataTables;
         this.totalTokens = totalTokens;
         this.createdAt = Instant.now();
     }
@@ -109,6 +145,41 @@ public class AssistantMessage {
 
     public String getArticleProposals() {
         return articleProposals;
+    }
+
+    public String getPromoProposals() {
+        return promoProposals;
+    }
+
+    public String getSaleFixProposals() {
+        return saleFixProposals;
+    }
+
+    public String getChoice() {
+        return choice;
+    }
+
+    public String getReports() {
+        return reports;
+    }
+
+    public String getDataTables() {
+        return dataTables;
+    }
+
+    public Set<AssistantQuestionKind> getAnswered() {
+        return answered == null || answered.isEmpty() ? Set.of() : Arrays.stream(answered.split(","))
+                .map(AssistantQuestionKind::valueOf).collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    public void answer(AssistantQuestionKind kind, boolean value) {
+        Set<AssistantQuestionKind> kinds = new TreeSet<>(getAnswered());
+        if (value) {
+            kinds.add(kind);
+        } else {
+            kinds.remove(kind);
+        }
+        answered = kinds.isEmpty() ? null : kinds.stream().map(Enum::name).collect(Collectors.joining(","));
     }
 
     public Integer getTotalTokens() {

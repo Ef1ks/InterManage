@@ -34,6 +34,8 @@ function showsDock(pathname: string) {
     pathname === '/chat' ||
     pathname === '/store-results' ||
     pathname === '/ending-promotions' ||
+    pathname === '/meat' ||
+    pathname === '/meat/report' ||
     pathname.startsWith('/reports') ||
     pathname.startsWith('/article')
   )
