@@ -17,6 +17,26 @@ const fileTime = (file: PriceControlFileItem) => {
   return time ? `${time.day}.${time.month}.${time.year} ${time.hour}:${time.minute}` : null
 }
 
+const fileMinute = (file: PriceControlFileItem) => {
+  const time = priceControlFileTime(file.fileName)
+  return time ? Date.UTC(+time.year, +time.month - 1, +time.day, +time.hour, +time.minute) / 60_000 : null
+}
+
+/**
+ * Zmiana zapisana tuż przed inną (ta sama albo następna minuta): w historii Mercalys jest tylko minuta, a makro bierze
+ * nowszy wiersz, więc tej by nie wprowadziło.
+ */
+const isShadowed = (file: PriceControlFileItem, files: PriceControlFileItem[]) => {
+  const minute = fileMinute(file)
+  return (
+    minute !== null &&
+    files.some((other) => {
+      const next = fileMinute(other)
+      return other.id !== file.id && next !== null && other.fileName > file.fileName && next - minute <= 1
+    })
+  )
+}
+
 /**
  * Wybór zmian cen do wprowadzenia w Mercalys: na start wszystkie niewgrane. Makro opracowuje tylko wiersze historii z tą
  * datą, godziną i liczbą cen, które nie były jeszcze przetworzone, więc zdublowany plik można tu odznaczyć.
@@ -41,7 +61,8 @@ export function PriceControlMacroDialog({
 
   // Od najstarszego, w kolejności, w jakiej program sklepu je dostał.
   const ordered = [...files].sort((a, b) => a.fileName.localeCompare(b.fileName))
-  const chosen = ordered.filter((file) => fileTime(file) !== null && !excluded.has(file.id))
+  const usable = (file: PriceControlFileItem) => fileTime(file) !== null && !isShadowed(file, ordered)
+  const chosen = ordered.filter((file) => usable(file) && !excluded.has(file.id))
 
   const toggle = (id: string) =>
     setExcluded((current) => {
@@ -87,24 +108,30 @@ export function PriceControlMacroDialog({
         <ul aria-label="Zmiany cen" className="max-h-[50vh] divide-y overflow-y-auto rounded-lg border">
           {ordered.map((file) => {
             const time = fileTime(file)
+            const enabled = usable(file)
             return (
               <li key={file.id}>
                 <label
                   className={
-                    time
+                    enabled
                       ? 'flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-accent has-checked:bg-blue-100 dark:has-checked:bg-blue-950/60'
                       : 'flex cursor-not-allowed items-center gap-3 px-3 py-2 text-sm opacity-70'
                   }
                 >
                   <input
                     type="checkbox"
-                    checked={time !== null && !excluded.has(file.id)}
-                    disabled={time === null}
+                    checked={enabled && !excluded.has(file.id)}
+                    disabled={!enabled}
                     onChange={() => toggle(file.id)}
                     className="size-4 accent-blue-600"
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{fileLabel(file)}</span>
+                    {time && !enabled && (
+                      <span className="block text-xs text-amber-700 dark:text-amber-400">
+                        Zapisana tuż przed inną zmianą, makro by jej nie odróżniło. Kliknij przy niej „Zapisz ponownie”.
+                      </span>
+                    )}
                     <span className="block truncate text-xs text-muted-foreground">
                       {time ? `${time} · cen: ${file.lineCount}` : 'nazwa pliku bez daty, makro go nie znajdzie'}
                     </span>

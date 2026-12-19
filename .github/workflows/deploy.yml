@@ -41,6 +41,18 @@ jobs:
       - run: npm run build && npm run lint
         working-directory: frontend
 
+  test-whatsapp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: whatsapp/package-lock.json
+      - run: npm ci --ignore-scripts && npm test
+        working-directory: whatsapp
+
   # Obrazy budują się równolegle z testami i dostają tylko tag z sha commita. Tag latest / beta (job tag) i wdrożenie
   # idą dopiero po testach, więc obraz z niezaliczonymi testami nigdzie nie trafia.
   build:
@@ -50,7 +62,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        app: [backend, frontend]
+        app: [backend, frontend, whatsapp]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -69,7 +81,7 @@ jobs:
 
   # Po testach: latest (main) albo beta wskazuje na obraz z tego commita. Sam manifest w rejestrze, bez pobierania warstw.
   tag:
-    needs: [test-backend, test-frontend, build]
+    needs: [test-backend, test-frontend, test-whatsapp, build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -84,7 +96,7 @@ jobs:
       - env:
           TAG: ${{ github.ref_name == 'main' && 'latest' || 'beta' }}
         run: |
-          for app in backend frontend; do
+          for app in backend frontend whatsapp; do
             docker buildx imagetools create \
               -t "ghcr.io/ef1ks/intermanage-$app:$TAG" "ghcr.io/ef1ks/intermanage-$app:${{ github.sha }}"
           done

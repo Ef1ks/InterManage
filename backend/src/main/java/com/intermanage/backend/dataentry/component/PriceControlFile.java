@@ -73,6 +73,16 @@ public final class PriceControlFile {
                 .toList();
     }
 
+    /** Linie gotowego pliku. */
+    public static List<String> linesOf(byte[] content) {
+        return new String(content, StandardCharsets.US_ASCII).lines().filter(line -> !line.isBlank()).toList();
+    }
+
+    /** EAN (13 znaków) z linii gotowego pliku. */
+    public static String eanOf(String line) {
+        return line.substring(0, Math.min(13, line.length()));
+    }
+
     public static byte[] content(List<String> lines) {
         StringBuilder text = new StringBuilder();
         lines.forEach(line -> text.append(line).append("\r\n"));

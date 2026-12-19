@@ -70,6 +70,9 @@ services:
       # Włączać dopiero po konfiguracji EAS (projekt, klucz FCM dla Androida, APNs dla iOS), patrz mobile/README.md.
       PUSH_ENABLED: ${PUSH_ENABLED:-false}
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+      # Przyjęte dostawy na grupę WhatsApp (usługa whatsapp niżej); pusty token = funkcja niedostępna.
+      WHATSAPP_URL: http://whatsapp:3000
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
       FRONTEND_URL: https://retilo.app
       AUTH_COOKIE_SECURE: "true"
       # nginx podaje X-Forwarded-Proto, więc Spring wie, że żądanie przyszło po HTTPS.
@@ -83,6 +86,18 @@ services:
       STORE_EVENTS_SPOOL_DIR: /app/store-events
     volumes:
       - store-events:/app/store-events
+
+  # Połączenie jak WhatsApp Web (folder whatsapp/). Bez portu na zewnątrz, pyta go tylko backend, z tokenem.
+  # Wolumen trzyma dane logowania do WhatsApp: bez niego trzeba zeskanować kod QR od nowa.
+  whatsapp:
+    image: ghcr.io/ef1ks/intermanage-whatsapp:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      TZ: Europe/Warsaw
+    volumes:
+      - whatsapp-data:/data
 
   web:
     image: ghcr.io/ef1ks/intermanage-frontend:${IMAGE_TAG:-latest}
@@ -103,3 +118,4 @@ services:
 
 volumes:
   store-events:
+  whatsapp-data:

@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch'
 import { useCan } from '@/features/auth/api'
 import { parseNumber } from '@/features/data-entry/grid-values'
 import { useIntakeSettings, useSaveIntakeSettings, useSaveSupplierSetting } from '@/features/delivery-intake/api'
+import { WhatsAppSettings } from '@/features/delivery-intake/WhatsAppSettings'
 import { useSuppliers } from '@/features/documents/api'
 import { ApiError } from '@/lib/api'
 import type { IntakeSettings, IntakeSupplierSetting } from '@/lib/types'
@@ -17,12 +18,14 @@ import type { IntakeSettings, IntakeSupplierSetting } from '@/lib/types'
  * dotychczasowych podglądów) i dostawy z samych faktur KSeF (piekarnia) z cenami w Kontroli cen zakupów świeżych.
  */
 export function IntakeSettingsView({ storeId }: { storeId: string }) {
+  const canEdit = useCan('DELIVERY_INTAKE', 'EDIT')
   const { data, isPending, isError } = useIntakeSettings(storeId)
   if (isPending) return <LoadingPanel className="h-96 rounded-xl" />
   if (isError || !data) return <p className="text-sm text-destructive">Nie udało się wczytać ustawień.</p>
   return (
     <div className="space-y-8">
       <StoreSettings storeId={storeId} settings={data} />
+      {canEdit && <WhatsAppSettings storeId={storeId} />}
       <SupplierSettings storeId={storeId} settings={data} />
     </div>
   )

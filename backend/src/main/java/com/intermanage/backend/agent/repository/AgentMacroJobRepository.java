@@ -20,6 +20,14 @@ import jakarta.persistence.LockModeType;
 
 public interface AgentMacroJobRepository extends JpaRepository<AgentMacroJob, UUID> {
 
+    /**
+     * Jedna kolejka makr sklepu naraz, do końca transakcji. Blokada samych wierszy nie wystarcza: dwa równoległe
+     * zlecenia nie widzą swoich nowych wierszy i oba dostałyby ten sam komputer. Bierze się ją przed blokadą wierszy
+     * makr, inaczej dwie transakcje czekałyby na siebie.
+     */
+    @Query(value = "select 1 from (select pg_advisory_xact_lock(hashtextextended(:key, 0))) l", nativeQuery = true)
+    Integer lockQueue(String key);
+
     /** Trwające makra sklepu (najwyżej jedno na komputer), z blokadą: przydział komputera robi jedno żądanie naraz. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

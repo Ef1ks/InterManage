@@ -57,7 +57,7 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/invoice-close     {ids, print, confirmed, agentId?} zamknij faktury z kolejki
  * POST /api/stores/{storeId}/agent-macros/correction        {invoiceId?, protocolType, print, confirmed, items, agentId?}
  *                                                       korekta bonu bez pytania przed zakończeniem
- * POST /api/stores/{storeId}/agent-macros/data-update     {mode: ALL|MISSING, agentId?} aktualizacja danych z Mercalys
+ * POST /api/stores/{storeId}/agent-macros/data-update     {mode: ALL|MISSING, agentId?, jobId?} aktualizacja danych z Mercalys
  *                                                       jako makro na komputerze sklepu (IMPORTS:EDIT albo DATA_ENTRY:EDIT)
  * GET  /api/stores/{storeId}/agent-macros/pending-labels    oczekujące etykiety i ceny na kasy: następny start automatu
  *                                                       (STORE_AGENT:VIEW albo DATA_ENTRY:VIEW)

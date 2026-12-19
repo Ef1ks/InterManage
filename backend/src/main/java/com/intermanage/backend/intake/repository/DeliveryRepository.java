@@ -238,6 +238,8 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
 
     List<Delivery> findByCloseJobId(UUID closeJobId);
 
+    List<Delivery> findByPriceFileId(UUID priceFileId);
+
     /** Dostawy w kolejce zamknięć (wszystkie sklepy), od najdawniej czekającej. */
     @Query("""
             select d from Delivery d where d.closeQueuedAt is not null

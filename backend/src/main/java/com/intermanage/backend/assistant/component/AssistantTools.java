@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -110,6 +111,8 @@ public class AssistantTools {
         private List<StoreSummary> otherStores;
         private String evidence = "";
         private Boolean manager;
+        private boolean searchClosed;
+        private final Map<String, ProductCodeLinkService.ChainMatches> chainMatches = new LinkedHashMap<>();
 
         public Context(UUID storeId, AppUserPrincipal principal) {
             this.storeId = storeId;
@@ -153,6 +156,11 @@ public class AssistantTools {
             return calls;
         }
 
+        /** Dość szukania: wyszukiwarki odmawiają, żeby zostały rundy na propozycję i odpowiedź. */
+        public void searchClosed(boolean closed) {
+            searchClosed = closed;
+        }
+
         /**
          * Tekst rozmowy od osoby z odczytami zdjęć: marka artykułu, który się w nim pojawia, uzasadnia dopięcie kodu
          * do tego artykułu.
@@ -161,6 +169,9 @@ public class AssistantTools {
             evidence = text == null ? "" : text;
         }
     }
+
+    /** Narzędzia, które model potrafi wywoływać bez końca z coraz innymi słowami. */
+    private static final Set<String> SEARCHES = Set.of("find_articles", "find_in_other_stores");
 
     private record Tool(String name, String description, Map<String, Object> parameters,
             Predicate<AppUserPrincipal> allowed, Function<Call, Object> run) {
@@ -254,7 +265,9 @@ public class AssistantTools {
                         "Sprawdza kod EAN z opakowania: czy cyfry są poprawne, czy jest przypisany do artykułu "
                                 + "w naszym sklepie (assignedTo), czy czeka na dopięcie (waitingLink), w których innych "
                                 + "sklepach jest i pod jakim artykułem (otherStores, z ourArticle jak w "
-                                + "find_in_other_stores), a gdy u nas go nie ma, artykuły z podobnymi kodami tego "
+                                + "find_in_other_stores), a gdy u nas go nie ma, artykuły naszego sklepu, do których kod "
+                                + "należy według danych programu (matchingArticles, najmocniejsza wskazówka: "
+                                + "sharedCodes = ile kodów to potwierdza), i artykuły z podobnymi kodami tego "
                                 + "producenta (similarCodes: sharedDigits = wspólne pierwsze cyfry, codes = ile kodów "
                                 + "ma artykuł; dużo kodów to zwykle MIX smaków).",
                         object(Map.of("ean", string("Kod EAN, same cyfry")), "ean"),
@@ -382,6 +395,10 @@ public class AssistantTools {
         }
         if (!tool.allowed().test(context.principal)) {
             return Map.of("error", "Ta osoba nie ma uprawnień do tych danych w tym sklepie");
+        }
+        if (context.searchClosed && SEARCHES.contains(name)) {
+            return Map.of("error", "Koniec wyszukiwań przy tym pytaniu. Wybierz z tego, co już znalazłeś: pokaż "
+                    + "propozycję albo odpowiedz, co wiadomo i czego brakuje.");
         }
         try {
             return Map.of("result", tool.run().apply(new Call(args, context)));
@@ -518,11 +535,34 @@ public class AssistantTools {
             }
         }
         ProductCodeLinkResponse link = codeLinks.byEans(call.storeId(), List.of(ean)).get(ean);
+        ProductCodeLinkService.ChainMatches matches = owners.isEmpty() ? chain(call, ean)
+                : new ProductCodeLinkService.ChainMatches(List.of(), List.of());
         return fields("ean", ean, "assignedTo", owners, "waitingLink",
                 link == null || link.status() == ProductCodeLinkResponse.Status.DONE ? null
                         : fields("itm8", link.itm8(), "name", link.name()),
                 "otherStores", elsewhere,
-                "similarCodes", owners.isEmpty() ? codeLinks.similar(call.storeId(), ean) : null);
+                "matchingArticles", matches.exact().isEmpty() ? null : matches.exact(),
+                "similarCodes", owners.isEmpty() ? similar(call, ean, matches.near()) : null);
+    }
+
+    /** Podobne kody naszej kartoteki z bliskimi kodami z całej sieci; od najdłuższego wspólnego początku. */
+    private List<ProductCodeLinkService.SimilarCode> similar(Call call, String ean,
+            List<ProductCodeLinkService.SimilarCode> near) {
+        Map<String, ProductCodeLinkService.SimilarCode> merged = new LinkedHashMap<>();
+        codeLinks.similar(call.storeId(), ean).forEach(code -> merged.put(code.itm8(), code));
+        near.forEach(code -> merged.merge(code.itm8(), code,
+                (ours, other) -> ours.sharedDigits() >= other.sharedDigits() ? ours : other));
+        return merged.values().stream()
+                .sorted(Comparator.comparingInt(ProductCodeLinkService.SimilarCode::sharedDigits).reversed())
+                .toList();
+    }
+
+    /**
+     * Nasze artykuły z tym kodem według wszystkich sklepów sieci. Model dostaje same nasze artykuły, bez informacji,
+     * skąd to wiadomo: osoba może nie mieć dostępu do sklepu, z którego pochodzi wskazówka.
+     */
+    private ProductCodeLinkService.ChainMatches chain(Call call, String ean) {
+        return call.context.chainMatches.computeIfAbsent(ean, code -> codeLinks.chainMatches(call.storeId(), code));
     }
 
     /**
@@ -539,10 +579,12 @@ public class AssistantTools {
             }
         }
         ProductCodeLinkResponse link = codeLinks.byEans(call.storeId(), List.of(template)).get(template);
+        List<ProductCodeLinkService.CodeMatch> matches = owners.isEmpty() ? chain(call, template).exact() : List.of();
         return fields("ean", template, "producerScaleCode", true, "assignedTo", owners, "waitingLink",
                 link == null || link.status() == ProductCodeLinkResponse.Status.DONE ? null
                         : fields("itm8", link.itm8(), "name", link.name()),
                 "otherStores", elsewhere,
+                "matchingArticles", matches.isEmpty() ? null : matches,
                 "sameProductCodes", owners.isEmpty() ? codeLinks.sameScaleFamily(call.storeId(), template) : null,
                 "info", "Kod wagi z etykiety producenta: w środku jest waga albo cena paczki, a towar wyznacza "
                         + "pierwsze 7 cyfr. W Mercalys dopina się wzór " + template + " (te cyfry i zera), wtedy kasa "
@@ -665,7 +707,8 @@ public class AssistantTools {
      * przy tym samym artykule albo marka artykułu w tekście rozmowy (pytanie, odczyt zdjęcia).
      */
     private boolean found(Call call, Product product, String ean) {
-        if (codeLinks.sameProducer(call.storeId(), product, ean)) {
+        if (codeLinks.sameProducer(call.storeId(), product, ean) || chain(call, ean).exact().stream()
+                .anyMatch(match -> match.itm8().equals(product.getItm8()))) {
             return true;
         }
         String brand = product.getBrand() == null ? "" : plain(product.getBrand());

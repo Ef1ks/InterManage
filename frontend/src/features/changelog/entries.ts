@@ -31,8 +31,79 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-19',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Przyjęte dostawy na grupie WhatsApp: zaraz po zgłoszeniu telefonem przychodzi opis (dostawca, dokument, niezgodności, temperatura) i zdjęcia palety, bez zdjęć faktur i WZ. Numer sklepu łączysz kodem QR w ustawieniach Nowych dostaw i tam wybierasz grupę.',
+      },
+    ],
+  },
+  {
     date: '2026-12-18',
     changes: [
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: 'Korekta, która podaje nową ilość (np. 11 szt. przed korektą, 9 po), nie pokazuje już fałszywej różnicy z fakturą. Suma pod tabelą to teraz zmiana, jak na korekcie („Zmiana netto”), a nie wartość towaru po korekcie.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Kod PLU z asystenta nie zatrzymuje się już po dopięciu wolnego kodu 24. Dwa makra zlecone w tej samej chwili czekają na siebie, a gdy makro nie ruszy, widać błąd i „Ponów”.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent nie kończy już długiego szukania komunikatem, że nie udało się zebrać danych. Odpowiada z tego, co znalazł, i pisze, czego brakuje. Przy kodzie, który się nie czyta, ma szybciej proponować podobny artykuł tej samej marki i trafniej wskazywać, do którego artykułu kod należy.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Ceny na kasy',
+        text: 'RetiloDo 1.38: po wysyłaniu cen na kasy makro wychodzi z ekranu wysyłania, także gdy nie było nic do wysłania. Dotąd ekran zostawał wtedy otwarty.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zmiany cen',
+        text: 'Zmiany cen zapisane tuż po sobie nie mylą się już makru. Starsza zapisuje się sama jeszcze raz z nową godziną i dostaje osobne makro. Dotąd nie wchodziła do Mercalys, a makro kończyło się bez błędu.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Gdy zmiana cen z dostawy nie wejdzie do programu sklepu mimo udanego makra, serwer próbuje jeszcze raz. Jeśli to nie pomoże, dostawa pokazuje błąd i co zrobić, zamiast bez końca czekać na zmianę cen.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Przecena',
+        text: 'RetiloDo 1.37: przecena z karty artykułu czeka po zaznaczeniu Promo, więc data końca nie trafia już w kod operacji. W nowym Mercalysie makro najpierw sprawdza stawkę VAT i wpisuje ją, gdy jej brakuje.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Wygeneruj protokół',
+        text: 'Przy nowym protokole nie widać już potwierdzenia poprzedniego makra, więc nie trzeba go zamykać.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Aktualizacja danych',
+        text: '„Dokończ brakujące raporty” pobiera raporty, których nie pobrała nieudana aktualizacja, także gdy były już dziś wgrane wcześniej. Dotąd po błędzie przy „Multikody po dopięciu kodów” pojawiało się, że wszystkie raporty są już wgrane.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Aktualizacja danych',
+        text: 'Pobieranie multikodów z Mercalys czeka chwilę przed kliknięciem „Zatwierdź” i „Excel”, a gdy „Zatwierdź” nie zadziała, klika drugi raz.',
+      },
       {
         kind: 'added',
         area: 'Aplikacja',

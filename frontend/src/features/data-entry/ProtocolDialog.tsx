@@ -15,7 +15,7 @@ import { ApiError, downloadPostedFile, fetchPostedFile } from '@/lib/api'
 import { confirmSave } from '@/lib/cancel-window'
 import { PROTOCOLS, useProtoFolder, useProtoSettings } from '@/lib/proto-files'
 import { ensureFolderAccess, saveToFolder } from '@/lib/saved-folders'
-import type { ProtocolKind } from '@/lib/types'
+import type { AgentComputer, ProtocolKind } from '@/lib/types'
 
 export type ProtocolLine = { ean: string; quantity: number }
 
@@ -97,15 +97,9 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
   )
   // Po zapisie w folderze: pytanie, czy wprowadzić protokół w Mercalys na komputerze sklepu i ile kopii wydrukować.
   const [saved, setSaved] = useState<{ fileName: string; label: string } | null>(null)
-  const [copies, setCopies] = useState<Copies>(readCopies)
   const canRunMacro = useCan('DATA_ENTRY', 'VIEW')
   const { data: computers = [] } = useAgentComputers(storeId, open && canRunMacro)
-  const remote = useRemoteMacro(storeId, {
-    matches: (job) => job.kind === 'PROTOCOL' && saved !== null && job.reference === saved.fileName,
-  })
   const macroReady = canRunMacro && computers.length > 0
-  // Makro się nie udało (np. nikt go nie podjął): ten sam plik można zlecić jeszcze raz.
-  const canRetry = remote.job !== null && !isActive(remote.job) && remote.job.status !== 'DONE'
   const visible = PROTOCOLS.filter((protocol) => !settings?.hiddenProtocols.includes(protocol.kind))
 
   const choose = (kind: ProtocolKind, number: number, label: string) => {
@@ -116,12 +110,6 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
       return
     }
     void generate(kind, number, label)
-  }
-
-  const runMacro = (agentId?: string) => {
-    if (!saved) return
-    localStorage.setItem(COPIES_KEY, copies)
-    void remote.run({ macro: 'protocol', fileName: saved.fileName, copies: Number(copies), agentId })
   }
 
   const close = (next: boolean) => {
@@ -171,46 +159,13 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="gap-5 p-6 sm:max-w-lg">
         {saved ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>Wprowadzić protokół w Mercalys?</DialogTitle>
-              <DialogDescription>
-                Protokół „{saved.label}” jest zapisany w folderze. Komputer sklepu może go teraz utworzyć w Protokół -
-                obsługa, wczytać plik, zakończyć i wydrukować.
-              </DialogDescription>
-            </DialogHeader>
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <CircleCheckIcon aria-hidden className="size-4 shrink-0 text-success" />
-              <span className="truncate">{saved.fileName}</span>
-            </p>
-            {remote.job ? (
-              <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />
-            ) : (
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Wydruk po zakończeniu</p>
-                <SegmentedField
-                  label="Wydruk po zakończeniu"
-                  options={COPIES_OPTIONS}
-                  value={copies}
-                  onChange={setCopies}
-                />
-              </div>
-            )}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="outline" onClick={() => close(false)}>
-                {remote.job ? 'Zamknij' : 'Nie teraz'}
-              </Button>
-              {(!remote.job || canRetry) && (
-                <RemoteMacroButton
-                  computers={computers}
-                  label={canRetry ? 'Spróbuj ponownie' : 'Wprowadź w Mercalys'}
-                  busy={remote.busy}
-                  disabled={remote.busy}
-                  onRun={runMacro}
-                />
-              )}
-            </div>
-          </>
+          <SavedProtocolPanel
+            key={saved.fileName}
+            storeId={storeId}
+            saved={saved}
+            computers={computers}
+            onClose={() => close(false)}
+          />
         ) : (
           <>
             <DialogHeader>
@@ -283,6 +238,72 @@ export function ProtocolDialog({ storeId, lines, skipped, open, onOpenChange }: 
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * Zapisany protokół i jego makro. Osobny stan dla każdego pliku (`key`), więc wynik poprzedniego makra nie zostaje przy
+ * nowym protokole.
+ */
+function SavedProtocolPanel({
+  storeId,
+  saved,
+  computers,
+  onClose,
+}: {
+  storeId: string
+  saved: { fileName: string; label: string }
+  computers: AgentComputer[]
+  onClose: () => void
+}) {
+  const [copies, setCopies] = useState<Copies>(readCopies)
+  const remote = useRemoteMacro(storeId, {
+    matches: (job) => job.kind === 'PROTOCOL' && job.reference === saved.fileName,
+  })
+  // Makro się nie udało (np. nikt go nie podjął): ten sam plik można zlecić jeszcze raz.
+  const canRetry = remote.job !== null && !isActive(remote.job) && remote.job.status !== 'DONE'
+
+  const runMacro = (agentId?: string) => {
+    localStorage.setItem(COPIES_KEY, copies)
+    void remote.run({ macro: 'protocol', fileName: saved.fileName, copies: Number(copies), agentId })
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Wprowadzić protokół w Mercalys?</DialogTitle>
+        <DialogDescription>
+          Protokół „{saved.label}” jest zapisany w folderze. Komputer sklepu może go teraz utworzyć w Protokół -
+          obsługa, wczytać plik, zakończyć i wydrukować.
+        </DialogDescription>
+      </DialogHeader>
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <CircleCheckIcon aria-hidden className="size-4 shrink-0 text-success" />
+        <span className="truncate">{saved.fileName}</span>
+      </p>
+      {remote.job ? (
+        <RemoteMacroStatus job={remote.job} onCancel={remote.cancel} onClose={remote.close} />
+      ) : (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Wydruk po zakończeniu</p>
+          <SegmentedField label="Wydruk po zakończeniu" options={COPIES_OPTIONS} value={copies} onChange={setCopies} />
+        </div>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={onClose}>
+          {remote.job ? 'Zamknij' : 'Nie teraz'}
+        </Button>
+        {(!remote.job || canRetry) && (
+          <RemoteMacroButton
+            computers={computers}
+            label={canRetry ? 'Spróbuj ponownie' : 'Wprowadź w Mercalys'}
+            busy={remote.busy}
+            disabled={remote.busy}
+            onRun={runMacro}
+          />
+        )}
+      </div>
+    </>
   )
 }
 

@@ -609,6 +609,7 @@ public class AgentMacroService {
     /** „Przywróć” po anulowaniu: zlecenie wraca do kolejki na swoje miejsce (tylko takie, które nie ruszyło). */
     @Transactional
     public AgentMacroApi.Job restore(UUID storeId, UUID id) {
+        lockQueue(storeId);
         AgentMacroJob job = job(storeId, id);
         if (job.getStatus() != AgentMacroStatus.CANCELLED || job.getStartedAt() != null || !queueable(job)) {
             throw ApiException.conflict("To makro nie czeka już na start");
@@ -690,6 +691,7 @@ public class AgentMacroService {
      * samo ({@link #EXCLUSIVE_KINDS}), czeka na koniec trwających, a późniejsze zlecenia czekają za nim.
      */
     private void dispatch(UUID storeId, Instant now) {
+        lockQueue(storeId);
         List<AgentMacroJob> queued = jobs.findQueuedForUpdate(storeId);
         if (queued.isEmpty()) {
             return;
@@ -727,6 +729,7 @@ public class AgentMacroService {
     @Transactional
     public void onPauseChanged(StoreAgentService.AgentPauseChanged event) {
         Instant now = Instant.now();
+        lockQueue(event.storeId());
         if (event.paused()) {
             jobs.findQueuedForUpdate(event.storeId()).stream()
                     .filter(job -> event.agentId().equals(job.getTargetAgentId()))
@@ -914,6 +917,7 @@ public class AgentMacroService {
         // Odtwarzacz od 0.89 zaczyna opis błędu linią #DONE|n: ile kroków makra skończyło się przed błędem.
         MacroSteps.Result steps = MacroSteps.result(
                 request.message() == null || request.message().isBlank() ? null : request.message().strip());
+        lockQueue(agent.storeId());
         job.finish(Boolean.TRUE.equals(request.ok()) ? AgentMacroStatus.DONE : AgentMacroStatus.FAILED,
                 steps.message(), List.copyOf(codes), steps.done(), Instant.now());
         announce(job);
@@ -932,11 +936,17 @@ public class AgentMacroService {
 
     // --- Przydział komputera ---
 
+    /** Przydział komputerów w sklepie robi jedna transakcja naraz (wywołanie drugi raz w tej samej nic nie kosztuje). */
+    private void lockQueue(UUID storeId) {
+        jobs.lockQueue("agent-macros:" + storeId);
+    }
+
     /**
      * Trwające makro sklepu: komputer, który nie zaczął w {@link #OFFER_TIMEOUT} albo przestał się zgłaszać, traci
      * zlecenie na rzecz kolejnego; makro bez zgłoszeń komputera w trakcie kończy się błędem.
      */
     private void sweep(UUID storeId, Instant now) {
+        lockQueue(storeId);
         for (AgentMacroJob job : jobs.findActiveForUpdate(storeId)) {
             if (job.getStatus() == AgentMacroStatus.OFFERED) {
                 if (states.silent(job.getAgentId(), now) || job.getOfferedAt().plus(OFFER_TIMEOUT).isBefore(now)) {

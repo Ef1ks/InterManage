@@ -177,6 +177,38 @@ class AssistantIntegrationTests {
         mvc.perform(get(url("")).cookie(owner)).andExpect(jsonPath("$.conversations", hasSize(1)));
     }
 
+    /**
+     * Model szuka bez końca: po kilku rundach wyszukiwarka odmawia, a na końcu idzie zapytanie bez narzędzi, więc osoba
+     * dostaje odpowiedź z zebranych danych. Pusta odpowiedź modelu jest powtarzana.
+     */
+    @Test
+    void endlessSearchEndsWithAnswerFromCollectedData() throws Exception {
+        JsonNode search = response("""
+                {"role":"model","parts":[{"functionCall":{"name":"find_articles","args":{"query":"OGINSKI"}}}]}""");
+        when(model.generate(any())).thenAnswer(call -> {
+            Map<String, Object> body = call.getArgument(0);
+            return body.containsKey("toolConfig") ? response("""
+                    {"role":"model","parts":[{"text":"Najbliżej jest WODKA OGINSKI 0,5L."}]}""") : search;
+        });
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Nie czyta się Ogiński\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.content").value("Najbliżej jest WODKA OGINSKI 0,5L."))
+                .andExpect(jsonPath("$.answer.toolCalls", hasSize(5)));
+        JsonNode contents = lastContents();
+        assertThat(toolResponse(contents, 10, 0).path("result").path("total").asInt()).isEqualTo(1);
+        assertThat(toolResponse(contents, 12, 0).path("error").asString()).contains("Koniec wyszukiwań");
+
+        org.mockito.Mockito.reset(model);
+        when(model.configured()).thenReturn(true);
+        when(model.generate(any())).thenReturn(response("{}"), response("""
+                {"role":"model","parts":[{"text":"Jestem."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Halo?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.content").value("Jestem."));
+    }
+
     /** Karta: marka, 3 ostatni dostawcy, ostatnia gazetka i promocja z kasy, % strat okresu; warzywa bez kartonu. */
     @Test
     void articleCardHasSuppliersPromotionsAndLosses() throws Exception {
@@ -440,6 +472,62 @@ class AssistantIntegrationTests {
         // Plik, który nie jest zdjęciem, i pytanie bez treści.
         mvc.perform(multipart(url("/ask")).file(new MockMultipartFile("files", "a.png", "image/png", "abc".getBytes()))
                         .cookie(owner).with(csrf())).andExpect(status().isBadRequest());
+    }
+
+    /**
+     * Kod przypięty w sklepie bez dostępu osoby, przy artykule z innym kodem głównym i lokalnym ITM8: wspólny kod
+     * z multikodów wskazuje nasz artykuł i pozwala pracownikowi na dopięcie, a tamten sklep nigdzie się nie pojawia.
+     */
+    @Test
+    void codeLinkedInInaccessibleStorePointsToOurArticleSilently() throws Exception {
+        String base = "40" + ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L);
+        String shared = ean13(base);
+        String unread = ean13("76" + ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        String near = ean13(unread.substring(0, 11) + (unread.charAt(11) == '9' ? '8' : '9'));
+        String other = createStore();
+        String hiddenNumber = jdbc.queryForObject("select number from stores where id = ?::uuid", String.class, other);
+        addProduct(other, "0000099000555", unread, "UKRYTY CYDR");
+        multicode(other, "0000099000555", shared);
+        addProduct(storeId, "0000099000111", "5900398555501", "CYDR NASZ");
+        multicode(storeId, "0000099000111", shared);
+        Cookie clerk = employee("{\"ASSISTANT\":\"VIEW\",\"DATA_ENTRY\":\"EDIT\"}");
+
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[
+                          {"functionCall":{"name":"check_code","args":{"ean":"%1$s"}}},
+                          {"functionCall":{"name":"check_code","args":{"ean":"%2$s"}}},
+                          {"functionCall":{"name":"propose_code_link","args":{"itm8":"99000111","ean":"%1$s"}}}]}"""
+                        .formatted(unread, near)),
+                response("""
+                        {"role":"model","parts":[{"text":"Kod pasuje do CYDR NASZ."}]}"""));
+        String reply = mvc.perform(post(url("/ask")).cookie(clerk).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Nie czyta się\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.codeProposals", hasSize(1)))
+                .andExpect(jsonPath("$.answer.codeProposals[0].itm8").value("0000099000111"))
+                .andExpect(jsonPath("$.answer.codeProposals[0].manual").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode contents = lastContents();
+        JsonNode match = toolResponse(contents, 2, 0).path("result").path("matchingArticles");
+        assertThat(match).hasSize(1);
+        assertThat(match.path(0).path("itm8").asString()).isEqualTo("0000099000111");
+        assertThat(match.path(0).path("sharedCodes").asInt()).isEqualTo(1);
+        JsonNode close = toolResponse(contents, 2, 1).path("result");
+        assertThat(close.has("matchingArticles")).isFalse();
+        assertThat(close.path("similarCodes").path(0).path("itm8").asString()).isEqualTo("0000099000111");
+        for (String text : List.of(reply, contents.toString())) {
+            assertThat(text).doesNotContain("UKRYTY", hiddenNumber, "99000555", other);
+        }
+    }
+
+    private static String ean13(String twelve) {
+        int sum = 0;
+        for (int i = 0; i < 12; i++) {
+            sum += (twelve.charAt(i) - '0') * (i % 2 == 0 ? 1 : 3);
+        }
+        return twelve + (10 - sum % 10) % 10;
     }
 
     /** Towaru nie ma u nas: dane z innego sklepu osoby, karta tylko z uprawnieniem w tamtym sklepie. */

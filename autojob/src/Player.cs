@@ -555,6 +555,10 @@ sealed partial class Player
                 StepsEnded = true;
                 continue;
             }
+            // #NEW|polecenie…: tylko w nowym oknie Mercalys (WebView2); w dawnym i w starszych odtwarzaczach to komentarz.
+            var newWindowOnly = line.StartsWith("#NEW|", StringComparison.OrdinalIgnoreCase);
+            if (newWindowOnly)
+                line = line.Substring(5).Trim();
             if (line == "" || line.StartsWith("#", StringComparison.Ordinal))
                 continue;
             // Tylko nazwy już odczytane: znak % w zwykłej linii zostaje bez zmian.
@@ -571,6 +575,8 @@ sealed partial class Player
 
             var parts = new Fields(line, line.Contains("|") ? '|' : ';');
             var cmd = parts.P(1).ToUpperInvariant();
+            if (newWindowOnly && !IsNewWindow(cmd == "SLEEP" ? (pinned != IntPtr.Zero ? Win.IdTitle(pinned) : "Mercalys") : parts.P(2)))
+                continue;
             string problem;
 
             // Komunikat błędu z numerem linii (z podsumowaniem wcześniejszych etapów albo bez, jak w player.ahk).
@@ -1077,6 +1083,11 @@ sealed partial class Player
                         MacroBox(report + StopAt("Nie ma strony z elementem do oznaczenia."), "Błąd makra", MessageBoxIcon.Warning);
                         return "";
                     }
+                    break;
+                case "WEBRELOAD":
+                    // WEBRELOAD|okno|element strony|limit w ms: po WEBMARK czeka, aż strona się przeładuje; bez przeładowania idzie dalej po limicie
+                    if (parts.Count >= 3)
+                        WaitForReload(parts.P(2), parts.P(3), parts.I(4, 5000));
                     break;
                 case "LABEL":
                     // LABEL|nazwa: cel przeskoku, sama nic nie robi

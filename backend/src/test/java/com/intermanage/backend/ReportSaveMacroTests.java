@@ -143,6 +143,26 @@ class ReportSaveMacroTests {
                 + "EXCELSAVE|P:\\DOSTAWCY\\DOSTAWCY.xlsx|600000|Kod dost\r\n");
     }
 
+    /** Klik w świeżo wczytaną stronę Mercalys gubi: przerwy i drugi klik Zatwierdź; raporty z treści makra. */
+    @Test
+    void productCodesWaitBeforeClicksAndAreReadBackFromMacro() {
+        Map<String, String> locations = Map.of("import:PRODUCT_CODES:path", "P:\\MULTIKODY.xlsx",
+                "import:SALES:path", "P:\\SPRZEDAZ.xlsx");
+        ImportCoverage none = new ImportCoverage(List.of(), List.of());
+
+        ReportSaveMacro.Result codes = ReportSaveMacro.build(List.of(ImportReportKind.PRODUCT_CODES), locations, none,
+                TODAY);
+
+        assertThat(codes.macro()).contains("SLEEP|1500\r\nWEBCLICK|Mercalys|btnB2_Valider_LnkBouton\r\n"
+                + "SLEEP|5000\r\nWEBIFSEEN|Mercalys|txtZ1_ItmMin_TxtBox|multikody-zatwierdzone|0\r\n"
+                + "WEBCLICK|Mercalys|btnB2_Valider_LnkBouton\r\nLABEL|multikody-zatwierdzone\r\n",
+                "SLEEP|1500\r\nWEBCLICK|Mercalys|btnB5_Excel_LnkBouton\r\n");
+        assertThat(codes.playerVersion()).isEqualTo("0.55");
+        assertThat(ReportSaveMacro.reportsIn(codes.macro())).containsExactly(ImportReportKind.PRODUCT_CODES);
+        assertThat(ReportSaveMacro.reportsIn(ReportSaveMacro.build(ReportSaveMacro.MACRO_REPORTS, locations, none,
+                TODAY).macro())).containsExactly(ImportReportKind.PRODUCT_CODES, ImportReportKind.SALES);
+    }
+
     @Test
     void reportWithoutSettingsIsSkippedWithReason() {
         Map<String, String> locations = Map.of("import:PRODUCTS:path", "P:\\Raporty\\baza.xlsx",

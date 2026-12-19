@@ -98,6 +98,14 @@ public class DataEntryPriceControlFile {
     @Column(name = "macro_retry_at")
     private Instant macroRetryAt;
 
+    /** Ile razy serwer zapisał plik ponownie, bo udane makro go nie przetworzyło. */
+    @Column(name = "macro_resaves", nullable = false)
+    private int macroResaves;
+
+    /** Ponowny zapis też nie pomógł: zmianę wprowadza człowiek. */
+    @Column(name = "macro_failed_at")
+    private Instant macroFailedAt;
+
     protected DataEntryPriceControlFile() {
     }
 
@@ -156,8 +164,34 @@ public class DataEntryPriceControlFile {
         return false;
     }
 
-    /** Ponowny zapis pod nową nazwą (z bieżącą godziną): folder sprawdza już tę nazwę. */
+    /** Ponowny zapis z okna „Zmiany cen”: nowa nazwa i automat próbuje od nowa. */
     public void rename(String newName) {
+        renamed(newName);
+        macroResaves = 0;
+        macroFailedAt = null;
+    }
+
+    /** Ponowny zapis przez serwer; {@code afterMacro}: udane makro nie przetworzyło pliku (liczy się do limitu). */
+    public void resaved(String newName, boolean afterMacro) {
+        renamed(newName);
+        if (afterMacro) {
+            macroResaves++;
+        }
+    }
+
+    public void macroFailed() {
+        macroFailedAt = Instant.now();
+    }
+
+    /** Ceny wszystkich artykułów są w nowszych zmianach cen, więc tej nie ma już po co wprowadzać. */
+    public void superseded() {
+        loadedAt = Instant.now();
+        loadedBy = null;
+        loadedManually = false;
+    }
+
+    /** Nowa nazwa (z bieżącą godziną): folder sprawdza już tę nazwę. */
+    private void renamed(String newName) {
         fileName = newName;
         if (loadedAt == null) {
             processedCount = null; // nowa nazwa: liczba przetworzeń starej nie obowiązuje
@@ -221,6 +255,18 @@ public class DataEntryPriceControlFile {
 
     public UUID getId() {
         return id;
+    }
+
+    public UUID getStoreId() {
+        return storeId;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public int getMacroResaves() {
+        return macroResaves;
     }
 
     public String getSupplierCode() {

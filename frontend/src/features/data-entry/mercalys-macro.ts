@@ -444,8 +444,17 @@ const LOSS_DIALOG_TIMEOUT_MS = 3000
 
 /** Po potwierdzeniu strona się przeładowuje, a klik w starą stronę by przepadł. */
 const AFTER_CONFIRM_SLEEP_MS = 1500
-/** Zaznaczenie promocji może przeładować stronę; to, co zniknie, wyłapie sprawdzenie przed Zatwierdź. */
-const AFTER_PROMO_SLEEP_MS = 500
+/**
+ * Zaznaczenie Promo przeładowuje stronę i stawia kursor w kodzie operacji: data końca wpisana wcześniej trafiała
+ * właśnie tam.
+ */
+const AFTER_PROMO_SLEEP_MS = 2000
+/** Najdłuższe czekanie na przeładowanie po Promo w nowym oknie Mercalys. */
+const PROMO_RELOAD_MS = 5000
+/** Linia tylko dla nowego okna Mercalys (RetiloDo od 1.37); dla starszych odtwarzaczy to komentarz. */
+const NEW_WINDOW = '#NEW|'
+const AFTER_VAT_SLEEP_MS = 1000
+const VAT_READY_LABEL = 'VAT_WPISANY'
 /**
  * Po dacie początku Mercalys wczytuje taryfę z tego dnia, a z nią zaznaczone już Promo. WEBCHECK klika tylko
  * niezaznaczone pole, ale sprawdzony przed wczytaniem widział stare, puste i odznaczał istniejącą promocję.
@@ -459,6 +468,8 @@ export type MarkdownMacro = {
   /** RRRR-MM-DD */
   from: string
   to: string
+  /** Kod stawki VAT artykułu ({@link mercalysVatCode}), wpisywany w nowym oknie, gdy taryfa nie ma VAT-u. */
+  vatCode: string | null
 }
 
 const dateParts = (iso: string) => {
@@ -482,7 +493,8 @@ const withoutLeadingZeros = (code: string) => code.replace(/^0+/, '')
 
 /**
  * Taryfa sprzedaży jednego artykułu, od otwartej karty artykułu (ar-e001) z powrotem na pustą kartę: EAN, sprawdzenie
- * ITM8, Taryfy Sprzed., data początku, przy przecenie Promo i data końca, przy podanym `vatCode` stawka VAT, cena,
+ * ITM8, Taryfy Sprzed., data początku, przy przecenie Promo i data końca, przy podanym `vatCode` stawka VAT (przy
+ * przecenie tylko w nowym oknie Mercalys, gdy jej brakuje, i przed Promo), cena,
  * sprawdzenie pól, Zatwierdź, Tak, Powrót, ZER. Wspólne dla przeceny i ceny zwykłej artykułu w promocji.
  */
 function salesTariffLines({
@@ -499,7 +511,7 @@ function salesTariffLines({
   from: string
   /** Koniec promocji; bez niego zwykła taryfa (bez Promo). */
   to?: string
-  vatCode?: string
+  vatCode?: string | null
 }) {
   const screen = MARKDOWN_SCREEN
   const priceText = price.toFixed(2).replace('.', ',')
@@ -515,12 +527,25 @@ function salesTariffLines({
       ? [
           `SLEEP|${AFTER_DATE_FROM_SLEEP_MS}`,
           `WEBWAIT|${WINDOW}|${screen.promoCheckbox}||${PAGE_TIMEOUT_MS}`,
+          // Nowe okno: bez stawki VAT nie da się zaznaczyć Promo. Wpisana już stawka zostaje.
+          ...(vatCode
+            ? [
+                `${NEW_WINDOW}WEBIFVALUE|${WINDOW}|${screen.vatField}|^0*$|${VAT_READY_LABEL}|1000`,
+                `${NEW_WINDOW}WEBKEY|${WINDOW}|${screen.vatField}|^a${vatCode}{Tab}`,
+                `${NEW_WINDOW}SLEEP|${AFTER_VAT_SLEEP_MS}`,
+                `${NEW_WINDOW}WEBVALUE|${WINDOW}|${screen.vatField}|^0*${vatCode}$|${PAGE_TIMEOUT_MS}`,
+                `LABEL|${VAT_READY_LABEL}`,
+              ]
+            : []),
+          `${NEW_WINDOW}WEBMARK|${WINDOW}|${screen.promoCheckbox}`,
           `WEBCHECK|${WINDOW}|${screen.promoCheckbox}`,
+          `${NEW_WINDOW}WEBRELOAD|${WINDOW}|${screen.promoCheckbox}|${PROMO_RELOAD_MS}`,
           `SLEEP|${AFTER_PROMO_SLEEP_MS}`,
+          `WEBWAIT|${WINDOW}|${screen.dateToField}||${PAGE_TIMEOUT_MS}`,
           `WEBKEY|${WINDOW}|${screen.dateToField}|^a${mercalysDate(to)}{Tab}`,
         ]
       : []),
-    ...(vatCode ? [`WEBKEY|${WINDOW}|${screen.vatField}|^a${vatCode}{Tab}`] : []),
+    ...(!to && vatCode ? [`WEBKEY|${WINDOW}|${screen.vatField}|^a${vatCode}{Tab}`] : []),
     `WEBKEY|${WINDOW}|${screen.priceField}|^a${priceText}{Tab}`,
     `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
     `WEBDIALOG|${DIALOG}|${optionalQuestions}|Oui|${LOSS_DIALOG_TIMEOUT_MS}`,
@@ -531,7 +556,7 @@ function salesTariffLines({
           `WEBVALUE|${WINDOW}|${screen.dateToField}|${datePattern(to)}`,
         ]
       : [`WEBVALUE|${WINDOW}|${screen.promoCheckbox}|^nie$`]),
-    ...(vatCode ? [`WEBVALUE|${WINDOW}|${screen.vatField}|^${vatCode}$`] : []),
+    ...(!to && vatCode ? [`WEBVALUE|${WINDOW}|${screen.vatField}|^${vatCode}$`] : []),
     `WEBVALUE|${WINDOW}|${screen.priceField}|^${priceText}$`,
     `WEBCLICK|${WINDOW}|${screen.approveButton}`,
     // Pytania o stratę i o inną stawkę promocyjną bywają dopiero przy zapisie, czasem oba po kolei; inne pytanie
@@ -566,12 +591,12 @@ const articleCardOpenLines = () => [
  * i cenę, zatwierdza, wraca, zeruje kartę i chowa program, więc pracownik wraca do przeglądarki. Inny artykuł na karcie
  * albo wartości, których formularz nie przyjął, zatrzymują makro przed zapisem.
  */
-export function buildMarkdownMacro({ ean, itm8, price, from, to }: MarkdownMacro) {
+export function buildMarkdownMacro({ ean, itm8, price, from, to, vatCode }: MarkdownMacro) {
   return (
     [
       `# Przecena ${ean}`,
       ...articleCardOpenLines(),
-      ...salesTariffLines({ ean, itm8, price, from, to }),
+      ...salesTariffLines({ ean, itm8, price, from, to, vatCode }),
       TILLS_LINE,
       `WINMIN|${PROGRAM_WINDOW}`,
     ].join('\r\n') + '\r\n'

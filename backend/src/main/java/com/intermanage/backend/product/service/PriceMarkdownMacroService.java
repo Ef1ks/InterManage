@@ -40,7 +40,12 @@ public class PriceMarkdownMacroService {
                 .orElseThrow(() -> ApiException.notFound("Artykułu nie ma w kartotece sklepu: " + request.itm8()));
         String name = product.getName() == null ? product.getEan() : product.getName();
         String macro = RegularPriceMacro.markdown(product.getEan().strip(), product.getItm8(), request.newPrice(),
-                request.validFrom(), request.validTo());
+                request.validFrom(), request.validTo(), vatCode(product.getVatCode()));
         return macros.markdown(storeId, "Przecena: " + name, macro, product.getItm8(), request.agentId(), userId);
+    }
+
+    /** Kod stawki z kartoteki jest kodem stawki w Mercalys (1 = 23%, 2 = 8%, 6 = 5%). */
+    private static String vatCode(Short code) {
+        return code == null || code <= 0 ? null : code.toString();
     }
 }

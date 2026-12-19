@@ -36,7 +36,7 @@ class RegularPriceMacroTests {
     @Test
     void markdownSetsPromoPeriodAndSendsPricesToTills() {
         String macro = RegularPriceMacro.markdown("5900000000017", "0000011111111", new BigDecimal("3.49"),
-                LocalDate.of(2026, 12, 11), LocalDate.of(2026, 12, 20));
+                LocalDate.of(2026, 12, 11), LocalDate.of(2026, 12, 20), "6");
 
         assertThat(macro).contains("# Przecena 5900000000017")
                 .contains("WEBCHECK|Mercalys|chkZ4_Promo_CheckBox1")
@@ -44,6 +44,19 @@ class RegularPriceMacroTests {
                 .contains("^a3,49{Tab}")
                 .contains("chkZ4_Promo_CheckBox1|^tak$")
                 .doesNotContain("|^nie$");
+        // Nowe okno: brakujący VAT przed Promo, potem czekanie na przeładowanie i dopiero data końca.
+        assertThat(macro).containsSubsequence(
+                "#NEW|WEBIFVALUE|Mercalys|lstZ5_TVA_TxtBox|^0*$|VAT_WPISANY|",
+                "#NEW|WEBKEY|Mercalys|lstZ5_TVA_TxtBox|^a6{Tab}",
+                "LABEL|VAT_WPISANY",
+                "#NEW|WEBMARK|Mercalys|chkZ4_Promo_CheckBox1",
+                "\nWEBCHECK|Mercalys|chkZ4_Promo_CheckBox1",
+                "#NEW|WEBRELOAD|Mercalys|chkZ4_Promo_CheckBox1|",
+                "WEBWAIT|Mercalys|txdZ11_DateFin_TxtBox|",
+                "txdZ11_DateFin_TxtBox|^a201226{Tab}");
+        // Dawne okno: VAT-u makro nie rusza.
+        assertThat(macro.lines().filter(line -> !line.startsWith("#")))
+                .noneMatch(line -> line.contains("lstZ5_TVA_TxtBox"));
         List<String> lines = macro.lines().toList();
         assertThat(lines.get(lines.size() - 2)).startsWith("WEBTILLS|Mercalys|SEND|");
         assertThat(lines.getLast()).startsWith("WINMIN|");

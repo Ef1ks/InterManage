@@ -35,6 +35,10 @@ public final class ReportSaveMacro {
     private static final int PAGE_TIMEOUT_MS = 30_000;
     /** Po kliku w menu na otwartej już karcie (ponowienie): bez przerwy Excel kliknąłby się na starej stronie. */
     private static final int MENU_SLEEP_MS = 1_500;
+    /** Mercalys po cichu gubi klik w stronę, która dopiero się wczytała: przerwa przed Zatwierdź i Excel. */
+    private static final int BEFORE_CLICK_MS = 1_500;
+    /** Po tylu ms ekran wyboru dalej na wierzchu = Zatwierdź nie zadziałało i klikamy drugi raz. */
+    private static final int AGAIN_AFTER_MS = 5_000;
     private static final int EXCEL_WAIT_MS = 600_000;
     private static final int LONG_EXCEL_WAIT_MS = 1_800_000;
     private static final int DOCUMENTS_EXCEL_WAIT_MS = 3_600_000;
@@ -176,6 +180,14 @@ public final class ReportSaveMacro {
                 List.copyOf(files), version);
     }
 
+    /** Raporty, które zapisuje to makro (po nazwach części {@code #PART}), w kolejności makra. */
+    public static List<ImportReportKind> reportsIn(String macro) {
+        List<String> parts = macro.lines().filter(line -> line.startsWith("#PART|"))
+                .map(line -> line.substring(line.indexOf('|', "#PART|".length()) + 1)).toList();
+        return MACRO_REPORTS.stream().filter(kind -> parts.stream().anyMatch(part -> part.equals(title(kind))
+                || part.startsWith(title(kind) + " (") || part.startsWith(title(kind) + ","))).toList();
+    }
+
     /** Kroki jednego raportu do wklejenia w inne makro; {@code problem} (bez kroków), gdy brakuje mu ustawień. */
     public record Steps(List<String> lines, String problem) {
     }
@@ -202,7 +214,7 @@ public final class ReportSaveMacro {
     /** Zapis skoroszytu (lista promocji: PDF) z limitem czekania i wzorem nagłówka raportu. */
     private static String saveLine(ImportReportKind kind, String path, Period period) {
         int wait = switch (kind) {
-            case CADENCIER, SUPPLIERS -> EXCEL_WAIT_MS;
+            case CADENCIER, SUPPLIERS, PRODUCT_CODES -> EXCEL_WAIT_MS;
             case DOCUMENTS -> DOCUMENTS_EXCEL_WAIT_MS;
             default -> LONG_EXCEL_WAIT_MS;
         };
@@ -231,9 +243,9 @@ public final class ReportSaveMacro {
 
     private static final DateTimeFormatter SHOWN = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    /** Najstarszy odtwarzacz dla tych raportów: pusty wynik sprzedaży od 0.55, zapis PDF od 0.49. */
+    /** Najstarszy odtwarzacz dla tych raportów: WEBIFSEEN (sprzedaż, multikody) od 0.55, zapis PDF od 0.49. */
     static String playerVersion(List<ImportReportKind> kinds) {
-        if (kinds.contains(ImportReportKind.SALES)) {
+        if (kinds.contains(ImportReportKind.SALES) || kinds.contains(ImportReportKind.PRODUCT_CODES)) {
             return "0.55";
         }
         return kinds.contains(ImportReportKind.PROMOTIONS) ? "0.49" : "0.46";
@@ -478,11 +490,18 @@ public final class ReportSaveMacro {
             case PRODUCT_CODES -> List.of(
                     "WEBENSURE|" + w + "|mnTv_ARTICLE_ar-e002_FicheEan|mnTp_ARTICLE",
                     "WEBCLICK|" + w + "|mnTv_ARTICLE_ar-e002_FicheEan",
+                    "SLEEP|" + MENU_SLEEP_MS,
                     "WEBPAGE|" + w + "|ar-e054|WG ITM8|" + PAGE_TIMEOUT_MS,
                     "WEBCLICK|" + w + "|WG ITM8",
                     "WEBWAIT|" + w + "|txtZ1_ItmMin_TxtBox||" + PAGE_TIMEOUT_MS,
+                    "SLEEP|" + BEFORE_CLICK_MS,
                     "WEBCLICK|" + w + "|btnB2_Valider_LnkBouton",
+                    "SLEEP|" + AGAIN_AFTER_MS,
+                    "WEBIFSEEN|" + w + "|txtZ1_ItmMin_TxtBox|multikody-zatwierdzone|0",
+                    "WEBCLICK|" + w + "|btnB2_Valider_LnkBouton",
+                    "LABEL|multikody-zatwierdzone",
                     "WEBPAGE|" + w + "|ar-e056|btnB5_Excel_LnkBouton|" + TABLE_TIMEOUT_MS,
+                    "SLEEP|" + BEFORE_CLICK_MS,
                     "WEBCLICK|" + w + "|btnB5_Excel_LnkBouton");
             // Obsługa → Dostawcy (jak makro nowego dostawcy) → Excel: zakres kodów zostaje domyślny, czyli cała lista.
             case SUPPLIERS -> List.of(

@@ -126,6 +126,19 @@ Zdjęcia z czatu (wysłane, wklejone Ctrl+V, przeciągnięte) idą do osobnego b
    Błąd zapisu daje użytkownikowi „Nie udało się zapisać zdjęcia na serwerze plików” (503), a w logach backendu „Nie udało się zapisać zdjęcia czatu … w R2”.
 7. **Beta**: osobny bucket `intermanage-chat-beta` z tą samą regułą cyklu życia i osobnym tokenem, wpisany w `/opt/intermanage-beta/.env`. Baza bety to kopia produkcji, więc beta nie powinna mieć tokenu do zdjęć z produkcji: zdjęcia sprzed kopii nie otworzą się na becie, i tak ma być.
 
+## 4c. Dostawy na grupę WhatsApp
+
+Usługa `whatsapp` (folder `whatsapp/`, Node + Baileys) łączy się z WhatsApp jak WhatsApp Web i wysyła przyjęte dostawy (opis i zdjęcia palety, bez dokumentów) na grupę sklepu. To nieoficjalne połączenie, wbrew regulaminowi WhatsApp: konto może zostać zablokowane, dlatego używamy osobnego numeru sklepu, nie prywatnego.
+
+1. W `/opt/intermanage/.env` dopisz `WHATSAPP_TOKEN=` z wynikiem `openssl rand -hex 32`, potem `docker compose up -d`.
+2. Numer sklepu dodaj do grupy w WhatsApp.
+3. W aplikacji: Nowe dostawy → Ustawienia → WhatsApp → „Połącz WhatsApp”, zeskanuj kod telefonem z tym numerem, wybierz grupę, wyślij wiadomość testową.
+
+- Dane logowania są w wolumenie `whatsapp-data` (daje pełny dostęp do tego konta WhatsApp, nie kopiujemy go). Nie ma go w kopii zapasowej: po utracie wystarczy zeskanować kod od nowa.
+- Telefon z tym numerem musi co jakiś czas używać WhatsApp, inaczej po ok. 14 dniach WhatsApp odłączy urządzenie.
+- Logi: `docker compose logs whatsapp`. Gdy WhatsApp zmieni protokół i połączenie przestanie działać, zwykle wystarcza nowsza wersja `@whiskeysockets/baileys` w `whatsapp/package.json` (wersje przed 7.2.2 mają krytyczną lukę).
+- Beta nie ma tej usługi, więc sekcji WhatsApp tam nie widać.
+
 ## 5. Tailscale (dostęp dla GitHub Actions)
 
 1. Host `pve` udostępnia podsieć (`tailscale up --advertise-routes=192.168.33.0/24`). W Machines → pve → Edit route settings trasa `192.168.33.0/24` musi być zatwierdzona.
