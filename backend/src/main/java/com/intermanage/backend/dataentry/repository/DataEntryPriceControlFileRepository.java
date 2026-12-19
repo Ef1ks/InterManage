@@ -94,6 +94,29 @@ public interface DataEntryPriceControlFileRepository extends JpaRepository<DataE
     @Query("select distinct f.storeId from DataEntryPriceControlFile f where " + WAITING_FOR_MACRO)
     List<UUID> findStoresWaitingForMacro(Instant since, Instant now);
 
+    /**
+     * Nazwy innych zmian cen sklepu z podanych minut ({@code RRRRMMDD_GGMM}); też usuniętych z listy, bo ich pliki
+     * zostają w folderze i w historii Mercalys.
+     */
+    @Query("""
+            select f.fileName from DataEntryPriceControlFile f
+            where f.storeId = :storeId and f.id <> :id and substring(f.fileName, 10, 13) in :minutes""")
+    List<String> findOtherNames(UUID storeId, UUID id, Collection<String> minutes);
+
+    /** Zmiany cen zapisane po podanej chwili: ich ceny są nowsze. */
+    List<DataEntryPriceControlFile> findByStoreIdAndCreatedAtAfterAndDeletedAtIsNull(UUID storeId, Instant createdAt);
+
+    /** Zmiany, których program sklepu nie przetworzył, choć ich makro skończyło się bez błędu. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select f from DataEntryPriceControlFile f
+            where f.loadedAt is null and f.deletedAt is null and f.macroFailedAt is null and f.macroJobId in (
+                select j.id from AgentMacroJob j
+                where j.status = com.intermanage.backend.agent.entity.AgentMacroStatus.DONE
+                  and j.finishedAt > :since and j.finishedAt < :before)
+            order by f.createdAt, f.id""")
+    List<DataEntryPriceControlFile> lockNotLoadedAfterMacro(Instant since, Instant before);
+
     /** Zmiany czekające na makro przestają czekać (automat wyłączony w sklepie). */
     @Modifying
     @Query("update DataEntryPriceControlFile f set f.macroRequestedAt = null, f.macroRetryAt = null "

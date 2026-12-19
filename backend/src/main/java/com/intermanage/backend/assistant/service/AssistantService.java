@@ -61,7 +61,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Rozmowa z asystentem AI. Pytanie idzie do modelu z wcześniejszymi wiadomościami rozmowy, instrukcją i opisem
  * narzędzi dostępnych osobie ({@link AssistantTools}); gdy model prosi o wywołanie narzędzia, wykonujemy je i
- * odsyłamy wynik, aż odpowie tekstem (najwyżej {@link #MAX_STEPS} rund). Odpowiedź dostaje karty artykułów, o które
+ * odsyłamy wynik, aż odpowie tekstem (najwyżej {@link #MAX_STEPS} rund, potem odpowiada z tego, co już zebrał).
+ * Odpowiedź dostaje karty artykułów, o które
  * pytano. Pętla działa bez transakcji (model odpowiada sekundami), zapis rozmowy dopiero po odpowiedzi, więc błąd
  * modelu nie zostawia pustej rozmowy.
  */
@@ -72,6 +73,10 @@ public class AssistantService {
 
     /** Najwięcej rund z narzędziami na jedno pytanie. */
     static final int MAX_STEPS = 8;
+    /** Po tylu rundach wyszukiwarki są zamknięte: zostają rundy na kartę artykułu i propozycję. */
+    static final int SEARCH_STEPS = 5;
+    /** Ile razy pytamy ponownie po pustej odpowiedzi modelu. */
+    private static final int EMPTY_RETRIES = 1;
     /** Ile ostatnich wiadomości rozmowy idzie do modelu jako kontekst. */
     static final int HISTORY_MESSAGES = 20;
     /** Najwięcej rozmów na liście. */
@@ -313,13 +318,15 @@ public class AssistantService {
             AssistantTools.Context context) {
         List<Map<String, Object>> declarations = tools.declarations(principal);
         Map<String, Object> base = new LinkedHashMap<>();
-        base.put("systemInstruction", Map.of("parts", List.of(Map.of("text", instruction(storeId,
-                declarations.isEmpty())))));
+        String instruction = instruction(storeId, declarations.isEmpty());
+        base.put("systemInstruction", Map.of("parts", List.of(Map.of("text", instruction))));
         if (!declarations.isEmpty()) {
             base.put("tools", List.of(Map.of("functionDeclarations", declarations)));
         }
         base.put("generationConfig", Map.of("thinkingConfig", Map.of("thinkingLevel", "low")));
+        int empty = 0;
         for (int step = 0; step < MAX_STEPS; step++) {
+            context.searchClosed(step >= SEARCH_STEPS);
             Map<String, Object> body = new LinkedHashMap<>(base);
             body.put("contents", contents);
             JsonNode content = model.generate(body).path("candidates").path(0).path("content");
@@ -333,6 +340,9 @@ public class AssistantService {
                 }
             }
             if (calls.isEmpty()) {
+                if (text.isEmpty() && empty++ < EMPTY_RETRIES) {
+                    continue;
+                }
                 if (text.isEmpty()) {
                     throw new GeminiJsonClient.Unavailable("Model nie zwrócił odpowiedzi");
                 }
@@ -353,8 +363,29 @@ public class AssistantService {
             }
             contents.add(Map.of("role", "user", "parts", responses));
         }
-        return "Nie udało mi się zebrać danych do odpowiedzi w " + MAX_STEPS
-                + " krokach. Zadaj pytanie prościej albo podziel je na części.";
+        return conclude(base, instruction, contents);
+    }
+
+    /** Rundy się skończyły: ostatnie zapytanie bez wywołań narzędzi, model odpowiada z tego, co już zebrał. */
+    private String conclude(Map<String, Object> base, String instruction, List<Map<String, Object>> contents) {
+        Map<String, Object> body = new LinkedHashMap<>(base);
+        body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", instruction + """
+
+                WAŻNE: narzędzi już nie wywołasz. Odpowiedz teraz na pytanie z danych zebranych wyżej: podaj, co \
+                ustaliłeś (najlepiej pasujące artykuły z nazwą i ITM8), czego nie udało się ustalić i o co osoba ma \
+                dopytać albo co dosłać (np. zdjęcie etykiety). Propozycja jest pod odpowiedzią tylko wtedy, gdy \
+                narzędzie zwróciło shown = true; innej nie zapowiadaj."""))));
+        body.put("toolConfig", Map.of("functionCallingConfig", Map.of("mode", "NONE")));
+        body.put("contents", contents);
+        StringBuilder text = new StringBuilder();
+        for (JsonNode part : model.generate(body).path("candidates").path(0).path("content").path("parts")) {
+            if (!part.path("thought").asBoolean(false) && part.has("text")) {
+                text.append(part.path("text").asString());
+            }
+        }
+        return text.isEmpty()
+                ? "Nie znalazłem pewnej odpowiedzi. Podaj EAN albo ITM8 artykułu lub dodaj zdjęcie etykiety."
+                : text.toString().strip();
     }
 
     private static Map<String, Object> text(String role, String text) {
@@ -378,6 +409,8 @@ public class AssistantService {
                 - Gdy pytanie dotyczy artykułu po nazwie, najpierw znajdź go przez find_articles. Gdy pasuje kilka \
                 różnych towarów, wymień je (nazwa, ITM8) i zapytaj, o który chodzi, chyba że jeden wyraźnie pasuje. \
                 Gdy po 3 wyszukiwaniach nadal nic nie pasuje, nie szukaj dalej: poproś o ITM8, EAN albo inną nazwę.
+                - Liczba kroków jest ograniczona: kilka wyszukiwań (różne słowa, nasz sklep i inne sklepy) wywołuj \
+                naraz, w jednym kroku, i nie powtarzaj tego samego szukania w innym szyku słów.
                 - Przy pytaniu o artykuł zawsze wywołaj też article_details. Pod Twoją odpowiedzią aplikacja sama \
                 pokazuje kartę artykułu (ITM8, EAN, stan, ceny, marża z cen, ostatni dostawcy, ostatnia gazetka i \
                 promocja z kasy, straty okresu), więc w tekście tych danych nie wypisuj: podaj artykuł jako \
@@ -393,11 +426,16 @@ public class AssistantService {
                 artykule. Sprawdź check_code. (1) Kod jest już przy artykule: podaj który i powiedz, że kod w \
                 kartotece jest, więc przyczyna jest inna (uszkodzony kod, artykuł nieaktywny, kasa bez świeżych \
                 danych). (2) Kod czeka na dopięcie: powiedz to. (3) Kodu nie ma: znajdź artykuł, do którego należy. \
-                Najmocniejsza wskazówka to ourArticle z innego sklepu z tym samym kodem, potem similarCodes, potem \
+                Najmocniejsza wskazówka to matchingArticles (gdy nazwa pasuje do towaru, od razu zaproponuj \
+                dopięcie i napisz tylko, że kod pasuje do tego artykułu według danych programu), potem ourArticle z \
+                innego sklepu z tym samym kodem, potem similarCodes, potem \
                 find_articles po marce. Smaki i odmiany jednego towaru są często jednym artykułem MIX (nazwa bez \
                 smaku albo ze słowem MIX, MIKS, ASORT), więc szukaj też marki z gramaturą bez smaku i marki ze \
                 słowem MIX. Marka, rodzaj i gramatura muszą się zgadzać; inna gramatura to inny artykuł. Potem \
-                wywołaj propose_code_link i krótko napisz, dlaczego ten artykuł.
+                wywołaj propose_code_link i krótko napisz, dlaczego ten artykuł. Osoba nazywa towar potocznie (np. \
+                „wino” na cydr): gdy artykuł z similarCodes ma tę samą markę i gramaturę, a tylko rodzaj brzmi \
+                inaczej, nie szukaj dalej. Pokaż go przez propose_code_link, napisz wprost, czym się różni, i poproś \
+                o sprawdzenie etykiety; gdy to inny towar, osoba może dosłać zdjęcie i założyć nową kartotekę.
                 - Kod 13 cyfr od 21-23 albo 25-29 (np. 2962525006449) to kod wagi z etykiety producenta: w środku \
                 jest waga albo cena paczki. Nie odmawiaj i nie każ zmieniać kodu na wadze: check_code zwraca wzór \
                 (pierwsze 7 cyfr i zera, np. 2962525000000), który dopina się przez propose_code_link, a kasa czyta \

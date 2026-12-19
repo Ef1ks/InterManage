@@ -38,7 +38,17 @@ public final class RegularPriceMacro {
     private static final String DATE_TO = "txdZ11_DateFin_TxtBox";
     /** Po dacie początku Mercalys wczytuje taryfę z tego dnia (jak w makrze z przeglądarki). */
     private static final int AFTER_DATE_FROM_MS = 1000;
-    private static final int AFTER_PROMO_MS = 500;
+    /**
+     * Zaznaczenie Promo przeładowuje stronę i stawia kursor w kodzie operacji: data końca wpisana wcześniej trafiała
+     * właśnie tam.
+     */
+    private static final int AFTER_PROMO_MS = 2000;
+    /** Najdłuższe czekanie na przeładowanie po Promo w nowym oknie Mercalys. */
+    private static final int PROMO_RELOAD_MS = 5000;
+    /** Linia tylko dla nowego okna Mercalys (RetiloDo od 1.37); dla starszych odtwarzaczy to komentarz. */
+    private static final String NEW_WINDOW = "#NEW|";
+    private static final int AFTER_VAT_MS = 1000;
+    private static final String VAT_READY = "VAT_WPISANY";
     private static final String PRICE_FIELD = "txmZ20_PdvPrixVente_TxtBox";
     /** Kod stawki VAT ({@link #vatCode}: 1 = 23%, 2 = 8%, 6 = 5%). */
     private static final String VAT_FIELD = "lstZ5_TVA_TxtBox";
@@ -88,15 +98,17 @@ public final class RegularPriceMacro {
 
     /**
      * Przecena jednego artykułu zlecona na komputer sklepu: taryfa od {@code from} do {@code to} z zaznaczonym Promo,
-     * cena, potem ceny na kasy.
+     * cena, potem ceny na kasy. {@code vatCode}: kod stawki artykułu, wpisywany w nowym oknie Mercalys, gdy taryfa nie ma
+     * VAT-u (może być pusty).
      */
-    public static String markdown(String ean, String itm8, BigDecimal price, LocalDate from, LocalDate to) {
+    public static String markdown(String ean, String itm8, BigDecimal price, LocalDate from, LocalDate to,
+            String vatCode) {
         List<String> out = new ArrayList<>(List.of(
                 "# Przecena " + ean,
                 ReportSaveMacro.OPEN_LINE,
                 web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB),
                 web("WEBCLICK", ARTICLE_MENU)));
-        tariff(out, ean, itm8, price, from, to, null);
+        tariff(out, ean, itm8, price, from, to, vatCode);
         out.add(PendingLabelsMacro.TILLS_LINE);
         out.add("WINMIN|" + ReportSaveMacro.PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
@@ -104,7 +116,8 @@ public final class RegularPriceMacro {
 
     /**
      * Taryfa sprzedaży jednego artykułu na karcie (jak {@code salesTariffLines} we froncie): EAN, sprawdzenie ITM8,
-     * Taryfy Sprzed., data początku, przy {@code to} Promo i data końca, VAT, cena, sprawdzenie pól, Zatwierdź, Tak,
+     * Taryfy Sprzed., data początku, przy {@code to} Promo i data końca, VAT (przy {@code to} tylko w nowym oknie, gdy
+     * go brakuje, i przed Promo), cena, sprawdzenie pól, Zatwierdź, Tak,
      * Powrót, ZER.
      */
     private static void tariff(List<String> out, String ean, String itm8, BigDecimal amount, LocalDate from,
@@ -120,11 +133,22 @@ public final class RegularPriceMacro {
             // Po dacie Mercalys wczytuje taryfę z tego dnia; zaznaczone już Promo ma zostać, nie być odkliknięte.
             out.add("SLEEP|" + AFTER_DATE_FROM_MS);
             out.add(web("WEBWAIT", PROMO_CHECKBOX, "", PAGE_TIMEOUT_MS));
+            if (vatCode != null) {
+                // Nowe okno: bez stawki VAT nie da się zaznaczyć Promo. Wpisana już stawka zostaje.
+                out.add(NEW_WINDOW + web("WEBIFVALUE", VAT_FIELD, "^0*$", VAT_READY, 1000));
+                out.add(NEW_WINDOW + web("WEBKEY", VAT_FIELD, "^a" + vatCode + "{Tab}"));
+                out.add(NEW_WINDOW + "SLEEP|" + AFTER_VAT_MS);
+                out.add(NEW_WINDOW + web("WEBVALUE", VAT_FIELD, "^0*" + vatCode + "$", PAGE_TIMEOUT_MS));
+                out.add("LABEL|" + VAT_READY);
+            }
+            out.add(NEW_WINDOW + web("WEBMARK", PROMO_CHECKBOX));
             out.add(web("WEBCHECK", PROMO_CHECKBOX));
+            out.add(NEW_WINDOW + web("WEBRELOAD", PROMO_CHECKBOX, PROMO_RELOAD_MS));
             out.add("SLEEP|" + AFTER_PROMO_MS);
+            out.add(web("WEBWAIT", DATE_TO, "", PAGE_TIMEOUT_MS));
             out.add(web("WEBKEY", DATE_TO, "^a" + mercalysDate(to) + "{Tab}"));
         }
-        if (vatCode != null) {
+        if (to == null && vatCode != null) {
             out.add(web("WEBKEY", VAT_FIELD, "^a" + vatCode + "{Tab}"));
         }
         out.add(web("WEBKEY", PRICE_FIELD, "^a" + price + "{Tab}"));
@@ -137,7 +161,7 @@ public final class RegularPriceMacro {
         } else {
             out.add(web("WEBVALUE", PROMO_CHECKBOX, "^nie$"));
         }
-        if (vatCode != null) {
+        if (to == null && vatCode != null) {
             out.add(web("WEBVALUE", VAT_FIELD, "^" + vatCode + "$"));
         }
         out.add(web("WEBVALUE", PRICE_FIELD, "^" + price + "$"));

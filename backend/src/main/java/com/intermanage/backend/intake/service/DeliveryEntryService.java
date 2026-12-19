@@ -31,6 +31,7 @@ import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.agent.service.AgentMacroService;
+import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.agent.service.InvoiceCloseMacroService;
 import com.intermanage.backend.agent.service.StoreAgentService;
 import com.intermanage.backend.auth.entity.AppUser;
@@ -2217,6 +2218,16 @@ public class DeliveryEntryService {
             }
         }
         return count == null ? 0 : count;
+    }
+
+    /** Zmiana cen dostawy nie weszła mimo makr i ponownego zapisu: błąd z opisem zamiast czekania bez końca. */
+    @EventListener
+    public void pricesNotLoaded(PriceControlMacroService.NotLoaded event) {
+        deliveries.findByPriceFileId(event.fileId()).stream()
+                .filter(delivery -> delivery.getEntryState() == EntryState.SAVING)
+                .forEach(delivery -> delivery.failed("Zmiana cen z tej dostawy nie weszła do programu sklepu, choć "
+                        + "makro skończyło się bez błędu. We Wprowadzaniu danych → Zmiany cen kliknij przy niej "
+                        + "„Zapisz ponownie” (albo „Wgrana”, gdy ceny są już dobre), a potem „Zamknij dostawę”"));
     }
 
     /** Wznowione zamknięcie: dostawy nieudanego makra czekają na wynik nowego. */

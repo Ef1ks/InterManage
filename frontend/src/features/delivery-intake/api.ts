@@ -13,6 +13,8 @@ import type {
   EntryProposal,
   IntakeDelivery,
   IntakeSettings,
+  WhatsAppGroup,
+  WhatsAppStatus,
 } from '@/lib/types'
 
 const base = TOOL_ROUTES.DELIVERY_INTAKE.path
@@ -212,5 +214,46 @@ export function useSaveSupplierSetting(storeId: string) {
   return useMutation({
     mutationFn: ({ supplierId, ...body }: { supplierId: string; autoEntry?: boolean; invoiceDeliveries?: boolean }) =>
       api<IntakeSettings>(`${path(storeId)}/settings/suppliers/${supplierId}`, { method: 'PUT', json: body }),
+  })
+}
+
+const whatsAppKey = (storeId: string) => [...intakeKey(storeId), 'whatsapp'] as const
+
+/** Połączenie z WhatsApp; w trakcie łączenia często, bo kod QR zmienia się co kilkadziesiąt sekund. */
+export function useWhatsApp(storeId: string) {
+  return useQuery({
+    queryKey: whatsAppKey(storeId),
+    queryFn: () => api<WhatsAppStatus>(`${path(storeId)}/whatsapp`),
+    refetchInterval: ({ state }) =>
+      state.data?.state === 'QR' || state.data?.state === 'CONNECTING' ? 2_000 : minutes(1),
+  })
+}
+
+export function useWhatsAppGroups(storeId: string) {
+  return useQuery({
+    queryKey: [...whatsAppKey(storeId), 'groups'],
+    queryFn: () => api<WhatsAppGroup[]>(`${path(storeId)}/whatsapp/groups`),
+    staleTime: minutes(5),
+  })
+}
+
+export function useWhatsAppConnection(storeId: string) {
+  return useMutation({
+    mutationFn: (action: 'connect' | 'disconnect') =>
+      api<WhatsAppStatus>(`${path(storeId)}/whatsapp/${action}`, { method: 'POST' }),
+  })
+}
+
+export function useSaveWhatsApp(storeId: string) {
+  return useMutation({
+    mutationFn: (body: { groupId: string | null; enabled: boolean }) =>
+      api<WhatsAppStatus>(`${path(storeId)}/whatsapp`, { method: 'PUT', json: body }),
+  })
+}
+
+export function useTestWhatsApp(storeId: string) {
+  return useMutation({
+    mutationFn: () => api<void>(`${path(storeId)}/whatsapp/test`, { method: 'POST' }),
+    meta: { invalidates: false },
   })
 }

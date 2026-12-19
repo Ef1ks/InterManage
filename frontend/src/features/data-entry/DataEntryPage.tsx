@@ -1154,8 +1154,14 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
         label: 'Ilość razem',
         value: totals.quantity.toLocaleString('pl-PL', { maximumFractionDigits: 3 }),
       },
-      value: comparedCell('Suma netto', totals.net, totals.invoiceNet, totals.netDiff),
-      vat: comparedCell('VAT', totals.vat, totals.invoiceVat, totals.vatDiff),
+      // Korekta z wierszami „przed”: sumy to zmiana (po − przed), jak na fakturze korygującej.
+      value: comparedCell(
+        totals.correctionChange ? 'Zmiana netto' : 'Suma netto',
+        totals.net,
+        totals.invoiceNet,
+        totals.netDiff,
+      ),
+      vat: comparedCell(totals.correctionChange ? 'Zmiana VAT' : 'VAT', totals.vat, totals.invoiceVat, totals.vatDiff),
       salePrice: {
         label: 'Wartość w cenach sprzedaży',
         value: formatMoney(totals.saleValue),
@@ -1172,7 +1178,12 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
     },
     extra: [
       {
-        ...comparedCell('Brutto', totals.gross, totals.invoiceGross, totals.grossDiff),
+        ...comparedCell(
+          totals.correctionChange ? 'Zmiana brutto' : 'Brutto',
+          totals.gross,
+          totals.invoiceGross,
+          totals.grossDiff,
+        ),
         value: `${formatMoney(totals.gross)} zł`,
       },
     ],

@@ -421,6 +421,10 @@ sealed partial class Player
         }
     }
 
+    /// <summary>Nowe okno Mercalys (WebView2): strony czytane przez dostępność, nie przez kontrolkę Internet Explorera.</summary>
+    static bool IsNewWindow(string title) =>
+        Win.List(title).Exists(hwnd => Html.Documents(hwnd).Exists(doc => doc is UiNode));
+
     bool MarkPage(string title, string box)
     {
         var marked = false;

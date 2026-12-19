@@ -966,8 +966,9 @@ class AgentMacroIntegrationTests {
         assertThat(priceJobs()).hasSize(1);
         jdbc.update("update data_entry_price_control_files set macro_retry_at = now() where store_id = ?::uuid", storeId);
 
-        // Druga zmiana, zapisana z przeglądarki: główny agent widzi ją w folderze. Obie idą jednym makrem.
-        Thread.sleep(1100);
+        // Druga zmiana, zapisana z przeglądarki: główny agent widzi ją w folderze. Obie idą jednym makrem, bo pierwsza
+        // jest starsza o kilka minut (bliższych makro nie rozróżniłoby w historii).
+        first = moveBack(first, 5);
         String second = priceChange();
         pollTills(biuro, 5, false);
         agentPost(biuro, "/events", """
@@ -1064,10 +1065,123 @@ class AgentMacroIntegrationTests {
         priceControl().andExpect(jsonPath("$.pending.length()").value(0));
     }
 
+    /** Historia Mercalys ma tylko minuty: starsza z dwóch bliskich zmian zapisuje się ponownie i idzie osobnym makrem. */
+    @Test
+    void priceChangesSavedInTheSameMinuteGetSeparateMacros() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String biuro = addAgent("Biuro");
+        String same = priceChange("5904634010327");
+        Thread.sleep(1100);
+        String older = priceChange("5904634010327", "5901663000657");
+        Thread.sleep(1100);
+        String newest = priceChange("5904634010327");
+        // Wszystkie w jednej minucie, też gdy test trafi na jej przełom.
+        String minute = newest.substring(0, 22);
+        same = renamed(same, minute + "01" + same.substring(24));
+        older = renamed(older, minute + "02" + older.substring(24));
+        newest = renamed(newest, minute + "03" + newest.substring(24));
+        jdbc.update("update data_entry_price_control_files set macro_requested_at = now() where store_id = ?::uuid",
+                storeId);
+        pollTills(biuro, 5, false);
+        priceControlMacros.dispatchWaiting();
+
+        // Najnowsza idzie od razu sama; pierwsza ma ceny tylko z nowszych zmian, więc jest załatwiona.
+        assertThat(priceJobs()).hasSize(1);
+        String job = priceJobs().getFirst();
+        assertThat(jdbc.queryForObject("select macro_job_id::text from data_entry_price_control_files "
+                + "where store_id = ?::uuid and file_name = ?", String.class, storeId, newest)).isEqualTo(job);
+        assertThat(loaded(same)).isTrue();
+        assertThat(loaded(older)).isFalse();
+        assertThat(queuedPrices()).isEmpty();
+        pollTills(biuro, 5, false);
+        agentPost(biuro, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+
+        // Po kilku minutach spokoju starsza zapisuje się z nową godziną, bez ceny, którą ma już nowsza zmiana.
+        moveBack(same, 10);
+        moveBack(newest, 10);
+        older = moveBack(older, 10);
+        agentPost(biuro, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"\"}")
+                .andExpect(status().isNoContent());
+        pollTills(biuro, 5, false);
+        priceControlMacros.dispatchWaiting();
+        for (int i = 0; i < 50 && queuedPrices().isEmpty(); i++) {
+            Thread.sleep(100);
+        }
+        assertThat(queuedPrices()).singleElement().satisfies(content ->
+                assertThat(content).startsWith("5901663000657").doesNotContain("5904634010327"));
+        assertThat(jdbc.queryForObject("select count(*) from data_entry_price_control_files "
+                + "where store_id = ?::uuid and file_name = ?", Integer.class, storeId, older)).isZero();
+        assertThat(priceJobs()).hasSize(1);
+    }
+
+    /** Udane makro, po którym program sklepu pliku nie przetworzył: jeden ponowny zapis, potem stop. */
+    @Test
+    void priceChangeNotLoadedAfterMacroIsSavedOnceAgain() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String biuro = addAgent("Biuro");
+        priceChange();
+        for (int round = 0; round < 2; round++) {
+            jdbc.update("update data_entry_price_control_files set macro_requested_at = now() where store_id = ?::uuid",
+                    storeId);
+            pollTills(biuro, 5, false);
+            priceControlMacros.dispatchWaiting();
+            assertThat(priceJobs()).hasSize(round + 1);
+            String job = priceJobs().get(round);
+            pollTills(biuro, 5, false);
+            agentPost(biuro, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+            agentPost(biuro, "/macro-jobs/" + job + "/finish", "{\"ok\":true,\"message\":\"\"}")
+                    .andExpect(status().isNoContent());
+            // Świeże makro: agent mógł jeszcze nie zgłosić nowej końcówki.
+            priceControlMacros.checkNotLoaded();
+            assertThat(queuedPrices()).hasSize(round);
+            jdbc.update("update agent_macro_jobs set finished_at = now() - interval '8 minutes' where id = ?::uuid", job);
+            priceControlMacros.checkNotLoaded();
+            assertThat(queuedPrices()).hasSize(1);
+        }
+        assertThat(jdbc.queryForObject("select macro_failed_at is not null and macro_resaves = 1 "
+                + "from data_entry_price_control_files where store_id = ?::uuid", Boolean.class, storeId)).isTrue();
+    }
+
+    private boolean loaded(String fileName) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("select loaded_at is not null "
+                + "from data_entry_price_control_files where store_id = ?::uuid and file_name = ?", Boolean.class,
+                storeId, fileName));
+    }
+
+    private List<String> queuedPrices() {
+        return jdbc.queryForList("select convert_from(content, 'UTF8') from store_file_queue "
+                + "where store_id = ?::uuid and file_name like 'CTRLPRIX%'", String.class, storeId);
+    }
+
+    private String renamed(String fileName, String newName) {
+        assertThat(jdbc.update("update data_entry_price_control_files set file_name = ? "
+                + "where store_id = ?::uuid and file_name = ?", newName, storeId, fileName)).isEqualTo(1);
+        return newName;
+    }
+
+    /** Zmiana cen zapisana {@code minutes} minut wcześniej (czas w nazwie). */
+    private String moveBack(String fileName, int minutes) {
+        java.time.format.DateTimeFormatter time = java.time.format.DateTimeFormatter.ofPattern("uuuuMMdd_HHmmss");
+        return renamed(fileName, "CTRLPRIX_" + java.time.LocalDateTime.parse(fileName.substring(9, 24), time)
+                .minusMinutes(minutes).format(time) + fileName.substring(24));
+    }
+
     private String priceChange() throws Exception {
+        return priceChange("5904634010327");
+    }
+
+    private String priceChange(String... eans) throws Exception {
+        String rows = java.util.Arrays.stream(eans).map(ean -> "{\"ean\":\"" + ean + "\",\"salePrice\":4.99}")
+                .collect(java.util.stream.Collectors.joining(","));
         String disposition = mvc.perform(post("/api/stores/" + storeId + "/data-entry/export/price-control")
                         .cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"rows\":[{\"ean\":\"5904634010327\",\"salePrice\":4.99}]}"))
+                        .content("{\"rows\":[" + rows + "]}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.CONTENT_DISPOSITION);
         return disposition.replaceAll(".*filename=\"([^\"]+)\".*", "$1");
     }
@@ -1629,6 +1743,45 @@ class AgentMacroIntegrationTests {
         mvc.perform(asyncDispatch(waiting)).andExpect(jsonPath("$.offer.id").value(job));
         agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk())
                 .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.containsString("SPRZEDAZ.xlsx")));
+    }
+
+    /** Dokończenie nieudanej aktualizacji: jej raporty niewgrane od zlecenia, choćby były już dziś wgrane wcześniej. */
+    @Test
+    void failedDataUpdateIsFinishedEvenWhenReportWasImportedEarlierToday() throws Exception {
+        String update = base() + "/data-update";
+        String kasa = addAgent("Kasa");
+        importProductCodes("now() - interval '1 second'");
+        MvcResult waiting = await(kasa, "null");
+        String job = JsonPath.read(mvc.perform(post(update).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"SELECTED\",\"kinds\":[\"PRODUCT_CODES\"]}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(asyncDispatch(waiting)).andExpect(jsonPath("$.offer.id").value(job));
+        agentPost(kasa, "/macro-jobs/" + job + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + job + "/finish", "{\"ok\":false,\"message\":\"Błąd\"}")
+                .andExpect(status().isNoContent());
+
+        String finish = "{\"mode\":\"MISSING\",\"jobId\":\"" + job + "\"}";
+        String next = JsonPath.read(mvc.perform(post(update).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(finish))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Aktualizuj wybrane raporty (1)"))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(jdbc.queryForObject("select macro from agent_macro_jobs where id = ?::uuid", String.class, next))
+                .contains("#PART|3|Multikody\r\n").doesNotContain("Baza danych");
+
+        importProductCodes("now() + interval '1 second'");
+        mvc.perform(post(update).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(finish))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Wszystkie raporty z tej aktualizacji są już wgrane"));
+        mvc.perform(post(update).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"MISSING\",\"jobId\":\"" + java.util.UUID.randomUUID() + "\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    private void importProductCodes(String at) {
+        jdbc.update("insert into product_code_imports (store_id, file_name, total_rows, imported_at) "
+                + "values (?::uuid, 'multikody.xlsx', 1, " + at + ")", storeId);
     }
 
     /** Restart serwera (pusty stan komputerów) w trakcie makra: makro zostaje, aż komputer milczy 2 minuty. */

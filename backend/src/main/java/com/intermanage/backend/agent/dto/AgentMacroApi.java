@@ -207,9 +207,13 @@ public final class AgentMacroApi {
         SELECTED
     }
 
-    /** {@code kinds}: tylko przy {@link DataUpdateMode#SELECTED}, raporty z makra zaznaczone w oknie. */
+    /**
+     * {@code kinds}: tylko przy {@link DataUpdateMode#SELECTED}, raporty z makra zaznaczone w oknie. {@code jobId}:
+     * tylko przy {@link DataUpdateMode#MISSING}, nieudana aktualizacja do dokończenia (jej raporty niewgrane od
+     * zlecenia, choćby były już dziś wgrane wcześniej); bez niego wszystkie niewgrane dziś.
+     */
     public record DataUpdateRequest(@NotNull DataUpdateMode mode, List<@NotNull ImportReportKind> kinds,
-            UUID agentId) {
+            UUID agentId, UUID jobId) {
     }
 
     /** Bon dostawy z bazy („Wprowadź dostawę” i „Zatwierdź”). */

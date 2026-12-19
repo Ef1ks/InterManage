@@ -5,7 +5,8 @@ namespace Intermanage.AutoJob;
 /// Mercalys wraca do menu (strony ve-e001 już nie ma); „Żaden plik nie został wysłany na kasy” (DialogAlert) też kończy
 /// makro bez błędu. Komunikat o blokadzie („… w trakcie przetwarzania przez użytkownika …”) przy wejściu albo po
 /// Zatwierdź: minuta przerwy i od nowa, najwyżej <see cref="MercalysLockRetries"/> razy. Tryb TEST otwiera ekran
-/// i wraca bez Zatwierdź.
+/// i wraca bez Zatwierdź. Po każdym innym końcu niż wysłanie (nic do wysłania, blokada, błąd) ekran zamyka Powrót
+/// (<see cref="LeaveTills"/>): otwarty blokuje wysyłanie innym użytkownikom.
 /// </summary>
 sealed partial class Player
 {
@@ -17,6 +18,9 @@ sealed partial class Player
     const string TillsNothingSent = "plik nie zosta";
     /** Ekran po Zatwierdź znika dopiero po wysłaniu; tyle czekamy, aż zniknie na dobre. */
     const int TillsGoneMs = 3000;
+    const int TillsLeaveMs = 30000;
+    /** Powrót przeładowuje stronę; klik bez skutku ponawiamy dopiero po takiej przerwie. */
+    const int TillsBackRetryMs = 5000;
 
     /// <summary>"" albo opis problemu; summary to jedna linia podsumowania makra.</summary>
     string WebTills(string title, bool send, int sendMs, out string summary)
@@ -25,10 +29,11 @@ sealed partial class Player
         var lastLock = "";
         for (var attempt = 1; ; attempt++)
         {
-            var problem = TillsOnce(title, send, sendMs, out var locked, out var result);
+            var problem = TillsOnce(title, send, sendMs, out var locked, out var left, out var result);
+            var leaving = left ? "" : LeaveTills(title);
             if (!locked)
             {
-                summary = result;
+                summary = result + leaving;
                 return problem;
             }
             lastLock = result;
@@ -43,9 +48,46 @@ sealed partial class Player
         }
     }
 
-    /// <summary>Jedno podejście. locked: komunikat o blokadzie zamknięty (result = jego treść), trzeba spróbować później.</summary>
-    string TillsOnce(string title, bool send, int sendMs, out bool locked, out string result)
+    /// <summary>
+    /// Wyjście z ekranu wysyłania: Powrót, aż Zatwierdź zniknie na dobre. "" albo ostrzeżenie do podsumowania (ceny są już
+    /// załatwione, więc otwarty ekran nie jest błędem makra).
+    /// </summary>
+    string LeaveTills(string title)
     {
+        var deadline = Tick + TillsLeaveMs;
+        long goneSince = 0;
+        long clickedAt = 0;
+        while (Tick < deadline)
+        {
+            CloseMercalysLock(out _);
+            if (WebWait(title, TillsSend, "", 0) != "")
+            {
+                if (goneSince == 0)
+                    goneSince = Tick;
+                else if (Tick - goneSince >= TillsGoneMs)
+                    return "";
+            }
+            else
+            {
+                goneSince = 0;
+                if ((clickedAt == 0 || Tick - clickedAt >= TillsBackRetryMs) && WebWait(title, TillsBack, "", 0) == "")
+                {
+                    WebClick(title, TillsBack, 1000);
+                    clickedAt = Tick;
+                }
+            }
+            Pause(300);
+        }
+        return "Wysyłanie do kas: ekran został otwarty, kliknij w nim Powrót.\n";
+    }
+
+    /// <summary>
+    /// Jedno podejście. locked: komunikat o blokadzie zamknięty (result = jego treść), trzeba spróbować później. left:
+    /// ekran wysyłania już zniknął (po wysłaniu).
+    /// </summary>
+    string TillsOnce(string title, bool send, int sendMs, out bool locked, out bool left, out string result)
+    {
+        left = false;
         locked = false;
         result = "";
         var problem = WebEnsure(title, TillsFolder, TillsTab);
@@ -72,7 +114,7 @@ sealed partial class Player
         {
             result = "Wysyłanie do kas: ekran otwarty (test: bez Zatwierdź).\n";
             Pause(1000);
-            return WebWait(title, TillsBack, "", 0) == "" ? WebClick(title, TillsBack, 10000) : "";
+            return "";
         }
         Pause(1000);
         problem = WebClick(title, TillsSend, 10000);
@@ -100,6 +142,7 @@ sealed partial class Player
                 goneSince = Tick;
             else if (Tick - goneSince >= TillsGoneMs)
             {
+                left = true;
                 result = "Wysyłanie do kas: ceny wysłane.\n";
                 return "";
             }

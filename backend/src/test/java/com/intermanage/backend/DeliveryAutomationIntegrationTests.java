@@ -47,6 +47,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.agent.service.PriceControlMacroService;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.store.service.StoreFileQueueService;
@@ -926,6 +927,14 @@ class DeliveryAutomationIntegrationTests {
         jdbc.update("update data_entry_price_control_files set loaded_at = now() where store_id = ?::uuid", storeId);
         mvc.perform(get(path("/" + id)).cookie(owner))
                 .andExpect(jsonPath("$.progress.stage").value("CLOSE_QUEUED"));
+
+        // Zmiana cen nie weszła mimo makr: błąd z opisem zamiast czekania bez końca.
+        UUID priceFile = jdbc.queryForObject("select price_file_id from deliveries where id = ?::uuid", UUID.class, id);
+        transactions.executeWithoutResult(status -> events.publishEvent(
+                new PriceControlMacroService.NotLoaded(UUID.fromString(storeId), priceFile)));
+        mvc.perform(get(path("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.progress.stage").value("FAILED"))
+                .andExpect(jsonPath("$.progress.entryError").value(containsString("Zapisz ponownie")));
 
         // Błąd makra zamknięcia: nowy plik XML, a wpis w kolejce zamknięć wskazuje nowy plik.
         jdbc.update("update deliveries set entry_state = 'FAILED', close_queued_at = null where id = ?::uuid", id);

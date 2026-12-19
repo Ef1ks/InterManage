@@ -1,13 +1,8 @@
 package com.intermanage.backend.intake.service;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
@@ -24,8 +19,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.intermanage.backend.ai.component.AiUsageMeter;
-import com.intermanage.backend.common.component.PrivateObjectStorage;
 import com.intermanage.backend.intake.component.DeliveryInvoicePicker;
+import com.intermanage.backend.intake.component.DeliveryPhotoContent;
 import com.intermanage.backend.intake.entity.Delivery;
 import com.intermanage.backend.intake.entity.DeliveryPhoto;
 import com.intermanage.backend.intake.entity.DeliveryPhotoKind;
@@ -54,7 +49,6 @@ public class DeliveryInvoiceAiService {
     private static final int PER_RUN = 10;
     private static final int DAYS_BEFORE = 10;
     private static final int DAYS_AFTER = 5;
-    private static final Duration PHOTO_URL_VALIDITY = Duration.ofMinutes(5);
 
     enum Outcome {
         SKIPPED, NO_MATCH, MATCHED
@@ -71,14 +65,12 @@ public class DeliveryInvoiceAiService {
     private final KsefInvoiceXmlRepository xmlFiles;
     private final KsefInvoiceReader reader;
     private final DeliveryInvoicePicker picker;
-    private final PrivateObjectStorage storage;
+    private final DeliveryPhotoContent photoContent;
     private final TransactionTemplate transaction;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL).build();
 
     public DeliveryInvoiceAiService(DeliveryInvoiceService invoiceService, DeliveryRepository deliveries,
             DeliveryPhotoRepository photos, KsefInvoiceRepository invoices, KsefInvoiceXmlRepository xmlFiles,
-            KsefInvoiceReader reader, DeliveryInvoicePicker picker, PrivateObjectStorage storage,
+            KsefInvoiceReader reader, DeliveryInvoicePicker picker, DeliveryPhotoContent photoContent,
             TransactionTemplate transaction) {
         this.invoiceService = invoiceService;
         this.deliveries = deliveries;
@@ -87,7 +79,7 @@ public class DeliveryInvoiceAiService {
         this.xmlFiles = xmlFiles;
         this.reader = reader;
         this.picker = picker;
-        this.storage = storage;
+        this.photoContent = photoContent;
         this.transaction = transaction;
     }
 
@@ -194,7 +186,7 @@ public class DeliveryInvoiceAiService {
         }
         List<DeliveryInvoicePicker.Photo> files = new java.util.ArrayList<>();
         for (DeliveryPhoto page : pages) {
-            byte[] content = content(page);
+            byte[] content = photoContent.load(page);
             if (content == null) {
                 return null;
             }
@@ -247,28 +239,6 @@ public class DeliveryInvoiceAiService {
                 return List.<DeliveryInvoicePicker.Line>of();
             }
         }).orElse(List.of());
-    }
-
-    /** Zdjęcie z bazy albo z prywatnego R2 (przez krótko ważny podpisany adres). */
-    private byte[] content(DeliveryPhoto photo) {
-        if (photo.getStorageKey() == null) {
-            return photo.getContent();
-        }
-        if (!storage.enabled()) {
-            return null;
-        }
-        try {
-            HttpResponse<byte[]> response = http.send(HttpRequest.newBuilder(URI.create(
-                    storage.signedUrl(photo.getStorageKey(), PHOTO_URL_VALIDITY, null)))
-                    .timeout(Duration.ofSeconds(30)).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-            return response.statusCode() == 200 ? response.body() : null;
-        } catch (java.io.IOException e) {
-            log.warn("Nie udało się pobrać zdjęcia dostawy {} z R2", photo.getId(), e);
-            return null;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return null;
-        }
     }
 
     /** Zdjęcia i zestaw faktur, o które pytamy: nowa faktura albo zajęcie jednej przez inną dostawę zmienia klucz. */

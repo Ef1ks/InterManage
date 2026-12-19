@@ -34,6 +34,8 @@ import com.intermanage.backend.product.repository.ProductCodeRepository;
 import com.intermanage.backend.product.repository.ProductImportRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.repository.ProductSearch;
+import com.intermanage.backend.store.entity.Store;
+import com.intermanage.backend.store.repository.StoreRepository;
 
 /**
  * Kody EAN do dopięcia artykułom w Mercalys: kod z opakowania, którego kasa nie czyta, bo nie ma go przy artykule
@@ -53,6 +55,8 @@ public class ProductCodeLinkService {
     private static final int MIN_SHARED_DIGITS = 8;
     /** Początek kodu wspólny dla tylu artykułów nic nie mówi (duży producent). */
     private static final int MAX_SHARED_ARTICLES = 60;
+    /** Bliski kod różni się najwyżej tyloma ostatnimi cyframi (z kontrolną). */
+    private static final int NEAR_DIGITS = 3;
     /** Najkrótszy prefiks firmy GS1 w Polsce: 590 i 4 cyfry. */
     private static final int PRODUCER_DIGITS = 7;
 
@@ -99,18 +103,28 @@ public class ProductCodeLinkService {
     public record SimilarCode(String itm8, String name, String brand, int sharedDigits, long codes) {
     }
 
+    /** Nasz artykuł, do którego należy kod: ile kodów ma wspólnych z artykułem, który ma ten kod gdzie indziej. */
+    public record CodeMatch(String itm8, String name, String brand, int sharedCodes) {
+    }
+
+    /** {@code exact}: artykuły z tym kodem gdzie indziej, {@code near}: z bliskimi kodami (do 3 ostatnich cyfr). */
+    public record ChainMatches(List<CodeMatch> exact, List<SimilarCode> near) {
+    }
+
     private final ProductCodeLinkRepository links;
     private final ProductRepository products;
     private final ProductCodeRepository productCodes;
     private final ProductImportRepository imports;
     private final AppUserRepository users;
+    private final StoreRepository stores;
     private final ProductCodeLinkMapper mapper;
     private final ApplicationEventPublisher events;
 
     public ProductCodeLinkService(ProductCodeLinkRepository links, ProductRepository products,
             ProductCodeRepository productCodes, ProductImportRepository imports, AppUserRepository users,
-            ProductCodeLinkMapper mapper, ApplicationEventPublisher events) {
+            StoreRepository stores, ProductCodeLinkMapper mapper, ApplicationEventPublisher events) {
         this.events = events;
+        this.stores = stores;
         this.links = links;
         this.products = products;
         this.productCodes = productCodes;
@@ -228,6 +242,131 @@ public class ProductCodeLinkService {
             }
         }
         return List.copyOf(found.values());
+    }
+
+    /**
+     * Nasze artykuły, do których kod należy według wszystkich aktywnych sklepów, także tych bez dostępu osoby. Artykuł
+     * innego sklepu łączy się z naszym wspólnym oficjalnym kodem (kartoteka i multikody po obu stronach), a bez niego
+     * krajowym ITM8 z tą samą marką (ITM8 bywa użyty drugi raz). Wynik to same artykuły naszego sklepu: nie wolno
+     * dokładać do niego sklepów ani danych, z których powstał, bo osoba może nie mieć do nich dostępu.
+     */
+    @Transactional(readOnly = true)
+    public ChainMatches chainMatches(UUID storeId, String ean) {
+        UUID newestReport = newestReport(storeId);
+        if (newestReport == null) {
+            return new ChainMatches(List.of(), List.of());
+        }
+        String key = key(ean);
+        boolean template = ScaleCode.isProducerTemplate(key);
+        Map<String, Integer> exact = new LinkedHashMap<>();
+        Map<String, Integer> near = new LinkedHashMap<>();
+        for (Store store : stores.findActiveOrdered()) {
+            if (!store.getId().equals(storeId)) {
+                collectMatches(storeId, store.getId(), key, template, exact, near);
+            }
+        }
+        near.keySet().removeAll(exact.keySet());
+        Set<String> itm8s = new HashSet<>(exact.keySet());
+        itm8s.addAll(near.keySet());
+        if (itm8s.isEmpty()) {
+            return new ChainMatches(List.of(), List.of());
+        }
+        Map<String, Long> counts = productCodes.findCurrentByItm8s(storeId, itm8s).stream()
+                .collect(Collectors.groupingBy(ProductCode::getItm8, Collectors.counting()));
+        List<CodeMatch> matches = new ArrayList<>();
+        List<SimilarCode> similar = new ArrayList<>();
+        for (Product product : products.findByStoreIdAndItm8In(storeId, itm8s)) {
+            String itm8 = product.getItm8();
+            if (!inReport(product, newestReport)) {
+                continue;
+            }
+            if (exact.containsKey(itm8)) {
+                matches.add(new CodeMatch(itm8, product.getName(), product.getBrand(), exact.get(itm8)));
+            } else {
+                similar.add(new SimilarCode(itm8, product.getName(), product.getBrand(), near.get(itm8),
+                        Math.max(1, counts.getOrDefault(itm8, 0L))));
+            }
+        }
+        matches.sort(Comparator.comparingInt(CodeMatch::sharedCodes).reversed().thenComparing(CodeMatch::itm8));
+        similar.sort(Comparator.comparingInt(SimilarCode::sharedDigits).reversed().thenComparing(SimilarCode::itm8));
+        return new ChainMatches(matches.stream().limit(SIMILAR_LIMIT).toList(),
+                similar.stream().limit(SIMILAR_LIMIT).toList());
+    }
+
+    /** Dopisuje nasze artykuły odpowiadające artykułom sklepu {@code otherId} z tym albo bliskim kodem. */
+    private void collectMatches(UUID storeId, UUID otherId, String key, boolean template, Map<String, Integer> exact,
+            Map<String, Integer> near) {
+        UUID otherReport = newestReport(otherId);
+        if (otherReport == null) {
+            return;
+        }
+        Set<String> candidates = new HashSet<>(
+                products.findItm8sByCodePrefix(otherId, key, ProductSearch.codeRangeEnd(key)));
+        int nearDigits = key.length() - NEAR_DIGITS;
+        if (!template && nearDigits >= MIN_SHARED_DIGITS) {
+            String prefix = key.substring(0, nearDigits);
+            List<String> wide = products.findItm8sByCodePrefix(otherId, prefix, ProductSearch.codeRangeEnd(prefix));
+            if (wide.size() <= MAX_SHARED_ARTICLES) {
+                candidates.addAll(wide);
+            }
+        }
+        if (candidates.isEmpty() || candidates.size() > 2 * MAX_SHARED_ARTICLES) {
+            return;
+        }
+        Map<String, Set<String>> codes = new LinkedHashMap<>();
+        Map<String, Product> foreign = new LinkedHashMap<>();
+        for (Product product : products.findByStoreIdAndItm8In(otherId, candidates)) {
+            if (inReport(product, otherReport)) {
+                foreign.put(product.getItm8(), product);
+                Set<String> own = codes.computeIfAbsent(product.getItm8(), itm8 -> new HashSet<>());
+                if (product.getEan() != null) {
+                    own.add(key(product.getEan()));
+                }
+            }
+        }
+        if (foreign.isEmpty()) {
+            return;
+        }
+        productCodes.findCurrentByItm8s(otherId, foreign.keySet())
+                .forEach(code -> codes.get(code.getItm8()).add(key(code.getEan())));
+        // Szukanie po początku trafia też w ITM8 i dłuższe kody: liczą się tylko prawdziwe wspólne cyfry kodu.
+        Map<String, Integer> digits = new LinkedHashMap<>();
+        codes.forEach((itm8, own) -> digits.put(itm8, own.contains(key) ? Integer.MAX_VALUE
+                : own.stream().filter(code -> code.length() == key.length()).mapToInt(code -> shared(code, key))
+                        .max().orElse(0)));
+        digits.values().removeIf(count -> count < nearDigits || template && count != Integer.MAX_VALUE);
+        Set<String> official = digits.keySet().stream().flatMap(itm8 -> codes.get(itm8).stream())
+                .filter(ProductCodeLinkService::isOfficial).collect(Collectors.toSet());
+        Map<String, List<CodeOwner>> ours = official.isEmpty() ? Map.of() : owners(storeId, List.copyOf(official));
+        Map<String, Product> sameItm8 = digits.isEmpty() ? Map.of()
+                : products.findByStoreIdAndItm8In(storeId, digits.keySet()).stream()
+                        .collect(Collectors.toMap(Product::getItm8, product -> product, (a, b) -> a));
+        digits.forEach((itm8, count) -> {
+            Map<String, Integer> sharedCodes = new LinkedHashMap<>();
+            codes.get(itm8).forEach(code -> ours.getOrDefault(code, List.of()).stream().map(CodeOwner::itm8)
+                    .distinct().forEach(our -> sharedCodes.merge(our, 1, Integer::sum)));
+            Product same = sameItm8.get(itm8);
+            if (sharedCodes.isEmpty() && same != null && !itm8.replaceFirst("^0+", "").startsWith("99")
+                    && same.getBrand() != null && !same.getBrand().isBlank() && foreign.get(itm8).getBrand() != null
+                    && same.getBrand().strip().equalsIgnoreCase(foreign.get(itm8).getBrand().strip())) {
+                sharedCodes.put(itm8, 0);
+            }
+            sharedCodes.forEach((our, number) -> {
+                if (count == Integer.MAX_VALUE) {
+                    exact.merge(our, number, Math::max);
+                } else {
+                    near.merge(our, count, Math::max);
+                }
+            });
+        });
+    }
+
+    private static int shared(String first, String second) {
+        int count = 0;
+        while (count < first.length() && count < second.length() && first.charAt(count) == second.charAt(count)) {
+            count++;
+        }
+        return count;
     }
 
     /**

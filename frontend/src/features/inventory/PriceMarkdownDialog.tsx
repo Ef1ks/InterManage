@@ -6,7 +6,7 @@ import { DateField, Form, FormActions, TextField } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { followMacro } from '@/features/agent-macros/api'
-import { buildMarkdownMacro } from '@/features/data-entry/mercalys-macro'
+import { buildMarkdownMacro, mercalysVatCode } from '@/features/data-entry/mercalys-macro'
 import { parseNumber } from '@/features/data-entry/grid-values'
 import { formatDocumentDate, formatMoney, formatPrice } from '@/features/documents/format'
 import { useCreatePriceMarkdown, useMarkdownPrices, useRunPriceMarkdownMacro } from '@/features/inventory/api'
@@ -71,7 +71,14 @@ function MarkdownForm({ storeId, article, onDone }: { storeId: string; article: 
   const submit = async () => {
     if (price == null || !ready) return
     try {
-      const macro = buildMarkdownMacro({ ean: article.ean, itm8: article.itm8, price, from: dateFrom, to: dateTo })
+      const macro = buildMarkdownMacro({
+        ean: article.ean,
+        itm8: article.itm8,
+        price,
+        from: dateFrom,
+        to: dateTo,
+        vatCode: mercalysVatCode(article.vatPercent),
+      })
       await navigator.clipboard.writeText(macro)
     } catch {
       toast.error('Nie udało się skopiować makra do schowka')

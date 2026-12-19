@@ -38,8 +38,15 @@ export type DataUpdateMode = 'ALL' | 'MISSING' | 'SELECTED'
  * Aktualizacja danych jako zwykłe makro na komputerze sklepu (bez nowego agenta): serwer składa to samo makro co
  * „Zaktualizuj wszystkie pliki”, a zapisane raporty agent wgrywa z pilnowanych folderów.
  */
-export function requestDataUpdate(storeId: string, mode: DataUpdateMode, kinds?: string[], agentId?: string) {
-  return api<AgentMacroJob>(`${path(storeId)}/data-update`, { method: 'POST', json: { mode, kinds, agentId } })
+/** `jobId` (tylko MISSING): nieudana aktualizacja do dokończenia, jej raporty niewgrane od zlecenia. */
+export function requestDataUpdate(
+  storeId: string,
+  mode: DataUpdateMode,
+  kinds?: string[],
+  agentId?: string,
+  jobId?: string,
+) {
+  return api<AgentMacroJob>(`${path(storeId)}/data-update`, { method: 'POST', json: { mode, kinds, agentId, jobId } })
 }
 
 export type MacroRequest =

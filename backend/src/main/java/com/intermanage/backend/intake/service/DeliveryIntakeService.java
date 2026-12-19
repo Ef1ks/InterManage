@@ -95,6 +95,10 @@ public class DeliveryIntakeService {
     public record DeliveryConfirmed(UUID storeId, UUID deliveryId) {
     }
 
+    /** Magazynier zgłosił nową dostawę z telefonu (ponowiona wysyłka tej samej dostawy już nie). */
+    public record DeliverySubmitted(UUID storeId, UUID deliveryId) {
+    }
+
     public DeliveryIntakeService(DeliveryRepository deliveries, DeliveryPhotoRepository photos, StoreRepository stores,
             SupplierRepository suppliers, AppUserRepository users, DeliveryDocumentReader reader,
             PrivateObjectStorage storage, DeliveryMapper mapper, TransactionTemplate transaction,
@@ -225,6 +229,7 @@ public class DeliveryIntakeService {
                 photo.rotate(rotation(rotation));
             }
         });
+        events.publishEvent(new DeliverySubmitted(storeId, saved.getId()));
         return response(saved, attached, principal);
     }
 

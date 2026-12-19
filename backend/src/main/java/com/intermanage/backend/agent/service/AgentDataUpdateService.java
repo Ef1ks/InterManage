@@ -1,5 +1,6 @@
 package com.intermanage.backend.agent.service;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -9,6 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.intermanage.backend.agent.dto.AgentMacroApi;
+import com.intermanage.backend.agent.entity.AgentMacroJob;
+import com.intermanage.backend.agent.entity.AgentMacroKind;
+import com.intermanage.backend.agent.repository.AgentMacroJobRepository;
 import com.intermanage.backend.agent.repository.StoreAgentRepository;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
@@ -29,7 +33,8 @@ import com.intermanage.backend.store.service.StoreFileLocationService;
  * ustawienie, gdy jest, nadpisuje liczbę, którą agent podaje przy własnej aktualizacji ({@code report-macro}).
  *
  * „Brakujące” to raporty, których sklep dziś jeszcze nie wgrał (agentem albo z przeglądarki); agent przy starcie
- * patrzy na pliki w folderze, a serwer folderów nie widzi.
+ * patrzy na pliki w folderze, a serwer folderów nie widzi. Przy dokończeniu nieudanej aktualizacji ({@code jobId}) to
+ * jej raporty niewgrane od zlecenia: multikody po dopięciu kodów były już wgrane rano, a i tak trzeba je pobrać.
  */
 @Service
 public class AgentDataUpdateService {
@@ -42,9 +47,12 @@ public class AgentDataUpdateService {
     private final ImportHistoryService history;
     private final StoreAgentRepository agents;
     private final StoreFileLocationService locations;
+    private final AgentMacroJobRepository jobs;
 
     public AgentDataUpdateService(AgentMacroService macros, ReportMacroService reportMacros,
-            ImportHistoryService history, StoreAgentRepository agents, StoreFileLocationService locations) {
+            ImportHistoryService history, StoreAgentRepository agents, StoreFileLocationService locations,
+            AgentMacroJobRepository jobs) {
+        this.jobs = jobs;
         this.locations = locations;
         this.macros = macros;
         this.reportMacros = reportMacros;
@@ -57,14 +65,20 @@ public class AgentDataUpdateService {
         if (agents.isUpdating(storeId)) {
             throw ApiException.conflict("Dane z Mercalys już się aktualizują na komputerze sklepu");
         }
+        AgentMacroJob failed = request.mode() == AgentMacroApi.DataUpdateMode.MISSING && request.jobId() != null
+                ? jobs.findByIdAndStoreId(request.jobId(), storeId)
+                        .filter(job -> job.getKind() == AgentMacroKind.DATA_UPDATE)
+                        .orElseThrow(() -> ApiException.notFound("Nie znaleziono tej aktualizacji danych"))
+                : null;
         List<ImportReportKind> kinds = switch (request.mode()) {
             case ALL -> ReportSaveMacro.MACRO_REPORTS;
-            case MISSING -> notImportedToday(storeId);
+            case MISSING -> failed != null ? notImportedSince(storeId, failed) : notImportedToday(storeId);
             case SELECTED -> selected(request.kinds());
         };
         if (kinds.isEmpty()) {
             throw request.mode() == AgentMacroApi.DataUpdateMode.MISSING
-                    ? ApiException.conflict("Wszystkie raporty są już dziś wgrane")
+                    ? ApiException.conflict(failed != null ? "Wszystkie raporty z tej aktualizacji są już wgrane"
+                            : "Wszystkie raporty są już dziś wgrane")
                     : ApiException.badRequest("Zaznacz raporty do aktualizacji");
         }
         int mercalys = mercalys(storeId);
@@ -73,7 +87,8 @@ public class AgentDataUpdateService {
             throw ApiException.conflict("Raporty do aktualizacji nie mają ustawień makra (ścieżka zapisu z Mercalys) "
                     + "w ustawieniach importu");
         }
-        String title = switch (request.mode()) {
+        // Jeden raport (np. „Multikody po dopięciu kodów”) zostaje pod swoją nazwą.
+        String title = failed != null && failed.getItemCount() == 1 ? failed.getTitle() : switch (request.mode()) {
             case ALL -> "Aktualizuj wszystkie raporty";
             case MISSING -> "Aktualizuj brakujące raporty";
             case SELECTED -> "Aktualizuj wybrane raporty";
@@ -139,6 +154,15 @@ public class AgentDataUpdateService {
             return List.of();
         }
         return ReportSaveMacro.MACRO_REPORTS.stream().filter(kinds::contains).toList();
+    }
+
+    /** Raporty nieudanej aktualizacji, których nie wgrano od jej zlecenia. */
+    private List<ImportReportKind> notImportedSince(UUID storeId, AgentMacroJob failed) {
+        Instant since = failed.getCreatedAt();
+        return ReportSaveMacro.reportsIn(failed.getMacro()).stream()
+                .filter(kind -> history.recent(storeId, kind, 1).stream()
+                        .noneMatch(file -> file.importedAt().isAfter(since)))
+                .toList();
     }
 
     /** Raporty z makra, których dziś (czas sklepu) jeszcze nie wgrano. */

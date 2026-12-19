@@ -161,6 +161,10 @@ public class PluCodeService {
         } catch (ApiException e) {
             transaction.executeWithoutResult(status -> load(storeId, id).failed("Makro nie ruszyło: "
                     + e.getMessage()));
+        } catch (RuntimeException e) {
+            // Bez tego zlecenie czekałoby bez końca: nikt go już nie wyśle drugi raz.
+            log.warn("Makro kodu PLU w sklepie {}", storeId, e);
+            transaction.executeWithoutResult(status -> load(storeId, id).failed("Makro nie ruszyło, spróbuj ponownie"));
         }
     }
 

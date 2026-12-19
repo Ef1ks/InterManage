@@ -321,9 +321,9 @@ function JobRow({
               busy={busy}
               onRun={(agentId) =>
                 act(async () => {
-                  await requestDataUpdate(storeId, 'MISSING', undefined, agentId)
+                  await requestDataUpdate(storeId, 'MISSING', undefined, agentId, job.id)
                   toast.success('Aktualizacja danych wznowiona', {
-                    description: 'Tylko raporty, których dziś brakuje.',
+                    description: 'Tylko raporty, których ta aktualizacja nie pobrała.',
                   })
                 })
               }

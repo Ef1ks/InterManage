@@ -1,0 +1,19 @@
+{
+  "name": "intermanage-whatsapp",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.2.4",
+    "pino": "10.4.0",
+    "qrcode": "1.5.4",
+    "sharp": "0.35.6"
+  }
+}

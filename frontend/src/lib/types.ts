@@ -7276,6 +7276,26 @@ export type IntakeSettings = {
   suppliers: IntakeSupplierSetting[]
 }
 
+/** Przyjęte dostawy na grupę WhatsApp; `lastSentAt` i `lastError` dotyczą ostatniej zgłoszonej dostawy. */
+export type WhatsAppStatus = {
+  /** Serwer ma połączenie z serwisem WhatsApp (beta nie ma). */
+  configured: boolean
+  state: 'DISCONNECTED' | 'CONNECTING' | 'QR' | 'CONNECTED' | 'ERROR' | 'UNAVAILABLE' | null
+  /** Kod do zeskanowania jako obraz `data:`. */
+  qr: string | null
+  phone: string | null
+  name: string | null
+  error: string | null
+  groupId: string | null
+  groupName: string | null
+  enabled: boolean
+  waiting: number
+  lastSentAt: string | null
+  lastError: string | null
+}
+
+export type WhatsAppGroup = { id: string; name: string }
+
 /** Kontrola cen zakupów świeżych: sklep do porównania cen (zaprzyjaźniony albo inny sklep konta). */
 export type ProduceStore = { id: string; number: string; name: string }
 

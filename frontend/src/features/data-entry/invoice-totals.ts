@@ -30,9 +30,25 @@ export type InvoiceTotals = {
   netDiff: number | null
   vatDiff: number | null
   mismatch: boolean
+  /**
+   * Korekta z wierszami „przed korektą”: wiersze podają stan po korekcie, a faktura zmianę, więc netto i VAT tabeli to
+   * też zmiana (po − przed; wiersz bez stanu „przed” niczego nie zmienia, bo dostawcy powtarzają całą fakturę).
+   */
+  correctionChange: boolean
+}
+
+/** Wartość netto wiersza do sum: przy korekcie z wierszami „przed” sama zmiana, inaczej ilość × cena. */
+function totalValue(row: DataEntryRow, correctionChange: boolean) {
+  const value = netValue(row)
+  if (!correctionChange) return value
+  if (!row.before) return 0
+  const before = Math.round((row.before.quantity ?? 0) * (row.before.unitNet ?? 0) * 100) / 100
+  return (value ?? 0) - before
 }
 
 export function invoiceTotals(rows: DataEntryRow[], invoice: DraftInvoice | null): InvoiceTotals {
+  // Korekta do zera ma sumy 0 i wiersze z ilością 0, więc porównuje stan po korekcie jak zwykła faktura.
+  const correctionChange = invoice?.correction?.hasBeforeRows === true && !invoice.correction.toZero
   let net = 0
   let quantity = 0
   let saleValue = 0
@@ -52,7 +68,7 @@ export function invoiceTotals(rows: DataEntryRow[], invoice: DraftInvoice | null
         marginPurchase += row.quantity * row.unitNet
       }
     }
-    const value = netValue(row)
+    const value = totalValue(row, correctionChange)
     if (value === null) continue
     net += value
     if (row.vatPercent !== null) byRate.set(row.vatPercent, (byRate.get(row.vatPercent) ?? 0) + value)
@@ -78,6 +94,7 @@ export function invoiceTotals(rows: DataEntryRow[], invoice: DraftInvoice | null
     netDiff,
     vatDiff,
     mismatch: differs(netDiff) || differs(vatDiff),
+    correctionChange,
   }
 }
 

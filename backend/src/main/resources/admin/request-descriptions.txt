@@ -768,6 +768,12 @@ GET /photos/{photoId} | Zdjęcie dostawy
 PUT /photos/{photoId}/rotation | Obrót zdjęcia dostawy
 GET /temperatures | Temperatury dostaw
 GET /temperatures/pdf | Wydruk temperatur dostaw
+GET /whatsapp | WhatsApp: stan połączenia
+PUT /whatsapp | WhatsApp: grupa i powiadomienia
+POST /whatsapp/connect | WhatsApp: połączenie konta
+POST /whatsapp/disconnect | WhatsApp: rozłączenie konta
+GET /whatsapp/groups | WhatsApp: lista grup
+POST /whatsapp/test | WhatsApp: wiadomość testowa
 
 == Faktury KSeF | ~/ksef
 GET | Podsumowanie faktur
