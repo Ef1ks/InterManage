@@ -20,7 +20,6 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ChevronDownIcon,
-  ChevronsUpDownIcon,
   GripVerticalIcon,
   ImageOffIcon,
   SparklesIcon,
@@ -78,38 +77,41 @@ export function OfferTable({
     <>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <div className="@container">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="w-24 pl-4">
-                  <span className="sr-only">Porównanie i zdjęcie</span>
-                </TableHead>
-                <TableHead aria-sort={ariaSort(sort === 'NAME', descending)}>
-                  <SortButton active={sort === 'NAME'} descending={descending} onClick={() => onSort('NAME')}>
-                    Towar
-                  </SortButton>
-                </TableHead>
-                <SortableContext items={columns} strategy={horizontalListSortingStrategy}>
-                  {columns.map((column) => (
-                    <ColumnHead key={column} column={column} sort={sort} descending={descending} onSort={onSort} />
-                  ))}
-                </SortableContext>
-                <TableHead className="sticky right-0 z-10 w-36 bg-card pr-4 text-center">Koszyk</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((item) => (
-                <OfferRow
-                  key={item.key}
-                  storeId={storeId}
-                  item={item}
-                  columns={columns}
-                  subfamily={item.subfamilyCode ? (subfamilyNames.get(item.subfamilyCode) ?? null) : null}
-                  onPhoto={setPhoto}
-                />
-              ))}
-            </TableBody>
-          </Table>
+          {/* Nagłówek trzyma się ekranu, dopóki tabela się mieści; na węższym ekranie wraca przewijanie w bok. */}
+          <div className="@[52rem]:[&>[data-slot=table-container]]:overflow-visible">
+            <Table className="min-w-[52rem] table-fixed">
+              <TableHeader className="sticky top-(--chrome-top) z-10 [&_th]:bg-card [&_th]:shadow-[inset_0_-1px_0_var(--border)]">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-[5.5rem] pl-2">
+                    <span className="sr-only">Porównanie i zdjęcie</span>
+                  </TableHead>
+                  <TableHead aria-sort={ariaSort(sort === 'NAME', descending)}>
+                    <SortButton active={sort === 'NAME'} descending={descending} onClick={() => onSort('NAME')}>
+                      Towar
+                    </SortButton>
+                  </TableHead>
+                  <SortableContext items={columns} strategy={horizontalListSortingStrategy}>
+                    {columns.map((column) => (
+                      <ColumnHead key={column} column={column} sort={sort} descending={descending} onSort={onSort} />
+                    ))}
+                  </SortableContext>
+                  <TableHead className="sticky right-0 z-10 w-[7.75rem] bg-card px-2 text-center">Koszyk</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((item) => (
+                  <OfferRow
+                    key={item.key}
+                    storeId={storeId}
+                    item={item}
+                    columns={columns}
+                    subfamily={item.subfamilyCode ? (subfamilyNames.get(item.subfamilyCode) ?? null) : null}
+                    onPhoto={setPhoto}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       </DndContext>
       <Dialog open={!!photo} onOpenChange={(open) => !open && setPhoto(null)}>
@@ -121,6 +123,20 @@ export function OfferTable({
                 <DialogDescription>EAN {photo.ean}</DialogDescription>
               </DialogHeader>
               <img src={photo.photoUrl} alt={photo.name} className="max-h-[70svh] w-full rounded-lg object-contain" />
+              {photo.photoSource === 'OPEN_FOOD_FACTS' && (
+                <p className="text-xs text-muted-foreground">
+                  Zdjęcie:{' '}
+                  <a
+                    href={`https://world.openfoodfacts.org/product/${photo.ean}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-2"
+                  >
+                    Open Food Facts
+                  </a>
+                  , licencja CC BY-SA
+                </p>
+              )}
             </>
           )}
         </DialogContent>
@@ -142,18 +158,18 @@ function SortButton({
   onClick: () => void
   children: ReactNode
 }) {
-  const Icon = !active ? ChevronsUpDownIcon : descending ? ArrowDownIcon : ArrowUpIcon
+  const Icon = descending ? ArrowDownIcon : ArrowUpIcon
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        '-mx-1 inline-flex items-center gap-1 rounded-md px-1 py-1 font-medium outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+        '-mx-1 inline-flex items-center gap-0.5 rounded-md px-1 py-1 font-medium outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
         active ? 'text-foreground' : 'text-muted-foreground',
       )}
     >
       {children}
-      <Icon aria-hidden className={cn('size-3.5 shrink-0', !active && 'opacity-50')} />
+      {active && <Icon aria-hidden className="size-3.5 shrink-0" />}
     </button>
   )
 }
@@ -169,7 +185,7 @@ function ColumnHead({
   descending: boolean
   onSort: (sort: OfferSort) => void
 }) {
-  const { label, title, sort: key, right } = OFFER_COLUMNS[column]
+  const { label, title, width, sort: key, right, wide } = OFFER_COLUMNS[column]
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: column,
   })
@@ -179,7 +195,12 @@ function ColumnHead({
       title={title}
       aria-sort={key ? ariaSort(sort === key, descending) : undefined}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn('bg-card', isDragging && 'relative z-20 rounded-md shadow-md')}
+      className={cn(
+        'group/head relative bg-card px-1.5',
+        width,
+        wide && 'hidden @[66rem]:table-cell',
+        isDragging && 'z-20 rounded-md shadow-md',
+      )}
     >
       <div className={cn('flex items-center gap-0.5', right && 'justify-end')}>
         <button
@@ -189,7 +210,7 @@ function ColumnHead({
           {...listeners}
           aria-label={`Przenieś kolumnę: ${label}`}
           title="Przeciągnij, żeby zmienić kolejność kolumn"
-          className="-ml-1 inline-flex h-6 w-4 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground/60 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 active:cursor-grabbing"
+          className="absolute top-1/2 left-0 inline-flex h-7 w-4 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-sm bg-card text-muted-foreground opacity-0 transition-opacity duration-150 outline-none group-hover/head:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-60 focus-visible:ring-3 focus-visible:ring-ring/50 active:cursor-grabbing"
         >
           <GripVerticalIcon className="size-3.5" />
         </button>
@@ -230,7 +251,7 @@ const OfferRow = memo(function OfferRow({
   return (
     <Fragment>
       <TableRow className={cn('group/offer', open && 'border-b-0')}>
-        <TableCell className="py-2 pl-4">
+        <TableCell className="py-2 pr-1 pl-2">
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
@@ -245,7 +266,7 @@ const OfferRow = memo(function OfferRow({
             <OfferPhoto item={item} onOpen={() => onPhoto(item)} />
           </div>
         </TableCell>
-        <TableCell className="max-w-[24rem] min-w-60 py-2 whitespace-normal">
+        <TableCell className="px-1.5 py-2 break-words whitespace-normal">
           <div className="flex items-start gap-1">
             <span className="font-medium">{item.name}</span>
             {item.article && (
@@ -300,12 +321,16 @@ const OfferRow = memo(function OfferRow({
         {columns.map((column) => (
           <TableCell
             key={column}
-            className={cn('py-2 align-middle tabular-nums', OFFER_COLUMNS[column].right && 'text-right')}
+            className={cn(
+              'overflow-hidden px-1.5 py-2 align-middle tabular-nums',
+              OFFER_COLUMNS[column].right && 'text-right',
+              OFFER_COLUMNS[column].wide && 'hidden @[66rem]:table-cell',
+            )}
           >
             <ColumnValue column={column} item={item} />
           </TableCell>
         ))}
-        <TableCell className="sticky right-0 bg-card py-2 pr-4 text-center transition-colors group-hover/offer:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]">
+        <TableCell className="sticky right-0 bg-card px-2 py-2 text-center transition-colors group-hover/offer:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]">
           <OfferQuantity
             storeId={storeId}
             id={best.id}
@@ -318,9 +343,10 @@ const OfferRow = memo(function OfferRow({
       </TableRow>
       {open && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={columns.length + 3} className="bg-muted/50 p-0 whitespace-normal">
+          <TableCell colSpan={columns.length + 2} className="bg-muted/50 p-0 whitespace-normal">
             <Comparison storeId={storeId} item={item} />
           </TableCell>
+          <TableCell aria-hidden className="hidden bg-muted/50 p-0 @[66rem]:table-cell" />
         </TableRow>
       )}
     </Fragment>
@@ -338,13 +364,13 @@ function ColumnValue({ column, item }: { column: OfferColumn; item: OfferItem })
         <>
           <div className="font-semibold">{best.piecePrice == null ? none : formatPrice(best.piecePrice)}</div>
           <WholePrice offer={best} />
-          <div className="ml-auto max-w-36 truncate text-xs text-muted-foreground" title={best.senderName}>
+          <div className="truncate text-xs text-muted-foreground" title={best.senderName}>
             {best.senderName}
           </div>
-          <div className="text-xs text-muted-foreground">
+          <div className="text-xs whitespace-normal text-muted-foreground">
             {[
-              best.packSize != null && `opak. ${formatQuantity(best.packSize)}`,
-              item.offers.length > 1 && `ofert: ${item.offers.length}`,
+              best.packSize != null && `opak.\u00a0${formatQuantity(best.packSize)}`,
+              item.offers.length > 1 && `ofert:\u00a0${item.offers.length}`,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -363,10 +389,7 @@ function ColumnValue({ column, item }: { column: OfferColumn; item: OfferItem })
       return item.reference ? (
         <>
           <div>{formatPrice(item.reference.price)}</div>
-          <div
-            className="ml-auto max-w-36 truncate text-xs text-muted-foreground"
-            title={purchaseTitle(item.reference)}
-          >
+          <div className="truncate text-xs text-muted-foreground" title={purchaseTitle(item.reference)}>
             {item.reference.date
               ? `${item.reference.own ? '' : `${item.reference.storeNumber} · `}${supplierOf(item.reference)}`
               : 'z kartoteki'}
@@ -452,7 +475,7 @@ function ColumnValue({ column, item }: { column: OfferColumn; item: OfferItem })
       ) : (
         <ul className="space-y-0.5 text-xs">
           {item.purchases.map((purchase, index) => (
-            <li key={index} className="flex max-w-44 gap-2" title={purchaseTitle(purchase)}>
+            <li key={index} className="flex gap-1.5" title={purchaseTitle(purchase)}>
               <span className="font-medium">{formatPrice(purchase.price)}</span>
               <span className="truncate text-muted-foreground">
                 {purchase.own ? 'my' : purchase.storeNumber} · {supplierOf(purchase)}
@@ -613,11 +636,11 @@ function OfferPhoto({ item, onOpen }: { item: OfferItem; onOpen: () => void }) {
   const [failed, setFailed] = useState(false)
   const thumb = !failed && item.photoThumbnailUrl ? item.photoThumbnailUrl : item.photoUrl
 
-  if (!item.photoChecked) return <div className="loading-shimmer size-12 shrink-0 rounded-md" aria-hidden />
+  if (!item.photoChecked) return <div className="loading-shimmer size-11 shrink-0 rounded-md" aria-hidden />
   if (!thumb) {
     return (
       <div
-        className="flex size-12 shrink-0 items-center justify-center rounded-md border border-dashed text-muted-foreground"
+        className="flex size-11 shrink-0 items-center justify-center rounded-md border border-dashed text-muted-foreground"
         title="Brak zdjęcia"
       >
         <ImageOffIcon className="size-4" aria-hidden />
@@ -630,7 +653,7 @@ function OfferPhoto({ item, onOpen }: { item: OfferItem; onOpen: () => void }) {
       type="button"
       onClick={onOpen}
       title="Powiększ zdjęcie"
-      className="block size-12 shrink-0 overflow-hidden rounded-md border bg-white outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+      className="block size-11 shrink-0 overflow-hidden rounded-md border bg-white outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
     >
       <img src={thumb} alt="" loading="lazy" onError={() => setFailed(true)} className="size-full object-contain" />
     </button>

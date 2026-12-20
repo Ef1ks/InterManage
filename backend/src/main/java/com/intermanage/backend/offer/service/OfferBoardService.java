@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -126,8 +127,10 @@ public class OfferBoardService {
             return baseDifference != null && baseDifference.compareTo(percent.negate()) <= 0;
         }
 
+        /** Dużo tańszy od ostatniego zakupu albo oznaczony przez hurtownię jako przecena (zwykle krótki termin). */
         boolean deal(BigDecimal percent) {
-            return difference != null && difference.compareTo(percent.negate()) <= 0;
+            return difference != null && difference.compareTo(percent.negate()) <= 0
+                    || best().getName().toLowerCase(Locale.ROOT).contains("przecena");
         }
 
         BigDecimal weekly() {
@@ -166,8 +169,9 @@ public class OfferBoardService {
             rows = kept;
         }
         int deals = (int) rows.stream().filter(row -> row.deal(limits.dealPercent())).count();
-        if (filter.deals()) {
-            rows = rows.stream().filter(row -> row.deal(limits.dealPercent())).toList();
+        if (filter.deals() != OfferItemFilter.Deals.ALL) {
+            boolean only = filter.deals() == OfferItemFilter.Deals.ONLY;
+            rows = rows.stream().filter(row -> row.deal(limits.dealPercent()) == only).toList();
         }
         List<Row> sorted = rows.stream().sorted(order(filter)).toList();
         int from = Math.min(filter.page() * PAGE_SIZE, sorted.size());
@@ -376,6 +380,7 @@ public class OfferBoardService {
                 row.cadencier(), row.basePrice(), row.baseDifference(), row.reference(), row.difference(),
                 row.deal(limits.dealPercent()), row.suspicious(), row.margin(), row.potential(),
                 lastPurchases(row.found()), friends, photo == null || photo.checked(),
-                photo == null ? null : photo.url(), photo == null ? null : photo.thumbnailUrl());
+                photo == null ? null : photo.url(), photo == null ? null : photo.thumbnailUrl(),
+                photo == null ? null : photo.source());
     }
 }

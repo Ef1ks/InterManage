@@ -21,13 +21,17 @@ import org.springframework.stereotype.Service;
 
 import com.intermanage.backend.product.component.ProductPhotoLookup;
 import com.intermanage.backend.product.component.ProductPhotoLookup.Photo;
+import com.intermanage.backend.product.entity.ExternalPhotoSource;
+import com.intermanage.backend.product.entity.ExternalProductPhoto;
 import com.intermanage.backend.product.entity.StoredProductPhoto;
+import com.intermanage.backend.product.repository.ExternalProductPhotoRepository;
 import com.intermanage.backend.product.repository.StoredProductPhotoRepository;
+import com.intermanage.backend.product.service.OwnPhotoService.OwnPhoto;
 
 /**
  * Zdjęcia produktów po EAN-ie zapisane w bazie ({@code product_photos}), dla list z setkami pozycji (np. oferta
  * hurtowni): odczyt bierze tylko zapisane wyniki, a brakujące i stare sprawdza w tle {@link ProductPhotoLookup}
- * (znalezione po 7 dniach, brak po dniu). Artykuł nie musi być w kartotece, wystarczy kod.
+ * (znalezione po 7 dniach, brak po dniu). Własne zdjęcie ma pierwszeństwo, a czego nie ma portal, bierze z {@link ExternalPhotoService}. Artykuł nie musi być w kartotece, wystarczy kod.
  */
 @Service
 public class ProductPhotoStore {
@@ -37,17 +41,23 @@ public class ProductPhotoStore {
     private static final Duration MISSING_TTL = Duration.ofDays(1);
     private static final int PARALLEL = 16;
 
-    /** Zdjęcie dla kodu z listy; {@code checked = false}: jeszcze nie sprawdzone. */
-    public record StoredPhoto(boolean checked, String url, String thumbnailUrl) {
-        static final StoredPhoto UNCHECKED = new StoredPhoto(false, null, null);
+    /** Zdjęcie dla kodu z listy; {@code checked = false}: jeszcze nie sprawdzone, {@code source}: puste = własne albo portal. */
+    public record StoredPhoto(boolean checked, String url, String thumbnailUrl,
+            ExternalPhotoSource source) {
+        static final StoredPhoto UNCHECKED = new StoredPhoto(false, null, null, null);
     }
 
     private final StoredProductPhotoRepository photos;
+    private final ExternalProductPhotoRepository external;
     private final ProductPhotoLookup lookup;
+    private final OwnPhotoService own;
     private final Semaphore refreshing = new Semaphore(1);
 
-    public ProductPhotoStore(StoredProductPhotoRepository photos, ProductPhotoLookup lookup) {
+    public ProductPhotoStore(StoredProductPhotoRepository photos, ExternalProductPhotoRepository external,
+            ProductPhotoLookup lookup, OwnPhotoService own) {
+        this.own = own;
         this.photos = photos;
+        this.external = external;
         this.lookup = lookup;
     }
 
@@ -62,13 +72,35 @@ public class ProductPhotoStore {
         }
         Map<String, StoredProductPhoto> byCode = new HashMap<>();
         photos.findAllById(new LinkedHashSet<>(codeOf.values())).forEach(photo -> byCode.put(photo.getCode(), photo));
+        List<String> missing = codeOf.values().stream().distinct()
+                .filter(code -> byCode.get(code) == null || byCode.get(code).getUrl() == null).toList();
+        Map<String, ExternalProductPhoto> spare = external(missing);
+        Map<String, OwnPhoto> ours = own.current(Set.copyOf(codeOf.values()), null);
         Map<String, StoredPhoto> result = new HashMap<>();
         codeOf.forEach((ean, code) -> {
             StoredProductPhoto photo = byCode.get(code);
-            result.put(ean, photo == null ? StoredPhoto.UNCHECKED
-                    : new StoredPhoto(true, photo.getUrl(), photo.getThumbnailUrl()));
+            ExternalProductPhoto other = spare.get(code);
+            OwnPhoto mine = ours.get(code);
+            if (mine != null) {
+                result.put(ean, new StoredPhoto(true, mine.url(), mine.url(), null));
+            } else if (other != null) {
+                result.put(ean, new StoredPhoto(true, other.getUrl(), other.getThumbnailUrl(), other.getSource()));
+            } else {
+                result.put(ean, photo == null ? StoredPhoto.UNCHECKED
+                        : new StoredPhoto(true, photo.getUrl(), photo.getThumbnailUrl(), null));
+            }
         });
         return result;
+    }
+
+    /** Zdjęcia kodów z zapasowych źródeł, od ważniejszego źródła. */
+    Map<String, ExternalProductPhoto> external(Collection<String> codes) {
+        Map<String, ExternalProductPhoto> found = new HashMap<>();
+        if (!codes.isEmpty()) {
+            external.findFound(codes).forEach(photo -> found.merge(photo.getCode(), photo,
+                    (one, other) -> one.getSource().compareTo(other.getSource()) <= 0 ? one : other));
+        }
+        return found;
     }
 
     /** Sprawdza w tle brakujące i stare kody (najwyżej jedno sprawdzanie naraz, kolejne czeka). */

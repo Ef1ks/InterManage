@@ -1071,7 +1071,11 @@ POST ~/article-links/{id}/restore | Przywrócenie połączenia artykułów
 GET ~/deposit-kinds | Opakowania zwrotne
 GET ~/products | Wyszukiwarka kartoteki
 GET ~/products/{itm8}/prices | Historia cen artykułu
-GET ~/products/photo | Zdjęcie produktu z portalu
+GET ~/products/photo | Zdjęcie produktu
+PUT ~/products/{itm8}/photo | Dodanie własnego zdjęcia produktu
+DELETE ~/products/photo/{id} | Usunięcie własnego zdjęcia produktu
+POST ~/products/photo/{id}/restore | Przywrócenie własnego zdjęcia produktu
+GET /api/product-photos/{id} | Plik własnego zdjęcia produktu
 
 == Przeceny | ~/price-markdowns
 GET | Lista przecen

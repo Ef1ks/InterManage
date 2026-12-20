@@ -25,6 +25,7 @@ import { findProducts, useProductPrices } from '@/features/inventory/api'
 import { ArticlePriceHistory } from '@/features/inventory/ArticlePriceHistory'
 import { meaDocumentPath } from '@/features/mea/paths'
 import { PriceMarkdownButton } from '@/features/inventory/PriceMarkdownDialog'
+import { ProductPhoto } from '@/features/inventory/ProductPhoto'
 import { ArticleCodeFields, ArticleCodesCard } from '@/features/sales/ArticleCodes'
 import { ArticleUpcomingMea } from '@/features/sales/ArticleUpcomingMea'
 import { ArticleTaskButton } from '@/features/tasks/ArticleTaskButton'
@@ -333,6 +334,17 @@ function ChartBody({
   const chartHidden = target.kind === 'article' && chartHiddenSetting
   // Karta przypisanych kodów otwiera się przyciskiem przy polach ITM8 i EAN; wraca zamknięta przy innym artykule.
   const [codesOpen, setCodesOpen] = useState(false)
+  const photo =
+    target.kind === 'article' && article.data ? (
+      <ProductPhoto
+        storeId={storeId}
+        ean={article.data.ean}
+        itm8={article.data.itm8}
+        name={title(target, article.data)}
+        className="size-24"
+        editable
+      />
+    ) : null
   const codeFields =
     target.kind === 'article' ? (
       <>
@@ -424,7 +436,8 @@ function ChartBody({
       {inline ? (
         <div className="grid gap-2">
           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-            <div className="grid min-w-0 flex-1 basis-56 gap-1">
+            {photo}
+            <div className="grid min-w-0 flex-1 basis-40 gap-1">
               <h2 className="text-lg leading-snug font-semibold">{title(target, article.data)}</h2>
               {subtitle(target, article.data) && (
                 <p className="text-sm text-muted-foreground">{subtitle(target, article.data)}</p>
@@ -437,7 +450,8 @@ function ChartBody({
       ) : (
         <DialogHeader className="pr-8">
           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-            <div className="grid min-w-0 flex-1 basis-56 gap-1">
+            {photo}
+            <div className="grid min-w-0 flex-1 basis-40 gap-1">
               <DialogTitle className="text-lg leading-snug">{title(target, article.data)}</DialogTitle>
               <DialogDescription>{subtitle(target, article.data) || 'Statystyki artykułu'}</DialogDescription>
             </div>
