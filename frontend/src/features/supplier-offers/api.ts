@@ -120,6 +120,8 @@ export type OfferItem = {
   photoChecked: boolean
   photoUrl: string | null
   photoThumbnailUrl: string | null
+  /** Zapasowe źródło zdjęcia; puste = portal Grupy Muszkieterów. */
+  photoSource: 'OPEN_FOOD_FACTS' | null
 }
 
 export type OfferItemPage = {
@@ -140,7 +142,7 @@ export type OfferItemFilter = {
   senders: string[]
   cadencier: 'HIDE' | 'ALL' | 'ONLY'
   known: 'ALL' | 'KNOWN' | 'NEW'
-  deals: boolean
+  deals: 'ALL' | 'ONLY' | 'WITHOUT'
   sort: OfferSort
   descending: boolean
 }
@@ -213,7 +215,7 @@ export function useOfferItems(storeId: string, filter: OfferItemFilter) {
       const params = new URLSearchParams({
         cadencier: filter.cadencier,
         known: filter.known,
-        deals: String(filter.deals),
+        deals: filter.deals,
         sort: filter.sort,
         descending: String(filter.descending),
         page: String(pageParam),

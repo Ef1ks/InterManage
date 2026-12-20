@@ -1,8 +1,9 @@
 import { Stack, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 
 import { useDockInset } from '@/components/FloatingDock'
+import { ProductPhoto } from '@/components/ProductPhoto'
 import { SalesChart } from '@/components/SalesChart'
 import { Badge, Card, ErrorText, Loading, Muted, Row, SectionTitle, Tile } from '@/components/ui'
 import { useAuth } from '@/lib/auth'
@@ -71,7 +72,12 @@ function ArticleView({ storeId, itm8 }: { storeId: string; itm8: string }) {
           </Text>
         </Card>
       ) : (
-        <ArticleSummary article={data} dailySales={dailySales} deliveries={deliveries.data} />
+        <ArticleSummary
+          article={data}
+          dailySales={dailySales}
+          deliveries={deliveries.data}
+          photo={<ProductPhoto key={itm8} storeId={storeId} itm8={itm8} name={data.name ?? itm8} />}
+        />
       )}
 
       <Card>
@@ -149,10 +155,12 @@ function ArticleSummary({
   article,
   dailySales,
   deliveries,
+  photo,
 }: {
   article: SalesArticle
   dailySales: number | null
   deliveries: ArticleDelivery[] | undefined
+  photo: ReactNode
 }) {
   const t = useTheme()
   const promo = article.promoPrice != null
@@ -179,6 +187,8 @@ function ArticleSummary({
           {article.active === false && <Badge>Nieaktywny</Badge>}
         </View>
       </View>
+
+      {photo}
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Tile

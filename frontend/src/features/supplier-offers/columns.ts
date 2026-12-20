@@ -4,27 +4,64 @@ import type { OfferSort } from '@/features/supplier-offers/api'
 
 export type OfferColumn = 'price' | 'last' | 'difference' | 'rotation' | 'stock' | 'sale' | 'margin' | 'purchases'
 
-export const OFFER_COLUMNS: Record<OfferColumn, { label: string; title?: string; sort?: OfferSort; right?: boolean }> =
-  {
-    price: { label: 'Oferta', title: 'Najniższa cena netto za sztukę, zł', sort: 'NET_PRICE', right: true },
-    last: {
-      label: 'Ostatni zakup',
-      title: 'Cena netto za sztukę z naszej ostatniej dostawy, zł',
-      sort: 'LAST_PRICE',
-      right: true,
-    },
-    difference: { label: 'Różnica', title: 'Oferta wobec ostatniego zakupu', sort: 'DIFFERENCE', right: true },
-    rotation: {
-      label: 'Rotacja',
-      title: 'Sprzedaż na tydzień w dniach, gdy towar był na stanie',
-      sort: 'ROTATION',
-      right: true,
-    },
-    stock: { label: 'Stan', sort: 'STOCK', right: true },
-    sale: { label: 'Sprzedaż', title: 'Nasza cena sprzedaży brutto, zł', sort: 'SALE_PRICE', right: true },
-    margin: { label: 'Marża', title: 'Marża przy zakupie po cenie z oferty', sort: 'MARGIN', right: true },
-    purchases: { label: 'Zakupy sklepów', title: 'Ostatnie dostawy różnych dostawców z 6 miesięcy, netto zł' },
-  }
+/**
+ * Szerokości w rem sumują się tak, żeby cała tabela mieściła się obok menu od 1280 px. `wide`: kolumna tylko przy
+ * szerszej tabeli (na węższej te dane są w rozwinięciu wiersza).
+ */
+export const OFFER_COLUMNS: Record<
+  OfferColumn,
+  { label: string; title: string; width: string; sort?: OfferSort; right?: boolean; wide?: boolean }
+> = {
+  price: {
+    label: 'Oferta',
+    title: 'Najniższa cena netto za sztukę, zł',
+    width: 'w-[6.25rem]',
+    sort: 'NET_PRICE',
+    right: true,
+  },
+  last: {
+    label: 'Zakup',
+    title: 'Cena netto za sztukę z naszej ostatniej dostawy, zł',
+    width: 'w-[6.25rem]',
+    sort: 'LAST_PRICE',
+    right: true,
+  },
+  difference: {
+    label: 'Różnica',
+    title: 'Oferta wobec ostatniego zakupu',
+    width: 'w-[5rem]',
+    sort: 'DIFFERENCE',
+    right: true,
+  },
+  rotation: {
+    label: 'Rotacja',
+    title: 'Sprzedaż na tydzień w dniach, gdy towar był na stanie',
+    width: 'w-[5rem]',
+    sort: 'ROTATION',
+    right: true,
+  },
+  stock: { label: 'Stan', title: 'Nasz stan', width: 'w-[4rem]', sort: 'STOCK', right: true },
+  sale: {
+    label: 'Cena',
+    title: 'Nasza cena sprzedaży brutto za sztukę, zł',
+    width: 'w-[4.75rem]',
+    sort: 'SALE_PRICE',
+    right: true,
+  },
+  margin: {
+    label: 'Marża',
+    title: 'Marża przy zakupie po cenie z oferty',
+    width: 'w-[4.25rem]',
+    sort: 'MARGIN',
+    right: true,
+  },
+  purchases: {
+    label: 'Zakupy sklepów',
+    title: 'Ostatnie dostawy różnych dostawców z 6 miesięcy, netto zł',
+    width: 'w-[9rem]',
+    wide: true,
+  },
+}
 
 const DEFAULT_COLUMNS = Object.keys(OFFER_COLUMNS) as OfferColumn[]
 const STORAGE_KEY = 'intermanage.offerColumns'

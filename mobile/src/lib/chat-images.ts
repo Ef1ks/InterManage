@@ -9,11 +9,11 @@ const MAX_SIDE = 2048
 export const MAX_IMAGES = 10
 
 /** Zmniejsza zdjęcie i zapisuje jako JPEG 0,85 (WEBP nie wszędzie się zapisuje). */
-async function prepare(asset: ImagePicker.ImagePickerAsset, index: number): Promise<PickedImage> {
+async function prepare(asset: ImagePicker.ImagePickerAsset, index: number, maxSide: number): Promise<PickedImage> {
   const longer = Math.max(asset.width, asset.height)
   const context = ImageManipulator.manipulate(asset.uri)
-  if (longer > MAX_SIDE) {
-    context.resize(asset.width >= asset.height ? { width: MAX_SIDE } : { height: MAX_SIDE })
+  if (longer > maxSide) {
+    context.resize(asset.width >= asset.height ? { width: maxSide } : { height: maxSide })
   }
   const image = await context.renderAsync()
   const saved = await image.saveAsync({ compress: 0.85, format: SaveFormat.JPEG })
@@ -30,7 +30,11 @@ async function prepare(asset: ImagePicker.ImagePickerAsset, index: number): Prom
 /**
  * Zdjęcia z galerii (kilka naraz) albo z aparatu. {@code null}: brak zgody; pusta lista: pracownik zrezygnował.
  */
-export async function pickImages(source: 'library' | 'camera', limit: number): Promise<PickedImage[] | null> {
+export async function pickImages(
+  source: 'library' | 'camera',
+  limit: number,
+  maxSide = MAX_SIDE,
+): Promise<PickedImage[] | null> {
   const permission =
     source === 'camera'
       ? await ImagePicker.requestCameraPermissionsAsync()
@@ -47,7 +51,7 @@ export async function pickImages(source: 'library' | 'camera', limit: number): P
       ? await ImagePicker.launchCameraAsync(options)
       : await ImagePicker.launchImageLibraryAsync(options)
   if (result.canceled) return []
-  return Promise.all(result.assets.slice(0, limit).map(prepare))
+  return Promise.all(result.assets.slice(0, limit).map((asset, index) => prepare(asset, index, maxSide)))
 }
 
 /** Logo grupy: środek zdjęcia jako kwadrat 256 px (jak w przeglądarce, łącze sklepu jest wolne). {@code null}: brak zgody. */

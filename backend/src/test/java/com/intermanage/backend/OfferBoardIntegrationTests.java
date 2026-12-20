@@ -179,7 +179,10 @@ class OfferBoardIntegrationTests {
                 .andExpect(jsonPath("$.items[1].reference.own").value(true))
                 .andExpect(jsonPath("$.items[1].difference").value(-25.0))
                 .andExpect(jsonPath("$.items[1].deal").value(true));
-        items(employee, "deals", "true").andExpect(jsonPath("$.total").value(1));
+        items(employee, "deals", "ONLY").andExpect(jsonPath("$.total").value(1));
+        items(employee, "deals", "WITHOUT").andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.deals").value(1))
+                .andExpect(jsonPath("$.items[0].deal").value(false));
         items(employee, "known", "NEW").andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].name").value("Herbata czarna"));
         items(owner, "sort", "NAME").andExpect(jsonPath("$.items[0].stores[0].accessible").value(true));
@@ -250,7 +253,8 @@ class OfferBoardIntegrationTests {
         product(store, storeImport, "2", 2, "AROMAT 12G", "7", "1.25", "2.50", "010101");
         product(store, storeImport, "3", 3, "NAPOJ 0,5L", "7", "2.00", "3.50", "010101");
         offer(sender, Instant.now(), unit(1, "Piwo Puszka /4*0.5L/", "szt.", "2.40", 24),
-                unit(2, "Aromat 12G A'24", "szt", "24.00", 1), unit(3, "Napój Przecena Termin", "szt", "0.50", 6));
+                unit(2, "Aromat 12G A'24", "szt", "24.00", 1), unit(3, "Napój Przecena Termin", "szt", "0.50", 6),
+                unit(4, "Zupa Przecena Termin 12.01", "szt", "1.50", 6));
 
         items(owner, "sort", "NAME")
                 .andExpect(jsonPath("$.items[0].offers[0].piecePrice").value(1.0))
@@ -268,6 +272,10 @@ class OfferBoardIntegrationTests {
                 .andExpect(jsonPath("$.items[2].difference").value(-20.0))
                 .andExpect(jsonPath("$.items[2].article.stock").value(20))
                 .andExpect(jsonPath("$.items[2].article.salePrice").value(4.5));
+        // Przecena hurtowni liczy się także bez naszej ceny do porównania.
+        items(owner, "deals", "ONLY").andExpect(jsonPath("$.total").value(4));
+        items(owner, "query", "zupa").andExpect(jsonPath("$.items[0].deal").value(true));
+        items(owner, "deals", "WITHOUT").andExpect(jsonPath("$.total").value(0));
     }
 
     @Test

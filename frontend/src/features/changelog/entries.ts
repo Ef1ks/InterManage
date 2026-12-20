@@ -48,8 +48,26 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
+        topic: 'Magazyn i produkty',
+        text: 'Karta artykułu pokazuje zdjęcie produktu. Gdy go nie ma albo jest złe, wgraj własne: kliknij „Dodaj zdjęcie” albo upuść plik na miniaturę. Widzą je wszystkie sklepy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Karta artykułu',
+        text: 'Zdjęcie produktu na karcie artykułu: zrobisz je aparatem albo wybierzesz z galerii, a poprzednie można przywrócić.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
         topic: 'Oferty hurtowni',
-        text: 'Filtr „Na przecenie” pokazuje towary dużo tańsze od naszej ostatniej dostawy. Towary z cadencier są ukryte, chyba że hurtownia ma je o co najmniej 15% taniej niż baza; oba progi zmienisz w ustawieniach.',
+        text: 'Towary bez zdjęcia w gazetce i katalogu dostają je stopniowo z Open Food Facts.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Oferty hurtowni',
+        text: 'Filtr przecen: tylko towary na przecenie (dużo tańsze od naszej ostatniej dostawy albo oznaczone tak przez hurtownię) lub lista bez nich. Towary z cadencier są ukryte, chyba że hurtownia ma je o co najmniej 15% taniej niż baza; oba progi zmienisz w ustawieniach.',
       },
       {
         kind: 'fixed',

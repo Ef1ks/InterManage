@@ -57,7 +57,7 @@ export function OfferQuantity({
       <div className="inline-flex items-center rounded-lg border bg-background">
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
           aria-label={quantity <= step ? `Wyjmij z koszyka: ${name}` : `Mniej: ${name}`}
           onClick={() => set(quantity - step)}
         >
@@ -74,11 +74,11 @@ export function OfferQuantity({
             if (event.key === 'Enter') event.currentTarget.blur()
             if (event.key === 'Escape') setDraft(null)
           }}
-          className="h-8 w-14 bg-transparent text-center text-sm font-medium tabular-nums outline-none focus-visible:bg-muted"
+          className="h-7 w-10 bg-transparent text-center text-sm font-medium tabular-nums outline-none focus-visible:bg-muted"
         />
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
           disabled={disabled}
           aria-label={`Więcej: ${name}`}
           onClick={() => set(quantity + step)}

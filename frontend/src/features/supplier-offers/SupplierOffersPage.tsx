@@ -51,6 +51,12 @@ const CADENCIER: { value: OfferItemFilter['cadencier']; label: string }[] = [
   { value: 'ONLY', label: 'Tylko cadencier' },
 ]
 
+const DEALS: { value: OfferItemFilter['deals']; label: string }[] = [
+  { value: 'ALL', label: 'Każda cena' },
+  { value: 'ONLY', label: 'Na przecenie' },
+  { value: 'WITHOUT', label: 'Bez przecen' },
+]
+
 const SORTS = new Set<string>(['NAME', ...Object.values(OFFER_COLUMNS).flatMap((column) => column.sort ?? [])])
 
 /** Kolumny, które po pierwszym kliknięciu mają sens od najmniejszej wartości; reszta idzie od największej. */
@@ -233,7 +239,7 @@ function OfferItems({ storeId, list }: { storeId: string; list: SupplierOfferLis
     senders: params.getAll('hurtownia').filter((id) => list.senders.some((sender) => sender.id === id)),
     cadencier: CADENCIER.find((option) => option.value === params.get('cadencier'))?.value ?? 'HIDE',
     known: KNOWN.find((option) => option.value === params.get('towary'))?.value ?? 'ALL',
-    deals: params.get('przecena') === 'tak',
+    deals: DEALS.find((option) => option.value === params.get('przecena'))?.value ?? 'ALL',
     sort: sortParam && SORTS.has(sortParam) ? (sortParam as OfferSort) : 'ROTATION',
     descending: params.get('kierunek') !== 'rosnaco',
   }
@@ -263,7 +269,7 @@ function OfferItems({ storeId, list }: { storeId: string; list: SupplierOfferLis
     filter.nomenclatures.length > 0 ||
     filter.senders.length > 0 ||
     filter.known !== 'ALL' ||
-    filter.deals ||
+    filter.deals !== 'ALL' ||
     filter.cadencier !== 'HIDE'
   const clear = () => {
     setQuery('')
@@ -303,14 +309,16 @@ function OfferItems({ storeId, list }: { storeId: string; list: SupplierOfferLis
           value={filter.cadencier}
           onChange={(value) => update({ cadencier: value === 'HIDE' ? null : value })}
         />
-        <Button
-          variant={filter.deals ? 'default' : 'outline'}
-          aria-pressed={filter.deals}
-          title={`Tańsze o co najmniej ${list.settings.dealPercent}% niż nasza ostatnia dostawa`}
-          onClick={() => update({ przecena: filter.deals ? null : 'tak' })}
-        >
-          Na przecenie{first && ` (${countFormat.format(first.deals)})`}
-        </Button>
+        <SegmentedField
+          label="Przecena"
+          options={DEALS.map((option) =>
+            option.value === 'ONLY' && first
+              ? { ...option, label: `${option.label} (${countFormat.format(first.deals)})` }
+              : option,
+          )}
+          value={filter.deals}
+          onChange={(value) => update({ przecena: value === 'ALL' ? null : value })}
+        />
         {filtered && (
           <Button variant="ghost" onClick={clear}>
             Wyczyść filtry
@@ -359,7 +367,9 @@ function OfferItems({ storeId, list }: { storeId: string; list: SupplierOfferLis
           )}
         </Card>
       ) : (
-        <Card className={cn('py-0 transition-opacity duration-150', items.isPlaceholderData && 'opacity-60')}>
+        <Card
+          className={cn('overflow-clip py-0 transition-opacity duration-150', items.isPlaceholderData && 'opacity-60')}
+        >
           <OfferTable
             storeId={storeId}
             items={rows}
