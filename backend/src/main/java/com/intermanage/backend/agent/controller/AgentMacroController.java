@@ -50,6 +50,7 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/mea-codes         {codes, agentId?} wpisz kody MEA (z listy do wpisania)
  * POST /api/stores/{storeId}/agent-macros/plu-codes        {items: [{ean, deposit?}], section, labelFormat, pluType,
  *                                                       shelfLifeDays?, agentId?} kody PLU dla nowych kodów 24
+ * POST /api/stores/{storeId}/agent-macros/stock-transfer  {items: [{ean, quantity}], agentId?} przeniesienie stanów
  * POST /api/stores/{storeId}/agent-macros/deposits        {items: [{ean, deposit}], agentId?} same kaucje
  * POST /api/stores/{storeId}/agent-macros/pro-import        {files: [{code, name, dateFrom, dateTo, path}], agentId?}
  *                                                       ceny promocji z plików .PRO zapisanych w folderze sklepu
@@ -186,6 +187,14 @@ public class AgentMacroController {
             @Valid @RequestBody AgentMacroApi.DepositsRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return macros.deposits(storeId, request, principal.getId());
+    }
+
+    @PostMapping("/stock-transfer")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job stockTransfer(@PathVariable UUID storeId,
+            @Valid @RequestBody AgentMacroApi.StockTransferRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macros.stockTransfer(storeId, request, principal.getId());
     }
 
     @PostMapping("/pro-import")

@@ -25,5 +25,7 @@ public enum AiFeature {
     /** Asystent AI: odpowiedzi na pytania o sprzedaż, zakupy i marżę przez narzędzia aplikacji. */
     ASSISTANT,
     /** Kalendarz sezonowości warzyw i owoców: rodzaje z całej gamy, ich sezon i trwałość. */
-    PRODUCE_CALENDAR
+    PRODUCE_CALENDAR,
+    /** Okazje cenowe: uzasadnienie, dlaczego na artykule można podnieść cenę albo kupić go taniej. */
+    PRICE_OPPORTUNITIES
 }

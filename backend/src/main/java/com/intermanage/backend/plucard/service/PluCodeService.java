@@ -170,8 +170,11 @@ public class PluCodeService {
         if (replace && scale == null) {
             throw ApiException.conflict("Artykuł " + product.getName() + " nie ma kodu 24 z kodem PLU do usunięcia");
         }
-        if (!replace && scale != null && blank(body.composition()) == null && blank(body.producer()) == null
-                && blank(body.storage()) == null && article(storeId, product).pluCode() != null) {
+        // Artykuł ma już kod PLU: zmieniają się tylko teksty i termin Karty PLU, bez jednostki i typu (wyrób na sztuki
+        // ma PLU typu 1, którego makro na wagę by nie zostawiło).
+        boolean textsOnly = !replace && scale != null && article(storeId, product).pluCode() != null;
+        if (textsOnly && blank(body.composition()) == null && blank(body.producer()) == null
+                && blank(body.storage()) == null && body.shelfLifeDays() == null) {
             // Makro niczego by nie zmieniło; tak samo wygląda „od nowa” zatwierdzone w programie, który go nie zna.
             throw ApiException.conflict("Artykuł " + product.getName() + " ma już kod PLU. Usunięcie i założenie od "
                     + "nowa zatwierdź w przeglądarce");
@@ -190,7 +193,7 @@ public class PluCodeService {
                 blank(PluText.composition(body.composition(), null)),
                 blank(PluText.clean(body.producer(), PluText.PRODUCER_LENGTH)),
                 blank(PluText.clean(body.storage(), PluText.STORAGE_LENGTH)), body.shelfLifeDays(),
-                replace, users.getReferenceById(userId)));
+                replace, textsOnly, users.getReferenceById(userId)));
     }
 
     /** Zlecenia kodów PLU sklepu po kolei: to samo nie pójdzie do dwóch makr. */
@@ -288,7 +291,10 @@ public class PluCodeService {
         if (cards.isEmpty()) {
             return;
         }
-        String title = cards.size() == 1 ? "Kod PLU · " + cards.getFirst().name() : "Kody PLU (" + cards.size() + ")";
+        boolean textsOnly = cards.stream().allMatch(PluCardMacro.Card::textsOnly);
+        String title = cards.size() == 1
+                ? (textsOnly ? "Karta PLU · " : "Kod PLU · ") + cards.getFirst().name()
+                : (textsOnly ? "Karty PLU (" : "Kody PLU (") + cards.size() + ")";
         AgentMacroApi.Job job = macros.pluCards(storeId, title, PluCardMacro.buildAll(cards), cards.size(),
                 sent.getFirst().getCreatedBy().getId());
         sent.forEach(request -> request.sent(job.id()));
@@ -302,7 +308,7 @@ public class PluCodeService {
         return new PluCardMacro.Card(request.getScaleEan(), product.getName(), request.getComposition(),
                 request.getProducer(), request.getStorage(), request.getShelfLifeDays(), section.number(),
                 section.labelFormat(), extraCode ? cardEan : null, extraCode ? product.getItm8() : null,
-                request.isReplacePlu());
+                request.isReplacePlu(), request.isTextsOnly());
     }
 
     /** Kody 24 rozliczone po makrze dopięcia: grupy, które na nie czekały, mogą ruszyć z makrem Karty PLU. */

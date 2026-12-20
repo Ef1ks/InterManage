@@ -135,6 +135,17 @@ public final class AgentMacroApi {
         }
     }
 
+    /** Przeniesienie stanów z tabeli: ilość na minusie schodzi ze stanu, na plusie na niego wchodzi. */
+    public record StockTransferRequest(
+            @NotNull @Size(min = 2, max = 300, message = "Przeniesienie ma od 2 do 300 pozycji") @Valid
+            List<@NotNull StockTransferItem> items, UUID agentId) {
+    }
+
+    public record StockTransferItem(
+            @NotNull @Pattern(regexp = "\\d{1,13}", message = "Nieprawidłowy EAN") String ean,
+            @NotNull BigDecimal quantity) {
+    }
+
     /** EAN (tylko cyfry: idzie do linii makra) i kod kaucji ({@code null} = bez kaucji). */
     public record EanDeposit(
             @NotNull @Pattern(regexp = "\\d{8,14}", message = "Nieprawidłowy EAN") String ean,

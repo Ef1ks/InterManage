@@ -236,6 +236,7 @@ class AssistantIntegrationTests {
     @Test
     void everyReportHasAddressAndSummary() {
         UUID store = UUID.fromString(storeId);
+        UUID user = jdbc.queryForObject("select id from users where username = 'wlasciciel'", UUID.class);
         Map<AssistantReports.Kind, String> expected = Map.of(
                 AssistantReports.Kind.PERIOD_SALES, "/raporty/sprzedaz-okresu?okres=wlasny&od=" + day + "&do="
                         + day.plusDays(1) + "&podzial=tygodnie",
@@ -244,19 +245,20 @@ class AssistantIntegrationTests {
                         + day.plusDays(1),
                 AssistantReports.Kind.DELIVERY_CHECK, "/raporty/za-niskie-marze?okres=7&anomalia=drozej",
                 AssistantReports.Kind.PROTOCOLS, "/raporty/protokoly?okres=wlasny&od=" + day + "&do="
-                        + day.plusDays(1) + "&protokol=likwidacje&grupuj=artykul");
+                        + day.plusDays(1) + "&protokol=likwidacje&grupuj=artykul",
+                AssistantReports.Kind.PRICE_OPPORTUNITIES, "/raporty/okazje-cenowe?dni=60");
         expected.forEach((kind, path) -> {
-            AssistantReports.Opened opened = reports.open(store, request(kind));
+            AssistantReports.Opened opened = reports.open(store, user, request(kind));
             assertThat(opened.report().path()).isEqualTo(path);
             assertThat(opened.report().details()).isNotBlank();
             assertThat(opened.summary()).isNotEmpty();
         });
-        assertThat(reports.open(store, request(AssistantReports.Kind.PERIOD_SALES)).summary())
+        assertThat(reports.open(store, user, request(AssistantReports.Kind.PERIOD_SALES)).summary())
                 .containsEntry("saleGross", new BigDecimal("159.96"));
         // Bez listy cadencier i bez takiego dostawcy model dostaje powód, a nie pusty raport.
-        assertThatThrownBy(() -> reports.open(store, request(AssistantReports.Kind.ZERO_STOCK)))
+        assertThatThrownBy(() -> reports.open(store, user, request(AssistantReports.Kind.ZERO_STOCK)))
                 .hasMessageContaining("cadencier");
-        assertThatThrownBy(() -> reports.open(store, request(AssistantReports.Kind.SUPPLIER_TURNOVER)))
+        assertThatThrownBy(() -> reports.open(store, user, request(AssistantReports.Kind.SUPPLIER_TURNOVER)))
                 .hasMessageContaining("nie ma dostawcy");
     }
 
@@ -407,7 +409,7 @@ class AssistantIntegrationTests {
         assertThat(tools.findValuesAsString("name")).containsExactlyInAnyOrder("find_articles", "find_nomenclature",
                 "find_in_other_stores", "check_code", "propose_code_link", "propose_promo_codes",
                 "propose_new_article", "propose_plu_code", "propose_promotions", "propose_sale_fix",
-                "ask_choice");
+                "propose_stock_transfer", "ask_choice");
 
         // Rozmowa innej osoby jest niewidoczna.
         String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
@@ -605,6 +607,87 @@ class AssistantIntegrationTests {
         for (String text : List.of(reply, contents.toString())) {
             assertThat(text).doesNotContain("UKRYTY", hiddenNumber, "99000555", other);
         }
+    }
+
+    /**
+     * Przeniesienie kodu ze złego artykułu: bez zgody osoby propozycji nie ma, z nią jest, także gdy kod dopięło tam
+     * wcześniej zlecenie z asystenta, a multikody sklepu jeszcze go tam mają.
+     */
+    @Test
+    void codeMovesFromOtherArticle() throws Exception {
+        String wrong = "0000003662646";
+        String right = "0000006701314";
+        String ean = "5902768673432";
+        addProduct(storeId, wrong, "5902768673012", "POMIDOR DAKTYLOWY KL1-SZT 500G");
+        addProduct(storeId, right, "5902768673029", "POMIDOR DAKTYLOWY ESP");
+        String old = JsonPath.read(mvc.perform(post(links("")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itm8\":\"" + wrong + "\",\"ean\":\"" + ean + "\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        mvc.perform(post(links("/" + old + "/done")).cookie(owner).with(csrf())).andExpect(status().isOk());
+        multicode(storeId, wrong, ean);
+
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[{"functionCall":{"name":"propose_code_link","args":{
+                          "itm8":"6701314","ean":"5902768673432"}}}]}"""),
+                response("""
+                        {"role":"model","parts":[{"functionCall":{"name":"propose_code_link","args":{
+                          "itm8":"6701314","ean":"5902768673432","move":true}}}]}"""),
+                response("""
+                        {"role":"model","parts":[{"text":"Zatwierdź dopięcie."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Usunąłem kod, przypnij\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.codeProposals", hasSize(1)))
+                .andExpect(jsonPath("$.answer.codeProposals[0].itm8").value(right))
+                .andExpect(jsonPath("$.answer.codeProposals[0].movedFrom").value(
+                        org.hamcrest.Matchers.containsString(wrong)))
+                .andExpect(jsonPath("$.answer.codeProposals[0].link").doesNotExist());
+        assertThat(toolResponse(lastContents(), 2, 0).path("error").asString()).contains("move = true");
+
+        String code = "{\"codes\":[{\"itm8\":\"" + right + "\",\"ean\":\"" + ean + "\"%s}]}";
+        mvc.perform(post(links("/batch")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(code.formatted(""))).andExpect(status().isConflict());
+        mvc.perform(post(links("/batch")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(code.formatted(",\"moved\":true")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].itm8").value(right))
+                .andExpect(jsonPath("$[0].status").value("WAITING"));
+    }
+
+    /** Artykuł założony po raporcie kartoteki: asystent go widzi i dopina do niego kod po jego EAN-ie. */
+    @Test
+    void codesAreLinkedToArticleCreatedAfterCatalogReport() throws Exception {
+        jdbc.update("""
+                insert into product_drafts (id, store_id, ean, name, brand, file_name, created_at)
+                values (gen_random_uuid(), ?::uuid, '5902768673111', 'POMIDOR NOWY 500G', 'ESP', 'nowy.txt', now())""",
+                storeId);
+        when(model.generate(any())).thenReturn(
+                response("""
+                        {"role":"model","parts":[{"functionCall":{"name":"find_articles","args":{
+                          "query":"pomidor nowy"}}}]}"""),
+                response("""
+                        {"role":"model","parts":[
+                          {"functionCall":{"name":"propose_code_link","args":{
+                            "itm8":"5902768673111","ean":"5902768673432"}}},
+                          {"functionCall":{"name":"propose_promo_codes","args":{
+                            "code":"5902768673111","percents":[30]}}}]}"""),
+                response("""
+                        {"role":"model","parts":[{"text":"Zatwierdź dopięcie."}]}"""));
+        mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Dopnij 5902768673432 do pomidora nowego\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.codeProposals", hasSize(2)))
+                .andExpect(jsonPath("$.answer.codeProposals[0].newArticle").value(true))
+                .andExpect(jsonPath("$.answer.codeProposals[0].itm8").value("5902768673111"));
+        assertThat(toolResponse(lastContents(), 2, 0).path("result").path("newArticles").path(0).path("ean").asString())
+                .isEqualTo("5902768673111");
+        mvc.perform(post(links("/batch")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codes\":[{\"itm8\":\"5902768673111\",\"ean\":\"5902768673432\"}]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].newArticle").value(true))
+                .andExpect(jsonPath("$[0].status").value("WAITING"));
     }
 
     /**

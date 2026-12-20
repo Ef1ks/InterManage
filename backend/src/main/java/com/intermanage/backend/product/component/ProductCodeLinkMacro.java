@@ -26,6 +26,10 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * „Utworzyć zapis?”. Kod, który już jest na liście kodów, nie jest wpisywany drugi raz. Inne pytanie niż „Utworzyć
  * zapis?” (np. „Czy zachować wpis?”, czyli zmiana istniejącego kodu) kończy artykuł bez zapisu.
  *
+ * <p>Kod przenoszony z innego artykułu ({@link Release}) makro najpierw tam usuwa: karta po tym kodzie, „Kod EAN13”,
+ * a gdy to kod priorytetowy, priorytet dostaje inny kod artykułu albo, gdy innego nie ma, nowy losowy EAN z jednostką przenoszonego.
+ * Potem wiersz kodu, Usuń, „Czy usunąć wpis?” = Tak, Powrót i ZER. Pusta karta = kod jest już wolny.
+ *
  * <p>Na końcu oczekujące etykiety i wysłanie cen na kasy (jak {@link PendingLabelsMacro}), żeby kasa czytała nowy kod
  * od razu. Wynik każdego kodu to linia w podsumowaniu ({@link #outcomes}).
  */
@@ -75,6 +79,11 @@ public final class ProductCodeLinkMacro {
     private static final String EAN_PACK = "txnZ08_Conditionnement_TxtBox";
     private static final String EAN_FACTOR = "txnZ09_Coefficient_TxtBox";
     private static final String EAN_APPROVE = "btnB4_Valider_LnkBouton";
+    /** Pole „Priorytetowy” i „Usuń” na Karcie EAN (skan 19.12.2026); bez nich makro pomija kod z powodem. */
+    private static final String EAN_PRIORITY = "chkZ04_Prioritaire_CheckBox1";
+    private static final String EAN_DELETE = "btnB2_Supprimer_LnkBouton";
+    private static final String DELETE_QUESTION = "usun";
+    private static final String CHECK_DIGIT_QUESTION = "kontroln";
     private static final String CREATE_QUESTION = "Utworzy";
     private static final String KEEP_QUESTION = "zachowa";
 
@@ -101,8 +110,24 @@ public final class ProductCodeLinkMacro {
         }
     }
 
-    /** Artykuł z EAN-em priorytetowym, po którym otwiera się jego karta, i kody do dopięcia. */
-    public record Item(String itm8, String priorityEan, String name, List<Code> codes) {
+    /**
+     * Artykuł z EAN-em priorytetowym, po którym otwiera się jego karta, i kody do dopięcia. {@code newArticle}:
+     * świeżo założony, ITM8 nieznany ({@code itm8} to jego EAN), więc kartę sprawdza się po EAN-ie. {@code release}:
+     * artykuł, z którego kod (wtedy jeden) się przenosi; puste = kod jest wolny.
+     */
+    public record Item(String itm8, String priorityEan, String name, List<Code> codes, boolean newArticle,
+            Release release) {
+
+        public Item(String itm8, String priorityEan, String name, List<Code> codes) {
+            this(itm8, priorityEan, name, codes, false, null);
+        }
+    }
+
+    /**
+     * Artykuł, z którego makro najpierw usuwa kod: {@code otherCodes} to jego inne kody (kandydaci na priorytetowy),
+     * {@code spareEan} nowy kod, gdy żadnego z nich w Mercalys nie ma.
+     */
+    public record Release(String itm8, String name, List<String> otherCodes, String spareEan) {
     }
 
     public enum Outcome {
@@ -165,8 +190,12 @@ public final class ProductCodeLinkMacro {
         String clear = "czysc-" + card;
         List<String> out = new ArrayList<>();
         out.add(MacroSteps.step("artykuł " + card + ", kody " + String.join(", ", codes)));
-        out.add("# " + number + "/" + count + ": " + item.name() + " (ITM8 " + card + ", EAN " + priority + "), kody "
-                + String.join(", ", codes));
+        out.add("# " + number + "/" + count + ": " + item.name() + " (" + (item.newArticle() ? "nowy" : "ITM8 " + card)
+                + ", EAN " + priority + "), kody " + String.join(", ", codes));
+        String end = "koniec-" + card;
+        if (item.release() != null) {
+            out.addAll(release(item.release(), codes.getFirst(), card, end));
+        }
         out.add(web("WEBWAIT", CARD_EAN, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBKEY", CARD_EAN, "^a" + priority + "{Enter}"));
         // Pytanie o historię albo komunikat o kodach CN wstrzymują wczytanie karty: brak nazwy rozstrzyga się po nich.
@@ -192,7 +221,8 @@ public final class ProductCodeLinkMacro {
         out.add(web("WEBIFVALUE", CARD_NAME, "\\S", emptyCard, ROW_TIMEOUT_MS));
         // Kod z kartoteki bywa dodatkowym kodem artykułu: karta sprawdza się po ITM8, a kod priorytetowy to ten, który
         // karta pokazuje w „Kod EAN13” (test 17.12.2026: karta po 5901483087814 pokazała 5901483001032).
-        out.add(web("WEBIFVALUE", CARD_ITM8, "^0*" + card + "$", otherEan, ROW_TIMEOUT_MS));
+        out.add(item.newArticle() ? web("WEBIFVALUE", CARD_EAN, "^0*" + priority + "$", otherEan, ROW_TIMEOUT_MS)
+                : web("WEBIFVALUE", CARD_ITM8, "^0*" + card + "$", otherEan, ROW_TIMEOUT_MS));
         out.add(web("WEBREAD", CARD_EAN, PRIORITY_VAR, "^\\s*\\d{8,13}\\s*$", ROW_TIMEOUT_MS));
         out.add(web("WEBWAIT", EAN_CODES, "", PAGE_TIMEOUT_MS));
         out.add(web("WEBCLICK", EAN_CODES));
@@ -214,7 +244,8 @@ public final class ProductCodeLinkMacro {
         out.addAll(notes(noArticle, NO_ARTICLE, codes, null));
         out.add(jump(clear, ""));
         out.add("LABEL|" + otherEan);
-        out.addAll(notes(otherEan, SKIPPED, codes, "po kodzie " + priority + " otwiera się karta z innym ITM8 niż " + card));
+        out.addAll(notes(otherEan, SKIPPED, codes, "po kodzie " + priority + " otwiera się karta "
+                + (item.newArticle() ? "z innym EAN-em" : "z innym ITM8 niż " + card)));
         out.add(jump(clear, ""));
         out.add("LABEL|" + noCn);
         out.add("WEBDIALOG|" + ALERT + "|CN;GTU;Split;stawk|Fermer|" + AFTER_CONFIRM_MS);
@@ -233,14 +264,168 @@ public final class ProductCodeLinkMacro {
         out.add("LABEL|" + menu);
         out.addAll(openCard());
 
-        // ZER. po artykule (na pustej karcie jest wyłączony).
         out.add("LABEL|" + clear);
-        String empty = "pusta-" + card;
-        out.add(web("WEBIFVALUE", CARD_NAME, "\\S", empty, EMPTY_CARD_MS));
-        out.add(web("WEBCLICK", RESET));
-        out.add(web("WEBVALUE", CARD_NAME, "^$", PAGE_TIMEOUT_MS));
-        out.add("LABEL|" + empty);
+        out.addAll(clearCard("pusta-" + card));
+        out.add("LABEL|" + end);
         return out;
+    }
+
+    /** ZER. po artykule (na pustej karcie jest wyłączony). */
+    private static List<String> clearCard(String empty) {
+        return List.of(
+                web("WEBIFVALUE", CARD_NAME, "\\S", empty, EMPTY_CARD_MS),
+                web("WEBCLICK", RESET),
+                web("WEBVALUE", CARD_NAME, "^$", PAGE_TIMEOUT_MS),
+                "LABEL|" + empty);
+    }
+
+    /**
+     * Usunięcie kodu ze starego artykułu. Karta otwiera się po samym kodzie, więc Mercalys mówi, czyj jest teraz.
+     * Kod wolny albo już przy artykule docelowym ({@code target}) przechodzi do dopięcia, a każda przeszkoda to wpis
+     * z powodem i przeskok do {@code end}.
+     */
+    private static List<String> release(Release release, String ean, String target, String end) {
+        String from = key(release.itm8());
+        String id = from + "-" + ean;
+        String history = "stary-historia-" + id;
+        String alert = "stary-cn-" + id;
+        String otherAlert = "stary-komunikat-" + id;
+        String noCn = "stary-brak-cn-" + id;
+        String ready = "stary-karta-" + id;
+        String foreign = "stary-inny-" + id;
+        String stranger = "stary-obcy-" + id;
+        String delete = "stary-usun-" + id;
+        String noPriority = "stary-brak-priorytetu-" + id;
+        String notSaved = "stary-bez-zapisu-" + id;
+        String noDelete = "stary-brak-usun-" + id;
+        String deleted = "stary-usuniety-" + id;
+        String gone = "stary-nie-ma-" + id;
+        String free = "stary-wolny-" + id;
+        String leave = "stary-wyjscie-" + id;
+        String menu = "stary-menu-" + id;
+        String failed = "stary-koniec-" + id;
+        List<String> codes = List.of(ean);
+        List<String> out = new ArrayList<>();
+        out.add("# Kod " + ean + " przeniesiony z: " + release.name() + " (ITM8 " + from + ")");
+        out.add(web("WEBWAIT", CARD_EAN, "", PAGE_TIMEOUT_MS));
+        out.add(web("WEBKEY", CARD_EAN, "^a" + ean + "{Enter}"));
+        out.add(web("WEBIFVALUE", CARD_NAME, "\\S", history, LOAD_TIMEOUT_MS));
+        out.add("LABEL|" + history);
+        // Kod tylko w historii albo pusta karta: usunięty wcześniej ręcznie.
+        out.add("IFDIALOG|" + DIALOG + "|" + HISTORY_QUESTION + "|Non|" + alert + "|" + HISTORY_DIALOG_MS);
+        out.add(jump(free, ""));
+        out.add("LABEL|" + alert);
+        out.add("WEBIFSEEN|" + ALERT + "|Fermer|" + ready + "|" + CN_ALERT_MS);
+        out.add("IFDIALOG|" + ALERT + "|Kody CN|Fermer|" + otherAlert + "|" + CN_STEP_MS);
+        out.add(web("WEBIFVALUE", CARD_NAME, "\\S", free, LOAD_TIMEOUT_MS));
+        out.addAll(enterCn(noCn));
+        out.addAll(saveCard(noCn));
+        out.add("LABEL|" + ready);
+        out.add(web("WEBIFVALUE", CARD_NAME, "\\S", free, ROW_TIMEOUT_MS));
+        out.add(web("WEBIFVALUE", CARD_ITM8, "^0*" + from + "$", foreign, ROW_TIMEOUT_MS));
+        out.add(web("WEBCLICK", EAN_CODES));
+        out.add(web("WEBWAIT", EAN_DETAIL, "", PAGE_TIMEOUT_MS));
+        out.add(web("WEBIFDBLROW", GRID, ean, gone, LOAD_TIMEOUT_MS));
+        out.add(web("WEBVALUE", EAN_DETAIL, "^0*" + ean + "$", PAGE_TIMEOUT_MS));
+        out.add(web("WEBIFSEEN", EAN_DELETE, noDelete, ROW_TIMEOUT_MS));
+        out.add(web("WEBIFSEEN", EAN_PRIORITY, noPriority, ROW_TIMEOUT_MS));
+        out.add(web("WEBIFVALUE", EAN_PRIORITY, "^tak$", delete, 1000));
+
+        // Nowy kod dostaje jednostkę sprzedaży przenoszonego (sztuki; numeru sztuk w Mercalys nie znamy).
+        out.add(web("WEBREAD", EAN_UNIT, UNIT_VAR, "^\\s*\\d+\\s*$", PAGE_TIMEOUT_MS));
+        // Kod priorytetowy: priorytet na pierwszy inny kod z listy, a bez innego na nowy losowy.
+        for (String other : release.otherCodes()) {
+            String next = "stary-nie-" + id + "-" + other;
+            out.add(web("WEBIFDBLROW", GRID, other, next, 500));
+            out.add(web("WEBVALUE", EAN_DETAIL, "^0*" + other + "$", PAGE_TIMEOUT_MS));
+            out.addAll(makePriority(notSaved));
+            out.add(jump(delete, ""));
+            out.add("LABEL|" + next);
+        }
+        String noHistory = "stary-nowy-" + id;
+        out.add(web("WEBKEY", EAN_DETAIL, "^a" + release.spareEan() + "{Tab}"));
+        out.add(dialog("WEBDIALOG", CHECK_DIGIT_QUESTION, "Oui", AFTER_CONFIRM_MS));
+        out.add("IFDIALOG|" + DIALOG + "|" + HISTORY_QUESTION + "|Non|" + noHistory + "|500");
+        out.add("LABEL|" + noHistory);
+        out.add(web("WEBKEY", EAN_UNIT, "^a%" + UNIT_VAR + "%{Tab}"));
+        out.add(web("WEBVALUE", EAN_UNIT, "^\\s*0*%" + UNIT_VAR + "%\\s*$", LOAD_TIMEOUT_MS));
+        out.addAll(makePriority(notSaved));
+
+        out.add("LABEL|" + delete);
+        out.add(web("WEBWAIT", EAN_DETAIL, "", PAGE_TIMEOUT_MS));
+        out.add(web("WEBDBLROW", GRID, ean, LOAD_TIMEOUT_MS));
+        out.add(web("WEBVALUE", EAN_DETAIL, "^0*" + ean + "$", PAGE_TIMEOUT_MS));
+        // Usunięcie priorytetowego kodu zostawiłoby artykuł bez priorytetu.
+        out.add(web("WEBIFVALUE", EAN_PRIORITY, "^nie$", notSaved, LOAD_TIMEOUT_MS));
+        out.add(web("WEBCLICK", EAN_DELETE));
+        out.add("IFDIALOG|" + DIALOG + "|" + DELETE_QUESTION + "|Oui|" + noDelete + "|" + LOAD_TIMEOUT_MS);
+        out.add("SLEEP|" + AFTER_CONFIRM_MS);
+        out.add("WEBIFSEEN|" + ALERT + "|Fermer|" + deleted + "|" + CN_ALERT_MS);
+        out.add("LABEL|" + noDelete);
+        out.add("WEBDIALOG|" + ALERT + "|*|Fermer|" + CN_STEP_MS);
+        out.addAll(notes(noDelete, SKIPPED, codes, "nie udało się usunąć kodu z artykułu " + release.name()
+                + " (ITM8 " + from + "), usuń go ręcznie i ponów"));
+        out.add(jump(leave, ""));
+
+        out.add("LABEL|" + deleted);
+        out.add("LABEL|" + gone);
+        out.add(web("WEBCLICK", BACK));
+        out.add(dialog("WEBDIALOG", KEEP_QUESTION, "Non", AFTER_CONFIRM_MS));
+        out.add(web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS));
+        out.addAll(clearCard("stary-pusta-" + id));
+        out.add(jump(free, ""));
+
+        // Karta innego artykułu niż w danych: docelowy ma już ten kod, cudzego nie ruszamy.
+        out.add("LABEL|" + foreign);
+        out.add(web("WEBIFVALUE", CARD_ITM8, "^0*" + target + "$", stranger, 500));
+        out.addAll(clearCard("stary-pusta-cel-" + id));
+        out.add(jump(free, ""));
+        out.add("LABEL|" + stranger);
+        out.addAll(notes(stranger, SKIPPED, codes, "kod ma w Mercalys jeszcze inny artykuł niż " + release.name()));
+        out.addAll(clearCard("stary-pusta-obcy-" + id));
+        out.add(jump(end, ""));
+
+        out.add("LABEL|" + otherAlert);
+        out.add("WEBDIALOG|" + ALERT + "|*|Fermer|" + CN_STEP_MS);
+        out.addAll(notes(otherAlert, SKIPPED, codes, "komunikat Mercalys przy otwarciu karty " + release.name()
+                + " (kod CN albo VAT), popraw kartę ręcznie"));
+        out.add(jump(leave, ""));
+        out.add("LABEL|" + noCn);
+        out.add("WEBDIALOG|" + ALERT + "|CN;GTU;Split;stawk|Fermer|" + AFTER_CONFIRM_MS);
+        out.addAll(notes(noCn, SKIPPED, codes, "nie udało się wpisać kodu CN na karcie " + release.name()));
+        out.add(jump(leave, ""));
+        out.add("LABEL|" + noPriority);
+        out.addAll(notes(noPriority, SKIPPED, codes, "makro nie znalazło pola „Priorytetowy” na liście kodów EAN"));
+        out.add(jump(leave, ""));
+        out.add("LABEL|" + notSaved);
+        out.add("WEBDIALOG|" + ALERT + "|*|Fermer|" + CN_STEP_MS);
+        out.addAll(notes(notSaved, SKIPPED, codes, "nie udało się ustawić innego kodu priorytetowego na artykule "
+                + release.name() + " (ITM8 " + from + ")"));
+
+        out.add("LABEL|" + leave);
+        out.add(web("WEBCLICK", BACK));
+        out.add(dialog("WEBDIALOG", KEEP_QUESTION + ";zapis", "Non", AFTER_CONFIRM_MS));
+        out.add(web("WEBIFSEEN", RESET, menu, BACK_TIMEOUT_MS));
+        out.add(jump(failed, ""));
+        out.add("LABEL|" + menu);
+        out.addAll(openCard());
+        out.add("LABEL|" + failed);
+        out.addAll(clearCard("stary-pusta-koniec-" + id));
+        out.add(jump(end, ""));
+        out.add("LABEL|" + free);
+        return out;
+    }
+
+    /** Priorytet na kodzie otwartym na Karcie EAN i zapis; istniejący kod pyta o zachowanie, nowy o utworzenie. */
+    private static List<String> makePriority(String notSaved) {
+        return List.of(
+                web("WEBCHECK", EAN_PRIORITY),
+                "SLEEP|" + CN_STEP_MS,
+                web("WEBIFVALUE", EAN_PRIORITY, "^tak$", notSaved, ROW_TIMEOUT_MS),
+                web("WEBCLICK", EAN_APPROVE),
+                "IFDIALOG|" + DIALOG + "|" + KEEP_QUESTION + ";" + CREATE_QUESTION + "|Oui|" + notSaved + "|"
+                        + LOAD_TIMEOUT_MS,
+                "SLEEP|" + AFTER_CONFIRM_MS);
     }
 
     /** Jeden kod na Karcie EAN: jednostka i kaucja jak na kodzie priorytetowym, Zatwierdź, Tak przy utworzeniu. */

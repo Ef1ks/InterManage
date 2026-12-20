@@ -49,14 +49,18 @@ function Title({ children }: { children: ReactNode }) {
   return <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{children}</Text>
 }
 
-function ArticleName({ article }: { article: { itm8: string; name: string | null; brand?: string | null } }) {
+function ArticleName({
+  article,
+}: {
+  article: { itm8: string; name: string | null; brand?: string | null; newArticle?: boolean | null }
+}) {
   const t = useTheme()
   return (
     <View style={{ flexShrink: 1, gap: 1 }}>
       <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>
         {[article.name ?? article.itm8, article.brand].filter(Boolean).join(' - ')}
       </Text>
-      <Muted>ITM8 {article.itm8}</Muted>
+      <Muted>{article.newArticle ? `Nowy artykuł, EAN ${article.itm8}` : `ITM8 ${article.itm8}`}</Muted>
     </View>
   )
 }
@@ -108,6 +112,7 @@ type CodeGroup = { ean: string; proposals: CodeProposal[]; link: CodeLink | null
 
 /** Kody z odpowiedzi: zatwierdzone ze stanem makra, pozostałe w jednym pytaniu z jednym „Tak”. */
 export function CodeProposals({ proposals }: { proposals: CodeProposal[] }) {
+  const { storeId, canEdit, busy, run } = useProposals()
   const byEan = new Map<string, CodeProposal[]>()
   for (const proposal of proposals) byEan.set(proposal.ean, [...(byEan.get(proposal.ean) ?? []), proposal])
   const groups: CodeGroup[] = [...byEan].map(([ean, group]) => ({
@@ -116,9 +121,19 @@ export function CodeProposals({ proposals }: { proposals: CodeProposal[] }) {
     link: group.find((proposal) => proposal.link)?.link ?? null,
   }))
   const pending = groups.filter((group) => !group.link)
+  const failed = groups.flatMap(({ link }) => (link?.status === 'FAILED' ? [link.id] : []))
+  const retryKey = `kody-ponow:${failed[0] ?? ''}`
   return (
     <>
       {groups.map((group) => (group.link ? <LinkedCode key={group.ean} group={group} link={group.link} /> : null))}
+      {canEdit && failed.length > 1 ? (
+        <Button
+          title={`Ponów wszystkie (${failed.length})`}
+          loading={busy === retryKey}
+          disabled={busy !== null && busy !== retryKey}
+          onPress={() => run(retryKey, () => proposalApi.retryLinks(storeId, failed))}
+        />
+      ) : null}
       {pending.length > 0 ? <CodeQuestion groups={pending} /> : null}
     </>
   )
@@ -199,6 +214,11 @@ function CodeQuestion({ groups }: { groups: CodeGroup[] }) {
           ) : (
             <ArticleName article={group.proposals[0]} />
           )}
+          {pick(group).movedFrom ? (
+            <Text style={{ color: t.text, fontSize: 14, lineHeight: 19 }}>
+              Komputer sklepu usunie ten kod z artykułu {pick(group).movedFrom} i dopnie go tutaj.
+            </Text>
+          ) : null}
         </View>
       ))}
       {canEdit ? (
@@ -218,6 +238,7 @@ function CodeQuestion({ groups }: { groups: CodeGroup[] }) {
                   noDeposit: noDeposit(group),
                   salePack: pick(group).salePack,
                   priceFactor: pick(group).priceFactor,
+                  moved: !!pick(group).movedFrom,
                 })),
               ),
             )
@@ -332,6 +353,7 @@ export function PluProposals({ proposals }: { proposals: PluProposal[] }) {
   const pending = proposals.filter((proposal) => !proposal.request)
   const failed = proposals.flatMap(({ request }) => (request?.status === 'FAILED' ? [request.id] : []))
   const many = pending.length > 1
+  const onlyEdited = pending.length > 0 && pending.every((proposal) => proposal.editedPlu)
   const key = pending.length > 0 ? `plu:${pending[0].id}` : ''
   const retryKey = `plu-ponow:${failed[0] ?? ''}`
   return (
@@ -350,17 +372,39 @@ export function PluProposals({ proposals }: { proposals: PluProposal[] }) {
       ) : null}
       {pending.length > 0 ? (
         <Card>
-          <Title>{many ? `Założyć kody PLU (${pending.length})?` : 'Założyć kod PLU?'}</Title>
+          <Title>
+            {onlyEdited
+              ? many
+                ? `Zmienić Karty PLU (${pending.length})?`
+                : `Zmienić Kartę PLU ${pending[0].editedPlu}?`
+              : many
+                ? `Założyć kody PLU (${pending.length})?`
+                : 'Założyć kod PLU?'}
+          </Title>
           {pending.map((proposal, index) => (
             <View key={proposal.id} style={[{ gap: 8 }, index > 0 && [styles.separated, { borderColor: t.border }]]}>
               <ArticleName article={proposal} />
-              <Muted>{proposal.scaleEan ? `Kod wagi ${proposal.scaleEan}` : 'Wolny kod 24 wybierze program'}</Muted>
+              <Muted>
+                {proposal.editedPlu
+                  ? `Kod PLU ${proposal.editedPlu} zostaje, zmienią się tylko pola niżej`
+                  : proposal.scaleEan
+                    ? `Kod wagi ${proposal.scaleEan}`
+                    : 'Wolny kod 24 wybierze program'}
+              </Muted>
               <LabelTexts proposal={proposal} />
             </View>
           ))}
           {canEdit ? (
             <Button
-              title={many ? 'Tak, załóż wszystkie' : 'Tak, załóż'}
+              title={
+                onlyEdited
+                  ? many
+                    ? 'Tak, zmień wszystkie'
+                    : 'Tak, zmień'
+                  : many
+                    ? 'Tak, załóż wszystkie'
+                    : 'Tak, załóż'
+              }
               loading={busy === key}
               disabled={busy !== null && busy !== key}
               onPress={() => run(key, () => proposalApi.createPlu(storeId, pending))}
@@ -369,8 +413,9 @@ export function PluProposals({ proposals }: { proposals: PluProposal[] }) {
             <Muted>{NO_EDIT}</Muted>
           )}
           <Muted style={{ lineHeight: 18 }}>
-            Komputer sklepu założy {many ? 'kody' : 'kod'} PLU, ustawi sprzedaż na kilogramy, wydrukuje oczekujące
-            etykiety i wyśle ceny na kasy.
+            {onlyEdited
+              ? 'Komputer sklepu wpisze w Mercalys tylko pokazane pola Karty PLU, wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
+              : `Komputer sklepu założy ${many ? 'kody' : 'kod'} PLU, ustawi sprzedaż na kilogramy, wydrukuje oczekujące etykiety i wyśle ceny na kasy.`}
           </Muted>
         </Card>
       ) : null}
@@ -378,7 +423,7 @@ export function PluProposals({ proposals }: { proposals: PluProposal[] }) {
   )
 }
 
-/** Teksty z etykiety, które trafią na Kartę PLU: do sprawdzenia przed zatwierdzeniem. */
+/** Teksty, które trafią na Kartę PLU: do sprawdzenia przed zatwierdzeniem. */
 function LabelTexts({ proposal }: { proposal: PluProposal }) {
   const t = useTheme()
   const texts: [string, string | null][] = [
@@ -410,9 +455,9 @@ function LabelTexts({ proposal }: { proposal: PluProposal }) {
 function pluStatus(request: PluCode): { tone: BadgeTone; label: string } {
   switch (request.status) {
     case 'DONE':
-      return { tone: 'ok', label: 'Kod PLU założony' }
+      return { tone: 'ok', label: request.textsOnly ? 'Karta PLU zmieniona' : 'Kod PLU założony' }
     case 'FAILED':
-      return { tone: 'danger', label: 'Nie założono' }
+      return { tone: 'danger', label: request.textsOnly ? 'Nie zmieniono' : 'Nie założono' }
     case 'CANCELLED':
       return { tone: 'neutral', label: 'Anulowane' }
     case 'LINKING':
@@ -421,7 +466,10 @@ function pluStatus(request: PluCode): { tone: BadgeTone; label: string } {
         label: request.newScaleCode ? 'Komputer sklepu dopina kod 24' : 'Czeka na kody 24 pozostałych artykułów',
       }
     case 'RUNNING':
-      return { tone: 'info', label: 'Komputer sklepu zakłada kod PLU' }
+      return {
+        tone: 'info',
+        label: request.textsOnly ? 'Komputer sklepu zmienia Kartę PLU' : 'Komputer sklepu zakłada kod PLU',
+      }
     default:
       return {
         tone: 'warn',
@@ -459,7 +507,9 @@ function PluTile({ proposal, request }: { proposal: PluProposal; request: PluCod
           <Muted>Numeru PLU nie udało się odczytać, sprawdź go na karcie artykułu w Mercalys.</Muted>
         )
       ) : null}
-      {status === 'DONE' ? <Muted>Cenówkę z tym kodem utworzysz w aplikacji w przeglądarce.</Muted> : null}
+      {status === 'DONE' && !request.textsOnly ? (
+        <Muted>Cenówkę z tym kodem utworzysz w aplikacji w przeglądarce.</Muted>
+      ) : null}
       {canEdit && status !== 'DONE' && status !== 'RUNNING' ? (
         <View style={styles.actions}>
           {status === 'FAILED' ? (
@@ -482,7 +532,7 @@ function PluTile({ proposal, request }: { proposal: PluProposal; request: PluCod
               title="Anuluj"
               onPress={() =>
                 run(id('anuluj'), () => proposalApi.cancelPlu(storeId, request.id), {
-                  label: 'Anulowano zakładanie kodu PLU',
+                  label: request.textsOnly ? 'Anulowano zmianę Karty PLU' : 'Anulowano zakładanie kodu PLU',
                   action: () => proposalApi.restorePlu(storeId, request.id),
                 })
               }

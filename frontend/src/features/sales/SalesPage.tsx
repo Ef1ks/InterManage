@@ -19,6 +19,7 @@ import { SalesComparisonReport } from '@/features/sales/SalesComparisonReport'
 import { TopSalesReport } from '@/features/sales/TopSalesReport'
 import { PeriodSalesReport } from '@/features/sales/PeriodSalesReport'
 import { DailySalesReport } from '@/features/sales/DailySalesReport'
+import { PriceOpportunityReport } from '@/features/sales/PriceOpportunityReport'
 import { SlowMovingReport } from '@/features/sales/SlowMovingReport'
 import { MissingAssortmentReport } from '@/features/sales/MissingAssortmentReport'
 import { StockGapReport } from '@/features/sales/StockGapReport'
@@ -75,6 +76,7 @@ function StoreReports({ store }: { store: StoreSummary }) {
         <Route path="brakujacy-asortyment" element={<MissingAssortmentReport storeId={store.id} />} />
         <Route path="lista-artykulow" element={<ArticleListReport storeId={store.id} />} />
         <Route path="ujemne-stany" element={<NegativeStockReport storeId={store.id} />} />
+        <Route path="okazje-cenowe" element={<PriceOpportunityReport storeId={store.id} />} />
         <Route path="*" element={<Navigate to={salesPaths.overview} replace />} />
       </Routes>
     </>

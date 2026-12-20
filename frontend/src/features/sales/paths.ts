@@ -29,4 +29,5 @@ export const salesPaths = {
   negativeStock: `${base}/ujemne-stany`,
   missingAssortment: `${base}/brakujacy-asortyment`,
   articleList: `${base}/lista-artykulow`,
+  priceOpportunities: `${base}/okazje-cenowe`,
 }

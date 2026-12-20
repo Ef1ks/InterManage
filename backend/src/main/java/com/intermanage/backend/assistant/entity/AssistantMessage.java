@@ -65,6 +65,10 @@ public class AssistantMessage {
     @Column(name = "sale_fix_proposals", updatable = false, columnDefinition = "text")
     private String saleFixProposals;
 
+    /** Propozycje przeniesienia stanu (JSON, V301). */
+    @Column(name = "transfer_proposals", updatable = false, columnDefinition = "text")
+    private String transferProposals;
+
     /** Pytanie z odpowiedziami do kliknięcia (JSON, V294). */
     @Column(name = "choice", updatable = false, columnDefinition = "text")
     private String choice;
@@ -92,8 +96,8 @@ public class AssistantMessage {
 
     public AssistantMessage(UUID conversationId, AssistantRole role, String content, String articles,
             String toolCalls, String codeProposals, String articleProposals, String pluProposals,
-            String promoProposals, String saleFixProposals, String choice, String reports, String dataTables,
-            Integer totalTokens) {
+            String promoProposals, String saleFixProposals, String transferProposals, String choice,
+            String reports, String dataTables, Integer totalTokens) {
         this.conversationId = conversationId;
         this.role = role;
         this.content = content;
@@ -104,6 +108,7 @@ public class AssistantMessage {
         this.pluProposals = pluProposals;
         this.promoProposals = promoProposals;
         this.saleFixProposals = saleFixProposals;
+        this.transferProposals = transferProposals;
         this.choice = choice;
         this.reports = reports;
         this.dataTables = dataTables;
@@ -153,6 +158,10 @@ public class AssistantMessage {
 
     public String getSaleFixProposals() {
         return saleFixProposals;
+    }
+
+    public String getTransferProposals() {
+        return transferProposals;
     }
 
     public String getChoice() {

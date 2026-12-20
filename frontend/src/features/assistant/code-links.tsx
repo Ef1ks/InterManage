@@ -46,6 +46,8 @@ export type ProductCodeLink = {
   inMacro: boolean
   failure: string | null
   articleQueued: boolean
+  /** Artykuł założony po ostatnim raporcie kartoteki: `itm8` to na razie jego EAN. */
+  newArticle: boolean
   createdBy: string | null
   createdAt: string
   doneAt: string | null
@@ -63,6 +65,10 @@ export type CodeProposal = {
   priceFactor: number | null
   /** Artykuł wskazała osoba z rangą kierownika, a nie znalazł go asystent. */
   manual: boolean | null
+  /** Artykuł, z którego kod się przenosi. */
+  movedFrom: string | null
+  /** Artykuł założony po ostatnim raporcie kartoteki: `itm8` to na razie jego EAN. */
+  newArticle: boolean | null
   link: ProductCodeLink | null
 }
 
@@ -72,6 +78,7 @@ type CodeToLink = {
   noDeposit: boolean
   salePack: number | null
   priceFactor: number | null
+  moved: boolean
 }
 
 /** Opis kodu: obniżka kodu promocyjnego, opakowanie inne niż 1, brak kaucji, artykuł wskazany ręcznie. */
@@ -119,6 +126,15 @@ function useCodeLinkActions(storeId: string) {
     mutationFn: (id: string) => api<ProductCodeLink>(`${path(storeId)}/${id}/retry`, { method: 'POST' }),
     onError: showError,
   })
+  const retryAll = useMutation({
+    mutationFn: (ids: string[]) => api<ProductCodeLink[]>(`${path(storeId)}/retry`, { method: 'POST', json: { ids } }),
+    onSuccess: (links) => {
+      const failed = links.find((link) => link.status === 'FAILED')
+      if (failed) toast.error('Makro nie ruszyło', { description: failed.failure ?? undefined })
+      else toast.success(`Komputer sklepu dopina ${codeCount(links.length)} jednym makrem`)
+    },
+    onError: showError,
+  })
   const restore = useMutation({
     mutationFn: (id: string) => api<ProductCodeLink>(`${path(storeId)}/${id}/restore`, { method: 'POST' }),
     onError: showError,
@@ -137,7 +153,7 @@ function useCodeLinkActions(storeId: string) {
       api<ProductCodeLink>(`${path(storeId)}/${id}/done`, { method: value ? 'POST' : 'DELETE' }),
     onError: showError,
   })
-  return { create, retry, cancel, done }
+  return { create, retry, retryAll, cancel, done }
 }
 
 type CodeGroup = { ean: string; proposals: CodeProposal[] }
@@ -151,12 +167,33 @@ function byCode(proposals: CodeProposal[]): CodeGroup[] {
 
 /** Zatwierdzone kody w rozmowie ze stanem dopięcia; pytanie o niezatwierdzone jest nad polem tekstu. */
 export function CodeTiles({ storeId, proposals }: { storeId: string; proposals: CodeProposal[] }) {
-  return byCode(proposals).map((group) => {
+  const linked = byCode(proposals).flatMap((group) => {
     const link = group.proposals.find((proposal) => proposal.link)?.link
-    return link ? (
-      <LinkedCode key={group.ean} storeId={storeId} ean={group.ean} proposals={group.proposals} link={link} />
-    ) : null
+    return link ? [{ ...group, link }] : []
   })
+  return (
+    <>
+      {linked.map((group) => (
+        <LinkedCode key={group.ean} storeId={storeId} {...group} />
+      ))}
+      <RetryAllCodes storeId={storeId} links={linked.map(({ link }) => link)} />
+    </>
+  )
+}
+
+/** Kilka nieudanych kodów (np. przerwane makro) jeszcze raz, jednym makrem. */
+function RetryAllCodes({ storeId, links }: { storeId: string; links: ProductCodeLink[] }) {
+  const canEdit = useCan('DATA_ENTRY', 'EDIT')
+  const { retryAll } = useCodeLinkActions(storeId)
+  const failed = links.filter((link) => link.status === 'FAILED')
+  if (!canEdit || failed.length < 2) return null
+  return (
+    <div>
+      <Button loading={retryAll.isPending} onClick={() => retryAll.mutate(failed.map((link) => link.id))}>
+        Ponów wszystkie ({failed.length})
+      </Button>
+    </div>
+  )
 }
 
 function LinkedCode({
@@ -245,6 +282,7 @@ export function CodeQuestion({
                   noDeposit: noDeposit(group),
                   salePack: pick(group).salePack,
                   priceFactor: pick(group).priceFactor,
+                  moved: !!pick(group).movedFrom,
                 })),
               )
             }
@@ -269,6 +307,9 @@ export function CodeQuestion({
             ))}
           </div>
           <ArticleLine article={article} className="mt-2" />
+          {groups.map((group) => (
+            <MovedFrom key={group.ean} proposal={pick(group)} />
+          ))}
         </>
       ) : (
         <div className={cn(many && 'divide-y rounded-lg border bg-background dark:bg-input/20')}>
@@ -295,12 +336,22 @@ export function CodeQuestion({
               ) : (
                 <ArticleLine article={group.proposals[0]} className="mt-2" />
               )}
+              <MovedFrom proposal={pick(group)} />
             </div>
           ))}
         </div>
       )}
     </QuestionPanel>
   )
+}
+
+/** Kod przenoszony z innego artykułu: zatwierdzający ma wiedzieć, skąd zniknie. */
+function MovedFrom({ proposal }: { proposal: CodeProposal }) {
+  return proposal.movedFrom ? (
+    <p className="mt-2 text-sm">
+      Komputer sklepu usunie kod {proposal.ean} z artykułu {proposal.movedFrom} i dopnie go tutaj.
+    </p>
+  ) : null
 }
 
 const TILE = 'rounded-xl border bg-background p-4 dark:bg-input/20'
@@ -347,7 +398,7 @@ export function ArticleLine({
   article,
   className,
 }: {
-  article: { itm8: string; name: string | null; brand?: string | null }
+  article: { itm8: string; name: string | null; brand?: string | null; newArticle?: boolean | null }
   className?: string
 }) {
   return (
@@ -357,9 +408,11 @@ export function ArticleLine({
           {article.name ?? article.itm8}
           {article.brand && <> - {article.brand}</>}
         </span>
-        <ArticleStatsButton article={article} />
+        {!article.newArticle && <ArticleStatsButton article={article} />}
       </p>
-      <p className="text-xs text-muted-foreground tabular-nums">ITM8 {article.itm8}</p>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {article.newArticle ? `Nowy artykuł, EAN ${article.itm8}` : `ITM8 ${article.itm8}`}
+      </p>
     </div>
   )
 }

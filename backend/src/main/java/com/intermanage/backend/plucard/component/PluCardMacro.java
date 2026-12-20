@@ -89,11 +89,19 @@ public final class PluCardMacro {
      * PLU na prośbę z asystenta), karta otwiera się po EAN-ie z kartoteki i sprawdza po ITM8, bo karta otwarta po
      * dodatkowym kodzie pokazuje kod priorytetowy; puste = karta po {@code ean}. Pusty {@code labelFormat} = format
      * etykiety zostaje. {@code replace}: kod PLU, który już jest, makro usuwa i zakłada od nowa, a teksty Karty PLU
-     * przenosi (chyba że są nowe).
+     * przenosi (chyba że są nowe). {@code textsOnly}: kod PLU już jest i zmieniają się tylko teksty i termin Karty
+     * PLU; jednostka karty i wiersza, typ PLU i numer zostają, a wiersz bez kodu PLU zatrzymuje makro.
      */
     public record Card(String ean, String name, String composition, String producer, String storage,
             Integer shelfLifeDays, String section, String labelFormat, String cardEan, String itm8,
-            boolean replace) {
+            boolean replace, boolean textsOnly) {
+
+        public Card(String ean, String name, String composition, String producer, String storage,
+                Integer shelfLifeDays, String section, String labelFormat, String cardEan, String itm8,
+                boolean replace) {
+            this(ean, name, composition, producer, storage, shelfLifeDays, section, labelFormat, cardEan, itm8,
+                    replace, false);
+        }
 
         public Card(String ean, String name, String composition, String producer, String storage,
                 Integer shelfLifeDays, String section, String labelFormat) {
@@ -177,6 +185,9 @@ public final class PluCardMacro {
         // Karta po dodatkowym kodzie: sprawdzana po ITM8 artykułu, a nie po EAN-ie w polu.
         String cardCheck = card.itm8() == null ? web("WEBVALUE", EAN_FIELD, eanValue)
                 : web("WEBVALUE", ITM8_FIELD, "^0*" + card.itm8().strip().replaceFirst("^0+", "") + "$");
+        if (card.textsOnly()) {
+            return textsOnly(card, open, cardCheck, eanValue);
+        }
         List<String> out = new ArrayList<>(List.of(
                 web("WEBKEY", EAN_FIELD, "^a" + open + "{Enter}"),
                 web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS),
@@ -220,6 +231,32 @@ public final class PluCardMacro {
 
         out.addAll(List.of(
                 "LABEL|" + end,
+                web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS),
+                web("WEBCLICK", RESET),
+                web("WEBVALUE", EAN_FIELD, "^$", PAGE_TIMEOUT_MS)));
+        return out;
+    }
+
+    /**
+     * Sama Karta PLU kodu, który ma już PLU: karta artykułu, „Kod EAN13”, wiersz, numer PLU (odczyt do wyniku; bez
+     * numeru makro staje, zanim coś zmieni), „Karta PLU” z nowymi tekstami, Powrót, Powrót, ZER. Jednostki karty
+     * i wiersza ani typu PLU nie rusza.
+     */
+    private static List<String> textsOnly(Card card, String open, String cardCheck, String eanValue) {
+        List<String> out = new ArrayList<>(List.of(
+                "# Zmiana Karty PLU (bez nowego kodu)",
+                web("WEBKEY", EAN_FIELD, "^a" + open + "{Enter}"),
+                web("WEBVALUE", ITM8_FIELD, "^0*[1-9]\\d*$", PAGE_TIMEOUT_MS),
+                cardCheck,
+                web("WEBWAIT", EAN_CODES, "", PAGE_TIMEOUT_MS),
+                web("WEBCLICK", EAN_CODES)));
+        out.addAll(openRow(card.ean(), eanValue));
+        out.add(web("WEBREAD", PLU_FIELD, "PLU", "^(\\d{1,4})?$", PAGE_TIMEOUT_MS, REPORT));
+        // Bez kodu PLU na wierszu nie ma czego zmieniać: makro staje (nowy kod zakłada zwykłe zlecenie).
+        out.add(web("WEBVALUE", PLU_FIELD, "^0*[1-9]\\d{0,3}$"));
+        out.addAll(pluCard(card, card.ean(), eanValue, false));
+        out.addAll(List.of(
+                web("WEBCLICK", BACK),
                 web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS),
                 web("WEBCLICK", RESET),
                 web("WEBVALUE", EAN_FIELD, "^$", PAGE_TIMEOUT_MS)));

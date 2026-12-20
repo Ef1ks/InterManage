@@ -63,6 +63,10 @@ public class PluCodeRequest {
     @Column(name = "replace_plu", nullable = false, updatable = false)
     private boolean replacePlu;
 
+    /** Zmiana samych tekstów i terminu Karty PLU, która już jest: bez jednostki, typu i nowego kodu. */
+    @Column(name = "texts_only", nullable = false, updatable = false)
+    private boolean textsOnly;
+
     @Column(name = "macro_job_id")
     private UUID macroJobId;
 
@@ -94,7 +98,7 @@ public class PluCodeRequest {
 
     public PluCodeRequest(UUID storeId, UUID batchId, UUID proposalId, String itm8, String name, String scaleEan,
             UUID codeLinkId, String composition, String producer, String storage, Integer shelfLifeDays,
-            boolean replacePlu, AppUser createdBy) {
+            boolean replacePlu, boolean textsOnly, AppUser createdBy) {
         this.storeId = storeId;
         this.batchId = batchId;
         this.proposalId = proposalId;
@@ -107,6 +111,7 @@ public class PluCodeRequest {
         this.storage = storage;
         this.shelfLifeDays = shelfLifeDays;
         this.replacePlu = replacePlu;
+        this.textsOnly = textsOnly;
         this.createdBy = createdBy;
     }
 
@@ -204,6 +209,10 @@ public class PluCodeRequest {
 
     public boolean isReplacePlu() {
         return replacePlu;
+    }
+
+    public boolean isTextsOnly() {
+        return textsOnly;
     }
 
     public UUID getMacroJobId() {

@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.auth.repository.AppUserRepository;
+import com.intermanage.backend.common.component.HeavyQueries;
 import com.intermanage.backend.common.component.PairEan;
 import com.intermanage.backend.common.component.ReportText;
 import com.intermanage.backend.common.component.StoreTime;
@@ -144,12 +145,15 @@ public class PurchasePriceComparisonService {
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
     /** Wczytywanie w toku: kolejne żądania z tym samym sklepem i okresem czekają na nie. */
     private final Map<String, CompletableFuture<StoreData>> loading = new ConcurrentHashMap<>();
+    /** Wczytywanie przyjęć, ceny i faktury w limicie ciężkich zapytań (sklepy równolegle nie zabierają całej puli). */
+    private final HeavyQueries heavy;
 
     public PurchasePriceComparisonService(DocumentLineRepository lines, DocumentRepository documents,
             DocumentKsefLinkService invoiceLinks, DocumentService documentService, KsefInvoiceService ksefInvoices,
             KsefSupplierAccessService supplierAccess, ArticleStoreLinkService articleLinks, StoreService storeService,
             AppUserRepository users, ShelfPriceRepository shelfPrices, PromoLeafletLineRepository leafletLines,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, HeavyQueries heavy) {
+        this.heavy = heavy;
         this.lines = lines;
         this.documents = documents;
         this.invoiceLinks = invoiceLinks;
@@ -200,6 +204,37 @@ public class PurchasePriceComparisonService {
                         store.name())).toList(),
                 filtered.size(), offset, offset + page.size() < filtered.size(),
                 page.stream().map(row -> row.toDto(ids, invoices, shelves)).toList());
+    }
+
+    /**
+     * Wszystkie wiersze z artykułem sklepu {@code storeId} z {@code itm8s} (bez stronicowania, filtrów i faktur), we
+     * wszystkich sklepach użytkownika, bieżący pierwszy: dla okazji cenowych ({@link PriceOpportunityService}).
+     */
+    /**
+     * Wczytuje przyjęcia sklepów raportu do pamięci (to samo wczytywanie co {@link #rowsOf}), żeby wołający mógł je
+     * zacząć, zanim zna listę artykułów: późniejsze {@link #rowsOf} dołącza do wczytywania w toku.
+     */
+    void preload(UUID storeId, UUID userId, LocalDate from, LocalDate to) {
+        checkPeriod(from, to);
+        load(stores(storeId, userId, null).stream().map(StoreSummary::id).toList(), from, to);
+    }
+
+    PurchasePriceComparison rowsOf(UUID storeId, UUID userId, LocalDate from, LocalDate to, Set<String> itm8s) {
+        checkPeriod(from, to);
+        List<StoreSummary> stores = stores(storeId, userId, null);
+        List<UUID> ids = stores.stream().map(StoreSummary::id).toList();
+        List<RowData> rows = rows(ids, from, to, false).stream()
+                .filter(row -> {
+                    String itm8 = row.catalogItm8(storeId);
+                    return itm8 != null && itm8s.contains(itm8);
+                })
+                .toList();
+        Map<UUID, Map<String, Shelf>> shelves = shelves(ids, rows);
+        Map<UUID, LinkedKsefInvoice> invoices = invoices(rows);
+        return new PurchasePriceComparison(from, to,
+                stores.stream().map(store -> new PurchasePriceComparison.Store(store.id(), store.number(),
+                        store.name())).toList(),
+                rows.size(), 0, false, rows.stream().map(row -> row.toDto(ids, invoices, shelves)).toList());
     }
 
     /**
@@ -323,13 +358,19 @@ public class PurchasePriceComparisonService {
                     article = new Article(storeId, line, codes.keySet());
                     articles.put(node, article);
                     units.find(node);
+                    article.linkId = line.incarnation == null ? links.linkId(storeId, line.itm8) : null;
+                    boolean national = !line.formerCode && !line.itm8.replaceFirst("^0+", "").startsWith("99");
+                    // Ten sam krajowy ITM8 z kartoteki to ta sama sztuka w każdym sklepie, więc łączy się przed
+                    // multikodami: sprzeczne opakowanie kodu (wiaderko 6 kg jako 6 szt. w jednym sklepie, 1 szt.
+                    // w drugim) nie przeliczy wtedy cen innego sklepu, tylko oznaczy wiersz jako podejrzany.
+                    if (article.linkId == null && national && line.incarnation == null) {
+                        units.union(node, "I|" + line.itm8, BigDecimal.ONE);
+                    }
                     // Opakowanie z EAN-em = tyle sztuk artykułu.
                     codes.forEach((ean, pack) -> units.union(node, "E|" + ean, pack));
-                    article.linkId = line.incarnation == null ? links.linkId(storeId, line.itm8) : null;
                     if (article.linkId != null) {
                         units.union(node, "L|" + links.key(storeId, line.itm8), BigDecimal.ONE);
-                    } else if (codes.isEmpty() && !line.formerCode
-                            && !line.itm8.replaceFirst("^0+", "").startsWith("99")) {
+                    } else if (codes.isEmpty() && national && line.incarnation != null) {
                         units.union(node, "I|" + line.itm8, BigDecimal.ONE);
                     }
                 }
@@ -341,7 +382,9 @@ public class PurchasePriceComparisonService {
             Article article = entry.getValue();
             BigDecimal weight = units.weight(entry.getKey());
             article.lines.forEach(line -> article.deliveries.add(new Delivered(line, weight)));
-            RowData row = rows.computeIfAbsent(units.find(entry.getKey()), root -> new RowData());
+            String root = units.find(entry.getKey());
+            RowData row = rows.computeIfAbsent(root, key -> new RowData());
+            row.unitConflict |= units.conflicted(root);
             // Dwa artykuły jednego sklepu w wierszu (np. stary i nowy ITM8 z tym samym EAN-em): przyjęcia razem.
             Article current = row.articles.putIfAbsent(article.storeId, article);
             if (current != null) {
@@ -376,11 +419,16 @@ public class PurchasePriceComparisonService {
     /**
      * Grupy towarów z jednostkami (union-find z wagami): waga węzła to jego jednostka wyrażona w jednostkach korzenia
      * grupy. Węzły to artykuły sklepów („sklep|ITM8”, jednostka = sztuka z przyjęcia) i kody (EAN, połączenie, ITM8;
-     * jednostka = opakowanie z tym kodem). Sprzeczny przelicznik w już połączonej grupie jest pomijany.
+     * jednostka = opakowanie z tym kodem). Sprzeczny przelicznik w już połączonej grupie jest pomijany i zapisany
+     * ({@link #conflicted}): wiersz dostaje wtedy podejrzane opakowanie.
      */
     static final class Units {
+        private static final BigDecimal CONFLICT_TOLERANCE = new BigDecimal("0.02");
+
         private final Map<String, String> parent = new HashMap<>();
         private final Map<String, BigDecimal> weights = new HashMap<>();
+        /** Węzły, przy których kod dał inny przelicznik niż już połączona grupa (sprawdzane po korzeniu). */
+        private final List<String> conflicts = new ArrayList<>();
 
         String find(String node) {
             parent.putIfAbsent(node, node);
@@ -409,11 +457,27 @@ public class PurchasePriceComparisonService {
             return weights.get(node);
         }
 
+        /** Grupa korzenia {@code root} dostała sprzeczny przelicznik. */
+        boolean conflicted(String root) {
+            for (String node : conflicts) {
+                if (find(node).equals(root)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /** Jednostka {@code b} = {@code ratio} jednostek {@code a}. */
         void union(String a, String b, BigDecimal ratio) {
             String rootA = find(a);
             String rootB = find(b);
             if (rootA.equals(rootB)) {
+                // Ta sama grupa innym kodem: przelicznik ma się zgadzać (do 2%), inaczej dane sklepów są sprzeczne.
+                BigDecimal expected = ratio.multiply(weights.get(a), UNIT_MATH);
+                BigDecimal actual = weights.get(b);
+                if (expected.subtract(actual).abs().compareTo(actual.multiply(CONFLICT_TOLERANCE)) > 0) {
+                    conflicts.add(a);
+                }
                 return;
             }
             parent.put(rootB, rootA);
@@ -464,14 +528,17 @@ public class PurchasePriceComparisonService {
             return Map.of();
         }
         Map<UUID, LinkedKsefInvoice> result = new HashMap<>();
-        readOnly.executeWithoutResult(status -> byStore.forEach((storeId, ids) -> {
-            List<Document> found = documents.findAllById(ids);
-            invoiceLinks.invoicesOf(storeId, found).forEach((documentId, linked) -> {
-                LinkedKsefInvoice invoice = invoiceOf(linked);
-                if (invoice != null) {
-                    result.put(documentId, invoice);
-                }
+        heavy.run(() -> readOnly.execute(status -> {
+            byStore.forEach((storeId, ids) -> {
+                List<Document> found = documents.findAllById(ids);
+                invoiceLinks.invoicesOf(storeId, found).forEach((documentId, linked) -> {
+                    LinkedKsefInvoice invoice = invoiceOf(linked);
+                    if (invoice != null) {
+                        result.put(documentId, invoice);
+                    }
+                });
             });
+            return null;
         }));
         return result;
     }
@@ -487,7 +554,7 @@ public class PurchasePriceComparisonService {
     private Map<UUID, Map<String, Shelf>> shelves(List<UUID> storeIds, List<RowData> page) {
         LocalDate today = LocalDate.now(StoreTime.ZONE);
         Map<UUID, Map<String, Shelf>> result = new HashMap<>();
-        readOnly.executeWithoutResult(status -> {
+        heavy.run(() -> readOnly.execute(status -> {
             for (UUID storeId : storeIds) {
                 String[] itm8s = page.stream().map(row -> row.catalogItm8(storeId)).filter(Objects::nonNull)
                         .distinct().toArray(String[]::new);
@@ -508,7 +575,8 @@ public class PurchasePriceComparisonService {
                 }
                 result.put(storeId, shelf);
             }
-        });
+            return null;
+        }));
         return result;
     }
 
@@ -574,7 +642,7 @@ public class PurchasePriceComparisonService {
             }
         }
         try {
-            StoreData loaded = readOnly.execute(status -> {
+            StoreData loaded = heavy.run(() -> readOnly.execute(status -> {
                 lines.disableJit();
                 List<Line> delivered = lines
                         .findDeliveryPrices(storeId, from.atStartOfDay(), to.plusDays(1).atStartOfDay()).stream()
@@ -583,7 +651,7 @@ public class PurchasePriceComparisonService {
                 String itm8s = delivered.stream().filter(line -> line.incarnation == null).map(Line::itm8)
                         .distinct().collect(Collectors.joining(","));
                 return StoreData.of(delivered, itm8s.isEmpty() ? List.of() : lines.findArticleEans(storeId, itm8s));
-            });
+            }));
             if (cache.size() >= CACHE_SIZE) {
                 cache.entrySet().removeIf(entry -> entry.getValue().at
                         .plus(Duration.ofMinutes(CACHE_MINUTES)).isBefore(now));
@@ -860,6 +928,8 @@ public class PurchasePriceComparisonService {
         String nomenclature;
         boolean weighted;
         boolean packSuspect;
+        /** Kody sklepów dały sprzeczne przeliczniki opakowania: ceny innych sklepów mogą być źle przeliczone. */
+        boolean unitConflict;
         boolean cadencier;
         BigDecimal spread;
         /**
@@ -889,7 +959,7 @@ public class PurchasePriceComparisonService {
             cadencier = articles.values().stream().anyMatch(article -> article.cadencierPrice != null);
             List<BigDecimal> lowest = articles.values().stream().map(article -> article.lowest)
                     .filter(Objects::nonNull).toList();
-            packSuspect = packSuspect(lowest);
+            packSuspect = unitConflict || packSuspect(lowest);
             if (lowest.size() >= 2 && !packSuspect) {
                 BigDecimal min = lowest.stream().min(Comparator.naturalOrder()).orElseThrow();
                 BigDecimal max = lowest.stream().max(Comparator.naturalOrder()).orElseThrow();

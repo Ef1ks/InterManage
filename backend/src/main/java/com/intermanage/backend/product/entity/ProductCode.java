@@ -40,6 +40,10 @@ public class ProductCode {
     @Column(length = 100)
     private String name;
 
+    /** „Jedn.Sprzedaży”: Szt, kg, l… */
+    @Column(name = "sale_unit")
+    private String saleUnit;
+
     /** „Opak.sprzedaż”: ile opakowań artykułu sprzedaje kod (puszka z czteropaka 0,25). */
     @Column(name = "sale_pack", precision = 12, scale = 3)
     private BigDecimal salePack;
@@ -77,6 +81,10 @@ public class ProductCode {
 
     public String getName() {
         return name;
+    }
+
+    public String getSaleUnit() {
+        return saleUnit;
     }
 
     public BigDecimal getSalePack() {

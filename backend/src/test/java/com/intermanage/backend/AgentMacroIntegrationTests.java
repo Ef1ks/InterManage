@@ -524,6 +524,74 @@ class AgentMacroIntegrationTests {
     }
 
     /**
+     * Karty artykułów przed zbieraniem ITM8: nowy artykuł z kaucją w bonie (CADBEZP jej nie przenosi) dostaje kod
+     * kaucji, a artykuł z kartoteki zablokowany na kasie z kg na multikodzie priorytetowym dostaje Przejście na kasy 4.
+     */
+    @Test
+    void baseDeliveryRunSetsDepositsAndUnblocksTillsBeforeCollect() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/stores/" + storeId + "/agents/settings").cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+        String kasa = addAgent("Kasa");
+        poll(kasa, "1.40");
+        jdbc.update("""
+                insert into suppliers (id, store_id, code, name, nip) values (gen_random_uuid(), ?::uuid, '538',
+                    'SCAPR BAZA', '5252248481')""", storeId);
+        String imported = jdbc.queryForObject("""
+                insert into product_imports (store_id, file_name, total_rows, created_count, updated_count,
+                    unchanged_count, missing_count)
+                values (?::uuid, 'test.xlsx', 1, 1, 0, 0, 0) returning id::text""", String.class, storeId);
+        jdbc.update("""
+                insert into products (store_id, itm8, ean, name, nomenclature, unit, net_content, sale_unit_code,
+                    till_code, active, first_seen_import_id, last_seen_import_id)
+                values (?::uuid, '0000061700001', '2000000000001', 'SUROWKA Z KAPUSTY', '14 01 01', 'kg', 1, 2, 1,
+                    true, ?::uuid, ?::uuid)""", storeId, imported, imported);
+        String codesImported = jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, total_rows)
+                values (?::uuid, 'multikody.xlsx', 1) returning id::text""", String.class, storeId);
+        jdbc.update("""
+                insert into product_codes (store_id, itm8, ean, prio, sale_unit, first_import_id, last_import_id)
+                values (?::uuid, '0000061700001', '2000000000001', true, 'kg', ?::uuid, ?::uuid)""", storeId,
+                codesImported, codesImported);
+        String delivery = uploadDelivery("09516050082");
+        jdbc.update("update base_delivery_lines set deposit = 'PLA' where delivery_id = ?::uuid and ean like '%7708'",
+                delivery);
+        jdbc.update("""
+                insert into base_delivery_portal_fetches (id, store_id, number, document_date, seen_at, attempts,
+                    fetched_at, delivery_id, auto_run_at)
+                values (gen_random_uuid(), ?::uuid, '09516050082', current_date, now(), 1, clock_timestamp(),
+                    ?::uuid, now())""", storeId, delivery);
+        automatic("BASE_DELIVERY_MACRO", true);
+        assertThat(baseRuns.startNext(UUID.fromString(storeId))).isTrue();
+        assertThat(runStage(delivery)).isEqualTo("ARTICLES");
+
+        String articles = jdbc.queryForObject("""
+                select id::text from store_file_queue
+                where store_id = ?::uuid and folder_key = 'data-entry-product-file'""", String.class, storeId);
+        agentSaved(kasa, articles);
+        String productJob = awaitProductJob(0);
+        agentPost(kasa, "/macro-jobs/" + productJob + "/start", "").andExpect(status().isOk());
+        agentPost(kasa, "/macro-jobs/" + productJob + "/finish", "{\"ok\":true,\"message\":\"\"}")
+                .andExpect(status().isNoContent());
+
+        String cards = awaitRunJob(delivery, "BASE_CARDS", 0);
+        assertThat(runStage(delivery)).isEqualTo("CARDS");
+        agentPost(kasa, "/macro-jobs/" + cards + "/start", "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.macro").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("|lstZ45_Consigne_TxtBox|^a80{Tab}"),
+                        org.hamcrest.Matchers.containsString("|lstZ43_PassageCaisse_TxtBox|^a4{Tab}"),
+                        org.hamcrest.Matchers.containsString("WEBTILLS|"))));
+        agentPost(kasa, "/macro-jobs/" + cards + "/finish", "{\"ok\":true,\"message\":\"Pominięto "
+                + "61700001: Mercalys nie zapisał zmian na karcie, popraw ją ręcznie\"}")
+                .andExpect(status().isNoContent());
+        awaitRunJob(delivery, "ITM8_COLLECT", 0);
+        assertThat(runStage(delivery)).isEqualTo("COLLECT");
+        assertThat(jdbc.queryForObject("select message from base_delivery_runs where delivery_id = ?::uuid",
+                String.class, delivery)).startsWith("Karty artykułów: kaucje 1, odblokowane na kasie 0, do poprawy ręcznie 1");
+    }
+
+    /**
      * Bon pobrany, gdy żaden komputer nie pracuje (noc, restart serwera), czeka w kolejce bez przebiegu i makr, a rusza
      * sam, gdy komputer się zgłosi. Wersja odtwarzacza z bazy wystarcza nowym artykułom.
      */

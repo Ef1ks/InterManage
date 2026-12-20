@@ -1217,7 +1217,8 @@ class SalesReportIntegrationTests {
 
     /** Produkt w kartotece sklepu, tak jakby przyszedł z importu raportu; zwraca ITM8. */
     private String insertProduct(String storeId, String importId, String name, String nomenclature) {
-        String itm8 = "%013d".formatted(ThreadLocalRandom.current().nextLong(1, 9_999_999_999_999L));
+        // Krajowy ITM8: kod od 99 jest lokalny, więc ten sam w dwóch sklepach to w raportach dwa różne artykuły.
+        String itm8 = String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000_000L, 9_900_000_000_000L));
         jdbc.update("""
                 insert into products (store_id, itm8, ean, name, nomenclature, unit, net_content, purchase_price,
                     sale_price, active, first_seen_import_id, last_seen_import_id)

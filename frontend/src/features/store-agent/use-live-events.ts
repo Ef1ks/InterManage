@@ -125,6 +125,10 @@ export function useLiveEvents() {
             // Naprawa kart z asystenta: makro zlecone, skończone albo anulowane.
             invalidate('assistant')
             break
+          case 'stock-transfers':
+            // Przeniesienie stanów z asystenta: makro zlecone, skończone, anulowane albo sprawdzone przez osobę.
+            invalidate('assistant')
+            break
           case 'new-articles':
             // Zakładana kartoteka ruszyła dalej: lista i propozycja pod odpowiedzią asystenta.
             invalidate('new-articles')

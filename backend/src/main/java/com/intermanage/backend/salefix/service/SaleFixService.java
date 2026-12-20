@@ -11,9 +11,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -33,6 +35,8 @@ import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
 import com.intermanage.backend.plucard.dto.ArticlePlu;
 import com.intermanage.backend.plucard.service.PluCodeService;
 import com.intermanage.backend.product.entity.Product;
+import com.intermanage.backend.product.entity.ProductCode;
+import com.intermanage.backend.product.repository.ProductCodeRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.promotion.dto.PromotionSetupArticle;
 import com.intermanage.backend.promotion.service.PromotionSetupService;
@@ -49,8 +53,8 @@ import com.intermanage.backend.sales.service.SalesReportService;
 
 /**
  * Naprawa kart artykułów z asystenta AI („czyta się na sztuki zamiast na kg”). Z kartoteki wynika, jak towar się
- * sprzedaje i co ma być na karcie: Rodzaj sprz. (na wagę tradycyjny), jednostka miary (na wagę kg, paczkowany według gramatury z nazwy jak we Wprowadzaniu
- * danych), Przejście na kasy (na sztuki i w rejonach z kodem PLU 2 = podać cenę, inaczej na wagę 4) i stawka na
+ * sprzedaje i co ma być na karcie: Rodzaj sprz. (na wagę tradycyjny, na sztuki samoobsługa), jednostka miary (na
+ * wagę kg, na sztuki kg albo L według gramatury z nazwy, a bez niej szt.), Przejście na kasy (na sztuki i w rejonach z kodem PLU 2 = podać cenę, inaczej na wagę 4) i stawka na
  * wypadek VAT-u 0. Makro
  * ({@link SaleFixMacro}) sprawdza kartę w Mercalys i zmienia tylko to, co się nie zgadza.
  */
@@ -61,6 +65,11 @@ public class SaleFixService {
     static final String TOPIC = "sale-fixes";
     /** JMSP w kartotece i „Rodzaj sprz.” na karcie: 2 = tradycyjny (towar na wagę), 1 = samoobsługa. */
     private static final Integer WEIGHED_SALE = 2;
+    private static final Integer PIECE_SALE = 1;
+    /** Jednostka artykułu ważonego, inna niż zwykły kg. */
+    private static final String SCALE_UNIT = "A.Wa";
+    /** Z ilu artykułów na sztuki makro może odczytać numer tej jednostki. */
+    private static final int PIECE_REFERENCES = 3;
     private static final Integer TILL_BLOCKED = (int) Product.TILL_BLOCKED;
     private static final Integer TILL_PRICE = 2;
     /** Spotykane przy warzywach na sztuki: zostaje, ale makro samo go nie wpisuje. */
@@ -81,6 +90,7 @@ public class SaleFixService {
     private final SaleFixLineRepository lines;
     private final PromotionSetupService articles;
     private final ProductRepository products;
+    private final ProductCodeRepository codes;
     private final NomenclatureRepository nomenclatures;
     private final SalesReportService sales;
     private final PluCodeService pluCodes;
@@ -91,13 +101,14 @@ public class SaleFixService {
     private final TransactionTemplate transaction;
 
     public SaleFixService(SaleFixRepository fixes, SaleFixLineRepository lines, PromotionSetupService articles,
-            ProductRepository products, NomenclatureRepository nomenclatures, SalesReportService sales,
+            ProductRepository products, ProductCodeRepository codes, NomenclatureRepository nomenclatures, SalesReportService sales,
             PluCodeService pluCodes, AgentMacroService macros, AppUserRepository users, SaleFixMapper mapper,
             LiveEvents live, TransactionTemplate transaction) {
         this.fixes = fixes;
         this.lines = lines;
         this.articles = articles;
         this.products = products;
+        this.codes = codes;
         this.nomenclatures = nomenclatures;
         this.sales = sales;
         this.pluCodes = pluCodes;
@@ -130,7 +141,7 @@ public class SaleFixService {
                 measure == null ? null : measure.netContent(), integer(product.getTillCode()), allowed.getFirst(),
                 allowed, integer(product.getVatCode()), vat, vat == null ? null : VAT_PERCENTS.get(vat), scale,
                 unblock || sold(storeId, product), tillScale, doubt(product, byWeight, inCatalog),
-                integer(product.getSaleUnitCode()), byWeight ? WEIGHED_SALE : null,
+                integer(product.getSaleUnitCode()), byWeight ? WEIGHED_SALE : PIECE_SALE,
                 byWeight && pluRegion(product) && pluMissing(storeId, product, scale));
     }
 
@@ -183,7 +194,14 @@ public class SaleFixService {
             return new Measure(Measure.L.equals(current) ? Measure.L : Measure.KG, BigDecimal.ONE, 1);
         }
         Measure named = Measure.parse(product.getName());
-        return named == null || Measure.PIECE.equals(named.unit()) || named.unit().equals(current) ? null : named;
+        // Waga 1 to zapis towaru ważonego albo brak danych; inna zostaje, bo jest z opakowania.
+        boolean noWeight = product.getNetContent() == null || product.getNetContent().compareTo(BigDecimal.ONE) == 0;
+        if (named == null) {
+            return Measure.KG.equals(current) && noWeight ? Measure.piece() : null;
+        }
+        boolean good = named.unit().equals(current) && !SCALE_UNIT.equalsIgnoreCase(product.getUnit().strip())
+                && (!noWeight || named.netContent().compareTo(BigDecimal.ONE) == 0);
+        return good ? null : named;
     }
 
     private static String doubt(Product product, boolean weighed, boolean inCatalog) {
@@ -247,13 +265,22 @@ public class SaleFixService {
                             + "sprzedaży. Potwierdź asystentowi, że ma wrócić do sprzedaży");
                 }
                 lines.save(new SaleFixLine(fix.getId(), ++position, item.proposalId(), draft,
-                        draft.unit() == null ? null : Measure.L.equals(draft.unit()) ? UNIT_L : UNIT_KG));
+                        unitCode(draft.unit())));
             }
             return fix.getId();
         });
         send(storeId, id, userId);
         live.publish(storeId, TOPIC, Map.of());
         return get(storeId, id);
+    }
+
+    private static Integer unitCode(String unit) {
+        return switch (unit) {
+            case null -> null;
+            case Measure.L -> UNIT_L;
+            case Measure.PIECE -> SaleFixMacro.PIECE_UNIT;
+            default -> UNIT_KG;
+        };
     }
 
     /** Zablokowany na kasach bez sprzedaży: odblokowuje go tylko osoba, która to potwierdzi. */
@@ -279,11 +306,35 @@ public class SaleFixService {
         if (previous != null && previous.finishedAt() == null) {
             return;
         }
-        List<SaleFixMacro.Item> items = lines.findBySaleFixIdOrderByPosition(id).stream().map(mapper::toItem).toList();
+        List<SaleFixLine> found = lines.findBySaleFixIdOrderByPosition(id);
+        Map<String, List<ProductCode>> byArticle = codes
+                .findCurrentByItm8s(storeId, byItm8(found)).stream()
+                .collect(Collectors.groupingBy(ProductCode::getItm8));
+        List<SaleFixMacro.Item> items = found.stream()
+                .map(line -> mapper.toItem(line, unitCodes(line, byArticle.getOrDefault(line.getItm8(), List.of()))))
+                .toList();
+        List<SaleFixMacro.Piece> pieces = items.stream().allMatch(SaleFixMacro.Item::weighed) ? List.of()
+                : codes.findSoldByPiece(storeId, byItm8(found), Limit.of(PIECE_REFERENCES)).stream()
+                        .map(code -> new SaleFixMacro.Piece(code.getItm8(), code.getEan())).toList();
         String title = items.size() == 1 ? "Naprawa karty: " + items.getFirst().name()
                 : "Naprawa kart artykułów (" + items.size() + ")";
-        fix.sent(macros.saleFix(storeId, title, SaleFixMacro.build(items), items.size(), userId).id());
+        fix.sent(macros.saleFix(storeId, title, SaleFixMacro.build(items, pieces), items.size(), userId).id());
         fixes.flush();
+    }
+
+    private static List<String> byItm8(List<SaleFixLine> found) {
+        return found.stream().map(SaleFixLine::getItm8).toList();
+    }
+
+    /**
+     * Kody, których jednostkę sprzedaży makro sprawdza w multikodach. Towar na sztuki: wszystkie. Na wagę bez kodów
+     * producenta z innym opakowaniem niż 1: to gotowa paczka o stałej wadze, a nie towar ważony.
+     */
+    private static List<String> unitCodes(SaleFixLine line, List<ProductCode> found) {
+        return Stream.concat(Stream.of(line.getEan()), found.stream()
+                .filter(code -> !line.isWeighed() || code.getEan().startsWith("2") || code.getSalePack() == null
+                        || code.getSalePack().compareTo(BigDecimal.ONE) == 0)
+                .map(ProductCode::getEan).sorted()).distinct().toList();
     }
 
     /** „Ponów”: całe makro od nowa, bo karty już poprawione tylko sprawdza. */

@@ -14,18 +14,19 @@ export const TRANSFER_MACRO_CONFIG = {
   afterQuantity: 300,
 } as const
 
-export type TransferMacroItem = { ean: string; quantity: number }
+/** `name` tylko do pokazania przed zleceniem. */
+export type TransferMacroItem = { ean: string; quantity: number; name?: string }
 
 /**
  * EAN-y i ilości wprost z tabeli, po kolei, bez łączenia i zmiany znaku. Pominięty jest tylko wiersz bez EAN-u, z kodem
  * zastępczym z faktury, z kodem innym niż do 13 cyfr (tyle mieści pole) albo bez ilości: kolejne klawisze trafiłyby
  * w złe pola.
  */
-export function planTransferMacro(rows: Pick<DataEntryRow, 'ean' | 'eanFallback' | 'quantity'>[]) {
+export function planTransferMacro(rows: Pick<DataEntryRow, 'ean' | 'eanFallback' | 'quantity' | 'name'>[]) {
   const items: TransferMacroItem[] = []
   for (const row of rows) {
     if (/^\d{1,13}$/.test(row.ean) && !row.eanFallback && row.quantity !== null) {
-      items.push({ ean: row.ean, quantity: row.quantity })
+      items.push({ ean: row.ean, quantity: row.quantity, name: row.name })
     }
   }
   return { items, skipped: rows.length - items.length }

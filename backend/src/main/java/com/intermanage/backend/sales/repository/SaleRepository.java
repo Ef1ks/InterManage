@@ -597,6 +597,34 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
     @Query(value = STORE_PERIOD_ARTICLES + PERIOD_ARTICLE_ROWS, nativeQuery = true)
     List<ArticleSales> sumArticles(UUID storeId, LocalDate from, LocalDate to);
 
+    /** Miesiąc sprzedaży artykułu: ilość z {@code sales_monthly} i typowa cena (75. percentyl cen dnia). */
+    interface MonthSeries {
+        String getItm8();
+
+        LocalDate getMonth();
+
+        BigDecimal getQuantity();
+
+        BigDecimal getSaleValueGross();
+
+        /** {@code null}, gdy miesiąc nie ma przeliczonej ceny. */
+        Double getPrice();
+
+        Integer getSaleDays();
+    }
+
+    /** Pełne miesiące {@code fromMonth} (włącznie) do {@code toMonth} (bez) wybranych artykułów, od najstarszego. */
+    @Query(value = """
+            select m.itm8 as itm8, m.month as month, m.quantity as quantity,
+                   m.sale_value_gross as saleValueGross, p.price as price, p.sale_days as saleDays
+            from sales_monthly m
+            left join sales_month_prices p on p.store_id = m.store_id and p.month = m.month and p.itm8 = m.itm8
+            where m.store_id = :storeId and m.itm8 = any (cast(:itm8s as text[]))
+              and m.month >= :fromMonth and m.month < :toMonth
+            order by m.itm8, m.month
+            """, nativeQuery = true)
+    List<MonthSeries> findMonthSeries(UUID storeId, String[] itm8s, LocalDate fromMonth, LocalDate toMonth);
+
     /** Sprzedaż w okresie artykułów, których podrodzina zaczyna się od {@code parent} (rozwinięty wiersz podsumowania). */
     @Query(value = GROUP_PERIOD_ARTICLES + PERIOD_ARTICLE_ROWS, nativeQuery = true)
     List<ArticleSales> sumGroupArticles(UUID storeId, LocalDate from, LocalDate to, String parent);

@@ -53,6 +53,7 @@ import { codesFrom, isCodeColumn, MAX_CODES, splitCodes, withCodes } from './que
 import { DeclinedQuestions, QuestionDock } from './QuestionDock'
 import { ReportPanel } from './ReportPanel'
 import { SaleFixTiles } from './sale-fixes'
+import { TransferTiles } from './stock-transfers'
 
 const EXAMPLES = [
   'Ile sprzedało się wódki Ogiński od 1 do 30 listopada?',
@@ -807,6 +808,7 @@ function AnswerBlock({
       <PluTiles storeId={storeId} proposals={message.pluProposals} />
       <PromoTiles storeId={storeId} proposals={message.promoProposals} />
       <SaleFixTiles storeId={storeId} proposals={message.saleFixProposals} />
+      <TransferTiles storeId={storeId} proposals={message.transferProposals} />
       <DeclinedQuestions storeId={storeId} conversationId={conversationId} message={message} />
       {message.articles.map((article) => (
         // Karta po prawej działa w sklepie rozmowy, więc artykuł z innego sklepu jej nie otwiera.

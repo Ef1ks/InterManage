@@ -1230,14 +1230,19 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
                   and d.document_date >= :since and d.document_date < :until
             ), matched as materialized (
                 select r.*, mm.main_itm8, p.id is not null as known_itm8,
-                       case when r.epoch = coalesce(se.until_day, date 'infinity') then p.itm8 end as product_itm8
+                       case when r.epoch = coalesce(se.until_day, date 'infinity') then p.itm8 end as product_itm8,
+                       -- Znacznik zamiast "main_itm8 is null and product_itm8 is null" w unmatched: dwa "is null" na
+                       -- CTE bez statystyk planista szacował na 1 wiersz (zamiast tysięcy) i code_days liczył pętlą
+                       -- 5 tys. × 861 par kodów (na produkcji 0,9 s z 2 s); boolean szacuje na połowę.
+                       mm.main_itm8 is null and r.plain_ean <> ''
+                       and (p.itm8 is null or r.epoch <> coalesce(se.until_day, date 'infinity')) as needs_code
                 from raw_lines r
                 left join merged mm on mm.alias_itm8 = r.line_itm8 and mm.until_day = r.epoch
                 left join products p on p.store_id = :storeId and p.itm8 = r.line_itm8
                 left join stale_epochs se on se.itm8 = r.line_itm8
             ), unmatched as (
                 select plain_ean, official, cast(document_date as date) as day from matched
-                where main_itm8 is null and product_itm8 is null and plain_ean <> ''
+                where needs_code
             ), latest_import as (
                 select """ + ArticleMergeRepository.LATEST_IMPORT + """
              as id

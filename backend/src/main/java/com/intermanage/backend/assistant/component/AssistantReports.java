@@ -26,7 +26,9 @@ import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.nomenclature.dto.NomenclatureOption;
 import com.intermanage.backend.pricecheck.dto.LowMarginReport;
+import com.intermanage.backend.pricecheck.dto.PriceOpportunityReport;
 import com.intermanage.backend.pricecheck.service.LowMarginService;
+import com.intermanage.backend.pricecheck.service.PriceOpportunityService;
 import com.intermanage.backend.sales.dto.NegativeStockDelivery;
 import com.intermanage.backend.sales.dto.NegativeStockReport;
 import com.intermanage.backend.sales.dto.NegativeStockRequest;
@@ -62,7 +64,8 @@ public class AssistantReports {
 
     /** Raporty do otwarcia; nazwy są wartościami parametru narzędzia. */
     public enum Kind {
-        TOP_SALES, PERIOD_SALES, ZERO_STOCK, NEGATIVE_STOCK, SLOW_MOVING, DELIVERY_CHECK, PROTOCOLS, SUPPLIER_TURNOVER
+        TOP_SALES, PERIOD_SALES, ZERO_STOCK, NEGATIVE_STOCK, SLOW_MOVING, DELIVERY_CHECK, PROTOCOLS, SUPPLIER_TURNOVER,
+        PRICE_OPPORTUNITIES
     }
 
     /** Filtry od modelu; niepotrzebne w danym raporcie są pomijane. */
@@ -98,10 +101,12 @@ public class AssistantReports {
     private final LowMarginService deliveryCheck;
     private final ProtocolReportService protocols;
     private final SupplierTurnoverService turnover;
+    private final PriceOpportunityService opportunities;
 
     public AssistantReports(SalesReportService sales, TopSalesService topSales, ZeroStockService zeroStock,
             NegativeStockService negativeStock, SlowMovingService slowMoving, LowMarginService deliveryCheck,
-            ProtocolReportService protocols, SupplierTurnoverService turnover) {
+            ProtocolReportService protocols, SupplierTurnoverService turnover,
+            PriceOpportunityService opportunities) {
         this.sales = sales;
         this.topSales = topSales;
         this.zeroStock = zeroStock;
@@ -110,9 +115,11 @@ public class AssistantReports {
         this.deliveryCheck = deliveryCheck;
         this.protocols = protocols;
         this.turnover = turnover;
+        this.opportunities = opportunities;
     }
 
-    public Opened open(UUID storeId, Request request) {
+    /** {@code userId}: osoba pytająca; okazje cenowe porównują jej sklepy. */
+    public Opened open(UUID storeId, UUID userId, Request request) {
         Map<String, String> names = sales.nomenclatures(storeId).stream()
                 .collect(Collectors.toMap(NomenclatureOption::code, option -> cleanName(option.name()), (a, b) -> a));
         request.nomenclatures().stream().filter(code -> !names.containsKey(code)).findFirst().ifPresent(code -> {
@@ -128,6 +135,7 @@ public class AssistantReports {
             case DELIVERY_CHECK -> deliveryCheck(storeId, request);
             case PROTOCOLS -> protocols(storeId, request, names);
             case SUPPLIER_TURNOVER -> turnover(storeId, request);
+            case PRICE_OPPORTUNITIES -> priceOpportunities(storeId, userId, request, names);
         };
     }
 
@@ -388,6 +396,68 @@ public class AssistantReports {
                 : "Pasuje kilku dostawców, wybierz kod albo zapytaj osobę: " + found.stream().limit(SUMMARY_ROWS)
                         .map(one -> one.code() + " " + one.name() + " (ostatnia dostawa " + one.lastDelivery() + ")")
                         .collect(Collectors.joining("; ")));
+    }
+
+    /**
+     * Okazje cenowe: okres sprzedaży z {@code from}-{@code to} zaokrąglony do najbliższego z raportu (bez nich 90 dni),
+     * rodzaj z {@code measure}. Model dostaje fakty wierszy i zapisane uzasadnienia, bez osobnego zapytania do AI.
+     */
+    private Opened priceOpportunities(UUID storeId, UUID userId, Request request, Map<String, String> names) {
+        int days = PriceOpportunityService.DEFAULT_DAYS;
+        if (request.from() != null && request.to() != null && !request.from().isAfter(request.to())) {
+            long length = ChronoUnit.DAYS.between(request.from(), request.to()) + 1;
+            days = PriceOpportunityService.PERIODS.stream()
+                    .min(Comparator.comparing((Integer period) -> Math.abs(period - length))).orElseThrow();
+        }
+        String measure = request.measure() == null ? "" : request.measure();
+        boolean raiseOnly = measure.equals("raise");
+        boolean purchaseOnly = measure.equals("purchase");
+        boolean lowerOnly = measure.equals("lower");
+        List<PriceOpportunityService.Summary> all = opportunities.summary(storeId, userId,
+                new PriceOpportunityService.Request(days, request.nomenclatures()), Integer.MAX_VALUE);
+        List<PriceOpportunityService.Summary> shown = all.stream()
+                .filter(one -> lowerOnly == (one.row().lower() != null))
+                // Jednorazowe okazje zakupu (dużo taniej tylko raz) to osobna kategoria raportu, nie okazja.
+                .filter(one -> one.row().raise() != null || one.row().purchase() == null
+                        || !one.row().purchase().oneOff())
+                .filter(one -> !raiseOnly || one.row().raise() != null)
+                .filter(one -> !purchaseOnly || one.row().purchase() != null)
+                .toList();
+        UriComponentsBuilder page = page("okazje-cenowe");
+        if (days != PriceOpportunityService.DEFAULT_DAYS) {
+            page.queryParam("dni", days);
+        }
+        if (raiseOnly) {
+            page.queryParam("rodzaj", "podwyzka");
+        } else if (purchaseOnly) {
+            page.queryParam("rodzaj", "zakup");
+        } else if (lowerOnly) {
+            page.queryParam("widok", "odstrasza");
+        }
+        BigDecimal gain = shown.stream().map(one -> one.row().monthlyGain()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return opened(withCodes(page, request.nomenclatures()), "Okazje cenowe",
+                details(names, request.nomenclatures(), raiseOnly ? "podwyżki" : purchaseOnly ? "tańszy zakup"
+                        : lowerOnly ? "cena odstrasza klientów" : null,
+                        "sprzedaż z " + days + " dni"),
+                fields("articles", shown.size(), "raise", shown.stream().filter(one -> one.row().raise() != null)
+                        .count(), "purchase", shown.stream().filter(one -> one.row().purchase() != null).count(),
+                        "monthlyGainTotal", money(gain), "info", lowerOnly
+                                ? "artykuły, którym cena odebrała klientów; monthlyGain = szacowana zmiana marży na "
+                                        + "miesiąc po obniżce (ujemna = obniżka się nie zwróci)"
+                                : "monthlyGain = więcej marży na miesiąc przy tej samej sprzedaży; ceny brutto "
+                                        + "sprzedaży, zakupy netto",
+                        "best", shown.stream().limit(SUMMARY_ROWS)
+                                .map(one -> fields("itm8", one.row().itm8(), "name", one.row().name(),
+                                        "monthlyGain", one.row().monthlyGain(), "facts", one.facts(), "note",
+                                        note(one.row().note())))
+                                .toList()));
+    }
+
+    private static String note(PriceOpportunityReport.Note note) {
+        if (note == null) {
+            return null;
+        }
+        return note.why() + (note.caution() == null ? "" : " Uwaga: " + note.caution());
     }
 
     // --- pomocnicze ---
