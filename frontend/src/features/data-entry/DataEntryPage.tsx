@@ -216,7 +216,8 @@ import { type RowSplit, SplitQuantityDialog } from './SplitQuantityDialog'
 import { ProductFileSupplierDialog } from './ProductFileSupplierDialog'
 import { SupplierChangeDialog } from './SupplierChangeDialog'
 import { NOMENCLATURE_TINTS, ROW_TINTS } from './row-tints'
-import { buildTransferMacro, planTransferMacro } from './transfer-macro'
+import { planTransferMacro } from './transfer-macro'
+import { TransferMacroDialog } from './TransferMacroDialog'
 import { planPromoPrices } from './promo-price-macro'
 import { PromoPricesDialog } from './PromoPricesDialog'
 import {
@@ -421,6 +422,7 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
   const { data: priceControlPending = 0 } = usePriceControlPendingCount(store.id, true)
   const [pluMacroOpen, setPluMacroOpen] = useState(false)
   const [depositMacroOpen, setDepositMacroOpen] = useState(false)
+  const [transferMacroOpen, setTransferMacroOpen] = useState(false)
   const [inventoryOpen, setInventoryOpen] = useState(false)
   const returnActions = useSupplierReturnActions(store.id)
   const [promoPricesOpen, setPromoPricesOpen] = useState(false)
@@ -1811,20 +1813,6 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
       ? `Popraw ilości w tabeli (${order.invalid.length} poz.): w zamówieniu tylko liczby całkowite od 1 do 99`
       : null)
   const [savingOrder, setSavingOrder] = useState(false)
-  const copyTransferMacro = async () => {
-    try {
-      await navigator.clipboard.writeText(buildTransferMacro(transferMacro.items))
-    } catch {
-      toast.error('Nie udało się skopiować makra do schowka')
-      return
-    }
-    toast.success(`Makro w schowku: ${transferMacro.items.length} poz.`, {
-      description: `Naciśnij Alt+E, a odtwarzacz sam otworzy Mercalys i przeniesie stany.${
-        transferMacro.skipped > 0 ? ` Pominięte bez EAN-u albo ilości: ${transferMacro.skipped}.` : ''
-      }`,
-    })
-  }
-
   const saveOrder = async () => {
     setSavingOrder(true)
     try {
@@ -2206,9 +2194,9 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
                     hint={
                       transferMacro.items.length === 0
                         ? 'Żaden artykuł nie ma EAN-u i ilości'
-                        : 'Do schowka, Alt+E: Przesunięcie stanu w Mercalys, wszystkie artykuły, przeniesienie i wydruk'
+                        : 'Stan z artykułów na minusie na artykuły na plusie: na komputerze sklepu albo makro do schowka'
                     }
-                    onClick={() => void copyTransferMacro()}
+                    onClick={() => setTransferMacroOpen(true)}
                   />
                   <ActionItem
                     icon={<BadgePercentIcon />}
@@ -2970,6 +2958,13 @@ function StoreDataEntry({ store }: { store: StoreSummary }) {
 
       <CloseInvoicesDialog storeId={store.id} open={closeInvoicesOpen} onOpenChange={setCloseInvoicesOpen} />
       <PluMacroDialog storeId={store.id} open={pluMacroOpen} onOpenChange={setPluMacroOpen} items={pluCodes} />
+      <TransferMacroDialog
+        storeId={store.id}
+        open={transferMacroOpen}
+        onOpenChange={setTransferMacroOpen}
+        items={transferMacro.items}
+        skipped={transferMacro.skipped}
+      />
       <DepositMacroDialog
         storeId={store.id}
         open={depositMacroOpen}

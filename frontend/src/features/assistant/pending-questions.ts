@@ -6,6 +6,7 @@ import type { ArticleProposal } from './new-articles-api'
 import type { PluCode, PluProposal } from './plu-codes'
 import type { PromoProposal } from './promotions'
 import type { SaleFixProposal } from './sale-fixes'
+import type { TransferProposal } from './stock-transfers'
 
 export type PendingQuestion = { messageId: string; kind: QuestionKind } & (
   | { kind: 'CODES'; proposals: CodeProposal[] }
@@ -13,6 +14,7 @@ export type PendingQuestion = { messageId: string; kind: QuestionKind } & (
   | { kind: 'PLU'; proposals: PluProposal[] }
   | { kind: 'PROMOTIONS'; proposals: PromoProposal[] }
   | { kind: 'SALE_FIX'; proposals: SaleFixProposal[] }
+  | { kind: 'TRANSFER'; proposals: TransferProposal[] }
   | { kind: 'LABELS'; requests: PluCode[] }
   | { kind: 'CHOICE'; choice: AssistantChoice }
 )
@@ -61,6 +63,14 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
     if (saleFixes.length > 0 && open('SALE_FIX')) {
       result.push({ messageId, kind: 'SALE_FIX', proposals: saleFixes })
     }
+    const transfers = fresh(
+      message.transferProposals,
+      ({ transfer }) => `transfer:${transfer.from.itm8}:${transfer.to.itm8}`,
+      ({ request }) => !request,
+    )
+    if (transfers.length > 0 && open('TRANSFER')) {
+      result.push({ messageId, kind: 'TRANSFER', proposals: transfers })
+    }
     const codes = fresh(
       message.codeProposals,
       (proposal) => `code:${proposal.ean}`,
@@ -82,7 +92,10 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
 
     const requests = message.pluProposals.flatMap(({ request }) => (request ? [request] : []))
     const done = requests.filter(
-      (request) => request.status === 'DONE' && Date.now() - new Date(request.createdAt).getTime() < LABELS_WINDOW_MS,
+      (request) =>
+        request.status === 'DONE' &&
+        !request.textsOnly &&
+        Date.now() - new Date(request.createdAt).getTime() < LABELS_WINDOW_MS,
     )
     if (done.length > 0 && open('LABELS') && !requests.some(({ status }) => IN_PROGRESS.has(status))) {
       result.push({ messageId, kind: 'LABELS', requests: done })

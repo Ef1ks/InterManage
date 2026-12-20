@@ -236,6 +236,7 @@ class AssistantIntegrationTests {
     @Test
     void everyReportHasAddressAndSummary() {
         UUID store = UUID.fromString(storeId);
+        UUID user = jdbc.queryForObject("select id from users where username = 'wlasciciel'", UUID.class);
         Map<AssistantReports.Kind, String> expected = Map.of(
                 AssistantReports.Kind.PERIOD_SALES, "/raporty/sprzedaz-okresu?okres=wlasny&od=" + day + "&do="
                         + day.plusDays(1) + "&podzial=tygodnie",
@@ -244,19 +245,20 @@ class AssistantIntegrationTests {
                         + day.plusDays(1),
                 AssistantReports.Kind.DELIVERY_CHECK, "/raporty/za-niskie-marze?okres=7&anomalia=drozej",
                 AssistantReports.Kind.PROTOCOLS, "/raporty/protokoly?okres=wlasny&od=" + day + "&do="
-                        + day.plusDays(1) + "&protokol=likwidacje&grupuj=artykul");
+                        + day.plusDays(1) + "&protokol=likwidacje&grupuj=artykul",
+                AssistantReports.Kind.PRICE_OPPORTUNITIES, "/raporty/okazje-cenowe?dni=60");
         expected.forEach((kind, path) -> {
-            AssistantReports.Opened opened = reports.open(store, request(kind));
+            AssistantReports.Opened opened = reports.open(store, user, request(kind));
             assertThat(opened.report().path()).isEqualTo(path);
             assertThat(opened.report().details()).isNotBlank();
             assertThat(opened.summary()).isNotEmpty();
         });
-        assertThat(reports.open(store, request(AssistantReports.Kind.PERIOD_SALES)).summary())
+        assertThat(reports.open(store, user, request(AssistantReports.Kind.PERIOD_SALES)).summary())
                 .containsEntry("saleGross", new BigDecimal("159.96"));
         // Bez listy cadencier i bez takiego dostawcy model dostaje powód, a nie pusty raport.
-        assertThatThrownBy(() -> reports.open(store, request(AssistantReports.Kind.ZERO_STOCK)))
+        assertThatThrownBy(() -> reports.open(store, user, request(AssistantReports.Kind.ZERO_STOCK)))
                 .hasMessageContaining("cadencier");
-        assertThatThrownBy(() -> reports.open(store, request(AssistantReports.Kind.SUPPLIER_TURNOVER)))
+        assertThatThrownBy(() -> reports.open(store, user, request(AssistantReports.Kind.SUPPLIER_TURNOVER)))
                 .hasMessageContaining("nie ma dostawcy");
     }
 
@@ -407,7 +409,7 @@ class AssistantIntegrationTests {
         assertThat(tools.findValuesAsString("name")).containsExactlyInAnyOrder("find_articles", "find_nomenclature",
                 "find_in_other_stores", "check_code", "propose_code_link", "propose_promo_codes",
                 "propose_new_article", "propose_plu_code", "propose_promotions", "propose_sale_fix",
-                "ask_choice");
+                "propose_stock_transfer", "ask_choice");
 
         // Rozmowa innej osoby jest niewidoczna.
         String reply = mvc.perform(post(url("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)

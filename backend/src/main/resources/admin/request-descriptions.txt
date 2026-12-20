@@ -42,6 +42,7 @@ POST /itm8-apply | Makro: wpisanie ITM8
 POST /mea-codes | Makro: kody MEA
 POST /plu-codes | Makro: kody PLU
 POST /deposits | Makro: kaucje
+POST /stock-transfer | Makro: przeniesienie stanów
 POST /pro-import | Makro: wczytanie pliku .PRO
 POST /base-receive | Makro: przyjęcie dostawy z bazy
 POST /base-close | Makro: zamknięcie dostawy z bazy
@@ -929,6 +930,8 @@ GET /purchase-prices | Artykuły w sklepach
 GET /purchase-prices/link-candidates | Artykuły w sklepach: artykuły do połączenia
 GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/delivery-note | Artykuły w sklepach: bon dostawy
 GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/invoice | Artykuły w sklepach: faktura
+GET /price-opportunities | Okazje cenowe
+POST /price-opportunities/notes | Okazje cenowe: uzasadnienia AI
 GET /exclusions/{report} | Wykluczenia raportu
 PUT /exclusions/{report}/nomenclatures | Wykluczone grupy nomenklatury
 PUT /exclusions/{report}/suppliers | Wykluczeni dostawcy
@@ -1350,6 +1353,13 @@ POST | Naprawa kart artykułów z asystenta AI: jednostka, Przejście na kasy, V
 POST /{id}/retry | Ponowienie naprawy kart z asystenta
 POST /{id}/cancel | Anulowanie naprawy kart z asystenta
 POST /{id}/restore | Przywrócenie naprawy kart z asystenta
+
+== Przeniesienie stanów z asystenta | ~/stock-transfers
+POST | Przeniesienie stanu między artykułami z asystenta AI (makro na komputerze sklepu)
+POST /{id}/retry | Ponowienie przeniesienia stanu z asystenta
+POST /{id}/lines/{lineId}/resolve | Przeniesienie stanu sprawdzone ręcznie w Mercalys
+POST /{id}/cancel | Anulowanie przeniesienia stanu z asystenta
+POST /{id}/restore | Przywrócenie przeniesienia stanu z asystenta
 
 == Kody do dopięcia | ~/product-code-links
 GET | Kody EAN do dopięcia

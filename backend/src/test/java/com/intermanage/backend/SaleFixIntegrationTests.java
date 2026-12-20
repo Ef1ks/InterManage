@@ -160,6 +160,45 @@ class SaleFixIntegrationTests {
     }
 
     @Test
+    void weighedArticleChangesToPiecesWithUnitNumberReadFromAnotherArticle() throws Exception {
+        // Wzór jednostki: masło jest na sztuki w kartotece i w multikodach.
+        multicode(BUTTER, "5900000000001", "1");
+        jdbc.update("update product_codes set prio = true where store_id = ?::uuid", storeId);
+        multicode(HERRING, "3001752110088", "1");
+        multicode(HERRING, "5901752110999", "0.2");
+        String piece = "{\"code\":\"5901752110083\",\"sold_by\":\"piece\"}";
+        String reply = propose(piece).andExpect(jsonPath(FIX + "weighed").value(false))
+                .andExpect(jsonPath(FIX + "saleType").value(1)).andExpect(jsonPath(FIX + "tillCode").value(2))
+                .andExpect(jsonPath(FIX + "unit").value("szt.")).andExpect(jsonPath(FIX + "doubt").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(create(owner, "[" + ordered(reply, 0) + "]").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        String macro = macro(id);
+        assertThat(macro).containsSubsequence("txtZ4_CodeEAN_TxtBox|^a5900000000001{Enter}",
+                "WEBREAD|Mercalys|lstZ28_Unite_TxtBox|SZTKARTA|", "WEBREAD|Mercalys|lstZ05_Unite_TxtBox|SZTKOD|",
+                "#STEP|karta 6745431", "lstZ12_TypeVente_TxtBox|^a1{Tab}", "lstZ28_Unite_TxtBox|^a%SZTKARTA%{Tab}",
+                "lstZ43_PassageCaisse_TxtBox|^a2{Tab}", "dgDetail|%PRIO%|", "lstZ05_Unite_TxtBox|^a%SZTKOD%{Tab}",
+                "dgDetail|3001752110088|", "lstZ05_Unite_TxtBox|^a%SZTKOD%{Tab}", "dgDetail|5901752110999|",
+                "na szt w multikodach", "WEBLABELS").doesNotContain("lstZ05_Unite_TxtBox|^a2{Tab}");
+        assertRunnable(macro);
+        Pattern number = Pattern.compile(macro.lines().filter(line -> line.contains("|SZTKOD|")).findFirst()
+                .orElseThrow().split("\\|")[4]);
+        assertThat(List.of("1", "01", "5", "20")).allMatch(value -> number.matcher(value).find());
+        assertThat(List.of("", "0", "2", "02", "3", "10")).noneMatch(value -> number.matcher(value).find());
+
+        // Gramatura z nazwy: kg z wagą paczki, choć jednostka na karcie już jest dobra; litry zostają litrami.
+        rename("SLEDZ MATIAS 200G", "kg");
+        reply = propose(piece).andExpect(jsonPath(FIX + "unit").value("kg"))
+                .andExpect(jsonPath(FIX + "netContent").value(0.2)).andReturn().getResponse().getContentAsString();
+        id = JsonPath.read(create(owner, "[" + ordered(reply, 0) + "]").andReturn().getResponse()
+                .getContentAsString(), "$.id");
+        assertThat(macro(id)).contains("waga-jest-6745431", "txnZ26_PoidsVolume_TxtBox|^a0,2{Tab}");
+        assertRunnable(macro(id));
+        rename("SOK LUZ", "L");
+        propose(piece).andExpect(jsonPath(FIX + "unit").doesNotExist());
+    }
+
+    @Test
     void cashierWeighsOnlyOutsidePluRegions() throws Exception {
         // Rejon 15: wagę daje kod PLU, więc nawet „waży kasjer” zostawia 2.
         propose("{\"code\":\"61462143\",\"till_scale\":true}").andExpect(jsonPath(FIX + "tillCode").value(2));
@@ -202,7 +241,7 @@ class SaleFixIntegrationTests {
         propose("{\"code\":\"61462142\",\"unblock\":true}").andExpect(jsonPath(FIX + "vatCode").doesNotExist());
         String reply = propose("{\"code\":\"61462142\",\"unblock\":true,\"vat_percent\":5}")
                 .andExpect(jsonPath(FIX + "weighed").value(false))
-                .andExpect(jsonPath(FIX + "saleType").doesNotExist()).andExpect(jsonPath(FIX + "unit").value("kg"))
+                .andExpect(jsonPath(FIX + "saleType").value(1)).andExpect(jsonPath(FIX + "unit").value("kg"))
                 .andExpect(jsonPath(FIX + "netContent").value(0.2)).andExpect(jsonPath(FIX + "tillCode").value(2))
                 .andExpect(jsonPath(FIX + "vatCode").value(6)).andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(create(owner, "[" + ordered(reply, 0) + "]").andReturn().getResponse()
@@ -301,6 +340,11 @@ class SaleFixIntegrationTests {
                     last_seen_import_id)
                 values (?::uuid, ?, ?, ?, '15 75 01', ?, ?, ?, ?, ?, ?, 7, 19.99, true, ?::uuid, ?::uuid)""",
                 storeId, itm8, ean, name, vat, unit, netContent, saleUnit, till, rotation, imported, imported);
+    }
+
+    private void rename(String name, String unit) {
+        jdbc.update("update products set name = ?, unit = ? where store_id = ?::uuid and itm8 = ?", name, unit, storeId,
+                HERRING);
     }
 
     private void multicode(String itm8, String ean, String pack) {

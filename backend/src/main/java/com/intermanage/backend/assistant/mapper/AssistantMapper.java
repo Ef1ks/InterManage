@@ -21,6 +21,7 @@ import com.intermanage.backend.assistant.dto.AssistantReport;
 import com.intermanage.backend.assistant.dto.AssistantSaleFixProposal;
 import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
+import com.intermanage.backend.assistant.dto.AssistantTransferProposal;
 import com.intermanage.backend.assistant.entity.AssistantConversation;
 import com.intermanage.backend.assistant.entity.AssistantMessage;
 import com.intermanage.backend.sales.dto.SalesArticleResponse;
@@ -49,6 +50,7 @@ public interface AssistantMapper {
     @Mapping(target = "pluProposals", source = "pluProposals")
     @Mapping(target = "promoProposals", source = "promoProposals")
     @Mapping(target = "saleFixProposals", source = "saleFixProposals")
+    @Mapping(target = "transferProposals", source = "transferProposals")
     @Mapping(target = "choice", source = "choice")
     @Mapping(target = "answered", source = "message.answered")
     @Mapping(target = "reports", source = "reports")
@@ -56,7 +58,7 @@ public interface AssistantMapper {
     AssistantMessageResponse toMessage(AssistantMessage message, List<UUID> photos, List<AssistantArticle> articles,
             List<AssistantCodeProposal> codeProposals, List<AssistantArticleProposal> articleProposals,
             List<AssistantPluProposal> pluProposals, List<AssistantPromoProposal> promoProposals,
-            List<AssistantSaleFixProposal> saleFixProposals,
+            List<AssistantSaleFixProposal> saleFixProposals, List<AssistantTransferProposal> transferProposals,
             AssistantChoice choice, List<AssistantReport> reports, List<AssistantTable> tables,
             List<AssistantToolCall> toolCalls);
 

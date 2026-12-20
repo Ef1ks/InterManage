@@ -1,5 +1,6 @@
 package com.intermanage.backend.assistant.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,6 +45,7 @@ import com.intermanage.backend.assistant.dto.AssistantSaleFixProposal;
 import com.intermanage.backend.assistant.dto.AssistantStatus;
 import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
+import com.intermanage.backend.assistant.dto.AssistantTransferProposal;
 import com.intermanage.backend.assistant.entity.AssistantConversation;
 import com.intermanage.backend.assistant.entity.AssistantMessage;
 import com.intermanage.backend.assistant.entity.AssistantRole;
@@ -67,6 +69,9 @@ import com.intermanage.backend.salefix.dto.SaleFixDraft;
 import com.intermanage.backend.salefix.dto.SaleFixResponse;
 import com.intermanage.backend.salefix.service.SaleFixService;
 import com.intermanage.backend.sales.service.SalesReportService;
+import com.intermanage.backend.stocktransfer.dto.StockTransferDraft;
+import com.intermanage.backend.stocktransfer.dto.StockTransferResponse;
+import com.intermanage.backend.stocktransfer.service.StockTransferService;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -115,6 +120,9 @@ public class AssistantService {
     private static final TypeReference<List<AssistantSaleFixProposal>> SALE_FIXES = new TypeReference<>() {
     };
 
+    private static final TypeReference<List<AssistantTransferProposal>> TRANSFERS = new TypeReference<>() {
+    };
+
     private static final TypeReference<List<AssistantReport>> REPORTS = new TypeReference<>() {
     };
     private static final TypeReference<List<AssistantTable>> TABLES = new TypeReference<>() {
@@ -130,6 +138,7 @@ public class AssistantService {
     private final PluCodeService pluCodeRequests;
     private final PromotionRequestService promotionRequests;
     private final SaleFixService saleFixes;
+    private final StockTransferService stockTransfers;
     private final AssistantConversationRepository conversations;
     private final AssistantMessageRepository messages;
     private final AssistantMapper mapper;
@@ -140,6 +149,7 @@ public class AssistantService {
             AssistantPhotos photos, AssistantPhotoRepository photoRepository, ProductCodeLinkService codeLinks,
             NewArticleService newArticles, PluCodeService pluCodeRequests,
             PromotionRequestService promotionRequests, SaleFixService saleFixes,
+            StockTransferService stockTransfers,
             AssistantConversationRepository conversations, AssistantMessageRepository messages,
             AssistantMapper mapper, SalesReportService salesReports, JsonMapper json) {
         this.model = model;
@@ -152,6 +162,7 @@ public class AssistantService {
         this.pluCodeRequests = pluCodeRequests;
         this.promotionRequests = promotionRequests;
         this.saleFixes = saleFixes;
+        this.stockTransfers = stockTransfers;
         this.conversations = conversations;
         this.messages = messages;
         this.mapper = mapper;
@@ -274,7 +285,7 @@ public class AssistantService {
         conversations.save(conversation);
         AssistantMessage asked = messages.save(
                 new AssistantMessage(conversation.getId(), AssistantRole.USER, question, null, null, null, null,
-                        null, null, null, null, null, null, null));
+                        null, null, null, null, null, null, null, null));
         List<UUID> photoIds = photos.save(asked.getId(), prepared, photoKeys);
         AssistantMessage answered = messages.save(new AssistantMessage(conversation.getId(), AssistantRole.ASSISTANT,
                 answer, cards.isEmpty() ? null : json.writeValueAsString(cards),
@@ -284,6 +295,7 @@ public class AssistantService {
                 context.pluCodes().isEmpty() ? null : json.writeValueAsString(context.pluCodes()),
                 context.promotions().isEmpty() ? null : json.writeValueAsString(context.promotions()),
                 context.saleFixes().isEmpty() ? null : json.writeValueAsString(context.saleFixes()),
+                context.transfers().isEmpty() ? null : json.writeValueAsString(context.transfers()),
                 context.choice() == null ? null : json.writeValueAsString(context.choice()),
                 context.reports().isEmpty() ? null : json.writeValueAsString(context.reports()),
                 context.tables().isEmpty() ? null : json.writeValueAsString(context.tables()),
@@ -331,10 +343,16 @@ public class AssistantService {
                     state(proposal.order(), answered)));
         }
         for (AssistantPluProposal proposal : withRequests(storeId, pluCodes(message))) {
+            if (proposal.editedPlu() != null) {
+                text.append("\n[Pokazana propozycja: zmiana Karty PLU %s artykułu %s, ITM8 %s (%s); %s]".formatted(
+                        proposal.editedPlu(), proposal.name(), proposal.itm8(), pluCardChanges(proposal),
+                        editState(proposal.request(), answered)));
+                continue;
+            }
             text.append("\n[Pokazana propozycja: kod PLU dla artykułu %s, ITM8 %s%s; %s]".formatted(proposal.name(),
                     proposal.itm8(), (proposal.replacedPlu() == null ? ""
                             : ", usunięcie PLU " + proposal.replacedPlu() + " i założenie od nowa")
-                            + (proposal.composition() == null ? "" : ", ze składem z etykiety"),
+                            + (proposal.composition() == null ? "" : ", ze składem"),
                     state(proposal.request(), answered)));
         }
         for (AssistantPromoProposal proposal : withPromotions(storeId, promotions(message))) {
@@ -348,8 +366,16 @@ public class AssistantService {
         for (AssistantSaleFixProposal proposal : withSaleFixes(storeId, saleFixProposals(message))) {
             SaleFixDraft fix = proposal.fix();
             text.append("\n[Pokazana propozycja: naprawa karty %s, ITM8 %s, %s, Przejście na kasy %s; %s]".formatted(
-                    fix.name(), fix.itm8(), fix.weighed() ? "na wagę, Rodzaj sprz. tradycyjny" : "na sztuki", fix.tillCode(),
+                    fix.name(), fix.itm8(), fix.weighed() ? "na wagę, Rodzaj sprz. tradycyjny"
+                            : "na sztuki, Rodzaj sprz. samoobsługa", fix.tillCode(),
                     state(fix, proposal.request(), answered)));
+        }
+        for (AssistantTransferProposal proposal : withTransfers(storeId, transferProposals(message))) {
+            StockTransferDraft transfer = proposal.transfer();
+            text.append("\n[Pokazana propozycja: przeniesienie stanu %s × %s (ITM8 %s) na %s × %s (ITM8 %s); %s]".formatted(
+                    number(transfer.from().quantity()), transfer.from().name(), transfer.from().itm8(),
+                    number(transfer.to().quantity()), transfer.to().name(), transfer.to().itm8(),
+                    state(proposal, answered)));
         }
         for (AssistantReport report : reports(message)) {
             text.append("\n[Otwarty raport: %s; filtry: %s; adres %s]".formatted(report.title(), report.details(),
@@ -395,6 +421,31 @@ public class AssistantService {
         };
     }
 
+    private static String number(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
+    }
+
+    private static String state(AssistantTransferProposal proposal, Set<AssistantQuestionKind> answered) {
+        StockTransferResponse request = proposal.request();
+        if (request == null) {
+            return notApproved(AssistantQuestionKind.TRANSFER, answered);
+        }
+        String line = request.lines().stream().filter(one -> proposal.id().equals(one.proposalId())).findFirst()
+                .map(StockTransferResponse.Line::state).orElse("NOT_DONE");
+        if (line.equals("DONE")) {
+            return "stan: przeniesione w Mercalys";
+        }
+        if (line.equals("UNKNOWN")) {
+            return "stan: makro stanęło przy potwierdzaniu, osoba musi sprawdzić w Mercalys, czy stan jest "
+                    + "przeniesiony, i zaznaczyć to w kafelku";
+        }
+        return switch (request.status()) {
+            case "FAILED", "CHECK" -> failed(request.failure());
+            case "CANCELLED" -> "stan: anulowane";
+            default -> "stan: zatwierdzone, w trakcie na komputerze sklepu";
+        };
+    }
+
     private static String state(SaleFixResponse.Result result) {
         if (result.changes().isEmpty() && result.problems().isEmpty()) {
             return "stan: karta w Mercalys była już dobra, nic nie zmieniono";
@@ -429,6 +480,36 @@ public class AssistantService {
             case LOAD_BY_HAND -> "stan: zatwierdzona, plik trzeba wczytać w Mercalys";
             case LOADING -> "stan: zatwierdzona, w trakcie zakładania";
             case CARD, PRICES -> "stan: artykuł jest w Mercalys, trwa dokańczanie (kaucja, PLU, ceny na kasy)";
+        };
+    }
+
+    /** Które pola Karty PLU zmienia propozycja, słowami dla modelu. */
+    private static String pluCardChanges(AssistantPluProposal proposal) {
+        List<String> fields = new ArrayList<>();
+        if (proposal.composition() != null) {
+            fields.add("skład");
+        }
+        if (proposal.producer() != null) {
+            fields.add("producent");
+        }
+        if (proposal.storage() != null) {
+            fields.add("przechowywanie");
+        }
+        if (proposal.shelfLifeDays() != null) {
+            fields.add("termin " + proposal.shelfLifeDays() + " dni");
+        }
+        return String.join(", ", fields);
+    }
+
+    private static String editState(PluCodeResponse request, Set<AssistantQuestionKind> answered) {
+        if (request == null) {
+            return notApproved(AssistantQuestionKind.PLU, answered);
+        }
+        return switch (request.status()) {
+            case "DONE" -> "stan: Karta PLU zmieniona";
+            case "FAILED" -> failed(request.failure());
+            case "CANCELLED" -> "stan: anulowany";
+            default -> "stan: zatwierdzony, w trakcie zmiany na komputerze sklepu";
         };
     }
 
@@ -472,6 +553,11 @@ public class AssistantService {
     private List<AssistantPluProposal> pluCodes(AssistantMessage message) {
         return message.getPluProposals() == null ? List.of()
                 : json.readValue(message.getPluProposals(), PLU_CODES);
+    }
+
+    private List<AssistantTransferProposal> transferProposals(AssistantMessage message) {
+        return message.getTransferProposals() == null ? List.of()
+                : json.readValue(message.getTransferProposals(), TRANSFERS);
     }
 
     private List<AssistantSaleFixProposal> saleFixProposals(AssistantMessage message) {
@@ -651,9 +737,9 @@ public class AssistantService {
                 - „Czyta się na sztuki zamiast na kg” (albo odwrotnie), „nie nabija wagi”, „kasa nie przyjmuje”, \
                 „nie przechodzi przez kasę”, „VAT 0” przy artykule, który JEST w kartotece: wywołaj propose_sale_fix \
                 ze wszystkimi artykułami naraz. sold_by = jak towar ma się sprzedawać według osoby („na szt zamiast \
-                kg” = weight); gdy tego nie powiedziała, puste. Po zatwierdzeniu makro sprawdza kartę na żywo, poprawia \
-                w Mercalys jednostkę miary, Rodzaj sprz. (towar na wagę ma mieć tradycyjny, także cukierki luz), Przejście \
-                na kasy, VAT 0 i jednostkę sprzedaży w multikodach (towar na wagę ma mieć kg przy każdym kodzie, bo z multikodu \
+                kg”, „zmień na kg” = weight, „na kg zamiast na szt”, „zmień na szt” = piece); gdy tego nie powiedziała, puste. Po zatwierdzeniu makro sprawdza kartę na żywo, poprawia \
+                w Mercalys jednostkę miary, Rodzaj sprz. (na wagę tradycyjny, także cukierki luz, na sztuki samoobsługa), Przejście \
+                na kasy, VAT 0 i jednostkę sprzedaży w multikodach (na wagę kg, na sztuki szt przy każdym kodzie, bo z multikodu \
                 bierze ją kasa), drukuje oczekujące etykiety i wysyła ceny na \
                 kasy. Napisz krótko, co wygląda źle (kartoteka jest z ostatniego raportu). Przy blocked zapytaj przez \
                 ask_choice, czy na pewno odblokować sprzedaż, i po potwierdzeniu wywołaj z unblock = true. Przy \
@@ -664,6 +750,16 @@ public class AssistantService {
                 go kasjer. Towar z lady musi mieć w multikodach kod 24 i kod PLU: dla artykułów z noPluCode wywołaj w tej \
                 samej odpowiedzi także propose_plu_code i napisz, że bez tego waga nie przejdzie na kasę. Zatwierdza osoba, więc nie pisz, że karta \
                 jest poprawiona. Kod, którego w kartotece nie ma, to dopięcie kodu, a nie ta naprawa.
+                - „Przenieś stan z X na Y”, „przenieś 1 szt. tego na 20 szt. tego”, „rozbij karton”, „wrzuć gratis na \
+                stan”: znajdź oba artykuły i wywołaj propose_stock_transfer. from = artykuł, z którego stan schodzi na \
+                minus, to = artykuł, który dostaje plus; nigdy nie odwracaj kierunku. Przy kilku parach wszystkie w \
+                jednym wywołaniu. „Przenieś stan” bez ilości = puste from_quantity (cały stan z kartoteki). Bez proporcji \
+                od osoby to_quantity zostaw puste (1:1). Gdy z nazw albo cen widać, że jeden artykuł to karton, a drugi \
+                sztuka, i osoba nie podała, ile sztuk, zapytaj; proporcji nie zgaduj. Mercalys przenosi wartość zakupu \
+                (FIFO): 1 karton za 100 zł na 20 szt. daje 5 zł za sztukę. Gratis to ten sam ruch: mała ilość na minus, a \
+                na plus tyle sztuk, ile przyszło. Napisz krótko, co z czego i ile, i po ile wyjdzie sztuka (unitCostNet), \
+                a przy warnings powiedz, co sprawdzić. Przeniesienie zatwierdza osoba przyciskiem „Tak, przenieś”, więc \
+                nie pisz, że stan jest przeniesiony. To co innego niż przeniesienie kodu EAN (propose_code_link z move).
                 - Pytanie o kod PLU („jaki PLU ma…”, „podaj PLU tych serów”, „jakie wyszły numery?”): podaj numer od \
                 razu, przy kilku artykułach listą „nazwa - PLU numer”. Numer jest w find_articles i article_details \
                 (pluCode, też świeżo założony) i przy propozycjach z tej rozmowy w nawiasie „stan”. Przy samym \
@@ -681,6 +777,13 @@ public class AssistantService {
                 - „Usuń PLU i załóż od nowa”, „zły PLU”, „ciasto jest na złej sekcji wagi”: propose_plu_code z replace \
                 = true dla każdego artykułu. Sekcję wagi dobiera program (ciasta 2, reszta 1), więc o nią nie pytaj. \
                 Samego usunięcia kodu PLU bez zakładania nowego nie umiesz zrobić: powiedz to wprost.
+                - „Zmień skład / producenta / przechowywanie / termin przydatności” (Karta PLU) artykułu z kodem PLU: \
+                propose_plu_code tylko z polami, które osoba chce zmienić (composition, producer, storage, \
+                shelf_life_days; jedno, kilka albo wszystkie), bez replace. Tekst przepisz dokładnie od osoby, niczego \
+                nie dopisuj ani nie zgaduj; gdy osoba nie podała nowej treści (np. „zmień skład” bez składu), zapytaj \
+                o nią albo poproś o zdjęcie etykiety. Numer PLU się nie zmienia, pozostałe pola zostają. Osoba \
+                zatwierdza przyciskiem „Tak, zmień”, więc nie pisz, że karta jest zmieniona. Wyczyścić pola \
+                (zostawić puste) nie umiesz: powiedz to wprost.
                 - Osoba pisze, że towar jest bez kaucji: szukaj najpierw takiego samego artykułu bez kaucji (ta sama \
                 marka, rodzaj i gramatura; articleHasDeposit w wyniku propose_code_link mówi, czy artykuł ma kaucję). \
                 Gdy go nie ma, dopnij kod do artykułu z kaucją z without_deposit = true: kod dostanie pustą kaucję.
@@ -741,6 +844,11 @@ public class AssistantService {
                 artykułu na dni), wywołaj narzędzie z danymi z show_table = true: tabela stanie pod odpowiedzią. Tych \
                 samych danych nie pokazuj raportem i tabelą naraz. W tekście napisz wtedy 1-2 zdania: najważniejszy \
                 wniosek i główną liczbę z wyniku, bez listy pozycji i bez opisywania, gdzie raport się otworzył.
+                - Pytanie, na czym podnieść cenę bez utraty sprzedaży, które dobre produkty kupić taniej, gdzie \
+                sklep traci na cenie albo zakupie: open_report z price_opportunities (measure raise = tylko podwyżki, \
+                purchase = tylko tańszy zakup). Odwrotne pytanie (cena odstrasza klientów, po podwyżce spadła \
+                sprzedaż, gdzie jesteśmy za drodzy): measure lower. Wynik ma fakty i uzasadnienie (note) wierszy: \
+                wyjaśnij 1-2 najlepsze pozycje z tych faktów, bez wymyślania innych powodów.
                 - Pytanie o jedną liczbę („ile”, „jaka marża”) dostaje krótką odpowiedź bez raportu i bez tabeli. \
                 Prośba o zmianę pokazanego raportu („a tylko nabiał?”, „a w listopadzie?”) to open_report jeszcze raz \
                 z nowymi filtrami.
@@ -781,6 +889,7 @@ public class AssistantService {
                 withOrders(storeId, newArticles(message)), withRequests(storeId, pluCodes(message)),
                 withPromotions(storeId, promotions(message)),
                 withSaleFixes(storeId, saleFixProposals(message)),
+                withTransfers(storeId, transferProposals(message)),
                 message.getChoice() == null ? null : json.readValue(message.getChoice(), AssistantChoice.class),
                 reports(message), tables(message), calls);
     }
@@ -810,6 +919,12 @@ public class AssistantService {
     private List<AssistantPromoProposal> withPromotions(UUID storeId, List<AssistantPromoProposal> proposals) {
         Map<UUID, PromotionRequestResponse> requests = promotionRequests.forProposals(storeId,
                 proposals.stream().map(AssistantPromoProposal::id).toList());
+        return proposals.stream().map(proposal -> proposal.withRequest(requests.get(proposal.id()))).toList();
+    }
+
+    private List<AssistantTransferProposal> withTransfers(UUID storeId, List<AssistantTransferProposal> proposals) {
+        Map<UUID, StockTransferResponse> requests = stockTransfers.forProposals(storeId,
+                proposals.stream().map(AssistantTransferProposal::id).toList());
         return proposals.stream().map(proposal -> proposal.withRequest(requests.get(proposal.id()))).toList();
     }
 

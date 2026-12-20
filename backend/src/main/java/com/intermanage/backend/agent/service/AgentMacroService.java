@@ -29,6 +29,7 @@ import com.intermanage.backend.agent.component.AgentMachineStates;
 import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.agent.component.ProtocolMacro;
 import com.intermanage.backend.agent.component.ProductFileMacro;
+import com.intermanage.backend.agent.component.StockTransferMacro;
 import com.intermanage.backend.agent.component.SupplierOriginMacro;
 import com.intermanage.backend.agent.dto.AgentMacroApi;
 import com.intermanage.backend.agent.entity.AgentFeature;
@@ -116,7 +117,7 @@ public class AgentMacroService {
     /** Makra, które na końcu wysyłają ceny na kasy ({@code WEBTILLS}, odtwarzacz jak oczekujące etykiety). */
     private static final Set<AgentMacroKind> TILLS_KINDS = Set.of(AgentMacroKind.PRICE_CONTROL,
             AgentMacroKind.REGULAR_PRICE, AgentMacroKind.MARKDOWN, AgentMacroKind.CODE_LINK,
-            AgentMacroKind.PLU_CARD, AgentMacroKind.SALE_FIX);
+            AgentMacroKind.PLU_CARD, AgentMacroKind.SALE_FIX, AgentMacroKind.BASE_CARDS);
     /**
      * Makra zlecane z kolektora (bez osoby): czekają w kolejce jak zlecenia z przeglądarki i wymagają włączonych makr
      * z przeglądarki.
@@ -129,7 +130,7 @@ public class AgentMacroService {
      */
     private static final Set<AgentMacroKind> BASE_RUN_KINDS = Set.of(AgentMacroKind.ITM8_COLLECT,
             AgentMacroKind.ITM8_APPLY, AgentMacroKind.BASE_RECEIVE, AgentMacroKind.BASE_CLOSE,
-            AgentMacroKind.REGULAR_PRICE);
+            AgentMacroKind.REGULAR_PRICE, AgentMacroKind.BASE_CARDS);
     /** Makra zlecane przez serwer po pojawieniu się pliku: wynik idzie w powiadomieniu. */
     private static final Set<AgentMacroKind> SERVER_KINDS = Set.of(AgentMacroKind.PRODUCT_FILES,
             AgentMacroKind.PRICE_CONTROL);
@@ -433,6 +434,33 @@ public class AgentMacroService {
         return create(storeId, AgentMacroKind.SALE_FIX, title, macro, null, itemCount, null, userId);
     }
 
+    /** Przeniesienie stanów z asystenta ({@code StockTransferService}); {@code reference}: id zlecenia. */
+    @Transactional
+    public AgentMacroApi.Job stockTransfer(UUID storeId, String title, String macro, String reference, int itemCount,
+            UUID agentId, UUID userId) {
+        return create(storeId, AgentMacroKind.STOCK_TRANSFER, title, macro, reference, itemCount, agentId, userId);
+    }
+
+    /**
+     * „Przeniesienie” z Wprowadzania danych: artykuły tabeli jednym przesunięciem stanu, jak makro ze schowka, ilości ze
+     * znakiem z tabeli. Musi być artykuł na minusie i na plusie, bo na komputerze sklepu nikt tego nie sprawdzi.
+     */
+    @Transactional
+    public AgentMacroApi.Job stockTransfer(UUID storeId, AgentMacroApi.StockTransferRequest request, UUID userId) {
+        List<StockTransferMacro.Item> items = request.items().stream()
+                .map(item -> new StockTransferMacro.Item(item.ean().strip(), item.quantity())).toList();
+        items.stream().map(StockTransferMacro::problem).filter(Objects::nonNull).findFirst().ifPresent(problem -> {
+            throw ApiException.badRequest(problem);
+        });
+        if (items.stream().noneMatch(item -> item.quantity().signum() < 0)
+                || items.stream().noneMatch(item -> item.quantity().signum() > 0)) {
+            throw ApiException.badRequest("Przeniesienie wymaga artykułu z ilością na minusie (z niego schodzi stan) "
+                    + "i artykułu na plusie");
+        }
+        return stockTransfer(storeId, "Przeniesienie stanów (" + items.size() + " poz.)",
+                StockTransferMacro.build(List.of(items)), null, items.size(), request.agentId(), userId);
+    }
+
     /**
      * Promocje z kolektora ({@code CollectorPromotionService}). Zlecone z kolektora nie mają osoby ({@code userId}
      * puste), ale czekają w kolejce jak zlecenia z przeglądarki i podlegają przełącznikowi makr z przeglądarki.
@@ -472,6 +500,16 @@ public class AgentMacroService {
     public AgentMacroApi.Job deposits(UUID storeId, String title, String macro, String reference, int itemCount,
             UUID userId) {
         return create(storeId, AgentMacroKind.DEPOSIT, title, macro, reference, itemCount, null, userId);
+    }
+
+    /**
+     * Kaucje i Przejście na kasy na kartach artykułów dostawy z bazy ({@code BaseCardsMacro}, etap „Wprowadź całą
+     * dostawę”); {@code reference}: numer bonu. Czeka w kolejce jak pozostałe makra przebiegu.
+     */
+    @Transactional
+    public AgentMacroApi.Job baseCards(UUID storeId, String number, String macro, int itemCount, UUID userId) {
+        return create(storeId, AgentMacroKind.BASE_CARDS, "Kaucje i przejście na kasy · bon " + number, macro, number,
+                itemCount, null, userId);
     }
 
     /**

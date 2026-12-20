@@ -31,8 +31,67 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-20',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Dostawa z bazy',
+        text: '„Wprowadź całą dostawę” poprawia przed przyjęciem karty artykułów w Mercalys. Artykuł, który w bonie ma kaucję, a w Mercalys nie ma żadnej (także nowy artykuł z tej dostawy), dostaje kaucję: butelka PET 80, puszka 70, szkło 1 (butelka zwrotna). Kaucja w Mercalys przy bonie bez kaucji zostaje bez zmian. Artykuł zablokowany na kasie dostaje Przejście na kasy 4 (waga), gdy kod priorytetowy sprzedaje go na kilogramy, a 2 (podać cenę), gdy na sztuki; towar z lady (ryby, mięso, sery, wędliny, drób, garmaż) zawsze 2. Potem drukują się oczekujące etykiety i idą ceny na kasy, a karty, których nie udało się poprawić, są w wyniku makra.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent zmienia Kartę PLU artykułu, który ma już kod PLU: „zmień skład”, „zmień producenta”, „zmień przechowywanie”, „termin przydatności 7 dni” – jedno pole, kilka albo wszystkie naraz, też dla kilku artykułów. Nad polem tekstu pokazuje, co wpisze, a po „Tak, zmień” komputer sklepu zmienia w Mercalys tylko te pola. Numer PLU, sekcja wagi i sprzedaż na sztuki lub kilogramy zostają bez zmian.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Zmianę Karty PLU (skład, producent, przechowywanie, termin przydatności) zaproponowaną przez asystenta można zatwierdzić też w telefonie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Nowy raport „Okazje cenowe”: artykuły, które sklep sprzedaje dużo i stale bez promocji, a na których można podnieść cenę bez utraty sprzedaży (inne nasze sklepy sprzedają drożej, wcześniejsza podwyżka nie obniżyła sprzedaży) albo kupić je taniej (inny sklep lub dostawca płaci teraz mniej, nie dawniej). Przy każdym artykule proponowana cena, zysk na miesiąc i krótkie uzasadnienie AI. Przełącznik „Cena odstrasza klientów” odwraca raport: artykuły, którym nasza cena odebrała klientów (po podwyżce spadła sprzedaż albo inny nasz sklep sprzedaje taniej i wyraźnie więcej), z proponowaną obniżką i szacunkiem, czy zwróci marżę. Zakupy dużo tańsze niż zwykle (wyprzedaż, krótki termin, duża partia) są w osobnej zakładce „Jednorazowe okazje”. Przy dostawach innych sklepów widać ilość, dostawcę i bon, a bon, faktura i przyjęcie otwierają się w nowej karcie.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent odpowiada na pytania typu „na czym mogę podnieść cenę?” albo „co kupić taniej?”: otwiera raport okazji cenowych i wyjaśnia najlepsze z nich. Na pytanie, gdzie cena odstrasza klientów, otwiera odwrócony raport.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'W „Okazjach cenowych” artykuł można połączyć z tym samym towarem w innym sklepie, który ma tam inny kod (np. lokalny kod 99… albo warzywa na wagę). Po połączeniu raport od razu porównuje ceny i zakupy obu sklepów. Raport otwiera się też szybciej, a okno łączenia artykułów nie czeka już, aż raport się policzy.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Artykuły w sklepach: gdy multikod ma w sklepach różne opakowania (np. wiaderko ogórków 6 kg raz jako 6 szt., raz jako 1 szt.), ceny innego sklepu nie są już dzielone przez opakowanie („taniej po 1,08 zł” przy 6,50 zł/kg). Artykuł z tym samym kodem ITM8 jest porównywany sztuka do sztuki, a wiersz dostaje „sprawdź opakowanie”. Wczytywanie przyjęć jest szybsze.',
+      },
+    ],
+  },
+  {
     date: '2026-12-19',
     changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent przenosi stan między artykułami, np. „przenieś 1 szt. tego kartonu na 20 szt. tamtego”. Pokazuje, z czego schodzi i na co wchodzi oraz po ile wyjdzie sztuka, a po zatwierdzeniu komputer sklepu robi przeniesienie w Mercalys razem z wartością zakupu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Wprowadzanie danych',
+        text: '„Przeniesienie” można zlecić na komputerze sklepu. Przed zleceniem widać listę artykułów na minusie i na plusie. Makro do schowka zostaje.',
+      },
       {
         kind: 'added',
         area: 'Aplikacja',
@@ -56,6 +115,12 @@ export const CHANGELOG: Release[] = [
         area: 'Aplikacja',
         topic: 'Asystent AI',
         text: 'Gdy asystent zmienia towar na wagę, komputer sklepu ustawia kg także w multikodach, przy każdym kodzie artykułu. Wcześniej poprawiał tylko kartę i na kasie towar mógł dalej czytać się na sztuki.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent zmienia też towar z kg na sztuki: komputer sklepu ustawia w Mercalys rodzaj sprzedaży samoobsługa, przejście na kasy 2, sztuki przy każdym kodzie w multikodach i jednostkę na karcie (kg albo L według gramatury z nazwy, a bez niej sztuki).',
       },
       {
         kind: 'added',

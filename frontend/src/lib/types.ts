@@ -4071,6 +4071,7 @@ export type AiFeature =
   | 'LEAFLET_NAME_CHECK'
   | 'ASSISTANT'
   | 'PRODUCE_CALENDAR'
+  | 'PRICE_OPPORTUNITIES'
 
 export type AiUsageFigures = {
   requests: number
@@ -4680,7 +4681,7 @@ export type BaseRunDifference = {
  */
 export type BaseDeliveryRun = {
   id: string
-  stage: 'ARTICLES' | 'COLLECT' | 'NOTE_FILE' | 'APPLY' | 'RECEIVE' | 'CLOSE' | 'DONE'
+  stage: 'ARTICLES' | 'CARDS' | 'COLLECT' | 'NOTE_FILE' | 'APPLY' | 'RECEIVE' | 'CLOSE' | 'DONE'
   status: 'RUNNING' | 'STOPPED' | 'FAILED' | 'DONE'
   jobId: string | null
   message: string | null
@@ -6756,7 +6757,9 @@ export type AgentMacroJob = {
     | 'MARKDOWN'
     | 'CODE_LINK'
     | 'SALE_FIX'
+    | 'STOCK_TRANSFER'
     | 'SUPPLIER_ORIGIN'
+    | 'BASE_CARDS'
   title: string
   /** `QUEUED`: czeka w kolejce sklepu (trwa inne makro albo żaden komputer nie jest wolny), rusza samo. */
   status: 'QUEUED' | 'OFFERED' | 'RUNNING' | 'DONE' | 'FAILED' | 'NO_COMPUTER' | 'CANCELLED'

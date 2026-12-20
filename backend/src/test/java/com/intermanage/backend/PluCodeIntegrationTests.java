@@ -342,6 +342,35 @@ class PluCodeIntegrationTests {
     }
 
     @Test
+    void assistantChangesOnlyGivenFieldsOfExistingPluCard() throws Exception {
+        jdbc.update("update products set plu = '205' where store_id = ?::uuid and itm8 = ?", storeId, HAM);
+        when(model.generate(any())).thenReturn(response("""
+                {"role":"model","parts":[{"functionCall":{"name":"propose_plu_code",
+                  "args":{"itm8":"99045866","producer":"Zakłady Mięsne Łuków","shelf_life_days":7}}}]}"""),
+                response("{\"role\":\"model\",\"parts\":[{\"text\":\"Pokazuję.\"}]}"));
+        ask("Zmień producenta szynki na Zakłady Mięsne Łuków i termin na 7 dni")
+                .andExpect(jsonPath("$.answer.pluProposals", hasSize(1)))
+                .andExpect(jsonPath("$.answer.pluProposals[0].editedPlu").value("205"))
+                .andExpect(jsonPath("$.answer.pluProposals[0].replacedPlu").doesNotExist())
+                .andExpect(jsonPath("$.answer.pluProposals[0].producer").value("Zaklady Miesne Lukow"))
+                .andExpect(jsonPath("$.answer.pluProposals[0].composition").doesNotExist())
+                .andExpect(jsonPath("$.answer.pluProposals[0].shelfLifeDays").value(7));
+
+        // Sam termin też jest zmianą; bez żadnego pola nie ma czego zmieniać.
+        create("{\"itm8\":\"" + HAM + "\"}").andExpect(status().isConflict());
+        String id = JsonPath.read(create("{\"itm8\":\"" + HAM + "\",\"shelfLifeDays\":7}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.textsOnly").value(true))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(macro(macroJob(id))).contains("txtZ10_DateLimiteConso_TxtBox|^a7")
+                .doesNotContain("lstZ16_TypePLU", "lstZ11_SectionPLUCode", "lstZ28_Unite");
+        // Artykuł bez kodu PLU dostaje zwykłe zlecenie z kodem.
+        String other = JsonPath.read(create("{\"itm8\":\"" + CURD + "\",\"shelfLifeDays\":4}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.textsOnly").value(false))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(other).isNotEqualTo(id);
+    }
+
+    @Test
     void failedLinkOfScaleCodeStopsPluUntilRetry() throws Exception {
         String id = JsonPath.read(create("{\"itm8\":\"" + CURD + "\"}").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(), "$.id");

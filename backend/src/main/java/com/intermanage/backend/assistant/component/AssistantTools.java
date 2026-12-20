@@ -35,6 +35,7 @@ import com.intermanage.backend.assistant.dto.AssistantReport;
 import com.intermanage.backend.assistant.dto.AssistantSaleFixProposal;
 import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
+import com.intermanage.backend.assistant.dto.AssistantTransferProposal;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.auth.service.StoreRankCheck;
 import com.intermanage.backend.common.component.PairEan;
@@ -70,6 +71,8 @@ import com.intermanage.backend.sales.repository.SaleRepository;
 import com.intermanage.backend.sales.service.SalesReportService;
 import com.intermanage.backend.store.dto.StoreSummary;
 import com.intermanage.backend.store.entity.Store;
+import com.intermanage.backend.stocktransfer.dto.StockTransferDraft;
+import com.intermanage.backend.stocktransfer.service.StockTransferService;
 
 import tools.jackson.databind.JsonNode;
 
@@ -142,6 +145,7 @@ public class AssistantTools {
         private final List<AssistantPluProposal> pluCodes = new ArrayList<>();
         private final List<AssistantPromoProposal> promotions = new ArrayList<>();
         private final List<AssistantSaleFixProposal> saleFixes = new ArrayList<>();
+        private final List<AssistantTransferProposal> transfers = new ArrayList<>();
         private final List<AssistantToolCall> calls = new ArrayList<>();
         private final List<AssistantReport> reports = new ArrayList<>();
         private final List<AssistantTable> tables = new ArrayList<>();
@@ -187,6 +191,11 @@ public class AssistantTools {
         /** Propozycje naprawy kart do zatwierdzenia przez osobę. */
         public List<AssistantSaleFixProposal> saleFixes() {
             return saleFixes;
+        }
+
+        /** Propozycje przeniesienia stanu do zatwierdzenia przez osobę. */
+        public List<AssistantTransferProposal> transfers() {
+            return transfers;
         }
 
         /** Raporty aplikacji do otwarcia przy odpowiedzi. */
@@ -295,6 +304,7 @@ public class AssistantTools {
     private final PluLabelReader labelReader;
     private final PromotionRequestService promotions;
     private final SaleFixService saleFixes;
+    private final StockTransferService stockTransfers;
     private final AssistantReports reports;
     private final List<Tool> tools;
 
@@ -302,7 +312,8 @@ public class AssistantTools {
             AssistantQueries queries, AssistantArticles articles, ProductCodeLinkService codeLinks,
             NewArticleService newArticles, StoreRankCheck ranks, PluCodeService pluCodes,
             PluLabelReader labelReader, PromotionRequestService promotions, AssistantReports reports,
-            SaleFixService saleFixes) {
+            SaleFixService saleFixes, StockTransferService stockTransfers) {
+        this.stockTransfers = stockTransfers;
         this.saleFixes = saleFixes;
         this.promotions = promotions;
         this.reports = reports;
@@ -395,9 +406,19 @@ public class AssistantTools {
                                 + "weighed_confirmed = true. Przy kilku artykułach wywołaj dla każdego, wszystkie "
                                 + "wywołania w jednym kroku: osoba zatwierdza je jednym przyciskiem. Z replace = true "
                                 + "usuwa obecny kod PLU i zakłada nowy, a skład przenosi. Sekcję wagi wybiera program: "
-                                + "ciasta 2, reszta 1.",
+                                + "ciasta 2, reszta 1. Zmiana Karty PLU artykułu, który ma już kod PLU („zmień skład”, "
+                                + "„zmień producenta”, „zmień przechowywanie”, „termin przydatności 7 dni”): podaj tylko "
+                                + "pola, które osoba chce zmienić (jedno, kilka albo wszystkie); reszta zostaje bez "
+                                + "zmian, a numer PLU się nie zmienia. Tekst ze zdjęcia etykiety też zmienia kartę.",
                         object(Map.of("itm8", string("ITM8 artykułu naszego sklepu (z find_articles) albo EAN"),
                                 "replace", bool("Osoba chce usunąć obecny kod PLU i założyć go od nowa"),
+                                "composition", string("Nowy skład (pole Zestaw) dokładnie tak, jak podała osoba; "
+                                        + "puste = bez zmian"),
+                                "producer", string("Nowy producent; puste = bez zmian"),
+                                "storage", string("Nowe warunki przechowywania, np. \"Przechowywac w temp. 0-6 st. C\"; "
+                                        + "puste = bez zmian"),
+                                "shelf_life_days", number("Nowy termin przydatności do spożycia w dniach (1-999); "
+                                        + "puste = bez zmian"),
                                 "weighed_confirmed", bool("Osoba potwierdziła, że towar na sztuki ma być na wagę"),
                                 "photo", number("Numer zdjęcia z etykietą tego artykułu, gdy w pytaniu jest kilka zdjęć"),
                                 "without_photo", bool("Osoba nie chce składu ze zdjęcia z tego pytania albo żadne "
@@ -421,8 +442,8 @@ public class AssistantTools {
                                 + "się na sztuki zamiast na wagę (albo odwrotnie), nie przechodzą przez kasę albo mają "
                                 + "VAT 0. Niczego nie zapisuje. Po zatwierdzeniu makro sprawdza w Mercalys jednostkę "
                                 + "miary, Rodzaj sprz. (2 = tradycyjny, 1 = samoobsługa), Przejście na kasy (2 = podać "
-                                + "cenę, 4 = waga, 1 = blokada), VAT i jednostkę sprzedaży w multikodach (towar na "
-                                + "wagę: kg przy każdym kodzie), poprawia złe, "
+                                + "cenę, 4 = waga, 1 = blokada), VAT i jednostkę sprzedaży w multikodach (przy "
+                                + "każdym kodzie: na wagę kg, na sztuki szt), poprawia złe, "
                                 + "drukuje oczekujące etykiety i wysyła ceny na kasy. Wszystkie artykuły w jednym "
                                 + "wywołaniu. Wynik: current* = dane z kartoteki, pozostałe = co będzie na karcie, doubt "
                                 + "= co w kartotece przeczy zgłoszeniu.",
@@ -436,6 +457,20 @@ public class AssistantTools {
                                         "till_scale", bool("Osoba powiedziała, że towar z kodem 24 waży kasjer")),
                                         "code"))), "items"),
                         STORE, this::proposeSaleFix),
+                new Tool("propose_stock_transfer",
+                        "Pokazuje nad polem tekstu propozycję przeniesienia stanu z jednego artykułu na drugi w Mercalys "
+                                + "(Przesunięcie stanu), 1:1 albo w proporcji, np. 1 karton na 20 sztuk. Niczego nie "
+                                + "zapisuje. Wartość zakupu FIFO przechodzi na drugi artykuł, więc cena jednostki dzieli "
+                                + "się przez proporcję. Wszystkie pary w jednym wywołaniu. Wynik: stock = stan z "
+                                + "ostatniego raportu kartoteki, unitCostNet = po ile netto wyjdzie jednostka drugiego "
+                                + "artykułu, warnings = co wygląda na pomyłkę.",
+                        object(Map.of("items", Map.of("type", "array", "description", "Pary artykułów", "items",
+                                object(Map.of("from", string("EAN albo ITM8 artykułu, z którego stan schodzi (minus)"),
+                                        "from_quantity", number("Ile schodzi, dodatnia; puste = cały stan z kartoteki"),
+                                        "to", string("EAN albo ITM8 artykułu, który dostaje stan (plus)"),
+                                        "to_quantity", number("Ile wchodzi, dodatnia; puste = tyle samo (1:1)")),
+                                        "from", "to"))), "items"),
+                        STORE, this::proposeStockTransfer),
                 new Tool("ask_choice",
                         "Zadaje osobie pytanie z odpowiedziami do kliknięcia nad polem tekstu (Tak / Nie albo wybór "
                                 + "z kilku). Wywołaj zawsze, gdy Twoje pytanie ma 2-" + CHOICE_LIMIT + " znanych "
@@ -514,15 +549,20 @@ public class AssistantTools {
                                 + "= niesprzedające się artykuły na stanie; delivery_check = weryfikacja przyjęć: za "
                                 + "niska marża, przepłacone, poza bazą (anomaly, okres liczony do dziś); protocols = "
                                 + "straty (likwidacje) i inne protokoły po artykułach (protocol); supplier_turnover = "
-                                + "zakupy od dostawcy po miesiącach (supplier). from i to są wymagane w top_sales, "
+                                + "zakupy od dostawcy po miesiącach (supplier); price_opportunities = okazje cenowe: "
+                                + "mocne artykuły, na których można podnieść cenę bez utraty sprzedaży albo kupić "
+                                + "taniej (measure: all, raise, purchase; lower = odwrotnie: artykuły, którym nasza "
+                                + "cena odebrała klientów, do obniżki; okres sprzedaży 60, 90 albo 180 dni do "
+                                + "ostatniej sprzedaży, domyślnie 90). from i to są wymagane w top_sales, "
                                 + "period_sales, protocols i supplier_turnover.",
                         object(Map.of("report", enumOf("Który raport", REPORT_KINDS),
                                 "from", string("Pierwszy dzień, RRRR-MM-DD"),
                                 "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
                                 "nomenclatures", Map.of("type", "array", "items", Map.of("type", "string"),
                                         "description", "Kody działów z find_nomenclature; puste = cały sklep"),
-                                "measure", enumOf("top_sales: miara (domyślnie quantity)", "quantity", "margin",
-                                        "margin_percent"),
+                                "measure", enumOf("top_sales: miara (domyślnie quantity); price_opportunities: "
+                                        + "rodzaj okazji (domyślnie all)", "quantity", "margin", "margin_percent",
+                                        "all", "raise", "purchase", "lower"),
                                 "limit", Map.of("type", "integer", "description", "top_sales: ile artykułów"),
                                 "breakdown", enumOf("period_sales: podział okresu", "none", "day", "week", "month"),
                                 "protocol", enumOf("protocols: rodzaj (domyślnie losses = likwidacje, straty)", "losses",
@@ -952,6 +992,52 @@ public class AssistantTools {
         return fields("items", results);
     }
 
+    private Object proposeStockTransfer(Call call) {
+        JsonNode items = call.args.path("items");
+        if (!items.isArray() || items.isEmpty()) {
+            throw new ToolError("Brak artykułów (items)");
+        }
+        List<AssistantTransferProposal> proposals = call.context.transfers;
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (JsonNode node : items) {
+            Call item = new Call(node, call.context);
+            try {
+                StockTransferDraft draft = stockTransfers.draft(call.storeId(), item.required("from"),
+                        quantity(node, "from_quantity"), item.required("to"), quantity(node, "to_quantity"));
+                // Poprawiona ilość tej samej pary zastępuje wcześniejszą.
+                proposals.removeIf(other -> other.transfer().from().itm8().equals(draft.from().itm8())
+                        && other.transfer().to().itm8().equals(draft.to().itm8()));
+                limit(proposals.size());
+                proposals.add(new AssistantTransferProposal(UUID.randomUUID(), draft, null));
+                results.add(fields("shown", true, "from", transferSide(draft.from()), "to", transferSide(draft.to()),
+                        "valueNet", draft.value(), "unitCostNet", draft.unitCost(), "warnings",
+                        draft.warnings().isEmpty() ? null : draft.warnings()));
+            } catch (ToolError | ApiException e) {
+                results.add(fields("from", item.text("from"), "to", item.text("to"), "error", e.getMessage()));
+            }
+        }
+        call.context.calls.add(new AssistantToolCall("propose_stock_transfer",
+                "Przeniesienie stanu: " + proposals.size()));
+        return fields("items", results);
+    }
+
+    /** Brak = domyślna; wartość, która nie jest liczbą, to błąd, a nie cały stan. */
+    private static BigDecimal quantity(JsonNode node, String name) {
+        JsonNode value = node.path(name);
+        if (value.isMissingNode() || value.isNull()) {
+            return null;
+        }
+        if (!value.isNumber()) {
+            throw new ToolError(name + " musi być liczbą");
+        }
+        return value.decimalValue();
+    }
+
+    private static Map<String, Object> transferSide(StockTransferDraft.Side side) {
+        return fields("itm8", side.itm8(), "ean", side.ean(), "name", side.name(), "unit", side.unit(), "stock",
+                side.stock(), "lastPurchasePriceNet", side.purchasePrice(), "quantity", side.quantity());
+    }
+
     private Object askChoice(Call call) {
         List<String> options = new ArrayList<>();
         call.args.path("options").forEach(option -> {
@@ -1087,16 +1173,24 @@ public class AssistantTools {
         AssistantPhotoReader.Photo photo = labelPhoto(call);
         boolean withPhoto = photo != null;
         boolean replace = call.flag("replace");
+        String givenComposition = cut(PluText.composition(call.text("composition"), null), 500);
+        String givenProducer = cut(PluText.clean(call.text("producer"), PluText.PRODUCER_LENGTH), 100);
+        String givenStorage = cut(PluText.clean(call.text("storage"), PluText.STORAGE_LENGTH), 100);
+        Integer givenShelfLife = shelfLifeDays(call);
+        boolean withTexts = givenComposition != null || givenProducer != null || givenStorage != null
+                || givenShelfLife != null;
         if (replace && (plu.isEmpty() || scale == null)) {
             return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "info",
                     "Nie ma czego usuwać: artykuł nie ma u nas kodu PLU na kodzie 24. Gdy osoba chce go założyć, "
                             + "wywołaj bez replace.");
         }
-        if (!plu.isEmpty() && scale != null && !withPhoto && !replace) {
+        boolean edit = !plu.isEmpty() && scale != null && !replace;
+        if (edit && !withPhoto && !withTexts) {
             return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "pluCode", plu,
                     "scaleCode", scale, "info", "Artykuł ma już kod PLU " + plu + ". Nowy nie jest potrzebny; gdy osoba chce go usunąć "
-                            + "i założyć od nowa (np. zła sekcja wagi), wywołaj z replace = true. Skład z "
-                            + "etykiety wpisze się, gdy osoba wyśle zdjęcie etykiety razem z prośbą.");
+                            + "i założyć od nowa (np. zła sekcja wagi), wywołaj z replace = true. Skład, producenta, "
+                            + "przechowywanie albo termin zmienisz, podając je w composition, producer, storage, "
+                            + "shelf_life_days (albo zdjęciem etykiety razem z prośbą).");
         }
         String unit = product.getUnit() == null ? "" : product.getUnit().strip().toLowerCase(Locale.ROOT);
         if (!unit.isEmpty() && !unit.equals("kg") && !replace && !call.flag("weighed_confirmed")) {
@@ -1139,18 +1233,51 @@ public class AssistantTools {
                             + "bez tekstów.";
                 }
             }
+            boolean fromPhoto = composition != null;
+            // To, co osoba podała słowami, ma pierwszeństwo przed odczytem etykiety.
+            composition = givenComposition != null ? givenComposition : composition;
+            producer = givenProducer != null ? givenProducer : producer;
+            storage = givenStorage != null ? givenStorage : storage;
+            shelfLife = givenShelfLife != null ? givenShelfLife : shelfLife;
+            if (edit && composition == null && producer == null && storage == null && shelfLife == null) {
+                return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "pluCode", plu,
+                        "info", note != null ? note : "Nie ma nic do zmiany na Karcie PLU: podaj nowy skład, "
+                                + "producenta, przechowywanie albo termin.");
+            }
             proposal = new AssistantPluProposal(UUID.randomUUID(), product.getItm8(), product.getName(),
                     product.getBrand(), scale, composition, producer, storage, shelfLife, null,
-                    replace ? plu : null, pluCodes.section(product));
+                    replace ? plu : null, pluCodes.section(product), edit ? plu : null);
             proposals.add(proposal);
-            call.context.calls.add(new AssistantToolCall("propose_plu_code", "Propozycja: kod PLU dla artykułu "
-                    + product.getName() + (scale == null ? ", najpierw wolny kod 24" : "")
-                    + (composition != null ? ", skład z etykiety" : "")));
+            call.context.calls.add(new AssistantToolCall("propose_plu_code", (edit
+                    ? "Propozycja: zmiana Karty PLU " + plu + " artykułu " + product.getName()
+                    : "Propozycja: kod PLU dla artykułu " + product.getName()
+                            + (scale == null ? ", najpierw wolny kod 24" : ""))
+                    + (fromPhoto ? ", skład z etykiety" : "")));
+            if (!edit && withTexts && note == null) {
+                note = "Artykuł nie ma jeszcze kodu PLU: założy się razem z tymi tekstami Karty PLU.";
+            }
         }
         return fields("shown", true, "itm8", product.getItm8(), "name", product.getName(), "scaleCode",
                 scale == null ? "wolny kod 24 dopnie się najpierw" : scale, "compositionFromPhoto",
-                proposal.composition() != null, "scaleSection", proposal.section(), "deletesPlu",
-                proposal.replacedPlu(), "info", note);
+                proposal.composition() != null && withPhoto, "scaleSection", proposal.section(), "deletesPlu",
+                proposal.replacedPlu(), "editsPluCard", proposal.editedPlu(), "info", note);
+    }
+
+    /** Termin przydatności podany przez osobę; poza 1-999 = błąd dla modelu. */
+    private static Integer shelfLifeDays(Call call) {
+        JsonNode days = call.args.path("shelf_life_days");
+        String digits = days.isNumber() ? null : call.text("shelf_life_days");
+        if (!days.isNumber() && (digits == null || digits.isEmpty())) {
+            return null;
+        }
+        if (digits != null && !digits.matches("\\d{1,4}")) {
+            throw new ToolError("Termin przydatności podaj samą liczbą dni (1-999)");
+        }
+        int value = digits == null ? days.asInt() : Integer.parseInt(digits);
+        if (value < 1 || value > 999) {
+            throw new ToolError("Termin przydatności to 1-999 dni");
+        }
+        return value;
     }
 
     private static void limit(long shown) {
@@ -1465,11 +1592,11 @@ public class AssistantTools {
             codes.add(code.asString("").replaceAll("\\s", ""));
         }
         JsonNode limit = call.args.path("limit");
-        AssistantReports.Opened opened = reports.open(call.storeId(), new AssistantReports.Request(kind,
-                optionalDate(call, "from"), optionalDate(call, "to"),
-                codes.stream().filter(code -> !code.isEmpty()).distinct().sorted().toList(), call.text("measure"),
-                limit.isNumber() ? limit.asInt() : null, call.text("breakdown"), call.text("protocol"),
-                call.text("supplier"), call.text("anomaly")));
+        AssistantReports.Opened opened = reports.open(call.storeId(), call.context.principal.getId(),
+                new AssistantReports.Request(kind, optionalDate(call, "from"), optionalDate(call, "to"),
+                        codes.stream().filter(code -> !code.isEmpty()).distinct().sorted().toList(),
+                        call.text("measure"), limit.isNumber() ? limit.asInt() : null, call.text("breakdown"),
+                        call.text("protocol"), call.text("supplier"), call.text("anomaly")));
         AssistantReport report = opened.report();
         List<AssistantReport> shown = call.context.reports;
         if (shown.stream().noneMatch(other -> other.path().equals(report.path()))) {

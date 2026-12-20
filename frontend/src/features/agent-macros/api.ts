@@ -65,6 +65,8 @@ export type MacroRequest =
       agentId?: string
     }
   | { macro: 'deposits'; items: { ean: string; deposit: number }[]; agentId?: string }
+  /** Przeniesienie stanów: ilość na minusie schodzi ze stanu, na plusie na niego wchodzi. */
+  | { macro: 'stock-transfer'; items: { ean: string; quantity: number }[]; agentId?: string }
   /** Pliki .PRO już zapisane w folderze sklepu: makro wczytuje je w Mercalys z podanych ścieżek. */
   | {
       macro: 'pro-import'

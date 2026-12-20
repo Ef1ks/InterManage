@@ -47,7 +47,7 @@ export type SaleFixDraft = {
   unblock: boolean
   tillScale: boolean
   doubt: string | null
-  /** Rodzaj sprz.: 2 = tradycyjny, 1 = samoobsługa; puste `saleType` = makro go nie zmienia. */
+  /** Rodzaj sprz.: 2 = tradycyjny, 1 = samoobsługa; puste w starszych propozycjach na sztuki. */
   currentSaleType: number | null
   saleType: number | null
   /** Towar z lady bez kodu 24 albo kodu PLU. */
@@ -134,6 +134,10 @@ function FixFields({ fix }: { fix: SaleFixDraft }) {
         )}
         <Field label="Jednostka miary" from={fix.currentUnit} to={fix.unit} />
         {fix.weighed && fix.unit === 'kg' && <Field label="Multikody" from={null} to="kg przy każdym kodzie" />}
+        {!fix.weighed && fix.unit && fix.unit !== 'szt.' && fix.netContent !== null && (
+          <Field label="Waga sztuki" from={null} to={`${fix.netContent.toLocaleString('pl-PL')} ${fix.unit}`} />
+        )}
+        {!fix.weighed && <Field label="Multikody" from={null} to="szt przy każdym kodzie" />}
         <Field
           label="Przejście na kasy"
           from={fix.currentTillCode === null ? null : till(fix.currentTillCode)}

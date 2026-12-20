@@ -18,6 +18,8 @@ import com.intermanage.backend.pricecheck.entity.CadencierImport;
 import com.intermanage.backend.pricecheck.dto.PriceCheckSettingsResponse;
 import com.intermanage.backend.pricecheck.entity.PriceCheckReview;
 import com.intermanage.backend.pricecheck.entity.PriceCheckSettings;
+import com.intermanage.backend.pricecheck.dto.PriceOpportunityReport;
+import com.intermanage.backend.pricecheck.entity.PriceOpportunityNote;
 
 @Mapper
 public interface PriceCheckMapper {
@@ -38,6 +40,8 @@ public interface PriceCheckMapper {
     ReportSupplier toResponse(ReportExcludedSupplier supplier);
 
     ReportSupplier toResponse(Supplier supplier);
+
+    PriceOpportunityReport.Note toNote(PriceOpportunityNote note);
 
     @Mapping(target = "verifiedBy", source = "verifiedBy.displayName")
     ArticleMarginReport.Verification toResponse(ArticleMarginVerification verification);

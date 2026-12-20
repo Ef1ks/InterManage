@@ -55,6 +55,7 @@ import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.document.repository.DocumentRepository;
 import com.intermanage.backend.produce.component.RegularPriceMacro;
 import com.intermanage.backend.produce.service.ProduceService;
+import com.intermanage.backend.salefix.component.SaleFixMacro;
 import com.intermanage.backend.store.component.DefaultFolders;
 import com.intermanage.backend.store.repository.StoreFileQueueRepository;
 import com.intermanage.backend.store.service.StoreFileQueueService;
@@ -68,7 +69,8 @@ import tools.jackson.databind.json.JsonMapper;
  * „Wprowadź całą dostawę” z bazy bez człowieka. Start: mięso pakowane (rejon {@value #MEAT_REGION}) dostaje ceny
  * z dokumentu (Cena BL, C_Publi) plikiem zmiany cen, który wczytuje makro zmian cen, a artykuły w trwającej promocji
  * makrem ceny zwykłej; warzywa (rejon 14) trafiają do Kontroli cen zakupów świeżych. Potem po kolei: CADBEZP nowych
- * artykułów (spożywka na dostawcę {@value #BASE_SUPPLIER}, alkohol na 88110) wczytany makrem, zbierz brakujące
+ * artykułów (spożywka na dostawcę {@value #BASE_SUPPLIER}, alkohol na 88110) wczytany makrem, kaucje i Przejście na
+ * kasy na kartach artykułów ({@link BaseCardService}, gdy jest co poprawić), zbierz brakujące
  * ITM8 (bez bonu w Obsłudze BL bazy: plik dostawy dla programu sklepu i zbieranie jeszcze raz), uzupełnij ITM8 (gdy
  * były kody), integracja bonów z zapisem bonów Excel; serwer liczy różnice ({@link BaseDifferences}) i bez nich od razu
  * zakańcza dostawy. Różnice, braki bonów albo błąd makra zatrzymują przebieg z opisem: dalej decyduje człowiek w oknie
@@ -115,6 +117,7 @@ public class BaseDeliveryRunService {
     private final StoreFileQueueRepository fileQueueItems;
     private final DocumentRepository documents;
     private final TransactionTemplate separate;
+    private final BaseCardService cards;
     private final Map<UUID, Object> starting = new java.util.concurrent.ConcurrentHashMap<>();
 
     public BaseDeliveryRunService(BaseDeliveryRunRepository runs, BaseDeliveryService deliveries,
@@ -123,7 +126,7 @@ public class BaseDeliveryRunService {
             AppUserRepository users, SupplierRepository suppliers, BaseDeliveryMapper mapper, JsonMapper json,
             TransactionTemplate transaction, BasePortalFetchRepository fetches, StoreAgentFeatureService features,
             DataEntryProductFileService productFiles, StoreFileQueueRepository fileQueueItems,
-            DocumentRepository documents) {
+            DocumentRepository documents, BaseCardService cards) {
         this.runs = runs;
         this.deliveries = deliveries;
         this.receiving = receiving;
@@ -142,6 +145,7 @@ public class BaseDeliveryRunService {
         this.productFiles = productFiles;
         this.fileQueueItems = fileQueueItems;
         this.documents = documents;
+        this.cards = cards;
         this.separate = new TransactionTemplate(transaction.getTransactionManager());
         this.separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -199,6 +203,9 @@ public class BaseDeliveryRunService {
         List<ProductFileRequest> articles = stage == BaseDeliveryRun.Stage.COLLECT
                 ? newArticles(storeId, delivery) : List.of();
         if (articles.isEmpty()) {
+            if (stage == BaseDeliveryRun.Stage.COLLECT) {
+                stage = stageAfterArticles(storeId, delivery);
+            }
             // Najpierw makro: przy wyłączonych makrach z przeglądarki nic się nie zmienia (ceny też nie).
             AgentMacroApi.Job job = job(storeId, deliveryId, stage, List.of(), userId);
             run.running(stage, job.id(), null);
@@ -292,6 +299,14 @@ public class BaseDeliveryRunService {
     private AgentMacroApi.Job job(UUID storeId, UUID deliveryId, BaseDeliveryRun.Stage stage, List<String> codes,
             UUID userId) {
         return switch (stage) {
+            case CARDS -> {
+                BaseDeliveryResponse delivery = deliveries.get(storeId, deliveryId);
+                BaseCardService.Cards items = cards.cards(storeId, delivery);
+                if (items.isEmpty()) {
+                    throw ApiException.conflict("Karty artykułów bonu " + delivery.number() + " nie wymagają zmian");
+                }
+                yield macros.baseCards(storeId, delivery.number(), items.macro(), items.size(), userId);
+            }
             case COLLECT -> macros.itm8Collect(storeId, new AgentMacroApi.Itm8CollectRequest(deliveryId, null), userId);
             case APPLY -> macros.itm8Apply(storeId, new AgentMacroApi.Itm8ApplyRequest(deliveryId, codes, null),
                     userId);
@@ -448,10 +463,36 @@ public class BaseDeliveryRunService {
                     more = run.fileReady(file);
                 }
                 if (!more) {
-                    toStage(run, BaseDeliveryRun.Stage.COLLECT, List.of(), "Nowe artykuły wczytane");
+                    toStage(run, stageAfterArticles(run.getStoreId(), deliveries.get(run.getStoreId(),
+                            run.getDeliveryId())), List.of(), "Nowe artykuły wczytane");
                 }
             }
         });
+    }
+
+    // ---------- karty artykułów
+
+    /**
+     * Etap po nowych artykułach: kaucje i Przejście na kasy, gdy jakaś karta tego wymaga, inaczej od razu zbieranie
+     * ITM8. Karty przed integracją, bo kaucja z karty liczy się w przyjęciu.
+     */
+    private BaseDeliveryRun.Stage stageAfterArticles(UUID storeId, BaseDeliveryResponse delivery) {
+        return cards.cards(storeId, delivery).isEmpty() ? BaseDeliveryRun.Stage.COLLECT : BaseDeliveryRun.Stage.CARDS;
+    }
+
+    /**
+     * Opis po makrze kart: kaucje przechodzą całe albo makro staje, a przejście na kasy zostawia przy każdym artykule
+     * „Ustawiono”, „Bez zmian” albo „Pominięto” (te do poprawy ręcznie, lista w wyniku makra).
+     */
+    private static String cardsMessage(AgentMacroJob job) {
+        String deposits = job.getMacro() == null ? "" : job.getMacro().lines()
+                .filter(line -> line.startsWith("# Kaucje: ")).findFirst()
+                .map(line -> "kaucje " + line.substring("# Kaucje: ".length()).strip() + ", ").orElse("");
+        Map<String, SaleFixMacro.Outcome> outcomes = SaleFixMacro.outcomes(job.getResultMessage());
+        long set = outcomes.values().stream().filter(outcome -> !outcome.changes().isEmpty()).count();
+        long skipped = outcomes.values().stream().filter(outcome -> !outcome.problems().isEmpty()).count();
+        return "Karty artykułów: " + deposits + "odblokowane na kasie " + set + (skipped == 0 ? ""
+                : ", do poprawy ręcznie " + skipped + " (lista w wyniku makra kaucji i przejścia na kasy)");
     }
 
     // ---------- plik dostawy
@@ -536,6 +577,7 @@ public class BaseDeliveryRunService {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void afterMacro(AgentMacroService.MacroEnded event) {
         if (event.kind() != AgentMacroKind.ITM8_COLLECT && event.kind() != AgentMacroKind.ITM8_APPLY
+                && event.kind() != AgentMacroKind.BASE_CARDS
                 && event.kind() != AgentMacroKind.BASE_RECEIVE && event.kind() != AgentMacroKind.BASE_CLOSE
                 && event.kind() != AgentMacroKind.PRODUCT_FILES) {
             return;
@@ -595,6 +637,7 @@ public class BaseDeliveryRunService {
         }
         try {
             switch (run.getStage()) {
+                case CARDS -> next(run, BaseDeliveryRun.Stage.COLLECT, List.of(), userId, cardsMessage(job));
                 case COLLECT -> {
                     List<String> codes = job.getResultCodes() == null ? List.of() : job.getResultCodes();
                     if (codes.isEmpty()) {
@@ -696,6 +739,7 @@ public class BaseDeliveryRunService {
     private static String stageName(BaseDeliveryRun.Stage stage) {
         return switch (stage) {
             case ARTICLES -> "Nowe artykuły";
+            case CARDS -> "Kaucje i przejście na kasy";
             case NOTE_FILE -> "Plik dostawy";
             case COLLECT -> "Zbieranie brakujących ITM8";
             case APPLY -> "Uzupełnianie ITM8";

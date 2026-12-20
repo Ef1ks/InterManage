@@ -18,12 +18,13 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * na wagę albo nie przechodzi przez kasę.
  *
  * <p>Każdy artykuł: Karta Artykułu po EAN-ie (karta musi mieć jego ITM8). Kod VAT 0: Taryfy Sprzed., dwuklik w taryfę
- * z ceną z karty, stawka VAT, Zatwierdź i ponowne wczytanie karty. Potem Rodzaj sprz. (towar na wagę: 2 = tradycyjny,
- * z „Tak” na pytanie o zmianę typu sprzedaży), jednostka miary (kg albo L z wagą) i Przejście
+ * z ceną z karty, stawka VAT, Zatwierdź i ponowne wczytanie karty. Potem Rodzaj sprz. (na wagę 2 = tradycyjny, na
+ * sztuki 1 = samoobsługa, z „Tak” na pytanie o zmianę typu sprzedaży), jednostka miary (kg, L albo sztuki, z wagą) i Przejście
  * na kasy (2 = podać cenę, 4 = waga), wpisywane tylko, gdy na karcie jest coś innego, Zatwierdź i sprawdzenie na
  * wczytanej od nowa karcie. Na końcu „Kod EAN13” ({@link #multicodes}): kasa bierze jednostkę sprzedaży z multikodu,
- * więc towar na wagę ma tam mieć kg przy każdym kodzie. Przejście 1 (blokada) zmienia się tylko przy {@link Item#unblock()}. Makro sprawdza pola
- * przed zmianą, więc puszczone drugi raz niczego nie psuje. Na końcu oczekujące etykiety i ceny na kasy.
+ * więc towar na wagę ma tam mieć kg przy każdym kodzie, a na sztuki szt. Numeru sztuk w Mercalys nie znamy, więc makro
+ * czyta go na początku z artykułu, który jest na sztuki ({@link #pieceUnit}). Przejście 1 (blokada) zmienia się tylko
+ * przy {@link Item#unblock()}. Makro sprawdza pola przed zmianą, więc puszczone drugi raz niczego nie psuje. Na końcu oczekujące etykiety i ceny na kasy.
  *
  * <p>Każdy artykuł zostawia w podsumowaniu linie {@code Ustawiono}, {@code Pominięto} albo {@code Bez zmian}
  * ({@link #outcomes}). Wyrażenia i opisy nie mogą mieć kreski {@code |}: rozdziela pola linii makra.
@@ -66,6 +67,14 @@ public final class SaleFixMacro {
     private static final String KEEP_QUESTION = "zachowa";
     private static final String PRIORITY_VAR = "PRIO";
     private static final int KG = 2;
+    private static final int LITRE = 3;
+    /** {@link Item#unitCode()} dla sztuk: numer zna dopiero makro. */
+    public static final int PIECE_UNIT = 0;
+    /** Numer sztuk na Karcie Artykułu i na Karcie EAN. */
+    private static final String CARD_PIECE_VAR = "SZTKARTA";
+    private static final String EAN_PIECE_VAR = "SZTKOD";
+    /** Dowolny numer poza znanymi: 2 = kg, 3 = L, 10 = A.Wa. */
+    private static final String PIECE_PATTERN = "^\\s*(?!0*2\\s*$)(?!0*3\\s*$)(?!0*10\\s*$)0*[1-9]\\d?\\s*$";
     // Taryfy Sprzed. (ar-e003): pola są puste, dopóki nie wybierze się taryfy z listy.
     private static final String TARIFF_GRID = "dgDetail";
     private static final String TARIFF_FROM = "txdZ3_DateDebut_TxtBox";
@@ -90,7 +99,8 @@ public final class SaleFixMacro {
             Pattern.MULTILINE);
 
     /**
-     * Artykuł do naprawy. {@code saleType}: Rodzaj sprz. (2 = tradycyjny; pusty = nie sprawdzać). {@code unitCode}: jednostka miary karty (2 = kg, 3 = L; pusta = nie sprawdzać)
+     * Artykuł do naprawy. {@code saleType}: Rodzaj sprz. (2 = tradycyjny, 1 = samoobsługa; pusty = nie sprawdzać).
+     * {@code unitCode}: jednostka miary karty (2 = kg, 3 = L, {@link #PIECE_UNIT} = sztuki; pusta = nie sprawdzać)
      * z {@code netContent}; {@code tillCode}: przejście do wpisania, gdy na karcie nie ma żadnego
      * z {@code tillAllowed}; {@code vatCode}: stawka na wypadek VAT-u 0 (pusta = nieznana). {@code weighed}: na wagę,
      * inaczej na sztuki; {@code codes}: kody z multikodów, których jednostkę sprzedaży makro sprawdza.
@@ -100,6 +110,10 @@ public final class SaleFixMacro {
             List<String> codes) {
     }
 
+    /** Artykuł, który w kartotece i w multikodach jest na sztuki: z niego makro czyta numer tej jednostki. */
+    public record Piece(String itm8, String ean) {
+    }
+
     /** Wynik artykułu: co makro ustawiło i czego nie zrobiło; oba puste = karta była dobra. */
     public record Outcome(List<String> changes, List<String> problems) {
     }
@@ -107,15 +121,18 @@ public final class SaleFixMacro {
     private SaleFixMacro() {
     }
 
-    public static String build(List<Item> items) {
+    /** {@code pieces}: wzory jednostki sztuk; bez nich makro kod na kg przy towarze na sztuki tylko zgłasza. */
+    public static String build(List<Item> items, List<Piece> pieces) {
         List<String> out = new ArrayList<>();
         out.add("# Naprawa kart artykułów: " + items.size());
         out.add(ReportSaveMacro.OPEN_LINE);
         out.add(web("WEBENSURE", ARTICLE_MENU, ARTICLE_TAB));
         out.add(web("WEBCLICK", ARTICLE_MENU));
         out.add("SLEEP|" + AFTER_CONFIRM_MS);
+        // Przed krokami, więc wznowione makro też zna numer.
+        out.addAll(pieceUnit(pieces));
         for (int index = 0; index < items.size(); index++) {
-            out.addAll(steps(items.get(index), index + 1, items.size()));
+            out.addAll(steps(items.get(index), index + 1, items.size(), !pieces.isEmpty()));
         }
         out.add(MacroSteps.END);
         out.add(PendingLabelsMacro.LABELS_LINE);
@@ -124,7 +141,54 @@ public final class SaleFixMacro {
         return String.join("\r\n", out) + "\r\n";
     }
 
-    private static List<String> steps(Item item, int number, int count) {
+    /**
+     * Numer sztuk z karty i z kodu pierwszego artykułu, który nadal jest na sztuki. Gdy żaden, makro staje, zanim cokolwiek
+     * zmieni.
+     */
+    private static List<String> pieceUnit(List<Piece> pieces) {
+        List<String> out = new ArrayList<>();
+        if (pieces.isEmpty()) {
+            return out;
+        }
+        String known = "sztuki-znane";
+        out.add("# Numer jednostki sztuk z artykułu, który jest na sztuki");
+        for (int index = 0; index < pieces.size(); index++) {
+            Piece piece = pieces.get(index);
+            String suffix = "wzor" + (index + 1);
+            String next = "nastepny-" + suffix;
+            String back = "powrot-" + suffix;
+            out.addAll(openCard(piece.ean(), piece.itm8(), suffix, next));
+            out.add(web("WEBIFVALUE", CARD_UNIT, PIECE_PATTERN, next, CHECK_MS));
+            out.add(web("WEBREAD", CARD_UNIT, CARD_PIECE_VAR, PIECE_PATTERN, FIELD_MS));
+            out.add(web("WEBCLICK", EAN_CODES));
+            out.add(closeAlert());
+            out.add(web("WEBWAIT", EAN_DETAIL, "", PAGE_TIMEOUT_MS));
+            out.add(web("WEBIFDBLROW", EAN_GRID, key(piece.ean()), back, LOAD_TIMEOUT_MS));
+            out.add(web("WEBIFVALUE", EAN_DETAIL, is("0*" + key(piece.ean())), back, LOAD_TIMEOUT_MS));
+            out.add(web("WEBIFVALUE", EAN_UNIT, PIECE_PATTERN, back, FIELD_MS));
+            out.add(web("WEBREAD", EAN_UNIT, EAN_PIECE_VAR, PIECE_PATTERN, FIELD_MS));
+            out.addAll(leaveCodes());
+            out.addAll(clearCard("k-" + suffix));
+            out.add(jump(known, ""));
+            out.add("LABEL|" + back);
+            out.addAll(leaveCodes());
+            out.add("LABEL|" + next);
+            out.addAll(clearCard("n-" + suffix));
+        }
+        out.add("STOP|Nie udało się odczytać numeru jednostki „szt”: żaden sprawdzony artykuł nie jest w Mercalys na "
+                + "sztuki. Żadna karta nie została zmieniona.");
+        out.add("LABEL|" + known);
+        return out;
+    }
+
+    private static List<String> leaveCodes() {
+        return List.of(
+                web("WEBCLICK", BACK),
+                dialog("WEBDIALOG", LEAVE_QUESTIONS, "Non", AFTER_CONFIRM_MS),
+                web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS));
+    }
+
+    private static List<String> steps(Item item, int number, int count, boolean pieceKnown) {
         String card = key(item.itm8());
         String vatReady = "vat-jest-" + card;
         String edit = "zmiana-" + card;
@@ -133,7 +197,12 @@ public final class SaleFixMacro {
         String multicodes = "multikody-" + card;
         String clear = "czysc-" + card;
         String till = "0*[" + item.tillAllowed().stream().map(String::valueOf).collect(Collectors.joining()) + "]";
-        String unit = item.unitCode() == null ? null : "0*" + item.unitCode();
+        boolean pieceUnit = item.unitCode() != null && item.unitCode() == PIECE_UNIT;
+        String unitValue = item.unitCode() == null || pieceUnit && !pieceKnown ? null
+                : pieceUnit ? "%" + CARD_PIECE_VAR + "%" : String.valueOf(item.unitCode());
+        String unit = unitValue == null ? null : "0*" + unitValue;
+        // Paczka z gramaturą: sama jednostka może być dobra, a waga dalej 1 po towarze na wagę.
+        String weight = unit == null || item.weighed() || pieceUnit ? null : decimalPattern(item.netContent());
         String type = item.saleType() == null ? null : "0*" + item.saleType();
         List<String> out = new ArrayList<>();
         out.add(MacroSteps.step("karta " + card));
@@ -155,6 +224,9 @@ public final class SaleFixMacro {
         }
         if (unit != null) {
             out.add(web("WEBIFVALUE", CARD_UNIT, is(unit), edit, CHECK_MS));
+        }
+        if (weight != null) {
+            out.add(web("WEBIFVALUE", CARD_WEIGHT, weight, edit, CHECK_MS));
         }
         out.add(web("WEBIFVALUE", CARD_TILL, is(till), edit, CHECK_MS));
         out.add(jump(multicodes, SAME + card));
@@ -178,11 +250,18 @@ public final class SaleFixMacro {
         if (unit != null) {
             String unitReady = "jednostka-jest-" + card;
             out.add(web("WEBIFVALUE", CARD_UNIT, isNot(unit), unitReady, CHECK_MS));
-            out.add(web("WEBKEY", CARD_UNIT, "^a" + item.unitCode() + "{Tab}"));
+            out.add(web("WEBKEY", CARD_UNIT, "^a" + unitValue + "{Tab}"));
             out.add(web("WEBVALUE", CARD_UNIT, is(unit), FIELD_MS));
             out.add(web("WEBKEY", CARD_WEIGHT, "^a" + decimal(item.netContent()) + "{Tab}"));
             out.add(web("WEBVALUE", CARD_WEIGHT, decimalPattern(item.netContent()), FIELD_MS));
             out.add("LABEL|" + unitReady);
+        }
+        if (weight != null) {
+            String weightReady = "waga-jest-" + card;
+            out.add(web("WEBIFVALUE", CARD_WEIGHT, "^(?!" + weight.substring(1) + ")", weightReady, CHECK_MS));
+            out.add(web("WEBKEY", CARD_WEIGHT, "^a" + decimal(item.netContent()) + "{Tab}"));
+            out.add(web("WEBVALUE", CARD_WEIGHT, weight, FIELD_MS));
+            out.add("LABEL|" + weightReady);
         }
         String tillReady = "przejscie-jest-" + card;
         out.add(web("WEBIFVALUE", CARD_TILL, isNot(till), tillReady, CHECK_MS));
@@ -206,14 +285,17 @@ public final class SaleFixMacro {
         if (unit != null) {
             out.add(web("WEBIFVALUE", CARD_UNIT, is(unit), notSaved, FIELD_MS));
         }
+        if (weight != null) {
+            out.add(web("WEBIFVALUE", CARD_WEIGHT, weight, notSaved, FIELD_MS));
+        }
         out.add(web("WEBIFVALUE", CARD_TILL, is(till), notSaved, FIELD_MS));
-        out.add(jump(multicodes, SET + card + ": " + described(item)));
+        out.add(jump(multicodes, SET + card + ": " + described(item, unit != null)));
         out.add("LABEL|" + notSaved);
         out.add(jump(clear, SKIPPED + card + ": Mercalys nie zapisał zmian na karcie, popraw ją ręcznie"));
         out.add("LABEL|" + noCard);
         out.add(jump(clear, SKIPPED + card + ": po kodzie " + key(item.ean()) + " nie otworzyła się karta artykułu"));
         out.add("LABEL|" + multicodes);
-        out.addAll(multicodes(item, card, clear));
+        out.addAll(multicodes(item, card, clear, pieceKnown));
         out.add("LABEL|" + clear);
         out.addAll(clearCard("d-" + card));
         return out;
@@ -221,10 +303,11 @@ public final class SaleFixMacro {
 
     /**
      * Jednostka sprzedaży kodów na Karcie EAN: najpierw kod priorytetowy z karty, potem kody z multikodów (kodu, którego
-     * na liście nie ma, makro nie rusza). Towar na wagę dostaje kg; na sztuki makro tylko zgłasza kod na kg, bo numeru
-     * sztuk w Mercalys nie znamy. Towar w litrach zostaje bez sprawdzania.
+     * na liście nie ma, makro nie rusza). Towar na wagę dostaje kg, na sztuki szt (kod na litry zostaje), a bez numeru
+     * sztuk makro tylko zgłasza kod na kg. Towar na wagę w litrach zostaje bez sprawdzania.
      */
-    private static List<String> multicodes(Item item, String card, String clear) {
+    private static List<String> multicodes(Item item, String card, String clear,
+            boolean pieceKnown) {
         if (item.weighed() && (item.unitCode() == null || item.unitCode() != KG)) {
             return List.of();
         }
@@ -235,13 +318,11 @@ public final class SaleFixMacro {
         out.add(web("WEBCLICK", EAN_CODES));
         out.add(closeAlert());
         out.add(web("WEBIFVALUE", EAN_DETAIL, "^\\s*\\d*\\s*$", noList, LOAD_TIMEOUT_MS));
-        out.addAll(codeUnit(item, card, "%" + PRIORITY_VAR + "%", "prio", LOAD_TIMEOUT_MS));
+        out.addAll(codeUnit(item, card, "%" + PRIORITY_VAR + "%", "prio", LOAD_TIMEOUT_MS, pieceKnown));
         for (String code : item.codes().stream().map(SaleFixMacro::key).distinct().toList()) {
-            out.addAll(codeUnit(item, card, code, code, AFTER_CONFIRM_MS));
+            out.addAll(codeUnit(item, card, code, code, AFTER_CONFIRM_MS, pieceKnown));
         }
-        out.add(web("WEBCLICK", BACK));
-        out.add(dialog("WEBDIALOG", LEAVE_QUESTIONS, "Non", AFTER_CONFIRM_MS));
-        out.add(web("WEBWAIT", RESET, "", PAGE_TIMEOUT_MS));
+        out.addAll(leaveCodes());
         out.add(jump(clear, ""));
         out.add("LABEL|" + noList);
         out.add(jump(clear, SKIPPED + card + ": nie otworzyła się lista kodów EAN, sprawdź jednostkę sprzedaży "
@@ -250,7 +331,8 @@ public final class SaleFixMacro {
     }
 
     /** Jeden kod z listy; zapis potwierdza wiersz otwarty jeszcze raz. */
-    private static List<String> codeUnit(Item item, String card, String ean, String id, int rowTimeoutMs) {
+    private static List<String> codeUnit(Item item, String card, String ean, String id, int rowTimeoutMs,
+            boolean pieceKnown) {
         String suffix = card + "-" + id;
         String next = "kod-dalej-" + suffix;
         String failed = "kod-zle-" + suffix;
@@ -259,7 +341,7 @@ public final class SaleFixMacro {
         List<String> out = new ArrayList<>();
         out.add(web("WEBIFDBLROW", EAN_GRID, ean, next, rowTimeoutMs));
         out.add(web("WEBIFVALUE", EAN_DETAIL, detail, failed, LOAD_TIMEOUT_MS));
-        if (!item.weighed()) {
+        if (!item.weighed() && !pieceKnown) {
             out.add(web("WEBIFVALUE", EAN_UNIT, is(kg), next, CHECK_MS));
             out.add("LABEL|" + failed);
             out.add(jump(next, SKIPPED + card + ": kod " + ean + " ma w multikodach jednostkę kg albo nie dał się "
@@ -267,9 +349,13 @@ public final class SaleFixMacro {
             out.add("LABEL|" + next);
             return out;
         }
-        out.add(web("WEBIFVALUE", EAN_UNIT, isNot(kg), next, CHECK_MS));
-        out.add(web("WEBKEY", EAN_UNIT, "^a" + KG + "{Tab}"));
-        out.add(web("WEBIFVALUE", EAN_UNIT, is(kg), failed, FIELD_MS));
+        String value = item.weighed() ? String.valueOf(KG) : "%" + EAN_PIECE_VAR + "%";
+        String name = item.weighed() ? "kg" : "szt";
+        String unit = "0*" + value;
+        out.add(web("WEBIFVALUE", EAN_UNIT, isNot(unit) + (item.weighed() ? "" : "(?!\\s*0*" + LITRE + "\\s*$)"), next,
+                CHECK_MS));
+        out.add(web("WEBKEY", EAN_UNIT, "^a" + value + "{Tab}"));
+        out.add(web("WEBIFVALUE", EAN_UNIT, is(unit), failed, FIELD_MS));
         out.add(web("WEBIFVALUE", EAN_DETAIL, detail, failed, CHECK_MS));
         out.add(web("WEBCLICK", EAN_APPROVE));
         // Tylko zmiana istniejącego kodu; „Utworzyć zapis?” znaczyłoby, że to nie ten wiersz.
@@ -279,22 +365,27 @@ public final class SaleFixMacro {
         out.add(web("WEBIFDBLROW", EAN_GRID, ean, failed, LOAD_TIMEOUT_MS));
         out.add("SLEEP|" + AFTER_CONFIRM_MS);
         out.add(web("WEBIFVALUE", EAN_DETAIL, detail, failed, LOAD_TIMEOUT_MS));
-        out.add(web("WEBIFVALUE", EAN_UNIT, is(kg), failed, FIELD_MS));
-        out.add(jump(next, SET + card + ": kod " + ean + " na kg w multikodach"));
+        out.add(web("WEBIFVALUE", EAN_UNIT, is(unit), failed, FIELD_MS));
+        out.add(jump(next, SET + card + ": kod " + ean + " na " + name + " w multikodach"));
         out.add("LABEL|" + failed);
         out.add(closeAlert());
         out.add(dialog("WEBDIALOG", LEAVE_QUESTIONS + ";Utworzy", "Non", CHECK_MS));
-        out.add(jump(next, SKIPPED + card + ": kod " + ean + " nie zmienił się w multikodach na kg, popraw go ręcznie"));
+        out.add(jump(next, SKIPPED + card + ": kod " + ean + " nie zmienił się w multikodach na " + name
+                + ", popraw go ręcznie"));
         out.add("LABEL|" + next);
         return out;
     }
 
     /** EAN i Enter; karta bez nazwy albo z innym ITM8 = {@code noCard}. Komunikaty przy otwarciu są zamykane. */
     private static List<String> openCard(Item item, String suffix, String noCard) {
+        return openCard(item.ean(), item.itm8(), suffix, noCard);
+    }
+
+    private static List<String> openCard(String ean, String itm8, String suffix, String noCard) {
         String loaded = "wczytana-" + suffix;
         return List.of(
                 web("WEBWAIT", CARD_EAN, "", PAGE_TIMEOUT_MS),
-                web("WEBKEY", CARD_EAN, "^a" + key(item.ean()) + "{Enter}"),
+                web("WEBKEY", CARD_EAN, "^a" + key(ean) + "{Enter}"),
                 // Pytanie o historię albo komunikat (kody CN, VAT) wstrzymują wczytanie karty.
                 web("WEBIFVALUE", CARD_NAME, "\\S", loaded, LOAD_TIMEOUT_MS),
                 "LABEL|" + loaded,
@@ -302,7 +393,7 @@ public final class SaleFixMacro {
                 closeAlert(),
                 closeAlert(),
                 web("WEBIFVALUE", CARD_NAME, "\\S", noCard, FIELD_MS),
-                web("WEBIFVALUE", CARD_ITM8, is("0*" + key(item.itm8())), noCard, FIELD_MS));
+                web("WEBIFVALUE", CARD_ITM8, is("0*" + key(itm8)), noCard, FIELD_MS));
     }
 
     /** ZER. (na pustej karcie jest wyłączony). */
@@ -374,12 +465,13 @@ public final class SaleFixMacro {
     }
 
     /** Co po zapisie jest na karcie; przy kilku dobrych przejściach makro mogło zostawić dotychczasowe. */
-    private static String described(Item item) {
+    private static String described(Item item, boolean unitSet) {
         String till = item.tillAllowed().size() > 1 ? "Przejście na kasy dobre"
                 : "Przejście na kasy " + item.tillCode();
-        String type = item.saleType() == null ? "" : "Rodzaj sprz. tradycyjny, ";
-        return item.unitCode() == null ? type + "Przejście na kasy " + item.tillCode()
-                : type + "jednostka " + (item.unitCode() == 2 ? "kg" : "L") + ", " + till;
+        String type = item.saleType() == null ? "" : "Rodzaj sprz. " + (item.saleType() == 2 ? "tradycyjny, " : "samoobsługa, ");
+        return !unitSet ? type + "Przejście na kasy " + item.tillCode()
+                : type + "jednostka " + (item.unitCode() == PIECE_UNIT ? "szt." : (item.weighed() ? "" : decimal(item.netContent()) + " ")
+                        + (item.unitCode() == KG ? "kg" : "L")) + ", " + till;
     }
 
     /** Wyniki artykułów z podsumowania makra (klucz: ITM8 bez zer wiodących). */

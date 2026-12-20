@@ -19,6 +19,7 @@ import {
   PackageXIcon,
   PercentIcon,
   ScaleIcon,
+  SparklesIcon,
   StoreIcon,
   TagIcon,
   TagsIcon,
@@ -87,6 +88,13 @@ const REPORT_GROUPS: { title: string; reports: Report[] }[] = [
         description:
           'Najlepsze artykuły okresu: ilość, marża zł albo marża %, wg nomenklatury i w porównaniu ze sklepami.',
         icon: TrophyIcon,
+      },
+      {
+        path: salesPaths.priceOpportunities,
+        title: 'Okazje cenowe',
+        description:
+          'Mocne artykuły, na których można podnieść cenę bez utraty sprzedaży albo kupić je taniej, z uzasadnieniem AI.',
+        icon: SparklesIcon,
       },
       {
         path: salesPaths.counter,

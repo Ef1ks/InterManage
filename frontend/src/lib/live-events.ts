@@ -127,13 +127,18 @@ export function connectLive(storeId: string, userId: string): () => void {
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(name) : null
   let leading = false
   let leaderConnected = false
+  // Po rozłączeniu kanał jest zamknięty: spóźnione zdarzenie strumienia nie może już do niego pisać.
+  let disconnected = false
+  const post = (message: LiveMessage) => {
+    if (!disconnected) channel?.postMessage(message)
+  }
   if (channel) {
     channel.onmessage = (event: MessageEvent<LiveMessage>) => {
       const message = event.data
       if (message?.topic === STATUS) {
         if (!leading) setConnected(message.connected === true)
       } else if (message?.topic === STATUS_REQUEST) {
-        if (leading) channel.postMessage({ topic: STATUS, connected: leaderConnected })
+        if (leading) post({ topic: STATUS, connected: leaderConnected })
       } else {
         dispatch(storeId, message)
       }
@@ -141,12 +146,13 @@ export function connectLive(storeId: string, userId: string): () => void {
   }
   const lead = (message: LiveMessage) => {
     dispatch(storeId, message)
-    channel?.postMessage(message)
+    post(message)
   }
   const leadStatus = (value: boolean) => {
     leaderConnected = value
+    if (disconnected) return
     setConnected(value)
-    channel?.postMessage({ topic: STATUS, connected: value })
+    post({ topic: STATUS, connected: value })
   }
 
   const locks = (navigator as Navigator & { locks?: LockManager }).locks
@@ -158,11 +164,14 @@ export function connectLive(storeId: string, userId: string): () => void {
     }
   }
   // Ta karta nie jest przewodnikiem (jeszcze): pyta przewodnika, czy strumień działa.
-  channel.postMessage({ topic: STATUS_REQUEST })
+  post({ topic: STATUS_REQUEST })
 
   const abort = new AbortController()
   locks
     .request(name, { signal: abort.signal }, () => {
+      // Blokada przyznana tuż po rozłączeniu (np. podwójny efekt Reacta, zmiana sklepu): sygnał jest już przerwany,
+      // więc nasłuch „abort” niżej nigdy by nie zamknął strumienia, a ten pisałby do zamkniętego kanału.
+      if (abort.signal.aborted) return
       leading = true
       const close = openStream(storeId, lead, leadStatus)
       return new Promise<void>((resolve) => {
@@ -178,6 +187,7 @@ export function connectLive(storeId: string, userId: string): () => void {
     })
   return () => {
     abort.abort()
+    disconnected = true
     channel.close()
     setConnected(false)
   }

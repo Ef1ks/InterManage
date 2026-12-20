@@ -25,12 +25,13 @@ type Props = {
 
 const STAGES: { key: Exclude<BaseDeliveryRun['stage'], 'DONE' | 'NOTE_FILE'>; label: string }[] = [
   { key: 'ARTICLES', label: 'Nowe artykuły (CADBEZP na 538 i 88110)' },
+  { key: 'CARDS', label: 'Kaucje z bonu i odblokowanie na kasie (Przejście na kasy 2 albo 4)' },
   { key: 'COLLECT', label: 'Zbieranie brakujących ITM8 (bez bonu w Obsłudze BL bazy: plik dostawy)' },
   { key: 'APPLY', label: 'Uzupełnianie ITM8' },
   { key: 'RECEIVE', label: 'Integracja bonów i zapis różnic' },
   { key: 'CLOSE', label: 'Zakończenie dostawy' },
 ]
-const ORDER = ['ARTICLES', 'COLLECT', 'APPLY', 'RECEIVE', 'CLOSE', 'DONE']
+const ORDER = ['ARTICLES', 'CARDS', 'COLLECT', 'APPLY', 'RECEIVE', 'CLOSE', 'DONE']
 
 const time = (value: string) =>
   new Date(value).toLocaleString('pl-PL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })

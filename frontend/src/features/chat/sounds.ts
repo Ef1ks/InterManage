@@ -99,7 +99,15 @@ const STRONG_INTERVAL = 4 / 3
 
 let audio: AudioContext | null = null
 
-function context(): AudioContext | null {
+/**
+ * Kontekst dźwięku. Przed pierwszym gestem na stronie przeglądarka go nie uruchomi (i ostrzega w konsoli), więc
+ * powstaje tylko przy geście ({@link unlockAudio}) albo gdy strona już go miała (`userActivation`); inaczej `null`
+ * i dźwięk wiadomości po prostu nie gra.
+ */
+function context(gesture = false): AudioContext | null {
+  const allowed =
+    gesture || (navigator as Navigator & { userActivation?: UserActivation }).userActivation?.hasBeenActive
+  if (!audio && !allowed) return null
   if (!audio && typeof AudioContext !== 'undefined') {
     try {
       audio = new AudioContext()
@@ -113,7 +121,7 @@ function context(): AudioContext | null {
 
 /** Przeglądarka gra dźwięk dopiero po geście na stronie: kontekst powstaje albo wznawia się przy kliknięciu. */
 export function unlockAudio() {
-  context()
+  context(true)
 }
 
 function length(voices: Voice[]): number {

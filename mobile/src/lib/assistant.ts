@@ -74,6 +74,8 @@ export type PluCode = {
   pluCode: string | null
   failure: string | null
   queuePosition: number | null
+  /** Zmiana samej Karty PLU artykułu, który ma już kod PLU (brak w starszym serwerze). */
+  textsOnly?: boolean
 }
 
 export type PluProposal = {
@@ -88,6 +90,8 @@ export type PluProposal = {
   storage: string | null
   shelfLifeDays: number | null
   request: PluCode | null
+  /** Numer PLU, którego Kartę PLU zmieniają same teksty; pusty = zakładanie kodu. */
+  editedPlu?: string | null
 }
 
 export type NewArticle = {

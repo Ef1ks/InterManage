@@ -27,6 +27,7 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
   LEAFLET_NAME_CHECK: 'Opracowanie gazetki: sprawdzanie artykułów',
   ASSISTANT: 'Asystent AI: pytania o sprzedaż i zakupy',
   PRODUCE_CALENDAR: 'Zamówienie warzyw: kalendarz sezonowości',
+  PRICE_OPPORTUNITIES: 'Okazje cenowe: uzasadnienia',
 }
 
 /** Krótki opis zużycia do komunikatu: „Model gemini-…: 12 345 tokenów (2 zapytania)”. */

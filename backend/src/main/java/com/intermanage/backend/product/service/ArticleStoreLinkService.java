@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +16,7 @@ import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.product.dto.ArticleLinkRequest;
 import com.intermanage.backend.product.dto.ArticleLinkResponse;
 import com.intermanage.backend.product.dto.ArticleLinks;
+import com.intermanage.backend.product.dto.ArticleLinksChanged;
 import com.intermanage.backend.product.entity.ArticleStoreLink;
 import com.intermanage.backend.product.repository.ArticleStoreLinkRepository;
 import com.intermanage.backend.store.dto.StoreSummary;
@@ -33,9 +35,11 @@ public class ArticleStoreLinkService {
     private final StoreService storeService;
     private final StorePartnerRepository partners;
     private final AppUserRepository users;
+    private final ApplicationEventPublisher events;
 
     public ArticleStoreLinkService(ArticleStoreLinkRepository links, StoreService storeService,
-            StorePartnerRepository partners, AppUserRepository users) {
+            StorePartnerRepository partners, AppUserRepository users, ApplicationEventPublisher events) {
+        this.events = events;
         this.links = links;
         this.storeService = storeService;
         this.partners = partners;
@@ -73,8 +77,10 @@ public class ArticleStoreLinkService {
         }
         checkFree(a, b);
         checkFree(b, a);
-        return new ArticleLinkResponse(links.save(new ArticleStoreLink(a.storeId, a.itm8, b.storeId, b.itm8, user))
-                .getId());
+        ArticleLinkResponse response = new ArticleLinkResponse(
+                links.save(new ArticleStoreLink(a.storeId, a.itm8, b.storeId, b.itm8, user)).getId());
+        events.publishEvent(new ArticleLinksChanged());
+        return response;
     }
 
     @Transactional
@@ -83,6 +89,7 @@ public class ArticleStoreLinkService {
         ArticleStoreLink link = find(storeId, user, id);
         if (!link.isDeleted()) {
             link.delete(user);
+            events.publishEvent(new ArticleLinksChanged());
         }
     }
 
@@ -98,6 +105,7 @@ public class ArticleStoreLinkService {
         checkFree(a, b);
         checkFree(b, a);
         link.restore();
+        events.publishEvent(new ArticleLinksChanged());
     }
 
     private ArticleStoreLink find(UUID storeId, AppUser user, UUID id) {

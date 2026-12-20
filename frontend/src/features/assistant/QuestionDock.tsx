@@ -14,6 +14,7 @@ import { LabelsQuestion, PluQuestion } from './plu-codes'
 import { PromoQuestion } from './promotions'
 import { QuestionPanel } from './question-panel'
 import { SaleFixQuestion } from './sale-fixes'
+import { TransferQuestion } from './stock-transfers'
 
 /**
  * Pytania asystenta do kliknięcia, zawsze nad polem tekstu, niezależnie od przewinięcia rozmowy. Naraz jedno, od
@@ -119,6 +120,8 @@ function Question({
       return <PromoQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
     case 'SALE_FIX':
       return <SaleFixQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
+    case 'TRANSFER':
+      return <TransferQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
     case 'LABELS':
       return (
         <LabelsQuestion storeId={storeId} requests={question.requests} onDecline={onDecline} onCreated={onSettled} />
@@ -154,6 +157,11 @@ const DECLINED: { kind: QuestionKind; label: string; pending: (message: Assistan
     kind: 'SALE_FIX',
     label: 'naprawa karty artykułu',
     pending: (message) => message.saleFixProposals.some((proposal) => !proposal.request),
+  },
+  {
+    kind: 'TRANSFER',
+    label: 'przeniesienie stanu',
+    pending: (message) => message.transferProposals.some((proposal) => !proposal.request),
   },
   {
     kind: 'CODES',

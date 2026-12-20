@@ -32,11 +32,11 @@ import jakarta.persistence.Table;
 public class BaseDeliveryRun {
 
     /**
-     * ARTICLES: czeka na makro, które wczyta CADBEZP nowych artykułów; NOTE_FILE: czeka, aż agent zapisze plik dostawy
-     * (w Obsłudze BL bazy nie było bonu).
+     * ARTICLES: czeka na makro, które wczyta CADBEZP nowych artykułów; CARDS: kaucje i Przejście na kasy na kartach
+     * artykułów; NOTE_FILE: czeka, aż agent zapisze plik dostawy (w Obsłudze BL bazy nie było bonu).
      */
     public enum Stage {
-        ARTICLES, COLLECT, NOTE_FILE, APPLY, RECEIVE, CLOSE, DONE
+        ARTICLES, CARDS, COLLECT, NOTE_FILE, APPLY, RECEIVE, CLOSE, DONE
     }
 
     /** RUNNING: trwa makro; STOPPED: różnice albo braki do sprawdzenia; FAILED: makro skończyło się błędem. */

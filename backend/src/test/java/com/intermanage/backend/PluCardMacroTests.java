@@ -101,6 +101,22 @@ class PluCardMacroTests {
     }
 
     @Test
+    void textsOnlyChangesPluCardWithoutUnitTypeOrNewCode() {
+        String macro = PluCardMacro.build(new PluCardMacro.Card("2405770000000", "PIEROGI", null, "Nowy producent",
+                null, 7, "1", "83", null, null, false, true));
+        assertThat(macro).contains("WEBREAD|Mercalys|txtZ12_CodePLU_TxtBox|PLU|^(\\d{1,4})?$|30000|1",
+                "WEBVALUE|Mercalys|txtZ12_CodePLU_TxtBox|^0*[1-9]\\d{0,3}$",
+                "WEBSET|Mercalys|txtZ16_Fabricant_TxtBox|Nowy producent|",
+                "WEBKEY|Mercalys|txtZ10_DateLimiteConso_TxtBox|^a7")
+                .doesNotContain("lstZ28_Unite", "lstZ05_Unite", "lstZ16_TypePLU", "lstZ11_SectionPLUCode",
+                        "lnkZ42_TexteLibre", "lstZ37_FormatEtiq", "btnB4_Valider", "WEBSET|Mercalys|txtZ15_Composition",
+                        "WEBSET|Mercalys|txtZ17_MsgConservation");
+        // Bez kodu PLU na wierszu makro staje, zanim otworzy Kartę PLU.
+        assertThat(macro.indexOf("WEBVALUE|Mercalys|txtZ12_CodePLU_TxtBox|^0*[1-9]"))
+                .isLessThan(macro.indexOf("WEBCLICK|Mercalys|btnB6_FichePLU_LnkBouton"));
+    }
+
+    @Test
     void replacingDeletesOldPluAndCopiesItsCard() {
         String macro = PluCardMacro.build(new PluCardMacro.Card("2400010000000", "SERNIK", null, "Nowy producent", null,
                 null, "2", "", null, null, true));

@@ -15,6 +15,7 @@ public interface PluCodeMapper {
     @Mapping(target = "newScaleCode", expression = "java(request.getCodeLinkId() != null)")
     @Mapping(target = "withPluCard", expression = "java(request.getComposition() != null "
             + "|| request.getProducer() != null || request.getStorage() != null)")
+    @Mapping(target = "textsOnly", source = "request.textsOnly")
     @Mapping(target = "failure", source = "failure")
     @Mapping(target = "status", source = "status")
     @Mapping(target = "pluCode", source = "pluCode")

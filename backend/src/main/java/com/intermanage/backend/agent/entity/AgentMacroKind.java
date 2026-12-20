@@ -80,5 +80,15 @@ public enum AgentMacroKind {
      * Naprawa kart artykułów (jednostka miary, Przejście na kasy, VAT 0 w taryfie sprzedaży), potem oczekujące etykiety
      * i ceny na kasy; zleca ją osoba „Tak” w czacie asystenta.
      */
-    SALE_FIX
+    SALE_FIX,
+    /**
+     * Przeniesienie stanu między artykułami (Przesunięcie stanu): z czatu asystenta ({@code reference} = zlecenie) albo
+     * z Wprowadzania danych. Drugi raz przeniosłoby stan podwójnie, więc nie ma „Spróbuj ponownie”.
+     */
+    STOCK_TRANSFER,
+    /**
+     * Dostawa z bazy: kaucja na kartach artykułów, które w bonie mają kaucję, a w Mercalys żadnej, i Przejście na kasy
+     * 2 albo 4 zamiast blokady; potem ceny na kasy ({@code reference} = numer bonu).
+     */
+    BASE_CARDS
 }

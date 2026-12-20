@@ -9,12 +9,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.common.component.HeavyQueries;
 import com.intermanage.backend.common.component.ReportPeriod;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.nomenclature.repository.NomenclatureRepository;
@@ -47,10 +54,15 @@ public class ArticleLinkOptionsService {
     private final StoreRepository stores;
     private final CounterReportService counterReports;
     private final ArticleStoreLinkService articleLinks;
+    private final HeavyQueries heavy;
+    private final TransactionTemplate readOnly;
 
     public ArticleLinkOptionsService(SaleRepository sales, ProductRepository products,
             NomenclatureRepository nomenclatures, StoreRepository stores, CounterReportService counterReports,
-            ArticleStoreLinkService articleLinks) {
+            ArticleStoreLinkService articleLinks, HeavyQueries heavy, PlatformTransactionManager transactions) {
+        this.heavy = heavy;
+        this.readOnly = new TransactionTemplate(transactions);
+        this.readOnly.setReadOnly(true);
         this.sales = sales;
         this.products = products;
         this.nomenclatures = nomenclatures;
@@ -83,7 +95,6 @@ public class ArticleLinkOptionsService {
             throw ApiException.forbidden("Połączyć można tylko artykuły swoich sklepów i sklepów zaprzyjaźnionych");
         }
 
-        sales.tuneForReport();
         Map<UUID, Store> byId = stores.findAllById(ids).stream()
                 .collect(Collectors.toMap(Store::getId, Function.identity()));
         List<UUID> order = List.copyOf(ids);
@@ -91,8 +102,15 @@ public class ArticleLinkOptionsService {
         ArticleLinks links = ArticleLinks.of(active, order);
         Item item = item(source, code);
         String region = region(item.nomenclature());
+        // Sprzedaż sklepów bez połączenia (i sklepu artykułu) równolegle, każda we własnej transakcji i w limicie
+        // ciężkich zapytań: po kolei w jednej transakcji okno za 90 dni czekało kilka sekund na sklep.
+        List<UUID> unlinked = order.subList(1, order.size()).stream()
+                .filter(id -> links.counterpart(source, code, id) == null).toList();
+        Map<UUID, List<ArticleSales>> sums = sums(unlinked.isEmpty() ? List.of() : order.stream()
+                .filter(id -> id.equals(source) || unlinked.contains(id)).toList(), from, to);
         // Krajowe kody sprzedane w sklepie artykułu mają już tam swoją parę, więc nie są kandydatami.
-        Set<String> sold = null;
+        Set<String> sold = sums.getOrDefault(source, List.of()).stream().map(ArticleSales::getItm8)
+                .collect(Collectors.toSet());
         List<Target> targets = new ArrayList<>();
         for (UUID id : order.subList(1, order.size())) {
             ArticleLinkOptions.Store store = store(byId.get(id));
@@ -102,18 +120,36 @@ public class ArticleLinkOptionsService {
                         List.of()));
                 continue;
             }
-            List<ArticleSales> theirs = sales.sumArticles(id, from, to);
+            List<ArticleSales> theirs = sums.get(id);
             if (!JoinedSales.isLocal(code) && theirs.stream().anyMatch(article -> article.getItm8().equals(code))) {
                 targets.add(new Target(store, null, null, item(id, code), List.of()));
                 continue;
             }
-            if (sold == null) {
-                sold = sales.sumArticles(source, from, to).stream().map(ArticleSales::getItm8)
-                        .collect(Collectors.toSet());
-            }
             targets.add(new Target(store, null, null, null, candidates(id, theirs, region, sold, links, source)));
         }
         return new ArticleLinkOptions(store(byId.get(source)), item, targets);
+    }
+
+    private Map<UUID, List<ArticleSales>> sums(List<UUID> storeIds, LocalDate from, LocalDate to) {
+        Map<UUID, List<ArticleSales>> result = new HashMap<>();
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Map<UUID, Future<List<ArticleSales>>> futures = new HashMap<>();
+            for (UUID id : storeIds) {
+                futures.put(id, pool.submit(() -> heavy.run(() -> readOnly.execute(status -> {
+                    sales.tuneForReport();
+                    return List.copyOf(sales.sumArticles(id, from, to));
+                }))));
+            }
+            for (Map.Entry<UUID, Future<List<ArticleSales>>> entry : futures.entrySet()) {
+                result.put(entry.getKey(), entry.getValue().get());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof RuntimeException runtime ? runtime : new IllegalStateException(e);
+        }
+        return result;
     }
 
     /**

@@ -304,6 +304,36 @@ class PurchasePriceComparisonIntegrationTests {
     }
 
     @Test
+    void sameNationalItm8KeepsUnitAndFlagsContradictoryMulticodePack() throws Exception {
+        // Ogórki luz: ten sam krajowy ITM8 w obu sklepach, a wiaderko 6 kg to u nas multikod 6 szt., u nich 1 szt.
+        // Bez ITM8 przed multikodem ich 6,50 zł/kg wychodziło 1,08 zł „taniej”.
+        String codes = jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, report_generated_at, total_rows)
+                values (?::uuid, 'Multikody.xlsx', now(), 1) returning id""", String.class, ours);
+        String theirCodes = jdbc.queryForObject("""
+                insert into product_code_imports (store_id, file_name, report_generated_at, total_rows)
+                values (?::uuid, 'Multikody.xlsx', now(), 1) returning id""", String.class, theirs);
+        product(ours, "0000003370361", "0000000219527", "OGORKI KISZONE LUZ", "14 02 02");
+        product(theirs, "0000003370361", "0000000219527", "OGORKI KWASZONE LUZ", "14 02 02");
+        jdbc.update("""
+                insert into product_codes (store_id, itm8, ean, prio, sale_pack, first_import_id, last_import_id)
+                values (?::uuid, '0000003370361', '5907783266379', false, 6, ?::uuid, ?::uuid),
+                       (?::uuid, '0000003370361', '5907783266379', false, 1, ?::uuid, ?::uuid)""",
+                ours, codes, codes, theirs, theirCodes, theirCodes);
+        delivery(ours, 3, "0000003370361", "0000000219527", "30", "195.00");
+        delivery(theirs, 3, "0000003370361", "0000000219527", "32", "208.00");
+
+        String url = "/api/stores/" + ours + "/reports/purchase-prices?from=" + today.minusDays(30) + "&to=" + today
+                + "&stores=" + ours + "&stores=" + theirs + "&query=ogorki";
+        mvc.perform(get(url).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[1].packFactor").value(1))
+                .andExpect(jsonPath("$.rows[0].cells[1].prices[0].price").value(6.5))
+                .andExpect(jsonPath("$.rows[0].packSuspect").value(true));
+    }
+
+    @Test
     void skipsOutlierDeliveriesAndFiltersOutBaseSupplier() throws Exception {
         product(ours, "0000000000801", "5908888888883", "GROSZEK 400G", "01 04 01");
         product(theirs, "0000000000801", "5908888888883", "GROSZEK 400G", "01 04 01");
