@@ -1,26 +1,32 @@
 package com.intermanage.backend.offer.mapper;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-import com.intermanage.backend.dataentry.repository.DataEntryCatalogRepository.CatalogProduct;
-import com.intermanage.backend.offer.dto.OfferCatalogArticle;
+import com.intermanage.backend.offer.dto.OfferCartLine;
+import com.intermanage.backend.offer.dto.OfferOrderResponse;
+import com.intermanage.backend.offer.dto.OfferOrderSummary;
+import com.intermanage.backend.offer.dto.OfferPriceResponse;
 import com.intermanage.backend.offer.dto.OfferSenderResponse;
-import com.intermanage.backend.offer.dto.SupplierOfferLineResponse;
+import com.intermanage.backend.offer.dto.OfferSettings;
 import com.intermanage.backend.offer.dto.SupplierOfferSummary;
+import com.intermanage.backend.offer.entity.OfferOrder;
+import com.intermanage.backend.offer.entity.OfferOrderLine;
+import com.intermanage.backend.offer.entity.OfferProduct;
 import com.intermanage.backend.offer.entity.OfferSender;
+import com.intermanage.backend.offer.entity.OfferStoreSettings;
 import com.intermanage.backend.offer.entity.SupplierOffer;
-import com.intermanage.backend.offer.entity.SupplierOfferLine;
-import com.intermanage.backend.product.service.ProductPhotoStore.StoredPhoto;
+import com.intermanage.backend.offer.service.OfferOrderService.LineSales;
 
 @Mapper
 public interface SupplierOfferMapper {
 
     SupplierOfferSummary toSummary(SupplierOffer offer);
 
-    OfferCatalogArticle toArticle(CatalogProduct product);
+    OfferSettings toSettings(OfferStoreSettings settings);
 
     @Mapping(target = "id", source = "sender.id")
     @Mapping(target = "address", source = "sender.address")
@@ -29,11 +35,12 @@ public interface SupplierOfferMapper {
     @Mapping(target = "receivedToday", source = "receivedToday")
     OfferSenderResponse toSender(OfferSender sender, Instant lastOfferAt, boolean receivedToday);
 
-    @Mapping(target = "position", source = "line.position")
-    @Mapping(target = "name", source = "line.name")
-    @Mapping(target = "article", source = "article")
-    @Mapping(target = "photoChecked", source = "photo.checked")
-    @Mapping(target = "photoUrl", source = "photo.url")
-    @Mapping(target = "photoThumbnailUrl", source = "photo.thumbnailUrl")
-    SupplierOfferLineResponse toLine(SupplierOfferLine line, OfferCatalogArticle article, StoredPhoto photo);
+    OfferPriceResponse toPrice(OfferProduct product, String senderName, BigDecimal piecePrice, Integer pieces);
+
+    OfferCartLine toCartLine(OfferProduct product, String senderName, boolean available);
+
+    OfferOrderSummary toOrder(OfferOrder order, String orderedByName);
+
+    @Mapping(target = "soldMargin", source = "sales.soldMargin")
+    OfferOrderResponse.Line toOrderLine(OfferOrderLine line, LineSales sales);
 }

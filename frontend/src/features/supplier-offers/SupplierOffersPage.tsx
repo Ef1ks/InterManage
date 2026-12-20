@@ -1,58 +1,64 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { BuildingIcon, CheckIcon, ClockIcon, ImageOffIcon, RefreshCwIcon } from 'lucide-react'
+import { BuildingIcon, CheckIcon, ClockIcon, RefreshCwIcon, SettingsIcon, TriangleAlertIcon } from 'lucide-react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { SegmentedField } from '@/components/form'
+import { NomenclatureTreeField, SegmentedField } from '@/components/form'
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { PageHeader } from '@/components/PageHeader'
 import { SearchInput } from '@/components/SearchInput'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
-import { formatPercent, formatPrice, formatQuantity } from '@/features/documents/format'
-import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
+import { countFormat } from '@/features/documents/format'
+import { useSalesNomenclatures } from '@/features/sales/api'
 import { useCurrentStore } from '@/features/stores/current-store'
+import { OfferCartBar } from '@/features/supplier-offers/OfferCartBar'
+import { OfferOrders } from '@/features/supplier-offers/OfferOrders'
 import { OfferSendersDialog } from '@/features/supplier-offers/OfferSendersDialog'
+import { OfferSettingsDialog } from '@/features/supplier-offers/OfferSettingsDialog'
+import { OfferTable } from '@/features/supplier-offers/OfferTable'
 import {
   useFetchOfferMail,
-  useSupplierOffer,
+  useOfferItems,
   useSupplierOffers,
-  type OfferSender,
-  type SupplierOfferLine,
-  type SupplierOfferSummary,
+  type OfferItemFilter,
+  type OfferSort,
+  type SupplierOfferList,
 } from '@/features/supplier-offers/api'
+import { OFFER_COLUMNS, useOfferColumns } from '@/features/supplier-offers/columns'
+import { offerDate } from '@/features/supplier-offers/format'
 import { ApiError } from '@/lib/api'
-import { matchesSearch } from '@/lib/search'
-import { cn } from '@/lib/utils'
+import { useLoadMore } from '@/lib/use-load-more'
 import { useSearchParamText } from '@/lib/use-search-param-text'
+import { cn } from '@/lib/utils'
 
-type Scope = 'all' | 'known' | 'new'
+const VIEWS = [
+  { value: 'towary', label: 'Towary' },
+  { value: 'historia', label: 'Historia zamówień' },
+] as const
 
-const SCOPES: { value: Scope; label: string }[] = [
-  { value: 'all', label: 'Wszystkie' },
-  { value: 'known', label: 'W kartotece' },
-  { value: 'new', label: 'Nowe' },
+const KNOWN: { value: OfferItemFilter['known']; label: string }[] = [
+  { value: 'ALL', label: 'Wszystkie' },
+  { value: 'KNOWN', label: 'Mamy w kartotece' },
+  { value: 'NEW', label: 'Nowe u nas' },
 ]
 
-const SCOPE_PARAM: Record<Scope, string | null> = { all: null, known: 'kartoteka', new: 'nowe' }
+const CADENCIER: { value: OfferItemFilter['cadencier']; label: string }[] = [
+  { value: 'HIDE', label: 'Bez cadencier' },
+  { value: 'ALL', label: 'Z cadencier' },
+  { value: 'ONLY', label: 'Tylko cadencier' },
+]
 
-const offerDate = new Intl.DateTimeFormat('pl-PL', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'long',
-  hour: '2-digit',
-  minute: '2-digit',
-})
+const SORTS = new Set<string>(['NAME', ...Object.values(OFFER_COLUMNS).flatMap((column) => column.sort ?? [])])
+
+/** Kolumny, które po pierwszym kliknięciu mają sens od najmniejszej wartości; reszta idzie od największej. */
+const ASCENDING_FIRST = new Set<OfferSort>(['NAME', 'NET_PRICE', 'LAST_PRICE', 'DIFFERENCE'])
 
 /**
- * Oferty hurtowni z maili na skrzynkę ofert: tylko od hurtowni z listy, sprawdzanej od 6:00 co 20 minut, dopóki każda nie
- * przyśle dzisiejszej oferty. Każda pozycja ma zdjęcie po EAN-ie (także towaru, którego nie ma w kartotece)
- * i porównanie ceny netto z ceną zakupu z kartoteki sklepu.
+ * Zamawiacz: towary wszystkich hurtowni na jednej liście obok naszych cen zakupu, stanu i rotacji oraz danych
+ * zaprzyjaźnionych sklepów, z koszykiem na dole i historią złożonych zamówień.
  */
 export function SupplierOffersPage() {
   const store = useCurrentStore()
@@ -60,35 +66,39 @@ export function SupplierOffersPage() {
     return (
       <>
         <PageHeader title="Oferty hurtowni" />
-        <FullPageMessage
-          title="Brak sklepu"
-          description="Wybierz sklep, żeby porównać oferty z jego kartoteką."
-          inline
-        />
+        <FullPageMessage title="Brak sklepu" description="Wybierz sklep, żeby zamawiać z ofert hurtowni." inline />
       </>
     )
   }
   return <OffersView key={store.id} storeId={store.id} />
 }
 
-function OffersView({ storeId }: { storeId: string }) {
-  const canEdit = useCan('SUPPLIER_OFFERS', 'EDIT')
-  const list = useSupplierOffers(storeId)
-  const [sendersOpen, setSendersOpen] = useState(false)
-  const fetchMail = useFetchOfferMail(storeId)
+/** Zmiana kilku parametrów adresu naraz; `null` usuwa parametr. */
+function useParamsUpdate() {
   const [params, setParams] = useSearchParams()
-  const offers = list.data?.offers ?? []
-  const selectedId = params.get('oferta') ?? offers[0]?.id ?? null
-
-  const select = (id: string) =>
+  const update = (changes: Record<string, string | string[] | null>) =>
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
-        next.set('oferta', id)
+        for (const [name, value] of Object.entries(changes)) {
+          next.delete(name)
+          for (const one of Array.isArray(value) ? value : value == null ? [] : [value]) next.append(name, one)
+        }
         return next
       },
       { replace: true },
     )
+  return [params, update] as const
+}
+
+function OffersView({ storeId }: { storeId: string }) {
+  const canEdit = useCan('SUPPLIER_OFFERS', 'EDIT')
+  const list = useSupplierOffers(storeId)
+  const fetchMail = useFetchOfferMail(storeId)
+  const [sendersOpen, setSendersOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [params, update] = useParamsUpdate()
+  const history = params.get('widok') === 'historia'
 
   const fetchNow = () =>
     fetchMail.mutate(undefined, {
@@ -105,7 +115,7 @@ function OffersView({ storeId }: { storeId: string }) {
     <>
       <PageHeader
         title="Oferty hurtowni"
-        description="Oferty z maili od hurtowni: zdjęcia towarów, ceny netto i porównanie z kartoteką sklepu."
+        description="Porównaj ceny hurtowni z naszymi zakupami i zaprzyjaźnionymi sklepami, zbierz koszyk i zrób zamówienie."
         actions={
           list.data && (
             <>
@@ -118,6 +128,12 @@ function OffersView({ storeId }: { storeId: string }) {
                   </span>
                 )}
               </Button>
+              {canEdit && (
+                <Button variant="outline" onClick={() => setSettingsOpen(true)}>
+                  <SettingsIcon />
+                  Ustawienia
+                </Button>
+              )}
               {canEdit && list.data.inboxConfigured && (
                 <Button variant="outline" onClick={fetchNow} loading={fetchMail.isPending}>
                   <RefreshCwIcon />
@@ -128,17 +144,23 @@ function OffersView({ storeId }: { storeId: string }) {
           )
         }
       />
-
-      {list.data && list.data.senders.length > 0 && <SendersStrip senders={list.data.senders} />}
       {list.data && (
-        <OfferSendersDialog
-          storeId={storeId}
-          open={sendersOpen}
-          onOpenChange={setSendersOpen}
-          senders={list.data.senders}
-          unknownSenders={list.data.unknownSenders}
-          canEdit={canEdit}
-        />
+        <>
+          <OfferSendersDialog
+            storeId={storeId}
+            open={sendersOpen}
+            onOpenChange={setSendersOpen}
+            senders={list.data.senders}
+            unknownSenders={list.data.unknownSenders}
+            canEdit={canEdit}
+          />
+          <OfferSettingsDialog
+            storeId={storeId}
+            open={settingsOpen}
+            onOpenChange={setSettingsOpen}
+            settings={list.data.settings}
+          />
+        </>
       )}
 
       {list.isError ? (
@@ -149,304 +171,280 @@ function OffersView({ storeId }: { storeId: string }) {
         />
       ) : list.isPending ? (
         <LoadingPanel className="h-96 rounded-xl" />
-      ) : offers.length === 0 ? (
-        <Card className="items-center gap-3 px-6 py-12 text-center">
-          <p className="font-medium">Nie ma jeszcze ofert</p>
-          <p className="max-w-md text-sm text-muted-foreground">
-            {!list.data.inboxConfigured
-              ? 'Skrzynka na oferty nie jest jeszcze podłączona na serwerze.'
-              : list.data.senders.length === 0
-                ? 'Dodaj adresy hurtowni, od których mają się wczytywać oferty.'
-                : 'Oferta pojawi się tutaj kilka minut po tym, jak hurtownia wyśle maila na skrzynkę ofert.'}
-          </p>
-          {canEdit && list.data.senders.length === 0 && (
-            <Button onClick={() => setSendersOpen(true)}>
-              <BuildingIcon />
-              Dodaj hurtownię
-            </Button>
-          )}
-        </Card>
       ) : (
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-          <OfferList offers={offers} selectedId={selectedId} onSelect={select} />
-          <div className="min-w-0 flex-1">{selectedId && <OfferLines storeId={storeId} offerId={selectedId} />}</div>
-        </div>
+        <>
+          <div className="mb-4">
+            <SegmentedField
+              label="Widok"
+              options={[...VIEWS]}
+              value={history ? 'historia' : 'towary'}
+              onChange={(value) => update({ widok: value === 'historia' ? value : null, zamowienie: null })}
+            />
+          </div>
+          {history ? (
+            <OfferOrders
+              storeId={storeId}
+              orderId={params.get('zamowienie')}
+              onOpen={(id) => update({ zamowienie: id })}
+            />
+          ) : list.data.offers.length === 0 ? (
+            <NoOffers list={list.data} canEdit={canEdit} onAdd={() => setSendersOpen(true)} />
+          ) : (
+            <OfferItems storeId={storeId} list={list.data} />
+          )}
+          {!history && <OfferCartBar storeId={storeId} onHistory={() => update({ widok: 'historia' })} />}
+        </>
       )}
     </>
   )
 }
 
-/** Stan dzisiejszych ofert: która hurtownia już przysłała, na którą jeszcze czekamy. */
-function SendersStrip({ senders }: { senders: OfferSender[] }) {
+function NoOffers({ list, canEdit, onAdd }: { list: SupplierOfferList; canEdit: boolean; onAdd: () => void }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-      {senders.map((sender) => (
-        <span
-          key={sender.id}
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1',
-            sender.receivedToday ? 'border-transparent bg-success/15 text-success' : 'bg-card text-muted-foreground',
-          )}
-        >
-          {sender.receivedToday ? (
-            <CheckIcon className="size-3.5" aria-hidden />
-          ) : (
-            <ClockIcon className="size-3.5" aria-hidden />
-          )}
-          <span className="font-medium text-foreground">{sender.name}</span>
-          {sender.receivedToday ? 'dzisiejsza oferta jest' : 'czekamy na dzisiejszą'}
-        </span>
-      ))}
-    </div>
-  )
-}
-
-function OfferList({
-  offers,
-  selectedId,
-  onSelect,
-}: {
-  offers: SupplierOfferSummary[]
-  selectedId: string | null
-  onSelect: (id: string) => void
-}) {
-  return (
-    <Card className="gap-0 py-1 lg:sticky lg:top-4 lg:w-72 lg:shrink-0">
-      <ul className="flex max-h-48 flex-col overflow-y-auto lg:max-h-[calc(100svh-12rem)]">
-        {offers.map((offer) => (
-          <li key={offer.id}>
-            <button
-              type="button"
-              onClick={() => onSelect(offer.id)}
-              aria-current={offer.id === selectedId ? 'true' : undefined}
-              className={cn(
-                'flex w-full flex-col items-start gap-0.5 px-4 py-2.5 text-left transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none',
-                offer.id === selectedId && 'bg-muted',
-              )}
-            >
-              <span className="text-sm font-medium first-letter:uppercase">
-                {offerDate.format(new Date(offer.offeredAt))}
-              </span>
-              <span className="w-full truncate text-xs text-muted-foreground">
-                {offer.senderName ?? offer.senderEmail ?? offer.fileName} · {offer.lineCount} poz.
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+    <Card className="items-center gap-3 px-6 py-12 text-center">
+      <p className="font-medium">Nie ma jeszcze ofert</p>
+      <p className="max-w-md text-sm text-muted-foreground">
+        {!list.inboxConfigured
+          ? 'Skrzynka na oferty nie jest jeszcze podłączona na serwerze.'
+          : list.senders.length === 0
+            ? 'Dodaj adresy hurtowni, od których mają się wczytywać oferty.'
+            : 'Oferta pojawi się tutaj kilka minut po tym, jak hurtownia wyśle maila na skrzynkę ofert.'}
+      </p>
+      {canEdit && list.senders.length === 0 && (
+        <Button onClick={onAdd}>
+          <BuildingIcon />
+          Dodaj hurtownię
+        </Button>
+      )}
     </Card>
   )
 }
 
-function OfferLines({ storeId, offerId }: { storeId: string; offerId: string }) {
-  const offer = useSupplierOffer(storeId, offerId)
-  const [params, setParams] = useSearchParams()
+function OfferItems({ storeId, list }: { storeId: string; list: SupplierOfferList }) {
+  const [params, update] = useParamsUpdate()
   const { text: query, setText: setQuery } = useSearchParamText('szukaj')
-  const deferredQuery = useDeferredValue(query)
-  const scope: Scope =
-    params.get('pozycje') === 'kartoteka' ? 'known' : params.get('pozycje') === 'nowe' ? 'new' : 'all'
-  const [photo, setPhoto] = useState<SupplierOfferLine | null>(null)
+  const nomenclatures = useSalesNomenclatures(storeId)
+  const { columns, save, custom, reset } = useOfferColumns()
 
-  const lines = offer.data?.lines
-  const visible = useMemo(
-    () =>
-      (lines ?? []).filter(
-        (line) =>
-          (scope === 'all' || (scope === 'known') === !!line.article) &&
-          matchesSearch(
-            [line.name, line.ean, line.supplierCode, line.article?.itm8, line.article?.name],
-            deferredQuery,
-          ),
-      ),
-    [lines, scope, deferredQuery],
+  const sortParam = params.get('sort')
+  const filter: OfferItemFilter = {
+    query: useDeferredValue(params.get('szukaj') ?? '').trim(),
+    nomenclatures: params.getAll('rejon'),
+    senders: params.getAll('hurtownia').filter((id) => list.senders.some((sender) => sender.id === id)),
+    cadencier: CADENCIER.find((option) => option.value === params.get('cadencier'))?.value ?? 'HIDE',
+    known: KNOWN.find((option) => option.value === params.get('towary'))?.value ?? 'ALL',
+    deals: params.get('przecena') === 'tak',
+    sort: sortParam && SORTS.has(sortParam) ? (sortParam as OfferSort) : 'ROTATION',
+    descending: params.get('kierunek') !== 'rosnaco',
+  }
+  const items = useOfferItems(storeId, filter)
+  const rows = useMemo(() => items.data?.pages.flatMap((page) => page.items) ?? [], [items.data])
+  const first = items.data?.pages[0]
+  const names = useMemo(
+    () => new Map(nomenclatures.data?.map((option) => [option.code, option.name])),
+    [nomenclatures.data],
+  )
+  const more = useLoadMore<HTMLDivElement>(
+    () => void items.fetchNextPage(),
+    items.hasNextPage && !items.isFetchingNextPage && !items.isPlaceholderData,
+    rows.length,
   )
 
-  if (offer.isError) {
-    return (
-      <FullPageMessage
-        title="Nie udało się wczytać oferty"
-        action={{ label: 'Spróbuj ponownie', onClick: () => offer.refetch() }}
-        inline
-      />
-    )
+  const onSort = (sort: OfferSort) => {
+    const descending = sort === filter.sort ? !filter.descending : !ASCENDING_FIRST.has(sort)
+    update({ sort, kierunek: descending ? null : 'rosnaco' })
   }
-  if (offer.isPending) return <LoadingPanel className="h-96 rounded-xl" />
-
-  const known = offer.data.lines.filter((line) => line.article).length
+  const toggleSender = (id: string) =>
+    update({
+      hurtownia: filter.senders.includes(id) ? filter.senders.filter((one) => one !== id) : [...filter.senders, id],
+    })
+  const filtered =
+    filter.query !== '' ||
+    filter.nomenclatures.length > 0 ||
+    filter.senders.length > 0 ||
+    filter.known !== 'ALL' ||
+    filter.deals ||
+    filter.cadencier !== 'HIDE'
+  const clear = () => {
+    setQuery('')
+    update({ szukaj: null, rejon: null, hurtownia: null, towary: null, przecena: null, cadencier: null })
+  }
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <SenderStrip list={list} selected={filter.senders} onToggle={toggleSender} />
+      <div className="mb-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <SearchInput
-          className="w-full sm:w-80"
+          className="w-full self-start [&_input]:h-12"
           value={query}
           onChange={setQuery}
-          placeholder="Szukaj: nazwa, EAN, nr hurtowni, ITM8"
+          placeholder="Szukaj: słowa z nazwy, EAN, nr hurtowni, ITM8"
+        />
+        <NomenclatureTreeField
+          label="Nomenklatura"
+          hideLabel
+          options={nomenclatures.data}
+          loading={nomenclatures.isPending}
+          value={filter.nomenclatures}
+          onChange={(codes) => update({ rejon: codes })}
+          placeholder="Wszystkie rejony, rodziny i podrodziny"
+        />
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <SegmentedField
+          label="Towary"
+          options={KNOWN}
+          value={filter.known}
+          onChange={(value) => update({ towary: value === 'ALL' ? null : value })}
         />
         <SegmentedField
-          label="Pozycje oferty"
-          options={SCOPES.map((option) => ({
-            ...option,
-            label:
-              option.value === 'known'
-                ? `W kartotece (${known})`
-                : option.value === 'new'
-                  ? `Nowe (${offer.data.lines.length - known})`
-                  : option.label,
-          }))}
-          value={scope}
-          onChange={(value) =>
-            setParams(
-              (current) => {
-                const next = new URLSearchParams(current)
-                const param = SCOPE_PARAM[value]
-                if (param) next.set('pozycje', param)
-                else next.delete('pozycje')
-                return next
-              },
-              { replace: true },
-            )
-          }
+          label="Cadencier"
+          options={CADENCIER}
+          value={filter.cadencier}
+          onChange={(value) => update({ cadencier: value === 'HIDE' ? null : value })}
         />
-        <span className="text-sm text-muted-foreground tabular-nums">
-          {visible.length === offer.data.lines.length
-            ? `${offer.data.lines.length} pozycji`
-            : `${visible.length} z ${offer.data.lines.length}`}
-        </span>
+        <Button
+          variant={filter.deals ? 'default' : 'outline'}
+          aria-pressed={filter.deals}
+          title={`Tańsze o co najmniej ${list.settings.dealPercent}% niż nasza ostatnia dostawa`}
+          onClick={() => update({ przecena: filter.deals ? null : 'tak' })}
+        >
+          Na przecenie{first && ` (${countFormat.format(first.deals)})`}
+        </Button>
+        {filtered && (
+          <Button variant="ghost" onClick={clear}>
+            Wyczyść filtry
+          </Button>
+        )}
+        {custom && (
+          <Button variant="ghost" onClick={reset}>
+            Domyślne kolumny
+          </Button>
+        )}
+        {first && (
+          <span className="text-sm text-muted-foreground tabular-nums sm:ml-auto" aria-live="polite">
+            Towary: {countFormat.format(first.total)}
+            {first.hiddenCadencier > 0 && ` · ukryte z cadencier: ${countFormat.format(first.hiddenCadencier)}`}
+          </span>
+        )}
       </div>
 
-      <Card className="py-0">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="w-20 pl-4">
-                <span className="sr-only">Zdjęcie</span>
-              </TableHead>
-              <TableHead>Towar</TableHead>
-              <TableHead className="text-right">VAT</TableHead>
-              <TableHead className="text-right">W opak.</TableHead>
-              <TableHead className="text-right">Cena netto zł</TableHead>
-              <TableHead className="text-right">Zakup w kartotece zł</TableHead>
-              <TableHead className="w-12 pr-4">
-                <span className="sr-only">Statystyki</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visible.length === 0 ? (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
-                  {deferredQuery ? `Żadna pozycja nie pasuje do „${deferredQuery}”.` : 'Brak pozycji w tej grupie.'}
-                </TableCell>
-              </TableRow>
-            ) : (
-              visible.map((line) => <OfferRow key={line.position} line={line} onPhoto={() => setPhoto(line)} />)
-            )}
-          </TableBody>
-        </Table>
-      </Card>
-
-      <Dialog open={!!photo} onOpenChange={(open) => !open && setPhoto(null)}>
-        <DialogContent className="gap-4 p-6 sm:max-w-xl">
-          {photo?.photoUrl && (
+      {items.isError && rows.length === 0 ? (
+        <FullPageMessage
+          title="Nie udało się wczytać towarów"
+          action={{ label: 'Spróbuj ponownie', onClick: () => items.refetch() }}
+          inline
+        />
+      ) : items.isPending ? (
+        <LoadingPanel className="h-96 rounded-xl" />
+      ) : rows.length === 0 ? (
+        <Card className="items-center gap-3 px-6 py-12 text-center">
+          <p className="font-medium">Żaden towar nie pasuje</p>
+          {first && first.hiddenCadencier > 0 ? (
             <>
-              <DialogHeader>
-                <DialogTitle>{photo.name}</DialogTitle>
-                <DialogDescription>EAN {photo.ean}</DialogDescription>
-              </DialogHeader>
-              <img src={photo.photoUrl} alt={photo.name} className="max-h-[70svh] w-full rounded-lg object-contain" />
+              <p className="text-sm text-muted-foreground">
+                Pasujące towary są w cadencier i nie są tańsze od bazy o {list.settings.baseDiscountPercent}%:{' '}
+                {countFormat.format(first.hiddenCadencier)}.
+              </p>
+              <Button variant="outline" onClick={() => update({ cadencier: 'ALL' })}>
+                Pokaż z cadencier
+              </Button>
             </>
+          ) : (
+            filtered && (
+              <Button variant="outline" onClick={clear}>
+                Wyczyść filtry
+              </Button>
+            )
           )}
-        </DialogContent>
-      </Dialog>
+        </Card>
+      ) : (
+        <Card className={cn('py-0 transition-opacity duration-150', items.isPlaceholderData && 'opacity-60')}>
+          <OfferTable
+            storeId={storeId}
+            items={rows}
+            columns={columns}
+            onColumns={save}
+            sort={filter.sort}
+            descending={filter.descending}
+            onSort={onSort}
+            subfamilyNames={names}
+          />
+        </Card>
+      )}
+      {items.isFetchNextPageError ? (
+        <div className="py-4 text-center">
+          <Button variant="outline" onClick={() => void items.fetchNextPage()}>
+            Nie udało się doczytać listy. Spróbuj ponownie
+          </Button>
+        </div>
+      ) : (
+        items.hasNextPage && (
+          <div ref={more} className="py-4 text-center text-sm text-muted-foreground">
+            Wczytuję kolejne towary…
+          </div>
+        )
+      )}
     </>
   )
 }
 
-function OfferRow({ line, onPhoto }: { line: SupplierOfferLine; onPhoto: () => void }) {
-  const purchase = line.article?.purchasePrice ?? null
-  const difference =
-    purchase != null && purchase > 0 && line.netPrice != null ? ((line.netPrice - purchase) / purchase) * 100 : null
-  const details = [line.ean && `EAN ${line.ean}`, line.supplierCode && `nr ${line.supplierCode}`, line.unit]
-
+/** Hurtownie ze stanem dzisiejszej oferty i tym, co w niej nowe; klik zawęża listę do wybranych. */
+function SenderStrip({
+  list,
+  selected,
+  onToggle,
+}: {
+  list: SupplierOfferList
+  selected: string[]
+  onToggle: (id: string) => void
+}) {
   return (
-    <TableRow>
-      <TableCell className="py-2 pl-4">
-        <OfferPhoto line={line} onOpen={onPhoto} />
-      </TableCell>
-      <TableCell className="max-w-[28rem] py-2 whitespace-normal">
-        <div className="font-medium">{line.name}</div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
-          <span>{details.filter(Boolean).join(' · ')}</span>
-          {line.deposit && (
-            <Badge variant="outline" className="h-5 px-1.5 text-[0.6875rem]">
-              Kaucja
-            </Badge>
-          )}
-          {line.article ? (
-            <span className="truncate">
-              ITM8 {line.article.itm8} · {line.article.name}
-            </span>
-          ) : (
-            <Badge className="h-5 bg-info/15 px-1.5 text-[0.6875rem] text-info">Nowy</Badge>
-          )}
-        </div>
-      </TableCell>
-      <TableCell className="text-right tabular-nums">{line.vatRate != null ? `${line.vatRate}%` : '—'}</TableCell>
-      <TableCell className="text-right tabular-nums">
-        {line.packSize != null ? formatQuantity(line.packSize) : '—'}
-      </TableCell>
-      <TableCell className="text-right font-medium tabular-nums">
-        {line.netPrice != null ? formatPrice(line.netPrice) : '—'}
-      </TableCell>
-      <TableCell className="text-right tabular-nums">
-        {purchase != null ? (
-          <>
-            <div>{formatPrice(purchase)}</div>
-            {difference != null && Math.abs(difference) >= 0.005 && (
-              <div className={cn('text-xs font-medium', difference < 0 ? 'text-success' : 'text-destructive')}>
-                {difference > 0 ? '+' : '−'}
-                {formatPercent(Math.abs(difference))}
-              </div>
+    <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Hurtownie na liście">
+      {list.senders.map((sender) => {
+        const offer = list.offers.find((one) => one.senderId === sender.id)
+        const on = selected.includes(sender.id)
+        const changes = offer && [
+          offer.newCount ? `nowe ${countFormat.format(offer.newCount)}` : null,
+          offer.deactivatedCount ? `wycofane ${countFormat.format(offer.deactivatedCount)}` : null,
+          offer.priceChangedCount ? `zmiany cen ${countFormat.format(offer.priceChangedCount)}` : null,
+        ]
+        const Icon = sender.receivedToday ? CheckIcon : ClockIcon
+        return (
+          <button
+            key={sender.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onToggle(sender.id)}
+            className={cn(
+              'flex items-start gap-2 rounded-lg border bg-card px-3 py-2 text-left text-sm transition-[background-color,border-color] duration-150 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50',
+              on && 'border-foreground bg-muted',
             )}
-          </>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </TableCell>
-      <TableCell className="pr-4 text-right">
-        {line.article && (
-          <ArticleStatsButton article={{ itm8: line.article.itm8, name: line.article.name, ean: line.ean }} />
-        )}
-      </TableCell>
-    </TableRow>
-  )
-}
-
-function OfferPhoto({ line, onOpen }: { line: SupplierOfferLine; onOpen: () => void }) {
-  const [failed, setFailed] = useState(false)
-  const thumb = !failed && line.photoThumbnailUrl ? line.photoThumbnailUrl : line.photoUrl
-
-  if (!line.photoChecked) return <div className="loading-shimmer size-14 rounded-md" aria-hidden />
-  if (!thumb) {
-    return (
-      <div
-        className="flex size-14 items-center justify-center rounded-md border border-dashed text-muted-foreground"
-        title="Brak zdjęcia"
-      >
-        <ImageOffIcon className="size-4" aria-hidden />
-        <span className="sr-only">Brak zdjęcia</span>
-      </div>
-    )
-  }
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      title="Powiększ zdjęcie"
-      className="block size-14 overflow-hidden rounded-md border bg-white focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
-    >
-      <img src={thumb} alt="" loading="lazy" onError={() => setFailed(true)} className="size-full object-contain" />
-    </button>
+          >
+            <Icon
+              aria-hidden
+              className={cn('mt-0.5 size-4 shrink-0', sender.receivedToday ? 'text-success' : 'text-muted-foreground')}
+            />
+            <span>
+              <span className="block font-medium">{sender.name}</span>
+              <span className="block text-xs text-muted-foreground tabular-nums">
+                {sender.receivedToday
+                  ? 'dzisiejsza oferta'
+                  : offer
+                    ? `czekamy na dzisiejszą, ostatnia ${offerDate.format(new Date(offer.offeredAt))}`
+                    : 'jeszcze nie przysłała oferty'}
+                {changes?.some(Boolean) && ` · ${changes.filter(Boolean).join(', ')}`}
+              </span>
+              {offer?.partial && (
+                <span className="mt-0.5 flex items-center gap-1 text-xs text-amber-800 dark:text-amber-200">
+                  <TriangleAlertIcon aria-hidden className="size-3.5" />
+                  Krótszy plik niż zwykle ({countFormat.format(offer.lineCount)}), pozostałe towary zostały na liście
+                </span>
+              )}
+            </span>
+          </button>
+        )
+      })}
+    </div>
   )
 }

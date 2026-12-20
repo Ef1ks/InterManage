@@ -26,7 +26,7 @@
 - Faktury KSeF: `docs/moduly/ksef.md`
 - Wprowadzanie danych: `docs/moduly/wprowadzanie-danych.md`
 - Zwroty do dostawcy: `docs/moduly/zwroty-do-dostawcy.md`
-- Oferty hurtowni (oferty z maili przez IMAP, zdjęcia po EAN-ie, porównanie z kartoteką): `docs/moduly/oferty-hurtowni.md`
+- Oferty hurtowni, czyli zamawiacz (oferty z maili, porównanie cen ze sklepami zaprzyjaźnionymi, koszyk, historia zamówień): `docs/moduly/oferty-hurtowni.md`
 - Przyjęcie dostaw (zgłoszenie z telefonu, Nowe dostawy, automatyczne wprowadzanie, dostawy na grupę WhatsApp; plan): `docs/moduly/przyjecie-dostaw.md`
 - Mapa sklepu i daty ważności: `docs/moduly/mapa-sklepu.md`
 - Weryfikacja piekarni: `docs/moduly/weryfikacja-piekarni.md`

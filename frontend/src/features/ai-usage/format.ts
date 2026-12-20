@@ -28,6 +28,7 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
   ASSISTANT: 'Asystent AI: pytania o sprzedaż i zakupy',
   PRODUCE_CALENDAR: 'Zamówienie warzyw: kalendarz sezonowości',
   PRICE_OPPORTUNITIES: 'Okazje cenowe: uzasadnienia',
+  OFFER_NOMENCLATURE: 'Oferty hurtowni: podrodziny nowych towarów',
 }
 
 /** Krótki opis zużycia do komunikatu: „Model gemini-…: 12 345 tokenów (2 zapytania)”. */

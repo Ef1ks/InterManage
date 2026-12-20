@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,14 +45,20 @@ public class OfferSenderService {
     private final AppUserRepository users;
     private final InboundMailService inbox;
     private final SupplierOfferMapper mapper;
+    private final ApplicationEventPublisher events;
 
     public OfferSenderService(OfferSenderRepository senders, SupplierOfferRepository offers, AppUserRepository users,
-            InboundMailService inbox, SupplierOfferMapper mapper) {
+            InboundMailService inbox, SupplierOfferMapper mapper, ApplicationEventPublisher events) {
         this.senders = senders;
         this.offers = offers;
         this.users = users;
         this.inbox = inbox;
         this.mapper = mapper;
+        this.events = events;
+    }
+
+    /** Usunięcie albo przywrócenie hurtowni: jej towary znikają z zamawiacza albo wracają. */
+    public record OfferSendersChanged() {
     }
 
     @Transactional(readOnly = true)
@@ -109,6 +116,7 @@ public class OfferSenderService {
         OfferSender sender = senders.findById(id).filter(found -> found.getDeletedAt() == null)
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiej hurtowni na liście."));
         sender.delete(users.getReferenceById(userId));
+        events.publishEvent(new OfferSendersChanged());
     }
 
     @Transactional
@@ -119,6 +127,7 @@ public class OfferSenderService {
             throw ApiException.conflict("Ten adres jest już na liście hurtowni.");
         }
         sender.restore();
+        events.publishEvent(new OfferSendersChanged());
         return mapper.toSender(sender, null, false);
     }
 

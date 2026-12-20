@@ -7,6 +7,7 @@ import dataEntryDraftReducer, { persistDataEntryDrafts } from './dataEntryDraftS
 import deliOrderDraftReducer, { persistDrafts } from './deliOrderDraftSlice'
 import meaOrderDraftReducer, { persistMeaOrderDrafts } from './meaOrderDraftSlice'
 import protocolEntryDraftReducer, { persistProtocolEntryDrafts } from './protocolEntryDraftSlice'
+import offerCartReducer, { persistOfferCart } from './offerCartSlice'
 import promoSetupDraftReducer, { persistPromoSetup } from './promoSetupDraftSlice'
 import salesBasketReducer, { persistSalesBasket } from './salesBasketSlice'
 import uiReducer from './uiSlice'
@@ -46,6 +47,7 @@ export const store = configureStore({
     protocolEntryDraft: protocolEntryDraftReducer,
     meaOrderDraft: meaOrderDraftReducer,
     salesBasket: salesBasketReducer,
+    offerCart: offerCartReducer,
     cardDraft: cardDraftReducer,
   },
 })
@@ -57,6 +59,16 @@ store.subscribe(() => {
   if (state !== savedSalesBasket) {
     savedSalesBasket = state
     persistSalesBasket(state)
+  }
+})
+
+// Koszyk z ofert hurtowni też.
+let savedOfferCart = store.getState().offerCart
+store.subscribe(() => {
+  const state = store.getState().offerCart
+  if (state !== savedOfferCart) {
+    savedOfferCart = state
+    persistOfferCart(state)
   }
 })
 

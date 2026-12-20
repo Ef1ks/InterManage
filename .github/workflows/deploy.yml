@@ -14,18 +14,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Testy backendu podzielone na części idące równolegle (podział: .github/scripts/backend_test_shard.py).
+  # Gdy udany przebieg Deploy (push na main albo beta) miał już identyczny folder backend, testów nie powtarzamy:
+  # merge bety na main i zmiany samego frontu wdrażają się bez czekania. Ręczne uruchomienie testuje zawsze.
+  # Własny runner (docs/wdrozenie.md): zmienne repozytorium TEST_RUNNER (etykieta) i TEST_SHARDS (np. [1,2,3]).
+  # Bez nich testy idą na maszynach GitHuba, więc przy awarii runnera wystarczy usunąć zmienne.
   test-backend:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.TEST_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      # Błąd w jednej części nie przerywa reszty: od razu widać wszystkie niezaliczone testy.
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(vars.TEST_SHARDS || '[1, 2, 3, 4, 5, 6]') }}
     steps:
       - uses: actions/checkout@v4
+      - name: Czy ten backend był już przetestowany
+        id: tested
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Kod i testy backendu oraz sam sposób testowania (workflow i skrypt podziału).
+          trees() {
+            gh api "repos/$REPO/git/trees/$1" --jq '.tree[] | select(.path == "backend" or .path == ".github") | .sha'
+          }
+          # Błąd API nie zatrzymuje wdrożenia, tylko oznacza zwykłe uruchomienie testów.
+          current=$(trees "$GITHUB_SHA") || exit 0
+          [ "$(echo "$current" | wc -l)" = 2 ] || exit 0
+          commits=$(gh api "repos/$REPO/actions/workflows/deploy.yml/runs?status=success&event=push&per_page=15" \
+            --jq '.workflow_runs[].head_sha') || exit 0
+          for sha in $commits; do
+            if [ "$(trees "$sha")" = "$current" ]; then
+              echo "::notice::Backend bez zmian od $sha, testy pominięte"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
       - uses: actions/setup-java@v4
+        if: steps.tested.outputs.skip != 'true'
         with:
           distribution: temurin
           java-version: 25
-          cache: maven
+          # Własny runner trzyma biblioteki na dysku, bez przesyłania ich z GitHuba.
+          cache: ${{ runner.environment == 'github-hosted' && 'maven' || '' }}
       # Testcontainers korzysta z Dockera dostępnego na runnerze.
-      - run: mvn -B verify
-        working-directory: backend
+      - name: Testy
+        if: steps.tested.outputs.skip != 'true'
+        run: |
+          python3 .github/scripts/backend_test_shard.py ${{ matrix.shard }} ${{ strategy.job-total }} > "$RUNNER_TEMP/shard.txt"
+          cd backend
+          repo="$HOME/.m2/repository"
+          # Kilka runnerów na jednej maszynie: każdy ma własny katalog bibliotek, żeby nie pisały do niego naraz.
+          if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then repo="$RUNNER_TOOL_CACHE/m2"; fi
+          sh ./mvnw -B test -Dmaven.repo.local="$repo" -Dsurefire.includesFile="$RUNNER_TEMP/shard.txt"
 
   test-frontend:
     runs-on: ubuntu-latest

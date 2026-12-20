@@ -204,11 +204,26 @@ function UnlockForm({
           <span className="truncate text-xs text-muted-foreground">{account.username}</span>
         </div>
       </div>
+      {/* Login dla menedżera haseł: po nim przeglądarka wie, które zapisane hasło podpowiedzieć. */}
+      {!usesPin && (
+        <input
+          type="text"
+          name="username"
+          autoComplete="username"
+          value={account.username}
+          readOnly
+          tabIndex={-1}
+          aria-hidden
+          className="sr-only"
+        />
+      )}
       <TextField
         key={account.unlock}
         label={usesPin ? 'PIN' : 'Hasło konta'}
         type="password"
-        noSave
+        // PIN-u przeglądarka ma nie zapisywać, a zapisane hasło konta ma podpowiedzieć jak przy logowaniu.
+        noSave={usesPin}
+        autoComplete={usesPin ? undefined : 'current-password'}
         inputMode={usesPin ? 'numeric' : undefined}
         maxLength={usesPin ? (account.pinLength ?? 8) : undefined}
         autoFocus

@@ -1326,8 +1326,17 @@ DELETE /{id} | Usunięcie zwrotu
 POST /{id}/restore | Przywrócenie zwrotu
 
 == Oferty hurtowni | ~/supplier-offers
-GET | Lista ofert hurtowni
-GET /{offerId} | Oferta hurtowni
+GET | Zamawiacz: hurtownie i ostatnie oferty
+GET /items | Zamawiacz: lista towarów hurtowni
+PUT /settings | Progi zamawiacza
+POST /cart | Koszyk zamawiacza
+POST /cart/xlsx | Koszyk zamawiacza w Excelu
+GET /orders | Historia zamówień u hurtowni
+POST /orders | Potwierdzenie zamówienia u hurtowni
+GET /orders/{orderId} | Zamówienie u hurtowni i jego sprzedaż
+GET /orders/{orderId}/xlsx | Zamówienie u hurtowni w Excelu
+DELETE /orders/{orderId} | Usunięcie zamówienia u hurtowni
+POST /orders/{orderId}/restore | Przywrócenie zamówienia u hurtowni
 POST /fetch | Odświeżenie poczty z ofertami
 POST /senders | Dodanie hurtowni do ofert
 DELETE /senders/{senderId} | Usunięcie hurtowni z ofert

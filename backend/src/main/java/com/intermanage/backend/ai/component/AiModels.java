@@ -28,7 +28,7 @@ public class AiModels {
     static final LocalDate HYDROGEN_FROM = LocalDate.of(2027, 1, 1);
 
     private static final Set<AiFeature> LIGHT = Set.of(AiFeature.DATA_ENTRY_SUGGESTIONS, AiFeature.DATA_ENTRY_NAMES,
-            AiFeature.DELIVERY_DOCUMENT_SCAN);
+            AiFeature.DELIVERY_DOCUMENT_SCAN, AiFeature.OFFER_NOMENCLATURE);
 
     private final String strong;
     private final String light;
