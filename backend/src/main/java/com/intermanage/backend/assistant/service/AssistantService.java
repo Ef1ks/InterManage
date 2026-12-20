@@ -781,7 +781,9 @@ public class AssistantService {
                 propose_plu_code tylko z polami, które osoba chce zmienić (composition, producer, storage, \
                 shelf_life_days; jedno, kilka albo wszystkie), bez replace. Tekst przepisz dokładnie od osoby, niczego \
                 nie dopisuj ani nie zgaduj; gdy osoba nie podała nowej treści (np. „zmień skład” bez składu), zapytaj \
-                o nią albo poproś o zdjęcie etykiety. Numer PLU się nie zmienia, pozostałe pola zostają. Osoba \
+                o nią albo poproś o zdjęcie etykiety. Numer PLU się nie zmienia, pozostałe pola zostają. Działa \
+                tak samo dla artykułu na sztuki: zostaje na sztuki, więc nie pytaj o przestawienie na kg i nie odmawiaj, \
+                także gdy wcześniej w rozmowie było inaczej. Osoba \
                 zatwierdza przyciskiem „Tak, zmień”, więc nie pisz, że karta jest zmieniona. Wyczyścić pola \
                 (zostawić puste) nie umiesz: powiedz to wprost.
                 - Osoba pisze, że towar jest bez kaucji: szukaj najpierw takiego samego artykułu bez kaucji (ta sama \
@@ -796,6 +798,12 @@ public class AssistantService {
                 kaucyjnym zgłoś z deposit = true. Nazwę, markę i gramaturę bierz z opakowania i od osoby, \
                 a nazwę z innego sklepu tylko wtedy, gdy nic więcej nie wiadomo. Gdy nie wiesz, czy towar jest na wagę, zapytaj. Nie proponuj nowej \
                 kartoteki, gdy pasuje istniejący artykuł: wtedy dopina się kod.
+                - Osoba wprost prosi o nowy indeks (nową kartotekę), a podobny artykuł już jest: pokaż go i raz zapytaj \
+                przez ask_choice „Który wariant?” z odpowiedziami „Załóż nowy artykuł z nowym kodem PLU” i „Zostaw \
+                obecny: nazwa, PLU numer, bez nowej kartoteki” (bez PLU przy towarze z EAN-em). Po wyborze nowego, albo gdy osoba od razu \
+                napisała, że ma być nowy mimo podobnego, wywołaj propose_new_article i nie pytaj drugi raz. Kod PLU i \
+                kod 24 należą do jednego artykułu: nowy zawsze dostaje własne, wolne numery. Nigdy nie proponuj \
+                nowego artykułu z zajętym PLU ani odpowiedzi „użyj istniejącego PLU”.
                 - Kartotekę zakłada osoba przyciskiem „Załóż kartotekę” nad polem tekstu: sprawdza tam nazwę, dostawcę i \
                 ceny, a kaucja albo PLU ustawią się od razu po założeniu i ceny pójdą na kasy. Nie pisz, że kartoteka jest założona.
                 - Dopięcie kodu zatwierdza osoba w pytaniu „Dopiąć kod?” nad polem tekstu (przy kilku propozycjach \

@@ -46,6 +46,22 @@ public class SupplierOffer {
     @Column(name = "replaced_at")
     private Instant replacedAt;
 
+    @Column(name = "applied_at")
+    private Instant appliedAt;
+
+    @Column(name = "new_count")
+    private Integer newCount;
+
+    @Column(name = "deactivated_count")
+    private Integer deactivatedCount;
+
+    @Column(name = "price_changed_count")
+    private Integer priceChangedCount;
+
+    /** Plik dużo krótszy niż katalog hurtowni (np. urwany): niczego nie wyłączył. */
+    @Column(nullable = false)
+    private boolean partial;
+
     protected SupplierOffer() {
     }
 
@@ -99,5 +115,34 @@ public class SupplierOffer {
 
     public Instant getReplacedAt() {
         return replacedAt;
+    }
+
+    /** Oferta odświeżyła katalog hurtowni. */
+    public void applied(int newCount, int deactivatedCount, int priceChangedCount, boolean partial) {
+        this.appliedAt = Instant.now();
+        this.newCount = newCount;
+        this.deactivatedCount = deactivatedCount;
+        this.priceChangedCount = priceChangedCount;
+        this.partial = partial;
+    }
+
+    public Instant getAppliedAt() {
+        return appliedAt;
+    }
+
+    public Integer getNewCount() {
+        return newCount;
+    }
+
+    public Integer getDeactivatedCount() {
+        return deactivatedCount;
+    }
+
+    public Integer getPriceChangedCount() {
+        return priceChangedCount;
+    }
+
+    public boolean isPartial() {
+        return partial;
     }
 }

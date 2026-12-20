@@ -356,6 +356,17 @@ class PluCodeIntegrationTests {
                 .andExpect(jsonPath("$.answer.pluProposals[0].composition").doesNotExist())
                 .andExpect(jsonPath("$.answer.pluProposals[0].shelfLifeDays").value(7));
 
+        // Wyrób na sztuki z kodem PLU też: zmiana tekstów nie rusza jednostki, więc bez pytania o wagę.
+        jdbc.update("update products set unit = 'szt' where store_id = ?::uuid and itm8 = ?", storeId, HAM);
+        when(model.generate(any())).thenReturn(response("""
+                {"role":"model","parts":[{"functionCall":{"name":"propose_plu_code",
+                  "args":{"itm8":"99045866","composition":"panga 52,6%, wloszczyzna 8,6%","shelf_life_days":5}}}]}"""),
+                response("{\"role\":\"model\",\"parts\":[{\"text\":\"Pokazuję.\"}]}"));
+        ask("Ustaw 5 dni terminu i dodaj skład")
+                .andExpect(jsonPath("$.answer.pluProposals", hasSize(1)))
+                .andExpect(jsonPath("$.answer.pluProposals[0].editedPlu").value("205"))
+                .andExpect(jsonPath("$.answer.pluProposals[0].shelfLifeDays").value(5));
+
         // Sam termin też jest zmianą; bez żadnego pola nie ma czego zmieniać.
         create("{\"itm8\":\"" + HAM + "\"}").andExpect(status().isConflict());
         String id = JsonPath.read(create("{\"itm8\":\"" + HAM + "\",\"shelfLifeDays\":7}")

@@ -7,57 +7,48 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.intermanage.backend.mail.component.InboundMailHandler;
 import com.intermanage.backend.mail.component.ReceivedMail;
 import com.intermanage.backend.mail.component.ReceivedMail.Attachment;
 import com.intermanage.backend.mail.entity.InboundMail;
+import com.intermanage.backend.offer.dto.OfferItem;
 import com.intermanage.backend.offer.entity.OfferSender;
 import com.intermanage.backend.offer.entity.SupplierOffer;
-import com.intermanage.backend.offer.entity.SupplierOfferLine;
 import com.intermanage.backend.offer.repository.OfferSenderRepository;
-import com.intermanage.backend.offer.repository.SupplierOfferLineRepository;
 import com.intermanage.backend.offer.repository.SupplierOfferRepository;
-import com.intermanage.backend.product.service.ProductPhotoStore;
+import com.intermanage.backend.offer.service.OfferCatalogService;
 
 /**
  * Oferta hurtowni z maila: tylko od nadawcy z listy hurtowni ({@code offer_senders}: adres albo domena), a z maila
- * każdy załącznik {@code .txt} w formacie {@link OfferTxtParser} to osobna oferta. Po zapisaniu zdjęcia jej EAN-ów
- * sprawdzają się w tle. Moduł czeka na maile ({@link #waiting()}) od {@code app.offers.check-from} (6:00), dopóki
+ * każdy załącznik {@code .txt} w formacie {@link OfferTxtParser} odświeża katalog hurtowni
+ * ({@link OfferCatalogService}). Moduł czeka na maile ({@link #waiting()}) od {@code app.offers.check-from} (6:00), dopóki
  * któraś hurtownia z listy nie przysłała oferty dzisiaj; oferta z nocy liczy się jako dzisiejsza.
  */
 @Component
 public class SupplierOfferMailHandler implements InboundMailHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(SupplierOfferMailHandler.class);
     private static final ZoneId WARSAW = ZoneId.of("Europe/Warsaw");
 
     private final SupplierOfferRepository offers;
-    private final SupplierOfferLineRepository lines;
+    private final OfferCatalogService catalog;
     private final OfferSenderRepository senders;
-    private final ProductPhotoStore photos;
     private final LocalTime checkFrom;
 
-    public SupplierOfferMailHandler(SupplierOfferRepository offers, SupplierOfferLineRepository lines,
-            OfferSenderRepository senders, ProductPhotoStore photos,
+    public SupplierOfferMailHandler(SupplierOfferRepository offers, OfferCatalogService catalog,
+            OfferSenderRepository senders,
             @Value("${app.offers.check-from:06:00}") String checkFrom) {
         this.checkFrom = LocalTime.parse(checkFrom.strip());
         this.offers = offers;
-        this.lines = lines;
+        this.catalog = catalog;
         this.senders = senders;
-        this.photos = photos;
     }
 
     @Override
@@ -87,8 +78,9 @@ public class SupplierOfferMailHandler implements InboundMailHandler {
         if (sender.isEmpty()) {
             return false;
         }
-        List<String> eans = new ArrayList<>();
-        int saved = 0;
+        SupplierOffer first = null;
+        List<OfferItem> items = new ArrayList<>();
+        Instant offeredAt = received.sentAt() != null ? received.sentAt() : mail.getFetchedAt();
         for (Attachment attachment : received.attachments()) {
             if (!attachment.fileName().toLowerCase(Locale.ROOT).endsWith(".txt")) {
                 continue;
@@ -97,25 +89,17 @@ public class SupplierOfferMailHandler implements InboundMailHandler {
             if (parsed.isEmpty()) {
                 continue;
             }
-            Instant offeredAt = received.sentAt() != null ? received.sentAt() : mail.getFetchedAt();
             SupplierOffer offer = offers.save(new SupplierOffer(mail.getId(), sender.get().getId(),
                     attachment.fileName(), sender.get().getName(), received.fromAddress(), offeredAt, parsed.size()));
-            lines.saveAll(parsed.stream().map(line -> new SupplierOfferLine(offer.getId(), line.position(),
-                    line.name(), line.ean(), line.supplierCode(), line.vatRate(), line.unit(), line.netPrice(),
-                    line.packSize(), line.salePriceGross(), line.deposit())).toList());
-            parsed.stream().map(OfferTxtParser.Line::ean).filter(Objects::nonNull).forEach(eans::add);
-            log.info("Oferta {} od {}: {} pozycji", attachment.fileName(), received.fromAddress(), parsed.size());
-            saved++;
+            first = first == null ? offer : first;
+            parsed.stream().map(OfferItem::of).forEach(items::add);
         }
-        if (saved > 0 && !eans.isEmpty() && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    photos.refreshInBackground(eans);
-                }
-            });
+        if (first == null) {
+            return false;
         }
-        return saved > 0;
+        // Kilka plików w mailu to jedna oferta: katalog odświeża się raz, całością.
+        catalog.apply(first, items);
+        return true;
     }
 
     /** Hurtownia z listy: najpierw pełny adres, potem domena. */

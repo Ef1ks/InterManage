@@ -3,7 +3,10 @@ package com.intermanage.backend.offer.dto;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Oferta na liście: plik, nadawca maila, kiedy przyszła i ile ma pozycji. */
-public record SupplierOfferSummary(UUID id, String fileName, String senderName, String senderEmail,
-        Instant offeredAt, int lineCount) {
+/**
+ * Ostatnia oferta hurtowni i co zmieniła w katalogu. {@code partial}: plik był dużo krótszy niż zwykle, więc niczego
+ * nie wyłączył.
+ */
+public record SupplierOfferSummary(UUID id, UUID senderId, String senderName, Instant offeredAt, int lineCount,
+        Integer newCount, Integer deactivatedCount, Integer priceChangedCount, boolean partial) {
 }

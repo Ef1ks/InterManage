@@ -4072,6 +4072,7 @@ export type AiFeature =
   | 'ASSISTANT'
   | 'PRODUCE_CALENDAR'
   | 'PRICE_OPPORTUNITIES'
+  | 'OFFER_NOMENCLATURE'
 
 export type AiUsageFigures = {
   requests: number

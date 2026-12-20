@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.Charset;
 import java.util.Date;
+import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -132,27 +133,32 @@ class SupplierOfferIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unknownSenders[?(@.address == '" + from + "')]", hasSize(0)))
                 .andReturn().getResponse().getContentAsString();
-        String offerId = JsonPath.read(list, "$.offers[0].id");
-        assertThat((String) JsonPath.read(list, "$.offers[0].senderEmail")).isEqualTo(from);
-        assertThat((String) JsonPath.read(list, "$.offers[0].senderName")).isEqualTo("Hurtownia Test");
-        assertThat((Integer) JsonPath.read(list, "$.offers[0].lineCount")).isEqualTo(5);
+        String senderId = jdbc.queryForObject("select id::text from offer_senders where address = ?", String.class,
+                "@" + domain);
+        assertThat((List<?>) JsonPath.read(list, "$.offers[?(@.senderId == '" + senderId + "')]")).hasSize(1);
 
-        // Kolejna oferta tego samego dnia od innego adresu tej domeny też jest jej.
+        // Kolejna oferta od innego adresu tej domeny też jest jej i nie wgrywa towarów drugi raz.
         String second = "<" + UUID.randomUUID() + "@" + domain + ">";
         assertThat(inbound.receive(MAILBOX, second, mail(second, "biuro@" + domain, "oferta2.txt",
                 OfferTxtParserTests.SAMPLE.getBytes(Charset.forName("IBM852"))))).isEqualTo("OFFER");
+        assertThat(jdbc.queryForObject("select count(*) from offer_products where sender_id = ?::uuid", Integer.class,
+                senderId)).isEqualTo(5);
 
-        mvc.perform(get(url("/" + offerId)).cookie(owner))
+        mvc.perform(get(url("/items")).param("senders", senderId).param("sort", "NAME").cookie(owner))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.offer.fileName").value("oferta.txt"))
-                .andExpect(jsonPath("$.lines", hasSize(5)))
-                .andExpect(jsonPath("$.lines[0].name").value("BIS BB Wódka Ogiński Vodka 0.5L 40% - Stock"))
-                .andExpect(jsonPath("$.lines[0].supplierCode").value("52716"))
-                .andExpect(jsonPath("$.lines[0].netPrice").value(26.99))
-                .andExpect(jsonPath("$.lines[0].article.itm8").value("0000061462142"))
-                .andExpect(jsonPath("$.lines[0].article.purchasePrice").value(25.49))
-                .andExpect(jsonPath("$.lines[1].article").value(nullValue()))
-                .andExpect(jsonPath("$.lines[3].deposit").value(true));
+                .andExpect(jsonPath("$.total").value(5))
+                .andExpect(jsonPath("$.items[0].name").value("BIS BB Wódka Ogiński Vodka 0.5L 40% - Stock"))
+                .andExpect(jsonPath("$.items[0].offers[0].supplierCode").value("52716"))
+                .andExpect(jsonPath("$.items[0].offers[0].netPrice").value(26.99))
+                .andExpect(jsonPath("$.items[0].article.itm8").value("0000061462142"))
+                .andExpect(jsonPath("$.items[0].reference.price").value(25.49))
+                .andExpect(jsonPath("$.items[1].article").value(nullValue()));
+        // Słowa bez polskich znaków i EAN.
+        mvc.perform(get(url("/items")).param("senders", senderId).param("query", "wodka oginski").cookie(owner))
+                .andExpect(jsonPath("$.total").value(1));
+        mvc.perform(get(url("/items")).param("senders", senderId).param("query", "5901861002453").cookie(owner))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].deposit").value(true));
     }
 
     @Test

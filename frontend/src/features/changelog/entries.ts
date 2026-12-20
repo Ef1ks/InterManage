@@ -34,6 +34,48 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-20',
     changes: [
       {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Oferty hurtowni',
+        text: 'Oferty hurtowni to teraz zamawiacz: jedna lista towarów wszystkich hurtowni z filtrem nomenklatury, szukaniem po słowach i EAN, sortowaniem i własną kolejnością kolumn. Przy towarze widać nasz stan, rotację i ostatni zakup, a także ceny zakupu, ceny sprzedaży i marże zaprzyjaźnionych sklepów.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Oferty hurtowni',
+        text: 'Koszyk z kwotą na dole strony, zamówienie w Excelu i historia złożonych zamówień, która pokazuje, jak zamówiony towar się sprzedał.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Oferty hurtowni',
+        text: 'Filtr „Na przecenie” pokazuje towary dużo tańsze od naszej ostatniej dostawy. Towary z cadencier są ukryte, chyba że hurtownia ma je o co najmniej 15% taniej niż baza; oba progi zmienisz w ustawieniach.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Ceny na kasy',
+        text: 'RetiloDo 1.41: gdy po wysłaniu cen na kasy ekran wysyłania nie znika, makro samo sprawdza, czy zostało coś do wysłania, i kończy się poprawnie, gdy wszystko już poszło. Dotąd czekało 15 minut i kończyło się błędem. Przy prawdziwym błędzie w wyniku widać, na jakim komunikacie Mercalys stanęło.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Logowanie',
+        text: 'Po wylogowaniu, gdy konto jest zapamiętane na komputerze i prosi o hasło, przeglądarka znów podpowiada zapisane hasło. PIN-u nadal nie zapisuje.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent zmienia skład, producenta, przechowywanie i termin na Karcie PLU także dla wyrobów na sztuki. Wcześniej pytał o przestawienie na kilogramy i bez tego odmawiał.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Gdy prosisz o nowy indeks, a podobny artykuł już jest, asystent pyta jasno: założyć nowy artykuł z nowym kodem PLU czy zostawić obecny. Nie proponuje już użycia zajętego kodu PLU.',
+      },
+      {
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Dostawa z bazy',

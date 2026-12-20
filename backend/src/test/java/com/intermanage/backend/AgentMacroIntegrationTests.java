@@ -1187,9 +1187,14 @@ class AgentMacroIntegrationTests {
         String newest = priceChange("5904634010327");
         // Wszystkie w jednej minucie, też gdy test trafi na jej przełom.
         String minute = newest.substring(0, 22);
-        same = renamed(same, minute + "01" + same.substring(24));
-        older = renamed(older, minute + "02" + older.substring(24));
-        newest = renamed(newest, minute + "03" + newest.substring(24));
+        // Najpierw nazwy tymczasowe: zapis z sekundy 01-03 miałby już nazwę nadawaną innej zmianie.
+        String end = newest.substring(24);
+        renamed(same, "same");
+        renamed(older, "older");
+        renamed(newest, "newest");
+        same = renamed("same", minute + "01" + end);
+        older = renamed("older", minute + "02" + end);
+        newest = renamed("newest", minute + "03" + end);
         jdbc.update("update data_entry_price_control_files set macro_requested_at = now() where store_id = ?::uuid",
                 storeId);
         pollTills(biuro, 5, false);

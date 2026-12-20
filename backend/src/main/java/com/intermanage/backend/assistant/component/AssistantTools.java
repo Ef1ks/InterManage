@@ -388,7 +388,8 @@ public class AssistantTools {
                         "Pokazuje nad polem tekstu propozycję założenia kartoteki towaru, którego nasz sklep nie ma, "
                                 + "z przyciskiem otwierającym wypełniony formularz (kaucja albo PLU od razu). Niczego nie "
                                 + "zapisuje. Wywołaj dopiero, gdy check_code i find_articles nic nie dały i żaden MIX nie "
-                                + "pasuje. Wymaga kodu EAN z opakowania albo weighed = true.",
+                                + "pasuje, albo gdy osoba mimo podobnego artykułu chce nowy. Towar na wagę dostaje "
+                                + "własny, wolny kod 24 i nowy PLU. Wymaga kodu EAN z opakowania albo weighed = true.",
                         object(Map.of("product", string("Rodzaj towaru i odmiana bez marki, np. \"napój energetyczny "
                                         + "mango\""),
                                 "brand", string("Marka z opakowania"),
@@ -402,14 +403,14 @@ public class AssistantTools {
                                 + "zatwierdzenia). Niczego nie zapisuje. Artykuł bez kodu 24 dostanie wolny kod 24, a "
                                 + "potem kod PLU; ze zdjęciem etykiety w tym pytaniu skład, producent i przechowywanie "
                                 + "trafią do Karty PLU. Wywołaj na prośbę o kod PLU albo towar na wadze. Gdy artykuł "
-                                + "jest na sztuki, najpierw zapytaj osobę i dopiero po potwierdzeniu wywołaj z "
+                                + "bez kodu PLU jest na sztuki, najpierw zapytaj osobę i dopiero po potwierdzeniu wywołaj z "
                                 + "weighed_confirmed = true. Przy kilku artykułach wywołaj dla każdego, wszystkie "
                                 + "wywołania w jednym kroku: osoba zatwierdza je jednym przyciskiem. Z replace = true "
                                 + "usuwa obecny kod PLU i zakłada nowy, a skład przenosi. Sekcję wagi wybiera program: "
                                 + "ciasta 2, reszta 1. Zmiana Karty PLU artykułu, który ma już kod PLU („zmień skład”, "
                                 + "„zmień producenta”, „zmień przechowywanie”, „termin przydatności 7 dni”): podaj tylko "
                                 + "pola, które osoba chce zmienić (jedno, kilka albo wszystkie); reszta zostaje bez "
-                                + "zmian, a numer PLU się nie zmienia. Tekst ze zdjęcia etykiety też zmienia kartę.",
+                                + "zmian, a numer PLU i jednostka (też na sztuki) się nie zmieniają: o wagę nie pytaj. Tekst ze zdjęcia etykiety też zmienia kartę.",
                         object(Map.of("itm8", string("ITM8 artykułu naszego sklepu (z find_articles) albo EAN"),
                                 "replace", bool("Osoba chce usunąć obecny kod PLU i założyć go od nowa"),
                                 "composition", string("Nowy skład (pole Zestaw) dokładnie tak, jak podała osoba; "
@@ -480,7 +481,8 @@ public class AssistantTools {
                                 + "albo kod.",
                         object(Map.of("question", string("Krótkie pytanie"),
                                 "options", Map.of("type", "array", "items", Map.of("type", "string"), "description",
-                                        "Odpowiedzi w brzmieniu zrozumiałym bez pytania, np. \"Tak, na wagę\"; przy "
+                                        "Odpowiedzi w brzmieniu zrozumiałym bez pytania, np. \"Tak, na wagę\"; "
+                                                + "„Tak” tylko, gdy zgadza się z pytaniem; przy "
                                                 + "artykułach nazwa z ITM8")), "question", "options"),
                         STORE, this::askChoice),
                 new Tool("article_details",
@@ -1193,7 +1195,8 @@ public class AssistantTools {
                             + "shelf_life_days (albo zdjęciem etykiety razem z prośbą).");
         }
         String unit = product.getUnit() == null ? "" : product.getUnit().strip().toLowerCase(Locale.ROOT);
-        if (!unit.isEmpty() && !unit.equals("kg") && !replace && !call.flag("weighed_confirmed")) {
+        // Zmiana tekstów i terminu nie rusza jednostki, więc wyrób na sztuki z kodem PLU o nic nie pyta.
+        if (!edit && !unit.isEmpty() && !unit.equals("kg") && !replace && !call.flag("weighed_confirmed")) {
             return fields("shown", false, "itm8", product.getItm8(), "name", product.getName(), "unit",
                     product.getUnit(), "info", "Artykuł jest sprzedawany na " + product.getUnit() + ". Kod PLU "
                             + "przestawi jego kartę na kg. Zapytaj osobę, czy towar ma być na wagę, i po "

@@ -1,3 +1,5 @@
+using System.Linq;
+
 namespace Intermanage.AutoJob;
 
 /// <summary>
@@ -7,6 +9,10 @@ namespace Intermanage.AutoJob;
 /// Zatwierdź: minuta przerwy i od nowa, najwyżej <see cref="MercalysLockRetries"/> razy. Tryb TEST otwiera ekran
 /// i wraca bez Zatwierdź. Po każdym innym końcu niż wysłanie (nic do wysłania, blokada, błąd) ekran zamyka Powrót
 /// (<see cref="LeaveTills"/>): otwarty blokuje wysyłanie innym użytkownikom.
+///
+/// W nowym oknie ekran czasem zostaje po Zatwierdź, choć ceny poszły (10024, 20.12.2026: makro czekało 15 min i skończyło
+/// się błędem). Wtedy Zatwierdź idzie jeszcze raz: zniknięcie ekranu albo „Żaden plik nie został wysłany na kasy” mówi, że
+/// wszystko jest już wysłane. Samo pozostanie ekranu nie dowodzi niczego, więc bez tej odpowiedzi wynik to błąd.
 /// </summary>
 sealed partial class Player
 {
@@ -21,6 +27,13 @@ sealed partial class Player
     const int TillsLeaveMs = 30000;
     /** Powrót przeładowuje stronę; klik bez skutku ponawiamy dopiero po takiej przerwie. */
     const int TillsBackRetryMs = 5000;
+    const int TillsMaxClicks = 3;
+    /** Ekran wczytany od nowa po Zatwierdź i stojący tyle bez komunikatu: Mercalys skończył, pytamy jeszcze raz. */
+    const int TillsReloadedMs = 5000;
+    /** Ten sam, nieprzeładowany ekran: wysyłanie może jeszcze trwać (zwykle kilka sekund), więc dłużej. */
+    const int TillsStuckMs = 180000;
+    /** Komunikat, którego makro nie umie zamknąć (np. pytanie Tak / Nie): po tylu ms błąd z jego treścią. */
+    const int TillsUnknownDialogMs = 10000;
 
     /// <summary>"" albo opis problemu; summary to jedna linia podsumowania makra.</summary>
     string WebTills(string title, bool send, int sendMs, out string summary)
@@ -117,11 +130,17 @@ sealed partial class Player
             return "";
         }
         Pause(1000);
+        var clickedPage = TillsPage(title);
         problem = WebClick(title, TillsSend, 10000);
         if (problem != "")
             return TillsLockOr(problem, out locked, out result);
         deadline = Tick + sendMs;
+        var clicks = 1;
+        var clickedAt = Tick;
+        var page = clickedPage;
+        var pageSince = Tick;
         long goneSince = 0;
+        long dialogSince = 0;
         while (true)
         {
             if (CloseMercalysLock(out result))
@@ -131,13 +150,42 @@ sealed partial class Player
             }
             if (CloseAlert(LabelsAnyDialog, TillsNothingSent, "Fermer", out var nothing) == "DIALOG")
             {
-                result = "Wysyłanie do kas: " + (nothing == "" ? "żaden plik nie został wysłany na kasy" : nothing) + ".\n";
+                result = clicks > 1
+                    ? "Wysyłanie do kas: ceny wysłane (ekran nie zniknął, po ponownym Zatwierdź nie ma już nic do wysłania).\n"
+                    : "Wysyłanie do kas: " + (nothing == "" ? "żaden plik nie został wysłany na kasy" : nothing) + ".\n";
                 return "";
             }
             if (CloseAlert(LabelsAnyDialog, "BoiteAlerte;DialogAlert", "Fermer", out var other) == "DIALOG")
                 return "Komunikat Mercalys po Zatwierdź w Wysyłaniu do Kas: " + (other == "" ? "(bez treści)" : other);
+            if (!Win.List(LabelsAnyDialog).Any(UiDialog.Is))
+                dialogSince = 0;
+            else if (dialogSince == 0)
+                dialogSince = Tick;
+            else if (Tick - dialogSince >= TillsUnknownDialogMs)
+                return "Nieznany komunikat Mercalys po Zatwierdź w Wysyłaniu do Kas." + OpenPages(title);
             if (WebWait(title, TillsSend, "", 0) == "")
+            {
                 goneSince = 0;
+                var now = TillsPage(title);
+                if (now != page)
+                {
+                    page = now;
+                    pageSince = Tick;
+                }
+                // Dawne okno (pusty numer strony) czeka jak dotąd.
+                var idle = page != "" && dialogSince == 0
+                    && (page != clickedPage ? Tick - pageSince >= TillsReloadedMs : Tick - clickedAt >= TillsStuckMs);
+                if (idle && clicks >= TillsMaxClicks)
+                    return "Ekran Wysyłanie do Kas został otwarty po " + clicks + " kliknięciach Zatwierdź, bez komunikatu."
+                        + " Sprawdź, czy ceny są na kasach." + OpenPages(title);
+                // Nieudany klik to strona w trakcie zmiany: sprawdzi ją następny obieg.
+                if (idle && WebClick(title, TillsSend, 0) == "")
+                {
+                    clicks++;
+                    clickedPage = page;
+                    clickedAt = Tick;
+                }
+            }
             else if (goneSince == 0)
                 goneSince = Tick;
             else if (Tick - goneSince >= TillsGoneMs)
@@ -147,10 +195,15 @@ sealed partial class Player
                 return "";
             }
             if (Tick >= deadline)
-                return "Wysyłanie do kas nie skończyło się w " + sendMs / 60000 + " min (ekran z Zatwierdź dalej otwarty).";
+                return "Wysyłanie do kas nie skończyło się w " + sendMs / 60000 + " min (ekran z Zatwierdź dalej otwarty)." + OpenPages(title);
             Pause(500);
         }
     }
+
+    /// <summary>Numer strony z Zatwierdź w nowym oknie Mercalys, inny po przeładowaniu; "" = brak strony albo dawne okno.</summary>
+    static string TillsPage(string title) =>
+        Win.List(title).SelectMany(hwnd => Html.FindElements(Html.Documents(hwnd), TillsSend))
+            .Select(item => (item.Doc as UiNode)?.Key ?? "").FirstOrDefault() ?? "";
 
     string TillsLockOr(string problem, out bool locked, out string result)
     {
