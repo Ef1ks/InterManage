@@ -21,6 +21,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -30,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.produceorder.component.DeliveryDays;
 import com.intermanage.backend.produceorder.component.OrderQuantity;
 import com.intermanage.backend.produceorder.component.ProduceArticle;
 import com.intermanage.backend.produceorder.component.ProduceDemand;
@@ -38,14 +40,19 @@ import com.intermanage.backend.produceorder.component.ProduceDemand.Forecast;
 import com.intermanage.backend.produceorder.component.ProduceDemand.Key;
 import com.intermanage.backend.produceorder.component.ProduceDemand.StoreSales;
 import com.intermanage.backend.produceorder.component.ProduceSeason;
+import com.intermanage.backend.produceorder.dto.ProduceLeaflets;
 import com.intermanage.backend.produceorder.dto.ProduceOrderProposal;
 import com.intermanage.backend.produceorder.dto.ProduceOrderProposal.Flag;
 import com.intermanage.backend.produceorder.entity.ProduceKind;
 import com.intermanage.backend.produceorder.entity.ProduceKindName;
+import com.intermanage.backend.produceorder.entity.ProduceLeafletForm;
+import com.intermanage.backend.produceorder.entity.ProduceLeafletLine;
 import com.intermanage.backend.produceorder.entity.ProduceOrderSettings;
 import com.intermanage.backend.produceorder.mapper.ProduceCalendarMapper;
+import com.intermanage.backend.produceorder.mapper.ProduceLeafletMapper;
 import com.intermanage.backend.produceorder.repository.ProduceKindNameRepository;
 import com.intermanage.backend.produceorder.repository.ProduceKindRepository;
+import com.intermanage.backend.produceorder.repository.ProduceLeafletLineRepository;
 import com.intermanage.backend.produceorder.repository.ProduceOrderSettingsRepository;
 import com.intermanage.backend.produceorder.repository.ProduceSalesRepository;
 import com.intermanage.backend.sales.repository.SaleRepository;
@@ -95,11 +102,14 @@ public class ProduceOrderService {
     private final StaffOpenHolidayRepository openHolidays;
     private final AppUserRepository users;
     private final ProduceCalendarMapper mapper;
+    private final ProduceLeafletLineRepository leafletLines;
+    private final ProduceLeafletMapper leafletMapper;
 
     public ProduceOrderService(ProduceKindRepository kinds, ProduceKindNameRepository names,
             ProduceOrderSettingsRepository settings, ProduceSalesRepository sales, SaleRepository reportSettings,
             StoreRepository stores, StaffOpenHolidayRepository openHolidays, AppUserRepository users,
-            ProduceCalendarMapper mapper) {
+            ProduceCalendarMapper mapper, ProduceLeafletLineRepository leafletLines,
+            ProduceLeafletMapper leafletMapper) {
         this.kinds = kinds;
         this.names = names;
         this.settings = settings;
@@ -109,6 +119,8 @@ public class ProduceOrderService {
         this.openHolidays = openHolidays;
         this.users = users;
         this.mapper = mapper;
+        this.leafletLines = leafletLines;
+        this.leafletMapper = leafletMapper;
     }
 
     /** Artykuły sklepu z rodzajem (po ITM8), ich sprzedaż i dni promocji rodzajów z gazetek wgranych w sklepie. */
@@ -123,6 +135,14 @@ public class ProduceOrderService {
     /** Straty artykułu w jednostce rodzaju i w zakupie netto. */
     private record Loss(double quantity, double value) {
         static final Loss NONE = new Loss(0, 0);
+    }
+
+    /** Dane wszystkich sklepów do liczenia zamówień do podanego dnia. */
+    private record Loaded(StoreData own, List<StoreData> others, List<ProduceLeafletLine> announced, int newNames) {
+    }
+
+    /** Dostawa i pierwszy dzień, na który już nie musi starczyć. */
+    private record Cover(LocalDate delivery, LocalDate end) {
     }
 
     @Transactional
@@ -155,30 +175,10 @@ public class ProduceOrderService {
                     List.of(), List.of());
         }
 
-        reportSettings.tuneForReport();
-        Map<String, String> kindOfName = new HashMap<>();
-        Set<String> knownNames = new HashSet<>();
-        for (ProduceKindName name : names.findAllWithKind()) {
-            knownNames.add(name.getNameKey());
-            if (name.getKind() != null && name.getKind().getDeletedAt() == null) {
-                kindOfName.put(name.getNameKey(), name.getKind().getId().toString());
-            }
-        }
-        Range range = range(asOf, coverDays.getLast());
-        Set<String> newNames = new HashSet<>();
-        StoreData own = load(storeId, range, asOf, kindOfName, name -> {
-            if (!knownNames.contains(name)) {
-                newNames.add(name);
-            }
-        });
-        List<StoreData> others = stores.findActiveOrdered().stream().map(Store::getId)
-                .filter(id -> !id.equals(storeId))
-                .map(id -> load(id, range, asOf, kindOfName, name -> { })).toList();
-        shareLeaflets(Stream.concat(Stream.of(own), others.stream()).toList());
-
-        Calculation calculation = new Calculation(storeId, own, others, active, asOf, deliveryDate, coverDays,
-                stockUsed ? stockDate.toLocalDate() : null, lastSale);
-        List<ProduceOrderProposal.Item> items = calculation.items();
+        Loaded loaded = load(storeId, asOf, coverDays.getLast());
+        Calculation calculation = new Calculation(storeId, loaded.own(), loaded.others(), active, asOf, deliveryDate,
+                coverDays, stockUsed ? stockDate.toLocalDate() : null, lastSale, loaded.announced());
+        List<ProduceOrderProposal.Item> items = calculation.items(kind -> true);
         Set<UUID> proposed = items.stream().map(ProduceOrderProposal.Item::kindId).collect(Collectors.toSet());
         List<ProduceOrderProposal.MissingKind> missing = active.values().stream()
                 .filter(kind -> kind.isCore() && kind.isDescribed() && !proposed.contains(kind.getId()))
@@ -188,9 +188,149 @@ public class ProduceOrderService {
 
         double loss = calculation.lossValue();
         double lossAndCost = loss + calculation.costValue();
-        return new ProduceOrderProposal(true, newNames.size(), orderDate, deliveryDate, nextDeliveryDate, asOf,
+        return new ProduceOrderProposal(true, loaded.newNames(), orderDate, deliveryDate, nextDeliveryDate, asOf,
                 useStock, stockUsed, stockDate, coverDays, calculation.lossDays, scaled(loss, 2),
                 lossAndCost > 0 ? percent(loss / lossAndCost) : null, items, missing);
+    }
+
+    /**
+     * Ile zamówić każdego artykułu z formularzy IMC na każdą jego przyszłą dostawę. Dostawa musi starczyć do następnej
+     * dostawy tego samego formularza, a ostatnia do końca gazetki albo tygodnia oferty, bo potem tego towaru tym
+     * formularzem już się nie zamówi. Ilości są bez odejmowania stanu: do dostawy zostaje kilka innych zamówień.
+     */
+    @Transactional(readOnly = true)
+    public ProduceLeaflets.Quantities leafletQuantities(UUID storeId) {
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        Map<String, ProduceKind> active = kinds.findActive().stream()
+                .collect(Collectors.toMap(kind -> kind.getId().toString(), Function.identity()));
+        // Gazetka pierwsza: artykuł, który jest i w niej, i w ofercie, ma ilość tylko w gazetce.
+        List<ProduceLeafletLine> wanted = leafletLines.findSince(today).stream()
+                .filter(line -> line.getKind() != null && active.containsKey(line.getKind().getId().toString()))
+                .sorted(Comparator.comparing((ProduceLeafletLine line) -> !line.getForm().isPromotional())
+                        .thenComparing(line -> line.getForm().getValidFrom())
+                        .thenComparing(line -> line.getForm().getPortalNumber()))
+                .toList();
+        Map<Cover, List<ProduceLeafletLine>> byCover = new LinkedHashMap<>();
+        for (ProduceLeafletLine line : wanted) {
+            covers(line.getForm(), today).forEach(cover -> byCover.computeIfAbsent(cover, any -> new ArrayList<>())
+                    .add(line));
+        }
+        LocalDate lastSale = sales.findLastSaleDate(storeId).orElse(null);
+        if (byCover.isEmpty() || lastSale == null) {
+            return new ProduceLeaflets.Quantities(List.of());
+        }
+        LocalDate asOf = lastSale.isBefore(today) ? lastSale : today.minusDays(1);
+        LocalDate lastDay = byCover.keySet().stream().map(Cover::end).max(Comparator.naturalOrder()).orElseThrow()
+                .minusDays(1);
+        Loaded loaded = load(storeId, asOf, lastDay);
+        Map<UUID, List<ProduceLeaflets.Quantity>> result = new LinkedHashMap<>();
+        Map<String, Integer> counted = new HashMap<>();
+        byCover.forEach((cover, lines) -> {
+            List<LocalDate> coverDays = openDays(storeId, cover.delivery(), cover.end().minusDays(1));
+            if (coverDays.isEmpty()) {
+                return;
+            }
+            Set<UUID> kindIds = lines.stream().map(line -> line.getKind().getId()).collect(Collectors.toSet());
+            Map<UUID, List<ProduceOrderProposal.Item>> items = new Calculation(storeId, loaded.own(), loaded.others(),
+                    active, asOf, cover.delivery(), coverDays, null, lastSale, loaded.announced())
+                    .items(kind -> kindIds.contains(kind.getId())).stream()
+                    .collect(Collectors.groupingBy(ProduceOrderProposal.Item::kindId));
+            for (ProduceLeafletLine line : lines) {
+                ProduceLeaflets.Quantity quantity = quantity(line, items.getOrDefault(line.getKind().getId(),
+                        List.of()), cover, coverDays.getLast(), counted);
+                if (quantity != null) {
+                    result.computeIfAbsent(line.getId(), any -> new ArrayList<>()).add(quantity);
+                }
+            }
+        });
+        result.values().forEach(list -> list.sort(Comparator.comparing(ProduceLeaflets.Quantity::day)));
+        return new ProduceLeaflets.Quantities(result.entrySet().stream()
+                .map(entry -> new ProduceLeaflets.LineQuantities(entry.getKey(), entry.getValue())).toList());
+    }
+
+    private static List<Cover> covers(ProduceLeafletForm form, LocalDate today) {
+        List<LocalDate> deliveries = form.getDeliveries();
+        List<Cover> covers = new ArrayList<>();
+        for (int i = 0; i < deliveries.size(); i++) {
+            LocalDate delivery = deliveries.get(i);
+            if (!delivery.isAfter(today)) {
+                continue;
+            }
+            LocalDate end = i + 1 < deliveries.size() ? deliveries.get(i + 1)
+                    : form.getValidTo().isBefore(delivery) ? DeliveryDays.nextAfter(delivery)
+                    : form.getValidTo().plusDays(1);
+            covers.add(new Cover(delivery, min(end, delivery.plusDays(MAX_DAYS))));
+        }
+        return covers;
+    }
+
+    /** {@code counted}: artykuł i dostawa, które ma już inny formularz (gazetka ma np. osobny formularz pierwszej strony). */
+    private static ProduceLeaflets.Quantity quantity(ProduceLeafletLine line, List<ProduceOrderProposal.Item> items,
+            Cover cover, LocalDate lastDay, Map<String, Integer> counted) {
+        List<ProduceOrderProposal.Article> matched = items.stream().flatMap(item -> item.articles().stream())
+                .filter(article -> article.quantity() != null && article.share().signum() > 0)
+                .filter(article -> line.getNameKeys().contains(ProduceCalendarService.key(article.name())))
+                .sorted(Comparator.comparing(ProduceOrderProposal.Article::share).reversed()).toList();
+        int number = line.getForm().getPortalNumber();
+        if (!matched.isEmpty()) {
+            boolean weighed = matched.getFirst().weighed();
+            List<ProduceOrderProposal.Article> same = matched.stream().filter(article -> article.weighed() == weighed)
+                    .toList();
+            BigDecimal quantity = null;
+            Integer otherForm = null;
+            for (ProduceOrderProposal.Article article : same) {
+                Integer first = counted.putIfAbsent(cover.delivery() + ":" + article.itm8(), number);
+                if (first == null || first == number) {
+                    quantity = quantity == null ? article.quantity() : quantity.add(article.quantity());
+                } else {
+                    otherForm = first;
+                }
+            }
+            return new ProduceLeaflets.Quantity(cover.delivery(), lastDay, quantity, weighed, false,
+                    quantity == null ? otherForm : null);
+        }
+        // Stała oferta to zwykle towar, którego sklep po prostu nie prowadzi; nowy towar z gazetki trzeba mieć.
+        if (!line.getForm().isPromotional() || items.isEmpty()) {
+            return null;
+        }
+        ProduceOrderProposal.Item item = items.stream()
+                .max(Comparator.comparing(ProduceOrderProposal.Item::kilograms)).orElseThrow();
+        long sold = item.articles().stream().filter(article -> article.share().signum() > 0).count();
+        double quantity = item.quantity().doubleValue() / (sold + 1);
+        BigDecimal pack = item.kilograms() ? ProduceArticle.packKilograms(line.getName()) : null;
+        boolean kilograms = item.kilograms() && pack == null;
+        return new ProduceLeaflets.Quantity(cover.delivery(), lastDay,
+                OrderQuantity.round(pack == null ? quantity : quantity / pack.doubleValue(), kilograms), kilograms, true,
+                null);
+    }
+
+    /** Sprzedaż i promocje wszystkich sklepów; promocje z gazetek i formularzy działają w każdym. */
+    private Loaded load(UUID storeId, LocalDate asOf, LocalDate lastDay) {
+        reportSettings.tuneForReport();
+        Map<String, String> kindOfName = new HashMap<>();
+        Set<String> knownNames = new HashSet<>();
+        for (ProduceKindName name : names.findAllWithKind()) {
+            knownNames.add(name.getNameKey());
+            if (name.getKind() != null && name.getKind().getDeletedAt() == null) {
+                kindOfName.put(name.getNameKey(), name.getKind().getId().toString());
+            }
+        }
+        Range range = range(asOf, lastDay);
+        Set<String> newNames = new HashSet<>();
+        StoreData own = load(storeId, range, asOf, kindOfName, name -> {
+            if (!knownNames.contains(name)) {
+                newNames.add(name);
+            }
+        });
+        List<StoreData> others = stores.findActiveOrdered().stream().map(Store::getId)
+                .filter(id -> !id.equals(storeId))
+                .map(id -> load(id, range, asOf, kindOfName, name -> { })).toList();
+        List<StoreData> all = Stream.concat(Stream.of(own), others.stream()).toList();
+        shareLeaflets(all);
+        List<ProduceLeafletLine> announced = leafletLines.findPromoted(range.from(), range.to());
+        announce(all, announced, range);
+
+        return new Loaded(own, others, announced, newNames.size());
     }
 
     private static void validate(LocalDate orderDate, LocalDate deliveryDate, LocalDate nextDeliveryDate,
@@ -299,6 +439,19 @@ public class ProduceOrderService {
         }
     }
 
+    /**
+     * Zapowiedzi z formularzy IMC znamy 2-3 tygodnie przed startem, zanim ktokolwiek wgra gazetkę. Te same dni z gazetki
+     * niczego nie dublują, bo dzień promocji rodzaju jest w zbiorze raz.
+     */
+    private static void announce(List<StoreData> all, List<ProduceLeafletLine> announced, Range range) {
+        for (ProduceLeafletLine line : announced) {
+            List<LocalDate> days = max(line.getForm().getValidFrom(), range.from())
+                    .datesUntil(min(line.getForm().getValidTo(), range.to()).plusDays(1)).toList();
+            all.forEach(store -> store.sales().promotions()
+                    .computeIfAbsent(line.getKind().getId().toString(), any -> new HashSet<>()).addAll(days));
+        }
+    }
+
     private static LocalDate max(LocalDate a, LocalDate b) {
         return a.isAfter(b) ? a : b;
     }
@@ -349,11 +502,13 @@ public class ProduceOrderService {
         /** Z ilu dni znamy straty; sprzedaż do procentu strat bierzemy z tych samych dni. */
         private final int lossDays;
         private final Set<String> promoted;
+        /** Zapowiedzi gazetki nachodzące na dni zamówienia, po rodzaju. */
+        private final Map<UUID, List<ProduceLeafletLine>> announcements;
         private final Set<Key> keys = new HashSet<>();
 
         Calculation(UUID storeId, StoreData own, List<StoreData> others, Map<String, ProduceKind> active,
                 LocalDate asOf, LocalDate deliveryDate, List<LocalDate> coverDays, LocalDate stockDay,
-                LocalDate lastSale) {
+                LocalDate lastSale, List<ProduceLeafletLine> announced) {
             this.own = own;
             this.active = active;
             this.asOf = asOf;
@@ -382,7 +537,17 @@ public class ProduceOrderService {
                     .collect(Collectors.toMap(ProduceSalesRepository.ArticleSales::getItm8, Function.identity()));
             loadIssues(sales.findIssues(storeId, itm8s, from, max(asOf, coverDays.getLast())));
             this.promoted = sales.findPromotions(storeId, itm8s, coverDays.getFirst(), coverDays.getLast()).stream()
-                    .map(ProduceSalesRepository.PromoPeriod::getItm8).collect(Collectors.toSet());
+                    .map(ProduceSalesRepository.PromoPeriod::getItm8)
+                    .collect(Collectors.toCollection(HashSet::new));
+            this.announcements = announced.stream()
+                    .filter(line -> coverDays.stream().anyMatch(day -> !day.isBefore(line.getForm().getValidFrom())
+                            && !day.isAfter(line.getForm().getValidTo())))
+                    .collect(Collectors.groupingBy(line -> line.getKind().getId()));
+            // Artykuł z zapowiedzi poznajemy po nazwie, bo formularz ma dopiero przyszły kod.
+            Set<String> announcedNames = announcements.values().stream().flatMap(List::stream)
+                    .flatMap(line -> line.getNameKeys().stream()).collect(Collectors.toSet());
+            articles.stream().filter(article -> announcedNames.contains(ProduceCalendarService.key(article.name())))
+                    .forEach(article -> promoted.add(article.itm8()));
         }
 
         private void loadIssues(List<ProduceSalesRepository.ArticleIssue> issues) {
@@ -415,9 +580,12 @@ public class ProduceOrderService {
             return articleSales.values().stream().mapToDouble(row -> row.getLossPeriodCost().doubleValue()).sum();
         }
 
-        List<ProduceOrderProposal.Item> items() {
+        List<ProduceOrderProposal.Item> items(Predicate<ProduceKind> wanted) {
             Map<Key, Forecast> forecasts = new HashMap<>();
             for (Key key : keys) {
+                if (!wanted.test(active.get(key.kindId()))) {
+                    continue;
+                }
                 Forecast forecast = demand.forecast(key, months(active.get(key.kindId())), coverDays);
                 if (forecast != null) {
                     forecasts.put(key, forecast);
@@ -506,7 +674,9 @@ public class ProduceOrderService {
                     finished ? scaled(actual(key, coverDays), 2) : null,
                     finished ? scaled(sum(issued, coverDays), 2) : null, kind.getShelfLifeDays(), kind.getNote(),
                     forecast.sellingStores(), List.copyOf(flags(kind, forecast, lossShare, stock)),
-                    articles(articles, order, forecast.promoFactor()));
+                    articles(articles, order, forecast.promoFactor()),
+                    announcements.getOrDefault(kind.getId(), List.of()).stream().map(leafletMapper::toPromotion)
+                            .toList());
         }
 
         /** Sprzedaż od dnia raportu ze stanami do dnia przed dostawą: znana i przewidywana. */

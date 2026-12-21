@@ -14,6 +14,8 @@ import type {
   BakeryMailMessage,
   BakeryMultiScanResult,
   BakeryRecentSupplier,
+  BakeryReturnRule,
+  BakeryReturnSettlement,
   BakeryScanReading,
   BakerySupplierArticles,
   BakeryWz,
@@ -88,6 +90,30 @@ export function useSaveHiddenArticles(storeId: string, supplierId: string) {
         method: 'PUT',
         json: { hiddenProductIds },
       }),
+  })
+}
+
+export function useBakeryReturnRule(storeId: string, supplierId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...bakeryKey(storeId), 'return-rule', supplierId],
+    queryFn: () => api<BakeryReturnRule>(`${path(storeId)}/suppliers/${supplierId}/return-rule`),
+    enabled,
+  })
+}
+
+/** Ustawienie dotyczy wszystkich weryfikacji dostawcy; po zapisie odświeżają się same (query-client). */
+export function useSaveReturnRule(storeId: string, supplierId: string) {
+  return useMutation({
+    mutationFn: (rule: BakeryReturnRule) =>
+      api<BakeryReturnRule>(`${path(storeId)}/suppliers/${supplierId}/return-rule`, { method: 'PUT', json: rule }),
+  })
+}
+
+/** Wyjątek jednego WZ: jak rozliczono jego zwrot (`null` = według dnia z ustawień dostawcy). */
+export function useSetWzReturn(storeId: string, checkId: string, wzId: string) {
+  return useMutation({
+    mutationFn: (settlement: BakeryReturnSettlement | null) =>
+      api<BakeryWz>(`${path(storeId)}/${checkId}/wz/${wzId}/return`, { method: 'PUT', json: { settlement } }),
   })
 }
 

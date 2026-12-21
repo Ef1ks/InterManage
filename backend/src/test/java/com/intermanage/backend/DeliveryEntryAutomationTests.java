@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import com.intermanage.backend.dataentry.component.ArticleName;
 import com.intermanage.backend.dataentry.component.Measure;
 import com.intermanage.backend.dataentry.dto.CatalogListItem;
+import com.intermanage.backend.dataentry.service.DataEntryLinkService;
 import com.intermanage.backend.intake.component.DepositCheck;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.intake.component.PackCount;
@@ -28,6 +29,16 @@ class DeliveryEntryAutomationTests {
             new DepositCheck.Kind((short) 70, "KAUCJA PUSZKA METALOWA", new BigDecimal("0.50")),
             new DepositCheck.Kind((short) 80, "KAUCJA BUTELKA PET", new BigDecimal("0.50")),
             new DepositCheck.Kind((short) 92, "KAUCJA BUTELKA SZKLANA", new BigDecimal("1.00")));
+
+    @Test
+    void markdownWordsDoNotTakePartInArticleSearch() {
+        // 2026-12-21, Szeszycki: napoje z krótkim terminem, wszystkie przypisane ręcznie.
+        String name = "ZPrzecena Hortex Napój 0.5L Jabłko/Marakuja PET KAUCJA Przecena Termin 31.12.2026";
+        assertThat(DataEntryLinkService.searchText(name)).isEqualTo("HORTEX NAPOJ 0 5L JABLKO MARAKUJA PET KAUCJA");
+        assertThat(DataEntryLinkService.markdown(name)).isTrue();
+        assertThat(DataEntryLinkService.markdown("Spomlek Kefir Suszona Śliwka 250G")).isFalse();
+        assertThat(DataEntryLinkService.searchText("Ser Gouda Termin Przydatności")).isEqualTo("SER GOUDA TERMIN PRZYDATNOSCI");
+    }
 
     @Test
     void packCountComesFromInvoiceNameWhenItIsUnambiguous() {

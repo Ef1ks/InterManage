@@ -36,5 +36,7 @@ public interface PortalTaskRepository extends JpaRepository<PortalTask, UUID> {
 
     boolean existsByKindAndStatusIn(PortalTaskKind kind, Collection<PortalTaskStatus> statuses);
 
+    Optional<PortalTask> findFirstByKindOrderByCreatedAtDesc(PortalTaskKind kind);
+
     List<PortalTask> findByStoreIdOrderByCreatedAtDesc(UUID storeId, Limit limit);
 }

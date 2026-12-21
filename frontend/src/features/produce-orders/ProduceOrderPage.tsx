@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { SubNavLink } from '@/components/SubNavLink'
 import { produceOrderPaths } from '@/features/produce-orders/api'
 import { ProduceCalendarView } from '@/features/produce-orders/ProduceCalendarView'
+import { ProduceLeaflets } from '@/features/produce-orders/ProduceLeaflets'
 import { ProduceProposal } from '@/features/produce-orders/ProduceProposal'
 import { ProduceRecount } from '@/features/produce-orders/ProduceRecount'
 import { ReportHeader } from '@/features/sales/report-layout'
@@ -31,11 +32,13 @@ export function ProduceOrderPage() {
         <SubNavLink to={produceOrderPaths.proposal} end>
           Propozycja
         </SubNavLink>
+        <SubNavLink to={produceOrderPaths.leaflets}>Formularze SOWA</SubNavLink>
         <SubNavLink to={produceOrderPaths.recount}>Do przeliczenia</SubNavLink>
         <SubNavLink to={produceOrderPaths.calendar}>Kalendarz sezonowości</SubNavLink>
       </nav>
       <Routes key={store.id}>
         <Route index element={<ProduceProposal storeId={store.id} />} />
+        <Route path="gazetki" element={<ProduceLeaflets storeId={store.id} />} />
         <Route path="przeliczenie" element={<ProduceRecount storeId={store.id} />} />
         <Route path="kalendarz" element={<ProduceCalendarView storeId={store.id} />} />
         <Route path="*" element={<Navigate to={produceOrderPaths.proposal} replace />} />

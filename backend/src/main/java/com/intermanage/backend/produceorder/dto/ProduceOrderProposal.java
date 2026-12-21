@@ -63,13 +63,22 @@ public record ProduceOrderProposal(boolean calendarReady, int newNames, LocalDat
      * @param value        wartość zakupu netto zamówienia
      * @param sold         ile naprawdę się sprzedało, gdy te dni już minęły (sprawdzenie prognozy)
      * @param used         ile naprawdę wydano wewnętrznie w tych dniach
+     * @param promotions   zapowiedzi gazetki rodzaju w dniach zamówienia
      */
     public record Item(UUID kindId, String name, ProduceCategory category, boolean kilograms,
             ProduceDemand.Basis basis, BigDecimal quantity, BigDecimal forecast, BigDecimal ownUse,
             List<BigDecimal> days, BigDecimal dailyNow, BigDecimal seasonFactor, BigDecimal promoFactor, BigDecimal lossPercent,
             BigDecimal lossQuantity, BigDecimal lossValue, BigDecimal lossFactor, BigDecimal buffer, BigDecimal stock,
             BigDecimal stockAtDelivery, BigDecimal value, BigDecimal sold, BigDecimal used, Integer shelfLifeDays, String note,
-            int sellingStores, List<Flag> flags, List<Article> articles) {
+            int sellingStores, List<Flag> flags, List<Article> articles, List<Promotion> promotions) {
+    }
+
+    /**
+     * Zapowiedź gazetki z formularza IMC, której dni nachodzą na zamówienie. {@code deliveries} to dni dostaw towaru
+     * zamawianego tym formularzem.
+     */
+    public record Promotion(String name, LocalDate dateFrom, LocalDate dateTo, BigDecimal salePrice,
+            BigDecimal cardPrice, LocalDateTime orderUntil, List<LocalDate> deliveries) {
     }
 
     /**

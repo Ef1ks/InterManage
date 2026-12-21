@@ -28,8 +28,10 @@ import jakarta.validation.Valid;
  *
  * <pre>
  * GET  /api/stores/{storeId}/portal                 stan (bez hasła) i 20 ostatnich sprawdzeń
- * PUT  /api/stores/{storeId}/portal                 {login, password, enabled}; puste hasło zostawia zapisane
- * POST /api/stores/{storeId}/portal/check/{kind}    sprawdzenie od razu (INCIDENTS, LOYALTY, PRICE_MAINTENANCE)
+ * PUT  /api/stores/{storeId}/portal                 {login, password, enabled, sowaLogin, sowaPassword}; puste hasło
+ *                                                   zostawia zapisane
+ * POST /api/stores/{storeId}/portal/check/{kind}    sprawdzenie od razu (INCIDENTS, LOYALTY, PRICE_MAINTENANCE,
+ *                                                   PRODUCE_LEAFLETS)
  * </pre>
  */
 @RestController

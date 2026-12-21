@@ -97,6 +97,8 @@ class ProduceOrderIntegrationTests {
         owner = mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"wlasciciel\",\"password\":\"haslo-wlasciciela\"}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getCookie(JwtService.COOKIE_NAME);
+        jdbc.update("delete from produce_leaflet_lines");
+        jdbc.update("delete from produce_leaflet_forms");
         jdbc.update("delete from produce_kind_names");
         jdbc.update("delete from produce_kinds");
         jdbc.update("update stores set active = false");
@@ -320,6 +322,132 @@ class ProduceOrderIntegrationTests {
                 .andExpect(jsonPath(carrot + ".articles[0].stock", contains(30.0)))
                 .andExpect(jsonPath(carrot + ".articles[0].lastSale", contains(last.toString())))
                 .andExpect(jsonPath(carrot + ".articles[0].lossQuantity", contains(2.0)));
+    }
+
+    /** Zapowiedź z formularza IMC działa, zanim ktokolwiek wgra gazetkę; artykuł poznajemy po nazwie, nie po kodzie. */
+    @Test
+    void announcedLeafletRaisesForecast() throws Exception {
+        build();
+        String form = jdbc.queryForObject("""
+                insert into produce_leaflet_forms (id, source_key, portal_number, title, valid_from, valid_to, deliveries,
+                    first_seen_at, last_seen_at, read_at)
+                values (gen_random_uuid(), ?, 4039, 'GAZETKA', ?, ?, array[?::date], now(), now(), now())
+                returning id""", String.class, "4039-" + ThreadLocalRandom.current().nextInt(1, 1_000_000_000),
+                last.plusDays(2), last.plusDays(5), last.plusDays(1));
+        String line = jdbc.queryForObject("""
+                insert into produce_leaflet_lines (id, form_id, line_no, code, name, sale_price, card_price, kind_id,
+                    name_keys)
+                select gen_random_uuid(), ?::uuid, 1, '1108515', 'BORÓWKA SHAKER 125G', 9.99, 7.99, k.id,
+                    array[n.name_key]
+                from produce_kinds k join produce_kind_names n on n.kind_id = k.id and n.sample_name = 'BOROWKA 125G'
+                returning id""", String.class, form);
+        // 2 dni po 2 kg, razy 1,25 za promocję.
+        mvc.perform(proposal())
+                .andExpect(jsonPath(BLUEBERRY + ".quantity", contains(5.0)))
+                .andExpect(jsonPath(BLUEBERRY + ".flags[*]", hasItem("PROMOTION")))
+                .andExpect(jsonPath(BLUEBERRY + ".promotions[0].cardPrice", contains(7.99)))
+                .andExpect(jsonPath(BLUEBERRY + ".articles[?(@.itm8 == '" + SMALL + "')].promotion", contains(true)))
+                .andExpect(jsonPath(BLUEBERRY + ".articles[?(@.itm8 == '" + LARGE + "')].promotion", contains(false)))
+                .andExpect(jsonPath("$.items[?(@.name == 'Marchew')].quantity", contains(11)));
+        mvc.perform(put(path("/leaflets/lines/" + line + "/kind")).cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"kindId\":null}")).andExpect(status().isOk());
+        mvc.perform(proposal()).andExpect(jsonPath(BLUEBERRY + ".quantity", contains(4.0)))
+                .andExpect(jsonPath(BLUEBERRY + ".promotions[*]", hasSize(0)));
+    }
+
+    /** Ilości z formularzy: do następnej dostawy formularza, ostatnia do końca promocji, a stała oferta to nie promocja. */
+    @Test
+    void formsGetQuantityForEachDelivery() throws Exception {
+        build();
+        LocalDate day = quietAhead();
+        // Rozrzuty dzień przed dostawą: dostawy w day i day+2, gazetka do day+4.
+        String leaflet = form(5001, true, day, day.plusDays(4), day.minusDays(1), day.plusDays(1));
+        String matched = line(leaflet, 1, "MARCHEW GAZETKA", "Marchew", "MARCHEW LUZ");
+        String fresh = line(leaflet, 2, "BORÓWKA SHAKER 300G", "Borówka", null);
+        String offer = form(5002, false, day, day.plusDays(6), day.minusDays(1));
+        String repeated = line(offer, 1, "MARCHEW OFERTA", "Marchew", "MARCHEW LUZ");
+        String unknown = line(offer, 2, "BORÓWKA INNA", "Borówka", null);
+        String json = mvc.perform(get(path("/leaflets/quantities")).cookie(owner)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(json, quantity(matched) + ".day"))
+                .containsExactly(day.toString(), day.plusDays(2).toString());
+        assertThat(JsonPath.<List<String>>read(json, quantity(matched) + ".lastDay"))
+                .containsExactly(day.plusDays(1).toString(), day.plusDays(4).toString());
+        List<Double> carrots = numbers(json, quantity(matched) + ".quantity");
+        // 2 i 3 dni po 5,5 kg, razy promocja.
+        assertThat(carrots.get(0)).isGreaterThan(11);
+        assertThat(carrots.get(1)).isGreaterThan(carrots.get(0) * 1.3);
+        // Nowa borówka: trzeci artykuł rodzaju, w sztukach po 300 g.
+        assertThat(JsonPath.<List<Boolean>>read(json, quantity(fresh) + ".estimate")).containsOnly(true);
+        assertThat(JsonPath.<List<Boolean>>read(json, quantity(fresh) + ".kilograms")).containsOnly(false);
+        assertThat(JsonPath.<List<Integer>>read(json, quantity(repeated) + ".otherForm")).containsExactly(5001);
+        assertThat(JsonPath.<List<Object>>read(json, quantity(unknown))).isEmpty();
+
+        // Sama oferta nie podnosi prognozy.
+        jdbc.update("update produce_leaflet_forms set replaced_at = now() where portal_number = 5001");
+        json = mvc.perform(get(path("/leaflets/quantities")).cookie(owner)).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(numbers(json, quantity(repeated) + ".quantity").getFirst()).isBetween(30.0, 45.0);
+    }
+
+    @Test
+    void deliveryDayExceptions() throws Exception {
+        LocalDate tuesday = LocalDate.now().plusDays(7);
+        while (!com.intermanage.backend.produceorder.component.DeliveryDays.isRegular(tuesday)) {
+            tuesday = tuesday.plusDays(1);
+        }
+        LocalDate other = tuesday.plusDays(1);
+        String extra = JsonPath.read(addDay(other).andExpect(status().isOk())
+                .andExpect(jsonPath("$.delivers").value(true)).andReturn().getResponse().getContentAsString(), "$.id");
+        addDay(tuesday).andExpect(jsonPath("$.delivers").value(false));
+        addDay(other).andExpect(status().isConflict());
+        mvc.perform(delete(path("/delivery-days/" + extra)).cookie(owner).with(csrf())).andExpect(status().isOk());
+        mvc.perform(get(path("/delivery-days")).cookie(owner))
+                .andExpect(jsonPath("$.exceptions[*].day", contains(tuesday.toString())));
+        mvc.perform(post(path("/delivery-days/" + extra + "/restore")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(get(path("/delivery-days")).cookie(owner)).andExpect(jsonPath("$.exceptions", hasSize(2)));
+    }
+
+    private ResultActions addDay(LocalDate day) throws Exception {
+        return mvc.perform(post(path("/delivery-days")).cookie(owner).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"day\":\"" + day + "\"}"));
+    }
+
+    /** Dzień w przyszłości, po którym przez tydzień nie ma świąt. */
+    private static LocalDate quietAhead() {
+        LocalDate day = LocalDate.now().plusDays(2);
+        while (Stream.iterate(day, next -> next.plusDays(1)).limit(7).anyMatch(next ->
+                com.intermanage.backend.staff.component.ScheduleCalendar.isClosed(next))) {
+            day = day.plusDays(1);
+        }
+        return day;
+    }
+
+    private static String quantity(String line) {
+        return "$.lines[?(@.lineId == '" + line + "')].deliveries[*]";
+    }
+
+    private static List<Double> numbers(String json, String path) {
+        return JsonPath.<List<Number>>read(json, path).stream().map(Number::doubleValue).toList();
+    }
+
+    private String form(int number, boolean promotional, LocalDate from, LocalDate to, LocalDate... dispatches) {
+        String days = Stream.of(dispatches).map(LocalDate::toString).collect(java.util.stream.Collectors.joining(",", "{", "}"));
+        return jdbc.queryForObject("""
+                insert into produce_leaflet_forms (id, source_key, portal_number, title, promotional, valid_from,
+                    valid_to, deliveries, first_seen_at, last_seen_at, read_at)
+                values (gen_random_uuid(), ?, ?, 'FORMULARZ', ?, ?, ?, ?::date[], now(), now(), now()) returning id""",
+                String.class, number + "-" + ThreadLocalRandom.current().nextInt(1, 1_000_000_000), number, promotional,
+                from, to, days);
+    }
+
+    private String line(String form, int no, String name, String kind, String article) {
+        return jdbc.queryForObject("""
+                insert into produce_leaflet_lines (id, form_id, line_no, name, kind_id, name_keys)
+                select gen_random_uuid(), ?::uuid, ?, ?, k.id,
+                    array(select name_key from produce_kind_names where sample_name = ?)
+                from produce_kinds k where k.name = ? returning id""", String.class, form, no, name, article, kind);
     }
 
     /** Gazetka jest krajowa, a wgrał ją na razie tylko sąsiad. */

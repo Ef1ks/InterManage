@@ -30,9 +30,10 @@ public final class PortalApi {
 
     /**
      * Sprawdzenie portalu dla agenta: logowanie sklepu (hasło tylko w pamięci agenta na czas zadania) i pierwsze
-     * kroki.
+     * kroki. Logowanie SOWA tylko przy sprawdzeniu, które go potrzebuje (agent od 1.21.0).
      */
-    public record Task(UUID id, String kind, String login, String password, List<Step> steps) {
+    public record Task(UUID id, String kind, String login, String password, String sowaLogin, String sowaPassword,
+            List<Step> steps) {
     }
 
     /** {@code task} puste = nic do zrobienia (agent nie jest głównym albo inne sprawdzenie trwa). */

@@ -581,7 +581,8 @@ public class AssistantTools {
                                         "all", "raise", "purchase", "lower"),
                                 "limit", Map.of("type", "integer", "description", "top_sales: ile artykułów"),
                                 "breakdown", enumOf("period_sales: podział okresu", "none", "day", "week", "month"),
-                                "protocol", enumOf("protocols: rodzaj (domyślnie losses = likwidacje, straty)", "losses",
+                                "protocol", enumOf("protocols: rodzaj (domyślnie losses = likwidacje, straty; "
+                                        + "representation = reprezentacja, czyli to, co zabrała kuchnia)", "losses",
                                         "store_needs", "advertising", "donation", "representation", "transfer"),
                                 "supplier", string("supplier_turnover: nazwa albo kod dostawcy"),
                                 "anomaly", enumOf("delivery_check: rodzaj (domyślnie all)", "all", "low_margin",

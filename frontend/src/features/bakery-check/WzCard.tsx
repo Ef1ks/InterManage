@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronDownIcon, FileImageIcon, PlusIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { DateField, TextField } from '@/components/form'
+import { DateField, SegmentedField, TextField } from '@/components/form'
 import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,9 +15,11 @@ import {
   useRestoreWz,
   useRestoreWzScan,
   useSaveWz,
+  useSetWzReturn,
   wzScanUrl,
   type WzPayload,
 } from '@/features/bakery-check/api'
+import { DAYS, dayIndex, SETTLEMENTS, settlementByRule } from '@/features/bakery-check/returns'
 import { ScanLinesPanel, type ScanPick } from '@/features/bakery-check/ScanLinesPanel'
 import { CatalogListDialog } from '@/features/data-entry/CatalogListDialog'
 import { formatQuantity } from '@/features/documents/format'
@@ -26,7 +28,7 @@ import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError } from '@/lib/api'
 import { formatShortDate } from '@/lib/dates'
 import { matchesSearch } from '@/lib/search'
-import type { BakeryArticle, BakeryScanLine, BakeryWz } from '@/lib/types'
+import type { BakeryArticle, BakeryReturnRule, BakeryReturnSettlement, BakeryScanLine, BakeryWz } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const SAVE_DELAY = 600
@@ -89,6 +91,7 @@ export function WzCard({
   wz,
   articles,
   scanReading,
+  returnRule,
   defaultOpen,
 }: {
   storeId: string
@@ -96,9 +99,11 @@ export function WzCard({
   wz: BakeryWz
   articles: BakeryArticle[]
   scanReading: boolean
+  returnRule: BakeryReturnRule
   defaultOpen: boolean
 }) {
   const [open, setOpen] = useState(defaultOpen)
+  const [returnOverride, setReturnOverride] = useState(wz.returnSettlement)
   const [number, setNumber] = useState(wz.number ?? '')
   const [date, setDate] = useState(wz.deliveryDate ?? '')
   const [estimated, setEstimated] = useState(wz.dateEstimated)
@@ -431,7 +436,8 @@ export function WzCard({
               {[
                 date ? `${estimated ? 'ok. ' : ''}${formatShortDate(date)}` : 'bez daty',
                 filled.length > 0 ? `pozycji ${filled.length} · razem ${formatQuantity(total)}` : 'bez ilości',
-                returned > 0 && `zwrot ${formatQuantity(returned)}`,
+                returned > 0 &&
+                  `zwrot ${formatQuantity(returned)} ${RETURN_SUMMARY[returnOverride ?? settlementByRule(returnRule, date || null)]}`,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -470,6 +476,18 @@ export function WzCard({
             shortcuts={[]}
           />
         </div>
+
+        {returned > 0 && (
+          <ReturnSettlement
+            storeId={storeId}
+            checkId={checkId}
+            wzId={wz.id}
+            rule={returnRule}
+            date={date || null}
+            override={returnOverride}
+            onChange={setReturnOverride}
+          />
+        )}
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <SearchInput
@@ -644,5 +662,75 @@ export function WzCard({
         />
       )}
     </article>
+  )
+}
+
+const RETURN_SUMMARY: Record<BakeryReturnSettlement, string> = {
+  CORRECTION: 'do korekty',
+  CURRENT: 'na tej fakturze',
+  NEXT: 'na następnej fakturze',
+}
+
+/**
+ * Jak rozliczono zwrot z tego WZ. Domyślnie z dnia tygodnia w ustawieniach dostawcy; zmiana tutaj to wyjątek (święta,
+ * nietypowy tydzień), który da się cofnąć do ustawienia.
+ */
+function ReturnSettlement({
+  storeId,
+  checkId,
+  wzId,
+  rule,
+  date,
+  override,
+  onChange,
+}: {
+  storeId: string
+  checkId: string
+  wzId: string
+  rule: BakeryReturnRule
+  date: string | null
+  override: BakeryReturnSettlement | null
+  onChange: (override: BakeryReturnSettlement | null) => void
+}) {
+  const setReturn = useSetWzReturn(storeId, checkId, wzId)
+  const byRule = settlementByRule(rule, date)
+
+  const change = (value: BakeryReturnSettlement | null) => {
+    const previous = override
+    onChange(value)
+    setReturn.mutate(value, {
+      onError: (failure) => {
+        onChange(previous)
+        toast.error(errorText(failure, 'Nie udało się zapisać rozliczenia zwrotu'))
+      },
+    })
+  }
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="text-sm text-muted-foreground">Zwrot z tego WZ</span>
+      <SegmentedField
+        label="Jak rozliczono zwrot z tego WZ"
+        options={SETTLEMENTS}
+        value={override ?? byRule}
+        onChange={(value) => change(value === byRule ? null : value)}
+      />
+      <span className="text-xs text-muted-foreground">
+        {override === null ? (
+          `według ustawień dostawcy (${date ? DAYS[dayIndex(date)] : 'WZ bez daty'})`
+        ) : (
+          <>
+            zmienione dla tego WZ ·{' '}
+            <button
+              type="button"
+              className="underline underline-offset-2 hover:text-foreground"
+              onClick={() => change(null)}
+            >
+              wróć do ustawień
+            </button>
+          </>
+        )}
+      </span>
+    </div>
   )
 }

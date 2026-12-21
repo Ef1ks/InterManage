@@ -47,6 +47,7 @@ import com.intermanage.backend.bakery.entity.BakeryCheck;
 import com.intermanage.backend.bakery.entity.BakeryCheckDocument;
 import com.intermanage.backend.bakery.entity.BakeryCheckInvoice;
 import com.intermanage.backend.bakery.entity.BakeryCorrectionStatus;
+import com.intermanage.backend.bakery.entity.BakeryReturnSettlement;
 import com.intermanage.backend.bakery.entity.BakeryScanMatch;
 import com.intermanage.backend.bakery.entity.BakeryScanName;
 import com.intermanage.backend.bakery.entity.BakeryWz;
@@ -131,6 +132,7 @@ public class BakeryCheckService {
     private final AppUserRepository users;
     private final SupplierDirectoryService supplierDirectory;
     private final MailboxSender mailbox;
+    private final BakeryReturnRuleService returnRules;
     private final TransactionTemplate transaction;
 
     public BakeryCheckService(BakeryCheckRepository checks, BakeryCheckDocumentRepository checkDocuments,
@@ -141,7 +143,7 @@ public class BakeryCheckService {
             DeliveryKsefCorrectionService ksefCorrections, DocumentKsefLinkService ksefLinks,
             KsefInvoiceService ksefInvoices, KsefInvoiceRepository invoices, KsefInvoiceReader invoiceReader,
             ProductRepository products, AppUserRepository users, SupplierDirectoryService supplierDirectory,
-            MailboxSender mailbox, PlatformTransactionManager transactionManager) {
+            MailboxSender mailbox, BakeryReturnRuleService returnRules, PlatformTransactionManager transactionManager) {
         this.checks = checks;
         this.checkDocuments = checkDocuments;
         this.checkInvoices = checkInvoices;
@@ -165,6 +167,7 @@ public class BakeryCheckService {
         this.users = users;
         this.supplierDirectory = supplierDirectory;
         this.mailbox = mailbox;
+        this.returnRules = returnRules;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
@@ -458,6 +461,17 @@ public class BakeryCheckService {
             target.set(line.quantity(), line.scannedQuantity(), line.returnQuantity(), line.scannedReturnQuantity(),
                     line.manual());
         }
+        return mapper.toResponse(wzs.saveAndFlush(wz));
+    }
+
+    /** Wyjątek jednego WZ: jak rozliczono jego zwrot ({@code null} wraca do dnia tygodnia z ustawień). */
+    @Transactional
+    public BakeryWzResponse setWzReturn(UUID storeId, UUID id, UUID wzId, BakeryReturnSettlement settlement) {
+        BakeryWz wz = wz(storeId, id, wzId);
+        if (wz.isDeleted()) {
+            throw ApiException.conflict("Ten dokument WZ jest usunięty");
+        }
+        wz.setReturnSettlement(settlement);
         return mapper.toResponse(wzs.saveAndFlush(wz));
     }
 
@@ -869,7 +883,7 @@ public class BakeryCheckService {
                 supplierDirectory.complaintsEmail(storeId, supplier.getId()), mailbox.address(),
                 bons(storeId, pinned), invoices(storeId, check),
                 wzs.findWithLines(List.of(check.getId())).stream().map(mapper::toResponse).toList(),
-                articles(storeId, check), scanReader.available(), notices);
+                articles(storeId, check), scanReader.available(), notices, returnRules.of(supplier.getId()));
     }
 
     /** Przypięte faktury (ze stanem korekty po wysłaniu błędów) i ich korekty, które dołączają się same. */

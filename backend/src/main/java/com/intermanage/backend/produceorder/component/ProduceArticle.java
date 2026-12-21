@@ -34,13 +34,18 @@ public record ProduceArticle(String itm8, String ean, String name, String brand,
 
     /** Waga opakowania z nazwy, a bez niej z kartoteki; 1 kg z kartoteki to zwykle wartość domyślna, nie waga. */
     private static BigDecimal pack(ProduceSalesRepository.Article row) {
-        Measure named = Measure.parse(row.getName());
-        if (named != null) {
-            return Measure.KG.equals(named.unit()) ? sensible(named.netContent()) : null;
+        if (Measure.parse(row.getName()) != null) {
+            return packKilograms(row.getName());
         }
         Measure catalog = Measure.of(row.getUnit(), row.getNetContent());
         return catalog != null && Measure.KG.equals(catalog.unit())
                 && catalog.netContent().compareTo(BigDecimal.ONE) != 0 ? sensible(catalog.netContent()) : null;
+    }
+
+    /** Waga opakowania z nazwy albo {@code null}. */
+    public static BigDecimal packKilograms(String name) {
+        Measure named = Measure.parse(name);
+        return named != null && Measure.KG.equals(named.unit()) ? sensible(named.netContent()) : null;
     }
 
     private static BigDecimal sensible(BigDecimal kilograms) {

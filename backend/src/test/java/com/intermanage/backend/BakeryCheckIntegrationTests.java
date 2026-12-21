@@ -264,6 +264,89 @@ class BakeryCheckIntegrationTests {
     }
 
     @Test
+    void returnsAreSettledPerWeekdayAndCarriedToNextInvoice() throws Exception {
+        String rule = url("/suppliers/" + supplierId + "/return-rule");
+        mvc.perform(get(rule).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[6]").value("CORRECTION"));
+        // Jak u Sofiana: faktura odlicza zwroty bez korekty, zwroty z czwartku (22.10) odlicza następna faktura.
+        mvc.perform(put(rule).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"days\":[\"CURRENT\",\"CURRENT\",\"CURRENT\",\"NEXT\",\"CURRENT\","
+                                + "\"CURRENT\",\"CORRECTION\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[3]").value("NEXT"));
+        mvc.perform(put(rule).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"days\":[\"CURRENT\"]}"))
+                .andExpect(status().isBadRequest());
+
+        // Poprzednia faktura: WZ z 19.10 ze zwrotem 1 chleba przeniesionym ręcznie na następną fakturę.
+        String previous = JsonPath.read(mvc.perform(post(url("")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"supplierId\":\"" + supplierId + "\",\"documentId\":null}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        String previousWz = JsonPath.read(mvc.perform(post(url("/" + previous + "/wz")).cookie(owner).with(csrf()))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        saveWz(previous, previousWz, "100", "2026-10-19", "[%s]".formatted(line(breadId, "5", "1")));
+        mvc.perform(put(url("/" + previous + "/wz/" + previousWz + "/return")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"settlement\":\"NEXT\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.returnSettlement").value("NEXT"));
+
+        invoice("2039/10/2026/FA", "Vat", invoiceXml());
+        String bonId = bon("999300", "2039/10/2026/FA", new String[][] {
+                {"1", "0000000001112", BREAD_EAN, "CHLEB KROJONY 350G", "10", "20.00"},
+                {"2", "0000000001113", ROLL_EAN, "BULKA KAJZERKA", "5", "5.00"}});
+        String created = create(bonId);
+        String id = JsonPath.read(created, "$.id");
+        assertThat(JsonPath.<String>read(created, "$.returnRule.days[3]")).isEqualTo("NEXT");
+        String first = JsonPath.read(created, "$.wz[0].id");
+        String second = JsonPath.read(created, "$.wz[1].id");
+        // Chleb: 8 + 4 z WZ, minus zwrot 1 ze środy i 1 z poprzedniej faktury = 10 jak na bonie; zwrot 2 z czwartku
+        // czeka na następną fakturę.
+        saveWz(id, first, "14803/10/2026/DD", "2026-10-21",
+                "[%s,%s]".formatted(line(breadId, "8", "1"), line(rollId, "5", "null")));
+        saveWz(id, second, "14858/10/2026/DD", "2026-10-22", "[%s]".formatted(line(breadId, "4", "2")));
+
+        mvc.perform(get(url("/" + id + "/comparison")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.settledReturns").value(true))
+                .andExpect(jsonPath("$.correctionReturns").value(false))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].status").value(contains("OK")))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].wzQuantity").value(contains(12.0)))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].settledReturn").value(contains(2.0)))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].previousReturn").value(contains(1.0)))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].nextReturn").value(contains(2.0)))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].wzPurchase").value(contains(10.0)))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].returnDifference")
+                        .value(contains((Object) null)))
+                .andExpect(jsonPath("$.totals.wzValue").value(25.0))
+                .andExpect(jsonPath("$.totals.returnValue").value(0.0))
+                .andExpect(jsonPath("$.totals.settledReturnValue").value(4.0))
+                .andExpect(jsonPath("$.totals.previousReturnValue").value(2.0))
+                .andExpect(jsonPath("$.totals.nextReturnValue").value(4.0))
+                .andExpect(jsonPath("$.totals.differences").value(0));
+
+        // Wyjątek przy tej fakturze (np. święto): czwartkowy zwrot rozliczono od razu, więc WZ ma o 2 chleby za mało.
+        mvc.perform(put(url("/" + id + "/wz/" + second + "/return")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"settlement\":\"CURRENT\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(url("/" + id + "/comparison")).cookie(owner))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].status").value(contains("WZ")))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].difference").value(contains(-2.0)))
+                .andExpect(jsonPath("$.totals.nextReturnValue").value(0.0));
+
+        // Ten WZ rozliczony korektą: zwrot 2 nie jest odliczany, tylko czeka na korektę (której nie ma).
+        mvc.perform(put(url("/" + id + "/wz/" + second + "/return")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"settlement\":\"CORRECTION\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(url("/" + id + "/comparison")).cookie(owner))
+                .andExpect(jsonPath("$.correctionReturns").value(true))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].status").value(contains("RETURN")))
+                .andExpect(jsonPath("$.rows[?(@.name == 'CHLEB KROJONY 350G')].returnDifference").value(contains(2.0)))
+                .andExpect(jsonPath("$.totals.returnValue").value(4.0));
+    }
+
+    @Test
     void invoiceLineWithoutArticleUsesDataEntryLink() throws Exception {
         invoice("2039/10/2026/FA", "Vat", invoiceXml().replace(ROLL_EAN, "").replace("<GTIN></GTIN>",
                 "<Indeks>BUL-1</Indeks>"));

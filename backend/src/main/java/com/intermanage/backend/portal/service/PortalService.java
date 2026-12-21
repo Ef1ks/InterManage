@@ -9,6 +9,7 @@ import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,6 +66,8 @@ import com.intermanage.backend.portal.repository.PortalAccountRepository;
 import com.intermanage.backend.portal.repository.PortalFileRepository;
 import com.intermanage.backend.portal.repository.PortalTaskRepository;
 import com.intermanage.backend.pricecheck.service.IncidentService;
+import com.intermanage.backend.produceorder.dto.ProduceLeaflets;
+import com.intermanage.backend.produceorder.service.ProduceLeafletService;
 import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.store.repository.StoreRepository;
 
@@ -77,7 +80,9 @@ import com.intermanage.backend.store.repository.StoreRepository;
  * <li>wierność ({@link LoyaltyService}) tylko z „Sprawdź teraz”, do porównania z wiernością liczoną u nas,</li>
  * <li>utrzymywanie cen ({@link LeafletService}, „Opracowanie gazetki”) od poniedziałku do czwartku co ok. 2 godziny
  * ({@link PortalSchedule#networkSlots}) dla całej sieci jednym sklepem,
- * wczytywane do każdego sklepu z logowaniem do portalu.</li>
+ * wczytywane do każdego sklepu z logowaniem do portalu,</li>
+ * <li>zapowiedzi gazetki warzyw ({@link ProduceLeafletService}, lista IMC w SOWA) raz dziennie jednym sklepem z
+ * kontem SOWA.</li>
  * </ul>
  * Planowanie tylko na produkcji ({@code app.portal.schedule-enabled}); ręczne „Sprawdź teraz” działa wszędzie.
  */
@@ -87,6 +92,8 @@ public class PortalService {
     private static final Logger log = LoggerFactory.getLogger(PortalService.class);
 
     public static final String MIN_AGENT_VERSION = "1.20.0";
+    /** Agent, który umie się zalogować do SOWA. */
+    public static final String MIN_SOWA_AGENT_VERSION = "1.21.0";
     private static final List<PortalTaskStatus> OPEN = List.of(PortalTaskStatus.WAITING, PortalTaskStatus.RUNNING);
     /** Agent, który zaczął i nie skończył w tym czasie, już nie skończy (zamknięty komputer, restart). */
     private static final Duration RUNNING_LIMIT = Duration.ofMinutes(30);
@@ -97,6 +104,8 @@ public class PortalService {
     /** Strony gazetek do przejrzenia: od tygodnia wstecz do pięciu tygodni naprzód. */
     private static final int LEAFLET_WEEKS_BACK = 1;
     private static final int LEAFLET_WEEKS_AHEAD = 5;
+    /** Bezpiecznik: lista IMC sięga wstecz bez końca, a zwykle kończymy na pierwszej stronie z samymi zakończonymi. */
+    private static final int MAX_PRODUCE_PAGES = 10;
     private static final Pattern INCIDENT_FILE = Pattern.compile("(?i)^(\\d+)_\\d{6}_\\d{6}_.*INCYDENTY\\.xlsx$");
     private static final Pattern LOYALTY_FILE = Pattern.compile("(?i)^(\\d+)_\\d{6}_\\d{6}_.*Wiernosc\\.xls$");
 
@@ -116,13 +125,15 @@ public class PortalService {
     private final IncidentService incidents;
     private final LoyaltyService loyalty;
     private final LeafletService leaflets;
+    private final ProduceLeafletService produceLeaflets;
     private final TransactionTemplate transaction;
     private final boolean scheduleEnabled;
 
     public PortalService(PortalAccountRepository accounts, PortalTaskRepository tasks, PortalFileRepository files,
             StoreRepository stores, StoreAgentRepository agents, AppUserRepository users, SecretCipher cipher,
             PortalPages pages, PortalMapper mapper, AgentStreamService stream, IncidentService incidents,
-            LoyaltyService loyalty, LeafletService leaflets, TransactionTemplate transaction,
+            LoyaltyService loyalty, LeafletService leaflets, ProduceLeafletService produceLeaflets,
+            TransactionTemplate transaction,
             @Value("${app.portal.schedule-enabled}") boolean scheduleEnabled) {
         this.accounts = accounts;
         this.tasks = tasks;
@@ -137,6 +148,7 @@ public class PortalService {
         this.incidents = incidents;
         this.loyalty = loyalty;
         this.leaflets = leaflets;
+        this.produceLeaflets = produceLeaflets;
         this.transaction = transaction;
         this.scheduleEnabled = scheduleEnabled;
     }
@@ -146,16 +158,21 @@ public class PortalService {
     @Transactional(readOnly = true)
     public PortalSettingsResponse settings(UUID storeId) {
         PortalAccount account = accounts.findById(storeId).orElse(null);
-        boolean agentReady = agents.findByStore(storeId).stream()
-                .filter(agent -> agent.getDeletedAt() == null)
-                .map(StoreAgent::getLastVersion)
-                .anyMatch(version -> atLeast(version, MIN_AGENT_VERSION));
         return new PortalSettingsResponse(account != null, account == null ? null : account.getLogin(),
                 account != null && account.isEnabled(), account == null ? null : account.getUpdatedAt(),
                 account == null || account.getUpdatedBy() == null ? null : account.getUpdatedBy().getDisplayName(),
-                agentReady, MIN_AGENT_VERSION,
+                agentReady(storeId, MIN_AGENT_VERSION), MIN_AGENT_VERSION,
+                account == null ? null : account.getSowaLogin(),
+                agentReady(storeId, MIN_SOWA_AGENT_VERSION), MIN_SOWA_AGENT_VERSION,
                 tasks.findByStoreIdOrderByCreatedAtDesc(storeId, Limit.of(20)).stream().map(mapper::toResponse)
                         .toList());
+    }
+
+    private boolean agentReady(UUID storeId, String minimum) {
+        return agents.findByStore(storeId).stream()
+                .filter(agent -> agent.getDeletedAt() == null)
+                .map(StoreAgent::getLastVersion)
+                .anyMatch(version -> atLeast(version, minimum));
     }
 
     @Transactional
@@ -171,8 +188,24 @@ public class PortalService {
         }
         account.update(request.login().strip(), password == null ? null : cipher.encrypt(password),
                 request.enabled(), users.getReferenceById(userId));
+        if (request.sowaLogin() != null) {
+            updateSowa(account, request);
+        }
         accounts.save(account);
         return settings(storeId);
+    }
+
+    private void updateSowa(PortalAccount account, PortalSettingsRequest request) {
+        String login = request.sowaLogin().isBlank() ? null : request.sowaLogin().strip();
+        String password = login == null || request.sowaPassword() == null || request.sowaPassword().isBlank() ? null
+                : request.sowaPassword();
+        if (login != null && password == null && account.getSowaPassword() == null) {
+            throw ApiException.badRequest("Podaj hasło do SOWA");
+        }
+        if (password != null && !cipher.available()) {
+            throw ApiException.conflict("Serwer nie ma klucza do szyfrowania haseł (APP_SECRET_KEY)");
+        }
+        account.updateSowa(login, password == null ? null : cipher.encrypt(password));
     }
 
     /** „Sprawdź teraz” z Ustawień sklepu: sprawdzenie od razu (także na becie i lokalnie). */
@@ -182,6 +215,9 @@ public class PortalService {
         if (account == null || !account.isEnabled()) {
             throw ApiException.conflict("Najpierw zapisz i włącz logowanie do portalu");
         }
+        if (kind == PortalTaskKind.PRODUCE_LEAFLETS && !account.hasSowa()) {
+            throw ApiException.conflict("Najpierw zapisz logowanie do SOWA");
+        }
         tasks.lock("portal:" + storeId);
         if (tasks.existsByStoreIdAndKindAndStatusIn(storeId, kind, OPEN)) {
             throw ApiException.conflict("To sprawdzenie już czeka albo trwa");
@@ -189,6 +225,40 @@ public class PortalService {
         tasks.save(new PortalTask(storeId, kind, "Sprawdź teraz", Instant.now()));
         signalAfterCommit(storeId);
         return settings(storeId);
+    }
+
+    /** Stan pobierania formularzy warzyw, wspólnego dla wszystkich sklepów. */
+    @Transactional(readOnly = true)
+    public ProduceLeaflets.Check produceCheck() {
+        boolean running = tasks.existsByKindAndStatusIn(PortalTaskKind.PRODUCE_LEAFLETS, OPEN);
+        return tasks.findFirstByKindOrderByCreatedAtDesc(PortalTaskKind.PRODUCE_LEAFLETS)
+                .map(task -> new ProduceLeaflets.Check(running, task.getFinishedAt(),
+                        task.getStatus() == PortalTaskStatus.FAILED ? task.getMessage() : null))
+                .orElse(new ProduceLeaflets.Check(false, null, null));
+    }
+
+    /**
+     * „Odśwież” w Zamówieniu warzyw: formularze są wspólne, więc pobiera je ten sklep, a gdy nie ma konta SOWA albo jego
+     * komputer jest wyłączony, inny. Nieudane odczyty PDF-ów powtarzają się przy tym same.
+     */
+    @Transactional
+    public void refreshProduce(UUID storeId) {
+        tasks.lock("portal:network");
+        if (tasks.existsByKindAndStatusIn(PortalTaskKind.PRODUCE_LEAFLETS, OPEN)) {
+            return;
+        }
+        List<UUID> withSowa = accounts.findByEnabledTrue().stream().filter(PortalAccount::hasSowa)
+                .map(PortalAccount::getStoreId).toList();
+        if (withSowa.isEmpty()) {
+            throw ApiException.conflict("Najpierw zapisz logowanie do SOWA w Ustawieniach sklepu, w Agencie sklepu");
+        }
+        UUID source = withSowa.stream().filter(stream::storeConnected)
+                .filter(id -> agentReady(id, MIN_SOWA_AGENT_VERSION))
+                .min(Comparator.comparing(id -> !id.equals(storeId)))
+                .orElseThrow(() -> ApiException.conflict("Żaden komputer sklepu z logowaniem do SOWA nie jest teraz "
+                        + "połączony (potrzebny ARetilo " + MIN_SOWA_AGENT_VERSION + " lub nowszy)"));
+        tasks.save(new PortalTask(source, PortalTaskKind.PRODUCE_LEAFLETS, "Odśwież w Zamówieniu warzyw", Instant.now()));
+        signalAfterCommit(source);
     }
 
     // ---------- planowanie
@@ -217,23 +287,34 @@ public class PortalService {
         LocalTime slot = PortalSchedule.networkDay(today)
                 ? PortalSchedule.lastNetworkSlot(today, local.toLocalTime()) : null;
         if (slot != null) {
-            Instant slotStart = today.atTime(slot).atZone(StoreTime.ZONE).toInstant();
-            List<UUID> connected = enabled.stream().map(PortalAccount::getStoreId).filter(stream::storeConnected)
-                    .toList();
-            if (!connected.isEmpty()) {
-                transaction.executeWithoutResult(status -> {
-                    tasks.lock("portal:network");
-                    // Jedno sprawdzenie na godzinę z harmonogramu (powstałe po niej) i żadne, gdy inne czeka.
-                    if (tasks.existsByKindAndCreatedAtGreaterThanEqual(PortalTaskKind.PRICE_MAINTENANCE, slotStart)
-                            || tasks.existsByKindAndStatusIn(PortalTaskKind.PRICE_MAINTENANCE, OPEN)) {
-                        return;
-                    }
-                    UUID storeId = connected.get(ThreadLocalRandom.current().nextInt(connected.size()));
-                    tasks.save(new PortalTask(storeId, PortalTaskKind.PRICE_MAINTENANCE, "Sprawdzenie o " + slot,
-                            now));
-                });
-            }
+            planNetwork(PortalTaskKind.PRICE_MAINTENANCE, today, slot, now, enabled.stream()
+                    .map(PortalAccount::getStoreId).filter(stream::storeConnected).toList());
         }
+        LocalTime produceSlot = PortalSchedule.produceSlot(today);
+        if (!local.toLocalTime().isBefore(produceSlot)) {
+            planNetwork(PortalTaskKind.PRODUCE_LEAFLETS, today, produceSlot, now, enabled.stream()
+                    .filter(PortalAccount::hasSowa).map(PortalAccount::getStoreId).filter(stream::storeConnected)
+                    .filter(storeId -> agentReady(storeId, MIN_SOWA_AGENT_VERSION)).toList());
+        }
+    }
+
+    /** Sprawdzenie dla całej sieci jednym losowym sklepem z podanych. */
+    private void planNetwork(PortalTaskKind kind, LocalDate today, LocalTime slot, Instant now,
+            List<UUID> candidates) {
+        if (candidates.isEmpty()) {
+            return;
+        }
+        Instant slotStart = today.atTime(slot).atZone(StoreTime.ZONE).toInstant();
+        transaction.executeWithoutResult(status -> {
+            tasks.lock("portal:network");
+            // Jedno sprawdzenie na godzinę z harmonogramu (powstałe po niej) i żadne, gdy inne czeka.
+            if (tasks.existsByKindAndCreatedAtGreaterThanEqual(kind, slotStart)
+                    || tasks.existsByKindAndStatusIn(kind, OPEN)) {
+                return;
+            }
+            UUID storeId = candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
+            tasks.save(new PortalTask(storeId, kind, "Sprawdzenie o " + slot, now));
+        });
     }
 
     /** Po zakończeniu dostawy z bazy: incydenty sklepu za kilka minut (portal wystawia je w dniu dostawy). */
@@ -334,12 +415,19 @@ public class PortalService {
             task.finish(false, "Sklep nie ma włączonego logowania do portalu");
             return new PortalApi.Next(null);
         }
+        boolean sowa = task.getKind() == PortalTaskKind.PRODUCE_LEAFLETS;
+        if (sowa && !account.hasSowa()) {
+            task.finish(false, "Sklep nie ma zapisanego logowania do SOWA");
+            return new PortalApi.Next(null);
+        }
         task.start(agent.agentId());
         offered.put(task.getId(), new ConcurrentHashMap<>());
         log.info("Sprawdzenie portalu {} w sklepie {} na komputerze {}", task.getKind(), agent.storeNumber(),
                 agent.agentName());
         return new PortalApi.Next(new PortalApi.Task(task.getId(), task.getKind().name(), account.getLogin(),
-                cipher.decrypt(account.getPassword()), List.of(PortalApi.Step.page(task.getKind().startUrl()))));
+                cipher.decrypt(account.getPassword()), sowa ? account.getSowaLogin() : null,
+                sowa ? cipher.decrypt(account.getSowaPassword()) : null,
+                List.of(PortalApi.Step.page(task.getKind().startUrl()))));
     }
 
     /** Strona odczytana przez agenta: serwer wybiera z niej strony i pliki do pobrania. */
@@ -379,6 +467,7 @@ public class PortalService {
                             .forEach(file -> wanted.put(file.id(), file.name() + "\n" + file.url()));
                 }
             }
+            case PRODUCE_LEAFLETS -> producePage(agent.storeId(), url, html, wanted, next);
         }
         if (!wanted.isEmpty()) {
             Collection<String> known = task.getKind().network()
@@ -396,6 +485,48 @@ public class PortalService {
             }
         }
         return new PortalApi.Steps(next);
+    }
+
+    /**
+     * Lista zamówień IMC: zapis formularzy, PDF-y jeszcze nieodczytanych i następna strona listy. Dalsze strony to coraz
+     * starsze zamówienia: zamknięte, ale trwające lub przed startem, bierzemy, a zakończonych nie czytamy.
+     */
+    private void producePage(UUID storeId, String url, String html, Map<String, String> wanted,
+            List<PortalApi.Step> next) {
+        if (pages.sowaLoggedOut(html)) {
+            throw ApiException.conflict("SOWA pokazała stronę logowania zamiast listy zamówień (agent musi mieć wersję "
+                    + MIN_SOWA_AGENT_VERSION + " lub nowszą)");
+        }
+        if (!pages.produceList(html)) {
+            throw ApiException.conflict("Portal nie pokazał listy zamówień IMC");
+        }
+        Map<String, PortalPages.ProduceForm> forms = new LinkedHashMap<>();
+        List<PortalPages.ProduceForm> all = pages.produceForms(html);
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        all.stream().filter(form -> !form.validTo().isBefore(today)).forEach(form -> forms.put(form.number() + "-"
+                + Integer.toHexString(form.title().hashCode()), form));
+        List<ProduceLeafletService.Listed> listed = new ArrayList<>();
+        forms.forEach((key, form) -> listed.add(new ProduceLeafletService.Listed(key, form.number(), form.title(),
+                form.promotional(), form.validFrom(), form.validTo(), form.orderUntil(), form.dispatches())));
+        Set<String> unread = listed.isEmpty() ? Set.of() : produceLeaflets.remember(listed);
+        forms.forEach((key, form) -> {
+            if (unread.contains(key)) {
+                wanted.put(key, "IMC " + form.number() + ".pdf\n" + form.url());
+            }
+        });
+        // PDF już mamy, ale poprzednim razem się nie odczytał (np. model nie odpowiadał).
+        List<UUID> failed = unread.isEmpty() ? List.of()
+                : files.findFailedNetworkFiles(PortalTaskKind.PRODUCE_LEAFLETS, unread);
+        if (!failed.isEmpty()) {
+            Thread.ofVirtual().name("portal-import").start(() -> failed.forEach(id -> importFile(id, storeId)));
+        }
+        int page = PortalPages.producePageNumber(url);
+        String following = pages.nextProducePage(html, page);
+        // Link „następna” jest też na ostatniej stronie, więc idziemy dalej tylko ze strony z formularzami.
+        boolean allEnded = !all.isEmpty() && forms.isEmpty();
+        if (following != null && html.contains("imc-pdf") && !allEnded && page + 1 < MAX_PRODUCE_PAGES) {
+            next.add(PortalApi.Step.page(following));
+        }
     }
 
     /** Plik pobrany przez agenta: zapis (raz) i wczytanie w tle. */
@@ -419,8 +550,13 @@ public class PortalService {
                 StandardCharsets.ISO_8859_1))) {
             throw ApiException.conflict("Portal oddał stronę logowania zamiast pliku " + fileName);
         }
+        boolean pdf = new String(content, 0, Math.min(content.length, 1024), StandardCharsets.ISO_8859_1)
+                .contains("%PDF-");
         PortalFile saved = transaction.execute(status -> {
             PortalTask task = running(agent, taskId);
+            if (task.getKind() == PortalTaskKind.PRODUCE_LEAFLETS && !pdf) {
+                throw ApiException.conflict("Portal oddał stronę zamiast pliku " + fileName);
+            }
             UUID owner = task.getKind().network() ? null : task.getStoreId();
             Collection<String> known = task.getKind().network()
                     ? files.findNetworkKeys(task.getKind(), List.of(key))
@@ -481,6 +617,7 @@ public class PortalService {
                         new CompressedUploads.BytesFile("file", file.getFileName(), file.getContent()), null);
                 case LOYALTY -> loyalty.importReport(file.getStoreId(), file.getFileName(), file.getContent(),
                         file.getId(), null);
+                case PRODUCE_LEAFLETS -> produceLeaflets.importPdf(file.getSourceKey(), file.getContent());
                 case PRICE_MAINTENANCE -> {
                     for (PortalAccount account : accounts.findByEnabledTrue()) {
                         try {

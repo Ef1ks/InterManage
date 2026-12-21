@@ -8,10 +8,10 @@ import java.util.UUID;
  * z przypiętych przyjęć, po nazwie. {@code scanReading}: czy odczyt skanów przez AI jest podłączony.
  * {@code notices}: czego nie udało się zrobić przy tym zapisie (np. KSeF nie oddał XML faktury).
  * {@code supplierEmail}: e-mail piekarni do reklamacji; {@code mailbox}: skrzynka, z której idą maile ({@code null}:
- * wysyłka nie jest ustawiona).
+ * wysyłka nie jest ustawiona). {@code returnRule}: kiedy dostawca rozlicza zwroty z WZ.
  */
 public record BakeryCheckResponse(UUID id, UUID supplierId, String supplierName, String supplierNip,
         String supplierEmail, String mailbox,
         List<BakeryBon> bons, List<BakeryInvoice> invoices, List<BakeryWzResponse> wz, List<BakeryArticle> articles,
-        boolean scanReading, List<String> notices) {
+        boolean scanReading, List<String> notices, BakeryReturnSettings returnRule) {
 }

@@ -41,14 +41,17 @@ import com.intermanage.backend.bakery.dto.BakeryMailRequest;
 import com.intermanage.backend.bakery.dto.BakeryMultiScanResult;
 import com.intermanage.backend.bakery.dto.BakeryRecentSupplier;
 import com.intermanage.backend.bakery.dto.BakeryScanAssignRequest;
+import com.intermanage.backend.bakery.dto.BakeryReturnSettings;
 import com.intermanage.backend.bakery.dto.BakeryScanReading;
 import com.intermanage.backend.bakery.dto.BakerySupplierArticles;
 import com.intermanage.backend.bakery.dto.BakerySupplierEmailRequest;
 import com.intermanage.backend.bakery.dto.BakeryWzRequest;
 import com.intermanage.backend.bakery.dto.BakeryWzResponse;
+import com.intermanage.backend.bakery.dto.BakeryWzReturnRequest;
 import com.intermanage.backend.bakery.service.BakeryCheckService;
 import com.intermanage.backend.bakery.service.BakeryComparisonService;
 import com.intermanage.backend.bakery.service.BakeryMailService;
+import com.intermanage.backend.bakery.service.BakeryReturnRuleService;
 import com.intermanage.backend.bakery.service.BakerySupplierArticleService;
 import com.intermanage.backend.document.service.DocumentService;
 
@@ -70,13 +73,16 @@ public class BakeryCheckController {
     private final BakeryComparisonService comparison;
     private final BakerySupplierArticleService supplierArticles;
     private final BakeryMailService mails;
+    private final BakeryReturnRuleService returnRules;
 
     public BakeryCheckController(BakeryCheckService service, BakeryComparisonService comparison,
-            BakerySupplierArticleService supplierArticles, BakeryMailService mails) {
+            BakerySupplierArticleService supplierArticles, BakeryMailService mails,
+            BakeryReturnRuleService returnRules) {
         this.service = service;
         this.comparison = comparison;
         this.supplierArticles = supplierArticles;
         this.mails = mails;
+        this.returnRules = returnRules;
     }
 
     /** E-mail piekarni do reklamacji, wspólny z kartą dostawcy (kontakt „reklamacje”). */
@@ -168,6 +174,20 @@ public class BakeryCheckController {
             @Valid @RequestBody BakeryHiddenArticlesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return supplierArticles.update(storeId, supplierId, request.hiddenProductIds(), principal.getId());
+    }
+
+    /** Jak dostawca rozlicza zwroty z WZ w każdym dniu tygodnia (bez ustawienia: korektą faktury). */
+    @GetMapping("/suppliers/{supplierId}/return-rule")
+    @PreAuthorize(ACCESS)
+    public BakeryReturnSettings returnRule(@PathVariable UUID storeId, @PathVariable UUID supplierId) {
+        return returnRules.get(storeId, supplierId);
+    }
+
+    @PutMapping("/suppliers/{supplierId}/return-rule")
+    @PreAuthorize(ACCESS)
+    public BakeryReturnSettings updateReturnRule(@PathVariable UUID storeId, @PathVariable UUID supplierId,
+            @Valid @RequestBody BakeryReturnSettings request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return returnRules.update(storeId, supplierId, request, principal.getId());
     }
 
     @GetMapping("/articles/{itm8}")
@@ -274,6 +294,14 @@ public class BakeryCheckController {
     public BakeryWzResponse updateWz(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId,
             @Valid @RequestBody BakeryWzRequest request) {
         return service.updateWz(storeId, id, wzId, request);
+    }
+
+    /** Jak rozliczono zwrot z tego WZ, wbrew dniu tygodnia z ustawień dostawcy. */
+    @PutMapping("/{id}/wz/{wzId}/return")
+    @PreAuthorize(ACCESS)
+    public BakeryWzResponse setWzReturn(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId,
+            @RequestBody BakeryWzReturnRequest request) {
+        return service.setWzReturn(storeId, id, wzId, request.settlement());
     }
 
     @DeleteMapping("/{id}/wz/{wzId}")

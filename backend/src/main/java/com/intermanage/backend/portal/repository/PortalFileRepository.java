@@ -17,6 +17,11 @@ public interface PortalFileRepository extends JpaRepository<PortalFile, UUID> {
             + "and f.sourceKey in :keys")
     List<String> findStoreKeys(PortalTaskKind kind, UUID storeId, Collection<String> keys);
 
+    /** Pobrane pliki sieci, które się nie wczytały: do ponownej próby. */
+    @Query("select f.id from PortalFile f where f.kind = :kind and f.storeId is null and f.sourceKey in :keys "
+            + "and f.importError is not null")
+    List<UUID> findFailedNetworkFiles(PortalTaskKind kind, Collection<String> keys);
+
     /** Które z podanych plików wspólnych dla sieci już mamy. */
     @Query("select f.sourceKey from PortalFile f where f.kind = :kind and f.storeId is null "
             + "and f.sourceKey in :keys")

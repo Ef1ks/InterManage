@@ -36,6 +36,7 @@ import {
 import { BakeryMails, MailCompose, type MailDraft } from '@/features/bakery-check/BakeryMails'
 import { ComparisonPanel } from '@/features/bakery-check/ComparisonPanel'
 import { bakeryPath } from '@/features/bakery-check/paths'
+import { ReturnRuleButton } from '@/features/bakery-check/ReturnRuleButton'
 import { WzArticlesButton } from '@/features/bakery-check/WzArticlesButton'
 import { WzCard } from '@/features/bakery-check/WzCard'
 import { formatDocumentDate, formatMoney } from '@/features/documents/format'
@@ -118,6 +119,7 @@ export function CheckEditor({ storeId }: { storeId: string }) {
           <h2 className="text-lg font-semibold">Dokumenty WZ ({check.wz.length})</h2>
           <div className="flex flex-wrap gap-2">
             <WzArticlesButton storeId={storeId} supplierId={check.supplierId} supplierName={check.supplierName} />
+            <ReturnRuleButton storeId={storeId} supplierId={check.supplierId} supplierName={check.supplierName} />
             {hasPinnedInvoice && (
               <Button
                 variant="outline"
@@ -187,6 +189,7 @@ export function CheckEditor({ storeId }: { storeId: string }) {
                 wz={wz}
                 articles={check.articles}
                 scanReading={check.scanReading}
+                returnRule={check.returnRule}
                 defaultOpen={wz.id === firstEmpty || wz.id === added}
               />
             ))}

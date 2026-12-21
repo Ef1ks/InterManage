@@ -123,12 +123,16 @@ public class BakeryMailService {
                         + quantity(row.correctionQuantity() == null ? BigDecimal.ZERO : row.correctionQuantity().negate())
                         + ", brakuje " + quantity(missing) + value(row.returnDifferenceValue()));
             }
-            BigDecimal wz = row.wzQuantity() == null ? BigDecimal.ZERO : row.wzQuantity();
+            // Dostawca, który rozlicza zwrot na WZ albo fakturze, fakturuje WZ po odliczeniu zwrotu.
+            BigDecimal wz = row.wzPurchase() == null ? BigDecimal.ZERO : row.wzPurchase();
             BigDecimal billed = row.invoiceQuantity();
             if (billed != null && billed.compareTo(wz) != 0) {
                 BigDecimal difference = billed.subtract(wz);
                 BigDecimal money = row.price() == null ? null : difference.abs().multiply(row.price());
-                String line = "- " + name + ": na WZ " + quantity(wz) + ", na fakturze " + quantity(billed)
+                String line = "- " + name + ": na WZ " + quantity(wz)
+                        + (row.settledReturn() != null && row.settledReturn().signum() != 0
+                                ? " (po zwrocie " + quantity(row.settledReturn()) + ")" : "")
+                        + ", na fakturze " + quantity(billed)
                         + ", różnica " + quantity(difference.abs()) + value(money);
                 (difference.signum() > 0 ? overbilled : underbilled).add(line);
             }

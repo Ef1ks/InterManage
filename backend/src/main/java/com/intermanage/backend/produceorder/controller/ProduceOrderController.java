@@ -16,14 +16,19 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.intermanage.backend.auth.security.AppUserPrincipal;
+import com.intermanage.backend.portal.service.PortalService;
 import com.intermanage.backend.produceorder.dto.ProduceCalendar;
+import com.intermanage.backend.produceorder.dto.ProduceDeliveryDays;
 import com.intermanage.backend.produceorder.dto.ProduceKindRequest;
+import com.intermanage.backend.produceorder.dto.ProduceLeaflets;
 import com.intermanage.backend.produceorder.dto.ProduceNameMoveRequest;
 import com.intermanage.backend.produceorder.dto.ProduceOrderProposal;
 import com.intermanage.backend.produceorder.dto.ProduceOrderSettingsRequest;
 import com.intermanage.backend.produceorder.dto.ProduceRecountList;
 import com.intermanage.backend.produceorder.dto.ProduceRecountRequest;
 import com.intermanage.backend.produceorder.service.ProduceCalendarService;
+import com.intermanage.backend.produceorder.service.ProduceDeliveryDayService;
+import com.intermanage.backend.produceorder.service.ProduceLeafletService;
 import com.intermanage.backend.produceorder.service.ProduceOrderService;
 import com.intermanage.backend.produceorder.service.ProduceRecountService;
 
@@ -45,12 +50,19 @@ public class ProduceOrderController {
     private final ProduceOrderService orders;
     private final ProduceCalendarService calendar;
     private final ProduceRecountService recounts;
+    private final ProduceLeafletService leaflets;
+    private final ProduceDeliveryDayService deliveryDays;
+    private final PortalService portal;
 
     public ProduceOrderController(ProduceOrderService orders, ProduceCalendarService calendar,
-            ProduceRecountService recounts) {
+            ProduceRecountService recounts, ProduceLeafletService leaflets, ProduceDeliveryDayService deliveryDays,
+            PortalService portal) {
         this.orders = orders;
         this.calendar = calendar;
         this.recounts = recounts;
+        this.leaflets = leaflets;
+        this.deliveryDays = deliveryDays;
+        this.portal = portal;
     }
 
     @GetMapping("/proposal")
@@ -79,6 +91,60 @@ public class ProduceOrderController {
     public ProduceRecountList.Counted count(@PathVariable UUID storeId,
             @Valid @RequestBody ProduceRecountRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
         return recounts.count(storeId, request, principal.getId());
+    }
+
+    /** Formularze IMC (gazetki i stała oferta), wspólne dla sklepów. */
+    @GetMapping("/leaflets")
+    @PreAuthorize(VIEW)
+    public ProduceLeaflets leaflets(@PathVariable UUID storeId) {
+        return leaflets.list(portal.produceCheck());
+    }
+
+    /** Ile zamówić w tym sklepie na każdą dostawę z formularzy. */
+    @GetMapping("/leaflets/quantities")
+    @PreAuthorize(VIEW)
+    public ProduceLeaflets.Quantities leafletQuantities(@PathVariable UUID storeId) {
+        return orders.leafletQuantities(storeId);
+    }
+
+    /** Pobranie nowych formularzy przez agenta: niczego nie zmienia, więc VIEW. */
+    @PostMapping("/leaflets/refresh")
+    @PreAuthorize(VIEW)
+    public void refreshLeaflets(@PathVariable UUID storeId) {
+        portal.refreshProduce(storeId);
+    }
+
+    @GetMapping("/delivery-days")
+    @PreAuthorize(VIEW)
+    public ProduceDeliveryDays deliveryDays(@PathVariable UUID storeId) {
+        return deliveryDays.list(storeId);
+    }
+
+    @PostMapping("/delivery-days")
+    @PreAuthorize(EDIT)
+    public ProduceDeliveryDays.Day addDeliveryDay(@PathVariable UUID storeId,
+            @Valid @RequestBody ProduceDeliveryDays.Add request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return deliveryDays.add(storeId, request.day(), principal.getId());
+    }
+
+    @DeleteMapping("/delivery-days/{id}")
+    @PreAuthorize(EDIT)
+    public void deleteDeliveryDay(@PathVariable UUID storeId, @PathVariable UUID id,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        deliveryDays.delete(storeId, id, principal.getId());
+    }
+
+    @PostMapping("/delivery-days/{id}/restore")
+    @PreAuthorize(EDIT)
+    public void restoreDeliveryDay(@PathVariable UUID storeId, @PathVariable UUID id) {
+        deliveryDays.restore(storeId, id);
+    }
+
+    @PutMapping("/leaflets/lines/{lineId}/kind")
+    @PreAuthorize(EDIT)
+    public void changeLeafletKind(@PathVariable UUID storeId, @PathVariable UUID lineId,
+            @RequestBody ProduceLeaflets.KindChange request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        leaflets.changeKind(lineId, request.kindId(), principal.getId());
     }
 
     @GetMapping("/calendar")

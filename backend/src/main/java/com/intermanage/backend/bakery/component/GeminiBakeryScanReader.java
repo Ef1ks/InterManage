@@ -18,7 +18,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * Odczyt WZ piekarni przez Gemini (mocny model, jak WZ mięsa: model lite mylił odręczne dopiski
  * ze znaczkami). Na WZ jest drukowana ilość, a pracownik dopisuje długopisem przy pozycji, ile z niej wraca do
- * dostawcy; model oddaje obie liczby osobno.
+ * dostawcy; model oddaje obie liczby osobno. Zwrot jest zawsze z długopisu (kilka dopisków się sumuje): kolumna
+ * "Zwrot" wydrukowana przez dostawcę (Sofian) to jego rozliczenie, nie to, co sklep oddał.
  */
 @Component
 public class GeminiBakeryScanReader implements BakeryScanReader {
@@ -28,16 +29,19 @@ public class GeminiBakeryScanReader implements BakeryScanReader {
             Pozycje:
             - Tylko towar. Pomiń opakowania (kosze, skrzynki, palety), kaucje i wiersze sum.
             - name: nazwa jak na dokumencie.
-            - quantity: ilość wydana, wydrukowana w kolumnie ilości wydanej (sztuki albo kg). Liczba dopisana \
-            długopisem po kresce albo minusie obok wydruku (np. "20 -5", "15-6") to NIE jest nowa ilość wydana: \
-            quantity zostaje wydrukowana. Inną ilość wydaną bierz tylko wtedy, gdy wydruk jest wyraźnie przekreślony \
-            i wpisano nową, i opisz to w note. Kolumny "Do rozl." (ilość po zwrocie) nie bierz jako ilości wydanej.
-            - returnQuantity: ile tego towaru wraca do dostawcy (zwrot), bez znaku. Gdy dokument ma wydrukowaną \
-            kolumnę "Zwrot" z liczbą przy pozycji, podaj tę liczbę, a inny dopisek długopisem przy tej pozycji opisz \
-            w note. Bez wydrukowanego zwrotu: liczba dopisana odręcznie przy pozycji (osobna kolumna, margines, po \
-            kresce albo minusie obok ilości, słowo "zwrot"). Gdy przy pozycji nie ma liczby zwrotu, zostaw puste. \
-            Ptaszki, kreski i podpisy to nie zwrot. Gdy nie jesteś pewien, czy dopisek to zwrot, i tak go podaj, \
-            a w note napisz, co widzisz.
+            - quantity: ilość wydana, wydrukowana w kolumnie ilości wydanej ("Ilość wyd.", "Ilość", "Zakup"; sztuki \
+            albo kg). Inną ilość bierz tylko wtedy, gdy wydrukowana liczba jest przekreślona (linia przez samą liczbę) \
+            i obok wpisano długopisem nową: wtedy quantity = liczba dopisana, a w note napisz, co było wydrukowane. \
+            Liczba po minusie albo kresce obok wydruku (np. "120-7", "20 -5", "10-1-2") to NIE jest przekreślenie ani \
+            nowa ilość, tylko zwrot (niżej): quantity zostaje wydrukowana. Wydrukowanych kolumn "Zwrot" i "Do roz." \
+            / "Do rozl." nie bierz ani jako ilości, ani jako zwrotu.
+            - returnQuantity: zwrot, czyli wyłącznie liczby dopisane długopisem przy pozycji, bez znaku: po minusie \
+            albo kresce obok ilości, w kolumnie zwrotu, na marginesie. Kilka dopisków przy jednej pozycji zsumuj \
+            ("120-7" = 7, "-1 -1" = 2, "10-1-2" = 3). Liczba wydrukowana przez dostawcę (także w kolumnie "Zwrot") \
+            to nie zwrot. Gdy przy pozycji nie ma dopisku, zostaw puste. Ptaszki, kreski i podpisy to nie zwrot. Gdy nie jesteś pewien, czy dopisek to zwrot, i tak go podaj, a w note napisz, co \
+            widzisz.
+            - Towar dopisany długopisem pod wydrukowanymi pozycjami (np. "Ciasto Toffi -2") to osobna pozycja: \
+            quantity puste, returnQuantity = dopisana liczba.
             - articleNo: numer artykułu z listy artykułów dostawcy, który jest tym samym towarem (gramatura musi się \
             zgadzać). Gdy żaden nie pasuje albo nie jesteś pewien, 0.""";
 

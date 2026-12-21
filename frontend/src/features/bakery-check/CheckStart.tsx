@@ -14,6 +14,7 @@ import {
   useCreateBakeryCheck,
 } from '@/features/bakery-check/api'
 import { bakeryCheckPath } from '@/features/bakery-check/paths'
+import { ReturnRuleButton } from '@/features/bakery-check/ReturnRuleButton'
 import { WzArticlesButton } from '@/features/bakery-check/WzArticlesButton'
 import { useSuppliers } from '@/features/documents/api'
 import { formatDocumentDate, formatMoney } from '@/features/documents/format'
@@ -90,7 +91,10 @@ export function CheckStart({ storeId }: { storeId: string }) {
               <h2 className="text-lg font-semibold">Bony dostawcy</h2>
               <div className="flex flex-wrap gap-2">
                 {supplier && (
-                  <WzArticlesButton storeId={storeId} supplierId={supplier.id} supplierName={supplier.name} />
+                  <>
+                    <WzArticlesButton storeId={storeId} supplierId={supplier.id} supplierName={supplier.name} />
+                    <ReturnRuleButton storeId={storeId} supplierId={supplier.id} supplierName={supplier.name} />
+                  </>
                 )}
                 <Button variant="outline" onClick={() => start(null)} loading={create.isPending}>
                   <PlusIcon />
