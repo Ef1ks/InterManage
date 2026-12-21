@@ -149,6 +149,10 @@ function Navigator() {
             <Stack.Screen name="meat/index" options={{ title: 'Zakup mięsa' }} />
             <Stack.Screen name="meat/document" options={{ title: 'Dokument WZ' }} />
             <Stack.Screen name="meat/report" options={{ title: 'Porównanie cen mięsa' }} />
+            <Stack.Screen name="bakery/index" options={{ title: 'Weryfikacja piekarni' }} />
+            <Stack.Screen name="bakery/supplier" options={{ title: 'Dostawca' }} />
+            <Stack.Screen name="bakery/check" options={{ title: 'Weryfikacja' }} />
+            <Stack.Screen name="bakery/wz" options={{ title: 'WZ' }} />
             <Stack.Screen name="reports/index" options={{ title: 'Raporty' }} />
             <Stack.Screen name="reports/comparison" options={{ title: 'Porównanie' }} />
             <Stack.Screen name="reports/summary" options={{ title: 'Podsumowanie' }} />

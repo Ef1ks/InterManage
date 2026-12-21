@@ -5171,6 +5171,39 @@ export type BakeryInvoice = {
   netAmount: number
   correction: boolean
   pinned: boolean
+  /** Po wysłaniu błędów do piekarni: czeka na korektę, korekta przyszła albo sprawa zamknięta. */
+  correctionStatus: BakeryCorrectionStatus
+  correctionRequestedAt: string | null
+}
+
+export type BakeryCorrectionStatus = 'NONE' | 'AWAITING' | 'RECEIVED' | 'CLOSED'
+
+/** Mail z błędami faktury do sprawdzenia przed wysłaniem; `to` = e-mail piekarni do reklamacji. */
+export type BakeryMailDraft = { to: string | null; subject: string; body: string; errors: number }
+
+/** Mail w korespondencji z piekarnią: wysłany z aplikacji albo odebrany na skrzynce ofert. */
+export type BakeryMailItem = {
+  id: string
+  outgoing: boolean
+  fromAddress: string
+  fromName: string | null
+  toAddress: string | null
+  subject: string | null
+  date: string | null
+  invoiceNumber: string | null
+  sentBy: string | null
+  attachments: string | null
+}
+
+export type BakeryMailMessage = { mail: BakeryMailItem; text: string }
+
+/** `mailbox` = skrzynka, z której idą maile (`null`: wysyłka nie jest ustawiona). */
+export type BakeryCorrespondence = {
+  email: string | null
+  mailbox: string | null
+  inbox: boolean
+  days: number
+  mails: BakeryMailItem[]
 }
 
 export type BakeryInvoiceCandidate = {
@@ -5219,11 +5252,28 @@ export type BakeryScanLine = {
   source: BakeryScanMatch
 }
 
+/** Skan kilku WZ rozdzielony na kafelki (`created`: nowy kafelek, numeru nie było). */
+export type BakeryMultiScanResult = {
+  check: BakeryCheck
+  parts: {
+    wzId: string
+    number: string | null
+    pages: number[]
+    created: boolean
+    lines: number
+    unmatched: number
+  }[]
+  skippedPages: number[]
+}
+
 export type BakeryCheck = {
   id: string
   supplierId: string
   supplierName: string
   supplierNip: string | null
+  /** E-mail piekarni do reklamacji (kontakt „reklamacje” w karcie dostawcy). */
+  supplierEmail: string | null
+  mailbox: string | null
   bons: BakeryBon[]
   invoices: BakeryInvoice[]
   wz: BakeryWz[]
@@ -5242,6 +5292,7 @@ export type BakeryCheckSummary = {
   filledWz: number
   from: string | null
   to: string | null
+  awaitingCorrections: number
 }
 
 /** Dostawca z ostatnich weryfikacji sklepu (start bez pustej strony). */

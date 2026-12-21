@@ -71,6 +71,10 @@ function scanTotals(lines: BakeryScanLine[]) {
   return totals
 }
 
+/** Skan i artykuły jego pozycji: zmiana z serwera (skan kilku WZ, nazwa przypięta na innym WZ) odświeża kafelek. */
+const scanSignature = (scanId: string | null, lines: BakeryScanLine[]) =>
+  `${scanId}|${lines.map((line) => `${line.id}:${line.article?.productId ?? ''}`).join()}`
+
 const sumOf = (values: Record<string, string>) =>
   Object.values(values).reduce((sum, value) => sum + (parseQuantity(value) ?? 0), 0)
 
@@ -122,6 +126,27 @@ export function WzCard({
   const list = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
+  // WZ zmieniony na serwerze poza tym kafelkiem bierze ilości z serwera (zapisane tam razem ze zmianą pozycji skanu).
+  const serverSignature = scanSignature(wz.scanId, wz.scanLines ?? [])
+  const [seenSignature, setSeenSignature] = useState(serverSignature)
+  const [resets, setResets] = useState(0)
+  if (seenSignature !== serverSignature) {
+    setSeenSignature(serverSignature)
+    if (serverSignature !== scanSignature(scan.id, scanLines)) {
+      setNumber(wz.number ?? '')
+      setDate(wz.deliveryDate ?? '')
+      setEstimated(wz.dateEstimated)
+      setQuantities(textValues(wz.lines, (line) => line.quantity))
+      setScanned(numberValues(wz.lines, (line) => line.scannedQuantity))
+      setReturns(textValues(wz.lines, (line) => line.returnQuantity))
+      setScannedReturns(numberValues(wz.lines, (line) => line.scannedReturnQuantity))
+      setManual(wz.lines.filter((line) => line.manual).map((line) => line.article))
+      setScan({ id: wz.scanId, name: wz.scanFileName })
+      setScanLines(wz.scanLines ?? [])
+      setResets((count) => count + 1)
+    }
+  }
+
   const save = useSaveWz(storeId, checkId, wz.id)
   const remove = useDeleteWz(storeId, checkId)
   const restore = useRestoreWz(storeId, checkId)
@@ -170,6 +195,11 @@ export function WzCard({
   const lastSaved = useRef<string | null>(null)
   const saveRef = useRef(save.mutate)
   saveRef.current = save.mutate
+
+  // Po odświeżeniu z serwera stan kafelka jest już zapisany: punkt odniesienia od nowa (przed efektem zapisu).
+  useEffect(() => {
+    lastSaved.current = null
+  }, [resets])
 
   useEffect(() => {
     // Bez zmian (wejście na stronę, cofnięcie wpisu) nie ma czego zapisywać.
@@ -261,12 +291,15 @@ export function WzCard({
     })
   }
 
+  /** Nowy skan od razu idzie do odczytu (bez klikania), a ilości poprzedniego odczytu ustępują nowym. */
   const uploadScan = async (file: File) => {
     const prepared = await prepareScan(file)
+    const previous = scanLines
     attachScan.mutate(prepared, {
       onSuccess: (saved) => {
         setScan({ id: saved.scanId, name: saved.scanFileName })
-        setScanLines(saved.scanLines ?? [])
+        if (scanReading) applyReading(previous)
+        else applyScanLines(previous, saved.scanLines ?? [])
       },
       onError: (failure) => toast.error(errorText(failure, 'Nie udało się wgrać skanu')),
     })
@@ -346,10 +379,10 @@ export function WzCard({
   }
 
   /** Propozycja z odczytu trafia do pól: pracownik ją sprawdza, a zapis idzie jak po wpisaniu ręcznym. */
-  const applyReading = () => {
+  const applyReading = (before = scanLines) => {
     readScan.mutate(undefined, {
       onSuccess: (reading) => {
-        applyScanLines(scanLines, reading.lines)
+        applyScanLines(before, reading.lines)
         if (!number && reading.number) setNumber(reading.number)
         if (!date && reading.deliveryDate) setDate(reading.deliveryDate)
         const matched = reading.lines.filter((line) => line.article !== null).length
@@ -366,11 +399,9 @@ export function WzCard({
     setAssigning(line.id)
     try {
       const article = pick && !('productId' in pick) ? await fetchBakeryArticle(storeId, pick.itm8) : pick
+      // Serwer oddaje wszystkie pozycje skanu: ta sama nazwa w tym WZ też dostaje wybrany artykuł.
       const saved = await assignLine.mutateAsync({ lineId: line.id, productId: article?.productId ?? null })
-      applyScanLines(
-        scanLines,
-        scanLines.map((item) => (item.id === saved.id ? saved : item)),
-      )
+      applyScanLines(scanLines, saved.scanLines ?? [])
     } catch (failure) {
       toast.error(errorText(failure, 'Nie udało się przypisać artykułu'))
     } finally {
@@ -492,16 +523,16 @@ export function WzCard({
               variant="outline"
               size="sm"
               onClick={() => fileInput.current?.click()}
-              loading={attachScan.isPending}
+              loading={attachScan.isPending || readScan.isPending}
             >
               <FileImageIcon />
               Dodaj skan
             </Button>
           )}
           {scanReading && scan.id && (
-            <Button variant="outline" size="sm" onClick={applyReading} loading={readScan.isPending}>
+            <Button variant="outline" size="sm" onClick={() => applyReading()} loading={readScan.isPending}>
               <SparklesIcon />
-              Odczytaj ze skanu
+              {scanLines.length > 0 ? 'Odczytaj ponownie' : 'Odczytaj ze skanu'}
             </Button>
           )}
         </div>

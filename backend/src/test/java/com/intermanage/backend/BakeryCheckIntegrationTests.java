@@ -37,6 +37,8 @@ import org.springframework.test.web.servlet.ResultActions;
 import com.intermanage.backend.auth.security.JwtService;
 import com.intermanage.backend.bakery.component.BakeryScanReader;
 import com.intermanage.backend.bakery.component.DeliveryNotes;
+import com.intermanage.backend.mail.component.MailboxSender;
+import com.intermanage.backend.mail.service.InboundMailService;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.http.Cookie;
@@ -63,6 +65,12 @@ class BakeryCheckIntegrationTests {
 
     @MockitoBean
     BakeryScanReader scanReader;
+
+    @MockitoBean
+    MailboxSender mailboxSender;
+
+    @Autowired
+    InboundMailService inboundMails;
 
     private Cookie owner;
     private String storeId;
@@ -203,6 +211,56 @@ class BakeryCheckIntegrationTests {
                 .andExpect(jsonPath("$[0].bons[0]").value("9993"));
         mvc.perform(get(url("/deliveries")).param("supplierId", supplierId).cookie(owner))
                 .andExpect(jsonPath("$[0].checkId").value(id));
+
+        // Błędy do piekarni: e-mail trafia do kontaktów dostawcy, mail opisuje zwrot bez korekty i różnicę z WZ.
+        mvc.perform(put(url("/suppliers/" + supplierId + "/email")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"Reklamacje@Sikora.pl\"}"))
+                .andExpect(status().isNoContent());
+        String draft = mvc.perform(get(url("/" + id + "/invoices/" + invoiceId + "/mail-draft")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.to").value("Reklamacje@Sikora.pl"))
+                .andExpect(jsonPath("$.errors").value(2))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(draft, "$.body"))
+                .contains("BULKA KAJZERKA: zwrot na WZ 1, w korekcie 0, brakuje 1")
+                .contains("CHLEB KROJONY 350G: na WZ 9, na fakturze 10, różnica 1")
+                .contains("14803/10/2026/DD, 14858/10/2026/DD");
+        when(mailboxSender.configured()).thenReturn(true);
+        when(mailboxSender.address()).thenReturn("oferty@sklep.pl");
+        when(mailboxSender.send(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new MailboxSender.Sent("<wyslany-1@sklep.pl>", "oferty@sklep.pl"));
+        mvc.perform(post(url("/" + id + "/mails")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"to\":\"reklamacje@sikora.pl\",\"subject\":\"Korekta\",\"body\":\"Prosimy\","
+                                + "\"invoiceId\":\"" + invoiceId + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.outgoing").value(true))
+                .andExpect(jsonPath("$.invoiceNumber").value("2039/10/2026/FA"));
+        mvc.perform(get(url("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.supplierEmail").value("Reklamacje@Sikora.pl"))
+                .andExpect(jsonPath("$.invoices[0].correctionStatus").value("AWAITING"));
+        mvc.perform(get(url("")).param("supplierId", supplierId).cookie(owner))
+                .andExpect(jsonPath("$[0].awaitingCorrections").value(1));
+
+        // Odpowiedź z domeny piekarni jest w korespondencji, obcy mail nie.
+        String reply = "From: Biuro <biuro@sikora.pl>\r\nTo: oferty@sklep.pl\r\nSubject: Re: Korekta\r\n"
+                + "Message-ID: <odp-" + id + "@sikora.pl>\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n"
+                + "<p>Korekta b&#281;dzie jutro</p>";
+        inboundMails.receive("oferty@sklep.pl", "<odp-" + id + "@sikora.pl>", reply.getBytes(StandardCharsets.UTF_8));
+        inboundMails.receive("oferty@sklep.pl", "<obcy-" + id + "@gmail.com>", ("From: x@gmail.com\r\nSubject: Inne\r\n"
+                + "Message-ID: <obcy-" + id + "@gmail.com>\r\n\r\nTresc").getBytes(StandardCharsets.UTF_8));
+        String mails = mvc.perform(get(url("/" + id + "/mails")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mails", hasSize(2)))
+                .andReturn().getResponse().getContentAsString();
+        String received = JsonPath.<List<String>>read(mails, "$.mails[?(@.outgoing == false)].id").getFirst();
+        mvc.perform(get(url("/" + id + "/mails/" + received)).param("outgoing", "false").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.text").value("Korekta będzie jutro"));
+
+        mvc.perform(post(url("/" + id + "/invoices/" + invoiceId + "/correction/closed")).cookie(owner).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(url("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.invoices[0].correctionStatus").value("CLOSED"));
     }
 
     @Test
@@ -277,16 +335,17 @@ class BakeryCheckIntegrationTests {
         mvc.perform(put(url("/" + id + "/wz/" + wzId + "/scan/lines/" + unknownLine)).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"productId\":\"" + breadId + "\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.article.productId").value(breadId))
-                .andExpect(jsonPath("$.source").value("MANUAL"));
+                .andExpect(jsonPath("$.scanLines[1].article.productId").value(breadId))
+                .andExpect(jsonPath("$.scanLines[1].source").value("MANUAL"));
         mvc.perform(put(url("/" + id + "/wz/" + wzId + "/scan/lines/" + rollLine)).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"productId\":null}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.article").doesNotExist());
+                .andExpect(jsonPath("$.scanLines[0].article").doesNotExist());
         when(scanReader.read(any(), any(), any())).thenReturn(new BakeryScanReader.Reading("W1", day, List.of(
                 new BakeryScanReader.Line("Kajzerka", new BigDecimal("10"), null, null, 1),
                 new BakeryScanReader.Line("NIEZNANY.", new BigDecimal("4"), null, null, 1))));
-        mvc.perform(post(url("/" + id + "/wz/" + wzId + "/scan/read")).cookie(owner).with(csrf()))
+        // Z telefonu (apply) ilości trafiają od razu do WZ.
+        mvc.perform(post(url("/" + id + "/wz/" + wzId + "/scan/read?apply=true")).cookie(owner).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lines[0].article").doesNotExist())
                 .andExpect(jsonPath("$.lines[0].source").value("REMEMBERED"))
@@ -294,7 +353,11 @@ class BakeryCheckIntegrationTests {
                 .andExpect(jsonPath("$.lines[1].source").value("REMEMBERED"));
         mvc.perform(get(url("/" + id)).cookie(owner))
                 .andExpect(jsonPath("$.wz[0].scanLines", hasSize(2)))
-                .andExpect(jsonPath("$.wz[0].scanLines[1].quantity").value(4));
+                .andExpect(jsonPath("$.wz[0].scanLines[1].quantity").value(4))
+                .andExpect(jsonPath("$.wz[0].lines", hasSize(1)))
+                .andExpect(jsonPath("$.wz[0].lines[0].article.productId").value(breadId))
+                .andExpect(jsonPath("$.wz[0].lines[0].quantity").value(4))
+                .andExpect(jsonPath("$.wz[0].lines[0].scannedQuantity").value(4));
         mvc.perform(put(url("/" + id + "/wz/" + wzId + "/scan/lines/" + unknownLine)).cookie(owner).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"productId\":null}"))
                 .andExpect(status().isNotFound());
@@ -310,6 +373,70 @@ class BakeryCheckIntegrationTests {
         mvc.perform(delete(url("/" + id)).cookie(owner).with(csrf())).andExpect(status().isNoContent());
         mvc.perform(get(url("/" + id)).cookie(owner)).andExpect(status().isNotFound());
         mvc.perform(post(url("/" + id + "/restore")).cookie(owner).with(csrf())).andExpect(status().isOk());
+    }
+
+    @Test
+    void multiPageScanSplitsIntoWzAndAssignmentReachesOtherWz() throws Exception {
+        String created = mvc.perform(post(url("")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"supplierId\":\"" + supplierId + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$.id");
+        String wzId = JsonPath.read(mvc.perform(post(url("/" + id + "/wz")).cookie(owner).with(csrf()))
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        saveWz(id, wzId, "14803/10/2026/DD", "2026-10-21", "[]");
+
+        // Strona 1 to WZ, który już jest (numer zapisany inaczej), strona 2 to nowy WZ.
+        when(scanReader.readMany(any(), any(), any())).thenReturn(List.of(
+                new BakeryScanReader.Document(List.of(1), new BakeryScanReader.Reading("DD 14803/10/2026/DD", day,
+                        List.of(new BakeryScanReader.Line("KAJZERKA", new BigDecimal("12"), null, null, 1),
+                                new BakeryScanReader.Line("DROZDZOWKA MIX", new BigDecimal("3"), null, null, 0)))),
+                new BakeryScanReader.Document(List.of(2), new BakeryScanReader.Reading("14804/10/2026/DD", day,
+                        List.of(new BakeryScanReader.Line("Drozdzowka mix", new BigDecimal("5"), null, null, 0))))));
+        String result = mvc.perform(multipart(url("/" + id + "/scans"))
+                        .file(new MockMultipartFile("file", "tydzien.pdf", "application/pdf", pdf(2)))
+                        .cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.parts", hasSize(2)))
+                .andExpect(jsonPath("$.parts[0].wzId").value(wzId))
+                .andExpect(jsonPath("$.parts[0].created").value(false))
+                .andExpect(jsonPath("$.parts[0].unmatched").value(1))
+                .andExpect(jsonPath("$.parts[1].created").value(true))
+                .andExpect(jsonPath("$.skippedPages", hasSize(0)))
+                .andExpect(jsonPath("$.check.wz", hasSize(2)))
+                .andExpect(jsonPath("$.check.wz[0].scanContentType").value("application/pdf"))
+                .andExpect(jsonPath("$.check.wz[0].scanLines", hasSize(2)))
+                .andExpect(jsonPath("$.check.wz[0].lines[0].article.productId").value(rollId))
+                .andExpect(jsonPath("$.check.wz[0].lines[0].quantity").value(12))
+                .andExpect(jsonPath("$.check.wz[1].number").value("14804/10/2026/DD"))
+                .andReturn().getResponse().getContentAsString();
+        String line = JsonPath.read(result, "$.check.wz[0].scanLines[1].id");
+        String otherWz = JsonPath.read(result, "$.check.wz[1].id");
+
+        // Przypięcie nazwy na jednym WZ trafia od razu na tę samą nazwę w drugim, z ilością w jego tabeli.
+        mvc.perform(put(url("/" + id + "/wz/" + wzId + "/scan/lines/" + line)).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"productId\":\"" + breadId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scanLines[1].article.productId").value(breadId));
+        mvc.perform(get(url("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.wz[1].id").value(otherWz))
+                .andExpect(jsonPath("$.wz[1].scanLines[0].article.productId").value(breadId))
+                .andExpect(jsonPath("$.wz[1].scanLines[0].source").value("REMEMBERED"))
+                .andExpect(jsonPath("$.wz[1].lines", hasSize(1)))
+                .andExpect(jsonPath("$.wz[1].lines[0].quantity").value(5))
+                // Bieżący WZ bez apply: ilość przenosi kafelek w przeglądarce.
+                .andExpect(jsonPath("$.wz[0].lines", hasSize(1)));
+    }
+
+    private static byte[] pdf(int pages) throws Exception {
+        try (org.apache.pdfbox.pdmodel.PDDocument document = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            for (int i = 0; i < pages; i++) {
+                document.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            document.save(out);
+            return out.toByteArray();
+        }
     }
 
     @Test

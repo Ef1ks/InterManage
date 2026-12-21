@@ -48,6 +48,20 @@ public class BakeryCheckInvoice {
     @Column(name = "removed_at")
     private Instant removedAt;
 
+    @Column(name = "correction_requested_at")
+    private Instant correctionRequestedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "correction_requested_by")
+    private AppUser correctionRequestedBy;
+
+    @Column(name = "correction_closed_at")
+    private Instant correctionClosedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "correction_closed_by")
+    private AppUser correctionClosedBy;
+
     protected BakeryCheckInvoice() {
     }
 
@@ -65,6 +79,43 @@ public class BakeryCheckInvoice {
     public void remove(AppUser user) {
         removedAt = Instant.now();
         removedBy = user;
+    }
+
+    /** Błędy wysłane do piekarni: faktura czeka na korektę (pierwsze wysłanie zostaje, ponowne otwiera sprawę). */
+    public void requestCorrection(AppUser user) {
+        if (correctionRequestedAt == null) {
+            correctionRequestedAt = Instant.now();
+            correctionRequestedBy = user;
+        }
+        correctionClosedAt = null;
+        correctionClosedBy = null;
+    }
+
+    /** Sprawa zamknięta bez czekania na korektę (np. piekarnia wyjaśniła mailem). */
+    public void closeCorrection(AppUser user) {
+        correctionClosedAt = Instant.now();
+        correctionClosedBy = user;
+    }
+
+    public void reopenCorrection() {
+        correctionClosedAt = null;
+        correctionClosedBy = null;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public Instant getCorrectionRequestedAt() {
+        return correctionRequestedAt;
+    }
+
+    public Instant getCorrectionClosedAt() {
+        return correctionClosedAt;
+    }
+
+    public boolean isRemoved() {
+        return removedAt != null;
     }
 
     public BakeryCheck getCheck() {

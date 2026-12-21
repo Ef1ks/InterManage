@@ -180,6 +180,50 @@ public class SupplierDirectoryService {
         return details(supplier, profile);
     }
 
+    /**
+     * Adres do reklamacji (np. błędy z weryfikacji piekarni): kontakt „reklamacje” z e-mailem, bez niego e-mail z karty
+     * dostawcy; {@code null}, gdy nie ma żadnego.
+     */
+    @Transactional(readOnly = true)
+    public String complaintsEmail(UUID storeId, UUID supplierId) {
+        SupplierProfile profile = existingProfile(supplier(storeId, supplierId));
+        if (profile == null) {
+            return null;
+        }
+        return contacts.findActive(profile.getId()).stream()
+                .filter(contact -> contact.getKind() == SupplierContactKind.COMPLAINTS && contact.getEmail() != null)
+                .map(SupplierContact::getEmail).findFirst().orElse(profile.getEmail());
+    }
+
+    /**
+     * E-mail do reklamacji ustawiony z innego modułu: zmienia pierwszy kontakt „reklamacje” z e-mailem albo dopisuje
+     * nowy, więc widać go też w karcie dostawcy. Pusty adres usuwa e-mail z tego kontaktu (kontakt bez danych znika).
+     */
+    @Transactional
+    public void setComplaintsEmail(UUID storeId, UUID supplierId, String email, UUID userId) {
+        Supplier supplier = supplier(storeId, supplierId);
+        SupplierProfile profile = profileForChange(supplier);
+        String value = singleLine(email);
+        SupplierContact contact = contacts.findActive(profile.getId()).stream()
+                .filter(found -> found.getKind() == SupplierContactKind.COMPLAINTS && found.getEmail() != null)
+                .findFirst().orElse(null);
+        AppUser user = user(userId);
+        if (contact == null) {
+            if (value == null) {
+                return;
+            }
+            contact = new SupplierContact(profile, user);
+            contact.update(SupplierContactKind.COMPLAINTS, null, null, null, value, null, null);
+            contacts.save(contact);
+        } else if (value == null && contact.getName() == null && contact.getPhone() == null) {
+            contact.markDeleted(user);
+        } else {
+            contact.update(contact.getKind(), contact.getName(), contact.getJobTitle(), contact.getPhone(), value,
+                    contact.getNotes(), user);
+        }
+        contacts.flush();
+    }
+
     /** Kontakty według rodzaju (przedstawiciele na górze), w rodzaju od najstarszego. */
     private SupplierDetails details(Supplier supplier, SupplierProfile profile) {
         List<SupplierContactResponse> profileContacts = profile == null ? List.of()

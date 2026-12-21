@@ -64,7 +64,7 @@ import com.intermanage.backend.store.repository.StoreRepository;
 public class ProduceOrderService {
 
     private static final int MAX_DAYS = 14;
-    private static final int MAX_PAST_DAYS = Integer.getInteger("bt.past", 180); // BACKTEST-TMP
+    private static final int MAX_PAST_DAYS = 180;
     /** Zapas dat wokół odpowiednika rok temu na wygładzanie sezonu. */
     private static final int HISTORY_MARGIN = 6;
 
@@ -166,14 +166,14 @@ public class ProduceOrderService {
         }
         Range range = range(asOf, coverDays.getLast());
         Set<String> newNames = new HashSet<>();
-        StoreData own = load(storeId, range, kindOfName, name -> {
+        StoreData own = load(storeId, range, asOf, kindOfName, name -> {
             if (!knownNames.contains(name)) {
                 newNames.add(name);
             }
         });
         List<StoreData> others = stores.findActiveOrdered().stream().map(Store::getId)
                 .filter(id -> !id.equals(storeId))
-                .map(id -> load(id, range, kindOfName, name -> { })).toList();
+                .map(id -> load(id, range, asOf, kindOfName, name -> { })).toList();
         shareLeaflets(Stream.concat(Stream.of(own), others.stream()).toList());
 
         Calculation calculation = new Calculation(storeId, own, others, active, asOf, deliveryDate, coverDays,
@@ -231,7 +231,8 @@ public class ProduceOrderService {
     }
 
     /** {@code names} dostaje klucz nazwy każdego artykułu stoiska, także bez rodzaju. */
-    private StoreData load(UUID storeId, Range range, Map<String, String> kindOfName, Consumer<String> names) {
+    private StoreData load(UUID storeId, Range range, LocalDate asOf, Map<String, String> kindOfName,
+            Consumer<String> names) {
         Map<String, ProduceArticle> articles = new HashMap<>();
         Map<String, Key> keys = new HashMap<>();
         for (ProduceSalesRepository.Article row : sales.findArticles(storeId, range.historyFrom())) {
@@ -261,7 +262,8 @@ public class ProduceOrderService {
                     Key key = new Key(day.getKind(), day.getKilograms());
                     byKind.computeIfAbsent(key, any -> new TreeMap<>())
                             .put(day.getSaleDate(), day.getQuantity().doubleValue());
-                    if (day.getGross().signum() > 0) {
+                    // Cena tylko do dnia zamówienia: promocję poznajemy po cenie z kasy, której z przyszłości nie ma.
+                    if (day.getGross().signum() > 0 && !day.getSaleDate().isAfter(asOf)) {
                         prices.computeIfAbsent(key, any -> new TreeMap<>()).put(day.getSaleDate(),
                                 day.getGross().doubleValue() / day.getQuantity().doubleValue());
                     }

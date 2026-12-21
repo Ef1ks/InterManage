@@ -206,6 +206,7 @@ GET /deliveries | Dostawy do weryfikacji
 GET /recent-suppliers | Ostatni dostawcy
 GET /suppliers/{supplierId}/articles | Artykuły dostawcy
 PUT /suppliers/{supplierId}/articles | Zapis artykułów dostawcy
+PUT /suppliers/{supplierId}/email | E-mail piekarni do reklamacji
 GET /articles/{itm8} | Artykuł
 GET | Lista weryfikacji
 POST | Nowa weryfikacja
@@ -219,6 +220,7 @@ GET /{id}/invoice-candidates | Faktury do przypięcia
 POST /{id}/invoices | Przypięcie faktury
 DELETE /{id}/invoices/{invoiceId} | Odpięcie faktury
 POST /{id}/wz/sync | Ponowny odczyt numerów WZ
+POST /{id}/scans | Skan kilku WZ rozdzielony przez AI
 POST /{id}/wz | Nowa WZ
 PUT /{id}/wz/{wzId} | Zmiana WZ
 DELETE /{id}/wz/{wzId} | Usunięcie WZ
@@ -229,6 +231,13 @@ DELETE /{id}/wz/{wzId}/scan | Usunięcie skanu WZ
 POST /{id}/wz/{wzId}/scan/restore | Przywrócenie skanu WZ
 POST /{id}/wz/{wzId}/scan/read | Odczyt skanu WZ przez AI
 PUT /{id}/wz/{wzId}/scan/lines/{lineId} | Przypięcie pozycji skanu WZ do artykułu
+GET /{id}/invoices/{invoiceId}/mail-draft | Mail z błędami faktury do piekarni
+POST /{id}/mails | Wysłanie maila do piekarni
+GET /{id}/mails | Korespondencja z piekarnią
+POST /{id}/mails/refresh | Pobranie odpowiedzi piekarni ze skrzynki
+GET /{id}/mails/{mailId} | Mail z korespondencji z piekarnią
+POST /{id}/invoices/{invoiceId}/correction/closed | Zamknięcie sprawy korekty faktury
+DELETE /{id}/invoices/{invoiceId}/correction/closed | Ponowne otwarcie sprawy korekty faktury
 
 == Dostawa z bazy | ~/base-deliveries
 GET | Lista bonów

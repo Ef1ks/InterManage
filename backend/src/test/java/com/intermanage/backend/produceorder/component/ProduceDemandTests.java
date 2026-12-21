@@ -130,9 +130,20 @@ class ProduceDemandTests {
         Set<LocalDate> both = new java.util.HashSet<>(past);
         both.addAll(WEEK);
         Forecast promoted = forecast(store(day -> past.contains(day) ? 30 : 10, both), List.of(), null);
-        // 7 dni po 3× dociągnięte do 1,25× z 7 dni.
-        assertThat(promoted.promoFactor()).isCloseTo(2.12, within(0.15));
-        assertThat(promoted.sum(WEEK)).isCloseTo(70 * 2.12, within(12d));
+        // 7 dni po 3× dociągnięte do 1,25× z 7 dni (2,12), a że promocja była w ostatnich 2 tygodniach, jej dni ważą
+        // jeszcze raz, świeże mocniej.
+        assertThat(promoted.promoFactor()).isBetween(2.3, 2.7);
+        assertThat(promoted.sum(WEEK)).isBetween(70 * 2.3, 70 * 2.7);
+    }
+
+    @Test
+    void ongoingPromotionLearnsFromItsOwnDays() {
+        // Jak mandarynki w grudniu 2026: obniżka z 11 zł na 3,5 zł, od 5 dni schodzi 8 razy więcej, promocja trwa dalej.
+        Set<LocalDate> promotion = new java.util.HashSet<>(LAST.minusDays(4).datesUntil(LAST.plusDays(1)).toList());
+        promotion.addAll(WEEK);
+        Forecast forecast = forecast(store(day -> promotion.contains(day) ? 80 : 10, promotion), List.of(), null);
+        assertThat(forecast.promoFactor()).isGreaterThan(5);
+        assertThat(forecast.sum(WEEK)).isGreaterThan(7 * 10 * 5);
     }
 
     @Test

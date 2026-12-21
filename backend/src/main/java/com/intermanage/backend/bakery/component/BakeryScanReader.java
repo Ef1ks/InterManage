@@ -15,7 +15,16 @@ public interface BakeryScanReader {
 
     Reading read(byte[] content, String contentType, List<String> articles);
 
+    /**
+     * Skan kilku WZ w jednym pliku (np. PDF ze wszystkimi WZ z faktury): każdy dokument z numerami swoich stron
+     * (od 1) i pozycjami, jak w {@link #read}.
+     */
+    List<Document> readMany(byte[] content, String contentType, List<String> articles);
+
     record Reading(String documentNumber, LocalDate deliveryDate, List<Line> lines) {
+    }
+
+    record Document(List<Integer> pages, Reading reading) {
     }
 
     /**

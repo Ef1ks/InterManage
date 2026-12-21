@@ -1,6 +1,7 @@
 package com.intermanage.backend.auth.config;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,6 +23,9 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import com.intermanage.backend.activity.component.StoreEventBuffer;
 import com.intermanage.backend.admin.component.AdminLogBuffer;
@@ -52,6 +56,19 @@ import com.intermanage.backend.auth.security.JwtService;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    /**
+     * Żądania bez CSRF. Czytniki kart NFC, agent sklepu i kolektor przedstawiają się kluczem, bez sesji i ciasteczek.
+     * Aplikacja mobilna wysyła token w nagłówku Authorization, którego przeglądarka sama nie dołącza (a bez CORS
+     * strona z innego originu nie może go ustawić).
+     */
+    private static final RequestMatcher CSRF_EXEMPT = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/time-clock/**"),
+            PathPatternRequestMatcher.pathPattern("/api/store-agent/**"),
+            PathPatternRequestMatcher.pathPattern("/api/collector/**"),
+            PathPatternRequestMatcher.pathPattern("/api/auth/mobile/login"),
+            PathPatternRequestMatcher.pathPattern("/api/auth/mobile/login/**"),
+            request -> JwtService.bearerToken(request) != null);
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService,
             BackgroundAccounts backgroundAccounts, WorkdayLock workdayLock, IdleLock idleLock,
@@ -61,13 +78,7 @@ public class SecurityConfig {
             throws Exception {
         http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                // Czytniki kart NFC nie mają sesji ani ciasteczek: przedstawiają się kluczem (TimeClockController).
-                // Aplikacja mobilna wysyła token w nagłówku Authorization, którego przeglądarka sama nie dołącza
-                // (a bez CORS strona z innego originu nie może go ustawić), więc CSRF jej nie dotyczy.
-                .csrf(csrf -> csrf.spa().ignoringRequestMatchers("/api/time-clock/**", "/api/store-agent/**",
-                                "/api/collector/**",
-                                "/api/auth/mobile/login", "/api/auth/mobile/login/**")
-                        .ignoringRequestMatchers(request -> JwtService.bearerToken(request) != null))
+                .csrf(csrf -> csrf.spa().ignoringRequestMatchers(CSRF_EXEMPT))
                 .authorizeHttpRequests(auth -> auth
                         // Nieobsłużony wyjątek idzie do /error drugim przejściem (ERROR), w którym filtr JWT nie
                         // działa, więc bez tego błąd serwera wracał jako 401, a front przy 401 wylogowuje.
@@ -118,6 +129,15 @@ public class SecurityConfig {
                         .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)))
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
                         .accessDeniedHandler(new ProblemAccessDeniedHandler()))
+                // Tryb SPA tworzy token CSRF (i ciasteczko XSRF-TOKEN) przy każdym żądaniu bez niego, także
+                // zwolnionym z CSRF. Zwolnione żądania (aplikacja mobilna, czytniki, agent, kolektor) omijają więc
+                // filtr CSRF w całości i nie dostają ciasteczka, którego nie używają.
+                .addFilterBefore((request, response, chain) -> {
+                    if (CSRF_EXEMPT.matches((HttpServletRequest) request)) {
+                        CsrfFilter.skipRequest((HttpServletRequest) request);
+                    }
+                    chain.doFilter(request, response);
+                }, CsrfFilter.class)
                 // Limity zapytań przed CSRF i JWT, żeby żądania ponad limit nie sięgały do bazy.
                 .addFilterBefore(new RateLimitFilter(requestLimits), CsrfFilter.class)
                 // Logi panelu administratora: każde żądanie, też odrzucone limitem albo bez logowania.

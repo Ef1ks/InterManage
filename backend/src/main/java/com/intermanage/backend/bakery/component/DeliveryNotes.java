@@ -5,6 +5,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -48,4 +49,40 @@ public final class DeliveryNotes {
         }
         return dated;
     }
+
+    /**
+     * Dokument z tym numerem WZ. Numer ze skanu bywa zapisany inaczej niż w fakturze ("DD 14803/10/2026/DD" kontra
+     * "14803/10/2026/DD", "WZ 1497/2026" kontra "1497"), więc najpierw te same cyfry, potem ta sama pierwsza liczba,
+     * ale tylko gdy pasuje do jednego dokumentu.
+     */
+    public static <T> T find(List<T> items, Function<T, String> number, String wanted) {
+        String digits = digits(wanted);
+        if (digits.isEmpty()) {
+            return items.stream().filter(item -> wanted.equalsIgnoreCase(strip(number.apply(item)))).findFirst()
+                    .orElse(null);
+        }
+        T exact = items.stream().filter(item -> digits.equals(digits(number.apply(item)))).findFirst().orElse(null);
+        if (exact != null) {
+            return exact;
+        }
+        String first = firstNumber(wanted);
+        List<T> same = items.stream().filter(item -> !first.isEmpty() && first.equals(firstNumber(number.apply(item))))
+                .toList();
+        return same.size() == 1 ? same.getFirst() : null;
+    }
+
+    private static String strip(String value) {
+        return value == null ? "" : value.strip();
+    }
+
+    private static String digits(String value) {
+        return value == null ? "" : value.replaceAll("\\D", "").replaceFirst("^0+(?=.)", "");
+    }
+
+    private static String firstNumber(String value) {
+        Matcher matcher = value == null ? null : FIRST_NUMBER.matcher(value);
+        return matcher != null && matcher.find() ? matcher.group().replaceFirst("^0+(?=.)", "") : "";
+    }
+
+    private static final Pattern FIRST_NUMBER = Pattern.compile("\\d+");
 }

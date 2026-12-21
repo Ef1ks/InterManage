@@ -21,4 +21,8 @@ public interface SupplierContactRepository extends JpaRepository<SupplierContact
 
     @Query("select c from SupplierContact c where c.id = :id and c.profile.id = :profileId")
     Optional<SupplierContact> findOfProfile(UUID profileId, UUID id);
+
+    /** Czy jakiś dostawca ma ten adres w kontaktach (mail przychodzący od dostawcy). */
+    @Query("select count(c) > 0 from SupplierContact c where c.deletedAt is null and lower(c.email) = :email")
+    boolean existsActiveEmail(String email);
 }

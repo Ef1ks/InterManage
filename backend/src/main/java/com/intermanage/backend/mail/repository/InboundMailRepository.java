@@ -40,4 +40,13 @@ public interface InboundMailRepository extends JpaRepository<InboundMail, UUID> 
              where m.handler is null and m.fetchedAt >= :since
              order by m.fetchedAt desc""")
     List<MailHeader> findUnhandledSince(Instant since);
+
+    /** Wszystkie maile (bez treści) z nadawcą, pobrane od {@code since}; korespondencję z dostawcą wybiera moduł. */
+    @Query("""
+            select m.id as id, m.fromAddress as fromAddress, m.fromName as fromName, m.subject as subject,
+                   m.sentAt as sentAt, m.fetchedAt as fetchedAt, m.attachmentNames as attachmentNames
+              from InboundMail m
+             where m.fromAddress is not null and m.fetchedAt >= :since
+             order by m.fetchedAt desc""")
+    List<MailHeader> findHeadersSince(Instant since);
 }

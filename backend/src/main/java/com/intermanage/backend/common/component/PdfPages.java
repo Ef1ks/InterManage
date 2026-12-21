@@ -30,6 +30,24 @@ public final class PdfPages {
     private PdfPages() {
     }
 
+    public static int count(byte[] pdf) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return document.getNumberOfPages();
+        }
+    }
+
+    /** Wybrane strony (od 1) jako osobny PDF, np. jeden dokument ze skanu kilku. */
+    public static byte[] subset(byte[] pdf, List<Integer> pages) throws IOException {
+        try (PDDocument source = Loader.loadPDF(pdf); PDDocument target = new PDDocument()) {
+            for (int page : pages) {
+                target.importPage(source.getPage(page - 1));
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            target.save(out);
+            return out.toByteArray();
+        }
+    }
+
     public static List<byte[]> jpegs(byte[] pdf) throws IOException {
         try (PDDocument document = Loader.loadPDF(pdf)) {
             PDFRenderer renderer = new PDFRenderer(document);

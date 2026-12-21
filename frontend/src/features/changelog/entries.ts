@@ -34,6 +34,30 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-21',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja piekarni',
+        text: 'Wyślij błędy do piekarni: przy każdej fakturze przycisk przygotowuje maila z zwrotami nieujętymi w korekcie i różnicami między WZ a fakturą, a po wysłaniu faktura czeka na korektę (widać to też na liście weryfikacji). Niżej korespondencja z piekarnią z ostatnich maili, z podglądem i odpowiedzią. E-mail piekarni zapisuje się też w karcie dostawcy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja piekarni',
+        text: 'Skan kilku WZ: wgrywasz jeden PDF ze wszystkimi WZ, a AI rozdziela strony po numerach WZ na kafelki (brakujące zakłada) i od razu wpisuje ilości i zwroty. Pojedynczy skan przy WZ też czyta się sam zaraz po wgraniu, bez klikania „Odczytaj ze skanu”.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja piekarni',
+        text: 'Artykuł przypisany do pozycji ze skanu trafia od razu na tę samą pozycję w pozostałych WZ weryfikacji, razem z ilościami, zamiast pytać o nią przy każdym WZ.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Weryfikacja piekarni',
+        text: 'Weryfikacja piekarni w telefonie: wybierasz dostawcę i weryfikację (albo zaczynasz nową od bonu), robisz zdjęcie każdej WZ, a AI w tle wpisuje ilości i zwroty, więc od razu fotografujesz następną. Z galerii dodasz kilka nowych WZ naraz. Przy WZ przypiszesz pozycję ze zdjęcia, której automat nie dopasował albo dopasował błędnie, i poprawisz ilości. Podsumowanie z fakturą zostaje w przeglądarce.',
+      },
+      {
         kind: 'fixed',
         area: 'Kolektor',
         topic: 'Promocje z kolektora',
@@ -43,7 +67,7 @@ export const CHANGELOG: Release[] = [
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'Zamówienie warzyw',
-        text: 'Propozycja zamówienia warzyw wie o niedzielach handlowych: gdy otwarte są duże sieci, sklep sprzedaje dużo mniej niż w zwykłą niedzielę, a propozycja zamawiała wtedy nawet dwa razy za dużo. Zeszłoroczne promocje (np. tańsza papryka przed świętami) nie podnoszą już tegorocznej ilości, jakby to był sezon.',
+        text: 'Propozycja zamówienia warzyw wie o niedzielach handlowych: gdy otwarte są duże sieci, sklep sprzedaje dużo mniej niż w zwykłą niedzielę, a propozycja zamawiała wtedy nawet dwa razy za dużo. Zeszłoroczne promocje (np. tańsza papryka przed świętami) nie podnoszą już tegorocznej ilości, jakby to był sezon. Trwająca promocja szybciej podnosi propozycję: przy mandarynkach w promocji propozycja była o połowę za mała.',
       },
       {
         kind: 'fixed',

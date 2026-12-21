@@ -7,9 +7,13 @@ import type {
   BakeryCheck,
   BakeryCheckSummary,
   BakeryComparison,
+  BakeryCorrespondence,
   BakeryInvoiceCandidate,
+  BakeryMailDraft,
+  BakeryMailItem,
+  BakeryMailMessage,
+  BakeryMultiScanResult,
   BakeryRecentSupplier,
-  BakeryScanLine,
   BakeryScanReading,
   BakerySupplierArticles,
   BakeryWz,
@@ -210,14 +214,108 @@ export function useReadWzScan(storeId: string, checkId: string, wzId: string) {
   })
 }
 
-/** Artykuł pozycji skanu (`null` = bez artykułu); serwer zapamiętuje nazwę z WZ dla dostawcy. */
+/**
+ * Artykuł pozycji skanu (`null` = bez artykułu); serwer zapamiętuje nazwę z WZ dla dostawcy i przypina ją na pozycjach
+ * o tej nazwie w innych WZ weryfikacji, więc weryfikacja jest odświeżana (kafelki biorą zmienione WZ z serwera).
+ */
 export function useAssignScanLine(storeId: string, checkId: string, wzId: string) {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ lineId, productId }: { lineId: string; productId: string | null }) =>
-      api<BakeryScanLine>(`${path(storeId)}/${checkId}/wz/${wzId}/scan/lines/${lineId}`, {
+      api<BakeryWz>(`${path(storeId)}/${checkId}/wz/${wzId}/scan/lines/${lineId}`, {
         method: 'PUT',
         json: { productId },
       }),
     meta: { invalidates: false },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: checkKey(storeId, checkId) }),
+  })
+}
+
+/** Skan kilku WZ w jednym pliku: serwer rozdziela strony na kafelki po numerach WZ i od razu je czyta. */
+export function useReadMultiScan(storeId: string, checkId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData()
+      form.append('file', file, file.name)
+      return api<BakeryMultiScanResult>(`${path(storeId)}/${checkId}/scans`, { method: 'POST', formData: form })
+    },
+    meta: { invalidates: false },
+    onSuccess: (result) => {
+      queryClient.setQueryData(checkKey(storeId, checkId), result.check)
+      void queryClient.invalidateQueries({ queryKey: comparisonKey(storeId, checkId) })
+    },
+  })
+}
+
+const mailsKey = (storeId: string, checkId: string) => [...checkKey(storeId, checkId), 'mails'] as const
+
+/** Korespondencja z piekarnią: wysłane z aplikacji i odebrane na skrzynce ofert. */
+export function useBakeryMails(storeId: string, checkId: string) {
+  return useQuery({
+    queryKey: mailsKey(storeId, checkId),
+    queryFn: () => api<BakeryCorrespondence>(`${path(storeId)}/${checkId}/mails`),
+  })
+}
+
+export function useRefreshBakeryMails(storeId: string, checkId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<BakeryCorrespondence>(`${path(storeId)}/${checkId}/mails/refresh`, { method: 'POST' }),
+    meta: { invalidates: false },
+    onSuccess: (result) => queryClient.setQueryData(mailsKey(storeId, checkId), result),
+  })
+}
+
+export function useBakeryMail(storeId: string, checkId: string, mail: BakeryMailItem | null) {
+  return useQuery({
+    queryKey: [...mailsKey(storeId, checkId), mail?.id, mail?.outgoing],
+    queryFn: () => api<BakeryMailMessage>(`${path(storeId)}/${checkId}/mails/${mail?.id}?outgoing=${mail?.outgoing}`),
+    enabled: mail !== null,
+  })
+}
+
+export const fetchBakeryMailDraft = (storeId: string, checkId: string, invoiceId: string) =>
+  api<BakeryMailDraft>(`${path(storeId)}/${checkId}/invoices/${invoiceId}/mail-draft`)
+
+export type BakeryMailPayload = {
+  to: string
+  subject: string
+  body: string
+  invoiceId: string | null
+  replyToId: string | null
+}
+
+/** Mail do piekarni; z fakturą stawia ją w „czeka na korektę”, więc odświeża weryfikację i korespondencję. */
+export function useSendBakeryMail(storeId: string, checkId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: BakeryMailPayload) =>
+      api<BakeryMailItem>(`${path(storeId)}/${checkId}/mails`, { method: 'POST', json: payload }),
+    meta: { invalidates: false },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: checkKey(storeId, checkId) }),
+  })
+}
+
+export function useSetBakeryEmail(storeId: string, checkId: string, supplierId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (email: string | null) =>
+      api<void>(`${path(storeId)}/suppliers/${supplierId}/email`, { method: 'PUT', json: { email } }),
+    meta: { invalidates: false },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: checkKey(storeId, checkId) }),
+  })
+}
+
+/** Zamknięcie sprawy korekty faktury (`closed` = false otwiera ją z powrotem). */
+export function useCloseCorrection(storeId: string, checkId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ invoiceId, closed }: { invoiceId: string; closed: boolean }) =>
+      api<void>(`${path(storeId)}/${checkId}/invoices/${invoiceId}/correction/closed`, {
+        method: closed ? 'POST' : 'DELETE',
+      }),
+    meta: { invalidates: false },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: checkKey(storeId, checkId) }),
   })
 }

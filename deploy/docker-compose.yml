@@ -35,6 +35,9 @@ services:
       MAIL_INBOX_PORT: ${MAIL_INBOX_PORT:-993}
       MAIL_INBOX_USERNAME: ${MAIL_INBOX_USERNAME:-}
       MAIL_INBOX_PASSWORD: ${MAIL_INBOX_PASSWORD:-}
+      MAIL_INBOX_SMTP_HOST: ${MAIL_INBOX_SMTP_HOST:-}
+      MAIL_INBOX_SMTP_PORT: ${MAIL_INBOX_SMTP_PORT:-465}
+      MAIL_INBOX_SENT_FOLDER: ${MAIL_INBOX_SENT_FOLDER:-Sent}
       # Propozycje AI we Wprowadzaniu danych; pusty klucz = propozycje tylko z kartoteki sklepu.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Modele AI: puste = domyślne z aplikacji (AiModels), wyjątki np. ASSISTANT=gemini-3.8-flash

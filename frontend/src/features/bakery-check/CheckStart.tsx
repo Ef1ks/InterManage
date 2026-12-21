@@ -186,6 +186,12 @@ export function CheckStart({ storeId }: { storeId: string }) {
                             .join(' · ')}
                         </span>
                       </span>
+                      {check.awaitingCorrections > 0 && (
+                        <span className="shrink-0 rounded-md bg-amber-200 px-1.5 py-0.5 text-xs font-medium text-amber-950 dark:bg-amber-900 dark:text-amber-50">
+                          czeka na korektę
+                          {check.awaitingCorrections > 1 ? ` (${check.awaitingCorrections})` : ''}
+                        </span>
+                      )}
                       <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                     </button>
                   </li>

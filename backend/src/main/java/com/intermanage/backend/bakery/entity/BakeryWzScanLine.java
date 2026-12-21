@@ -97,6 +97,12 @@ public class BakeryWzScanLine {
         this.assignedAt = Instant.now();
     }
 
+    /** Ta sama nazwa przypięta przez pracownika na innej pozycji: artykuł z zapamiętanej nazwy. */
+    public void remember(Product product) {
+        this.product = product;
+        this.source = BakeryScanMatch.REMEMBERED;
+    }
+
     /** Ponowny odczyt skanu: poprzednie pozycje zostają w bazie. */
     public void replace() {
         replacedAt = Instant.now();
