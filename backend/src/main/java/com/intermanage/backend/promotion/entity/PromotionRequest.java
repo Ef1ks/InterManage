@@ -16,7 +16,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
-/** Promocje z asystenta zatwierdzone jednym „Tak”: jedna operacja w Mercalys (opis w V294). */
+/** Promocje albo zmiany cen z asystenta zatwierdzone jednym „Tak”: jedno makro w Mercalys (opis w V294 i V308). */
 @Entity
 @Table(name = "promotion_requests")
 public class PromotionRequest {
@@ -33,6 +33,10 @@ public class PromotionRequest {
     /** Początek operacji; pusty = dzień makra. */
     @Column(name = "start_date", updatable = false)
     private LocalDate startDate;
+
+    /** Zmiana ceny zwykłej (taryfa bez Promo, od dziś), a nie promocja (V308). */
+    @Column(name = "price_change", nullable = false, updatable = false)
+    private boolean priceChange;
 
     @Column(name = "macro_job_id")
     private UUID macroJobId;
@@ -60,9 +64,10 @@ public class PromotionRequest {
     protected PromotionRequest() {
     }
 
-    public PromotionRequest(UUID storeId, LocalDate startDate, AppUser createdBy) {
+    public PromotionRequest(UUID storeId, LocalDate startDate, boolean priceChange, AppUser createdBy) {
         this.storeId = storeId;
         this.startDate = startDate;
+        this.priceChange = priceChange;
         this.createdBy = createdBy;
         this.createdAt = Instant.now();
     }
@@ -101,6 +106,10 @@ public class PromotionRequest {
 
     public LocalDate getStartDate() {
         return startDate;
+    }
+
+    public boolean isPriceChange() {
+        return priceChange;
     }
 
     public UUID getMacroJobId() {

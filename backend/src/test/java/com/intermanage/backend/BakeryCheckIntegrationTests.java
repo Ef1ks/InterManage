@@ -247,7 +247,7 @@ class BakeryCheckIntegrationTests {
                 .andExpect(jsonPath("$.wz[0].lines", hasSize(1)))
                 .andExpect(jsonPath("$.wz[0].lines[0].manual").value(true));
 
-        // Odczyt skanu: propozycja wraca, niczego nie zapisuje.
+        // Odczyt skanu: pozycje zostają przy skanie, ilości są tylko propozycją do tabeli.
         mvc.perform(multipart(url("/" + id + "/wz/" + wzId + "/scan")).file(new MockMultipartFile("file", "wz.png",
                                 "image/png", new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1}))
                         .with(request -> {
@@ -259,11 +259,45 @@ class BakeryCheckIntegrationTests {
         when(scanReader.read(any(), any(), any())).thenReturn(new BakeryScanReader.Reading("W1", day, List.of(
                 new BakeryScanReader.Line("KAJZERKA", new BigDecimal("12"), new BigDecimal("2"), null, 1),
                 new BakeryScanReader.Line("NIEZNANY", new BigDecimal("3"), null, null, 0))));
+        String read = mvc.perform(post(url("/" + id + "/wz/" + wzId + "/scan/read")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].article.productId").value(rollId))
+                .andExpect(jsonPath("$.lines[0].source").value("AI"))
+                .andExpect(jsonPath("$.lines[0].returnQuantity").value(2))
+                .andExpect(jsonPath("$.lines[1].article").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get(url("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.wz[0].lines", hasSize(1)))
+                .andExpect(jsonPath("$.wz[0].scanLines", hasSize(2)));
+
+        // Pozycja bez artykułu i błędne dopasowanie modelu: pracownik przypina je sam, a kolejny odczyt WZ tego
+        // dostawcy bierze zapamiętaną nazwę przed modelem (także „bez artykułu”).
+        String unknownLine = JsonPath.read(read, "$.lines[1].id");
+        String rollLine = JsonPath.read(read, "$.lines[0].id");
+        mvc.perform(put(url("/" + id + "/wz/" + wzId + "/scan/lines/" + unknownLine)).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"productId\":\"" + breadId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.article.productId").value(breadId))
+                .andExpect(jsonPath("$.source").value("MANUAL"));
+        mvc.perform(put(url("/" + id + "/wz/" + wzId + "/scan/lines/" + rollLine)).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"productId\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.article").doesNotExist());
+        when(scanReader.read(any(), any(), any())).thenReturn(new BakeryScanReader.Reading("W1", day, List.of(
+                new BakeryScanReader.Line("Kajzerka", new BigDecimal("10"), null, null, 1),
+                new BakeryScanReader.Line("NIEZNANY.", new BigDecimal("4"), null, null, 1))));
         mvc.perform(post(url("/" + id + "/wz/" + wzId + "/scan/read")).cookie(owner).with(csrf()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.lines[0].productId").value(rollId))
-                .andExpect(jsonPath("$.lines[0].returnQuantity").value(2))
-                .andExpect(jsonPath("$.lines[1].productId").doesNotExist());
+                .andExpect(jsonPath("$.lines[0].article").doesNotExist())
+                .andExpect(jsonPath("$.lines[0].source").value("REMEMBERED"))
+                .andExpect(jsonPath("$.lines[1].article.productId").value(breadId))
+                .andExpect(jsonPath("$.lines[1].source").value("REMEMBERED"));
+        mvc.perform(get(url("/" + id)).cookie(owner))
+                .andExpect(jsonPath("$.wz[0].scanLines", hasSize(2)))
+                .andExpect(jsonPath("$.wz[0].scanLines[1].quantity").value(4));
+        mvc.perform(put(url("/" + id + "/wz/" + wzId + "/scan/lines/" + unknownLine)).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"productId\":null}"))
+                .andExpect(status().isNotFound());
 
         // Usunięty WZ znika, „Przywróć” oddaje go z ilościami.
         mvc.perform(delete(url("/" + id + "/wz/" + wzId)).cookie(owner).with(csrf()))

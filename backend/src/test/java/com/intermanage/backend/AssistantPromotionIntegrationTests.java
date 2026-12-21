@@ -254,6 +254,49 @@ class AssistantPromotionIntegrationTests {
                 .andExpect(status().isNotFound());
     }
 
+    /** Zmiana ceny: taryfa sprzedaży od dziś bez Promo (makro ceny zwykłej), osobno od promocji z tego samego „Tak”. */
+    @Test
+    void priceChangeGoesToSalesTariffWithoutPromo() throws Exception {
+        String reply = changePrice(owner, "{\"code\":\"5900000000001\",\"price\":17.99}",
+                "{\"code\":\"61462143\",\"price\":16.49}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.promoProposals", hasSize(1)))
+                .andExpect(jsonPath("$.answer.promoProposals[0].promotion.itm8").value(BUTTER))
+                .andExpect(jsonPath("$.answer.promoProposals[0].promotion.dateTo").doesNotExist())
+                .andExpect(jsonPath("$.answer.promoProposals[0].promotion.regularPrice").value(16.49))
+                .andExpect(jsonPath("$.answer.promoProposals[0].promotion.warning").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        // Ta sama cena co obecna to błąd dla modelu, nie propozycja.
+        assertThat(lastContents().toString()).contains("już kosztuje 16,49 zł");
+        String proposal = JsonPath.read(reply, "$.answer.promoProposals[0].id");
+
+        String items = """
+                [{"proposalId":"%s","code":"%s","price":17.99},
+                 {"code":"61462143","price":11.54,"dateTo":"%s"}]""".formatted(proposal, BUTTER, end);
+        String created = create(owner, items, false).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(2)))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$[1].id");
+        assertThat(jobs()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select kind from agent_macro_jobs where id = ?::uuid", String.class,
+                jobOf(id))).isEqualTo("REGULAR_PRICE");
+        assertThat(macro(id)).contains("^a5900000000001{Enter}", "BanniereTarifVente_LnkAviso", "^a17,99{Tab}",
+                "chkZ4_Promo_CheckBox1|^nie$").doesNotContain("txdZ11_DateFin_TxtBox");
+        create(owner, items, false).andExpect(status().isConflict());
+
+        // „Ponów” po błędzie: to samo makro od nowa, a udane nie daje pliku cenówek promocji.
+        jdbc.update("update agent_macro_jobs set status = 'FAILED', finished_at = now() where id = ?::uuid",
+                jobOf(id));
+        act(owner, id, "retry").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("WAITING"));
+        UUID job = UUID.fromString(jobOf(id));
+        jdbc.update("update agent_macro_jobs set status = 'DONE', finished_at = now() where id = ?", job);
+        transaction.executeWithoutResult(status -> events.publishEvent(new AgentMacroService.MacroEnded(
+                UUID.fromString(storeId), job, AgentMacroKind.REGULAR_PRICE, AgentMacroStatus.DONE)));
+        conversation(owner, reply).andExpect(jsonPath("$.messages[1].promoProposals[0].request.status").value("DONE"));
+        act(owner, id, "cancel").andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("select labels_file_id is null from promotion_requests where id = ?::uuid",
+                Boolean.class, id)).isTrue();
+    }
+
     @Test
     void onlyManagerAndAboveSetPromotions() throws Exception {
         String items = "[{\"code\":\"61462142\",\"price\":11.54,\"dateTo\":\"" + end + "\"}]";
@@ -301,6 +344,14 @@ class AssistantPromotionIntegrationTests {
                 .formatted(String.join(",", items))),
                 response("{\"role\":\"model\",\"parts\":[{\"text\":\"Gotowe do zatwierdzenia.\"}]}"));
         return ask(who, "{\"question\":\"Chcę założyć promocję\"}");
+    }
+
+    private ResultActions changePrice(Cookie who, String... items) throws Exception {
+        when(model.generate(any())).thenReturn(response("""
+                {"role":"model","parts":[{"functionCall":{"name":"propose_price_changes","args":{"items":[%s]}}}]}"""
+                .formatted(String.join(",", items))),
+                response("{\"role\":\"model\",\"parts\":[{\"text\":\"Gotowe do zatwierdzenia.\"}]}"));
+        return ask(who, "{\"question\":\"Zmień cenę\"}");
     }
 
     private String item(String code, String price) {

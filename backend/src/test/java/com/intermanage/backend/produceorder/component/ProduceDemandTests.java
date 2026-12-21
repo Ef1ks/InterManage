@@ -13,6 +13,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.ToDoubleFunction;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +21,7 @@ import com.intermanage.backend.produceorder.component.ProduceDemand.Basis;
 import com.intermanage.backend.produceorder.component.ProduceDemand.Forecast;
 import com.intermanage.backend.produceorder.component.ProduceDemand.Key;
 import com.intermanage.backend.produceorder.component.ProduceDemand.StoreSales;
+import com.intermanage.backend.staff.component.ScheduleCalendar;
 
 /** Prognoza warzyw: poziom, dzień tygodnia, sezon, braki towaru, promocje i święta, na sprzedaży bez bazy. */
 class ProduceDemandTests {
@@ -195,6 +197,50 @@ class ProduceDemandTests {
                     LAST.minusDays(27).datesUntil(LAST.plusDays(1)).mapToDouble(truth::get).sum() / 4 - sold);
         }
         assertThat(modelError).isLessThan(averageError * 0.7);
+    }
+
+    @Test
+    void tradingSundaySellsLikePastTradingSundays() {
+        // Jak w 10023: zwykła niedziela dwa razy mocniejsza od dnia, w niedzielę handlową (otwarte sieci) 40% zwykłej.
+        LocalDate asOf = LocalDate.of(2026, 6, 20);
+        List<LocalDate> days = asOf.plusDays(1).datesUntil(asOf.plusDays(9)).toList();
+        ToDoubleFunction<LocalDate> pattern = day -> ScheduleCalendar.isTradingSunday(day) ? 0.8
+                : day.getDayOfWeek() == DayOfWeek.SUNDAY ? 2 : 1;
+        Map<Key, NavigableMap<LocalDate, Double>> kinds = new HashMap<>();
+        kinds.put(KIND, days(asOf.minusDays(450), asOf, day -> 10 * pattern.applyAsDouble(day)));
+        StoreSales own = new StoreSales(days(asOf.minusDays(450), asOf, day -> 1000 * pattern.applyAsDouble(day)), kinds,
+                Map.of());
+        Forecast forecast = new ProduceDemand(own, List.of(), asOf, days.getLast()).forecast(KIND, null, days);
+        LocalDate normal = LocalDate.of(2026, 6, 21);
+        LocalDate trading = LocalDate.of(2026, 6, 28);
+        assertThat(forecast.days().get(normal)).isCloseTo(20, within(2d));
+        assertThat(forecast.days().get(trading)).isCloseTo(8, within(1.5));
+        assertThat(forecast.days().get(LocalDate.of(2026, 6, 22))).isCloseTo(10, within(1.5));
+    }
+
+    @Test
+    void cheaperDaysAreDiscounts() {
+        NavigableMap<LocalDate, Double> prices = days(LAST.minusDays(60), LAST, day -> 16);
+        List<LocalDate> cut = LAST.minusDays(30).datesUntil(LAST.minusDays(24)).toList();
+        cut.forEach(day -> prices.put(day, 10d));
+        prices.put(LAST.minusDays(10), 14.5);
+        assertThat(ProduceDemand.discountDays(prices)).containsExactlyInAnyOrderElementsOf(cut);
+    }
+
+    @Test
+    void lastYearPriceCutIsNotSeason() {
+        // Rok temu w tym tygodniu kilogram był dużo tańszy i schodziło 4 razy więcej (papryka czerwona przed świętami
+        // 2025); w tym roku tej promocji nie ma, więc sezonu też nie.
+        Set<LocalDate> cut = WEEK.stream().map(day -> day.minusDays(364)).collect(Collectors.toSet());
+        Map<Key, NavigableMap<LocalDate, Double>> kinds = new HashMap<>();
+        kinds.put(KIND, days(LAST.minusDays(450), LAST, day -> cut.contains(day) ? 40 : 10));
+        NavigableMap<LocalDate, Double> department = days(LAST.minusDays(450), LAST, day -> 1000);
+        Forecast seen = new ProduceDemand(new StoreSales(department, kinds, Map.of()), List.of(), LAST, WEEK.getLast())
+                .forecast(KIND, null, WEEK);
+        Forecast discounted = new ProduceDemand(new StoreSales(department, kinds, Map.of(), Map.of(KIND, cut)), List.of(),
+                LAST, WEEK.getLast()).forecast(KIND, null, WEEK);
+        assertThat(seen.sum(WEEK)).isGreaterThan(7 * 10 * 1.3);
+        assertThat(discounted.sum(WEEK)).isCloseTo(70, within(7d));
     }
 
     @Test

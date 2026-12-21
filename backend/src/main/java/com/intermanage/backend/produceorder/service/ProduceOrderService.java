@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,7 +64,7 @@ import com.intermanage.backend.store.repository.StoreRepository;
 public class ProduceOrderService {
 
     private static final int MAX_DAYS = 14;
-    private static final int MAX_PAST_DAYS = 180;
+    private static final int MAX_PAST_DAYS = Integer.getInteger("bt.past", 180); // BACKTEST-TMP
     /** Zapas dat wokół odpowiednika rok temu na wygładzanie sezonu. */
     private static final int HISTORY_MARGIN = 6;
 
@@ -247,6 +248,7 @@ public class ProduceOrderService {
         Map<Key, NavigableMap<LocalDate, Double>> byKind = new HashMap<>();
         Map<String, Set<LocalDate>> promotions = new HashMap<>();
         Map<String, Set<LocalDate>> leaflets = new HashMap<>();
+        Map<Key, NavigableMap<LocalDate, Double>> prices = new HashMap<>();
         if (!articles.isEmpty()) {
             List<ProduceArticle> list = List.copyOf(articles.values());
             String[] itm8s = itm8s(list);
@@ -256,8 +258,13 @@ public class ProduceOrderService {
                     range.from(), range.to(), range.historyFrom(), range.historyTo())) {
                 department.merge(day.getSaleDate(), day.getGross().doubleValue(), Double::sum);
                 if (day.getQuantity().signum() > 0) {
-                    byKind.computeIfAbsent(new Key(day.getKind(), day.getKilograms()), key -> new TreeMap<>())
+                    Key key = new Key(day.getKind(), day.getKilograms());
+                    byKind.computeIfAbsent(key, any -> new TreeMap<>())
                             .put(day.getSaleDate(), day.getQuantity().doubleValue());
+                    if (day.getGross().signum() > 0) {
+                        prices.computeIfAbsent(key, any -> new TreeMap<>()).put(day.getSaleDate(),
+                                day.getGross().doubleValue() / day.getQuantity().doubleValue());
+                    }
                 }
             }
             department.values().removeIf(gross -> gross <= 0);
@@ -272,7 +279,9 @@ public class ProduceOrderService {
                 }
             }
         }
-        return new StoreData(articles, keys, new StoreSales(department, byKind, promotions), leaflets);
+        Map<Key, Set<LocalDate>> discounts = new HashMap<>();
+        prices.forEach((key, days) -> discounts.put(key, ProduceDemand.discountDays(days)));
+        return new StoreData(articles, keys, new StoreSales(department, byKind, promotions, discounts), leaflets);
     }
 
     /**
@@ -352,8 +361,11 @@ public class ProduceOrderService {
             this.beforeDays = stockDay == null ? List.of()
                     : openDays(storeId, max(asOf.plusDays(1), stockDay), deliveryDate.minusDays(1));
             this.finished = !lastSale.isBefore(coverDays.getLast());
+            NavigableMap<LocalDate, Double> department = new TreeMap<>();
+            sales.findDepartmentDays(storeId, asOf.minusDays(ProduceDemand.TRADING_SUNDAY_DAYS), asOf)
+                    .forEach(day -> department.put(day.getSaleDate(), day.getGross().doubleValue()));
             this.demand = new ProduceDemand(own.sales(), others.stream().map(StoreData::sales).toList(), asOf,
-                    coverDays.getLast());
+                    coverDays.getLast(), ProduceDemand.tradingSundayFactor(department, asOf));
             keys.addAll(own.keys().values());
             others.forEach(store -> keys.addAll(store.keys().values()));
 
@@ -492,7 +504,7 @@ public class ProduceOrderService {
                     finished ? scaled(actual(key, coverDays), 2) : null,
                     finished ? scaled(sum(issued, coverDays), 2) : null, kind.getShelfLifeDays(), kind.getNote(),
                     forecast.sellingStores(), List.copyOf(flags(kind, forecast, lossShare, stock)),
-                    articles(articles, order));
+                    articles(articles, order, forecast.promoFactor()));
         }
 
         /** Sprzedaż od dnia raportu ze stanami do dnia przed dostawą: znana i przewidywana. */
@@ -552,19 +564,20 @@ public class ProduceOrderService {
          * idą jednym wierszem z danymi aktywnego, ostatnio sprzedawanego, a sprzedaż i straty się sumują. Tylko w obrębie
          * rodzaju, bo krótkie kody sklepu bywają oddawane innym towarom.
          */
-        private List<ProduceOrderProposal.Article> articles(List<ProduceArticle> articles, BigDecimal order) {
-            double total = articles.stream().mapToDouble(this::recentQuantity).sum();
+        private List<ProduceOrderProposal.Article> articles(List<ProduceArticle> articles, BigDecimal order,
+                double promo) {
             Map<String, List<ProduceArticle>> groups = new LinkedHashMap<>();
             for (ProduceArticle article : articles) {
                 groups.computeIfAbsent(article.ean() != null ? "e" + article.ean() : "i" + article.itm8(),
                         any -> new ArrayList<>()).add(article);
             }
+            Map<List<ProduceArticle>, Double> weights = weights(groups.values(), promo);
+            double total = weights.values().stream().mapToDouble(Double::doubleValue).sum();
             List<ProduceOrderProposal.Article> result = new ArrayList<>();
             for (List<ProduceArticle> group : groups.values()) {
                 ProduceArticle article = group.stream().min(Comparator.comparing(ProduceArticle::active).reversed()
                         .thenComparing(this::lastSale, Comparator.nullsLast(Comparator.reverseOrder()))
                         .thenComparing(ProduceArticle::itm8)).orElseThrow();
-                double recent = 0;
                 double sold = 0;
                 double lossQuantity = 0;
                 LocalDate lastSale = null;
@@ -579,7 +592,6 @@ public class ProduceOrderService {
                         lastSale = lastSale == null || row.getLastSale().isAfter(lastSale) ? row.getLastSale()
                                 : lastSale;
                     }
-                    recent += recentQuantity(member);
                     lossQuantity += losses.getOrDefault(member.itm8(), Loss.NONE).quantity();
                     if (member.stock() != null) {
                         BigDecimal units = member.stock().multiply(member.factor())
@@ -595,17 +607,54 @@ public class ProduceOrderService {
                 }
                 sold = Math.max(sold, 0);
                 double factor = article.factor().doubleValue();
-                double share = total > 0 ? recent / total : 0;
+                double share = total > 0 ? weights.get(group) / total : 0;
                 result.add(new ProduceOrderProposal.Article(article.itm8(), article.name(), article.brand(),
                         article.weighed(), article.kilograms() && !article.weighed() ? article.factor() : null,
                         total > 0 ? OrderQuantity.round(order.doubleValue() * share / factor, article.weighed()) : null,
                         percent(share), lastSale, group.size() == 1 ? article.stock() : stock,
                         scaled(lossQuantity / factor, article.weighed() ? 2 : 0),
-                        sold + lossQuantity > 0 ? percent(lossQuantity / (sold + lossQuantity)) : null, promotion));
+                        sold + lossQuantity > 0 ? percent(lossQuantity / (sold + lossQuantity)) : null, promotion,
+                        isNew(group)));
             }
             result.sort(Comparator.comparing(ProduceOrderProposal.Article::share).reversed()
                     .thenComparing(ProduceOrderProposal.Article::name));
             return result;
+        }
+
+        /**
+         * Waga towaru w podziale zamówienia: sprzedaż z 14 dni, a towaru w promocji w dniach zamówienia razy mnożnik
+         * promocji rodzaju, bo klienci przechodzą na niego z pozostałych. Towar bez sprzedaży, ale w promocji albo nowy na
+         * stanie (pierwsza dostawa), dostaje tyle, co przeciętny sprzedawany towar rodzaju. Bez tego nowy pomidor
+         * karbowany w promocji dostał w 10023 (dostawa 19.12.2026) 0 kg, a cała ilość rodzaju poszła na stary. Mnożnik
+         * także dla towaru bez sprzedaży przesadzał (55% rodzaju przy promocji tylko w niedzielę); ten wariant był
+         * najlepszy z sześciu sprawdzonych na 30 dostawach 10023.
+         */
+        private Map<List<ProduceArticle>, Double> weights(Collection<List<ProduceArticle>> groups, double promo) {
+            Map<List<ProduceArticle>, Double> recent = new IdentityHashMap<>();
+            for (List<ProduceArticle> group : groups) {
+                recent.put(group, group.stream().mapToDouble(this::recentQuantity).sum());
+            }
+            double typical = recent.values().stream().mapToDouble(Double::doubleValue).filter(value -> value > 0)
+                    .average().orElse(0);
+            Map<List<ProduceArticle>, Double> weights = new IdentityHashMap<>();
+            for (List<ProduceArticle> group : groups) {
+                double weight = recent.get(group);
+                boolean promotion = group.stream().anyMatch(member -> promoted.contains(member.itm8()));
+                if (weight == 0 && (promotion || isNew(group))) {
+                    weight = typical;
+                } else if (promotion && promo > 1) {
+                    weight *= promo;
+                }
+                weights.put(group, weight);
+            }
+            return weights;
+        }
+
+        /** Towar, który jeszcze się nie sprzedawał, a jest aktywny i na stanie: zwykle pierwsza dostawa. */
+        private boolean isNew(List<ProduceArticle> group) {
+            return group.stream().noneMatch(ProduceArticle::sold) && group.stream().noneMatch(
+                    member -> articleSales.containsKey(member.itm8())) && group.stream().anyMatch(
+                            member -> member.active() && member.stock() != null && member.stock().signum() > 0);
         }
 
         private LocalDate lastSale(ProduceArticle article) {

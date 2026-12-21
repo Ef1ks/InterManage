@@ -9,6 +9,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.importguide.component.ReportSaveMacro;
 
@@ -129,6 +130,14 @@ public final class PromoEntryMacro {
 
     /** {@code start} pusty = zostaje dzisiejszy podpowiedziany przez Mercalys. */
     public static String build(String code, String name, LocalDate start, List<Item> items) {
+        return build(code, name, start, items, false);
+    }
+
+    /**
+     * {@code labelsAndTills}: po Powrót wydruk oczekujących etykiet i wysłanie cen na kasy (Ustaw promocje zdalnie), jak
+     * na końcu makra zmiany ceny; wymaga odtwarzacza jak oczekujące etykiety.
+     */
+    public static String build(String code, String name, LocalDate start, List<Item> items, boolean labelsAndTills) {
         LocalDate end = end(items);
         List<String> out = new ArrayList<>();
         out.add("# Wprowadzanie promocji " + code + ": " + items.size() + " art." + (start != null ? ", od " + start : ""));
@@ -146,6 +155,10 @@ public final class PromoEntryMacro {
         out.add(lateQuestion());
         out.add("WEBCLICK|" + WINDOW + "|" + BACK_BUTTON);
         out.add("WEBWAIT|" + WINDOW + "|" + CODE_FIELD + "||" + PAGE_TIMEOUT_MS);
+        if (labelsAndTills) {
+            out.add(PendingLabelsMacro.LABELS_LINE);
+            out.add(PendingLabelsMacro.TILLS_LINE);
+        }
         out.add("WINMIN|" + PROGRAM_WINDOW);
         return String.join("\r\n", out) + "\r\n";
     }

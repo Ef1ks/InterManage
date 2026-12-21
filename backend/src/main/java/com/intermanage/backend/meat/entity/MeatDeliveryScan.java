@@ -47,6 +47,31 @@ public class MeatDeliveryScan {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** READING (AI czyta w tle), DONE, FAILED. */
+    @Column(nullable = false, length = 10)
+    private String status = DONE;
+
+    /** Odczyt w JSON ({@code MeatScanResult}) do sprawdzenia; tylko z odczytu w tle. */
+    @Column
+    private String result;
+
+    @Column(length = 500)
+    private String error;
+
+    @Column(name = "read_at")
+    private Instant readAt;
+
+    @Column(name = "dismissed_at")
+    private Instant dismissedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "dismissed_by")
+    private AppUser dismissedBy;
+
+    public static final String READING = "READING";
+    public static final String DONE = "DONE";
+    public static final String FAILED = "FAILED";
+
     protected MeatDeliveryScan() {
     }
 
@@ -82,5 +107,64 @@ public class MeatDeliveryScan {
 
     public byte[] getContent() {
         return content;
+    }
+
+    public AppUser getCreatedBy() {
+        return createdBy;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public String getResult() {
+        return result;
+    }
+
+    public String getError() {
+        return error;
+    }
+
+    public Instant getReadAt() {
+        return readAt;
+    }
+
+    public boolean isDismissed() {
+        return dismissedAt != null;
+    }
+
+    /** Czeka na odczyt w tle (nowy albo ponowiony). */
+    public void queue() {
+        status = READING;
+        error = null;
+        result = null;
+        readAt = null;
+    }
+
+    public void read(String json) {
+        status = DONE;
+        result = json;
+        error = null;
+        readAt = Instant.now();
+    }
+
+    public void fail(String message) {
+        status = FAILED;
+        error = message == null ? null : message.length() > 500 ? message.substring(0, 500) : message;
+        readAt = Instant.now();
+    }
+
+    public void dismiss(AppUser by) {
+        dismissedAt = Instant.now();
+        dismissedBy = by;
+    }
+
+    public void restore() {
+        dismissedAt = null;
+        dismissedBy = null;
     }
 }

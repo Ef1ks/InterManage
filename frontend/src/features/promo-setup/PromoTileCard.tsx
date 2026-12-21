@@ -2,6 +2,7 @@ import { Popover } from '@base-ui/react/popover'
 import {
   BadgePercentIcon,
   CalendarDaysIcon,
+  ClipboardCopyIcon,
   EraserIcon,
   FileOutputIcon,
   ListPlusIcon,
@@ -12,7 +13,7 @@ import {
   WandSparklesIcon,
   XIcon,
 } from 'lucide-react'
-import { type ClipboardEvent, type KeyboardEvent, useState } from 'react'
+import { type ClipboardEvent, type KeyboardEvent, type ReactNode, useState } from 'react'
 
 import { CopyButton } from '@/components/CopyButton'
 import { DateField } from '@/components/form'
@@ -21,9 +22,11 @@ import { Calendar } from '@/components/ui/calendar'
 import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { RemoteMacroButton } from '@/features/agent-macros/RemoteMacro'
 import { parseNumber } from '@/features/data-entry/grid-values'
 import { formatDocumentDate, formatMoney, formatPercent, formatPrice } from '@/features/documents/format'
 import { todayIso } from '@/lib/dates'
+import type { AgentComputer } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import type { InvoicePurchase, PromoMode, PromoRow, PromoTile } from '@/store/promoSetupDraftSlice'
 
@@ -66,6 +69,16 @@ type Props = {
   /** Tryb makra: powód, dla którego nie da się jeszcze ustawić promocji ({@code null} = można). */
   createBlocked?: string | null
   onCreate?: () => void
+  /**
+   * Tryb makra, sklep z komputerem z agentem: „Stwórz automatycznie” zleca makro na komputerze sklepu (z wydrukiem
+   * oczekujących etykiet i cenami na kasy), a makro do schowka zostaje jako „Kopiuj makro”.
+   */
+  remote?: {
+    computers: AgentComputer[]
+    busy: boolean
+    onRun: (agentId?: string) => void
+    status: ReactNode
+  }
   /** Tryb makra: makro od artykułu o tym numerze (od 0), gdy poprzednie stanęło na błędzie. */
   onResume?: (from: number) => void
   /** Tryb makra: wyczyszczenie wszystkich artykułów (z „Przywróć” w toaście). */
@@ -77,7 +90,8 @@ type Props = {
  * własny koniec, a koniec kafelka podpowiada go nowym artykułom. Enter i strzałki w cenie przechodzą między wierszami.
  */
 export function PromoTileCard(props: Props) {
-  const { variant, tile, tariff, levels, selected, canGenerate, onDates, onList, onTileDiscount, onRemove } = props
+  const { variant, tile, tariff, levels, selected, canGenerate, onDates, onList, onTileDiscount, onRemove, remote } =
+    props
   const macro = variant === 'macro'
   const periodError = tile.dateTo && !hasPeriod(tile) ? 'Koniec przed początkiem' : undefined
   const articleRows = tile.rows.filter((row) => row.article)
@@ -242,7 +256,29 @@ export function PromoTileCard(props: Props) {
             Wznów od…
           </Button>
         )}
-        {macro ? (
+        {macro && remote ? (
+          <>
+            <Button
+              variant="outline"
+              size="lg"
+              className={cn(!props.onResume && 'ml-auto')}
+              disabled={!props.onCreate || Boolean(props.createBlocked)}
+              title={props.createBlocked ?? 'Makro do schowka, do uruchomienia w Mercalys na tym komputerze (Alt+E)'}
+              onClick={props.onCreate}
+            >
+              <ClipboardCopyIcon />
+              Kopiuj makro
+            </Button>
+            <RemoteMacroButton
+              size="xl"
+              computers={remote.computers}
+              label="Stwórz automatycznie"
+              busy={remote.busy}
+              disabled={Boolean(props.createBlocked) || remote.busy}
+              onRun={remote.onRun}
+            />
+          </>
+        ) : macro ? (
           <Button
             size="lg"
             className={cn(!props.onResume && 'ml-auto')}
@@ -266,6 +302,7 @@ export function PromoTileCard(props: Props) {
           </Button>
         )}
       </div>
+      {macro && remote?.status}
       {macro && props.createBlocked && articleRows.length > 0 && (
         <p className="text-right text-xs text-muted-foreground">{props.createBlocked}</p>
       )}

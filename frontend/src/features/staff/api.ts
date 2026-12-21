@@ -25,10 +25,11 @@ export function useStaffStructure(storeId: string) {
   })
 }
 
-export function useStaffEmployees(storeId: string) {
+export function useStaffEmployees(storeId: string, enabled = true) {
   return useQuery({
     queryKey: staffKey(storeId, 'employees'),
     queryFn: () => api<StaffEmployee[]>(path(storeId, '/employees')),
+    enabled,
   })
 }
 

@@ -31,6 +31,95 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-21',
+    changes: [
+      {
+        kind: 'fixed',
+        area: 'Kolektor',
+        topic: 'Promocje z kolektora',
+        text: 'Po ustawieniu promocji z kolektora na komputerze sklepu od razu drukują się oczekujące etykiety, a ceny idą na kasy. Wcześniej po takich promocjach nic się nie drukowało i ceny nie trafiały na kasy.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Propozycja zamówienia warzyw wie o niedzielach handlowych: gdy otwarte są duże sieci, sklep sprzedaje dużo mniej niż w zwykłą niedzielę, a propozycja zamawiała wtedy nawet dwa razy za dużo. Zeszłoroczne promocje (np. tańsza papryka przed świętami) nie podnoszą już tegorocznej ilości, jakby to był sezon.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Towar w promocji i nowy towar z pierwszej dostawy dostają swoją część zamówienia rodzaju. Wcześniej nowy pomidor w promocji miał 0 kg, a cała ilość szła na stary. Nowy towar ma w szczegółach oznaczenie „nowy”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja piekarni',
+        text: 'Po odczycie skanu WZ pod przyciskami jest lista „Pozycje ze skanu”: przy każdej pozycji z dokumentu widać, do którego artykułu trafiła jej ilość. Pozycję bez artykułu albo przypisaną błędnie przypiszesz sam (z listy WZ, z kartoteki albo „Bez artykułu”), a ilość i zwrot przechodzą do właściwego artykułu. Wybór jest zapamiętywany dla dostawcy, więc przy następnym skanie jego WZ ta pozycja przypisze się sama. Lista zostaje przy skanie także po ponownym wejściu.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Zakup mięsa',
+        text: 'Zdjęcie WZ odczytuje się w tle: po zrobieniu zdjęcia od razu możesz fotografować następny dokument, a z galerii wybierzesz kilka naraz. Gotowe odczyty czekają na liście „Zdjęcia WZ” do sprawdzenia i zapisu, nieudany odczytasz ponownie albo odrzucisz (z „Przywróć”).',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zakup mięsa',
+        text: 'Nowa zakładka Ustawienia: wybierz czat sklepu albo grupę, na którą po każdym przesłanym dokumencie WZ pójdzie wiadomość z dostawcą, numerem, datą dostawy i liczbą pozycji.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Użytkownicy',
+        text: 'Rangę osoby w sklepie zmienisz z listy Użytkowników: „Zmień stanowisko” u pracownika sklepu albo „Przypisz stanowisko” u konta bez stanowiska. Ranga idzie za stanowiskiem, a przyciski widać tylko przy osobach niżej od Ciebie w hierarchii.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Ustaw promocje',
+        text: '„Stwórz automatycznie” ustawia promocje na wolnym komputerze sklepu, także z domu: po wpisaniu artykułów drukuje oczekujące etykiety i wysyła ceny na kasy. Makro do wklejenia w Mercalys jest dalej pod „Kopiuj makro”. Działa w sklepach z komputerem z ARetilo.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe dostawy',
+        text: 'Dostawa nie dostaje już sama faktury tylko dlatego, że to jedyna faktura dostawcy z tych dni, gdy to refaktura bazy albo gdy AI po porównaniu zdjęcia WZ uznało, że żadna faktura nie pasuje. Taka dostawa czeka na fakturę ze swoim numerem, wybór AI albo ręczne przypięcie.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Towary są podzielone na zakładki Warzywa i Mięso (a Inne, gdy przychodzą faktury z wszystkimi artykułami); po wejściu otwierają się Warzywa. Dostawy wczytane ponad tydzień temu akceptują się same.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Kontrola cen zakupów świeżych',
+        text: 'Zaakceptowana dostawa znika z tabeli od razu, bez odświeżania strony, a po zmianie cen tabela wczytuje się od nowa. Przyciski Cenówki i Ustaw sugerowane mają ten sam rozmiar co Zmień ceny. Różnica cen jest czerwona, gdy sprzedajemy poniżej ceny sugerowanej, a zielona, gdy powyżej (wcześniej odwrotnie).',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'MEA',
+        text: 'W formularzu MEA przy cenie zakupu CAD widać, o ile procent zakup MEA jest tańszy (na zielono) albo droższy (na czerwono). Rabat 0% przy cenie zakupu i cenie promocyjnej nie jest już pokazywany.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Oferty hurtowni',
+        text: 'Lista ofert zajmuje całą szerokość okna, więc wszystkie kolumny mieszczą się bez przewijania w bok, nazwy towarów nie są ściśnięte, a na szerokim ekranie widać też „Zakupy sklepów”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent zmienia ceny: „zmień cenę na 5,99” (też dla kilku kodów z tabeli albo o procent) pokazuje starą i nową cenę z marżą do zatwierdzenia. Po „Tak” komputer sklepu wpisuje nową cenę w taryfie sprzedaży od dziś, bez promocji, i wysyła ceny na kasy, a cenówki drukują się z oczekujących etykiet. Ceny zmienia Kierownik i wyższa ranga.',
+      },
+    ],
+  },
+  {
     date: '2026-12-20',
     changes: [
       {

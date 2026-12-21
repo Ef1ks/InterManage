@@ -1,5 +1,5 @@
 import { FileOutputIcon, MinusIcon, PlusIcon, TagsIcon, Trash2Icon, Undo2Icon, UsersIcon, XIcon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { type ComponentProps, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -74,10 +74,13 @@ export function PriceLabelsButton({
   storeId,
   open: openOutside,
   onOpenChange,
+  size,
 }: {
   storeId: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Rozmiar przycisku, gdy stoi obok większego przycisku głównego (np. „Zmień ceny”). */
+  size?: ComponentProps<typeof Button>['size']
 }) {
   const markdowns = usePriceMarkdowns(storeId)
   const [openInside, setOpenInside] = useState(false)
@@ -86,7 +89,7 @@ export function PriceLabelsButton({
   const waiting = (markdowns.data ?? []).filter((item) => item.labelsGeneratedAt === null).length
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button variant="outline" size={size} onClick={() => setOpen(true)}>
         <TagsIcon />
         Cenówki
         {waiting > 0 && (

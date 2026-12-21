@@ -131,7 +131,12 @@ public class StoreRoleService {
     /** Czy {@code actorId} zarządza kontem {@code targetId} w sklepie (stoi wyżej). */
     @Transactional(readOnly = true)
     public boolean canManage(UUID actorId, UUID storeId, AppUser target) {
-        Actor actor = actor(actorId, storeId);
+        return canManage(actor(actorId, storeId), storeId, target);
+    }
+
+    /** To samo dla wielu kont naraz: jedno {@link #actor} na całą listę. */
+    public boolean canManage(Actor actor, UUID storeId, AppUser target) {
+        UUID actorId = actor.user().getId();
         if (target.isOwner()) {
             return actor.owner();
         }

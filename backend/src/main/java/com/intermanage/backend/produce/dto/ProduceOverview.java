@@ -30,9 +30,10 @@ public record ProduceOverview(List<StoreRef> stores, List<Batch> batches) {
      * {@code promoTo}: trwająca promocja (cena katalogowa = {@code salePrice}); nowa cena takiego artykułu idzie makrem
      * ceny zwykłej, nie plikiem zmiany cen. {@code newArticle}: nowy artykuł z faktury (szkic), {@code itm8} jest
      * dopiero po imporcie kartoteki. {@code otherDeliveries}: ten sam artykuł w innych dostawach z 14 dni (artykuł jest
-     * w tabeli raz, w najnowszej dostawie), od najnowszej.
+     * w tabeli raz, w najnowszej dostawie), od najnowszej. {@code category}: zakładka VEGETABLES (warzywa), MEAT
+     * (mięso z lady) albo OTHER (inne artykuły dostawcy „z faktur”).
      */
-    public record Line(UUID id, int lineNo, String itm8, boolean newArticle, String ean, String name, String brand, BigDecimal quantity,
+    public record Line(UUID id, int lineNo, String itm8, boolean newArticle, String category, String ean, String name, String brand, BigDecimal quantity,
             BigDecimal purchaseNet, BigDecimal vatPercent, BigDecimal basePrice, BigDecimal suggestedPrice,
             BigDecimal loadedPrice, BigDecimal salePrice, BigDecimal promoPrice, LocalDate promoTo,
             List<StorePrice> stores, List<OtherDelivery> otherDeliveries) {

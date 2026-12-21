@@ -150,7 +150,7 @@ function Question({
 const DECLINED: { kind: QuestionKind; label: string; pending: (message: AssistantMessage) => boolean }[] = [
   {
     kind: 'PROMOTIONS',
-    label: 'promocje',
+    label: 'promocje i zmiany cen',
     pending: (message) => message.promoProposals.some((proposal) => !proposal.request),
   },
   {

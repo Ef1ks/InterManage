@@ -73,12 +73,13 @@ public record ProduceOrderProposal(boolean calendarReady, int newNames, LocalDat
     }
 
     /**
-     * Artykuł rodzaju: {@code quantity} to jego część zamówienia według sprzedaży z 14 dni, w jednostce sprzedaży
-     * artykułu (sztuki opakowań albo kg).
+     * Artykuł rodzaju: {@code quantity} to jego część zamówienia według sprzedaży z 14 dni (nowy towar jak przeciętny,
+     * towar w promocji razy jej mnożnik), w jednostce sprzedaży artykułu (sztuki opakowań albo kg). {@code fresh}: na
+     * stanie, a jeszcze się nie sprzedawał (pierwsza dostawa).
      */
     public record Article(String itm8, String name, String brand, boolean weighed, BigDecimal packKilograms,
             BigDecimal quantity, BigDecimal share, LocalDate lastSale, BigDecimal stock, BigDecimal lossQuantity,
-            BigDecimal lossPercent, boolean promotion) {
+            BigDecimal lossPercent, boolean promotion, boolean fresh) {
     }
 
     /** Podstawowy rodzaj w sezonie, którego nie sprzedaje żaden sklep, więc nie ma z czego policzyć ilości. */

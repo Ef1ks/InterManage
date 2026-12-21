@@ -8,7 +8,8 @@ import { SegmentedField } from '@/components/form'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { useNotifyPriceChange } from '@/features/agent-macros/api'
+import { useAgentComputers, useNotifyPriceChange } from '@/features/agent-macros/api'
+import { RemoteMacroStatus, useRemoteMacro } from '@/features/agent-macros/RemoteMacro'
 import { useCan } from '@/features/auth/api'
 import { CatalogListDialog } from '@/features/data-entry/CatalogListDialog'
 import { formatDocumentDate } from '@/features/documents/format'
@@ -71,6 +72,9 @@ const macroItems = (tile: PromoTile) =>
   }))
 import { PromoTileCard } from './PromoTileCard'
 
+/** Początek tytułu zlecenia z serwera (`AgentMacroService.promoEntry`): po nim wraca stan po odświeżeniu strony. */
+const REMOTE_TITLE = 'Ustaw promocje ('
+
 const PRO_COPY = {
   description:
     'Jeden plik na każdą promocję: EAN-y artykułów z kartoteki i ceny promocji. Przy wczytaniu pliku w programie sklepu wpisz jego kod taryfy. Razem z nimi zapisze się plik etykiet PRO_PRO_FOR_67: po jednej na każdy artykuł z plików.',
@@ -132,6 +136,12 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
   const addMarkdowns = useAddPriceMarkdowns(store.id)
   // Ceny w Mercalys zmieni makro ze Schowka: odliczanie do oczekujących etykiet i wysłania na kasy (błąd nie przeszkadza).
   const notifyPriceChange = useNotifyPriceChange(store.id)
+  // Sklep z komputerem z agentem: „Stwórz automatycznie” ustawia promocje zdalnie, z etykietami i cenami na kasy.
+  const canRunRemotely = useCan('DATA_ENTRY', 'EDIT')
+  const { data: computers = [] } = useAgentComputers(store.id, canRunRemotely && macro)
+  const remote = useRemoteMacro(store.id, {
+    matches: (job) => job.kind === 'PROMO_ENTRY' && job.title.startsWith(REMOTE_TITLE),
+  })
 
   const canSeeSales = useCan('SALES')
   const canSeeInventory = useCan('INVENTORY')
@@ -372,6 +382,30 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
   }
 
   /**
+   * Tryb makra na komputerze sklepu: serwer składa to samo makro, a na końcu drukuje oczekujące etykiety i wysyła ceny
+   * na kasy. Kod operacji jak przy kopiowaniu: nowe cyfry przy każdym zleceniu.
+   */
+  const runRemote = async (tile: PromoTile, agentId?: string) => {
+    const items = macroItems(tile)
+    const operation = randomOperation()
+    const code = tileTariff({ ...draft, operation }, tile)
+    const today = todayIso()
+    const start = macroStartOf(tile, today)
+    const latest = draftsOf(mode)[store.id] ?? draft
+    setDraft({ ...latest, operation })
+    addToLabels(tile.rows.flatMap((row) => (row.dateTo ? [{ row, validFrom: start, validTo: row.dateTo }] : [])))
+    const result = await remote.run({
+      macro: 'promo-entry',
+      code,
+      start: start > today ? start : today,
+      items,
+      agentId,
+    })
+    if (result?.status === 'DONE') toast.success(`Promocje są w Mercalys: ${items.length} art., operacja ${code}`)
+    else if (result?.status === 'FAILED') toast.error('Makro nie ustawiło wszystkich promocji')
+  }
+
+  /**
    * Artykuły promocji na listę cenówek z Magazynu, ale raz: wiersz pamięta, z czym już na nią trafił, więc kolejne
    * kopiowanie makra albo zapis plików .PRO dodaje tylko zmienione. Szkic artykułu (bez ITM8) czeka na raport kartoteki.
    */
@@ -576,6 +610,23 @@ function StorePromoSetup({ store, mode }: { store: StoreSummary; mode: PromoMode
                 tile={{ ...tile, dateFrom: macroStartOf(tile, todayIso()) }}
                 createBlocked={macroBlocked({ ...tile, dateFrom: macroStartOf(tile, todayIso()) })}
                 onCreate={() => void copyMacro(tile)}
+                remote={
+                  canRunRemotely && computers.length > 0
+                    ? {
+                        computers,
+                        busy: remote.busy,
+                        onRun: (agentId) => void runRemote(tile, agentId),
+                        status: remote.job && (
+                          <RemoteMacroStatus
+                            job={remote.job}
+                            onCancel={remote.cancel}
+                            onClose={remote.close}
+                            onResume={remote.resume}
+                          />
+                        ),
+                      }
+                    : undefined
+                }
                 onResume={(from) => void copyResumeMacro(tile, from)}
                 onClear={clear}
                 onInvoice={() => setInvoiceOpen(true)}

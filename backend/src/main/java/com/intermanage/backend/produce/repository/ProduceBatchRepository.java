@@ -24,4 +24,10 @@ public interface ProduceBatchRepository extends JpaRepository<ProduceBatch, UUID
             where b.storeId = :storeId and b.createdAt >= :since
             order by b.createdAt desc""")
     List<ProduceBatch> findRecent(UUID storeId, Instant since);
+
+    /** Niezaakceptowane dostawy wszystkich sklepów wczytane między {@code since} a {@code before}. */
+    @Query("""
+            select b from ProduceBatch b
+            where b.acceptedAt is null and b.createdAt < :before and b.createdAt >= :since""")
+    List<ProduceBatch> findUnacceptedBefore(Instant before, Instant since);
 }

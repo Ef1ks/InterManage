@@ -9,6 +9,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.common.component.MacroSteps;
 import com.intermanage.backend.promotion.component.PromoEntryMacro;
 
@@ -78,6 +79,24 @@ class MacroStepsTests {
                 .endsWith("#ENDSTEPS\r\n" + macro.substring(macro.indexOf("#ENDSTEPS\r\n") + "#ENDSTEPS\r\n".length()));
         assertThat(MacroSteps.count(resumed)).isEqualTo(1);
         assertThat(PromoEntryMacro.code(resumed)).isEqualTo("123401");
+    }
+
+    @Test
+    void promotionFromSetupPrintsPendingLabelsAndSendsTillsAlsoAfterResume() {
+        LocalDate end = LocalDate.of(2026, 12, 31);
+        String macro = PromoEntryMacro.build("567801", "21-31", LocalDate.of(2026, 12, 21), List.of(
+                new PromoEntryMacro.Item("5900000000011", new BigDecimal("4.99"), end, "1"),
+                new PromoEntryMacro.Item("5900000000028", new BigDecimal("2.49"), end, "2")), true);
+        // Po Powrót do nagłówka operacji: etykiety, kasy i Mercalys na pasek zadań.
+        assertThat(macro.indexOf("btnB1_Retour_LnkBouton")).isLessThan(macro.indexOf(PendingLabelsMacro.LABELS_LINE));
+        assertThat(macro).contains(PendingLabelsMacro.LABELS_LINE + "\r\n" + PendingLabelsMacro.TILLS_LINE
+                + "\r\nWINMIN|");
+        assertThat(PromoEntryMacro.resume(macro, 1)).contains(PendingLabelsMacro.LABELS_LINE,
+                PendingLabelsMacro.TILLS_LINE);
+        // Kolektor i asystent: bez zmian, etykiety i kasy robi potem automat.
+        assertThat(PromoEntryMacro.build("567801", "21-31", null, List.of(
+                new PromoEntryMacro.Item("5900000000011", new BigDecimal("4.99"), end, "1"))))
+                .doesNotContain(PendingLabelsMacro.LABELS_LINE, PendingLabelsMacro.TILLS_LINE);
     }
 
     @Test

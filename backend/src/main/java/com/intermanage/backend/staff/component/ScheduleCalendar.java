@@ -84,6 +84,32 @@ public final class ScheduleCalendar {
         return Set.of(last, last.minusWeeks(1), last.minusWeeks(2));
     }
 
+    /**
+     * Niedziela handlowa (art. 6 ust. 1): ostatnia niedziela stycznia, kwietnia, czerwca i sierpnia, niedziela przed
+     * Wielkanocą i niedziele przed Wigilią (od 2025 trzy, wcześniej dwie). Wtedy otwarte są też duże sieci, więc nasze
+     * sklepy sprzedają mniej niż w zwykłą niedzielę.
+     */
+    public static boolean isTradingSunday(LocalDate day) {
+        if (!isSunday(day) || isClosed(day)) {
+            return false;
+        }
+        if (day.equals(easter(day.getYear()).minusWeeks(1))) {
+            return true;
+        }
+        Month month = day.getMonth();
+        if ((month == Month.JANUARY || month == Month.APRIL || month == Month.JUNE || month == Month.AUGUST)
+                && day.plusWeeks(1).getMonth() != month) {
+            return true;
+        }
+        if (month != Month.DECEMBER) {
+            return false;
+        }
+        Set<LocalDate> beforeChristmas = sundaysBeforeChristmas(day.getYear());
+        LocalDate first = LocalDate.of(day.getYear(), Month.DECEMBER, 24).with(TemporalAdjusters.previous(DayOfWeek.SUNDAY))
+                .minusWeeks(2);
+        return beforeChristmas.contains(day) && (day.getYear() >= 2025 || !day.equals(first));
+    }
+
     /** Święto, także w niedzielę. Zwykłe niedziele sklep ma czynne. */
     public static boolean isClosed(LocalDate day) {
         return holiday(day) != null;

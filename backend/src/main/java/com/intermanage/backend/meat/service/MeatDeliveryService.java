@@ -99,14 +99,16 @@ public class MeatDeliveryService {
     private final KsefInvoiceService ksefInvoices;
     private final ProductRepository products;
     private final DeliveryIntakeService intake;
+    private final MeatPurchaseSettingsService notifier;
 
     public MeatDeliveryService(MeatDeliveryRepository deliveries, MeatDeliveryScanRepository scans,
             MeatSupplierMarkRepository marks, MeatProductLinkRepository links, MeatCatalogRepository catalog,
             SupplierRepository suppliers, StoreRepository stores, AppUserRepository users, MeatScanReader reader,
             MeatMapper mapper, PlatformTransactionManager transactionManager, MeatSupplierNumberRepository numbers,
             DataEntryService dataEntry, KsefInvoiceService ksefInvoices, ProductRepository products,
-            DeliveryIntakeService intake) {
+            DeliveryIntakeService intake, MeatPurchaseSettingsService notifier) {
         this.intake = intake;
+        this.notifier = notifier;
         this.numbers = numbers;
         this.dataEntry = dataEntry;
         this.ksefInvoices = ksefInvoices;
@@ -313,21 +315,15 @@ public class MeatDeliveryService {
         byte[] content = ScanFiles.content(file);
         String contentType = ScanFiles.contentType(content);
         if (contentType == null) {
-            throw ApiException.badRequest("Wgraj zdjęcie (JPG, PNG, WEBP) albo PDF dokumentu");
+            throw ApiException.badRequest(UNSUPPORTED_FILE);
         }
         Catalog lists = transaction.execute(status -> catalog(storeId));
         MeatScanReader.Reading reading;
         AiUsageMeter.Scope usage = AiUsageMeter.scope(storeId, userId);
         try {
-            reading = AiUsageMeter.call(usage,
-                    () -> reader.read(content, contentType, lists.articleLabels(), lists.supplierLabels()));
+            reading = readModel(usage, content, contentType, lists);
         } catch (MeatScanReader.Unavailable e) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Nie udało się odczytać dokumentu: " + e.getMessage() + ". Spróbuj ponownie za chwilę.");
-        } catch (RuntimeException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, unavailable(e));
         }
         MeatScanResult result = transaction.execute(status -> {
             MeatDeliveryScan scan = scans.save(new MeatDeliveryScan(storeId, ScanFiles.fileName(file, contentType),
@@ -335,7 +331,62 @@ public class MeatDeliveryService {
             return result(storeId, scan, reading, usage.summary(), lists);
         });
         toIntake(storeId, result, content, reading, userId);
+        notifier.scanned(storeId, userId, result);
         return result;
+    }
+
+    static final String UNSUPPORTED_FILE = "Wgraj zdjęcie (JPG, PNG, WEBP) albo PDF dokumentu";
+
+    static String unavailable(MeatScanReader.Unavailable e) {
+        return "Nie udało się odczytać dokumentu: " + e.getMessage() + ". Spróbuj ponownie za chwilę.";
+    }
+
+    /**
+     * Odczyt zapisanego już skanu (kolejka w tle, {@link MeatScanQueueService}): to samo co {@link #scan}, bez
+     * zapisu pliku. {@link MeatScanReader.Unavailable} przechodzi dalej.
+     */
+    MeatScanResult readStored(UUID scanId) {
+        MeatDeliveryScan scan = scans.findById(scanId).orElseThrow();
+        UUID storeId = scan.getStoreId();
+        UUID userId = transaction.execute(status -> {
+            MeatDeliveryScan fresh = scans.findById(scanId).orElseThrow();
+            return fresh.getCreatedBy() == null ? null : fresh.getCreatedBy().getId();
+        });
+        Catalog lists = transaction.execute(status -> catalog(storeId));
+        AiUsageMeter.Scope usage = AiUsageMeter.scope(storeId, userId);
+        MeatScanReader.Reading reading = readModel(usage, scan.getContent(), scan.getContentType(), lists);
+        MeatScanResult result = transaction.execute(status -> result(storeId, scan, reading, usage.summary(), lists));
+        toIntake(storeId, result, scan.getContent(), reading, userId);
+        return result;
+    }
+
+    private MeatScanReader.Reading readModel(AiUsageMeter.Scope usage, byte[] content, String contentType,
+            Catalog lists) {
+        try {
+            return AiUsageMeter.call(usage,
+                    () -> reader.read(content, contentType, lists.articleLabels(), lists.supplierLabels()));
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Wynik odczytu sprzed chwili z aktualnym duplikatem: między odczytem w tle a otwarciem ktoś mógł już wprowadzić
+     * ten dokument.
+     */
+    @Transactional(readOnly = true)
+    public MeatScanResult refreshDuplicate(UUID storeId, MeatScanResult result) {
+        if (result.supplier() == null || result.documentNumber() == null) {
+            return result;
+        }
+        UUID duplicateId = deliveries.findActiveDocument(storeId, result.supplier().id(), result.documentNumber(), null)
+                .map(MeatDelivery::getId).orElse(null);
+        return new MeatScanResult(result.scanId(), result.contentType(), result.supplier(), result.supplierMatch(),
+                result.readSupplierName(), result.readNip(), result.readBdo(), result.readVetNumber(),
+                result.documentNumber(), result.deliveryDate(), duplicateId, result.lines(), result.usage(),
+                result.ksefInvoiceId());
     }
 
     /**

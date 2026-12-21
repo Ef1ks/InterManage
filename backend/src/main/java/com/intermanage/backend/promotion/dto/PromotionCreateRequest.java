@@ -12,7 +12,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
- * „Tak, załóż” pod promocjami z asystenta (cenę i okres sprawdza serwis). {@code confirmed}: osoba potwierdziła
+ * „Tak, załóż” pod promocjami i zmianami cen z asystenta (cenę i okres sprawdza serwis). {@code confirmed}: osoba potwierdziła
  * artykuły z ostrzeżeniem (za niska albo nieznana marża, cena nie niższa od zwykłej); bez tego serwer odmawia.
  */
 public record PromotionCreateRequest(
@@ -20,12 +20,12 @@ public record PromotionCreateRequest(
         List<@Valid Item> items,
         boolean confirmed) {
 
-    /** {@code dateFrom} pusta = od dziś. */
+    /** {@code dateFrom} pusta = od dziś; {@code dateTo} pusta = zmiana ceny zwykłej od dziś, bez końca. */
     public record Item(
             UUID proposalId,
             @NotBlank(message = "Podaj artykuł") @Size(max = 14, message = "Kod ma najwyżej 14 cyfr") String code,
             @NotNull(message = "Podaj cenę") BigDecimal price,
             LocalDate dateFrom,
-            @NotNull(message = "Podaj ostatni dzień promocji") LocalDate dateTo) {
+            LocalDate dateTo) {
     }
 }

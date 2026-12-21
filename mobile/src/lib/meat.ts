@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
 
-import { api, filePart } from './api'
+import { api, ApiError, filePart } from './api'
 import type { PickedImage } from './chat-images'
 
 // Typy jak w frontend/src/lib/types.ts (Meat…), tylko to, czego używa telefon.
@@ -43,6 +44,21 @@ export type MeatScanResult = {
     match: MeatLineMatch
     noArticle: boolean
   }[]
+}
+
+/** Zdjęcie WZ w kolejce odczytu na serwerze. */
+export type MeatScanJob = {
+  scanId: string
+  status: 'READING' | 'DONE' | 'FAILED'
+  contentType: string
+  createdAt: string
+  error: string | null
+  supplierName: string | null
+  documentNumber: string | null
+  deliveryDate: string | null
+  lineCount: number
+  duplicateId: string | null
+  dismissed: boolean
 }
 
 export type MeatDelivery = {
@@ -126,13 +142,14 @@ export type MeatDeliveryForm = {
 const meatKey = (storeId: string) => ['stores', storeId, 'meat'] as const
 const path = (storeId: string) => `/stores/${storeId}/meat-deliveries`
 
-/** Odczyt zdjęcia trzymany w pamięci zapytań, żeby dostał go ekran dokumentu. */
-export const scanKey = (storeId: string, scanId: string) => [...meatKey(storeId), 'scan', scanId] as const
+const queueKey = (storeId: string) => [...meatKey(storeId), 'scans'] as const
 
 export const scanImagePath = (storeId: string, scanId: string) => `/api${path(storeId)}/scans/${scanId}`
 
-/** AI czyta dokument kilka do kilkunastu sekund, przy przeciążeniu modelu dłużej. */
-const SCAN_TIMEOUT_MS = 150_000
+/** Samo wysłanie zdjęcia (odczyt idzie potem w tle na serwerze); wolne łącze sklepu, więc z zapasem. */
+const UPLOAD_TIMEOUT_MS = 90_000
+/** Jak często sprawdzać kolejkę, póki AI coś czyta (kilka do kilkunastu sekund na dokument). */
+const QUEUE_POLL_MS = 3_000
 
 /** Cena z pola: przecinek albo kropka, najwyżej 4 miejsca po przecinku, więcej niż zero. */
 export function parsePrice(raw: string): number | null {
@@ -178,27 +195,112 @@ export function useMeatReport(storeId: string, from: string, to: string, mode: M
   })
 }
 
-/** Zdjęcie WZ: serwer zapisuje skan i oddaje odczyt; dokument powstaje dopiero po sprawdzeniu. */
-export function useScanMeatDocument(storeId: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (photo: PickedImage) => {
-      const form = new FormData()
-      form.append('file', filePart(photo.uri, photo.name, photo.type))
-      return api<MeatScanResult>(`${path(storeId)}/scan`, { method: 'POST', form, timeoutMs: SCAN_TIMEOUT_MS })
-    },
-    onSuccess: (result) => {
-      if (result.scanId) queryClient.setQueryData(scanKey(storeId, result.scanId), result)
-    },
+/**
+ * Moja kolejka odczytów na serwerze: czytane, gotowe do sprawdzenia i nieudane. Odświeża się co kilka sekund, póki
+ * któreś zdjęcie jest jeszcze czytane.
+ */
+export function useMeatScanQueue(storeId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queueKey(storeId),
+    queryFn: () => api<MeatScanJob[]>(`${path(storeId)}/scans`),
+    enabled: enabled && storeId !== '',
+    refetchInterval: (query) => (query.state.data?.some((job) => job.status === 'READING') ? QUEUE_POLL_MS : false),
   })
+}
+
+/** Gotowy odczyt do sprawdzenia na ekranie dokumentu (z aktualnym duplikatem). */
+export function useMeatScanResult(storeId: string, scanId: string | undefined) {
+  return useQuery({
+    queryKey: [...queueKey(storeId), 'result', scanId],
+    queryFn: () => api<MeatScanResult>(`${path(storeId)}/scans/${scanId}/result`),
+    enabled: scanId !== undefined && storeId !== '',
+    // Formularz bierze odczyt raz; ponowne pobranie w tle nic by nie zmieniło.
+    staleTime: Infinity,
+  })
+}
+
+export function useMeatScanActions(storeId: string) {
+  const queryClient = useQueryClient()
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: queueKey(storeId) })
+  return {
+    retry: useMutation({
+      mutationFn: (scanId: string) => api<MeatScanJob>(`${path(storeId)}/scans/${scanId}/retry`, { method: 'POST' }),
+      onSuccess,
+    }),
+    dismiss: useMutation({
+      mutationFn: (scanId: string) => api<MeatScanJob>(`${path(storeId)}/scans/${scanId}`, { method: 'DELETE' }),
+      onSuccess,
+    }),
+    restore: useMutation({
+      mutationFn: (scanId: string) => api<MeatScanJob>(`${path(storeId)}/scans/${scanId}/restore`, { method: 'POST' }),
+      onSuccess,
+    }),
+  }
+}
+
+/** Zdjęcie wysyłane na serwer: wysyłki idą równolegle, a w tym czasie można robić kolejne zdjęcia. */
+export type MeatUpload = { key: string; storeId: string; photo: PickedImage; error: string | null }
+
+let uploads: MeatUpload[] = []
+let uploadNumber = 0
+const uploadListeners = new Set<() => void>()
+
+function setUploads(next: MeatUpload[]) {
+  uploads = next
+  uploadListeners.forEach((listener) => listener())
+}
+
+/** Wysyłane zdjęcia; lista żyje poza ekranem, więc wyjście z niego nie gubi wysyłki. */
+export function useMeatUploads(storeId: string) {
+  const all = useSyncExternalStore(
+    (listener) => {
+      uploadListeners.add(listener)
+      return () => uploadListeners.delete(listener)
+    },
+    () => uploads,
+  )
+  return all.filter((upload) => upload.storeId === storeId)
+}
+
+async function send(queryClient: QueryClient, upload: MeatUpload) {
+  try {
+    const form = new FormData()
+    form.append('file', filePart(upload.photo.uri, upload.photo.name, upload.photo.type))
+    await api<MeatScanJob>(`${path(upload.storeId)}/scans`, { method: 'POST', form, timeoutMs: UPLOAD_TIMEOUT_MS })
+    setUploads(uploads.filter((item) => item.key !== upload.key))
+    await queryClient.invalidateQueries({ queryKey: queueKey(upload.storeId) })
+  } catch (e) {
+    const message = e instanceof ApiError ? e.message : 'Nie udało się wysłać zdjęcia. Sprawdź połączenie.'
+    setUploads(uploads.map((item) => (item.key === upload.key ? { ...item, error: message } : item)))
+  }
+}
+
+/** Wysyła zdjęcia w tle i od razu wraca. */
+export function uploadMeatScans(queryClient: QueryClient, storeId: string, photos: PickedImage[]) {
+  const added = photos.map((photo) => ({ key: `wz-${++uploadNumber}`, storeId, photo, error: null }))
+  setUploads([...added, ...uploads])
+  added.forEach((upload) => void send(queryClient, upload))
+}
+
+export function retryMeatUpload(queryClient: QueryClient, key: string) {
+  const upload = uploads.find((item) => item.key === key)
+  if (!upload) return
+  const again = { ...upload, error: null }
+  setUploads(uploads.map((item) => (item.key === key ? again : item)))
+  void send(queryClient, again)
+}
+
+/** Niewysłane zdjęcie z telefonu (na serwerze go nie ma). */
+export function dropMeatUpload(key: string) {
+  setUploads(uploads.filter((item) => item.key !== key))
 }
 
 export function useMeatActions(storeId: string) {
   const queryClient = useQueryClient()
-  // Dokument zmienia listę i porównanie; odczyty zdjęć i lista artykułów zostają.
+  // Dokument zmienia listę, porównanie i kolejkę zdjęć (zapisany schodzi z kolejki); lista artykułów zostaje.
   const onSuccess = () =>
     Promise.all(
-      ['deliveries', 'delivery', 'report'].map((part) =>
+      ['deliveries', 'delivery', 'report', 'scans'].map((part) =>
         queryClient.invalidateQueries({ queryKey: [...meatKey(storeId), part] }),
       ),
     )

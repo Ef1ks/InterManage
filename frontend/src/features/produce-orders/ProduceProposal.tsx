@@ -595,6 +595,14 @@ function Details({
                           promocja
                         </span>
                       )}
+                      {article.fresh && (
+                        <span
+                          title="Pierwsza dostawa, jeszcze bez sprzedaży: dostaje tyle, co przeciętny towar rodzaju."
+                          className="rounded-md bg-sky-200 px-1.5 text-xs font-medium text-sky-950 dark:bg-sky-500/35 dark:text-sky-50"
+                        >
+                          nowy
+                        </span>
+                      )}
                     </span>
                     <span className="text-xs text-muted-foreground tabular-nums">
                       {article.itm8.replace(/^0+/, '')}
@@ -615,7 +623,7 @@ function Details({
                     </td>
                   )}
                   <td className="py-1.5 pl-3 text-right whitespace-nowrap tabular-nums">
-                    {article.lastSale ? formatDocumentDate(article.lastSale) : 'dawno'}
+                    {article.lastSale ? formatDocumentDate(article.lastSale) : article.fresh ? 'jeszcze nie' : 'dawno'}
                   </td>
                 </tr>
               ))}

@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
@@ -18,10 +17,10 @@ import {
   parsePrice,
   priceText,
   scanImagePath,
-  scanKey,
   useMeatActions,
   useMeatArticles,
   useMeatDelivery,
+  useMeatScanResult,
   type MeatArticle,
   type MeatDelivery,
   type MeatLineMatch,
@@ -112,19 +111,15 @@ const fromDelivery = (delivery: MeatDelivery): Draft => ({
 const showsName = (line: EditorLine) => !line.manual || line.articleId === NO_ARTICLE
 
 /**
- * Dokument WZ: nowy ze zdjęcia (`scan`, odczyt czeka w pamięci), wpisany ręcznie albo zapisany (`id`). Ten sam zapis
+ * Dokument WZ: nowy ze zdjęcia (`scan`, odczyt z kolejki na serwerze), wpisany ręcznie albo zapisany (`id`). Ten sam zapis
  * co w przeglądarce, więc przypisania artykułów i znaki dostawcy uczą się tak samo.
  */
 export default function MeatDocumentScreen() {
   const { store } = useAuth()
   const params = useLocalSearchParams<{ id?: string; scan?: string }>()
-  const queryClient = useQueryClient()
   const storeId = store?.id ?? ''
   const delivery = useMeatDelivery(storeId, store && params.id ? params.id : undefined)
-  // Odczyt bierzemy raz: pamięć zapytań sprząta go po kilku minutach, a formularz ma go już u siebie.
-  const [scan] = useState(() =>
-    params.scan ? (queryClient.getQueryData<MeatScanResult>(scanKey(storeId, params.scan)) ?? null) : null,
-  )
+  const scan = useMeatScanResult(storeId, params.id ? undefined : params.scan)
 
   if (!store) return <Loading />
   if (params.id) {
@@ -141,15 +136,21 @@ export default function MeatDocumentScreen() {
     }
     return <Editor key={delivery.data.id} storeId={storeId} scan={null} saved={delivery.data} />
   }
-  if (params.scan && !scan) {
-    return (
-      <View style={{ padding: 20, gap: 12 }}>
-        <ErrorText>Odczyt zdjęcia wygasł. Zrób zdjęcie dokumentu jeszcze raz.</ErrorText>
-        <Button title="Wróć" variant="secondary" onPress={() => router.back()} />
-      </View>
-    )
+  if (params.scan) {
+    if (scan.isPending) return <Loading />
+    if (scan.isError) {
+      return (
+        <View style={{ padding: 20, gap: 12 }}>
+          <ErrorText>
+            {scan.error instanceof ApiError ? scan.error.message : 'Nie udało się wczytać odczytu zdjęcia.'}
+          </ErrorText>
+          <Button title="Wróć" variant="secondary" onPress={() => router.back()} />
+        </View>
+      )
+    }
+    return <Editor key={params.scan} storeId={storeId} scan={scan.data} saved={null} />
   }
-  return <Editor storeId={storeId} scan={scan} saved={null} />
+  return <Editor storeId={storeId} scan={null} saved={null} />
 }
 
 function Editor({

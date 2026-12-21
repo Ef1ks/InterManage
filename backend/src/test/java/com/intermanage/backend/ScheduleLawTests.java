@@ -46,6 +46,22 @@ class ScheduleLawTests {
     }
 
     @Test
+    void tradingSundaysFromTheAct() {
+        // Te same niedziele, w które sprzedaż sklepu 10023 spadała o połowę.
+        List<LocalDate> trading = LocalDate.of(2025, 1, 1).datesUntil(LocalDate.of(2027, 1, 1))
+                .filter(ScheduleCalendar::isTradingSunday).toList();
+        assertThat(trading).containsExactly(LocalDate.of(2025, 1, 26), LocalDate.of(2025, 4, 13),
+                LocalDate.of(2025, 4, 27), LocalDate.of(2025, 6, 29), LocalDate.of(2025, 8, 31),
+                LocalDate.of(2025, 12, 7), LocalDate.of(2025, 12, 14), LocalDate.of(2025, 12, 21),
+                LocalDate.of(2026, 1, 25), LocalDate.of(2026, 3, 29), LocalDate.of(2026, 4, 26),
+                LocalDate.of(2026, 6, 28), LocalDate.of(2026, 8, 30), LocalDate.of(2026, 12, 6),
+                LocalDate.of(2026, 12, 13), LocalDate.of(2026, 12, 20));
+        // Do 2024 przed Wigilią były dwie.
+        assertThat(ScheduleCalendar.isTradingSunday(LocalDate.of(2024, 12, 8))).isFalse();
+        assertThat(ScheduleCalendar.isTradingSunday(LocalDate.of(2024, 12, 15))).isTrue();
+    }
+
+    @Test
     void normFollowsArticle130() {
         // Listopad 2026: 21 dni pon.-pt., 11.11 w środę; 1.11 w niedzielę nie obniża wymiaru.
         assertThat(monthHours(2026, 11)).isEqualTo(160);

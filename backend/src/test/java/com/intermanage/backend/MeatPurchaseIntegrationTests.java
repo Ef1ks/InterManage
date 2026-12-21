@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -308,6 +309,112 @@ class MeatPurchaseIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rows", hasSize(rows)))
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void photosAreReadInBackgroundAndAnnouncedInChosenChat() throws Exception {
+        when(reader.read(any(), anyString(), anyList(), anyList())).thenReturn(new MeatScanReader.Reading(
+                "WALDI ZAKŁADY MIĘSNE", "7880012512", null, null, 0, "WZ 777/12/2026", LocalDate.of(2026, 12, 20),
+                LocalDate.of(2026, 12, 21), List.of(new MeatScanReader.Line("Filet z kurczaka-luz *A", null,
+                        new BigDecimal("13.49"), false, null, 1))));
+        // Ustawienia: czat całego sklepu jako rozmowa na informacje o przesłanych WZ.
+        String settings = mvc.perform(get(url(storeA, "/settings")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifyConversationId").value(nullValue()))
+                .andReturn().getResponse().getContentAsString();
+        List<String> names = JsonPath.read(settings, "$.conversations[*].name");
+        int index = names.indexOf(names.stream().filter(name -> name.startsWith("Cały sklep")).findFirst()
+                .orElseThrow());
+        String chatId = JsonPath.read(settings, "$.conversations[" + index + "].id");
+        mvc.perform(put(url(storeA, "/settings")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"notifyConversationId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(url(storeA, "/settings")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"notifyConversationId\":\"" + chatId + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifyConversationId").value(chatId));
+
+        // Dwa zdjęcia jedno po drugim: odpowiedź od razu, odczyt w tle.
+        String first = JsonPath.read(mvc.perform(multipart(url(storeA, "/scans")).file(jpg()).cookie(owner)
+                        .with(csrf()))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("READING"))
+                .andReturn().getResponse().getContentAsString(), "$.scanId");
+        mvc.perform(multipart(url(storeA, "/scans")).file(jpg()).cookie(owner).with(csrf()))
+                .andExpect(status().isAccepted());
+        waitForQueue(2);
+        mvc.perform(get(url(storeA, "/scans")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].supplierName").value("WALDI ZAKLADY MIESNE SP. Z O.O. SP.K."))
+                .andExpect(jsonPath("$[0].documentNumber").value("WZ 777/12/2026"))
+                .andExpect(jsonPath("$[0].lineCount").value(1));
+        mvc.perform(get(url(storeA, "/scans/" + first + "/result")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scanId").value(first))
+                .andExpect(jsonPath("$.supplier.id").value(waldiA))
+                .andExpect(jsonPath("$.deliveryDate").value("2026-12-21"))
+                .andExpect(jsonPath("$.lines[0].article.itm8").value(FILLET_ITM8));
+
+        // Informacja na czacie sklepu, po jednej na zdjęcie.
+        mvc.perform(get("/api/chat/conversations/" + chatId + "/messages").cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.messages", hasSize(2)))
+                .andExpect(jsonPath("$.messages[0].body").value(
+                        "Przesłano dokument WZ mięsa: WALDI ZAKLADY MIESNE SP. Z O.O. SP.K., nr WZ 777/12/2026, "
+                                + "dostawa 21.12.2026, pozycji: 1"));
+
+        // Zapis dokumentu zdejmuje zdjęcie z kolejki; odrzucenie też, a „Przywróć” je oddaje.
+        mvc.perform(post(url(storeA, "")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"scanId":"%s","supplierId":"%s","documentNumber":"WZ 777/12/2026",
+                                 "deliveryDate":"2026-12-21","lines":[{"documentName":"Filet","unitPrice":13.49,
+                                 "productId":"%s"}]}""".formatted(first, waldiA, filletA)))
+                .andExpect(status().isCreated());
+        String second = JsonPath.read(mvc.perform(get(url(storeA, "/scans")).cookie(owner))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].duplicateId").value(nullValue()))
+                .andReturn().getResponse().getContentAsString(), "$[0].scanId");
+        mvc.perform(get(url(storeA, "/scans/" + second + "/result")).cookie(owner))
+                .andExpect(jsonPath("$.duplicateId").isNotEmpty());
+        mvc.perform(delete(url(storeA, "/scans/" + second)).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dismissed").value(true));
+        mvc.perform(get(url(storeA, "/scans")).cookie(owner)).andExpect(jsonPath("$", hasSize(0)));
+        mvc.perform(post(url(storeA, "/scans/" + second + "/restore")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(get(url(storeA, "/scans")).cookie(owner)).andExpect(jsonPath("$", hasSize(1)));
+
+        // Nieudany odczyt czeka w kolejce z powodem i daje się ponowić.
+        when(reader.read(any(), anyString(), anyList(), anyList()))
+                .thenThrow(new MeatScanReader.Unavailable("Model jest chwilowo przeciążony"));
+        String failed = JsonPath.read(mvc.perform(multipart(url(storeA, "/scans")).file(jpg()).cookie(owner)
+                        .with(csrf()))
+                .andReturn().getResponse().getContentAsString(), "$.scanId");
+        waitForQueue(2);
+        mvc.perform(get(url(storeA, "/scans")).cookie(owner))
+                .andExpect(jsonPath("$[0].scanId").value(failed))
+                .andExpect(jsonPath("$[0].status").value("FAILED"))
+                .andExpect(jsonPath("$[0].error").value(org.hamcrest.Matchers.containsString("przeciążony")));
+        mvc.perform(post(url(storeA, "/scans/" + failed + "/retry")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("READING"));
+    }
+
+    /** Czeka, aż w kolejce będzie {@code count} zdjęć i żadne nie będzie już czytane. */
+    private void waitForQueue(int count) throws Exception {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            String body = mvc.perform(get(url(storeA, "/scans")).cookie(owner)).andReturn().getResponse()
+                    .getContentAsString();
+            List<String> statuses = JsonPath.read(body, "$[*].status");
+            if (statuses.size() == count && !statuses.contains("READING")) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Odczyt w tle nie skończył się na czas");
     }
 
     @Test

@@ -32,12 +32,17 @@ import com.intermanage.backend.meat.dto.MeatDeliveryRequest;
 import com.intermanage.backend.meat.dto.MeatDeliveryResponse;
 import com.intermanage.backend.meat.dto.MeatDeliverySummary;
 import com.intermanage.backend.meat.dto.MeatEntryDraftRequest;
+import com.intermanage.backend.meat.dto.MeatPurchaseSettingsRequest;
+import com.intermanage.backend.meat.dto.MeatPurchaseSettingsResponse;
 import com.intermanage.backend.meat.dto.MeatReport;
+import com.intermanage.backend.meat.dto.MeatScanJob;
 import com.intermanage.backend.meat.dto.MeatScanResult;
 import com.intermanage.backend.meat.dto.MeatSupplierNumberRequest;
 import com.intermanage.backend.meat.dto.MeatSupplierNumberResponse;
 import com.intermanage.backend.meat.service.MeatDeliveryService;
+import com.intermanage.backend.meat.service.MeatPurchaseSettingsService;
 import com.intermanage.backend.meat.service.MeatReportService;
+import com.intermanage.backend.meat.service.MeatScanQueueService;
 
 import jakarta.validation.Valid;
 
@@ -55,10 +60,15 @@ public class MeatDeliveryController {
 
     private final MeatDeliveryService service;
     private final MeatReportService reports;
+    private final MeatScanQueueService queue;
+    private final MeatPurchaseSettingsService settings;
 
-    public MeatDeliveryController(MeatDeliveryService service, MeatReportService reports) {
+    public MeatDeliveryController(MeatDeliveryService service, MeatReportService reports, MeatScanQueueService queue,
+            MeatPurchaseSettingsService settings) {
         this.service = service;
         this.reports = reports;
+        this.queue = queue;
+        this.settings = settings;
     }
 
     @GetMapping
@@ -111,6 +121,64 @@ public class MeatDeliveryController {
     public MeatScanResult scan(@PathVariable UUID storeId, @RequestParam("file") MultipartFile file,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.scan(storeId, file, principal.getId());
+    }
+
+    /** Zdjęcie WZ do odczytu w tle: odpowiedź od razu, odczyt czeka potem w {@code GET …/scans}. */
+    @PostMapping("/scans")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @PreAuthorize(EDIT)
+    public MeatScanJob uploadScan(@PathVariable UUID storeId, @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return queue.upload(storeId, file, principal.getId());
+    }
+
+    /** Moja kolejka odczytów w tle (ostatnie dni, bez zapisanych i odrzuconych). */
+    @GetMapping("/scans")
+    @PreAuthorize(VIEW)
+    public List<MeatScanJob> scanQueue(@PathVariable UUID storeId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return queue.queue(storeId, principal.getId());
+    }
+
+    @GetMapping("/scans/{scanId}/result")
+    @PreAuthorize(VIEW)
+    public MeatScanResult scanResult(@PathVariable UUID storeId, @PathVariable UUID scanId) {
+        return queue.result(storeId, scanId);
+    }
+
+    @PostMapping("/scans/{scanId}/retry")
+    @PreAuthorize(EDIT)
+    public MeatScanJob retryScan(@PathVariable UUID storeId, @PathVariable UUID scanId) {
+        return queue.retry(storeId, scanId);
+    }
+
+    /** Odrzucenie z kolejki (znacznik); „Przywróć” to {@code POST …/scans/{scanId}/restore}. */
+    @DeleteMapping("/scans/{scanId}")
+    @PreAuthorize(EDIT)
+    public MeatScanJob dismissScan(@PathVariable UUID storeId, @PathVariable UUID scanId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return queue.dismiss(storeId, scanId, principal.getId());
+    }
+
+    @PostMapping("/scans/{scanId}/restore")
+    @PreAuthorize(EDIT)
+    public MeatScanJob restoreScan(@PathVariable UUID storeId, @PathVariable UUID scanId) {
+        return queue.restore(storeId, scanId);
+    }
+
+    /** Ustawienia zakupu mięsa sklepu (rozmowa na informacje o przesłanych WZ). */
+    @GetMapping("/settings")
+    @PreAuthorize(VIEW)
+    public MeatPurchaseSettingsResponse settings(@PathVariable UUID storeId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return settings.get(storeId, principal.getId());
+    }
+
+    @PutMapping("/settings")
+    @PreAuthorize(EDIT)
+    public MeatPurchaseSettingsResponse saveSettings(@PathVariable UUID storeId,
+            @RequestBody MeatPurchaseSettingsRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return settings.save(storeId, request.notifyConversationId(), principal.getId());
     }
 
     @GetMapping("/scans/{scanId}")

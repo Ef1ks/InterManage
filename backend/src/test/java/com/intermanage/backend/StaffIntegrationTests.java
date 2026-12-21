@@ -401,8 +401,11 @@ class StaffIntegrationTests {
         assertThat(found).hasSize(1);
         assertThat(found.getFirst()).containsEntry("positionName", "Pomocnik " + surname)
                 .containsEntry("employeeId", employee)
-                .containsEntry("pendingActivation", true);
+                .containsEntry("pendingActivation", true)
+                // Niżej w hierarchii: stanowisko (a nim rangę) da się zmienić z tej listy; właściciela nie.
+                .containsEntry("manageable", true);
         assertThat(JsonPath.<List<Object>>read(users, "$[?(@.owner == true)]")).isNotEmpty();
+        assertThat(JsonPath.<List<Object>>read(users, "$[?(@.owner == true && @.manageable == true)]")).isEmpty();
     }
 
     @Test

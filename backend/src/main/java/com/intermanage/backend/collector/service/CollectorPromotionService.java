@@ -153,10 +153,11 @@ public class CollectorPromotionService {
         return new CollectorPromotionDetails(responses(List.of(promotion)).getFirst(), rows);
     }
 
-    /**
-     * Makro na komputerze sklepu: operacja z nowym kodem, początek z kolektora (gdy po dziś), artykuły w kolejności
-     * z kolektora z EAN-em i stawką VAT z kartoteki. {@code userId} pusty = zlecił kolektor.
-     */
+    /** Makro promocji zlecone dla listy z kolektora (a nie z Ustaw promocje). */
+    public boolean owns(UUID storeId, UUID jobId) {
+        return promotions.findByMacroJobId(jobId).filter(found -> found.getStoreId().equals(storeId)).isPresent();
+    }
+
     /**
      * „Spróbuj ponownie” przy nieudanym makrze promocji w panelu aktywności komputera: ta sama lista z kolektora jeszcze
      * raz (kolektor po wysyłce mógł ją już usunąć). Zwraca nowe zlecenie makra.
@@ -185,6 +186,11 @@ public class CollectorPromotionService {
         return job;
     }
 
+    /**
+     * Makro na komputerze sklepu: operacja z nowym kodem, początek z kolektora (gdy po dziś), artykuły w kolejności
+     * z kolektora z EAN-em i stawką VAT z kartoteki, a na końcu wydruk oczekujących etykiet i wysłanie cen na kasy.
+     * {@code userId} pusty = zlecił kolektor.
+     */
     @Transactional
     public CollectorPromotionResponse runMacro(UUID storeId, UUID id, UUID agentId, UUID userId) {
         CollectorPromotion promotion = find(storeId, id);
@@ -220,7 +226,10 @@ public class CollectorPromotionService {
             throw ApiException.conflict("Wszystkie promocje z tej listy kończą się przed " + from + ".");
         }
         String code = previousCode != null ? previousCode : PromoEntryMacro.randomCode();
-        String macro = PromoEntryMacro.build(code, PromoEntryMacro.name(from, PromoEntryMacro.end(items)), start, items);
+        // Po promocjach od razu oczekujące etykiety i ceny na kasy: automat po zmianie cen działa tylko w sklepie
+        // z włączonymi oczekującymi etykietami (zgłoszone 21.12.2026: po promocjach z kolektora nic się nie drukowało).
+        String macro = PromoEntryMacro.build(code, PromoEntryMacro.name(from, PromoEntryMacro.end(items)), start,
+                items, true);
         String title = "Ustaw promocje z kolektora (" + items.size() + " art.)"
                 + (ended > 0 ? ", pominięte zakończone: " + ended : "") + " · " + promotion.getCollector().getName();
         AgentMacroApi.Job job = macros.promotions(storeId, title, macro, items.size(), agentId, userId);

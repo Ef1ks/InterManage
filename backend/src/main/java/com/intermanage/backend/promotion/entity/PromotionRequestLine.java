@@ -43,7 +43,8 @@ public class PromotionRequestLine {
     @Column(nullable = false, precision = 7, scale = 2, updatable = false)
     private BigDecimal price;
 
-    @Column(name = "date_to", nullable = false, updatable = false)
+    /** Pusty przy zmianie ceny (bez końca). */
+    @Column(name = "date_to", updatable = false)
     private LocalDate dateTo;
 
     @Column(name = "last_purchase_price", precision = 12, scale = 4, updatable = false)
