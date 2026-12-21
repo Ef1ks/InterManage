@@ -13,7 +13,10 @@ import { cn } from '@/lib/utils'
 import { ArticleLine } from './code-links'
 import { QuestionPanel } from './question-panel'
 
-/** Zlecenie promocji (jedno „Tak” z jednym początkiem = jedna operacja w Mercalys). */
+/**
+ * Zlecenie promocji (jedno „Tak” z jednym początkiem = jedna operacja w Mercalys) albo zmian cen (jedno makro taryfy
+ * sprzedaży bez Promo).
+ */
 export type PromotionRequest = {
   id: string
   startDate: string | null
@@ -36,7 +39,8 @@ export type PromotionDraft = {
   price: number
   /** Puste = od dnia założenia. */
   dateFrom: string | null
-  dateTo: string
+  /** Puste = zmiana ceny zwykłej od dziś, bez końca (wtedy `regularPrice` to cena obecna). */
+  dateTo: string | null
   regularPrice: number | null
   lastPurchasePrice: number | null
   lastPurchaseDate: string | null
@@ -52,6 +56,21 @@ export type PromoProposal = { id: string; promotion: PromotionDraft; request: Pr
 const path = (storeId: string) => `/stores/${storeId}/promotion-requests`
 
 const promoCount = (count: number) => `${count} ${plural(count, 'promocję', 'promocje', 'promocji')}`
+const priceCount = (count: number) => `${count} ${plural(count, 'cenę', 'ceny', 'cen')}`
+
+/** Zmiana ceny zwykłej (bez końca), a nie promocja. */
+const isPriceChange = (promotion: PromotionDraft) => promotion.dateTo == null
+
+/** „Założyć promocję?”, „Zmienić 3 ceny?”, „Założyć 2 promocje i zmienić cenę?”. */
+function questionText(proposals: PromoProposal[]) {
+  const changes = proposals.filter(({ promotion }) => isPriceChange(promotion)).length
+  const promos = proposals.length - changes
+  const parts = [
+    promos > 0 && `założyć ${promos > 1 ? promoCount(promos) : 'promocję'}`,
+    changes > 0 && `zmienić ${changes > 1 ? priceCount(changes) : 'cenę'}`,
+  ].filter(Boolean)
+  return parts.join(' i ')
+}
 
 const showError = (error: Error) =>
   toast.error(error instanceof ApiError ? error.message : 'Nie udało się zapisać zmiany')
@@ -85,7 +104,7 @@ function usePromotionActions(storeId: string) {
   const cancel = useMutation({
     mutationFn: (id: string) => api<PromotionRequest>(`${path(storeId)}/${id}/cancel`, { method: 'POST' }),
     onSuccess: (request) =>
-      toast.success('Anulowano zakładanie promocji', {
+      toast.success('Anulowano zlecenie', {
         action: { label: 'Przywróć', onClick: () => restore.mutate(request.id) },
       }),
     onError: showError,
@@ -93,14 +112,14 @@ function usePromotionActions(storeId: string) {
   return { create, retry, restore, cancel }
 }
 
-function warningText({ warning, marginPercent, requiredMargin, lastPurchasePrice }: PromotionDraft) {
+function warningText({ warning, marginPercent, requiredMargin, lastPurchasePrice, dateTo }: PromotionDraft) {
   switch (warning) {
     case 'LOW_MARGIN':
       return `${marginPercent! < 0 ? 'Sprzedaż ze stratą: marża' : 'Marża tylko'} ${formatPercent(marginPercent!)}${requiredMargin != null ? `, wymagana ${formatPercent(requiredMargin)}` : ''} (ostatni zakup ${formatMoney(lastPurchasePrice!)} zł netto)`
     case 'UNKNOWN_MARGIN':
       return 'Nie znamy ceny zakupu albo stawki VAT, marży nie da się policzyć'
     case 'NOT_CHEAPER':
-      return 'Cena nie jest niższa od zwykłej'
+      return dateTo == null ? null : 'Cena nie jest niższa od zwykłej'
     default:
       return null
   }
@@ -121,14 +140,15 @@ function PromoRow({ promotion }: { promotion: PromotionDraft }) {
       </div>
       <div className="ml-auto text-right tabular-nums">
         <p>
-          <strong className="font-semibold">{formatMoney(promotion.price)} zł</strong>{' '}
           {promotion.regularPrice != null && (
             <span className="text-sm text-muted-foreground line-through">{formatMoney(promotion.regularPrice)}</span>
-          )}
+          )}{' '}
+          <strong className="font-semibold">{formatMoney(promotion.price)} zł</strong>
         </p>
         <p className="text-xs text-muted-foreground">
-          {promotion.dateFrom ? `${formatShortDate(promotion.dateFrom)} - ` : 'od dziś do '}
-          {formatShortDate(promotion.dateTo)}
+          {promotion.dateTo == null
+            ? 'nowa cena od dziś'
+            : `${promotion.dateFrom ? `${formatShortDate(promotion.dateFrom)} - ` : 'od dziś do '}${formatShortDate(promotion.dateTo)}`}
           {promotion.marginPercent != null && !warning && <> · marża {formatPercent(promotion.marginPercent)}</>}
         </p>
       </div>
@@ -152,9 +172,12 @@ export function PromoQuestion({
   const safe = proposals.filter(({ promotion }) => !promotion.warning)
   const lowMargin = doubtful.some(({ promotion }) => promotion.warning === 'LOW_MARGIN')
   const many = proposals.length > 1
+  const onlyPrices = proposals.every(({ promotion }) => isPriceChange(promotion))
+  const anyPrices = proposals.some(({ promotion }) => isPriceChange(promotion))
+  const question = questionText(proposals)
   const title = doubtful.length
-    ? `${lowMargin ? 'Marża wychodzi za niska' : 'Sprawdź cenę'}. Na pewno założyć ${many ? promoCount(proposals.length) : 'promocję'}?`
-    : `Założyć ${many ? promoCount(proposals.length) : 'promocję'}?`
+    ? `${lowMargin ? 'Marża wychodzi za niska' : 'Sprawdź cenę'}. Na pewno ${question}?`
+    : `${question.charAt(0).toUpperCase()}${question.slice(1)}?`
   return (
     <QuestionPanel
       title={title}
@@ -166,7 +189,13 @@ export function PromoQuestion({
               loading={create.isPending}
               onClick={() => create.mutate({ proposals, confirmed: doubtful.length > 0 })}
             >
-              {doubtful.length ? 'Tak, na pewno' : many ? 'Tak, załóż wszystkie' : 'Tak, załóż'}
+              {doubtful.length
+                ? 'Tak, na pewno'
+                : onlyPrices
+                  ? 'Tak, zmień'
+                  : many
+                    ? 'Tak, załóż wszystkie'
+                    : 'Tak, załóż'}
             </Button>
             {doubtful.length > 0 && safe.length > 0 && (
               <Button
@@ -181,9 +210,11 @@ export function PromoQuestion({
         )
       }
       note={
-        canEdit
-          ? 'Komputer sklepu założy promocje w Mercalys, zapisze cenówki, a potem wydrukuje oczekujące etykiety i wyśle ceny na kasy.'
-          : 'Promocje zakłada Kierownik z edycją Wprowadzania danych.'
+        !canEdit
+          ? `${onlyPrices ? 'Ceny zmienia' : 'Promocje zakłada'} Kierownik z edycją Wprowadzania danych.`
+          : onlyPrices
+            ? 'Komputer sklepu wpisze nowe ceny w taryfie sprzedaży (od dziś, bez promocji), wyśle ceny na kasy, a potem wydrukuje oczekujące etykiety.'
+            : `Komputer sklepu założy promocje w Mercalys, zapisze cenówki, a potem wydrukuje oczekujące etykiety i wyśle ceny na kasy.${anyPrices ? ' Nowe ceny wpisze w taryfie sprzedaży, od dziś.' : ''}`
       }
     >
       <ul className="divide-y rounded-lg border bg-background dark:bg-input/20">
@@ -203,20 +234,35 @@ const TONES = {
   done: 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900/70 dark:text-emerald-100',
 }
 
-function statusOf({ status, queuePosition }: PromotionRequest): {
+function statusOf(
+  { status, queuePosition }: PromotionRequest,
+  prices: boolean,
+): {
   tone: keyof typeof TONES
   icon: LucideIcon
   label: string
 } {
   switch (status) {
     case 'DONE':
-      return { tone: 'done', icon: CircleCheckIcon, label: 'Założone w Mercalys' }
+      return {
+        tone: 'done',
+        icon: CircleCheckIcon,
+        label: prices ? 'Ceny zmienione w Mercalys' : 'Założone w Mercalys',
+      }
     case 'FAILED':
-      return { tone: 'failed', icon: CircleAlertIcon, label: 'Nie założono wszystkiego' }
+      return {
+        tone: 'failed',
+        icon: CircleAlertIcon,
+        label: prices ? 'Nie zmieniono wszystkich cen' : 'Nie założono wszystkiego',
+      }
     case 'CANCELLED':
       return { tone: 'waiting', icon: CircleAlertIcon, label: 'Anulowane' }
     case 'RUNNING':
-      return { tone: 'working', icon: LoaderCircleIcon, label: 'Komputer sklepu zakłada promocje' }
+      return {
+        tone: 'working',
+        icon: LoaderCircleIcon,
+        label: prices ? 'Komputer sklepu zmienia ceny' : 'Komputer sklepu zakłada promocje',
+      }
     default:
       return {
         tone: 'waiting',
@@ -227,7 +273,7 @@ function statusOf({ status, queuePosition }: PromotionRequest): {
   }
 }
 
-/** Zatwierdzone promocje w rozmowie: kafelek na operację, ze stanem. */
+/** Zatwierdzone promocje i zmiany cen w rozmowie: kafelek na zlecenie, ze stanem. */
 export function PromoTiles({ storeId, proposals }: { storeId: string; proposals: PromoProposal[] }) {
   const groups = new Map<string, { request: PromotionRequest; proposals: PromoProposal[] }>()
   for (const proposal of proposals) {
@@ -252,10 +298,14 @@ function PromoTile({
   const canEdit = useCan('DATA_ENTRY', 'EDIT')
   const { retry, restore, cancel } = usePromotionActions(storeId)
   const busy = retry.isPending || restore.isPending || cancel.isPending
-  const { tone, icon: Icon, label } = statusOf(request)
+  const prices = proposals.every(({ promotion }) => isPriceChange(promotion))
+  const { tone, icon: Icon, label } = statusOf(request, prices)
   const { status } = request
   return (
-    <section aria-label="Promocje" className="rounded-xl border bg-background p-4 dark:bg-input/20">
+    <section
+      aria-label={prices ? 'Zmiany cen' : 'Promocje'}
+      className="rounded-xl border bg-background p-4 dark:bg-input/20"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <span
           role="status"

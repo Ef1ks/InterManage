@@ -71,6 +71,12 @@ jobs:
           repo="$HOME/.m2/repository"
           # Kilka runnerów na jednej maszynie: każdy ma własny katalog bibliotek, żeby nie pisały do niego naraz.
           if [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then repo="$RUNNER_TOOL_CACHE/m2"; fi
+          # Samo pobranie Mavena, z ponawianiem: mvnw próbuje raz, a chwilowy błąd repo.maven.apache.org wywracał całą część.
+          for wait in 10 20 40 60; do
+            if sh ./mvnw -B --version; then break; fi
+            echo "Maven się nie pobrał, kolejna próba za $wait s"
+            sleep "$wait"
+          done
           sh ./mvnw -B test -Dmaven.repo.local="$repo" -Dsurefire.includesFile="$RUNNER_TEMP/shard.txt"
 
   test-frontend:

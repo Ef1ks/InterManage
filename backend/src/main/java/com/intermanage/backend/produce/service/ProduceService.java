@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -147,6 +148,28 @@ public class ProduceService {
                 || MEAT_REGIONS.stream().anyMatch(subfamilyCode::startsWith));
     }
 
+    /**
+     * Zakładka pozycji w tabeli: warzywa (rejon 14), mięso z lady (24, 46) albo inne (dostawca „z faktur”). Podrodzina
+     * z kartoteki teraz, bez niej z chwili wczytania; pozycja sprzed V307 bez żadnej to warzywa, chyba że partia ma
+     * wszystkie artykuły faktury.
+     */
+    static String category(ProduceLine line, Map<String, CatalogProduct> catalog) {
+        CatalogProduct product = line.getEan() == null ? null : catalog.get(key(line.getEan()));
+        String subfamily = product != null && product.subfamilyCode() != null && !product.subfamilyCode().isBlank()
+                ? product.subfamilyCode() : line.getSubfamilyCode();
+        if (subfamily == null) {
+            return line.getBatch().isAllArticles() ? CATEGORY_OTHER : CATEGORY_VEGETABLES;
+        }
+        if (subfamily.startsWith(REGION)) {
+            return CATEGORY_VEGETABLES;
+        }
+        return MEAT_REGIONS.stream().anyMatch(subfamily::startsWith) ? CATEGORY_MEAT : CATEGORY_OTHER;
+    }
+
+    public static final String CATEGORY_VEGETABLES = "VEGETABLES";
+    public static final String CATEGORY_MEAT = "MEAT";
+    public static final String CATEGORY_OTHER = "OTHER";
+
     /** Linia z rejonu: rejon z dokumentu albo podrodzina artykułu z kartoteki. */
     public static boolean inRegion(String region, String regionCode, String subfamilyCode) {
         return region.equals(regionCode) || subfamilyCode != null && subfamilyCode.startsWith(region);
@@ -166,6 +189,7 @@ public class ProduceService {
         BigDecimal basePrice;
         BigDecimal suggested;
         BigDecimal salePrice;
+        String subfamily;
 
         Item(String itm8) {
             this.itm8 = itm8;
@@ -210,6 +234,7 @@ public class ProduceService {
             }
             item.suggested = item.basePrice;
             item.salePrice = product == null ? null : product.salePrice();
+            item.subfamily = first(item.subfamily, subfamily, line.regionCode());
         }
         if (items.isEmpty()) {
             return 0;
@@ -279,6 +304,7 @@ public class ProduceService {
                         product != null ? product.cadencierPrice() : row.cadencierPrice(), item.purchase, item.vat);
             }
             item.salePrice = product != null && product.salePrice() != null ? product.salePrice() : row.salePrice();
+            item.subfamily = first(item.subfamily, subfamily);
         }
         if (items.isEmpty()) {
             return;
@@ -305,7 +331,7 @@ public class ProduceService {
             created.add(new ProduceLine(batch, no++, item.itm8, cut(item.ean, 14), name == null ? "Bez nazwy" : name,
                     item.brand, item.quantity.setScale(3, RoundingMode.HALF_UP),
                     scale(item.purchase, 4), scale(item.vat, 2), scale(item.basePrice, 2),
-                    scale(item.suggested, 2), scale(item.salePrice, 2)));
+                    scale(item.suggested, 2), scale(item.salePrice, 2), item.subfamily));
         }
         lines.saveAll(created);
         supersede(batch);
@@ -486,8 +512,9 @@ public class ProduceService {
                             other.getSalePrice(), links.linkId(store.id(), other.getItm8())));
                 }
             }
-            return mapper.toLine(line, itm8(line), line.getItm8() == null, salePrice(line), promo == null ? null : promo.promoPrice(),
-                    promo == null ? null : promo.promoTo(), prices, otherDeliveries);
+            return mapper.toLine(line, itm8(line), line.getItm8() == null, category(line, catalog), salePrice(line),
+                    promo == null ? null : promo.promoPrice(), promo == null ? null : promo.promoTo(), prices,
+                    otherDeliveries);
         }
     }
 
@@ -605,6 +632,22 @@ public class ProduceService {
                 .orElseThrow(() -> ApiException.notFound("Nie znaleziono dostawy"));
         batch.accept(users.findById(userId).orElse(null), Instant.now());
         announce(storeId, "accepted");
+    }
+
+    /** Po tylu dniach od wczytania niezaakceptowana dostawa akceptuje się sama. */
+    static final java.time.Duration AUTO_ACCEPT = java.time.Duration.ofDays(7);
+
+    /**
+     * Dostawy wczytane ponad tydzień temu akceptują się same (bez osoby): pozycje bez zmienionej ceny zostają w obecnej
+     * cenie, a dostawa znika z tabeli. „Przywróć” nie jest tu potrzebne, ale {@link #restoreBatch} działa i dla nich.
+     */
+    @Scheduled(cron = "0 7 * * * *", zone = "Europe/Warsaw")
+    @Transactional
+    public void acceptOld() {
+        Instant now = Instant.now();
+        List<ProduceBatch> old = batches.findUnacceptedBefore(now.minus(AUTO_ACCEPT), now.minus(HISTORY));
+        old.forEach(batch -> batch.accept(null, now));
+        old.stream().map(ProduceBatch::getStoreId).distinct().forEach(storeId -> announce(storeId, "accepted"));
     }
 
     /** Cofa akceptację dostawy: wraca do tabeli z pozycjami, których cena nie została zmieniona. */

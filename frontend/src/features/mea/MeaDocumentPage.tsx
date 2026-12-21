@@ -758,12 +758,7 @@ function MeaLineRow({
           {line.vatPercent != null ? `${line.vatPercent}%` : ''}
           <span className="block text-muted-foreground">{line.guaranteedDays}</span>
         </td>
-        <td className="text-right tabular-nums">
-          {money(line.purchasePrice)}
-          <span className="block text-muted-foreground">
-            {line.parallelPurchasePrice ? money(line.parallelPurchasePrice) : ''}
-          </span>
-        </td>
+        <PurchasePriceCell line={line} />
         <PromoPriceCell line={line} />
         <td className="text-right tabular-nums">
           {money(line.margin)}
@@ -1088,6 +1083,42 @@ function PromoBadges({ line }: { line: MeaDocumentLine }) {
   )
 }
 
+/**
+ * Zakup netto MEA nad zakupem CAD i obniżka MEA względem CAD w %, jak rabat przy cenie promocyjnej. Różnica, która po
+ * zaokrągleniu daje 0%, nie jest pokazywana.
+ */
+function PurchasePriceCell({ line }: { line: MeaDocumentLine }) {
+  const mea = line.purchasePrice
+  const cad = line.parallelPurchasePrice
+  const percent = mea != null && cad ? (1 - mea / cad) * 100 : null
+  const rounded = percent != null ? Math.round(Math.abs(percent)) : 0
+  const lower = percent != null && percent > 0
+  return (
+    <td
+      className="text-right tabular-nums"
+      title={rounded > 0 ? `Zakup MEA ${lower ? 'niższy' : 'wyższy'} od zakupu CAD o ${rounded}%` : undefined}
+    >
+      {money(mea)}
+      <span className="block whitespace-nowrap text-muted-foreground">
+        {cad ? money(cad) : ''}
+        {rounded > 0 && (
+          <span
+            className={cn(
+              'ml-1.5 rounded px-1 text-xs font-semibold',
+              lower
+                ? 'bg-emerald-200 text-emerald-950 dark:bg-emerald-900 dark:text-emerald-50'
+                : 'bg-red-200 text-red-950 dark:bg-red-900 dark:text-red-50',
+            )}
+          >
+            {lower ? '−' : '+'}
+            {rounded}%
+          </span>
+        )}
+      </span>
+    </td>
+  )
+}
+
 /** Cena promocyjna (dla klienta) nad ceną zwykłą i rabat w %; przy megapromocji cena sztuki przy pełnej promocji. */
 function PromoPriceCell({ line }: { line: MeaDocumentLine }) {
   const pricing = promoPricing(line)
@@ -1111,7 +1142,7 @@ function PromoPriceCell({ line }: { line: MeaDocumentLine }) {
       )}
       <span className="block whitespace-nowrap text-muted-foreground">
         {pricing.standard != null && <span className="line-through">{money(pricing.standard)}</span>}
-        {pricing.percent != null && (
+        {pricing.percent != null && Math.round(Math.abs(pricing.percent)) > 0 && (
           <span
             className={cn(
               'ml-1.5 rounded px-1 text-xs font-semibold no-underline',
@@ -1155,7 +1186,7 @@ function LeafletDetails({ line }: { line: MeaDocumentLine }) {
             zwykła <span className="line-through">{money(pricing.standard)} zł</span>
           </span>
         )}
-        {pricing.percent != null && (
+        {pricing.percent != null && Math.abs(pricing.percent) >= 0.05 && (
           <span className="rounded bg-emerald-200 px-1.5 font-semibold text-emerald-950 tabular-nums dark:bg-emerald-900 dark:text-emerald-50">
             {pricing.percent > 0 ? '−' : '+'}
             {Math.abs(pricing.percent).toLocaleString('pl-PL', { maximumFractionDigits: 1 })}%

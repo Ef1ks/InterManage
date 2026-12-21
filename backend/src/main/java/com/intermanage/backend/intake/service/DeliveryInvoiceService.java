@@ -220,6 +220,9 @@ public class DeliveryInvoiceService {
                     .filter(invoice -> Math.abs(invoice.getIssueDate().toEpochDay() - day.toEpochDay()) <= DAYS_CLOSE)
                     // Faktura z innymi numerami WZ jest za inną dostawę.
                     .filter(invoice -> !withNumber || invoice.getDeliveryNotes().isEmpty())
+                    // Refaktura bazy nie ma numeru WZ, a baza fakturuje każdą WZ dostawcy osobno (2026-12-19, ARTEK:
+                    // WZ 14755 dostała refakturę za inną WZ z dnia wcześniej): tylko numerem, przez AI albo ręcznie.
+                    .filter(invoice -> !rebilledByBase(invoice, sellerNip))
                     .toList();
             if (close.size() == 1) {
                 chosen = close.getFirst();
@@ -466,6 +469,12 @@ public class DeliveryInvoiceService {
      */
     private boolean byDateAllowed(Delivery delivery, String sellerNip, List<KsefInvoice> sellerInvoices,
             LocalDate day) {
+        // AI porównało już zdjęcie dokumentu z fakturami sprzedawcy i żadnej nie przypięło: sama data jest słabsza od
+        // tej odpowiedzi (2026-12-19, ARTEK: AI „brak faktury”, 5 minut później data przypięła cudzą). Nowa faktura
+        // zmienia zestaw, więc AI zapyta znowu.
+        if (delivery.getInvoiceAiKey() != null) {
+            return false;
+        }
         if (hasNumber(delivery.getDocumentNumber())
                 && sellerInvoices.stream().anyMatch(invoice -> !invoice.getDeliveryNotes().isEmpty())) {
             return false;
@@ -648,6 +657,12 @@ public class DeliveryInvoiceService {
             found.sort(Comparator.comparing(KsefInvoice::getIssueDate).reversed());
         }
         return ksefInvoices.visibleInStore(storeId, found);
+    }
+
+    /** Refaktura bazy (SCA PR) za towar dostawcy, a nie faktura samej bazy dla dostawy od bazy. */
+    private static boolean rebilledByBase(KsefInvoice invoice, String sellerNip) {
+        return invoice.getBaseSupplierCode() != null && !invoice.getBaseSupplierCode().isBlank()
+                && !sellerNip.equals(nip(invoice.getSellerNip()));
     }
 
     static String sellerNip(Delivery delivery) {

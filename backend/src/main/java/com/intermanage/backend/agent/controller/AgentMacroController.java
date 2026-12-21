@@ -373,6 +373,9 @@ public class AgentMacroController {
         if (kind.equals(AgentMacroKind.PROTOCOL.name())) {
             return protocols.retry(storeId, id, principal.getId());
         }
+        if (kind.equals(AgentMacroKind.REGULAR_PRICE.name()) && assistantPromotions.owns(storeId, id)) {
+            return assistantPromotions.retryMacro(storeId, id, principal.getId());
+        }
         if (kind.equals(AgentMacroKind.SALE_FIX.name())) {
             return saleFixes.retryMacro(storeId, id, principal.getId());
         }

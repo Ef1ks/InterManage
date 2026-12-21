@@ -426,6 +426,47 @@ class DeliveryAutomationIntegrationTests {
     }
 
     @Test
+    void rebilledInvoiceOfBaseIsNotTakenByDateAlone() throws Exception {
+        // 2026-12-19, ARTEK: refaktura bazy za WZ z dnia wcześniej przypięła się do WZ 14755 jako jedyna w ±2 dni.
+        jdbc.update("""
+                insert into ksef_base_supplier_codes (id, nip, code, name, supplier_nip, supplier_id, created_at)
+                values (gen_random_uuid(), ?, '9933', 'ARTEK', ?, ?::uuid, now())""", nip, SELLER_NIP, supplierId);
+        String rebilled = invoice("0956382945");
+        jdbc.update("""
+                update ksef_invoices set seller_nip = '7821977018', seller_name = 'SCA PR POLSKA',
+                    base_supplier_code = '09933', base_supplier_invoice = 'F53020/H/2' where id = ?::uuid""", rebilled);
+
+        String id = confirmedDelivery("WZ 14755/01H/2026");
+        invoiceMatching.matchAll();
+        assertThat(jdbc.queryForObject("select ksef_invoice_id from deliveries where id = ?::uuid", String.class,
+                id)).isNull();
+        mvc.perform(get(path("/" + id + "/invoice-candidates")).cookie(owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(rebilled));
+    }
+
+    @Test
+    void invoiceRejectedByAiIsNotTakenByDateLater() throws Exception {
+        // Druga otwarta dostawa blokuje dopasowanie po dacie, AI ze zdjęcia odrzuca jedyną fakturę.
+        String other = confirmedDelivery(null);
+        String id = confirmedDelivery("WZ 14756/01H/2026", "DOCUMENT");
+        when(picker.available()).thenReturn(true);
+        when(picker.pick(anyList(), anyList()))
+                .thenReturn(new DeliveryInvoicePicker.Pick(0, false, "Brak faktury o kwocie 1416,64 zł"));
+        invoice("107/12/2026/FA");
+        invoiceMatching.matchAll();
+        invoicesByAi.pickAll();
+        assertThat(jdbc.queryForObject("select invoice_ai_key is not null and ksef_invoice_id is null from deliveries"
+                + " where id = ?::uuid", Boolean.class, id)).isTrue();
+
+        // Tamta znika z otwartych: sama data nie może już przeskoczyć odpowiedzi AI.
+        jdbc.update("update deliveries set cancelled_at = now() where id = ?::uuid", other);
+        invoiceMatching.matchAll();
+        assertThat(jdbc.queryForObject("select ksef_invoice_id from deliveries where id = ?::uuid", String.class,
+                id)).isNull();
+    }
+
+    @Test
     void manualSearchIgnoresMisreadDocumentDate() throws Exception {
         String invoiceId = invoice("FS 1505/MAG/12/2026");
         String id = confirmedDelivery("WZ 1/2026");

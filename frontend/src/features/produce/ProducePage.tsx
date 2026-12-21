@@ -15,7 +15,14 @@ import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError, downloadFile, printFile } from '@/lib/api'
 import { marginOf } from '@/lib/margin'
-import type { ProduceBatch, ProduceLine, ProduceOtherDelivery, ProduceOverview, StoreSummary } from '@/lib/types'
+import type {
+  ProduceBatch,
+  ProducePriceCategory,
+  ProduceLine,
+  ProduceOtherDelivery,
+  ProduceOverview,
+  StoreSummary,
+} from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 import {
@@ -37,6 +44,13 @@ const margin = (price: number | null, line: ProduceLine) =>
   price && line.purchaseNet != null && line.vatPercent != null
     ? marginOf(price, line.vatPercent, line.purchaseNet)
     : null
+
+/** Zakładki: warzywa na start, mięso z lady, a inne tylko gdy są (dostawca „z faktur”, np. piekarnia). */
+const CATEGORIES: { category: ProducePriceCategory; label: string; empty: string }[] = [
+  { category: 'VEGETABLES', label: 'Warzywa', empty: 'Brak warzyw do ustawienia cen' },
+  { category: 'MEAT', label: 'Mięso', empty: 'Brak mięsa z lady do ustawienia cen' },
+  { category: 'OTHER', label: 'Inne', empty: 'Brak innych artykułów do ustawienia cen' },
+]
 
 /** Różnica ceny innego sklepu względem naszej w %: dodatnia = tam drożej. */
 const versus = (other: number | null, ours: number | null) => (other && ours ? (other / ours - 1) * 100 : null)
@@ -70,8 +84,25 @@ function StoreProduce({ store }: { store: StoreSummary }) {
   const [labelsOpen, setLabelsOpen] = useState(false)
   const [prices, setPrices] = useState<Record<string, string>>({})
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [category, setCategory] = useState<ProducePriceCategory>('VEGETABLES')
 
   const lines = useMemo(() => overview.data?.batches.flatMap((batch) => batch.lines) ?? [], [overview.data])
+  const counts = useMemo(() => {
+    const result: Record<ProducePriceCategory, number> = { VEGETABLES: 0, MEAT: 0, OTHER: 0 }
+    for (const line of lines) result[line.category] += 1
+    return result
+  }, [lines])
+  const tabs = CATEGORIES.filter((item) => item.category !== 'OTHER' || counts.OTHER > 0 || category === 'OTHER')
+  const tab = CATEGORIES.find((item) => item.category === category) ?? CATEGORIES[0]
+  // Dostawa w zakładce tylko ze swoimi pozycjami; bez żadnej znika z zakładki.
+  const shown = useMemo(
+    () =>
+      (overview.data?.batches ?? []).flatMap((batch) => {
+        const own = batch.lines.filter((line) => line.category === category)
+        return own.length === 0 ? [] : [{ batch: { ...batch, lines: own }, all: batch }]
+      }),
+    [overview.data, category],
+  )
   const filled = lines.flatMap((line) => {
     const text = prices[line.id]
     if (!text?.trim()) return []
@@ -132,11 +163,11 @@ function StoreProduce({ store }: { store: StoreSummary }) {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Kontrola cen zakupów świeżych"
-        description="Warzywa (nomenklatura 14) i mięso z lady (24, 46) z dostaw z bazy i faktur, od razu po zapisaniu faktury. Każdy artykuł jest w tabeli raz, w najnowszej dostawie, a pod nim jego inne dostawy. Puste pole nigdzie nie idzie; zmienione pozycje znikają od razu, a niezmienione 2 godziny po pierwszej zmianie ceny w dostawie."
+        description="Warzywa (nomenklatura 14) i mięso z lady (24, 46) z dostaw z bazy i faktur, od razu po zapisaniu faktury. Każdy artykuł jest w tabeli raz, w najnowszej dostawie, a pod nim jego inne dostawy. Puste pole nigdzie nie idzie; zmienione pozycje znikają od razu, niezmienione 2 godziny po pierwszej zmianie ceny w dostawie, a dostawy wczytane ponad tydzień temu akceptują się same."
         actions={
           <>
-            <PriceLabelsButton storeId={store.id} open={labelsOpen} onOpenChange={setLabelsOpen} />
-            <Button variant="outline" disabled={selected.size === 0} onClick={setSuggested}>
+            <PriceLabelsButton storeId={store.id} open={labelsOpen} onOpenChange={setLabelsOpen} size="xl" />
+            <Button variant="outline" size="xl" disabled={selected.size === 0} onClick={setSuggested}>
               <WandSparklesIcon />
               Ustaw sugerowane{selected.size > 0 && ` (${selected.size})`}
             </Button>
@@ -157,19 +188,53 @@ function StoreProduce({ store }: { store: StoreSummary }) {
           inline
         />
       ) : (
-        overview.data.batches.map((batch) => (
-          <BatchCard
-            key={batch.id}
-            storeId={store.id}
-            store={{ id: store.id, number: store.number, name: store.name }}
-            overview={overview.data}
-            batch={batch}
-            prices={prices}
-            onPrice={(id, text) => setPrices((current) => ({ ...current, [id]: text }))}
-            selected={selected}
-            onToggle={toggle}
-          />
-        ))
+        <>
+          <div role="tablist" aria-label="Rodzaj towaru" className="-mb-1 flex flex-wrap gap-1.5">
+            {tabs.map((option) => {
+              const active = option.category === category
+              return (
+                <button
+                  key={option.category}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setCategory(option.category)}
+                  className={cn(
+                    'rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                    active ? 'border-foreground bg-foreground text-background' : 'bg-card hover:border-foreground/20',
+                  )}
+                >
+                  {option.label}
+                  <span className={cn('ml-1.5 tabular-nums', active ? 'text-background/70' : 'text-muted-foreground')}>
+                    {counts[option.category]}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          {shown.length === 0 ? (
+            <FullPageMessage
+              title={tab.empty}
+              description="Pozostałe dostawy są w drugiej zakładce. Dostawy wczytane ponad tydzień temu akceptują się same."
+              inline
+            />
+          ) : (
+            shown.map(({ batch, all }) => (
+              <BatchCard
+                key={batch.id}
+                storeId={store.id}
+                store={{ id: store.id, number: store.number, name: store.name }}
+                overview={overview.data}
+                batch={batch}
+                allLineIds={all.lines.map((line) => line.id)}
+                prices={prices}
+                onPrice={(id, text) => setPrices((current) => ({ ...current, [id]: text }))}
+                selected={selected}
+                onToggle={toggle}
+              />
+            ))
+          )}
+        </>
       )}
     </div>
   )
@@ -180,6 +245,7 @@ function BatchCard({
   store,
   overview,
   batch,
+  allLineIds,
   prices,
   onPrice,
   selected,
@@ -188,7 +254,10 @@ function BatchCard({
   storeId: string
   store: LinkStore
   overview: ProduceOverview
+  /** Dostawa z pozycjami tylko z bieżącej zakładki. */
   batch: ProduceBatch
+  /** Wszystkie widoczne pozycje dostawy, ze wszystkich zakładek: akceptacja obejmuje całą dostawę. */
+  allLineIds: string[]
   prices: Record<string, string>
   onPrice: (id: string, text: string) => void
   selected: Set<string>
@@ -203,14 +272,17 @@ function BatchCard({
   const label = `${batch.supplierName ?? 'Dostawa'} ${batch.documentNumber ?? ''}`.trim()
 
   const acceptAll = () => {
-    if (ids.some((id) => (prices[id] ?? '').trim() !== '')) {
+    if (allLineIds.some((id) => (prices[id] ?? '').trim() !== '')) {
       toast.error('W tej dostawie są wpisane nowe ceny. Zapisz je albo wyczyść pola, potem zaakceptuj dostawę.')
       return
     }
     accept.mutate(batch.id, {
       onSuccess: () =>
         toast.success(`Zaakceptowano: ${label}`, {
-          description: 'Pozostałe pozycje zostają w obecnej cenie.',
+          description:
+            allLineIds.length > ids.length
+              ? 'Pozostałe pozycje zostają w obecnej cenie, także te z drugiej zakładki.'
+              : 'Pozostałe pozycje zostają w obecnej cenie.',
           action: {
             label: 'Przywróć',
             onClick: () =>
@@ -373,7 +445,8 @@ function LineRow({
   const bad = price.trim() !== '' && (typeof parsed !== 'number' || parsed <= 0)
   const newMargin = !bad && typeof parsed === 'number' ? margin(parsed, line) : null
   const shownMargin = newMargin ?? saleMargin
-  const difference = line.suggestedPrice != null && line.salePrice != null ? line.suggestedPrice - line.salePrice : null
+  // Różnica = nasza cena − sugerowana (jak w PDF): poniżej sugerowanej na czerwono, powyżej na zielono.
+  const difference = line.suggestedPrice != null && line.salePrice != null ? line.salePrice - line.suggestedPrice : null
   const others = line.otherDeliveries
 
   return (
@@ -466,8 +539,8 @@ function LineRow({
           {difference != null && difference !== 0 && `${difference > 0 ? '+' : ''}${formatPrice(difference)}`}
           {saleMargin != null && suggestedMargin != null && suggestedMargin !== saleMargin && (
             <span className="block text-xs">
-              {suggestedMargin > saleMargin ? '+' : ''}
-              {formatPercent(Math.round((suggestedMargin - saleMargin) * 100) / 100)}
+              {saleMargin > suggestedMargin ? '+' : ''}
+              {formatPercent(Math.round((saleMargin - suggestedMargin) * 100) / 100)}
             </span>
           )}
         </td>

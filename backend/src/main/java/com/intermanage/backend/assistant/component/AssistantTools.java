@@ -438,6 +438,20 @@ public class AssistantTools {
                                         "from", string("Pierwszy dzień, RRRR-MM-DD; puste = od dziś")),
                                         "code", "price", "to"))), "items"),
                         STORE, this::proposePromotions),
+                new Tool("propose_price_changes",
+                        "Pokazuje nad polem tekstu propozycję zmiany ceny sprzedaży (ceny zwykłej, nie promocji) w "
+                                + "Mercalys, do zatwierdzenia jednym przyciskiem. Niczego nie zapisuje. Po zatwierdzeniu "
+                                + "makro wpisuje w taryfie sprzedaży na karcie artykułu nową cenę od dziś, bez Promo i "
+                                + "bez daty końca, a potem wysyła ceny na kasy; cenówki wydrukują się z oczekujących "
+                                + "etykiet. Podaj wszystkie artykuły w jednym wywołaniu. Wynik ma cenę obecną "
+                                + "(regularPrice), marżę od ostatniego zakupu, marżę wymaganą sklepu i warning "
+                                + "(LOW_MARGIN, UNKNOWN_MARGIN): aplikacja sama zapyta wtedy osobę, czy na pewno. Tylko "
+                                + "dla Kierownika i wyższych rang.",
+                        object(Map.of("items", Map.of("type", "array", "description", "Artykuły", "items",
+                                object(Map.of("code", string("EAN albo ITM8 artykułu naszego sklepu"),
+                                        "price", number("Nowa cena sprzedaży brutto w zł, np. 5.99")),
+                                        "code", "price"))), "items"),
+                        STORE, this::proposePriceChanges),
                 new Tool("propose_sale_fix",
                         "Pokazuje nad polem tekstu propozycję naprawy kart artykułów, które źle się sprzedają: czytają "
                                 + "się na sztuki zamiast na wagę (albo odwrotnie), nie przechodzą przez kasę albo mają "
@@ -918,10 +932,19 @@ public class AssistantTools {
      * artykułu nie zatrzymuje pozostałych; ten sam artykuł podany drugi raz zastępuje poprzedni.
      */
     private Object proposePromotions(Call call) {
+        return propose(call, false);
+    }
+
+    /** Zmiany ceny zwykłej do zatwierdzenia: jak promocje, ale bez okresu (taryfa od dziś bez Promo). */
+    private Object proposePriceChanges(Call call) {
+        return propose(call, true);
+    }
+
+    private Object propose(Call call, boolean priceChange) {
         if (!call.context.principal.isOwner() && !call.context.principal.has("DATA_ENTRY:EDIT")
                 || !promotions.allowed(call.storeId(), call.context.principal.getId())) {
-            throw new ToolError("Promocje zakłada Kierownik albo wyższa ranga z edycją Wprowadzania danych. Ta osoba nie "
-                    + "ma do tego dostępu");
+            throw new ToolError((priceChange ? "Ceny zmienia" : "Promocje zakłada")
+                    + " Kierownik albo wyższa ranga z edycją Wprowadzania danych. Ta osoba nie ma do tego dostępu");
         }
         JsonNode items = call.args.path("items");
         if (!items.isArray() || items.isEmpty()) {
@@ -933,14 +956,18 @@ public class AssistantTools {
             Call item = new Call(node, call.context);
             try {
                 if (!node.path("price").isNumber()) {
-                    throw new ToolError("Brak ceny promocyjnej");
+                    throw new ToolError(priceChange ? "Brak nowej ceny" : "Brak ceny promocyjnej");
                 }
-                PromotionDraft draft = promotions.draft(call.storeId(), item.required("code"),
-                        node.path("price").decimalValue(), item.text("from") == null || item.text("from").isEmpty()
-                                ? null : item.date("from"), item.date("to"));
-                proposals.removeIf(other -> other.promotion().itm8().equals(draft.itm8()));
+                PromotionDraft draft = priceChange
+                        ? promotions.draft(call.storeId(), item.required("code"), node.path("price").decimalValue(),
+                                null, null)
+                        : promotions.draft(call.storeId(), item.required("code"), node.path("price").decimalValue(),
+                                item.text("from") == null || item.text("from").isEmpty() ? null : item.date("from"),
+                                item.date("to"));
+                proposals.removeIf(other -> other.promotion().itm8().equals(draft.itm8())
+                        && (other.promotion().dateTo() == null) == priceChange);
                 if (proposals.size() >= PROMOTION_LIMIT) {
-                    throw new ToolError("Jest już " + PROMOTION_LIMIT + " promocji w jednej odpowiedzi");
+                    throw new ToolError("Jest już " + PROMOTION_LIMIT + " promocji i zmian cen w jednej odpowiedzi");
                 }
                 proposals.add(new AssistantPromoProposal(UUID.randomUUID(), draft, null));
                 results.add(fields("itm8", draft.itm8(), "ean", draft.ean(), "name", draft.name(), "price", draft.price(),
@@ -951,7 +978,10 @@ public class AssistantTools {
                 results.add(fields("code", item.text("code"), "error", e.getMessage()));
             }
         }
-        call.context.calls.add(new AssistantToolCall("propose_promotions", "Promocje: " + proposals.size() + " art."));
+        long shown = proposals.stream().filter(other -> (other.promotion().dateTo() == null) == priceChange).count();
+        call.context.calls.add(priceChange
+                ? new AssistantToolCall("propose_price_changes", "Zmiany cen: " + shown + " art.")
+                : new AssistantToolCall("propose_promotions", "Promocje: " + shown + " art."));
         return fields("shown", !proposals.isEmpty(), "items", results);
     }
 

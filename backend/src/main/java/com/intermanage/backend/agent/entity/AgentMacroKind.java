@@ -53,6 +53,7 @@ public enum AgentMacroKind {
     /**
      * Cena zwykła artykułów w trwającej promocji (taryfa od dziś bez Promo i bez daty końca), bo plik zmiany cen ich
      * nie obejmuje: Kontrola cen zakupów świeżych i mięso z dostawy z bazy; zleca je osoba albo „Wprowadź całą dostawę”.
+     * Tym samym makrem idzie zmiana ceny z asystenta AI („zmień cenę”).
      */
     REGULAR_PRICE,
     /**

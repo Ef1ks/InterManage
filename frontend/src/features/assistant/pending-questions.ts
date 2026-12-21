@@ -49,8 +49,8 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
     }
     const promotions = fresh(
       message.promoProposals,
-      ({ promotion }) => `promo:${promotion.itm8}`,
-      ({ request, promotion }) => !request && promotion.dateTo >= todayIso(),
+      ({ promotion }) => `${promotion.dateTo == null ? 'price' : 'promo'}:${promotion.itm8}`,
+      ({ request, promotion }) => !request && (promotion.dateTo == null || promotion.dateTo >= todayIso()),
     )
     if (promotions.length > 0 && open('PROMOTIONS')) {
       result.push({ messageId, kind: 'PROMOTIONS', proposals: promotions })

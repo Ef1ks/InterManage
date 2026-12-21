@@ -5,7 +5,8 @@ import java.time.LocalDate;
 
 /**
  * Promocja artykułu przed zatwierdzeniem: cena brutto, okres i marża od ostatniego zakupu. {@code dateFrom} pusta = od
- * dnia makra. {@code requiredMargin}: marża wymagana artykułu jak we wprowadzaniu danych (stała marża dostawcy
+ * dnia makra. {@code dateTo} pusta = zmiana ceny zwykłej od dziś (bez Promo i bez końca), {@code regularPrice} to
+ * wtedy cena obecna. {@code requiredMargin}: marża wymagana artykułu jak we wprowadzaniu danych (stała marża dostawcy
  * ostatniego zakupu albo marża z nomenklatury), pusta = bez progu. {@code warning}: o co trzeba zapytać przed założeniem, pusty = nic.
  */
 public record PromotionDraft(String itm8, String ean, String name, String brand, BigDecimal price,
@@ -17,7 +18,7 @@ public record PromotionDraft(String itm8, String ean, String name, String brand,
         LOW_MARGIN,
         /** Bez ceny zakupu albo stawki VAT marży nie da się policzyć. */
         UNKNOWN_MARGIN,
-        /** Cena promocji nie jest niższa od zwykłej. */
+        /** Cena promocji nie jest niższa od zwykłej (przy zmianie ceny nie ostrzega). */
         NOT_CHEAPER
     }
 }

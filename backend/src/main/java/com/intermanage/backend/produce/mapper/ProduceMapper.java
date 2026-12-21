@@ -36,7 +36,8 @@ public interface ProduceMapper {
     @Mapping(target = "itm8", source = "itm8")
     @Mapping(target = "newArticle", source = "newArticle")
     @Mapping(target = "otherDeliveries", source = "otherDeliveries")
-    ProduceOverview.Line toLine(ProduceLine line, String itm8, boolean newArticle, BigDecimal salePrice,
+    @Mapping(target = "category", source = "category")
+    ProduceOverview.Line toLine(ProduceLine line, String itm8, boolean newArticle, String category, BigDecimal salePrice,
             BigDecimal promoPrice, LocalDate promoTo, List<ProduceOverview.StorePrice> stores,
             List<ProduceOverview.OtherDelivery> otherDeliveries);
 

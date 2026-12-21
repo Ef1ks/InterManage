@@ -7332,12 +7332,16 @@ export type ProduceStorePrice = {
   linkId: string | null
 }
 
+export type ProducePriceCategory = 'VEGETABLES' | 'MEAT' | 'OTHER'
+
 export type ProduceLine = {
   id: string
   lineNo: number
   /** Nowy artykuł (szkic z faktury) nie ma ITM8 do importu kartoteki. */
   itm8: string | null
   newArticle: boolean
+  /** Zakładka: warzywa (14), mięso z lady (24, 46) albo inne artykuły dostawcy „z faktur”. */
+  category: ProducePriceCategory
   ean: string | null
   name: string
   brand: string | null

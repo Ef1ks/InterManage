@@ -357,11 +357,18 @@ public class AssistantService {
         }
         for (AssistantPromoProposal proposal : withPromotions(storeId, promotions(message))) {
             PromotionDraft promotion = proposal.promotion();
+            String margin = promotion.marginPercent() == null ? "nieznana" : promotion.marginPercent() + "%";
+            if (promotion.dateTo() == null) {
+                text.append("\n[Pokazana propozycja: zmiana ceny %s, ITM8 %s, z %s na %s zł od dziś, marża %s; %s]"
+                        .formatted(promotion.name(), promotion.itm8(),
+                                promotion.regularPrice() == null ? "nieznanej" : promotion.regularPrice() + " zł",
+                                promotion.price(), margin, state(proposal.request(), answered)));
+                continue;
+            }
             text.append("\n[Pokazana propozycja: promocja %s, ITM8 %s, cena %s zł od %s do %s, marża %s; %s]".formatted(
                     promotion.name(), promotion.itm8(), promotion.price(),
                     promotion.dateFrom() == null ? "dnia założenia" : promotion.dateFrom(), promotion.dateTo(),
-                    promotion.marginPercent() == null ? "nieznana" : promotion.marginPercent() + "%",
-                    state(proposal.request(), answered)));
+                    margin, state(proposal.request(), answered)));
         }
         for (AssistantSaleFixProposal proposal : withSaleFixes(storeId, saleFixProposals(message))) {
             SaleFixDraft fix = proposal.fix();
@@ -401,7 +408,7 @@ public class AssistantService {
             return notApproved(AssistantQuestionKind.PROMOTIONS, answered);
         }
         return switch (request.status()) {
-            case "DONE" -> "stan: założona w Mercalys";
+            case "DONE" -> "stan: wpisana w Mercalys";
             case "FAILED" -> failed(request.failure());
             case "CANCELLED" -> "stan: anulowana";
             default -> "stan: zatwierdzona, w trakcie zakładania na komputerze sklepu";
@@ -734,6 +741,7 @@ public class AssistantService {
                 napisz krótko, przy czym marża jest za niska (podaj ją) albo cena nie niższa od zwykłej; „na pewno?” \
                 zapyta aplikacja. Gdy narzędzie odmówi z powodu rangi, powiedz, że promocje zakłada Kierownik. Zakłada \
                 je osoba przyciskiem „Tak, załóż”, więc nie pisz, że promocja jest założona.
+                - „Zmień cenę”, „nowa cena”, „ustaw cenę na…”, „podnieś/obniż cenę” bez końca promocji: to zmiana                 ceny zwykłej, wywołaj propose_price_changes ze wszystkimi artykułami naraz (nie propose_promotions).                 Gdy osoba poda datę końca („do piątku”), to promocja. Podwyżkę lub obniżkę w procentach albo o kwotę                 przelicz z ceny obecnej i zaokrąglij do grosza; bez ceny dopytaj. Przy warning napisz krótko marżę;                 „na pewno?” zapyta aplikacja. Zmienia ją osoba przyciskiem, więc nie pisz, że cena jest zmieniona.
                 - „Czyta się na sztuki zamiast na kg” (albo odwrotnie), „nie nabija wagi”, „kasa nie przyjmuje”, \
                 „nie przechodzi przez kasę”, „VAT 0” przy artykule, który JEST w kartotece: wywołaj propose_sale_fix \
                 ze wszystkimi artykułami naraz. sold_by = jak towar ma się sprzedawać według osoby („na szt zamiast \

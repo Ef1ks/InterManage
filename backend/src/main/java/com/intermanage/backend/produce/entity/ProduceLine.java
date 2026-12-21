@@ -48,6 +48,10 @@ public class ProduceLine {
     @Column(length = 100, updatable = false)
     private String brand;
 
+    /** Podrodzina z chwili wczytania (V307): warzywa albo mięso, gdy artykułu nie ma jeszcze w kartotece. */
+    @Column(name = "subfamily_code", length = 6, updatable = false)
+    private String subfamilyCode;
+
     @Column(precision = 12, scale = 3, updatable = false)
     private BigDecimal quantity;
 
@@ -93,8 +97,10 @@ public class ProduceLine {
 
     public ProduceLine(ProduceBatch batch, int lineNo, String itm8, String ean, String name, String brand,
             BigDecimal quantity, BigDecimal purchaseNet, BigDecimal vatPercent, BigDecimal basePrice,
-            BigDecimal suggestedPrice, BigDecimal salePrice) {
+            BigDecimal suggestedPrice, BigDecimal salePrice, String subfamilyCode) {
         this.batch = batch;
+        this.subfamilyCode = subfamilyCode == null || subfamilyCode.isBlank() ? null
+                : subfamilyCode.strip().length() > 6 ? subfamilyCode.strip().substring(0, 6) : subfamilyCode.strip();
         this.lineNo = lineNo;
         this.itm8 = itm8;
         this.ean = ean;
@@ -162,6 +168,10 @@ public class ProduceLine {
 
     public String getName() {
         return name;
+    }
+
+    public String getSubfamilyCode() {
+        return subfamilyCode;
     }
 
     public String getBrand() {
