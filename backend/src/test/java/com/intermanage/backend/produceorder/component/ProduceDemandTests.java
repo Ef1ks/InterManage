@@ -264,13 +264,16 @@ class ProduceDemandTests {
 
     @Test
     void bufferDependsOnMarginAndLosses() {
-        double potatoes = OrderQuantity.buffer(5, 2, 1, 2, 0);
-        double raspberries = OrderQuantity.buffer(5, 2, 1, 5, 0.3);
+        double potatoes = OrderQuantity.buffer(5, 2, 1, 2, 0, null);
+        double raspberries = OrderQuantity.buffer(5, 2, 1, 5, 0.3, null);
         // Najwięcej 2,5 odchylenia z trzech dni: dwóch do następnej dostawy i jednego na błąd stanu przy dostawie.
         assertThat(potatoes).isCloseTo(2.5 * 5 * Math.sqrt(3), within(0.001));
         assertThat(raspberries).isPositive().isLessThan(potatoes * 0.7);
-        assertThat(OrderQuantity.buffer(5, 2, 2, 5, 0.3)).isGreaterThan(raspberries);
-        assertThat(OrderQuantity.buffer(5, 2, 0, 5, 1)).isZero();
+        assertThat(OrderQuantity.buffer(5, 2, 2, 5, 0.3, null)).isGreaterThan(raspberries);
+        assertThat(OrderQuantity.buffer(5, 2, 0, 5, 1, null)).isZero();
+        // Trwały towar: dwa razy większy zapas, bo nadmiar zmniejsza następne zamówienie.
+        assertThat(OrderQuantity.buffer(5, 2, 1, 2, 0, 21)).isCloseTo(2 * potatoes, within(1e-9));
+        assertThat(OrderQuantity.buffer(5, 2, 1, 2, 0, 9)).isEqualTo(potatoes);
         assertThat(OrderQuantity.round(3.46, true)).isEqualByComparingTo("3.5");
         assertThat(OrderQuantity.round(13.46, true)).isEqualByComparingTo("13");
         assertThat(OrderQuantity.round(-2, false)).isEqualByComparingTo("0");

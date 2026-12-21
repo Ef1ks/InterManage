@@ -46,6 +46,12 @@ export const CHANGELOG: Release[] = [
         text: 'Propozycja sama ustawia najbliższą dostawę we wtorek, czwartek albo sobotę. Gdy przed świętami dostawa jest innego dnia albo jej nie ma, dodasz to w „Wyjątki”.',
       },
       {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Przy liczeniu ze stanami propozycja dokłada większy zapas towaru trwałego (ziemniaki, cebula, jabłka, cytrusy), żeby go nie brakowało. To, co zostanie, odejmie się przy następnym zamówieniu.',
+      },
+      {
         kind: 'added',
         area: 'ARetilo',
         topic: 'Portal',

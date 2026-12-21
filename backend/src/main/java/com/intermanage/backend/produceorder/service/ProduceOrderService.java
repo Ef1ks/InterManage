@@ -658,7 +658,7 @@ public class ProduceOrderService {
                 atDelivery = Math.max(Math.max(stock, 0) - soldBeforeDelivery(key, kind)
                         - dailyUse * beforeDays.size(), 0);
                 buffer = OrderQuantity.buffer(forecast.deviation(), coverDays.size(),
-                        sold > 0 ? (net - cost) / sold : 0, unitCost, lossShare);
+                        sold > 0 ? (net - cost) / sold : 0, unitCost, lossShare, kind.getShelfLifeDays());
                 quantity += buffer - atDelivery;
             }
             BigDecimal order = OrderQuantity.round(quantity, key.kilograms());

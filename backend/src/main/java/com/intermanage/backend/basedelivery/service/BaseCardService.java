@@ -101,14 +101,16 @@ public class BaseCardService {
         for (BaseDeliveryLineResponse line : delivery.lines()) {
             CatalogProduct found = line.product();
             Short deposit = DEPOSITS.get(line.deposit() == null ? "" : line.deposit().strip().toUpperCase());
-            if (found == null) {
-                // Nowy artykuł: kartę zakłada CADBEZP (bez kaucji) jeszcze przed tym etapem.
+            if (found == null || found.draft()) {
+                // Nowy artykuł: kartę zakłada CADBEZP (bez kaucji) jeszcze przed tym etapem. Szkic z CADBEZP to ten sam
+                // nowy artykuł: po makrze plików trafia do bazy równolegle z tym etapem, więc kaucja nie zależy od tego,
+                // co było pierwsze.
                 if (deposit != null && BaseDeliveryRunService.newArticle(line.ean())) {
                     deposits.putIfAbsent(line.ean(), new DepositMacro.Item(line.ean(), deposit));
                 }
                 continue;
             }
-            Product product = found.draft() ? null : catalog.get(found.itm8());
+            Product product = catalog.get(found.itm8());
             if (product == null || !seen.add(product.getItm8())) {
                 continue;
             }
