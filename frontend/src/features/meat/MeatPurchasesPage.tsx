@@ -3,10 +3,12 @@ import { NavLink, Navigate, Route, Routes } from 'react-router'
 
 import { FullPageMessage } from '@/components/FullPageMessage'
 import { PageHeader } from '@/components/PageHeader'
+import { useCan } from '@/features/auth/api'
 import { meatPaths } from '@/features/meat/api'
 import { DeliveriesList } from '@/features/meat/DeliveriesList'
 import { DeliveryEditor } from '@/features/meat/DeliveryEditor'
 import { MeatReportView } from '@/features/meat/MeatReportView'
+import { MeatSettingsView } from '@/features/meat/MeatSettingsView'
 import { storeLabel, useCurrentStore } from '@/features/stores/current-store'
 import type { StoreSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -29,6 +31,7 @@ export function MeatPurchasesPage() {
 }
 
 function StoreMeatPurchases({ store }: { store: StoreSummary }) {
+  const canEdit = useCan('MEAT_PURCHASES', 'EDIT')
   return (
     <Routes>
       <Route path="wz/nowy" element={<DeliveryEditor store={store} />} />
@@ -43,10 +46,12 @@ function StoreMeatPurchases({ store }: { store: StoreSummary }) {
                 Dokumenty WZ
               </SubNavLink>
               <SubNavLink to={meatPaths.report}>Porównanie cen</SubNavLink>
+              {canEdit && <SubNavLink to={meatPaths.settings}>Ustawienia</SubNavLink>}
             </nav>
             <Routes>
               <Route index element={<DeliveriesList store={store} />} />
               <Route path="porownanie" element={<MeatReportView store={store} />} />
+              {canEdit && <Route path="ustawienia" element={<MeatSettingsView store={store} />} />}
               <Route path="*" element={<Navigate to={meatPaths.deliveries} replace />} />
             </Routes>
           </>

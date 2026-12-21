@@ -13,9 +13,10 @@ import com.intermanage.backend.produceorder.repository.ProduceSalesRepository;
  * @param weighed   sprzedawany na wagę
  * @param kilograms czy ilości rodzaju są w kg
  * @param factor    ile tej jednostki jest w sprzedanej jednostce artykułu
+ * @param sold      sprzedawał się w okresie z historią zeszłego roku; bez tego to nowy artykuł
  */
 public record ProduceArticle(String itm8, String ean, String name, String brand, BigDecimal stock, boolean active,
-        boolean weighed, boolean kilograms, BigDecimal factor) {
+        boolean weighed, boolean kilograms, BigDecimal factor, boolean sold) {
 
     private static final BigDecimal MIN_PACK = new BigDecimal("0.010");
     private static final BigDecimal MAX_PACK = new BigDecimal("30");
@@ -27,7 +28,8 @@ public record ProduceArticle(String itm8, String ean, String name, String brand,
         String ean = row.getEan() == null ? "" : row.getEan().strip().replaceFirst("^0+", "");
         return new ProduceArticle(row.getItm8(), ean.isEmpty() ? null : ean, row.getName(), row.getBrand(),
                 row.getStock(),
-                Boolean.TRUE.equals(row.getActive()), weighed, pack != null, pack != null ? pack : BigDecimal.ONE);
+                Boolean.TRUE.equals(row.getActive()), weighed, pack != null, pack != null ? pack : BigDecimal.ONE,
+                row.getFractional() != null);
     }
 
     /** Waga opakowania z nazwy, a bez niej z kartoteki; 1 kg z kartoteki to zwykle wartość domyślna, nie waga. */

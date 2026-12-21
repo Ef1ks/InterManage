@@ -119,6 +119,8 @@ function OffersView({ storeId }: { storeId: string }) {
 
   return (
     <>
+      {/* Tabela ma dużo kolumn: strona zajmuje całą szerokość okna, nie 72 rem jak zwykłe strony. */}
+      <span data-wide-page hidden />
       <PageHeader
         title="Oferty hurtowni"
         description="Porównaj ceny hurtowni z naszymi zakupami i zaprzyjaźnionymi sklepami, zbierz koszyk i zrób zamówienie."

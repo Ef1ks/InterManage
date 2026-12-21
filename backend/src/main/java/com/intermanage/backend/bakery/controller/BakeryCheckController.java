@@ -34,6 +34,8 @@ import com.intermanage.backend.bakery.dto.BakeryHiddenArticlesRequest;
 import com.intermanage.backend.bakery.dto.BakeryInvoiceCandidate;
 import com.intermanage.backend.bakery.dto.BakeryLinkRequest;
 import com.intermanage.backend.bakery.dto.BakeryRecentSupplier;
+import com.intermanage.backend.bakery.dto.BakeryScanAssignRequest;
+import com.intermanage.backend.bakery.dto.BakeryScanLine;
 import com.intermanage.backend.bakery.dto.BakeryScanReading;
 import com.intermanage.backend.bakery.dto.BakerySupplierArticles;
 import com.intermanage.backend.bakery.dto.BakeryWzRequest;
@@ -248,10 +250,19 @@ public class BakeryCheckController {
         return service.restoreScan(storeId, id, wzId, request.id());
     }
 
-    /** Odczyt przypiętego skanu przez AI: propozycja do tabeli, niczego nie zapisuje. */
+    /** Odczyt przypiętego skanu przez AI: pozycje zostają przy skanie, ilości to propozycja do tabeli. */
     @PostMapping("/{id}/wz/{wzId}/scan/read")
     @PreAuthorize(ACCESS)
     public BakeryScanReading readScan(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId) {
         return service.readScan(storeId, id, wzId);
+    }
+
+    /** Przypięcie pozycji skanu do artykułu (albo bez artykułu); nazwa zostaje zapamiętana dla dostawcy. */
+    @PutMapping("/{id}/wz/{wzId}/scan/lines/{lineId}")
+    @PreAuthorize(ACCESS)
+    public BakeryScanLine assignScanLine(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId,
+            @PathVariable UUID lineId, @RequestBody BakeryScanAssignRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.assignScanLine(storeId, id, wzId, lineId, request.productId(), principal.getId());
     }
 }

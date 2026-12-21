@@ -33,6 +33,7 @@ import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.cadtop.dto.CadPriorityRequest;
 import com.intermanage.backend.plucard.dto.PluPriorityRequest;
 import com.intermanage.backend.collector.service.CollectorPromotionService;
+import com.intermanage.backend.promotion.component.PromoEntryMacro;
 import com.intermanage.backend.promotion.service.PromotionRequestService;
 import com.intermanage.backend.salefix.service.SaleFixService;
 
@@ -54,6 +55,8 @@ import jakarta.validation.Valid;
  * POST /api/stores/{storeId}/agent-macros/deposits        {items: [{ean, deposit}], agentId?} same kaucje
  * POST /api/stores/{storeId}/agent-macros/pro-import        {files: [{code, name, dateFrom, dateTo, path}], agentId?}
  *                                                       ceny promocji z plików .PRO zapisanych w folderze sklepu
+ * POST /api/stores/{storeId}/agent-macros/promo-entry       {code, start?, items: [{ean, price, dateTo, vatCode?}], agentId?}
+ *                                                       promocje z Ustaw promocje, na końcu oczekujące etykiety i kasy
  * POST /api/stores/{storeId}/agent-macros/base-receive      {deliveryId, agentId?} wprowadź dostawę z bazy do Mercalys
  * POST /api/stores/{storeId}/agent-macros/base-close        {deliveryId, agentId?} Nr BL i zakończenie dostaw bonu
  * POST /api/stores/{storeId}/agent-macros/cad-priorities    {items, agentId?} ITM8 z cadencier: priorytet i aktywność
@@ -203,6 +206,14 @@ public class AgentMacroController {
             @Valid @RequestBody AgentMacroApi.ProImportRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return macros.proImport(storeId, request, principal.getId());
+    }
+
+    @PostMapping("/promo-entry")
+    @PreAuthorize(EDIT)
+    public AgentMacroApi.Job promoEntry(@PathVariable UUID storeId,
+            @Valid @RequestBody AgentMacroApi.PromoEntryRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return macros.promoEntry(storeId, request, principal.getId());
     }
 
     @PostMapping("/base-receive")
@@ -366,9 +377,13 @@ public class AgentMacroController {
             return priceControl.retry(storeId, id, principal.getId());
         }
         if (kind.equals(AgentMacroKind.PROMO_ENTRY.name())) {
-            return assistantPromotions.owns(storeId, id)
-                    ? assistantPromotions.retryMacro(storeId, id, principal.getId())
-                    : collectorPromotions.retryMacro(storeId, id, principal.getId());
+            if (assistantPromotions.owns(storeId, id)) {
+                return assistantPromotions.retryMacro(storeId, id, principal.getId());
+            }
+            // Ustaw promocje: ponowienie = wznowienie w tej samej operacji Mercalys.
+            return collectorPromotions.owns(storeId, id)
+                    ? collectorPromotions.retryMacro(storeId, id, principal.getId())
+                    : macros.resume(storeId, id, principal.getId(), PromoEntryMacro::resume);
         }
         if (kind.equals(AgentMacroKind.PROTOCOL.name())) {
             return protocols.retry(storeId, id, principal.getId());
@@ -398,9 +413,12 @@ public class AgentMacroController {
             return pluPriorities.resume(storeId, id, principal.getId());
         }
         if (kind.equals(AgentMacroKind.PROMO_ENTRY.name())) {
-            return assistantPromotions.owns(storeId, id)
-                    ? assistantPromotions.retryMacro(storeId, id, principal.getId())
-                    : collectorPromotions.resumeMacro(storeId, id, principal.getId());
+            if (assistantPromotions.owns(storeId, id)) {
+                return assistantPromotions.retryMacro(storeId, id, principal.getId());
+            }
+            return collectorPromotions.owns(storeId, id)
+                    ? collectorPromotions.resumeMacro(storeId, id, principal.getId())
+                    : macros.resume(storeId, id, principal.getId(), PromoEntryMacro::resume);
         }
         if (kind.equals(AgentMacroKind.INVOICE_CLOSE.name())) {
             return invoiceClose.resume(storeId, id, principal.getId());

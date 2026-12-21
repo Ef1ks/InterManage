@@ -7,6 +7,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { Button } from '@/components/ui/button'
 import {
   fetchBakeryArticle,
+  useAssignScanLine,
   useAttachWzScan,
   useDeleteWz,
   useDetachWzScan,
@@ -17,6 +18,7 @@ import {
   wzScanUrl,
   type WzPayload,
 } from '@/features/bakery-check/api'
+import { ScanLinesPanel, type ScanPick } from '@/features/bakery-check/ScanLinesPanel'
 import { CatalogListDialog } from '@/features/data-entry/CatalogListDialog'
 import { formatQuantity } from '@/features/documents/format'
 import { prepareScan } from '@/features/meat/format'
@@ -24,7 +26,7 @@ import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError } from '@/lib/api'
 import { formatShortDate } from '@/lib/dates'
 import { matchesSearch } from '@/lib/search'
-import type { BakeryArticle, BakeryScanReading, BakeryWz } from '@/lib/types'
+import type { BakeryArticle, BakeryScanLine, BakeryWz } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const SAVE_DELAY = 600
@@ -51,6 +53,23 @@ const numberValues = (lines: BakeryWz['lines'], pick: (line: BakeryWz['lines'][n
   Object.fromEntries(
     lines.filter((line) => pick(line) !== null).map((line) => [line.article.productId, pick(line) as number]),
   )
+
+type ScanTotal = { quantity: number | null; returned: number | null }
+
+const round = (value: number) => Math.round(value * 1000) / 1000
+
+/** Ilości ze skanu zsumowane na artykuł (dwie pozycje WZ bywają tym samym artykułem). */
+function scanTotals(lines: BakeryScanLine[]) {
+  const totals = new Map<string, ScanTotal>()
+  for (const line of lines) {
+    if (!line.article) continue
+    const total = totals.get(line.article.productId) ?? { quantity: null, returned: null }
+    if (line.quantity !== null) total.quantity = round((total.quantity ?? 0) + line.quantity)
+    if (line.returnQuantity !== null) total.returned = round((total.returned ?? 0) + line.returnQuantity)
+    totals.set(line.article.productId, total)
+  }
+  return totals
+}
 
 const sumOf = (values: Record<string, string>) =>
   Object.values(values).reduce((sum, value) => sum + (parseQuantity(value) ?? 0), 0)
@@ -95,7 +114,8 @@ export function WzCard({
     wz.lines.filter((line) => line.manual).map((line) => line.article),
   )
   const [scan, setScan] = useState({ id: wz.scanId, name: wz.scanFileName })
-  const [unmatched, setUnmatched] = useState<BakeryScanReading['lines']>([])
+  const [scanLines, setScanLines] = useState<BakeryScanLine[]>(() => wz.scanLines ?? [])
+  const [assigning, setAssigning] = useState<string | null>(null)
   const [filter, setFilter] = useState('')
   const [onlyFilled, setOnlyFilled] = useState(false)
   const [catalogOpen, setCatalogOpen] = useState(false)
@@ -109,6 +129,7 @@ export function WzCard({
   const detachScan = useDetachWzScan(storeId, checkId, wz.id)
   const restoreScan = useRestoreWzScan(storeId, checkId, wz.id)
   const readScan = useReadWzScan(storeId, checkId, wz.id)
+  const assignLine = useAssignScanLine(storeId, checkId, wz.id)
 
   const manualIds = useMemo(() => new Set(manual.map((article) => article.productId)), [manual])
   const rows = useMemo(() => {
@@ -243,7 +264,10 @@ export function WzCard({
   const uploadScan = async (file: File) => {
     const prepared = await prepareScan(file)
     attachScan.mutate(prepared, {
-      onSuccess: (saved) => setScan({ id: saved.scanId, name: saved.scanFileName }),
+      onSuccess: (saved) => {
+        setScan({ id: saved.scanId, name: saved.scanFileName })
+        setScanLines(saved.scanLines ?? [])
+      },
       onError: (failure) => toast.error(errorText(failure, 'Nie udało się wgrać skanu')),
     })
   }
@@ -256,7 +280,14 @@ export function WzCard({
         toast('Odpięto skan', {
           action: {
             label: 'Przywróć',
-            onClick: () => previous.id && restoreScan.mutate(previous.id, { onSuccess: () => setScan(previous) }),
+            onClick: () =>
+              previous.id &&
+              restoreScan.mutate(previous.id, {
+                onSuccess: (restored) => {
+                  setScan(previous)
+                  setScanLines(restored.scanLines ?? [])
+                },
+              }),
           },
         })
       },
@@ -264,40 +295,87 @@ export function WzCard({
     })
   }
 
+  /**
+   * Ilości ze skanu w polach po zmianie pozycji skanu: artykuł dostaje sumę swoich pozycji, a artykuł, z którego
+   * pozycja odeszła, traci ją tylko wtedy, gdy pracownik nie zmienił w nim ilości ze skanu.
+   */
+  const applyScanLines = (before: BakeryScanLine[], after: BakeryScanLine[]) => {
+    const previous = scanTotals(before)
+    const next = scanTotals(after)
+    const ids = new Set([...previous.keys(), ...next.keys()])
+    const update = (
+      setText: typeof setQuantities,
+      setNumber: typeof setScanned,
+      pick: (total: ScanTotal | undefined) => number | null,
+    ) => {
+      setText((current) => {
+        const result = { ...current }
+        ids.forEach((id) => {
+          const value = pick(next.get(id))
+          if (value !== null) result[id] = String(value)
+          else if (pick(previous.get(id)) !== null && parseQuantity(current[id] ?? '') === pick(previous.get(id)))
+            delete result[id]
+        })
+        return result
+      })
+      setNumber((current) => {
+        const result = { ...current }
+        ids.forEach((id) => {
+          const value = pick(next.get(id))
+          if (value !== null) result[id] = value
+          else delete result[id]
+        })
+        return result
+      })
+    }
+    update(setQuantities, setScanned, (total) => total?.quantity ?? null)
+    update(setReturns, setScannedReturns, (total) => total?.returned ?? null)
+    // Artykuł spoza listy WZ (zapamiętany albo z kartoteki) dochodzi jak dopisany ręcznie.
+    const known = new Set(rows.map((row) => row.productId))
+    const added = after.flatMap((line) => (line.article && !known.has(line.article.productId) ? [line.article] : []))
+    if (added.length > 0)
+      setManual((current) => [
+        ...current,
+        ...added.filter(
+          (article, index) =>
+            added.findIndex((item) => item.productId === article.productId) === index &&
+            !current.some((item) => item.productId === article.productId),
+        ),
+      ])
+    setScanLines(after)
+  }
+
   /** Propozycja z odczytu trafia do pól: pracownik ją sprawdza, a zapis idzie jak po wpisaniu ręcznym. */
   const applyReading = () => {
     readScan.mutate(undefined, {
       onSuccess: (reading) => {
-        const matched = reading.lines.filter(
-          (line) => line.productId !== null && (line.quantity !== null || line.returnQuantity !== null),
-        )
-        const withQuantity = matched.filter((line) => line.quantity !== null)
-        const withReturn = matched.filter((line) => line.returnQuantity !== null)
-        setQuantities((current) => ({
-          ...current,
-          ...Object.fromEntries(withQuantity.map((line) => [line.productId as string, String(line.quantity)])),
-        }))
-        setScanned((current) => ({
-          ...current,
-          ...Object.fromEntries(withQuantity.map((line) => [line.productId as string, line.quantity as number])),
-        }))
-        setReturns((current) => ({
-          ...current,
-          ...Object.fromEntries(withReturn.map((line) => [line.productId as string, String(line.returnQuantity)])),
-        }))
-        setScannedReturns((current) => ({
-          ...current,
-          ...Object.fromEntries(withReturn.map((line) => [line.productId as string, line.returnQuantity as number])),
-        }))
-        setUnmatched(reading.lines.filter((line) => line.productId === null))
+        applyScanLines(scanLines, reading.lines)
         if (!number && reading.number) setNumber(reading.number)
         if (!date && reading.deliveryDate) setDate(reading.deliveryDate)
+        const matched = reading.lines.filter((line) => line.article !== null).length
+        const missing = reading.lines.length - matched
         toast.success(
-          `Odczytano pozycji: ${matched.length}, ze zwrotem: ${withReturn.length}. Sprawdź je przed podsumowaniem.`,
+          `Odczytano pozycji: ${reading.lines.length}${missing > 0 ? `, bez artykułu: ${missing}` : ''}. Sprawdź je przed podsumowaniem.`,
         )
       },
       onError: (failure) => toast.error(errorText(failure, 'Nie udało się odczytać skanu')),
     })
+  }
+
+  const assign = async (line: BakeryScanLine, pick: ScanPick) => {
+    setAssigning(line.id)
+    try {
+      const article = pick && !('productId' in pick) ? await fetchBakeryArticle(storeId, pick.itm8) : pick
+      const saved = await assignLine.mutateAsync({ lineId: line.id, productId: article?.productId ?? null })
+      applyScanLines(
+        scanLines,
+        scanLines.map((item) => (item.id === saved.id ? saved : item)),
+      )
+    } catch (failure) {
+      toast.error(errorText(failure, 'Nie udało się przypisać artykułu'))
+    } finally {
+      setAssigning(null)
+    }
   }
 
   return (
@@ -428,17 +506,16 @@ export function WzCard({
           )}
         </div>
 
-        {unmatched.length > 0 && (
-          <div className="mt-3 rounded-lg bg-amber-200 px-3 py-2 text-sm text-amber-950 dark:bg-amber-900 dark:text-amber-50">
-            Bez dopasowanego artykułu:{' '}
-            {unmatched
-              .map(
-                (line) =>
-                  `${line.name ?? '?'} (${line.quantity ?? '?'}${line.returnQuantity !== null ? `, zwrot ${line.returnQuantity}` : ''})`,
-              )
-              .join(', ')}
-            . Dodaj je ręcznie.
-          </div>
+        {scan.id && scanLines.length > 0 && (
+          <ScanLinesPanel
+            // Nowy odczyt otwiera listę od nowa (rozwinięta, gdy są pozycje bez artykułu).
+            key={scanLines.map((line) => line.id).join()}
+            storeId={storeId}
+            lines={scanLines}
+            articles={rows}
+            pending={assigning}
+            onAssign={(line, pick) => void assign(line, pick)}
+          />
         )}
 
         {rows.length === 0 ? (

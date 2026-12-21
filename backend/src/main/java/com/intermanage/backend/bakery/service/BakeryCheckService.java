@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -36,22 +37,29 @@ import com.intermanage.backend.bakery.dto.BakeryCheckSummary;
 import com.intermanage.backend.bakery.dto.BakeryInvoice;
 import com.intermanage.backend.bakery.dto.BakeryInvoiceCandidate;
 import com.intermanage.backend.bakery.dto.BakeryRecentSupplier;
+import com.intermanage.backend.bakery.dto.BakeryScanLine;
 import com.intermanage.backend.bakery.dto.BakeryScanReading;
 import com.intermanage.backend.bakery.dto.BakeryWzRequest;
 import com.intermanage.backend.bakery.dto.BakeryWzResponse;
 import com.intermanage.backend.bakery.entity.BakeryCheck;
 import com.intermanage.backend.bakery.entity.BakeryCheckDocument;
 import com.intermanage.backend.bakery.entity.BakeryCheckInvoice;
+import com.intermanage.backend.bakery.entity.BakeryScanMatch;
+import com.intermanage.backend.bakery.entity.BakeryScanName;
 import com.intermanage.backend.bakery.entity.BakeryWz;
 import com.intermanage.backend.bakery.entity.BakeryWzLine;
 import com.intermanage.backend.bakery.entity.BakeryWzScan;
+import com.intermanage.backend.bakery.entity.BakeryWzScanLine;
 import com.intermanage.backend.bakery.mapper.BakeryMapper;
 import com.intermanage.backend.bakery.repository.BakeryCatalogRepository;
 import com.intermanage.backend.bakery.repository.BakeryCheckDocumentRepository;
 import com.intermanage.backend.bakery.repository.BakeryCheckInvoiceRepository;
 import com.intermanage.backend.bakery.repository.BakeryCheckRepository;
+import com.intermanage.backend.bakery.repository.BakeryScanNameRepository;
 import com.intermanage.backend.bakery.repository.BakeryWzRepository;
+import com.intermanage.backend.bakery.repository.BakeryWzScanLineRepository;
 import com.intermanage.backend.bakery.repository.BakeryWzScanRepository;
+import com.intermanage.backend.common.component.ReportText;
 import com.intermanage.backend.common.component.ScanFiles;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
@@ -99,6 +107,8 @@ public class BakeryCheckService {
     private final BakeryCheckInvoiceRepository checkInvoices;
     private final BakeryWzRepository wzs;
     private final BakeryWzScanRepository scans;
+    private final BakeryWzScanLineRepository scanLines;
+    private final BakeryScanNameRepository scanNames;
     private final BakeryCatalogRepository catalog;
     private final BakerySupplierArticleService supplierArticles;
     private final BakeryScanReader scanReader;
@@ -117,6 +127,7 @@ public class BakeryCheckService {
 
     public BakeryCheckService(BakeryCheckRepository checks, BakeryCheckDocumentRepository checkDocuments,
             BakeryCheckInvoiceRepository checkInvoices, BakeryWzRepository wzs, BakeryWzScanRepository scans,
+            BakeryWzScanLineRepository scanLines, BakeryScanNameRepository scanNames,
             BakeryCatalogRepository catalog, BakerySupplierArticleService supplierArticles, BakeryScanReader scanReader,
             BakeryMapper mapper, SupplierRepository suppliers, DocumentRepository documents, DeliveryCorrectionService corrections,
             DeliveryKsefCorrectionService ksefCorrections, DocumentKsefLinkService ksefLinks,
@@ -127,6 +138,8 @@ public class BakeryCheckService {
         this.checkInvoices = checkInvoices;
         this.wzs = wzs;
         this.scans = scans;
+        this.scanLines = scanLines;
+        this.scanNames = scanNames;
         this.catalog = catalog;
         this.supplierArticles = supplierArticles;
         this.scanReader = scanReader;
@@ -480,18 +493,25 @@ public class BakeryCheckService {
         return new DocumentService.ExportFile(scan.getFileName(), scan.getContentType(), scan.getContent());
     }
 
-    private record ScanInput(byte[] content, String contentType, List<BakeryArticle> articles) {
+    private record ScanInput(UUID scanId, UUID supplierId, byte[] content, String contentType,
+            List<BakeryArticle> articles) {
     }
 
-    /** Odczyt przypiętego skanu przez model, poza transakcją (kilka sekund); wynik idzie do tabeli, nie do bazy. */
+    private static final int NAME_LENGTH = 255;
+
+    /**
+     * Odczyt przypiętego skanu przez model, poza transakcją (kilka sekund). Pozycje zostają przy skanie (poprzedni
+     * odczyt jest oznaczony, nie usunięty), a nazwa, którą pracownik już przypiął u tego dostawcy, ma pierwszeństwo przed
+     * dopasowaniem modelu. Ilości to propozycja do tabeli, zapisywana jak wpis ręczny.
+     */
     public BakeryScanReading readScan(UUID storeId, UUID id, UUID wzId) {
         ScanInput input = transaction.execute(status -> {
             BakeryWz wz = wz(storeId, id, wzId);
             if (wz.getScan() == null) {
                 throw ApiException.badRequest("Najpierw wgraj skan tego dokumentu WZ");
             }
-            return new ScanInput(wz.getScan().getContent(), wz.getScan().getContentType(),
-                    articles(storeId, wz.getCheck()));
+            return new ScanInput(wz.getScan().getId(), wz.getCheck().getSupplier().getId(), wz.getScan().getContent(),
+                    wz.getScan().getContentType(), articles(storeId, wz.getCheck()));
         });
         BakeryScanReader.Reading reading;
         try {
@@ -501,13 +521,78 @@ public class BakeryCheckService {
         } catch (BakeryScanReader.Unavailable e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Nie udało się odczytać skanu: " + e.getMessage());
         }
-        List<BakeryScanReading.Line> lines = reading.lines().stream().map(line -> {
-            int no = line.articleNo();
-            UUID productId = no >= 1 && no <= input.articles().size() ? input.articles().get(no - 1).productId() : null;
-            return new BakeryScanReading.Line(line.name(), line.quantity(), line.returnQuantity(), line.note(),
-                    productId);
-        }).toList();
+        List<BakeryScanLine> lines = transaction.execute(status -> {
+            BakeryWzScan scan = scans.findByIdAndStoreId(input.scanId(), storeId)
+                    .orElseThrow(() -> ApiException.notFound("Nie znaleziono skanu"));
+            scan.getLines().forEach(BakeryWzScanLine::replace);
+            Map<String, BakeryScanName> remembered = scanNames.findActive(storeId, input.supplierId()).stream()
+                    .collect(Collectors.toMap(BakeryScanName::getNameKey, Function.identity(), (a, b) -> a));
+            // Najpierw zapamiętana nazwa dostawcy, dopiero potem numer z listy, który wskazał model.
+            List<UUID> modelIds = reading.lines().stream().map(line -> {
+                int no = line.articleNo();
+                return no >= 1 && no <= input.articles().size() ? input.articles().get(no - 1).productId() : null;
+            }).toList();
+            Set<UUID> wanted = modelIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+            Map<UUID, Product> modelProducts = wanted.isEmpty() ? Map.of()
+                    : catalog.findInStore(storeId, wanted).stream()
+                            .collect(Collectors.toMap(Product::getId, Function.identity()));
+            List<BakeryScanLine> result = new ArrayList<>();
+            for (int i = 0; i < reading.lines().size(); i++) {
+                BakeryScanReader.Line line = reading.lines().get(i);
+                String name = line.name().length() > NAME_LENGTH ? line.name().substring(0, NAME_LENGTH) : line.name();
+                BakeryScanName known = remembered.get(nameKey(name));
+                Product product = known != null ? known.getProduct()
+                        : modelIds.get(i) == null ? null : modelProducts.get(modelIds.get(i));
+                BakeryScanMatch source = known != null ? BakeryScanMatch.REMEMBERED : BakeryScanMatch.AI;
+                result.add(mapper.toScanLine(scanLines.save(new BakeryWzScanLine(scan, i + 1, name, line.quantity(),
+                        line.returnQuantity(), line.note(), product, source))));
+            }
+            return result;
+        });
         return new BakeryScanReading(reading.documentNumber(), reading.deliveryDate(), lines);
+    }
+
+    /**
+     * Artykuł pozycji skanu wybrany przez pracownika (także {@code null}: bez artykułu). Nazwa z WZ zostaje
+     * zapamiętana dla dostawcy, więc kolejny odczyt jego WZ przypnie ją sam.
+     */
+    @Transactional
+    public BakeryScanLine assignScanLine(UUID storeId, UUID id, UUID wzId, UUID lineId, UUID productId,
+            UUID userId) {
+        BakeryWz wz = wz(storeId, id, wzId);
+        BakeryWzScanLine line = scanLines.findById(lineId)
+                .filter(found -> wz.getScan() != null && found.getScan().getId().equals(wz.getScan().getId())
+                        && !found.isReplaced())
+                .orElseThrow(() -> ApiException.notFound("Nie znaleziono pozycji skanu"));
+        Product product = productId == null ? null
+                : catalog.findInStore(storeId, Set.of(productId)).stream().findFirst()
+                        .orElseThrow(() -> ApiException.badRequest("Nie znaleziono artykułu w kartotece sklepu"));
+        AppUser user = users.getReferenceById(userId);
+        line.assign(product, user);
+        Supplier supplier = wz.getCheck().getSupplier();
+        String key = nameKey(line.getName());
+        if (!key.isEmpty()) {
+            Optional<BakeryScanName> known = scanNames.findActive(storeId, supplier.getId(), key);
+            boolean same = known.map(name -> Objects.equals(id(name.getProduct()), productId)).orElse(false);
+            if (!same) {
+                known.ifPresent(name -> {
+                    name.remove(user);
+                    scanNames.saveAndFlush(name);
+                });
+                scanNames.save(new BakeryScanName(storeId, supplier, key, line.getName(), product, user));
+            }
+        }
+        return mapper.toScanLine(line);
+    }
+
+    private static UUID id(Product product) {
+        return product == null ? null : product.getId();
+    }
+
+    /** Nazwa z WZ do porównań: model raz oddaje polskie litery, raz nie, a odstępy i kropki bywają różne. */
+    static String nameKey(String name) {
+        String key = ReportText.normalize(name);
+        return key.length() > NAME_LENGTH ? key.substring(0, NAME_LENGTH) : key;
     }
 
     private BakeryCheckResponse response(UUID storeId, BakeryCheck check, List<String> notices) {

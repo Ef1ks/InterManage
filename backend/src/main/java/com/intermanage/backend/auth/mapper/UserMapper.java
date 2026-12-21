@@ -58,7 +58,10 @@ public interface UserMapper {
     @Mapping(target = "twoFactorMethod", source = "twoFactorMethod")
     UserResponse toResponse(AppUser user, String positionName, TwoFactorMethod twoFactorMethod);
 
-    /** Konto na liście Użytkowników sklepu; {@code employee} = jego bieżące stanowisko (w dowolnym sklepie) albo brak. */
+    /**
+     * Konto na liście Użytkowników sklepu; {@code employee} = jego bieżące stanowisko (w dowolnym sklepie) albo brak,
+     * {@code manageable} = oglądający stoi nad nim w hierarchii sklepu.
+     */
     @Mapping(target = "id", source = "user.id")
     @Mapping(target = "displayName", source = "user.displayName")
     @Mapping(target = "username", source = "user.username")
@@ -73,7 +76,8 @@ public interface UserMapper {
     @Mapping(target = "positionName", expression = "java(employee == null ? null : employee.getPosition().getName())")
     @Mapping(target = "positionStoreNumber", expression = "java(employee == null || employee.getStore().getId()"
             + ".equals(storeId) ? null : employee.getStore().getNumber())")
-    StoreUserResponse toStoreUser(AppUser user, UUID storeId, StaffEmployee employee);
+    @Mapping(target = "manageable", source = "manageable")
+    StoreUserResponse toStoreUser(AppUser user, UUID storeId, StaffEmployee employee, boolean manageable);
 
     default List<UUID> storeIds(Collection<Store> stores) {
         return stores.stream().map(Store::getId).sorted().toList();

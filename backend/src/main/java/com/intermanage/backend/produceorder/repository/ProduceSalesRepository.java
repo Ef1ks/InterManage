@@ -79,6 +79,23 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
             """, nativeQuery = true)
     List<MonthSales> findMonthSales(LocalDate from, LocalDate to, int days);
 
+    interface DepartmentDay {
+        LocalDate getSaleDate();
+
+        BigDecimal getGross();
+    }
+
+    /** Sprzedaż brutto całego stoiska dzień po dniu (do mnożnika niedziel handlowych, który potrzebuje roku). */
+    @Query(value = """
+            select s.sale_date, sum(s.sale_value_gross) as gross
+            from sales s
+            join products p on p.store_id = s.store_id and p.itm8 = s.itm8 and p.subfamily_code like '""" + FAMILY + """
+            %'
+            where s.store_id = :storeId and s.sale_date between :from and :to
+            group by s.sale_date
+            """, nativeQuery = true)
+    List<DepartmentDay> findDepartmentDays(UUID storeId, LocalDate from, LocalDate to);
+
     @Query(value = "select max(sale_date) from sales where store_id = :storeId", nativeQuery = true)
     Optional<LocalDate> findLastSaleDate(UUID storeId);
 

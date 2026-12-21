@@ -43,6 +43,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.intermanage.backend.agent.component.PendingLabelsMacro;
 import com.intermanage.backend.agent.entity.AgentMacroKind;
 import com.intermanage.backend.agent.entity.AgentMacroStatus;
 import com.intermanage.backend.agent.service.AgentMacroService;
@@ -506,6 +507,8 @@ class CollectorIntegrationTests {
                 String.class, storeId);
         assertThat(macro).contains("WEBKEY|Mercalys|txtZ8_CodeArticle_TxtBox|^a5900000000001{Enter}",
                 "WEBKEY|Mercalys|lstZ22_TVA_TxtBox|^a1{Tab}", "WEBKEY|Mercalys|txpZ25_PrixPromoPDV_TxtBox|^a11,54{Enter}");
+        // Na końcu oczekujące etykiety i ceny na kasy, bez czekania na automat po zmianie cen.
+        assertThat(macro).contains(PendingLabelsMacro.LABELS_LINE + "\r\n" + PendingLabelsMacro.TILLS_LINE);
 
         String base = "/api/stores/" + storeId + "/collector-promotions";
         mvc.perform(get(base).cookie(owner)).andExpect(jsonPath("$.length()").value(1))

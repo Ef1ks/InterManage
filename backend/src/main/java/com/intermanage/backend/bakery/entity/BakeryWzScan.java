@@ -1,8 +1,12 @@
 package com.intermanage.backend.bakery.entity;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
+import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UuidGenerator;
 
 import com.intermanage.backend.auth.entity.AppUser;
@@ -13,6 +17,8 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
@@ -46,6 +52,13 @@ public class BakeryWzScan {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    /** Pozycje ostatniego odczytu (wcześniejsze są oznaczone {@code replaced_at}). */
+    @OneToMany(mappedBy = "scan")
+    @SQLRestriction("replaced_at is null")
+    @OrderBy("position")
+    @BatchSize(size = 50)
+    private List<BakeryWzScanLine> lines = new ArrayList<>();
 
     protected BakeryWzScan() {
     }
@@ -82,5 +95,9 @@ public class BakeryWzScan {
 
     public byte[] getContent() {
         return content;
+    }
+
+    public List<BakeryWzScanLine> getLines() {
+        return lines;
     }
 }

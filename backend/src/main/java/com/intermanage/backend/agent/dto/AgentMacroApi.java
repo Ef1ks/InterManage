@@ -8,6 +8,8 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -155,6 +157,25 @@ public final class AgentMacroApi {
     /** Ceny promocji z plików .PRO, które strona zapisała w folderze sklepu. */
     public record ProImportRequest(@NotNull @Size(min = 1, max = 20, message = "Wybierz od 1 do 20 plików") @Valid
     List<@NotNull ProImportFile> files, UUID agentId) {
+    }
+
+    /**
+     * Promocje z Ustaw promocje (tryb makra): kod operacji losuje strona, {@code start} pusty albo przed dziś = dziś.
+     */
+    public record PromoEntryRequest(
+            @NotNull @Pattern(regexp = "\\d{1,10}", message = "Kod operacji to od 1 do 10 cyfr") String code,
+            LocalDate start,
+            @NotNull @Size(min = 1, max = 500, message = "Dodaj od 1 do 500 artykułów") @Valid
+            List<@NotNull PromoEntryItem> items, UUID agentId) {
+    }
+
+    /** Artykuł promocji: EAN, cena promocji, koniec i kod stawki VAT w Mercalys (1, 2, 6; pusty = nieznany). */
+    public record PromoEntryItem(
+            @NotNull @Pattern(regexp = "\\d{8,14}", message = "Nieprawidłowy EAN") String ean,
+            @NotNull @DecimalMin(value = "0.01", message = "Cena promocji musi być większa od zera")
+            @Digits(integer = 6, fraction = 2, message = "Nieprawidłowa cena promocji") BigDecimal price,
+            @NotNull LocalDate dateTo,
+            @Pattern(regexp = "[126]", message = "Nieprawidłowy kod stawki VAT") String vatCode) {
     }
 
     /**

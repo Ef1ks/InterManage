@@ -6,6 +6,7 @@ import type {
   MeatArticle,
   MeatDelivery,
   MeatDeliverySummary,
+  MeatPurchaseSettings,
   MeatReport,
   MeatReportMode,
   MeatScanResult,
@@ -16,6 +17,7 @@ const base = TOOL_ROUTES.MEAT_PURCHASES.path
 export const meatPaths = {
   deliveries: base,
   report: `${base}/porownanie`,
+  settings: `${base}/ustawienia`,
   create: `${base}/wz/nowy`,
   fromScan: (scanId: string) => `${base}/wz/nowy?skan=${scanId}`,
   fromInvoice: (invoiceId: string) => `${base}/wz/nowy?faktura=${invoiceId}`,
@@ -163,5 +165,19 @@ export function useDeleteMeatDelivery(storeId: string) {
 export function useRestoreMeatDelivery(storeId: string) {
   return useMutation({
     mutationFn: (id: string) => api<MeatDelivery>(`${path(storeId)}/${id}/restore`, { method: 'POST' }),
+  })
+}
+
+export function useMeatSettings(storeId: string) {
+  return useQuery({
+    queryKey: [...meatKey(storeId), 'settings'],
+    queryFn: () => api<MeatPurchaseSettings>(`${path(storeId)}/settings`),
+  })
+}
+
+export function useSaveMeatSettings(storeId: string) {
+  return useMutation({
+    mutationFn: (notifyConversationId: string | null) =>
+      api<MeatPurchaseSettings>(`${path(storeId)}/settings`, { method: 'PUT', json: { notifyConversationId } }),
   })
 }

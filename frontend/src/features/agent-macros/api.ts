@@ -73,6 +73,14 @@ export type MacroRequest =
       files: { code: string; name: string; dateFrom: string; dateTo: string; path: string }[]
       agentId?: string
     }
+  /** Promocje z Ustaw promocje: makro z serwera, na końcu oczekujące etykiety i ceny na kasy. */
+  | {
+      macro: 'promo-entry'
+      code: string
+      start: string
+      items: { ean: string; price: number; dateTo: string; vatCode: string | null }[]
+      agentId?: string
+    }
   | { macro: 'base-receive' | 'base-close'; deliveryId: string; agentId?: string }
   /** Zamknięcia zatwierdzone na stronie: odtwarzacz na komputerze sklepu już o nie nie pyta. */
   | { macro: 'invoice-close'; ids: string[]; print: boolean; confirmed: true; agentId?: string }

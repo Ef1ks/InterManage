@@ -60,6 +60,7 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
 import com.intermanage.backend.intake.component.DepositMacro;
 import com.intermanage.backend.plucard.component.PluCodesMacro;
 import com.intermanage.backend.promotion.component.ProImportMacro;
+import com.intermanage.backend.promotion.component.PromoEntryMacro;
 import com.intermanage.backend.store.repository.StoreRepository;
 
 /**
@@ -116,7 +117,7 @@ public class AgentMacroService {
     private static final int BASE_PLAYER_MINOR = 67;
     /** Makra, które na końcu wysyłają ceny na kasy ({@code WEBTILLS}, odtwarzacz jak oczekujące etykiety). */
     private static final Set<AgentMacroKind> TILLS_KINDS = Set.of(AgentMacroKind.PRICE_CONTROL,
-            AgentMacroKind.REGULAR_PRICE, AgentMacroKind.MARKDOWN, AgentMacroKind.CODE_LINK,
+            AgentMacroKind.PROMO_ENTRY, AgentMacroKind.REGULAR_PRICE, AgentMacroKind.MARKDOWN, AgentMacroKind.CODE_LINK,
             AgentMacroKind.PLU_CARD, AgentMacroKind.SALE_FIX, AgentMacroKind.BASE_CARDS);
     /**
      * Makra zlecane z kolektora (bez osoby): czekają w kolejce jak zlecenia z przeglądarki i wymagają włączonych makr
@@ -290,6 +291,28 @@ public class AgentMacroService {
                 + String.join(", ", files.stream().map(ProImportMacro.File::code).toList());
         return create(storeId, AgentMacroKind.PRO_IMPORT, title, ProImportMacro.build(files, LocalDate.now(StoreTime.ZONE)),
                 null, files.size(), request.agentId(), userId);
+    }
+
+    /**
+     * Promocje z Ustaw promocje (tryb makra) na komputerze sklepu: to samo makro co z kolektora ({@link PromoEntryMacro}),
+     * a na końcu wydruk oczekujących etykiet i wysłanie cen na kasy. Po błędzie wznawia się w tej samej operacji.
+     */
+    @Transactional
+    public AgentMacroApi.Job promoEntry(UUID storeId, AgentMacroApi.PromoEntryRequest request, UUID userId) {
+        LocalDate today = LocalDate.now(StoreTime.ZONE);
+        LocalDate start = request.start() != null && request.start().isAfter(today) ? request.start() : today;
+        List<PromoEntryMacro.Item> items = request.items().stream()
+                .map(item -> new PromoEntryMacro.Item(item.ean(), item.price(), item.dateTo(), item.vatCode()))
+                .toList();
+        long ended = items.stream().filter(item -> item.dateTo().isBefore(start)).count();
+        if (ended > 0) {
+            throw ApiException.badRequest("Koniec promocji przed jej początkiem: " + ended + " art.");
+        }
+        String code = request.code();
+        String macro = PromoEntryMacro.build(code, PromoEntryMacro.name(start, PromoEntryMacro.end(items)), start,
+                items, true);
+        String title = "Ustaw promocje (" + items.size() + " art.) · operacja " + code;
+        return create(storeId, AgentMacroKind.PROMO_ENTRY, title, macro, null, items.size(), request.agentId(), userId);
     }
 
     /** Kody PLU dla nowych kodów 24 z Wprowadzania danych ({@link PluCodesMacro}). */

@@ -44,6 +44,7 @@ POST /plu-codes | Makro: kody PLU
 POST /deposits | Makro: kaucje
 POST /stock-transfer | Makro: przeniesienie stanów
 POST /pro-import | Makro: wczytanie pliku .PRO
+POST /promo-entry | Makro: promocje z Ustaw promocje
 POST /base-receive | Makro: przyjęcie dostawy z bazy
 POST /base-close | Makro: zamknięcie dostawy z bazy
 POST /cad-priorities | Makro: priorytety z cadencier
@@ -227,6 +228,7 @@ GET /{id}/wz/{wzId}/scan | Skan WZ
 DELETE /{id}/wz/{wzId}/scan | Usunięcie skanu WZ
 POST /{id}/wz/{wzId}/scan/restore | Przywrócenie skanu WZ
 POST /{id}/wz/{wzId}/scan/read | Odczyt skanu WZ przez AI
+PUT /{id}/wz/{wzId}/scan/lines/{lineId} | Przypięcie pozycji skanu WZ do artykułu
 
 == Dostawa z bazy | ~/base-deliveries
 GET | Lista bonów
@@ -854,6 +856,14 @@ DELETE /{id} | Usunięcie dostawy mięsa
 POST /{id}/restore | Przywrócenie dostawy mięsa
 POST /scan | Odczyt skanu WZ przez AI
 GET /scans/{scanId} | Skan WZ
+POST /scans | Zdjęcie WZ do odczytu w tle
+GET /scans | Kolejka odczytów WZ
+GET /scans/{scanId}/result | Odczyt WZ do sprawdzenia
+POST /scans/{scanId}/retry | Ponowny odczyt WZ
+DELETE /scans/{scanId} | Odrzucenie odczytu WZ
+POST /scans/{scanId}/restore | Przywrócenie odczytu WZ
+GET /settings | Ustawienia zakupu mięsa
+PUT /settings | Zmiana ustawień zakupu mięsa
 POST /entry-draft | Szkic z tabeli wprowadzania
 POST /ksef-invoices/{invoiceId}/draft | Szkic z faktury KSeF
 GET /supplier-numbers | Numery dostawców surowca

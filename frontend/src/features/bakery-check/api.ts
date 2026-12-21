@@ -9,6 +9,7 @@ import type {
   BakeryComparison,
   BakeryInvoiceCandidate,
   BakeryRecentSupplier,
+  BakeryScanLine,
   BakeryScanReading,
   BakerySupplierArticles,
   BakeryWz,
@@ -205,6 +206,18 @@ export function useRestoreWzScan(storeId: string, checkId: string, wzId: string)
 export function useReadWzScan(storeId: string, checkId: string, wzId: string) {
   return useMutation({
     mutationFn: () => api<BakeryScanReading>(`${path(storeId)}/${checkId}/wz/${wzId}/scan/read`, { method: 'POST' }),
+    meta: { invalidates: false },
+  })
+}
+
+/** Artykuł pozycji skanu (`null` = bez artykułu); serwer zapamiętuje nazwę z WZ dla dostawcy. */
+export function useAssignScanLine(storeId: string, checkId: string, wzId: string) {
+  return useMutation({
+    mutationFn: ({ lineId, productId }: { lineId: string; productId: string | null }) =>
+      api<BakeryScanLine>(`${path(storeId)}/${checkId}/wz/${wzId}/scan/lines/${lineId}`, {
+        method: 'PUT',
+        json: { productId },
+      }),
     meta: { invalidates: false },
   })
 }

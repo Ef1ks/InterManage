@@ -288,6 +288,8 @@ export type StoreUser = {
   /** Numer innego sklepu, w którym konto pracuje na stanowisku. */
   positionStoreNumber: string | null
   createdAt: string
+  /** Oglądający stoi wyżej w hierarchii sklepu: może zmienić stanowisko (a nim rangę) albo je przypisać. */
+  manageable: boolean
 }
 
 export type StaffDay = 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'SUNDAY'
@@ -4234,6 +4236,14 @@ export type MeatScanLine = {
   noArticle: boolean
 }
 
+/** Ustawienia zakupu mięsa sklepu: rozmowa czatu na informacje o przesłanych WZ. */
+export type MeatPurchaseSettings = {
+  notifyConversationId: string | null
+  notifyConversationName: string | null
+  /** Czat tego sklepu i grupy, w których jestem. */
+  conversations: { id: string; name: string; hint: string }[]
+}
+
 /** Odczyt skanu WZ do sprawdzenia przed zapisem. */
 export type MeatScanResult = {
   /** Pusty przy szkicu z faktury KSeF (bez skanu WZ). */
@@ -5192,6 +5202,21 @@ export type BakeryWz = {
   scanFileName: string | null
   scanContentType: string | null
   lines: BakeryWzLine[]
+  /** Pozycje ostatniego odczytu przypiętego skanu. */
+  scanLines: BakeryScanLine[]
+}
+
+/** Skąd pozycja skanu ma artykuł: model, zapamiętana nazwa dostawcy, wybór pracownika. */
+export type BakeryScanMatch = 'AI' | 'REMEMBERED' | 'MANUAL'
+
+export type BakeryScanLine = {
+  id: string
+  name: string
+  quantity: number | null
+  returnQuantity: number | null
+  note: string | null
+  article: BakeryArticle | null
+  source: BakeryScanMatch
 }
 
 export type BakeryCheck = {
@@ -5277,13 +5302,7 @@ export type BakeryComparison = {
 export type BakeryScanReading = {
   number: string | null
   deliveryDate: string | null
-  lines: {
-    name: string | null
-    quantity: number | null
-    returnQuantity: number | null
-    note: string | null
-    productId: string | null
-  }[]
+  lines: BakeryScanLine[]
 }
 
 export type StocktakeBucket = 'RECOUNT' | 'SYSTEM_STOCK' | 'PRODUCTION' | 'REST'
@@ -7517,6 +7536,8 @@ export type ProduceOrderArticle = {
   lossQuantity: number
   lossPercent: number | null
   promotion: boolean
+  /** Na stanie, a jeszcze się nie sprzedawał (pierwsza dostawa): w podziale liczy się jak przeciętny towar rodzaju. */
+  fresh: boolean
 }
 
 /** Rodzaj warzywa lub owocu do zamówienia; ilości w kg albo w sztukach (`kilograms`). */
