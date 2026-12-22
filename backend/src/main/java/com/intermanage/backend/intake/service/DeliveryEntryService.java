@@ -106,6 +106,8 @@ import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.service.ProductCodeLinkService;
 import com.intermanage.backend.push.service.PushService;
 import com.intermanage.backend.store.component.DefaultFolders;
+import com.intermanage.backend.supplier.entity.Supplier;
+import com.intermanage.backend.supplier.repository.SupplierRepository;
 import com.intermanage.backend.store.repository.StoreFileQueueRepository;
 import com.intermanage.backend.store.service.StoreFileQueueService;
 
@@ -179,6 +181,7 @@ public class DeliveryEntryService {
     private final DataEntryPriceControlFileRepository priceFiles;
     private final PurchaseHistory purchaseHistory;
     private final SubfamilyResolver subfamilyResolver;
+    private final SupplierRepository suppliers;
 
     public DeliveryEntryService(DeliveryRepository deliveries, IntakeStoreSettingsRepository storeSettings,
             IntakeSupplierSettingsRepository supplierSettings,
@@ -194,7 +197,8 @@ public class DeliveryEntryService {
             ProductRepository products, AppUserRepository users, PushService push, DeliveryEntryAssistant assistant,
             AgentMacroService macros, DepositKindRepository depositKinds, NomenclatureRepository nomenclatures,
             PurchaseHistory purchaseHistory, SubfamilyResolver subfamilyResolver, ScaleCodeService scaleCodes,
-            JsonMapper json, TransactionTemplate transaction) {
+            SupplierRepository suppliers, JsonMapper json, TransactionTemplate transaction) {
+        this.suppliers = suppliers;
         this.scaleCodes = scaleCodes;
         this.deliveries = deliveries;
         this.storeSettings = storeSettings;
@@ -1014,10 +1018,14 @@ public class DeliveryEntryService {
                     if (draft == null || item == null || blank(item.ean()) || code.isEmpty()) {
                         return;
                     }
-                    // Cena zakupu daleka od kartoteki (inna gramatura, wielopak) to raczej pomyłka modelu.
+                    // Cena zakupu daleka od kartoteki (inna gramatura, wielopak) to raczej pomyłka modelu. Towar na
+                    // przecenie bywa dużo tańszy (2026-12-21, Szeszycki: napoje po 0,30 zł, w kartotece 1,49-2,29 zł),
+                    // więc przy nim tylko górna granica; uwaga o niższej cenie i tak zatrzymuje automat.
                     if (pieceOrKg(draft.row.invoiceUnit()) && item.purchasePrice() != null
                             && item.purchasePrice().signum() > 0 && draft.pieceNet() != null
-                            && !withinRatio(draft.pieceNet(), item.purchasePrice(), new BigDecimal("2"))) {
+                            && (DataEntryLinkService.markdown(draft.row.invoiceName())
+                                    ? draft.pieceNet().compareTo(item.purchasePrice().multiply(new BigDecimal("2"))) > 0
+                                    : !withinRatio(draft.pieceNet(), item.purchasePrice(), new BigDecimal("2")))) {
                         return;
                     }
                     dataEntry.lookup(storeId, List.of(item.ean())).stream()
@@ -1735,13 +1743,13 @@ public class DeliveryEntryService {
             UUID xmlItem = null;
             UUID productItem = null;
             if (articleRows.isEmpty()) {
-                DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(proposal, lines), userId);
+                DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(storeId, proposal, lines), userId);
                 xmlItem = fileQueue.add(storeId, XML_FOLDER, XML_LABEL, group, groupLabel, file.fileName(),
                         file.content(), userId).id();
                 exportId = file.id();
             } else {
                 DataEntryService.ExportFile file = productFiles.file(storeId, new ProductFileRequest(
-                        proposal.supplierId(), proposal.sellerNip(), proposal.sellerName(), proposal.invoiceNumber(),
+                        entrySupplierId(storeId, proposal), proposal.sellerNip(), proposal.sellerName(), proposal.invoiceNumber(),
                         articleRows));
                 productItem = fileQueue.add(storeId, DefaultFolders.PRODUCT_FILE, PRODUCT_FILE_LABEL, group,
                         groupLabel, file.fileName(), file.content(), userId).id();
@@ -1814,7 +1822,7 @@ public class DeliveryEntryService {
         return a == null ? b == null : b != null && a.compareTo(b) == 0;
     }
 
-    static ExportRequest exportRequest(EntryProposal proposal, List<EntryProposal.Line> lines) {
+    ExportRequest exportRequest(UUID storeId, EntryProposal proposal, List<EntryProposal.Line> lines) {
         List<ExportRequest.Row> rows = lines.stream().map(line -> new ExportRequest.Row(
                 line.known() ? null : line.suggestionId(), line.ean(), line.quantity(), line.unitNet(),
                 line.packSize() != null && line.packSize() > 1 ? "szt" : line.invoiceUnit(), cut(line.name(), 500),
@@ -1824,7 +1832,34 @@ public class DeliveryEntryService {
                 line.suggestionStatus() == null ? null : SuggestionStatus.valueOf(line.suggestionStatus()),
                 line.known())).toList();
         return new ExportRequest(proposal.invoiceId(), proposal.invoiceNumber(), proposal.sellerName(),
-                proposal.sellerNip(), proposal.issueDate(), proposal.supplierId(), rows);
+                proposal.sellerNip(), proposal.issueDate(), entrySupplierId(storeId, proposal), rows);
+    }
+
+    /** Dostawca refaktur bazy SCA PR w Mercalys. */
+    private static final String BASE_REBILL_CODE = "16538";
+
+    /**
+     * Dostawca dokumentu w programie sklepu (plik XML, plik nowych artykułów, zmiana cen). Zwykle dostawca dostawy, ale
+     * przy refakturze bazy (faktura SCA PR z kodem dostawcy, przypięta po jego NIP-ie, patrz „Refaktury bazy” w
+     * ksef.md) dokument idzie na dostawcę z NIP-u sprzedawcy faktury, czyli refaktury bazy 16538 (2026-12-21, sklep
+     * 10023: Big Nature zamiast 16538). Marże i ceny sugerowane zostają od dostawcy dostawy.
+     */
+    private UUID entrySupplierId(UUID storeId, EntryProposal proposal) {
+        String sellerNip = DeliveryInvoiceService.nip(proposal.sellerNip());
+        if (proposal.invoiceId() == null || proposal.supplierId() == null || sellerNip == null) {
+            return proposal.supplierId();
+        }
+        Supplier supplier = suppliers.findInStore(storeId, proposal.supplierId()).orElse(null);
+        if (supplier == null || sellerNip.equals(DeliveryInvoiceService.nip(supplier.getNip()))
+                || blank(ksefInvoices.summary(storeId, proposal.invoiceId()).baseSupplierCode())) {
+            return proposal.supplierId();
+        }
+        List<Supplier> base = suppliers.findByStore(storeId).stream()
+                .filter(candidate -> sellerNip.equals(DeliveryInvoiceService.nip(candidate.getNip()))).toList();
+        // Bez dostawcy z tym NIP-em na liście: plik XML bierze nazwę i NIP z faktury.
+        return base.stream().filter(candidate -> candidate.getCode() != null
+                        && BASE_REBILL_CODE.equals(candidate.getCode().replaceFirst("^0+", "")))
+                .findFirst().or(() -> base.stream().findFirst()).map(Supplier::getId).orElse(null);
     }
 
     /**
@@ -1925,7 +1960,7 @@ public class DeliveryEntryService {
     private UUID xmlSaved(Delivery delivery) {
         EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
         UUID userId = delivery.getEntryStartedBy();
-        xml.confirmSaved(delivery.getStoreId(), proposal.exportId(), exportRequest(proposal, proposal.lines()),
+        xml.confirmSaved(delivery.getStoreId(), proposal.exportId(), exportRequest(delivery.getStoreId(), proposal, proposal.lines()),
                 userId);
         delivery.xmlSaved();
         if (delivery.getPriceFileId() == null) {
@@ -1937,7 +1972,7 @@ public class DeliveryEntryService {
             if (!priceRows.isEmpty()) {
                 AppUser user = users.findById(userId).orElseThrow();
                 DataEntryPriceControlFile prices = priceControl.generate(delivery.getStoreId(),
-                        new PriceControlRequest(proposal.supplierId(), proposal.sellerNip(), proposal.invoiceNumber(),
+                        new PriceControlRequest(entrySupplierId(delivery.getStoreId(), proposal), proposal.sellerNip(), proposal.invoiceNumber(),
                                 priceRows),
                         userId, user.getUsername());
                 fileQueue.add(delivery.getStoreId(), DefaultFolders.PROTO, PROTO_LABEL, "dostawa:" + delivery.getId(),
@@ -1969,7 +2004,7 @@ public class DeliveryEntryService {
                         + "pierwszy był już zapisany");
             }
             EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
-            DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(proposal, proposal.lines()),
+            DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(storeId, proposal, proposal.lines()),
                     userId);
             UUID xmlItem = fileQueue.add(storeId, XML_FOLDER, XML_LABEL, "dostawa:" + deliveryId,
                     "Dostawa " + (proposal.sellerName() == null ? "" : proposal.sellerName() + " ")
@@ -2012,7 +2047,7 @@ public class DeliveryEntryService {
             }
             EntryProposal proposal = json.readValue(delivery.getEntryProposal(), EntryProposal.class);
             UUID userId = delivery.getEntryStartedBy();
-            DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(proposal, proposal.lines()),
+            DataEntryXmlService.ExportedFile file = xml.export(storeId, exportRequest(storeId, proposal, proposal.lines()),
                     userId);
             UUID xmlItem = fileQueue.add(storeId, XML_FOLDER, XML_LABEL, "dostawa:" + deliveryId,
                     "Dostawa " + (proposal.sellerName() == null ? "" : proposal.sellerName() + " ")

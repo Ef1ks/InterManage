@@ -37,7 +37,9 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             ("ZUREK DOM. 0,5L" to "Żurek Domowy 500 ml"), a 500 ml = 0,5 L. Pole source mówi, skąd kandydat:
             "elsewhere" = ten sam kod tego dostawcy jest przypięty do tego artykułu w innym sklepie firmy (mocna
             wskazówka), "supplier" = artykuł z asortymentu tego dostawcy (kupowany od niego albo z nim w kartotece),
-            "name" = tylko podobna nazwa. Pomocą jest też cena zakupu purchasePrice podobna do unitNet. Gdy żaden
+            "name" = tylko podobna nazwa. Pomocą jest też cena zakupu purchasePrice podobna do unitNet, ale towar
+            z dopiskiem "Przecena" albo "Termin <data>" to przecena krótkiego terminu: jego unitNet bywa kilka razy
+            niższy, więc wtedy ceny nie porównuj, dopiski pomiń i wybieraj po nazwie. Gdy żaden
             kandydat nie jest na pewno tym towarem, pomiń pozycję: wtedy wybierze człowiek. Pomyłka kosztuje więcej
             niż brak odpowiedzi.""";
     static final String SAME_INSTRUCTION = """

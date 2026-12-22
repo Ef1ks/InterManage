@@ -34,6 +34,84 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-21',
     changes: [
       {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Zakładka „Formularze SOWA”: ile zamówić każdego artykułu na każdą dostawę, osobno z gazetki (2-3 tygodnie przed startem) i z reszty oferty. Artykuły są dobierane po nazwie, a zły rodzaj można poprawić na miejscu. Nowe formularze pobierają się raz dziennie albo po kliknięciu „Odśwież”.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Propozycja sama ustawia najbliższą dostawę we wtorek, czwartek albo sobotę. Gdy przed świętami dostawa jest innego dnia albo jej nie ma, dodasz to w „Wyjątki”.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Przy liczeniu ze stanami propozycja dokłada większy zapas towaru trwałego (ziemniaki, cebula, jabłka, cytrusy), żeby go nie brakowało. To, co zostanie, odejmie się przy następnym zamówieniu.',
+      },
+      {
+        kind: 'added',
+        area: 'ARetilo',
+        topic: 'Portal',
+        text: 'Wersja 1.21.0: raz dziennie pobiera z SOWA formularze zamówień warzyw. Login i hasło do SOWA zapisuje się w Ustawieniach sklepu, w Agencie sklepu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent wie, że to, co zabrała kuchnia, to protokoły reprezentacji: na pytanie „co wzięła kuchnia” otwiera raport reprezentacji, a nie likwidacji ani sprzedaży.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja piekarni',
+        text: 'Rozliczanie zwrotów przy każdym dostawcy, osobno dla każdego dnia tygodnia: korektą faktury (jak dotąd), na tej fakturze bez korekty albo dopiero na następnej (np. sobota). Przy WZ można to zmienić na jeden raz, np. w tygodniu ze świętem. Podsumowanie odlicza wtedy zwrot od zakupu z WZ i pokazuje zwrot z poprzedniej faktury oraz przechodzący na następną.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja piekarni',
+        text: 'Odczyt WZ ze skanu bierze ilość z kolumny ilości wydanej (albo liczbę wpisaną długopisem przy przekreślonej), a zwrot tylko z dopisków długopisem, sumując kilka przy jednej pozycji. Dopisek „120-7” nie jest już czytany jako przekreślenie na 7, a wydrukowana kolumna „Zwrot” nie trafia do zwrotu.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Towar na przecenie z krótkim terminem (np. „Przecena Termin 31.12.2026” na fakturze) automat przypisuje do artykułu z kartoteki mimo dużo niższej ceny zakupu, zamiast zostawiać go do ręcznego wyboru.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Dostawa przyjęta na refakturę bazy wchodzi do programu sklepu na dostawcę refaktur bazy (16538), a nie na dostawcę, od którego przyjechał towar.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja piekarni',
+        text: 'Wyślij błędy do piekarni: przy każdej fakturze przycisk przygotowuje maila z zwrotami nieujętymi w korekcie i różnicami między WZ a fakturą, a po wysłaniu faktura czeka na korektę (widać to też na liście weryfikacji). Niżej korespondencja z piekarnią z ostatnich maili, z podglądem i odpowiedzią. E-mail piekarni zapisuje się też w karcie dostawcy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja piekarni',
+        text: 'Skan kilku WZ: wgrywasz jeden PDF ze wszystkimi WZ, a AI rozdziela strony po numerach WZ na kafelki (brakujące zakłada) i od razu wpisuje ilości i zwroty. Pojedynczy skan przy WZ też czyta się sam zaraz po wgraniu, bez klikania „Odczytaj ze skanu”.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Weryfikacja piekarni',
+        text: 'Artykuł przypisany do pozycji ze skanu trafia od razu na tę samą pozycję w pozostałych WZ weryfikacji, razem z ilościami, zamiast pytać o nią przy każdym WZ.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Weryfikacja piekarni',
+        text: 'Weryfikacja piekarni w telefonie: wybierasz dostawcę i weryfikację (albo zaczynasz nową od bonu), robisz zdjęcie każdej WZ, a AI w tle wpisuje ilości i zwroty, więc od razu fotografujesz następną. Z galerii dodasz kilka nowych WZ naraz. Przy WZ przypiszesz pozycję ze zdjęcia, której automat nie dopasował albo dopasował błędnie, i poprawisz ilości. Podsumowanie z fakturą zostaje w przeglądarce.',
+      },
+      {
         kind: 'fixed',
         area: 'Kolektor',
         topic: 'Promocje z kolektora',
@@ -43,7 +121,7 @@ export const CHANGELOG: Release[] = [
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'Zamówienie warzyw',
-        text: 'Propozycja zamówienia warzyw wie o niedzielach handlowych: gdy otwarte są duże sieci, sklep sprzedaje dużo mniej niż w zwykłą niedzielę, a propozycja zamawiała wtedy nawet dwa razy za dużo. Zeszłoroczne promocje (np. tańsza papryka przed świętami) nie podnoszą już tegorocznej ilości, jakby to był sezon.',
+        text: 'Propozycja zamówienia warzyw wie o niedzielach handlowych: gdy otwarte są duże sieci, sklep sprzedaje dużo mniej niż w zwykłą niedzielę, a propozycja zamawiała wtedy nawet dwa razy za dużo. Zeszłoroczne promocje (np. tańsza papryka przed świętami) nie podnoszą już tegorocznej ilości, jakby to był sezon. Trwająca promocja szybciej podnosi propozycję: przy mandarynkach w promocji propozycja była o połowę za mała.',
       },
       {
         kind: 'fixed',

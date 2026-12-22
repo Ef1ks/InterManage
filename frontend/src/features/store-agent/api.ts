@@ -169,8 +169,13 @@ export function usePortalSettings(storeId: string) {
 export function useSavePortalSettings(storeId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (request: { login: string; password: string; enabled: boolean }) =>
-      api<PortalSettings>(`/stores/${storeId}/portal`, { method: 'PUT', json: request }),
+    mutationFn: (request: {
+      login: string
+      password: string
+      enabled: boolean
+      sowaLogin: string
+      sowaPassword: string
+    }) => api<PortalSettings>(`/stores/${storeId}/portal`, { method: 'PUT', json: request }),
     onSuccess: (data) => queryClient.setQueryData(portalKey(storeId), data),
     meta: { invalidates: false },
   })

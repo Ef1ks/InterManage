@@ -16,6 +16,7 @@ import {
   produceOrderPaths,
   type ProduceOrderDates,
   useChangeProduceOrderSettings,
+  useDeliveryDays,
   useProduceProposal,
 } from '@/features/produce-orders/api'
 import {
@@ -25,8 +26,10 @@ import {
   errorText,
   FLAGS,
   nextDeliveryDay,
+  nextDeliveryDays,
   unit,
 } from '@/features/produce-orders/format'
+import { DeliveryDaysDialog } from '@/features/produce-orders/DeliveryDaysDialog'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ReportExportButtons } from '@/features/sales/report-export'
 import {
@@ -43,7 +46,7 @@ import { useReportParams } from '@/features/sales/report-period'
 import { addDays, formatShortDate, todayIso } from '@/lib/dates'
 import { matchesSearch } from '@/lib/search'
 import { nextSort, type SortAccessors, sortRows, type SortState } from '@/lib/table-sort'
-import type { ProduceOrderItem, ProduceOrderProposal } from '@/lib/types'
+import type { ProduceDeliveryDay, ProduceOrderItem, ProduceOrderProposal } from '@/lib/types'
 import { useSearchParamText } from '@/lib/use-search-param-text'
 import { cn } from '@/lib/utils'
 
@@ -69,13 +72,13 @@ const factor = (value: number) => `× ${formatQuantity(value)}`
 
 /**
  * Daty z adresu. Zmiana zamówienia albo dostawy zdejmuje późniejsze daty, więc wracają one do domyślnych: dostawa
- * nazajutrz i następna dzień po niej, z pominięciem świąt i niedziel.
+ * w najbliższy dzień dostaw po zamówieniu i następna dostawa po niej.
  */
-function useOrderDates() {
+function useOrderDates(exceptions: ProduceDeliveryDay[]) {
   const { params, update } = useReportParams()
   const orderDate = params.get('zamowienie') ?? todayIso()
-  const deliveryDate = params.get('dostawa') ?? nextDeliveryDay(addDays(orderDate, 1))
-  const nextDeliveryDate = params.get('nastepna') ?? nextDeliveryDay(addDays(deliveryDate, 1))
+  const deliveryDate = params.get('dostawa') ?? nextDeliveryDay(addDays(orderDate, 1), exceptions)
+  const nextDeliveryDate = params.get('nastepna') ?? nextDeliveryDay(addDays(deliveryDate, 1), exceptions)
   const dates: ProduceOrderDates = { orderDate, deliveryDate, nextDeliveryDate }
   return {
     dates,
@@ -86,10 +89,12 @@ function useOrderDates() {
 }
 
 export function ProduceProposal({ storeId }: { storeId: string }) {
-  const { dates, setOrder, setDelivery, setNext } = useOrderDates()
+  const deliveryDays = useDeliveryDays(storeId)
+  const exceptions = deliveryDays.data?.exceptions ?? []
+  const { dates, setOrder, setDelivery, setNext } = useOrderDates(exceptions)
   const { orderDate, deliveryDate, nextDeliveryDate } = dates
   const canEdit = useCan('ORDERS', 'EDIT')
-  const proposal = useProduceProposal(storeId, dates, true)
+  const proposal = useProduceProposal(storeId, dates, !deliveryDays.isPending)
   const settings = useChangeProduceOrderSettings(storeId)
   const today = todayIso()
   const data = proposal.data
@@ -126,10 +131,10 @@ export function ProduceProposal({ storeId }: { storeId: string }) {
               onChange={setDelivery}
               min={orderDate}
               max={addDays(orderDate, MAX_DAYS)}
-              shortcuts={[1, 2, 3].map((days) => {
-                const value = addDays(orderDate, days)
-                return { label: formatShortDate(value), value }
-              })}
+              shortcuts={nextDeliveryDays(addDays(orderDate, 1), exceptions, 3).map((value) => ({
+                label: formatShortDate(value),
+                value,
+              }))}
               className="w-full sm:w-52"
             />
           </FilterGroup>
@@ -140,19 +145,20 @@ export function ProduceProposal({ storeId }: { storeId: string }) {
               onChange={setNext}
               min={addDays(deliveryDate, 1)}
               max={addDays(deliveryDate, MAX_DAYS)}
-              shortcuts={[1, 2, 3].map((days) => {
-                const value = addDays(deliveryDate, days)
-                return { label: formatShortDate(value), value }
-              })}
+              shortcuts={nextDeliveryDays(addDays(deliveryDate, 1), exceptions, 3).map((value) => ({
+                label: formatShortDate(value),
+                value,
+              }))}
               className="w-full sm:w-52"
             />
           </FilterGroup>
         </ReportFilterRow>
+        <DeliveryDaysDialog storeId={storeId} exceptions={exceptions} canEdit={canEdit} />
         {data && canEdit && (
           <div className="border-t pt-4">
             <FilterSwitch
               label="Odejmuj stan magazynowy"
-              description="Ustawienie całego sklepu. Włącz dopiero, gdy stany warzyw się zgadzają. Propozycja odejmie wtedy towar, który doczeka dostawy, i doliczy zapas na lepszą sprzedaż: mniejszy przy rodzajach, które często wyrzucamy."
+              description="Ustawienie całego sklepu. Włącz dopiero, gdy stany warzyw się zgadzają. Propozycja odejmie wtedy towar, który doczeka dostawy, i doliczy zapas na lepszą sprzedaż: większy przy towarze trwałym, mniejszy przy rodzajach, które często wyrzucamy."
               checked={settings.isPending ? settings.variables : data.useStock}
               onCheckedChange={(checked) =>
                 settings.mutate(checked, {
@@ -559,6 +565,17 @@ function Details({
           {item.promoFactor > 1 && ` · promocja ${factor(item.promoFactor)}`}
           {item.shelfLifeDays != null && ` · trwałość ok. ${item.shelfLifeDays} dni`}
         </p>
+        {item.promotions.map((promotion) => (
+          <p key={`${promotion.name}:${promotion.dateFrom}`} className="tabular-nums">
+            Gazetka {formatShortDate(promotion.dateFrom)} – {formatShortDate(promotion.dateTo)}: {promotion.name}
+            {promotion.cardPrice != null
+              ? `, ${formatMoney(promotion.cardPrice)} zł z kartą`
+              : promotion.salePrice != null && `, ${formatMoney(promotion.salePrice)} zł`}
+            .
+            {promotion.deliveries.length > 0 &&
+              ` Formularz w SOWA ma dostawy ${promotion.deliveries.map(formatShortDate).join(', ')}.`}
+          </p>
+        ))}
         {item.ownUse >= 0.1 && (
           <p className="text-muted-foreground tabular-nums">
             Kuchnia bierze zwykle {amount(item.ownUse, item.kilograms)} na tyle dni. Tego tu nie ma, dołóż jej

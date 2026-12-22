@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import com.intermanage.backend.common.component.PdfPages;
 import com.intermanage.backend.portal.component.PortalPages;
 import com.intermanage.backend.portal.component.PortalSchedule;
 
@@ -27,6 +28,61 @@ class PortalPagesTests {
 
     private static final Path FILES = Path.of("..", "pliki");
     private final PortalPages pages = new PortalPages();
+
+    @Test
+    void readsPromotionalProduceForms() {
+        String html = "<select id=\"sa_status\"></select><table><tr><td>ID</td></tr>"
+                + produceRow(4017, "SAŁATY - TYDZIEŃ 53", "<div>2026-12-28</div>", "2026-12-21 08:00:00")
+                + produceRow(4040, "GAZETKA TYDZIEŃ 01 (OBOWIĄZUJE 05.01.2027 - 13.01.2027)",
+                        "<div>2027-01-04<div>2027-01-06</div></div>", "2026-12-22 07:59:00")
+                + produceRow(4030, "GAZETKA - ZIEMNIAK (OBOWI&#260;ZUJE 02.01.2027- 04.01.2027)",
+                        "<div>2026-12-30</div>", "2026-12-22 07:59:00")
+                + produceRow(4099, "GAZETKA (OBOWIĄZUJE 02.01.2027 - 04.01.2028)", "", "2026-12-22 07:59:00")
+                + "</table><a href=\"https://www.grupamuszkieterow.pl/go.live.php/PL-H3408/imc/-/1/\">następna »</a>";
+        List<PortalPages.ProduceForm> forms = pages.produceForms(html);
+        assertThat(forms).extracting(PortalPages.ProduceForm::number).containsExactly(4017, 4040, 4030);
+        // Stała oferta: rozrzut w poniedziałek to dostawa we wtorek, tydzień do następnego poniedziałku.
+        PortalPages.ProduceForm offer = forms.getFirst();
+        assertThat(offer.promotional()).isFalse();
+        assertThat(offer.validFrom()).isEqualTo(LocalDate.of(2026, 12, 29));
+        assertThat(offer.validTo()).isEqualTo(LocalDate.of(2027, 1, 4));
+        PortalPages.ProduceForm leaflet = forms.get(1);
+        assertThat(leaflet.promotional()).isTrue();
+        assertThat(leaflet.validFrom()).isEqualTo(LocalDate.of(2027, 1, 5));
+        assertThat(leaflet.validTo()).isEqualTo(LocalDate.of(2027, 1, 13));
+        assertThat(leaflet.dispatches()).containsExactly(LocalDate.of(2027, 1, 4), LocalDate.of(2027, 1, 6));
+        assertThat(leaflet.orderUntil()).isEqualTo(LocalDate.of(2026, 12, 22).atTime(7, 59));
+        assertThat(leaflet.url()).isEqualTo(
+                "https://www.grupamuszkieterow.pl/go.live.php?launch_modul=sowa&launch_modul_macro=imc-pdf&id=4040");
+        assertThat(pages.nextProducePage(html, 0)).endsWith("/PL-H3408/imc/-/1/");
+        assertThat(pages.nextProducePage(html, 1)).isNull();
+        assertThat(pages.sowaLoggedOut("<div class=\"sowa_login\"><input name=\"login\"></div>")).isTrue();
+    }
+
+    private static String produceRow(int id, String title, String deliveries, String until) {
+        return "<tr>\n<td>" + id + "</td>\n<td><strong>" + title + "</strong><br><em>Zamówienie</em></td><td>"
+                + deliveries + "</td><td>" + until + "</td><td><a href=\"https://www.grupamuszkieterow.pl/go.live.php"
+                + "?launch_modul=sowa&amp;launch_modul_macro=imc-pdf&amp;id=" + id + "\"></a></td></tr>";
+    }
+
+    /** Prawdziwa lista IMC i PDF-y sklepu 10023 z 21.12.2026. */
+    @Test
+    void readsRealProduceListAndPdf() throws IOException {
+        Path list = FILES.resolve("imc.html");
+        Path login = FILES.resolve("imc_log.html");
+        Path pdf = FILES.resolve("lista_produktow_ (2).pdf");
+        Assumptions.assumeTrue(Files.exists(list) && Files.exists(login) && Files.exists(pdf), "Lista IMC w pliki/");
+        String html = Files.readString(list, StandardCharsets.UTF_8);
+        assertThat(pages.loggedOut(html) || pages.sowaLoggedOut(html)).isFalse();
+        List<PortalPages.ProduceForm> forms = pages.produceForms(html);
+        assertThat(forms).hasSize(30);
+        assertThat(forms).filteredOn(PortalPages.ProduceForm::promotional).extracting(PortalPages.ProduceForm::number)
+                .containsExactly(4030, 4031, 4032, 4034, 4035, 4036, 4037, 4038, 4039, 4040, 4041);
+        assertThat(forms).filteredOn(form -> form.number() == 4041).first()
+                .satisfies(form -> assertThat(form.dispatches()).hasSize(4));
+        assertThat(pages.sowaLoggedOut(Files.readString(login, StandardCharsets.UTF_8))).isTrue();
+        assertThat(PdfPages.text(Files.readAllBytes(pdf))).contains("0638887", "2196000000008", "1,29", "1.99");
+    }
 
     @Test
     void readsReportLinksRelativeAndAbsolute() {

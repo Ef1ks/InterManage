@@ -65,6 +65,15 @@ public final class PortalSchedule {
         return last;
     }
 
+    /**
+     * Lista IMC (zapowiedzi gazetki warzyw): raz dziennie około 13, bo nowe formularze centrala wystawia w czwartek
+     * przed południem (17.12.2026 o 11:45), a wiszą do wtorku rano.
+     */
+    public static LocalTime produceSlot(LocalDate day) {
+        return LocalTime.of(13, 0).plusMinutes(Math.floorMod(mix(day.toEpochDay() * 6151),
+                2 * NETWORK_JITTER_MINUTES + 1) - NETWORK_JITTER_MINUTES);
+    }
+
     /** Dni sprawdzania pliku sieci: od poniedziałku do czwartku. */
     public static boolean networkDay(LocalDate day) {
         return day.getDayOfWeek().getValue() <= java.time.DayOfWeek.THURSDAY.getValue();

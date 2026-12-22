@@ -30,18 +30,28 @@ import com.intermanage.backend.bakery.dto.BakeryCheckRequest;
 import com.intermanage.backend.bakery.dto.BakeryCheckResponse;
 import com.intermanage.backend.bakery.dto.BakeryCheckSummary;
 import com.intermanage.backend.bakery.dto.BakeryComparison;
+import com.intermanage.backend.bakery.dto.BakeryCorrespondence;
 import com.intermanage.backend.bakery.dto.BakeryHiddenArticlesRequest;
 import com.intermanage.backend.bakery.dto.BakeryInvoiceCandidate;
 import com.intermanage.backend.bakery.dto.BakeryLinkRequest;
+import com.intermanage.backend.bakery.dto.BakeryMailDraft;
+import com.intermanage.backend.bakery.dto.BakeryMailItem;
+import com.intermanage.backend.bakery.dto.BakeryMailMessage;
+import com.intermanage.backend.bakery.dto.BakeryMailRequest;
+import com.intermanage.backend.bakery.dto.BakeryMultiScanResult;
 import com.intermanage.backend.bakery.dto.BakeryRecentSupplier;
 import com.intermanage.backend.bakery.dto.BakeryScanAssignRequest;
-import com.intermanage.backend.bakery.dto.BakeryScanLine;
+import com.intermanage.backend.bakery.dto.BakeryReturnSettings;
 import com.intermanage.backend.bakery.dto.BakeryScanReading;
 import com.intermanage.backend.bakery.dto.BakerySupplierArticles;
+import com.intermanage.backend.bakery.dto.BakerySupplierEmailRequest;
 import com.intermanage.backend.bakery.dto.BakeryWzRequest;
 import com.intermanage.backend.bakery.dto.BakeryWzResponse;
+import com.intermanage.backend.bakery.dto.BakeryWzReturnRequest;
 import com.intermanage.backend.bakery.service.BakeryCheckService;
 import com.intermanage.backend.bakery.service.BakeryComparisonService;
+import com.intermanage.backend.bakery.service.BakeryMailService;
+import com.intermanage.backend.bakery.service.BakeryReturnRuleService;
 import com.intermanage.backend.bakery.service.BakerySupplierArticleService;
 import com.intermanage.backend.document.service.DocumentService;
 
@@ -62,12 +72,81 @@ public class BakeryCheckController {
     private final BakeryCheckService service;
     private final BakeryComparisonService comparison;
     private final BakerySupplierArticleService supplierArticles;
+    private final BakeryMailService mails;
+    private final BakeryReturnRuleService returnRules;
 
     public BakeryCheckController(BakeryCheckService service, BakeryComparisonService comparison,
-            BakerySupplierArticleService supplierArticles) {
+            BakerySupplierArticleService supplierArticles, BakeryMailService mails,
+            BakeryReturnRuleService returnRules) {
         this.service = service;
         this.comparison = comparison;
         this.supplierArticles = supplierArticles;
+        this.mails = mails;
+        this.returnRules = returnRules;
+    }
+
+    /** E-mail piekarni do reklamacji, wspólny z kartą dostawcy (kontakt „reklamacje”). */
+    @PutMapping("/suppliers/{supplierId}/email")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize(ACCESS)
+    public void setSupplierEmail(@PathVariable UUID storeId, @PathVariable UUID supplierId,
+            @Valid @RequestBody BakerySupplierEmailRequest request,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        mails.setSupplierEmail(storeId, supplierId, request.email(), principal.getId());
+    }
+
+    /** Mail z błędami faktury do sprawdzenia przed wysłaniem. */
+    @GetMapping("/{id}/invoices/{invoiceId}/mail-draft")
+    @PreAuthorize(ACCESS)
+    public BakeryMailDraft mailDraft(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID invoiceId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return mails.draft(storeId, id, invoiceId, principal.getId());
+    }
+
+    /** Mail do piekarni ze skrzynki ofert; z fakturą stawia ją w stan „czeka na korektę”. */
+    @PostMapping("/{id}/mails")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize(ACCESS)
+    public BakeryMailItem sendMail(@PathVariable UUID storeId, @PathVariable UUID id,
+            @Valid @RequestBody BakeryMailRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return mails.send(storeId, id, request, principal.getId());
+    }
+
+    @GetMapping("/{id}/mails")
+    @PreAuthorize(ACCESS)
+    public BakeryCorrespondence mails(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return mails.correspondence(storeId, id);
+    }
+
+    /** Nowe maile ze skrzynki (odpowiedzi piekarni) i korespondencja po nich. */
+    @PostMapping("/{id}/mails/refresh")
+    @PreAuthorize(ACCESS)
+    public BakeryCorrespondence refreshMails(@PathVariable UUID storeId, @PathVariable UUID id) {
+        return mails.refresh(storeId, id);
+    }
+
+    @GetMapping("/{id}/mails/{mailId}")
+    @PreAuthorize(ACCESS)
+    public BakeryMailMessage mail(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID mailId,
+            @RequestParam boolean outgoing) {
+        return mails.message(storeId, id, mailId, outgoing);
+    }
+
+    /** Sprawa korekty faktury zamknięta przez pracownika ({@code DELETE} otwiera ją z powrotem). */
+    @PostMapping("/{id}/invoices/{invoiceId}/correction/closed")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize(ACCESS)
+    public void closeCorrection(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID invoiceId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        mails.closeCorrection(storeId, id, invoiceId, true, principal.getId());
+    }
+
+    @DeleteMapping("/{id}/invoices/{invoiceId}/correction/closed")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize(ACCESS)
+    public void reopenCorrection(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID invoiceId,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        mails.closeCorrection(storeId, id, invoiceId, false, principal.getId());
     }
 
     @GetMapping("/deliveries")
@@ -95,6 +174,20 @@ public class BakeryCheckController {
             @Valid @RequestBody BakeryHiddenArticlesRequest request,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return supplierArticles.update(storeId, supplierId, request.hiddenProductIds(), principal.getId());
+    }
+
+    /** Jak dostawca rozlicza zwroty z WZ w każdym dniu tygodnia (bez ustawienia: korektą faktury). */
+    @GetMapping("/suppliers/{supplierId}/return-rule")
+    @PreAuthorize(ACCESS)
+    public BakeryReturnSettings returnRule(@PathVariable UUID storeId, @PathVariable UUID supplierId) {
+        return returnRules.get(storeId, supplierId);
+    }
+
+    @PutMapping("/suppliers/{supplierId}/return-rule")
+    @PreAuthorize(ACCESS)
+    public BakeryReturnSettings updateReturnRule(@PathVariable UUID storeId, @PathVariable UUID supplierId,
+            @Valid @RequestBody BakeryReturnSettings request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return returnRules.update(storeId, supplierId, request, principal.getId());
     }
 
     @GetMapping("/articles/{itm8}")
@@ -203,6 +296,14 @@ public class BakeryCheckController {
         return service.updateWz(storeId, id, wzId, request);
     }
 
+    /** Jak rozliczono zwrot z tego WZ, wbrew dniu tygodnia z ustawień dostawcy. */
+    @PutMapping("/{id}/wz/{wzId}/return")
+    @PreAuthorize(ACCESS)
+    public BakeryWzResponse setWzReturn(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId,
+            @RequestBody BakeryWzReturnRequest request) {
+        return service.setWzReturn(storeId, id, wzId, request.settlement());
+    }
+
     @DeleteMapping("/{id}/wz/{wzId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(ACCESS)
@@ -215,6 +316,17 @@ public class BakeryCheckController {
     @PreAuthorize(ACCESS)
     public BakeryWzResponse restoreWz(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId) {
         return service.restoreWz(storeId, id, wzId);
+    }
+
+    /**
+     * Skan kilku WZ w jednym pliku: AI rozdziela strony na dokumenty po numerach WZ, każdy trafia do swojego kafelka
+     * (albo nowego) i od razu jest odczytany.
+     */
+    @PostMapping("/{id}/scans")
+    @PreAuthorize(ACCESS)
+    public BakeryMultiScanResult readMultiScan(@PathVariable UUID storeId, @PathVariable UUID id,
+            @RequestParam("file") MultipartFile file, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.readMultiScan(storeId, id, file, principal.getId());
     }
 
     @PutMapping("/{id}/wz/{wzId}/scan")
@@ -250,19 +362,26 @@ public class BakeryCheckController {
         return service.restoreScan(storeId, id, wzId, request.id());
     }
 
-    /** Odczyt przypiętego skanu przez AI: pozycje zostają przy skanie, ilości to propozycja do tabeli. */
+    /**
+     * Odczyt przypiętego skanu przez AI: pozycje zostają przy skanie, ilości to propozycja do tabeli; {@code apply}
+     * (telefon) zapisuje je od razu w WZ.
+     */
     @PostMapping("/{id}/wz/{wzId}/scan/read")
     @PreAuthorize(ACCESS)
-    public BakeryScanReading readScan(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId) {
-        return service.readScan(storeId, id, wzId);
+    public BakeryScanReading readScan(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId,
+            @RequestParam(defaultValue = "false") boolean apply) {
+        return service.readScan(storeId, id, wzId, apply);
     }
 
-    /** Przypięcie pozycji skanu do artykułu (albo bez artykułu); nazwa zostaje zapamiętana dla dostawcy. */
+    /**
+     * Przypięcie pozycji skanu do artykułu (albo bez artykułu); nazwa zostaje zapamiętana dla dostawcy i trafia na
+     * pozycje o tej nazwie w innych WZ weryfikacji. Oddaje WZ z pozycjami skanu.
+     */
     @PutMapping("/{id}/wz/{wzId}/scan/lines/{lineId}")
     @PreAuthorize(ACCESS)
-    public BakeryScanLine assignScanLine(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId,
+    public BakeryWzResponse assignScanLine(@PathVariable UUID storeId, @PathVariable UUID id, @PathVariable UUID wzId,
             @PathVariable UUID lineId, @RequestBody BakeryScanAssignRequest request,
-            @AuthenticationPrincipal AppUserPrincipal principal) {
-        return service.assignScanLine(storeId, id, wzId, lineId, request.productId(), principal.getId());
+            @RequestParam(defaultValue = "false") boolean apply, @AuthenticationPrincipal AppUserPrincipal principal) {
+        return service.assignScanLine(storeId, id, wzId, lineId, request.productId(), apply, principal.getId());
     }
 }

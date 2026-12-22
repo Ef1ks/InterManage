@@ -74,6 +74,7 @@ export default function HomeScreen() {
         <ReportShortcuts reports={canSeeReports} results={resultStores.length > 0} />
         {store && (me.owner || me.permissions.ASSISTANT) ? <AssistantShortcut /> : null}
         {store && (me.owner || me.permissions.MEAT_PURCHASES) ? <MeatShortcut /> : null}
+        {store && (me.owner || me.permissions.DATA_ENTRY) ? <BakeryShortcut /> : null}
         {store ? <TasksCard storeId={store.id} /> : null}
         <TimeAnomaliesCard />
         <MyScheduleCard storeNumber={store?.number} />
@@ -152,6 +153,7 @@ export default function HomeScreen() {
         <ReportShortcuts reports={canSeeReports} results={resultStores.length > 0} />
         {store && (me.owner || me.permissions.ASSISTANT) ? <AssistantShortcut /> : null}
         {store && (me.owner || me.permissions.MEAT_PURCHASES) ? <MeatShortcut /> : null}
+        {store && (me.owner || me.permissions.DATA_ENTRY) ? <BakeryShortcut /> : null}
         {store ? <EndingPromotionsShortcut storeId={store.id} /> : null}
         {store && (me.owner || me.permissions.DATA_ENTRY === 'EDIT') ? <PluCardShortcut /> : null}
         {store?.testMode && (me.owner || me.permissions.DELIVERY_INTAKE) ? <DeliveryShortcut /> : null}
@@ -269,6 +271,29 @@ function MeatShortcut() {
       <View style={{ flex: 1, gap: 1, paddingVertical: 8 }}>
         <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>Zakup mięsa</Text>
         <Muted>Zdjęcie WZ i porównanie cen</Muted>
+      </View>
+      <ChevronRightIcon color={t.mutedText} size={18} />
+    </Pressable>
+  )
+}
+
+/** Weryfikacja piekarni: zdjęcia WZ dostawcy, ilości odczytuje AI. */
+function BakeryShortcut() {
+  const t = useTheme()
+  return (
+    <Pressable
+      onPress={() => router.push('/bakery')}
+      accessibilityRole="link"
+      style={({ pressed }) => [
+        styles.shortcut,
+        { flex: 0, backgroundColor: t.card, borderColor: t.border, opacity: pressed ? 0.8 : 1 },
+        pressed && { transform: [{ scale: 0.98 }] },
+      ]}
+    >
+      <FileIcon color={t.chartNow} size={22} />
+      <View style={{ flex: 1, gap: 1, paddingVertical: 8 }}>
+        <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>Weryfikacja piekarni</Text>
+        <Muted>Zdjęcia WZ, ilości i zwroty odczytuje AI</Muted>
       </View>
       <ChevronRightIcon color={t.mutedText} size={18} />
     </Pressable>

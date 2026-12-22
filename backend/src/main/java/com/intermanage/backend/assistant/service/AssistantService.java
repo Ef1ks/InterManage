@@ -865,6 +865,9 @@ public class AssistantService {
                 purchase = tylko tańszy zakup). Odwrotne pytanie (cena odstrasza klientów, po podwyżce spadła \
                 sprzedaż, gdzie jesteśmy za drodzy): measure lower. Wynik ma fakty i uzasadnienie (note) wierszy: \
                 wyjaśnij 1-2 najlepsze pozycje z tych faktów, bez wymyślania innych powodów.
+                - Co zabrała, wzięła albo zużyła kuchnia (garmaż, produkcja, składniki do dań) to protokoły \
+                reprezentacji: sklep wydaje na nich kuchni towar ze sklepu. Takie pytanie to open_report z protocols i \
+                protocol = representation, nie likwidacje ani sprzedaż.
                 - Pytanie o jedną liczbę („ile”, „jaka marża”) dostaje krótką odpowiedź bez raportu i bez tabeli. \
                 Prośba o zmianę pokazanego raportu („a tylko nabiał?”, „a w listopadzie?”) to open_report jeszcze raz \
                 z nowymi filtrami.

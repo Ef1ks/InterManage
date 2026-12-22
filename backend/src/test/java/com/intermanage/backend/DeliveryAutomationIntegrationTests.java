@@ -423,6 +423,23 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(jsonPath("$[0].id").value(rebilled))
                 .andExpect(jsonPath("$[0].numberMatches").value(true))
                 .andExpect(jsonPath("$[0].baseSupplierInvoice").value("1505/MAG/1"));
+
+        // Refaktura idzie do programu sklepu na dostawcę refaktur bazy 16538, nie na dostawcę dostawy
+        // (2026-12-21, sklep 10023: Big Nature).
+        jdbc.update("""
+                insert into suppliers (id, store_id, code, keyword, name, nip, created_at, updated_at)
+                values (gen_random_uuid(), ?::uuid, '16538', 'SCAPR', 'SCAPR DDD16538 BAZA REFAKTURA', '5260001111',
+                    now(), now())""", storeId);
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/preview")).cookie(owner).with(csrf()))
+                .andExpect(status().isOk());
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("""
+                select file_name from store_file_queue where store_id = ?::uuid and folder_key = 'data-entry-xml'""",
+                String.class, storeId)).contains("_16538_").doesNotContain("Sikora");
     }
 
     @Test

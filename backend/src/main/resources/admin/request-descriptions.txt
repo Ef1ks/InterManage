@@ -206,6 +206,9 @@ GET /deliveries | Dostawy do weryfikacji
 GET /recent-suppliers | Ostatni dostawcy
 GET /suppliers/{supplierId}/articles | Artykuły dostawcy
 PUT /suppliers/{supplierId}/articles | Zapis artykułów dostawcy
+PUT /suppliers/{supplierId}/email | E-mail piekarni do reklamacji
+GET /suppliers/{supplierId}/return-rule | Rozliczanie zwrotów dostawcy
+PUT /suppliers/{supplierId}/return-rule | Zmiana rozliczania zwrotów dostawcy
 GET /articles/{itm8} | Artykuł
 GET | Lista weryfikacji
 POST | Nowa weryfikacja
@@ -219,8 +222,10 @@ GET /{id}/invoice-candidates | Faktury do przypięcia
 POST /{id}/invoices | Przypięcie faktury
 DELETE /{id}/invoices/{invoiceId} | Odpięcie faktury
 POST /{id}/wz/sync | Ponowny odczyt numerów WZ
+POST /{id}/scans | Skan kilku WZ rozdzielony przez AI
 POST /{id}/wz | Nowa WZ
 PUT /{id}/wz/{wzId} | Zmiana WZ
+PUT /{id}/wz/{wzId}/return | Faktura, na której rozliczono zwrot z WZ
 DELETE /{id}/wz/{wzId} | Usunięcie WZ
 POST /{id}/wz/{wzId}/restore | Przywrócenie WZ
 PUT /{id}/wz/{wzId}/scan | Dołączenie skanu WZ
@@ -229,6 +234,13 @@ DELETE /{id}/wz/{wzId}/scan | Usunięcie skanu WZ
 POST /{id}/wz/{wzId}/scan/restore | Przywrócenie skanu WZ
 POST /{id}/wz/{wzId}/scan/read | Odczyt skanu WZ przez AI
 PUT /{id}/wz/{wzId}/scan/lines/{lineId} | Przypięcie pozycji skanu WZ do artykułu
+GET /{id}/invoices/{invoiceId}/mail-draft | Mail z błędami faktury do piekarni
+POST /{id}/mails | Wysłanie maila do piekarni
+GET /{id}/mails | Korespondencja z piekarnią
+POST /{id}/mails/refresh | Pobranie odpowiedzi piekarni ze skrzynki
+GET /{id}/mails/{mailId} | Mail z korespondencji z piekarnią
+POST /{id}/invoices/{invoiceId}/correction/closed | Zamknięcie sprawy korekty faktury
+DELETE /{id}/invoices/{invoiceId}/correction/closed | Ponowne otwarcie sprawy korekty faktury
 
 == Dostawa z bazy | ~/base-deliveries
 GET | Lista bonów
@@ -1059,6 +1071,14 @@ GET /proposal | Propozycja zamówienia warzyw
 PUT /settings | Ustawienia zamawiania warzyw
 GET /recount | Warzywa do przeliczenia
 POST /recount | Przeliczenie stanu warzyw
+GET /leaflets | Formularze zamówień warzyw z SOWA
+GET /leaflets/quantities | Ilości do zamówienia z formularzy SOWA
+POST /leaflets/refresh | Odświeżenie formularzy warzyw z SOWA
+GET /delivery-days | Dni dostaw warzyw
+POST /delivery-days | Nowy wyjątek w dniach dostaw warzyw
+DELETE /delivery-days/{id} | Usunięcie wyjątku w dniach dostaw warzyw
+POST /delivery-days/{id}/restore | Przywrócenie wyjątku w dniach dostaw warzyw
+PUT /leaflets/lines/{lineId}/kind | Zmiana rodzaju artykułu z nadchodzącej gazetki
 GET /calendar | Kalendarz sezonowości
 POST /calendar/build | Budowanie kalendarza sezonowości przez AI
 PUT /calendar/kinds/{kindId} | Zmiana rodzaju w kalendarzu sezonowości

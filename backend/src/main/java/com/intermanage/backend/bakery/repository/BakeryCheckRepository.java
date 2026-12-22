@@ -47,4 +47,10 @@ public interface BakeryCheckRepository extends JpaRepository<BakeryCheck, UUID> 
             select d from BakeryCheckDocument d join fetch d.check c
             where d.document.id in :documentIds and d.removedAt is null and c.deletedAt is null""")
     List<BakeryCheckDocument> findActiveByDocuments(Collection<UUID> documentIds);
+
+    /** Czy któraś faktura czeka na korektę po błędach wysłanych od {@code since} (skrzynka jest wtedy sprawdzana). */
+    @Query("""
+            select count(i) > 0 from BakeryCheckInvoice i
+            where i.removedAt is null and i.correctionClosedAt is null and i.correctionRequestedAt >= :since""")
+    boolean anyAwaitingCorrection(java.time.Instant since);
 }

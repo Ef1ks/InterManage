@@ -1,7 +1,7 @@
 import { ApiError } from '@/lib/api'
 import { addDays, parseIsoDate } from '@/lib/dates'
 import { holidayName } from '@/lib/holidays'
-import type { ProduceCategory, ProduceOrderFlag } from '@/lib/types'
+import type { ProduceCategory, ProduceDeliveryDay, ProduceOrderFlag } from '@/lib/types'
 
 export const CATEGORY_LABELS: Record<ProduceCategory, string> = {
   VEGETABLE: 'Warzywa',
@@ -78,12 +78,23 @@ const tenths = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 })
 export const amount = (value: number, kilograms: boolean) => `${tenths.format(value)} ${unit(kilograms)}`
 export const errorText = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback)
 
-/**
- * Najbliższy dzień od podanego, w którym przyjeżdżają dostawy: bez świąt i niedziel. Z niedzielą sobotnia dostawa byłaby
- * liczona tylko na sobotę.
- */
-export function nextDeliveryDay(date: string): string {
+/** Wtorek, czwartek i sobota, bez świąt (ta sama lista co `DeliveryDays` w backendzie). */
+export const isRegularDeliveryDay = (day: string) => [2, 4, 6].includes(parseIsoDate(day).getDay()) && !holidayName(day)
+
+/** Najbliższy dzień od podanego, w którym przyjeżdżają warzywa, z wyjątkami sklepu. */
+export function nextDeliveryDay(date: string, exceptions: ProduceDeliveryDay[]): string {
+  const delivers = (day: string) =>
+    exceptions.find((exception) => exception.day === day)?.delivers ?? isRegularDeliveryDay(day)
   let day = date
-  while (holidayName(day) || parseIsoDate(day).getDay() === 0) day = addDays(day, 1)
+  while (!delivers(day)) day = addDays(day, 1)
   return day
+}
+
+/** Kilka najbliższych dostaw od podanego dnia. */
+export function nextDeliveryDays(date: string, exceptions: ProduceDeliveryDay[], count: number): string[] {
+  const days: string[] = []
+  for (let from = date; days.length < count; from = addDays(days[days.length - 1], 1)) {
+    days.push(nextDeliveryDay(from, exceptions))
+  }
+  return days
 }

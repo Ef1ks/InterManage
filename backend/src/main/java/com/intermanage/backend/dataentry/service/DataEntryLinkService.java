@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -171,9 +172,20 @@ public class DataEntryLinkService {
     }
 
     /** Tekst do szukania: same litery i cyfry, bez opisu kraju pochodzenia ("KR. POCH. PL" i dalej). */
-    static String searchText(String raw) {
+    public static String searchText(String raw) {
         String text = raw == null ? "" : plain(raw).replaceAll("[^A-Z0-9]+", " ").strip();
+        // Dopiski przeceny z krótkim terminem („ZPrzecena … Przecena Termin 31.12.2026”, 2026-12-21, Szeszycki) nie
+        // opisują towaru, a zajmowały początki słów, więc kartoteka nie miała kandydatów.
+        text = MARKDOWN_WORDS.matcher(text).replaceAll(" ").replaceAll(" {2,}", " ").strip();
         return text.replaceFirst("\\bKR POCH\\b.*$", "").strip();
+    }
+
+    private static final Pattern MARKDOWN_WORDS = Pattern.compile(
+            "\\bZ?PRZECENA\\b|\\bTERMIN(?: \\d{1,4}){1,3}\\b");
+
+    /** Nazwa z faktury mówi o przecenie (towar z krótkim terminem, cena zakupu dużo niższa niż zwykle). */
+    public static boolean markdown(String invoiceName) {
+        return invoiceName != null && plain(invoiceName).contains("PRZECEN");
     }
 
     /** Początki słów z liter (od 3 liter) do dopasowania skrótów z kartoteki: "SZYNKA KRUCHA" -> SZY, KRU. */

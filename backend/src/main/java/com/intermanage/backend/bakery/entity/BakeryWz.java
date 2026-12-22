@@ -14,6 +14,8 @@ import com.intermanage.backend.ksef.entity.KsefInvoice;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -53,6 +55,11 @@ public class BakeryWz {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "scan_id")
     private BakeryWzScan scan;
+
+    /** Wyjątek od dnia tygodnia: jak rozliczono zwrot ({@code null} = według ustawień dostawcy). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "return_settlement", length = 20)
+    private BakeryReturnSettlement returnSettlement;
 
     @OneToMany(mappedBy = "wz", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<BakeryWzLine> lines = new ArrayList<>();
@@ -103,6 +110,10 @@ public class BakeryWz {
         this.scan = scan;
     }
 
+    public void setReturnSettlement(BakeryReturnSettlement returnSettlement) {
+        this.returnSettlement = returnSettlement;
+    }
+
     public void delete(AppUser user) {
         deletedAt = Instant.now();
         deletedBy = user;
@@ -147,6 +158,10 @@ public class BakeryWz {
 
     public BakeryWzScan getScan() {
         return scan;
+    }
+
+    public BakeryReturnSettlement getReturnSettlement() {
+        return returnSettlement;
     }
 
     public List<BakeryWzLine> getLines() {

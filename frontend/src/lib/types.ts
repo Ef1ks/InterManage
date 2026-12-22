@@ -4073,6 +4073,7 @@ export type AiFeature =
   | 'LEAFLET_NAME_CHECK'
   | 'ASSISTANT'
   | 'PRODUCE_CALENDAR'
+  | 'PRODUCE_LEAFLET'
   | 'PRICE_OPPORTUNITIES'
   | 'OFFER_NOMENCLATURE'
 
@@ -5171,6 +5172,39 @@ export type BakeryInvoice = {
   netAmount: number
   correction: boolean
   pinned: boolean
+  /** Po wysłaniu błędów do piekarni: czeka na korektę, korekta przyszła albo sprawa zamknięta. */
+  correctionStatus: BakeryCorrectionStatus
+  correctionRequestedAt: string | null
+}
+
+export type BakeryCorrectionStatus = 'NONE' | 'AWAITING' | 'RECEIVED' | 'CLOSED'
+
+/** Mail z błędami faktury do sprawdzenia przed wysłaniem; `to` = e-mail piekarni do reklamacji. */
+export type BakeryMailDraft = { to: string | null; subject: string; body: string; errors: number }
+
+/** Mail w korespondencji z piekarnią: wysłany z aplikacji albo odebrany na skrzynce ofert. */
+export type BakeryMailItem = {
+  id: string
+  outgoing: boolean
+  fromAddress: string
+  fromName: string | null
+  toAddress: string | null
+  subject: string | null
+  date: string | null
+  invoiceNumber: string | null
+  sentBy: string | null
+  attachments: string | null
+}
+
+export type BakeryMailMessage = { mail: BakeryMailItem; text: string }
+
+/** `mailbox` = skrzynka, z której idą maile (`null`: wysyłka nie jest ustawiona). */
+export type BakeryCorrespondence = {
+  email: string | null
+  mailbox: string | null
+  inbox: boolean
+  days: number
+  mails: BakeryMailItem[]
 }
 
 export type BakeryInvoiceCandidate = {
@@ -5204,7 +5238,15 @@ export type BakeryWz = {
   lines: BakeryWzLine[]
   /** Pozycje ostatniego odczytu przypiętego skanu. */
   scanLines: BakeryScanLine[]
+  /** Wyjątek rozliczenia zwrotu z tego WZ; `null` = według dnia tygodnia z ustawień dostawcy. */
+  returnSettlement: BakeryReturnSettlement | null
 }
+
+/** Jak rozliczono zwrot z WZ: korektą faktury, na tej fakturze (albo na WZ) bez korekty, na następnej fakturze. */
+export type BakeryReturnSettlement = 'CORRECTION' | 'CURRENT' | 'NEXT'
+
+/** `days`: rozliczenie zwrotu dla każdego dnia tygodnia daty WZ, od poniedziałku do niedzieli. */
+export type BakeryReturnRule = { days: BakeryReturnSettlement[] }
 
 /** Skąd pozycja skanu ma artykuł: model, zapamiętana nazwa dostawcy, wybór pracownika. */
 export type BakeryScanMatch = 'AI' | 'REMEMBERED' | 'MANUAL'
@@ -5219,17 +5261,35 @@ export type BakeryScanLine = {
   source: BakeryScanMatch
 }
 
+/** Skan kilku WZ rozdzielony na kafelki (`created`: nowy kafelek, numeru nie było). */
+export type BakeryMultiScanResult = {
+  check: BakeryCheck
+  parts: {
+    wzId: string
+    number: string | null
+    pages: number[]
+    created: boolean
+    lines: number
+    unmatched: number
+  }[]
+  skippedPages: number[]
+}
+
 export type BakeryCheck = {
   id: string
   supplierId: string
   supplierName: string
   supplierNip: string | null
+  /** E-mail piekarni do reklamacji (kontakt „reklamacje” w karcie dostawcy). */
+  supplierEmail: string | null
+  mailbox: string | null
   bons: BakeryBon[]
   invoices: BakeryInvoice[]
   wz: BakeryWz[]
   articles: BakeryArticle[]
   scanReading: boolean
   notices: string[]
+  returnRule: BakeryReturnRule
 }
 
 export type BakeryCheckSummary = {
@@ -5242,6 +5302,7 @@ export type BakeryCheckSummary = {
   filledWz: number
   from: string | null
   to: string | null
+  awaitingCorrections: number
 }
 
 /** Dostawca z ostatnich weryfikacji sklepu (start bez pustej strony). */
@@ -5262,6 +5323,15 @@ export type BakeryComparisonRow = {
   name: string | null
   wzQuantity: number
   returnQuantity: number
+  /** Zwrot z WZ rozliczanych korektą; `null`, gdy żaden WZ nie czeka na korektę. */
+  correctionReturn: number | null
+  /** Zwrot odliczony na tej fakturze (razem z przeniesionym z poprzedniej); `null`, gdy nic nie jest odliczane. */
+  settledReturn: number | null
+  previousReturn: number | null
+  /** Zwrot z tych WZ, który odliczy następna faktura. */
+  nextReturn: number | null
+  /** Zakup z WZ porównywany z bonem: WZ − odliczony zwrot (przy korekcie samo WZ). */
+  wzPurchase: number
   bonQuantity: number | null
   bonValue: number | null
   invoiceQuantity: number | null
@@ -5283,7 +5353,11 @@ export type BakeryComparison = {
   rows: BakeryComparisonRow[]
   totals: {
     wzValue: number
+    /** Zwrot z WZ rozliczanych korektą. */
     returnValue: number
+    settledReturnValue: number
+    previousReturnValue: number
+    nextReturnValue: number
     bonValue: number
     invoiceValue: number
     correctionValue: number
@@ -5296,6 +5370,10 @@ export type BakeryComparison = {
   hasBon: boolean
   sellerNip: string | null
   sellerName: string | null
+  /** Któryś zwrot odlicza faktura (też z poprzedniej). */
+  settledReturns: boolean
+  /** Któryś WZ czeka na korektę. */
+  correctionReturns: boolean
 }
 
 /** Odczyt skanu WZ przez AI: propozycja ilości do tabeli. */
@@ -7422,7 +7500,7 @@ export type ProducePriceResult = {
 }
 
 /** Raport ze stron WWW portalu Grupy Muszkieterów pobierany przez agenta sklepu. */
-export type PortalTaskKind = 'INCIDENTS' | 'LOYALTY' | 'PRICE_MAINTENANCE'
+export type PortalTaskKind = 'INCIDENTS' | 'LOYALTY' | 'PRICE_MAINTENANCE' | 'PRODUCE_LEAFLETS'
 
 export type PortalTaskStatus = 'WAITING' | 'RUNNING' | 'DONE' | 'FAILED'
 
@@ -7449,6 +7527,10 @@ export type PortalSettings = {
   updatedBy: string | null
   agentReady: boolean
   minAgentVersion: string
+  /** Osobne konto SOWA (zapowiedzi gazetki warzyw); puste = nie ma go. */
+  sowaLogin: string | null
+  sowaAgentReady: boolean
+  minSowaAgentVersion: string
   tasks: PortalTask[]
 }
 
@@ -7573,7 +7655,77 @@ export type ProduceOrderItem = {
   sellingStores: number
   flags: ProduceOrderFlag[]
   articles: ProduceOrderArticle[]
+  /** Zapowiedzi gazetki w dniach zamówienia; `deliveries` to dostawy z formularza w SOWA. */
+  promotions: ProduceOrderPromotion[]
 }
+
+export type ProduceOrderPromotion = {
+  name: string
+  dateFrom: string
+  dateTo: string
+  salePrice: number | null
+  cardPrice: number | null
+  orderUntil: string | null
+  deliveries: string[]
+}
+
+export type ProduceLeafletLine = {
+  id: string
+  /** Przyszły kod centrali, jeszcze nie z kartoteki. */
+  code: string | null
+  name: string
+  pack: string | null
+  basePrice: number | null
+  salePrice: number | null
+  cardPrice: number | null
+  shelfCode: string | null
+  /** Puste = nie wpływa na propozycję. */
+  kindId: string | null
+  kindName: string | null
+  /** Nazwy naszych artykułów uznanych za ten sam towar. */
+  articles: string[]
+  edited: boolean
+}
+
+export type ProduceLeafletForm = {
+  id: string
+  number: number
+  title: string
+  /** Gazetka; inaczej stała oferta tygodniowa. */
+  promotional: boolean
+  validFrom: string
+  validTo: string
+  orderUntil: string | null
+  /** Dni, w których towar jest w sklepie (dzień po każdym rozrzucie). */
+  deliveries: string[]
+  read: boolean
+  lines: ProduceLeafletLine[]
+}
+
+/** Formularze zamówień warzyw IMC w SOWA (gazetki i stała oferta), wspólne dla sklepów. */
+export type ProduceLeaflets = {
+  checkedAt: string | null
+  check: { running: boolean; finishedAt: string | null; error: string | null }
+  forms: ProduceLeafletForm[]
+  kinds: { id: string; name: string }[]
+}
+
+/** Ilość artykułu z formularza na jedną dostawę, ma starczyć od `day` do `lastDay`. */
+export type ProduceLeafletQuantity = {
+  day: string
+  lastDay: string
+  /** Puste = ten sam artykuł jest policzony w formularzu `otherForm`. */
+  quantity: number | null
+  kilograms: boolean
+  /** Artykułu jeszcze nie sprzedawaliśmy: ilość jak przeciętnego artykułu rodzaju. */
+  estimate: boolean
+  otherForm: number | null
+}
+
+export type ProduceLeafletQuantities = { lines: { lineId: string; deliveries: ProduceLeafletQuantity[] }[] }
+
+/** Wyjątek od stałych dostaw warzyw: dodatkowa dostawa albo odwołana stała. */
+export type ProduceDeliveryDay = { id: string; day: string; delivers: boolean }
 
 export type ProduceOrderProposal = {
   calendarReady: boolean

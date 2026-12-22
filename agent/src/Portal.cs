@@ -24,6 +24,9 @@ internal sealed class PortalTask
     public string Kind { get; set; } = "";
     public string Login { get; set; } = "";
     public string Password { get; set; } = "";
+    /// <summary>Osobne konto SOWA (od 1.21.0), tylko przy sprawdzeniu, które go potrzebuje.</summary>
+    public string? SowaLogin { get; set; }
+    public string? SowaPassword { get; set; }
     public List<PortalStep> Steps { get; set; } = new();
 }
 
@@ -46,7 +49,7 @@ internal sealed class PortalException : Exception
 /// <summary>
 /// Raporty ze stron WWW portalu Grupy Muszkieterów (od 1.20.0): portal wpuszcza konto sklepu tylko z adresu IP sklepu,
 /// więc strony otwiera główny agent sklepu, a serwer mówi mu, które strony i pliki wziąć (wykaz incydentów, wierność,
-/// utrzymywanie cen gazetki), i sam je czyta. Agent:
+/// utrzymywanie cen gazetki, od 1.21.0 zamówienia promocyjne warzyw w SOWA), i sam je czyta. Agent:
 /// <list type="bullet">
 /// <item>otwiera tylko adresy https://www.grupamuszkieterow.pl/ (inny adres od serwera = błąd),</item>
 /// <item>loguje się formularzem portalu, gdy strona pokazuje logowanie; login i hasło dostaje od serwera na czas
@@ -112,7 +115,7 @@ internal sealed class PortalRunner
         var files = 0;
         try
         {
-            using var session = new PortalSession(task.Login, task.Password);
+            using var session = new PortalSession(task);
             while (queue.Count > 0)
             {
                 cancel.ThrowIfCancellationRequested();
@@ -170,16 +173,22 @@ internal sealed class PortalRunner
     {
         private const string Host = "www.grupamuszkieterow.pl";
         private const string LoginField = "f_usr_login_nick";
+        /// <summary>Logowanie SOWA (zamówienia warzyw): osobne konto, już po zalogowaniu do portalu.</summary>
+        private const string SowaLoginField = "class=\"sowa_login\"";
 
         private readonly HttpClient http;
         private readonly string login;
         private readonly string password;
+        private readonly string? sowaLogin;
+        private readonly string? sowaPassword;
         private string? lastPage;
 
-        public PortalSession(string login, string password)
+        public PortalSession(PortalTask task)
         {
-            this.login = login;
-            this.password = password;
+            login = task.Login;
+            password = task.Password;
+            sowaLogin = task.SowaLogin;
+            sowaPassword = task.SowaPassword;
             var handler = new HttpClientHandler
             {
                 UseProxy = true,
@@ -206,8 +215,43 @@ internal sealed class PortalRunner
                 html = await GetPageAsync(url, cancel).ConfigureAwait(false);
                 if (html.Contains(LoginField)) throw new PortalException("Nie udało się zalogować do portalu");
             }
+            if (html.Contains(SowaLoginField) && !string.IsNullOrEmpty(sowaLogin))
+            {
+                html = await SowaAsync(url, cancel).ConfigureAwait(false);
+            }
             lastPage = url;
             return html;
+        }
+
+        /// <summary>
+        /// Logowanie do SOWA formularzem ze strony. Zapisana strona nie mówi, czy formularz idzie na jej adres, czy na
+        /// główny adres portalu, więc gdy pierwszy nie zaloguje, próbujemy raz drugiego.
+        /// </summary>
+        private async Task<string> SowaAsync(string url, CancellationToken cancel)
+        {
+            foreach (var target in new[] { url, "https://" + Host + "/" })
+            {
+                await Pause(cancel).ConfigureAwait(false);
+                using (var request = new HttpRequestMessage(HttpMethod.Post, Checked(target)))
+                {
+                    request.Content = new FormUrlEncodedContent(new[]
+                    {
+                        new KeyValuePair<string, string>("login", sowaLogin ?? ""),
+                        new KeyValuePair<string, string>("pass", sowaPassword ?? ""),
+                        new KeyValuePair<string, string>("submit", "Zaloguj się"),
+                    });
+                    request.Headers.Referrer = Checked(url);
+                    using var response = await http.SendAsync(request, cancel).ConfigureAwait(false);
+                }
+                await Pause(cancel).ConfigureAwait(false);
+                var html = await GetPageAsync(url, cancel).ConfigureAwait(false);
+                if (!html.Contains(SowaLoginField))
+                {
+                    Log.Info("Portal: zalogowano do SOWA");
+                    return html;
+                }
+            }
+            throw new PortalException("SOWA odrzuciła logowanie, sprawdź login i hasło");
         }
 
         public async Task<byte[]> FileAsync(string url, CancellationToken cancel)

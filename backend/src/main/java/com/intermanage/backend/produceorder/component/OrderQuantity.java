@@ -11,7 +11,9 @@ import java.math.RoundingMode;
  * dopóki towar jest wyrzucany, nie brakuje go na półce, a gdy straty spadną, cięcie znika samo.</li>
  * <li>Bez stanów nie ma zapasu bezpieczeństwa, bo nie wiadomo, ile z niego zostało: doliczany do każdego zamówienia
  * rósłby w magazynie bez końca. Ze stanami nie ma cięcia za straty, bo to, co zostało, i tak się odejmuje, a zapas
- * ({@link #buffer}) jest tym mniejszy, im więcej rodzaju się wyrzuca.</li>
+ * ({@link #buffer}) jest tym mniejszy, im więcej rodzaju się wyrzuca. Towar trwały ({@link #DURABLE_DAYS} dni i więcej)
+ * dostaje zapas {@link #DURABLE_BUFFER} razy większy: braki są gorsze od nadmiaru, a nadmiar takiego towaru nie psuje się
+ * do następnej dostawy, tylko zmniejsza następne zamówienie.</li>
  * </ul>
  */
 public final class OrderQuantity {
@@ -32,6 +34,13 @@ public final class OrderQuantity {
     private static final double MIN_MARGIN = 0.1;
     private static final double MAX_BUFFER = 2.5;
     private static final double WHOLE_KILOGRAMS_FROM = 10;
+    /** Trwałość z kalendarza, od której towar jest trwały. */
+    public static final int DURABLE_DAYS = 10;
+    /**
+     * Ustalenie użytkownika 21.12.2026. W symulacji 06713 i 10023 (10-12.2026) braki spadły o jedną piątą przy stratach
+     * prawie bez zmian.
+     */
+    private static final double DURABLE_BUFFER = 2;
 
     private OrderQuantity() {
     }
@@ -52,15 +61,18 @@ public final class OrderQuantity {
      * @param days       dni do następnej dostawy
      * @param unitMargin marża netto na jednostce, {@code unitCost} jej zakup
      * @param lossShare  straty / (sprzedaż, wydania i straty), 0-1
+     * @param shelfLife  trwałość rodzaju w dniach z kalendarza, {@code null} = nieznana (jak psujący się)
      */
-    public static double buffer(double deviation, int days, double unitMargin, double unitCost, double lossShare) {
+    public static double buffer(double deviation, int days, double unitMargin, double unitCost, double lossShare,
+            Integer shelfLife) {
         double missing = Math.max(unitMargin, MIN_MARGIN * unitCost) * MISSING_COST;
         double wasted = unitCost * Math.clamp(lossShare * days / STOCK_DAYS, MIN_WASTE_RISK, 1);
         double service = missing + wasted > 0 ? missing / (missing + wasted) : 0.5;
         // Przybliżenie kwantyla rozkładu normalnego (Tukey).
         double quantile = 4.91 * (Math.pow(service, 0.14) - Math.pow(1 - service, 0.14));
         // Jeden dzień więcej: stan przy dostawie też jest prognozą.
-        return Math.clamp(quantile, 0, MAX_BUFFER) * deviation * Math.sqrt(days + 1);
+        double durable = shelfLife != null && shelfLife >= DURABLE_DAYS ? DURABLE_BUFFER : 1;
+        return durable * Math.clamp(quantile, 0, MAX_BUFFER) * deviation * Math.sqrt(days + 1);
     }
 
     /** Sztuki i od 10 kg kilogramy całe, mniejsza waga do 0,1 kg. Bez zaokrąglania do opakowania. */

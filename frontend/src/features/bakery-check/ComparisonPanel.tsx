@@ -30,7 +30,10 @@ const signed = (value: number | null) =>
 
 /**
  * Na dole weryfikacji: zakup z WZ kontra bon (faktura wprowadzona do systemu sklepu, bez korekt) i zwrot dopisany na WZ
- * kontra korekta od dostawcy. Korekt nic nie odlicza, każda liczba stoi w swojej kolumnie.
+ * kontra korekta od dostawcy. Korekt nic nie odlicza, każda liczba stoi w swojej kolumnie. Dostawca, który rozlicza
+ * zwroty na WZ albo na fakturze (ustawienie dla każdego dnia tygodnia), nie daje za nie korekty: wtedy zakup z WZ jest
+ * po odliczeniu zwrotu, widać zwrot z poprzedniej faktury i ten, który odliczy następna, a z korektą porównuje się
+ * tylko zwrot z WZ rozliczanych korektą.
  */
 export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId: string }) {
   const { data, isPending, isError, refetch } = useBakeryComparison(storeId, checkId)
@@ -50,6 +53,9 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
     )
   }
 
+  const settled = data.settledReturns
+  const correction = data.correctionReturns
+  const columns = 9 + (settled ? 3 : 0) + (correction ? 3 : 0)
   const rows = onlyDifferences ? data.rows.filter((row) => row.status !== 'OK') : data.rows
   const entered = data.rows.some((row) => row.wzQuantity !== 0 || row.returnQuantity !== 0)
   const statusLabel = (status: BakeryRowStatus) =>
@@ -79,7 +85,11 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
       <Notices data={data} entered={entered} />
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border bg-card px-4 py-3 lg:grid-cols-3 2xl:grid-cols-6">
-        <Total label="Zakup z WZ" value={data.totals.wzValue} note="w cenach z faktury" />
+        <Total
+          label="Zakup z WZ"
+          value={data.totals.wzValue}
+          note={settled ? 'po odliczeniu zwrotu, w cenach z faktury' : 'w cenach z faktury'}
+        />
         <Total
           label={data.hasBon ? 'Zakup z bonu' : 'Zakup z faktury'}
           value={data.hasBon ? data.totals.bonValue : data.totals.invoiceValue}
@@ -91,14 +101,36 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
           note={`pozycji do sprawdzenia: ${data.totals.differences}`}
           alert={data.totals.differenceValue !== 0}
         />
-        <Total label="Zwrot z WZ" value={data.totals.returnValue} note="dopisany długopisem" />
+        {settled && (
+          <>
+            <Total
+              label="Zwrot odliczony"
+              value={data.totals.settledReturnValue}
+              note={
+                data.totals.previousReturnValue !== 0
+                  ? `w tym z poprzedniej faktury ${formatMoney(data.totals.previousReturnValue)} zł`
+                  : 'na tej fakturze'
+              }
+            />
+            <Total
+              label="Zwrot na następną fakturę"
+              value={data.totals.nextReturnValue}
+              note="odliczy go następna faktura"
+            />
+          </>
+        )}
+        {correction && (
+          <Total label="Zwrot do korekty" value={data.totals.returnValue} note="dopisany długopisem na WZ" />
+        )}
         <Total label="Korekty od dostawcy" value={data.totals.correctionValue} />
-        <Total
-          label="Zwrot bez korekty"
-          value={data.totals.returnDifferenceValue}
-          note="zwrot z WZ + korekty"
-          alert={data.totals.returnDifferenceValue !== 0}
-        />
+        {correction && (
+          <Total
+            label="Zwrot bez korekty"
+            value={data.totals.returnDifferenceValue}
+            note="zwrot do korekty + korekty"
+            alert={data.totals.returnDifferenceValue !== 0}
+          />
+        )}
       </dl>
 
       {data.rows.length > 0 && (
@@ -119,15 +151,22 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
                   <TableHead>Artykuł</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Zakup z WZ</TableHead>
+                  {settled && (
+                    <>
+                      <TableHead className="text-right">Zwrot odliczony</TableHead>
+                      <TableHead className="text-right">Po zwrocie</TableHead>
+                    </>
+                  )}
                   <TableHead className="text-right">Bon</TableHead>
                   <TableHead className="text-right">Faktura</TableHead>
                   <TableHead className="text-right">Różnica</TableHead>
-                  <TableHead className="text-right">Zwrot z WZ</TableHead>
+                  {settled && <TableHead className="text-right">Zwrot na następną</TableHead>}
+                  {correction && <TableHead className="text-right">Zwrot do korekty</TableHead>}
                   <TableHead className="text-right">Korekta</TableHead>
-                  <TableHead className="text-right">Zwrot bez korekty</TableHead>
+                  {correction && <TableHead className="text-right">Zwrot bez korekty</TableHead>}
                   <TableHead className="text-right">Cena netto</TableHead>
                   <TableHead className="text-right">Różnica zł</TableHead>
-                  <TableHead className="text-right">Zwrot bez korekty zł</TableHead>
+                  {correction && <TableHead className="text-right">Zwrot bez korekty zł</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -162,41 +201,69 @@ export function ComparisonPanel({ storeId, checkId }: { storeId: string; checkId
                       )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{quantity(row.wzQuantity)}</TableCell>
+                    {settled && (
+                      <>
+                        <TableCell className="text-right tabular-nums">
+                          {row.settledReturn ? quantity(row.settledReturn) : ''}
+                          {row.previousReturn ? (
+                            <span className="block text-xs text-muted-foreground">
+                              w tym z poprz. {quantity(row.previousReturn)}
+                            </span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">
+                          {quantity(row.wzPurchase)}
+                        </TableCell>
+                      </>
+                    )}
                     <TableCell className="text-right tabular-nums">{quantity(row.bonQuantity)}</TableCell>
                     <TableCell className="text-right tabular-nums">{quantity(row.invoiceQuantity)}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">
                       {row.difference ? signed(row.difference) : ''}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {row.returnQuantity ? quantity(row.returnQuantity) : ''}
-                    </TableCell>
+                    {settled && (
+                      <TableCell className="text-right tabular-nums">
+                        {row.nextReturn ? quantity(row.nextReturn) : ''}
+                      </TableCell>
+                    )}
+                    {correction && (
+                      <TableCell className="text-right tabular-nums">
+                        {row.correctionReturn ? quantity(row.correctionReturn) : ''}
+                      </TableCell>
+                    )}
                     <TableCell className="text-right tabular-nums">
                       {row.correctionQuantity ? signed(row.correctionQuantity) : ''}
                     </TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">
-                      {row.returnDifference ? signed(row.returnDifference) : ''}
-                    </TableCell>
+                    {correction && (
+                      <TableCell className="text-right font-medium tabular-nums">
+                        {row.returnDifference ? signed(row.returnDifference) : ''}
+                      </TableCell>
+                    )}
                     <TableCell className="text-right tabular-nums">{formatPrice(row.price)}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">
                       {row.differenceValue ? formatMoney(row.differenceValue) : ''}
                     </TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">
-                      {row.returnDifferenceValue ? formatMoney(row.returnDifferenceValue) : ''}
-                    </TableCell>
+                    {correction && (
+                      <TableCell className="text-right font-medium tabular-nums">
+                        {row.returnDifferenceValue ? formatMoney(row.returnDifferenceValue) : ''}
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
               <TableFooter>
                 <TableRow>
-                  <TableCell colSpan={10} className="font-medium">
+                  <TableCell colSpan={columns - (correction ? 2 : 1)} className="font-medium">
                     Razem
                   </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">
                     {formatMoney(data.totals.differenceValue)}
                   </TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">
-                    {formatMoney(data.totals.returnDifferenceValue)}
-                  </TableCell>
+                  {correction && (
+                    <TableCell className="text-right font-semibold tabular-nums">
+                      {formatMoney(data.totals.returnDifferenceValue)}
+                    </TableCell>
+                  )}
                 </TableRow>
               </TableFooter>
             </Table>

@@ -13,7 +13,12 @@ public enum PortalTaskKind {
      * Utrzymywanie cen: plik „UTRZYMYWANIE CEN Gazetka nr …xlsx” na stronie każdej gazetki, jeden na całą sieć. Agent
      * zaczyna od listy gazetek i dostaje strony gazetek z menu.
      */
-    PRICE_MAINTENANCE("https://www.grupamuszkieterow.pl/PL-H1277/gazetki-promocyjne-dla-klienta.html", true);
+    PRICE_MAINTENANCE("https://www.grupamuszkieterow.pl/PL-H1277/gazetki-promocyjne-dla-klienta.html", true),
+    /**
+     * Zapowiedzi gazetki warzyw: lista zamówień promocyjnych IMC w SOWA (osobne logowanie sklepu) i PDF każdego
+     * formularza, wspólne dla sieci. Agent od 1.21.0.
+     */
+    PRODUCE_LEAFLETS("https://www.grupamuszkieterow.pl/PL-H3408/imc.html", true);
 
     private final String startUrl;
     private final boolean network;

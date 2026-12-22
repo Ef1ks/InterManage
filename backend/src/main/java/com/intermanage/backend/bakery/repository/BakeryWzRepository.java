@@ -1,5 +1,6 @@
 package com.intermanage.backend.bakery.repository;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +18,16 @@ public interface BakeryWzRepository extends JpaRepository<BakeryWz, UUID> {
             select distinct w from BakeryWz w left join fetch w.lines l left join fetch l.product left join fetch w.scan
             left join fetch w.sourceInvoice where w.check.id in :checkIds and w.deletedAt is null order by w.position""")
     List<BakeryWz> findWithLines(Collection<UUID> checkIds);
+
+    /**
+     * WZ z innych weryfikacji dostawcy (bez usuniętych) z datą w {@code [from, to)}, z ilościami: szukamy w nich zwrotów,
+     * które odlicza dopiero następna faktura.
+     */
+    @Query("""
+            select distinct w from BakeryWz w join fetch w.check c left join fetch w.lines l left join fetch l.product
+            where c.storeId = :storeId and c.supplier.id = :supplierId and c.id <> :checkId and c.deletedAt is null
+            and w.deletedAt is null and w.deliveryDate >= :from and w.deliveryDate < :to""")
+    List<BakeryWz> findOfSupplierBetween(UUID storeId, UUID supplierId, UUID checkId, LocalDate from, LocalDate to);
 
     @Query("select coalesce(max(w.position), 0) from BakeryWz w where w.check.id = :checkId")
     int lastPosition(UUID checkId);

@@ -19,6 +19,7 @@ const KINDS: { kind: PortalTaskKind; label: string }[] = [
   { kind: 'INCIDENTS', label: 'Wykaz incydentów' },
   { kind: 'LOYALTY', label: 'Wierność' },
   { kind: 'PRICE_MAINTENANCE', label: 'Utrzymywanie cen' },
+  { kind: 'PRODUCE_LEAFLETS', label: 'Formularze warzyw' },
 ]
 
 const KIND_LABEL = Object.fromEntries(KINDS.map(({ kind, label }) => [kind, label])) as Record<PortalTaskKind, string>
@@ -54,6 +55,8 @@ function PortalReportsCard({ storeId, canEdit, data }: { storeId: string; canEdi
   const check = useCheckPortal(storeId)
   const [login, setLogin] = useState(data.login ?? '')
   const [password, setPassword] = useState('')
+  const [sowaLogin, setSowaLogin] = useState(data.sowaLogin ?? '')
+  const [sowaPassword, setSowaPassword] = useState('')
   const [enabled, setEnabled] = useState(data.configured ? data.enabled : true)
 
   const submit = (event: React.FormEvent) => {
@@ -66,11 +69,16 @@ function PortalReportsCard({ storeId, canEdit, data }: { storeId: string; canEdi
       toast.error('Podaj hasło do portalu')
       return
     }
+    if (sowaLogin.trim() && !data.sowaLogin && !sowaPassword) {
+      toast.error('Podaj hasło do SOWA')
+      return
+    }
     save.mutate(
-      { login: login.trim(), password, enabled },
+      { login: login.trim(), password, enabled, sowaLogin: sowaLogin.trim(), sowaPassword },
       {
         onSuccess: () => {
           setPassword('')
+          setSowaPassword('')
           toast.success(enabled ? 'Zapisano logowanie do portalu' : 'Zapisano, pobieranie z portalu wyłączone')
         },
         onError: (error) => toast.error(errorMessage(error, 'Nie udało się zapisać logowania.')),
@@ -94,7 +102,8 @@ function PortalReportsCard({ storeId, canEdit, data }: { storeId: string; canEdi
           Portal wpuszcza konto sklepu tylko z sieci sklepu, więc raporty pobiera główny agent: wykaz incydentów po
           każdym zakończeniu dostawy z bazy i plik utrzymywania cen gazetki od poniedziałku do czwartku co ok. 2 godziny
           dla całej sieci (wczytuje się do Opracowania gazetki w każdym sklepie z logowaniem). Wierność liczymy sami w
-          Raportach sprzedaży; raport z portalu można pobrać przyciskiem, żeby porównać wyniki.
+          Raportach sprzedaży; raport z portalu można pobrać przyciskiem, żeby porównać wyniki. Z kontem SOWA agent
+          pobiera też raz dziennie warzywa z nadchodzących gazetek do Zamówienia warzyw, wspólne dla wszystkich sklepów.
         </p>
       </div>
       {!data.agentReady && (
@@ -119,6 +128,28 @@ function PortalReportsCard({ storeId, canEdit, data }: { storeId: string; canEdi
           disabled={!canEdit}
           noSave
         />
+        <TextField
+          label="Login do SOWA (nieobowiązkowy)"
+          value={sowaLogin}
+          onChange={(event) => setSowaLogin(event.target.value)}
+          disabled={!canEdit}
+          autoComplete="off"
+        />
+        {sowaLogin.trim() !== '' && (
+          <TextField
+            label={data.sowaLogin ? 'Nowe hasło do SOWA (puste = bez zmian)' : 'Hasło do SOWA'}
+            type="password"
+            value={sowaPassword}
+            onChange={(event) => setSowaPassword(event.target.value)}
+            disabled={!canEdit}
+            noSave
+          />
+        )}
+        {data.sowaLogin && !data.sowaAgentReady && (
+          <FormNote>
+            Formularze warzyw wymagają agenta od wersji {data.minSowaAgentVersion} na komputerze sklepu.
+          </FormNote>
+        )}
         <SwitchField
           label="Pobieraj raporty z portalu"
           description="Wyłączone: agent nie loguje się do portalu, a raporty wgrywa się ręcznie, jak dotąd."
@@ -149,7 +180,7 @@ function PortalReportsCard({ storeId, canEdit, data }: { storeId: string; canEdi
               key={kind}
               variant="outline"
               size="sm"
-              disabled={!ready || check.isPending}
+              disabled={!ready || check.isPending || (kind === 'PRODUCE_LEAFLETS' && !data.sowaLogin)}
               onClick={() => checkNow(kind)}
             >
               {label}

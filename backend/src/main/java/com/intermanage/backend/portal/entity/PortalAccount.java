@@ -33,6 +33,13 @@ public class PortalAccount {
     @Column(nullable = false)
     private String password;
 
+    /** Osobne konto sklepu w SOWA (zamówienia warzyw); puste = sklep nie pobiera zapowiedzi gazetki warzyw. */
+    @Column(name = "sowa_login")
+    private String sowaLogin;
+
+    @Column(name = "sowa_password")
+    private String sowaPassword;
+
     @Column(nullable = false)
     private boolean enabled;
 
@@ -64,6 +71,28 @@ public class PortalAccount {
         }
         this.enabled = enabled;
         this.updatedBy = by;
+    }
+
+    /** Pusty {@code encryptedPassword} zostawia dotychczasowe hasło, a {@code login} równy {@code null} usuwa konto SOWA. */
+    public void updateSowa(String login, String encryptedPassword) {
+        this.sowaLogin = login;
+        if (login == null) {
+            this.sowaPassword = null;
+        } else if (encryptedPassword != null) {
+            this.sowaPassword = encryptedPassword;
+        }
+    }
+
+    public boolean hasSowa() {
+        return sowaLogin != null && sowaPassword != null;
+    }
+
+    public String getSowaLogin() {
+        return sowaLogin;
+    }
+
+    public String getSowaPassword() {
+        return sowaPassword;
     }
 
     public UUID getStoreId() {
