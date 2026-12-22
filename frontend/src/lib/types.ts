@@ -7676,9 +7676,13 @@ export type ProduceLeafletLine = {
   name: string
   pack: string | null
   basePrice: number | null
+  /** Cena zakupu po korekcie zapowiedzianej w formularzu; puste = bez korekty. */
+  correctedBasePrice: number | null
   salePrice: number | null
   cardPrice: number | null
   shelfCode: string | null
+  /** Uwaga formularza do artykułu. */
+  note: string | null
   /** Puste = nie wpływa na propozycję. */
   kindId: string | null
   kindName: string | null

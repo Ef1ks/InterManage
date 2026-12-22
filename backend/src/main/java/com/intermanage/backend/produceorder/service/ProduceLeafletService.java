@@ -142,7 +142,7 @@ public class ProduceLeafletService {
                 ProduceLeafletModel.Item item = items.get(i);
                 ProduceKind kind = itemKinds.get(i);
                 lines.save(new ProduceLeafletLine(form, i + 1, item.code(), item.name(), item.pack(), item.basePrice(),
-                        item.salePrice(), item.cardPrice(), item.shelfCode(),
+                        item.correctedBasePrice(), item.salePrice(), item.cardPrice(), item.shelfCode(), item.note(),
                         kind == null ? null : kinds.getReferenceById(kind.getId()), nameKeys.get(i)));
             }
             form.read();

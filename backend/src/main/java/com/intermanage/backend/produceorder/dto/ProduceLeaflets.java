@@ -29,11 +29,12 @@ public record ProduceLeaflets(Instant checkedAt, Check check, List<Form> forms, 
 
     /**
      * Artykuł z formularza: {@code code} to przyszły kod centrali, {@code articles} nazwy naszych artykułów uznanych za
-     * ten sam towar (puste = u nas nowy), {@code kindId} puste = nie wpływa na propozycję.
+     * ten sam towar (puste = u nas nowy), {@code kindId} puste = nie wpływa na propozycję. {@code correctedBasePrice}:
+     * cena zakupu po korekcie zapowiedzianej w formularzu, {@code note}: uwaga formularza do artykułu.
      */
-    public record Line(UUID id, String code, String name, String pack, BigDecimal basePrice, BigDecimal salePrice,
-            BigDecimal cardPrice, String shelfCode, UUID kindId, String kindName, List<String> articles,
-            boolean edited) {
+    public record Line(UUID id, String code, String name, String pack, BigDecimal basePrice,
+            BigDecimal correctedBasePrice, BigDecimal salePrice, BigDecimal cardPrice, String shelfCode, String note,
+            UUID kindId, String kindName, List<String> articles, boolean edited) {
     }
 
     /** Ile zamówić w tym sklepie, osobno od listy, bo liczy się dłużej. */

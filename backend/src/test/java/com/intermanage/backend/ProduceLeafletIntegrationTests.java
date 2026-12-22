@@ -119,8 +119,10 @@ class ProduceLeafletIntegrationTests {
         when(model.read(anyString(), org.mockito.ArgumentMatchers.contains("0637820"), anyList())).thenThrow(new IllegalStateException("przeciążony"))
                 .thenReturn(List.of(
                         new ProduceLeafletModel.Item("0637820", "POMARAŃCZA LUZ", "10.00", new BigDecimal("4.10"),
-                                new BigDecimal("4.99"), null, null, "pomarańcza"),
-                        new ProduceLeafletModel.Item("0637821", "KWIAT", "1", null, null, null, null, "Nieznany")));
+                                new BigDecimal("3.90"), new BigDecimal("4.99"), null, null,
+                                "Cena bazowa zostanie skorygowana do 3,90 zł", "pomarańcza"),
+                        new ProduceLeafletModel.Item("0637821", "KWIAT", "1", null, null, null, null, null, null,
+                                "Nieznany")));
         when(model.match(anyList())).thenReturn(List.of(List.of("POMARANCZA KL1")));
 
         LocalDate from = LocalDate.now().plusDays(14);
@@ -154,6 +156,8 @@ class ProduceLeafletIntegrationTests {
                 .andExpect(jsonPath("$.forms[0].lines[*].code", contains("0637820", "0637821")))
                 .andExpect(jsonPath("$.forms[0].lines[0].kindName").value("Pomarańcza"))
                 .andExpect(jsonPath("$.forms[0].lines[0].articles", contains("POMARANCZA KL1")))
+                .andExpect(jsonPath("$.forms[0].lines[0].correctedBasePrice").value(3.90))
+                .andExpect(jsonPath("$.forms[0].lines[0].note").value("Cena bazowa zostanie skorygowana do 3,90 zł"))
                 .andExpect(jsonPath("$.forms[0].lines[1].kindId").isEmpty());
 
         // Odczytany formularz nie idzie do modelu drugi raz, a zmiana dat w tytule daje nowy.
