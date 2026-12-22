@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import { RefreshCwIcon } from 'lucide-react'
+import { ChevronDownIcon, RefreshCwIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { SearchableSelectField } from '@/components/form'
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCan } from '@/features/auth/api'
+import { plural } from '@/features/dashboard/plural'
 import { formatDocumentDate, formatMoney } from '@/features/documents/format'
 import {
   isLoadingForms,
@@ -49,6 +50,16 @@ export function ProduceLeaflets({ storeId }: { storeId: string }) {
     () => new Map(proposed.data?.lines.map((line) => [line.lineId, line.deliveries])),
     [proposed.data],
   )
+  // Formularzy bywa kilkadziesiąt, więc na start są zwinięte; rozwinięte zostają do wyjścia ze strony.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  // Termin zamówień porównujemy z chwilą otwarcia strony; formularze odświeża i tak wejście na stronę.
+  const [now] = useState(() => Date.now())
+  const setOpen = (ids: string[], open: boolean) =>
+    setExpanded((current) => {
+      const next = new Set(current)
+      ids.forEach((id) => (open ? next.add(id) : next.delete(id)))
+      return next
+    })
 
   if (leaflets.isError) return <ReportError error={leaflets.error} onRetry={() => leaflets.refetch()} />
   if (!data) return <LoadingPanel className="h-96 rounded-xl" />
@@ -109,19 +120,34 @@ export function ProduceLeaflets({ storeId }: { storeId: string }) {
         </ReportEmpty>
       ) : (
         <div className="grid gap-8">
-          {sections.map((section) => (
-            <section key={section.title} className="min-w-0">
-              <h3 className="mb-3 font-semibold">{section.title}</h3>
-              <FormsTable
-                forms={section.forms}
-                quantities={quantities}
-                counting={proposed.isLoading}
-                storeId={storeId}
-                kinds={data.kinds}
-                canEdit={canEdit}
-              />
-            </section>
-          ))}
+          {sections.map((section) => {
+            const ids = section.forms.map((form) => form.id)
+            const allOpen = ids.every((id) => expanded.has(id))
+            return (
+              <section key={section.title} className="min-w-0">
+                <div className="mb-3 flex items-center justify-between gap-4">
+                  <h3 className="font-semibold">
+                    {section.title}{' '}
+                    <span className="font-normal text-muted-foreground tabular-nums">({section.forms.length})</span>
+                  </h3>
+                  <Button variant="ghost" size="sm" onClick={() => setOpen(ids, !allOpen)}>
+                    {allOpen ? 'Zwiń wszystkie' : 'Rozwiń wszystkie'}
+                  </Button>
+                </div>
+                <FormsTable
+                  forms={section.forms}
+                  expanded={expanded}
+                  now={now}
+                  onToggle={(id) => setOpen([id], !expanded.has(id))}
+                  quantities={quantities}
+                  counting={proposed.isLoading}
+                  storeId={storeId}
+                  kinds={data.kinds}
+                  canEdit={canEdit}
+                />
+              </section>
+            )
+          })}
         </div>
       )}
     </>
@@ -137,7 +163,14 @@ type TableProps = {
   canEdit: boolean
 }
 
-function FormsTable({ forms, ...props }: TableProps & { forms: ProduceLeafletForm[] }) {
+type FormsProps = TableProps & {
+  forms: ProduceLeafletForm[]
+  expanded: ReadonlySet<string>
+  now: number
+  onToggle: (formId: string) => void
+}
+
+function FormsTable({ forms, expanded, now, onToggle, ...props }: FormsProps) {
   return (
     <Card className="overflow-clip p-0">
       <div className="overflow-x-auto">
@@ -151,34 +184,90 @@ function FormsTable({ forms, ...props }: TableProps & { forms: ProduceLeafletFor
             </TableRow>
           </TableHeader>
           <TableBody>
-            {forms.map((form) => (
-              <Fragment key={form.id}>
-                <TableRow className="bg-muted/50 hover:bg-muted/50">
-                  <TableCell colSpan={4} className="px-4 whitespace-normal">
-                    <span className="font-medium">{shortTitle(form.title)}</span>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      Formularz {form.number}
-                      {form.promotional &&
-                        `, gazetka ${formatShortDate(form.validFrom)} – ${formatShortDate(form.validTo)}`}
-                      {form.orderUntil && `, zamówienia do ${formatDocumentDate(form.orderUntil)}`}
-                    </p>
-                  </TableCell>
-                </TableRow>
-                {form.lines.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={4} className="pl-4 text-muted-foreground">
-                      Artykuły jeszcze nieodczytane
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  form.lines.map((line) => <Row key={line.id} line={line} {...props} />)
-                )}
-              </Fragment>
-            ))}
+            {forms.map((form) => {
+              const open = expanded.has(form.id)
+              return (
+                <Fragment key={form.id}>
+                  <FormHeader form={form} open={open} now={now} onToggle={() => onToggle(form.id)} />
+                  {open &&
+                    (form.lines.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="pl-4 text-muted-foreground">
+                          Artykuły jeszcze nieodczytane
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      form.lines.map((line) => <Row key={line.id} line={line} {...props} />)
+                    ))}
+                </Fragment>
+              )
+            })}
           </TableBody>
         </table>
       </div>
     </Card>
+  )
+}
+
+/**
+ * Nagłówek formularza, który zwija i rozwija jego artykuły. Zwinięty mówi, ile ma artykułów, czy są w nim uwagi albo
+ * korekty cen i czy termin zamówienia już minął, więc nie trzeba go otwierać, żeby wiedzieć, czy jest po co.
+ */
+function FormHeader({
+  form,
+  open,
+  now,
+  onToggle,
+}: {
+  form: ProduceLeafletForm
+  open: boolean
+  now: number
+  onToggle: () => void
+}) {
+  const notes = form.lines.filter((line) => line.note != null || line.correctedBasePrice != null).length
+  const closed = form.orderUntil != null && new Date(form.orderUntil).getTime() < now
+  return (
+    <TableRow className="bg-muted/50 hover:bg-muted">
+      <TableCell colSpan={4} className="p-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none focus-visible:ring-inset"
+        >
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              'size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none',
+              !open && '-rotate-90',
+            )}
+          />
+          <span className="min-w-0 flex-1 whitespace-normal">
+            <span className={cn('font-medium', closed && 'text-muted-foreground')}>{shortTitle(form.title)}</span>
+            <span className="block text-xs text-muted-foreground tabular-nums">
+              Formularz {form.number}
+              {form.promotional && `, gazetka ${formatShortDate(form.validFrom)} – ${formatShortDate(form.validTo)}`}
+              {form.orderUntil &&
+                (closed
+                  ? `, termin zamówień minął ${formatDocumentDate(form.orderUntil)}`
+                  : `, zamówienia do ${formatDocumentDate(form.orderUntil)}`)}
+            </span>
+          </span>
+          <span className="flex shrink-0 flex-wrap items-center justify-end gap-2 text-xs tabular-nums">
+            {notes > 0 && (
+              <span className="rounded-md bg-amber-200 px-2 py-0.5 font-medium text-amber-950 dark:bg-amber-900/60 dark:text-amber-100">
+                {notes} {plural(notes, 'uwaga', 'uwagi', 'uwag')}
+              </span>
+            )}
+            <span className="text-muted-foreground">
+              {form.read
+                ? `${form.lines.length} ${plural(form.lines.length, 'artykuł', 'artykuły', 'artykułów')}`
+                : 'nieodczytany'}
+            </span>
+          </span>
+        </button>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -191,6 +280,7 @@ function Row({ line, quantities, counting, storeId, kinds, canEdit }: TableProps
         <p className="text-xs text-pretty text-muted-foreground">
           {line.articles.length > 0 ? `U nas: ${line.articles.join(', ')}` : 'Nie mamy jeszcze takiego artykułu'}
         </p>
+        {line.note && <p className="mt-1 text-xs text-pretty text-amber-800 dark:text-amber-300">Uwaga: {line.note}</p>}
       </TableCell>
       <TableCell className="text-right whitespace-nowrap tabular-nums">
         {deliveries.length > 0 ? (
@@ -206,8 +296,15 @@ function Row({ line, quantities, counting, storeId, kinds, canEdit }: TableProps
       <TableCell className="text-right whitespace-nowrap tabular-nums">
         {line.salePrice == null ? '–' : `${formatMoney(line.salePrice)} zł`}
         {line.cardPrice != null && <div className="font-medium">{formatMoney(line.cardPrice)} zł z kartą</div>}
-        {line.basePrice != null && (
-          <div className="text-xs text-muted-foreground">zakup {formatMoney(line.basePrice)} zł</div>
+        {line.correctedBasePrice != null ? (
+          <div className="text-xs text-muted-foreground" title="Formularz zapowiada korektę ceny zakupu">
+            zakup {line.basePrice != null && <span className="line-through">{formatMoney(line.basePrice)}</span>}{' '}
+            <span className="font-medium text-foreground">{formatMoney(line.correctedBasePrice)} zł</span> po korekcie
+          </div>
+        ) : (
+          line.basePrice != null && (
+            <div className="text-xs text-muted-foreground">zakup {formatMoney(line.basePrice)} zł</div>
+          )
         )}
       </TableCell>
       <TableCell className="pr-4 pl-6 whitespace-normal">

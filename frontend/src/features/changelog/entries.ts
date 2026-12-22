@@ -31,6 +31,23 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-22',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'W „Formularzach SOWA” widać zapowiedzianą korektę ceny zakupu (np. zakup 2,95 → 2,75 zł po korekcie) i uwagi z formularza przy artykule. Dotyczy formularzy pobranych od teraz.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Formularze SOWA są zwinięte: widać tytuł, termin zamówień, liczbę artykułów i uwag, a artykuły rozwija kliknięcie w formularz albo „Rozwiń wszystkie”. Formularz po terminie zamówień jest wyszarzony.',
+      },
+    ],
+  },
+  {
     date: '2026-12-21',
     changes: [
       {

@@ -51,6 +51,10 @@ public class ProduceLeafletLine {
     @Column(name = "base_price", precision = 10, scale = 2, updatable = false)
     private BigDecimal basePrice;
 
+    /** Cena bazowa po korekcie zapowiedzianej w formularzu; puste = bez korekty. */
+    @Column(name = "corrected_base_price", precision = 10, scale = 2, updatable = false)
+    private BigDecimal correctedBasePrice;
+
     @Column(name = "sale_price", precision = 10, scale = 2, updatable = false)
     private BigDecimal salePrice;
 
@@ -59,6 +63,10 @@ public class ProduceLeafletLine {
 
     @Column(name = "shelf_code", length = 20, updatable = false)
     private String shelfCode;
+
+    /** Uwaga formularza do artykułu. */
+    @Column(length = 300, updatable = false)
+    private String note;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "kind_id")
@@ -79,17 +87,19 @@ public class ProduceLeafletLine {
     }
 
     public ProduceLeafletLine(ProduceLeafletForm form, int lineNo, String code, String name, String pack,
-            BigDecimal basePrice, BigDecimal salePrice, BigDecimal cardPrice, String shelfCode, ProduceKind kind,
-            List<String> nameKeys) {
+            BigDecimal basePrice, BigDecimal correctedBasePrice, BigDecimal salePrice, BigDecimal cardPrice,
+            String shelfCode, String note, ProduceKind kind, List<String> nameKeys) {
         this.form = form;
         this.lineNo = lineNo;
         this.code = code;
         this.name = name;
         this.pack = pack;
         this.basePrice = basePrice;
+        this.correctedBasePrice = correctedBasePrice;
         this.salePrice = salePrice;
         this.cardPrice = cardPrice;
         this.shelfCode = shelfCode;
+        this.note = note;
         this.kind = kind;
         this.nameKeys = List.copyOf(nameKeys);
     }
@@ -126,6 +136,10 @@ public class ProduceLeafletLine {
         return basePrice;
     }
 
+    public BigDecimal getCorrectedBasePrice() {
+        return correctedBasePrice;
+    }
+
     public BigDecimal getSalePrice() {
         return salePrice;
     }
@@ -136,6 +150,10 @@ public class ProduceLeafletLine {
 
     public String getShelfCode() {
         return shelfCode;
+    }
+
+    public String getNote() {
+        return note;
     }
 
     public ProduceKind getKind() {

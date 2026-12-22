@@ -20,6 +20,7 @@ public class GeminiProduceLeafletModel implements ProduceLeafletModel {
     private static final int MAX_TEXT = 20_000;
     private static final int MAX_NAME = 200;
     private static final int MAX_PACK = 60;
+    private static final int MAX_NOTE = 300;
     private static final BigDecimal MAX_PRICE = BigDecimal.valueOf(10_000);
 
     private static final String READ = """
@@ -29,10 +30,14 @@ public class GeminiProduceLeafletModel implements ProduceLeafletModel {
             - code: kod z kolumny UVC, cyfry razem z zerami na początku,
             - name: pełna nazwa artykułu złożona z jej wierszy, z kalibrem i krajem, z poprawionymi polskimi literami,
             - pack: wartość z kolumny Pakowanie,
-            - basePrice: cena bazowa, salePrice: cena pub, czyli dla klienta (liczby w zł),
+            - basePrice: cena bazowa z tabeli, salePrice: cena pub, czyli dla klienta (liczby w zł),
+            - correctedBasePrice: cena bazowa po korekcie, gdy tekst zapowiada, że cena bazowa (zakupu) tego artykułu
+              zostanie skorygowana, np. „cena zostanie skorygowana do 2,75 zł”, inaczej 0,
             - cardPrice: cena dla klienta z kartą, tylko gdy tekst nad tabelą podaje ją dla tego artykułu, inaczej 0,
             - shelfCode: kod (13 cyfr), na którym sklepy mają sprzedawać ten artykuł, tylko gdy tekst go podaje, inaczej
               pusty tekst,
+            - note: uwaga z tekstu formularza, która dotyczy tego artykułu (korekta ceny, zmiana kodu, warunki,
+              ograniczenia), krótko i bez powtarzania nazwy, cen z tabeli i dat gazetki; gdy jej nie ma, pusty tekst,
             - kind: dokładnie nazwa rodzaju z listy. Rodzaj łączy towary, które klient kupuje zamiennie: każde opakowanie,
               kaliber, kraj, markę i odmianę. „POMARAŃCZA SIATKA 1KG SANLUCAR” to pomarańcza. Gdy żaden nie pasuje, pusty
               tekst.
@@ -68,15 +73,19 @@ public class GeminiProduceLeafletModel implements ProduceLeafletModel {
     public List<Item> read(String title, String text, List<String> kinds) {
         JsonNode answer = ask(READ, "Tytuł: " + title + "\n\nRodzaje:\n" + String.join("\n", kinds)
                 + "\n\nTekst PDF-a:\n" + (text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text), Map.of(
-                        "code", TEXT, "name", TEXT, "pack", TEXT, "basePrice", NUMBER, "salePrice", NUMBER,
-                        "cardPrice", NUMBER, "shelfCode", TEXT, "kind", TEXT));
+                        "code", TEXT, "name", TEXT, "pack", TEXT, "basePrice", NUMBER, "correctedBasePrice", NUMBER,
+                        "salePrice", NUMBER, "cardPrice", NUMBER, "shelfCode", TEXT, "note", TEXT, "kind", TEXT));
         List<Item> items = new ArrayList<>();
         for (JsonNode item : answer.path("items")) {
             String name = text(item.path("name"), MAX_NAME);
             if (name != null) {
-                items.add(new Item(digits(item.path("code")), name, text(item.path("pack"), MAX_PACK),
-                        price(item.path("basePrice")), price(item.path("salePrice")), price(item.path("cardPrice")),
-                        digits(item.path("shelfCode")), text(item.path("kind"), MAX_NAME)));
+                BigDecimal basePrice = price(item.path("basePrice"));
+                BigDecimal corrected = price(item.path("correctedBasePrice"));
+                items.add(new Item(digits(item.path("code")), name, text(item.path("pack"), MAX_PACK), basePrice,
+                        corrected != null && corrected.compareTo(basePrice == null ? BigDecimal.ZERO : basePrice) == 0
+                                ? null : corrected,
+                        price(item.path("salePrice")), price(item.path("cardPrice")), digits(item.path("shelfCode")),
+                        text(item.path("note"), MAX_NOTE), text(item.path("kind"), MAX_NAME)));
             }
         }
         return items;

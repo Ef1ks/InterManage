@@ -8,10 +8,11 @@ public interface ProduceLeafletModel {
 
     /**
      * Artykuł z formularza: przyszły kod centrali, nazwa, opakowanie, ceny (z kartą tylko, gdy formularz ją podaje), kod
-     * do sprzedaży i nazwa rodzaju z listy ({@code null} = żaden nie pasuje).
+     * do sprzedaży i nazwa rodzaju z listy ({@code null} = żaden nie pasuje). {@code correctedBasePrice}: cena bazowa po
+     * zapowiedzianej korekcie, {@code note}: uwaga formularza do artykułu (obie tylko, gdy formularz je podaje).
      */
-    record Item(String code, String name, String pack, BigDecimal basePrice, BigDecimal salePrice,
-            BigDecimal cardPrice, String shelfCode, String kind) {
+    record Item(String code, String name, String pack, BigDecimal basePrice, BigDecimal correctedBasePrice,
+            BigDecimal salePrice, BigDecimal cardPrice, String shelfCode, String note, String kind) {
     }
 
     /** Artykuł z formularza i nazwy naszych artykułów z tego samego rodzaju. */
