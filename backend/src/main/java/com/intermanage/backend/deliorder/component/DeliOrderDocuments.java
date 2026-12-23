@@ -200,7 +200,7 @@ public class DeliOrderDocuments {
         Document document = new Document(PageSize.A4, 36, 36, 36, 54);
         try {
             PdfWriter writer = PdfWriter.getInstance(document, out);
-            PageFooter footer = new PageFooter(font(regular, 8, MUTED), order);
+            PageFooter footer = new PageFooter(font(regular, 8, MUTED), font(bold, 12, INK), order);
             writer.setPageEvent(footer);
             document.addTitle("Zamówienie garmażu " + order.storeNumber() + " na " + order.deliveryDate());
             document.open();
@@ -245,16 +245,35 @@ public class DeliOrderDocuments {
         PdfPCell title = cell(new Phrase(section != null ? section : "Zamówienie garmażu", font(bold, 22, INK)));
         title.setColspan(2);
         title.setPaddingTop(2);
-        title.setPaddingBottom(6);
+        title.setPaddingBottom(10);
         header.addCell(title);
 
-        header.addCell(infoCell("Sklep zamawiający", order.storeNumber() + " · " + order.storeName(), false));
+        header.addCell(targetCell(order));
         header.addCell(infoCell("Dostawca", order.supplierNumber() + " · " + order.supplierName(), false));
         String submitted = SUBMITTED.format(order.submittedAt().atZone(STORE_ZONE))
                 + (order.submittedBy() != null ? " · " + order.submittedBy() : "");
         header.addCell(infoCell("Złożone", submitted, false));
-        header.addCell(infoCell("Dostawa", DELIVERY.format(order.deliveryDate()), true));
+        PdfPCell delivery = infoCell("Dostawa", DELIVERY.format(order.deliveryDate()), true);
+        delivery.setColspan(2);
+        header.addCell(delivery);
         document.add(header);
+    }
+
+    /**
+     * Czarna ramka „DLA SKLEPU” na całą szerokość: ludzie nie mylą kartek, a AI odczytuje sklep także z krzywego
+     * zdjęcia i dopasowuje skan do zamówienia (MM z asystenta).
+     */
+    private PdfPCell targetCell(OrderDocument order) {
+        Phrase phrase = new Phrase();
+        phrase.add(new Phrase("DLA SKLEPU\n", font(bold, 11, Color.WHITE)));
+        phrase.add(new Phrase(order.storeNumber() + "  " + order.storeName(), font(bold, 24, Color.WHITE)));
+        PdfPCell cell = cell(phrase);
+        cell.setColspan(2);
+        cell.setBackgroundColor(INK);
+        cell.setPadding(8);
+        cell.setPaddingBottom(12);
+        cell.setLeading(0, 1.15f);
+        return cell;
     }
 
     private PdfPCell infoCell(String label, String value, boolean emphasized) {
@@ -383,12 +402,14 @@ public class DeliOrderDocuments {
     private static final class PageFooter extends PdfPageEventHelper {
 
         private final Font font;
+        private final Font target;
         private final OrderDocument order;
         private String section;
         private int sectionFirstPage = 1;
 
-        PageFooter(Font font, OrderDocument order) {
+        PageFooter(Font font, Font target, OrderDocument order) {
             this.font = font;
+            this.target = target;
             this.order = order;
         }
 
@@ -403,6 +424,10 @@ public class DeliOrderDocuments {
                     + order.deliveryDate().format(DateTimeFormatter.ofPattern("d.MM.yyyy"));
             int page = writer.getPageNumber() - sectionFirstPage + 1;
             String right = (section != null ? section + " · " : "") + "strona " + page;
+            // Sklep na każdej stronie: dalsze strony działu nie mają nagłówka, a skanuje się je osobno.
+            ColumnText.showTextAligned(writer.getDirectContent(), Element.ALIGN_LEFT,
+                    new Phrase("DLA SKLEPU " + order.storeNumber() + " " + order.storeName(), target),
+                    document.left(), document.bottom() - 11, 0);
             ColumnText.showTextAligned(writer.getDirectContent(), Element.ALIGN_LEFT, new Phrase(left, font),
                     document.left(), document.bottom() - 24, 0);
             ColumnText.showTextAligned(writer.getDirectContent(), Element.ALIGN_RIGHT, new Phrase(right, font),

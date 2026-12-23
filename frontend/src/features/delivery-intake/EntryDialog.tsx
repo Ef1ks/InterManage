@@ -42,6 +42,8 @@ type Draft = {
   subfamilyCode?: string
   name?: string
   brand?: string
+  /** Potwierdzone, że nowy EAN to artykuł wskazany przez AI. */
+  sameArticle?: boolean
   /** 0 = bez kaucji. */
   depositCode?: number
   /** Cena przeliczona po zmianie podrodziny albo opakowania (zastępuje sugerowaną z podglądu). */
@@ -71,6 +73,10 @@ const pickRow = (line: EntryProposalLine): PickRow => ({
  */
 const repickable = (line: EntryProposalLine) =>
   !line.manual && (line.linkCode !== null || line.extraEan !== null || !line.known)
+
+/** Nowy EAN uznany przez AI za artykuł z kartoteki (jak `DeliveryEntryService.matchedByAi`): wymaga potwierdzenia. */
+const matchedByAi = (line: EntryProposalLine) =>
+  line.known && !line.picked && line.extraEan !== null && !/^0*2\d{12}$/.test(line.extraEan)
 
 /** EAN z faktury do podpowiedzi przy nowym artykule (z nazwy pozycji nie bierzemy). */
 const invoiceEan = (line: EntryProposalLine) =>
@@ -143,6 +149,7 @@ export function EntryDialog({
     ? lines.filter((line) => line.flags.length > 0 || line.serverFlags.length > 0 || line.manual)
     : lines
   const invalid = lines.some((line) => line.invalid)
+  const unconfirmed = lines.filter((line) => matchedByAi(line) && !drafts[line.no]?.sameArticle).length
   const tableEans = useMemo(
     () => new Set(lines.map((line) => line.ean?.replace(/^0+/, '') ?? '').filter(Boolean)),
     [lines],
@@ -195,6 +202,7 @@ export function EntryDialog({
       if (!line.known && draft.name !== undefined) item.name = draft.name.trim()
       if (!line.known && draft.brand !== undefined) item.brand = draft.brand.trim()
       if (draft.depositCode !== undefined) item.depositCode = draft.depositCode
+      if (draft.sameArticle) item.sameArticle = true
       if (Object.keys(item).length > 1) edits.push(item)
     }
     accept.mutate(
@@ -203,7 +211,7 @@ export function EntryDialog({
         onSuccess: () => {
           toast.success('Dostawa zatwierdzona', {
             description:
-              'Agent zapisze plik faktury i zmianę cen, makra wczytają nowe artykuły i ustawią kaucje, potem zamkną dostawę z wydrukiem.',
+              'Agent zapisze plik faktury i zmianę cen, makra wczytają nowe artykuły, dopiszą nowe kody EAN i ustawią kaucje, potem zamkną dostawę z wydrukiem.',
           })
           onClose()
         },
@@ -245,6 +253,17 @@ export function EntryDialog({
       },
     },
   }
+
+  /** AI się pomyliło: towar z faktury to nowy artykuł z EAN-em z faktury. */
+  const notSameArticle = (line: EntryProposalLine) =>
+    newArticle.mutate(
+      { id: delivery.id, no: line.no, ean: line.extraEan ?? '' },
+      {
+        onSuccess: () => afterChange(line.no),
+        onError: (error) =>
+          toast.error(error instanceof ApiError ? error.message : 'Nie udało się dodać nowego artykułu'),
+      },
+    )
 
   const discard = () =>
     reset.mutate(
@@ -366,6 +385,39 @@ export function EntryDialog({
                             </span>
                             {line.itm8 && <ArticleStatsButton article={{ itm8: line.itm8, name: line.name ?? '' }} />}
                           </span>
+                          {matchedByAi(line) &&
+                            (draft.sameArticle ? (
+                              <span className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-medium">
+                                Potwierdzone: ten sam towar
+                                <Button variant="ghost" size="xs" onClick={() => edit(line.no, { sameArticle: false })}>
+                                  Cofnij
+                                </Button>
+                              </span>
+                            ) : (
+                              <span className="mt-1.5 block text-xs">
+                                <span className="block font-medium">
+                                  Czy to ten sam towar? Sprawdź postać i opakowanie (plastry, kubek, kostka).
+                                </span>
+                                <span className="mt-1 flex flex-wrap gap-1.5">
+                                  <Button
+                                    size="xs"
+                                    disabled={newArticle.isPending}
+                                    onClick={() => edit(line.no, { sameArticle: true })}
+                                  >
+                                    Tak, ten sam
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="xs"
+                                    loading={newArticle.isPending && newArticle.variables?.no === line.no}
+                                    disabled={newArticle.isPending}
+                                    onClick={() => notSameArticle(line)}
+                                  >
+                                    Nie, nowy artykuł
+                                  </Button>
+                                </span>
+                              </span>
+                            ))}
                           {line.manual && (
                             <Button size="sm" className="mt-1.5" onClick={() => setPicking(line.no)}>
                               <Link2Icon />
@@ -552,13 +604,18 @@ export function EntryDialog({
               żeby zatwierdzić.
             </p>
           )}
+          {unconfirmed > 0 && !lines.some((line) => line.manual) && (
+            <p className="mr-auto text-sm text-muted-foreground">
+              Potwierdź artykuł pozycjom z nowym kodem EAN ({unconfirmed}), żeby zatwierdzić.
+            </p>
+          )}
           <Button variant="outline" loading={reset.isPending} disabled={accept.isPending} onClick={discard}>
             Odrzuć podgląd
           </Button>
           <Button
             size="lg"
             loading={accept.isPending}
-            disabled={!data || invalid || lines.some((line) => line.manual)}
+            disabled={!data || invalid || unconfirmed > 0 || newArticle.isPending || lines.some((line) => line.manual)}
             onClick={submit}
           >
             Zatwierdź i wprowadź
@@ -677,6 +734,7 @@ function withDraft(line: EntryProposalLine, draft: Draft | undefined, fresh: boo
     line,
     {
       packSize: draft?.packSize !== undefined && !packInvalid,
+      pack: packSize,
       subfamily: draft?.subfamilyCode !== undefined,
       unitNet,
       salePrice,

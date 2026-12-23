@@ -1244,6 +1244,17 @@ static class UiTrace
 
     public static string Page(UiNode root) => Ahk.Left(Html.Url(root), 160) + (root.DialogKey != "" ? " (komunikat)" : "");
 
+    /// <summary>Ostatnie wczytane strony i komunikaty nowego okna z przebiegu (bez czytania okna, więc od razu); "" = brak.</summary>
+    public static string LastPages()
+    {
+        lock (Lines)
+        {
+            var pages = Lines.Where(line => line.Contains(" wczytana nowa strona ") || line.Contains(" komunikat")).ToList();
+            return pages.Count == 0 ? "" : "\nOstatnie strony Mercalys:\n"
+                + string.Join("\n", pages.Skip(Math.Max(0, pages.Count - 6)).Select(line => Ahk.Left(line, 250)));
+        }
+    }
+
     /// <summary>Przebieg i to, co widać teraz; "" = makro nie używało nowego okna.</summary>
     public static string Report()
     {

@@ -111,6 +111,8 @@ export type BaseLineInfo = {
   requiredBestBefore: string | null
   shortDated: boolean
   regionCode: string | null
+  /** EAN karty nowego towaru na wagę; brak w szkicach sprzed 22.12.2026. */
+  newScaleEan?: string | null
 }
 
 /** Kaucja z pliku bazy (PLA, PUS, SZK) i kody kartoteki, które jej odpowiadają (sprawdzone na kartotece 10023). */

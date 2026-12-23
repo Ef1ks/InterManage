@@ -18,6 +18,7 @@ import { useCan, useMe } from '@/features/auth/api'
 import { formatMoney } from '@/features/documents/format'
 import { useFillTurnoverFile, useTurnoverCategoryActions, useTurnoverRuleActions } from '@/features/sales/api'
 import { ApiError, saveBlob } from '@/lib/api'
+import { decodeBase64 } from '@/lib/base64'
 import { todayIso } from '@/lib/dates'
 import type { TurnoverAnswer, TurnoverFileResult, TurnoverQuestion } from '@/lib/types'
 
@@ -55,13 +56,6 @@ async function monthOfFile(file: File): Promise<string | null> {
   const month = MONTHS.indexOf(match[1].toLowerCase().replace('ź', 'z')) + 1
   const year = match[2].length === 2 ? 2000 + Number(match[2]) : Number(match[2])
   return `${year}-${String(month).padStart(2, '0')}`
-}
-
-function decodeBase64(content: string) {
-  const binary = atob(content)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return bytes
 }
 
 /**

@@ -474,10 +474,18 @@ sealed partial class Player
                     // Kolejne kopie tym samym oknem drukowania: każda to osobny wydruk na drukarce domyślnej.
                     for (var copy = 1; copy <= copies && problem == ""; copy++)
                     {
-                        problem = PrintActivePdf(hwnd);
+                        // Acrobat wysyłający poprzednią kopię nie przyjmuje Ctrl+P: druga kopia ginęła bez śladu.
+                        problem = copy > 1 ? WaitPdfPrinted(hwnd) : "";
+                        if (problem == "")
+                            problem = PrintActivePdf(hwnd);
+                        if (problem == "" && copies > 1)
+                            UiTrace.Add("PDF: kopia " + copy + " z " + copies + " wysłana");
                         if (problem != "" && copy > 1)
                             problem = "wydrukowano " + (copy - 1) + " z " + copies + " kopii, potem " + problem;
                     }
+                    // Ostatnia kopia też ma wyjść w całości, zanim Ctrl+W zamknie dokument; kłopot zgłosi samo zamykanie.
+                    if (problem == "" && copies > 1)
+                        WaitPdfPrinted(hwnd);
                     if (problem != "")
                     {
                         stuck[hwnd.ToInt64()] = name + ": " + problem;
@@ -659,6 +667,31 @@ sealed partial class Player
     static bool PdfHasDocument(string name) =>
         name.Trim() != "" && !Regex.IsMatch(name, @"^\s*(Adobe Acrobat|SumatraPDF\s*$)", RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Czeka przed następną kopią, aż Acrobat skończy wysyłać poprzednią: przez PdfCalmMs bez przerwy odpowiada i nie ma
+    /// żadnego swojego okienka (postęp drukowania pokazuje się dopiero chwilę po zamknięciu okna drukowania).
+    /// </summary>
+    string WaitPdfPrinted(IntPtr hwnd)
+    {
+        var dialogs = "ahk_class #32770 ahk_pid " + Win.Pid(hwnd);
+        var until = Tick + PdfHungMs;
+        var calmSince = Tick;
+        while (Tick - calmSince < PdfCalmMs)
+        {
+            if (!Win.Exists(hwnd))
+                return "okno PDF zamknęło się przed następną kopią";
+            var dialog = Win.Find(dialogs);
+            if (dialog != IntPtr.Zero || !Win.Responds(hwnd))
+            {
+                if (Tick >= until)
+                    return dialog == IntPtr.Zero ? PdfHung : "okno „" + Win.Title(dialog) + "” programu PDF się nie zamknęło";
+                calmSince = Tick;
+            }
+            Pause(200);
+        }
+        return "";
+    }
+
     string PrintActivePdf(IntPtr hwnd)
     {
         // Acrobat otwierający kolejny bon potrafi chwilę nie odpowiadać; Ctrl+P poszedłby wtedy do okna pod spodem.
@@ -675,6 +708,10 @@ sealed partial class Player
         if (dialog == IntPtr.Zero)
             return "nie otworzyło się okno drukowania";
         Pause(700); // okno drukowania wczytuje drukarki, zanim przyjmie Enter
+        // Okno drukowania czeka na Enter; takie, które znikło samo, było postępem poprzedniego wydruku.
+        if (!Win.Exists(dialog))
+            return "okno drukowania zniknęło przed zatwierdzeniem";
+        UiTrace.Add("PDF: okno drukowania „" + Win.Title(dialog) + "”");
         Win.Activate(dialog, 1000);
         Typing.Send("{Enter}");
         if (!Win.WaitClose(dialog, 30000, Pause))

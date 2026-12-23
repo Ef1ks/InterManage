@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -56,6 +57,7 @@ import com.intermanage.backend.dataentry.service.DataEntryService;
 import com.intermanage.backend.document.service.DocumentService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductCodeRepository;
+import com.intermanage.backend.product.repository.ProductDraftRepository;
 import com.intermanage.backend.product.repository.ProductEanRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.store.entity.Store;
@@ -79,12 +81,19 @@ public class BaseDeliveryService {
     /** Zip (.xlsx, .xlsm). */
     private static final byte[] ZIP_SIGNATURE = {0x50, 0x4B, 0x03, 0x04};
 
+    /** Towar na wagę: 2 + cyfra 1-9, kod do 7 cyfr, zera w miejscu wagi i cyfra kontrolna. */
+    private static final Pattern SCALE_EAN = Pattern.compile("2[1-9]\\d{5}00000\\d");
+    private static final int SCALE_PREFIX_LENGTH = 7;
+    /** Tyle cyfr ma krótki kod towaru na wagę w kartotece (219285). */
+    private static final int SCALE_CODE_LENGTH = 6;
+
     private final BaseDeliveryRepository deliveries;
     private final StoreRepository stores;
     private final AppUserRepository users;
     private final ProductRepository products;
     private final ProductEanRepository productEans;
     private final ProductCodeRepository productCodes;
+    private final ProductDraftRepository productDrafts;
     private final DataEntryService dataEntry;
     private final BaseDeliveryParser parser;
     private final XlsReader xlsReader;
@@ -103,6 +112,7 @@ public class BaseDeliveryService {
 
     public BaseDeliveryService(BaseDeliveryRepository deliveries, StoreRepository stores, AppUserRepository users,
             ProductRepository products, ProductEanRepository productEans, ProductCodeRepository productCodes,
+            ProductDraftRepository productDrafts,
             DataEntryService dataEntry, BaseDeliveryParser parser, XlsReader xlsReader,
             XlsxReader xlsxReader, TextSheetReader textSheetReader, TemporaryNoteParser temporaryNoteParser,
             ShortDatesPdf shortDatesPdf, PriceDifferencesPdf priceDifferencesPdf, BaseDeliveryMapper mapper,
@@ -116,6 +126,7 @@ public class BaseDeliveryService {
         this.products = products;
         this.productEans = productEans;
         this.productCodes = productCodes;
+        this.productDrafts = productDrafts;
         this.dataEntry = dataEntry;
         this.parser = parser;
         this.xlsReader = xlsReader;
@@ -384,6 +395,14 @@ public class BaseDeliveryService {
         products.findByStoreIdAndItm8In(storeId, catalogItm8s)
                 .forEach(product -> catalogProducts.putIfAbsent(product.getItm8(), product));
 
+        // Towar na wagę bez artykułu: nowy tylko, gdy sklep nie ma jego kodu nawet w krótkiej postaci ani w szkicu.
+        Set<String> scaleCodes = lines.stream()
+                .filter(line -> !catalog.containsKey(keys.getOrDefault(line.getId(), "")))
+                .map(line -> scaleCardEan(line.getEan())).filter(Objects::nonNull)
+                .map(ean -> ean.substring(0, SCALE_CODE_LENGTH)).collect(Collectors.toSet());
+        Set<String> knownScaleCodes = scaleCodes.isEmpty() ? Set.of()
+                : Set.copyOf(productDrafts.findKnownScaleCodes(storeId, scaleCodes.toArray(String[]::new)));
+
         Map<String, int[]> counts = new LinkedHashMap<>();
         Map<String, BigDecimal> values = new HashMap<>();
         List<BaseDeliveryLineResponse> responses = new ArrayList<>(lines.size());
@@ -393,8 +412,11 @@ public class BaseDeliveryService {
             Product catalogProduct = product == null ? null : catalogProducts.get(product.itm8());
             Short deposit = catalogProduct == null ? null
                     : catalogProduct.getDepositCode() == null ? 0 : catalogProduct.getDepositCode();
+            String scaleEan = product == null ? scaleCardEan(line.getEan()) : null;
             responses.add(mapper.toLine(line, product, deposit,
-                    catalogProduct != null && catalogProduct.isTillBlocked()));
+                    catalogProduct != null && catalogProduct.isTillBlocked(),
+                    scaleEan == null || knownScaleCodes.contains(scaleEan.substring(0, SCALE_CODE_LENGTH)) ? null
+                            : scaleEan));
             counts.computeIfAbsent(line.getCarrier(), carrier -> new int[1])[0]++;
             values.merge(line.getCarrier(), line.getNetValue(), BigDecimal::add);
         }
@@ -403,6 +425,15 @@ public class BaseDeliveryService {
                         values.get(entry.getKey())))
                 .toList();
         return mapper.toResponse(delivery, carriers, responses);
+    }
+
+    /**
+     * EAN karty towaru na wagę: baza podaje kod z zerami w miejscu wagi i cyfrą kontrolną (2988670000002), a karta
+     * w Mercalys ma same zera (2988670000000). {@code null} dla każdego innego kodu, także z wagą albo ceną w środku.
+     */
+    static String scaleCardEan(String ean) {
+        return ean != null && SCALE_EAN.matcher(ean.strip()).matches()
+                ? ean.strip().substring(0, SCALE_PREFIX_LENGTH) + "000000" : null;
     }
 
     /** ITM8 z pliku (8 cyfr) tak, jak jest w kartotece (13 cyfr z zerami wiodącymi). */

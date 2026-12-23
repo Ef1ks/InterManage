@@ -9,6 +9,7 @@ import type { PluProposal } from './plu-codes'
 import type { PromoProposal } from './promotions'
 import type { SaleFixProposal } from './sale-fixes'
 import type { TransferProposal } from './stock-transfers'
+import type { AssistantTransferNotes } from './transfer-notes-api'
 
 /** Artykuł, o który pytano: dane z karty artykułu z chwili odpowiedzi. */
 export type AssistantArticle = {
@@ -49,7 +50,8 @@ export type AssistantArticle = {
 export type AssistantChoice = { question: string; options: string[] }
 
 /** Rodzaj pytania nad polem tekstu; `LABELS`: cenówki z założonymi kodami PLU. */
-export type QuestionKind = 'CODES' | 'ARTICLES' | 'PLU' | 'PROMOTIONS' | 'SALE_FIX' | 'TRANSFER' | 'LABELS' | 'CHOICE'
+export type QuestionKind =
+  'CODES' | 'ARTICLES' | 'PLU' | 'PROMOTIONS' | 'SALE_FIX' | 'TRANSFER' | 'TRANSFER_NOTE' | 'LABELS' | 'CHOICE'
 
 /** Raport aplikacji przy odpowiedzi: adres z filtrami i filtry słowami. */
 export type AssistantReport = { path: string; title: string; details: string }
@@ -78,6 +80,8 @@ export type AssistantMessage = {
   content: string
   /** Id zdjęć przy pytaniu. */
   photos: string[]
+  /** Id skanów PDF przy pytaniu. */
+  documents: string[]
   articles: AssistantArticle[]
   codeProposals: CodeProposal[]
   articleProposals: ArticleProposal[]
@@ -85,6 +89,7 @@ export type AssistantMessage = {
   promoProposals: PromoProposal[]
   saleFixProposals: SaleFixProposal[]
   transferProposals: TransferProposal[]
+  transferNotes: AssistantTransferNotes | null
   choice: AssistantChoice | null
   /** Pytania, na które osoba odpowiedziała „Nie” albo które już załatwiła. */
   answered: QuestionKind[]

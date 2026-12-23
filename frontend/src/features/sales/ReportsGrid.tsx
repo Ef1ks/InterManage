@@ -24,6 +24,7 @@ import {
   TagIcon,
   TagsIcon,
   TrendingDownIcon,
+  TrendingUpIcon,
   TrophyIcon,
   TruckIcon,
 } from 'lucide-react'
@@ -81,6 +82,13 @@ const REPORT_GROUPS: { title: string; reports: Report[] }[] = [
         description:
           'Dzień, tydzień, miesiąc albo własny okres z poprzednim: ilość, zakup, sprzedaż i marża wg nomenklatury.',
         icon: ArrowLeftRightIcon,
+      },
+      {
+        path: salesPaths.departmentGrowth,
+        title: 'Działy na tle sklepu',
+        description:
+          'Działy, które rosną wyraźnie szybciej albo wolniej niż sklep: AI podaje przyczynę, porównuje sklepy i mówi, co zrobić.',
+        icon: TrendingUpIcon,
       },
       {
         path: salesPaths.topSales,

@@ -26,10 +26,14 @@ public enum AiFeature {
     ASSISTANT,
     /** Kalendarz sezonowości warzyw i owoców: rodzaje z całej gamy, ich sezon i trwałość. */
     PRODUCE_CALENDAR,
+    /** Odczyt skanu formularza zamówienia garmażu z ilościami wpisanymi długopisem (MM z asystenta). */
+    ORDER_FORM_SCAN,
     /** Zapowiedzi gazetki warzyw: artykuły z PDF-a formularza IMC i nasze artykuły o tej samej nazwie. */
     PRODUCE_LEAFLET,
     /** Okazje cenowe: uzasadnienie, dlaczego na artykule można podnieść cenę albo kupić go taniej. */
     PRICE_OPPORTUNITIES,
+    /** Działy na tle sklepu: dlaczego dział rośnie wyraźnie szybciej albo wolniej niż cały sklep. */
+    DEPARTMENT_GROWTH,
     /** Oferty hurtowni: podrodzina towaru, którego nie ma w kartotece żadnego sklepu. */
     OFFER_NOMENCLATURE
 }

@@ -17,6 +17,7 @@ import { LowMarginReport } from '@/features/sales/LowMarginReport'
 import { NegativeStockReport } from '@/features/sales/NegativeStockReport'
 import { salesPaths } from '@/features/sales/paths'
 import { PeriodSalesReport } from '@/features/sales/PeriodSalesReport'
+import { DepartmentGrowthReport } from '@/features/sales/DepartmentGrowthReport'
 import { PriceOpportunityReport } from '@/features/sales/PriceOpportunityReport'
 import { ProtocolReport } from '@/features/sales/ProtocolReport'
 import { SlowMovingReport } from '@/features/sales/SlowMovingReport'
@@ -35,6 +36,7 @@ const REPORTS: Record<string, ComponentType<{ storeId: string }>> = {
   [salesPaths.protocols]: ProtocolReport,
   [salesPaths.supplierTurnover]: SupplierTurnoverReport,
   [salesPaths.priceOpportunities]: PriceOpportunityReport,
+  [salesPaths.departmentGrowth]: DepartmentGrowthReport,
 }
 
 /** Panel przewija się sam, więc nagłówki tabel kleją się do jego góry, a nie pod nagłówkiem aplikacji. */

@@ -328,7 +328,7 @@ public final class ProduceDemand {
             NavigableSet<LocalDate> used = regular.size() >= MIN_REGULAR_DAYS ? regular : observed;
             Map<LocalDate, Double> expected = new HashMap<>();
             for (LocalDate day : used) {
-                expected.put(day, weekday[index(day)] * shape.of(day) * dayFactor(day)
+                expected.put(day, dayShare(weekday, day) * shape.of(day) * dayFactor(day)
                         * (pastPromo.contains(day) ? PROMO_PRIOR : 1));
             }
             Map<LocalDate, Double> everyDay = new HashMap<>();
@@ -336,7 +336,7 @@ public final class ProduceDemand {
                 if (used == regular && pastPromo.contains(day)) {
                     continue;
                 }
-                everyDay.put(day, weekday[index(day)] * shape.of(day) * dayFactor(day)
+                everyDay.put(day, dayShare(weekday, day) * shape.of(day) * dayFactor(day)
                         * (pastPromo.contains(day) ? PROMO_PRIOR : 1));
             }
             level = level(sales, expected, level(sales, everyDay, 0, 0), FULL_RANGE_DAYS);
@@ -360,7 +360,7 @@ public final class ProduceDemand {
         for (LocalDate day : days) {
             boolean promoDay = promoDays.contains(day);
             promoted |= promoDay;
-            forecast.put(day, level * weekday[index(day)] * shape.of(day) * dayFactor(day) * (promoDay ? promo : 1));
+            forecast.put(day, level * dayShare(weekday, day) * shape.of(day) * dayFactor(day) * (promoDay ? promo : 1));
         }
         double lately = average(tail(ACTIVE_DAYS), shape::of);
         return new Forecast(basis, forecast, basis == Basis.RECENT ? level * lately : 0,
@@ -520,7 +520,7 @@ public final class ProduceDemand {
             if (promoDays.contains(day)) {
                 double w = recency(day);
                 sold += w * sales.getOrDefault(day, 0d);
-                expected += w * level * weekday[index(day)] * shape.of(day) * dayFactor(day);
+                expected += w * level * dayShare(weekday, day) * shape.of(day) * dayFactor(day);
                 weight += w;
             }
         }
@@ -539,7 +539,7 @@ public final class ProduceDemand {
             for (LocalDate day : observed) {
                 if (promoDays.contains(day)) {
                     sold += sales.getOrDefault(day, 0d) / level;
-                    expected += weekday[index(day)] * shape.of(day) * dayFactor(day);
+                    expected += dayShare(weekday, day) * shape.of(day) * dayFactor(day);
                 }
             }
         }
@@ -587,6 +587,15 @@ public final class ProduceDemand {
             shares[i] = counts[i] > 0 && mean > 0 ? shares[i] / mean : 1;
         }
         return shares;
+    }
+
+    /**
+     * Dzień tygodnia wobec średniego dnia. W ostatnich dniach przed Wigilią i Wielkanocą go nie ma: kupuje się pod święto,
+     * a poniedziałek 21.12.2026, liczony jak zwykły słaby poniedziałek, wychodził o jedną czwartą za mały.
+     * Niedziela handlowa zostaje niedzielą, bo jej mnożnik jest liczony wobec zwykłej niedzieli.
+     */
+    private static double dayShare(double[] weekday, LocalDate day) {
+        return ProduceSeason.isFeastEve(day) && !ScheduleCalendar.isTradingSunday(day) ? 1 : weekday[index(day)];
     }
 
     private static int index(LocalDate day) {
@@ -654,7 +663,7 @@ public final class ProduceDemand {
                 quantity = regular >= 0 ? regular * store.department().get(day) : quantity / PROMO_PRIOR;
             }
             sold += weight * quantity;
-            length += weight * weekday[index(day)];
+            length += weight * dayShare(weekday, day);
         }
         return new double[] {sold, length};
     }

@@ -878,6 +878,8 @@ sealed partial class Player
         public List<OrderInfo> Waiting = new();
         public List<OrderInfo> Chosen = new();
         public List<object> Rows = new();
+        /// <summary>Jest nagłówek listy oczekujących, a na stronie nie ma żadnego wiersza z numerem: lista jest naprawdę pusta.</summary>
+        public bool Empty;
     }
 
     /// <summary>Strona z listami zamówień; null = strona jeszcze się nie wczytała (w trakcie przeładowania odmawia odczytu).</summary>
@@ -909,6 +911,8 @@ sealed partial class Player
                     info.Entry = grid.TryGetValue(Com.Str(row, "sourceIndex"), out var entry) ? entry : null;
                     (InChosenList(row, item.Element) ? page.Chosen : page.Waiting).Add(info);
                 }
+                // Wiersz z cyframi, którego nie umiemy odczytać, to nieznana budowa listy, a nie pusta lista.
+                page.Empty = columns.Number >= 0 && columns.Date >= 0 && !page.Rows.Any(row => Regex.IsMatch(Html.RowText(row), @"\d{2,}"));
                 return page;
             }
         }
@@ -1005,12 +1009,23 @@ sealed partial class Player
         order = "";
         note = "";
         var deadline = Tick + timeoutMs;
+        var emptySince = 0L;
         OrderPageState? page;
         while (true)
         {
             page = OrderPage(title, arrows[0].Trim(), code, name);
             if (page != null && page.Waiting.Count + page.Chosen.Count > 0)
                 break;
+            // Sam nagłówek przez 5 s: nie ma żadnego oczekującego zamówienia, więc makro tworzy kod (22.12.2026, 10025).
+            if (page is not { Empty: true })
+                emptySince = 0;
+            else if (emptySince == 0)
+                emptySince = Tick;
+            else if (Tick - emptySince >= 5000)
+            {
+                note = "Dostawca " + code + ": lista oczekujących zamówień jest pusta";
+                return "NONE";
+            }
             if (Tick >= deadline)
                 return "Nie widzę żadnego zamówienia na liście oczekujących. Wybierz zamówienie albo utwórz kod ręcznie." + DescribeOrderRows(page);
             Pause(300);

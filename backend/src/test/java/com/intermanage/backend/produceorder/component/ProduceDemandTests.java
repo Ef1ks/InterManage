@@ -211,6 +211,44 @@ class ProduceDemandTests {
     }
 
     @Test
+    void lastDaysBeforeChristmasIgnoreTheWeekday() {
+        // 23.12.2026 to środa, a 23.12.2025 był wtorek. Słaba środa i mocny wtorek nie zmieniają zakupów przed Wigilią.
+        double same = beforeChristmas(1, 1);
+        assertThat(same).isGreaterThan(18);
+        assertThat(beforeChristmas(1.5, 0.5)).isCloseTo(same, within(0.1 * same));
+    }
+
+    @Test
+    void tradingSundayBeforeChristmasIsLoweredOnce() {
+        // 21.12.2025: zwykła niedziela 20, handlowa 8; bez dnia tygodnia mnożnik handlowej obniżałby zwykły dzień do 4.
+        LocalDate asOf = LocalDate.of(2025, 12, 19);
+        LocalDate day = LocalDate.of(2025, 12, 21);
+        ToDoubleFunction<LocalDate> pattern = date -> ScheduleCalendar.isTradingSunday(date) ? 0.8
+                : date.getDayOfWeek() == DayOfWeek.SUNDAY ? 2 : 1;
+        Map<Key, NavigableMap<LocalDate, Double>> kinds = new HashMap<>();
+        kinds.put(KIND, days(asOf.minusDays(450), asOf, date -> 10 * pattern.applyAsDouble(date)));
+        StoreSales own = new StoreSales(days(asOf.minusDays(450), asOf, date -> 1000 * pattern.applyAsDouble(date)),
+                kinds, Map.of());
+        Forecast forecast = new ProduceDemand(own, List.of(), asOf, day).forecast(KIND, null, List.of(day));
+        assertThat(forecast.days().get(day)).isCloseTo(8, within(1.5));
+    }
+
+    /** Prognoza na 23.12.2026, gdy zwykły dzień to 10, a ostatnie dni przed Wigilią 30. */
+    private static double beforeChristmas(double tuesday, double wednesday) {
+        LocalDate asOf = LocalDate.of(2026, 12, 19);
+        LocalDate day = LocalDate.of(2026, 12, 23);
+        ToDoubleFunction<LocalDate> pattern = date -> ScheduleCalendar.isClosed(date) ? 0
+                : ProduceSeason.isFeastEve(date) ? 3
+                : date.getDayOfWeek() == DayOfWeek.TUESDAY ? tuesday
+                : date.getDayOfWeek() == DayOfWeek.WEDNESDAY ? wednesday : 1;
+        Map<Key, NavigableMap<LocalDate, Double>> kinds = new HashMap<>();
+        kinds.put(KIND, days(asOf.minusDays(450), asOf, date -> 10 * pattern.applyAsDouble(date)));
+        StoreSales own = new StoreSales(days(asOf.minusDays(450), asOf, date -> 1000 * pattern.applyAsDouble(date)),
+                kinds, Map.of());
+        return new ProduceDemand(own, List.of(), asOf, day).forecast(KIND, null, List.of(day)).days().get(day);
+    }
+
+    @Test
     void tradingSundaySellsLikePastTradingSundays() {
         // Jak w 10023: zwykła niedziela dwa razy mocniejsza od dnia, w niedzielę handlową (otwarte sieci) 40% zwykłej.
         LocalDate asOf = LocalDate.of(2026, 6, 20);
@@ -262,18 +300,34 @@ class ProduceDemandTests {
         assertThat(OrderQuantity.lossFactor(0.9)).isCloseTo(0.85, within(0.001));
     }
 
+    /** Dwa dni do następnej dostawy, odchylenie dnia 20, zwykły dzień 100. */
+    private static double buffer(Integer shelfLife, double expected) {
+        return OrderQuantity.buffer(20, 2, shelfLife, expected, 100);
+    }
+
     @Test
-    void bufferDependsOnMarginAndLosses() {
-        double potatoes = OrderQuantity.buffer(5, 2, 1, 2, 0, null);
-        double raspberries = OrderQuantity.buffer(5, 2, 1, 5, 0.3, null);
-        // Najwięcej 2,5 odchylenia z trzech dni: dwóch do następnej dostawy i jednego na błąd stanu przy dostawie.
-        assertThat(potatoes).isCloseTo(2.5 * 5 * Math.sqrt(3), within(0.001));
-        assertThat(raspberries).isPositive().isLessThan(potatoes * 0.7);
-        assertThat(OrderQuantity.buffer(5, 2, 2, 5, 0.3, null)).isGreaterThan(raspberries);
-        assertThat(OrderQuantity.buffer(5, 2, 0, 5, 1, null)).isZero();
-        // Trwały towar: dwa razy większy zapas, bo nadmiar zmniejsza następne zamówienie.
-        assertThat(OrderQuantity.buffer(5, 2, 1, 2, 0, 21)).isCloseTo(2 * potatoes, within(1e-9));
-        assertThat(OrderQuantity.buffer(5, 2, 1, 2, 0, 9)).isEqualTo(potatoes);
+    void bufferGrowsUntilTheNextPieceWouldRatherSpoil() {
+        // Trwałość 5 dni: do dostawy psuje się 4%, więc sprzedaż ma przekroczyć zamówienie w 1/1,04 = 3,8% przypadków.
+        double error = Math.sqrt(1.1 * 20 * 20 * 3 + 0.145 * 300 * 300);
+        double times = 1.9 + (1 / 1.04 - 0.95) / 0.03 * 0.9;
+        assertThat(buffer(5, 200)).isCloseTo(times * error, within(0.001));
+        assertThat(buffer(null, 200)).isEqualTo(buffer(5, 200));
+        assertThat(buffer(2, 200)).isPositive().isLessThan(buffer(5, 200));
+        assertThat(buffer(21, 200)).isGreaterThan(buffer(5, 200));
+        // Rzadsze dostawy: nadmiar dłużej leży, ale prognoza na więcej dni bardziej się myli.
+        assertThat(OrderQuantity.buffer(20, 3, 21, 300, 100)).isGreaterThan(buffer(21, 200));
+    }
+
+    @Test
+    void bufferGrowsWithForecast() {
+        // Przed świętami prognoza 4 razy większa od zwykłej, więc zapas też, ale przypadkowe wahania dni rosną wolniej.
+        assertThat(buffer(21, 800)).isGreaterThan(3 * buffer(21, 200)).isLessThan(4 * buffer(21, 200));
+        // Bez prognozy nie zamawiamy samego zapasu.
+        assertThat(buffer(21, 0)).isZero();
+    }
+
+    @Test
+    void ordersAreRounded() {
         assertThat(OrderQuantity.round(3.46, true)).isEqualByComparingTo("3.5");
         assertThat(OrderQuantity.round(13.46, true)).isEqualByComparingTo("13");
         assertThat(OrderQuantity.round(-2, false)).isEqualByComparingTo("0");

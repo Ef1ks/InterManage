@@ -16,6 +16,7 @@ import {
   useTurnoverRules,
   useTurnoverRuleSettingsActions,
 } from '@/features/sales/api'
+import { SupplierTaskListCard } from '@/features/settings/SupplierTaskListCard'
 import { useCurrentStore } from '@/features/stores/current-store'
 import { ApiError } from '@/lib/api'
 import { applyServerErrors } from '@/lib/form-errors'
@@ -190,6 +191,8 @@ export function TurnoverCategoriesPage() {
           </ul>
         )}
       </Card>
+
+      <SupplierTaskListCard names={names} />
 
       <TurnoverRulesDialog
         open={showRules}

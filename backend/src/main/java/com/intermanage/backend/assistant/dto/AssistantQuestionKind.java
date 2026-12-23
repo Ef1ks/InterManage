@@ -7,6 +7,8 @@ public enum AssistantQuestionKind {
     SALE_FIX,
     /** Przeniesienie stanu między artykułami. */
     TRANSFER,
+    /** Szkic MM do uzupełnienia i utworzenia. */
+    TRANSFER_NOTE,
     /** Cenówki z założonymi kodami PLU. */
     LABELS,
     CHOICE

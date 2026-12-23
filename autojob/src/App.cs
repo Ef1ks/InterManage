@@ -21,7 +21,7 @@ namespace Intermanage.AutoJob;
 sealed class App : ApplicationContext
 {
     public const string Product = "RetiloDo";
-    public const string Version = "1.41";
+    public const string Version = "1.43";
 
     public static readonly string RemoteFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Intermanage", "Agent", "makra");
@@ -584,7 +584,8 @@ sealed class App : ApplicationContext
         var player = running;
         if (player == null)
             return;
-        player.FinishRemote("ERROR", "Makro zatrzymane klawiszem Esc na komputerze. Sprawdź w Mercalys, co zostało zrobione.");
+        player.FinishRemote("ERROR", "Makro zatrzymane klawiszem Esc na komputerze. Sprawdź w Mercalys, co zostało zrobione."
+            + (player.CurrentLine == "" ? "" : "\n\nMakro było na: " + player.CurrentLine) + UiTrace.LastPages());
         player.RequestStop();
         // Wynik makra od agenta pokazuje agent, a otwarte okno blokowałoby kolejne makro.
         if (!player.IsRemote)

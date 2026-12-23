@@ -110,6 +110,7 @@ import { NewDeliveriesBanner } from './NewDeliveriesBanner'
 import {
   deliverySuppliers,
   documentPrice,
+  cardRow,
   isNewArticle,
   negativeMargin,
   newArticlesBySupplier,
@@ -852,7 +853,7 @@ function StoreBaseDelivery({ store }: { store: StoreSummary }) {
     const groups = new Map<string, DataEntryRow[]>()
     for (const row of chosen) {
       const key = supplierKey(row.base?.supplierCode) || '538'
-      groups.set(key, [...(groups.get(key) ?? []), row])
+      groups.set(key, [...(groups.get(key) ?? []), cardRow(row)])
     }
     const files = [...groups.entries()].map(([supplierCode, rows]) => ({ supplierCode, rows }))
     if (await saveArticleFiles(files, `Zapisano plik artykułów: ${chosen.length}`)) setArticleFileOpen(false)

@@ -21,6 +21,7 @@ import com.intermanage.backend.assistant.dto.AssistantReport;
 import com.intermanage.backend.assistant.dto.AssistantSaleFixProposal;
 import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
+import com.intermanage.backend.assistant.dto.AssistantTransferNotes;
 import com.intermanage.backend.assistant.dto.AssistantTransferProposal;
 import com.intermanage.backend.assistant.entity.AssistantConversation;
 import com.intermanage.backend.assistant.entity.AssistantMessage;
@@ -45,22 +46,25 @@ public interface AssistantMapper {
     @Mapping(target = "articles", source = "articles")
     @Mapping(target = "toolCalls", source = "toolCalls")
     @Mapping(target = "photos", source = "photos")
+    @Mapping(target = "documents", source = "documents")
     @Mapping(target = "codeProposals", source = "codeProposals")
     @Mapping(target = "articleProposals", source = "articleProposals")
     @Mapping(target = "pluProposals", source = "pluProposals")
     @Mapping(target = "promoProposals", source = "promoProposals")
     @Mapping(target = "saleFixProposals", source = "saleFixProposals")
     @Mapping(target = "transferProposals", source = "transferProposals")
+    @Mapping(target = "transferNotes", source = "transferNotes")
     @Mapping(target = "choice", source = "choice")
     @Mapping(target = "answered", source = "message.answered")
     @Mapping(target = "reports", source = "reports")
     @Mapping(target = "tables", source = "tables")
-    AssistantMessageResponse toMessage(AssistantMessage message, List<UUID> photos, List<AssistantArticle> articles,
+    AssistantMessageResponse toMessage(AssistantMessage message, List<UUID> photos, List<UUID> documents,
+            List<AssistantArticle> articles,
             List<AssistantCodeProposal> codeProposals, List<AssistantArticleProposal> articleProposals,
             List<AssistantPluProposal> pluProposals, List<AssistantPromoProposal> promoProposals,
             List<AssistantSaleFixProposal> saleFixProposals, List<AssistantTransferProposal> transferProposals,
-            AssistantChoice choice, List<AssistantReport> reports, List<AssistantTable> tables,
-            List<AssistantToolCall> toolCalls);
+            AssistantTransferNotes transferNotes, AssistantChoice choice, List<AssistantReport> reports,
+            List<AssistantTable> tables, List<AssistantToolCall> toolCalls);
 
     @Mapping(target = "itm8", source = "article.itm8")
     @Mapping(target = "ean", source = "article.ean")

@@ -1486,6 +1486,90 @@ class DeliveryAutomationIntegrationTests {
                 .andExpect(jsonPath("$.lines[2].extraEan").value("2962528000000"));
     }
 
+    @Test
+    void newEanOfCatalogArticleIsLinkedByMacroOnAccept() throws Exception {
+        String id = cheddarPreview();
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(true))
+                .andExpect(jsonPath("$.lines[2].itm8").value("0000001084642"))
+                .andExpect(jsonPath("$.lines[2].ean").value(SOUP_EAN))
+                .andExpect(jsonPath("$.lines[2].extraEan").value("5901126014276"))
+                .andReturn().getResponse().getContentAsString();
+        List<String> flags = JsonPath.read(proposal, "$.lines[2].flags");
+        assertThat(flags).anyMatch(flag -> flag.startsWith("Nowy EAN 5901126014276")
+                && flag.endsWith("po zatwierdzeniu makro dopisze ten kod w Mercalys"));
+        assertThat(codeLinks()).isEmpty();
+
+        // Samo „Zatwierdź” nie wystarcza: AI mogło pomylić artykuł.
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lines\":[]}"))
+                .andExpect(status().is4xxClientError());
+        acceptEntry(id, "{\"lines\":[{\"no\":3,\"sameArticle\":true}]}");
+        assertThat(codeLinks()).containsExactly("5901126014276");
+        assertThat(jdbc.queryForObject("select entry_edits from deliveries where id = ?::uuid", Integer.class, id))
+                .isZero();
+    }
+
+    @Test
+    void newEanRejectedByPersonBecomesNewArticle() throws Exception {
+        String id = cheddarPreview();
+        mvc.perform(put(path("/" + id + "/entry/lines/3/new-article")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ean\":\"5901126014276\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andExpect(jsonPath("$.lines[2].known").value(false))
+                .andExpect(jsonPath("$.lines[2].ean").value("5901126014276"))
+                .andExpect(jsonPath("$.lines[2].extraEan").value(nullValue()));
+    }
+
+    @Test
+    void newEanOfMultipackIsNotLinkedByMacro() throws Exception {
+        String id = cheddarPreview();
+        acceptEntry(id, "{\"lines\":[{\"no\":3,\"packSize\":6,\"sameArticle\":true}]}");
+        assertThat(codeLinks()).isEmpty();
+    }
+
+    @Test
+    void newEanAlreadyWaitingIsExplainedInPreviewAfterPick() throws Exception {
+        String id = cheddarPreview();
+        jdbc.update("insert into product_code_links (id, store_id, itm8, ean, name, created_at) values "
+                + "(gen_random_uuid(), ?::uuid, '0000001084642', '5901126014276', 'SER TOP PLS CHEDDAR 130G', now())", storeId);
+        mvc.perform(put(path("/" + id + "/entry/lines/3/article")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"itm8\":\"0000001084642\"}"))
+                .andExpect(status().isOk());
+        String proposal = mvc.perform(get(path("/" + id + "/entry")).cookie(owner))
+                .andReturn().getResponse().getContentAsString();
+        List<String> flags = JsonPath.read(proposal, "$.lines[2].flags");
+        assertThat(flags).anyMatch(flag -> flag.contains("Makro nie dopisze tego kodu") && flag.contains("czeka już"));
+    }
+
+    /** Podgląd z serem pod nowym EAN-em, który model rozpoznał jako artykuł z kartoteki. */
+    private String cheddarPreview() throws Exception {
+        String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        product(productImport, "0000001084642", SOUP_EAN, "SER TOP PLS CHEDDAR 130G", "3.0000", "5.99");
+        when(assistant.available()).thenReturn(true);
+        when(assistant.sameProducts(any())).thenAnswer(call -> {
+            List<DeliveryEntryAssistant.LinkQuestion> questions = call.getArgument(0);
+            return Map.of(questions.getFirst().no(), "0000001084642");
+        });
+        return enteredPreview(NUMBER, "<FaWiersz><NrWierszaFa>4</NrWierszaFa><P_7>SER TOP PLS CHEDDAR 130G</P_7>"
+                + "<GTIN>5901126014276</GTIN><P_8A>SZT</P_8A><P_8B>6</P_8B><P_9A>3.00</P_9A><P_11>18.00</P_11>"
+                + "<P_12>5</P_12></FaWiersz>", "45.50");
+    }
+
+    private void acceptEntry(String id, String body) throws Exception {
+        jdbc.update("insert into store_agent_settings (store_id, enabled, updated_at) values (?::uuid, true, now())",
+                storeId);
+        mvc.perform(post(path("/" + id + "/entry/accept")).cookie(owner).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+    }
+
+    private List<String> codeLinks() {
+        return jdbc.queryForList("select ean from product_code_links where store_id = ?::uuid", String.class, storeId);
+    }
+
     /** Twaróg na wagę dostawcy faktury z jednym kodem wagi producenta w kartotece. */
     private void curd(String ean, String purchase) {
         String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",

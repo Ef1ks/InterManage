@@ -383,13 +383,15 @@ public class BaseDeliveryRunService {
     /**
      * Nowe artykuły całego dokumentu (bez artykułu w kartotece i bez szkicu), po jednym na ITM8, jak „Dodaj nowe
      * artykuły” w dostawie z bazy ({@code newArticlesBySupplier} we froncie): osobny CADBEZP na dostawcę, spożywka na
-     * {@value #BASE_SUPPLIER}, alkohol na 88110. Kod wewnętrzny (EAN-13 od 2) i linia bez EAN-u nie są nowe.
+     * {@value #BASE_SUPPLIER}, alkohol na 88110. Kod wewnętrzny (EAN-13 od 2) i linia bez EAN-u nie są nowe, poza
+     * towarem na wagę, którego kodu sklep nie ma ({@code newScaleEan}, od 22.12.2026: 298861 kurczak na płasko).
      */
     private List<ProductFileRequest> newArticles(UUID storeId, BaseDeliveryResponse delivery) {
         Map<String, List<ProductFileRequest.Row>> bySupplier = new LinkedHashMap<>();
         Set<String> seen = new HashSet<>();
         for (BaseDeliveryLineResponse line : delivery.lines()) {
-            if (line.product() != null || !seen.add(line.itm8()) || !newArticle(line.ean())) {
+            if (line.product() != null || line.newScaleEan() == null && !newArticle(line.ean())
+                    || !seen.add(line.itm8()) || line.newScaleEan() != null && !seen.add(line.newScaleEan())) {
                 continue;
             }
             String supplier = line.supplierCode() == null ? BASE_SUPPLIER
@@ -418,10 +420,11 @@ public class BaseDeliveryRunService {
             case "L" -> "L";
             default -> "szt.";
         };
-        BigDecimal content = "szt.".equals(unit) || line.saleContent() == null ? BigDecimal.ONE : line.saleContent();
+        // Towar na wagę ma cenę za kg: zawartość 1, a nie waga kartonu z bonu (8 kg).
+        BigDecimal content = "szt.".equals(unit) || line.newScaleEan() != null || line.saleContent() == null ? BigDecimal.ONE : line.saleContent();
         String subfamily = line.regionCode() != null && line.familyCode() != null && line.subfamilyCode() != null
                 ? line.regionCode() + line.familyCode() + line.subfamilyCode() : null;
-        return new ProductFileRequest.Row(line.ean(), cut(line.name(), 500), cut(line.brand(), 100), unit, content,
+        return new ProductFileRequest.Row(line.newScaleEan() != null ? line.newScaleEan() : line.ean(), cut(line.name(), 500), cut(line.brand(), 100), unit, content,
                 line.purchasePrice(), line.vatRate(), line.retailPrice(), subfamily, cut(line.itm8(), 50),
                 cut(line.cn(), 20), line.pack());
     }

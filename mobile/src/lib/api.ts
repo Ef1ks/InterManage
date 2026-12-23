@@ -1,5 +1,5 @@
 import Constants from 'expo-constants'
-import { File } from 'expo-file-system'
+import { File, Paths } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
 
 const TOKEN_KEY = 'intermanage.token'
@@ -205,6 +205,35 @@ export async function api<T>(
   }
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+/**
+ * Plik z API zapisany w pamięci podręcznej telefonu, gotowy do udostępnienia. Nazwę daje serwer (`filename*`), bo
+ * zwykłe `filename` ma ją zakodowaną; bez niej zostaje `fallbackName`.
+ */
+export async function downloadToCache(path: string, fallbackName: string) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  try {
+    const response = await fetch(`${server}/api${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'omit',
+      signal: controller.signal,
+    })
+    if (!response.ok) throw new ApiError(await problemMessage(response, token != null), response.status)
+    const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition') ?? '')?.[1]
+    const name = (encoded ? decodeURIComponent(encoded) : fallbackName).replace(/[\\/:*?"<>|]/g, '-')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    const file = new File(Paths.cache, name)
+    file.create({ overwrite: true })
+    file.write(bytes)
+    return { uri: file.uri, type: response.headers.get('Content-Type') ?? 'application/octet-stream' }
+  } catch (cause) {
+    if (cause instanceof ApiError) throw cause
+    throw new ApiError('Nie udało się pobrać pliku. Sprawdź internet i spróbuj ponownie.', 0)
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 function redirectOrigin(url: string) {

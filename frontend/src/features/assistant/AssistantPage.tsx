@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useSearchParams } from 'react-router'
 import {
   BarcodeIcon,
-  CameraIcon,
+  PaperclipIcon,
   ChevronDownIcon,
+  FileTextIcon,
   ListPlusIcon,
   MessageSquarePlusIcon,
   PackagePlusIcon,
@@ -54,6 +55,9 @@ import { DeclinedQuestions, QuestionDock } from './QuestionDock'
 import { ReportPanel } from './ReportPanel'
 import { SaleFixTiles } from './sale-fixes'
 import { TransferTiles } from './stock-transfers'
+import { TransferNotePanel } from './TransferNotePanel'
+import { TRANSFER_LIST, TransferNoteTiles } from './transfer-notes'
+import { useCanSeeTransferNotes } from './transfer-notes-api'
 
 const EXAMPLES = [
   'Ile sprzedało się wódki Ogiński od 1 do 30 listopada?',
@@ -62,14 +66,14 @@ const EXAMPLES = [
   'Pokaż raport najlepiej sprzedających się artykułów z pieczywa w ostatnich 7 dniach',
 ]
 
-/** Limit zdjęć przy pytaniu jak na serwerze (`AssistantPhotos.LIMIT`). */
-const MAX_PHOTOS = 4
+/** Limit plików przy pytaniu jak na serwerze (`AssistantPhotos.LIMIT`). */
+const MAX_PHOTOS = 10
 /** Skaner wpisuje znaki co kilka–kilkanaście ms, człowiek dużo wolniej. */
 const SCANNER_KEY_GAP_MS = 35
 /** Najkrótszy kod ze skanera (EAN-8). */
 const SCANNER_MIN_LENGTH = 8
 /** Bez HEIC: z tą listą iPhone sam oddaje zdjęcie jako JPEG. */
-const PHOTO_TYPES = 'image/jpeg,image/png,image/webp'
+const PHOTO_TYPES = 'image/jpeg,image/png,image/webp,application/pdf'
 const NO_PHOTOS: File[] = []
 const NO_CODES: string[] = []
 /** Zamknięta tabela kodów zostaje zamknięta (na wąskim ekranie otwiera ją dopiero przycisk). */
@@ -100,6 +104,9 @@ function AssistantView({ storeId }: { storeId: string }) {
   const canSeeArticles = useCanSeeArticleStats()
   const canSeeReports = useCan('SALES')
   const reportOpen = reportUrl !== null && canSeeReports
+  const canSeeNotes = useCanSeeTransferNotes()
+  const openNote = canSeeNotes && !reportOpen ? params.get('mm') : null
+  const widePanel = reportOpen || openNote !== null
 
   const update = (changes: Record<string, string | null>) =>
     setParams(
@@ -122,7 +129,7 @@ function AssistantView({ storeId }: { storeId: string }) {
     <div data-wide-page data-fit-page className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-[calc(100svh-5.5rem)] min-h-0 flex-none gap-4 lg:h-auto lg:flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border bg-card">
-          <aside className={cn('hidden w-60 shrink-0 flex-col border-r', reportOpen ? 'min-[120rem]:flex' : 'lg:flex')}>
+          <aside className={cn('hidden w-60 shrink-0 flex-col border-r', widePanel ? 'min-[120rem]:flex' : 'lg:flex')}>
             <div className="flex items-center gap-2 px-3 pt-3 pb-2">
               <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold">
                 <SparklesIcon aria-hidden className="size-4.5 text-muted-foreground" />
@@ -133,7 +140,7 @@ function AssistantView({ storeId }: { storeId: string }) {
                 size="icon-sm"
                 aria-label="Nowa rozmowa"
                 title="Nowa rozmowa"
-                onClick={() => setParam('rozmowa', null)}
+                onClick={() => update({ rozmowa: null, mm: null })}
               >
                 <MessageSquarePlusIcon />
               </Button>
@@ -146,7 +153,7 @@ function AssistantView({ storeId }: { storeId: string }) {
                   storeId={storeId}
                   conversations={conversations}
                   selected={conversationId}
-                  onSelect={(id) => setParam('rozmowa', id)}
+                  onSelect={(id) => update({ rozmowa: id, mm: null })}
                 />
               )}
             </div>
@@ -165,9 +172,18 @@ function AssistantView({ storeId }: { storeId: string }) {
             canOpenArticles={canSeeArticles}
             openArticle={articleItm8}
             openReport={reportOpen ? reportUrl : null}
-            onConversation={(id, report) => update({ rozmowa: id, ...(report && { raport: report, artykul: null }) })}
-            onOpenArticle={(itm8) => update({ artykul: itm8, raport: null })}
-            onOpenReport={canSeeReports ? (path) => update({ raport: path, artykul: null }) : undefined}
+            openNote={openNote}
+            onConversation={(id, panel) =>
+              update({
+                rozmowa: id,
+                // Szkic MM z innej rozmowy nie zostaje przy nowej.
+                mm: panel?.note ?? null,
+                ...((panel?.report || panel?.note) && { raport: panel.report ?? null, artykul: null }),
+              })
+            }
+            onOpenArticle={(itm8) => update({ artykul: itm8, raport: null, mm: null })}
+            onOpenReport={canSeeReports ? (path) => update({ raport: path, artykul: null, mm: null }) : undefined}
+            onOpenNote={canSeeNotes ? (value) => update({ mm: value, raport: null, artykul: null }) : undefined}
           />
         </div>
         {reportOpen && (
@@ -178,7 +194,15 @@ function AssistantView({ storeId }: { storeId: string }) {
             onClose={() => setParam('raport', null)}
           />
         )}
-        {articleItm8 && !reportOpen && canSeeArticles && (
+        {openNote && (
+          <TransferNotePanel
+            storeId={storeId}
+            value={openNote}
+            onOpen={(value) => setParam('mm', value)}
+            onClose={() => setParam('mm', null)}
+          />
+        )}
+        {articleItm8 && !widePanel && canSeeArticles && (
           <ArticlePanel
             storeId={storeId}
             itm8={articleItm8}
@@ -309,9 +333,11 @@ function ChatPanel({
   canOpenArticles,
   openArticle,
   openReport,
+  openNote,
   onConversation,
   onOpenArticle,
   onOpenReport,
+  onOpenNote,
 }: {
   storeId: string
   conversationId: string | null
@@ -322,18 +348,24 @@ function ChatPanel({
   openArticle: string | null
   /** Raport otwarty obok; czat jest wtedy wąski, więc lista rozmów przechodzi do jego nagłówka. */
   openReport: string | null
-  /** `report`: raport, który ma się otworzyć razem z rozmową. */
-  onConversation: (id: string | null, report?: string) => void
+  /** MM otwarta obok (id albo lista). */
+  openNote: string | null
+  /** `panel`: raport albo MM, które mają się otworzyć razem z rozmową. */
+  onConversation: (id: string | null, panel?: { report?: string; note?: string }) => void
   onOpenArticle: (itm8: string) => void
   /** Puste = osoba bez dostępu do Raportów. */
   onOpenReport?: (path: string) => void
+  /** Puste = osoba bez Wprowadzania danych i Zamówienia garmażu. */
+  onOpenNote?: (value: string) => void
 }) {
   const conversation = useAssistantConversation(storeId, conversationId)
   const ask = useAskAssistant(storeId)
   const [text, setText] = useState('')
   const [photos, setPhotos] = useState<File[]>(NO_PHOTOS)
   const [codes, setCodes] = useState<string[]>(NO_CODES)
-  const [codesOpen, setCodesOpen] = useState(() => openReport === null && codesOpenAtStart())
+  const [codesOpen, setCodesOpen] = useState(() => openReport === null && openNote === null && codesOpenAtStart())
+  // „Tak, dopisz artykuły” przy MM: pole podpowiada, co wpisać.
+  const [addingToNote, setAddingToNote] = useState(false)
   const [preparing, setPreparing] = useState(false)
   const [dragging, setDragging] = useState(false)
   // Pytanie widać od razu, zanim przyjdzie odpowiedź.
@@ -346,6 +378,10 @@ function ChatPanel({
   // Seria szybko wpisanych znaków: tak pisze skaner kodów, który kończy kod Enterem.
   const burst = useRef({ count: 0, last: 0 })
   const messages = conversation.data?.messages ?? []
+  /** MM pokazana w kilku odpowiedziach ma kafelek tylko przy najnowszej. */
+  const latestNote = new Map(
+    messages.flatMap((message) => (message.transferNotes?.notes ?? []).map((note) => [note.id, message.id] as const)),
+  )
   // W trakcie pytania poprzedni wybór jest nieaktualny: odpowiedź już poszła.
   const questions = pending ? [] : pendingQuestions(messages)
 
@@ -360,9 +396,9 @@ function ChatPanel({
 
   const addPhotos = async (files: File[]) => {
     const images = files.filter(isPhoto)
-    if (images.length < files.length) toast.error('Można dodać tylko zdjęcia JPG, PNG albo WEBP')
+    if (images.length < files.length) toast.error('Można dodać tylko zdjęcia JPG, PNG, WEBP i skany PDF')
     if (images.length === 0 || !configured) return
-    if (photos.length + images.length > MAX_PHOTOS) toast.error(`Do pytania można dodać najwyżej ${MAX_PHOTOS} zdjęcia`)
+    if (photos.length + images.length > MAX_PHOTOS) toast.error(`Do pytania można dodać najwyżej ${MAX_PHOTOS} plików`)
     setPreparing(true)
     try {
       const prepared = await prepareChatFiles(images.slice(0, MAX_PHOTOS))
@@ -379,6 +415,12 @@ function ChatPanel({
     onOpenReport?.(path)
   }
 
+  /** MM obok zwęża czat tak samo jak raport. */
+  const showNote = (value: string) => {
+    if (codes.length === 0) setCodesOpen(false)
+    onOpenNote?.(value)
+  }
+
   const toggleCodes = (open: boolean) => {
     setCodesOpen(open)
     if (open) localStorage.removeItem(CODES_CLOSED_KEY)
@@ -393,6 +435,7 @@ function ChatPanel({
     if ((!question && sent.length === 0 && sentCodes.length === 0) || ask.isPending || preparing) return
     const trimmed = withCodes(question, sentCodes)
     setPending({ text: trimmed, photos: sent })
+    setAddingToNote(false)
     if (!clicked) {
       setText('')
       setPhotos(NO_PHOTOS)
@@ -406,7 +449,16 @@ function ChatPanel({
           setPending(null)
           // Raport otwiera się sam tylko obok rozmowy; na telefonie zasłoniłby odpowiedź, więc czeka w kafelku.
           const report = onOpenReport && wideScreen() ? reply.answer.reports[0]?.path : undefined
-          if (reply.conversation.id !== conversationId) onConversation(reply.conversation.id, report)
+          const { transferNotes } = reply.answer
+          const note =
+            onOpenNote && wideScreen() && transferNotes
+              ? transferNotes.list
+                ? TRANSFER_LIST
+                : transferNotes.notes[0]?.id
+              : undefined
+          if (reply.conversation.id !== conversationId) {
+            onConversation(reply.conversation.id, note ? { note } : { report })
+          } else if (note) showNote(note)
           else if (report) showReport(report)
         },
         onError: (error) => {
@@ -446,11 +498,14 @@ function ChatPanel({
     >
       {dragging && (
         <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-ring bg-card/90 font-medium">
-          Upuść zdjęcie produktu
+          Upuść zdjęcie albo skan
         </div>
       )}
       <header
-        className={cn('flex items-center gap-2 border-b px-4 py-2.5', openReport ? 'min-[120rem]:hidden' : 'lg:hidden')}
+        className={cn(
+          'flex items-center gap-2 border-b px-4 py-2.5',
+          openReport || openNote ? 'min-[120rem]:hidden' : 'lg:hidden',
+        )}
       >
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" className="-ml-2 min-w-0 flex-1 justify-start" />}>
@@ -490,7 +545,11 @@ function ChatPanel({
               <div className="mx-auto flex max-w-3xl flex-col gap-5">
                 {messages.map((message) =>
                   message.role === 'USER' ? (
-                    <UserBubble key={message.id} photos={message.photos.map((id) => assistantPhotoUrl(storeId, id))}>
+                    <UserBubble
+                      key={message.id}
+                      photos={message.photos.map((id) => assistantPhotoUrl(storeId, id))}
+                      documents={message.documents.map((id) => assistantPhotoUrl(storeId, id))}
+                    >
                       {message.content}
                     </UserBubble>
                   ) : (
@@ -505,17 +564,29 @@ function ChatPanel({
                       openReport={openReport}
                       onOpenArticle={onOpenArticle}
                       onOpenReport={onOpenReport && showReport}
+                      olderNotes={
+                        new Set(
+                          message.transferNotes?.notes
+                            .filter(({ id }) => latestNote.get(id) !== message.id)
+                            .map(({ id }) => id),
+                        )
+                      }
+                      openNote={openNote}
+                      onOpenNote={onOpenNote && showNote}
                     />
                   ),
                 )}
                 {pending && (
                   <>
-                    <UserBubble photos={pendingUrls}>{pending.text}</UserBubble>
+                    <UserBubble
+                      photos={pendingUrls}
+                      documents={pending.photos.filter((file) => !isChatImage(file)).map(() => '')}
+                    >
+                      {pending.text}
+                    </UserBubble>
                     <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
                       <Spinner iconClassName="size-4" />
-                      {pending.photos.length > 0
-                        ? 'Odczytuję zdjęcie i sprawdzam kartotekę…'
-                        : 'Sprawdzam dane sklepu…'}
+                      {pending.photos.length > 0 ? 'Odczytuję pliki i sprawdzam kartotekę…' : 'Sprawdzam dane sklepu…'}
                     </div>
                   </>
                 )}
@@ -540,6 +611,11 @@ function ChatPanel({
                   conversationId={conversationId}
                   questions={questions}
                   onAnswer={(answer) => send(answer, true)}
+                  onOpenNote={showNote}
+                  onAddToNote={() => {
+                    setAddingToNote(true)
+                    input.current?.focus()
+                  }}
                 />
               </div>
             )}
@@ -554,6 +630,14 @@ function ChatPanel({
                 <ul className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-2">
                   {photos.map((photo, index) => (
                     <li key={`${photo.name}-${index}`} className="relative">
+                      {!isChatImage(photo) && (
+                        <span className="flex size-18 flex-col items-center justify-center gap-1 rounded-lg border bg-background px-1.5 text-xs dark:bg-input/30">
+                          <FileTextIcon aria-hidden className="size-5 text-muted-foreground" />
+                          <span className="w-full truncate text-center" title={photo.name}>
+                            {photo.name}
+                          </span>
+                        </span>
+                      )}
                       {photoUrls[index] && (
                         <img
                           src={photoUrls[index]}
@@ -566,8 +650,8 @@ function ChatPanel({
                         variant="secondary"
                         size="icon-xs"
                         className="absolute -top-1.5 -right-1.5 rounded-full border shadow-sm"
-                        aria-label={`Usuń zdjęcie ${index + 1}`}
-                        title="Usuń zdjęcie"
+                        aria-label={`Usuń plik ${index + 1}`}
+                        title="Usuń plik"
                         onClick={() => setPhotos((current) => current.filter((item) => item !== photo))}
                       >
                         <XIcon />
@@ -595,13 +679,13 @@ function ChatPanel({
                   variant="ghost"
                   size="icon-lg"
                   className="size-10 rounded-full"
-                  aria-label="Dodaj zdjęcie produktu"
-                  title="Dodaj zdjęcie produktu"
+                  aria-label="Dodaj zdjęcie albo skan"
+                  title="Dodaj zdjęcie albo skan"
                   loading={preparing}
                   disabled={!configured || photos.length >= MAX_PHOTOS}
                   onClick={() => picker.current?.click()}
                 >
-                  <CameraIcon />
+                  <PaperclipIcon />
                 </Button>
                 <Button
                   type="button"
@@ -627,7 +711,13 @@ function ChatPanel({
                   value={text}
                   maxLength={2000}
                   disabled={!configured}
-                  placeholder={codes.length > 0 ? 'Co zrobić z tymi kodami?' : 'Zapytaj o dane albo opisz produkt'}
+                  placeholder={
+                    addingToNote
+                      ? 'EAN albo nazwa i ilość, każdy artykuł w nowym wierszu'
+                      : codes.length > 0
+                        ? 'Co zrobić z tymi kodami?'
+                        : 'Zapytaj o dane albo opisz produkt'
+                  }
                   aria-label="Pytanie do asystenta"
                   onChange={(event) => setText(event.target.value)}
                   onPaste={(event) => {
@@ -709,7 +799,8 @@ function EmptyState({
         <p className="mt-1.5 text-sm text-muted-foreground">
           Asystent sprawdza sprzedaż, zakupy z przyjęć i marżę w danych sklepu, a przy artykule pokazuje jego kartę.
           Poproszony o listę albo zestawienie, otworzy gotowy raport z filtrami. Towar znajdzie też po zdjęciu, nazwie
-          albo kodzie EAN, a kod, który się nie czyta, pomoże dopiąć do artykułu.
+          albo kodzie EAN, a kod, który się nie czyta, pomoże dopiąć do artykułu. Ze skanu formularza zamówienia garmażu
+          uzupełnionego długopisem przygotuje MM. Możesz też napisać: „wystaw MM na sklep…” i podać towary z ilościami.
           {lastSaleDate && <> Sprzedaż jest wgrana do {formatShortDate(lastSaleDate)}.</>}
         </p>
       </div>
@@ -735,8 +826,18 @@ function EmptyState({
   )
 }
 
-/** Pytanie osoby: zdjęcia nad tekstem, klik otwiera pełny rozmiar w nowej karcie. */
-function UserBubble({ photos = [], children }: { photos?: string[]; children: string }) {
+/**
+ * Pytanie osoby: zdjęcia i skany nad tekstem, klik otwiera je w nowej karcie (pusty adres = plik jeszcze się wysyła).
+ */
+function UserBubble({
+  photos = [],
+  documents = [],
+  children,
+}: {
+  photos?: string[]
+  documents?: string[]
+  children: string
+}) {
   const { text, codes } = splitCodes(children)
   return (
     <div className="ml-auto flex max-w-[85%] flex-col items-end gap-2">
@@ -753,6 +854,18 @@ function UserBubble({ photos = [], children }: { photos?: string[]; children: st
           ))}
         </div>
       )}
+      {documents.map((url, index) => (
+        <a
+          key={index}
+          href={url || undefined}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2 text-sm dark:bg-input/30"
+        >
+          <FileTextIcon aria-hidden className="size-4 text-muted-foreground" />
+          Skan PDF{documents.length > 1 && ` ${index + 1}`}
+        </a>
+      ))}
       {text && (
         <div className="rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-[0.9rem] break-words whitespace-pre-wrap text-primary-foreground">
           {text}
@@ -782,6 +895,9 @@ function AnswerBlock({
   openReport,
   onOpenArticle,
   onOpenReport,
+  olderNotes,
+  openNote,
+  onOpenNote,
 }: {
   storeId: string
   conversationId: string
@@ -793,6 +909,10 @@ function AnswerBlock({
   openReport: string | null
   onOpenArticle: (itm8: string) => void
   onOpenReport?: (path: string) => void
+  /** MM z tej odpowiedzi pokazane też w nowszej. */
+  olderNotes: ReadonlySet<string>
+  openNote: string | null
+  onOpenNote?: (value: string) => void
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -809,6 +929,14 @@ function AnswerBlock({
       <PromoTiles storeId={storeId} proposals={message.promoProposals} />
       <SaleFixTiles storeId={storeId} proposals={message.saleFixProposals} />
       <TransferTiles storeId={storeId} proposals={message.transferProposals} />
+      {onOpenNote && (
+        <TransferNoteTiles
+          transferNotes={message.transferNotes}
+          hidden={olderNotes}
+          openNote={openNote}
+          onOpen={onOpenNote}
+        />
+      )}
       <DeclinedQuestions storeId={storeId} conversationId={conversationId} message={message} />
       {message.articles.map((article) => (
         // Karta po prawej działa w sklepie rozmowy, więc artykuł z innego sklepu jej nie otwiera.

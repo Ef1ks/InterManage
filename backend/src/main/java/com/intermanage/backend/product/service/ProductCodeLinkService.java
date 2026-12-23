@@ -486,6 +486,23 @@ public class ProductCodeLinkService {
         return check(storeId, itm8, ean, false, moved);
     }
 
+    /**
+     * Dlaczego makro nie dopnie kodu do artykułu ({@code null} = dopnie). W przeciwieństwie do {@link #check} nie rzuca
+     * wyjątku, więc nie wycofuje transakcji, w której działa (podgląd dostawy).
+     */
+    @Transactional(readOnly = true)
+    public String obstacle(UUID storeId, String itm8, String rawEan) {
+        try {
+            String ean = linkCode(rawEan);
+            check(storeId, itm8, ean);
+            return links.findActiveByEans(storeId, List.of(ean)).stream().filter(link -> link.getDoneAt() == null)
+                    .findFirst().map(link -> "Kod " + ean + " czeka już na dopięcie do artykułu " + link.getName())
+                    .orElse(null);
+        } catch (ApiException e) {
+            return e.getMessage();
+        }
+    }
+
     /** {@code storeCode}: wolny kod 24 sklepu, który serwer sam dopina do artykułu na prośbę o kod PLU. */
     private Target check(UUID storeId, String itm8, String ean, boolean storeCode, boolean moved) {
         if (!isOfficial(ean) && !ScaleCode.isProducerTemplate(ean) && !(storeCode && ScaleCode.isStoreCode(ean))) {

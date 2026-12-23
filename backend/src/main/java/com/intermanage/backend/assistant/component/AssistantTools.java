@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -21,6 +22,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
@@ -73,6 +75,16 @@ import com.intermanage.backend.store.dto.StoreSummary;
 import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.stocktransfer.dto.StockTransferDraft;
 import com.intermanage.backend.stocktransfer.service.StockTransferService;
+import com.intermanage.backend.transfernote.component.OrderFormReader;
+import com.intermanage.backend.transfernote.component.TransferStores;
+import com.intermanage.backend.transfernote.dto.TransferNoteRequests;
+import com.intermanage.backend.transfernote.dto.TransferNoteResponse;
+import com.intermanage.backend.transfernote.dto.TransferSource;
+import com.intermanage.backend.transfernote.entity.TransferLineSource;
+import com.intermanage.backend.transfernote.entity.TransferNoteKind;
+import com.intermanage.backend.transfernote.service.TransferNoteScanService;
+import com.intermanage.backend.transfernote.service.TransferNoteService;
+import com.intermanage.backend.transfernote.service.TransferSourceService;
 
 import tools.jackson.databind.JsonNode;
 
@@ -130,6 +142,10 @@ public class AssistantTools {
             || principal.has("SALES:VIEW") || principal.has("INVENTORY:VIEW") || principal.has("DATA_ENTRY:VIEW");
     private static final Predicate<AppUserPrincipal> SALES = principal -> principal.isOwner()
             || principal.has("SALES:VIEW");
+    private static final Predicate<AppUserPrincipal> TRANSFER_NOTES = principal -> principal.isOwner()
+            || principal.has("DATA_ENTRY:VIEW") || principal.has("DELI_ORDERS:VIEW");
+    private static final Predicate<AppUserPrincipal> TRANSFER_NOTES_EDIT = principal -> principal.isOwner()
+            || principal.has("DATA_ENTRY:EDIT") || principal.has("DELI_ORDERS:EDIT");
 
     /**
      * Wywołanie narzędzia: sklep i osoba z żądania, artykuły, o które pytano, ze stratami pytanych okresów (do kart
@@ -146,6 +162,9 @@ public class AssistantTools {
         private final List<AssistantPromoProposal> promotions = new ArrayList<>();
         private final List<AssistantSaleFixProposal> saleFixes = new ArrayList<>();
         private final List<AssistantTransferProposal> transfers = new ArrayList<>();
+        private final Set<UUID> transferNotes = new LinkedHashSet<>();
+        private boolean transferList;
+        private List<AssistantPhotoReader.Photo> scans = List.of();
         private final List<AssistantToolCall> calls = new ArrayList<>();
         private final List<AssistantReport> reports = new ArrayList<>();
         private final List<AssistantTable> tables = new ArrayList<>();
@@ -198,6 +217,16 @@ public class AssistantTools {
             return transfers;
         }
 
+        /** Szkice MM z tej odpowiedzi. */
+        public Set<UUID> transferNotes() {
+            return transferNotes;
+        }
+
+        /** Osoba chce wycofać albo poprawić MM: obok rozmowy otwiera się lista. */
+        public boolean transferList() {
+            return transferList;
+        }
+
         /** Raporty aplikacji do otwarcia przy odpowiedzi. */
         public List<AssistantReport> reports() {
             return reports;
@@ -213,9 +242,10 @@ public class AssistantTools {
             return choice;
         }
 
-        /** Zdjęcia z tego pytania: etykieta, z której Karta PLU dostaje skład. */
+        /** Pliki z tego pytania: zdjęcia (też etykieta, z której Karta PLU dostaje skład) i skany PDF. */
         public void photos(List<AssistantPhotoReader.Photo> current) {
-            photos = current == null ? List.of() : List.copyOf(current);
+            scans = current == null ? List.of() : List.copyOf(current);
+            photos = scans.stream().filter(photo -> !AssistantPhotos.isPdf(photo)).toList();
         }
 
         private List<AssistantArticle.Loss> article(String itm8) {
@@ -305,6 +335,10 @@ public class AssistantTools {
     private final PromotionRequestService promotions;
     private final SaleFixService saleFixes;
     private final StockTransferService stockTransfers;
+    private final TransferNoteService transferNotes;
+    private final TransferNoteScanService transferScans;
+    private final TransferSourceService transferSources;
+    private final TransferStores transferStores;
     private final AssistantReports reports;
     private final List<Tool> tools;
 
@@ -312,7 +346,13 @@ public class AssistantTools {
             AssistantQueries queries, AssistantArticles articles, ProductCodeLinkService codeLinks,
             NewArticleService newArticles, StoreRankCheck ranks, PluCodeService pluCodes,
             PluLabelReader labelReader, PromotionRequestService promotions, AssistantReports reports,
-            SaleFixService saleFixes, StockTransferService stockTransfers) {
+            SaleFixService saleFixes, StockTransferService stockTransfers, TransferNoteService transferNotes,
+            TransferNoteScanService transferScans, TransferSourceService transferSources,
+            TransferStores transferStores) {
+        this.transferStores = transferStores;
+        this.transferNotes = transferNotes;
+        this.transferScans = transferScans;
+        this.transferSources = transferSources;
         this.stockTransfers = stockTransfers;
         this.saleFixes = saleFixes;
         this.promotions = promotions;
@@ -528,6 +568,33 @@ public class AssistantTools {
                                 "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
                                 "show_table", bool(SHOW_TABLE)), "itm8", "from", "to"),
                         ARTICLE_STATS, this::articlePurchases),
+                new Tool("read_order_forms",
+                        "Odczytuje z plików tego pytania (zdjęcia, PDF) wydrukowane formularze zamówienia garmażu z "
+                                + "ilościami wpisanymi długopisem i robi z nich szkice MM: dopasowuje zamówienie, "
+                                + "artykuły i towary dopisane długopisem. Szkic otwiera się osobie obok rozmowy. "
+                                + "Zwraca pozycje do sprawdzenia (check) i do wyboru artykułu (candidates). Wywołaj "
+                                + "raz na pytanie, ze wszystkimi plikami.",
+                        object(Map.of()), TRANSFER_NOTES_EDIT, this::readOrderForms),
+                new Tool("update_transfer_note",
+                        "Zmienia szkic MM albo zakłada nowy (puste note), też bez formularza: dopisuje towary po "
+                                + "kodzie albo nazwie z ilością, zmienia ilości i wskazuje artykuł przy nierozpoznanej pozycji. Artykuł, który już "
+                                + "jest w szkicu, dostaje podaną ilość (nie sumę); ilość 0 = nie jedzie.",
+                        object(Map.of("note", string("Id szkicu MM z nawiasu [MM …] albo z wyniku narzędzia; puste = "
+                                        + "nowa MM"),
+                                "store", string("Numer albo nazwa sklepu, dla którego jest MM (gdy osoba go podała)"),
+                                "items", Map.of("type", "array", "items", object(Map.of(
+                                        "code", string("EAN albo ITM8 artykułu; puste, gdy zmienia się tylko ilość "
+                                                + "pozycji line"),
+                                        "product", string("Nazwa towaru słowami osoby z marką i gramaturą, gdy nie "
+                                                + "podała kodu; program sam dopasuje artykuł albo da go wybrać"),
+                                        "quantity", number("Ilość w sztukach albo kg"),
+                                        "line", string("Id pozycji szkicu, gdy osoba wskazuje jej artykuł albo ilość"
+                                                ))), "description", "Artykuły i zmiany")), "items"),
+                        TRANSFER_NOTES_EDIT, this::updateTransferNote),
+                new Tool("show_transfer_notes",
+                        "Otwiera osobie obok rozmowy listę MM z ostatnich 60 dni do wycofania albo poprawy "
+                                + "(cała MM albo wybrane pozycje i ilości) i zwraca najnowsze z nich.",
+                        object(Map.of()), TRANSFER_NOTES, this::showTransferNotes),
                 new Tool("find_nomenclature",
                         "Szuka pozycji nomenklatury sklepu (rejon = 2 cyfry, rodzina = 4, podrodzina = 6) po nazwie "
                                 + "albo kodzie, np. \"nabiał\", \"pieczywo\", \"0101\".",
@@ -569,8 +636,10 @@ public class AssistantTools {
                                 + "mocne artykuły, na których można podnieść cenę bez utraty sprzedaży albo kupić "
                                 + "taniej (measure: all, raise, purchase; lower = odwrotnie: artykuły, którym nasza "
                                 + "cena odebrała klientów, do obniżki; okres sprzedaży 60, 90 albo 180 dni do "
-                                + "ostatniej sprzedaży, domyślnie 90). from i to są wymagane w top_sales, "
-                                + "period_sales, protocols i supplier_turnover.",
+                                + "ostatniej sprzedaży, domyślnie 90); department_growth = działy na tle sklepu: "
+                                + "które działy rosną rok do roku wyraźnie szybciej albo wolniej niż cały sklep, "
+                                + "skąd różnica i jak jest w innych sklepach. from i to są wymagane w top_sales, "
+                                + "period_sales, protocols, supplier_turnover i department_growth.",
                         object(Map.of("report", enumOf("Który raport", REPORT_KINDS),
                                 "from", string("Pierwszy dzień, RRRR-MM-DD"),
                                 "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
@@ -1069,6 +1138,163 @@ public class AssistantTools {
     private static Map<String, Object> transferSide(StockTransferDraft.Side side) {
         return fields("itm8", side.itm8(), "ean", side.ean(), "name", side.name(), "unit", side.unit(), "stock",
                 side.stock(), "lastPurchasePriceNet", side.purchasePrice(), "quantity", side.quantity());
+    }
+
+    private Object readOrderForms(Call call) {
+        Context context = call.context;
+        if (context.scans.isEmpty()) {
+            throw new ToolError("W tym pytaniu nie ma pliku. Skanów z wcześniejszych pytań nie widzisz: poproś o "
+                    + "dodanie ich jeszcze raz");
+        }
+        if (!context.transferNotes.isEmpty()) {
+            throw new ToolError("Te pliki są już odczytane, szkic MM powstał");
+        }
+        List<TransferNoteResponse> drafts;
+        try {
+            drafts = transferScans.read(call.storeId(), context.scans.stream()
+                    .map(scan -> new OrderFormReader.Scan(scan.content(), scan.contentType())).toList(),
+                    context.principal);
+        } catch (GeminiJsonClient.Unavailable e) {
+            throw new ToolError("Nie udało się odczytać skanu: " + e.getMessage());
+        }
+        drafts.forEach(draft -> context.transferNotes.add(draft.id()));
+        context.calls.add(new AssistantToolCall("read_order_forms", "Odczytany skan: " + drafts.stream()
+                .map(draft -> "MM dla " + (draft.targetName() == null ? "nieznanego sklepu" : draft.targetName())
+                        + ", pozycje: " + draft.lines().size()).collect(Collectors.joining("; "))));
+        return fields("drafts", drafts.stream().map(AssistantTools::transferNote).toList());
+    }
+
+    private Object updateTransferNote(Call call) {
+        Context context = call.context;
+        JsonNode items = call.args.path("items");
+        if (!items.isArray() || items.isEmpty() && call.text("store") == null) {
+            throw new ToolError("Brak artykułów (items)");
+        }
+        String id = call.text("note");
+        UUID note = id == null || id.isEmpty() ? transferNotes.create(call.storeId(), context.principal.getId())
+                : uuid(id, "note");
+        context.transferNotes.add(note);
+        List<Map<String, Object>> errors = new ArrayList<>();
+        String store = call.text("store");
+        if (store != null && !store.isEmpty()) {
+            List<Store> matching = transferStores.matching(call.storeId(), store);
+            try {
+                if (matching.size() == 1) {
+                    transferNotes.target(call.storeId(), note,
+                            new TransferNoteRequests.ChangeTarget(null, matching.getFirst().getId()),
+                            context.principal);
+                } else {
+                    errors.add(fields("store", store, "error", matching.isEmpty()
+                            ? "Nie ma takiego sklepu z tym samym NIP-em, a MM można wystawić tylko dla takiego"
+                            : "Pasuje kilka sklepów, zapytaj o który chodzi"));
+                }
+            } catch (ApiException e) {
+                errors.add(fields("store", store, "error", e.getMessage()));
+            }
+        }
+        for (JsonNode node : items) {
+            Call item = new Call(node, context);
+            String code = item.text("code");
+            String line = item.text("line");
+            String name = item.text("product");
+            boolean named = (code == null || code.isEmpty()) && name != null && !name.isEmpty();
+            try {
+                BigDecimal quantity = quantity(node, "quantity");
+                if (line != null && !line.isEmpty()) {
+                    transferNotes.change(call.storeId(), note, uuid(line, "line"), new TransferNoteRequests.ChangeLine(
+                            code == null || code.isEmpty() ? null : code, transferQuantity(quantity), null));
+                } else if (quantity == null) {
+                    throw new ToolError("Brak ilości: zapytaj o nią osobę");
+                } else if (named) {
+                    transferNotes.addNamed(call.storeId(), note, name, transferQuantity(quantity));
+                } else {
+                    transferNotes.add(call.storeId(), note, List.of(new TransferNoteRequests.AddLines.Item(
+                            item.required("code"), transferQuantity(quantity))));
+                }
+            } catch (ToolError | ApiException e) {
+                errors.add(fields("code", code, "product", name, "line", line, "error", e.getMessage()));
+            }
+        }
+        context.calls.add(new AssistantToolCall("update_transfer_note", "Zmiany w MM: " + items.size() + " poz."));
+        TransferNoteResponse draft = transferNotes.get(call.storeId(), note);
+        // Bez sklepu MM nie powstanie: model ma z czego zapytać osobę.
+        List<String> choice = draft.targetName() != null || draft.kind() == TransferNoteKind.REVERSAL ? null
+                : transferStores.allowed(call.storeId()).stream()
+                        .map(one -> one.getNumber() + " " + one.getName()).toList();
+        return fields("draft", transferNote(draft), "errors", errors.isEmpty() ? null : errors, "storesToChoose",
+                choice);
+    }
+
+    /** Ilości od modelu nie przechodzą walidacji żądania, więc granice sprawdzamy tutaj. */
+    private static BigDecimal transferQuantity(BigDecimal value) {
+        if (value == null) {
+            return null;
+        }
+        if (value.stripTrailingZeros().scale() > 3 || value.abs().compareTo(new BigDecimal("99999.999")) > 0) {
+            throw new ToolError("Ilość: najwyżej 5 cyfr i 3 miejsca po przecinku");
+        }
+        return value;
+    }
+
+    private Object showTransferNotes(Call call) {
+        call.context.transferList = true;
+        List<TransferSource> found = transferSources.list(call.storeId(), call.context.principal);
+        call.context.calls.add(new AssistantToolCall("show_transfer_notes", "Lista MM: " + found.size()));
+        return fields("shown", true, "total", found.size(), "latest", found.stream().limit(10)
+                .map(source -> fields("number", source.number(), "date", source.date(), "store", source.targetName(),
+                        "positions", source.lineCount())).toList());
+    }
+
+    private static UUID uuid(String value, String name) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            throw new ToolError("Niepoprawne " + name + ": użyj id z wyniku narzędzia");
+        }
+    }
+
+    private static Map<String, Object> transferNote(TransferNoteResponse note) {
+        List<TransferNoteResponse.Line> included = note.lines().stream().filter(line -> !line.removed()).toList();
+        boolean scanned = note.lines().stream().anyMatch(line -> line.source() == TransferLineSource.FORM
+                || line.source() == TransferLineSource.HANDWRITTEN);
+        return fields("note", note.id(), "status", note.status(), "store", note.targetName(),
+                "order", note.order() == null ? scanned ? "nie dopasowano, osoba wybierze w szkicu" : null
+                        : "zamówienie z dostawą " + note.order().deliveryDate(),
+                "warnings", note.warnings().isEmpty() ? null : note.warnings(),
+                "lines", included.stream().map(line -> fields("line", line.id(), "name",
+                        line.name() == null ? line.readName() : line.name(), "ean", line.ean(), "ordered",
+                        line.orderedQuantity(), "quantity", line.quantity() == null ? "nie wpisano" : line.quantity(),
+                        "handwritten", line.source() == TransferLineSource.HANDWRITTEN ? true : null,
+                        "written", line.source() == TransferLineSource.FORM ? null : line.readName(),
+                        "unit", line.unit(), "check", line.readNote(), "candidates", line.itm8() != null ? null
+                                : line.candidates().stream().map(one -> fields("name", one.name(), "brand",
+                                        one.brand(), "ean", one.ean())).toList())).toList());
+    }
+
+    /** MM jednym zdaniem dla modelu w historii rozmowy, z id szkicu i nierozpoznanych pozycji. */
+    public static String describe(TransferNoteResponse note) {
+        String state = switch (note.status()) {
+            case "DRAFT" -> "szkic, osoba jeszcze nie utworzyła";
+            case "DONE" -> "utworzona w Mercalys" + (note.documentNumber() == null ? ""
+                    : ", numer " + note.documentNumber());
+            case "FAILED" -> "makro stanęło" + (note.failure() == null ? "" : ", powód: " + note.failure());
+            case "CANCELLED" -> "odrzucona";
+            default -> "zatwierdzona, w trakcie na komputerze sklepu";
+        };
+        StringBuilder text = new StringBuilder(note.kind() == TransferNoteKind.REVERSAL
+                ? "MM na minus do " + note.sourceNumber() : "MM").append(" id ").append(note.id())
+                .append(" dla ").append(note.targetName() == null ? "nieznanego sklepu" : note.targetName())
+                .append("; pozycje: ").append(note.lines().stream().filter(line -> !line.removed()
+                        && line.quantity() != null && line.quantity().signum() != 0).count());
+        if (note.status().equals("DRAFT")) {
+            note.lines().stream().filter(line -> !line.removed() && line.itm8() == null)
+                    .forEach(line -> text.append("; nierozpoznana pozycja line ").append(line.id()).append(": „")
+                            .append(line.readName()).append("”, do wyboru: ")
+                            .append(line.candidates().isEmpty() ? "brak podpowiedzi" : line.candidates().stream()
+                                    .map(one -> one.name() + " (EAN " + one.ean() + ")")
+                                    .collect(Collectors.joining(", "))));
+        }
+        return text.append("; stan: ").append(state).toString();
     }
 
     private Object askChoice(Call call) {

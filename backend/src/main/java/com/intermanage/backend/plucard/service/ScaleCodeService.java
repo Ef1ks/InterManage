@@ -90,12 +90,15 @@ public class ScaleCodeService {
     }
 
     /**
-     * Po zatwierdzeniu dostawy: wzory kodów wagi producenta ({@code templates}: wzór → ITM8) idą do makra dopięcia,
-     * a artykuł bez kodu 24 dostaje dodatkowo wolny kod 24, żeby dało się go zważyć w sklepie. Kod, którego nie da się
-     * zlecić (ma go już artykuł, czeka), jest pomijany: dostawa nie zależy od dopięcia.
+     * Po zatwierdzeniu dostawy jedno makro dopięcia: nowe EAN-y artykułów z kartoteki ({@code eans}: EAN → ITM8) i
+     * wzory kodów wagi producenta ({@code templates}: wzór → ITM8). Artykuł z wzorem bez kodu 24 dostaje dodatkowo
+     * wolny kod 24, żeby dało się go zważyć w sklepie. Kod, którego nie da się zlecić (ma go już artykuł, czeka), jest
+     * pomijany: dostawa nie zależy od dopięcia.
      */
-    public void linkFromDelivery(UUID storeId, Map<String, String> templates, UUID userId) {
+    public void linkFromDelivery(UUID storeId, Map<String, String> eans, Map<String, String> templates, UUID userId) {
         boolean[] ordered = {false};
+        eans.forEach((ean, itm8) -> ordered[0] |= attempt(ean,
+                () -> codeLinks.create(storeId, itm8, ean, false, userId)));
         templates.forEach((template, itm8) -> {
             ordered[0] |= attempt(template, () -> codeLinks.create(storeId, itm8, template, false, userId));
             ordered[0] |= attempt("24 dla " + itm8, () -> {

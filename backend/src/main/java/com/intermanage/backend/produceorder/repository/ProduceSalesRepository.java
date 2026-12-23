@@ -155,8 +155,6 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
         /** Z ostatnich 14 dni okresu. */
         BigDecimal getRecentQuantity();
 
-        BigDecimal getNet();
-
         BigDecimal getCost();
 
         /** Ilość i zakup netto od {@code lossFrom}, czyli z dni, z których znamy straty. */
@@ -171,7 +169,7 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
             select s.itm8, sum(s.quantity * a.factor) as quantity,
                    coalesce(sum(s.quantity * a.factor) filter (where s.sale_date > cast(:to as date) - 14), 0)
                        as recent_quantity,
-                   sum(s.sale_value_net) as net, sum(s.cost_value) as cost,
+                   sum(s.cost_value) as cost,
                    coalesce(sum(s.quantity * a.factor) filter (where s.sale_date >= :lossFrom), 0)
                        as loss_period_quantity,
                    coalesce(sum(s.cost_value) filter (where s.sale_date >= :lossFrom), 0) as loss_period_cost,

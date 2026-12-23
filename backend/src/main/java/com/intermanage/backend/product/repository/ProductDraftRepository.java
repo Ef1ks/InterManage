@@ -35,4 +35,20 @@ public interface ProductDraftRepository extends JpaRepository<ProductDraft, UUID
             ) k where k.ean = any(cast(:eans as varchar[]))
             """, nativeQuery = true)
     List<String> findKnownEans(UUID storeId, String[] eans);
+
+    /**
+     * Które z kodów towaru na wagę (pierwsze 6 cyfr, np. 298861) sklep już ma: w kartotece, w obowiązujących
+     * multikodach (także krótki kod 217347 bez zer) albo w szkicu, który czeka na raport kartoteki.
+     */
+    @Query(value = """
+            select distinct k.code from (
+                select ltrim(p.ean, '0') as ean, left(ltrim(p.ean, '0'), 6) as code from products p
+                      where p.store_id = :storeId
+                union all select ltrim(c.ean, '0'), left(ltrim(c.ean, '0'), 6) from product_codes c
+                      where c.store_id = :storeId and c.current
+                union all select d.ean, left(d.ean, 6) from product_drafts d
+                      where d.store_id = :storeId and d.matched_at is null and d.removed_at is null
+            ) k where k.code = any(cast(:codes as varchar[])) and k.ean ~ '^2[1-9][0-9]{4}([0-9]{6,7})?$'
+            """, nativeQuery = true)
+    List<String> findKnownScaleCodes(UUID storeId, String[] codes);
 }

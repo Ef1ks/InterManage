@@ -10,6 +10,9 @@ const DEPOSIT_TOLERANCE = 0.0201
 
 const BELOW_PURCHASE_FLAG = 'Cena sprzedaży poniżej ceny zakupu'
 
+/** Koniec uwagi serwera o nowym EAN-ie, który dopisze makro (`DeliveryEntryService.newEanFlag`). */
+const MACRO_ADDS_CODE = ': po zatwierdzeniu makro dopisze ten kod w Mercalys'
+
 /** Początek uwagi serwera o za wysokiej marży (`DeliveryEntryService.highMargin`). */
 export const HIGH_MARGIN_FLAG = 'Za wysoka marża'
 
@@ -17,6 +20,8 @@ export const HIGH_MARGIN_FLAG = 'Za wysoka marża'
 type Edited = {
   /** Wpisano poprawną liczbę sztuk w opakowaniu. */
   packSize: boolean
+  /** Sztuk w opakowaniu po zmianie. */
+  pack: number | null
   /** Wybrano podrodzinę. */
   subfamily: boolean
   unitNet: number | null
@@ -40,6 +45,14 @@ export function liveFlags(line: EntryProposalLine, edited: Edited, priceDrop = D
     if (flag.startsWith('Nowy artykuł: podrodzinę') && edited.subfamily && edited.subfamilyCode) continue
     if (flag.startsWith('Brak ceny sprzedaży') && edited.salePrice !== null) continue
     if (flag === BELOW_PURCHASE_FLAG) continue
+    // Kod opakowania zbiorczego nie idzie do makra (`DeliveryEntryService.accept`).
+    if (edited.packSize && (edited.pack ?? 1) > 1 && flag.endsWith(MACRO_ADDS_CODE)) {
+      flags.push(
+        flag.slice(0, -MACRO_ADDS_CODE.length) +
+          `: makro go nie dopisze, bo w opakowaniu jest ${edited.pack} szt. Jeśli tak się sprzedaje, dopisz go w Mercalys z opakowaniem ${edited.pack}`,
+      )
+      continue
+    }
     if (flag.startsWith(HIGH_MARGIN_FLAG)) {
       if (!edited.highMargin || edited.margin === null) continue
       const margin = edited.margin.toLocaleString('pl-PL', { maximumFractionDigits: 2 })

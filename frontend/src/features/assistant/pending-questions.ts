@@ -7,6 +7,7 @@ import type { PluCode, PluProposal } from './plu-codes'
 import type { PromoProposal } from './promotions'
 import type { SaleFixProposal } from './sale-fixes'
 import type { TransferProposal } from './stock-transfers'
+import type { TransferNote } from './transfer-notes-api'
 
 export type PendingQuestion = { messageId: string; kind: QuestionKind } & (
   | { kind: 'CODES'; proposals: CodeProposal[] }
@@ -15,6 +16,7 @@ export type PendingQuestion = { messageId: string; kind: QuestionKind } & (
   | { kind: 'PROMOTIONS'; proposals: PromoProposal[] }
   | { kind: 'SALE_FIX'; proposals: SaleFixProposal[] }
   | { kind: 'TRANSFER'; proposals: TransferProposal[] }
+  | { kind: 'TRANSFER_NOTE'; note: TransferNote }
   | { kind: 'LABELS'; requests: PluCode[] }
   | { kind: 'CHOICE'; choice: AssistantChoice }
 )
@@ -70,6 +72,14 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
     )
     if (transfers.length > 0 && open('TRANSFER')) {
       result.push({ messageId, kind: 'TRANSFER', proposals: transfers })
+    }
+    const notes = fresh(
+      message.transferNotes?.notes ?? [],
+      (note) => `note:${note.id}`,
+      (note) => note.status === 'DRAFT',
+    )
+    if (open('TRANSFER_NOTE')) {
+      notes.forEach((note) => result.push({ messageId, kind: 'TRANSFER_NOTE', note }))
     }
     const codes = fresh(
       message.codeProposals,

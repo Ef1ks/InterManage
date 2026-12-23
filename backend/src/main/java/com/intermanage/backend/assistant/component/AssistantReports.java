@@ -29,6 +29,7 @@ import com.intermanage.backend.pricecheck.dto.LowMarginReport;
 import com.intermanage.backend.pricecheck.dto.PriceOpportunityReport;
 import com.intermanage.backend.pricecheck.service.LowMarginService;
 import com.intermanage.backend.pricecheck.service.PriceOpportunityService;
+import com.intermanage.backend.sales.dto.DepartmentGrowthReport;
 import com.intermanage.backend.sales.dto.NegativeStockDelivery;
 import com.intermanage.backend.sales.dto.NegativeStockReport;
 import com.intermanage.backend.sales.dto.NegativeStockRequest;
@@ -44,6 +45,7 @@ import com.intermanage.backend.sales.dto.TopSalesMetric;
 import com.intermanage.backend.sales.dto.TopSalesReport;
 import com.intermanage.backend.sales.dto.TurnoverSupplier;
 import com.intermanage.backend.sales.dto.ZeroStockReport;
+import com.intermanage.backend.sales.service.DepartmentGrowthService;
 import com.intermanage.backend.sales.service.NegativeStockService;
 import com.intermanage.backend.sales.service.ProtocolReportService;
 import com.intermanage.backend.sales.service.SalesReportService;
@@ -65,7 +67,7 @@ public class AssistantReports {
     /** Raporty do otwarcia; nazwy są wartościami parametru narzędzia. */
     public enum Kind {
         TOP_SALES, PERIOD_SALES, ZERO_STOCK, NEGATIVE_STOCK, SLOW_MOVING, DELIVERY_CHECK, PROTOCOLS, SUPPLIER_TURNOVER,
-        PRICE_OPPORTUNITIES
+        PRICE_OPPORTUNITIES, DEPARTMENT_GROWTH
     }
 
     /** Filtry od modelu; niepotrzebne w danym raporcie są pomijane. */
@@ -87,6 +89,8 @@ public class AssistantReports {
     private static final int TOP_DEFAULT = 20;
     private static final int TOP_MAX = 200;
     private static final int SLOW_MOVING_DAYS = 28;
+    /** Rok wcześniej to 52 pełne tygodnie, żeby zgadzały się dni tygodnia. */
+    private static final int YEAR_AGO_DAYS = 364;
     /** Jak w raporcie: przy pojedynczych sztukach procent marży jest przypadkowy. */
     private static final BigDecimal MIN_QUANTITY_FOR_PERCENT = BigDecimal.valueOf(5);
     /** Okresy do wyboru w weryfikacji przyjęć. */
@@ -102,11 +106,12 @@ public class AssistantReports {
     private final ProtocolReportService protocols;
     private final SupplierTurnoverService turnover;
     private final PriceOpportunityService opportunities;
+    private final DepartmentGrowthService departmentGrowth;
 
     public AssistantReports(SalesReportService sales, TopSalesService topSales, ZeroStockService zeroStock,
             NegativeStockService negativeStock, SlowMovingService slowMoving, LowMarginService deliveryCheck,
             ProtocolReportService protocols, SupplierTurnoverService turnover,
-            PriceOpportunityService opportunities) {
+            PriceOpportunityService opportunities, DepartmentGrowthService departmentGrowth) {
         this.sales = sales;
         this.topSales = topSales;
         this.zeroStock = zeroStock;
@@ -116,6 +121,7 @@ public class AssistantReports {
         this.protocols = protocols;
         this.turnover = turnover;
         this.opportunities = opportunities;
+        this.departmentGrowth = departmentGrowth;
     }
 
     /** {@code userId}: osoba pytająca; okazje cenowe porównują jej sklepy. */
@@ -136,6 +142,7 @@ public class AssistantReports {
             case PROTOCOLS -> protocols(storeId, request, names);
             case SUPPLIER_TURNOVER -> turnover(storeId, request);
             case PRICE_OPPORTUNITIES -> priceOpportunities(storeId, userId, request, names);
+            case DEPARTMENT_GROWTH -> departmentGrowth(storeId, userId, request, names);
         };
     }
 
@@ -451,6 +458,50 @@ public class AssistantReports {
                                         "monthlyGain", one.row().monthlyGain(), "facts", one.facts(), "note",
                                         note(one.row().note())))
                                 .toList()));
+    }
+
+    /**
+     * Działy na tle sklepu: okres wobec tych samych dni tygodnia rok wcześniej (364 dni, jak w raporcie). Dział z pytania
+     * otwiera się od razu rozwinięty. Model dostaje fakty działów i zapisane wyjaśnienia, bez osobnego zapytania do AI.
+     */
+    private Opened departmentGrowth(UUID storeId, UUID userId, Request request, Map<String, String> names) {
+        checkPeriod(request);
+        DepartmentGrowthService.Periods periods = new DepartmentGrowthService.Periods(
+                request.from().minusDays(YEAR_AGO_DAYS), request.to().minusDays(YEAR_AGO_DAYS), request.from(),
+                request.to());
+        DepartmentGrowthReport report = departmentGrowth.report(storeId, userId, periods);
+        Map<String, String> facts = departmentGrowth.facts(storeId, userId, periods);
+        List<String> regions = request.nomenclatures().stream().filter(code -> code.length() >= 2)
+                .map(code -> code.substring(0, 2)).distinct().toList();
+        UriComponentsBuilder page = withPeriod(page("dzialy-na-tle-sklepu"), request);
+        if (regions.size() == 1) {
+            page.queryParam("dzial", regions.getFirst());
+        }
+        List<DepartmentGrowthReport.Department> shown = report.departments().stream()
+                .filter(one -> regions.isEmpty() || regions.contains(one.code())).toList();
+        return opened(page, "Działy na tle sklepu", details(names, regions, range(request), "rok do roku"),
+                fields("problem", report.problem(), "storeGrowthPercent", report.stores().getFirst().growth(),
+                        "info", "dział odstaje, gdy różni się od wzrostu całego sklepu o co najmniej "
+                                + report.threshold() + " p.p.; differencePoints = wzrost działu minus wzrost sklepu; "
+                                + "excess = o ile zł więcej albo mniej, niż gdyby dział rósł jak sklep",
+                        "departments", shown.stream()
+                                .filter(one -> !regions.isEmpty() || facts.containsKey(one.code()))
+                                .sorted(Comparator.comparing((DepartmentGrowthReport.Department one) ->
+                                        one.excess().abs()).reversed())
+                                .limit(SUMMARY_ROWS)
+                                .map(one -> fields("code", one.code(), "name", one.name(), "growthPercent",
+                                        one.growth(), "differencePoints", one.difference(), "excess", one.excess(),
+                                        "facts", facts.get(one.code()), "note", note(one.note())))
+                                .toList()));
+    }
+
+    private static String note(DepartmentGrowthReport.Note note) {
+        if (note == null) {
+            return null;
+        }
+        return note.why() + (note.otherStores() == null ? "" : " Inne sklepy: " + note.otherStores())
+                + (note.actions().isEmpty() ? "" : " Co zrobić: " + String.join("; ", note.actions()))
+                + (note.caution() == null ? "" : " Uwaga: " + note.caution());
     }
 
     private static String note(PriceOpportunityReport.Note note) {

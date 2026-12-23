@@ -954,6 +954,8 @@ GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/delivery-no
 GET /purchase-prices/stores/{documentStoreId}/documents/{documentId}/invoice | Artykuły w sklepach: faktura
 GET /price-opportunities | Okazje cenowe
 POST /price-opportunities/notes | Okazje cenowe: uzasadnienia AI
+GET /department-growth | Działy na tle sklepu
+POST /department-growth/notes | Działy na tle sklepu: wyjaśnienia AI
 GET /exclusions/{report} | Wykluczenia raportu
 PUT /exclusions/{report}/nomenclatures | Wykluczone grupy nomenklatury
 PUT /exclusions/{report}/suppliers | Wykluczeni dostawcy
@@ -1039,6 +1041,8 @@ GET /supplier-turnover | Obroty dostawcy
 POST /supplier-turnover/file | Uzupełnienie pliku obrotów
 POST /supplier-turnover/rules | Zapis reguł obrotów
 POST /supplier-turnover/rules/from-file | Reguły obrotów z pliku
+POST /supplier-tasks/files | Pliki zadań dostawców
+POST /supplier-tasks/answers | Zadania dostawców: zapis odpowiedzi
 GET /top-sales | Top sprzedaży
 GET /top-sales/pdf | Wydruk topu sprzedaży
 GET /top-sales/stores | Top sprzedaży: sklepy do porównania
@@ -1065,6 +1069,15 @@ POST /categories/{id}/restore | Przywrócenie kategorii obrotów
 GET /rules | Reguły obrotów
 DELETE /rules/{id} | Usunięcie reguły obrotów
 POST /rules/{id}/restore | Przywrócenie reguły obrotów
+
+== Zadania dostawców: ustawienia | /api/settings/supplier-tasks
+GET | Lista zadań dostawców
+POST | Wgranie listy zadań dostawców
+DELETE /{id} | Usunięcie listy zadań dostawców
+POST /{id}/restore | Przywrócenie listy zadań dostawców
+GET /answers | Zadania dostawców: zapamiętane odpowiedzi
+DELETE /answers/{id} | Zadania dostawców: usunięcie odpowiedzi
+POST /answers/{id}/restore | Zadania dostawców: przywrócenie odpowiedzi
 
 == Zamówienie warzyw | ~/produce-orders
 GET /proposal | Propozycja zamówienia warzyw
@@ -1403,6 +1416,21 @@ POST /{id}/retry | Ponowienie przeniesienia stanu z asystenta
 POST /{id}/lines/{lineId}/resolve | Przeniesienie stanu sprawdzone ręcznie w Mercalys
 POST /{id}/cancel | Anulowanie przeniesienia stanu z asystenta
 POST /{id}/restore | Przywrócenie przeniesienia stanu z asystenta
+
+== MM z asystenta | ~/transfer-notes
+GET /sources | Lista MM do wycofania albo poprawy
+GET /sources/details | MM do wycofania albo poprawy: pozycje
+POST /corrections | Szkic wycofania albo poprawy MM
+GET /targets | Zamówienia garmażu i sklepy, dla których można zrobić MM
+GET /{id} | MM z asystenta
+PUT /{id}/target | Zmiana zamówienia albo sklepu w szkicu MM
+POST /{id}/lines | Dodanie artykułów do szkicu MM
+PUT /{id}/lines/{lineId} | Zmiana pozycji w szkicu MM
+POST /{id}/approve | Utworzenie MM (plik i makro na komputerze sklepu)
+POST /{id}/retry | Ponowienie makra MM
+POST /{id}/cancel | Odrzucenie szkicu albo anulowanie MM
+POST /{id}/restore | Przywrócenie szkicu albo MM
+GET /{id}/export/{format} | Pobranie pliku MM (protokół, Excel, XML)
 
 == Kody do dopięcia | ~/product-code-links
 GET | Kody EAN do dopięcia

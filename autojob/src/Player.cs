@@ -89,6 +89,9 @@ sealed partial class Player
     /// <summary>Esc albo plik .stop: każde czekanie makra kończy się wyjątkiem.</summary>
     public void RequestStop() => stopRequested = true;
 
+    /// <summary>Linia, którą makro właśnie wykonuje: do wyniku po Esc, żeby było wiadomo, na co czekało.</summary>
+    public volatile string CurrentLine = "";
+
     void Pause(int ms)
     {
         if (stopRequested)
@@ -575,6 +578,8 @@ sealed partial class Player
 
             var parts = new Fields(line, line.Contains("|") ? '|' : ';');
             var cmd = parts.P(1).ToUpperInvariant();
+            // WINOPEN ma hasło, więc bez treści linii.
+            CurrentLine = "linia " + index + ": " + (cmd == "WINOPEN" ? cmd : Ahk.Left(line, 300));
             if (newWindowOnly && !IsNewWindow(cmd == "SLEEP" ? (pinned != IntPtr.Zero ? Win.IdTitle(pinned) : "Mercalys") : parts.P(2)))
                 continue;
             string problem;
