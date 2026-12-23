@@ -101,6 +101,18 @@ public class AssistantPhotos {
         return result;
     }
 
+    /** Odczytany dokument przy pierwszym pliku: w dalszej rozmowie zastępuje skan, którego model już nie widzi. */
+    public static List<Prepared> withDocument(List<Prepared> prepared, String document) {
+        if (document == null || prepared.isEmpty()) {
+            return prepared;
+        }
+        List<Prepared> result = new ArrayList<>(prepared);
+        Prepared first = result.getFirst();
+        result.set(0, new Prepared(first.photo(),
+                first.reading() == null ? document : first.reading() + "; " + document));
+        return result;
+    }
+
     public static boolean isPdf(AssistantPhotoReader.Photo file) {
         return PDF.equals(file.contentType());
     }

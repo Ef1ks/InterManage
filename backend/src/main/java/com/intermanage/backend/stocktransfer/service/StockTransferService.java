@@ -28,6 +28,8 @@ import com.intermanage.backend.agent.service.AgentMacroService;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.LiveEvents;
 import com.intermanage.backend.common.exception.ApiException;
+import com.intermanage.backend.document.dto.GratisArticleItem;
+import com.intermanage.backend.document.service.DocumentGratisArticleService;
 import com.intermanage.backend.product.entity.Product;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.promotion.dto.PromotionSetupArticle;
@@ -40,6 +42,7 @@ import com.intermanage.backend.stocktransfer.entity.StockTransferLine;
 import com.intermanage.backend.stocktransfer.mapper.StockTransferMapper;
 import com.intermanage.backend.stocktransfer.repository.StockTransferLineRepository;
 import com.intermanage.backend.stocktransfer.repository.StockTransferRepository;
+import com.intermanage.backend.transfernote.component.TransferArticles;
 
 /**
  * Przeniesienie stanu z jednego artykułu na drugi zlecone asystentowi AI: 1:1 albo w proporcji (1 szt. za 100 zł na
@@ -68,12 +71,15 @@ public class StockTransferService {
     private final AgentMacroService macros;
     private final AppUserRepository users;
     private final StockTransferMapper mapper;
+    private final TransferArticles matching;
+    private final DocumentGratisArticleService gratis;
     private final LiveEvents live;
     private final TransactionTemplate transaction;
 
     public StockTransferService(StockTransferRepository transfers, StockTransferLineRepository lines,
             PromotionSetupService articles, ProductRepository products, AgentMacroService macros,
-            AppUserRepository users, StockTransferMapper mapper, LiveEvents live, TransactionTemplate transaction) {
+            AppUserRepository users, StockTransferMapper mapper, TransferArticles matching,
+            DocumentGratisArticleService gratis, LiveEvents live, TransactionTemplate transaction) {
         this.transfers = transfers;
         this.lines = lines;
         this.articles = articles;
@@ -81,18 +87,28 @@ public class StockTransferService {
         this.macros = macros;
         this.users = users;
         this.mapper = mapper;
+        this.matching = matching;
+        this.gratis = gratis;
         this.live = live;
         this.transaction = transaction;
     }
 
-    /** Artykuł na plusie; {@code quantity} puste tylko przy jednym artykule (1:1). */
-    public record Target(String code, BigDecimal quantity) {
+    /**
+     * Artykuł na plusie: {@code code} albo {@code name} (nazwa z dokumentu; niepewną wskazuje osoba). {@code quantity}
+     * pusta: przy jednym artykule 1:1, przy kilku nieczytelna i wpisuje ją osoba.
+     */
+    public record Target(String code, String name, BigDecimal quantity, String note) {
+
+        public Target(String code, BigDecimal quantity) {
+            this(code, null, quantity, null);
+        }
     }
 
     /**
      * Jedno przesunięcie do zatwierdzenia; nic nie zapisuje. Przy jednym artykule na plusie {@code fromQuantity} puste =
-     * cały stan z kartoteki, a ilość na plusie pusta = tyle samo (1:1). Kilka artykułów na plusie (gratisy) wymaga
-     * wszystkich ilości.
+     * cały stan z kartoteki, a ilość na plusie pusta = tyle samo (1:1). Przy kilku artykułach na plusie (gratisy) ilość
+     * na minusie jest wymagana. Puste {@code from}: artykuł z listy gratisów sklepu (Przeniesienia
+     * stanów), a gdy jest ich kilka, wybiera osoba.
      */
     public StockTransferDraft draft(UUID storeId, String from, BigDecimal fromQuantity, List<Target> to) {
         if (to.isEmpty()) {
@@ -103,34 +119,31 @@ public class StockTransferService {
                     + " artykułów na plusie");
         }
         boolean many = to.size() > 1;
-        if (many && (fromQuantity == null || to.stream().anyMatch(target -> target.quantity() == null))) {
-            throw ApiException.badRequest("Przy kilku artykułach na plusie podaj ilość na minusie i ilość każdego z nich");
+        boolean open = from == null || from.isBlank();
+        if ((many || open) && fromQuantity == null) {
+            throw ApiException.badRequest("Podaj ilość na minusie");
         }
-        Article source = article(storeId, from);
+        List<GratisArticleItem> choice = open ? gratis.list(storeId) : List.of();
+        if (open && choice.size() != 1) {
+            return openSource(storeId, choice, fromQuantity, to);
+        }
+        Article source = article(storeId, open ? choice.getFirst().itm8() : from);
         BigDecimal stock = source.product().getStock();
         if (fromQuantity == null && (stock == null || stock.signum() <= 0)) {
             throw ApiException.conflict("Artykuł " + source.product().getName() + " nie ma w kartotece stanu na plusie. "
                     + "Podaj ilość do przeniesienia");
         }
         BigDecimal taken = quantity(source, fromQuantity == null ? stock : fromQuantity);
-        Set<String> used = new HashSet<>(Set.of(source.product().getItm8()));
-        List<StockTransferDraft.Side> given = new ArrayList<>();
-        for (Target one : to) {
-            Article target = article(storeId, one.code());
-            if (!used.add(target.product().getItm8())) {
-                throw ApiException.badRequest(target.product().getItm8().equals(source.product().getItm8())
-                        ? "To ten sam artykuł: " + source.product().getName()
-                        : "Artykuł " + target.product().getName() + " jest na plusie dwa razy");
-            }
-            given.add(target.side(quantity(target, one.quantity() == null ? taken : one.quantity())));
-        }
+        List<StockTransferDraft.Side> given = targets(storeId, source.product(), many ? null : taken, to);
         BigDecimal value = source.price() == null ? null
                 : source.price().multiply(taken).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal unitCost = source.price() == null ? null : source.price().multiply(taken).divide(
+        boolean counted = given.stream().allMatch(side -> side.quantity() != null);
+        BigDecimal unitCost = source.price() == null || !counted ? null : source.price().multiply(taken).divide(
                 given.stream().map(StockTransferDraft.Side::quantity).reduce(BigDecimal.ZERO, BigDecimal::add), 4,
                 RoundingMode.HALF_UP);
         List<String> warnings = new ArrayList<>();
-        if (stock != null && stock.compareTo(taken) < 0) {
+        // Artykuł gratisowy z założenia jest na minusie.
+        if (!many && stock != null && stock.compareTo(taken) < 0) {
             warnings.add("W kartotece stan " + source.product().getName() + " to " + plain(stock)
                     + ", więc po przeniesieniu zejdzie poniżej zera");
         }
@@ -143,6 +156,58 @@ public class StockTransferService {
         }
         return new StockTransferDraft(source.side(taken), given.getFirst(), given.subList(1, given.size()), value,
                 unitCost, warnings);
+    }
+
+    /** Kilka artykułów na liście gratisów sklepu: wybiera osoba. Przy pustej liście szuka w kartotece. */
+    private StockTransferDraft openSource(UUID storeId, List<GratisArticleItem> choice, BigDecimal fromQuantity, List<Target> to) {
+        if (fromQuantity.signum() <= 0) {
+            throw ApiException.badRequest("Ilość musi być większa od zera");
+        }
+        StockTransferDraft.Side from = new StockTransferDraft.Side(null, null, null, null, null, null, null,
+                fromQuantity, "Artykuł gratisowy", null, choice.stream().map(mapper::toCandidate).toList());
+        List<StockTransferDraft.Side> given = targets(storeId, null, to.size() > 1 ? null : fromQuantity, to);
+        return new StockTransferDraft(from, given.getFirst(), given.subList(1, given.size()), null, null,
+                choice.isEmpty() ? List.of("Lista artykułów gratisowych sklepu jest pusta. Ustaw ją w dokumentach, w "
+                        + "przeniesieniach stanów") : List.of());
+    }
+
+    /** {@code missing}: ilość tam, gdzie jej nie podano ({@code null} = wpisze osoba). */
+    private List<StockTransferDraft.Side> targets(UUID storeId, Product source, BigDecimal missing, List<Target> to) {
+        Set<String> used = new HashSet<>();
+        if (source != null) {
+            used.add(source.getItm8());
+        }
+        List<StockTransferDraft.Side> given = new ArrayList<>();
+        for (Target one : to) {
+            BigDecimal wanted = one.quantity() == null ? missing : one.quantity();
+            if (wanted != null && wanted.signum() <= 0) {
+                throw ApiException.badRequest("Ilość musi być większa od zera");
+            }
+            String code = one.code();
+            if (code == null || code.isBlank()) {
+                TransferArticles.Match match = matching.match(storeId, null, List.of(one.name()));
+                // Artykuł, który już jest w tym przeniesieniu, to raczej inny towar o podobnej nazwie: wybiera osoba.
+                if (match.product() == null || used.contains(match.product().getItm8())) {
+                    given.add(open(one.name(), wanted, one.note(), match.product() == null ? match.candidates()
+                            : List.of(match.product())));
+                    continue;
+                }
+                code = match.product().getItm8();
+            }
+            Article target = article(storeId, code);
+            if (!used.add(target.product().getItm8())) {
+                throw ApiException.badRequest(source != null && target.product().getItm8().equals(source.getItm8())
+                        ? "To ten sam artykuł: " + source.getName()
+                        : "Artykuł " + target.product().getName() + " jest na plusie dwa razy: podaj go raz z sumą ilości");
+            }
+            given.add(target.side(wanted == null ? null : quantity(target, wanted), one.name(), one.note()));
+        }
+        return given;
+    }
+
+    private StockTransferDraft.Side open(String name, BigDecimal quantity, String note, List<Product> candidates) {
+        return new StockTransferDraft.Side(null, null, null, null, null, null, null, quantity, name, note,
+                candidates.stream().map(mapper::toCandidate).toList());
     }
 
     /** „Tak, przenieś”: wszystkie pary w jednym makrze. Makro, które nie ruszy, zostawia powód i „Ponów”. */
@@ -416,8 +481,13 @@ public class StockTransferService {
     private record Article(Product product, BigDecimal price) {
 
         StockTransferDraft.Side side(BigDecimal quantity) {
+            return side(quantity, null, null);
+        }
+
+        StockTransferDraft.Side side(BigDecimal quantity, String readName, String note) {
             return new StockTransferDraft.Side(product.getItm8(), product.getEan(), product.getName(),
-                    product.getBrand(), product.getUnit(), product.getStock(), price, quantity);
+                    product.getBrand(), product.getUnit(), product.getStock(), price, quantity, readName, note,
+                    List.of());
         }
     }
 

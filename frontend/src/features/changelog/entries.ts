@@ -34,6 +34,24 @@ export const CHANGELOG: Release[] = [
     date: '2026-12-23',
     changes: [
       {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent robi z dołączonym dokumentem (PDF albo zdjęcie WZ, faktury, listy) to, o co prosisz. Przykład: dodaj WZ i napisz „wprowadź te towary na gratis, kod 8010”, a przygotuje przeniesienie stanu. Dotąd robił ze skanu MM albo prosił o przepisanie kodów.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Przy przeniesieniu stanu wybierzesz artykuł z podpowiedzi albo z kartoteki po nazwie, poprawisz ilość i usuniesz pozycję z listy, zanim klikniesz „Tak, przenieś”. Kod gratisowy asystent bierze z listy ustawionej w przeniesieniach stanów, a gdy jest ich kilka, wybierasz właściwy.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Artykuł do MM wyszukasz też po nazwie i marce, nie tylko po EAN albo ITM8.',
+      },
+      {
         kind: 'added',
         area: 'Aplikacja',
         topic: 'Przyjęcie dostaw',

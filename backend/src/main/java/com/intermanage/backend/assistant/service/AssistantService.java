@@ -277,6 +277,7 @@ public class AssistantService {
             contents.add(question(question, prepared));
             List<String> readings = new ArrayList<>();
             prepared.forEach(photo -> readings.add(photo.reading()));
+            context.question(question);
             context.evidence(evidence.append(withPhotos(question, readings)).toString());
             context.photos(prepared.stream().map(AssistantPhotos.Prepared::photo).toList());
             answer = AiUsageMeter.call(usage, () -> converse(storeId, principal, contents, context));
@@ -291,6 +292,7 @@ public class AssistantService {
         // Karty trafiają do kontekstu tylko przez narzędzia, które sprawdzają uprawnienie do karty artykułu w sklepie.
         List<AssistantArticle> cards = articles.load(context.articles());
         AiUsageSummary summary = usage.summary();
+        prepared = AssistantPhotos.withDocument(prepared, context.documentReading());
         List<String> photoKeys = photos.upload(storeId, prepared);
 
         AssistantConversation conversation = existing != null ? existing
@@ -411,11 +413,9 @@ public class AssistantService {
         }
         for (AssistantTransferProposal proposal : withTransfers(storeId, transferProposals(message))) {
             StockTransferDraft transfer = proposal.transfer();
-            text.append("\n[Pokazana propozycja: przeniesienie stanu %s × %s (ITM8 %s) na %s%s; %s]".formatted(
-                    number(transfer.from().quantity()), transfer.from().name(), transfer.from().itm8(),
-                    Stream.concat(Stream.of(transfer.to()), transfer.others().stream()).map(side -> "%s × %s (ITM8 %s)"
-                            .formatted(number(side.quantity()), side.name(), side.itm8()))
-                            .collect(Collectors.joining(", ")),
+            String[] described = described(proposal, transfer);
+            text.append("\n[Pokazana propozycja: przeniesienie stanu %s na %s%s; %s]".formatted(
+                    described[0], described[1],
                     Boolean.TRUE.equals(proposal.print()) ? ", z wydrukiem" : "", state(proposal, answered)));
         }
         for (AssistantDeleteProposal proposal : withDeletions(storeId, deleteProposals(message))) {
@@ -491,6 +491,29 @@ public class AssistantService {
 
     private static String number(BigDecimal value) {
         return value.stripTrailingZeros().toPlainString();
+    }
+
+    /** Minus i plus: po zatwierdzeniu to, co zlecono, bo osoba mogła w propozycji zmienić artykuł albo ilość. */
+    private static String[] described(AssistantTransferProposal proposal, StockTransferDraft transfer) {
+        StockTransferResponse.Line line = proposal.request() == null ? null : proposal.request().lines().stream()
+                .filter(one -> proposal.id().equals(one.proposalId())).findFirst().orElse(null);
+        if (line != null) {
+            return new String[] {described(line.from()),
+                    line.to().stream().map(AssistantService::described).collect(Collectors.joining(", "))};
+        }
+        return new String[] {described(transfer.from()),
+                Stream.concat(Stream.of(transfer.to()), transfer.others().stream())
+                        .map(AssistantService::described).collect(Collectors.joining(", "))};
+    }
+
+    private static String described(StockTransferResponse.Item item) {
+        return "%s × %s (ITM8 %s)".formatted(number(item.quantity()), item.name(), item.itm8());
+    }
+
+    private static String described(StockTransferDraft.Side side) {
+        String quantity = side.quantity() == null ? "?" : number(side.quantity());
+        return side.itm8() == null ? "%s × %s (artykuł wybiera osoba)".formatted(quantity, side.readName())
+                : "%s × %s (ITM8 %s)".formatted(quantity, side.name(), side.itm8());
     }
 
     private static String state(AssistantTransferProposal proposal, Set<AssistantQuestionKind> answered) {
@@ -865,7 +888,10 @@ public class AssistantService {
                 from_quantity 1 (chyba że osoba poda inaczej), a wszystkie pozostałe na plus w targets, każdy ze swoją \
                 ilością, np. −1 jednego i +10, +10, +20 trzech innych. Nigdy nie rób z tego osobnych par i nie proponuj \
                 rozdzielenia; różne artykuły i ilości na plusie są w porządku, a niska cena sztuki przy gratisach też. \
-                Gdy osoba nie powiedziała, który artykuł idzie na minus, zapytaj raz. Napisz krótko, co z czego i ile, i po ile wyjdzie sztuka (unitCostNet), \
+                „Kod gratisowy 8010” to artykuł na minus (from). Gdy osoba go nie podała, zostaw from puste i nie pytaj: \
+                program bierze go z ustawionej listy gratisów sklepu, a gdy jest ich kilka, osoba wybierze przy propozycji. Towary bez pewnego kodu podaj w targets przez \
+                product, nigdy nie proś o ich EAN-y ani ITM8: osoba wybierze artykuł z listy przy propozycji (powiedz, \
+                przy ilu). Napisz krótko, co z czego i ile, i po ile wyjdzie sztuka (unitCostNet), \
                 a przy warnings powiedz, co sprawdzić. Przeniesienie zatwierdza osoba przyciskiem „Tak, przenieś”, więc \
                 nie pisz, że stan jest przeniesiony. Przeniesienie jest bez wydruku; print = true tylko, gdy osoba \
                 napisze, że chce wydruk danych transakcji. O wydruk nie pytaj. To co innego niż przeniesienie kodu EAN (propose_code_link z move).
@@ -879,9 +905,19 @@ public class AssistantService {
                 (propose_stock_transfer), a usunięcie zatwierdza dopiero po nim. Zatwierdza osoba przyciskiem „Tak, \
                 usuń”, więc nie pisz, że artykuł jest usunięty. Po usunięciu artykuł jest jeszcze w naszej kartotece do \
                 następnego raportu.
-                - MM (ruch międzymagazynowy, towar do innego sklepu) ze skanu: plik PDF albo zdjęcie wydrukowanego \
-                formularza zamówienia garmażu z ilościami długopisem odczytaj od razu przez read_order_forms, bez \
-                pytania, co z nim zrobić; nie szukaj wtedy kodów ze zdjęcia i nie przepisuj ilości sam. Powstaje szkic \
+                - Dokument przy pytaniu (PDF, zdjęcie WZ, faktury, listy) to materiał do polecenia osoby: zrób z nim \
+                dokładnie to, co napisała, nic innego. Odczytaj go przez read_document i użyj pozycji w narzędziu do \
+                tego zadania, np. gratisy albo „wprowadź na stan z kodu…” → propose_stock_transfer z targets, zmiana cen \
+                → propose_price_changes, MM na inny sklep → update_transfer_note, „co to za towary” → sama odpowiedź. \
+                Nigdy nie mów, że nie możesz odczytać pliku, zanim nie wywołasz read_document, i nie proś o przepisanie \
+                pozycji. Kod bierz z article; pozycję bez article podaj nazwą (product), gdy narzędzie to przyjmuje, a \
+                inaczej zapytaj o nią. Do stanu i MM bierz pieces, nie quantity, a przy pack dodaj w note, skąd ilość, i \
+                powiedz, że przeliczyłeś opakowania na sztuki. Dokumentu nie zamieniaj na MM, gdy osoba o MM nie prosi. \
+                Gdy przy dokumencie nie ma żadnego polecenia i nie jest to formularz zamówienia garmażu, zapytaj przez \
+                ask_choice, co z nim zrobić. Dokument z wcześniejszego pytania jest w rozmowie jako odczyt w nawiasie.
+                - MM (ruch międzymagazynowy, towar do innego sklepu) ze skanu: wydrukowany formularz zamówienia garmażu z \
+                ilościami długopisem, gdy osoba chce MM albo nic przy nim nie napisała, odczytaj od razu przez \
+                read_order_forms, bez pytania, co z nim zrobić; nie szukaj wtedy kodów ze zdjęcia i nie przepisuj ilości sam. Powstaje szkic \
                 MM: jest po prawej, osoba sprawdza w nim ilości i wybiera artykuły. Napisz krótko: dla jakiego sklepu, \
                 do którego zamówienia pasuje (albo że trzeba je wybrać), ile pozycji, co dopisano długopisem i co \
                 sprawdzić (check). Przy pozycjach z candidates zapytaj, o który artykuł chodzi (przy jednej pozycji \

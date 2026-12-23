@@ -2,7 +2,12 @@ import { useState } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
 import { LoaderCircleIcon, PlusIcon, SearchIcon } from 'lucide-react'
 
-import { isSearchLongEnough, MIN_SEARCH_LENGTH, useProductSearch, type ProductSearchSource } from '@/features/deli-order/api'
+import {
+  isSearchLongEnough,
+  MIN_SEARCH_LENGTH,
+  useProductSearch,
+  type ProductSearchSource,
+} from '@/features/deli-order/api'
 import type { ProductSearchResult } from '@/lib/types'
 
 type Props = {
@@ -14,6 +19,9 @@ type Props = {
   placeholder?: string
   /** Wklejony tekst z kilkoma wierszami albo kolumnami (lista z Excela) trafia tu zamiast do pola. */
   onPasteList?: (text: string) => void
+  /** Enter po całym kodzie kreskowym (skaner nie czeka na podpowiedzi): kod trafia tu zamiast do wyszukiwania. */
+  onCode?: (code: string) => void
+  autoFocus?: boolean
 }
 
 /**
@@ -28,6 +36,8 @@ export function ProductSearchField({
   disabled,
   placeholder = 'Dodaj produkt: nazwa, marka, EAN lub ITM8',
   onPasteList,
+  onCode,
+  autoFocus,
 }: Props) {
   const [query, setQuery] = useState('')
   const { data: results = [], isFetching } = useProductSearch(source, query)
@@ -66,6 +76,16 @@ export function ProductSearchField({
               onPasteList(text)
             }
           }}
+          autoFocus={autoFocus}
+          onKeyDown={(event) => {
+            const code = query.trim()
+            if (onCode && event.key === 'Enter' && /^\d{8,14}$/.test(code)) {
+              event.preventDefault()
+              event.preventBaseUIHandler()
+              onCode(code)
+              setQuery('')
+            }
+          }}
           aria-label={placeholder}
           placeholder={placeholder}
           className="h-10 w-full rounded-xl border border-input bg-background dark:bg-input/30 pr-9 pl-9 text-sm transition-[border-color,box-shadow] duration-150 outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-3 focus:ring-ring/30 disabled:opacity-60"
@@ -101,7 +121,9 @@ export function ProductSearchField({
                     <span className="min-w-0">
                       <span className="block truncate font-medium">
                         {product.name ?? 'Bez nazwy'}
-                        {product.brand && <span className="ml-2 font-normal text-muted-foreground">{product.brand}</span>}
+                        {product.brand && (
+                          <span className="ml-2 font-normal text-muted-foreground">{product.brand}</span>
+                        )}
                       </span>
                       <span className="block truncate text-xs text-muted-foreground tabular-nums">
                         EAN {product.ean} · ITM8 {product.itm8}

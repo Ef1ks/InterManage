@@ -28,6 +28,7 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
   ASSISTANT: 'Asystent AI: pytania o sprzedaż i zakupy',
   PRODUCE_CALENDAR: 'Zamówienie warzyw: kalendarz sezonowości',
   ORDER_FORM_SCAN: 'Asystent: skan formularza zamówienia',
+  DOCUMENT_SCAN: 'Asystent: odczyt dokumentu',
   PRODUCE_LEAFLET: 'Zamówienie warzyw: zapowiedzi gazetki',
   PRICE_OPPORTUNITIES: 'Okazje cenowe: uzasadnienia',
   DEPARTMENT_GROWTH: 'Działy na tle sklepu: wyjaśnienia',

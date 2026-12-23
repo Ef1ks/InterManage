@@ -7,7 +7,7 @@ import type { ArticleProposal } from './new-articles-api'
 import type { PluCode, PluProposal } from './plu-codes'
 import type { PromoProposal } from './promotions'
 import type { SaleFixProposal } from './sale-fixes'
-import type { TransferProposal } from './stock-transfers'
+import { sameTransfer, type TransferProposal } from './stock-transfers-api'
 import type { TransferNote } from './transfer-notes-api'
 
 export type PendingQuestion = { messageId: string; kind: QuestionKind } & (
@@ -59,6 +59,7 @@ export function choiceSettledByNote(messages: AssistantMessage[]) {
 export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[] {
   const result: PendingQuestion[] = []
   const seen = new Set<string>()
+  const newerTransfers: TransferProposal[] = []
   /** Niezatwierdzone propozycje, których nie ma w nowszej wiadomości (zatwierdzona nowsza też zasłania starszą). */
   const fresh = <T>(items: T[], key: (item: T) => string, pending: (item: T) => boolean) => {
     const found = items.filter((item) => pending(item) && !seen.has(key(item)))
@@ -90,11 +91,11 @@ export function pendingQuestions(messages: AssistantMessage[]): PendingQuestion[
     if (saleFixes.length > 0 && open('SALE_FIX')) {
       result.push({ messageId, kind: 'SALE_FIX', proposals: saleFixes })
     }
-    const transfers = fresh(
-      message.transferProposals,
-      ({ transfer }) => `transfer:${transfer.from.itm8}:${transfer.to.itm8}`,
-      ({ request }) => !request,
+    // Poprawione przeniesienie zastępuje starsze, gdy ma ten sam artykuł na plusie: oba podwoiłyby stan.
+    const transfers = message.transferProposals.filter(
+      (proposal) => !proposal.request && !newerTransfers.some((newer) => sameTransfer(newer, proposal)),
     )
+    newerTransfers.push(...message.transferProposals)
     if (transfers.length > 0 && open('TRANSFER')) {
       result.push({ messageId, kind: 'TRANSFER', proposals: transfers })
     }

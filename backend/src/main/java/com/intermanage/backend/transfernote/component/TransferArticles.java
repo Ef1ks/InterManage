@@ -32,6 +32,9 @@ public class TransferArticles {
     static final int CANDIDATES = 4;
     private static final double MIN_SCORE = 0.45;
     private static final int SEARCH_LIMIT = 20;
+    private static final int MATCH_CANDIDATES = 6;
+    private static final int MIN_EAN_LENGTH = 8;
+    private static final double SAME_CODE_SCORE = 0.4;
     private static final int MIN_WORD_LENGTH = 4;
     /** Tyle liter ze słowa szukamy w kartotece, w której nazwy są skracane. */
     private static final int STEM_LENGTH = 5;
@@ -119,6 +122,50 @@ public class TransferArticles {
             }
         }
         return List.copyOf(found.values());
+    }
+
+    /** Artykuł wskazany na pewno albo {@code null} i podobne do wyboru przez osobę. */
+    public record Match(Product product, List<Product> candidates) {
+    }
+
+    /**
+     * Pozycja dokumentu: kod EAN z choć trochę pasującą nazwą albo te same słowa w nazwie dokładnie jednego artykułu.
+     * Inaczej podobne artykuły; {@code names} to ta sama pozycja zapisana na kilka sposobów, najlepszy pierwszy.
+     */
+    public Match match(UUID storeId, String ean, List<String> names) {
+        Product coded = null;
+        if (key(ean).length() >= MIN_EAN_LENGTH) {
+            try {
+                coded = byCode(storeId, ean).product();
+            } catch (ApiException e) {
+                // Kod źle odczytany albo spoza kartoteki: zostaje nazwa.
+                coded = null;
+            }
+        }
+        if (coded != null) {
+            // Pomylona cyfra potrafi trafić w kod innego towaru.
+            String name = coded.getName();
+            if (names.isEmpty() || names.stream().anyMatch(read -> NameSimilarity.score(read, name) >= SAME_CODE_SCORE)) {
+                return new Match(coded, List.of());
+            }
+        }
+        Map<UUID, Product> similar = new LinkedHashMap<>();
+        Map<UUID, Product> same = new LinkedHashMap<>();
+        for (String name : names) {
+            for (Product product : similar(storeId, name, List.of())) {
+                similar.putIfAbsent(product.getId(), product);
+                if (NameSimilarity.same(name, product.getName())) {
+                    same.putIfAbsent(product.getId(), product);
+                }
+            }
+        }
+        if (same.size() == 1) {
+            return new Match(same.values().iterator().next(), List.of());
+        }
+        if (coded != null) {
+            similar.putIfAbsent(coded.getId(), coded);
+        }
+        return new Match(null, similar.values().stream().limit(MATCH_CANDIDATES).toList());
     }
 
     /** Artykuły podobne do nazwy z kartki, najlepszy pierwszy; {@code form} ma pierwszeństwo przy remisie. */
