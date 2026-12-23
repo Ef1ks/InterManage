@@ -153,7 +153,7 @@ public class DeliveryInvoiceAiService {
     /** Zdjęcie dokumentu i wolne faktury sprzedawcy najbliższe dacie dostawy; {@code null}, gdy nie ma o co pytać. */
     private Question question(UUID deliveryId) {
         Delivery delivery = deliveries.findById(deliveryId).orElse(null);
-        if (delivery == null || delivery.getKsefInvoiceId() != null || delivery.isCancelled()
+        if (delivery == null || delivery.getKsefInvoiceId() != null || delivery.isCancelled() || !delivery.isForEntry()
                 || invoiceService.onInvoiceOfOther(delivery)) {
             return null;
         }
@@ -212,7 +212,8 @@ public class DeliveryInvoiceAiService {
         String reason = pick.reason() == null ? null : pick.no() > 0 && !pick.certain()
                 ? "Niepewne: " + pick.reason() : pick.reason();
         delivery.invoiceAiChecked(question.key(), reason);
-        if (pick.no() < 1 || !pick.certain() || delivery.getKsefInvoiceId() != null || delivery.isCancelled()) {
+        if (pick.no() < 1 || !pick.certain() || delivery.getKsefInvoiceId() != null || delivery.isCancelled()
+                || !delivery.isForEntry()) {
             return false;
         }
         UUID invoiceId = question.invoiceIds().get(pick.no() - 1);

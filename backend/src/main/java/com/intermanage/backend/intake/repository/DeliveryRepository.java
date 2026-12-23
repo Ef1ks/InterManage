@@ -17,6 +17,7 @@ import org.springframework.data.jpa.repository.Query;
 
 import com.intermanage.backend.auth.entity.AppUser;
 import com.intermanage.backend.intake.entity.Delivery;
+import com.intermanage.backend.intake.entity.DeliveryCategory;
 import com.intermanage.backend.intake.entity.DeliveryKind;
 import com.intermanage.backend.intake.entity.DeliveryStatus;
 import com.intermanage.backend.intake.entity.EntryState;
@@ -39,17 +40,22 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
 
     /**
      * Zakładka listy: NEW do potwierdzenia, OPEN potwierdzone niewprowadzone, ENTERED wprowadzone przez serwer,
-     * CANCELLED anulowane.
+     * CANCELLED anulowane. Te trzy pierwsze tylko ze zwykłymi dostawami; COST, FREE i BASE to nieanulowane dostawy tej
+     * kategorii, potwierdzone i nie.
      */
     static Specification<Delivery> inView(String view) {
         return (root, query, cb) -> {
             Predicate active = cb.isNull(root.get("cancelledAt"));
+            Predicate standard = cb.equal(root.get("category"), DeliveryCategory.STANDARD);
             Predicate confirmed = cb.equal(root.get("status"), DeliveryStatus.CONFIRMED);
             Predicate entered = cb.equal(root.get("entryState"), EntryState.ENTERED);
             return switch (view) {
-                case "NEW" -> cb.and(active, cb.equal(root.get("status"), DeliveryStatus.NEW));
-                case "OPEN" -> cb.and(active, confirmed, cb.or(cb.isNull(root.get("entryState")), cb.not(entered)));
-                case "ENTERED" -> cb.and(active, confirmed, entered);
+                case "NEW" -> cb.and(active, standard, cb.equal(root.get("status"), DeliveryStatus.NEW));
+                case "OPEN" -> cb.and(active, standard, confirmed,
+                        cb.or(cb.isNull(root.get("entryState")), cb.not(entered)));
+                case "ENTERED" -> cb.and(active, standard, confirmed, entered);
+                case "COST", "FREE", "BASE" -> cb.and(active,
+                        cb.equal(root.get("category"), DeliveryCategory.valueOf(view)));
                 case "CANCELLED" -> cb.isNotNull(root.get("cancelledAt"));
                 default -> throw new IllegalArgumentException(view);
             };
@@ -165,6 +171,7 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
     /** Potwierdzone dostawy sklepów w trybie testowym bez faktury (do dopasowania), od {@code from}. */
     @Query("""
             select d from Delivery d where d.cancelledAt is null and d.ksefInvoiceId is null
+            and d.category = com.intermanage.backend.intake.entity.DeliveryCategory.STANDARD
             and d.status = com.intermanage.backend.intake.entity.DeliveryStatus.CONFIRMED and d.createdAt >= :from
             and d.storeId in (select s.id from Store s where s.testMode = true)""")
     @EntityGraph(attributePaths = {"supplier"})
@@ -174,6 +181,7 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
     @Query("""
             select d from Delivery d where d.cancelledAt is null and d.ksefInvoiceId is not null
             and d.correctionInvoiceId is null and d.quantitiesMatch = false
+            and d.category = com.intermanage.backend.intake.entity.DeliveryCategory.STANDARD
             and d.discrepancyResolution = com.intermanage.backend.intake.entity.DiscrepancyResolution.CORRECTION
             and d.createdAt >= :from and d.storeId in (select s.id from Store s where s.testMode = true)""")
     List<Delivery> findWaitingForCorrection(Instant from);
@@ -181,6 +189,7 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
     /** Niewprowadzone dostawy sklepów testowych zgłoszone przed {@code before}, jeszcze bez powiadomienia SLA. */
     @Query("""
             select d from Delivery d where d.cancelledAt is null and d.slaNotifiedAt is null
+            and d.category = com.intermanage.backend.intake.entity.DeliveryCategory.STANDARD
             and (d.entryState is null or d.entryState <> com.intermanage.backend.intake.entity.EntryState.ENTERED)
             and d.createdAt < :before and d.createdAt >= :from
             and d.storeId in (select s.id from Store s where s.testMode = true)""")
@@ -271,6 +280,7 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>, JpaSp
     @Query("""
             select d from Delivery d where d.cancelledAt is null and d.ksefInvoiceId is not null
             and d.entryState is null and d.supplier is not null
+            and d.category = com.intermanage.backend.intake.entity.DeliveryCategory.STANDARD
             and d.status = com.intermanage.backend.intake.entity.DeliveryStatus.CONFIRMED and d.createdAt >= :from
             and d.storeId in (select s.id from Store s where s.testMode = true)""")
     @EntityGraph(attributePaths = {"supplier"})

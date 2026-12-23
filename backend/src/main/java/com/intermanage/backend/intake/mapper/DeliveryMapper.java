@@ -20,6 +20,7 @@ public interface DeliveryMapper {
 
     @Mapping(target = "id", source = "delivery.id")
     @Mapping(target = "kind", source = "delivery.kind")
+    @Mapping(target = "category", source = "delivery.category")
     @Mapping(target = "status", source = "status")
     @Mapping(target = "supplier", source = "delivery.supplier")
     @Mapping(target = "temperatureAlert", source = "temperatureAlert")

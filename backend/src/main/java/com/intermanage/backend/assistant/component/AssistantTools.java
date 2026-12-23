@@ -506,7 +506,9 @@ public class AssistantTools {
                 new Tool("propose_sale_fix",
                         "Pokazuje nad polem tekstu propozycję naprawy kart artykułów, które źle się sprzedają: czytają "
                                 + "się na sztuki zamiast na wagę (albo odwrotnie), nie przechodzą przez kasę albo mają "
-                                + "VAT 0. Niczego nie zapisuje. Po zatwierdzeniu makro sprawdza w Mercalys jednostkę "
+                                + "VAT 0. Także blokada sprzedaży: block = true wpisuje tylko Przejście na kasy 1, "
+                                + "resztę karty zostawia. Niczego nie zapisuje. Przy naprawie makro po "
+                                + "zatwierdzeniu sprawdza w Mercalys jednostkę "
                                 + "miary, Rodzaj sprz. (2 = tradycyjny, 1 = samoobsługa), Przejście na kasy (2 = podać "
                                 + "cenę, 4 = waga, 1 = blokada), VAT i jednostkę sprzedaży w multikodach (przy "
                                 + "każdym kodzie: na wagę kg, na sztuki szt), poprawia złe, "
@@ -520,22 +522,33 @@ public class AssistantTools {
                                         "vat_percent", Map.of("type", "integer", "description",
                                                 "Stawka VAT podana przez osobę: 5, 8 albo 23"),
                                         "unblock", bool("Osoba potwierdziła odblokowanie sprzedaży artykułu"),
+                                        "block", bool("Osoba chce zablokować artykuł na kasach (brak przejścia na "
+                                                + "kasy, Przejście na kasy 1)"),
                                         "till_scale", bool("Osoba powiedziała, że towar z kodem 24 waży kasjer")),
                                         "code"))), "items"),
                         STORE, this::proposeSaleFix),
                 new Tool("propose_stock_transfer",
-                        "Pokazuje nad polem tekstu propozycję przeniesienia stanu z jednego artykułu na drugi w Mercalys "
-                                + "(Przesunięcie stanu), 1:1 albo w proporcji, np. 1 karton na 20 sztuk. Niczego nie "
-                                + "zapisuje. Wartość zakupu FIFO przechodzi na drugi artykuł, więc cena jednostki dzieli "
-                                + "się przez proporcję. Wszystkie pary w jednym wywołaniu. Wynik: stock = stan z "
-                                + "ostatniego raportu kartoteki, unitCostNet = po ile netto wyjdzie jednostka drugiego "
-                                + "artykułu, warnings = co wygląda na pomyłkę.",
-                        object(Map.of("items", Map.of("type", "array", "description", "Pary artykułów", "items",
+                        "Pokazuje nad polem tekstu propozycję przeniesienia stanu w Mercalys (Przesunięcie stanu): "
+                                + "z jednego artykułu na drugi, 1:1 albo w proporcji, np. 1 karton na 20 sztuk, albo "
+                                + "gratisy: jeden artykuł na minus i wiele na plus w JEDNYM przeniesieniu (targets). "
+                                + "Każdy element items to osobne przeniesienie, więc gratisów nie dziel na pary. Niczego "
+                                + "nie zapisuje. Wartość zakupu FIFO przechodzi na drugi artykuł, więc cena jednostki dzieli "
+                                + "się przez proporcję. Wszystkie przeniesienia w jednym wywołaniu. Wynik: stock = "
+                                + "stan z ostatniego raportu kartoteki, unitCostNet = po ile netto wyjdzie (średnio) "
+                                + "jednostka na plusie, warnings = co wygląda na pomyłkę.",
+                        object(Map.of("items", Map.of("type", "array", "description", "Przeniesienia", "items",
                                 object(Map.of("from", string("EAN albo ITM8 artykułu, z którego stan schodzi (minus)"),
                                         "from_quantity", number("Ile schodzi, dodatnia; puste = cały stan z kartoteki"),
-                                        "to", string("EAN albo ITM8 artykułu, który dostaje stan (plus)"),
-                                        "to_quantity", number("Ile wchodzi, dodatnia; puste = tyle samo (1:1)")),
-                                        "from", "to")), "print", bool("true tylko, gdy osoba napisała, że chce "
+                                        "to", string("Para: EAN albo ITM8 artykułu, który dostaje stan (plus); puste przy "
+                                                + "targets"),
+                                        "to_quantity", number("Para: ile wchodzi, dodatnia; puste = tyle samo (1:1)"),
+                                        "targets", Map.of("type", "array", "description", "Gratisy: wszystkie artykuły "
+                                                + "na plusie tego jednego przeniesienia, zamiast to i to_quantity; "
+                                                + "wymaga from_quantity", "items", object(Map.of(
+                                                        "code", string("EAN albo ITM8 artykułu na plusie"),
+                                                        "quantity", number("Ile wchodzi, dodatnia")),
+                                                        "code", "quantity"))),
+                                        "from")), "print", bool("true tylko, gdy osoba napisała, że chce "
                                         + "wydruk; normalnie bez wydruku")), "items"),
                         STORE, this::proposeStockTransfer),
                 new Tool("propose_article_delete",
@@ -1092,8 +1105,12 @@ public class AssistantTools {
             Call item = new Call(node, call.context);
             try {
                 String soldBy = item.text("sold_by");
-                SaleFixDraft draft = saleFixes.draft(call.storeId(), item.required("code"),
-                        soldBy == null || soldBy.isEmpty() ? null : soldBy.equals("weight"),
+                boolean block = item.flag("block");
+                if (block && item.flag("unblock")) {
+                    throw new ToolError("Podaj block albo unblock, nie oba");
+                }
+                SaleFixDraft draft = block ? saleFixes.block(call.storeId(), item.required("code"))
+                        : saleFixes.draft(call.storeId(), item.required("code"), soldBy == null || soldBy.isEmpty() ? null : soldBy.equals("weight"),
                         node.path("vat_percent").isNumber() ? node.path("vat_percent").intValue() : null,
                         item.flag("unblock"), item.flag("till_scale"));
                 boolean blocked = SaleFixService.blocked(draft);
@@ -1101,6 +1118,12 @@ public class AssistantTools {
                 if (!blocked) {
                     limit(proposals.size());
                     proposals.add(new AssistantSaleFixProposal(UUID.randomUUID(), draft, null));
+                }
+                if (block) {
+                    results.add(fields("shown", true, "itm8", draft.itm8(), "ean", draft.ean(), "name", draft.name(),
+                            "currentTillCode", draft.currentTillCode(), "tillCode", draft.tillCode(), "doubt",
+                            draft.doubt()));
+                    continue;
                 }
                 results.add(fields("shown", !blocked, "itm8", draft.itm8(), "ean", draft.ean(), "name", draft.name(),
                         "soldBy", draft.weighed() ? "weight" : "piece", "currentUnit", draft.currentUnit(),
@@ -1132,13 +1155,16 @@ public class AssistantTools {
             Call item = new Call(node, call.context);
             try {
                 StockTransferDraft draft = stockTransfers.draft(call.storeId(), item.required("from"),
-                        quantity(node, "from_quantity"), item.required("to"), quantity(node, "to_quantity"));
-                // Poprawiona ilość tej samej pary zastępuje wcześniejszą.
+                        quantity(node, "from_quantity"), transferTargets(item));
+                // Poprawione przeniesienie zastępuje wcześniejsze z tym samym artykułem na minusie i na plusie.
+                Set<String> plus = plusItm8(draft);
                 proposals.removeIf(other -> other.transfer().from().itm8().equals(draft.from().itm8())
-                        && other.transfer().to().itm8().equals(draft.to().itm8()));
+                        && !Collections.disjoint(plusItm8(other.transfer()), plus));
                 limit(proposals.size());
                 proposals.add(new AssistantTransferProposal(UUID.randomUUID(), draft, print, null));
                 results.add(fields("shown", true, "from", transferSide(draft.from()), "to", transferSide(draft.to()),
+                        "alsoTo", draft.others().isEmpty() ? null
+                                : draft.others().stream().map(AssistantTools::transferSide).toList(),
                         "valueNet", draft.value(), "unitCostNet", draft.unitCost(), "warnings",
                         draft.warnings().isEmpty() ? null : draft.warnings()));
             } catch (ToolError | ApiException e) {
@@ -1188,6 +1214,30 @@ public class AssistantTools {
         call.context.calls.add(new AssistantToolCall("propose_article_delete",
                 "Usunięcie artykułu: " + proposals.size()));
         return fields("items", results);
+    }
+
+    /** Para ({@code to}) albo gratisy ({@code targets}); oba naraz to błąd, żeby nic nie wypadło po cichu. */
+    private static List<StockTransferService.Target> transferTargets(Call item) {
+        JsonNode targets = item.args.path("targets");
+        if (!targets.isArray() || targets.isEmpty()) {
+            return List.of(new StockTransferService.Target(item.required("to"), quantity(item.args, "to_quantity")));
+        }
+        String to = item.text("to");
+        if (to != null && !to.isEmpty()) {
+            throw new ToolError("Podaj to albo targets, nie oba");
+        }
+        List<StockTransferService.Target> found = new ArrayList<>();
+        for (JsonNode node : targets) {
+            found.add(new StockTransferService.Target(new Call(node, item.context).required("code"),
+                    quantity(node, "quantity")));
+        }
+        return found;
+    }
+
+    private static Set<String> plusItm8(StockTransferDraft draft) {
+        Set<String> found = new LinkedHashSet<>(Set.of(draft.to().itm8()));
+        draft.others().forEach(side -> found.add(side.itm8()));
+        return found;
     }
 
     /** Brak = domyślna; wartość, która nie jest liczbą, to błąd, a nie cały stan. */

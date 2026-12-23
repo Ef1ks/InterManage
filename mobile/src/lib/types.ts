@@ -765,6 +765,8 @@ export type PluCard = {
 
 /** Przyjęcie dostaw (DeliveryResponse z backendu). */
 export type DeliveryKind = 'DOCUMENT' | 'COURIER'
+/** Tylko zwykła dostawa (`STANDARD`) idzie do wprowadzenia; reszta ma na komputerze własne zakładki. */
+export type DeliveryCategory = 'STANDARD' | 'COST' | 'FREE' | 'BASE'
 export type DeliveryPhotoKind = 'DOCUMENT' | 'PALLET' | 'PARCEL'
 export type DiscrepancyResolution = 'CORRECTION' | 'REDUCED_INVOICE'
 
@@ -773,6 +775,8 @@ export type DeliverySupplier = { id: string; code: string | null; name: string; 
 export type IntakeDelivery = {
   id: string
   kind: DeliveryKind
+  /** Brak: serwer sprzed kategorii. */
+  category?: DeliveryCategory
   status: 'NEW' | 'CONFIRMED' | 'CANCELLED'
   supplier: DeliverySupplier | null
   supplierName: string | null

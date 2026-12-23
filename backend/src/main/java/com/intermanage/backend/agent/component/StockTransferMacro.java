@@ -19,7 +19,7 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * kłopot z PDF-em nie podważał przeniesienia.
  *
  * <p>Mercalys przenosi wartość FIFO artykułów na minusie na artykuły na plusie tej samej operacji, więc pary z asystenta
- * idą osobnymi operacjami. Operacja to {@value #STEPS} kroki ({@link MacroSteps}): wpisanie (do pytania „Czy chcesz
+ * idą osobnymi operacjami, a gratisy (jeden na minusie, kilka na plusie) jedną. Operacja to {@value #STEPS} kroki ({@link MacroSteps}): wpisanie (do pytania „Czy chcesz
  * zmienić stan…”) i potwierdzenie. Puszczona drugi raz przeniosłaby stan podwójnie, więc po błędzie w drugim kroku nie
  * wiadomo, czy stan się zmienił ({@link #progress}).
  */

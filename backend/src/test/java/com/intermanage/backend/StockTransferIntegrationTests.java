@@ -177,6 +177,39 @@ class StockTransferIntegrationTests {
         assertThat(macro(id)).contains("PDFPRINTALL|").doesNotContain("WEBCLICK|Les Mousquetaires|Non");
     }
 
+    /** Gratisy: jeden artykuł na minus i kilka na plus w jednym przesunięciu, a nie osobne pary. */
+    @Test
+    void gratisIsOneTransferWithManyTargets() throws Exception {
+        String reply = propose("{\"from\":\"6745431\",\"from_quantity\":1,\"targets\":["
+                + "{\"code\":\"61462142\",\"quantity\":10},{\"code\":\"5900000000002\",\"quantity\":30}]}")
+                .andExpect(jsonPath("$.answer.transferProposals", hasSize(1)))
+                .andExpect(jsonPath(TRANSFER + "to.quantity").value(10))
+                .andExpect(jsonPath(TRANSFER + "others", hasSize(1)))
+                .andExpect(jsonPath(TRANSFER + "others[0].itm8").value(OTHER))
+                .andExpect(jsonPath(TRANSFER + "unitCost").value(2.5))
+                .andExpect(jsonPath(TRANSFER + "warnings", hasSize(0)))
+                .andReturn().getResponse().getContentAsString();
+        String item = ordered(reply, 0);
+        String id = JsonPath.read(create(owner, "[" + item.substring(0, item.length() - 1)
+                + ",\"others\":[{\"code\":\"" + OTHER + "\",\"quantity\":30}]}]").andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines", hasSize(1))).andReturn().getResponse().getContentAsString(), "$.id");
+        for (int round = 0; round < 2; round++) {
+            assertThat(macro(id)).containsSubsequence("^a5901752110083{Enter}", "^a-1{Enter}",
+                    "^a5900000000001{Enter}", "^a10{Enter}", "^a5900000000002{Enter}", "^a30{Enter}",
+                    "btnB4_TranfertStock_LnkBouton").containsOnlyOnce("btnB4_TranfertStock_LnkBouton");
+            finish(id, "FAILED", 0);
+            act(id, "retry").andExpect(jsonPath("$.status").value("WAITING"));
+        }
+        // Bez ilości przy którymś artykule, z powtórzonym albo z tym samym po obu stronach: bez propozycji.
+        propose("{\"from\":\"6745431\",\"targets\":[{\"code\":\"61462142\",\"quantity\":1},"
+                        + "{\"code\":\"61462143\",\"quantity\":1}]}",
+                "{\"from\":\"6745431\",\"from_quantity\":1,\"targets\":[{\"code\":\"61462142\",\"quantity\":1},"
+                        + "{\"code\":\"5900000000001\",\"quantity\":1}]}",
+                "{\"from\":\"6745431\",\"from_quantity\":1,\"targets\":[{\"code\":\"61462142\",\"quantity\":1},"
+                        + "{\"code\":\"6745431\",\"quantity\":1}]}")
+                .andExpect(jsonPath("$.answer.transferProposals", hasSize(0)));
+    }
+
     @Test
     void wrongPairsAreRefused() throws Exception {
         propose("{\"from\":\"6745431\",\"to\":\"5901752110083\"}", "{\"from\":\"61462143\",\"to\":\"61462142\"}",

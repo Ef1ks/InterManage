@@ -25,6 +25,7 @@ import {
 import { dateTime } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
 import type {
+  DeliveryCategory,
   DeliveryKind,
   DeliveryPhotoKind,
   DeliverySupplier,
@@ -37,6 +38,13 @@ const STATUS: Record<IntakeDelivery['status'], { label: string; tone: BadgeTone 
   CONFIRMED: { label: 'Potwierdzona', tone: 'ok' },
   CANCELLED: { label: 'Anulowana', tone: 'neutral' },
 }
+
+const CATEGORIES: { value: DeliveryCategory; label: string }[] = [
+  { value: 'STANDARD', label: 'Zwykła' },
+  { value: 'COST', label: 'Kosztowe' },
+  { value: 'FREE', label: 'Gratis' },
+  { value: 'BASE', label: 'Baza' },
+]
 
 const PHOTO_LABEL: Record<DeliveryPhotoKind, { title: string; first: string; next: string }> = {
   DOCUMENT: { title: 'Dokument', first: 'Zdjęcie dokumentu', next: 'Kolejna strona' },
@@ -154,6 +162,9 @@ export default function DeliveryIntakeScreen() {
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 <Badge tone={STATUS[delivery.status].tone}>{STATUS[delivery.status].label}</Badge>
+                {delivery.category && delivery.category !== 'STANDARD' ? (
+                  <Badge tone="neutral">{CATEGORIES.find((item) => item.value === delivery.category)?.label}</Badge>
+                ) : null}
                 {!delivery.quantitiesMatch ? <Badge tone="warn">Rozbieżność</Badge> : null}
                 {delivery.temperatureAlert ? <Badge tone="danger">Temperatura</Badge> : null}
               </View>
@@ -195,6 +206,7 @@ function DeliveryFormScreen({
   const scan = useScanDeliveryDocument(storeId)
   const suppliers = useSuppliers(storeId)
   const [kind, setKind] = useState<DeliveryKind>('DOCUMENT')
+  const [category, setCategory] = useState<DeliveryCategory>('STANDARD')
   const [photos, setPhotos] = useState<DeliveryPhoto[]>([])
   const [supplier, setSupplier] = useState<DeliverySupplier | null>(null)
   const [recognized, setRecognized] = useState(false)
@@ -329,6 +341,7 @@ function DeliveryFormScreen({
     if (chilledValue === undefined || frozenValue === undefined) return setError('Temperatura od -40 do 30 °C.')
     const form: DeliveryForm = {
       kind,
+      category,
       supplierId: supplier?.id ?? null,
       supplierName: supplier ? null : supplierName.trim() || null,
       supplierNip: supplier ? null : supplierNip.replace(/[\s-]/g, '') || null,
@@ -367,6 +380,14 @@ function DeliveryFormScreen({
           value={kind}
           onChange={setKind}
         />
+
+        <Card>
+          <Text style={[styles.title, { color: t.text }]}>Kategoria</Text>
+          <Segmented options={CATEGORIES} value={category} onChange={setCategory} />
+          {category !== 'STANDARD' ? (
+            <Muted>Trafi do osobnej zakładki i nie pójdzie do wprowadzenia z faktury.</Muted>
+          ) : null}
+        </Card>
 
         <Card>
           <Text style={[styles.title, { color: t.text }]}>Zdjęcia</Text>

@@ -7219,6 +7219,8 @@ export type RawBatch = {
 /** Przyjęcie dostaw (DeliveryResponse). `status`: NEW, CONFIRMED albo CANCELLED (anulowana, da się przywrócić). */
 /** `INVOICE`: bez zgłoszenia, dostawę utworzyła faktura z KSeF dostawcy „z faktur” (piekarnia). */
 export type DeliveryKind = 'DOCUMENT' | 'COURIER' | 'INVOICE'
+/** Tylko zwykła dostawa (`STANDARD`) idzie do wprowadzenia; reszta ma własne zakładki. */
+export type DeliveryCategory = 'STANDARD' | 'COST' | 'FREE' | 'BASE'
 export type DeliveryStatus = 'NEW' | 'CONFIRMED' | 'CANCELLED'
 export type DeliveryPhotoKind = 'DOCUMENT' | 'PALLET' | 'PARCEL'
 export type DiscrepancyResolution = 'CORRECTION' | 'REDUCED_INVOICE'
@@ -7226,6 +7228,7 @@ export type DiscrepancyResolution = 'CORRECTION' | 'REDUCED_INVOICE'
 export type IntakeDelivery = {
   id: string
   kind: DeliveryKind
+  category: DeliveryCategory
   status: DeliveryStatus
   supplier: { id: string; code: string | null; name: string; nip: string | null } | null
   supplierName: string | null
@@ -7318,14 +7321,22 @@ export type DeliveryDuplicate = {
 }
 
 /** Zakładka listy „Nowe dostawy”. */
-export type DeliveryView = 'NEW' | 'OPEN' | 'ENTERED' | 'CANCELLED'
+export type DeliveryView = 'NEW' | 'OPEN' | 'ENTERED' | 'COST' | 'FREE' | 'BASE' | 'CANCELLED'
 
 /** Strona listy „Nowe dostawy” z liczbami dostaw w zakładkach przy tych samych filtrach. */
 export type DeliveryPage = {
   deliveries: IntakeDelivery[]
   page: number
   hasMore: boolean
-  counts: { newCount: number; open: number; entered: number; cancelled: number }
+  counts: {
+    newCount: number
+    open: number
+    entered: number
+    cost: number
+    free: number
+    base: number
+    cancelled: number
+  }
 }
 
 export type DeliveryInvoiceCandidate = {

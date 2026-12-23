@@ -42,10 +42,14 @@ type TransferSide = {
   quantity: number
 }
 
-/** `from` schodzi na minus, `to` dostaje plus; `unitCost`: po ile netto wyjdzie jednostka `to`. */
+/**
+ * `from` schodzi na minus, `to` dostaje plus, `others`: kolejne na plusie w tym samym przesunięciu (gratisy).
+ * `unitCost`: po ile netto wyjdzie średnio jednostka na plusie.
+ */
 export type TransferDraft = {
   from: TransferSide
   to: TransferSide
+  others: TransferSide[]
   value: number | null
   unitCost: number | null
   warnings: string[]
@@ -72,12 +76,13 @@ function useTransferActions(storeId: string) {
       api<TransferRequest>(path(storeId), {
         method: 'POST',
         json: {
-          items: proposals.map(({ id, transfer: { from, to } }) => ({
+          items: proposals.map(({ id, transfer: { from, to, others } }) => ({
             proposalId: id,
             from: from.itm8,
             fromQuantity: from.quantity,
             to: to.itm8,
             toQuantity: to.quantity,
+            others: others.map(({ itm8, quantity }) => ({ code: itm8, quantity })),
           })),
           print: withPrint(proposals),
         },
@@ -138,15 +143,20 @@ function Side({ side, sign }: { side: TransferSide; sign: '−' | '+' }) {
 }
 
 function TransferPair({ transfer }: { transfer: TransferDraft }) {
-  const { from, to, value, unitCost, warnings } = transfer
+  const { from, to, others, value, unitCost, warnings } = transfer
   return (
     <>
       <Side side={from} sign="−" />
       <ArrowDownIcon aria-hidden className="my-1 ml-6 size-4 text-muted-foreground" />
-      <Side side={to} sign="+" />
+      <div className="grid gap-2">
+        {[to, ...others].map((side) => (
+          <Side key={side.itm8} side={side} sign="+" />
+        ))}
+      </div>
       {value !== null && unitCost !== null && (
         <p className="mt-2 text-sm">
-          Wartość ok. {money(value)} netto, jednostka wyjdzie po ok. <strong>{money(unitCost)}</strong>.
+          Wartość ok. {money(value)} netto, jednostka wyjdzie {others.length > 0 && 'średnio '}po ok.{' '}
+          <strong>{money(unitCost)}</strong>.
         </p>
       )}
       {warnings.map((warning) => (

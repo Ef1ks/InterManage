@@ -25,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.auth.security.AppUserPrincipal;
 import com.intermanage.backend.intake.component.TemperatureRegisterPdf;
+import com.intermanage.backend.intake.dto.DeliveryCategoryRequest;
 import com.intermanage.backend.intake.dto.DeliveryPage;
 import com.intermanage.backend.intake.dto.DeliveryPhotoResponse;
 import com.intermanage.backend.intake.dto.DeliveryRequest;
@@ -71,8 +72,8 @@ public class DeliveryIntakeController {
     }
 
     /**
-     * Lista „Nowe dostawy” po stronach z filtrami: {@code view} NEW, OPEN, ENTERED, CANCELLED; {@code stage} tylko w
-     * OPEN (WAITING_INVOICE, READY, PREVIEW, IN_PROGRESS, PROBLEM).
+     * Lista „Nowe dostawy” po stronach z filtrami: {@code view} NEW, OPEN, ENTERED, COST, FREE, BASE, CANCELLED;
+     * {@code stage} tylko w OPEN (WAITING_INVOICE, READY, PREVIEW, IN_PROGRESS, PROBLEM).
      */
     @GetMapping("/page")
     @PreAuthorize(VIEW)
@@ -124,6 +125,18 @@ public class DeliveryIntakeController {
     public DeliveryResponse confirm(@PathVariable UUID storeId, @PathVariable UUID id,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         return service.confirm(storeId, id, principal);
+    }
+
+    /** Przeniesienie do innej kategorii; rozpoczęty podgląd wprowadzania znika, a dostawa w trakcie zapisu daje 409. */
+    @PutMapping("/{id}/category")
+    @PreAuthorize(EDIT)
+    public DeliveryResponse category(@PathVariable UUID storeId, @PathVariable UUID id,
+            @Valid @RequestBody DeliveryCategoryRequest request, @AuthenticationPrincipal AppUserPrincipal principal) {
+        if (!service.changesCategory(storeId, id, request.category())) {
+            return service.get(storeId, id, principal);
+        }
+        entries.reset(storeId, id, principal.getId());
+        return service.categorize(storeId, id, request.category(), principal);
     }
 
     /** Anulowanie (usunięcie z „Przywróć”); dostawa w trakcie wprowadzania traci je całe, wprowadzona zostaje (409). */

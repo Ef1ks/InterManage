@@ -250,6 +250,9 @@ public class DeliveryEntryService {
     public EntryState propose(UUID storeId, UUID deliveryId, UUID userId) {
         Start start = transaction.execute(status -> {
             Delivery delivery = load(storeId, deliveryId);
+            if (!delivery.isForEntry()) {
+                throw ApiException.conflict("Ta dostawa nie jest do wprowadzenia. Przenieś ją najpierw do zwykłych");
+            }
             String stage = DeliveryProgressService.stage(delivery, delivery.getKsefInvoiceId() != null
                     && !progress.entered(storeId, List.of(delivery.getKsefInvoiceId())).isEmpty());
             switch (stage) {

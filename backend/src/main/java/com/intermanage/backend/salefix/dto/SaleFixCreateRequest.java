@@ -15,8 +15,8 @@ public record SaleFixCreateRequest(
 
     /**
      * {@code weighed}: na wagę ({@code null} = według kartoteki), {@code vatPercent}: stawka podana przez osobę,
-     * {@code unblock}: osoba potwierdziła zdjęcie blokady, {@code tillScale}: towar z kodem 24 waży kasjer;
-     * puste = nie.
+     * {@code unblock}: osoba potwierdziła zdjęcie blokady, {@code tillScale}: towar z kodem 24 waży kasjer,
+     * {@code block}: tylko zablokować sprzedaż (Przejście na kasy 1); puste = nie.
      */
     public record Item(
             UUID proposalId,
@@ -24,6 +24,7 @@ public record SaleFixCreateRequest(
             Boolean weighed,
             Integer vatPercent,
             Boolean unblock,
-            Boolean tillScale) {
+            Boolean tillScale,
+            Boolean block) {
     }
 }

@@ -44,10 +44,12 @@ import com.intermanage.backend.intake.dto.DeliveryRequest;
 import com.intermanage.backend.intake.dto.DeliveryResponse;
 import com.intermanage.backend.intake.dto.DeliveryScanResponse;
 import com.intermanage.backend.intake.entity.Delivery;
+import com.intermanage.backend.intake.entity.DeliveryCategory;
 import com.intermanage.backend.intake.entity.DeliveryKind;
 import com.intermanage.backend.intake.entity.DeliveryPhoto;
 import com.intermanage.backend.intake.entity.DeliveryPhotoKind;
 import com.intermanage.backend.intake.entity.DeliveryStatus;
+import com.intermanage.backend.intake.entity.EntryState;
 import com.intermanage.backend.intake.mapper.DeliveryMapper;
 import com.intermanage.backend.intake.repository.DeliveryPhotoRepository;
 import com.intermanage.backend.intake.repository.DeliveryRepository;
@@ -78,7 +80,7 @@ public class DeliveryIntakeService {
     public static final BigDecimal FROZEN_MAX = new BigDecimal("-15");
     /** Dostaw na jednej stronie listy „Nowe dostawy” (karty ze zdjęciami są duże). */
     static final int PAGE_SIZE = 20;
-    static final Set<String> VIEWS = Set.of("NEW", "OPEN", "ENTERED", "CANCELLED");
+    static final Set<String> VIEWS = Set.of("NEW", "OPEN", "ENTERED", "COST", "FREE", "BASE", "CANCELLED");
     private static final Sort NEWEST = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
     private final DeliveryRepository deliveries;
@@ -215,6 +217,9 @@ public class DeliveryIntakeService {
         }
         Delivery delivery = new Delivery(request.id(), storeId, request.kind(),
                 users.getReferenceById(principal.getId()));
+        if (request.category() != null) {
+            delivery.categorize(request.category());
+        }
         delivery.supplier(supplier, supplier != null ? null : name, supplier != null ? null : nip,
                 supplier != null && Boolean.TRUE.equals(request.supplierRecognized()));
         delivery.document(blankToNull(request.documentNumber()), request.documentDate());
@@ -373,6 +378,9 @@ public class DeliveryIntakeService {
                 deliveries.count(common.and(DeliveryRepository.inView("NEW"))),
                 deliveries.count(common.and(DeliveryRepository.inView("OPEN"))),
                 deliveries.count(common.and(DeliveryRepository.inView("ENTERED"))),
+                deliveries.count(common.and(DeliveryRepository.inView("COST"))),
+                deliveries.count(common.and(DeliveryRepository.inView("FREE"))),
+                deliveries.count(common.and(DeliveryRepository.inView("BASE"))),
                 deliveries.count(common.and(DeliveryRepository.inView("CANCELLED"))));
         return new DeliveryPage(responses(found.getContent(), principal), number, found.hasNext(), counts);
     }
@@ -400,6 +408,38 @@ public class DeliveryIntakeService {
         }
         delivery.confirm(users.getReferenceById(principal.getId()), Instant.now());
         events.publishEvent(new DeliveryConfirmed(storeId, id));
+        return response(delivery, photos.findByDeliveries(List.of(id)), principal);
+    }
+
+    /**
+     * Czy dostawa zmieni kategorię ({@code false}: już w niej jest). Anulowaną trzeba najpierw przywrócić, a dostawa w
+     * trakcie zapisu albo wprowadzona zostaje, bo jej faktura może już być w programie sklepu.
+     */
+    @Transactional(readOnly = true)
+    public boolean changesCategory(UUID storeId, UUID id, DeliveryCategory category) {
+        testStore(storeId);
+        Delivery delivery = load(storeId, id);
+        if (delivery.isCancelled()) {
+            throw ApiException.conflict("Dostawa jest anulowana. Przywróć ją, żeby zmienić kategorię");
+        }
+        EntryState state = delivery.getEntryState();
+        if (state == EntryState.ENTERED) {
+            throw ApiException.conflict("Dostawa jest już wprowadzona. Kategorii nie da się zmienić");
+        }
+        if (state == EntryState.SAVING || state == EntryState.CLOSING) {
+            throw ApiException.conflict("Dostawa jest właśnie wprowadzana. Zresetuj wprowadzanie, żeby zmienić kategorię");
+        }
+        return delivery.getCategory() != category;
+    }
+
+    /** Zmiana kategorii; potwierdzona dostawa, która wraca do zwykłych, od razu szuka faktury. */
+    @Transactional
+    public DeliveryResponse categorize(UUID storeId, UUID id, DeliveryCategory category, AppUserPrincipal principal) {
+        Delivery delivery = load(storeId, id);
+        delivery.categorize(category);
+        if (delivery.isForEntry() && delivery.getStatus() == DeliveryStatus.CONFIRMED) {
+            events.publishEvent(new DeliveryConfirmed(storeId, id));
+        }
         return response(delivery, photos.findByDeliveries(List.of(id)), principal);
     }
 

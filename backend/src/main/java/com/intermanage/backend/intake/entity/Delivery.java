@@ -40,6 +40,10 @@ public class Delivery {
     @Column(nullable = false, length = 20)
     private DeliveryKind kind;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private DeliveryCategory category = DeliveryCategory.STANDARD;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "supplier_id")
     private Supplier supplier;
@@ -217,6 +221,15 @@ public class Delivery {
         this.frozenTemperature = frozen;
     }
 
+    public void categorize(DeliveryCategory category) {
+        this.category = category;
+    }
+
+    /** Tylko zwykła dostawa dostaje fakturę i wprowadzanie; kosztowa, gratis i z bazy czekają we własnych zakładkach. */
+    public boolean isForEntry() {
+        return category == DeliveryCategory.STANDARD;
+    }
+
     public void confirm(AppUser by, Instant at) {
         this.status = DeliveryStatus.CONFIRMED;
         this.confirmedBy = by;
@@ -247,6 +260,10 @@ public class Delivery {
 
     public DeliveryKind getKind() {
         return kind;
+    }
+
+    public DeliveryCategory getCategory() {
+        return category;
     }
 
     public Supplier getSupplier() {

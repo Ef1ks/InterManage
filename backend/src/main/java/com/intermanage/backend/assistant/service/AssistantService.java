@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -398,6 +399,11 @@ public class AssistantService {
         }
         for (AssistantSaleFixProposal proposal : withSaleFixes(storeId, saleFixProposals(message))) {
             SaleFixDraft fix = proposal.fix();
+            if (SaleFixService.blocks(fix)) {
+                text.append("\n[Pokazana propozycja: zablokowanie artykułu %s, ITM8 %s, Przejście na kasy 1; %s]"
+                        .formatted(fix.name(), fix.itm8(), state(fix, proposal.request(), answered)));
+                continue;
+            }
             text.append("\n[Pokazana propozycja: naprawa karty %s, ITM8 %s, %s, Przejście na kasy %s; %s]".formatted(
                     fix.name(), fix.itm8(), fix.weighed() ? "na wagę, Rodzaj sprz. tradycyjny"
                             : "na sztuki, Rodzaj sprz. samoobsługa", fix.tillCode(),
@@ -405,9 +411,11 @@ public class AssistantService {
         }
         for (AssistantTransferProposal proposal : withTransfers(storeId, transferProposals(message))) {
             StockTransferDraft transfer = proposal.transfer();
-            text.append("\n[Pokazana propozycja: przeniesienie stanu %s × %s (ITM8 %s) na %s × %s (ITM8 %s)%s; %s]".formatted(
+            text.append("\n[Pokazana propozycja: przeniesienie stanu %s × %s (ITM8 %s) na %s%s; %s]".formatted(
                     number(transfer.from().quantity()), transfer.from().name(), transfer.from().itm8(),
-                    number(transfer.to().quantity()), transfer.to().name(), transfer.to().itm8(),
+                    Stream.concat(Stream.of(transfer.to()), transfer.others().stream()).map(side -> "%s × %s (ITM8 %s)"
+                            .formatted(number(side.quantity()), side.name(), side.itm8()))
+                            .collect(Collectors.joining(", ")),
                     Boolean.TRUE.equals(proposal.print()) ? ", z wydrukiem" : "", state(proposal, answered)));
         }
         for (AssistantDeleteProposal proposal : withDeletions(storeId, deleteProposals(message))) {
@@ -841,14 +849,23 @@ public class AssistantService {
                 go kasjer. Towar z lady musi mieć w multikodach kod 24 i kod PLU: dla artykułów z noPluCode wywołaj w tej \
                 samej odpowiedzi także propose_plu_code i napisz, że bez tego waga nie przejdzie na kasę. Zatwierdza osoba, więc nie pisz, że karta \
                 jest poprawiona. Kod, którego w kartotece nie ma, to dopięcie kodu, a nie ta naprawa.
-                - „Przenieś stan z X na Y”, „przenieś 1 szt. tego na 20 szt. tego”, „rozbij karton”, „wrzuć gratis na \
-                stan”: znajdź oba artykuły i wywołaj propose_stock_transfer. from = artykuł, z którego stan schodzi na \
-                minus, to = artykuł, który dostaje plus; nigdy nie odwracaj kierunku. Przy kilku parach wszystkie w \
-                jednym wywołaniu. „Przenieś stan” bez ilości = puste from_quantity (cały stan z kartoteki). Bez proporcji \
+                - „Zablokuj artykuł”, „zablokuj sprzedaż”, „ustaw brak przejścia na kasy”, „przejście na kasy 1”: \
+                wywołaj propose_sale_fix z block = true, wszystkie artykuły w jednym wywołaniu. Makro wejdzie na karty i \
+                wpisze tylko Przejście na kasy 1, a potem wyśle zmiany na kasy. O powód nie pytaj; przy doubt napisz \
+                krótko, że towar jest na stanie albo się sprzedaje. Zatwierdza osoba, więc nie pisz, że artykuł jest \
+                zablokowany. „Odblokuj” to propose_sale_fix z unblock = true. Zablokowanie to nie usunięcie artykułu.
+                - „Przenieś stan z X na Y”, „przenieś 1 szt. tego na 20 szt. tego”, „rozbij karton”: \
+                znajdź oba artykuły i wywołaj propose_stock_transfer. from = artykuł, z którego stan schodzi na \
+                minus, to = artykuł, który dostaje plus; nigdy nie odwracaj kierunku. Przy kilku niezależnych parach \
+                wszystkie w jednym wywołaniu. „Przenieś stan” bez ilości = puste from_quantity (cały stan z kartoteki). Bez proporcji \
                 od osoby to_quantity zostaw puste (1:1). Gdy z nazw albo cen widać, że jeden artykuł to karton, a drugi \
                 sztuka, i osoba nie podała, ile sztuk, zapytaj; proporcji nie zgaduj. Mercalys przenosi wartość zakupu \
-                (FIFO): 1 karton za 100 zł na 20 szt. daje 5 zł za sztukę. Gratis to ten sam ruch: mała ilość na minus, a \
-                na plus tyle sztuk, ile przyszło. Napisz krótko, co z czego i ile, i po ile wyjdzie sztuka (unitCostNet), \
+                (FIFO): 1 karton za 100 zł na 20 szt. daje 5 zł za sztukę. \
+                Gratisy („zrób jako gratis”, „wrzuć gratis na stan”) to JEDNO przeniesienie: jeden artykuł na minus z \
+                from_quantity 1 (chyba że osoba poda inaczej), a wszystkie pozostałe na plus w targets, każdy ze swoją \
+                ilością, np. −1 jednego i +10, +10, +20 trzech innych. Nigdy nie rób z tego osobnych par i nie proponuj \
+                rozdzielenia; różne artykuły i ilości na plusie są w porządku, a niska cena sztuki przy gratisach też. \
+                Gdy osoba nie powiedziała, który artykuł idzie na minus, zapytaj raz. Napisz krótko, co z czego i ile, i po ile wyjdzie sztuka (unitCostNet), \
                 a przy warnings powiedz, co sprawdzić. Przeniesienie zatwierdza osoba przyciskiem „Tak, przenieś”, więc \
                 nie pisz, że stan jest przeniesiony. Przeniesienie jest bez wydruku; print = true tylko, gdy osoba \
                 napisze, że chce wydruk danych transakcji. O wydruk nie pytaj. To co innego niż przeniesienie kodu EAN (propose_code_link z move).

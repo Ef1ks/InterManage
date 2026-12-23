@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import com.intermanage.backend.intake.entity.DeliveryCategory;
 import com.intermanage.backend.intake.entity.DeliveryKind;
 import com.intermanage.backend.intake.entity.DeliveryPhotoKind;
 import com.intermanage.backend.intake.entity.DiscrepancyResolution;
@@ -19,6 +20,7 @@ import com.intermanage.backend.intake.entity.DiscrepancyResolution;
 public record DeliveryResponse(
         UUID id,
         DeliveryKind kind,
+        DeliveryCategory category,
         String status,
         SupplierRef supplier,
         String supplierName,

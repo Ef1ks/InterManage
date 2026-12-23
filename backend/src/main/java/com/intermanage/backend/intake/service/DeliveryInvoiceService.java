@@ -165,7 +165,7 @@ public class DeliveryInvoiceService {
      * od tego sprzedawcy (patrz {@link #byDateAllowed}). Inaczej czeka na ręczne przypięcie.
      */
     boolean match(Delivery delivery) {
-        if (delivery.getKsefInvoiceId() != null || delivery.isCancelled()
+        if (delivery.getKsefInvoiceId() != null || delivery.isCancelled() || !delivery.isForEntry()
                 || delivery.getEntryState() == EntryState.ENTERED) {
             return false;
         }
@@ -481,7 +481,7 @@ public class DeliveryInvoiceService {
         }
         return deliveries.findSince(delivery.getStoreId(), Instant.now().minus(LOOKBACK)).stream()
                 .filter(other -> !other.getId().equals(delivery.getId()))
-                .filter(other -> !other.isCancelled() && other.getKsefInvoiceId() == null)
+                .filter(other -> !other.isCancelled() && other.isForEntry() && other.getKsefInvoiceId() == null)
                 .filter(other -> sellerNip.equals(sellerNip(other)))
                 .noneMatch(other -> Math.abs(day(other).toEpochDay() - day.toEpochDay()) <= 2L * DAYS_CLOSE);
     }

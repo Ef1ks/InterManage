@@ -24,6 +24,13 @@ public final class DeliveryMessageText {
         String supplier = delivery.getSupplier() != null ? delivery.getSupplier().getName()
                 : delivery.getSupplierName();
         lines.add("*Dostawa przyjęta" + (supplier == null ? "" : ": " + supplier.replace("*", "").strip()) + "*");
+        switch (delivery.getCategory()) {
+            case COST -> lines.add("Dostawa kosztowa");
+            case FREE -> lines.add("Gratis");
+            case BASE -> lines.add("Dostawa z bazy");
+            case STANDARD -> {
+            }
+        }
         if (delivery.getDocumentNumber() != null) {
             lines.add("Dokument: " + delivery.getDocumentNumber() + (delivery.getDocumentDate() == null ? ""
                     : " z " + DAY.format(delivery.getDocumentDate())));

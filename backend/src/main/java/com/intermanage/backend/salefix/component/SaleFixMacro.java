@@ -24,7 +24,9 @@ import com.intermanage.backend.importguide.component.ReportSaveMacro;
  * wczytanej od nowa karcie. Na końcu „Kod EAN13” ({@link #multicodes}): kasa bierze jednostkę sprzedaży z multikodu,
  * więc towar na wagę ma tam mieć kg przy każdym kodzie, a na sztuki szt. Numeru sztuk w Mercalys nie znamy, więc makro
  * czyta go na początku z artykułu, który jest na sztuki ({@link #pieceUnit}). Przejście 1 (blokada) zmienia się tylko
- * przy {@link Item#unblock()}. Makro sprawdza pola przed zmianą, więc puszczone drugi raz niczego nie psuje. Na końcu oczekujące etykiety i ceny na kasy.
+ * przy {@link Item#unblock()}. Zablokowanie artykułu ({@link Item#blocks()}) wpisuje tylko Przejście na kasy 1.
+ * Makro sprawdza pola przed zmianą, więc puszczone drugi raz niczego nie psuje.
+ * Na końcu oczekujące etykiety i ceny na kasy.
  *
  * <p>Każdy artykuł zostawia w podsumowaniu linie {@code Ustawiono}, {@code Pominięto} albo {@code Bez zmian}
  * ({@link #outcomes}). Wyrażenia i opisy nie mogą mieć kreski {@code |}: rozdziela pola linii makra.
@@ -108,6 +110,11 @@ public final class SaleFixMacro {
     public record Item(String itm8, String ean, String name, boolean weighed, Integer saleType, Integer unitCode,
             BigDecimal netContent, int tillCode, List<Integer> tillAllowed, Integer vatCode, boolean unblock,
             List<String> codes) {
+
+        /** Blokada sprzedaży: samo Przejście na kasy 1, bez VAT-u, jednostek i multikodów. */
+        public boolean blocks() {
+            return tillCode == BLOCKED;
+        }
     }
 
     /** Artykuł, który w kartotece i w multikodach jest na sztuki: z niego makro czyta numer tej jednostki. */
@@ -210,14 +217,16 @@ public final class SaleFixMacro {
         out.addAll(openCard(item, "a-" + card, noCard));
 
         // VAT przed zapisem karty: z VAT-em 0 Mercalys może jej nie przyjąć.
-        out.add(web("WEBIFVALUE", CARD_VAT, ZERO, vatReady, CHECK_MS));
-        if (item.vatCode() == null) {
-            out.add(jump(vatReady, SKIPPED + card
-                    + ": kod VAT na karcie to 0, a stawki nie znamy, wpisz ją w taryfie sprzedaży"));
-        } else {
-            out.addAll(tariffVat(item, card, vatReady, noCard));
+        if (!item.blocks()) {
+            out.add(web("WEBIFVALUE", CARD_VAT, ZERO, vatReady, CHECK_MS));
+            if (item.vatCode() == null) {
+                out.add(jump(vatReady, SKIPPED + card
+                        + ": kod VAT na karcie to 0, a stawki nie znamy, wpisz ją w taryfie sprzedaży"));
+            } else {
+                out.addAll(tariffVat(item, card, vatReady, noCard));
+            }
+            out.add("LABEL|" + vatReady);
         }
-        out.add("LABEL|" + vatReady);
 
         if (type != null) {
             out.add(web("WEBIFVALUE", CARD_SALE_TYPE, is(type), edit, CHECK_MS));
@@ -308,7 +317,7 @@ public final class SaleFixMacro {
      */
     private static List<String> multicodes(Item item, String card, String clear,
             boolean pieceKnown) {
-        if (item.weighed() && (item.unitCode() == null || item.unitCode() != KG)) {
+        if (item.blocks() || item.weighed() && (item.unitCode() == null || item.unitCode() != KG)) {
             return List.of();
         }
         String noList = "brak-kodow-" + card;

@@ -8,7 +8,7 @@ import java.util.List;
  */
 public record DeliveryPage(List<DeliveryResponse> deliveries, int page, boolean hasMore, Counts counts) {
 
-    /** Dostawy w zakładkach: do potwierdzenia, do wprowadzenia, wprowadzone, anulowane. */
-    public record Counts(long newCount, long open, long entered, long cancelled) {
+    /** Dostawy w zakładkach: do potwierdzenia, do wprowadzenia, wprowadzone, kosztowe, gratisy, z bazy, anulowane. */
+    public record Counts(long newCount, long open, long entered, long cost, long free, long base, long cancelled) {
     }
 }
