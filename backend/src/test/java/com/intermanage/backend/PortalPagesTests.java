@@ -56,6 +56,10 @@ class PortalPagesTests {
                 "https://www.grupamuszkieterow.pl/go.live.php?launch_modul=sowa&launch_modul_macro=imc-pdf&id=4040");
         assertThat(pages.nextProducePage(html, 0)).endsWith("/PL-H3408/imc/-/1/");
         assertThat(pages.nextProducePage(html, 1)).isNull();
+        // Portal oddaje link względny, pełny robi z niego dopiero przeglądarka przy zapisie strony.
+        assertThat(pages.nextProducePage(html.replace(PortalPages.BASE, ""), 0))
+                .isEqualTo(PortalPages.BASE + "go.live.php/PL-H3408/imc/-/1/");
+        assertThat(PortalPages.absolute("go.live.php/PL-H1/x.html")).isEqualTo(PortalPages.BASE + "go.live.php/PL-H1/x.html");
         assertThat(pages.sowaLoggedOut("<div class=\"sowa_login\"><input name=\"login\"></div>")).isTrue();
     }
 

@@ -29,7 +29,7 @@ const KIND_LABELS: Record<AgentMacroJob['kind'], string> = {
   REGULAR_PRICE: 'Ceny zwykłe artykułów w promocji (Kontrola cen zakupów świeżych, mięso z bazy)',
   PROTOCOL: 'Protokoły (likwidacje, potrzeby sklepu, MM…) z kolektora i ze strony',
   MARKDOWN: 'Przeceny z karty artykułu',
-  CODE_LINK: 'Dopięcie kodów z czatu asystenta',
+  CODE_LINK: 'Dopięcie kodów (asystent, przyjęcie dostaw)',
   SALE_FIX: 'Naprawa kart artykułów z czatu asystenta',
   STOCK_TRANSFER: 'Przeniesienie stanów (czat asystenta i Wprowadzanie danych)',
   BASE_CARDS: 'Kaucje i przejście na kasy z dostawy z bazy',

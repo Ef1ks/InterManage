@@ -13,7 +13,8 @@ import jakarta.validation.constraints.Size;
 /**
  * Akceptacja podglądu: zmiany człowieka w pozycjach (po {@code no}); pozycje bez wpisu zostają jak w podglądzie.
  * Każda zmiana liczy się do trafności automatu dla dostawcy. {@code name} i {@code brand} tylko dla nowego artykułu;
- * {@code depositCode} 0 = bez kaucji.
+ * {@code depositCode} 0 = bez kaucji. {@code sameArticle}: człowiek potwierdził, że nowy EAN to artykuł z kartoteki
+ * wskazany przez AI (bez tego taka pozycja nie przejdzie; nie liczy się jako zmiana).
  */
 public record EntryAcceptRequest(@NotNull @Size(max = 2000) List<@Valid LineEdit> lines) {
 
@@ -24,6 +25,7 @@ public record EntryAcceptRequest(@NotNull @Size(max = 2000) List<@Valid LineEdit
             @Min(1) @Max(1000) Integer packSize,
             @Size(max = 30, message = "Nazwa ma najwyżej 30 znaków") String name,
             @Size(max = 100) String brand,
-            @Min(0) @Max(999) Short depositCode) {
+            @Min(0) @Max(999) Short depositCode,
+            Boolean sameArticle) {
     }
 }

@@ -43,6 +43,22 @@ class ProductFileMacroTests {
         }
     }
 
+    /** Pytanie „Bieżące cadencier nie jest puste!” zasłania ekran Instalacja: „Tak” idzie, zanim makro czeka na ekran. */
+    @Test
+    void notEmptyCadencierIsConfirmedBeforeWaitingForScreen() {
+        List<String> lines = ProductFileMacro.build(List.of(
+                new ProductFileMacro.File("H:\\CAD\\CADBEZP-A.xls", "152", List.of()))).lines().toList();
+        String open = "WEBOPEN|Mercalys|mnTv_CADENCIER_CadencierDirect|mnTv_CADENCIER_ca-e010_InstallationDirect";
+
+        assertThat(lines.stream().filter(open::equals)).hasSize(4);
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).equals(open)) {
+                assertThat(lines.get(i + 1)).isEqualTo("WEBDIALOG|Les Mousquetaires|nie jest puste|Oui|3000");
+                assertThat(lines.get(i + 2)).startsWith("WEBIFSEEN|Mercalys|lstZ4_Fournisseur_TxtBox|instalacja-1-");
+            }
+        }
+    }
+
     /** Dostawcy bazy na Pochodz. 2 przed pierwszym plikiem i z powrotem na 1 po ostatnim, także po wznowieniu. */
     @Test
     void baseSuppliersChangeOriginAroundFiles() {

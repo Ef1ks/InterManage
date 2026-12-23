@@ -68,6 +68,7 @@ export function rowFromBaseLine(line: BaseDeliveryLine): DataEntryRow {
       requiredBestBefore: line.requiredBestBefore,
       shortDated: line.shortDated,
       regionCode: line.regionCode,
+      newScaleEan: line.newScaleEan,
     },
   }
   if (!line.product) return row
@@ -81,7 +82,12 @@ export function rowFromBaseLine(line: BaseDeliveryLine): DataEntryRow {
  * z EAN-em zmienionym w tabeli nie należy już do linii dokumentu.
  */
 export function withDeliveryProduct(row: DataEntryRow, line: BaseDeliveryLine | undefined): DataEntryRow {
-  if (!line || row.known === (line.product !== null)) return row
+  if (!line) return row
+  // Karta towaru na wagę założona plikiem: linia dalej nie ma artykułu, ale nie jest już nowa.
+  if (row.base && (row.base.newScaleEan ?? null) !== line.newScaleEan) {
+    row = { ...row, base: { ...row.base, newScaleEan: line.newScaleEan } }
+  }
+  if (row.known === (line.product !== null)) return row
   const ean = line.product?.catalogEan ?? line.ean ?? ''
   if (row.ean.replace(/^0+/, '') !== ean.replace(/^0+/, '')) return row
   return withCatalogProduct(row, line.product)
@@ -130,12 +136,22 @@ export function negativeMargin(row: DataEntryRow) {
 /**
  * Nowy artykuł do założenia w kartotece: nie ma go w kartotece i ma prawdziwy EAN. Kod wewnętrzny sklepu (EAN-13
  * zaczynający się od 2: towar ważony, etykiety z wagi) i linia bez EAN-u (stojaki, same zera) nie są nowymi
- * artykułami, tak jak w zestawieniu z Impeka.
+ * artykułami, tak jak w zestawieniu z Impeka. Wyjątek: towar na wagę, którego kodu sklep nie ma (`newScaleEan`
+ * z serwera).
  */
 export function isNewArticle(row: DataEntryRow) {
   if (row.known) return false
   const ean = row.ean.replace(/\D/g, '')
-  return ean.replace(/^0+/, '') !== '' && !(ean.length === 13 && ean.startsWith('2'))
+  if (ean.length === 13 && ean.startsWith('2')) {
+    return row.base?.newScaleEan != null && ean.startsWith(row.base.newScaleEan.slice(0, 7))
+  }
+  return ean.replace(/^0+/, '') !== ''
+}
+
+/** Wiersz do pliku nowych artykułów: towar na wagę dostaje kod karty (z zerami) i zawartość 1, bo cena jest za kg. */
+export function cardRow(row: DataEntryRow): DataEntryRow {
+  const ean = row.base?.newScaleEan
+  return ean && isNewArticle(row) ? { ...row, ean, eanChecked: ean, netContent: 1 } : row
 }
 
 /** Towar nie przyjechał: zamówione kartony, 0 przygotowanych. */
@@ -157,8 +173,13 @@ export function newArticlesBySupplier(delivery: BaseDelivery, tableRows: DataEnt
   for (const line of delivery.lines) {
     if (line.product || seen.has(line.itm8)) continue
     seen.add(line.itm8)
-    const row = fromTable.get(line.id) ?? rowFromBaseLine(line)
-    if (!isNewArticle(row)) continue
+    const found = withDeliveryProduct(fromTable.get(line.id) ?? rowFromBaseLine(line), line)
+    if (!isNewArticle(found)) continue
+    const row = cardRow(found)
+    if (row !== found) {
+      if (seen.has(row.ean)) continue
+      seen.add(row.ean)
+    }
     const key = supplierKey(line.supplierCode)
     groups.set(key, [...(groups.get(key) ?? []), row])
   }

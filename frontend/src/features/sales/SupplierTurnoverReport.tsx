@@ -20,6 +20,7 @@ import {
   ReportToolbar,
 } from '@/features/sales/report-layout'
 import { FilterGroup, StatTile } from '@/features/sales/report-parts'
+import { SupplierTaskFilesDialog } from '@/features/sales/SupplierTaskFilesDialog'
 import { TurnoverFileDialog } from '@/features/sales/TurnoverFileDialog'
 import { MODE_PARAMS, PeriodPicker, useReportParams, useReportPeriod } from '@/features/sales/report-period'
 import { dayCount, daysLabel, formatRange, type PeriodMode } from '@/features/sales/periods'
@@ -96,7 +97,12 @@ export function SupplierTurnoverReport({ storeId }: { storeId: string }) {
       <ReportHeader
         title="Obroty z dostawcami"
         freshness={overview.data && <ReportFreshness generatedAt={overview.data.documentsReportGeneratedAt} />}
-        actions={<TurnoverFileDialog storeId={storeId} />}
+        actions={
+          <>
+            <SupplierTaskFilesDialog storeId={storeId} />
+            <TurnoverFileDialog storeId={storeId} />
+          </>
+        }
       >
         Za ile netto kupiliśmy od dostawcy w każdym miesiącu, po nomenklaturze: przyjęcia PZ wg daty przyjęcia razem z
         przypiętymi do nich korektami. Zaznacz pozycje, żeby zsumować je na dole strony.

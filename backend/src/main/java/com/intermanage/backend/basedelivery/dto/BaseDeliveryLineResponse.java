@@ -13,6 +13,8 @@ import com.intermanage.backend.dataentry.dto.CatalogProduct;
  * przed {@code requiredBestBefore} (dzień dostawy + dni dla sklepu). {@code catalogDeposit} to kod kaucji
  * z kartoteki (60 szkło, 70 puszka, 80 PET, 1 butelka zwrotna, 0 bez kaucji). {@code tillBlocked}: artykuł
  * z kartoteki zablokowany na kasie (KASA = 1, „Brak przejścia do kasy”).
+ * {@code newScaleEan}: nowy towar na wagę (kod od 2, którego sklep nie ma pod żadnym artykułem ani szkicem) i EAN jego
+ * karty, z zerami w miejscu wagi; {@code null} przy każdym innym.
  */
 public record BaseDeliveryLineResponse(
         UUID id,
@@ -47,5 +49,6 @@ public record BaseDeliveryLineResponse(
         String cn,
         CatalogProduct product,
         Short catalogDeposit,
-        boolean tillBlocked) {
+        boolean tillBlocked,
+        String newScaleEan) {
 }

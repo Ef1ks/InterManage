@@ -995,4 +995,49 @@ public interface SaleRepository extends JpaRepository<Sale, Sale.Key> {
             group by s.itm8
             """, nativeQuery = true)
     List<LeafletDaySales> sumLeafletDaySales(UUID storeId, LocalDate dataFrom, LocalDate dataTo);
+
+    /** Dni ze sprzedażą artykułu w okresie ({@code p} / {@code c}) i najdłuższa przerwa w dniach. */
+    interface SalePresence {
+        String getPeriod();
+
+        String getItm8();
+
+        int getSaleDays();
+
+        int getLongestGap();
+    }
+
+    /**
+     * Jak często artykuły {@code itm8s} schodziły w obu okresach. Przerwa liczy się też od początku okresu do
+     * pierwszej i od ostatniej sprzedaży do końca. Artykuł bez sprzedaży w okresie nie ma w nim wiersza.
+     */
+    @Query(value = """
+            with days as (
+                select 'p' as period, s.itm8, s.sale_date, cast(:previousFrom as date) as date_from,
+                       cast(:previousTo as date) as date_to
+                from sales s
+                where s.store_id = :storeId and s.itm8 = any (cast(:itm8s as text[]))
+                  and s.sale_date between cast(:previousFrom as date) and cast(:previousTo as date)
+                group by s.itm8, s.sale_date
+                having sum(s.quantity) > 0
+                union all
+                select 'c', s.itm8, s.sale_date, cast(:currentFrom as date), cast(:currentTo as date)
+                from sales s
+                where s.store_id = :storeId and s.itm8 = any (cast(:itm8s as text[]))
+                  and s.sale_date between cast(:currentFrom as date) and cast(:currentTo as date)
+                group by s.itm8, s.sale_date
+                having sum(s.quantity) > 0
+            ), gaps as (
+                select period, itm8, sale_date, date_to,
+                       sale_date - coalesce(lag(sale_date) over (partition by period, itm8 order by sale_date),
+                                            date_from - 1) - 1 as gap
+                from days
+            )
+            select period, itm8, cast(count(*) as integer) as saleDays,
+                   greatest(max(gap), max(date_to) - max(sale_date)) as longestGap
+            from gaps
+            group by period, itm8
+            """, nativeQuery = true)
+    List<SalePresence> findSalePresence(UUID storeId, String[] itm8s, LocalDate previousFrom, LocalDate previousTo,
+            LocalDate currentFrom, LocalDate currentTo);
 }

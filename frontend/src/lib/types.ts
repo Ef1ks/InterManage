@@ -4073,8 +4073,10 @@ export type AiFeature =
   | 'LEAFLET_NAME_CHECK'
   | 'ASSISTANT'
   | 'PRODUCE_CALENDAR'
+  | 'ORDER_FORM_SCAN'
   | 'PRODUCE_LEAFLET'
   | 'PRICE_OPPORTUNITIES'
+  | 'DEPARTMENT_GROWTH'
   | 'OFFER_NOMENCLATURE'
 
 export type AiUsageFigures = {
@@ -4751,6 +4753,8 @@ export type BaseDeliveryLine = {
   catalogDeposit: number | null
   /** Artykuł z kartoteki zablokowany na kasie (KASA = 1, „Brak przejścia do kasy”). */
   tillBlocked: boolean
+  /** Nowy towar na wagę (kod od 2, którego sklep nie ma): EAN jego karty, z zerami w miejscu wagi. */
+  newScaleEan: string | null
 }
 
 export type BaseDelivery = {
@@ -5956,6 +5960,62 @@ export type TurnoverFileResult = {
   questions: TurnoverQuestion[]
   /** Któreś pytanie czeka na odpowiedź: pliku jeszcze nie pobieramy. */
   needsChoice: boolean
+}
+
+/** Lista zadań dostawców od właściciela (SupplierTaskListResponse.java), wspólna dla sklepów. */
+export type SupplierTaskList = {
+  id: string
+  fileName: string
+  createdAt: string
+  rows: { regionCode: string; taskName: string; supplierNumber: string; supplierName: string; nip: string }[]
+  /** Wiersze pominięte przy wgrywaniu, z powodem (tylko zaraz po wgraniu). */
+  skipped: string[]
+}
+
+export type SupplierTaskTarget = { supplierNumber: string; taskName: string }
+
+/** Do którego zadania doliczyć nomenklaturę dostawcy spoza listy; bez numeru i zadania = nie liczyć. */
+export type SupplierTaskAnswer = {
+  nip: string
+  supplierName: string
+  code: string
+  supplierNumber: string | null
+  taskName: string | null
+}
+
+export type SupplierTaskQuestion = {
+  nip: string
+  supplierName: string
+  /** Rejon, rodzina (rejon w kilku zadaniach dostawcy) albo '' = bez nomenklatury. */
+  code: string
+  codeName: string | null
+  amount: number
+  targets: SupplierTaskTarget[]
+  /** Jedyne zadanie dostawcy albo `null`, gdy ma ich kilka. */
+  suggestion: SupplierTaskTarget | null
+}
+
+export type SupplierTaskFile = {
+  supplierNumber: string
+  supplierName: string
+  fileName: string
+  /** Base64. */
+  content: string
+  rows: { taskName: string; months: (number | null)[]; total: number }[]
+  total: number
+}
+
+/** Pliki dostawców (SupplierTaskFilesResult.java); przy pytaniach `files` jest puste. */
+export type SupplierTaskFilesResult = {
+  year: number
+  month: number | null
+  files: SupplierTaskFile[]
+  total: number
+  archiveName: string | null
+  archive: string | null
+  questions: SupplierTaskQuestion[]
+  /** Zakup z odpowiedzią „nie liczyć”. */
+  excluded: { supplierName: string; code: string; codeName: string | null; amount: number }[]
 }
 
 /** Dostawca do kontroli strat w raporcie protokołów: własna grupa artykułów z kolorem z palety. */
@@ -7377,6 +7437,8 @@ export type EntryLineEdit = {
   brand?: string | null
   /** 0 = bez kaucji. */
   depositCode?: number | null
+  /** Potwierdzenie, że nowy EAN to artykuł z kartoteki wskazany przez AI. */
+  sameArticle?: boolean
 }
 
 export type IntakeSupplierSetting = {

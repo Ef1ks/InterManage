@@ -52,7 +52,7 @@ class BaseCardServiceTests {
     private static BaseDeliveryResponse delivery(CatalogProduct product) {
         BaseDeliveryLineResponse line = new BaseDeliveryLineResponse(UUID.randomUUID(), 1, "1", null, "61652855", EAN,
                 "7 UP 0.5L PET", null, null, "PLA", null, null, null, false, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, product, null, false);
+                null, null, null, null, null, null, null, null, null, product, null, false, null);
         return new BaseDeliveryResponse(UUID.randomUUID(), "09516050082", null, null, null, null, null, null,
                 List.of(), List.of(line));
     }

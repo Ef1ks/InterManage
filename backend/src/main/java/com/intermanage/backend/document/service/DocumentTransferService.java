@@ -99,7 +99,7 @@ public class DocumentTransferService {
         Document document = transfer(storeId, typeCode, documentId);
         Store target = stores.findById(targetStoreId).filter(Store::isActive)
                 .orElseThrow(() -> ApiException.badRequest("Wybrany sklep nie istnieje albo jest wyłączony"));
-        if (!partners.arePartners(storeId, targetStoreId)) {
+        if (!partners.arePartners(storeId, targetStoreId) && !stores.isSameCompany(storeId, targetStoreId)) {
             throw ApiException.badRequest(
                     "Dokument można wystawić tylko dla sklepu zaprzyjaźnionego (Ustawienia sklepu)");
         }

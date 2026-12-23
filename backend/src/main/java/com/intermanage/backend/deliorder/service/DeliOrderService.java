@@ -686,6 +686,60 @@ public class DeliOrderService {
         return deliOrderMapper.toResponse(order);
     }
 
+    /**
+     * Zamówienie zrealizowane przez MM z zeskanowanego formularza: {@code quantities} to ilości pozycji (0 = nie
+     * pojechała), {@code extras} towary dopisane na kartce (ITM8 → ilość). Zamówienie jest zrealizowane dopiero, gdy
+     * MM obejmuje wszystkie zamówione pozycje, bo działy skanuje się też osobno. Zwraca powód, dla którego zostało
+     * otwarte, albo {@code null}.
+     */
+    @Transactional
+    public String fulfillFromTransfer(UUID storeId, UUID orderId, Map<UUID, BigDecimal> quantities,
+            Map<String, BigDecimal> extras, UUID userId) {
+        DeliOrder order = loadIncoming(storeId, orderId);
+        ensureActive(order);
+        if (!order.getStatus().isOpen()) {
+            return "Zamówienie było już zrealizowane, jego ilości się nie zmieniły";
+        }
+        AppUser by = users.getReferenceById(userId);
+        order.markRead(by);
+        boolean complete = order.getItems().stream().allMatch(item -> quantities.containsKey(item.getId())
+                || item.getQuantity().signum() == 0);
+        if (!quantities.isEmpty()) {
+            applyQuantities(order, new CorrectDeliOrderRequest(quantities.entrySet().stream()
+                    .map(entry -> new CorrectDeliOrderRequest.Line(entry.getKey(), entry.getValue())).toList()), userId);
+        }
+        extras.forEach((itm8, quantity) -> addExtra(order, itm8, quantity, by));
+        if (!complete) {
+            return "Zamówienie zostało otwarte: MM nie obejmuje wszystkich jego pozycji";
+        }
+        order.markFulfilled(by);
+        return null;
+    }
+
+    private void addExtra(DeliOrder order, String itm8, BigDecimal quantity, AppUser by) {
+        UUID formStoreId = order.getFormStore().getId();
+        Product product = products.findByStoreIdAndItm8(formStoreId, itm8)
+                .orElseThrow(() -> ApiException.notFound("W kartotece nie ma artykułu " + itm8));
+        List<OrderSection> form = sections.findByStoreId(formStoreId);
+        for (OrderSection section : form) {
+            for (OrderCategory category : section.getCategories()) {
+                for (OrderCategoryProduct item : category.getProducts()) {
+                    if (item.getProduct().getId().equals(product.getId())) {
+                        ensureFits(item.getOrderUnit(), quantity, product.getName());
+                        order.addLaterItem(product, section.getName(), category.getName(), item.getOrderUnit(),
+                                quantity, by);
+                        return;
+                    }
+                }
+            }
+        }
+        String section = order.getItems().isEmpty() ? form.isEmpty() ? EXTRA_CATEGORY : form.getFirst().getName()
+                : order.getItems().getFirst().getSectionName();
+        OrderUnit unit = OrderUnit.defaultFor(product);
+        order.addLaterItem(product, section, EXTRA_CATEGORY, unit.accepts(quantity) ? unit : OrderUnit.KG, quantity,
+                by);
+    }
+
     /** Ile podpowiedzi dokumentów pokazujemy naraz przy przypinaniu. */
     private static final int DOCUMENT_CANDIDATES = 20;
 

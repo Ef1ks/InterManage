@@ -41,6 +41,10 @@ public final class ProduceSeason {
             new Span(MonthDay.of(11, 8), MonthDay.of(11, 12)),
             CHRISTMAS);
 
+    /** Ostatnie zakupy przed Wigilią (z Wigilią) i dni przed Wielkanocą, w których dzień tygodnia nie ma znaczenia. */
+    private static final Span CHRISTMAS_EVE = new Span(MonthDay.of(12, 21), MonthDay.of(12, 24));
+    private static final int EASTER_EVE = 3;
+
     private ProduceSeason() {
     }
 
@@ -52,6 +56,12 @@ public final class ProduceSeason {
     /** Czy dzień leży przy Bożym Narodzeniu albo Wielkanocy: zakupy zmieniają się wtedy co roku mocno i tak samo. */
     public static boolean isFeastSeason(LocalDate day) {
         return nearEaster(day) || CHRISTMAS.contains(day);
+    }
+
+    /** Czy to ostatnie zakupy przed świętami: o sprzedaży decyduje wtedy odległość od świąt, nie dzień tygodnia. */
+    public static boolean isFeastEve(LocalDate day) {
+        long toEaster = ChronoUnit.DAYS.between(day, ScheduleCalendar.easter(day.getYear()));
+        return CHRISTMAS_EVE.contains(day) || toEaster > 0 && toEaster <= EASTER_EVE;
     }
 
     private static boolean nearFixedHoliday(LocalDate day) {

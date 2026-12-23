@@ -146,11 +146,15 @@ public class PortalPages {
                 Integer.parseInt(matcher.group(group)));
     }
 
-    /** Następna strona listy IMC (link „następna »”, strony od 0) albo {@code null}. */
+    /**
+     * Następna strona listy IMC (link „następna »”, strony od 0) albo {@code null}. Adres składamy sami: przeglądarka
+     * zapisuje linki pełne, a portal może oddać względne.
+     */
     public String nextProducePage(String html, int current) {
-        for (Link link : links(html)) {
-            if (link.href().contains("/imc/-/") && producePageNumber(link.href()) == current + 1) {
-                return absolute(link.href());
+        Matcher page = PRODUCE_PAGE.matcher(html);
+        while (page.find()) {
+            if (Integer.parseInt(page.group(1)) == current + 1) {
+                return BASE + "go.live.php/PL-H3408/imc/-/" + (current + 1) + "/";
             }
         }
         return null;
@@ -235,7 +239,7 @@ public class PortalPages {
         if (value.startsWith("/")) {
             return "https://" + HOST + value;
         }
-        if (value.startsWith("PL-H") || value.startsWith("?")) {
+        if (value.startsWith("PL-H") || value.startsWith("go.live.php") || value.startsWith("?")) {
             return BASE + value;
         }
         return null;

@@ -27,8 +27,10 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
   LEAFLET_NAME_CHECK: 'Opracowanie gazetki: sprawdzanie artykułów',
   ASSISTANT: 'Asystent AI: pytania o sprzedaż i zakupy',
   PRODUCE_CALENDAR: 'Zamówienie warzyw: kalendarz sezonowości',
+  ORDER_FORM_SCAN: 'Asystent: skan formularza zamówienia',
   PRODUCE_LEAFLET: 'Zamówienie warzyw: zapowiedzi gazetki',
   PRICE_OPPORTUNITIES: 'Okazje cenowe: uzasadnienia',
+  DEPARTMENT_GROWTH: 'Działy na tle sklepu: wyjaśnienia',
   OFFER_NOMENCLATURE: 'Oferty hurtowni: podrodziny nowych towarów',
 }
 

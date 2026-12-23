@@ -169,6 +169,7 @@ public class DeliveryEntryService {
     private final InvoiceCloseMacroService closeMacro;
     private final ProductRepository products;
     private final ScaleCodeService scaleCodes;
+    private final ProductCodeLinkService codeLinks;
     private final AppUserRepository users;
     private final PushService push;
     private final DeliveryEntryAssistant assistant;
@@ -197,9 +198,11 @@ public class DeliveryEntryService {
             ProductRepository products, AppUserRepository users, PushService push, DeliveryEntryAssistant assistant,
             AgentMacroService macros, DepositKindRepository depositKinds, NomenclatureRepository nomenclatures,
             PurchaseHistory purchaseHistory, SubfamilyResolver subfamilyResolver, ScaleCodeService scaleCodes,
+            ProductCodeLinkService codeLinks,
             SupplierRepository suppliers, JsonMapper json, TransactionTemplate transaction) {
         this.suppliers = suppliers;
         this.scaleCodes = scaleCodes;
+        this.codeLinks = codeLinks;
         this.deliveries = deliveries;
         this.storeSettings = storeSettings;
         this.supplierSettings = supplierSettings;
@@ -886,6 +889,19 @@ public class DeliveryEntryService {
                 + product.itm8() + "): sprawdź, po zatwierdzeniu makro dopnie ten kod w Mercalys";
     }
 
+    /**
+     * Uwaga o nowym EAN-ie artykułu z kartoteki: po zatwierdzeniu dopisze go makro, a gdy nie może, uwaga mówi dlaczego.
+     * Artykuł czekający na raport kartoteki nie ma ITM8, więc dopina się po jego EAN-ie.
+     */
+    private String newEanFlag(UUID storeId, String newEan, CatalogProduct product, String articleEan, String source) {
+        String itm8 = product.itm8();
+        String obstacle = codeLinks.obstacle(storeId, itm8 != null ? itm8 : articleEan, newEan);
+        return "Nowy EAN " + newEan + " to " + source + "artykuł " + product.name()
+                + (itm8 == null ? "" : " (ITM8 " + itm8 + ")") + (obstacle == null
+                        ? ": po zatwierdzeniu makro dopisze ten kod w Mercalys"
+                        : ". Makro nie dopisze tego kodu: " + obstacle);
+    }
+
     /** Wzór kodu wagi producenta, z którym pozycja przyszła na fakturze, albo {@code null}. */
     private static String producerTemplate(EntryProposal.Line line) {
         String template = ScaleCode.producerTemplate(line.extraEan());
@@ -1240,7 +1256,7 @@ public class DeliveryEntryService {
     /**
      * Nowy EAN, który jest już w kartotece pod innym kodem: model wybiera z kandydatów ten sam towar, a cena sztuki musi
      * być podobna do ceny zakupu z kartoteki. Pozycja idzie wtedy na ten artykuł (EAN z kartoteki w pliku XML), kod z
-     * faktury zostaje przypięty u dostawcy, a do programu sklepu trzeba go dopisać jako kod artykułu.
+     * faktury zostaje przypięty u dostawcy, a do programu sklepu dopisuje go makro po zatwierdzeniu dostawy.
      */
     private void sameProducts(UUID storeId, List<Draft> drafts) {
         List<DeliveryEntryAssistant.LinkQuestion> questions = new ArrayList<>();
@@ -1301,8 +1317,7 @@ public class DeliveryEntryService {
                             + product.name() + " (ITM8 " + product.itm8() + "): przyjęty jako " + draft.pack
                             + " sztuk tego artykułu; jeśli zestaw idzie na sprzedaż w całości, dopisz ten kod"
                             + " w Mercalys z opakowaniem " + draft.pack
-                    : "Nowy EAN " + newEan + " to według AI artykuł " + product.name() + " (ITM8 "
-                            + product.itm8() + "): dopisz ten kod do artykułu w Mercalys (Kod EAN13 na karcie)");
+                    : newEanFlag(storeId, newEan, product, draft.ean, "według AI "));
         });
     }
 
@@ -1670,6 +1685,7 @@ public class DeliveryEntryService {
      */
     public void accept(UUID storeId, UUID deliveryId, EntryAcceptRequest request, UUID userId, boolean auto) {
         Map<String, String> producerCodes = new LinkedHashMap<>();
+        Map<String, String> newEans = new LinkedHashMap<>();
         if (!agents.enabled(storeId)) {
             throw ApiException.conflict("Sklep nie ma włączonego agenta, więc serwer nie zapisze pliku na komputerze "
                     + "sklepu. Wprowadź fakturę we Wprowadzaniu danych");
@@ -1695,6 +1711,11 @@ public class DeliveryEntryService {
                     changed++;
                 }
                 lines.add(next);
+                // Kod opakowania zbiorczego (liczba sztuk z podglądu albo wpisana) nie może trafić na kartę jak sztuka.
+                if (line.known() && !blank(line.extraEan()) && !ScaleCode.isProducerTemplate(line.extraEan())
+                        && single(line.packSize()) && single(next.packSize())) {
+                    newEans.put(line.extraEan(), line.itm8() != null ? line.itm8() : line.ean());
+                }
             }
             List<String> errors = new ArrayList<>();
             Set<String> subfamilies = lines.stream().anyMatch(line -> !line.known())
@@ -1705,6 +1726,9 @@ public class DeliveryEntryService {
             for (EntryProposal.Line line : lines) {
                 if (line.manual()) {
                     errors.add(line.no() + ". bez artykułu w kartotece");
+                } else if (matchedByAi(line) && (edits.get(line.no()) == null
+                        || !Boolean.TRUE.equals(edits.get(line.no()).sameArticle()))) {
+                    errors.add(line.no() + ". potwierdź, że to " + line.name() + ", albo dodaj nowy artykuł");
                 } else if (line.quantity() == null || line.unitNet() == null) {
                     errors.add(line.no() + ". bez ilości albo ceny");
                 } else if (!line.known() && blank(line.subfamilyCode())) {
@@ -1765,14 +1789,27 @@ public class DeliveryEntryService {
             // Status „wczytana” w oknie wczytywania faktur, jak po „Wczytaj do tabeli” we Wprowadzaniu danych.
             invoiceMarks.markLoaded(storeId, proposal.invoiceId(), userId);
         });
-        if (!producerCodes.isEmpty()) {
+        if (!producerCodes.isEmpty() || !newEans.isEmpty()) {
             try {
-                scaleCodes.linkFromDelivery(storeId, producerCodes, userId);
+                scaleCodes.linkFromDelivery(storeId, newEans, producerCodes, userId);
             } catch (RuntimeException e) {
                 // Dostawa jest już zatwierdzona: kod da się dopiąć później przez asystenta.
-                log.warn("Kody wagi producenta z dostawy {}", deliveryId, e);
+                log.warn("Nowe kody artykułów z dostawy {}", deliveryId, e);
             }
         }
+    }
+
+    /**
+     * Nowy EAN, który AI uznało za artykuł z kartoteki. Pomyłka wpisałaby kod złemu artykułowi w Mercalys (23.12.2026:
+     * ser w kubku uznany za ser w plastrach), więc człowiek potwierdza każdą taką pozycję osobno.
+     */
+    private static boolean matchedByAi(EntryProposal.Line line) {
+        return line.known() && !line.picked() && !blank(line.extraEan())
+                && !ScaleCode.isProducerTemplate(line.extraEan());
+    }
+
+    private static boolean single(Integer pack) {
+        return pack == null || pack <= 1;
     }
 
     private static EntryProposal.Line edited(EntryProposal.Line line, EntryAcceptRequest.LineEdit edit) {
@@ -2478,7 +2515,7 @@ public class DeliveryEntryService {
      * Artykuł pozycji wybrany przez człowieka w podglądzie (patrz {@link #changeable}): także zamiast źle połączonego
      * przez AI. Pozycja liczy się od nowa jak artykuł z kartoteki (opakowanie z ceny zakupu, uwagi, cena sugerowana,
      * kaucja), a przypięcie kodu dostawcy zapisuje się dopiero po zatwierdzeniu. Pozycja z EAN-em z faktury dostaje go
-     * jako nowy kod artykułu (do dopisania w programie sklepu). Gdy każda pozycja ma artykuł, dostawa przechodzi ze
+     * jako nowy kod artykułu (dopisze go makro po zatwierdzeniu). Gdy każda pozycja ma artykuł, dostawa przechodzi ze
      * stanu „ręcznie” do podglądu.
      */
     public void pickArticle(UUID storeId, UUID deliveryId, int lineNo, String itm8) {
@@ -2541,11 +2578,11 @@ public class DeliveryEntryService {
             List<String> flags = keptFlags(line);
             String extraEan = invoiceEan != null && !invoiceEan.equals(catalog.ean())
                     && !invoiceEan.equals(articleEan) ? invoiceEan : null;
+            String newEan = null;
             if (extraEan != null && template != null) {
                 flags.add(producerCodeFlag(template, catalog));
             } else if (extraEan != null) {
-                flags.add("Nowy EAN " + extraEan + " to artykuł " + catalog.name() + " (ITM8 " + catalog.itm8()
-                        + "): dopisz ten kod do artykułu w Mercalys (Kod EAN13 na karcie)");
+                newEan = extraEan;
             }
             List<EntryProposal.RecentPurchase> recent = catalog.itm8() == null ? List.of()
                     : purchaseHistory.recent(storeId, List.of(catalog.itm8())).getOrDefault(catalog.itm8(), List.of());
@@ -2582,6 +2619,12 @@ public class DeliveryEntryService {
                             .filter(flag -> flag.startsWith("Sztuk w opakowaniu") || flag.startsWith("Jednostka"))
                             .forEach(flags::add);
                 }
+            }
+            if (newEan != null) {
+                flags.add(pack != null && pack > 1
+                        ? "Nowy EAN " + newEan + " to artykuł " + catalog.name() + " po " + pack + " szt.: jeśli to kod"
+                                + " całego opakowania i tak się sprzedaje, dopisz go w Mercalys z opakowaniem " + pack
+                        : newEanFlag(storeId, newEan, catalog, articleEan, ""));
             }
             int divisor = pack == null ? 1 : pack;
             BigDecimal quantity = line.invoiceQuantity() == null ? null

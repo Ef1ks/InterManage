@@ -246,7 +246,9 @@ class AssistantIntegrationTests {
                 AssistantReports.Kind.DELIVERY_CHECK, "/raporty/za-niskie-marze?okres=7&anomalia=drozej",
                 AssistantReports.Kind.PROTOCOLS, "/raporty/protokoly?okres=wlasny&od=" + day + "&do="
                         + day.plusDays(1) + "&protokol=likwidacje&grupuj=artykul",
-                AssistantReports.Kind.PRICE_OPPORTUNITIES, "/raporty/okazje-cenowe?dni=60");
+                AssistantReports.Kind.PRICE_OPPORTUNITIES, "/raporty/okazje-cenowe?dni=60",
+                AssistantReports.Kind.DEPARTMENT_GROWTH, "/raporty/dzialy-na-tle-sklepu?okres=wlasny&od=" + day
+                        + "&do=" + day.plusDays(1));
         expected.forEach((kind, path) -> {
             AssistantReports.Opened opened = reports.open(store, user, request(kind));
             assertThat(opened.report().path()).isEqualTo(path);

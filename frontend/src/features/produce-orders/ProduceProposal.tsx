@@ -158,7 +158,7 @@ export function ProduceProposal({ storeId }: { storeId: string }) {
           <div className="border-t pt-4">
             <FilterSwitch
               label="Odejmuj stan magazynowy"
-              description="Ustawienie całego sklepu. Włącz dopiero, gdy stany warzyw się zgadzają. Propozycja odejmie wtedy towar, który doczeka dostawy, i doliczy zapas na lepszą sprzedaż: większy przy towarze trwałym, mniejszy przy rodzajach, które często wyrzucamy."
+              description="Ustawienie całego sklepu. Włącz dopiero, gdy stany warzyw się zgadzają. Propozycja odejmie wtedy towar, który doczeka dostawy, i doliczy zapas, żeby nie zabrakło: większy przed świętami, w promocji i przy towarze trwałym, mniejszy przy tym, co szybko się psuje."
               checked={settings.isPending ? settings.variables : data.useStock}
               onCheckedChange={(checked) =>
                 settings.mutate(checked, {

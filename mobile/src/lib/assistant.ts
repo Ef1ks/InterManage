@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, filePart, readStored, writeStored } from './api'
-import type { PickedImage } from './chat-images'
+import { transferNoteWorking, type AssistantTransferNotes } from './transfer-notes'
 
 // Typy jak w frontend/src/features/assistant (api, code-links, plu-codes, new-articles-api), tylko używane w telefonie.
 
@@ -190,11 +190,20 @@ export type AssistantTable = {
   total: AssistantCell[] | null
 }
 
+/** Plik do pytania: zdjęcie po zmniejszeniu albo skan PDF. */
+export type AssistantFile = { uri: string; name: string; type: string }
+
 export type AssistantMessage = {
   id: string
   role: 'USER' | 'ASSISTANT'
   content: string
   photos: string[]
+  /** Id skanów PDF przy pytaniu (brak w starszym serwerze). */
+  documents?: string[]
+  /** MM do innego sklepu: szkice, utworzone i lista do wycofania. */
+  transferNotes?: AssistantTransferNotes | null
+  /** Pytanie asystenta z odpowiedziami do kliknięcia; w treści odpowiedzi go nie ma. */
+  choice?: { question: string; options: string[] } | null
   articles: AssistantArticle[]
   codeProposals: CodeProposal[]
   articleProposals: ArticleProposal[]
@@ -222,7 +231,7 @@ type AssistantReply = {
 }
 
 /** Limity jak na serwerze. */
-export const MAX_PHOTOS = 4
+export const MAX_FILES = 10
 export const MAX_QUESTION = 2000
 
 /** Odpowiedź to kilka rund modelu i narzędzi, ze zdjęciami jeszcze odczyt etykiety. */
@@ -247,7 +256,8 @@ export const newArticleWorking = (article: NewArticle) =>
 const hasWork = (message: AssistantMessage) =>
   message.codeProposals.some(({ link }) => link && codeLinkWorking(link)) ||
   message.pluProposals.some(({ request }) => request && pluWorking(request)) ||
-  message.articleProposals.some(({ order }) => order && newArticleWorking(order))
+  message.articleProposals.some(({ order }) => order && newArticleWorking(order)) ||
+  !!message.transferNotes?.notes.some(transferNoteWorking)
 
 /** Starszy serwer nie zna wszystkich list; bez nich ekran by się wywrócił. */
 const complete = (message: AssistantMessage): AssistantMessage => ({
@@ -285,15 +295,15 @@ export function useAssistantConversation(storeId: string, id: string | null) {
 export function useAskAssistant(storeId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ photos, ...body }: { question: string; conversationId: string | null; photos: PickedImage[] }) => {
+    mutationFn: ({ files, ...body }: { question: string; conversationId: string | null; files: AssistantFile[] }) => {
       const url = `${path(storeId)}/ask`
-      if (photos.length === 0) {
+      if (files.length === 0) {
         return api<AssistantReply>(url, { method: 'POST', json: body, timeoutMs: ASK_TIMEOUT_MS })
       }
       const form = new FormData()
       form.append('question', body.question)
       if (body.conversationId) form.append('conversationId', body.conversationId)
-      photos.forEach((photo) => form.append('files', filePart(photo.uri, photo.name, photo.type)))
+      files.forEach((file) => form.append('files', filePart(file.uri, file.name, file.type)))
       return api<AssistantReply>(url, { method: 'POST', form, timeoutMs: ASK_TIMEOUT_MS })
     },
     onSuccess: ({ conversation, question, answer }) => {

@@ -1529,4 +1529,23 @@ public interface DocumentLineRepository extends JpaRepository<DocumentLine, UUID
             group by coalesce(l.supplierCode, d.supplierCode), l.nomenclatureCode""")
     List<SupplierPurchase> sumPurchaseBySupplierAndNomenclature(UUID storeId, Collection<DocumentType> types,
             LocalDateTime from, LocalDateTime to);
+
+    /** {@link SupplierPurchase} w jednym miesiącu (1-12). */
+    interface MonthlySupplierPurchase extends SupplierPurchase {
+        int getMonth();
+    }
+
+    /**
+     * Jak {@link #sumPurchaseBySupplierAndNomenclature}, z podziałem na miesiące; okres {@code [from, to)} mieści się w
+     * jednym roku.
+     */
+    @Query("""
+            select coalesce(l.supplierCode, d.supplierCode) as supplierCode, l.nomenclatureCode as nomenclatureCode,
+                   month(d.documentDate) as month, sum(l.purchaseValue) as purchaseValue
+            from DocumentLine l join l.document d
+            where d.store.id = :storeId and d.type in :types and d.errorMarkedAt is null
+              and d.documentDate >= :from and d.documentDate < :to and l.purchaseValue is not null
+            group by coalesce(l.supplierCode, d.supplierCode), l.nomenclatureCode, month(d.documentDate)""")
+    List<MonthlySupplierPurchase> sumMonthlyPurchaseBySupplierAndNomenclature(UUID storeId,
+            Collection<DocumentType> types, LocalDateTime from, LocalDateTime to);
 }

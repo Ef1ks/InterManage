@@ -618,7 +618,6 @@ public class ProduceOrderService {
             List<ProduceArticle> articles = own.articles().values().stream()
                     .filter(article -> key.equals(own.keys().get(article.itm8()))).toList();
             double sold = 0;
-            double net = 0;
             double cost = 0;
             double soldWithLosses = 0;
             double lossQuantity = 0;
@@ -627,7 +626,6 @@ public class ProduceOrderService {
                 ProduceSalesRepository.ArticleSales row = articleSales.get(article.itm8());
                 if (row != null) {
                     sold += row.getQuantity().doubleValue();
-                    net += row.getNet().doubleValue();
                     cost += row.getCost().doubleValue();
                     soldWithLosses += row.getLossPeriodQuantity().doubleValue();
                 }
@@ -657,8 +655,8 @@ public class ProduceOrderService {
                         .mapToDouble(article -> article.stock().multiply(article.factor()).doubleValue()).sum();
                 atDelivery = Math.max(Math.max(stock, 0) - soldBeforeDelivery(key, kind)
                         - dailyUse * beforeDays.size(), 0);
-                buffer = OrderQuantity.buffer(forecast.deviation(), coverDays.size(),
-                        sold > 0 ? (net - cost) / sold : 0, unitCost, lossShare, kind.getShelfLifeDays());
+                buffer = OrderQuantity.buffer(forecast.deviation(), coverDays.size(), kind.getShelfLifeDays(), expected,
+                        forecast.dailyNow());
                 quantity += buffer - atDelivery;
             }
             BigDecimal order = OrderQuantity.round(quantity, key.kilograms());

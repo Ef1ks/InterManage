@@ -45,6 +45,7 @@ import com.intermanage.backend.assistant.dto.AssistantSaleFixProposal;
 import com.intermanage.backend.assistant.dto.AssistantStatus;
 import com.intermanage.backend.assistant.dto.AssistantTable;
 import com.intermanage.backend.assistant.dto.AssistantToolCall;
+import com.intermanage.backend.assistant.dto.AssistantTransferNotes;
 import com.intermanage.backend.assistant.dto.AssistantTransferProposal;
 import com.intermanage.backend.assistant.entity.AssistantConversation;
 import com.intermanage.backend.assistant.entity.AssistantMessage;
@@ -72,6 +73,7 @@ import com.intermanage.backend.sales.service.SalesReportService;
 import com.intermanage.backend.stocktransfer.dto.StockTransferDraft;
 import com.intermanage.backend.stocktransfer.dto.StockTransferResponse;
 import com.intermanage.backend.stocktransfer.service.StockTransferService;
+import com.intermanage.backend.transfernote.service.TransferNoteService;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -139,6 +141,7 @@ public class AssistantService {
     private final PromotionRequestService promotionRequests;
     private final SaleFixService saleFixes;
     private final StockTransferService stockTransfers;
+    private final TransferNoteService transferNotes;
     private final AssistantConversationRepository conversations;
     private final AssistantMessageRepository messages;
     private final AssistantMapper mapper;
@@ -149,7 +152,7 @@ public class AssistantService {
             AssistantPhotos photos, AssistantPhotoRepository photoRepository, ProductCodeLinkService codeLinks,
             NewArticleService newArticles, PluCodeService pluCodeRequests,
             PromotionRequestService promotionRequests, SaleFixService saleFixes,
-            StockTransferService stockTransfers,
+            StockTransferService stockTransfers, TransferNoteService transferNotes,
             AssistantConversationRepository conversations, AssistantMessageRepository messages,
             AssistantMapper mapper, SalesReportService salesReports, JsonMapper json) {
         this.model = model;
@@ -163,6 +166,7 @@ public class AssistantService {
         this.promotionRequests = promotionRequests;
         this.saleFixes = saleFixes;
         this.stockTransfers = stockTransfers;
+        this.transferNotes = transferNotes;
         this.conversations = conversations;
         this.messages = messages;
         this.mapper = mapper;
@@ -187,7 +191,7 @@ public class AssistantService {
                 conversation.getId()).stream()
                 .map(message -> toResponse(storeId, message,
                         conversationPhotos.getOrDefault(message.getId(), List.of()).stream()
-                                .map(AssistantPhotoRepository.Summary::getId).toList()))
+                                .map(photo -> new Attachment(photo.getId(), photo.getContentType())).toList()))
                 .toList());
     }
 
@@ -280,12 +284,14 @@ public class AssistantService {
 
         AssistantConversation conversation = existing != null ? existing
                 : conversations.save(new AssistantConversation(storeId, principal.getId(),
-                        question.isEmpty() ? "Zdjęcie produktu" : question));
+                        !question.isEmpty() ? question
+                                : images.stream().allMatch(AssistantPhotos::isPdf) ? "Skan dokumentu"
+                                        : "Zdjęcie produktu"));
         conversation.touch();
         conversations.save(conversation);
         AssistantMessage asked = messages.save(
                 new AssistantMessage(conversation.getId(), AssistantRole.USER, question, null, null, null, null,
-                        null, null, null, null, null, null, null, null));
+                        null, null, null, null, null, null, null, null, null));
         List<UUID> photoIds = photos.save(asked.getId(), prepared, photoKeys);
         AssistantMessage answered = messages.save(new AssistantMessage(conversation.getId(), AssistantRole.ASSISTANT,
                 answer, cards.isEmpty() ? null : json.writeValueAsString(cards),
@@ -296,11 +302,18 @@ public class AssistantService {
                 context.promotions().isEmpty() ? null : json.writeValueAsString(context.promotions()),
                 context.saleFixes().isEmpty() ? null : json.writeValueAsString(context.saleFixes()),
                 context.transfers().isEmpty() ? null : json.writeValueAsString(context.transfers()),
+                context.transferNotes().isEmpty() && !context.transferList() ? null
+                        : json.writeValueAsString(new AssistantTransferNotes.Stored(
+                                List.copyOf(context.transferNotes()), context.transferList())),
                 context.choice() == null ? null : json.writeValueAsString(context.choice()),
                 context.reports().isEmpty() ? null : json.writeValueAsString(context.reports()),
                 context.tables().isEmpty() ? null : json.writeValueAsString(context.tables()),
                 summary == null ? null : Math.toIntExact(Math.min(summary.totalTokens(), Integer.MAX_VALUE))));
-        return new AssistantReply(mapper.toSummary(conversation), toResponse(storeId, asked, photoIds),
+        List<Attachment> attached = new ArrayList<>();
+        for (int i = 0; i < photoIds.size(); i++) {
+            attached.add(new Attachment(photoIds.get(i), prepared.get(i).photo().contentType()));
+        }
+        return new AssistantReply(mapper.toSummary(conversation), toResponse(storeId, asked, attached),
                 toResponse(storeId, answered, List.of()), summary);
     }
 
@@ -310,7 +323,9 @@ public class AssistantService {
         prepared.forEach(photo -> readings.add(photo.reading()));
         List<Map<String, Object>> parts = new ArrayList<>();
         parts.add(Map.of("text", withPhotos(question, readings)));
-        prepared.forEach(photo -> parts.add(GeminiAssistantPhotoReader.inline(photo.photo())));
+        // Skan PDF odczytuje dopiero narzędzie: w rozmowie szedłby do modelu przy każdej rundzie.
+        prepared.stream().filter(photo -> !AssistantPhotos.isPdf(photo.photo()))
+                .forEach(photo -> parts.add(GeminiAssistantPhotoReader.inline(photo.photo())));
         return Map.of("role", "user", "parts", parts);
     }
 
@@ -384,6 +399,15 @@ public class AssistantService {
                     number(transfer.to().quantity()), transfer.to().name(), transfer.to().itm8(),
                     state(proposal, answered)));
         }
+        AssistantTransferNotes shownNotes = transferNotes(storeId, message);
+        if (shownNotes != null) {
+            shownNotes.notes().forEach(note -> text.append("\n[").append(AssistantTools.describe(note))
+                    .append(answered.contains(AssistantQuestionKind.TRANSFER_NOTE) && note.status().equals("DRAFT")
+                            ? "; osoba odłożyła pytanie" : "").append(']'));
+            if (shownNotes.list()) {
+                text.append("\n[Otwarta lista MM do wycofania albo poprawy]");
+            }
+        }
         for (AssistantReport report : reports(message)) {
             text.append("\n[Otwarty raport: %s; filtry: %s; adres %s]".formatted(report.title(), report.details(),
                     report.path()));
@@ -397,6 +421,16 @@ public class AssistantService {
                     String.join(" / ", choice.options())));
         }
         return text.toString();
+    }
+
+    /** {@code null}, gdy odpowiedź nie dotyczy MM. */
+    private AssistantTransferNotes transferNotes(UUID storeId, AssistantMessage message) {
+        if (message.getTransferNotes() == null) {
+            return null;
+        }
+        AssistantTransferNotes.Stored stored = json.readValue(message.getTransferNotes(),
+                AssistantTransferNotes.Stored.class);
+        return new AssistantTransferNotes(transferNotes.all(storeId, stored.notes()), stored.list());
     }
 
     private static String notApproved(AssistantQuestionKind kind, Set<AssistantQuestionKind> answered) {
@@ -768,6 +802,32 @@ public class AssistantService {
                 na plus tyle sztuk, ile przyszło. Napisz krótko, co z czego i ile, i po ile wyjdzie sztuka (unitCostNet), \
                 a przy warnings powiedz, co sprawdzić. Przeniesienie zatwierdza osoba przyciskiem „Tak, przenieś”, więc \
                 nie pisz, że stan jest przeniesiony. To co innego niż przeniesienie kodu EAN (propose_code_link z move).
+                - MM (ruch międzymagazynowy, towar do innego sklepu) ze skanu: plik PDF albo zdjęcie wydrukowanego \
+                formularza zamówienia garmażu z ilościami długopisem odczytaj od razu przez read_order_forms, bez \
+                pytania, co z nim zrobić; nie szukaj wtedy kodów ze zdjęcia i nie przepisuj ilości sam. Powstaje szkic \
+                MM: jest po prawej, osoba sprawdza w nim ilości i wybiera artykuły. Napisz krótko: dla jakiego sklepu, \
+                do którego zamówienia pasuje (albo że trzeba je wybrać), ile pozycji, co dopisano długopisem i co \
+                sprawdzić (check). Przy pozycjach z candidates zapytaj, o który artykuł chodzi (przy jednej pozycji \
+                przez ask_choice „Czy … to …?”); po odpowiedzi wywołaj update_transfer_note z line i code. Artykułu nie \
+                zgaduj. Na końcu zawsze zapytaj, czy MM ma zawierać coś jeszcze; gdy tak, osoba podaje EAN-y i ilości.
+                - „Wystaw MM na sklep …: 5 kg kabanosów, 3 pasztety”, „zrób MM dla 09575: 5900… 3 szt.”: MM nie \
+                wymaga formularza ani zamówienia. Wywołaj raz update_transfer_note z pustym note, sklepem (numer albo \
+                nazwa) i wszystkimi towarami naraz: kod w code, a towar podany słowami w product, bez wcześniejszego \
+                find_articles. Odbiorcą może być tylko sklep z tym samym NIP-em; gdy narzędzie zwróci storesToChoose, \
+                zapytaj o sklep przez ask_choice i wywołaj narzędzie jeszcze raz z note i store. Pozycję z candidates \
+                wskazuje osoba, jak przy skanie; gdy candidates są puste, poszukaj przez find_articles innymi słowami \
+                i zapytaj, czy to ten artykuł. Ilość podaje się w jednostce artykułu (szt. albo kg): przy \
+                „kartonach” i „zgrzewkach” zapytaj, ile to sztuk. Wypisz krótko, co jest na MM i dla kogo, i zapytaj, \
+                czy to wszystko; na „tak, to wszystko” powiedz, żeby osoba nacisnęła „Utwórz MM”.
+                - Dopisanie do MM („dopisz jeszcze 5900… 3 szt.”): update_transfer_note z note = id szkicu z nawiasu \
+                [MM …]. Towar bez ilości: dopytaj o ilość. Podana ilość zastępuje obecną; „jeszcze 2” do artykułu, który już jest, zsumuj sam. MM tworzy \
+                osoba przyciskiem „Utwórz MM”: komputer sklepu wczyta ją w Mercalys i wydrukuje, a przy MM będą pliki \
+                do pobrania (protokół, Excel i XML, który drugi sklep wczyta przez „Wczytaj z XML”). Nie pisz, że MM \
+                jest utworzona, dopóki stan w nawiasie tego nie mówi.
+                - „Wycofaj MM”, „popraw MM”, „cofnij MM”, „za dużo wysłaliśmy na MM”: wywołaj show_transfer_notes. Po \
+                prawej stanie lista MM: osoba wybiera MM, zaznacza całą albo pozycje i wpisuje, ile ma zostać, a \
+                aplikacja robi MM na minus (przy zwiększeniu na plus). Napisz tylko, żeby wybrała MM z listy; ilości \
+                sam nie zmieniaj. Szkic, który nie jest jeszcze utworzony, poprawia się przez update_transfer_note.
                 - Pytanie o kod PLU („jaki PLU ma…”, „podaj PLU tych serów”, „jakie wyszły numery?”): podaj numer od \
                 razu, przy kilku artykułach listą „nazwa - PLU numer”. Numer jest w find_articles i article_details \
                 (pluCode, też świeżo założony) i przy propozycjach z tej rozmowy w nawiasie „stan”. Przy samym \
@@ -865,6 +925,9 @@ public class AssistantService {
                 purchase = tylko tańszy zakup). Odwrotne pytanie (cena odstrasza klientów, po podwyżce spadła \
                 sprzedaż, gdzie jesteśmy za drodzy): measure lower. Wynik ma fakty i uzasadnienie (note) wierszy: \
                 wyjaśnij 1-2 najlepsze pozycje z tych faktów, bez wymyślania innych powodów.
+                - Pytanie, dlaczego dział rośnie albo spada, który dział ciągnie sklep w górę albo w dół, co działa \
+                lepiej niż w innych sklepach: open_report z department_growth (bez okresu w pytaniu: bieżący miesiąc do \
+                wczoraj). Wyjaśnij przyczynę z facts i note, bez wymyślania innych powodów.
                 - Co zabrała, wzięła albo zużyła kuchnia (garmaż, produkcja, składniki do dań) to protokoły \
                 reprezentacji: sklep wydaje na nich kuchni towar ze sklepu. Takie pytanie to open_report z protocols i \
                 protocol = representation, nie likwidacje ani sprzedaż.
@@ -898,17 +961,26 @@ public class AssistantService {
                 .orElseThrow(() -> ApiException.notFound("Nie ma takiej rozmowy"));
     }
 
-    private AssistantMessageResponse toResponse(UUID storeId, AssistantMessage message, List<UUID> photoIds) {
+    /** Plik przy pytaniu: zdjęcie albo skan PDF. */
+    private record Attachment(UUID id, String contentType) {
+
+        boolean pdf() {
+            return AssistantPhotos.PDF.equals(contentType);
+        }
+    }
+
+    private AssistantMessageResponse toResponse(UUID storeId, AssistantMessage message, List<Attachment> files) {
         List<AssistantArticle> cards = message.getArticles() == null ? List.of()
                 : json.readValue(message.getArticles(), ARTICLES);
         List<AssistantToolCall> calls = message.getToolCalls() == null ? List.of()
                 : json.readValue(message.getToolCalls(), CALLS);
-        return mapper.toMessage(message, photoIds, cards,
+        return mapper.toMessage(message, files.stream().filter(file -> !file.pdf()).map(Attachment::id).toList(),
+                files.stream().filter(Attachment::pdf).map(Attachment::id).toList(), cards,
                 withLinks(storeId, message),
                 withOrders(storeId, newArticles(message)), withRequests(storeId, pluCodes(message)),
                 withPromotions(storeId, promotions(message)),
                 withSaleFixes(storeId, saleFixProposals(message)),
-                withTransfers(storeId, transferProposals(message)),
+                withTransfers(storeId, transferProposals(message)), transferNotes(storeId, message),
                 message.getChoice() == null ? null : json.readValue(message.getChoice(), AssistantChoice.class),
                 reports(message), tables(message), calls);
     }

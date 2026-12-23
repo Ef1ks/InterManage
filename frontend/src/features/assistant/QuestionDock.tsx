@@ -15,6 +15,7 @@ import { PromoQuestion } from './promotions'
 import { QuestionPanel } from './question-panel'
 import { SaleFixQuestion } from './sale-fixes'
 import { TransferQuestion } from './stock-transfers'
+import { TransferNoteQuestion } from './transfer-notes'
 
 /**
  * Pytania asystenta do kliknięcia, zawsze nad polem tekstu, niezależnie od przewinięcia rozmowy. Naraz jedno, od
@@ -25,12 +26,18 @@ export function QuestionDock({
   conversationId,
   questions,
   onAnswer,
+  onOpenNote,
+  onAddToNote,
 }: {
   storeId: string
   conversationId: string
   questions: PendingQuestion[]
   /** Kliknięta odpowiedź na pytanie z wyborem: idzie jako wiadomość osoby. */
   onAnswer: (text: string) => void
+  /** Otwiera MM obok rozmowy. */
+  onOpenNote: (id: string) => void
+  /** Osoba chce dopisać do MM: pole tekstu czeka na kody z ilościami. */
+  onAddToNote: () => void
 }) {
   const [position, setPosition] = useState(0)
   const answer = useAnswerQuestion(storeId, conversationId)
@@ -84,12 +91,14 @@ export function QuestionDock({
           </div>
         )}
         <Question
-          key={`${messageId}-${kind}`}
+          key={`${messageId}-${kind}-${question.kind === 'TRANSFER_NOTE' ? question.note.id : ''}`}
           storeId={storeId}
           question={question}
           onDecline={decline}
           onSettled={() => settle(true, false)}
           onAnswer={onAnswer}
+          onOpenNote={onOpenNote}
+          onAddToNote={onAddToNote}
         />
       </div>
     </div>
@@ -102,12 +111,16 @@ function Question({
   onDecline,
   onSettled,
   onAnswer,
+  onOpenNote,
+  onAddToNote,
 }: {
   storeId: string
   question: PendingQuestion
   onDecline: () => void
   onSettled: () => void
   onAnswer: (text: string) => void
+  onOpenNote: (id: string) => void
+  onAddToNote: () => void
 }) {
   switch (question.kind) {
     case 'CODES':
@@ -122,6 +135,16 @@ function Question({
       return <SaleFixQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
     case 'TRANSFER':
       return <TransferQuestion storeId={storeId} proposals={question.proposals} onDecline={onDecline} />
+    case 'TRANSFER_NOTE':
+      return (
+        <TransferNoteQuestion
+          storeId={storeId}
+          note={question.note}
+          onDecline={onDecline}
+          onOpen={() => onOpenNote(question.note.id)}
+          onAddMore={onAddToNote}
+        />
+      )
     case 'LABELS':
       return (
         <LabelsQuestion storeId={storeId} requests={question.requests} onDecline={onDecline} onCreated={onSettled} />
@@ -162,6 +185,11 @@ const DECLINED: { kind: QuestionKind; label: string; pending: (message: Assistan
     kind: 'TRANSFER',
     label: 'przeniesienie stanu',
     pending: (message) => message.transferProposals.some((proposal) => !proposal.request),
+  },
+  {
+    kind: 'TRANSFER_NOTE',
+    label: 'MM do innego sklepu',
+    pending: (message) => message.transferNotes?.notes.some(({ status }) => status === 'DRAFT') ?? false,
   },
   {
     kind: 'CODES',

@@ -31,8 +31,115 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    date: '2026-12-23',
+    changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Obroty z dostawcami',
+        text: '„Pliki dla dostawców”: program przygotowuje plik z zakupem netto po miesiącach dla każdego dostawcy z listy zadań, za cały rok albo jeden miesiąc. O nomenklaturę spoza listy pyta raz i zapamiętuje odpowiedź.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Ustawienia',
+        text: 'Właściciel wgrywa listę zadań dostawców w Ustawieniach, w Obrotach z dostawcami. Korzystają z niej wszystkie sklepy.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Protokoły',
+        text: 'RetiloDo 1.43: przy wydruku protokołu w 2 lub 3 kopiach program czeka, aż poprzednia kopia pójdzie do drukarki, zanim wyśle następną. Dotąd kolejne kopie mogły się nie wydrukować.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Przy włączonym „Odejmuj stan magazynowy” propozycja dolicza większy zapas, żeby rzadziej brakowało towaru. Rośnie przed świętami i w promocji, a najmniejszy jest przy tym, co szybko się psuje, np. przy malinach.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Propozycja na ostatnie dni przed Wigilią i Wielkanocą nie jest już zaniżana w dni, które zwykle są słabsze, np. w poniedziałek 21 grudnia.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: '„Formularze SOWA” pobierają też formularze z dalszych stron listy, a nie tylko z pierwszej.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'MM bez zamówienia i bez formularza: napisz „wystaw MM na sklep…” i podaj towary z ilościami, kodem albo nazwą. Odbiorcą może być każdy sklep z tym samym NIP-em. Gdy asystent nie jest pewny artykułu albo sklepu, da go wybrać, a przed utworzeniem zapyta, czy to wszystko. Dostajesz te same pliki co przy MM z zamówienia: protokół, Excel i XML dla drugiego sklepu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'MM na inny sklep z tym samym NIP-em wystawisz, pisząc asystentowi, ile czego ma pojechać.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'MM z asystenta działa też w telefonie: zrób zdjęcia formularza zamówienia garmażu uzupełnionego długopisem albo dodaj skan PDF (do 10 plików), sprawdź pozycje i utwórz MM. W telefonie wycofasz też albo poprawisz MM z listy i wyślesz drugiemu sklepowi plik XML.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Gdy asystent pyta o wybór, odpowiedzi są przyciskami pod pytaniem.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Przyjęcie dostaw',
+        text: 'Gdy towar z faktury ma nowy kod EAN, a artykuł jest już w kartotece, podgląd pyta, czy to ten sam towar. „Tak, ten sam”: po zatwierdzeniu komputer sklepu sam dopisze kod w Mercalys. „Nie, nowy artykuł”: pozycja od razu staje się nowym artykułem. AI nie łączy już towarów w innej postaci, np. sera w kubku z serem w plastrach. Kod opakowania zbiorczego (kilka sztuk w środku) dalej dopisujesz sam.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Nowe artykuły',
+        text: 'Wczytywanie nowych artykułów nie staje już na pytaniu Mercalys „Bieżące cadencier nie jest puste! Czy chcesz kontynuować?”. Komputer sklepu sam odpowiada „Tak”.',
+      },
+    ],
+  },
+  {
     date: '2026-12-22',
     changes: [
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Raporty',
+        text: 'Nowy raport „Działy na tle sklepu”: pokazuje działy, które rosną o co najmniej 10 punktów procentowych szybciej albo wolniej niż cały sklep. AI podaje przyczynę (nowe artykuły, promocje, braki towaru, cena), mówi, czy w innych sklepach jest tak samo, i podpowiada, co wprowadzić albo poprawić. O to samo można zapytać Asystenta AI.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Asystent robi MM z formularza zamówienia garmażu uzupełnionego długopisem. Wyślij mu skany (PDF albo zdjęcia, do 10 plików): odczyta ilości, dopasuje zamówienie, wykryje towary dopisane ręcznie, a gdy nie jest pewny artykułu, da go wybrać. Przed utworzeniem zapyta, czy dodać coś jeszcze. Komputer sklepu wczyta MM w Mercalys i ją wydrukuje, a zamówienie zostanie zrealizowane.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Przy MM z asystenta pobierzesz protokół, Excel i XML, który drugi sklep wczyta przez „Wczytaj z XML”.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: '„Wycofaj MM” albo „popraw MM” otwiera po prawej listę MM z ostatnich 60 dni. Wybierasz MM, cofasz ją całą albo wpisujesz, ile ma zostać przy pozycjach, a asystent przygotowuje MM na minus.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie garmażu',
+        text: 'Na wydruku zamówienia sklep, dla którego jest towar, jest w dużej czarnej ramce „DLA SKLEPU”, a jego numer i nazwa są też na dole każdej strony.',
+      },
       {
         kind: 'added',
         area: 'Aplikacja',
@@ -44,6 +151,30 @@ export const CHANGELOG: Release[] = [
         area: 'Aplikacja',
         topic: 'Zamówienie warzyw',
         text: 'Formularze SOWA są zwinięte: widać tytuł, termin zamówień, liczbę artykułów i uwag, a artykuły rozwija kliknięcie w formularz albo „Rozwiń wszystkie”. Formularz po terminie zamówień jest wyszarzony.',
+      },
+      {
+        kind: 'fixed',
+        area: 'RetiloDo',
+        topic: 'Wprowadź dostawę z bazy',
+        text: 'RetiloDo 1.42: gdy w Mercalys nie ma żadnego oczekującego zamówienia, makro samo tworzy kod dostawcy i integruje dostawę dalej. Dotąd zatrzymywało się z błędem.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Wprowadź dostawę z bazy',
+        text: 'Po pobraniu zamówienia bez błędów makro zamyka wydruki i samo wraca do Obsługi BL. Dotąd w nowym oknie Mercalys potrafiło tam stanąć, na przykład po alkoholach.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Dostawa z bazy',
+        text: 'Nowe artykuły to teraz także towar na wagę, którego sklep jeszcze nie ma (np. kod 298861). Karta zakłada się razem z pozostałymi nowymi artykułami, w kilogramach.',
+      },
+      {
+        kind: 'changed',
+        area: 'RetiloDo',
+        topic: 'Makra',
+        text: 'RetiloDo 1.42: po zatrzymaniu makra klawiszem Esc wynik pokazuje, na którym kroku makro stało i jakie strony Mercalys były ostatnio otwarte.',
       },
     ],
   },

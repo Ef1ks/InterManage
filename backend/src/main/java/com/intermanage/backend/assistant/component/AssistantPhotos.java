@@ -19,14 +19,19 @@ import com.intermanage.backend.common.component.ScanFiles;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.plucard.component.LabelBarcodes;
 
-/** Zdjęcia produktów w rozmowie z asystentem: sprawdzenie pliku, odczyt modelu jako tekst, zapis i pokazanie. */
+/**
+ * Zdjęcia produktów i skany (PDF) w rozmowie z asystentem: sprawdzenie pliku, odczyt modelu jako tekst, zapis
+ * i pokazanie. PDF to zawsze dokument, więc odczytu etykiety nie ma.
+ */
 @Component
 public class AssistantPhotos {
 
     private static final Logger log = LoggerFactory.getLogger(AssistantPhotos.class);
 
-    /** Najwięcej zdjęć przy jednym pytaniu. */
-    public static final int LIMIT = 4;
+    public static final String PDF = "application/pdf";
+    private static final String PDF_READING = "plik PDF, skan dokumentu";
+    /** Najwięcej plików przy jednym pytaniu (zamówienie garmażu bywa na kilku kartkach). */
+    public static final int LIMIT = 10;
     /** Model przyjmuje najwyżej 20 MB zapytania, a zdjęcie w base64 rośnie o jedną trzecią. */
     private static final long MAX_TOTAL_BYTES = 12L * 1024 * 1024;
     private static final String KEY_PREFIX = "asystent/";
@@ -50,22 +55,22 @@ public class AssistantPhotos {
         this.storage = storage;
     }
 
-    /** Pliki z żądania: tylko JPG, PNG i WEBP po pierwszych bajtach. */
+    /** Pliki z żądania: tylko JPG, PNG, WEBP i PDF po pierwszych bajtach. */
     public static List<AssistantPhotoReader.Photo> files(List<MultipartFile> files) {
         if (files.size() > LIMIT) {
-            throw ApiException.badRequest("Do pytania można dodać najwyżej " + LIMIT + " zdjęcia");
+            throw ApiException.badRequest("Do pytania można dodać najwyżej " + LIMIT + " plików");
         }
         List<AssistantPhotoReader.Photo> result = new ArrayList<>();
         for (MultipartFile file : files) {
             byte[] content = ScanFiles.content(file);
             String type = ScanFiles.contentType(content);
-            if (type == null || !type.startsWith("image/")) {
-                throw ApiException.badRequest("Zdjęcie musi być plikiem JPG, PNG albo WEBP");
+            if (type == null) {
+                throw ApiException.badRequest("Zdjęcie musi być plikiem JPG, PNG albo WEBP, a skan także PDF");
             }
             result.add(new AssistantPhotoReader.Photo(content, type));
         }
         if (result.stream().mapToLong(photo -> photo.content().length).sum() > MAX_TOTAL_BYTES) {
-            throw ApiException.badRequest("Zdjęcia są za duże (razem najwyżej 12 MB)");
+            throw ApiException.badRequest("Pliki są za duże (razem najwyżej 12 MB)");
         }
         return result;
     }
@@ -75,19 +80,29 @@ public class AssistantPhotos {
         if (files.isEmpty()) {
             return List.of();
         }
+        List<AssistantPhotoReader.Photo> images = files.stream().filter(file -> !isPdf(file)).toList();
         List<AssistantPhotoReader.Reading> readings = List.of();
         try {
-            readings = reader.read(files);
+            readings = images.isEmpty() ? List.of() : reader.read(images);
         } catch (RuntimeException e) {
             log.warn("Nie udało się odczytać zdjęć do asystenta", e);
         }
         List<Prepared> result = new ArrayList<>();
-        for (int i = 0; i < files.size(); i++) {
+        int image = 0;
+        for (AssistantPhotoReader.Photo file : files) {
+            if (isPdf(file)) {
+                result.add(new Prepared(file, PDF_READING));
+                continue;
+            }
             // Inna liczba odczytów niż zdjęć: nie wiadomo, który jest którego zdjęcia.
-            String text = readings.size() == files.size() ? describe(readings.get(i)) : null;
-            result.add(new Prepared(files.get(i), text));
+            result.add(new Prepared(file, readings.size() == images.size() ? describe(readings.get(image)) : null));
+            image++;
         }
         return result;
+    }
+
+    public static boolean isPdf(AssistantPhotoReader.Photo file) {
+        return PDF.equals(file.contentType());
     }
 
     /** Odczyt jako tekst dla modelu: kody ze złą cyfrą kontrolną są zaznaczone, bo model myli cyfry. */
@@ -164,6 +179,7 @@ public class AssistantPhotos {
         return switch (contentType) {
             case "image/png" -> ".png";
             case "image/webp" -> ".webp";
+            case PDF -> ".pdf";
             default -> ".jpg";
         };
     }

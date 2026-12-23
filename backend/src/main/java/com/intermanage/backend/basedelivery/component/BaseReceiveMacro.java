@@ -86,6 +86,10 @@ public final class BaseReceiveMacro {
     private static final int UNLOAD_QUESTIONS = 3;
     /** Każdy komunikat z samym Zamknij, po adresie okna: liczby i treść („0 artykuł(y) zaimportowany(e) - …”) są różne. */
     private static final String ANY_ALERT = "BoiteAlerte";
+    /** Pobranie bez błędów; przy błędach komunikat ma liczby („33 artykuł(y) zaimportowany(e) - 1 błąd(błędy)”). */
+    private static final String IMPORTED_ALL_TEXT = "Suma zaimportowanych";
+    /** Tyle po pobraniu bez błędów czekamy na Obsługę BL, zanim makro otworzy ją samo z menu. */
+    private static final int AFTER_UNLOAD_MS = 15_000;
     private static final String FIX_ERRORS_TEXT = "popraw";
 
     // Wybór dostawcy pustego kodu (ac-e050).
@@ -191,6 +195,7 @@ public final class BaseReceiveMacro {
             String imported = "komunikat-" + code;
             String noPanel = "bez-panelu-" + code;
             String unloaded = "pobrane-" + code;
+            String withoutErrors = "bez-bledow-" + code;
             String done = "koniec-" + code;
             String afterImport = "po-imporcie-" + code;
             String home = "start-" + code;
@@ -256,12 +261,20 @@ public final class BaseReceiveMacro {
                 String next = "po-pytaniu-" + number + "-" + code;
                 out.add("WEBPAGE|" + WINDOW + "|" + ANY_PAGE + "|" + BL_SELECTION + "," + ERRORS_DELETE + "|"
                         + IMPORT_TIMEOUT_MS + "|" + DIALOG + "|" + UNLOAD_TEXT + "|Oui|" + next + "|" + ALERT_WINDOW + "|"
+                        + IMPORTED_ALL_TEXT + "|Fermer|" + withoutErrors + "|" + ALERT_WINDOW + "|"
                         + ANY_ALERT + "|Fermer|" + unloaded + "|" + DIALOG + "|" + FIX_ERRORS_TEXT + "|Oui|"
                         + errors);
                 out.add("WEBGOTO|" + unloaded);
                 out.add("LABEL|" + next);
             }
             out.add("WEBALERT|" + ALERT_WINDOW + "|" + ANY_ALERT + "|Fermer|" + IMPORT_TIMEOUT_MS);
+            out.add("WEBGOTO|" + unloaded);
+            // Pobranie bez błędów: strony po nim nie trzeba rozpoznawać. W nowym oknie makro stało tu do Esc
+            // (22.12.2026, 10025, 88110), więc po zamknięciu bonów PDF Obsługę BL otwiera z menu, cokolwiek widać.
+            out.add("LABEL|" + withoutErrors);
+            out.add("WINCLOSEALL|" + PDF_WINDOW + "|" + PDF_TIMEOUT_MS);
+            out.add("WEBIFSEEN|" + WINDOW + "|" + BL_SELECTION + "|" + home + "|" + AFTER_UNLOAD_MS);
+            out.add("WEBGOTO|" + home);
             out.add("LABEL|" + unloaded);
             // Po „Suma zaimportowanych zamówień” Mercalys otwiera bony PDF i dopiero po zamknięciu Acrobata przechodzi
             // do Obsługi BL: zamknięcie PDF-ów dopiero po tej stronie dawało 5 minut czekania i błąd (14.12.2026, 88110).

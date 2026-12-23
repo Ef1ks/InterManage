@@ -172,6 +172,45 @@ class BaseDeliveryIntegrationTests {
     }
 
     /** Ten sam bon z nagłówkami ze spacjami i polskimi znakami („Data Bl”, „Nr Nośnika”, „Spółka”). */
+    /** Towar na wagę (kod od 2) jest nowy, gdy sklep nie ma jego kodu; EAN karty ma zera w miejscu wagi. */
+    @Test
+    void marksWeighedGoodsWithoutCardAsNew() throws Exception {
+        String productImport = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        // Czosnek z kodem z zerami, pomidor tylko z krótkim kodem.
+        insertProduct(productImport, "0000006767525", "2194960000000", "CZOSNEK LUZ", "", "kg", "1", "29.90",
+                "14 01 01", 0);
+        insertProduct(productImport, "0000003294875", "0000000217347", "POMIDOR MALINOWY LUZ", "", "kg", "1", "18.99",
+                "14 01 01", 0);
+        List<List<Object>> rows = new ArrayList<>();
+        for (String[] item : List.of(new String[] {"61673005", "*SANDACZ FILET Z/S", "2988670000002"},
+                new String[] {"03284433", "CZOSNEK 10KG", "2194960000007"},
+                new String[] {"03306121", "POMID MALINOWY 6KG", "2173470000004"},
+                new String[] {"61700001", "ETYKIETA Z WAGA", "2988670012348"})) {
+            rows.add(line(storeNumber, "42799515", item[0], item[1], "", "1", "NIE", "2027-04-30", "3", item[2], "81390",
+                    "1", "1", "51.50", "59.90", "5", "23", "01", "01", "1.68", "K"));
+        }
+        String json = mvc.perform(multipart(path())
+                        .file(new MockMultipartFile("file", "09516050082.xls", "application/vnd.ms-excel",
+                                xlsWriter.write("Arkusz1", HEADERS, rows))).cookie(owner).with(csrf()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lines[0].product").doesNotExist())
+                .andExpect(jsonPath("$.lines[0].newScaleEan").value("2988670000000"))
+                .andExpect(jsonPath("$.lines[1].product.itm8").value("0000006767525"))
+                .andExpect(jsonPath("$.lines[1].newScaleEan").doesNotExist())
+                .andExpect(jsonPath("$.lines[2].product").doesNotExist())
+                .andExpect(jsonPath("$.lines[2].newScaleEan").doesNotExist())
+                .andExpect(jsonPath("$.lines[3].newScaleEan").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+
+        // Szkic z wczytanego CADBEZP: wznowiony przebieg nie zakłada karty drugi raz.
+        jdbc.update("""
+                insert into product_drafts (id, store_id, ean, name, file_name, created_at)
+                values (gen_random_uuid(), ?::uuid, '2988670000000', 'SANDACZ', 'CADBEZP.xls', now())""", storeId);
+        mvc.perform(get(path() + "/" + JsonPath.read(json, "$.id")).cookie(owner)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].newScaleEan").doesNotExist());
+    }
+
     @Test
     void uploadsDeliveryWithSpacedPolishHeaders() throws Exception {
         List<String> headers = HEADERS.stream().map(header -> switch (header) {

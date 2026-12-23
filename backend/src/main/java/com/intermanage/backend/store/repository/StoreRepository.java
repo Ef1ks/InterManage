@@ -20,6 +20,10 @@ public interface StoreRepository extends JpaRepository<Store, UUID> {
     @Query("select s from Store s where s.active = true and s.nip = :nip order by s.number")
     List<Store> findActiveByNip(String nip);
 
+    /** Dwa sklepy jednej firmy (ten sam, wpisany NIP). */
+    @Query("select count(a) > 0 from Store a, Store b where a.id = :first and b.id = :second and a.nip = b.nip")
+    boolean isSameCompany(UUID first, UUID second);
+
     boolean existsByNumber(String number);
 
     boolean existsByNumberAndIdNot(String number, UUID id);

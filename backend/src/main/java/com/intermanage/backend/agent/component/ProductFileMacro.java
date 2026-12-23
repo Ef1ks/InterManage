@@ -42,6 +42,10 @@ public final class ProductFileMacro {
     private static final int MENU_ATTEMPTS = 3;
     private static final int MENU_WAIT_MS = 45000;
     private static final int MENU_LAST_WAIT_MS = 120000;
+    /** Pytanie przy otwieraniu ekranu: na zmianę szukanie pytania i ekranu, razem {@value #MENU_WAIT_MS} ms. */
+    private static final int QUESTION_WAIT_MS = 3000;
+    private static final int SCREEN_CHECK_MS = 2000;
+    private static final int QUESTION_ROUNDS = MENU_WAIT_MS / (QUESTION_WAIT_MS + SCREEN_CHECK_MS);
 
     private static final String TAB = "mnTp_CADENCIER";
     private static final String MENU = "mnTv_CADENCIER_CadencierDirect";
@@ -109,11 +113,13 @@ public final class ProductFileMacro {
                 + supplier));
         out.add(FILE_PREFIX + file.path());
         out.add("WEBENSURE|" + WINDOW + "|" + MENU + "|" + TAB);
-        out.addAll(openScreen(INSTALL_MENU, SUPPLIER_FIELD, "instalacja-" + number));
+        // Po wejściu w Instalację bywa pytanie „Bieżące cadencier nie jest puste! Czy chcesz kontynuować?”: Tak
+        // (artykuły spoza pliku zatrzymają potem WEBFIXCN, więc nic cudzego nie przejdzie po cichu). Pytanie zasłania
+        // ekran, więc odpowiedź idzie już w trakcie otwierania, a drugi raz, gdy pokaże się dopiero nad ekranem.
+        String notEmpty = "WEBDIALOG|" + DIALOG + "|" + NOT_EMPTY_TEXT + "|Oui|" + QUESTION_WAIT_MS;
+        out.addAll(openScreen(INSTALL_MENU, SUPPLIER_FIELD, "instalacja-" + number, notEmpty));
         out.addAll(List.of(
-                // Po wejściu w Instalację bywa pytanie „Bieżące cadencier nie jest puste! Czy chcesz kontynuować?”:
-                // Tak (artykuły spoza pliku zatrzymają potem WEBFIXCN, więc nic cudzego nie przejdzie po cichu).
-                "WEBDIALOG|" + DIALOG + "|" + NOT_EMPTY_TEXT + "|Oui|3000",
+                notEmpty,
                 "WEBPAGE|" + WINDOW + "|ca-e010|" + SUPPLIER_FIELD + "|" + PAGE_TIMEOUT_MS,
                 "SLEEP|" + RELOAD_MS,
                 "WEBKEY|" + WINDOW + "|" + SUPPLIER_FIELD + "|^a" + supplier + "{Enter}",
@@ -133,7 +139,7 @@ public final class ProductFileMacro {
                 "STOP|Mercalys nie wczytał pliku " + file.path().substring(file.path().lastIndexOf('\\') + 1),
                 "LABEL|" + installed,
                 "SLEEP|" + RELOAD_MS));
-        out.addAll(openScreen(ARTICLES_MENU, SELECT, "artykuly-" + number));
+        out.addAll(openScreen(ARTICLES_MENU, SELECT, "artykuly-" + number, null));
         out.addAll(List.of(
                 "WEBPAGE|" + WINDOW + "|ca-e013|" + SELECT + "|" + PAGE_TIMEOUT_MS,
                 "WEBVATCODE"));
@@ -155,7 +161,7 @@ public final class ProductFileMacro {
                 "WEBCLICK|" + WINDOW + "|" + APPROVE,
                 "WEBPAGE|" + WINDOW + "|ca-e013|" + SELECT + "|" + WORK_TIMEOUT_MS,
                 "SLEEP|" + RELOAD_MS));
-        out.addAll(openScreen(INTEGRATE_MENU, INTEGRATE, "integracja-" + number));
+        out.addAll(openScreen(INTEGRATE_MENU, INTEGRATE, "integracja-" + number, null));
         out.addAll(List.of(
                 "WEBPAGE|" + WINDOW + "|ca-e022|" + INTEGRATE + "|" + PAGE_TIMEOUT_MS,
                 "WEBCLICK|" + WINDOW + "|" + INTEGRATE,
@@ -168,20 +174,40 @@ public final class ProductFileMacro {
      * Ekran z menu Cadencier. Po wczytaniu pliku Mercalys jeszcze pracuje: wolno otwiera listę albo po cichu odrzuca
      * klik, a WEBOPEN z oczekiwanym elementem klika od nowa co 5 s i po 4 razach zatrzymuje makro (51 artykułów,
      * 16.12.2026). Tu klik jest powtarzany dopiero po {@value #MENU_WAIT_MS} ms bez ekranu.
+     * {@code question}: linia odpowiadająca na pytanie, które może stanąć przed ekranem, albo {@code null}.
      */
-    private static List<String> openScreen(String menuItem, String expected, String label) {
+    private static List<String> openScreen(String menuItem, String expected, String label, String question) {
         String open = "WEBOPEN|" + WINDOW + "|" + MENU + "|" + menuItem;
         List<String> out = new ArrayList<>();
         for (int attempt = 1; attempt <= MENU_ATTEMPTS; attempt++) {
             String retry = label + "-proba-" + (attempt + 1);
             out.add(open);
-            out.add("WEBIFSEEN|" + WINDOW + "|" + expected + "|" + retry + "|" + MENU_WAIT_MS);
-            out.add("WEBGOTO|" + label + "-otwarte");
+            if (question == null) {
+                out.add("WEBIFSEEN|" + WINDOW + "|" + expected + "|" + retry + "|" + MENU_WAIT_MS);
+                out.add("WEBGOTO|" + label + "-otwarte");
+            } else {
+                answerWhileOpening(out, expected, label, attempt, question);
+            }
             out.add("LABEL|" + retry);
         }
         out.add(open);
+        if (question != null) {
+            answerWhileOpening(out, expected, label, MENU_ATTEMPTS + 1, question);
+        }
         out.add("WEBWAIT|" + WINDOW + "|" + expected + "||" + MENU_LAST_WAIT_MS);
         out.add("LABEL|" + label + "-otwarte");
         return out;
+    }
+
+    /** Pytanie i ekran sprawdzane na zmianę: otwarty ekran = przeskok, bez niego makro idzie dalej po ostatniej rundzie. */
+    private static void answerWhileOpening(List<String> out, String expected, String label, int attempt,
+            String question) {
+        for (int round = 1; round <= QUESTION_ROUNDS; round++) {
+            String next = label + "-pytanie-" + attempt + "-" + round;
+            out.add(question);
+            out.add("WEBIFSEEN|" + WINDOW + "|" + expected + "|" + next + "|" + SCREEN_CHECK_MS);
+            out.add("WEBGOTO|" + label + "-otwarte");
+            out.add("LABEL|" + next);
+        }
     }
 }

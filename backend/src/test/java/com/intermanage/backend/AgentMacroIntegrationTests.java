@@ -763,6 +763,11 @@ class AgentMacroIntegrationTests {
                         + "|txeZ1_Code_TxtBox|dgDetail|btnB2_Valider_LnkBouton|Les Mousquetaires|puste|Oui\r\n")
                 .contains("|Les Mousquetaires|Te linie nie;integracj;anomalie|Oui|pytanie-88110|")
                 .contains("|Les Mousquetaires|Te linie nie;integracj;anomalie|Oui|pytanie-3-88110|")
+                // Pobranie bez błędów nie czeka na rozpoznanie strony: Obsługę BL otwiera z menu.
+                .contains("|Suma zaimportowanych|Fermer|bez-bledow-88110|ahk_class Internet Explorer_TridentDlgFrame"
+                        + "|BoiteAlerte|Fermer|pobrane-88110|")
+                .contains("LABEL|bez-bledow-88110\r\nWINCLOSEALL|ahk_class AcrobatSDIWindow|30000\r\n"
+                        + "WEBIFSEEN|Mercalys|btnSelection_LnkBouton|start-88110|15000\r\nWEBGOTO|start-88110\r\n")
                 .contains("EXCELSAVE|P:\\Production\\INTERMANAGE\\EXCEL\\BON_9516050082_88110.xlsx|180000")
                 .doesNotContain("WEBORDERKNOWN")
                 .endsWith("WINMIN|Mercalys ahk_exe Mercalys.exe\r\n");

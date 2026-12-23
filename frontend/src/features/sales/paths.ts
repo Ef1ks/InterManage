@@ -30,4 +30,5 @@ export const salesPaths = {
   missingAssortment: `${base}/brakujacy-asortyment`,
   articleList: `${base}/lista-artykulow`,
   priceOpportunities: `${base}/okazje-cenowe`,
+  departmentGrowth: `${base}/dzialy-na-tle-sklepu`,
 }

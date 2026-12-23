@@ -47,7 +47,12 @@ public class GeminiDeliveryEntryAssistant implements DeliveryEntryAssistant {
             sklepu. Zwykle to nowy towar, ale bywa, że producent zmienił kod albo opakowanie ma inny kod, a towar jest już
             w kartotece. Dla każdej pozycji wybierz z listy candidates artykuł, który jest DOKŁADNIE tym samym towarem
             (ta sama marka, rodzaj, smak, wariant i gramatura; podobna cena zakupu purchasePrice do unitNet). Inny smak,
-            inna gramatura, inny wariant albo wielopak zamiast sztuki to NIE jest ten sam towar. Wyjątek: pozycja
+            inna gramatura, inny wariant albo wielopak zamiast sztuki to NIE jest ten sam towar. Inna postać albo
+            opakowanie to też INNY towar, nawet przy tej samej marce, smaku, gramaturze i cenie: ser w plastrach,
+            w kubku, w kostce, tarty i do smarowania to różne artykuły, tak samo puszka, butelka, słoik i saszetka.
+            Postać bywa w skrócie: "PLS", "PL", "PLAST" = plastry, "KUB" = kubek, "KOST" = kostka, "BUT" = butelka,
+            "PUSZ" = puszka. Gdy postać podaje tylko jedna z nazw (na fakturze albo w kartotece), a taki towar bywa
+            w kilku postaciach, nie masz pewności: pomiń pozycję. Wyjątek: pozycja
             z packOf to zestaw (karton) packOf jednakowych opakowań, a unitNet to cena jednego; gdy jedno takie
             opakowanie to dokładnie artykuł z kartoteki (np. "Zestaw promo (3 op.) Jaja przep. ZŁOTY PTAK" to 3 razy
             "JAJA PRZEPIORCZE 18SZT"), wybierz ten artykuł. Gdy nie masz pewności, pomiń pozycję: wtedy powstanie nowy
