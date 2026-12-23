@@ -32,6 +32,7 @@ import com.intermanage.backend.auth.repository.AppUserRepository;
 import com.intermanage.backend.common.component.StoreTime;
 import com.intermanage.backend.common.exception.ApiException;
 import com.intermanage.backend.produceorder.component.DeliveryDays;
+import com.intermanage.backend.leaflet.repository.PromoLeafletLineRepository;
 import com.intermanage.backend.produceorder.component.OrderQuantity;
 import com.intermanage.backend.produceorder.component.ProduceArticle;
 import com.intermanage.backend.produceorder.component.ProduceDemand;
@@ -40,6 +41,7 @@ import com.intermanage.backend.produceorder.component.ProduceDemand.Forecast;
 import com.intermanage.backend.produceorder.component.ProduceDemand.Key;
 import com.intermanage.backend.produceorder.component.ProduceDemand.StoreSales;
 import com.intermanage.backend.produceorder.component.ProduceSeason;
+import com.intermanage.backend.produceorder.component.PromoLift;
 import com.intermanage.backend.produceorder.dto.ProduceLeaflets;
 import com.intermanage.backend.produceorder.dto.ProduceOrderProposal;
 import com.intermanage.backend.produceorder.dto.ProduceOrderProposal.Flag;
@@ -104,12 +106,13 @@ public class ProduceOrderService {
     private final ProduceCalendarMapper mapper;
     private final ProduceLeafletLineRepository leafletLines;
     private final ProduceLeafletMapper leafletMapper;
+    private final PromoLeafletLineRepository promoLines;
 
     public ProduceOrderService(ProduceKindRepository kinds, ProduceKindNameRepository names,
             ProduceOrderSettingsRepository settings, ProduceSalesRepository sales, SaleRepository reportSettings,
             StoreRepository stores, StaffOpenHolidayRepository openHolidays, AppUserRepository users,
             ProduceCalendarMapper mapper, ProduceLeafletLineRepository leafletLines,
-            ProduceLeafletMapper leafletMapper) {
+            ProduceLeafletMapper leafletMapper, PromoLeafletLineRepository promoLines) {
         this.kinds = kinds;
         this.names = names;
         this.settings = settings;
@@ -121,11 +124,15 @@ public class ProduceOrderService {
         this.mapper = mapper;
         this.leafletLines = leafletLines;
         this.leafletMapper = leafletMapper;
+        this.promoLines = promoLines;
     }
 
-    /** Artykuły sklepu z rodzajem (po ITM8), ich sprzedaż i dni promocji rodzajów z gazetek wgranych w sklepie. */
+    /**
+     * Artykuły sklepu z rodzajem (po ITM8), ich sprzedaż, dni promocji rodzajów z gazetek wgranych w sklepie i ceny
+     * promocyjne artykułów z gazetek i listy promocji.
+     */
     private record StoreData(Map<String, ProduceArticle> articles, Map<String, Key> keys, StoreSales sales,
-            Map<String, Set<LocalDate>> leaflets) {
+            Map<String, Set<LocalDate>> leaflets, List<PromoLift.Offer> offers) {
     }
 
     /** Okres ostatniej sprzedaży (z dniami zamówienia, do sprawdzenia prognozy) i odpowiadający mu rok temu. */
@@ -390,6 +397,7 @@ public class ProduceOrderService {
         Map<String, Set<LocalDate>> promotions = new HashMap<>();
         Map<String, Set<LocalDate>> leaflets = new HashMap<>();
         Map<Key, NavigableMap<LocalDate, Double>> prices = new HashMap<>();
+        List<PromoLift.Offer> offers = new ArrayList<>();
         if (!articles.isEmpty()) {
             List<ProduceArticle> list = List.copyOf(articles.values());
             String[] itm8s = itm8s(list);
@@ -419,11 +427,48 @@ public class ProduceOrderService {
                             .computeIfAbsent(keys.get(promo.getItm8()).kindId(), kind -> new HashSet<>())
                             .addAll(from.datesUntil(to.plusDays(1)).toList());
                 }
+                if (promo.getPrice() != null) {
+                    offers.add(offer(articles.get(promo.getItm8()), promo.getDateFrom(), promo.getDateTo(),
+                            promo.getPrice(), promo.getRegularPrice(), false));
+                }
             }
+            offers.addAll(leafletOffers(storeId, articles, range));
         }
         Map<Key, Set<LocalDate>> discounts = new HashMap<>();
         prices.forEach((key, days) -> discounts.put(key, ProduceDemand.discountDays(days)));
-        return new StoreData(articles, keys, new StoreSales(department, byKind, promotions, discounts), leaflets);
+        return new StoreData(articles, keys, new StoreSales(department, byKind, promotions, discounts, Map.of()),
+                leaflets, offers);
+    }
+
+    /**
+     * Ceny z gazetek sklepu, z kartą, gdy pozycja ją ma: na liście promocji jest wtedy tylko cena z półki (marchew 0,99 zł z
+     * kartą stoi na niej jako podwyżka z 2,99 na 3,99). Oferta wielosztukowa bez ceny za sztukę nie ma znanej ceny.
+     */
+    private List<PromoLift.Offer> leafletOffers(UUID storeId, Map<String, ProduceArticle> articles, Range range) {
+        List<PromoLift.Offer> offers = new ArrayList<>();
+        for (PromoLeafletLineRepository.ArticlePrice line : promoLines.findArticlePrices(storeId,
+                itm8s(articles.values()), range.from(), range.to())) {
+            ProduceArticle article = articles.get(line.getItm8());
+            BigDecimal card = price(line.getClientPrice());
+            BigDecimal price = card != null || line.getMegaKind() != null ? card : line.getPrice();
+            if (article != null && price != null) {
+                offers.add(offer(article, line.getDateFrom(), line.getDateTo(), price, null, true));
+            }
+        }
+        return offers;
+    }
+
+    private static PromoLift.Offer offer(ProduceArticle article, LocalDate from, LocalDate to, BigDecimal price,
+            BigDecimal regular, boolean leaflet) {
+        double factor = article.factor().doubleValue();
+        return new PromoLift.Offer(article.itm8(), from, to, price.doubleValue() / factor,
+                regular == null ? 0 : regular.doubleValue() / factor, leaflet);
+    }
+
+    /** Cena z pliku gazetki („0,99”) albo {@code null}, gdy to nie sama liczba. */
+    private static BigDecimal price(String text) {
+        String value = text == null ? "" : text.strip().replace(',', '.');
+        return value.matches("[0-9]{1,6}([.][0-9]{1,4})?") ? new BigDecimal(value) : null;
     }
 
     /**
@@ -521,8 +566,6 @@ public class ProduceOrderService {
             NavigableMap<LocalDate, Double> department = new TreeMap<>();
             sales.findDepartmentDays(storeId, asOf.minusDays(ProduceDemand.TRADING_SUNDAY_DAYS), asOf)
                     .forEach(day -> department.put(day.getSaleDate(), day.getGross().doubleValue()));
-            this.demand = new ProduceDemand(own.sales(), others.stream().map(StoreData::sales).toList(), asOf,
-                    coverDays.getLast(), ProduceDemand.tradingSundayFactor(department, asOf));
             keys.addAll(own.keys().values());
             others.forEach(store -> keys.addAll(store.keys().values()));
 
@@ -535,6 +578,9 @@ public class ProduceOrderService {
             this.articleSales = sales.findArticleSales(storeId, itm8s, factors(articles), from, asOf,
                     lossFrom == null ? asOf.plusDays(1) : lossFrom).stream()
                     .collect(Collectors.toMap(ProduceSalesRepository.ArticleSales::getItm8, Function.identity()));
+            this.demand = new ProduceDemand(own.sales().withLifts(lifts(others, announced, from)),
+                    others.stream().map(StoreData::sales).toList(), asOf, coverDays.getLast(),
+                    ProduceDemand.tradingSundayFactor(department, asOf));
             loadIssues(sales.findIssues(storeId, itm8s, from, max(asOf, coverDays.getLast())));
             this.promoted = sales.findPromotions(storeId, itm8s, coverDays.getFirst(), coverDays.getLast()).stream()
                     .map(ProduceSalesRepository.PromoPeriod::getItm8)
@@ -548,6 +594,54 @@ public class ProduceOrderService {
                     .flatMap(line -> line.getNameKeys().stream()).collect(Collectors.toSet());
             articles.stream().filter(article -> announcedNames.contains(ProduceCalendarService.key(article.name())))
                     .forEach(article -> promoted.add(article.itm8()));
+        }
+
+        /** Mnożniki dni promocji z cen znanych z góry, od ostatnich tygodni do końca zamówienia. */
+        private Map<Key, Map<LocalDate, Double>> lifts(List<StoreData> others, List<ProduceLeafletLine> announced,
+                LocalDate from) {
+            Map<Key, List<PromoLift.Offer>> offers = new HashMap<>();
+            Stream.concat(own.offers().stream(), announcedOffers(announced)).forEach(offer -> offers
+                    .computeIfAbsent(own.keys().get(offer.itm8()), any -> new ArrayList<>()).add(offer));
+            List<LocalDate> days = from.datesUntil(max(asOf, coverDays.getLast()).plusDays(1)).toList();
+            Map<Key, Map<LocalDate, Double>> national = new HashMap<>();
+            for (StoreData store : others) {
+                for (PromoLift.Offer offer : store.offers()) {
+                    if (offer.leaflet()) {
+                        Map<LocalDate, Double> prices = national.computeIfAbsent(store.keys().get(offer.itm8()),
+                                any -> new HashMap<>());
+                        max(offer.from(), from).datesUntil(max(min(offer.to(), days.getLast()).plusDays(1),
+                                max(offer.from(), from))).forEach(day -> prices.merge(day, offer.price(), Math::min));
+                    }
+                }
+            }
+            Map<Key, List<PromoLift.Article>> articles = own.articles().values().stream()
+                    .collect(Collectors.groupingBy(article -> own.keys().get(article.itm8()),
+                            Collectors.mapping(this::promoArticle, Collectors.toList())));
+            Map<Key, Map<LocalDate, Double>> result = new HashMap<>();
+            articles.forEach((key, list) -> {
+                if (offers.containsKey(key) || national.containsKey(key)) {
+                    result.put(key, PromoLift.of(list, offers.getOrDefault(key, List.of()),
+                            national.getOrDefault(key, Map.of()), days));
+                }
+            });
+            return result;
+        }
+
+        private PromoLift.Article promoArticle(ProduceArticle article) {
+            ProduceSalesRepository.ArticleSales row = articleSales.get(article.itm8());
+            return new PromoLift.Article(article.itm8(), row == null ? 0 : Math.max(row.getQuantity().doubleValue(), 0),
+                    row == null || row.getRegularPrice() == null ? 0 : row.getRegularPrice().doubleValue());
+        }
+
+        /** Ceny z formularzy SOWA, znane 2-3 tygodnie przed gazetką; artykuł poznajemy po nazwie. */
+        private Stream<PromoLift.Offer> announcedOffers(List<ProduceLeafletLine> announced) {
+            Map<String, List<ProduceArticle>> byName = own.articles().values().stream()
+                    .collect(Collectors.groupingBy(article -> ProduceCalendarService.key(article.name())));
+            return announced.stream().filter(line -> line.getCardPrice() != null || line.getSalePrice() != null)
+                    .flatMap(line -> line.getNameKeys().stream()
+                            .flatMap(name -> byName.getOrDefault(name, List.of()).stream())
+                            .map(article -> offer(article, line.getForm().getValidFrom(), line.getForm().getValidTo(),
+                                    line.getCardPrice() != null ? line.getCardPrice() : line.getSalePrice(), null, true)));
         }
 
         private void loadIssues(List<ProduceSalesRepository.ArticleIssue> issues) {

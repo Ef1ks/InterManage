@@ -33,8 +33,8 @@ import com.intermanage.backend.staff.component.ScheduleCalendar;
  * <li><b>Kształt sezonu</b>: jak zmieniała się sprzedaż między odpowiadającymi dniami rok temu we wszystkich sklepach
  * ({@link ProduceSeason#yearAgo}). Przy małej ilości danych dociągnięty do kalendarza sezonowości. Tylko kształt: poziom
  * jest zawsze tegoroczny, więc sezon, który przyszedł wcześniej niż rok temu, poprawia się sam po kilku dniach.</li>
- * <li><b>Promocja</b>: ile razy więcej rodzaju schodziło w jego promocjach, dociągnięte do {@link #PROMO_PRIOR}, a w
- * trwającej promocji głównie ze sprzedaży jej ostatnich dni ({@link #ONGOING_PRIOR_DAYS}). Dzień promocji to dzień z
+ * <li><b>Promocja</b>: im taniej, tym więcej ({@link PromoLift}), z poprawką na to, jak rodzaj sprzedawał się w tym
+ * sklepie w ostatnich promocjach ({@link #PROMO_PRIOR_DAYS}). Dzień promocji to dzień z
  * list i gazetek albo, w przeszłości, wyraźnie niższa cena ({@link #discountDays}).</li>
  * <li><b>Niedziela handlowa</b>: otwarte są wtedy duże sieci, więc sklep sprzedaje tyle, ile w poprzednich niedzielach
  * handlowych wobec zwykłych ({@link ScheduleCalendar#isTradingSunday}); w 10023 około 40% zwykłej niedzieli. W poziomie,
@@ -97,17 +97,17 @@ public final class ProduceDemand {
     /** Część dni zeszłorocznego okresu, które sklep musi mieć w bazie, żeby jego historia się liczyła. */
     private static final double HISTORY_COVERAGE = 0.6;
 
+    /** Mnożnik promocji, której ceny nie znamy; przy znanej liczy go {@link PromoLift}. */
     private static final double PROMO_PRIOR = 1.25;
-    private static final double PROMO_PRIOR_DAYS = 7;
+    /**
+     * Ile dni sprzedaży w promocji poprawia mnożnik z ceny o połowę. Sprawdzone 23.12.2026 na pięciu sklepach (3, 5, 7 i 14
+     * dni prawie równo).
+     */
+    private static final double PROMO_PRIOR_DAYS = 5;
     /**
      * Najwyżej tyle razy więcej w promocji. Dawne 4 ucinało mandarynki (×8-10 przy obniżce z 11 zł do 3,5 zł za kg).
      */
     private static final double MAX_PROMO = 10;
-    /**
-     * Ile dni dawnych promocji waży przy trwającej promocji: po pięciu dniach promocji jej własna sprzedaż liczy się
-     * w połowie. Sprawdzone 21.12.2026 na 10023 (3 i 5 dni prawie równo, bez tego o punkt gorzej).
-     */
-    private static final double ONGOING_PRIOR_DAYS = 5;
     private static final int MIN_REGULAR_DAYS = 7;
     /** Pojedynczy dzień ponad tyle razy większy od typowego w okolicy (zakup firmy, pomyłka na kasie) jest przycinany. */
     private static final double SPIKE = 3;
@@ -126,15 +126,24 @@ public final class ProduceDemand {
     /**
      * Sprzedaż sklepu: {@code department} to wartość całego stoiska w dniach otwarcia, {@code kinds} ilości rodzajów
      * (dni bez sprzedaży nie mają wpisu), {@code promotions} dni promocji rodzajów (po id) z list i gazetek,
-     * {@code discounts} dni, w których rodzaj był wyraźnie tańszy niż zwykle ({@link #discountDays}).
+     * {@code discounts} dni, w których rodzaj był wyraźnie tańszy niż zwykle ({@link #discountDays}), {@code lifts}
+     * mnożniki dni promocji o znanej cenie ({@link PromoLift}).
      */
     public record StoreSales(NavigableMap<LocalDate, Double> department,
             Map<Key, NavigableMap<LocalDate, Double>> kinds, Map<String, Set<LocalDate>> promotions,
-            Map<Key, Set<LocalDate>> discounts) {
+            Map<Key, Set<LocalDate>> discounts, Map<Key, Map<LocalDate, Double>> lifts) {
 
         public StoreSales(NavigableMap<LocalDate, Double> department, Map<Key, NavigableMap<LocalDate, Double>> kinds,
                 Map<String, Set<LocalDate>> promotions) {
-            this(department, kinds, promotions, Map.of());
+            this(department, kinds, promotions, Map.of(), Map.of());
+        }
+
+        public StoreSales withLifts(Map<Key, Map<LocalDate, Double>> lifts) {
+            return new StoreSales(department, kinds, promotions, discounts, lifts);
+        }
+
+        double lift(Key key, LocalDate day) {
+            return lifts.getOrDefault(key, Map.of()).getOrDefault(day, PROMO_PRIOR);
         }
 
         NavigableMap<LocalDate, Double> of(Key key) {
@@ -321,7 +330,7 @@ public final class ProduceDemand {
 
         double level;
         double deviation = 0;
-        double promo = PROMO_PRIOR;
+        double correction = 1;
         Basis basis;
         if (silentDays < ACTIVE_DAYS) {
             basis = Basis.RECENT;
@@ -329,7 +338,7 @@ public final class ProduceDemand {
             Map<LocalDate, Double> expected = new HashMap<>();
             for (LocalDate day : used) {
                 expected.put(day, dayShare(weekday, day) * shape.of(day) * dayFactor(day)
-                        * (pastPromo.contains(day) ? PROMO_PRIOR : 1));
+                        * (pastPromo.contains(day) ? own.lift(key, day) : 1));
             }
             Map<LocalDate, Double> everyDay = new HashMap<>();
             for (LocalDate day : recent) {
@@ -337,12 +346,11 @@ public final class ProduceDemand {
                     continue;
                 }
                 everyDay.put(day, dayShare(weekday, day) * shape.of(day) * dayFactor(day)
-                        * (pastPromo.contains(day) ? PROMO_PRIOR : 1));
+                        * (pastPromo.contains(day) ? own.lift(key, day) : 1));
             }
             level = level(sales, expected, level(sales, everyDay, 0, 0), FULL_RANGE_DAYS);
             deviation = deviation(sales, expected, level);
-            promo = ongoing(sales, observed, pastPromo, weekday, shape, level,
-                    promoFactor(sales, observed, pastPromo, weekday, shape, level));
+            correction = promoCorrection(key, sales, observed, pastPromo, weekday, shape, level);
         } else if (sellingStores > 0) {
             basis = Basis.OTHER_STORES;
             level = others.stream().mapToDouble(store -> recentShare(store, key)).filter(share -> share > 0).average()
@@ -356,15 +364,19 @@ public final class ProduceDemand {
         }
 
         NavigableMap<LocalDate, Double> forecast = new TreeMap<>();
-        boolean promoted = false;
+        List<Double> promo = new ArrayList<>();
         for (LocalDate day : days) {
-            boolean promoDay = promoDays.contains(day);
-            promoted |= promoDay;
-            forecast.put(day, level * dayShare(weekday, day) * shape.of(day) * dayFactor(day) * (promoDay ? promo : 1));
+            double lift = 1;
+            if (promoDays.contains(day)) {
+                lift = Math.clamp(own.lift(key, day) * correction, 1, MAX_PROMO);
+                promo.add(lift);
+            }
+            forecast.put(day, level * dayShare(weekday, day) * shape.of(day) * dayFactor(day) * lift);
         }
         double lately = average(tail(ACTIVE_DAYS), shape::of);
         return new Forecast(basis, forecast, basis == Basis.RECENT ? level * lately : 0,
-                average(days, shape::of) / lately, promoted ? promo : 1, deviation, silentDays, observed.size(),
+                average(days, shape::of) / lately,
+                promo.stream().mapToDouble(Double::doubleValue).average().orElse(1), deviation, silentDays, observed.size(),
                 yearAgoDays, sellingStores);
     }
 
@@ -500,50 +512,25 @@ public final class ProduceDemand {
     }
 
     /**
-     * Trwająca promocja wprost ze sprzedaży jej dni z ostatnich {@link #ACTIVE_DAYS} dni (świeże ważą więcej), dociągnięta
-     * do skoku z dawnych promocji o wadze {@link #ONGOING_PRIOR_DAYS} dni. Mandarynki w grudniu 2026 (3,5 zł/kg w
-     * promocji, 11 zł poza nią) sprzedawały się w promocji 8-10 razy więcej, a sam skok z dawnych promocji rósł przez
-     * tydzień od ×1,5 do ×2.
+     * Ile razy lepiej, niż wynika z ceny ({@link StoreSales#lift}), rodzaj sprzedawał się w tym sklepie w promocjach z
+     * ostatnich tygodni; świeże dni ważą więcej, więc trwająca promocja szybko poprawia prognozę. Mandarynki i
+     * pieczarki reagują na cenę mocniej niż przeciętny towar.
      */
-    private double ongoing(NavigableMap<LocalDate, Double> sales, NavigableSet<LocalDate> observed,
-            Set<LocalDate> promoDays, double[] weekday, Shape shape, double level, double promo) {
-        if (level <= 0) {
-            return promo;
-        }
-        double sold = 0;
-        double expected = 0;
-        double weight = 0;
-        for (LocalDate day : observed.descendingSet()) {
-            if (day.isBefore(asOf.minusDays(ACTIVE_DAYS))) {
-                break;
-            }
-            if (promoDays.contains(day)) {
-                double w = recency(day);
-                sold += w * sales.getOrDefault(day, 0d);
-                expected += w * level * dayShare(weekday, day) * shape.of(day) * dayFactor(day);
-                weight += w;
-            }
-        }
-        if (expected <= 0) {
-            return promo;
-        }
-        double share = weight / (weight + ONGOING_PRIOR_DAYS);
-        return Math.clamp(share * sold / expected + (1 - share) * promo, 1, MAX_PROMO);
-    }
-
-    private double promoFactor(NavigableMap<LocalDate, Double> sales, Set<LocalDate> observed,
+    private double promoCorrection(Key key, NavigableMap<LocalDate, Double> sales, Set<LocalDate> observed,
             Set<LocalDate> promoDays, double[] weekday, Shape shape, double level) {
-        double sold = PROMO_PRIOR * PROMO_PRIOR_DAYS;
+        if (level <= 0) {
+            return 1;
+        }
+        double sold = PROMO_PRIOR_DAYS;
         double expected = PROMO_PRIOR_DAYS;
-        if (level > 0) {
-            for (LocalDate day : observed) {
-                if (promoDays.contains(day)) {
-                    sold += sales.getOrDefault(day, 0d) / level;
-                    expected += dayShare(weekday, day) * shape.of(day) * dayFactor(day);
-                }
+        for (LocalDate day : observed) {
+            if (promoDays.contains(day)) {
+                double weight = recency(day);
+                sold += weight * sales.getOrDefault(day, 0d) / level;
+                expected += weight * dayShare(weekday, day) * shape.of(day) * dayFactor(day) * own.lift(key, day);
             }
         }
-        return Math.clamp(sold / expected, 1, MAX_PROMO);
+        return sold / expected;
     }
 
     private double recency(LocalDate day) {

@@ -181,7 +181,7 @@ export function useTransferNoteActions(storeId: string) {
   return { add, change, target, approve, retry, restore, cancel, correct }
 }
 
-export const transferFilePath = (storeId: string, id: string, format: 'proto' | 'xlsx' | 'xml') =>
+export const transferFilePath = (storeId: string, id: string, format: 'pdf' | 'proto' | 'xlsx' | 'xml') =>
   `${path(storeId)}/${id}/export/${format}`
 
 /** MM bez wskazanego sklepu nie da się utworzyć. */

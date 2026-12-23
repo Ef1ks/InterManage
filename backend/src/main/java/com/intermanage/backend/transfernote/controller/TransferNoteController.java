@@ -135,7 +135,7 @@ public class TransferNoteController {
         return service.restore(storeId, id);
     }
 
-    /** Plik protokołu, Excel albo XML do wczytania w drugim sklepie. */
+    /** PDF do druku, plik protokołu, Excel albo XML do wczytania w drugim sklepie. */
     @GetMapping("/{id}/export/{format}")
     @PreAuthorize(VIEW)
     public ResponseEntity<byte[]> export(@PathVariable UUID storeId, @PathVariable UUID id,

@@ -26,11 +26,11 @@ public final class OrderQuantity {
     private static final double WHOLE_KILOGRAMS_FROM = 10;
 
     /**
-     * Ile złotych strat jest warta złotówka utraconej sprzedaży (obie w cenie zakupu). Jedyne pokrętło zapasu: przy 1 model
-     * ma dostępność taką jak sklepy i mniejsze straty, przy 2-3 straty jak sklepy i mniej braków, przy 0,5 najmniej strat
-     * (23.12.2026, symulacja pięciu sklepów, tabela w {@code docs/moduly/zamowienie-warzyw.md}).
+     * Ile złotych strat jest warta złotówka utraconej sprzedaży (obie w cenie zakupu). Jedyne pokrętło zapasu: im większe,
+     * tym mniej braków i więcej strat. 0,7 to ustalenie użytkownika z 23.12.2026: w symulacji pięciu sklepów straty o jedną
+     * trzecią mniejsze niż w sklepach, a braki o 1 p.p. większe (tabela w {@code docs/moduly/zamowienie-warzyw.md}).
      */
-    private static final double MISSING_VALUE = 1;
+    private static final double MISSING_VALUE = 0.7;
     /**
      * Część leżącego towaru, która psuje się w jeden dzień, to {@code DAILY_WASTE / trwałość}: z protokołów PL i stanów
      * pięciu sklepów maliny ok. 8%, pomidory 2%, jabłka 0,7%.

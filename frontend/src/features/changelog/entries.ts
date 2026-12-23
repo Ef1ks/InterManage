@@ -36,6 +36,18 @@ export const CHANGELOG: Release[] = [
       {
         kind: 'added',
         area: 'Aplikacja',
+        topic: 'Blokada ekranu',
+        text: 'Odchodzisz od komputera? Naciśnij F9: ekran od razu się zablokuje i pokaże Twoje tło z zegarem, a powrót wymaga PIN-u (bez PIN-u: hasła). To samo robi „Zablokuj ekran” w menu konta. Zapisz wcześniej to, co wpisujesz, bo niezapisane pola mogą zniknąć.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Wygaszacz ekranu',
+        text: 'Tło z zegarem zasłania cały ekran także wtedy, gdy otwarte jest okno. Dotąd okno zostawało na wierzchu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
         topic: 'Obroty z dostawcami',
         text: '„Pliki dla dostawców”: program przygotowuje plik z zakupem netto po miesiącach dla każdego dostawcy z listy zadań, za cały rok albo jeden miesiąc. O nomenklaturę spoza listy pyta raz i zapamiętuje odpowiedź.',
       },
@@ -61,6 +73,18 @@ export const CHANGELOG: Release[] = [
         kind: 'fixed',
         area: 'Aplikacja',
         topic: 'Zamówienie warzyw',
+        text: 'Przełącznik „Odejmuj stan magazynowy” zmienia się od razu po kliknięciu. Dotąd wracał na chwilę do poprzedniego ustawienia, dopóki propozycja się nie przeliczyła.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
+        text: 'Propozycja bierze pod uwagę cenę promocyjną, także z kartą: im większa obniżka, tym więcej towaru. Dotąd przy dużych obniżkach, np. marchwi po 0,99 zł, wychodziło go za mało.',
+      },
+      {
+        kind: 'fixed',
+        area: 'Aplikacja',
+        topic: 'Zamówienie warzyw',
         text: 'Propozycja na ostatnie dni przed Wigilią i Wielkanocą nie jest już zaniżana w dni, które zwykle są słabsze, np. w poniedziałek 21 grudnia.',
       },
       {
@@ -74,6 +98,30 @@ export const CHANGELOG: Release[] = [
         area: 'Aplikacja',
         topic: 'Asystent AI',
         text: 'MM bez zamówienia i bez formularza: napisz „wystaw MM na sklep…” i podaj towary z ilościami, kodem albo nazwą. Odbiorcą może być każdy sklep z tym samym NIP-em. Gdy asystent nie jest pewny artykułu albo sklepu, da go wybrać, a przed utworzeniem zapyta, czy to wszystko. Dostajesz te same pliki co przy MM z zamówienia: protokół, Excel i XML dla drugiego sklepu.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Utworzoną MM wydrukujesz albo pobierzesz jako PDF od razu przy odpowiedzi asystenta („Drukuj” i „PDF”). Na wydruku są oba sklepy, pozycje z cenami netto i miejsca na podpisy.',
+      },
+      {
+        kind: 'added',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Przy plikach MM z asystenta jest „PDF i wydruk”: plik można wydrukować, wysłać albo zapisać w telefonie.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja',
+        topic: 'Asystent AI',
+        text: 'Przy ilości na MM z asystenta nie ma już dopisku jednostki. Ostrzeżenie o ułamku przy towarze na sztuki i jednostka w Excelu biorą się teraz z multikodów, a nie z karty artykułu.',
+      },
+      {
+        kind: 'changed',
+        area: 'Aplikacja mobilna',
+        topic: 'Asystent AI',
+        text: 'Przy ilości na MM z asystenta nie ma już dopisku jednostki.',
       },
       {
         kind: 'added',

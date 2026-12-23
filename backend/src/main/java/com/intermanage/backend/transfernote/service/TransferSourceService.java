@@ -268,8 +268,8 @@ public class TransferSourceService {
                 if (ean == null || ean.isBlank()) {
                     throw ApiException.conflict("Artykuł " + line.name() + " nie ma EAN-u, wycofaj go w Mercalys");
                 }
-                added.article(line.itm8(), ean, line.name(), line.unit(), article == null ? null : article.unitNet(),
-                        article == null ? null : article.vatPercent());
+                added.article(line.itm8(), ean, line.name(), article == null ? line.unit() : article.unit(),
+                        article == null ? null : article.unitNet(), article == null ? null : article.vatPercent());
                 lines.save(added);
             }
             return noteId;

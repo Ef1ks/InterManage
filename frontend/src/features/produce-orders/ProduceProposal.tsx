@@ -188,7 +188,12 @@ export function ProduceProposal({ storeId }: { storeId: string }) {
       ) : !data.lastSaleDate ? (
         <ReportEmpty>Brak wgranej sprzedaży tego sklepu, nie ma z czego liczyć.</ReportEmpty>
       ) : (
-        <div className={cn('transition-opacity duration-150', proposal.isPlaceholderData && 'opacity-60')}>
+        <div
+          className={cn(
+            'transition-opacity duration-150',
+            (proposal.isPlaceholderData || settings.isPending) && 'opacity-60',
+          )}
+        >
           <Results storeId={storeId} data={data} />
         </div>
       )}

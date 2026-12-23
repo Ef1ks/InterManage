@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { meQueryKey, useMe } from '@/features/auth/api'
+import { forgetAccount } from '@/features/auth/use-lock-screen'
 import { api } from '@/lib/api'
 import { lastActivity, markActivity } from '@/lib/last-activity'
 import type { Me } from '@/lib/types'
@@ -42,9 +43,7 @@ export function useIdleLock() {
       } catch {
         // Sesja już wygasła albo nie ma połączenia: ekran i tak się blokuje.
       }
-      // Jak przy 401: dane konta znikają z pamięci, RequireAuth przenosi na logowanie z kontami w tle.
-      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== meQueryKey[0] })
-      queryClient.setQueryData(meQueryKey, null)
+      forgetAccount(queryClient)
     }
 
     const check = () => {

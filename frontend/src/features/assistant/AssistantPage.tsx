@@ -931,6 +931,7 @@ function AnswerBlock({
       <TransferTiles storeId={storeId} proposals={message.transferProposals} />
       {onOpenNote && (
         <TransferNoteTiles
+          storeId={storeId}
           transferNotes={message.transferNotes}
           hidden={olderNotes}
           openNote={openNote}

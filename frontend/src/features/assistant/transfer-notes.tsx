@@ -3,15 +3,19 @@ import {
   CircleAlertIcon,
   CircleCheckIcon,
   ClockIcon,
+  DownloadIcon,
   FilePenIcon,
   LoaderCircleIcon,
   type LucideIcon,
   PanelRightOpenIcon,
+  PrinterIcon,
   Undo2Icon,
 } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { SegmentedField } from '@/components/form/segmented-field'
 import { Button } from '@/components/ui/button'
+import { ApiError, downloadFile, printFile } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 import { QuestionPanel } from './question-panel'
@@ -19,6 +23,7 @@ import {
   type AssistantTransferNotes,
   needsTarget,
   openIssues,
+  transferFilePath,
   type TransferNote,
   useCanEditTransferNotes,
   useTransferNoteActions,
@@ -193,13 +198,59 @@ export function TransferNoteQuestion({
   )
 }
 
-/** MM przy odpowiedzi: stan i wejście do panelu po prawej. */
+/** Wydruk i PDF utworzonej MM. */
+export function TransferPrintButtons({ storeId, note, size }: { storeId: string; note: TransferNote; size?: 'sm' }) {
+  const [busy, setBusy] = useState<'print' | 'pdf' | null>(null)
+  if (!note.approvedAt) return null
+  const run = async (action: 'print' | 'pdf') => {
+    const file = transferFilePath(storeId, note.id, 'pdf')
+    setBusy(action)
+    try {
+      if (action === 'print') await printFile(file)
+      else await downloadFile(file, 'MM.pdf')
+    } catch (error) {
+      toast.error(action === 'print' ? 'Nie udało się wydrukować MM' : 'Nie udało się pobrać pliku', {
+        description: error instanceof ApiError ? error.message : 'Spróbuj jeszcze raz.',
+      })
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <>
+      <Button
+        variant="outline"
+        size={size}
+        loading={busy === 'print'}
+        disabled={busy !== null}
+        onClick={() => void run('print')}
+      >
+        <PrinterIcon data-icon="inline-start" />
+        Drukuj
+      </Button>
+      <Button
+        variant="outline"
+        size={size}
+        loading={busy === 'pdf'}
+        disabled={busy !== null}
+        onClick={() => void run('pdf')}
+      >
+        <DownloadIcon data-icon="inline-start" />
+        PDF
+      </Button>
+    </>
+  )
+}
+
+/** MM przy odpowiedzi: stan, wydruk i wejście do panelu po prawej. */
 export function TransferNoteTiles({
+  storeId,
   transferNotes,
   hidden,
   openNote,
   onOpen,
 }: {
+  storeId: string
   transferNotes: AssistantTransferNotes | null
   /** MM pokazane w nowszej odpowiedzi. */
   hidden: ReadonlySet<string>
@@ -240,6 +291,7 @@ export function TransferNoteTiles({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <TransferNoteStatus note={note} />
+                <TransferPrintButtons storeId={storeId} note={note} size="sm" />
                 <Button
                   variant={openNote === note.id ? 'secondary' : 'outline'}
                   size="sm"

@@ -9,6 +9,7 @@ import { AccountSwitcher } from '@/features/auth/AccountSwitcher'
 import { playLoginIntro } from '@/lib/login-intro'
 import { TwoFactorCodeForm } from '@/features/auth/TwoFactorCodeForm'
 import { isTwoFactorChallenge, useLogin, useLoginTwoFactor, useMe, useSwitchAccounts } from '@/features/auth/api'
+import { announceUnlock, useUnlockFromOtherTab } from '@/features/auth/use-lock-screen'
 import { requestPriceFolderAccess } from '@/features/data-entry/price-files'
 import { privacyPolicyPath } from '@/features/legal/paths'
 import { ApiError } from '@/lib/api'
@@ -22,6 +23,7 @@ type LoginForm = {
 
 export function LoginPage() {
   const { data: me } = useMe()
+  useUnlockFromOtherTab()
   const login = useLogin()
   const loginTwoFactor = useLoginTwoFactor()
   // Hasło się zgadza, konto ma weryfikację dwuetapową: drugi krok z kodem zamiast formularza hasła.
@@ -49,6 +51,7 @@ export function LoginPage() {
 
   // Wejście do aplikacji zaczyna się animacją logo (components/LoginIntro).
   const enter = (user: { passwordChangeRequired: boolean }) => {
+    announceUnlock()
     playLoginIntro()
     navigate(user.passwordChangeRequired ? '/ustaw-haslo' : from, { replace: true })
   }

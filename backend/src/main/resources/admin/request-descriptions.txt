@@ -1430,7 +1430,7 @@ POST /{id}/approve | Utworzenie MM (plik i makro na komputerze sklepu)
 POST /{id}/retry | Ponowienie makra MM
 POST /{id}/cancel | Odrzucenie szkicu albo anulowanie MM
 POST /{id}/restore | Przywrócenie szkicu albo MM
-GET /{id}/export/{format} | Pobranie pliku MM (protokół, Excel, XML)
+GET /{id}/export/{format} | Wydruk albo pobranie pliku MM (PDF, protokół, Excel, XML)
 
 == Kody do dopięcia | ~/product-code-links
 GET | Kody EAN do dopięcia

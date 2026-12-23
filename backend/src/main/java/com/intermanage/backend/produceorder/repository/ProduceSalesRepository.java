@@ -157,6 +157,9 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
 
         BigDecimal getCost();
 
+        /** Zwykła cena brutto jednostki rodzaju: cena dnia, od której 80% dni było taniej, więc promocje jej nie obniżają. */
+        BigDecimal getRegularPrice();
+
         /** Ilość i zakup netto od {@code lossFrom}, czyli z dni, z których znamy straty. */
         BigDecimal getLossPeriodQuantity();
 
@@ -170,6 +173,8 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
                    coalesce(sum(s.quantity * a.factor) filter (where s.sale_date > cast(:to as date) - 14), 0)
                        as recent_quantity,
                    sum(s.cost_value) as cost,
+                   percentile_disc(0.8) within group (order by s.sale_value_gross / nullif(s.quantity * a.factor, 0))
+                       filter (where s.quantity > 0 and s.sale_value_gross > 0) as regular_price,
                    coalesce(sum(s.quantity * a.factor) filter (where s.sale_date >= :lossFrom), 0)
                        as loss_period_quantity,
                    coalesce(sum(s.cost_value) filter (where s.sale_date >= :lossFrom), 0) as loss_period_cost,
@@ -227,14 +232,21 @@ public interface ProduceSalesRepository extends Repository<Sale, Sale.Key> {
 
         /** Z gazetki: ta sama obowiązuje we wszystkich sklepach, lista promocji tylko w swoim. */
         Boolean getLeaflet();
+
+        /** Cena promocyjna i zwykła z listy promocji; {@code null} w wierszu z gazetki. */
+        BigDecimal getPrice();
+
+        BigDecimal getRegularPrice();
     }
 
     /** Promocje z gazetek i z listy promocji nachodzące na okres (też przyszłe). */
     @Query(value = "with leaflet as (" + PromoLeafletRepository.ARTICLE_PERIODS + """
             )
-            select itm8, date_from, date_to, true as leaflet from leaflet where itm8 = any (cast(:itm8s as varchar[]))
+            select itm8, date_from, date_to, true as leaflet, cast(null as numeric) as price,
+                   cast(null as numeric) as regular_price
+            from leaflet where itm8 = any (cast(:itm8s as varchar[]))
             union
-            select p.itm8, p.start_date, p.effective_end, false
+            select p.itm8, p.start_date, p.effective_end, false, p.promo_price, p.regular_sale_price
             from promotions p
             where p.store_id = :storeId and p.itm8 = any (cast(:itm8s as varchar[]))
               and p.effective_end >= cast(:dataFrom as date) and p.start_date <= cast(:dataTo as date)

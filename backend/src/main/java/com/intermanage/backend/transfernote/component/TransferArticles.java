@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
@@ -17,6 +18,8 @@ import com.intermanage.backend.deliorder.entity.OrderCategoryProduct;
 import com.intermanage.backend.deliorder.entity.OrderSection;
 import com.intermanage.backend.deliorder.repository.OrderSectionRepository;
 import com.intermanage.backend.product.entity.Product;
+import com.intermanage.backend.product.entity.ProductCode;
+import com.intermanage.backend.product.repository.ProductCodeRepository;
 import com.intermanage.backend.product.repository.ProductRepository;
 import com.intermanage.backend.product.repository.ProductSearch;
 import com.intermanage.backend.promotion.dto.PromotionSetupArticle;
@@ -33,17 +36,22 @@ public class TransferArticles {
     /** Tyle liter ze słowa szukamy w kartotece, w której nazwy są skracane. */
     private static final int STEM_LENGTH = 5;
 
-    /** Artykuł z ceną netto ostatniego zakupu i VAT-em ({@code null} = nieznane). */
-    public record Article(Product product, BigDecimal unitNet, BigDecimal vatPercent) {
+    /**
+     * Artykuł z ceną netto ostatniego zakupu i VAT-em ({@code null} = nieznane). Jednostka jest z multikodów, bo ta
+     * z karty artykułu bywa inna niż ta, na którą towar jest naprawdę sprzedawany.
+     */
+    public record Article(Product product, String unit, BigDecimal unitNet, BigDecimal vatPercent) {
     }
 
     private final ProductRepository products;
+    private final ProductCodeRepository codes;
     private final OrderSectionRepository sections;
     private final PromotionSetupService prices;
 
-    public TransferArticles(ProductRepository products, OrderSectionRepository sections,
+    public TransferArticles(ProductRepository products, ProductCodeRepository codes, OrderSectionRepository sections,
             PromotionSetupService prices) {
         this.products = products;
+        this.codes = codes;
         this.sections = sections;
         this.prices = prices;
     }
@@ -62,7 +70,7 @@ public class TransferArticles {
         if (product.getEan() == null || product.getEan().isBlank()) {
             throw ApiException.conflict("Artykuł " + product.getName() + " nie ma w kartotece EAN-u");
         }
-        return article(product, match);
+        return article(product, unit(product, codes.findCurrentByItm8s(storeId, List.of(product.getItm8()))), match);
     }
 
     /** Ceny znanych artykułów jednym zapytaniem; klucz: ITM8. */
@@ -77,13 +85,26 @@ public class TransferArticles {
                     .forEach(article -> found.put(article.itm8(), article));
         }
         Map<String, Article> result = new LinkedHashMap<>();
-        byItm8.forEach((itm8, product) -> result.put(itm8, article(product, found.get(itm8))));
+        Map<String, List<ProductCode>> codesByItm8 = byItm8.isEmpty() ? Map.of()
+                : codes.findCurrentByItm8s(storeId, byItm8.keySet()).stream()
+                        .collect(Collectors.groupingBy(ProductCode::getItm8));
+        byItm8.forEach((itm8, product) -> result.put(itm8, article(product,
+                unit(product, codesByItm8.getOrDefault(itm8, List.of())), found.get(itm8))));
         return result;
     }
 
-    private static Article article(Product product, PromotionSetupArticle price) {
+    /** Jednostka kodu, który idzie na MM, potem priorytetowego; z karty tylko bez jednostki w multikodach. */
+    private static String unit(Product product, List<ProductCode> found) {
+        String ean = key(product.getEan());
+        return found.stream().filter(code -> code.getSaleUnit() != null && !code.getSaleUnit().isBlank())
+                .filter(code -> code.isPrio() || key(code.getEan()).equals(ean))
+                .min(Comparator.comparing(code -> !key(code.getEan()).equals(ean)))
+                .map(code -> code.getSaleUnit().strip()).orElse(product.getUnit());
+    }
+
+    private static Article article(Product product, String unit, PromotionSetupArticle price) {
         BigDecimal net = price == null ? null : price.lastPurchasePrice();
-        return new Article(product, net == null || net.signum() <= 0 ? null : net,
+        return new Article(product, unit, net == null || net.signum() <= 0 ? null : net,
                 price == null ? null : price.vatPercent());
     }
 
