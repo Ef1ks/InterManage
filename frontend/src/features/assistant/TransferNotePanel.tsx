@@ -17,6 +17,7 @@ import { TextField } from '@/components/form/text-field'
 import { LoadingPanel } from '@/components/LoadingPanel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ProductSearchField } from '@/features/deli-order/ProductSearchField'
 import { ArticleStatsButton } from '@/features/sales/ArticleStatsButton'
 import { ApiError, downloadFile } from '@/lib/api'
 import { formatShortDate } from '@/lib/dates'
@@ -254,7 +255,6 @@ function DraftLine({
   canEdit: boolean
 }) {
   const { change } = useTransferNoteActions(storeId)
-  const [code, setCode] = useState('')
   const reversal = line.source === 'CORRECTION'
   const name = line.name ?? line.readName ?? line.ean ?? 'Pozycja'
   const update = (json: { code?: string; quantity?: number; removed?: boolean }) =>
@@ -339,7 +339,7 @@ function DraftLine({
               ? 'Czy to ten artykuł?'
               : line.candidates.length > 1
                 ? 'Który to artykuł?'
-                : 'Nie ma podobnego artykułu, wpisz kod.'}
+                : 'Nie ma podobnego artykułu, znajdź go w kartotece.'}
           </p>
           <div className="flex flex-wrap gap-2">
             {line.candidates.map((candidate) => (
@@ -358,25 +358,7 @@ function DraftLine({
               </Button>
             ))}
           </div>
-          <form
-            className="flex max-w-sm items-center gap-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (code.trim()) update({ code: code.trim() })
-            }}
-          >
-            <TextField
-              label="Inny artykuł: EAN albo ITM8"
-              inputMode="numeric"
-              autoComplete="off"
-              className="flex-1"
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-            />
-            <Button type="submit" variant="outline" disabled={!code.trim() || change.isPending}>
-              Wybierz
-            </Button>
-          </form>
+          <ArticleSearch storeId={storeId} disabled={change.isPending} onPick={({ code }) => update({ code })} />
         </div>
       )}
     </li>
@@ -433,52 +415,77 @@ function QuantityInput({
   )
 }
 
+type PickedArticle = { code: string; name: string }
+
+const NO_PRODUCTS = new Set<string>()
+
+/** Artykuł z kartoteki po nazwie, marce albo kodzie; zeskanowany EAN działa od razu, bez wybierania z listy. */
+function ArticleSearch({
+  storeId,
+  onPick,
+  disabled,
+}: {
+  storeId: string
+  onPick: (article: PickedArticle) => void
+  disabled?: boolean
+}) {
+  return (
+    <ProductSearchField
+      source={{ storeId }}
+      addedProductIds={NO_PRODUCTS}
+      disabled={disabled}
+      placeholder="Szukaj w kartotece: nazwa, marka, EAN"
+      onAdd={({ itm8, name, ean }) => onPick({ code: itm8, name: name ?? ean })}
+      onCode={(code) => onPick({ code, name: `EAN ${code}` })}
+    />
+  )
+}
+
 function AddLine({ storeId, noteId }: { storeId: string; noteId: string }) {
   const { add } = useTransferNoteActions(storeId)
-  const [code, setCode] = useState('')
+  const [article, setArticle] = useState<PickedArticle | null>(null)
   const [quantity, setQuantity] = useState('')
   const parsed = parseQuantity(quantity)
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const first = event.currentTarget.querySelector('input')
-    if (!code.trim() || !parsed) return
+    if (!article || !parsed) return
     add.mutate(
-      { id: noteId, items: [{ code: code.trim(), quantity: parsed }] },
+      { id: noteId, items: [{ code: article.code, quantity: parsed }] },
       {
         onSuccess: () => {
-          setCode('')
+          setArticle(null)
           setQuantity('')
-          first?.focus()
         },
       },
     )
   }
   return (
-    <form className="grid gap-2" onSubmit={submit}>
+    <section className="grid gap-2">
       <h3 className="font-medium">Dodaj artykuł</h3>
-      <div className="flex flex-wrap items-center gap-2">
-        <TextField
-          label="EAN albo ITM8"
-          inputMode="numeric"
-          autoComplete="off"
-          className="min-w-48 flex-1"
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-        />
-        <TextField
-          label="Ilość"
-          inputMode="decimal"
-          autoComplete="off"
-          className="w-28"
-          value={quantity}
-          onChange={(event) => setQuantity(event.target.value)}
-        />
-        <Button type="submit" variant="outline" size="lg" loading={add.isPending} disabled={!code.trim() || !parsed}>
-          <PlusIcon data-icon="inline-start" />
-          Dodaj
-        </Button>
-      </div>
-    </form>
+      {article ? (
+        <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
+          <p className="min-w-48 flex-1 font-medium wrap-anywhere">{article.name}</p>
+          <TextField
+            label="Ilość"
+            inputMode="decimal"
+            autoComplete="off"
+            autoFocus
+            className="w-28"
+            value={quantity}
+            onChange={(event) => setQuantity(event.target.value)}
+          />
+          <Button type="submit" variant="outline" size="lg" loading={add.isPending} disabled={!parsed}>
+            <PlusIcon data-icon="inline-start" />
+            Dodaj
+          </Button>
+          <Button variant="ghost" size="lg" disabled={add.isPending} onClick={() => setArticle(null)}>
+            Zmień
+          </Button>
+        </form>
+      ) : (
+        <ArticleSearch storeId={storeId} onPick={setArticle} />
+      )}
+    </section>
   )
 }
 

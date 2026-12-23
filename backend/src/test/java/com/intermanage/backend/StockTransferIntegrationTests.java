@@ -4,29 +4,37 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import com.intermanage.backend.assistant.component.AssistantDocumentReader;
 import com.intermanage.backend.assistant.component.AssistantModel;
 import com.intermanage.backend.auth.security.JwtService;
 import com.jayway.jsonpath.JsonPath;
@@ -67,6 +75,9 @@ class StockTransferIntegrationTests {
 
     @MockitoBean
     AssistantModel model;
+
+    @MockitoBean
+    AssistantDocumentReader documents;
 
     private Cookie owner;
     private String storeId;
@@ -208,6 +219,120 @@ class StockTransferIntegrationTests {
                 "{\"from\":\"6745431\",\"from_quantity\":1,\"targets\":[{\"code\":\"61462142\",\"quantity\":1},"
                         + "{\"code\":\"6745431\",\"quantity\":1}]}")
                 .andExpect(jsonPath("$.answer.transferProposals", hasSize(0)));
+    }
+
+    /**
+     * WZ z gratisami w PDF-ie: dokument służy do polecenia osoby (przeniesienie, nie MM), a artykuł, którego nazwa nie
+     * wskazuje na pewno, i kod gratisowy osoba wybiera z listy.
+     */
+    @Test
+    void documentWithGratisBecomesTransferWithArticlesToChoose() throws Exception {
+        String imported = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        String gratis = "0000099007782";
+        product(imported, gratis, "0000000008010", "GRATIS SPOZYWKA MIX", "0", "-149");
+        product(imported, "0000099023599", "0000000008021", "GRATIS NABIAL MIX", "0", "-4");
+        when(documents.read(any())).thenReturn(new AssistantDocumentReader.Document("WZ 8599633", "Dostawca", List.of(
+                line("CIASTKA 100G", null, "2", "6"), line("Ciast. Kakaowe 100g", "Ciastka kakaowe 100g", "1", "6"))));
+        String document = ask("wprowadź te towary na gratis", "read_document", "{}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer.transferNotes").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        String seen = seenByModel();
+        assertThat(seen).contains("\"pieces\":12", PIECE, "CIASTKA KAKAO 100G");
+        // Następne pytanie nie ma już pliku, ale model zna jego pozycje.
+        when(model.generate(any())).thenReturn(response("{\"role\":\"model\",\"parts\":[{\"text\":\"Dobrze.\"}]}"));
+        mvc.perform(post(assistant("/ask")).cookie(owner).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"question\":\"I co dalej?\",\"conversationId\":\""
+                        + JsonPath.read(document, "$.conversation.id") + "\"}")).andExpect(status().isOk());
+        assertThat(seenByModel()).contains("WZ 8599633", "2 op. × 6 = 12 szt.", "artykuł niepewny");
+
+        // Formularz MM przy prośbie o gratisy jest odrzucany.
+        ask("wprowadź te towary na gratis", "read_order_forms", "{}")
+                .andExpect(jsonPath("$.answer.transferNotes").isEmpty());
+
+        // Pusta lista gratisów sklepu: osoba szuka w kartotece. Jeden artykuł na liście: wpisany od razu.
+        String open = "$.answer.transferProposals[0].transfer.";
+        String single = "{\"from_quantity\":1,\"targets\":[{\"code\":\"61462142\",\"quantity\":12}]}";
+        propose(single).andExpect(jsonPath(open + "from.itm8").isEmpty())
+                .andExpect(jsonPath(open + "from.candidates", hasSize(0)))
+                .andExpect(jsonPath(open + "warnings", hasSize(1)));
+        send(owner, "/documents/gratis-articles", "{\"itm8\":\"" + gratis + "\"}").andExpect(status().isOk());
+        propose(single).andExpect(jsonPath(open + "from.itm8").value(gratis))
+                .andExpect(jsonPath(open + "from.quantity").value(1));
+        send(owner, "/documents/gratis-articles", "{\"itm8\":\"0000099023599\"}").andExpect(status().isOk());
+
+        String reply = propose("{\"from_quantity\":1,\"targets\":[{\"code\":\"61462142\",\"quantity\":12,"
+                + "\"note\":\"na WZ 2 op. × 6 szt.\"},{\"product\":\"Ciastka kakaowe 100g\"}]}")
+                .andExpect(jsonPath("$.answer.transferProposals", hasSize(1)))
+                .andExpect(jsonPath(open + "from.itm8").isEmpty())
+                .andExpect(jsonPath(open + "from.candidates", hasSize(2)))
+                .andExpect(jsonPath(open + "from.candidates[1].itm8").value(gratis))
+                .andExpect(jsonPath(open + "to.note").value("na WZ 2 op. × 6 szt."))
+                .andExpect(jsonPath(open + "others[0].itm8").isEmpty())
+                .andExpect(jsonPath(open + "others[0].quantity").isEmpty())
+                .andExpect(jsonPath(open + "others[0].readName").value("Ciastka kakaowe 100g"))
+                .andExpect(jsonPath(open + "others[0].candidates[0].itm8").value(OTHER))
+                .andReturn().getResponse().getContentAsString();
+        create(owner, "[{\"proposalId\":\"" + JsonPath.read(reply, "$.answer.transferProposals[0].id")
+                + "\",\"from\":\"" + gratis + "\",\"fromQuantity\":1,\"to\":\"" + PIECE + "\",\"toQuantity\":12,"
+                + "\"others\":[{\"code\":\"" + OTHER + "\",\"quantity\":6}]}]").andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].from.itm8").value(gratis))
+                .andExpect(jsonPath("$.lines[0].to[1].itm8").value(OTHER))
+                .andExpect(jsonPath("$.lines[0].to[1].quantity").value(6));
+        conversation(reply).andExpect(status().isOk());
+    }
+
+    /** Prawdziwe WZ z gratisami (10023): skróty dostawcy kontra nazwy z kartoteki. Pewne są tylko te same słowa. */
+    @Test
+    void supplierNamesFindCatalogArticles() throws Exception {
+        String imported = jdbc.queryForObject("select id::text from product_imports where store_id = ?::uuid",
+                String.class, storeId);
+        String[] names = {"DRE KACZKA 60G", "DRE KOCIMIETKA 60G", "DREAMIES Z KURCZAKIEM 60G", "DREAMIES Z LOSOSIEM 60G",
+                "DREAMIES Z SEREM 60G", "DREAMIES Z WOLOWINA 60G", "PED.DENTASTIX DUZE RASY 270G",
+                "PED.DENTASTIX MALE RASY 110G", "PEDIGREE DENTASTIX 180G", "DRE CREAMY KURCZAK 4X10G"};
+        for (int i = 0; i < names.length; i++) {
+            product(imported, "000009990000" + i, "590100000000" + i, names[i], "3", "5");
+        }
+        when(documents.read(any())).thenReturn(new AssistantDocumentReader.Document(null, null, List.of(
+                line("DRE Wołowina 60g", "Dreamies Wołowina 60g", "2", "6"),
+                line("DRE Kaczka 60g", "Dreamies Kaczka 60g", "2", "6"),
+                line("DRE Kocimiętka 60g", "Dreamies Kocimiętka 60g", "1", "6"),
+                line("PED DentaStix Duże Rasy 270g", "Pedigree DentaStix Duże Rasy 270g", "1", "10"),
+                line("DRE Kurczak 60g", "Dreamies Kurczak 60g", "2", "6"),
+                line("DRE Ser 60g", "Dreamies Ser 60g", "2", "6"))));
+        ask("wprowadź na gratis", "read_document", "{}").andExpect(status().isOk());
+        JsonNode lines = json.readTree(seenByModel()).findValue("lines");
+        String[] expected = {null, "DRE KACZKA 60G", "DRE KOCIMIETKA 60G", "PED.DENTASTIX DUZE RASY 270G", null, null};
+        String[] first = {"DREAMIES Z WOLOWINA 60G", null, null, null, "DREAMIES Z KURCZAKIEM 60G", "DREAMIES Z SEREM 60G"};
+        for (int i = 0; i < expected.length; i++) {
+            JsonNode line = lines.get(i);
+            assertThat(line.path("article").path("name").asString(null)).as("pozycja " + (i + 1)).isEqualTo(expected[i]);
+            if (first[i] != null) {
+                assertThat(line.path("candidates").path(0).path("name").asString(null)).isEqualTo(first[i]);
+            }
+        }
+    }
+
+    private static AssistantDocumentReader.Line line(String name, String fullName, String quantity, String pack) {
+        return new AssistantDocumentReader.Line(name, fullName, null, new BigDecimal(quantity), new BigDecimal(pack),
+                null, null);
+    }
+
+    private ResultActions ask(String question, String tool, String args) throws Exception {
+        when(model.generate(any())).thenReturn(response("""
+                {"role":"model","parts":[{"functionCall":{"name":"%s","args":%s}}]}""".formatted(tool, args)),
+                response("{\"role\":\"model\",\"parts\":[{\"text\":\"Gotowe.\"}]}"));
+        return mvc.perform(multipart(assistant("/ask"))
+                .file(new MockMultipartFile("files", "wz.pdf", "application/pdf", "%PDF-1.4 skan".getBytes()))
+                .param("question", question).cookie(owner).with(csrf()));
+    }
+
+    /** Ostatnie zapytanie do modelu (rozmowa z wynikami narzędzi). */
+    private String seenByModel() {
+        ArgumentCaptor<Object> sent = ArgumentCaptor.forClass(Object.class);
+        verify(model, atLeastOnce()).generate((java.util.Map) sent.capture());
+        return json.writeValueAsString(sent.getValue());
     }
 
     @Test

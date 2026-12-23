@@ -9,7 +9,7 @@ import type { ArticleProposal } from './new-articles-api'
 import type { PluProposal } from './plu-codes'
 import type { PromoProposal } from './promotions'
 import type { SaleFixProposal } from './sale-fixes'
-import type { TransferProposal } from './stock-transfers'
+import type { TransferProposal } from './stock-transfers-api'
 import type { AssistantTransferNotes } from './transfer-notes-api'
 
 /** Artykuł, o który pytano: dane z karty artykułu z chwili odpowiedzi. */

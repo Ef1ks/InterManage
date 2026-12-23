@@ -18,11 +18,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
@@ -79,6 +82,7 @@ import com.intermanage.backend.store.entity.Store;
 import com.intermanage.backend.stocktransfer.dto.StockTransferDraft;
 import com.intermanage.backend.stocktransfer.service.StockTransferService;
 import com.intermanage.backend.transfernote.component.OrderFormReader;
+import com.intermanage.backend.transfernote.component.TransferArticles;
 import com.intermanage.backend.transfernote.component.TransferStores;
 import com.intermanage.backend.transfernote.dto.TransferNoteRequests;
 import com.intermanage.backend.transfernote.dto.TransferNoteResponse;
@@ -141,6 +145,9 @@ public class AssistantTools {
     private static final int DELIVERY_PAGES = 20;
 
     private static final Predicate<AppUserPrincipal> STORE = principal -> true;
+    private static final Pattern GRATIS = Pattern.compile("grati[sz]|graits", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRANSFER_NOTE_WORD = Pattern.compile("\\b(mm|mmk[aięi]|międzymagazyn\\w*)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Predicate<AppUserPrincipal> ARTICLE_STATS = principal -> principal.isOwner()
             || principal.has("SALES:VIEW") || principal.has("INVENTORY:VIEW") || principal.has("DATA_ENTRY:VIEW");
     private static final Predicate<AppUserPrincipal> SALES = principal -> principal.isOwner()
@@ -178,6 +185,8 @@ public class AssistantTools {
         private final Set<AssistantPhotoReader.Photo> usedLabels = Collections.newSetFromMap(new IdentityHashMap<>());
         private List<StoreSummary> otherStores;
         private String evidence = "";
+        private String question = "";
+        private String documentReading;
         private Boolean manager;
         private boolean searchClosed;
         private final Map<String, ProductCodeLinkService.ChainMatches> chainMatches = new LinkedHashMap<>();
@@ -274,6 +283,16 @@ public class AssistantTools {
             searchClosed = closed;
         }
 
+        /** Polecenie z tego pytania, bez plików i wcześniejszych wiadomości. */
+        public void question(String text) {
+            question = text == null ? "" : text;
+        }
+
+        /** Odczytany dokument jako tekst: zostaje przy pliku, żeby dalsza rozmowa też go znała; {@code null} = brak. */
+        public String documentReading() {
+            return documentReading;
+        }
+
         /**
          * Tekst rozmowy od osoby z odczytami zdjęć: marka artykułu, który się w nim pojawia, uzasadnia dopięcie kodu
          * do tego artykułu.
@@ -349,6 +368,8 @@ public class AssistantTools {
     private final TransferSourceService transferSources;
     private final TransferStores transferStores;
     private final AssistantReports reports;
+    private final AssistantDocumentReader documentReader;
+    private final TransferArticles matching;
     private final List<Tool> tools;
 
     public AssistantTools(ProductCatalogService catalog, ProductRepository products, SalesReportService salesReports,
@@ -358,7 +379,9 @@ public class AssistantTools {
             SaleFixService saleFixes, StockTransferService stockTransfers,
             ArticleDeletionService articleDeletions, TransferNoteService transferNotes,
             TransferNoteScanService transferScans, TransferSourceService transferSources,
-            TransferStores transferStores) {
+            TransferStores transferStores, AssistantDocumentReader documentReader, TransferArticles matching) {
+        this.documentReader = documentReader;
+        this.matching = matching;
         this.transferStores = transferStores;
         this.transferNotes = transferNotes;
         this.transferScans = transferScans;
@@ -537,7 +560,9 @@ public class AssistantTools {
                                 + "stan z ostatniego raportu kartoteki, unitCostNet = po ile netto wyjdzie (średnio) "
                                 + "jednostka na plusie, warnings = co wygląda na pomyłkę.",
                         object(Map.of("items", Map.of("type", "array", "description", "Przeniesienia", "items",
-                                object(Map.of("from", string("EAN albo ITM8 artykułu, z którego stan schodzi (minus)"),
+                                object(Map.of("from", string("EAN albo ITM8 artykułu, z którego stan schodzi (minus); "
+                                                + "puste tylko przy targets, gdy osoba nie podała kodu gratisowego: "
+                                                + "program bierze go z listy gratisów sklepu"),
                                         "from_quantity", number("Ile schodzi, dodatnia; puste = cały stan z kartoteki"),
                                         "to", string("Para: EAN albo ITM8 artykułu, który dostaje stan (plus); puste przy "
                                                 + "targets"),
@@ -545,10 +570,16 @@ public class AssistantTools {
                                         "targets", Map.of("type", "array", "description", "Gratisy: wszystkie artykuły "
                                                 + "na plusie tego jednego przeniesienia, zamiast to i to_quantity; "
                                                 + "wymaga from_quantity", "items", object(Map.of(
-                                                        "code", string("EAN albo ITM8 artykułu na plusie"),
-                                                        "quantity", number("Ile wchodzi, dodatnia")),
-                                                        "code", "quantity"))),
-                                        "from")), "print", bool("true tylko, gdy osoba napisała, że chce "
+                                                        "code", string("EAN albo ITM8 artykułu na plusie; puste, gdy "
+                                                                + "nie jest pewny"),
+                                                        "product", string("Nazwa towaru z dokumentu albo od osoby "
+                                                                + "(z marką i gramaturą), gdy nie ma pewnego kodu: "
+                                                                + "osoba wybierze artykuł z listy"),
+                                                        "quantity", number("Ile sztuk albo kg wchodzi, dodatnia; "
+                                                                + "puste = nieczytelna, wpisze ją osoba"),
+                                                        "note", string("Skąd ilość, gdy to przeliczone opakowania, "
+                                                                + "np. \"na WZ 2 op. × 6 szt.\""))))),
+                                        "from_quantity")), "print", bool("true tylko, gdy osoba napisała, że chce "
                                         + "wydruk; normalnie bez wydruku")), "items"),
                         STORE, this::proposeStockTransfer),
                 new Tool("propose_article_delete",
@@ -607,8 +638,16 @@ public class AssistantTools {
                                 "to", string("Ostatni dzień włącznie, RRRR-MM-DD"),
                                 "show_table", bool(SHOW_TABLE)), "itm8", "from", "to"),
                         ARTICLE_STATS, this::articlePurchases),
+                new Tool("read_document",
+                        "Odczytuje dokument z plików tego pytania (PDF, zdjęcie): WZ, wydanie dostawcy, faktura, lista "
+                                + "gratisów, kartka z towarami. Zwraca pozycje i artykuły z kartoteki; niczego nie "
+                                + "zakłada ani nie proponuje, z wynikiem robisz to, o co prosi osoba. article = "
+                                + "artykuł pewny, candidates = podobne, gdy pewnego nie ma, quantity = liczba z "
+                                + "dokumentu, pack = sztuk w opakowaniu, pieces = razem sztuk, check = co nieczytelne. "
+                                + "Wywołaj raz na pytanie.",
+                        object(Map.of()), STORE, this::readDocument),
                 new Tool("read_order_forms",
-                        "Odczytuje z plików tego pytania (zdjęcia, PDF) wydrukowane formularze zamówienia garmażu z "
+                        "Tylko gdy osoba chce MM: odczytuje z plików tego pytania (zdjęcia, PDF) wydrukowane formularze zamówienia garmażu z "
                                 + "ilościami wpisanymi długopisem i robi z nich szkice MM: dopasowuje zamówienie, "
                                 + "artykuły i towary dopisane długopisem. Szkic otwiera się osobie obok rozmowy. "
                                 + "Zwraca pozycje do sprawdzenia (check) i do wyboru artykułu (candidates). Wywołaj "
@@ -1154,11 +1193,16 @@ public class AssistantTools {
         for (JsonNode node : items) {
             Call item = new Call(node, call.context);
             try {
-                StockTransferDraft draft = stockTransfers.draft(call.storeId(), item.required("from"),
-                        quantity(node, "from_quantity"), transferTargets(item));
+                List<StockTransferService.Target> targets = transferTargets(item);
+                String from = item.text("from");
+                if (node.path("targets").isEmpty()) {
+                    from = item.required("from");
+                }
+                StockTransferDraft draft = stockTransfers.draft(call.storeId(), from,
+                        quantity(node, "from_quantity"), targets);
                 // Poprawione przeniesienie zastępuje wcześniejsze z tym samym artykułem na minusie i na plusie.
                 Set<String> plus = plusItm8(draft);
-                proposals.removeIf(other -> other.transfer().from().itm8().equals(draft.from().itm8())
+                proposals.removeIf(other -> Objects.equals(other.transfer().from().itm8(), draft.from().itm8())
                         && !Collections.disjoint(plusItm8(other.transfer()), plus));
                 limit(proposals.size());
                 proposals.add(new AssistantTransferProposal(UUID.randomUUID(), draft, print, null));
@@ -1228,16 +1272,21 @@ public class AssistantTools {
         }
         List<StockTransferService.Target> found = new ArrayList<>();
         for (JsonNode node : targets) {
-            found.add(new StockTransferService.Target(new Call(node, item.context).required("code"),
-                    quantity(node, "quantity")));
+            Call target = new Call(node, item.context);
+            String code = target.text("code");
+            String name = target.text("product");
+            if ((code == null || code.isEmpty()) && (name == null || name.isEmpty())) {
+                throw new ToolError("Każdy element targets wymaga code albo product");
+            }
+            found.add(new StockTransferService.Target(code, name, quantity(node, "quantity"), target.text("note")));
         }
         return found;
     }
 
     private static Set<String> plusItm8(StockTransferDraft draft) {
-        Set<String> found = new LinkedHashSet<>(Set.of(draft.to().itm8()));
-        draft.others().forEach(side -> found.add(side.itm8()));
-        return found;
+        return Stream.concat(Stream.of(draft.to()), draft.others().stream())
+                .map(side -> side.itm8() != null ? side.itm8() : side.readName())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     /** Brak = domyślna; wartość, która nie jest liczbą, to błąd, a nie cały stan. */
@@ -1253,12 +1302,76 @@ public class AssistantTools {
     }
 
     private static Map<String, Object> transferSide(StockTransferDraft.Side side) {
+        if (side.itm8() == null) {
+            return fields("product", side.readName(), "quantity", side.quantity(), "personChoosesArticle", true,
+                    "candidates", side.candidates().stream().map(StockTransferDraft.Candidate::name).toList());
+        }
         return fields("itm8", side.itm8(), "ean", side.ean(), "name", side.name(), "unit", side.unit(), "stock",
                 side.stock(), "lastPurchasePriceNet", side.purchasePrice(), "quantity", side.quantity());
     }
 
+    private Object readDocument(Call call) {
+        Context context = call.context;
+        if (context.scans.isEmpty()) {
+            throw new ToolError("W tym pytaniu nie ma pliku. Odczyt wcześniejszego dokumentu jest w rozmowie w nawiasie "
+                    + "[Zdjęcie …]; gdy go tam nie ma, poproś o dodanie pliku jeszcze raz");
+        }
+        if (context.documentReading != null) {
+            throw new ToolError("Ten dokument jest już odczytany");
+        }
+        AssistantDocumentReader.Document document;
+        try {
+            document = documentReader.read(context.scans);
+        } catch (GeminiJsonClient.Unavailable e) {
+            throw new ToolError("Nie udało się odczytać dokumentu: " + e.getMessage());
+        }
+        if (document.lines().isEmpty()) {
+            throw new ToolError("Na dokumencie nie ma pozycji z towarem");
+        }
+        List<Map<String, Object>> lines = new ArrayList<>();
+        StringBuilder reading = new StringBuilder("odczytany dokument");
+        Stream.of(document.title(), document.issuer()).filter(Objects::nonNull)
+                .forEach(value -> reading.append(", ").append(value));
+        reading.append(", pozycje:");
+        for (AssistantDocumentReader.Line line : document.lines()) {
+            String product = line.fullName() != null ? line.fullName() : line.name();
+            TransferArticles.Match match = matching.match(call.storeId(), line.ean(),
+                    Stream.of(line.fullName(), line.name()).filter(Objects::nonNull).distinct().toList());
+            Product article = match.product();
+            BigDecimal pieces = line.quantity() == null ? null
+                    : line.pack() == null ? line.quantity() : line.quantity().multiply(line.pack());
+            lines.add(fields("name", line.name(), "product", product, "ean", line.ean(), "quantity", line.quantity(),
+                    "pack", line.pack(), "pieces", pieces, "details", line.details(), "check", line.note(), "article",
+                    article == null ? null : fields("itm8", article.getItm8(), "ean", article.getEan(), "name",
+                            article.getName(), "stock", article.getStock()),
+                    "candidates", article != null ? null : match.candidates().stream().map(one -> fields("itm8",
+                            one.getItm8(), "ean", one.getEan(), "name", one.getName())).toList()));
+            reading.append("\n").append(lines.size()).append(". ").append(product == null ? line.ean() : product)
+                    .append(", ilość ").append(line.quantity() == null ? "nieczytelna"
+                            : line.quantity().toPlainString());
+            if (line.pack() != null && pieces != null) {
+                reading.append(" op. × ").append(line.pack().toPlainString()).append(" = ")
+                        .append(pieces.toPlainString()).append(" szt.");
+            }
+            if (line.details() != null) {
+                reading.append(", ").append(line.details());
+            }
+            reading.append(article == null ? ", artykuł niepewny" : ", artykuł " + article.getName() + " ITM8 "
+                    + article.getItm8());
+        }
+        context.documentReading = reading.toString();
+        context.calls.add(new AssistantToolCall("read_document", "Odczytany dokument"
+                + (document.title() == null ? "" : " " + document.title()) + ", pozycje: " + lines.size()));
+        return fields("title", document.title(), "issuer", document.issuer(), "lines", lines);
+    }
+
     private Object readOrderForms(Call call) {
         Context context = call.context;
+        // Dokument z gratisami nie jest formularzem zamówienia, a MM zabrałaby towar ze stanu.
+        if (GRATIS.matcher(context.question).find() && !TRANSFER_NOTE_WORD.matcher(context.question).find()) {
+            throw new ToolError("Osoba prosi o gratisy, a nie o MM: wywołaj read_document i propose_stock_transfer "
+                    + "z targets");
+        }
         if (context.scans.isEmpty()) {
             throw new ToolError("W tym pytaniu nie ma pliku. Skanów z wcześniejszych pytań nie widzisz: poproś o "
                     + "dodanie ich jeszcze raz");

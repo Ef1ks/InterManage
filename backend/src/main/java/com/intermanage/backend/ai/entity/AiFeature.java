@@ -28,6 +28,8 @@ public enum AiFeature {
     PRODUCE_CALENDAR,
     /** Odczyt skanu formularza zamówienia garmażu z ilościami wpisanymi długopisem (MM z asystenta). */
     ORDER_FORM_SCAN,
+    /** Odczyt dowolnego dokumentu dołączonego do pytania (WZ, faktura, lista): pozycje i ilości. */
+    DOCUMENT_SCAN,
     /** Zapowiedzi gazetki warzyw: artykuły z PDF-a formularza IMC i nasze artykuły o tej samej nazwie. */
     PRODUCE_LEAFLET,
     /** Okazje cenowe: uzasadnienie, dlaczego na artykule można podnieść cenę albo kupić go taniej. */
